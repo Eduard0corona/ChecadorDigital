@@ -1,0 +1,14 @@
+// Símbolos prohibidos en todo el código .NET del repositorio.
+// Los hace cumplir Microsoft.CodeAnalysis.BannedApiAnalyzers (RS0030, severidad error; ver .editorconfig).
+// Formato: <ID de documentación>;<mensaje que ve el desarrollador>. Documentación: https://github.com/dotnet/roslyn-analyzers/blob/main/src/Microsoft.CodeAnalysis.BannedApiAnalyzers/BannedApiAnalyzers.Help.md
+//
+// Tiempo (ADR-015, invariante 9 de AI-01 §4): UTC en BD, NodaTime y zonas IANA. Inyectar TimeProvider (o IClock de NodaTime
+// sobre TimeProvider); las pruebas usan FakeTimeProvider.
+P:System.DateTime.Now;Prohibido DateTime.Now (ADR-015): inyecta TimeProvider o IClock de NodaTime.
+P:System.DateTime.UtcNow;Prohibido DateTime.UtcNow (ADR-015): inyecta TimeProvider (GetUtcNow) o IClock de NodaTime.
+P:System.DateTime.Today;Prohibido DateTime.Today (ADR-015): inyecta TimeProvider o IClock de NodaTime y calcula la fecha con la zona IANA.
+P:System.DateTimeOffset.Now;Prohibido DateTimeOffset.Now (ADR-015): inyecta TimeProvider o IClock de NodaTime.
+P:System.DateTimeOffset.UtcNow;Prohibido DateTimeOffset.UtcNow (ADR-015): inyecta TimeProvider (GetUtcNow) o IClock de NodaTime.
+
+// SQL crudo (05 §3.4 regla 5): solo FromSql($"...") parametrizado o Dapper en clases *Reader revisadas.
+M:Microsoft.EntityFrameworkCore.RelationalQueryableExtensions.FromSqlRaw``1(Microsoft.EntityFrameworkCore.DbSet{``0},System.String,System.Object[]);Prohibido FromSqlRaw (05 §3.4 regla 5): usa FromSql($"...") parametrizado o Dapper en una clase *Reader revisada.

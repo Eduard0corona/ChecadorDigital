@@ -1,0 +1,24 @@
+<Project>
+  <!--
+    Central Package Management (05 §3.3): las versiones viven SOLO aquí; los .csproj usan PackageReference sin Version.
+    Solo se declara lo que el repositorio usa hoy. Cada bloque agrega aquí lo que necesita y lo justifica en su PR
+    (licencia permisiva: MIT, Apache-2.0, BSD-*, ISC).
+    Prohibidos (05 §3.4 regla 4): MediatR, MassTransit*, AutoMapper*, FluentAssertions*, Polly* directo.
+    Los verifican tests/Jornada.Repo.Tests y tools/check-banned-packages.
+  -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+
+  <ItemGroup Label="Pruebas">
+    <!-- xUnit v3 sobre Microsoft.Testing.Platform (runner nativo de `dotnet test` en modo solución). Apache-2.0. -->
+    <PackageVersion Include="xunit.v3" Version="4.0.2" />
+    <!-- Aserciones. BSD-3-Clause. -->
+    <PackageVersion Include="Shouldly" Version="4.3.0" />
+  </ItemGroup>
+
+  <ItemGroup Label="Analizadores">
+    <!-- Hace cumplir BannedSymbols.txt (DateTime.Now/UtcNow, FromSqlRaw). MIT. -->
+    <PackageVersion Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0" />
+  </ItemGroup>
+</Project>

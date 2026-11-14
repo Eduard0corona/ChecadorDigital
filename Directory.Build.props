@@ -1,0 +1,51 @@
+<Project>
+  <!--
+    Base de compilación del monorepo .NET (05 §3.3, BLK-F0-001). Aplica a todos los proyectos bajo esta carpeta.
+    Nada aquí depende de hosts o módulos concretos: los proyectos solo agregan lo propio.
+  -->
+
+  <PropertyGroup Label="Lenguaje y plataforma">
+    <!-- Condicionado para que un proyecto pueda declarar TargetFrameworks (multi-target) sin chocar con este valor. -->
+    <TargetFramework Condition="'$(TargetFramework)' == '' And '$(TargetFrameworks)' == ''">net10.0</TargetFramework>
+    <LangVersion>14</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Idioma de los recursos por defecto (.resx sin cultura): los textos visibles están en español de México. -->
+    <NeutralLanguage>es-MX</NeutralLanguage>
+  </PropertyGroup>
+
+  <PropertyGroup Label="Advertencias como errores y analizadores">
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Reglas fijadas a la versión 10.0 (no 'latest') para que subir de SDK no agregue reglas que rompan el build. -->
+    <AnalysisLevel>10.0</AnalysisLevel>
+    <AnalysisMode>Recommended</AnalysisMode>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <!-- Reglas de analizadores y de estilo: severidades en .editorconfig. -->
+  </PropertyGroup>
+
+  <PropertyGroup Label="Auditoría de dependencias (SEC-050, SCA)">
+    <!-- Revisa también las dependencias transitivas. -->
+    <NuGetAudit>true</NuGetAudit>
+    <NuGetAuditMode>all</NuGetAuditMode>
+    <NuGetAuditLevel>low</NuGetAuditLevel>
+    <!--
+      SUPUESTO: vulnerabilidad baja (NU1901) y moderada (NU1902) avisan pero no rompen el build; alta (NU1903) y crítica
+      (NU1904) sí lo rompen. Alineado con el SLA de SEC-050 (crítica 7 días, alta 30, media 90).
+      NU1900 (no se pudo consultar la base de vulnerabilidades, p. ej. sin red) avisa pero no rompe: una caída de nuget.org
+      no debe dejar sin CI a todos los PR.
+    -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1900;NU1901;NU1902</WarningsNotAsErrors>
+  </PropertyGroup>
+
+  <PropertyGroup Label="Build reproducible">
+    <Deterministic>true</Deterministic>
+    <!-- GitHub Actions y la mayoría de los CI definen CI=true. Normaliza rutas para que el binario no dependa de la máquina. -->
+    <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
+  </PropertyGroup>
+
+  <ItemGroup Label="Símbolos prohibidos (ADR-015, 05 §3.4 regla 5)">
+    <!-- Los PackageReference no llevan Version: la fija Directory.Packages.props. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers" />
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.txt" Link="BannedSymbols.txt" />
+  </ItemGroup>
+</Project>

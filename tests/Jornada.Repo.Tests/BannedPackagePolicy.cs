@@ -1,0 +1,60 @@
+using System.Xml.Linq;
+
+namespace Jornada.Repo.Tests;
+
+/// <summary>
+/// Package ids forbidden by 05 §3.4 rule 4. MediatR, MassTransit, AutoMapper and FluentAssertions changed to commercial
+/// licenses in 2025 and are banned in any form. Polly is banned only as a direct reference: it may arrive transitively
+/// through Microsoft.Extensions.Http.Resilience. Keep in sync with <c>tools/check-banned-packages</c>.
+/// </summary>
+internal static class BannedPackagePolicy
+{
+    private static readonly string[] BannedEverywhereFamilies = ["MediatR", "MassTransit", "AutoMapper", "FluentAssertions"];
+
+    private static readonly string[] DirectReferenceFamilies = ["Polly"];
+
+    private static readonly string[] DirectReferenceExactIds = ["Microsoft.Extensions.Http.Polly"];
+
+    /// <summary>True when the id is banned in any form (<c>Family</c> or <c>Family.*</c>).</summary>
+    public static bool IsBannedEverywhere(string packageId) => IsInFamilies(packageId, BannedEverywhereFamilies);
+
+    /// <summary>True when the id is banned as a direct reference (Polly and its legacy Microsoft integration).</summary>
+    public static bool IsBannedAsDirectReference(string packageId) =>
+        IsInFamilies(packageId, DirectReferenceFamilies)
+        || DirectReferenceExactIds.Contains(packageId, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Ids of banned packages declared in an MSBuild file. Packages banned everywhere are reported from
+    /// <c>PackageReference</c>, <c>PackageVersion</c> and <c>GlobalPackageReference</c> (<c>Include</c> or <c>Update</c>).
+    /// Polly is reported only from a <c>PackageReference</c> or <c>GlobalPackageReference</c> with <c>Include</c>: a
+    /// <c>PackageVersion</c> pin is not a reference, and security fixes may need to pin a transitive version.
+    /// </summary>
+    public static IReadOnlyList<string> FindBanned(XDocument document)
+    {
+        var found = new List<string>();
+        foreach (var element in document.Descendants())
+        {
+            var kind = element.Name.LocalName;
+            var include = (string?)element.Attribute("Include");
+            var id = include ?? (string?)element.Attribute("Update");
+            if (string.IsNullOrWhiteSpace(id))
+            {
+                continue;
+            }
+
+            var isReferenceElement = kind is "PackageReference" or "PackageVersion" or "GlobalPackageReference";
+            var isDirectReference = include is not null && (kind is "PackageReference" or "GlobalPackageReference");
+            if ((isReferenceElement && IsBannedEverywhere(id)) || (isDirectReference && IsBannedAsDirectReference(id)))
+            {
+                found.Add(id);
+            }
+        }
+
+        return found;
+    }
+
+    private static bool IsInFamilies(string packageId, string[] families) =>
+        families.Any(family =>
+            packageId.Equals(family, StringComparison.OrdinalIgnoreCase)
+            || packageId.StartsWith(family + ".", StringComparison.OrdinalIgnoreCase));
+}
