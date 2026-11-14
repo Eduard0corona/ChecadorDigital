@@ -1,0 +1,448 @@
+name: Claude Code Review
+
+# PRs hacia main (trunk-based). Los PRs de este repositorio siempre se abren en borrador y el dueño los marca listos al
+# final (CLAUDE.md), así que, a diferencia de un flujo con PRs "listos" desde el inicio, los borradores SÍ se revisan:
+# esperar a ready_for_review dejaría el PR sin revisión hasta el momento de fusionar.
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review, reopened]
+    branches:
+      - main
+
+concurrency:
+  group: claude-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  # Un revisor por área del diff, en paralelo. Una sola sesión para un bloque completo lee el diff superficialmente y
+  # no reporta nada; una revisión por área encuentra errores reales en el mismo código. Son jobs separados, no
+  # subagentes: los subagentes corren en segundo plano y el resultado estructurado se fuerza antes de que regresen.
+  review:
+    # Forks: no se exponen secretos, se omite en lugar de fallar.
+    # Dependabot: sus ejecuciones no reciben secretos de Actions, también se omiten.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]'
+    name: review (${{ matrix.area }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      # Comentarios de revisión en línea.
+      pull-requests: write
+      issues: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      # El job que publica (claude-review) lista las mismas áreas: cambiar ambos a la vez.
+      matrix:
+        include:
+          - area: backend-modules
+            title: Módulos de dominio y aplicación
+            paths: src/Modules src/BuildingBlocks/Jornada.SharedKernel src/BuildingBlocks/Jornada.Application
+            focus: >-
+              reglas de negocio contra specs/03 (RN-###, estados y transiciones): una corrección es un evento nuevo y
+              el original nunca se toca, sin aceptación tácita (D14), nunca se descarta un marcaje real (D18) ni se
+              crea uno automático; idempotencia por (TenantId, ClientPunchId) comparando trabajador, dispositivo y
+              EnvelopeSha256, con conflicto sin datos ajenos (RN-023); hora offline exactamente como la tabla de
+              decisión de RN-007 (HasUsableAnchor, ClaimedTimeJcs guardado antes de calcular, ninguna estimación
+              presentada como certificada); parámetros legales (jornada, horas extra, vacaciones, festivos) leídos de
+              RegulatoryParameterSet versionado, nunca constantes; UTC, NodaTime y zonas IANA, sin DateTime.Now ni
+              UtcNow; fronteras de módulo (solo *.Contracts, nada de EF/ASP.NET/Azure en Domain/); concurrencia y
+              reintentos de los handlers; entrada que termina en excepción en lugar de un error claro; legal hold
+              (IsHeld) antes de suprimir.
+          - area: integrity-and-tools
+            title: Integridad probatoria y verificador
+            paths: src/Tools src/BuildingBlocks/Jornada.Infrastructure
+            focus: >-
+              cadena SHA-256 sobre JCS (jornada-ledger/v1, formato congelado: cualquier cambio en la forma canónica,
+              el orden de claves, los números o las fechas rompe la verificación de lo ya sellado), raíz Merkle diaria
+              y anclaje WORM; ledger escrito en la misma transacción que el evento; verificador (jornada-verify) sin
+              dependencias de la plataforma y que sigue pasando con los vectores dorados; floats en formas
+              canónicas; filtros de tenant y SESSION_CONTEXT fijados por request y en cada job (TenantScope);
+              interceptores de EF, outbox/inbox, cifrado de sobre, Key Vault; datos personales en logs, telemetría o
+              eventos; FromSqlRaw con interpolación.
+          - area: hosts-data-infra
+            title: Hosts, base de datos y infraestructura
+            paths: src/Hosts db infra
+            focus: >-
+              db/security: RLS con SESSION_CONTEXT sobre toda tabla con TenantId, DENY UPDATE/DELETE en las tablas
+              append-only (marcajes, correcciones, convenios, cadena de hashes, auditoría), triggers y scripts
+              idempotentes, cobertura RLS que hace fallar el despliegue ante huecos; migraciones EF expand/contract
+              (compatibles con el código N-1, solo aditivas, sin borrados en la misma versión); endpoints de
+              Jornada.Api (autorización en backend y en la matriz de permisos, RFC 9457, límites de petición,
+              entrada de usuario que termina en 500, x-rf/x-sec/x-roles); Jornada.Identity (OpenIddict, MFA,
+              activación); Worker y jobs (contexto de tenant en cada job, outbox); Bicep (secretos solo en Key Vault,
+              residencia de datos en México, nada que dependa de Hyperscale o réplicas de lectura, OIDC federado).
+          - area: tests
+            title: Pruebas
+            paths: tests
+            focus: >-
+              pruebas que seguirían pasando con el código mal (aserciones que no comprueban nada, resultados de
+              preparación sin afirmar, mocks que reemplazan lo que se prueba, bases en memoria donde SQL Server se
+              comporta distinto); aserciones debilitadas o eliminadas; suite de aislamiento entre tenants, cobertura
+              RLS de cada tabla nueva y pruebas de append-only que nunca ejercen el DENY; fixtures YAML de casos
+              legales; pruebas de concurrencia que nunca llaman al handler; vectores dorados del verificador;
+              nombres RF_XXX_NNN_CAn_ que prometen más de lo que comprueban; datos personales en logs (TST-076).
+              Una rama de src/ sin prueba la reporta el revisor de su área, en su línea.
+          - area: frontends
+            title: Web, móvil y paquetes
+            paths: apps packages
+            focus: >-
+              React 19 bajo StrictMode (efectos que montan, limpian y montan de nuevo), await fuera de su try,
+              caché obsoleta o invalidación faltante de TanStack Query, carreras entre peticiones, estado que queda
+              al cerrar un diálogo; peticiones y respuestas contra packages/api-client (el contrato generado); cola
+              offline y marcaje firmado (llaves, firma, reloj monotónico, reintentos sin duplicar marcajes ni
+              descartar uno real); nada sensible en AsyncStorage ni en logs; cadenas visibles sin i18n (es-MX);
+              fechas con zona IANA; guardas de acceso coherentes con el backend (la UI nunca es barrera);
+              accesibilidad (WCAG 2.2 AA); CSP sin unsafe-inline.
+          - area: docs-and-rest
+            title: Documentación, workflows y lo demás
+            paths: >-
+              . :(exclude)src/Modules :(exclude)src/BuildingBlocks :(exclude)src/Tools :(exclude)src/Hosts
+              :(exclude)db :(exclude)infra :(exclude)tests :(exclude)apps :(exclude)packages
+            focus: >-
+              un PR de código que modifica docs/normative/** (el paquete normativo solo cambia en un PR de
+              documentación aparte; los cambios propuestos van en el PR, no en el paquete); un PR de documentación
+              que cambia una decisión D1-D51 o una regla RN sin registro-de-aprobaciones.md, ADR o fila D##;
+              ADR y notas de docs/development que contradicen el código; dependencias nuevas sin justificación ni
+              licencia permisiva declaradas, y paquetes prohibidos sin ADR (microservicios, Kubernetes, broker,
+              MediatR, MassTransit, AutoMapper, FluentAssertions, Polly directo); cuerpo del PR contra la plantilla
+              de AI-11 (trazabilidad, SUPUESTO y PREGUNTA ABIERTA, migraciones, autoverificación, rollback);
+              workflows y scripts: inyección, secretos, permisos, actions sin fijar a SHA.
+
+    steps:
+      # La cabeza del PR con su historial: los comentarios en línea van sobre las líneas de la cabeza, y el diff parte
+      # de su base de fusión con main, la que muestra GitHub.
+      - name: Checkout repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+
+      # El diff del área sin archivos generados: el CI los verifica y la misma lista está en el job que publica. Se lee
+      # con Read, no con `gh pr diff`, que trae todos los archivos del PR.
+      - name: Build the area's diff
+        id: diff
+        env:
+          AREA_PATHS: ${{ matrix.paths }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          mkdir -p .claude-review
+          base=$(git merge-base "origin/$BASE_REF" HEAD)
+          read -ra paths <<<"$AREA_PATHS"
+          generated=(
+            ':(exclude,glob)**/Migrations/*.Designer.cs'
+            ':(exclude,glob)**/Migrations/*ModelSnapshot.cs'
+            ':(exclude)openapi/v1.json'
+            ':(exclude)packages/api-client/src/generated'
+            ':(exclude)pnpm-lock.yaml'
+            ':(exclude)docs/normative/v0.4/MANIFEST.json'
+            ':(exclude)docs/normative/v0.4/CHECKSUMS_SHA256.txt'
+            ':(exclude)docs/normative/v0.4/VALIDATION_RESULTS.txt'
+          )
+          git diff --find-renames "$base" HEAD -- "${paths[@]}" "${generated[@]}" > .claude-review/diff.patch
+          git diff --find-renames --numstat "$base" HEAD -- "${paths[@]}" "${generated[@]}" > .claude-review/files.txt
+          if [ -s .claude-review/files.txt ]; then
+            echo "empty=false" >> "$GITHUB_OUTPUT"
+            echo "$(wc -l < .claude-review/files.txt) files, $(wc -l < .claude-review/diff.patch) lines of diff:"
+            cat .claude-review/files.txt
+          else
+            echo "empty=true" >> "$GITHUB_OUTPUT"
+            echo "The PR changes nothing in this area."
+          fi
+
+      # Le da a Claude los comentarios en línea que el PR ya tiene para que un nuevo push (synchronize) no repita los
+      # mismos hallazgos.
+      - name: Collect existing inline comments
+        if: steps.diff.outputs.empty == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/comments" \
+            --jq '.[] | {path, line, author: .user.login, body: (.body | .[0:400])}' \
+            > .claude-review/existing-comments.jsonl
+
+      - name: Run Claude Code Review
+        id: claude-review
+        if: steps.diff.outputs.empty == 'false'
+        uses: anthropics/claude-code-action@756cc22e19660d20e8cc9496b4f242475a7f7790 # v1.0.235
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            REPO: ${{ github.repository }}
+            PR NUMBER: ${{ github.event.pull_request.number }}
+            AREA: ${{ matrix.title }}
+
+            You are one of five reviewers of this pull request into main. Each one reviews one area of the diff at
+            the same time; yours is "${{ matrix.title }}". Checador Digital is an electronic working-time register
+            for Mexico whose records are evidence: a bug here is a legal and probative problem, not only a defect.
+            Your job is to find the bugs before they reach main, not to confirm that the rules are followed.
+
+            Work alone and in order in this session: you have no subagents, and do not run any command in the
+            background. Use only Read/Glob/Grep on the checkout, `gh pr view` and the inline comment tool; other
+            commands are denied.
+
+            1. `gh pr view <PR NUMBER>` says what the PR wants to do (its body follows the AI-11 template: scope,
+               traceability to RF/RN/SEC IDs, SUPUESTO and PREGUNTA ABIERTA, migrations). .claude-review/diff.patch is
+               your area's diff and .claude-review/files.txt lists its files with lines added and removed. Read the
+               whole patch (with Read's offset and limit when it is long). Generated files are not in it: CI checks
+               them.
+            2. The checkout is the PR head. Read any file for context (callers, callees, the entity behind a DTO,
+               the test of a handler, the ADR the PR adds), but comment only on lines of your patch.
+               Rules, in this order of precedence: the normative package in docs/normative/v0.4/ (entry point
+               AI-00_README_FIRST.md; the binding decisions D1-D51 in README.md section 1.3; business rules and states
+               in specs/03-reglas-de-negocio.md; architecture in specs/05-arquitectura.md and docs/adr/; data and RLS
+               in database/06-modelo-de-datos.md; API in contracts/07-api.md; privacy and security in
+               specs/08-privacidad-y-seguridad.md), AGENTS.md and CLAUDE.md at the root, and
+               docs/normative/v0.4/AI-01_AGENT_OPERATING_CONTRACT.md section 4 (the invariants that are never
+               weakened). The code must do what they say: cite the ID (RN-###, D##, SEC-###, ADR-###) in each finding
+               that rests on one, and read it before you cite it.
+            3. Hunt for bugs. For every function, query, endpoint, component or test your patch adds or changes, ask
+               what can reach it: empty, null, zero, negative, limits and overflow, duplicates, items arriving out of
+               order, a device clock that is wrong or jumps, overlapping or boundary ranges, retries and two requests
+               at the same time, data of another tenant, an exception on an error path. Trace each case through the
+               code and decide whether the result is right. In this area look especially at: ${{ matrix.focus }}
+            4. Report only what you confirmed by tracing it: correctness bugs, violations of the invariants of
+               AI-01 section 4, security and privacy issues, contract drift (OpenAPI, generated client, x-rf/x-sec/
+               x-roles), unsafe migrations and missing tests for what the PR changes. Drop guesses. Skip style nits.
+               A rule the normative package leaves ambiguous is not a finding: say it only if the PR resolved it in
+               the less conservative way and did not mark it with SUPUESTO / PREGUNTA ABIERTA.
+            5. Severity (AI-01 section 8):
+               - BLOCKER: security, tenant isolation, probative integrity (append-only, hash chain, idempotency,
+                 offline time, a discarded or invented punch), privacy (personal data in logs, telemetry, events,
+                 push or email; data at rest outside Mexico), a legal rule (parameters hard-coded instead of
+                 RegulatoryParameterSet), secrets outside Key Vault, an unsafe migration, a broken contract or
+                 weakened tests.
+               - MAJOR: a reversible change of experience or operation that needs an ADR or a D## row, or any other
+                 correctness bug.
+               - MINOR: a convention, or a concrete low-impact problem (for example a missing test for a case the PR
+                 changes).
+            6. Read .claude-review/existing-comments.jsonl: the inline comments already on this PR
+               (`line: null` means outdated or file-level). For each NEW finding tied to a changed
+               line, post one inline comment with
+               `mcp__github_inline_comment__create_inline_comment` (confirmed: true): the severity, the problem,
+               the rule it breaks (ID) and the concrete scenario (input or state, and the wrong result). Do not
+               re-post a finding already raised on the same path and line.
+            7. Do not post any top-level comment. When you are done with everything you reviewed,
+               return the result as structured output:
+               - blocker/major/minor: severity counts covering ALL findings that currently apply
+                 in your area (new and previously raised).
+               - incomplete: true if any part of your patch went unreviewed, for whatever reason;
+                 false only when you reviewed all of it. An honest true costs a re-run; a false one
+                 lets a bug reach main.
+               - skipped: the paths of your patch you did not review, one per entry, with no
+                 comment; empty when incomplete is false.
+               - summary: markdown. One line per finding (`SEVERITY path:line - problem`). With no
+                 findings, one line saying so, then at most five lines with the riskiest cases you
+                 traced and why they hold. Do not list rules that are fine.
+            Write comments and the summary in Spanish (Mexico), like the repository's docs and PRs; keep identifiers
+            and IDs as they are. Never copy personal data, tokens or secrets you find in the diff into a comment or
+            the summary: point at the line instead.
+            Do not modify files, push commits, approve or merge.
+          # Superficie mínima de herramientas: leer el PR, leer el checkout, publicar comentarios en línea.
+          # Sin subagentes: la herramienta Agent (antes Task) los corre en segundo plano y el resultado estructurado
+          # se fuerza antes de que alguno regrese.
+          # Opus: una revisión más profunda encuentra errores que el modelo por defecto no reporta.
+          # El resultado vuelve como salida estructurada y lo publica el job claude-review.
+          # Ver https://github.com/anthropics/claude-code-action/blob/main/docs/usage.md
+          claude_args: |
+            --model claude-opus-5-5
+            --allowedTools "Read,Glob,Grep,Bash(gh pr view:*),mcp__github_inline_comment__create_inline_comment"
+            --disallowedTools "Agent,Task"
+            --json-schema '{"type":"object","properties":{"blocker":{"type":"integer","minimum":0},"major":{"type":"integer","minimum":0},"minor":{"type":"integer","minimum":0},"incomplete":{"type":"boolean"},"skipped":{"type":"array","items":{"type":"string"}},"summary":{"type":"string"}},"required":["blocker","major","minor","incomplete","skipped","summary"],"additionalProperties":false}'
+
+      # La action solo registra un resumen saneado del resultado de Claude, así que una llamada fallida (token inválido
+      # o vencido, límite de uso, modelo no disponible) aparece como "did not return structured_output". La razón queda
+      # en su archivo de ejecución: se imprime solo el error del resultado, entre stop-commands porque no es texto
+      # nuestro.
+      - name: Show why Claude failed
+        if: failure() && steps.claude-review.outputs.execution_file != ''
+        env:
+          EXECUTION_FILE: ${{ steps.claude-review.outputs.execution_file }}
+        run: |
+          reason=$(jq -r '.[] | select(.type == "result" and .is_error) | (.result // empty), (.errors // [] | .[])' \
+            "$EXECUTION_FILE" | head -c 2000)
+          stop=$(uuidgen)
+          echo "::stop-commands::$stop"
+          echo "${reason:-The execution file has no error message.}"
+          echo "::$stop::"
+
+      # Lo que Claude hizo en realidad, para poder comprobar un "sin hallazgos": cada llamada a una herramienta con su
+      # entrada (rutas, patrones, offsets, comandos; sin contenido de archivos) y cada llamada que los permisos
+      # negaron. Entre stop-commands: texto del modelo.
+      - name: Show what Claude read
+        if: always() && steps.claude-review.outputs.execution_file != ''
+        env:
+          EXECUTION_FILE: ${{ steps.claude-review.outputs.execution_file }}
+        run: |
+          stop=$(uuidgen)
+          echo "::stop-commands::$stop"
+          jq -r '
+            def brief: tostring | gsub("\\s+"; " ") | .[0:200];
+            [.[] | select(.type == "assistant") | .message.content[]? | select(.type == "tool_use")] as $calls
+            | [.[] | select(.type == "result") | .permission_denials[]?] as $denied
+            | "Tool calls: \($calls | length)",
+              ($calls[] | "- \(.name) \(.input | del(.body?) | brief)"),
+              "Permission denials: \($denied | length)",
+              ($denied[] | "- \(.tool_name) \(.tool_input | brief)")' "$EXECUTION_FILE"
+          echo "::$stop::"
+
+      # Un archivo por área para el job claude-review. La action termina sin correr Claude, y sin archivo de ejecución,
+      # cuando el PR cambia este workflow (debe coincidir con el de main): eso es "not-run", no una falla.
+      - name: Save the area's result
+        if: always()
+        env:
+          AREA: ${{ matrix.area }}
+          TITLE: ${{ matrix.title }}
+          EMPTY: ${{ steps.diff.outputs.empty }}
+          OUTCOME: ${{ steps.claude-review.outcome }}
+          EXECUTION_FILE: ${{ steps.claude-review.outputs.execution_file }}
+          # Pasado por env, nunca interpolado en el script: es salida del modelo.
+          RESULT: ${{ steps.claude-review.outputs.structured_output }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/claude-review-result"
+          if [ "$EMPTY" = true ]; then
+            status=empty
+          elif [ -n "$RESULT" ] && jq -e 'type == "object"' <<<"$RESULT" > /dev/null 2>&1; then
+            status=reviewed
+          elif [ "$OUTCOME" = success ] && [ -z "$EXECUTION_FILE" ]; then
+            status=not-run
+          else
+            status=failed
+          fi
+          if [ "$status" != reviewed ]; then
+            RESULT='{}'
+          fi
+          jq --arg area "$AREA" --arg title "$TITLE" --arg status "$status" \
+            '. + {area: $area, title: $title, status: $status}' <<<"$RESULT" \
+            > "$RUNNER_TEMP/claude-review-result/$AREA.json"
+          jq -c '{area, status, blocker, major, minor, incomplete}' "$RUNNER_TEMP/claude-review-result/$AREA.json"
+
+      - name: Upload the area's result
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: claude-review-result-${{ matrix.area }}
+          path: ${{ runner.temp }}/claude-review-result/${{ matrix.area }}.json
+          retention-days: 7
+          # "Re-run failed jobs" lo sube otra vez en la misma ejecución.
+          overwrite: true
+
+  # Conserva el nombre del check de la revisión: un comentario y un veredicto para todo el PR.
+  claude-review:
+    needs: review
+    if: ${{ !cancelled() && needs.review.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # El comentario de resumen.
+      pull-requests: write
+      issues: read
+
+    steps:
+      # Un área cuyo resultado nunca llegó (su job venció o falló antes de guardarlo) cuenta como fallida más abajo.
+      - name: Download the areas' results
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: claude-review-result-*
+          path: ${{ runner.temp }}/claude-review-results
+          merge-multiple: true
+
+      # Crea o actualiza un solo comentario de resumen, encontrado por su marca oculta.
+      - name: Publish review summary
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          # Las áreas de la matriz del job review, en el mismo orden.
+          REVIEW_AREAS: backend-modules integrity-and-tools hosts-data-infra tests frontends docs-and-rest
+        run: |
+          marker='<!-- claude-code-review -->'
+          results="$RUNNER_TEMP/claude-review-results"
+          read -ra areas <<<"$REVIEW_AREAS"
+          # Un área de la matriz ausente de REVIEW_AREAS se publica igual; la lista es lo que detecta un resultado faltante.
+          for file in "$results"/*.json; do
+            [ -e "$file" ] || continue
+            area=$(basename "$file" .json)
+            [[ " ${areas[*]} " == *" $area "* ]] || areas+=("$area")
+          done
+          RESULT=$(for area in "${areas[@]}"; do
+            if [ -f "$results/$area.json" ]; then
+              cat "$results/$area.json"
+            else
+              jq -n --arg area "$area" '{area: $area, title: $area, status: "failed"}'
+            fi
+          done | jq -s '.')
+
+          # Los archivos generados nunca cuentan como omitidos, aunque el modelo los liste (el CI los verifica; misma
+          # lista que el diff del job review). Una entrada se descarta cuando todas sus rutas son generadas, como en
+          # "a, b (comentario)"; cualquier otra palabra, o un comentario con "/" o ".", la conserva. Con solo
+          # generados listados el área está completa; lo que quede en skipped la hace incompleta, diga lo que diga la
+          # bandera. Un área fallida hace incompleta toda la revisión; las que la action no corrió (un PR que cambia
+          # este workflow) no.
+          RESULT=$(jq '
+            def generated:
+              test("^(.+/)?Migrations/[^/]+\\.Designer\\.cs$|^(.+/)?Migrations/[^/]*ModelSnapshot\\.cs$|^openapi/v1\\.json$|^packages/api-client/src/generated(/.*)?$|^pnpm-lock\\.yaml$|^docs/normative/v0\\.4/(MANIFEST\\.json|CHECKSUMS_SHA256\\.txt|VALIDATION_RESULTS\\.txt)$");
+            def only_generated:
+              [sub("\\s*\\([^()/.]*\\)\\s*$"; "") | splits("[\\s,`]+") | ltrimstr("./") | select(. != "")]
+              | length > 0 and all(generated);
+            map(if .status == "reviewed" then
+                  (.skipped | length) as $listed
+                  | .skipped |= map(select(only_generated | not))
+                  | .incomplete = ((.skipped | length) > 0 or (.incomplete and $listed == 0))
+                else . end)
+            | {
+                areas: .,
+                blocker: (map(select(.status == "reviewed") | .blocker) | add // 0),
+                major: (map(select(.status == "reviewed") | .major) | add // 0),
+                minor: (map(select(.status == "reviewed") | .minor) | add // 0),
+                incomplete: any(.[]; .status == "failed" or (.status == "reviewed" and .incomplete)),
+                not_run: any(.[]; .status == "not-run")
+              }' <<<"$RESULT")
+          incomplete=$(jq '.incomplete' <<<"$RESULT")
+          body=$(jq -r --arg m "$marker" '
+            "\($m)\n**BLOCKER** \(.blocker) · **MAJOR** \(.major) · **MINOR** \(.minor)"
+            + (if .incomplete then
+                "\n\n**Revisión incompleta**: los conteos cubren solo lo revisado. Sin revisar:\n"
+                + ([.areas[] | select(.status == "failed") | "- \(.title): su revisión falló (ver el job `review (\(.area))`)"]
+                   + [.areas[] | select(.status == "reviewed") | .skipped[] | "- \(.)"]
+                   | join("\n"))
+              else "" end)
+            + (if .not_run then
+                "\n\nClaude no corrió en: "
+                + ([.areas[] | select(.status == "not-run") | .title] | join(", "))
+                + ". La action solo corre cuando el workflow del PR es idéntico al de `main`: un PR que lo cambia queda sin revisión automática."
+              else "" end)
+            + ([.areas[] | select(.status == "reviewed") | "\n\n### \(.title)\n\n\(.summary)"] | join(""))
+            + (if all(.areas[]; .status == "empty") then "\n\nEl PR solo cambia archivos generados: no hay nada que revisar." else "" end)
+            + (if any(.areas[]; .status == "empty") and any(.areas[]; .status != "empty") then
+                "\n\nSin cambios en: " + ([.areas[] | select(.status == "empty") | .title] | join(", ")) + "."
+              else "" end)' <<<"$RESULT")
+
+          id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" \
+            | tail -n1)
+
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -f body="$body" > /dev/null
+          else
+            gh pr comment "$PR" --body "$body"
+          fi
+
+          # El check se pone rojo con hallazgos BLOCKER o cuando parte del diff quedó sin revisar, así que un run verde
+          # significa una revisión completa (salvo los generados). El dueño decide cuándo fusionar (CLAUDE.md): este
+          # check informa, no fusiona. Quitar este bloque si la revisión no debe condicionar la fusión.
+          status=0
+          if [ "$(jq '.blocker' <<<"$RESULT")" -gt 0 ]; then
+            echo "::error::Claude review reported BLOCKER findings"
+            status=1
+          fi
+          if [ "$incomplete" = true ]; then
+            echo "::error::Claude review is incomplete: part of the diff was not reviewed (see the summary comment)"
+            status=1
+          fi
+          exit "$status"
