@@ -98,9 +98,17 @@ expo-env.d.ts
 playwright-report/
 test-results/
 blob-report/
-# SUPUESTO: no se ignoran ios/ ni android/: packages/device-keys contiene fuentes nativas (Kotlin/Swift) que sí se
-# versionan. BLK-F0-002 decide si el código generado por `expo prebuild` en apps/mobile y apps/kiosk se ignora, y
-# agrega aquí rutas exactas (por ejemplo /apps/mobile/ios/).
+# SUPUESTO: no se ignoran ios/ ni android/ en general: packages/device-keys contiene fuentes nativas (Kotlin/Swift) que
+# sí se versionan. Solo se ignoran, por ruta exacta, los proyectos nativos que `expo prebuild` GENERA (BLK-F0-002: el
+# arnés de dispositivos; los directorios se regeneran a partir de app.config.ts y no se versionan). Cuando lleguen
+# apps/mobile y apps/kiosk (BLK-F0-010 y siguientes) se agregan aquí sus rutas exactas (por ejemplo /apps/mobile/ios/).
+/packages/device-keys/example/android/
+/packages/device-keys/example/ios/
+# Salida de Gradle del módulo nativo: la app del arnés compila el módulo en su lugar (packages/device-keys/android) al
+# autolinkearlo, así que `build/`, `.gradle/` y `.cxx/` aparecen dentro de la carpeta versionada.
+/packages/device-keys/android/build/
+/packages/device-keys/android/.gradle/
+/packages/device-keys/android/.cxx/
 
 # --- Python (herramientas de validación de docs y gates de tools/) ----------------------------------------------------
 __pycache__/

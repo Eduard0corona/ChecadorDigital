@@ -1,0 +1,12 @@
+{
+  // Type-checks the package sources and its Vitest config as one unit. Native sources (android/, ios/) and the
+  // example app (example/, BLK-F0-002 harness) are outside "include" on purpose: the example has its own tsconfig.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // Node typings are for the tests and vitest.config.ts only (they use node:crypto and node:url). Runtime code in
+    // src/ (not in src/__tests__) must stay platform-neutral for Hermes, and ESLint forbids Node globals and
+    // `node:*` imports there (see eslint.config.mjs).
+    "types": ["node"]
+  },
+  "include": ["src", "vitest.config.ts"]
+}

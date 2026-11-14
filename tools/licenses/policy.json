@@ -39,7 +39,22 @@
     "the unlicense": "Unlicense",
     "zlib license": "Zlib"
   },
-  "exceptions": [],
+  "exceptions": [
+    {
+      "ecosystem": "npm",
+      "package": "lightningcss",
+      "version": "1.33.0",
+      "justification": "Aprobada por el dueño en la sesión de BLK-F0-002 (2026-11-14): herramienta de build de @expo/metro-config, sin modificar y sin redistribuir dentro de la app",
+      "date": "2026-11-14"
+    },
+    {
+      "ecosystem": "npm",
+      "package": "lightningcss-*",
+      "version": "1.33.0",
+      "justification": "Aprobada por el dueño en la sesión de BLK-F0-002 (2026-11-14): herramienta de build de @expo/metro-config, sin modificar y sin redistribuir dentro de la app",
+      "date": "2026-11-14"
+    }
+  ],
   "exceptions_format": {
     "ecosystem": "nuget | npm",
     "package": "nombre exacto del paquete (no distingue mayúsculas); se admite un único * final para familias por plataforma, p. ej. lightningcss-*",
