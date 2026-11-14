@@ -1,0 +1,58 @@
+# pnpm 10 workspace (ADR-017, 05 §15.1). Target layout: apps/{web,mobile,kiosk} and
+# packages/{api-client,device-keys,offline-queue,i18n,shared}; each one arrives in its own block (F0-002, F0-010, ...).
+packages:
+  - apps/*
+  - packages/*
+
+# Shared tool versions (the equivalent of Directory.Packages.props on the .NET side): package.json files use
+# "catalog:" instead of repeating the number, so a version changes in exactly one place.
+#
+# Ranges, checked with `npm view` on 2026-11-14:
+# - typescript ~6.0.3: typescript-eslint 8.72.2 declares the peer "typescript >=4.8.4 <6.1.0". TypeScript 7.x (the
+#   current "latest" tag) is outside that range, so the 6.0 series is used. Move to 7 only when typescript-eslint
+#   supports it and the Expo SDK in use accepts it.
+# - eslint ^10.14.0 and @eslint/js ^10.0.1: every ESLint 9.x release, including the last one (9.39.5), is marked
+#   "no longer supported" on npm, so the supported major is used. typescript-eslint and eslint-plugin-react-hooks
+#   accept ESLint 10. eslint-plugin-jsx-a11y 6.10.2 and eslint-plugin-react 7.37.5 (09 §8, BLK-F0-010) still declare
+#   peer eslint <=9, and eslint-plugin-react-native-a11y 3.5.1 (TST-111) <=8. jsx-a11y and react were run on ESLint
+#   10.14 and work, so when they are added they need peerDependencyRules.allowedVersions here, justified in that PR.
+# - @types/node ^24.19.2: must match the Node line of the project (24 LTS), not the newest one (26.x).
+# - vite ^7.3.8: a mandatory peer of vitest 5 (accepts ^6.4 || ^7 || ^8); the web app (BLK-F0-010) will use it too.
+#   Vite 8 is deliberately not used: it has a hard dependency on lightningcss, which is MPL-2.0, and that license is
+#   not on the permissive list of tools/licenses/policy.json (AGENTS.md rule 4). Vite 7 (all MIT) depends on esbuild,
+#   whose install script is ignored on purpose (see below). Revisit when BLK-F0-010 picks the Vite major.
+# - prettier ^3.9.1 and the other ranges resolve to the newest release that is at least minimumReleaseAge old
+#   (see below), which can be older than the current "latest" (for example Prettier 3.10.x was only 2 days old).
+catalog:
+  '@eslint/js': ^10.0.1
+  '@types/node': ^24.19.2
+  eslint: ^10.14.0
+  prettier: ^3.9.1
+  typescript: ~6.0.3
+  typescript-eslint: ^8.72.2
+  vite: ^7.3.8
+  vitest: ^5.1.0
+
+# --- Install security (SEC-050; 05 §3.4) ------------------------------------------------------------------------------
+# No third-party dependency runs install scripts (postinstall, etc.). An empty list means none is allowed. If a package
+# needs to build, add it here by name and justify it in the PR (AGENTS.md rule 4).
+onlyBuiltDependencies: []
+# esbuild (a dependency of Vite 7) ships an optional post-install step that only swaps in the native binary as a startup
+# optimization; the binary also arrives through its @esbuild/<platform> optional packages, so the script is skipped on
+# purpose (verified: esbuild transforms TypeScript without it). Listing it here records that decision, so strictDepBuilds
+# does not fail on it. Any other package with an install script still fails the install.
+ignoredBuiltDependencies:
+  - esbuild
+# An unapproved install script fails the install instead of only warning.
+strictDepBuilds: true
+# Transitive dependencies from git or from tarball URLs are rejected: registry packages only.
+blockExoticSubdeps: true
+# Quarantine for new releases: pnpm will not resolve a version published less than 3 days ago (value in minutes), which
+# gives the ecosystem time to detect compromised packages. Urgent security patches can be allowed with
+# minimumReleaseAgeExclude, per package, justified in the PR.
+minimumReleaseAge: 4320
+# Trust evidence of a package must not get weaker between releases: pnpm fails the resolution of a version that was
+# published without the provenance or trusted-publisher evidence that an earlier release of the same package had (a
+# typical sign of a hijacked maintainer account). Only applies when resolving (add/update), not to a frozen install.
+# If a legitimate package trips it, allow it by name and version with trustPolicyExclude, justified in the PR.
+trustPolicy: no-downgrade

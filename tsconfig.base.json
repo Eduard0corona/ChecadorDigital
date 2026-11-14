@@ -1,0 +1,54 @@
+{
+  // Base TypeScript config for every package and app of the workspace (BLK-F0-001, ADR-017, 05 §15.1).
+  // Each package extends it and adds only what it needs ("include", and for apps "jsx" and the platform "lib"/"types").
+  // TypeScript 6.0.x (see the catalog in pnpm-workspace.yaml for why not 7).
+  "$schema": "https://json.schemastore.org/tsconfig",
+  "compilerOptions": {
+    // Platform-neutral by default: ES2022 syntax and library only. No DOM, no Node globals (TypeScript 6 also stops
+    // loading every @types/* package implicitly). The code in packages/shared runs on web, Hermes (Expo) and Node, so
+    // `window`, `process`, `setTimeout` or `console` must fail to compile there until a package opts in, for example
+    // apps/web adds "lib": ["ES2022", "DOM", "DOM.Iterable"] and "jsx": "react-jsx". Expo apps start from Expo's base.
+    "target": "ES2022",
+    "lib": ["ES2022"],
+
+    // Resolution for bundlers (Vite, Metro): extensionless relative imports and package "exports". "preserve" leaves
+    // the module syntax untouched because TypeScript never emits here; the bundler does.
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "moduleDetection": "force",
+
+    // Type-check only. Nothing is emitted, so there is no build output, no composite/incremental state and no
+    // project references: every package type-checks on its own and internal packages are consumed as source.
+    "noEmit": true,
+    // Declaration files of dependencies are not re-checked: third-party typings conflict with each other and with
+    // strict mode, and the errors are not ours to fix. Our own code is always checked.
+    "skipLibCheck": true,
+
+    // Strictness. In TypeScript 6 "strict" is already the default; it is set explicitly so the intent does not depend
+    // on a default.
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "allowUnreachableCode": false,
+    "allowUnusedLabels": false,
+
+    // Each file must be compilable on its own (Babel in Metro and esbuild in Vite transpile file by file), and type
+    // imports must be written `import type` so they are erased predictably.
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true
+
+    // Deliberately NOT enabled (revisit with evidence, not "just in case"):
+    // - exactOptionalPropertyTypes: well-known friction with generated clients (Orval, Zod inference), React props
+    //   and React Hook Form typings.
+    // - noPropertyAccessFromIndexSignature: conflicts with generated code and env-style access; noUncheckedIndexedAccess
+    //   already covers the unsafe part of index signatures.
+    // - noUnusedLocals / noUnusedParameters: typescript-eslint's no-unused-vars reports them (with an underscore
+    //   escape hatch), so enabling them here would only duplicate diagnostics.
+    // - erasableSyntaxOnly: would forbid `enum` and namespaces, and 05 §15.1 lists enums for packages/shared.
+    // - isolatedDeclarations and declaration: no .d.ts is emitted; internal packages are consumed as source.
+    // - resolveJsonModule: add it in the package that imports JSON (for example the i18n resources).
+    // - esModuleInterop and allowSyntheticDefaultImports: always on in TypeScript 6 (setting them to false is an error).
+  }
+}
