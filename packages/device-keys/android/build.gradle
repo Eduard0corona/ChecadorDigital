@@ -1,0 +1,56 @@
+// Gradle module of @jornada/device-keys (BLK-F0-002, SPIKE). Written for the Expo Modules template of SDK 58
+// (expo-modules-core 58.0.30): the `expo-module-gradle-plugin` applies Kotlin, the Android SDK versions of the app
+// (compileSdk and minSdk come from the root project; RN 0.88 uses minSdk 24) and the dependency on expo-modules-core.
+// Configuration files may be commented in Spanish or English (convenciones.md, section 3); this one is in English.
+
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.jornada'
+// Keep in sync with package.json ("version"). Needed even when the module is not published: the Expo plugin refuses
+// to configure a module whose project.version is "unspecified".
+version = '0.0.0'
+
+expoModule {
+  // SUPUESTO: this module is private ("UNLICENSED", not published to npm or Maven) and is built from source by the
+  // app through autolinking, so the Expo "precompiled artifact" machinery (expoPublish, local-maven-repo, a default
+  // POM that points to github.com/expo/expo) does not apply. Same switch as expo-constants uses.
+  canBePublished false
+}
+
+android {
+  namespace "com.jornada.devicekeys"
+  defaultConfig {
+    versionCode 1
+    versionName "0.0.0"
+    testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+  }
+}
+
+dependencies {
+  // Play Integrity API, standard requests (StandardIntegrityManager). Version checked against Google Maven
+  // (https://dl.google.com/android/maven2/com/google/android/play/integrity/maven-metadata.xml: latest and release
+  // 1.6.0, lastUpdated 2025-11-20; the AAR declares minSdkVersion 23, below the 24 of Expo SDK 58) and against
+  // https://developer.android.com/google/play/integrity/setup, which shows 1.6.0.
+  // PREGUNTA ABIERTA: the license of this artifact is "Play Integrity API Terms of Service" (see its POM), which is
+  // not in the permissive list of tools/licenses/policy.json; its transitive dependencies are not permissive either
+  // (play-services-basement and play-services-tasks: "Android Software Development Kit License"; core-common:
+  // "Play Core Software Development Kit Terms of Service"). tools/check_licenses.py only supports nuget and npm, so
+  // the gate does not see Gradle dependencies, but AGENTS.md rule 4 and convenciones.md section 8 ask for permissive
+  // licenses. ADR-005 and SEC-015 require Play Integrity, so there is no permissive alternative: the owner must approve it.
+  implementation 'com.google.android.play:integrity:1.6.0'
+
+  // @RequiresApi on the code that needs API 28 (StrongBox) and API 33 (KeyStoreException). Same version as
+  // expo-modules-core 58.0.30; it is already in every Expo app, this only makes the compile dependency explicit.
+  implementation 'androidx.annotation:annotation:1.9.1'
+
+  // JVM unit tests of the pure Kotlin helpers (Base64Codec, DerEcdsa, EcJwk): ./gradlew testDebugUnitTest.
+  testImplementation 'junit:junit:4.13.2'
+
+  // Optional on-device checks of the Keystore code (see src/androidTest/.../DeviceKeyStoreInstrumentedTest.kt).
+  // The versions are the ones expo-modules-core 58.0.30 itself uses for its androidTest.
+  androidTestImplementation 'androidx.test:runner:1.7.0'
+  androidTestImplementation 'junit:junit:4.13.2'
+}
