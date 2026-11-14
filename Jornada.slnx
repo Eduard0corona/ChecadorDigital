@@ -8,6 +8,7 @@
     <File Path="nuget.config" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Jornada.DeviceKeys.Interop.Tests/Jornada.DeviceKeys.Interop.Tests.csproj" />
     <Project Path="tests/Jornada.Repo.Tests/Jornada.Repo.Tests.csproj" />
   </Folder>
 </Solution>

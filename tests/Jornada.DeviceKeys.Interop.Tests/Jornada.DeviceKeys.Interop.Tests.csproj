@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Interoperabilidad de firmas de dispositivo (BLK-F0-002): verifica en .NET las firmas ECDSA P-256 producidas por
+    @jornada/device-keys (Android Keystore / Secure Enclave) sobre JCS(sobre) y los vectores dorados de
+    tests/vectors/envelope-v1/. La criptografía es la de la BCL: no agrega paquetes (solo xunit.v3 y Shouldly, ya
+    centralizados en Directory.Packages.props).
+  -->
+  <PropertyGroup>
+    <!-- xUnit v3: el proyecto de prueba es un ejecutable que hospeda Microsoft.Testing.Platform. -->
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Jornada.DeviceKeys.Interop.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Shouldly" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
+      Se reutiliza (no se copia) el localizador de la raíz del repositorio de BLK-F0-001: una sola implementación de
+      "sube hasta Jornada.slnx". El archivo declara el namespace Jornada.Repo.Tests; aquí se importa con un using.
+    -->
+    <Compile Include="..\Jornada.Repo.Tests\RepoRoot.cs" Link="Shared\RepoRoot.cs" />
+  </ItemGroup>
+
+</Project>
