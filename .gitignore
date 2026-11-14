@@ -1,9 +1,136 @@
-# Python (herramientas de validación de docs)
-__pycache__/
-*.pyc
+# .gitignore — Checador Digital (codename Jornada). BLK-F0-001.
+# Regla de oro: lo que debe versionarse NO se ignora (pnpm-lock.yaml, packages.lock.json, .env.example, .config/,
+# .npmrc, .github/, tools/, packages/ y apps/). Los secretos se ignoran SIEMPRE; si un patrón estorba, se corrige
+# el patrón en un PR (con revisión del dueño, ver .github/CODEOWNERS), no se fuerza con `git add -f`.
+# Comprobación local:  git check-ignore -v <ruta>      git status --ignored      git ls-files -ci --exclude-standard
 
-# Sistema operativo y editores
+# --- SECRETOS Y CREDENCIALES (invariante 12 de AI-01 §4: los secretos viven solo en Key Vault) -------------------
+# Variables de entorno locales (se versiona solo el ejemplo sin valores reales).
+.env
+.env.*
+*.env
+!.env.example
+!.env.*.example
+# Certificados y llaves privadas. SUPUESTO: si un bloque necesita versionar una llave PÚBLICA de prueba (por ejemplo,
+# vectores de firma de BLK-F0-002), debe usar JWK en JSON (no .pem/.key) y justificarlo en el PR.
+*.pfx
+*.p12
+*.key
+*.pem
+*.p8
+*.ppk
+id_rsa*
+id_ecdsa*
+id_ed25519*
+# Android/iOS: almacenes de llaves, perfiles, credenciales de EAS en local y archivos de servicios de Google.
+*.keystore
+*.jks
+*.mobileprovision
+credentials.json
+google-services*.json
+GoogleService-Info.plist
+# .NET: configuración local con secretos, secretos de usuario y perfiles de publicación de Azure.
+appsettings.*.local.json
+appsettings.local.json
+appsettings.Local.json
+secrets.json
+local.settings.json
+*.publishsettings
+# Claves de cuentas de servicio (p. ej. la de Google Play para `eas submit`), PGP ASCII y estado local de azd.
+google-service-account*.json
+service-account*.json
+*.asc
+.azure/
+# Almacenamiento local de Azurite (en F1 guardará selfies de desarrollo) y bases de datos locales.
+__azurite_*
+__blobstorage__/
+__queuestorage__/
+__tablestorage__/
+*.mdf
+*.ldf
+*.sqlite
+*.sqlite3
+# Binarios de aplicaciones móviles firmados.
+*.ipa
+*.apk
+*.aab
+
+# --- .NET ----------------------------------------------------------------------------------------------------------
+[Bb]in/
+[Oo]bj/
+TestResults/
+*.trx
+*.user
+*.suo
+*.rsuser
+*.userosscache
+*.sln.docstates
+*.DotSettings.user
+*.binlog
+.vs/
+# Paquetes y artefactos de compilación local (no confundir con la carpeta versionada packages/).
+*.nupkg
+*.snupkg
+# Cobertura local.
+coverage*.xml
+*.coverage
+*.coveragexml
+
+# --- Node, pnpm, Vite, Expo y React Native ---------------------------------------------------------------------------
+node_modules/
+.pnpm-store/
+.pnpm-debug.log*
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+dist/
+coverage/
+*.tsbuildinfo
+.eslintcache
+.vite/
+# Expo / Metro
+.expo/
+.expo-shared/
+web-build/
+expo-env.d.ts
+.metro-health-check*
+# Pruebas de extremo a extremo (Playwright)
+playwright-report/
+test-results/
+blob-report/
+# SUPUESTO: no se ignoran ios/ ni android/: packages/device-keys contiene fuentes nativas (Kotlin/Swift) que sí se
+# versionan. BLK-F0-002 decide si el código generado por `expo prebuild` en apps/mobile y apps/kiosk se ignora, y
+# agrega aquí rutas exactas (por ejemplo /apps/mobile/ios/).
+
+# --- Python (herramientas de validación de docs y gates de tools/) ----------------------------------------------------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+.coverage
+htmlcov/
+
+# --- Sistema operativo y editores ------------------------------------------------------------------------------------
 .DS_Store
 Thumbs.db
+Desktop.ini
+$RECYCLE.BIN/
 .vscode/
 .idea/
+*.swp
+*.swo
+*~
+
+# --- Archivos locales de agentes de código ---------------------------------------------------------------------------
+# Preferencias personales; AGENTS.md y CLAUDE.md (compartidos) sí se versionan.
+CLAUDE.local.md
+.claude/settings.local.json
+
+# --- Temporales ------------------------------------------------------------------------------------------------------
+*.log
+*.tmp
+*.bak

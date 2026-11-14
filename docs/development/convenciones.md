@@ -1,0 +1,124 @@
+# Convenciones de trabajo
+
+Cómo se ramifica, se hace commit, se abre un PR y se pasan los *gates* en Checador Digital (BLK-F0-001). Es la guía práctica de lo que dicen `AGENTS.md` (10 §4.1) y `CLAUDE.md`; si difieren, prevalecen esos archivos y, sobre ellos, el paquete normativo (`docs/normative/v0.4/specs/10-plan-de-implementacion.md` §4 y §5).
+
+Los pasos que solo puede hacer el dueño en GitHub (protección de `main`, escaneo de secretos, Dependabot, CodeQL, la etiqueta `{{DOCS_TAG}}`) están en [`ajustes-del-repositorio.md`](ajustes-del-repositorio.md).
+
+## 1. Un bloque, una rama, un PR en Draft
+
+- Se trabaja **un bloque `BLK-*` a la vez** (10 §3), con sus dependencias ya fusionadas.
+- **Rama:** `blk/<fase>-<###>-<slug>`, con la fase en minúsculas, tres dígitos y un `slug` en minúsculas, sin acentos y con guiones. Ejemplos: `blk/f0-001-monorepo-y-ci`, `blk/f1-013-sync-servidor`.
+  - `SUPUESTO:` los PR de documentación sin bloque usan `docs/<slug>` y los de mantenimiento `chore/<slug>`; los de Dependabot, `dependabot/...`. El plan solo fija la rama de bloque.
+- **Flujo *trunk-based*** (10 §1): ramas cortas desde `main` y PR hacia `main`. Nunca se hace push directo a `main`, force-push de ramas compartidas ni auto-merge.
+- **PR siempre en Draft.** El dueño decide cuándo lo marca como listo y lo fusiona (*squash merge*). Los PR los abre la identidad del agente y el dueño los aprueba como `CODEOWNER` (10 §5.1, G4).
+- **Título del PR:** `[BLK-<FASE>-###] <Título>`, por ejemplo `[BLK-F0-001] Monorepo, convenciones para agentes y CI de PR`.
+- **Cuerpo del PR:** la plantilla [`.github/PULL_REQUEST_TEMPLATE.md`](../../.github/PULL_REQUEST_TEMPLATE.md) (resumen, trazabilidad, decisiones y `SUPUESTO:`, `PREGUNTA ABIERTA:`, migraciones, pruebas, checklist de gates, cambios a docs propuestos, autoverificación y rollback). Se llena completa; lo que no aplica dice "No aplica" y por qué.
+- **Etiqueta `ready-for-owner`:** cuando el CI está en verde y la autoverificación del PR está completa (G1), se pide al dueño aplicarla. Es una etiqueta de GitHub que el dueño crea una vez (ver `ajustes-del-repositorio.md`).
+
+## 2. Commits: Conventional Commits con ID de bloque
+
+```text
+tipo(BLK-F#-###): descripción en inglés, en imperativo
+```
+
+| Elemento | Regla |
+|---|---|
+| Tipos | `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`, `ci`, `chore`, `revert` (siempre en minúsculas) |
+| Ámbito | `BLK-F[0-4]-###` obligatorio y en mayúsculas, con tres dígitos |
+| Excepciones | `docs` y `chore` pueden ir sin ámbito cuando el cambio no pertenece a un bloque (`docs: clarify the README`); y los ámbitos `deps` y `deps-dev` de Dependabot (`build(deps): ...`, `build(deps-dev): ...`, `ci(deps): ...`) |
+| Cambio incompatible | `!` antes de los dos puntos: `feat(BLK-F1-006)!: change punch contract` |
+| Fusiones | Los commits de merge se ignoran |
+| Reverts | El asunto que generan `git revert` y el botón de GitHub, `Revert "<asunto válido>"`, es válido si el asunto revertido lo es; lo mismo vale para el título del PR (`Revert "[BLK-F#-###] Título"`) |
+| Idioma | Commits y código en inglés (AGENTS.md regla 2); documentación en español de México |
+
+Correctos: `feat(BLK-F0-001): add root build props` · `fix(BLK-F1-013): reject replayed ClientPunchId` · `docs: clarify the README`.
+Rechazados: `feat: add props` (falta el ámbito) · `Feat(BLK-F0-001): add props` (tipo en mayúscula) · `fix(blk-f0-001): x` (ámbito en minúsculas) · `chore(BLK-F9-001): x` (la fase 9 no existe).
+
+Como el PR se fusiona con *squash*, en `main` queda el título del PR (`[BLK-F0-001] Título`). El *gate* revisa cada commit de la rama y el título; si un commit no cumple, se reescribe en **tu** rama de bloque (rebase interactivo o `git commit --amend`) y se sube con `git push --force-with-lease` solo a esa rama. Nunca a `main` ni a una rama compartida.
+
+## 3. `SUPUESTO:` y `PREGUNTA ABIERTA:`
+
+Ante una ambigüedad no se inventa (AGENTS.md regla 7): se elige **la opción más conservadora** (la que no pierde datos, no expone datos y no relaja seguridad), se marca y se pregunta.
+
+- En el código o la configuración: `// SUPUESTO: <qué se asumió y por qué>` (en el comentario del formato del archivo).
+- **Idioma de los comentarios** (AGENTS.md regla 2): el código fuente (`src/`, `tests/`, `packages/`, `apps/`) y sus comentarios van en inglés. Los archivos de configuración, de compilación y de CI son documentación operativa para el dueño y pueden comentarse en español o en inglés: hoy los de .NET, los workflows, `.gitignore` y `CODEOWNERS` están en español y los del workspace pnpm en inglés (`SUPUESTO:` de BLK-F0-001; unificarlos es un cambio de convención, no de funcionamiento). Los marcadores `SUPUESTO:` y `PREGUNTA ABIERTA:` se escriben siempre literales.
+- En el PR: sección 3 (decisiones y `SUPUESTO:`) y sección 4 (`PREGUNTA ABIERTA:` con la opción que se asumió mientras tanto).
+- Si el hallazgo es una contradicción o un error en `docs/normative/**`, **no se edita** en el PR de código: va en la sección 8 del PR ("Cambios a docs propuestos"). Un cambio normativo es un PR de documentación aparte, regenera `MANIFEST.json` y `CHECKSUMS_SHA256.txt` con `python3 docs/normative/v0.4/tools/validate_contracts.py --update-manifest` y debe terminar en `VALIDATION_OK`.
+
+## 4. Gates de revisión (resumen de 10 §5)
+
+| Gate | Quién | Qué se verifica | Salida |
+|---|---|---|---|
+| **G0 Listo para empezar** | Dueño | Dependencias con merge; IDs resueltos en la versión de docs; preguntas abiertas respondidas o asumidas por escrito | Bloque "en curso" |
+| **G1 PR Draft verde** | Agente + CI | CI completo verde; autoverificación; checklist de 10 §5.2 marcada por el agente | PR Draft con etiqueta `ready-for-owner` |
+| **G2 Revisión del dueño** | Dueño | Lectura del diff con 10 §5.2; casos borde; nombres del glosario; pruebas que de verdad prueban | Comentarios; máximo 2 rondas (a la 3.ª se replantea el bloque) |
+| **G3 Verificación desplegada** | Dueño | Despliegue en `dev` (o `staging` si toca infraestructura, seguridad o integridad); *smoke*; revisión visual en 360 px y 1280 px | Evidencia en el PR |
+| **G4 Merge** | Dueño | Aprobación como `CODEOWNER` y *squash merge* | Bloque cerrado |
+
+Los *gates* por fase (F0 → F1, F1 → piloto, ...) están en 10 §5.3. El de F0 → F1 incluye "CI de PR ≤ 15 min (p50)" y "`docs/` etiquetados con `{{DOCS_TAG}}` y `check_doc_version.py` verde".
+
+## 5. Cómo correr cada *gate* en local
+
+Desde la raíz del repositorio. Requisitos: .NET SDK 10.0.404 o un parche posterior de la banda 10.0.4xx (`global.json`), Node 24 (`.nvmrc`), pnpm 10, Python 3.10 o superior y PyYAML (solo para validar los docs: `python3 -m pip install --require-hashes -r tools/requirements.txt`). Código de salida `0` es éxito; `1`, hallazgos. Las herramientas de `tools/` **fallan cerradas**: si no pueden verificar algo (por ejemplo, falta el `restore`), salen con `1` en lugar de pasar en silencio. Detalle en [`tools/README.md`](../../tools/README.md).
+
+| Qué verifica | Comando | Notas |
+|---|---|---|
+| Restauración | `dotnet restore Jornada.slnx` | Antes de compilar y de revisar licencias de NuGet |
+| Compilación sin advertencias | `dotnet build Jornada.slnx -c Release --no-restore -warnaserror` | `TreatWarningsAsErrors` ya está en `Directory.Build.props` |
+| Pruebas .NET | `dotnet test --solution Jornada.slnx -c Release --no-build` | xUnit v3 sobre Microsoft.Testing.Platform (modo nativo de .NET 10) |
+| Dependencias npm | `pnpm install --frozen-lockfile` | Falla si `pnpm-lock.yaml` no coincide con los `package.json` |
+| Tipos, lint y pruebas | `pnpm -r typecheck` · `pnpm -r lint` · `pnpm -r test` | Un script por paquete del workspace |
+| Formato | `pnpm run format:check` | Para corregir: `pnpm run format` |
+| Paquetes prohibidos (05 §3.4 regla 4) | `python3 tools/check-banned-packages` | MediatR, MassTransit, AutoMapper, FluentAssertions y Polly directo; archivo sin extensión |
+| Licencias (SEC-050) | `python3 tools/check_licenses.py --ecosystem nuget` y `--ecosystem npm` | Después de `dotnet restore` y de `pnpm install`; política en `tools/licenses/policy.json` |
+| Una prueba por CA de RF (TST-090) | `python3 tools/check_rf_tests.py` | Solo los RF del registro `tools/gates/implemented-rf.txt`; con el registro vacío pasa con un aviso |
+| Prueba o evidencia por SEC/PRV (TST-093) | `python3 tools/check_sec_tests.py` | Registro `tools/gates/implemented-sec.txt`; evidencia fechada en `docs/security/evidence/` |
+| Commits y título del PR | `python3 tools/check_conventional_commits.py --base "$(git merge-base origin/main HEAD)" --head HEAD --pr-title "[BLK-F0-001] Título"` | Necesita `origin/main` en tu clon |
+| Autopruebas de las herramientas | `python3 -m unittest discover -s tools/tests -p "test_*.py"` | Sin red; escriben solo en directorios temporales |
+| Paquete normativo | `python3 docs/normative/v0.4/tools/validate_contracts.py` | Debe terminar en `VALIDATION_OK`; incluye referencias, matriz 12, manifiesto y checksums |
+| Versión de la documentación | `python3 docs/normative/v0.4/tools/check_doc_version.py` | Falla si aparece una etiqueta `docs-vX.Y` escrita a mano |
+
+Al terminar un bloque que implementa RF, SEC o PRV, el **mismo PR** agrega los IDs a `tools/gates/implemented-rf.txt` o `implemented-sec.txt` junto con sus pruebas.
+
+`SUPUESTO:` los gates TST-090 y TST-093 operan sobre esos registros declarados a mano, no sobre el estado de los bloques fusionados (TST-090 dice "RF MVP con bloque terminado"; nada une aún el registro con el plan). Es lo más simple que falla cerrado y que no inventa el estado de los bloques; si el dueño prefiere derivar el registro del plan, es un cambio de diseño de `tools/` (véase la `PREGUNTA ABIERTA` correspondiente en el PR de BLK-F0-001). BLK-F0-001 es la excepción a "el mismo PR": sus SEC-037, SEC-050 y SEC-053 dependen de ajustes de GitHub que solo hace el dueño; se registran, con evidencia fechada en `docs/security/evidence/`, cuando el dueño complete [`ajustes-del-repositorio.md`](ajustes-del-repositorio.md) (sección 9).
+
+**Límites conocidos de los gates** (están en `tools/README.md`): la detección de pruebas es textual, de modo que una prueba dentro de `describe.skip(...)` o de un bloque `#if false` cuenta como activa; las referencias `Include="$(Propiedad)"` en referencias de paquetes se reportan como no verificables y se escribe el nombre literal. La garantía fuerte contra un paquete prohibido es el paso posterior al `restore` (lee `obj/project.assets.json`, con los transitivos), no el escaneo estático previo.
+
+**Telemetría en local:** `dotnet test` con xUnit v3 arrastra `Microsoft.Testing.Extensions.Telemetry` y `Microsoft.ApplicationInsights`, que envían telemetría de uso de las herramientas a Microsoft (el CI la desactiva). En tu máquina define `DOTNET_CLI_TELEMETRY_OPTOUT=1` y `TESTINGPLATFORM_TELEMETRY_OPTOUT=1` (AI-01 §4, invariante 10: sin telemetría con datos personales; esta no los lleva, pero conviene apagarla).
+
+## 6. Qué hace cada workflow (`.github/workflows/`)
+
+Ningún workflow filtra por `paths:`: sus jobs son *checks* requeridos de `main` y un workflow omitido nunca reporta su check (el PR quedaría bloqueado). Todos corren con permisos de solo lectura (`CodeQL` agrega `security-events: write` solo en su job) y cancelan la ejecución anterior de un mismo PR.
+
+| Workflow (nombre) | Archivo | Job(s) = check requerido | Qué hace |
+|---|---|---|---|
+| **CI Docs** | `ci-docs.yml` | `docs` | `validate_contracts.py` (0 referencias rotas, matriz 12 al día, manifiesto, checksums y fragmento OpenAPI; debe terminar en `VALIDATION_OK`) y `check_doc_version.py` |
+| **CI Backend** | `ci-backend.yml` | `backend` | restore → licencias NuGet → paquetes prohibidos (ya resueltos) → build `-warnaserror` → pruebas, con caché de NuGet |
+| **CI Frontend** | `ci-frontend.yml` | `frontend` | `pnpm install --frozen-lockfile` → licencias npm → typecheck → lint → pruebas → formato, con caché de pnpm |
+| **CI Guards** | `ci-guards.yml` | `banned-packages`, `rf-sec-gates`, `conventions`, `tools-selftest` | paquetes prohibidos; gates TST-090 y TST-093; commits y título del PR (solo en PR); autopruebas de `tools/` |
+| **CodeQL** | `codeql.yml` | `analyze` (una ejecución por lenguaje: C#, JavaScript/TypeScript y Actions) | análisis estático (SEC-050) en cada PR, en `main` y cada lunes. **Se omite hasta que el dueño cree la variable de repositorio `CODEQL_ENABLED=true`** (en un repositorio privado de cuenta personal GitHub no ofrece Code Scanning; véase `ajustes-del-repositorio.md` §0). No se marca como check requerido antes de eso |
+| **Dependabot** | `dependabot.yml` | — (no es un check) | PR semanales (lunes 06:00, hora de Ciudad de México) para NuGet, npm, pip (PyYAML de `tools/requirements.txt`) y GitHub Actions, con menores y parches agrupados y cuarentena de 3 días |
+
+Reglas que el CI hace cumplir y que conviene conocer antes de abrir el PR:
+
+- **Un PR que agrega `MediatR` (o cualquier paquete prohibido) falla** en `banned-packages` y, si es transitivo, en el paso de paquetes prohibidos resueltos de `backend`.
+- **Licencias:** solo permisivas: MIT, Apache-2.0, BSD-*, ISC y las demás de `tools/licenses/policy.json` (0BSD, BlueOak-1.0.0, BSL-1.0, CC-BY-3.0/4.0, CC0-1.0, MIT-0, Python-2.0, PSF-2.0, Unlicense, Zlib). Una dependencia nueva se declara y se justifica en el PR (sección 3) y su versión va en `Directory.Packages.props` o en el catálogo de `pnpm-workspace.yaml`. Una excepción de licencia la aprueba el dueño y se registra en `policy.json`. `PREGUNTA ABIERTA:` Hangfire 1.8 (LGPL-3.0; ADR-012, BLK-F0-005) y QuestPDF Community (ADR-014) están en el plan pero no son permisivas: cuando lleguen, el gate fallará hasta que el dueño apruebe una excepción por paquete y versión.
+- **Acciones de GitHub fijadas por SHA** de commit (con el número de versión en un comentario); Dependabot actualiza ambos.
+- **Presupuesto de tiempo:** el CI de un PR vacío debe tardar ≤ 8 min (criterio de terminado de BLK-F0-001); el gate de fase F0 → F1 pide ≤ 15 min (p50).
+
+## 7. Secretos y archivos locales
+
+- Los secretos viven **solo en Key Vault** (AI-01 §4, invariante 12; SEC-037). Nada de secretos, cadenas de conexión ni datos personales reales en el repositorio, en logs ni en capturas de pantalla.
+- `.gitignore` ignora `.env*` (salvo `.env.example` y `.env.*.example`), certificados y llaves (`*.pfx`, `*.p12`, `*.key`, `*.pem`, `*.p8`, `*.asc`, `*.keystore`, `*.jks`), `appsettings.*.local.json`, `secrets.json`, `local.settings.json`, los archivos de Firebase y las claves de cuentas de servicio de Google, `.azure/`, el almacenamiento local de Azurite y las bases de datos locales (`*.mdf`, `*.ldf`, `*.sqlite`). Para revisar un archivo concreto: `git check-ignore -v <ruta>`; para ver todo lo ignorado: `git status --ignored`; para detectar archivos versionados que el `.gitignore` ahora ignoraría: `git ls-files -ci --exclude-standard`.
+- No se usa `git add -f` para saltarse el `.gitignore`. Si un patrón estorba a un archivo legítimo (por ejemplo, una llave pública de prueba), se corrige el patrón en el PR y lo revisa el dueño (`CODEOWNERS` cubre `.gitignore`, `.github/`, `tools/` y los archivos de dependencias).
+- Si un secreto llega a subirse, se considera comprometido: se rota de inmediato y se avisa al dueño. Borrar el commit no basta.
+
+## 8. Dependencias y herramientas nuevas
+
+- Prohibidos sin ADR (05 §3.4 regla 4; AI-01 §3): MediatR, MassTransit, AutoMapper, FluentAssertions, Polly como referencia directa, microservicios, Kubernetes y brokers de mensajes. Tampoco se agregan Turborepo, Nx ni herramientas "por si acaso" sin una medición que las justifique (10 §3.1, BLK-F0-001).
+- Toda dependencia nueva: licencia permisiva, versión verificada (no escrita de memoria; por ejemplo con la API de NuGet o `npm view`) y justificación en el PR.
+- El workspace de pnpm aplica cuarentena de 3 días a versiones recién publicadas y no ejecuta *scripts* de instalación de terceros (`pnpm-workspace.yaml`); un paquete que lo necesite se agrega por nombre y se justifica en el PR.
+
+## 9. Notas por bloque
+
+Cada bloque deja su nota en `docs/development/blk-f#-###-<slug>.md` (qué se hizo, comandos, evidencias y desviaciones respecto al prompt, con referencias a IDs normativos). Las decisiones que surjan al construir se proponen como ADR en `docs/adr/`.
