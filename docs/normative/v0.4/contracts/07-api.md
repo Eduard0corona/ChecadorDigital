@@ -1,0 +1,1891 @@
+# 07 — API REST `API`
+
+> **Dueño de los IDs** `API-<recurso>`.
+> **Estado editorial:** v0.4 — sigue la versión del README (historial de cambios en README §5) · **Fecha:** 13-nov-2026.
+> **Vinculante:** README D1–D51 (en especial D14, D15, D18, D21, D22, D25–D31 y D33–D41), 05 §6 (offline), §7 (verificación), §8 (identidad), §12 (tiempo) y **§14 (principios de API)**, ADR-005/006/008/015/017.
+> **Relación:** `06` (modelo de datos; los recursos exponen sus entidades `ENT-*`), `04` (códigos `REP-###`/`MET-###` de API-Reports y API-Metrics), `03` (estados y transiciones que la API permite), `02` (RF), `08` (PRV/SEC), `09` (pantallas `UX-*` que consumen la API).
+> **Convenciones:** `SUPUESTO:` y `PREGUNTA ABIERTA:` como en el README. Rutas, propiedades JSON y códigos de error en inglés; mensajes para mostrar en es-MX.
+
+---
+
+## 0. Resumen
+
+- **REST + JSON** bajo `https://app.jornada.mx/api/v1` (05 A-01), Minimal APIs agrupadas por módulo; contrato **OpenAPI 3.1** generado en build (`openapi/v1.json`) y cliente TypeScript generado con Orval (`packages/api-client`).
+- **Tres clientes con flujos distintos:** web por **BFF con cookie** (`__Host-jornada` + `X-CSRF: 1`), móvil con **Bearer** (Code + PKCE, refresh ligado al dispositivo) y kiosco con **`client_credentials` + `private_key_jwt`**. API pública en Fase 2.
+- **Marcaje nunca se pierde** (P-A1): `POST /punches` (en línea) y `POST /sync/punches` (lotes offline firmados) son idempotentes por `clientPunchId`, siempre aceptan versiones viejas de la app y solo rechazan por fallas criptográficas o de identidad (D18).
+- **Errores RFC 9457** con `code` estable de un catálogo de dominio; **idempotencia** con `Idempotency-Key`; **paginación por cursor**; **concurrencia** con `ETag`/`If-Match`; **rate limiting** por tenant con prioridad al marcaje.
+- **Sin datos personales fuera de la sesión**: notificaciones genéricas (D26); los detalles se leen aquí con autenticación.
+
+---
+
+## 1. Principios
+
+### 1.1 Estilo y rutas
+
+| Regla | Detalle |
+|---|---|
+| Base | `/api/v1/…` en `Jornada.Api`; el host de identidad (`id.jornada.mx`) expone OIDC y activación; verificación pública en `verify.jornada.mx` (`/verify/*`, `/.well-known/jwks.json`) |
+| Recursos | Sustantivos en plural, *kebab-case*: `/punches`, `/late-arrival-notices`, `/pay-periods` |
+| Alcance propio | `/me/…` = el trabajador o usuario autenticado (sin `employeeId` en la ruta) |
+| Acciones de dominio | `POST /<recurso>/{id}/<verbo>` cuando la operación es una transición de estado de 03 §10 (`/corrections/{id}/accept`); **nunca** `PUT`/`PATCH` sobre estados |
+| Edición de configuración | `PUT` (reemplazo completo del DTO de edición) con `If-Match`; `POST` para crear; sin `DELETE` sobre entidades con historial: `POST …/deactivate` |
+| Registro probatorio | **No existen** `PUT`/`PATCH`/`DELETE` sobre `/punches/{id}`: responden **405** `PunchEditNotAllowed` y el intento va a bitácora (RF-MAR-017 CA1) |
+| JSON | Propiedades *camelCase*; enumeraciones como string en inglés (los mismos valores que 06); `null` explícito para ausencias; IDs UUID en minúsculas; duraciones en **minutos enteros** (sufijo `Minutes`) |
+| DTOs | Explícitos por operación (sin *mass assignment*, SEC-043); validación de forma con anotaciones (validación integrada de Minimal APIs .NET 10), reglas de negocio en handlers → Problem Details |
+| Tamaños | Cuerpo JSON ≤ 256 KB (lote de sincronización ≤ 512 KB); selfie ≤ 2 MB; adjuntos ≤ 10 MB por SAS; CSV ≤ 20,000 filas / 20 MB por SAS |
+
+### 1.2 Contrato OpenAPI 3.1
+
+- Generado por `Microsoft.AspNetCore.OpenApi` en build a `openapi/v1.json` (versionado en el repo, 05 §14.1). Cada endpoint declara `operationId` estable (`Punches_Create`, `Sync_SubmitPunches`), `tags` = grupo `API-*`, respuestas con `TypedResults` y extensión `x-permission` (permiso de `PermissionMatrix`) y `x-rate-limit-policy`.
+- `oasdiff breaking` contra `main` bloquea cambios incompatibles en `v1` (RNF-029). El fragmento normativo de marcaje y sincronización está en §7.
+
+### 1.3 Errores: Problem Details (RFC 9457)
+
+Todas las respuestas 4xx/5xx usan `application/problem+json`:
+
+```json
+{
+  "type": "https://errors.jornada.mx/CorrectionInvalidSequence",
+  "title": "La corrección deja la jornada en un orden inválido",
+  "status": 422,
+  "detail": "Una salida a las 08:30 sería anterior a la entrada de las 09:00.",
+  "instance": "/api/v1/corrections",
+  "code": "CorrectionInvalidSequence",
+  "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+  "errors": { "proposed.occurredAt": ["Debe ser posterior a la entrada vigente."] }
+}
+```
+
+`title`/`detail` en es-MX (§1.9); `code` es el contrato (los clientes deciden por `code`, nunca por texto); `errors` solo en validación. Nunca se revela la existencia de recursos de otro tenant ni fuera del alcance: **404** (05 §4.5); 403 solo cuando el recurso es visible pero la acción no está permitida.
+
+**Catálogo de códigos** (`Jornada.SharedKernel.Errors`; una prueba verifica que todo `code` emitido esté aquí):
+
+| `code` | HTTP | Cuándo |
+|---|---|---|
+| `ValidationFailed` | 400 | Forma inválida (incluye `errors`) |
+| `Unauthenticated` | 401 | Sin sesión o token inválido |
+| `ReauthenticationRequired` | 401 | Acción sensible sin `auth_time` ≤ 10 min; cabecera `WWW-Authenticate: Bearer error="insufficient_user_authentication", max_age=600` (05 §8.3) |
+| `MfaRequired` | 401 | Rol con MFA obligatoria sin `amr` de segundo factor |
+| `Forbidden` | 403 | Permiso o alcance insuficiente sobre recurso visible |
+| `ConflictOfInterest` | 403 | Aprobar, validar o resolver algo propio (RN-201, RN-170) |
+| `NotFound` | 404 | No existe o no es visible (incluye otro tenant) |
+| `PunchEditNotAllowed` | 405 | Intento de editar o borrar un marcaje |
+| `RequestAlreadyResolved` | 409 | Transición sobre solicitud o paso ya resuelto (primera resolución gana, RN-203) |
+| `InvalidStateTransition` | 409 | Transición no permitida por la máquina de estados de 03 §10 |
+| `CorrectionAlreadyOpen` | 409 | Ya hay una corrección abierta para el marcaje (RN-160) |
+| `PeriodClosed` | 409 | Acción que exige periodo abierto (p. ej. aprobación directa por jefe sobre periodo cerrado, RN-166) |
+| `PeriodHasBlockingPending` | 409 | Cierre con pendientes y política `block` (RN-225) |
+| `OverlappingAbsence` | 409 | Ausencia de día completo traslapada (RN-131) |
+| `DuplicateEmployeeNumber` | 409 | Número de empleado repetido en la razón social (RF-ADM-006 CA2) |
+| `CustodyTargetNotAllowed` | 422 | Destino de custodia no permitido: esquema distinto de HTTPS, redirección, host que resuelve a IP privada, *loopback*, *link-local* o de metadatos, o credencial con permisos de lectura (SEC-060) |
+| `ClientPunchIdConflict` | 409 | `clientPunchId` ya usado con otro trabajador, dispositivo o contenido; no se devuelve nada del original (RN-023) |
+| `ManagerCycleDetected` | 422 | Asignación de jefe que crea ciclo (RF-ADM-009 CA1) |
+| `DpaNotAccepted` | 409 | Invitar o dar de alta sin DPA aceptado (PRV-001) |
+| `PlanLimitReached` | 409 | Límite duro del plan en altas (nunca en marcajes, RF-PLT-003) |
+| `PunchNotRecorded` | 409 | Marcaje en línea registrado como `PunchAttempt` (empleo no vigente, QR con firma falsa, dispositivo revocado antes de la captura); incluye `attemptId` y `reason` |
+| `PunchRejected` | 422 | Falla criptográfica o de identidad no atribuible (firma inválida, dispositivo desconocido); no se registra marcaje (D18) |
+| `DeviceNotBound` | 403 | Token móvil sin dispositivo vinculado activo |
+| `DeviceLimitReached` | 409 | Vincular más dispositivos de los permitidos sin reemplazo confirmado |
+| `KioskRevoked` | 403 | Kiosco revocado (llamadas nuevas) |
+| `PairingCodeInvalid` | 422 | Código de emparejamiento inválido, vencido o usado (mensaje genérico) |
+| `ActivationCodeInvalid` | 422 | Código de activación inválido o vencido (host de identidad) |
+| `SelfieHashMismatch` | 422 | El SHA-256 de la imagen no coincide con `selfieSha256` firmado |
+| `SelfieAlreadyStored` | 409 | La evidencia ya fue recibida |
+| `CorrectionInvalidSequence` | 422 | La simulación de RN-022 con el valor propuesto queda inválida (RN-160) |
+| `CorrectionWindowExpired` | 422 | Fuera de `employee_request_window_days` (RN-166) |
+| `CorrectionContentMismatch` | 409 | El `contentSha256` enviado no coincide con la versión vigente (lo que vio el trabajador cambió) |
+| `EmployerResolutionRequiresEvidence` | 422 | `EmployerResolved` sin justificación o evidencia (RN-164) |
+| `TimesheetContentMismatch` | 409 | Respuesta a una versión de resumen ya reemplazada (`Superseded`) |
+| `InsufficientVacationBalance` | 422 | Saldo insuficiente sin adelanto permitido (RN-105) |
+| `ContinuousBlockRequired` | 422 | Bloque continuo con política `block` (RN-106) |
+| `OvertimeLimitExceeded` | 422 | Autorización que excede límites con política `block` (RN-086) |
+| `MinorOvertimeForbidden` | 422 | Extra, domingo o festivo para menor de 18 o persona con restricción (RN-051, RN-086) |
+| `LegalMinimumViolation` | 422 | Valor de política peor que el mínimo legal (RN-221) |
+| `RegulatoryParameterLocked` | 403 | Intento del tenant de modificar un parámetro nivel F o S |
+| `ScheduleViolatesLaw` | 422 | Horario que viola regla `block` de RN-047 (menores) |
+| `ExportReasonRequired` | 422 | Exportación para la autoridad sin motivo o referencia (RF-AUT-005) |
+| `SensitiveExportJustificationRequired` | 422 | Incluir coordenadas o selfies sin justificación (RF-AUT-002 CA2) |
+| `ReportTooLarge` | 422 | Consulta en pantalla > 10,000 filas: usar exportación (RNF-011) |
+| `LegalHoldActive` | 409 | Operación de supresión o purga bloqueada por legal hold (D28) |
+| `ExportFileExpired` | 409 | Pedir enlace de un archivo de exportación ya vencido (7 días): hay que generar la exportación otra vez |
+| `DownloadLinkExpired` | 410 | Token de descarga vencido (≤ 24 h, D39): pedir uno nuevo con `/download-links` |
+| `IdempotencyKeyReused` | 422 | Misma `Idempotency-Key` con cuerpo distinto |
+| `IdempotencyKeyRequired` | 428 | POST de creación sin `Idempotency-Key` |
+| `PreconditionRequired` | 428 | `PUT` sin `If-Match` |
+| `ConcurrencyConflict` | 412 | `If-Match` no coincide con la versión actual |
+| `PayloadTooLarge` | 413 | Excede límites de §1.1 (lote > 50 elementos: `SyncBatchTooLarge`) |
+| `UnsupportedMediaType` | 415 | Tipo de contenido no permitido (selfie distinta de `image/jpeg`) |
+| `UnsupportedAppVersion` | 426 | Versión de app no soportada (**nunca** en `/sync/*` ni `/time`, RNF-028) |
+| `RateLimited` | 429 | Cuota agotada; `Retry-After` |
+| `TenantSuspended` | 403 | Tenant suspendido: solo lectura y exportaciones (RF-PLT-005; marcaje según PA-12) |
+| `ServiceUnavailable` | 503 | Dependencia caída; `Retry-After` |
+
+### 1.4 Idempotencia
+
+- **Marcajes y lotes:** clave natural `clientPunchId` (UUIDv7 del cliente), única por tenant (06 `UQ_Punch_TenantId_ClientPunchId`). Un reenvío devuelve el original con el mismo folio **solo si coinciden trabajador, dispositivo/kiosco y hash del sobre canónico**; si alguno difiere → `409 ClientPunchIdConflict` (en lote: `Rejected` con `reason: ClientPunchIdConflict`), **sin datos del marcaje original** (RN-023, RF-MAR-005). No usan `Idempotency-Key`.
+- **Avisos encolados offline:** `clientNoticeId` en el cuerpo, misma semántica.
+- **Resto de `POST` que crean recursos (201/202):** cabecera **`Idempotency-Key`** (UUID) **obligatoria**; se guarda 24 h en `api.IdempotencyRecord` con el hash canónico del cuerpo y la respuesta. Misma clave y mismo cuerpo → se repite la respuesta original (con `Idempotent-Replayed: true`); misma clave y cuerpo distinto → **422** `IdempotencyKeyReused`.
+- **Acciones de transición** (`/approve`, `/accept`…): `Idempotency-Key` **recomendada** (obligatoria para la app móvil, que reintenta); sin ella, la máquina de estados protege (segunda llamada → 409 `RequestAlreadyResolved`).
+
+### 1.5 Paginación, filtrado y orden
+
+- **Cursor opaco:** `?limit=50&cursor=…` (máx. `limit` 200) → `{"items":[…],"nextCursor":"…"|null}`. El cursor codifica (base64url, firmado con HMAC del servidor) la clave de orden y los filtros; cambiar filtros con un cursor viejo → 400.
+- **Conteos** solo bajo demanda: `?includeTotal=true` en listas acotadas (≤ 10,000), devuelve `"total"`.
+- **Filtros** por nombre de propiedad: `?employeeId=…&status=Pending&status=Approved&from=2027-01-01&to=2027-01-31` (rangos de fecha de negocio `from` incluyente, `to` incluyente; rangos de instante `fromInstant`/`toInstant` semiabiertos).
+- **Alcance organizacional** como filtros estándar en listas y reportes: `employerId`, `workSiteId`, `departmentId`, `teamId`, `scope=direct|chain` (jefes). El servidor siempre intersecta con el alcance del usuario (RF-REP-011).
+- **Orden:** `?sort=-occurredAt,employeeName`; cada lista documenta los campos ordenables y su orden por defecto estable (desempate por `id`).
+
+### 1.6 Concurrencia
+
+- Toda entidad mutable devuelve `ETag: "<RowVersion en base64url>"` (06 §1.4). `PUT` y transiciones de recursos de configuración exigen `If-Match` → 412 `ConcurrencyConflict` si cambió; 428 si falta.
+- Lecturas de sondeo (tablero, "mi equipo hoy", bandeja) aceptan `If-None-Match` → **304** sin cuerpo.
+
+### 1.7 Rate limiting por tenant
+
+`Microsoft.AspNetCore.RateLimiting`, *token bucket* particionado; contadores en memoria por instancia en el MVP (05 §14.7). Respuesta `429` con `Retry-After` y cabeceras `RateLimit-Policy`/`RateLimit` (borrador IETF).
+
+| Política (`x-rate-limit-policy`) | Partición | Límite por defecto | Prioridad |
+|---|---|---|---|
+| `punch-online` | dispositivo / usuario / kiosco | 12 por minuto (ráfaga 6) | 1 (más alta; nunca se degrada por otras colas) |
+| `punch-sync` | dispositivo / kiosco | 30 lotes por minuto | 2 (primera en recibir `429` en tormentas, 05 §20) |
+| `tenant-write` | tenant | 1,200 por minuto | 3 |
+| `read` | usuario | 600 por minuto | 3 |
+| `reports` | tenant | 120 por minuto | 4 |
+| `exports` | tenant | 20 solicitudes por hora; ≤ 3 en curso | 5 |
+| `auth-sensitive` | IP + cuenta | 10 por 15 min (OTP, activación, emparejamiento, `/verify`) | — |
+
+El WAF limita por IP antes (SEC-055). Planes Empresarial pueden ampliar `tenant-write`, `reports` y `exports` (`plat.Plan.LimitsJson`).
+
+### 1.8 Tiempo y zonas horarias (05 §12, RN-001)
+
+- **Instantes** en ISO 8601 / RFC 3339 con milisegundos y `Z` (`"occurredAt": "2027-01-15T15:02:11.482Z"`); el cliente solo los muestra.
+- **Fechas de negocio** `YYYY-MM-DD` (`workdayDate`, `from`, `to`) interpretadas en la **zona de referencia del trabajador** (Z3); **horas locales** `HH:mm` (`requestedArrival`) siempre junto a la fecha y la zona del contexto.
+- Cada recurso con horas devuelve el bloque `local` calculado por el servidor:
+  ```json
+  "local": { "referenceTime": "2027-01-15T09:02:11.482-06:00", "referenceTimeZone": "America/Mexico_City",
+             "captureTime": "2027-01-15T09:02:11.482-06:00", "captureTimeZone": "America/Mexico_City" }
+  ```
+- Reportes y vistas de RH aceptan `?timeDisplay=reference|viewer` (Z7; por defecto `reference`) y la zona del visor en `X-Time-Zone` (IANA).
+- `GET /time` entrega la hora del servidor para la hora confiable del dispositivo (§4.6).
+
+### 1.9 Localización
+
+`Accept-Language: es-MX` (único idioma del MVP, S-16); `title`, `detail` y textos de catálogos (`displayName` de motivos y tipos) se devuelven en ese idioma; las claves (`code`, enumeraciones) nunca se traducen. Fechas y números los formatea el cliente con `Intl` (RNF-015).
+
+### 1.10 Cabeceras transversales
+
+| Cabecera | Dirección | Uso |
+|---|---|---|
+| `Authorization: Bearer …` | → | Móvil, kiosco, API pública |
+| Cookie `__Host-jornada` + `X-CSRF: 1` | → | Web (BFF); sin `X-CSRF` → 400 en métodos no seguros |
+| `X-App-Version` | → | Móvil y kiosco (`1.6.0+mobile`); versión no soportada → 426 salvo `/sync/*` y `/time` |
+| `X-Device-Id` | → | Móvil (dispositivo vinculado) |
+| `X-Play-Integrity` / `X-App-Attest-Assertion` | → | Opcional en `POST /punches` y `POST /devices`; `requestHash` = SHA-256 del JCS del sobre (SEC-015; veredicto como señal, sin caché) |
+| `Idempotency-Key`, `If-Match`, `If-None-Match` | → | §1.4, §1.6 |
+| `traceparent` | ↔ | Correlación W3C |
+| `X-Request-Id` | ← | Se muestra en errores para soporte |
+| `ETag`, `Location`, `Retry-After`, `Deprecation`, `Sunset` | ← | §1.6, §6.2 |
+| `Cache-Control: no-store` | ← | En toda respuesta con datos personales y en descargas sensibles |
+
+### 1.11 Archivos
+
+- **Selfie-evidencia:** `PUT /punches/{clientPunchId}/selfie` directo a la API (05 §6.4, §7.5): la API verifica tipo real, EXIF y hash, cifra con CEK por objeto y escribe en Blob. **No** se emiten URL SAS para selfies (el contenido se cifra en la aplicación; cumple la intención de SEC-035).
+- **Adjuntos e importaciones:** flujo de 3 pasos con **SAS de delegación de usuario** (Entra; las cuentas no tienen claves compartidas): `POST /attachments` o `POST /imports` → `{uploadUrl, expiresAt}` (≤ 5 min, solo `create`/`write`, contenedor `staging`, un blob) → el cliente sube → `POST …/{id}/complete` (la API valida tipo, tamaño, hash, cifra y mueve). Lo que no se completa en 15 min lo borra una regla de ciclo de vida.
+- **Descargas** (exportaciones, constancias, adjuntos, selfies): siempre *stream* por la API autenticada, con bitácora (`SensitiveDataAccessed` o `ExportDownloaded`) y `Cache-Control: no-store`. Los **enlaces de descarga** de exportaciones (`downloadUrl`) llevan un token firmado ligado a usuario, tenant y archivo que **caduca en ≤ 24 h** y se regenera bajo demanda mientras el archivo exista (7 días) (D39, SEC-054); el token se suma a la sesión, no la reemplaza.
+
+---
+
+## 2. Autenticación y autorización
+
+### 2.1 Clientes y flujos (05 §8.2, ADR-008)
+
+| Cliente | Flujo | Credencial ante la API | Particularidades |
+|---|---|---|---|
+| **Web** (SPA React, mismo origen) | BFF: `Jornada.Api` es cliente confidencial OIDC (Code + PKCE) de `Jornada.Identity` | Cookie `__Host-jornada` (`HttpOnly`, `Secure`, `SameSite=Strict`; inactividad 30 min, absoluta 12 h) + `X-CSRF: 1` | La SPA nunca ve tokens. Endpoints `/bff/login`, `/bff/logout`, `/bff/session`, `/bff/switch-tenant` |
+| **Móvil** (Expo) | Code + PKCE en navegador del sistema; *redirect* por App Link/Universal Link | `Authorization: Bearer` (JWT 15 min) + `X-Device-Id` | `refresh_token` exige `device_assertion` (JWT firmado con la llave del dispositivo); reutilización revoca la familia |
+| **Kiosco** (Expo) | `client_credentials` + `private_key_jwt` (RFC 7523), cliente `kiosk:{kioskId}` | Bearer 10 min, alcance `kiosk:punch kiosk:qr` limitado a su centro; tras una revocación que no sea por compromiso, solo `kiosk:drain` durante 7 días (§4.6) | El kiosco **no** lee historiales; estado verificado en cada marcaje (caché 30 s) |
+| **API pública** (Fase 2, RF-INT-004) | `client_credentials` por tenant (`api:{tenantId}:{name}`) | Bearer con alcances `read:employees`, `read:workdays`, `read:punches`, `read:requests`, `write:employees` | Mismas rutas `/api/v1`; solo endpoints marcados `x-public-api: true` |
+| **Plataforma** | Realm de plataforma en `Jornada.Identity` (MFA + elevación JIT) | Cookie BFF de consola | `/api/v1/platform/*`; sin acceso a datos de trabajadores salvo `SupportAccessGrant` (claim `support_grant_id`) |
+
+Un token lleva **un solo** `tenant_id` (05 §8.1); `TenantResolutionMiddleware` lo toma solo del token o de la cookie (nunca de cabeceras, ruta o cuerpo).
+
+### 2.2 Roles, permisos y alcance
+
+- **Roles base** de 02 §5.2 → permisos finos de `PermissionMatrix` (05 §8.5), cargados por request desde `org.RoleAssignment` (`HybridCache` 60 s). `Manager` se deriva de `org.ManagerClosure` (directo o cadena completa según política) y `Delegate` de `req.ApprovalDelegation` vigente.
+- **Alcance** por permiso (05 §4.6): `Self`, `Team` (jefe/delegado), `Org` (RH, Nómina, Auditor y DeviceAdmin según `ScopeType`/`ScopeId` de su asignación: tenant, razón social, centro, departamento), `Tenant` (TenantAdmin). Toda consulta aplica `.WhereInScope(scope)`; acceso a un recurso fuera del alcance → 404.
+- **MFA obligatoria** para `Manager`, `HrGeneralist`, `TenantAdmin`, `Payroll`, `Auditor`, `DeviceAdmin`, `ExecutiveViewer` y plataforma (SEC-024).
+- **`ExecutiveViewer`** (D40): solo agregados de `API-Reports`/`API-Metrics` con supresión de celdas `< P.Reports.min_cell_size` personas (5; 10 en salud, licencias y suspensiones) y supresión complementaria (04 §8.3); ninguna respuesta incluye listas de personas ni `employeeId` (prueba generada, §2.4).
+- **Jefe directo** (D38): `Manager` sale del `ManagerAssignment` vigente (uno a la vez); los equipos (`/teams/{id}/members`, membresía múltiple) solo dan alcance `Team` de consulta para quien tenga un `RoleAssignment` con `ScopeType = Team`.
+- **Reautenticación ≤ 10 min** (`ReauthenticationRequired`) para: exportaciones, descargas de exportaciones, ver selfie o coordenadas o adjuntos de salud, cambiar geocercas, rangos IP, reglas de verificación, roles, retención y legal hold, resolver correcciones (`EmployerResolved`), reemplazar dispositivo y, si `Correction.reauth_on_accept`, aceptar correcciones.
+- **Datos sensibles** (selfie, coordenadas, documentos de salud): además del rol, `org.SensitiveDataGrant` vigente; cada acceso escribe `SensitiveDataAccessed` (PRV-032). Por D31, esas vistas existen **solo en web** (`x-clients: [web]`): desde el móvil devuelven 403.
+
+### 2.3 Matriz grupo de endpoints × rol
+
+`S` = propio · `T` = equipo (jefe o delegado) · `O` = alcance organizacional asignado · `A` = todo el tenant · `R` = solo lectura · `G` = solo agregados con mínimo de celda (D40) · `—` = sin acceso. EMP Trabajador · MGR Jefe/Delegado · HR RH · ADM TenantAdmin · PAY Nómina · AUD Auditor · DEV DeviceAdmin · EXE `ExecutiveViewer` · KSK Kiosco · PLA PlatformAdmin · SUP Soporte (con acceso asistido vigente). Las filas usan los grupos `API-*` de §3; el texto entre paréntesis indica el subconjunto de rutas.
+
+| Grupo | EMP | MGR | HR | ADM | PAY | AUD | DEV | EXE | KSK | PLA | SUP |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| API-System, API-Session | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | `time` | ✓ | ✓ |
+| API-Me (perfil, contexto, historial propio) | S | S | S | S | S | S | S | S | — | — | — |
+| API-Punches (registrar) | S | S | S | S | S | — | — | — | ✓ (su centro) | — | — |
+| API-Punches (consultar de otros) | — | T R | O R | A R | O R | O R | — | — | — | — | R |
+| API-Punches (evidencia: selfie y coordenadas, solo web) | S (sus coordenadas en historial, PRV-017) | — | O + grant | A + grant | — | O R + grant | — | — | — | — | — |
+| API-Sync | S | S | S | S | S | — | — | — | ✓ | — | — |
+| API-Devices | S | S | S | S | S | — | — | — | — | — | — |
+| API-PunchReviews | — | T | O | A | — | O R | — | — | — | — | R |
+| API-Corrections | S (aceptar, rechazar, solicitar) | T (proponer si política) | O (proponer, resolver) | A | O R | O R | — | — | — | — | R |
+| API-Timesheets | S | T R | O | A | O R | O R | — | — | — | — | R |
+| API-Notices (retardo, salida, inasistencia) | S | T (enterado, clasificar) | O | A | O R | O R | — | — | — | — | R |
+| API-Requests, API-Vacations, API-Overtime | S | T | O | A | O R | O R | — | — | — | — | R |
+| API-Approvals (bandeja, decisiones y delegaciones) | — | T | O (reasignar) | A | — | — | — | — | — | — | — |
+| API-Team (mi equipo hoy) | — | T | O | A | — | — | — | — | — | — | R |
+| API-Admin-Organization (razones sociales, centros, estructura, equipos, trabajadores, importación, invitaciones) | — | — | O | A | — | O R | — | — | — | — | R |
+| API-Kiosks (administración de kioscos y credenciales) | — | — | O R (credenciales: O) | A | — | — | O | — | — | — | R |
+| API-Geofences (geocercas y simulación; reautenticación) | — | — | O | A | — | O R (historial) | O R | — | — | — | R |
+| API-Admin-Policies (políticas, reglas, rutas, horarios, festivos, modalidades, tipos de ausencia) | — | — | O | A | — | O R | — | — | — | — | R |
+| API-Admin-Policies (roles y permisos de datos sensibles) | — | — | — | A | — | — | — | — | — | — | — |
+| API-Admin-Policies (convenio y aviso, administración) · API-Agreement, API-Privacy (trabajador) | S (aceptar) | S | O R | A | — | O R | — | — | — | — | R |
+| API-Admin-Policies (retención) · API-Privacy-Admin (legal hold) | — | — | O R | A | — | O R | — | — | — | — | — |
+| API-Admin-Policies (bitácora `/audit-entries`) | — | — | O R | A R | — | O R | O R (dispositivos) | — | — | — | — |
+| API-Privacy-Admin (ARCO) | S (crear y consultar propias) | — | O | A | — | O R | — | — | — | — | — |
+| API-PayPeriods | — | — | O | A | O | O R | — | — | — | — | R |
+| API-Reports, API-Metrics | S (propios) | T | O | A | O | O | — | G | — | — | R |
+| API-Exports (autoridad) | S (constancia propia) | — | O | A | — | O (si se otorga) | — | — | — | — | — |
+| API-Exports (nómina) | — | — | O | A | O | — | — | — | — | — | — |
+| API-Integrity | — | — | O R | A R | — | O R | — | — | — | — | R |
+| API-Notifications | S | S | S | S | S | S | S | S | — | — | — |
+| API-SupportAccess (tenant aprueba) | — | — | — | A | — | — | — | — | — | — | solicita |
+| API-Platform | — | — | — | — | — | — | — | — | — | ✓ | R |
+| API-PublicVerify (sin sesión) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+
+La matriz fina (permiso por endpoint) vive en `PermissionMatrix` y se publica en el OpenAPI (`x-permission`).
+
+### 2.4 Pruebas generadas
+
+- **Permisos:** `PermissionMatrix` × endpoints del OpenAPI → cada combinación rol × endpoint devuelve lo esperado; un endpoint sin entrada en la matriz rompe el pipeline (SEC-029).
+- **Aislamiento:** para cada endpoint con IDs en ruta o cuerpo, token del tenant A con IDs de B → 404 (SEC-003).
+- **Clientes:** endpoints `x-clients: [web]` llamados con Bearer móvil → 403.
+- **Agregación mínima (D40):** para cada endpoint accesible por `ExecutiveViewer`, la respuesta con datos sintéticos no contiene `employeeId` ni nombres, y toda celda con menos de `P.Reports.min_cell_size` personas aparece suprimida.
+
+---
+
+## 3. Catálogo de endpoints
+
+Rutas relativas a `/api/v1` salvo indicación. Columna **Idem.**: `K` = `Idempotency-Key` obligatoria · `N` = clave natural (`clientPunchId`/`clientNoticeId`) · `E` = `If-Match` · `—` = no aplica. Roles con las abreviaturas de §2.3; el alcance se aplica siempre. Las respuestas de lista usan la envoltura de §1.5.
+
+### API-System — tiempo, salud, versión
+
+| Método | Ruta | Propósito | Roles | Idem. | Traza |
+|---|---|---|---|---|---|
+| GET | `/time` | Instante del servidor con ms para la hora confiable (no responde 426) | Cualquiera autenticado; kiosco | — | RN-007, 05 §6.5 |
+| GET | `/app-versions/{platform}` | Versión mínima, recomendada y bandera *kill switch* | Anónimo | — | RNF-028, 05 §15.3 |
+| GET | `/health/live`, `/health/ready` (fuera de `/api/v1`) | Salud para App Service y sintéticos; sin datos | Anónimo (solo red interna para `ready`) | — | 05 §16 |
+
+`GET /time` → `200 {"serverInstant":"2027-01-15T13:00:04.210Z","maxClockSkewSeconds":300,"offlineMaxWindowHours":72,"timeToken":"q0Zr…"}`; `Cache-Control: no-store`. `timeToken` = `base64url(HMAC-SHA256(K_time, deviceId ‖ serverInstant))` con una llave de plataforma en Key Vault (`time-token-v{n}`, rotación con traslape): autentica que ese instante lo emitió el servidor para ese dispositivo (§4.7).
+
+### API-Session — sesión, tenant y activación
+
+| Método | Ruta | Propósito | Roles | Idem. | Traza |
+|---|---|---|---|---|---|
+| GET | `/bff/login?returnUrl=` | Inicia OIDC (BFF) | Anónimo | — | 05 §8.2 |
+| POST | `/bff/logout` | Cierra sesión y revoca refresh | Web | — | SEC-026 |
+| GET | `/bff/session` | Usuario, tenant, roles, permisos efectivos, `reauthValidUntil` | Web | — | 05 §8.5 |
+| POST | `/bff/switch-tenant` | Cambia de tenant (nuevo login con `tenant_hint`) | Web | — | 05 §8.1 |
+| GET | `/me/session` | Igual que `/bff/session` para Bearer | Móvil | — | — |
+| GET | `/me/tenants` | Tenants a los que pertenece el usuario | Web, móvil | — | 05 §8.1 |
+| POST | `https://id.jornada.mx/api/activation/start` | Valida código de activación (impreso, QR, correo o SMS) y envía OTP si hay teléfono | Anónimo (`auth-sensitive`) | — | RF-ADM-008, 05 §8.4 |
+| POST | `https://id.jornada.mx/api/activation/verify-otp` | Verifica OTP (5 min, ≤ 5 intentos) y continúa el login OIDC con `login_hint=activation:{id}` | Anónimo | — | SEC-027 |
+
+Endpoints OIDC estándar del host de identidad (`/connect/authorize`, `/connect/token`, `/connect/revoke`, `/connect/logout`, `/.well-known/openid-configuration`) no se repiten aquí.
+
+### API-Me — trabajador
+
+| Método | Ruta | Propósito | Roles | Idem. | Traza |
+|---|---|---|---|---|---|
+| GET | `/me` | Perfil del trabajador: centro, razón social, modalidad, horario del día, estado del convenio | EMP | — | UX-041 |
+| GET | `/me/punch-context` | Todo lo que la app necesita para marcar offline: regla de verificación efectiva por tipo, canales permitidos, geocercas vigentes (GeoJSON + versión), horario de hoy y mañana, ventana offline, umbral de reloj, siguiente acción esperada | EMP | — | RF-VER-010, RN-141, 05 §6.3 |
+| GET | `/me/workdays?from=&to=` | Jornadas calculadas (día) con tramos, pausas, totales, incidencias y banderas | EMP | — | RF-MAR-013, RN-031 |
+| GET | `/me/workdays/{workdayDate}` | Detalle del día con marcajes (valor original y vigente), correcciones y anotaciones | EMP | — | RF-COR-007, UX-021 |
+| GET | `/me/summary?granularity=week\|month&from=&to=` | Resumen trabajado vs. programado, retardos, extra, ausencias | EMP | — | RF-MAR-013 |
+| GET | `/me/documents` | Constancias, convenios aceptados, constancias de vacaciones | EMP | — | UX-042 |
+| POST | `/me/certificates` | Genera constancia PDF del registro (≤ 12 meses) → `ExportJob` `EmployeeCertificate` | EMP | K | RF-MAR-014 |
+| GET | `/me/data` | "Mis datos": inventario de lo que se guarda y plazos (aviso simplificado) | EMP | — | PRV-017, UX-043 |
+
+### API-Agreement y API-Privacy — convenio y aviso (trabajador)
+
+| Método | Ruta | Propósito | Roles | Idem. | Traza |
+|---|---|---|---|---|---|
+| GET | `/me/agreement` | Versión vigente por aceptar, estado (`WithoutAgreement`, `Accepted`, `PendingReacceptance`, `Declined`), contenido y `contentSha256` | EMP | — | RN-168, RN-189 |
+| POST | `/me/agreement/accept` | Acepta la versión (`{versionId, contentSha256}`); evidencia RN-161 | EMP | K | RF-ADM-013, D15 |
+| POST | `/me/agreement/decline` | Declina (no bloquea el marcaje) | EMP | K | D15 |
+| GET | `/me/agreement/versions/{versionId}/document` | PDF de lo aceptado | EMP | — | RF-ADM-013 |
+| GET | `/me/privacy-notice` | Aviso simplificado y enlace al integral | EMP | — | PRV-005 |
+| POST | `/me/privacy-notice/acknowledge` | Registra `PrivacyNoticeShown` | EMP | K | PRV-004 |
+| GET | `/me/consents` · POST `/me/consents/{purpose}/grant` · POST `/me/consents/{purpose}/revoke` | Consentimientos separados y revocables (ubicación informativa, comunicaciones; biometría en Fase 2) | EMP | K | RF-ADM-014, PRV-006/008 |
+
+### API-Devices — vinculación del dispositivo móvil
+
+| Método | Ruta | Propósito | Roles | Idem. | Traza |
+|---|---|---|---|---|---|
+| POST | `/devices/challenges` | Reto de un solo uso (5 min) para atestación | EMP (móvil) | — | SEC-015, 05 §6.1 |
+| POST | `/devices` | Vincula el dispositivo con su llave pública y atestación | EMP (móvil) | K | RF-VER-013, SEC-022 |
+| GET | `/me/devices` | Dispositivos vinculados | EMP | — | RF-VER-013 |
+| POST | `/me/devices/{deviceId}/revoke` | Desvincula (bloqueado si hay pendientes declarados por la app) | EMP | — | RF-MAR-006 CA3 |
+| POST | `/employees/{employeeId}/devices/{deviceId}/revoke` | Revocación por RH (pérdida, robo) | HR, ADM | — | SEC-018 |
+
+`POST /devices` (cuerpo):
+```json
+{
+  "challengeId": "0193f2b0-1c2d-7e3f-8a9b-0c1d2e3f4a5b",
+  "installationId": "0193f2b0-aaaa-7bbb-8ccc-0ddd1eee2fff",
+  "publicKeyJwk": { "kty": "EC", "crv": "P-256", "x": "f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU", "y": "x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0" },
+  "keyStorage": "StrongBox",
+  "platform": "Android", "model": "SM-A145M", "osVersion": "14", "appVersion": "1.6.0",
+  "attestation": { "kind": "AndroidKeyAttestation", "certificateChain": ["MIIC…", "MIIC…"], "playIntegrityToken": "eyJ…" },
+  "replaceDeviceId": null
+}
+```
+`201` → `{"deviceId":"…","status":"Active","keyStorage":"StrongBox","attestationResult":"Verified","offlineMaxWindowHours":72,"replacedDeviceId":null}`. Para iOS: `"attestation": {"kind":"AppleAppAttest","keyId":"…","attestationObject":"o2Nm…","clientDataHash":"…"}`. Sin hardware seguro: `keyStorage = "Software"` → aceptado con ventana offline de 24 h (`WeakKeyStorage`, 05 §6.6). Errores: `DeviceLimitReached` (exige `replaceDeviceId` + reautenticación con OTP), `ValidationFailed` (reto vencido).
+
+### API-Punches — marcajes
+
+| Método | Ruta | Propósito | Roles | Idem. | Traza |
+|---|---|---|---|---|---|
+| POST | `/punches` | Registrar marcaje en línea (app, kiosco o web) | EMP, KSK | N | RF-MAR-001..003, 015, 016; RN-007, RN-141..144 |
+| GET | `/me/punches?fromInstant=&toInstant=&cursor=` | Historial propio de marcajes (31 días se cachean en la app) | EMP | — | RF-MAR-013 |
+| GET | `/punches/{punchId}` | Detalle: valor original y vigente, estado, verificación, señales (categoría para el trabajador; detalle para revisores) | EMP (propio), MGR, HR, ADM, AUD | — | RF-MAR-012, RN-143 |
+| GET | `/punches/{punchId}/receipt` | Comprobante (`PunchReceipt`): folio, horas local y de referencia, método, estado, huella | EMP (propio), HR | — | RF-MAR-012 |
+| GET | `/punches?employeeId=&workSiteId=&from=&to=&status=&folio=` | Búsqueda por RH o jefe (incluye por folio) | MGR, HR, ADM, AUD | — | RF-MAR-012 CA1 |
+| PUT | `/punches/{clientPunchId}/selfie` | Sube la selfie-evidencia (`image/jpeg`, ≤ 2 MB, `Content-Digest`) | EMP, KSK | N | D11, D27, RNF-019 |
+| GET | `/punches/{punchId}/selfie` | Ver selfie (web, reautenticación, grant, bitácora) | HR, ADM, AUD (grant) | — | PRV-032, D31 |
+| GET | `/punches/{punchId}/location` | Coordenadas descifradas (web, reautenticación, grant, bitácora); al trabajador solo las propias | EMP (propio), HR, ADM (grant) | — | PRV-017, PRV-032 |
+| POST | `/punches/{punchId}/annotations` | Nota del trabajador sobre su marcaje (≤ 1,000 caracteres; no lo modifica) | EMP | K | D30 |
+| GET | `/punches/{punchId}/annotations` | Notas del marcaje | EMP (propio), MGR, HR, ADM, AUD | — | D30 |
+| PUT/PATCH/DELETE | `/punches/{punchId}` | **No existe**: 405 `PunchEditNotAllowed` + bitácora | — | — | RF-MAR-017 |
+
+**`POST /punches` — sobre firmado (app y kiosco) o sin firma (web).** Mismo esquema que un elemento del lote (§4.2):
+
+```json
+{
+  "envelope": {
+    "v": 1,
+    "clientPunchId": "0193f2a9-7c1e-7d2a-9f10-3b8c2d4e5f60",
+    "employeeId": "0193c1d0-4e5f-7a6b-8c7d-9e0f1a2b3c4d",
+    "deviceId": "0193c1e2-1111-7222-8333-944455566677",
+    "deviceSeq": 311,
+    "type": "ClockIn",
+    "breakType": null,
+    "segmentKind": "Work",
+    "time": {
+      "deviceWallClock": "2027-01-15T09:02:30.000-06:00",
+      "monotonicNs": "812345678901234",
+      "bootId": "57",
+      "lastSync": { "serverInstant": "2027-01-15T13:00:04.210Z", "monotonicNs": "805145600000000", "bootId": "57", "timeToken": "q0Zr…" }
+    },
+    "captureTz": "America/Mexico_City",
+    "evidence": {
+      "location": { "lat": "19.432608", "lon": "-99.133209", "accuracyM": 12, "fixAt": "2027-01-15T15:01:55.000Z", "mocked": false, "approximate": false },
+      "qr": null,
+      "selfieSha256": "q1w2e3r4t5y6u7i8o9p0a1s2d3f4g5h6j7k8l9z0x1c",
+      "kioskIdentification": null
+    },
+    "comment": null,
+    "appVersion": "1.6.0"
+  },
+  "signature": "MEUCIQDx8m…"
+}
+```
+
+- **Web:** `signature = null`, `deviceId = null`, `employeeId` se ignora (sale de la sesión), `time` solo con `deviceWallClock`; la IP la toma el servidor (05 §7.6).
+- **Kiosco:** `deviceId = kioskId`, `evidence.kioskIdentification = {"method":"Pin","employeeNumber":"10234","pinCipher":"<RSA-OAEP base64url>"}` o `{"method":"Card","cardToken":"JCD1…"}`; el servidor re-verifica el PIN (`KioskPinMismatch`, RN-151).
+
+Respuestas:
+- `201 Created` (`Location: /api/v1/punches/{punchId}`):
+  ```json
+  {
+    "outcome": "Accepted",
+    "serverInstant": "2027-01-15T15:02:11.490Z",
+    "punch": {
+      "punchId": "0193f2aa-5b6c-7d8e-9f00-112233445566",
+      "clientPunchId": "0193f2a9-7c1e-7d2a-9f10-3b8c2d4e5f60",
+      "folio": "J-7K3P9-Q2D4X",
+      "type": "ClockIn",
+      "occurredAt": "2027-01-15T15:02:11.482Z",
+      "occurredAtSource": "ServerReceipt",
+      "local": { "referenceTime": "2027-01-15T09:02:11.482-06:00", "referenceTimeZone": "America/Mexico_City",
+                 "captureTime": "2027-01-15T09:02:11.482-06:00", "captureTimeZone": "America/Mexico_City" },
+      "status": "Valid",
+      "statusReasonCategory": null,
+      "verification": { "outcome": "Pass", "methods": [ { "method": "Geofence", "result": "Inside" }, { "method": "SelfieEvidence", "result": "Pass" } ] },
+      "workSite": { "id": "0193a0aa-0000-7000-8000-000000000001", "name": "Planta Norte" },
+      "municipality": "Culiacán, Sin.",
+      "fingerprint": "8F3K2M9Q",
+      "evidenceUpload": { "selfieRequired": true, "uploadPath": "/api/v1/punches/0193f2a9-7c1e-7d2a-9f10-3b8c2d4e5f60/selfie" }
+    }
+  }
+  ```
+- `200 OK` con `"outcome": "Duplicate"` y el marcaje original (mismo folio).
+- `409 PunchNotRecorded` con extensiones `attemptId`, `reason` (`InactiveEmployment`, `QrSignatureInvalid`, `DeviceRevokedBeforeCapture`, `KioskRevokedBeforeCapture`, `ChannelNotAllowed`): se guardó un `PunchAttempt` (RF-MAR-001 CA3).
+- `422 PunchRejected` con `reason` (`SignatureInvalid`, `UnknownDevice`, `MalformedEnvelope`, `EmployeeDeviceMismatch`): no atribuible, va a `RejectedSubmission`.
+- Un marcaje con verificación fallida **no** es error: `201` con `"status": "UnderReview"` y `statusReasonCategory` (`LocationNotVerified`, `TimeNotVerified`, `DeviceNotVerified`, `IdentityNotVerified`, `OutOfSequence`) — el trabajador ve la categoría, no la heurística (RN-143).
+
+**`PUT /punches/{clientPunchId}/selfie`:** cuerpo binario `image/jpeg`; cabecera `Content-Digest: sha-256=:<base64>:` (RFC 9530). `204` si el hash coincide con `selfieSha256` firmado (si traía EXIF se recodifica y se marca `EvidenceReencoded`, SEC-043); `409 SelfieAlreadyStored`; `422 SelfieHashMismatch` (el dispositivo la marca fallida; no se reintenta); `404` si el marcaje aún no se sincroniza (reintentar después del `Accepted`); `413`, `415`.
+
+**`GET /punches/{punchId}/receipt`** → `{"folio","type","occurredAt","local",…,"workSite","municipality","method":"Geofence + foto","status","fingerprint","verificationCode":null}`; el comprobante provisional offline lo arma la app y se reemplaza al sincronizar.
+
+### API-Sync — sincronización offline
+
+| Método | Ruta | Propósito | Roles | Idem. | Traza |
+|---|---|---|---|---|---|
+| POST | `/sync/punches` | Lote FIFO de ≤ 50 marcajes firmados (no responde 426) | EMP (móvil), KSK | N por elemento | RF-MAR-005..007, RNF-007/008, D25 |
+| POST | `/sync/notices` | Lote de avisos de retardo, salida e inasistencia encolados offline | EMP (móvil) | N por elemento | RNF-007, 05 §6.4 |
+
+Protocolo completo en §4.
+
+### API-Kiosks — kiosco (dispositivo) y su administración
+
+| Método | Ruta | Propósito | Roles | Idem. | Traza |
+|---|---|---|---|---|---|
+| POST | `/kiosks` | Alta de kiosco en un centro (modo, métodos de identificación) | DEV, ADM | K | RF-ADM-016 |
+| POST | `/kiosks/{kioskId}/pairing-codes` | Código de un solo uso (10 min) que incluye el `ShortCode` del tenant | DEV, ADM | K | RF-ADM-016 CA1 |
+| POST | `/kiosks/pair` | Canje del código por el kiosco: registra su llave y recibe `K_kiosk` (una sola vez) y datos OIDC | Anónimo (`auth-sensitive`) | — | SEC-018, ADR-006 |
+| GET | `/kiosks?workSiteId=&status=` · GET `/kiosks/{kioskId}` | Lista y estado (último latido, cola, batería, versión) | DEV, ADM, HR (R) | — | RF-ADM-016 |
+| PUT | `/kiosks/{kioskId}` | Configuración (nombre, modo, métodos, paso del QR) | DEV, ADM | E | RF-ADM-016 |
+| POST | `/kiosks/{kioskId}/rotate-qr-secret` | Rotación del secreto (a demanda; automática cada 90 días) | DEV, ADM | — | ADR-006 |
+| POST | `/kiosks/{kioskId}/revoke` | Revocación inmediata (QR inválidos al instante) | DEV, ADM | — | RF-ADM-016 CA3 |
+| GET | `/kiosks/me/config` | Configuración vigente del kiosco, centro, zona, regla de verificación | KSK | — | 05 §7.4 |
+| GET | `/kiosks/me/roster?since=` | Plantilla del centro para identificación offline: número de empleado, nombre corto, verificador PBKDF2 del PIN, foto opcional; incremental | KSK | — | RF-VER-005, 05 §7.4 |
+| GET | `/kiosks/me/revocations?since=` | Credenciales QR impresas revocadas | KSK | — | 05 §7.4 |
+| GET | `/kiosks/me/qr-secret` | Entrega única del secreto nuevo tras una rotación pendiente | KSK | — | ADR-006 |
+| POST | `/kiosks/me/heartbeat` | Latido cada 60 s (cola, batería, versión, modo dedicado) | KSK | — | RF-ADM-016 CA2 |
+| POST | `/employees/{employeeId}/kiosk-credentials` | Emite PIN (se muestra una vez) o credencial QR imprimible | HR, ADM | K | RF-VER-005 |
+| POST | `/employees/{employeeId}/kiosk-credentials/{id}/revoke` | Revoca credencial | HR, ADM | — | 05 §7.4 |
+
+`POST /kiosks/pair` → `201`:
+```json
+{
+  "kioskId": "0193d0aa-…", "tenantShortCode": "T4KQ", "kioskShortCode": "8H2M",
+  "oidc": { "clientId": "kiosk:0193d0aa-…", "tokenEndpoint": "https://id.jornada.mx/connect/token",
+            "scopes": ["kiosk:punch", "kiosk:qr"], "assertionAlg": "ES256" },
+  "qrSecret": "base64url-256-bits", "qrSecretVersion": 1, "qrStepSeconds": 30,
+  "workSite": { "id": "…", "name": "Planta Norte", "timeZone": "America/Mazatlan" },
+  "mode": "Both", "identificationMethods": ["Pin", "Card"]
+}
+```
+El QR rotativo **lo calcula el kiosco offline** (ADR-006); la API no lo genera. La validación del QR ocurre al recibir el marcaje que lo trae (`evidence.qr`).
+
+### API-Geofences — verificación de ubicación (administración y simulación)
+
+| Método | Ruta | Propósito | Roles | Idem. | Traza |
+|---|---|---|---|---|---|
+| GET | `/work-sites/{workSiteId}/geofences` | Geocercas y su versión vigente | HR, ADM, DEV (R) | — | RF-ADM-004 |
+| POST | `/work-sites/{workSiteId}/geofences` | Nueva geocerca (círculo o polígono GeoJSON) | HR, ADM (reauth) | K | RF-ADM-004 |
+| PUT | `/geofences/{geofenceId}` | Nueva **versión** (la anterior se conserva para marcajes históricos) | HR, ADM (reauth) | E | RF-ADM-004 CA2 |
+| POST | `/geofences/{geofenceId}/deactivate` | Desactivar | HR, ADM (reauth) | E | — |
+| GET | `/geofences/{geofenceId}/versions` | Historial de versiones | HR, ADM, AUD | — | RF-ADM-004 CA2 |
+| POST | `/geofences/evaluate` | "Simular marcaje en este punto": `{workSiteId, lat, lon, accuracyM, at?}` → resultado de RN-142 con la versión vigente en `at` | HR, ADM | — | RF-ADM-004, RN-142 |
+
+La evaluación real ocurre en el servidor al recibir el marcaje; la evaluación offline de la app con `/me/punch-context` es solo UX (RF-VER-002 CA3).
+
+### API-PunchReviews — revisión de marcajes en riesgo
+
+| Método | Ruta | Propósito | Roles | Idem. | Traza |
+|---|---|---|---|---|---|
+| GET | `/punch-reviews?status=UnderReview&severity=&signal=&workSiteId=&from=&to=` | Bandeja de revisión ordenada por severidad y antigüedad | MGR, HR, ADM, AUD (R) | — | RF-VER-014, UX-071 |
+| POST | `/punches/{punchId}/validate` | `UnderReview → Valid` con comentario (no es corrección; ≠ trabajador) | MGR, HR, ADM | K | RN-170, RN-180 |
+| POST | `/punch-reviews/validate-batch` | Validación masiva (permitida, RN-206); resultado por elemento | MGR, HR, ADM | K | RN-206 |
+| POST | `/punches/{punchId}/reopen-review` | `Valid → UnderReview` con motivo | HR, ADM | K | RN-180 |
+| POST | `/punches/{punchId}/request-invalidation` | Atajo: propone corrección `InvalidatePunch` (sigue `UnderReview` hasta la respuesta) | MGR, HR, ADM | K | RN-170 |
+
+### API-Corrections — correcciones con aceptación del trabajador
+
+| Método | Ruta | Propósito | Roles | Idem. | Traza |
+|---|---|---|---|---|---|
+| POST | `/corrections` | Proponer (jefe/RH → `PendingEmployee`) o solicitar (trabajador → `PendingApproval`) | EMP, MGR (si `manager_can_propose`), HR, ADM | K | RF-COR-001..004, RN-160, RN-161 |
+| POST | `/corrections/simulate` | Valida la secuencia resultante sin guardar (RN-160) | EMP, MGR, HR, ADM | — | RN-160 |
+| GET | `/corrections?employeeId=&status=&from=&to=&origin=` | Lista y disputas (`status=EmployerResolved`) | MGR, HR, ADM, PAY (R), AUD (R) | — | UX-072 |
+| GET | `/me/corrections?status=PendingEmployee` | Correcciones por responder | EMP | — | UX-023 |
+| GET | `/corrections/{correctionId}` | Detalle: original vs. propuesto, `contentSha256`, línea de tiempo, plazos | Involucrados | — | RF-COR-007 |
+| POST | `/corrections/{correctionId}/accept` | Trabajador acepta `{contentSha256}` (reauth si política) | EMP (propia) | K | RF-COR-003, RN-161 |
+| POST | `/corrections/{correctionId}/reject` | Trabajador rechaza con comentario y contrapropuesta opcional | EMP (propia) | K | RN-187 |
+| POST | `/corrections/{correctionId}/withdraw` | Retira el proponente o RH | Proponente, HR | K | RN-187 |
+| POST | `/corrections/{correctionId}/resolve` | `EmployerResolved` desde `Rejected`/`NoResponse` con justificación y evidencia (queda **en disputa**) | HR, ADM (reauth; ≠ trabajador) | K | D14, RN-164 |
+| POST | `/correction-batches` · GET `/correction-batches/{id}` | Corrección masiva: una individual por trabajador, sin aceptación masiva | HR, ADM | K | RF-COR-006, RN-167 |
+
+La aprobación de una corrección **solicitada por el trabajador** se hace desde la bandeja (`/approvals/{stepId}/approve`, con `changes` = contrapropuesta → nueva `PendingEmployee`, RN-187).
+
+`POST /corrections` (propuesta de RH):
+```json
+{
+  "employeeId": "0193c1d0-4e5f-7a6b-8c7d-9e0f1a2b3c4d",
+  "workdayDate": "2027-01-14",
+  "kind": "AddPunch",
+  "targetPunchId": null,
+  "proposed": { "punchType": "ClockOut", "occurredAt": "2027-01-15T00:05:00.000Z", "workdayDate": null },
+  "reasonCode": "ForgotToPunch",
+  "reasonText": "Salida registrada en bitácora de vigilancia a las 18:05.",
+  "objectionCaseId": null
+}
+```
+`201` → `{"correctionId":"…","status":"PendingEmployee","responseDueAt":"2027-01-21T05:59:59.999Z","contentSha256":"…","proposedLocal":{"referenceTime":"2027-01-14T18:05:00.000-06:00"}}`. Errores: `CorrectionInvalidSequence`, `CorrectionAlreadyOpen`, `CorrectionWindowExpired`, `ConflictOfInterest`.
+
+`POST /corrections/{id}/accept` → `{"contentSha256":"…"}`; si cambió la versión → `409 CorrectionContentMismatch`. `200` → corrección `Accepted` con `appliedAt` y, para `AddPunch`, `createdPunchId` (canal `Correction`).
+
+`POST /corrections/{id}/resolve` → `{"justification":"…","evidenceAttachmentId":"…"}`; `200` → `EmployerResolved`, jornada con bandera `Disputed` y notificación al trabajador con la justificación.
+
+### API-Timesheets — resumen semanal y conformidad
+
+| Método | Ruta | Propósito | Roles | Idem. | Traza |
+|---|---|---|---|---|---|
+| GET | `/me/timesheets?status=&from=` | Resúmenes semanales propios | EMP | — | RF-COR-009, UX-024 |
+| GET | `/me/timesheets/{timesheetId}` | Contenido por día, `contentSha256`, versión y plazo (`responseDueAt` = entrega + 5 días naturales, D37) | EMP | — | RN-169 |
+| POST | `/me/timesheets/{timesheetId}/acknowledge` | "Estoy de acuerdo" `{contentSha256}` | EMP | K | RN-188, D21 |
+| POST | `/me/timesheets/{timesheetId}/object` | Objeción por días → **un solo caso** para RH con los días objetados (no crea correcciones; RH las propone después) | EMP | K | D29, D37, RN-169 |
+| GET | `/timesheets?weekStart=&status=&workSiteId=` | Avance de conformidad | MGR (R), HR, ADM, PAY (R), AUD (R) | — | RF-REP-010 |
+| GET | `/timesheet-objection-cases?status=` · GET `/{caseId}` | Casos de objeción (D29) | HR, ADM | — | D29 |
+| POST | `/timesheet-objection-cases/{caseId}/assign` · `/resolve` | Asignar y cerrar el caso; se resuelve con correcciones creadas con `POST /corrections` y `objectionCaseId` (el trabajador las acepta o rechaza, D14) o con `resolutionCode = NoChangeNeeded` y explicación | HR, ADM | K | D29 |
+
+`POST /me/timesheets/{id}/object`:
+```json
+{ "contentSha256": "9c1f…", "days": [
+  { "date": "2027-01-12", "reasonCode": "MissingOvertime", "comment": "Salí a las 20:10, no a las 18:00.", "punchId": "0193f1…" },
+  { "date": "2027-01-14", "reasonCode": "Other", "comment": "No tomé comida.", "punchId": null } ] }
+```
+`200` → `{"timesheetId":"…","status":"Objected","objectionCaseId":"…","objectedDays":2}`. `409 TimesheetContentMismatch` si la versión ya fue reemplazada. Fuera del plazo de 5 días naturales → `422 InvalidStateTransition` (el resumen ya está en `NoResponse`). El resumen lo genera `IssueTimesheetsJob` dentro de las 24 h posteriores al cierre de la semana (05 §9.2, D37).
+
+### API-Notices — avisos de retardo, salida anticipada e inasistencia
+
+| Método | Ruta | Propósito | Roles | Idem. | Traza |
+|---|---|---|---|---|---|
+| POST | `/late-arrival-notices` | Aviso con hora estimada y motivo (también vía `/sync/notices`) | EMP | N | RF-INC-003, RN-065, RN-181 |
+| POST | `/late-arrival-notices/{id}/eta` | Actualiza hora estimada (versión +1) | EMP | K | RN-181 |
+| POST | `/late-arrival-notices/{id}/cancel` | Cancela antes del primer `ClockIn` | EMP | K | RN-181 |
+| POST | `/late-arrival-notices/{id}/acknowledge` | "Enterado" con comentario opcional | MGR, HR | K | RF-INC-003 CA2 |
+| GET | `/late-arrival-notices?date=&status=` · GET `/me/late-arrival-notices` | Avisos del equipo / propios | MGR, HR, ADM / EMP | — | UX-052 |
+| POST | `/early-departure-notices` · `/{id}/cancel` | Aviso de salida (política de aviso) | EMP | N | RN-067, RN-183 |
+| POST | `/absence-notices` | Aviso de inasistencia | EMP | N | RF-INC-011, RN-125 |
+| POST | `/absence-notices/{id}/classify` | Clasifica en incapacidad, permiso, vacaciones (con aceptación) o falta | MGR, HR | K | RN-125, UX-073 |
+| GET | `/absence-notices?status=PendingClassification` | Pendientes de clasificar | MGR, HR, ADM | — | RN-225 |
+
+`POST /late-arrival-notices`:
+```json
+{ "clientNoticeId": "0193f2c0-…", "workdayDate": "2027-01-15", "estimatedArrival": "09:30",
+  "reasonCode": "Transport", "reasonText": null,
+  "time": { "deviceWallClock": "2027-01-15T08:40:12.000-06:00", "monotonicNs": "…", "bootId": "57", "lastSync": { "serverInstant": "…", "monotonicNs": "…", "bootId": "57" } },
+  "deviceId": "0193c1e2-…", "signature": "MEUCIF…" }
+```
+`201` → `{"noticeId":"…","status":"Sent","createdAt":"2027-01-15T14:40:12.000Z","tag":"WillBeNotifiedInAdvance"}`. La hora confiable de creación sigue RN-007 (la firma es opcional en web).
+
+### API-Requests — permisos, ausencias, incapacidades y horas extra (solicitudes)
+
+| Método | Ruta | Propósito | Roles | Idem. | Traza |
+|---|---|---|---|---|---|
+| POST | `/late-arrival-permissions` | Permiso para llegar tarde (fecha, hora solicitada, motivo; serie opcional) | EMP (o RH en su nombre) | K | RF-INC-005, RN-066, RN-182 |
+| POST | `/early-departure-requests` | Permiso de salida anticipada | EMP | K | RF-INC-008, RN-067, RN-183 |
+| POST | `/hourly-leave-requests` | Permiso por horas | EMP | K | RF-INC-009, RN-064 |
+| POST | `/leave-requests` | Permiso con o sin goce, licencias legales, suspensión disciplinaria (solo RH, con evidencia RN-127) | EMP, HR | K | RF-AUS-003..005, RN-120..127 |
+| POST | `/medical-leaves` | Incapacidad: RH (`Validated`) o trabajador con foto del certificado (`PendingValidation`) | EMP, HR | K | RF-AUS-002, RN-122 |
+| POST | `/medical-leaves/{id}/validate` · `/reject` · `/supersede` | Validación documental (folio único) | HR | K | RN-185 |
+| POST | `/overtime-requests` | Solicitud o asignación previa de extra por día | EMP, MGR | K | RF-HEX-001, RN-086 |
+| POST | `/overtime-requests/{id}/accept` | Aceptación del trabajador si la política la exige | EMP | K | RN-186 |
+| POST | `/justifications` | Justificación de retardo, salida, pausa excedida o falta (con adjuntos) | EMP, HR | K | RF-INC-010, RF-AUS-007, RN-068 |
+| GET | `/me/requests?type=&status=` · GET `/requests?employeeId=&type=&status=&from=&to=` | Solicitudes propias / del alcance | EMP / MGR, HR, ADM, PAY, AUD | — | RF-INC-012 |
+| GET | `/requests/{requestId}` | Detalle con ruta congelada, pasos, contexto y línea de tiempo | Involucrados | — | UX-038 |
+| POST | `/requests/{requestId}/cancel` | Cancelación (o `CancellationRequested` en vacaciones aprobadas, RN-108) | EMP, HR | K | RN-182..186 |
+| POST | `/requests/{requestId}/revoke` | Revocación de un permiso aprobado por RH con motivo | HR | K | RN-182 |
+| POST | `/attachments` · POST `/attachments/{id}/complete` · GET `/attachments/{id}/content` | Adjuntos por SAS (§1.11); los de salud solo RH con grant | EMP, HR | K | RF-AUS-008, PRV-028 |
+
+`POST /late-arrival-permissions`:
+```json
+{ "workdayDate": "2027-11-14", "requestedArrival": "11:00", "isPaid": false, "reasonCode": "MedicalAppointment",
+  "reasonText": "Cita en el IMSS.", "seriesDates": null }
+```
+`201` → `{"requestId":"…","status":"Pending","approver":{"kind":"DirectManager","displayName":"Mariana R."},"expiresAt":"2027-11-14T17:00:00.000Z","escalatesAt":"2027-11-14T15:00:00.000Z"}`.
+
+### API-Vacations — saldos, calendario y constancias
+
+| Método | Ruta | Propósito | Roles | Idem. | Traza |
+|---|---|---|---|---|---|
+| GET | `/me/vacation-balance` | Saldo por periodo, fechas límite y prescripción, proyección | EMP | — | RF-VAC-003, RN-102..105 |
+| POST | `/vacation-requests/preview` | Días que descuenta, saldo antes/después, bloque continuo, traslapes del equipo | EMP | — | RN-104..107 |
+| POST | `/vacation-requests` | Solicitud (reserva saldo) | EMP | K | RF-VAC-005, RN-184 |
+| POST | `/vacation-requests/{id}/counter-proposal/accept` · `/reject` | Respuesta a fechas contrapropuestas | EMP | K | RN-184 |
+| POST | `/vacation-requests/{id}/early-return` | Regreso anticipado (reintegro) | EMP, HR | K | RN-108 |
+| GET | `/team/vacation-calendar?from=&to=&scope=` | Calendario de equipo con límites de ausencias simultáneas | MGR, HR | — | RF-VAC-007 |
+| GET | `/employees/{employeeId}/vacation-periods` · `/vacation-ledger` | Periodos y movimientos | HR, ADM, AUD | — | RF-VAC-003 |
+| POST | `/employees/{employeeId}/vacation-adjustments` | Ajuste compensatorio con motivo (saldos iniciales, correcciones) | HR | K | RF-VAC-004, RN-105 |
+| POST | `/vacation-periods/{periodId}/mark-expired` · `/revert-expiry` | Marcar vencido con advertencia (si la política lo permite) | HR | K | RN-103 |
+| GET | `/me/vacation-statements` · POST `/me/vacation-statements/{id}/acknowledge` | Constancia anual art. 81 y acuse | EMP | K | RF-VAC-010, RN-110 |
+| POST | `/collective-vacations` · GET `/collective-vacations/{id}` | Vacaciones colectivas con lista de excepciones | HR, ADM | K | RF-VAC-012, RN-111 |
+| GET | `/employees/{employeeId}/proportional-vacation?terminationDate=` | Cálculo de proporcionales al término | HR, PAY | — | RF-VAC-009, RN-109 |
+
+### API-Overtime — extra detectada y ratificación
+
+| Método | Ruta | Propósito | Roles | Idem. | Traza |
+|---|---|---|---|---|---|
+| GET | `/me/overtime?weekStart=` | Extra propia por semana y banda (provisional hasta cerrar la semana) | EMP | — | UX-036 |
+| GET | `/overtime-records?status=Unauthorized&weekStart=&scope=` | Extra del equipo por ratificar y acumulados vs. límites | MGR, HR, PAY (R) | — | RF-HEX-002/005, UX-054 |
+| GET | `/employees/{employeeId}/workweeks/{weekStart}` | Resultado semanal: dobles, triples, exceso, regla de semana cruzada | MGR, HR, PAY, AUD | — | RN-081..085 |
+| POST | `/emergency-extensions` | Declara ventana de siniestro (art. 65) con motivo | MGR, HR | K | RN-089 |
+
+La ratificación se resuelve en la bandeja (`subjectType = OvertimeRecord`; `changes.ratifiedMinutes` para parcial, RN-186).
+
+### API-Approvals — bandeja unificada y delegación
+
+`req.ApprovalStep` es la fuente única (06 §3.8): cubre solicitudes, correcciones pedidas por el trabajador, ratificación de extra, justificaciones, excepciones de modalidad y viajes.
+
+| Método | Ruta | Propósito | Roles | Idem. | Traza |
+|---|---|---|---|---|---|
+| GET | `/approvals/inbox?subjectType=&dueToday=&escalated=` | Pendientes del usuario (propios y por delegación), con contexto para decidir en ≤ 2 toques; soporta `If-None-Match` | MGR, HR, ADM | — | RF-INC-012, UX-051 |
+| GET | `/approvals/{stepId}` | Detalle y contexto por tipo (saldo, calendario, incidencias en 90 días, acumulado de extra) | Asignado, HR | — | UX-052 |
+| POST | `/approvals/{stepId}/approve` | Aprobar; `changes` opcional según tipo | Asignado, delegado, HR (A-4) | K | RN-200..204 |
+| POST | `/approvals/{stepId}/reject` | Rechazar con comentario obligatorio | Asignado, delegado, HR | K | RN-182, RN-184 |
+| POST | `/approvals/batch-approve` | Aprobación masiva (solo permisos, vacaciones sin conflicto y extra; **nunca** correcciones ni justificaciones médicas); resultado por elemento | MGR, HR | K | RN-206 |
+| POST | `/approvals/{stepId}/reassign` | Reasignar a otro aprobador con motivo | HR, ADM | K | A-4, RN-205 |
+| GET | `/approval-delegations` · POST · POST `/{id}/end` | Delegaciones propias (o de un jefe, por RH) | MGR, HR | K | RF-ADM-010, RN-202 |
+| GET | `/employees/{employeeId}/approval-preview?subjectKind=` | "¿A quién llegaría?" | HR, ADM | — | RF-ADM-009 |
+
+`GET /approvals/inbox` (elemento):
+```json
+{ "stepId": "…", "subjectType": "LateArrivalPermission", "subjectId": "…", "level": 1,
+  "employee": { "id": "…", "displayName": "Lupita García", "initials": "LG" },
+  "summary": { "workdayDate": "2027-11-14", "requestedArrival": "11:00", "scheduledStart": "09:00", "isPaid": false },
+  "context": [ { "code": "LateArrivals90Days", "value": 3 } ],
+  "dueAt": "2027-11-14T15:00:00.000Z", "escalated": false, "delegatedFrom": null,
+  "allowedActions": ["Approve", "ApproveWithChanges", "Reject"], "batchApprovable": true, "etag": "\"AAAAAAAAB9E\"" }
+```
+`POST /approvals/{stepId}/approve` → `{"comment": null, "changes": {"authorizedArrival": "10:30"}}`; otras formas de `changes`: `{"counterProposal":{"startDate":"…","endDate":"…"}}` (vacaciones), `{"ratifiedMinutes":60,"reason":"…"}` (extra), `{"proposed":{…}}` (corrección pedida por el trabajador → contrapropuesta `PendingEmployee`). Respuesta: paso actualizado + estado del sujeto; aviso de entrega diferida si el trabajador está en desconexión (`"deliveryDeferredUntil"`, RN-150). Errores: `RequestAlreadyResolved`, `ConflictOfInterest`, `OvertimeLimitExceeded`, `PeriodClosed`.
+
+### API-Team — "mi equipo hoy"
+
+| Método | Ruta | Propósito | Roles | Idem. | Traza |
+|---|---|---|---|---|---|
+| GET | `/team/today?scope=direct\|chain&shift=&date=` | Contadores y lista ordenada por urgencia; `If-None-Match` (sondeo de 30 s) | MGR, HR, ADM | — | RF-REP-001, UX-050, D31 |
+| GET | `/employees/{employeeId}/workdays?from=&to=` · `/{workdayDate}` | Jornada de un trabajador (vista jefe/RH) | MGR, HR, ADM, PAY, AUD | — | UX-055 |
+
+`GET /team/today` → `{"asOf":"…","date":"2027-01-15","counters":{"scheduled":24,"present":18,"working":16,"onBreak":2,"late":3,"lateNotified":2,"notRegistered":2,"absentJustified":1,"traveling":1,"remote":3,"underReview":1,"alerts":1},"people":[{"employeeId":"…","displayName":"Diego Ruiz","initials":"DR","state":"NotRegistered","firstClockIn":null,"workMode":"OnSite","notice":{"type":"LateArrival","estimatedArrival":"09:30","reasonCode":"Transport"},"flags":["Late"]}]}`. Ausencias médicas aparecen como `AbsentJustified` sin tipo (RN-122).
+
+### API-Admin-Organization — estructura, trabajadores e importación
+
+| Método | Ruta | Propósito | Roles | Idem. | Traza |
+|---|---|---|---|---|---|
+| GET/POST · GET/PUT `/{id}` · POST `/{id}/deactivate` | `/employers` | Razones sociales (RFC validado y único) | ADM (HR R) | K / E | RF-ADM-002 |
+| GET/POST · DELETE→`/{id}/deactivate` | `/employers/{employerId}/registrations` | Registros patronales IMSS | ADM | K | RF-ADM-002 |
+| GET/POST · GET/PUT `/{id}` · POST `/{id}/deactivate` | `/work-sites` | Centros (zona IANA sugerida por ubicación) | ADM, HR (O) | K / E | RF-ADM-003 |
+| GET/POST · POST `/{id}/deactivate` | `/allowed-ip-ranges` | CIDR por tenant o centro | ADM (reauth) | K / E | RF-VER-009 |
+| GET/POST · PUT/`move` · POST `/{id}/deactivate` | `/departments` | Árbol de áreas (mover con fecha efectiva) | ADM, HR | K / E | RF-ADM-005 |
+| GET/POST · PUT · `/members` | `/teams` | Equipos y miembros con vigencia; un trabajador puede estar en **varios** equipos (D38) | ADM, HR | K / E | RF-ADM-005 |
+| GET/POST · PUT · `/members` · POST `/{id}/impact` | `/policy-groups` | Grupos de políticas, reglas de membresía e impacto ("afecta a 1,240") | ADM | K / E | RF-ADM-012 |
+| GET `?search=&status=&workSiteId=` · POST | `/employees` | Búsqueda y alta (datos mínimos, DPA aceptado) | HR, ADM | K | RF-ADM-006, PRV-001 |
+| GET · PUT | `/employees/{employeeId}` | Ficha y datos personales (CURP/RFC/NSS opcionales, cifrados) | HR, ADM | E | RF-ADM-006 |
+| GET · POST | `/employees/{employeeId}/assignments` | Centro, área y puesto con fecha efectiva | HR, ADM | K | RF-ADM-005/006 |
+| GET · POST | `/employees/{employeeId}/manager` | Jefe directo con vigencia: **uno vigente a la vez** con historial (D38); el `POST` cierra la asignación anterior en `validFrom − 1` y detecta ciclos | HR, ADM | K | RF-ADM-009, RN-205 |
+| POST | `/employees/{employeeId}/transfer` | Transferencia de razón social o centro con fecha efectiva | HR, ADM | K | RF-ADM-015, O-1 |
+| POST | `/employees/{employeeId}/terminate` | Baja con fecha y motivo (revoca accesos al día siguiente, cancela solicitudes futuras, calcula proporcionales, ofrece constancia) | HR, ADM | K | RF-ADM-015 |
+| POST | `/employees/{employeeId}/rehire` | Reingreso: nueva relación laboral (RH decide antigüedad) | HR, ADM | K | RF-ADM-015, RN-100 |
+| GET · POST | `/employees/{employeeId}/exemptions` | Exención fundada (bandera "exceptuado", RN-241) | ADM | K | D19, RN-241 |
+| GET | `/employees/{employeeId}/effective-policy?date=` | Política efectiva por clave con su origen | HR, ADM | — | RN-220, RF-ADM-012 |
+| POST | `/employees/{employeeId}/invitations` · POST `/invitations/resend` | Invitación (correo, SMS, código impreso/QR); reenvío masivo | HR, ADM | K | RF-ADM-008 |
+| GET | `/invitations?status=Sent&olderThanDays=3` | Sin activar | HR, ADM | — | RF-ADM-008 CA2 |
+| POST | `/imports` | Crea importación (`kind`) y devuelve SAS de subida | HR, ADM | K | RF-ADM-007 |
+| POST | `/imports/{id}/complete` | Archivo subido → validación asíncrona | HR, ADM | — | RF-ADM-007 |
+| GET | `/imports/{id}` · `/imports/{id}/errors?cursor=` | Estado, conteos y errores por fila/columna | HR, ADM | — | RF-ADM-007 CA1 |
+| POST | `/imports/{id}/commit` | `{mode: ValidOnly\|AllOrNothing}`; idempotente por hash del archivo | HR, ADM | K | RF-ADM-007 CA2 |
+| GET | `/onboarding/checklist` | "Listo para operar" del asistente | ADM | — | RF-ADM-001 |
+
+### API-Admin-Policies — políticas, reglas, horarios, modalidades y catálogos
+
+| Método | Ruta | Propósito | Roles | Idem. | Traza |
+|---|---|---|---|---|---|
+| GET | `/policies?policy=&scopeType=&scopeId=&date=` | Valores por clave y nivel con vigencia | HR (R), ADM | — | RN-220, RN-222 |
+| PUT | `/policies/{policy}/{key}` | Nuevo valor con `scopeType`, `scopeId`, `validFrom` (versiona; valida mínimos legales nivel M; claves con advertencia exigen `acceptLegalWarning`) | ADM | E | RN-221, RF-ADM-012 |
+| POST | `/policies/impact` | Impacto de un cambio (trabajadores, recálculos en periodos abiertos) | ADM | — | RF-ADM-012 CA1 |
+| GET | `/legal-parameters?date=&key=` | Parámetros legales vigentes (solo lectura para el tenant) | HR, ADM, PAY, AUD | — | RF-PLT-008, RN-221 |
+| GET/POST · PUT `/{id}` | `/verification-rules` | Reglas `(A o B) y C` por modalidad y tipo de marcaje | ADM (reauth) | K / E | RF-VER-010, RN-141 |
+| GET/POST · PUT `/{id}` | `/approval-routes` | Rutas por tipo y alcance con umbrales y escalamiento | ADM | K / E | RF-ADM-009, RN-200, RN-203 |
+| GET/POST · POST `/{id}/versions` | `/work-schedules` | Plantillas y versiones (devuelve advertencias de RN-047; `block` en menores) | HR, ADM | K | RF-TUR-001..007, RN-047 |
+| GET/POST · PUT | `/shift-rotations` | Rotaciones y cuadrillas | HR, ADM | K / E | RF-TUR-003, RN-042 |
+| GET/POST · POST `/{id}/end` | `/schedule-assignments` | Asignaciones por nivel con vigencia | HR, ADM | K | RF-TUR-010 |
+| GET/POST | `/employees/{employeeId}/shift-overrides` | Cambio de turno o designación de festivo por fecha | MGR, HR | K | RN-040, RN-041 |
+| GET/POST · PUT | `/work-week-distributions` | Acuerdos de distribución con documento | HR, ADM | K / E | RF-TUR-002 |
+| GET/POST · PUT · `/entries` | `/holiday-calendars` | Festivos de empresa, CCT o locales (los del art. 74 vienen de plataforma) | HR, ADM | K / E | RF-TUR-009, RN-048 |
+| GET | `/holidays?year=&workSiteId=` | Festivos efectivos (nacionales + calendarios) | Todos | — | RN-048 |
+| GET/POST | `/employees/{employeeId}/work-modes` | Modalidad base con vigencia | HR, ADM | K | RF-MOD-001 |
+| GET/POST · PUT | `/hybrid-patterns` | Patrones híbridos | HR, ADM | K / E | RF-MOD-002 |
+| POST | `/work-mode-exceptions` · GET `/me/work-mode-exceptions` | Excepción del día (solicitud → bandeja o directa por jefe) | EMP, MGR | K | RF-MOD-003, RN-145 |
+| POST | `/business-trips` · GET `/me/business-trips` · POST `/{id}/cancel` | Viajes y comisiones (retroactivo ≤ 7 días) | EMP, MGR, HR | K | RF-MOD-004, RN-145 |
+| GET · PUT | `/me/telework-location` | Domicilio de teletrabajo (pin en mapa propio, cifrado) | EMP, HR | E | RF-MOD-006 |
+| GET/POST · PUT | `/absence-types` | Catálogo (los de sistema no son editables) | ADM | K / E | RF-AUS-001, RN-120 |
+| GET/POST · PUT | `/pay-period-calendars` | Calendarios de periodos por razón social y frecuencia | PAY, ADM | K / E | RF-INT-001 |
+| GET/POST · PUT `/{id}` | `/payroll-layouts` | Layouts (CONTPAQi, NOI, genérico) con vista previa | PAY, ADM | K / E | RF-INT-002/003 |
+| GET/POST · POST `/{id}/versions` · `/{id}/publish` | `/agreements` | Convenio por razón social; publicar exige secciones NRM-015 | ADM | K | RF-ADM-013, RN-189 |
+| GET | `/agreements/{id}/acceptance-progress` | Avance por trabajador (`WithoutAgreement`, `PendingReacceptance`…) | HR, ADM, AUD | — | RF-ADM-013 CA1 |
+| POST | `/employees/{employeeId}/agreement-acceptances` | Registrar aceptación en papel, CCT o RIT con documento | HR | K | RN-189 |
+| GET/POST · `/{id}/publish` | `/privacy-notices` | Aviso de privacidad por razón social | ADM | K | RF-ADM-014 |
+| GET · PUT | `/retention-policies` | Plazos por categoría (≥ mínimos legales) | ADM (reauth) | E | RF-ADM-018, D17, D27 |
+| GET/POST · POST `/{id}/revoke` | `/role-assignments` | Roles con alcance y vigencia (auditor con fecha de fin) | ADM (reauth) | K | RF-ADM-011 |
+| GET/POST · POST `/{id}/revoke` | `/sensitive-data-grants` | Permisos de ver selfie, coordenadas o documentos de salud | ADM (reauth) | K | PRV-032 |
+| GET | `/audit-entries?actor=&entityType=&entityId=&action=&fromInstant=&toInstant=` | Bitácora (sin valores personales en claro) | ADM, HR (R), AUD (R) | — | RF-ADM-017, RNF-023 |
+| POST | `/dpa/accept` · GET `/dpa` | Contrato de encargo del tenant | ADM | K | PRV-001 |
+
+### API-PayPeriods — cierre de periodo
+
+| Método | Ruta | Propósito | Roles | Idem. | Traza |
+|---|---|---|---|---|---|
+| GET | `/pay-periods?employerId=&status=&from=` | Periodos | PAY, HR, ADM, AUD (R) | — | RF-INT-001 |
+| POST | `/pay-periods/{id}/pre-close` | `Open → PreClosing` y genera la lista previa | PAY, HR | K | RN-190, RN-225 |
+| GET | `/pay-periods/{id}/pending?category=` | Pendientes con enlaces: solicitudes, `UnderReview`, faltas preliminares, incompletas, avisos sin clasificar, extra sin ratificar, correcciones abiertas, resúmenes objetados | PAY, HR | — | RN-225, UX-074 |
+| POST | `/pay-periods/{id}/close` | `PreClosing → Closed` (*snapshot* con hashes y versiones; faltas se confirman); opcional `payrollLayoutId` → exportación | PAY, HR | K | RN-190, RN-224 |
+| POST | `/pay-periods/{id}/reopen` | Reapertura con motivo | ADM, PAY | K | RN-190 |
+| GET | `/pay-periods/{id}/adjustments` | Ajustes extemporáneos que entran al periodo | PAY, HR | — | RN-224, RF-INT-001 CA2 |
+
+### API-Reports y API-Metrics — consultas por día, semana, mes y año
+
+| Método | Ruta | Propósito | Roles | Idem. | Traza |
+|---|---|---|---|---|---|
+| GET | `/dashboards/today?scope=&workSiteId=&departmentId=` | Tablero del día (presencia, retardos, faltantes, en revisión; MET-005, REP-003) | MGR, HR, ADM | — | RF-REP-001, RNF-011 |
+| GET | `/dashboards/period?role=&granularity=week\|month\|year\|payPeriod&from=&to=&groupBy=` | Tablero de periodo por rol (mosaicos de 04 §5) desde `rep.PeriodUnitFact` y hechos | MGR, HR, ADM, PAY, AUD, EXE (G) | — | RF-REP-002 |
+| GET | `/reports/{reportCode}?from=&to=&granularity=day\|week\|month\|year\|payPeriod&groupBy=employer\|workSite\|department\|team\|manager\|employee&mode=asClosed\|current&…` | Reporte en pantalla; `reportCode` = `REP-###` de 04 §4 con formato en pantalla, o su alias (tabla siguiente); `mode` para periodos cerrados (04 §2.8) | MGR (T), HR, ADM, PAY, AUD; EXE (G, sin `groupBy=employee`) | — | RF-REP-003..011 |
+| GET | `/metrics/{metricCode}/series?from=&to=&granularity=&groupBy=` | Serie temporal de una métrica `MET-###` de 04 §3 (`met/v1`), con `n_prov` y `n_disp` | MGR, HR, ADM, PAY, AUD, EXE (G) | — | RF-REP-002 |
+| GET | `/reports/punch-map?from=&to=&workSiteId=` | Mapa de marcajes REP-023 (web; reautenticación + grant de ubicación; coordenadas solo dentro de su retención de 90 días, D34) | HR, ADM | — | RF-REP-014, D31 |
+| GET | `/me/reports/summary?granularity=&from=&to=` | Resumen propio (alias de `/me/summary`) | EMP | — | RF-MAR-013 |
+
+| Alias de `reportCode` | Reporte (04) | Métricas principales (04) |
+|---|---|---|
+| `attendance` | REP-005 (resumen) · REP-004 (matriz) | MET-002…006 |
+| `punctuality` | REP-006 | MET-011…016 |
+| `absenteeism` | REP-008 | MET-007 (**total y no justificado**, D41), MET-008, MET-009 |
+| `worked-vs-scheduled` | REP-010 | MET-017…020 |
+| `overtime` | REP-011 | MET-028…033 |
+| `vacations` | REP-014 | MET-034…040 |
+| `max-hours-compliance` | REP-013 | MET-021…027 |
+| `record-quality` | REP-019 | MET-041…049 |
+
+Los reportes en pantalla leen `rep.DailyEmployeeFact`/`rep.WeeklyEmployeeFact`/`rep.PeriodUnitFact` (sin réplica, D23); más de 10,000 filas → `422 ReportTooLarge` con sugerencia de `POST /exports/reports`. Cada fila incluye las banderas de calidad (`provisional`, `corrected`, `disputed`, `noAgreement`).
+
+### API-Exports — exportaciones asíncronas con hash
+
+| Método | Ruta | Propósito | Roles | Idem. | Traza |
+|---|---|---|---|---|---|
+| POST | `/exports/authority` | Paquete probatorio para inspección o juicio (ZIP + manifiesto JWS) | HR, ADM, AUD (si se otorga) — reauth | K | RF-AUT-001..006, SEC-054 |
+| POST | `/exports/payroll` | Exportación de nómina con layout (incluye ajustes y marcas de disputa) | PAY, HR | K | RF-INT-002/003 |
+| POST | `/exports/reports` | Reporte en CSV (UTF-8 con BOM), XLSX o PDF | MGR, HR, ADM, PAY, AUD | K | RF-REP-012 |
+| POST | `/employees/{employeeId}/certificates` | Constancia para un (ex)trabajador | HR | K | RF-MAR-014 |
+| GET | `/exports?kind=&status=` · GET `/exports/{exportId}` | Estado, progreso, archivos con SHA-256, manifiesto, código de verificación, corte | Solicitante, ADM | — | RF-AUT-005 |
+| POST | `/exports/{exportId}/files/{fileId}/download-links` | Emite (o regenera) el enlace de descarga: `{downloadUrl, expiresAt}` con `expiresAt` ≤ 24 h (D39); `409` si el archivo ya venció (7 días) | Solicitante, ADM (reauth para autoridad) | — | D39, SEC-054 |
+| GET | `/exports/{exportId}/files/{fileId}/content?token=` | Descarga (*stream*; exige sesión **y** token vigente; bitácora `ExportDownloaded`); token vencido → `410` con indicación de regenerar | Solicitante, ADM | — | RF-AUT-005, PRV-035, D39 |
+| POST | `/exports/{exportId}/cancel` | Cancela si está en cola | Solicitante | K | — |
+| GET · PUT | `/exports/custody-target` | Consulta o configura el destino de la **copia de custodia** (D43, D47): tipo, URL/credencial de solo escritura (va a Key Vault y nunca se devuelve), **región declarada**, llave pública del cliente, frecuencia y **aceptación del texto de instrucción** (versión). Un cambio queda en enfriamiento de 24 h y avisa a todos los `TenantAdmin`; destino no permitido → `422 CustodyTargetNotAllowed` (SEC-060) | ADM — reauth + MFA | K | D43, D47, SEC-060, NRM-055/056 |
+| DELETE | `/exports/custody-target/pending-change` | Cancela un cambio de destino en enfriamiento | ADM — reauth | — | D47 |
+| GET | `/exports/custody-runs/{runId}/download` | *Pull* (D51): descarga del paquete cifrado de una copia `Ready`; pasa a `Downloaded`. Enlace de un solo uso ≤ 24 h (D39) | ADM — MFA | — | D51 |
+| POST | `/exports/custody-runs/{runId}/acknowledgement` | *Pull*: el cliente confirma que conservó el archivo, con su SHA-256 (debe coincidir con el manifiesto) → `CustomerAcknowledged` | ADM | K | D51 |
+| GET | `/exports/custody-status` | Estado de custodia del tenant (`NotConfigured`, `Configured`, `Verified`, `Failing`, `Declined`), RPO probatorio (último completado y último verificado) y alertas | ADM, AUD, `PlatformOps` | — | D48 |
+| POST | `/exports/custody-runs/{runId}/verification-receipts` | Registra el acuse de verificación del cliente (versión de `jornada-verify`, resultado, hash del reporte) | ADM | K | D48 |
+| POST · DELETE | `/exports/custody-waiver` | Registra o revoca la renuncia por escrito a la copia de custodia (texto versionado) | ADM — reauth + MFA | K | D48 |
+| POST | `/exports/custody-target/test` | Envía un paquete de prueba firmado y verifica escritura y descifrado del lado del cliente (instrucciones con `jornada-verify`) | ADM | K | D43 |
+| GET | `/exports/custody-runs?from=&to=` | Historial de ejecuciones con estado, `manifestSha256`, tamaño y errores | ADM, AUD | — | D43 |
+
+`POST /exports/authority`:
+```json
+{ "employerId": "…", "workSiteIds": ["…"], "employeeIds": null, "from": "2027-01-01", "to": "2027-06-30",
+  "template": { "code": "JORNADA-PROPIA", "version": 1 },
+  "reasonCode": "Inspection", "reference": "Orden de inspección STPS/123/2027",
+  "includeSensitive": { "coordinates": false, "selfies": false }, "sensitiveJustification": null,
+  "zipPassword": null }
+```
+`202 Accepted` (`Location: /api/v1/exports/{id}`) → `{"exportId":"…","status":"Queued"}`. Al completar, `GET /exports/{id}` → `{"status":"Completed","files":[{"fileId":"…","name":"jornada-export-2027H1.zip","sha256":"…","sizeBytes":18273645}],"manifestSha256":"…","manifestKid":"export-signing-v1","verificationCode":"V7Q2-K9M4-XP3D","cutoff":{"basis":"ChainHeadSeq","takenAt":"…"},"expiresAt":"…"}` (`expiresAt` = vida del archivo, 7 días; cada `fileId` se descarga con un enlace de `/download-links` de ≤ 24 h, D39). La notificación de exportación lista es genérica y su enlace abre la pantalla de exportaciones (D26). Incluye a los trabajadores adscritos en el periodo, también los dados de baja (RF-AUT-001 CA1). Errores: `ExportReasonRequired`, `SensitiveExportJustificationRequired`, `ReauthenticationRequired`, `RateLimited`.
+
+### API-Integrity y API-PublicVerify — verificación de integridad
+
+| Método | Ruta | Propósito | Roles | Idem. | Traza |
+|---|---|---|---|---|---|
+| GET | `/integrity/employees/{employeeId}/ledger?fromSeq=&toSeq=&cursor=` | Entradas de la cadena (bytes canónicos base64url, `prevHash`, `entryHash`) | HR (R), ADM, AUD | — | NRM-012, SEC-006 |
+| GET | `/integrity/anchors?from=&to=` | Anclajes diarios: `anchorSha256`, `prevAnchorSha256`, `tenantRoot`, raíces por razón social, ruta del blob WORM, estado de verificación | HR (R), ADM, AUD | — | SEC-007 |
+| GET | `/integrity/proofs?employeeId=&date=` | Prueba de inclusión RFC 6962 de la última entrada del día en la raíz de su razón social y en `tenantRoot` | HR (R), ADM, AUD | — | 05 §5.6 |
+| POST | `/integrity/verifications` · GET `/integrity/verifications/{id}` | Verificación asíncrona de un rango (trabajadores, fechas) con reporte y primera ruptura | ADM, AUD | K | RNF-026, SEC-009 |
+| GET | `https://verify.jornada.mx/verify/{code}` | Página pública: "Auténtico / No coincide", fecha, razón social y número de registros, sin datos personales (HTML o JSON por `Accept`) | Anónimo (`auth-sensitive`) | — | RF-AUT-004 |
+| POST | `https://verify.jornada.mx/verify/manifests` | Sube `manifest.json` + `manifest.jws` y responde autenticidad | Anónimo | — | RF-AUT-004 CA2 |
+| GET | `https://verify.jornada.mx/anchors/platform/{date}` | Raíz de plataforma diaria (testigo público, solo hashes) | Anónimo | — | 05 §5.6 |
+| GET | `https://verify.jornada.mx/.well-known/jwks.json` | Llaves públicas de firma de manifiestos | Anónimo | — | SEC-054 |
+
+`GET /integrity/proofs` → `{"employeeId":"…","date":"2027-01-15","leaf":{"employee":"…","seq":1842,"entryHash":"…"},"employerId":"…","employerRoot":"…","auditPath":["…","…"],"tenantRoot":"…","tenantPath":["…"],"anchorSha256":"…","anchorBlob":"anchors/v1/{tenantId}/2027/01/15/anchor.json"}`. Todos los hashes en hex minúscula.
+
+### API-Privacy-Admin — ARCO, legal hold y datos bloqueados
+
+| Método | Ruta | Propósito | Roles | Idem. | Traza |
+|---|---|---|---|---|---|
+| POST | `/me/arco-requests` · GET `/me/arco-requests` | El titular presenta y consulta su solicitud | EMP | K | PRV-018 |
+| POST | `/arco-requests` | Registrar solicitud recibida por otro canal (correo, papel) | HR, ADM | K | PRV-018 |
+| GET | `/arco-requests?status=&dueBefore=` · GET `/{id}` | Bandeja con plazos (20 días respuesta, 15 efectividad, una ampliación) | HR, ADM, AUD (R) | — | PRV-019..021 |
+| POST | `/arco-requests/{id}/verify-identity` · `/extend` · `/respond` · `/mark-effected` · `/reject` | Ciclo de vida; acceso genera `ExportJob` `ArcoAccess`; rectificación de marcajes solo por corrección (PRV-019); cancelación con excepción art. 25 → bloqueo | HR, ADM | K | LFPDPPP arts. 22–31 |
+| GET · POST | `/legal-holds` | Congelar supresión por trabajador, centro, razón social o periodo con expediente | ADM, HR (con permiso) — reauth | K | D28, RF-AUT-008 |
+| POST | `/legal-holds/{id}/release` | Liberar con motivo | ADM — reauth | K | D28 |
+| GET | `/employees/{employeeId}/blocked-data` | Consulta de datos en estado bloqueado | AUD, HR (permiso `BlockedData.Read`) | — | PRV-024 |
+
+### API-Notifications — notificaciones y preferencias
+
+| Método | Ruta | Propósito | Roles | Idem. | Traza |
+|---|---|---|---|---|---|
+| GET | `/me/notifications?unread=&cursor=` | Centro de notificaciones in-app (contenido completo según permisos, 90 días) | Todos | — | RF-NOT-002 |
+| POST | `/me/notifications/{id}/read` · POST `/me/notifications/read-all` | Marcar leídas | Todos | — | RF-NOT-002 |
+| GET · PUT | `/me/notification-preferences` | Preferencias por evento × canal (los obligatorios no se desactivan) | Todos | E | RF-NOT-004 |
+| PUT | `/me/push-tokens` · DELETE `/me/push-tokens/{tokenId}` | Registro del token nativo FCM/APNs (idempotente por token) | EMP, MGR (móvil) | — | ADR-013 |
+| GET | `/me/disconnection-window` | Ventana de desconexión efectiva (RN-150) | Todos | — | RF-NOT-007 |
+
+Push y correo llevan solo texto genérico + `notificationId` + `deepLink` (D22, D26); la app abre el detalle con `GET /me/notifications/{id}`.
+
+### API-Platform y API-SupportAccess — plataforma SaaS
+
+| Método | Ruta | Propósito | Roles | Idem. | Traza |
+|---|---|---|---|---|---|
+| POST | `/signup` | Alta de prueba (correo corporativo verificado; 14 días, ≤ 25 trabajadores) | Anónimo (`auth-sensitive`) | K | RF-PLT-001 |
+| GET/POST · GET `/{id}` | `/platform/tenants` | Tenants con plan, uso, estado y salud agregada (sin datos de trabajadores) | PLA | K | RF-PLT-006 |
+| POST | `/platform/tenants/{id}/suspend` · `/reactivate` · `/extend-trial` · `/start-offboarding` | Estados del tenant; `start-offboarding` deja la exportación completa disponible 30 días y programa la purga a más tardar a los 90 días (salvo `retainOnInstruction` con documento del cliente) | PLA (JIT) | K | RF-PLT-005, PRV-027 |
+| GET/POST · PUT | `/platform/plans` | Planes, funciones y límites | PLA | K / E | RF-PLT-002 |
+| GET · PUT | `/platform/tenants/{id}/subscription` | Suscripción y cambio de plan | PLA, ADM (lectura propia en `/subscription`) | E | RF-PLT-002/004 |
+| GET | `/platform/usage?from=&to=` | Medición diaria (`BillableEmployee`) | PLA | — | RF-PLT-003 |
+| GET/POST · POST `/{id}/approve` (×2) · `/publish` | `/platform/regulatory-parameter-sets` | Catálogo normativo con doble aprobación y vigencia (≤ 1 h en vigor) | PLA (dos personas distintas) | K | RF-PLT-008, RN-243 |
+| GET/POST | `/platform/statutory-holidays` | Festivos art. 74 y jornadas electorales por entidad | PLA | K | RN-048 |
+| GET/POST · `/publish` | `/platform/authority-export-templates` | Plantillas de exportación para la autoridad | PLA | K | RF-AUT-006 |
+| GET/POST · PUT | `/platform/feature-flags` · `/platform/notices` | Flags por anillo/plan/tenant y avisos (banner) | PLA | K / E | 05 §18.5, RF-PLT-006 |
+| POST | `/platform/support-access-requests` | Soporte solicita acceso asistido | SUP | K | RF-PLT-007 |
+| GET · POST `/{id}/approve` · `/reject` · `/revoke` | `/support-access-grants` | El `TenantAdmin` aprueba (≤ 72 h, solo lectura por defecto) | ADM | K | PRV-031 |
+| GET | `/subscription` · `/invoices` · `/invoices/{id}/content` | Suscripción y facturas propias | ADM | — | RF-PLT-004 |
+
+**Conteo:** 240 filas que cubren **≈ 300 operaciones** (método + ruta) en 27 secciones `API-*`.
+
+---
+
+## 4. Protocolo de sincronización offline
+
+### 4.1 Garantías
+
+1. **Nada se pierde** (P-A1, RNF-008): el dispositivo persiste el marcaje en la cola SQLCipher antes de mostrar el comprobante provisional y solo lo borra tras un resultado **final** del servidor.
+2. **Exactamente una vez en efecto** sobre entrega *at-least-once*: idempotencia por `(TenantId, clientPunchId)`.
+3. **Solo inserciones**: no hay edición offline ni "gana la última escritura"; las anomalías se conservan con señal (`OutOfSequence`, `NearDuplicate`) y van a revisión (RN-022..024).
+4. **Compatibilidad perpetua**: `/sync/punches` acepta cualquier versión anterior del sobre (`v`) y de la app (RNF-028); nunca responde 426.
+
+### 4.2 Formato del lote
+
+`POST /api/v1/sync/punches` · `Content-Type: application/json` · ≤ 50 elementos · ≤ 512 KB · selfies **no** van en el lote.
+
+```json
+{
+  "batchId": "0193f2d0-0000-7000-8000-00000000aa01",
+  "deviceId": "0193c1e2-1111-7222-8333-944455566677",
+  "clientSentAt": { "deviceWallClock": "2027-01-15T19:40:00.000-06:00", "monotonicNs": "830000000000000", "bootId": "57" },
+  "items": [
+    { "envelope": { "v": 1, "clientPunchId": "0193f2a9-7c1e-7d2a-9f10-3b8c2d4e5f60", "…": "…" }, "signature": "MEUCIQDx8m…" },
+    { "envelope": { "v": 1, "clientPunchId": "0193f2b1-8d2f-7e3b-a021-4c9d3e5f6a71", "…": "…" }, "signature": "MEQCIF9a…" }
+  ]
+}
+```
+
+- `items` en orden **FIFO por `deviceSeq`** (más antiguo primero). El sobre es el de §3 (API-Punches) y el esquema normativo está en §7 (`PunchEnvelope`).
+- `deviceId` del lote debe coincidir con el de cada sobre (si no → ese elemento `Rejected`/`EmployeeDeviceMismatch`).
+- Kiosco: un lote puede mezclar trabajadores; cada sobre trae `kioskIdentification`.
+
+### 4.3 Firma
+
+| Aspecto | Regla |
+|---|---|
+| Qué se firma | `JCS(envelope)`: el objeto `envelope` completo tal como se envía (RFC 8785 restringido de 05 §5.3: claves ASCII, sin números de punto flotante —coordenadas como string, precisión en metros enteros—, enteros en ±(2⁵³−1), `monotonicNs` como string) |
+| Algoritmo | **ECDSA P-256 con SHA-256** (`ES256`), llave no exportable de `@jornada/device-keys` (StrongBox/TEE/Secure Enclave) |
+| Codificación | Firma DER (ASN.1, como la producen Android Keystore y Secure Enclave) en **base64url sin relleno** |
+| Llave pública | La registrada en `POST /devices` (app) o `POST /kiosks/pair` (kiosco); el servidor la busca por `deviceId` |
+| Verificación | El servidor reconstruye `JCS(envelope)` desde el JSON recibido, verifica la firma, calcula `envelopeSha256 = SHA-256(JCS(envelope))` (entra al ledger, 06 §5.3) y comprueba: dispositivo del mismo tenant; `EmployeeDevice.EmployeeId = envelope.employeeId = empleado del token` (app); cliente OIDC `kiosk:{deviceId}` (kiosco); `selfieSha256` coincide luego con la imagen subida |
+| Web | Sin firma (`signature = null`); la autenticidad la da la sesión BFF; el canal `Web` no admite sincronización |
+
+Vectores de prueba de la firma y del JCS del sobre se publican junto con los del ledger (`tests/Jornada.Verifier.Tests/vectors/envelope-v1/`), y la app los ejecuta en CI (`packages/device-keys`).
+
+### 4.4 Resultado por elemento
+
+`200 OK` con un resultado por elemento, **en el mismo orden**:
+
+```json
+{
+  "batchId": "0193f2d0-0000-7000-8000-00000000aa01",
+  "serverInstant": "2027-01-16T01:40:01.120Z",
+  "results": [
+    { "clientPunchId": "0193f2a9-…", "outcome": "Accepted",
+      "punch": { "punchId": "0193f2aa-…", "folio": "J-7K3P9-Q2D4X", "status": "UnderReview",
+                 "statusReasonCategory": "TimeNotVerified", "occurredAt": "2027-01-15T15:01:58.120Z",
+                 "occurredAtSource": "MonotonicEstimate", "timeEvidenceStatus": "AnchoredEstimate", "isEstimated": true,
+                 "timeBound": { "notBefore": "2027-01-15T14:02:10.000Z", "notAfter": "2027-01-16T01:40:00.870Z" },
+                 "fingerprint": "8F3K2M9Q", "selfieRequired": true } },
+    { "clientPunchId": "0193f2b1-…", "outcome": "Duplicate",
+      "punch": { "punchId": "0193f2b2-…", "folio": "J-M2X7Q-4KD9P", "status": "Valid", "fingerprint": "Q2W7R1KD", "selfieRequired": false } },
+    { "clientPunchId": "0193f2b8-…", "outcome": "AttemptRecorded", "reason": "InactiveEmployment", "attemptId": "0193f2b9-…" },
+    { "clientPunchId": "0193f2c3-…", "outcome": "Rejected", "reason": "SignatureInvalid" },
+    { "clientPunchId": "0193f2c7-…", "outcome": "RetryLater", "retryAfterSeconds": 30 }
+  ],
+  "nextSyncHintSeconds": 60
+}
+```
+
+| `outcome` | Significado | Acción del dispositivo |
+|---|---|---|
+| `Accepted` | Marcaje registrado; `status` `Valid` o `UnderReview` ("en revisión", D18) | Marca `acked`, actualiza el comprobante, sube la selfie si `selfieRequired`, borra de la cola al terminar |
+| `Duplicate` | Ya existía el mismo `clientPunchId` **con el mismo trabajador, dispositivo y hash de sobre**; devuelve el original | Igual que `Accepted` |
+| `AttemptRecorded` | Atribuible pero no es marcaje (`InactiveEmployment`, `QrSignatureInvalid`, `DeviceRevokedBeforeCapture`, `KioskRevokedBeforeCapture`, `ChannelNotAllowed`); quedó `PunchAttempt` encadenado | Final: borra de la cola y muestra "Tu marcaje no se registró: …" |
+| `Rejected` | No atribuible (`SignatureInvalid`, `UnknownDevice`, `MalformedEnvelope`, `EmployeeDeviceMismatch`) o `ClientPunchIdConflict` (RN-023: mismo `clientPunchId` con otro trabajador, dispositivo o contenido; no devuelve datos del original); va a `RejectedSubmission` | Final sin reintento automático: estado `failed`, visible al trabajador 30 días y adjunto al diagnóstico de soporte (no se borra en silencio) |
+| `RetryLater` | Transitorio de ese elemento | Reintenta con *backoff*; conserva el orden |
+
+Fallas de todo el lote: `503` + `Retry-After` (dependencia caída; nada se guardó: la transacción del lote se revierte), `429` (cuota `punch-sync`), `413 SyncBatchTooLarge`, `401` (token vencido: refrescar y reintentar).
+
+### 4.5 Procesamiento en el servidor
+
+1. Valida forma y tamaño; resuelve el dispositivo o kiosco.
+2. **Una transacción por lote** (05 §13.4): bloquea primero, **en orden ascendente de `EmployeeId`**, las filas `integ.ChainHead` de todos los trabajadores del lote (evita *deadlocks* entre lotes de kiosco con trabajadores en común).
+3. Por elemento, en orden de llegada: autenticidad (§4.3) → idempotencia → hora confiable (§4.7) → contexto (`IOrganizationQueries`, `ISchedulingQueries`) → evaluadores y detectores síncronos (05 §7.1) → decisión (RN-144) → persistencia (`Punch`, suprimibles, señales, `PunchView`, `EmployeePunchState`, ledger, outbox `PunchRecordedV1`).
+4. *Commit*; los detectores asíncronos (`ImpossibleTravel`, `SharedDevice`, `QrTokenReplayed`, `KioskBurstPunches`; `PunchDuringAbsence` desde Attendance, ADR-020) corren al consumir el evento y pueden agregar `PunchSignalAdded` + `PunchStatusChanged`.
+
+### 4.6 Reintentos, disparadores y orden
+
+- **Disparadores:** tras cada marcaje, al volver a primer plano, al recuperar red, cada 60 s con la app abierta y pendientes; tareas en segundo plano solo como oportunidad (RF-MAR-007).
+- **Backoff** exponencial con *jitter* completo de 1 s a 5 min; respeta `Retry-After`; un solo envío en curso por dispositivo.
+- **Orden:** el dispositivo envía FIFO por `deviceSeq` y no envía el lote N+1 hasta resolver el N. El servidor calcula la jornada por hora confiable (RN-021), no por orden de llegada; huecos de `deviceSeq` → `SequenceGap` (`Low`).
+- **Selfie:** `PUT /punches/{clientPunchId}/selfie` (siempre por la API, D33) después del `Accepted`, con reintento independiente durante la ventana offline + 7 días; si no llega, `EvidenceWatchdogJob` agrega la señal `EvidenceNotReceived` (`Medium`, catálogo canónico de 06 §3.6.1, D35).
+- **Dispositivo revocado o reemplazado:** si el trabajador inicia sesión de nuevo en el mismo teléfono, la cola se envía y los marcajes capturados antes de la revocación se aceptan con `DeviceRevokedAfterCapture` (SEC-018). Un **kiosco revocado** puede pedir tokens con alcance restringido `kiosk:drain` durante 7 días, que solo permiten `/sync/punches` con capturas anteriores a la revocación (RF-ADM-016: "su cola pendiente se sincroniza aunque haya sido desactivado después"); **no** si el motivo de la revocación es `Compromised` (05 §7.4), porque un kiosco robado podría fabricar capturas con fecha anterior.
+
+### 4.7 Relojes y hora confiable
+
+- **Sincronización del reloj:** el cliente guarda el monotónico antes (`m0`) y después (`m1`) de `GET /time` o de cualquier lote, y fija `lastSync = {serverInstant, monotonicNs: (m0 + m1) / 2, bootId, timeToken}` (corrige RTT/2).
+- **`lastSync` autenticado (revisión ola 3):** `serverInstant` viaja dentro del sobre firmado, pero lo firma el **dispositivo**; sin `timeToken`, una app manipulada podría inventar un `serverInstant` pasado y fechar hacia atrás un marcaje offline con un monotónico coherente. Por eso el servidor solo usa `MonotonicEstimate` si `timeToken` verifica para ese `deviceId` y `serverInstant`; si falta o no verifica → `DeviceClockCorrected` con `TimeUnverifiable` (el marcaje se acepta en revisión, D18). Los vectores de prueba del sobre incluyen ambos casos (TST-056).
+- **Cálculo en servidor** (RN-007, 05 §6.5; auditoría V3-02): en línea → `ReceivedAt` (`ServerObserved`, `timeBound` = recepción en ambos extremos). Offline → se evalúa el **predicado único `HasUsableAnchor`** de RN-007 (`timeToken` válido para este `deviceId` y `serverInstant` **y** mismo `bootId` **y** monotónico no regresivo **y** ancla ≤ 14 días **y** `serverInstant ≤ receivedAt`). Verdadero → `lastSync.serverInstant + (monotonicNs − lastSync.monotonicNs)` (`MonotonicEstimate`, `AnchoredEstimate`, `notBefore` = ancla). Falso → `deviceWallClock − EmployeeDevice.LastClockOffsetMs` medido por el servidor en el último `GET /time` autenticado (`DeviceClockCorrected`; sin ese dato, `Unverifiable`), `UnanchoredEstimate`, `notBefore = null`, `TimeUnverifiable` con la primera condición fallida. Siempre `min(estimada, ReceivedAt)` y, si se acota, `ClockSkewExceeded`. La tabla de decisión de RN-007 es la fuente de verdad.
+- **Desfase:** `|deviceWallClock − hora confiable| > Verification.clock_skew_threshold_seconds` (300) → `ClockSkewExceeded` (`Medium` offline, `Info` en línea, RN-008).
+- Se guardan y exportan **todas** las horas: confiable y su fuente, del dispositivo con su desplazamiento, y de recepción.
+- **Alcance probatorio (auditorías A-05 y V2-04):** la hora de un marcaje offline es una estimación, no tiempo certificado ni prueba independiente de ocurrencia (RN-007, 05 §6.5). `PunchSummary`, `PunchSubmissionResult` y `GET /punches/{id}` incluyen `occurredAtSource`, `timeEvidenceStatus` (`ServerObserved`, `AnchoredEstimate`, `UnanchoredEstimate`), `isEstimated` (true si el estado no es `ServerObserved`), `timeBound: {notBefore: Instant | null, notAfter: Instant}` (`notBefore` = ancla solo si `HasUsableAnchor`; si no, `null`; en línea, ambos = recepción) y `timeUncertaintyReason`. El detalle para RH y auditor (`GET /punches/{id}?include=claimedTime`) agrega `claimedTime`: el bloque `time` en JCS (la forma que cubre la firma) y su `claimedTimeJcsSha256` (D50). Las apps muestran "hora estimada" cuando `isEstimated = true`; ninguna respuesta presenta la ventana como hecho certificado.
+
+### 4.8 Límites (D25)
+
+| Parámetro | Valor | Efecto al excederlo |
+|---|---|---|
+| Ventana offline (`Verification.offline_max_window_hours`) | **72 h** por defecto; configurable por empresa hasta **168 h (7 días)** | Se acepta `UnderReview` con `OfflineDelayExceeded`; **nunca se descarta** |
+| Ventana con llave de software (`WeakKeyStorage`) | 24 h | Igual |
+| Capacidad mínima de la cola | 1,000 marcajes o 14 días (RNF-007) | La app advierte al 80 % y bloquea el cierre de sesión con pendientes |
+| Lote | ≤ 50 elementos, ≤ 512 KB | `413` |
+| Frecuencia | 30 lotes/min por dispositivo | `429` + `Retry-After` |
+| Antigüedad de `lastSync` útil | 14 días | `TimeUnverifiable` |
+
+### 4.9 Avisos offline
+
+`POST /sync/notices` con `{"items":[{"kind":"LateArrival|EarlyDeparture|Absence","notice":{…},"signature":"…"}]}`; la firma (ES256 con la llave del dispositivo, como §4.3) cubre `JCS(notice)` completo, incluidos `clientNoticeId`, `workdayDate`, la hora estimada, `reasonCode` y el bloque `time` con `lastSync.timeToken`; mismo esquema de resultado (`Accepted`, `Duplicate`, `Rejected`, `RetryLater`) e idempotencia por `clientNoticeId`. La hora confiable de creación del aviso sigue §4.7 y decide `NotifiedInAdvance` (RN-065). Las demás solicitudes requieren conexión (S-09 de 02).
+
+---
+
+## 5. Webhooks (Fase 2) y eventos de dominio
+
+### 5.1 Webhooks (RF-INT-005, Fase 2)
+
+- **Suscripción:** `POST /webhook-subscriptions` (`TenantAdmin`) `{url (https), eventTypes[], description}` → `{id, secret}` (se muestra una vez; rotación con dos secretos activos 24 h). Se activa con Service Bus como transporte (05 §9.1, disparador de la Fase 2).
+- **Carga mínima ("delgada"):** solo IDs, enumeraciones e instantes; **sin nombres ni detalles de jornada**. El receptor consulta la API pública con su token (coherente con D22: el destino lo elige el responsable y la API entrega el detalle con autorización).
+- **Firma:** cabeceras `Jornada-Event-Id`, `Jornada-Event-Type`, `Jornada-Delivery-Attempt` y `Jornada-Signature: t=<unix>,v1=<hex(HMAC-SHA256(secret, t + "." + cuerpo))>`; el receptor rechaza si `|ahora − t| > 300 s`.
+- **Reintentos:** ante no-2xx o tiempo de espera de 10 s: 1 min, 5 min, 30 min, 2 h, 6 h, 12 h y 24 h (hasta 72 h); después se desactiva la suscripción y se notifica al `TenantAdmin`. Entrega *at-least-once*, sin orden garantizado; el receptor deduplica por `Jornada-Event-Id`.
+- **Eventos públicos:** `punch.recorded`, `punch.status_changed`, `workday.calculated`, `correction.resolved`, `request.decided`, `timesheet.responded`, `pay_period.closed`, `export.completed`, `employee.created`, `employee.updated`, `employee.terminated`.
+
+```json
+{ "id": "0193f3aa-…", "type": "pay_period.closed", "occurredAt": "2027-01-16T02:00:00.000Z",
+  "tenantId": "…", "data": { "payPeriodId": "…", "employerId": "…", "snapshotVersion": 1, "payrollExportId": "…" } }
+```
+
+### 5.2 Eventos de integración internos (outbox, 05 §3.5)
+
+`record` versionados en `*.Contracts/IntegrationEvents`; **solo IDs y enumeraciones** (PRV-002); todos llevan `messageId`, `tenantId`, `occurredAt`. Comandos entre módulos por mensaje se marcan *(cmd)*.
+
+| Evento | Productor | Carga resumida | Consumidores |
+|---|---|---|---|
+| `PunchRecordedV1` | TimeTracking | `punchId`, `employeeId`, `type`, `occurredAt`, `status`, `channel`, `offline` | Attendance (recálculo), detectores asíncronos, Notifications, Reporting |
+| `PunchStatusChangedV1` / `PunchSignalAddedV1` | TimeTracking | `punchId`, `employeeId`, `from`, `to`, `reason` / `signal`, `severity` | Attendance, Notifications |
+| `PunchAttemptRecordedV1` | TimeTracking | `attemptId`, `employeeId`, `reason` | Attendance (evidencia de falta), Notifications |
+| `PunchEvidenceStoredV1` | TimeTracking | `punchId`, `status` | Reporting |
+| `CorrectionProposedV1` / `CorrectionRespondedV1` / `CorrectionResolvedV1` | TimeTracking | `correctionId`, `employeeId`, `workdayDate`, `status` | Attendance, Notifications |
+| `OpenApprovalV1` / `CancelApprovalV1` *(cmd, puerto de ADR-020)* | TimeTracking (corrección pedida por el trabajador), Attendance (ratificación de extra, justificación), Scheduling (excepción de modalidad, viaje) | `subjectModule`, `subjectType`, `subjectId`, `subjectEmployeeId`, `subjectKind`, `requesterUserId` | Requests |
+| `AddRiskSignalV1` *(cmd)* | Attendance (`PunchDuringAbsence`) | `punchId`, `signalCode`, `severity` | TimeTracking |
+| `CreateRequestFromNoticeV1` *(cmd)* | Attendance (clasificación de aviso de inasistencia) | `absenceNoticeId`, `employeeId`, `absenceTypeCode`, `dates` | Requests |
+| `ApprovalStepOpenedV1` / `ApprovalEscalatedV1` | Requests | `stepId`, `subjectType`, `subjectId`, `assigneeUserId`, `level` | Notifications |
+| `ApprovalDecidedV1` | Requests | `stepId`, `subjectType`, `subjectId`, `decision`, `final` | Módulo dueño del sujeto, Notifications |
+| `RequestSubmittedV1` / `RequestDecidedV1` | Requests | `requestId`, `type`, `employeeId`, `status`, `effectiveFrom`, `effectiveTo` | Attendance, Notifications, Reporting (Scheduling **no** los consume: sus sujetos —excepciones de modalidad y viajes— vuelven por `ApprovalDecidedV1`, ADR-020) |
+| `AbsenceMaterializedV1` | Requests | `employeeId`, `dates[]`, `absenceTypeCode` | Attendance |
+| `WorkdayInputsChangedV1` | Varios | `employeeId`, `workdayDate` o rango, `reason` | Attendance (`RecalcQueue`) |
+| `WorkdayRecalculatedV1` | Attendance | `employeeId`, `workdayDate`, `revision`, `flags` | Reporting, Notifications |
+| `MissingPunchDetectedV1` / `UnjustifiedAbsenceDetectedV1` / `OvertimeDetectedV1` | Attendance | `employeeId`, `workdayDate`, `id`, `kind` | Notifications (la ratificación la abre Attendance con `OpenApprovalV1`) |
+| `LateArrivalNoticeSubmittedV1` / `AbsenceNoticeSubmittedV1` | Attendance | `noticeId`, `employeeId`, `workdayDate` | Notifications |
+| `TimesheetIssuedV1` / `TimesheetRespondedV1` / `TimesheetObjectionCaseOpenedV1` | Attendance | `timesheetId`, `employeeId`, `weekStart`, `response` / `objectionCaseId` | Notifications, Reporting |
+| `PayPeriodClosedV1` / `PayPeriodReopenedV1` | Attendance | `payPeriodId`, `employerId`, `snapshotVersion` | Reporting (exportación), Notifications |
+| `EmployeeHiredV1` / `EmployeeUpdatedV1` / `EmployeeTerminatedV1` / `EmployeeTransferredV1` / `ManagerChangedV1` | Organization | `employeeId`, `effectiveDate`, campos cambiados (nombres de campo, no valores) | Todos los que proyectan; Identity (baja de membresía) |
+| `PolicyChangedV1` / `ScheduleAssignmentChangedV1` | Organization / Scheduling | `policy`, `key` o `assignmentId`, `validFrom`, alcance | Attendance |
+| `RegulatoryParameterSetPublishedV1` | Platform | `parameterSetId`, `validFrom` | Organization (RN-240), Attendance |
+| `AgreementVersionPublishedV1` / `AgreementAcceptedV1` | Compliance | `agreementVersionId`, `employerId` / `employeeId`, `action` | Notifications, Attendance (bandera `NoAgreement`) |
+| `DeviceBoundV1` / `DeviceRevokedV1` / `KioskPairedV1` / `KioskRevokedV1` / `KioskHeartbeatMissedV1` | TimeTracking / Organization | `deviceId`/`kioskId`, `employeeId`/`workSiteId` | Notifications, Identity (revocación de cliente) |
+| `MembershipActivatedV1` | Identity | `userId`, `employeeId` | Organization (`Invitation`) |
+| `ExportCompletedV1` | Reporting | `exportId`, `kind`, `status` | Notifications (el `PublicVerificationRecord` lo registra Reporting con el comando `RegisterPublicVerification` de `Platform.Contracts`, porque Platform no consume a Reporting, 05 §3.4) |
+| `LegalHoldPlacedV1` / `LegalHoldReleasedV1` | Compliance | `legalHoldId`, `scopeType`, `scopeId` | Retención (todas las bibliotecas `IRetentionHandler`) |
+| `DailyAnchorCreatedV1` / `IntegrityMismatchDetectedV1` | Integrity | `anchorDate`, `anchorSha256` / `employeeId`, `seq` | Operación (alerta P1), Reporting |
+| `TenantProvisionedV1` / `TenantOffboardingStartedV1` | Platform | `tenantId`, `planCode` / `stage` | Todos (semillas, purga) |
+
+---
+
+## 6. Cliente TypeScript, versionado y deprecación
+
+### 6.1 Generación (ADR-017)
+
+- **Orval** genera `packages/api-client` desde `openapi/v1.json`: funciones `fetch` tipadas, *hooks* TanStack Query 5 y esquemas **Zod** (reutilizados por React Hook Form). CI regenera y falla si difiere del contrato versionado.
+- Estructura: `src/generated/{tag}.ts` (uno por grupo `API-*`), `src/zod/{tag}.zod.ts`, `src/mutators/{web,native}.ts`, `src/index.ts`.
+- **Mutators** por plataforma: `web` (cookie same-origin + `X-CSRF: 1`, redirección a `/bff/login` ante `401 Unauthenticated` y a reautenticación ante `ReauthenticationRequired`); `native` (Bearer, refresh con `device_assertion`, `X-App-Version`, `X-Device-Id`, `Idempotency-Key` automática en POST de creación y transiciones, reintento solo de métodos idempotentes).
+- Errores tipados: unión discriminada por `code` generada desde el catálogo de §1.3 (`isProblem(e, "CorrectionAlreadyOpen")`).
+- `packages/offline-queue` **no** usa el cliente generado para `/sync/*` ni para la firma: implementa el protocolo de §4 con los tipos generados (`PunchEnvelope`, `SyncBatchResponse`) y el JCS de `packages/device-keys`.
+
+```ts
+// orval.config.ts (extracto)
+export default {
+  jornada: {
+    input: "../../openapi/v1.json",
+    output: { mode: "tags-split", target: "src/generated", schemas: "src/generated/model", client: "react-query",
+              override: { mutator: { path: "src/mutators/fetcher.ts", name: "fetcher" },
+                          query: { useQuery: true, useInfinite: true, useInfiniteQueryParam: "cursor" } } },
+  },
+  jornadaZod: { input: "../../openapi/v1.json", output: { mode: "tags-split", target: "src/zod", client: "zod" } },
+};
+```
+
+### 6.2 Versionado y deprecación
+
+- **Ruta mayor** `/api/v1`; cambios incompatibles solo en `/api/v2` con **6 meses** de aviso (RNF-029). Compatibles en `v1`: agregar endpoints, propiedades opcionales en solicitudes, propiedades nuevas en respuestas, valores nuevos de enumeraciones **marcadas como extensibles** (`x-extensible-enum: true`; los clientes generados tratan valores desconocidos como `Unknown`).
+- **Deprecación:** `deprecated: true` en el OpenAPI + cabeceras `Deprecation: @<unix>` (RFC 9745) y `Sunset: <fecha HTTP>` (RFC 8594) + enlace `Link: <…>; rel="deprecation"`; telemetría de uso por versión de app.
+- **Paquete** `@jornada/api-client` con SemVer `1.x` ligado a `/v1`; la app fija la versión generada en su build.
+- **Apps móviles:** soporte N-2 durante ≥ 90 días y actualización forzada con `426` (RNF-028), **excepto** `/sync/*` y `/time`, que aceptan cualquier versión para no perder marcajes.
+- **Sobre de marcaje:** el campo `v` versiona el formato firmado; el servidor soporta todas las versiones publicadas (igual que `jornada-ledger/v1`).
+
+---
+
+## 7. Fragmento OpenAPI 3.1 de referencia (marcaje y sincronización)
+
+Normativo para estas rutas; el `openapi/v1.json` generado debe ser equivalente (prueba de contrato).
+
+> **Alcance de este fragmento (auditoría A-10):** solo cubre marcaje y sincronización (7 rutas). El catálogo de §3 describe las ~300 operaciones, pero **no** es un contrato ejecutable. El contrato completo es `openapi/v1.json`, generado en cada build desde el código (*code-first*, ADR-017) y versionado en el repo. Cada bloque que agrega endpoints lo actualiza, y CI lo valida con: (1) **Spectral** con un *ruleset* propio (`openapi/.spectral.yaml`: Problem Details en errores, `Idempotency-Key` en POST no idempotentes, paginación por cursor, `operationId` estable y extensiones obligatorias `x-rf`, `x-sec` y `x-roles` por operación); (2) validación OpenAPI 3.1; (3) `oasdiff breaking` contra `main`; (4) regeneración del cliente Orval sin diferencias; (5) la suite de autorización TST-050 se genera desde `x-roles` y falla si una operación no tiene prueba. Hasta que exista el repo, la cobertura de la API es **documental**.
+
+```yaml
+openapi: 3.1.0
+info:
+  title: Jornada API — marcaje y sincronización (fragmento normativo)
+  version: 1.0.0
+  description: >-
+    Fragmento de referencia de 07-api.md §7. Cubre hora del servidor, registro de marcajes en línea,
+    consulta de marcajes y comprobante, subida de selfie-evidencia y sincronización offline por lotes.
+servers:
+  - url: https://app.jornada.mx
+tags:
+  - name: API-System
+  - name: API-Punches
+  - name: API-Sync
+security:
+  - bearerAuth: []
+  - bffCookie: []
+paths:
+  /api/v1/time:
+    get:
+      operationId: System_GetTime
+      tags: [API-System]
+      summary: Hora del servidor (no responde 426 por versión de app)
+      security:
+        - bearerAuth: []
+        - bffCookie: []
+        - kioskClientCredentials: [kiosk:punch]
+      responses:
+        '200':
+          description: Instante del servidor con milisegundos.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ServerTime' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/punches:
+    post:
+      operationId: Punches_Create
+      tags: [API-Punches]
+      summary: Registrar un marcaje en línea (app y kiosco con sobre firmado; web sin firma)
+      description: >-
+        Idempotente por envelope.clientPunchId. Un fallo de verificación no es error: se registra con
+        status UnderReview (D18). Solo se rechaza por fallas criptográficas o de identidad.
+      x-permission: Punch.Record
+      x-rate-limit-policy: punch-online
+      security:
+        - bearerAuth: []
+        - bffCookie: []
+        - kioskClientCredentials: [kiosk:punch]
+      parameters:
+        - $ref: '#/components/parameters/AppVersion'
+        - $ref: '#/components/parameters/DeviceIdHeader'
+        - $ref: '#/components/parameters/Csrf'
+        - name: X-Play-Integrity
+          in: header
+          required: false
+          description: Token de Play Integrity con requestHash = SHA-256 de JCS(envelope) (señal, sin caché).
+          schema: { type: string, maxLength: 8192 }
+        - name: X-App-Attest-Assertion
+          in: header
+          required: false
+          description: Assertion de App Attest (iOS) sobre SHA-256 de JCS(envelope).
+          schema: { type: string, maxLength: 8192 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PunchSubmission' }
+      responses:
+        '201':
+          description: Marcaje registrado (Valid o UnderReview).
+          headers:
+            Location:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PunchSubmissionResult' }
+        '200':
+          description: Duplicado; se devuelve el marcaje original con el mismo folio.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PunchSubmissionResult' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/PunchNotRecorded' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/PunchRejected' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/me/punches:
+    get:
+      operationId: Punches_ListMine
+      tags: [API-Punches]
+      summary: Historial propio de marcajes
+      x-permission: Punch.ViewOwn
+      x-rate-limit-policy: read
+      parameters:
+        - $ref: '#/components/parameters/FromInstant'
+        - $ref: '#/components/parameters/ToInstant'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/AppVersion'
+      responses:
+        '200':
+          description: Página de marcajes ordenados por occurredAt descendente.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PunchPage' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/punches/{punchId}:
+    get:
+      operationId: Punches_Get
+      tags: [API-Punches]
+      summary: Detalle de un marcaje (valor original y vigente, estado, verificación y señales)
+      x-permission: Punch.View
+      x-rate-limit-policy: read
+      parameters:
+        - $ref: '#/components/parameters/PunchId'
+      responses:
+        '200':
+          description: Detalle del marcaje.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PunchDetail' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/punches/{punchId}/receipt:
+    get:
+      operationId: Punches_GetReceipt
+      tags: [API-Punches]
+      summary: Comprobante del marcaje (RF-MAR-012)
+      x-permission: Punch.ViewReceipt
+      x-rate-limit-policy: read
+      parameters:
+        - $ref: '#/components/parameters/PunchId'
+      responses:
+        '200':
+          description: Comprobante.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PunchReceipt' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/punches/{clientPunchId}/selfie:
+    put:
+      operationId: Punches_UploadSelfie
+      tags: [API-Punches]
+      summary: Subir la selfie-evidencia de un marcaje ya aceptado
+      description: >-
+        La API verifica tipo real y EXIF, compara el SHA-256 con selfieSha256 firmado, cifra con una CEK por
+        objeto y guarda en Blob. No se emiten URL SAS para selfies (05 §7.5).
+      x-permission: Punch.Record
+      x-rate-limit-policy: punch-sync
+      security:
+        - bearerAuth: []
+        - kioskClientCredentials: [kiosk:punch]
+      parameters:
+        - $ref: '#/components/parameters/ClientPunchId'
+        - $ref: '#/components/parameters/AppVersion'
+        - name: Content-Digest
+          in: header
+          required: true
+          description: "RFC 9530, p. ej. sha-256=:X48E9qOokqqrvdts8nOJRJN3OWDUoyWxBf7kbu9DBPE=:"
+          schema: { type: string, pattern: '^sha-256=:[A-Za-z0-9+/]{43}=:$' }
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema: { type: string, format: binary, maxLength: 2097152 }
+      responses:
+        '204': { description: Evidencia almacenada (o recodificada sin metadatos). }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '#/components/responses/ValidationFailedUnprocessable' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/sync/punches:
+    post:
+      operationId: Sync_SubmitPunches
+      tags: [API-Sync]
+      summary: Lote FIFO de hasta 50 marcajes firmados capturados offline (nunca responde 426)
+      x-permission: Punch.Record
+      x-rate-limit-policy: punch-sync
+      security:
+        - bearerAuth: []
+        - kioskClientCredentials: [kiosk:punch]
+        - kioskClientCredentials: [kiosk:drain]
+      parameters:
+        - $ref: '#/components/parameters/AppVersion'
+        - $ref: '#/components/parameters/DeviceIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SyncBatchRequest' }
+      responses:
+        '200':
+          description: Un resultado por elemento, en el mismo orden.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SyncBatchResponse' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: App móvil (Authorization Code + PKCE; refresh ligado al dispositivo).
+    bffCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-jornada
+      description: Web por BFF; los métodos no seguros exigen además la cabecera X-CSRF.
+    kioskClientCredentials:
+      type: oauth2
+      description: Kiosco con client_credentials y private_key_jwt (RFC 7523).
+      flows:
+        clientCredentials:
+          tokenUrl: https://id.jornada.mx/connect/token
+          scopes:
+            kiosk:punch: Registrar marcajes en el centro del kiosco
+            kiosk:qr: Operar el QR rotativo
+            kiosk:drain: Sincronizar la cola capturada antes de una revocación (7 días)
+  parameters:
+    AppVersion:
+      name: X-App-Version
+      in: header
+      required: false
+      description: Versión del cliente móvil o kiosco (p. ej. 1.6.0+mobile).
+      schema: { type: string, maxLength: 32 }
+    DeviceIdHeader:
+      name: X-Device-Id
+      in: header
+      required: false
+      schema: { $ref: '#/components/schemas/Uuid' }
+    Csrf:
+      name: X-CSRF
+      in: header
+      required: false
+      description: Obligatoria con la cookie BFF en métodos no seguros.
+      schema: { type: string, const: '1' }
+    PunchId:
+      name: punchId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Uuid' }
+    ClientPunchId:
+      name: clientPunchId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Uuid' }
+    FromInstant:
+      name: fromInstant
+      in: query
+      required: false
+      schema: { $ref: '#/components/schemas/Instant' }
+    ToInstant:
+      name: toInstant
+      in: query
+      required: false
+      schema: { $ref: '#/components/schemas/Instant' }
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      schema: { type: string, maxLength: 512 }
+  responses:
+    Unauthenticated:
+      description: Sin sesión o token inválido (code Unauthenticated, ReauthenticationRequired o MfaRequired).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+    Forbidden:
+      description: Permiso insuficiente o dispositivo no vinculado (Forbidden, DeviceNotBound, KioskRevoked, TenantSuspended).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+    NotFound:
+      description: No existe o no es visible (incluye otro tenant).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+    ValidationFailed:
+      description: Forma inválida (ValidationFailed).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+    ValidationFailedUnprocessable:
+      description: Regla de negocio incumplida (p. ej. SelfieHashMismatch).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+    Conflict:
+      description: Conflicto de estado (p. ej. SelfieAlreadyStored).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+    PunchNotRecorded:
+      description: Intento atribuible registrado como PunchAttempt; extensiones attemptId y reason.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/PunchNotRecordedProblem' }
+    PunchRejected:
+      description: Falla criptográfica o de identidad no atribuible; no se registra marcaje.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/PunchRejectedProblem' }
+    PayloadTooLarge:
+      description: Excede el tamaño permitido (PayloadTooLarge o SyncBatchTooLarge).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+    UnsupportedMediaType:
+      description: Tipo de contenido no permitido.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+    UpgradeRequired:
+      description: Versión de app no soportada (UnsupportedAppVersion). Nunca en /sync/* ni /time.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+    RateLimited:
+      description: Cuota agotada (RateLimited).
+      headers:
+        Retry-After:
+          schema: { type: integer, minimum: 1 }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+    ServiceUnavailable:
+      description: Dependencia no disponible; nada se guardó.
+      headers:
+        Retry-After:
+          schema: { type: integer, minimum: 1 }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+  schemas:
+    Uuid:
+      type: string
+      format: uuid
+      pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    Instant:
+      type: string
+      format: date-time
+      description: Instante RFC 3339 en UTC con milisegundos (sufijo Z).
+      pattern: '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$'
+    OffsetDateTime:
+      type: string
+      format: date-time
+      description: Hora de pared con desplazamiento, p. ej. 2027-01-15T09:02:30.000-06:00.
+    IanaTimeZone:
+      type: string
+      maxLength: 64
+      examples: [America/Mexico_City]
+    Base64UrlSha256:
+      type: string
+      description: SHA-256 en base64url sin relleno.
+      pattern: '^[A-Za-z0-9_-]{43}$'
+    PunchType:
+      type: string
+      enum: [ClockIn, ClockOut, BreakStart, BreakEnd]
+    BreakType:
+      type: string
+      enum: [Meal, Rest, Personal, Lactation, UncountedTravel]
+    SegmentKind:
+      type: string
+      enum: [Work, OrderedTravel, Waiting, Standby, ToHome]
+    PunchStatus:
+      type: string
+      enum: [Valid, UnderReview, Invalidated]
+    TrustedTimeSource:
+      type: string
+      enum: [ServerReceipt, MonotonicEstimate, DeviceClockCorrected, Unverifiable]
+    TimeEvidenceStatus:
+      type: string
+      enum: [ServerObserved, AnchoredEstimate, UnanchoredEstimate]
+      description: Estimación ≠ tiempo certificado (RN-007). Solo ServerObserved es hora observada por el servidor.
+    TimeBound:
+      type: object
+      required: [notBefore, notAfter]
+      description: Ventana para evaluar la plausibilidad de una hora estimada; no prueba que el evento ocurrió dentro de ella (RN-007).
+      properties:
+        notBefore:
+          oneOf:
+            - $ref: '#/components/schemas/Instant'
+            - type: 'null'
+          description: Ancla lastSync.serverInstant solo si HasUsableAnchor (RN-007); null si no hay ancla utilizable; en línea es igual a notAfter.
+        notAfter: { $ref: '#/components/schemas/Instant' }
+    StatusReasonCategory:
+      type: string
+      x-extensible-enum: true
+      enum: [LocationNotVerified, TimeNotVerified, DeviceNotVerified, IdentityNotVerified, OutOfSequence, ManualReview]
+    ServerTime:
+      type: object
+      required: [serverInstant, maxClockSkewSeconds, offlineMaxWindowHours]
+      properties:
+        serverInstant: { $ref: '#/components/schemas/Instant' }
+        maxClockSkewSeconds: { type: integer, minimum: 0 }
+        offlineMaxWindowHours: { type: integer, minimum: 1, maximum: 168 }
+        timeToken:
+          type: [string, 'null']
+          maxLength: 128
+          description: base64url(HMAC-SHA256(K_time, deviceId | serverInstant)); null para la web (sin dispositivo vinculado).
+    PunchSubmission:
+      type: object
+      required: [envelope, signature]
+      additionalProperties: false
+      properties:
+        envelope: { $ref: '#/components/schemas/PunchEnvelope' }
+        signature:
+          description: ECDSA P-256 SHA-256 sobre JCS(envelope), DER en base64url sin relleno; null solo en web.
+          type: [string, 'null']
+          pattern: '^[A-Za-z0-9_-]{80,104}$'
+    PunchEnvelope:
+      type: object
+      description: Sobre firmado versión 1 (05 §6.2). Sin números de punto flotante.
+      required: [v, clientPunchId, type, time, captureTz, evidence]
+      additionalProperties: false
+      properties:
+        v: { type: integer, enum: [1] }
+        clientPunchId: { $ref: '#/components/schemas/Uuid' }
+        employeeId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+        deviceId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+        deviceSeq: { type: [integer, 'null'], minimum: 0, maximum: 9007199254740991 }
+        type: { $ref: '#/components/schemas/PunchType' }
+        breakType:
+          oneOf:
+            - $ref: '#/components/schemas/BreakType'
+            - type: 'null'
+        segmentKind:
+          oneOf:
+            - $ref: '#/components/schemas/SegmentKind'
+            - type: 'null'
+        time: { $ref: '#/components/schemas/EnvelopeTime' }
+        captureTz: { $ref: '#/components/schemas/IanaTimeZone' }
+        evidence: { $ref: '#/components/schemas/EnvelopeEvidence' }
+        comment: { type: [string, 'null'], maxLength: 280 }
+        appVersion: { type: [string, 'null'], maxLength: 32 }
+    EnvelopeTime:
+      type: object
+      required: [deviceWallClock]
+      additionalProperties: false
+      properties:
+        deviceWallClock: { $ref: '#/components/schemas/OffsetDateTime' }
+        monotonicNs: { type: [string, 'null'], pattern: '^[0-9]{1,20}$' }
+        bootId: { type: [string, 'null'], maxLength: 64 }
+        lastSync:
+          oneOf:
+            - $ref: '#/components/schemas/LastSync'
+            - type: 'null'
+    LastSync:
+      type: object
+      required: [serverInstant, monotonicNs, bootId]
+      additionalProperties: false
+      properties:
+        serverInstant: { $ref: '#/components/schemas/Instant' }
+        monotonicNs: { type: string, pattern: '^[0-9]{1,20}$' }
+        bootId: { type: string, maxLength: 64 }
+        timeToken:
+          type: [string, 'null']
+          maxLength: 128
+          description: >-
+            Sello del servidor recibido en GET /time (o en la respuesta de un marcaje o lote) que autentica
+            serverInstant para ese dispositivo. Sin él, o si no verifica, la hora se calcula como
+            DeviceClockCorrected con la señal TimeUnverifiable (nunca se rechaza).
+    EnvelopeEvidence:
+      type: object
+      additionalProperties: false
+      properties:
+        location:
+          oneOf:
+            - $ref: '#/components/schemas/LocationEvidence'
+            - type: 'null'
+        qr: { type: [string, 'null'], pattern: '^(JQR1|JEQ1)\.[A-Za-z0-9._-]{8,120}$' }
+        selfieSha256:
+          oneOf:
+            - $ref: '#/components/schemas/Base64UrlSha256'
+            - type: 'null'
+        kioskIdentification:
+          oneOf:
+            - $ref: '#/components/schemas/KioskIdentification'
+            - type: 'null'
+    LocationEvidence:
+      type: object
+      required: [lat, lon, accuracyM, fixAt, mocked, approximate]
+      additionalProperties: false
+      properties:
+        lat: { type: string, pattern: '^-?[0-9]{1,2}\.[0-9]{1,7}$' }
+        lon: { type: string, pattern: '^-?[0-9]{1,3}\.[0-9]{1,7}$' }
+        accuracyM: { type: integer, minimum: 0, maximum: 100000 }
+        fixAt: { $ref: '#/components/schemas/Instant' }
+        mocked: { type: boolean }
+        approximate: { type: boolean }
+    KioskIdentification:
+      type: object
+      required: [method]
+      additionalProperties: false
+      properties:
+        method: { type: string, enum: [Pin, Card, EmployeeQr] }
+        employeeNumber: { type: [string, 'null'], maxLength: 32 }
+        pinCipher: { type: [string, 'null'], description: PIN cifrado RSA-OAEP hacia la llave de plataforma (base64url). }
+        cardToken: { type: [string, 'null'], maxLength: 512 }
+    LocalTimes:
+      type: object
+      required: [referenceTime, referenceTimeZone, captureTime, captureTimeZone]
+      properties:
+        referenceTime: { $ref: '#/components/schemas/OffsetDateTime' }
+        referenceTimeZone: { $ref: '#/components/schemas/IanaTimeZone' }
+        captureTime: { $ref: '#/components/schemas/OffsetDateTime' }
+        captureTimeZone: { $ref: '#/components/schemas/IanaTimeZone' }
+    MethodResult:
+      type: object
+      required: [method, result]
+      properties:
+        method:
+          type: string
+          x-extensible-enum: true
+          enum: [Geofence, FreeLocation, RotatingQr, WebIp, SelfieEvidence, KioskIdentity, FaceVerification]
+        result: { type: string, enum: [Pass, Fail, Indeterminate, Pending, Inside, Outside] }
+    VerificationSummary:
+      type: object
+      required: [outcome, methods]
+      properties:
+        outcome: { type: string, enum: [Pass, Fail, Indeterminate, Pending] }
+        methods:
+          type: array
+          items: { $ref: '#/components/schemas/MethodResult' }
+    WorkSiteRef:
+      type: object
+      required: [id, name]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        name: { type: string }
+    EvidenceUpload:
+      type: object
+      required: [selfieRequired]
+      properties:
+        selfieRequired: { type: boolean }
+        uploadPath: { type: [string, 'null'] }
+    PunchSummary:
+      type: object
+      required: [punchId, clientPunchId, folio, type, occurredAt, occurredAtSource, timeEvidenceStatus, isEstimated, timeBound, local, status, verification, fingerprint]
+      properties:
+        punchId: { $ref: '#/components/schemas/Uuid' }
+        clientPunchId: { $ref: '#/components/schemas/Uuid' }
+        folio: { type: string, pattern: '^J-[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}$' }
+        type: { $ref: '#/components/schemas/PunchType' }
+        occurredAt: { $ref: '#/components/schemas/Instant' }
+        occurredAtSource: { $ref: '#/components/schemas/TrustedTimeSource' }
+        timeEvidenceStatus: { $ref: '#/components/schemas/TimeEvidenceStatus' }
+        isEstimated: { type: boolean }
+        timeBound: { $ref: '#/components/schemas/TimeBound' }
+        timeUncertaintyReason: { type: [string, 'null'] }
+        local: { $ref: '#/components/schemas/LocalTimes' }
+        status: { $ref: '#/components/schemas/PunchStatus' }
+        statusReasonCategory:
+          oneOf:
+            - $ref: '#/components/schemas/StatusReasonCategory'
+            - type: 'null'
+        verification: { $ref: '#/components/schemas/VerificationSummary' }
+        workSite:
+          oneOf:
+            - $ref: '#/components/schemas/WorkSiteRef'
+            - type: 'null'
+        municipality: { type: [string, 'null'] }
+        fingerprint: { type: string, pattern: '^[0-9A-Z]{8}$', description: Primeros 8 caracteres base32 de entryHash. }
+        evidenceUpload: { $ref: '#/components/schemas/EvidenceUpload' }
+    PunchSubmissionResult:
+      type: object
+      required: [outcome, serverInstant, punch]
+      properties:
+        outcome: { type: string, enum: [Accepted, Duplicate] }
+        serverInstant: { $ref: '#/components/schemas/Instant' }
+        punch: { $ref: '#/components/schemas/PunchSummary' }
+    SignalView:
+      type: object
+      required: [category, severity]
+      properties:
+        code: { type: [string, 'null'], description: Solo para revisores; el trabajador ve la categoría (RN-143). }
+        category: { $ref: '#/components/schemas/StatusReasonCategory' }
+        severity: { type: string, enum: [Info, Low, Medium, High] }
+    PunchDetail:
+      allOf:
+        - $ref: '#/components/schemas/PunchSummary'
+        - type: object
+          required: [channel, receivedAt, offline, effective, isCorrected, isDisputed, signals]
+          properties:
+            channel: { type: string, enum: [App, Kiosk, Web, Correction, SupervisorAssisted] }
+            receivedAt: { $ref: '#/components/schemas/Instant' }
+            deviceWallClock:
+              oneOf:
+                - $ref: '#/components/schemas/OffsetDateTime'
+                - type: 'null'
+            offline: { type: boolean }
+            workdayDate: { type: [string, 'null'], format: date }
+            effective:
+              type: object
+              required: [type, occurredAt]
+              properties:
+                type: { $ref: '#/components/schemas/PunchType' }
+                occurredAt: { $ref: '#/components/schemas/Instant' }
+            isCorrected: { type: boolean }
+            isDisputed: { type: boolean }
+            openCorrectionId:
+              oneOf:
+                - $ref: '#/components/schemas/Uuid'
+                - type: 'null'
+            signals:
+              type: array
+              items: { $ref: '#/components/schemas/SignalView' }
+    PunchReceipt:
+      type: object
+      required: [folio, type, occurredAt, local, method, status, fingerprint]
+      properties:
+        folio: { type: string }
+        type: { $ref: '#/components/schemas/PunchType' }
+        occurredAt: { $ref: '#/components/schemas/Instant' }
+        local: { $ref: '#/components/schemas/LocalTimes' }
+        workSite:
+          oneOf:
+            - $ref: '#/components/schemas/WorkSiteRef'
+            - type: 'null'
+        municipality: { type: [string, 'null'] }
+        method: { type: string, description: Texto es-MX de los métodos usados. }
+        status: { $ref: '#/components/schemas/PunchStatus' }
+        fingerprint: { type: string }
+    PunchPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/PunchSummary' }
+        nextCursor: { type: [string, 'null'] }
+    ClientClock:
+      type: object
+      required: [deviceWallClock]
+      properties:
+        deviceWallClock: { $ref: '#/components/schemas/OffsetDateTime' }
+        monotonicNs: { type: [string, 'null'], pattern: '^[0-9]{1,20}$' }
+        bootId: { type: [string, 'null'], maxLength: 64 }
+    SyncBatchRequest:
+      type: object
+      required: [batchId, deviceId, items]
+      additionalProperties: false
+      properties:
+        batchId: { $ref: '#/components/schemas/Uuid' }
+        deviceId: { $ref: '#/components/schemas/Uuid' }
+        clientSentAt: { $ref: '#/components/schemas/ClientClock' }
+        items:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: { $ref: '#/components/schemas/PunchSubmission' }
+    SyncPunchRef:
+      type: object
+      required: [punchId, folio, status, fingerprint, selfieRequired]
+      properties:
+        punchId: { $ref: '#/components/schemas/Uuid' }
+        folio: { type: string }
+        status: { $ref: '#/components/schemas/PunchStatus' }
+        statusReasonCategory:
+          oneOf:
+            - $ref: '#/components/schemas/StatusReasonCategory'
+            - type: 'null'
+        occurredAt: { $ref: '#/components/schemas/Instant' }
+        occurredAtSource: { $ref: '#/components/schemas/TrustedTimeSource' }
+        timeEvidenceStatus: { $ref: '#/components/schemas/TimeEvidenceStatus' }
+        isEstimated: { type: boolean }
+        timeBound: { $ref: '#/components/schemas/TimeBound' }
+        fingerprint: { type: string }
+        selfieRequired: { type: boolean }
+    SyncItemAccepted:
+      type: object
+      required: [clientPunchId, outcome, punch]
+      properties:
+        clientPunchId: { $ref: '#/components/schemas/Uuid' }
+        outcome: { type: string, enum: [Accepted, Duplicate] }
+        punch: { $ref: '#/components/schemas/SyncPunchRef' }
+    SyncItemAttemptRecorded:
+      type: object
+      required: [clientPunchId, outcome, reason, attemptId]
+      properties:
+        clientPunchId: { $ref: '#/components/schemas/Uuid' }
+        outcome: { type: string, const: AttemptRecorded }
+        reason:
+          type: string
+          enum: [InactiveEmployment, QrSignatureInvalid, DeviceRevokedBeforeCapture, KioskRevokedBeforeCapture, ChannelNotAllowed]
+        attemptId: { $ref: '#/components/schemas/Uuid' }
+    SyncItemRejected:
+      type: object
+      required: [clientPunchId, outcome, reason]
+      properties:
+        clientPunchId: { $ref: '#/components/schemas/Uuid' }
+        outcome: { type: string, const: Rejected }
+        reason: { type: string, enum: [SignatureInvalid, UnknownDevice, MalformedEnvelope, EmployeeDeviceMismatch, ClientPunchIdConflict] }
+    SyncItemRetryLater:
+      type: object
+      required: [clientPunchId, outcome, retryAfterSeconds]
+      properties:
+        clientPunchId: { $ref: '#/components/schemas/Uuid' }
+        outcome: { type: string, const: RetryLater }
+        retryAfterSeconds: { type: integer, minimum: 1, maximum: 3600 }
+    SyncItemResult:
+      oneOf:
+        - $ref: '#/components/schemas/SyncItemAccepted'
+        - $ref: '#/components/schemas/SyncItemAttemptRecorded'
+        - $ref: '#/components/schemas/SyncItemRejected'
+        - $ref: '#/components/schemas/SyncItemRetryLater'
+      discriminator:
+        propertyName: outcome
+        mapping:
+          Accepted: '#/components/schemas/SyncItemAccepted'
+          Duplicate: '#/components/schemas/SyncItemAccepted'
+          AttemptRecorded: '#/components/schemas/SyncItemAttemptRecorded'
+          Rejected: '#/components/schemas/SyncItemRejected'
+          RetryLater: '#/components/schemas/SyncItemRetryLater'
+    SyncBatchResponse:
+      type: object
+      required: [batchId, serverInstant, results, nextSyncHintSeconds]
+      properties:
+        batchId: { $ref: '#/components/schemas/Uuid' }
+        serverInstant: { $ref: '#/components/schemas/Instant' }
+        results:
+          type: array
+          maxItems: 50
+          items: { $ref: '#/components/schemas/SyncItemResult' }
+        nextSyncHintSeconds: { type: integer, minimum: 0 }
+    ProblemDetails:
+      type: object
+      description: RFC 9457 con code estable del catálogo de 07 §1.3.
+      required: [type, title, status, code, traceId]
+      additionalProperties: true
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer, minimum: 400, maximum: 599 }
+        detail: { type: [string, 'null'] }
+        instance: { type: [string, 'null'] }
+        code: { type: string }
+        traceId: { type: string }
+        errors:
+          type: [object, 'null']
+          additionalProperties:
+            type: array
+            items: { type: string }
+    PunchNotRecordedProblem:
+      allOf:
+        - $ref: '#/components/schemas/ProblemDetails'
+        - type: object
+          required: [attemptId, reason]
+          properties:
+            code: { const: PunchNotRecorded }
+            attemptId: { $ref: '#/components/schemas/Uuid' }
+            reason: { type: string, enum: [InactiveEmployment, QrSignatureInvalid, DeviceRevokedBeforeCapture, KioskRevokedBeforeCapture, ChannelNotAllowed] }
+    PunchRejectedProblem:
+      allOf:
+        - $ref: '#/components/schemas/ProblemDetails'
+        - type: object
+          required: [reason]
+          properties:
+            code: { const: PunchRejected }
+            reason: { type: string, enum: [SignatureInvalid, UnknownDevice, MalformedEnvelope, EmployeeDeviceMismatch, ClientPunchIdConflict] }
+```
+
+Verificación aplicada a este fragmento (script de CI `tools/openapi/check_fragment.py`): todas las `$ref` resuelven, `operationId` únicos, parámetros de ruta declarados y obligatorios, `required` ⊆ `properties`, cada esquema es JSON Schema 2020-12 válido y los ejemplos de §3–§4 validan contra `PunchSubmission`, `PunchSubmissionResult`, `SyncBatchResponse`, `ServerTime` y `PunchNotRecordedProblem`. En CI se agrega la validación completa con un validador de OpenAPI 3.1.
+
+---
+
+## 8. Supuestos y preguntas abiertas
+
+**Supuestos**
+- `SUPUESTO S-01:` dominios `app.`, `id.` y `verify.jornada.mx` (05 A-01, *placeholder*).
+- `SUPUESTO S-02:` un marcaje en línea registrado como `PunchAttempt` responde **409 `PunchNotRecorded`** (no 201) para que la app muestre de inmediato "no se registró"; en lote es el resultado `AttemptRecorded`.
+- `SUPUESTO S-03:` un lote de sincronización se procesa en **una** transacción; ante una falla transitoria se revierte completo (`503` + `Retry-After`) y el dispositivo reintenta el mismo lote (idempotente).
+- `SUPUESTO S-04:` los kioscos revocados conservan 7 días un token `kiosk:drain` para vaciar su cola (RF-ADM-016).
+- `SUPUESTO S-05:` los límites de §1.7 son iniciales y se ajustan con las pruebas `peak-morning` y `sync-storm` de 05 §20.
+- ~~`SUPUESTO S-06:` códigos de reporte provisionales~~ **Resuelto (revisión ola 3):** `reportCode` = `REP-###` de 04 (con alias legibles) y `metricCode` = `MET-###` (API-Reports y API-Metrics).
+- `SUPUESTO S-07:` webhooks con carga delgada (solo IDs); el detalle se obtiene por la API pública (Fase 2).
+- `SUPUESTO S-08:` los avisos encolados offline se firman con la llave del dispositivo cuando vienen de la app, para que la hora confiable de creación (RN-065) no sea falsificable.
+
+**Inconsistencias detectadas y cómo se resolvieron** — *historial; todas resueltas al 13-nov-2026 (registro global en README §5). No reabrir.*
+- `I-1` El encargo pide "subida de selfie con URL SAS de corta vida"; 05 §6.4/§7.5 y ADR-007 deciden subirla **por la API** (cifrado en la aplicación, verificación de EXIF y hash; sin SAS para selfies, intención de SEC-035). Se sigue 05; la SAS de ≤ 5 min se usa para adjuntos e importaciones (§1.11).
+- `I-2` 05 §6.4 lista resultados `accepted/duplicate/rejected/retryLater`, pero 03 RN-144 crea `PunchAttempt` (atribuible) para empleo no vigente y otras causas: se agrega `AttemptRecorded` y se reserva `Rejected` para lo no atribuible (06 I-2).
+- `I-3` La bandeja unificada (`req.ApprovalStep`) requiere que `TimeTracking` y `Scheduling` consuman `Requests.Contracts` (`OpenApprovalV1`, `ApprovalDecidedV1`). **Resuelto por ADR-020** (puerto de aprobaciones; 05 §3.4).
+- `I-4` ~~La selfie que nunca llega no tiene señal~~ **Resuelto por D35:** `EvidenceNotReceived` (`Medium`) en el catálogo canónico de 06 §3.6.1.
+- `I-7` (revisión ola 3) La objeción al resumen semanal ya no crea correcciones automáticas: un solo caso para RH (D29); plazos de D37.
+- `I-5` 02 RF-MAR-015 CA3 permite bloquear el marcaje en un centro ajeno; D18 y RN-151 lo prohíben: la API registra `UnderReview` con `ForeignSite`.
+- `I-6` D31 (mapas y fotos solo en web) se aplica con `x-clients: [web]` en las rutas de selfie, coordenadas y mapa de marcajes.
+
+**Preguntas abiertas para el dueño del producto**
+- ~~`PREGUNTA ABIERTA Q-01:` subida de la selfie por la API~~ **Resuelta por D33.**
+- ~~`PREGUNTA ABIERTA Q-02:` `EvidenceNotReceived`~~ **Resuelta por D35.**
+- `PREGUNTA ABIERTA Q-03:` ¿La API pública y los webhooks (Fase 2) se ofrecen solo en el plan Empresarial (02 S-01) o también como add-on del Profesional?
+

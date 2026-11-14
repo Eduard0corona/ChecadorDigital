@@ -1,0 +1,43 @@
+# Registro de aprobaciones del dueño del producto
+
+> **Propósito (D49, auditoría v0.2 V2-07):** dejar constancia verificable de qué aprobó el dueño del producto, cuándo, por qué canal y con qué alcance, para no confundir las decisiones del dueño con propuestas del coordinador o de los agentes.
+> **Canal de esta etapa:** sesiones de trabajo con el coordinador (Claude), mediante preguntas explícitas de opción múltiple que el dueño respondió. Las fechas están en hora de America/Mazatlán.
+> **Estado del registro:** **pendiente de firma.** Hasta que el dueño lo firme (al final), estas decisiones cuentan como *aprobadas en sesión*, no como acta formal. Toda aprobación futura se agrega aquí antes de cambiar un ADR a *Aceptado*.
+
+## 1. Decisiones aprobadas por el dueño
+
+| Decisión | Fecha | Origen | Alcance aprobado (`approvedScope`) | Documentos/ADR afectados |
+|---|---|---|---|---|
+| D1 | 12-nov-2026 | Solicitud inicial del dueño ("un sistema que ofrezca a las empresas…") | SaaS para empresas en México | README, 02 |
+| D2 | 12-nov-2026 | Preferencia declarada del dueño (programa en C#/.NET) | **Principio:** backend en .NET/C#. *No* incluye el estilo (monolito modular), que es propuesta del ADR-001 | ADR-001 (principio) |
+| D3, D4 | 12-nov-2026 | Respuesta a la pregunta "Infra": *Azure + SQL Server* | **Principio:** Azure y SQL Server (Azure SQL Database). *No* incluye el mecanismo multi-tenant (RLS), que es propuesta del ADR-002 | ADR-002 (principio), ADR-009, ADR-019 |
+| D5, D6 | 12-nov-2026 | Respuesta a la pregunta "Clientes": *Web React + app Expo* | Web en React; app móvil en React Native/Expo con marcaje sin conexión | ADR-005 (principio), ADR-017 (principio) |
+| D8 | 12-nov-2026 | Respuesta a la pregunta "Verificación": *GPS + geocercas, Kiosco/QR, Selfie, Web* | Los cuatro métodos, configurables por empresa | ADR-006 (principio), ADR-007 |
+| D10 | 12-nov-2026 | Respuesta a la pregunta "Formato": *Markdown listo para repo* | Documentación en Markdown con IDs y bloques | README |
+| D11 | 13-nov-2026 | Respuesta: *Evidencia en MVP, 1:1 en Fase 2* | Selfie solo como evidencia en el MVP; verificación facial 1:1 en Fase 2 | ADR-007 |
+| D12 | 13-nov-2026 | Respuesta: *Solo México* | Datos en reposo del SaaS solo en México; RTO alto aceptado ante caída de la región | ADR-018 |
+| D13 | 13-nov-2026 | Respuesta: *Add-on premium en Fase 2* | Cadena de hashes + anclaje WORM en MVP; NOM-151 como add-on en Fase 2 | ADR-003 |
+| D14 | 13-nov-2026 | Respuesta: *Se aplica, marcada en disputa* | Sin aceptación tácita de correcciones | 03, 02 |
+| D22 | 13-nov-2026 | Respuesta: *Reposo en MX, tránsito mínimo fuera* | Push y SMS en tránsito con contenido mínimo (el correo queda en D42) | ADR-013 |
+| D23 | 13-nov-2026 | Respuesta: *General Purpose y escalar* | Azure SQL General Purpose con redundancia de zona para el piloto | ADR-019 |
+| D24 | 13-nov-2026 | Respuesta: *Yo + agentes de IA* | Un desarrollador dirigiendo agentes | 10 |
+| D42 | 13-nov-2026 | Respuesta a la auditoría v0.1, A-01: *Excepción formal para correo* | ACS Email en EE. UU. como única excepción de residencia, con metadatos declarados | ADR-013, ADR-018, 08 |
+| D43 | 13-nov-2026 | Respuesta a la auditoría v0.1, A-06: *Copia en almacenamiento del cliente* | Copia de custodia cifrada y verificable antes de GA; riesgo residual en contrato | ADR-018, 05, 10 |
+| D44 | 13-nov-2026 | Respuesta a la auditoría v0.1, A-13: *Mantener y reevaluar en dic.* | Calendario actual; segmentos como hipótesis comercial; punto de control STPS | 10 |
+| D47 | 13-nov-2026 | Respuesta a la auditoría v0.2, V2-06: *Donde instruya el cliente* | Destino de custodia en cualquier región por instrucción verificable del responsable, con controles | ADR-018, 05, 06, 07, 08 |
+| D48 | 13-nov-2026 | Respuesta a la auditoría v0.2, V2-01: *Evidencia + datos para leerla* | `CustodyEvidenceRecovery` sí; DR operativo sin RPO/RTO garantizado ante pérdida permanente | ADR-018, 05, 10, 11 |
+| D51 | 13-nov-2026 | Respuesta a la auditoría v0.3, V3-06: *Mantener con contrato propio* | Descarga programada (`CustomerPull`) con estados, caducidad y sin RPO probatorio hasta descarga y acuse | ADR-018, 05, 06, 07, 10, 11 |
+
+## 2. Decisiones del coordinador (no aprobadas por el dueño todavía)
+
+D7 (cliente de API generado desde OpenAPI), D9 (idioma: documentación en español, código en inglés), D15–D21, D25–D41, D45, D46, D49 y D50. Son la mejor propuesta vigente y se siguen, pero pueden reabrirse. Para aprobarlas, el dueño agrega una fila a la tabla 1 con su alcance.
+
+## 3. Mecanismos técnicos propuestos (ADR en estado *Propuesto*)
+
+Los ADR cuyo **principio** está aprobado pero cuyo **mecanismo** no (p. ej. ADR-001 monolito modular, ADR-002 RLS con `SESSION_CONTEXT`) quedan *Propuesto* con el campo "principio aprobado". Cuando el dueño acepte un mecanismo, se registra aquí y el ADR pasa a *Aceptado* con `acceptedAt` y `approvalRef`.
+
+## 4. Firma
+
+| Dueño del producto | Fecha | Firma |
+|---|---|---|
+| | | |

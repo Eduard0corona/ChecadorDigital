@@ -1,0 +1,29 @@
+# Changelog del paquete normativo
+
+El detalle de cada hallazgo y dónde se corrigió está en `README.md` §5 (registro global de discrepancias y respuesta a auditorías).
+
+## v0.4 — 2026-11-13
+
+Atiende la auditoría comparativa de la v0.3 (V3-01…V3-08).
+
+- Hora offline: predicado único `HasUsableAnchor` y tabla de decisión en RN-007 (03), 05 §6.5, 07 §4.7 y el prompt de ejemplo de BLK-F1-013; `timeBound.notBefore` solo con ancla utilizable; en línea, `notBefore = notAfter` = recepción.
+- Bloque de tiempo reclamado guardado en JCS canónico con su hash (D50).
+- ADR-018: pérdida permanente de la región separada en recuperación probatoria (RPO condicional) y operativa (sin garantía).
+- RPO 0 solo para lo confirmado por el servidor; colas locales con mejor esfuerzo.
+- Copia de custodia con contratos `PushToCustomerStorage` y `CustomerPull` (D51).
+- Versiones: prompts y fixtures usan `{{DOCS_TAG}}`; linter `tools/check_doc_version.py`.
+- Clasificación jurídica de destinos (D47) marcada como hipótesis pendiente de dictamen.
+- Corregido texto viejo que contradecía correcciones anteriores (prompt de ejemplo de BLK-F1-013, TST-055, RF-MAR-005 CA1).
+- Primera publicación en el repo `ChecadorDigital` con estructura de paquete normativo (`AI-00`, `AI-01`, `AI-11`, manifiesto, checksums y `tools/validate_contracts.py`).
+
+## v0.3 — 2026-11-13
+
+Atiende la auditoría comparativa de la v0.2 (V2-01…V2-08): separación de custodia probatoria y recuperación operativa (D48), política de destinos por instrucción del responsable (D47, SEC-060), matriz ARCO de los cuatro derechos (08 §4.10), orden del gate F1 (BLK-F1-033 privacidad antes de BLK-F1-034), modelo de confianza de la hora offline, métricas de marcajes huérfanos, metadatos de decisión en los ADR y `registro-de-aprobaciones.md`.
+
+## v0.2 — 2026-11-13
+
+Atiende la auditoría de la v0.1 (A-01…A-13): excepción formal de correo (D42), idempotencia única (RN-023), ARCO y legal hold antes del piloto, tiempo offline como estimación, copia de custodia del cliente (D43), métricas de asistencia, limpieza de contradicciones, mapas (ADR-022), contrato OpenAPI, cobertura documental vs. implementada, estado de ADR y estrategia comercial 2027 (D44).
+
+## v0.1 — 2026-11-12/13
+
+Primera versión: marco normativo, visión y requisitos, reglas de negocio, reportes y métricas, arquitectura con 20 ADR, modelo de datos, API, privacidad y seguridad, UX, plan de implementación, estrategia de pruebas y matriz de trazabilidad; dos revisiones independientes de consistencia.

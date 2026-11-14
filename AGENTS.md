@@ -1,0 +1,12 @@
+# AGENTS.md — reglas permanentes para agentes de código
+
+Estas reglas valen para todos los bloques (10 §4.1) y el prompt de cada bloque no las repite. El detalle está en `CLAUDE.md` y en `docs/normative/v0.4/AI-01_AGENT_OPERATING_CONTRACT.md`.
+
+1. **Fuente de verdad:** `docs/normative/v0.4/` (entrada: `AI-00_README_FIRST.md`). Precedencia ante contradicciones: `README.md` (D1–D51) > ADR aceptados > `03` (reglas) > `05` (arquitectura) > `06`/`07` (forma de datos y contrato) > `02` > `09`. Nunca modificar `docs/normative/**` en un PR de código: proponer el cambio en la sección "Cambios a docs propuestos" del PR.
+2. **Idioma:** código, identificadores, tablas y commits en inglés con los nombres del glosario de 02 §7; textos de UI, mensajes de error visibles y documentación en español de México mediante i18n.
+3. **Estructura:** la de 05 §3.3 y §15.1; un módulo no referencia el proyecto interno de otro (solo `*.Contracts`); nada de EF/ASP.NET/Azure en `Domain/`.
+4. **Prohibido:** MediatR, MassTransit, AutoMapper, FluentAssertions, Polly directo (05 §3.4); `FromSqlRaw` con interpolación; floats en formas canónicas; `DateTime.Now`/`UtcNow` (usar `TimeProvider`/NodaTime); zonas que no sean IANA; dependencias nuevas sin justificación y licencia permisiva declaradas en el PR.
+5. **Invariantes que nunca se debilitan:** RLS y filtros de tenant; tablas append-only; cadena de hashes (`jornada-ledger/v1` congelada); sin datos personales en logs, telemetría, eventos de integración ni notificaciones push/correo (D26); nunca descartar un marcaje real (D18); nunca crear marcajes automáticos; idempotencia según RN-023; hora offline según la tabla de decisión de RN-007.
+6. **Pruebas:** toda regla con prueba unitaria; todo endpoint en la matriz de permisos y en la suite de aislamiento; toda tabla nueva con cobertura RLS; casos legales como *fixtures* YAML. Comandos (cuando existan): `dotnet build -warnaserror`, `dotnet test`, `pnpm -r typecheck lint test`, `pnpm --filter web e2e`, `maestro test apps/mobile/.maestro`.
+7. **Ambigüedad:** no inventar. Elegir la opción más conservadora (la que no pierde datos, no expone datos y no relaja seguridad), marcarla con `SUPUESTO:` en el código o el PR y listar la `PREGUNTA ABIERTA` en el PR.
+8. **Entrega:** rama `blk/<fase>-<###>-<slug>`, commits `feat(BLK-F1-013): …`, **PR en Draft** con la plantilla de `AI-11_TASK_PROMPT_TEMPLATE.md`; adjuntar el reporte de autoverificación. No hacer merge.

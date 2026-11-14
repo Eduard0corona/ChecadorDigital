@@ -1,0 +1,9 @@
+# Python (herramientas de validación de docs)
+__pycache__/
+*.pyc
+
+# Sistema operativo y editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
