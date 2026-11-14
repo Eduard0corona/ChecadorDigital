@@ -1,0 +1,57 @@
+# CI Docs (BLK-F0-001; 05 §18.4, plan 10 §3.1). Valida el paquete normativo en cada PR.
+#
+# Sin filtro `paths:` a propósito: el job `docs` es un check requerido de `main`, y un workflow omitido por un filtro
+# nunca reporta su check y dejaría el PR bloqueado. El costo de correrlo siempre es de segundos.
+name: CI Docs
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Mínimo privilegio: solo lectura. Este workflow no necesita escribir nada ni usar secretos.
+permissions:
+  contents: read
+
+# Un solo run por PR: un push nuevo cancela el anterior. En `main` los runs no se cancelan, para que cada commit
+# fusionado conserve su resultado.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    # Bash explícito para que los pipes fallen con `pipefail`.
+    shell: bash
+
+jobs:
+  docs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+
+      # validate_contracts.py necesita PyYAML (carga el fragmento OpenAPI de contracts/07-api.md §7). La versión y los
+      # hashes viven en tools/requirements.txt (Dependabot, ecosistema pip). openapi-spec-validator es opcional para el
+      # validador y no se instala: sin él solo se verifica YAML y $ref.
+      - name: Instalar PyYAML
+        run: python3 -m pip install --disable-pip-version-check --no-input --require-hashes -r tools/requirements.txt
+
+      # Ya incluye check_refs.py (0 referencias rotas), build_matrix.py (matriz 12 regenerada y al día),
+      # MANIFEST.json y CHECKSUMS_SHA256.txt. El job falla si la última línea no es exactamente VALIDATION_OK.
+      - name: Validar el paquete normativo
+        run: |
+          python3 docs/normative/v0.4/tools/validate_contracts.py | tee "$RUNNER_TEMP/validate_contracts.log"
+          tail -n 1 "$RUNNER_TEMP/validate_contracts.log" | grep -qx 'VALIDATION_OK'
+
+      - name: Verificar la versión de la documentación
+        run: python3 docs/normative/v0.4/tools/check_doc_version.py

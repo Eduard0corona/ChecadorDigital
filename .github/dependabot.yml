@@ -1,0 +1,111 @@
+# Dependabot (BLK-F0-001; SEC-050 SCA, SEC-053; 05 §18.4). Actualizaciones de versión semanales para los cuatro
+# ecosistemas del repositorio (nuget, npm, pip y github-actions). Las alertas y actualizaciones de SEGURIDAD de
+# Dependabot se activan aparte en los ajustes del repositorio (docs/development/ajustes-del-repositorio.md) y no
+# dependen de este archivo.
+#
+# Convención de commits (AGENTS.md regla 8; tools/check_conventional_commits.py): `prefix` + `include: scope` produce
+# títulos como `build(deps): bump ...`, `build(deps-dev): bump ...` (solo npm distingue desarrollo) y
+# `ci(deps): bump ...`, que el job `conventions` de CI Guards acepta sin ID de bloque.
+#
+# Los PR de Dependabot los fusiona el dueño tras revisar el CI; nunca se fusionan solos. Cada PR pasa por los mismos
+# gates que cualquier otro: licencias, paquetes prohibidos y CodeQL.
+version: 2
+
+updates:
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: America/Mexico_City
+    open-pull-requests-limit: 5
+    # Cuarentena para versiones recién publicadas (misma idea que minimumReleaseAge de pnpm-workspace.yaml: 3 días).
+    # No retrasa las actualizaciones de seguridad.
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      # Menores y parches juntos: un solo PR por semana. Los cambios mayores van en PR individuales para revisarlos
+      # con calma (pueden traer cambios incompatibles o de licencia).
+      nuget-minor-patch:
+        patterns:
+          - '*'
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: npm
+    # pnpm workspace: Dependabot lee pnpm-lock.yaml y pnpm-workspace.yaml desde la raíz.
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: America/Mexico_City
+    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: build
+      prefix-development: build
+      include: scope
+    groups:
+      npm-minor-patch:
+        patterns:
+          - '*'
+        update-types:
+          - minor
+          - patch
+    # Los cambios mayores de estos paquetes están bloqueados a propósito por las razones documentadas en
+    # pnpm-workspace.yaml (compatibilidad de typescript-eslint, licencia MPL-2.0 de lightningcss en Vite 8 y la línea
+    # Node 24 LTS). Quitar cada entrada cuando se suba el rango del catálogo en un PR que lo justifique.
+    ignore:
+      - dependency-name: typescript
+        update-types:
+          - version-update:semver-major
+      - dependency-name: vite
+        update-types:
+          - version-update:semver-major
+      - dependency-name: '@types/node'
+        update-types:
+          - version-update:semver-major
+
+  - package-ecosystem: pip
+    # tools/requirements.txt: PyYAML con hashes, solo para validar el paquete normativo en CI Docs.
+    directory: /tools
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: America/Mexico_City
+    open-pull-requests-limit: 3
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: build
+      include: scope
+
+  - package-ecosystem: github-actions
+    # Revisa las acciones fijadas por SHA de .github/workflows/ y actualiza el SHA junto con el comentario `# vX.Y.Z`.
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: America/Mexico_City
+    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: ci
+      include: scope
+    groups:
+      github-actions-minor-patch:
+        patterns:
+          - '*'
+        update-types:
+          - minor
+          - patch

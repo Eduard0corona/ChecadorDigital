@@ -1,0 +1,119 @@
+# CI Guards (BLK-F0-001; 05 §3.4 regla 4, TST-090, TST-093, AGENTS.md regla 8). Gates del repositorio escritos en
+# Python (solo biblioteca estándar) bajo tools/: paquetes prohibidos, gates RF/SEC, convención de commits y sus
+# autopruebas.
+#
+# Sin filtro `paths:` a propósito: los cuatro jobs son checks requeridos de `main`; un workflow omitido nunca reporta
+# sus checks y bloquearía el PR.
+name: CI Guards
+
+on:
+  pull_request:
+    # `edited` vuelve a ejecutar la validación cuando se corrige el título del PR (lo valida el job `conventions`).
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Mínimo privilegio: solo lectura. Estos jobs solo leen el árbol de trabajo.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # Criterio de terminado de BLK-F0-001: un PR que agrega MediatR falla aquí (y, para paquetes transitivos, en el
+  # paso "Paquetes prohibidos (resueltos)" de CI Backend, que corre después del restore).
+  banned-packages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+
+      - name: Paquetes prohibidos
+        run: python3 tools/check-banned-packages
+
+  # Gates de aceptación: una prueba por cada CA de los RF declarados implementados (TST-090) y una prueba o evidencia
+  # fechada por cada SEC/PRV declarado implementado (TST-093). Los registros viven en tools/gates/.
+  rf-sec-gates:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+
+      - name: Gate RF (TST-090)
+        run: python3 tools/check_rf_tests.py
+
+      # `!cancelled()`: corre aunque el gate RF haya fallado, para mostrar ambos resultados en el mismo intento.
+      - name: Gate SEC y PRV (TST-093)
+        if: ${{ !cancelled() }}
+        run: python3 tools/check_sec_tests.py
+
+  # Conventional Commits con ID de bloque y título de PR `[BLK-F#-###] Título`. Solo aplica a pull_request: en los
+  # push a `main` (fusiones) y en workflow_dispatch no hay PR ni título que validar, y un squash merge deja el título
+  # del PR como mensaje del commit, que por diseño no tiene la forma `tipo(BLK-F#-###): ...`. El job queda "omitido",
+  # que un check requerido acepta como satisfecho.
+  conventions:
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # Historial completo: el script ejecuta `git log base..head` y necesita ambos commits en el clon.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+
+      # El título del PR lo escribe cualquiera: llega por `env:` y se cita en el shell; nunca se interpola con una
+      # expresión de contexto dentro del script (inyección de comandos).
+      - name: Convención de commits y título del PR
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: python3 tools/check_conventional_commits.py --base "$BASE_SHA" --head "$HEAD_SHA" --pr-title "$PR_TITLE"
+
+  # Autopruebas de las herramientas anteriores: sin red ni escritura en el repositorio.
+  tools-selftest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+
+      - name: Autopruebas de tools/
+        run: python3 -m unittest discover -s tools/tests -p "test_*.py"

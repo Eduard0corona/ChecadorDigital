@@ -1,0 +1,75 @@
+# CI Frontend (BLK-F0-001; 05 §18.4, §15.1, SEC-050). pnpm 10 + Node 24: install, typecheck, lint, pruebas, formato y
+# licencias.
+#
+# Sin filtro `paths:` a propósito: el job `frontend` es un check requerido de `main`; un workflow omitido nunca reporta
+# su check y bloquearía el PR. Un PR vacío debe terminar en <= 8 min (plan 10, BLK-F0-001).
+name: CI Frontend
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Mínimo privilegio: solo lectura. Sin secretos ni OIDC (llegan con BLK-F0-008/009).
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # pnpm primero: setup-node necesita `pnpm` en el PATH para ubicar el store de la caché. Sin `version`, la acción
+      # toma la versión del campo `packageManager` de package.json (una sola fuente de verdad).
+      - name: pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      # Node sale de .nvmrc (24). `cache: pnpm` es explícito: setup-node solo activa la caché sola para npm.
+      - name: Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+
+      # --frozen-lockfile: el CI nunca modifica pnpm-lock.yaml; si package.json y el lockfile difieren, falla.
+      - name: Instalar dependencias
+        run: pnpm install --frozen-lockfile
+
+      # Revisión de licencias (05 §3.4 regla 4, SEC-050): necesita el install previo (usa `pnpm licenses list`).
+      - name: Licencias de npm
+        run: python3 tools/check_licenses.py --ecosystem npm
+
+      - name: Typecheck
+        run: pnpm -r typecheck
+
+      - name: Lint
+        run: pnpm -r lint
+
+      - name: Pruebas
+        run: pnpm -r test
+
+      - name: Formato
+        run: pnpm run format:check
+
+      # TODO(BLK-F0-010): build web (Vite), axe (WCAG 2.2 AA con @axe-core/playwright), lint de i18n (RNF-015) y
+      #   regeneración de `packages/api-client` desde openapi/v1.json (falla si difiere del versionado).
+      #   No se simulan pasos hasta que exista apps/web.

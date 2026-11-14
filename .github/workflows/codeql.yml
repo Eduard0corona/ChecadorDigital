@@ -1,0 +1,101 @@
+# CodeQL (BLK-F0-001; SEC-050 SAST, 05 §18.4). Análisis estático de C#, JavaScript/TypeScript y de los propios
+# workflows de Actions.
+#
+# Sin filtro `paths:` a propósito: los checks `analyze (...)` pueden exigirse en `main`, y un workflow omitido nunca
+# reporta su check. Además de cada PR y de `main`, corre una vez por semana (con el código sin cambios también
+# aparecen reglas nuevas del paquete de consultas).
+name: CodeQL
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    # Lunes 05:17 UTC (23:17 del domingo en Ciudad de México), un minuto "raro" para no coincidir con el pico de :00.
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+# Mínimo privilegio: solo lectura a nivel de workflow. Los permisos adicionales van solo en el job que los necesita.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: 'true'
+
+jobs:
+  analyze:
+    # SUPUESTO + PREGUNTA ABIERTA (docs/development/ajustes-del-repositorio.md, sección 0): Code Scanning no está disponible
+    # en un repositorio privado de cuenta personal sin GitHub Code Security: la subida de resultados falla y el job
+    # dejaría en rojo cada PR (G1 exige CI verde). Por eso el job se omite mientras la variable de repositorio
+    # CODEQL_ENABLED no valga 'true'; el dueño la crea (Settings > Secrets and variables > Actions > Variables) cuando
+    # elija la opción A o B de esa sección. No marcar `analyze (...)` como check requerido antes de eso: un job omitido
+    # a nivel de job no genera los checks con el nombre de la matriz.
+    if: ${{ vars.CODEQL_ENABLED == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      # Justificación de cada permiso del job (los demás quedan en `none`):
+      contents: read # actions/checkout.
+      actions: read # La acción de CodeQL lee datos del run (necesario en repositorios privados).
+      security-events: write # Única razón de ser de este job: subir los resultados a Code Scanning.
+    strategy:
+      # Un lenguaje que falla no cancela a los demás: cada uno reporta su propio check.
+      fail-fast: false
+      matrix:
+        include:
+          # C# compilado: build manual (restore + build) bajo el trazador de CodeQL. `build-mode: none` de C# no se
+          # usa porque no se pudo verificar aquí con .NET 10 y Central Package Management; el build manual es el
+          # modo más conservador.
+          - language: csharp
+            build-mode: manual
+          - language: javascript-typescript
+            build-mode: none
+          - language: actions
+            build-mode: none
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # El SDK debe estar en el PATH antes de `init` para que el trazador de CodeQL observe el compilador correcto.
+      - name: .NET SDK
+        if: ${{ matrix.language == 'csharp' }}
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Inicializar CodeQL
+        uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          # SUPUESTO: se usa el conjunto `security-extended` (más reglas de seguridad que el predeterminado, con algo
+          # más de falsos positivos) por la sensibilidad probatoria y de privacidad del producto.
+          queries: security-extended
+
+      # Build manual de C#, trazado por CodeQL. Sin servidor de compilación compartido ni compilación incremental
+      # para que CodeQL vea cada invocación del compilador. -warnaserror no hace falta aquí: ya lo exige CI Backend.
+      - name: Restore (C#)
+        if: ${{ matrix.build-mode == 'manual' }}
+        run: dotnet restore Jornada.slnx
+
+      - name: Build (C#)
+        if: ${{ matrix.build-mode == 'manual' }}
+        run: dotnet build Jornada.slnx -c Release --no-restore --no-incremental -p:UseSharedCompilation=false
+
+      # La categoría por lenguaje evita que los resultados de un lenguaje reemplacen a los de otro.
+      - name: Analizar
+        uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        with:
+          category: /language:${{ matrix.language }}
