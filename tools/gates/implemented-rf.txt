@@ -1,0 +1,11 @@
+# Registro de RF implementados — gate TST-090 (tools/check_rf_tests.py).
+#
+# Qué es: la lista versionada de requisitos funcionales (RF) cuyo bloque ya hizo merge. El gate exige, para cada
+# RF listado aquí, una prueba automatizada activa por cada CA exigible de 02-vision-y-requisitos.md, nombrada
+# RF_<ÁREA>_<NNN>_CA<n>_<descripción> (p. ej. RF_MAR_005_CA1_DuplicateReturnsOriginal).
+#
+# Formato: una entrada por línea:  RF-XXX-NNN [BLK-F#-###]   (el bloque es opcional; '#' inicia un comentario)
+#   RF-MAR-005 BLK-F1-006   # ejemplo (no está registrado: la línea empieza con '#')
+#
+# Quién lo edita: el PR del bloque que implementa el RF, en el mismo PR que agrega sus pruebas (10 §4.2, sección 8).
+# Con el registro vacío el gate pasa con un aviso explícito. Ver tools/README.md.

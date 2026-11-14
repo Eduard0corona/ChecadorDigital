@@ -1,0 +1,13 @@
+# Registro de requisitos SEC/PRV implementados — gate TST-093 (tools/check_sec_tests.py).
+#
+# Qué es: la lista versionada de requisitos de seguridad y privacidad (08 §5) cuyo bloque ya hizo merge (o cuyo
+# gate de fase ya llegó, si son de proceso o infraestructura). El gate exige, para cada ID listado aquí, una prueba
+# automatizada activa nombrada SEC_###_<descripción> o PRV_###_<descripción> (p. ej. SEC_037_SecretScanningEnabled),
+# o evidencia fechada bajo docs/security/evidence/ cuyo nombre (o el de una carpeta) contenga el ID y una fecha
+# AAAA-MM-DD (p. ej. docs/security/evidence/SEC-001_2026-12-01_modelo-de-amenazas.md).
+#
+# Formato: una entrada por línea:  SEC-###|PRV-### [BLK-F#-###]   (el bloque es opcional; '#' inicia un comentario)
+#   SEC-037 BLK-F0-001   # ejemplo (no está registrado: la línea empieza con '#')
+#
+# Quién lo edita: el PR del bloque que implementa el requisito, en el mismo PR que agrega la prueba o la evidencia.
+# Con el registro vacío el gate pasa con un aviso explícito. Ver tools/README.md.
