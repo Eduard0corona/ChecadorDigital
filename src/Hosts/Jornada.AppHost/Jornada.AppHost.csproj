@@ -1,0 +1,40 @@
+<Project Sdk="Aspire.AppHost.Sdk/13.6.5">
+
+  <!--
+    Orquestación local con .NET Aspire (05 §3.3, ADR-001): SQL Server 2022 y Azurite en contenedores, y los hosts del monolito
+    con sus referencias. SOLO desarrollo local: no se despliega (el despliegue es Bicep, ADR-016). Nada de esto se ejecuta en CI.
+    El SDK Aspire.AppHost.Sdk va fijado en el atributo Sdk (MSBuild no admite versiones centralizadas para un Sdk); los paquetes
+    Aspire.Hosting.* toman su versión de Directory.Packages.props.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Jornada.AppHost</RootNamespace>
+    <!--
+      Identificador de los secretos de usuario: ahí guarda Aspire la contraseña de SQL Server que genera la primera vez, fuera del
+      repositorio. Es un GUID, no un secreto.
+    -->
+    <UserSecretsId>073cbf10-a7a5-4097-8720-3017c0e0637a</UserSecretsId>
+    <!--
+      ASPIRE010 avisa de que AspireUseCliBundle=false (el valor por omisión de Aspire 13.6) no habilita las funciones que requieren el
+      paquete de la CLI de Aspire. Se mantiene el modo por paquetes (Aspire.Dashboard.Sdk y Aspire.Hosting.Orchestration, versiones
+      centralizadas) para que `dotnet run` funcione con solo el SDK fijado en global.json, sin instalar la CLI de Aspire. Ninguna de esas
+      funciones se usa aquí. Revisar al subir de versión de Aspire.
+    -->
+    <NoWarn>$(NoWarn);ASPIRE010</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.AppHost" />
+    <PackageReference Include="Aspire.Hosting.SqlServer" />
+    <PackageReference Include="Aspire.Hosting.Azure.Storage" />
+  </ItemGroup>
+
+  <ItemGroup Label="Hosts orquestados">
+    <ProjectReference Include="..\Jornada.Api\Jornada.Api.csproj" />
+    <ProjectReference Include="..\Jornada.Identity\Jornada.Identity.csproj" />
+    <ProjectReference Include="..\Jornada.Worker\Jornada.Worker.csproj" />
+    <ProjectReference Include="..\Jornada.DbMigrator\Jornada.DbMigrator.csproj" />
+  </ItemGroup>
+
+</Project>

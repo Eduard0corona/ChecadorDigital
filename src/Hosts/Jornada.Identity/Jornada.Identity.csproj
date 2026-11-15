@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!--
+    Host de identidad (05 §3.3, ADR-008). BLK-F0-003 solo entrega el esqueleto: arranca con los defaults compartidos
+    (OpenTelemetry, health checks, redacción) y expone /health y /alive. OpenIddict, BFF y MFA llegan en BLK-F0-006 (los códigos
+    de activación, en BLK-F1-009); el esquema SQL "identity" y su DbContext, en BLK-F0-004.
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Jornada.Identity</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Jornada.ServiceDefaults\Jornada.ServiceDefaults.csproj" />
+  </ItemGroup>
+
+</Project>

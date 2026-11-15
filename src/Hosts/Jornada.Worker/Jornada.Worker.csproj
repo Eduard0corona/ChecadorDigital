@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Host de segundo plano (05 §3.3): outbox dispatcher, servidor Hangfire y jobs. BLK-F0-003 solo entrega el esqueleto: registra los
+    defaults compartidos, el tiempo, la capa de aplicación y los diez módulos; sin jobs ni Hangfire todavía (llegan con BLK-F0-005
+    y los bloques de cada módulo).
+    Los módulos son una dependencia directa del host (05 §3.4: los hosts referencian módulos y building blocks).
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Jornada.Worker</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Jornada.ServiceDefaults aporta el FrameworkReference de ASP.NET Core (host genérico, redacción, OpenTelemetry). -->
+    <ProjectReference Include="..\Jornada.ServiceDefaults\Jornada.ServiceDefaults.csproj" />
+    <ProjectReference Include="..\..\BuildingBlocks\Jornada.SharedKernel\Jornada.SharedKernel.csproj" />
+    <ProjectReference Include="..\..\BuildingBlocks\Jornada.Application\Jornada.Application.csproj" />
+  </ItemGroup>
+
+  <ItemGroup Label="Módulos (05 §3.2)">
+    <ProjectReference Include="..\..\Modules\Platform\Jornada.Modules.Platform\Jornada.Modules.Platform.csproj" />
+    <ProjectReference Include="..\..\Modules\Organization\Jornada.Modules.Organization\Jornada.Modules.Organization.csproj" />
+    <ProjectReference Include="..\..\Modules\Compliance\Jornada.Modules.Compliance\Jornada.Modules.Compliance.csproj" />
+    <ProjectReference Include="..\..\Modules\Scheduling\Jornada.Modules.Scheduling\Jornada.Modules.Scheduling.csproj" />
+    <ProjectReference Include="..\..\Modules\TimeTracking\Jornada.Modules.TimeTracking\Jornada.Modules.TimeTracking.csproj" />
+    <ProjectReference Include="..\..\Modules\Attendance\Jornada.Modules.Attendance\Jornada.Modules.Attendance.csproj" />
+    <ProjectReference Include="..\..\Modules\Requests\Jornada.Modules.Requests\Jornada.Modules.Requests.csproj" />
+    <ProjectReference Include="..\..\Modules\Reporting\Jornada.Modules.Reporting\Jornada.Modules.Reporting.csproj" />
+    <ProjectReference Include="..\..\Modules\Notifications\Jornada.Modules.Notifications\Jornada.Modules.Notifications.csproj" />
+    <ProjectReference Include="..\..\Modules\Integrity\Jornada.Modules.Integrity\Jornada.Modules.Integrity.csproj" />
+  </ItemGroup>
+
+</Project>

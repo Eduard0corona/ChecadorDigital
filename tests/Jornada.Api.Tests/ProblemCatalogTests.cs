@@ -1,0 +1,100 @@
+using System.Reflection;
+using Jornada.Api.Problems;
+using Jornada.SharedKernel;
+using Shouldly;
+
+namespace Jornada.Api.Tests;
+
+/// <summary>
+/// The codes of the host are a public contract (05 §14.5): the list is exact, a code is never renamed, and every category of
+/// <see cref="ErrorType"/> maps to one of them.
+/// </summary>
+public sealed class ProblemCatalogTests
+{
+    // Written out on purpose, not derived from ProblemCodes: changing a code (or adding one without updating this list) must fail here.
+    private static readonly string[] ExpectedCodes =
+    [
+        "ValidationFailed",
+        "Unauthenticated",
+        "Forbidden",
+        "NotFound",
+        "MethodNotAllowed",
+        "Conflict",
+        "PayloadTooLarge",
+        "UnsupportedMediaType",
+        "RequestRejected",
+        "InternalError",
+    ];
+
+    [Fact]
+    public void The_catalogue_is_exactly_the_expected_list_of_stable_codes()
+    {
+        ProblemCodes.All.ShouldBe(ExpectedCodes);
+    }
+
+    [Fact]
+    public void Codes_are_unique()
+    {
+        ProblemCodes.All.Distinct(StringComparer.Ordinal).Count().ShouldBe(ProblemCodes.All.Count);
+    }
+
+    [Fact]
+    public void Every_constant_is_in_the_catalogue_and_every_catalogue_entry_is_a_constant()
+    {
+        var constants = typeof(ProblemCodes)
+            .GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy)
+            .Where(static f => f.IsLiteral)
+            .Select(static f => (string)f.GetRawConstantValue()!)
+            .ToArray();
+
+        constants.ShouldBe(ProblemCodes.All, ignoreOrder: true);
+    }
+
+    [Fact]
+    public void Every_code_is_a_valid_stable_code_for_Error()
+    {
+        foreach (var code in ProblemCodes.All)
+        {
+            // The constructor of Error enforces PascalCase ASCII letters and digits.
+            Should.NotThrow(() => Error.Failure(code, "mensaje"), code);
+        }
+    }
+
+    [Fact]
+    public void The_building_block_codes_are_aliased_not_copied()
+    {
+        ProblemCodes.ValidationFailed.ShouldBe(ErrorCodes.ValidationFailed);
+        ProblemCodes.Unauthenticated.ShouldBe(ErrorCodes.Unauthenticated);
+        ProblemCodes.Forbidden.ShouldBe(ErrorCodes.Forbidden);
+        ProblemCodes.NotFound.ShouldBe(ErrorCodes.NotFound);
+    }
+
+    [Theory]
+    [InlineData(ErrorType.Validation, 400, "ValidationFailed")]
+    [InlineData(ErrorType.Unauthorized, 401, "Unauthenticated")]
+    [InlineData(ErrorType.Forbidden, 403, "Forbidden")]
+    [InlineData(ErrorType.NotFound, 404, "NotFound")]
+    [InlineData(ErrorType.Conflict, 409, "Conflict")]
+    [InlineData(ErrorType.Failure, 500, "InternalError")]
+    public void Each_error_type_maps_to_its_status_and_default_code(ErrorType type, int status, string code)
+    {
+        ProblemMapping.StatusOf(type).ShouldBe(status);
+        ProblemMapping.DefaultCodeOf(type).ShouldBe(code);
+    }
+
+    [Fact]
+    public void Every_error_type_has_a_mapping_whose_code_is_in_the_catalogue()
+    {
+        foreach (var type in Enum.GetValues<ErrorType>())
+        {
+            ProblemCodes.All.ShouldContain(ProblemMapping.DefaultCodeOf(type), $"{type} maps to a code outside the catalogue");
+            ProblemMapping.StatusOf(type).ShouldBeInRange(400, 599);
+        }
+    }
+
+    [Fact]
+    public void The_type_uri_is_the_errors_domain_plus_the_code()
+    {
+        ProblemMapping.TypeUri("DpaNotAccepted").ShouldBe("https://errors.jornada.mx/DpaNotAccepted");
+    }
+}

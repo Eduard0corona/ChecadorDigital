@@ -1,0 +1,75 @@
+{
+  "openapi": "3.1.1",
+  "info": {
+    "title": "Jornada API",
+    "description": "API REST de Jornada, registro electrónico de jornada. Versionada por ruta (/api/v1); los errores usan Problem Details (RFC 9457) con códigos estables.",
+    "version": "1.0.0"
+  },
+  "paths": { },
+  "components": {
+    "schemas": {
+      "ProblemDetails": {
+        "required": [
+          "type",
+          "title",
+          "status",
+          "code",
+          "traceId"
+        ],
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "description": "https://errors.jornada.mx/{code}.",
+            "format": "uri"
+          },
+          "title": {
+            "type": "string",
+            "description": "Resumen genérico en es-MX."
+          },
+          "status": {
+            "maximum": 599,
+            "minimum": 400,
+            "type": "integer"
+          },
+          "detail": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Explicación en es-MX, sin valores de entrada ni datos personales."
+          },
+          "instance": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Ruta de la solicitud, sin query string."
+          },
+          "code": {
+            "type": "string",
+            "description": "Código estable del catálogo (por ejemplo ValidationFailed)."
+          },
+          "traceId": {
+            "type": "string",
+            "description": "Identificador de la solicitud (el mismo de la cabecera X-Request-Id), para soporte."
+          },
+          "errors": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "description": "Solo en validación: mensajes por campo, sin los valores recibidos."
+          }
+        },
+        "description": "Error RFC 9457. El campo code es el contrato estable: los clientes deciden por code, nunca por el texto."
+      }
+    }
+  }
+}
