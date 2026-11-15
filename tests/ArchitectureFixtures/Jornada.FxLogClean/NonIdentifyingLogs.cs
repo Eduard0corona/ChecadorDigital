@@ -1,3 +1,5 @@
+using System.Collections.ObjectModel;
+using System.Collections.Immutable;
 using System.Net;
 using System.Text;
 using Jornada.SharedKernel.Privacy;
@@ -68,6 +70,20 @@ internal sealed partial class NonIdentifyingLogs(ILogger<NonIdentifyingLogs> log
 
     [LoggerMessage(EventId = 27, Level = LogLevel.Information, Message = "Static {Count}")]
     public static partial void StaticLogged(ILogger target, int count);
+
+    /// <summary>A logger of a type (<c>ILogger&lt;T&gt;</c>, not <c>ILogger</c> itself) is a logger: it implements the interface.</summary>
+    [LoggerMessage(EventId = 28, Level = LogLevel.Information, Message = "Typed {Count}")]
+    public static partial void TypedLoggerLogged(ILogger<NonIdentifyingLogs> target, int count);
+
+    /// <summary>BCL collections of the three namespaces of the list (<c>Generic</c>, <c>ObjectModel</c>, <c>Immutable</c>) whose type arguments are all numbers.</summary>
+    [LoggerMessage(EventId = 29, Level = LogLevel.Information, Message = "Collections {List} {Map} {Set}")]
+    public partial void GenericCollectionsLogged(List<int> list, Dictionary<int, long> map, HashSet<int> set);
+
+    [LoggerMessage(EventId = 52, Level = LogLevel.Information, Message = "Object model {Collection} {Readonly}")]
+    public partial void ObjectModelCollectionsLogged(Collection<int> collection, ReadOnlyCollection<long> @readonly);
+
+    [LoggerMessage(EventId = 53, Level = LogLevel.Information, Message = "Immutable {Array} {List}")]
+    public partial void ImmutableCollectionsLogged(ImmutableArray<int> array, ImmutableList<long> list);
 }
 
 /// <summary>

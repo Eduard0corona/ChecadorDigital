@@ -1,0 +1,8 @@
+<Project>
+
+  <!--
+    Un archivo .targets que ningún proyecto importa y que vive bajo la carpeta del fixture (ronda 4): la regla R1 [build file] lo reporta por su ubicación (un .props o .targets bajo
+    la carpeta de los módulos puede importarse y agregar ProjectReference que ningún .csproj muestra) y la lectura de los archivos del repositorio debe incluir la extensión .targets.
+  -->
+
+</Project>

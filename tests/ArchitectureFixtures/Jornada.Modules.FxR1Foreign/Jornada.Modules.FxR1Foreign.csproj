@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Fixture de arquitectura (BLK-F0-003, ronda 4), regla 1 (05 §3.4): un módulo ficticio que referencia un proyecto propio cuyo nombre NO empieza por Jornada. (FxForeignLib) y que
+    está fuera de src/. La regla juzgaba por el nombre solo los proyectos Jornada.*: este pasaba como "un paquete o el marco de trabajo". Un ProjectReference es siempre código
+    del repositorio, así que la regla debe reportarlo (R1 [project reference] y R1 [resolved project reference]); y la regla de inspección (todo proyecto que referencia un
+    proyecto de src/ está entre los inspeccionados) debe reportar que FxForeignLib no lo está. El módulo usa un tipo del proyecto para que el compilador conserve la referencia:
+    los niveles de metadatos y de tipos solo ven un ensamblado sin el prefijo Jornada., que no juzgan.
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\FxForeignLib\FxForeignLib.csproj" />
+  </ItemGroup>
+
+</Project>

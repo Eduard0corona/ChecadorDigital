@@ -7,10 +7,16 @@
     (métodos de extensión Query y Execute sobre una conexión). No agrega ningún paquete (Dapper es Apache-2.0, pero no hace falta para probar la regla).
     DapperCaller lo usa fuera de un Reader y la regla debe reportarlo; DapperReader lo usa dentro de un *Reader y no debe reportarse.
     CA1812: el tipo internal existe solo para ser analizado; nadie lo instancia. CA1822/IDE0060: el imitador nunca se ejecuta.
+    Ronda 4: Dapper.FxContrib es un ensamblado de nombre Dapper.* con tipos en otro espacio de nombres (se reconoce por el nombre del ensamblado), y el espacio de nombres
+    Dapperish.Tools (que solo empieza igual que Dapper, sin ser Dapper) es un tipo propio que NO debe reportarse.
   -->
   <PropertyGroup>
     <IsPackable>false</IsPackable>
     <NoWarn>$(NoWarn);CA1812;CA1822;IDE0060</NoWarn>
   </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Dapper.FxContrib\Dapper.FxContrib.csproj" />
+  </ItemGroup>
 
 </Project>

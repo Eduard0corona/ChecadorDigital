@@ -90,7 +90,7 @@ internal static partial class ArchitectureRules
         }
 
         var forbidden = RepoFiles.ProjectReferencesOf(project)
-            .Select(reference => ForbiddenReference(assemblyName, source, reference) is { } reason
+            .Select(reference => ForbiddenProjectReference(assemblyName, source, reference) is { } reason
                 ? $"R1 [project reference] {assemblyName} references {reference}: {reason}."
                 : null);
         var unreadable = ProjectFileBlindSpots(project)
@@ -99,18 +99,30 @@ internal static partial class ArchitectureRules
     }
 
     /// <summary>
-    /// Why <paramref name="source"/> may not reference <paramref name="target"/> (rule 1), or <c>null</c> when it may. Names are compared
-    /// ignoring case: a project reference that spells <c>jornada.modules.x</c> builds the same project on a case-insensitive file system.
+    /// Why <paramref name="source"/> may not reference the ASSEMBLY or the type of <paramref name="target"/> (rule 1), or <c>null</c> when it may. Only the names that start with
+    /// <c>Jornada.</c> are judged: at the level of the assembly metadata a name that does not is a package or the framework (rules 2 and 4 judge those), because the
+    /// metadata cannot tell a third-party assembly from a project of this repository. A <c>ProjectReference</c> can: it is always code of the repository, see
+    /// <see cref="ForbiddenProjectReference"/>. Names are compared ignoring case: a reference that spells <c>jornada.modules.x</c> builds the same project on a case-insensitive file system.
     /// </summary>
-    private static string? ForbiddenReference(string sourceName, ModuleAssemblyName source, string? target)
-    {
-        if (target is null || string.Equals(target, sourceName, StringComparison.OrdinalIgnoreCase) || !target.StartsWith("Jornada.", StringComparison.OrdinalIgnoreCase))
-        {
-            // Not a Jornada assembly: third-party and framework dependencies are the business of rules 2 and 4.
-            return null;
-        }
+    internal static string? ForbiddenReference(string sourceName, ModuleAssemblyName source, string? target) =>
+        target is not null && target.StartsWith("Jornada.", StringComparison.OrdinalIgnoreCase)
+            ? ForbiddenProject(sourceName, source, target)
+            : null;
 
-        if (AllowedBuildingBlocks.Contains(target, StringComparer.OrdinalIgnoreCase))
+    /// <summary>
+    /// Why <paramref name="source"/> may not reference the PROJECT named <paramref name="target"/> (rule 1), or <c>null</c> when it may. A project reference is first-party code
+    /// whatever it is called and wherever its file is (<c>tools/Evil/Evil.csproj</c> builds into the product like <c>Jornada.Api</c> does), so every project is judged, not only
+    /// the ones whose name starts with <c>Jornada.</c>: it is allowed only when it is a building block or a <c>*.Contracts</c> project. A name that is still an MSBuild expression
+    /// (a wildcard, a property: <see cref="MsBuildExpansionMarkers"/>) is not the name of a project and is reported by <see cref="ProjectFileBlindSpots"/> instead.
+    /// </summary>
+    internal static string? ForbiddenProjectReference(string sourceName, ModuleAssemblyName source, string? target) =>
+        target is null || MsBuildExpansionMarkers.Any(marker => target.Contains(marker, StringComparison.Ordinal))
+            ? null
+            : ForbiddenProject(sourceName, source, target);
+
+    private static string? ForbiddenProject(string sourceName, ModuleAssemblyName source, string target)
+    {
+        if (string.Equals(target, sourceName, StringComparison.OrdinalIgnoreCase) || AllowedBuildingBlocks.Contains(target, StringComparer.OrdinalIgnoreCase))
         {
             return null;
         }

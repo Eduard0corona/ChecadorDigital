@@ -106,6 +106,10 @@ public partial class FixtureTests
         var violations = ArchitectureRules.LogClassification(Fixtures.Subject(Fixtures.LogViolator), [], reviewedCalls);
 
         violations.ShouldNotReport($"{ViolatorLogs}.DirectLog calls");
+
+        // An entry excuses its own method only: the other methods that call ILogger.Log (in a lambda, in a closure) are still reported.
+        violations.ShouldReport($"{ViolatorLogs}.DeferredLog calls ILogger.Log outside generated code");
+        violations.ShouldReport($"{ViolatorLogs}.DeferredWithClosure calls ILogger.Log outside generated code");
         violations.ShouldReport($"{ViolatorLogs}.DirectScope calls ILogger.BeginScope outside generated code");
         violations.ShouldReport($"{ViolatorLogs}.DirectScope calling ILogger.Log", "remove the entry from ReviewedLoggerCalls");
         violations.ShouldReport($"{ViolatorLogs}.Gone calling ILogger.Log", "remove the entry from ReviewedLoggerCalls");
@@ -125,6 +129,39 @@ public partial class FixtureTests
             .ShouldNotBeEmpty();
 
         ArchitectureRules.LogClassification(subject, []).ShouldBeNone("Rule R8 on the clean fixture");
+    }
+
+    [Fact]
+    public void SEC_047_R8_takes_a_type_marked_generated_code_and_the_types_nested_in_it_for_generated_code_and_reports_a_hand_written_define_beside_generated_ones()
+    {
+        var subject = Fixtures.Subject(Fixtures.LogGenerated);
+        const string fixture = "Jornada.FxLogGenerated";
+
+        // The calls are real: the marked type, its nested type and the other types all call ILogger.Log or LoggerMessage.Define from their own code.
+        var calls = subject.TypesOf(Fixtures.LogGenerated).SelectMany(t => t.Dependencies.OfType<MethodCallDependency>())
+            .Select(c => $"{c.OriginMember.DeclaringType.FullName}::{c.TargetMember.DeclaringType.Name}.{c.TargetMember.Name.Split('(', '<')[0]}")
+            .ToList();
+        calls.ShouldContain($"{fixture}.MarkedType::ILogger.Log");
+        calls.ShouldContain($"{fixture}.MarkedType+NestedInMarked::ILogger.Log");
+
+        var violations = ArchitectureRules.LogClassification(subject, []);
+
+        // A type marked [GeneratedCode], and a type nested in it, are generated code by definition: their calls are not reported (the mark put on by hand is the declared limit).
+        violations.ShouldNotReport("MarkedType");
+        violations.ShouldNotReport("NestedInMarked");
+
+        // A Define written by hand beside a [LoggerMessage] method (Microsoft.Gen.Logging leaves no generated field): reported.
+        violations.ShouldReport($"{fixture}.HandDefinedBesideLogMethod..cctor calls LoggerMessage.Define outside generated code");
+
+        // A static field marked [GeneratedCode] in a type with no [LoggerMessage] method is not the shape of the integrated generator: reported.
+        violations.ShouldReport($"{fixture}.MarkedFieldWithoutLogMethods..cctor calls LoggerMessage.Define outside generated code");
+
+        // The shape of the integrated generator written by hand (a [LoggerMessage] method and a marked static field): the Define of the static initializer passes, and nothing else does.
+        violations.ShouldNotReport($"{fixture}.MarkedFieldAndLogMethod..cctor calls LoggerMessage.Define");
+        violations.ShouldReport($"{fixture}.MarkedFieldAndLogMethod..cctor calls ILogger.Log outside generated code");
+        violations.ShouldReport($"{fixture}.MarkedFieldAndLogMethod..ctor calls LoggerMessage.Define outside generated code");
+
+        violations.Count.ShouldBe(4, "the generated implementations of the [LoggerMessage] methods are not reported, nor is the marked type");
     }
 
     [Fact]
@@ -163,6 +200,20 @@ public partial class FixtureTests
     }
 
     [Fact]
+    public void SEC_047_R8_does_not_accept_a_reviewed_entry_of_another_assembly_for_a_parameter_or_a_call_of_the_one_under_inspection()
+    {
+        // The right method and the right parameter (or API), declared for ANOTHER assembly: an entry excuses what is in its own assembly only.
+        var reviewed = new[] { new ReviewedLogParameter("Jornada.Application", $"{ViolatorLogs}.ReviewedLogged", "kind", "right method and parameter, wrong assembly (fixture)") };
+        var reviewedCalls = new[] { new ReviewedLoggerCall("Jornada.Application", $"{ViolatorLogs}.DirectLog", "ILogger.Log", "right method and API, wrong assembly (fixture)") };
+
+        var violations = ArchitectureRules.LogClassification(Fixtures.Subject(Fixtures.LogViolator), reviewed, reviewedCalls);
+
+        violations.ShouldReport($"{ViolatorLogs}.ReviewedLogged parameter kind is String with no classification");
+        violations.ShouldReport($"{ViolatorLogs}.DirectLog calls ILogger.Log outside generated code");
+        violations.ShouldNotReport("remove the entry from");
+    }
+
+    [Fact]
     public void SEC_047_R8_accepts_classified_parameters_a_classification_of_microsoft_and_values_that_cannot_identify_a_person()
     {
         var subject = Fixtures.Subject(Fixtures.LogClean);
@@ -195,6 +246,13 @@ public partial class FixtureTests
         violations.ShouldReport($"{OpenTypeLogs}.PhotoLogged parameter photo is Byte[] with no classification");
         violations.ShouldReport($"{OpenTypeLogs}.NamesLogged parameter names is IReadOnlyList<PersonName> with no classification");
 
+        // Types that look harmless and are still outside the closed list: a date and time (a birth date, a punch time), a signed-byte sequence (like byte[]), a pair of numbers
+        // (KeyValuePair is in the namespace of the BCL collections but is not a collection) and an ArraySegment (enumerable, but it lives in System).
+        violations.ShouldReport($"{OpenTypeLogs}.DateLogged parameter when is DateTime with no classification");
+        violations.ShouldReport($"{OpenTypeLogs}.SignedBytesLogged parameter bytes is SByte[] with no classification");
+        violations.ShouldReport($"{OpenTypeLogs}.NumberPairLogged parameter pair is KeyValuePair<Int32, Int32> with no classification");
+        violations.ShouldReport($"{OpenTypeLogs}.SegmentLogged parameter segment is ArraySegment<Int32> with no classification");
+
         // The message says what the default is, so the fix is not a guess.
         violations.ShouldReport($"{OpenTypeLogs}.CurpLogged", "only booleans, integers, enumerations, TimeSpan, DateTimeOffset, Instant, Duration, exceptions, loggers", "[LogProperties]", "ReviewedLogParameters");
     }
@@ -210,10 +268,125 @@ public partial class FixtureTests
         violations.ShouldReport(profile, "profile.Website (Uri)");
         violations.ShouldReport(profile, "profile.Name.First (String)");
         violations.ShouldReport(profile, "profile.Name.Last (String)");
+
+        // A nullable of a value object of our own is followed into its own members like the non-nullable one (not reported as an opaque "Curp?").
+        violations.ShouldReport(profile, "profile.Previous.Value (String)");
+        violations.ShouldNotReport("profile.Previous (");
+
+        // An array of value objects is a leaf (reported as such, not followed into the members of an array type).
+        violations.ShouldReport(profile, "profile.History (Curp[])");
+        violations.ShouldNotReport("profile.History.");
         violations.ShouldNotReport("profile.Alias");
         violations.ShouldNotReport("profile.Visits");
         violations.ShouldNotReport("profile.Name (");
         violations.ShouldNotReport("profile.Curp (");
+    }
+
+    [Fact]
+    public void SEC_047_R8_treats_a_strongly_typed_id_of_a_log_properties_object_as_a_leaf_that_needs_its_classification_as_a_whole()
+    {
+        // SharedKernel is among the inspected assemblies here, so its types are "ours": a strongly typed id is still not followed into its own members (its Guid is not a member to classify
+        // one by one: the id is classified as a whole, or it is not).
+        var violations = ArchitectureRules.LogClassification(Fixtures.Subject(Fixtures.LogViolator, "Jornada.SharedKernel"), []);
+
+        violations.ShouldReport($"{OpenTypeLogs}.ProfileLogged parameter profile is [LogProperties]", "profile.Employee (EmployeeId)");
+        violations.ShouldNotReport("profile.Employee.");
+    }
+
+    [Fact]
+    public void SEC_047_R8_reads_the_public_fields_of_a_log_properties_object_as_well_as_its_properties()
+    {
+        // The generator logs only properties (it refuses a type with none), but a public field is as public as a property: the rule asks for its classification too.
+        var violations = ArchitectureRules.LogClassification(Fixtures.Subject(Fixtures.LogViolator), []);
+
+        const string fields = $"{OpenTypeLogs}.FieldsLogged parameter profile is [LogProperties]";
+        violations.ShouldReport(fields, "profile.Handle (String)");
+        violations.ShouldReport(fields, "profile.Owner.Value (String)");
+        violations.ShouldNotReport("profile.Alias");
+        violations.ShouldNotReport("profile.Visits");
+        violations.Count(v => v.Contains("FieldsLogged", StringComparison.Ordinal)).ShouldBe(2, "the unclassified string field and the string inside the value object field; the classified field and the number are fine");
+    }
+
+    [Fact]
+    public void SEC_047_R8_does_not_take_a_type_of_our_own_for_a_bcl_collection_because_it_declares_itself_in_the_namespace_of_one()
+    {
+        var subject = Fixtures.Subject(Fixtures.LogViolator);
+
+        // The evasion is real: the type is enumerable, generic, its argument is an int (in the closed list), and its namespace is the one of the BCL collections.
+        var bag = subject.Assemblies.Single().GetTypes().Single(t => t.Name == "PersonBag`1");
+        bag.Namespace.ShouldBe("System.Collections.Generic");
+        bag.MakeGenericType(typeof(int)).GetInterfaces().ShouldContain(typeof(IEnumerable<int>));
+        ArchitectureRules.IsFrameworkCollectionAssembly(bag.Assembly.GetName()).ShouldBeFalse();
+
+        var violations = ArchitectureRules.LogClassification(subject, []);
+
+        violations.ShouldReport($"{OpenTypeLogs}.BorrowedNamespaceLogged parameter bag is PersonBag<Int32> with no classification");
+
+        // A collection with one argument in the list and one outside it is not in the list: all the arguments must be (a string key makes the dictionary identify).
+        violations.ShouldReport($"{OpenTypeLogs}.MixedCountsLogged parameter counts is Dictionary<String, Int32> with no classification");
+    }
+
+    [Fact]
+    public void SEC_047_R8_accepts_the_collections_of_the_bcl_of_numbers_whatever_their_framework_assembly()
+    {
+        // The clean fixture logs collections declared in System.Private.CoreLib (List, Dictionary, HashSet, Collection, ReadOnlyCollection) and in System.Collections.Immutable
+        // (ImmutableArray, ImmutableList): the rule accepts them by the assembly that declares them, whichever it is.
+        var subject = Fixtures.Subject(Fixtures.LogClean);
+        var logs = subject.Assemblies.Single().GetType("Jornada.FxLogClean.NonIdentifyingLogs").ShouldNotBeNull();
+        const BindingFlags all = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+        var collections = logs.GetMethods(all).SelectMany(m => m.GetParameters()).Select(p => p.ParameterType).Where(t => t.IsGenericType && t.Namespace?.StartsWith("System.Collections", StringComparison.Ordinal) == true).ToList();
+
+        collections.Select(t => t.Assembly.GetName().Name).Distinct().Order(StringComparer.Ordinal).ShouldBe(["System.Collections.Immutable", "System.Private.CoreLib"]);
+        collections.Select(t => t.Name).ShouldBe(["List`1", "Dictionary`2", "HashSet`1", "Collection`1", "ReadOnlyCollection`1", "ImmutableArray`1", "ImmutableList`1", "IReadOnlyList`1"], ignoreOrder: true);
+        collections.ShouldAllBe(t => ArchitectureRules.IsFrameworkCollectionAssembly(t.Assembly.GetName()));
+
+        ArchitectureRules.LogClassification(subject, []).ShouldBeNone("Rule R8 on collections of numbers from the framework");
+    }
+
+    [Fact]
+    public void SEC_047_R8_tells_a_framework_collection_assembly_by_its_name_and_the_public_key_token_of_microsoft_together()
+    {
+        // The real assemblies of the collections: CoreLib (its own token), System.Collections, System.Collections.Immutable and System.ObjectModel (the token of the rest of the framework).
+        ArchitectureRules.IsFrameworkCollectionAssembly(typeof(List<int>).Assembly.GetName()).ShouldBeTrue();
+        ArchitectureRules.IsFrameworkCollectionAssembly(typeof(SortedSet<int>).Assembly.GetName()).ShouldBeTrue();
+        ArchitectureRules.IsFrameworkCollectionAssembly(typeof(System.Collections.Immutable.ImmutableArray<int>).Assembly.GetName()).ShouldBeTrue();
+        ArchitectureRules.IsFrameworkCollectionAssembly(typeof(System.Collections.ObjectModel.ObservableCollection<int>).Assembly.GetName()).ShouldBeTrue();
+
+        // The right name with the token of another assembly, the right token with another name, no token at all, and an assembly of the repository: none is the framework.
+        const string coreLibToken = "7cec85d7bea7798e";
+        const string frameworkToken = "b03f5f7f11d50a3a";
+        static AssemblyName WithToken(string name, string token)
+        {
+            var assembly = new AssemblyName(name);
+            assembly.SetPublicKeyToken(Convert.FromHexString(token));
+            return assembly;
+        }
+
+        ArchitectureRules.IsFrameworkCollectionAssembly(WithToken("System.Private.CoreLib", coreLibToken)).ShouldBeTrue();
+        ArchitectureRules.IsFrameworkCollectionAssembly(WithToken("System.Collections", frameworkToken)).ShouldBeTrue();
+        ArchitectureRules.IsFrameworkCollectionAssembly(WithToken("System.Private.CoreLib", frameworkToken)).ShouldBeFalse("CoreLib has its own token");
+        ArchitectureRules.IsFrameworkCollectionAssembly(WithToken("System.Collections", coreLibToken)).ShouldBeFalse("the rest of the framework does not have the token of CoreLib");
+        ArchitectureRules.IsFrameworkCollectionAssembly(WithToken("System.Collections", "0123456789abcdef")).ShouldBeFalse("a project that names itself like the framework has no Microsoft token");
+        ArchitectureRules.IsFrameworkCollectionAssembly(new AssemblyName("System.Collections")).ShouldBeFalse("no public key token");
+        ArchitectureRules.IsFrameworkCollectionAssembly(WithToken("system.collections", frameworkToken)).ShouldBeFalse("names are exact");
+        ArchitectureRules.IsFrameworkCollectionAssembly(WithToken("System.Linq", frameworkToken)).ShouldBeFalse("not one of the assemblies that declare the collections");
+        ArchitectureRules.IsFrameworkCollectionAssembly(typeof(ArchitectureRules).Assembly.GetName()).ShouldBeFalse();
+        ArchitectureRules.IsFrameworkCollectionAssembly(Assembly.Load(new AssemblyName(Fixtures.LogViolator)).GetName()).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void SEC_047_R8_reports_an_object_parameter_that_the_integrated_generator_accepts_and_microsoft_gen_logging_refuses()
+    {
+        // Microsoft.Gen.Logging rejects an object parameter (LOGGEN036), so the fixture of the other generator cannot declare one; the integrated generator of
+        // Microsoft.Extensions.Logging (the one of a project that does not reference SharedKernel) accepts it and writes the object as is.
+        var subject = Fixtures.Subject(Fixtures.LogIntegratedViolator);
+
+        var violations = ArchitectureRules.LogClassification(subject, []);
+
+        violations.ShouldReport("Jornada.FxLogIntegratedViolator.IntegratedViolatorLogs.ObjectLogged parameter value is Object with no classification");
+        violations.ShouldNotReport("IntegratedViolatorLogs.Failed");
+        violations.ShouldNotReport("parameter logger");
+        violations.Count.ShouldBe(1, "the delegates of the integrated generator in the static initializer are not reported either");
     }
 
     [Fact]
@@ -242,7 +415,7 @@ public partial class FixtureTests
             type.GetMethods(all).Count(m => CustomAttributeData.GetCustomAttributes(m).Any(a => a.AttributeType.Name == "LoggerMessageAttribute"));
         var nonIdentifying = subject.Assemblies.Single().GetType("Jornada.FxLogClean.NonIdentifyingLogs").ShouldNotBeNull();
         var classified = subject.Assemblies.Single().GetType("Jornada.FxLogClean.ClassifiedOpenTypeLogs").ShouldNotBeNull();
-        LogMethods(nonIdentifying).ShouldBe(8);
+        LogMethods(nonIdentifying).ShouldBe(12);
         LogMethods(classified).ShouldBe(13);
 
         var parameterTypes = nonIdentifying.GetMethods(all).SelectMany(m => m.GetParameters()).Select(p => p.ParameterType.Name).ToList();
@@ -256,6 +429,14 @@ public partial class FixtureTests
         parameterTypes.ShouldContain("IReadOnlyList`1");
         parameterTypes.ShouldContain("LogLevel");
         parameterTypes.ShouldContain("ILogger");
+        parameterTypes.ShouldContain("ILogger`1");
+        parameterTypes.ShouldContain("List`1");
+        parameterTypes.ShouldContain("Dictionary`2");
+        parameterTypes.ShouldContain("HashSet`1");
+        parameterTypes.ShouldContain("Collection`1");
+        parameterTypes.ShouldContain("ReadOnlyCollection`1");
+        parameterTypes.ShouldContain("ImmutableArray`1");
+        parameterTypes.ShouldContain("ImmutableList`1");
         classified.GetMethods(all).SelectMany(m => m.GetParameters()).Select(p => p.ParameterType.Name)
             .ShouldBe(["Curp", "ClassifiedName", "Uri", "Dictionary`2", "IPAddress", "Char[]", "ValueTuple`2", "KeyValuePair`2", "StringBuilder", "Char", "Byte[]", "ClassifiedProfile", "ClassifiedNode"], ignoreOrder: true);
 

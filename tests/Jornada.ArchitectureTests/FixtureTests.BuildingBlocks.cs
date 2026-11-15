@@ -132,4 +132,24 @@ public partial class FixtureTests
         violations.ShouldNotReport("Compliance");
         violations.Count.ShouldBe(4);
     }
+
+    [Fact]
+    public void R2_building_block_tells_a_first_party_project_from_the_allowed_ones_ignoring_case_in_the_prefix_the_name_and_the_list()
+    {
+        string[] allowed = ["Jornada.SharedKernel", "Jornada.Application"];
+
+        // A project of the repository that is not an allowed building block, whatever the capitals of its name (an assembly reference or a project spelled by hand).
+        ArchitectureRules.IsProjectOutsideBuildingBlocks("Jornada.Api", "Jornada.SharedKernel", allowed).ShouldBeTrue();
+        ArchitectureRules.IsProjectOutsideBuildingBlocks("jornada.api", "Jornada.SharedKernel", allowed).ShouldBeTrue("the prefix is compared ignoring case");
+        ArchitectureRules.IsProjectOutsideBuildingBlocks("JORNADA.MODULES.PLATFORM", "Jornada.SharedKernel", allowed).ShouldBeTrue();
+        ArchitectureRules.IsProjectOutsideBuildingBlocks("Jornada.Infrastructure", "Jornada.SharedKernel", allowed).ShouldBeTrue("Infrastructure carries EF Core and is not an allowed block");
+
+        // The allowed building blocks, itself, and what is not a project of the repository: not outside.
+        ArchitectureRules.IsProjectOutsideBuildingBlocks("Jornada.Application", "Jornada.SharedKernel", allowed).ShouldBeFalse();
+        ArchitectureRules.IsProjectOutsideBuildingBlocks("JORNADA.APPLICATION", "Jornada.SharedKernel", allowed).ShouldBeFalse("the list is compared ignoring case");
+        ArchitectureRules.IsProjectOutsideBuildingBlocks("jornada.sharedkernel", "Jornada.SharedKernel", allowed).ShouldBeFalse("itself, whatever the capitals");
+        ArchitectureRules.IsProjectOutsideBuildingBlocks("NodaTime", "Jornada.SharedKernel", allowed).ShouldBeFalse("a package is not a project of the repository");
+        ArchitectureRules.IsProjectOutsideBuildingBlocks("Jornadax", "Jornada.SharedKernel", allowed).ShouldBeFalse("the prefix has its dot");
+        ArchitectureRules.IsProjectOutsideBuildingBlocks(null, "Jornada.SharedKernel", allowed).ShouldBeFalse();
+    }
 }

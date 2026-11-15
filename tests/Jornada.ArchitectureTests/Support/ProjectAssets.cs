@@ -20,7 +20,16 @@ internal static class ProjectAssets
     /// resolved as direct <c>ProjectReference</c> of the project, or <c>null</c> when the project has no <c>obj/project.assets.json</c> (it was not restored).
     /// </summary>
     /// <param name="projectPath">Absolute path of the project file.</param>
-    public static IReadOnlyList<string>? ResolvedProjectReferences(string projectPath)
+    public static IReadOnlyList<string>? ResolvedProjectReferences(string projectPath) =>
+        ResolvedProjectReferencePaths(projectPath) is { } paths ? NamesOf(paths) : null;
+
+    /// <summary>
+    /// The paths of the project files that MSBuild resolved as direct <c>ProjectReference</c> of the project (absolute, as the restore wrote them, with <c>/</c> separators), or <c>null</c>
+    /// when the project has no <c>obj/project.assets.json</c> (it was not restored). The path says WHERE the project is, which its name does not: a project called like a building
+    /// block but kept outside <c>src/</c> has the same name.
+    /// </summary>
+    /// <param name="projectPath">Absolute path of the project file.</param>
+    public static IReadOnlyList<string>? ResolvedProjectReferencePaths(string projectPath)
     {
         var assetsPath = Path.Combine(Path.GetDirectoryName(projectPath) ?? string.Empty, "obj", "project.assets.json");
         if (!File.Exists(assetsPath))
@@ -30,17 +39,23 @@ internal static class ProjectAssets
 
         using var stream = File.OpenRead(assetsPath);
         using var assets = JsonDocument.Parse(stream);
-        return ProjectReferencesOf(assets);
+        return ProjectReferencePathsOf(assets);
     }
 
     /// <summary>
     /// The direct project references of a parsed <c>project.assets.json</c>: the keys of <c>project.restore.frameworks.{tfm}.projectReferences</c> (absolute
     /// paths of the referenced project files, one entry per target framework; the names are collected over all of them, sorted and distinct).
     /// </summary>
-    public static IReadOnlyList<string> ProjectReferencesOf(JsonDocument assets)
+    public static IReadOnlyList<string> ProjectReferencesOf(JsonDocument assets) => NamesOf(ProjectReferencePathsOf(assets));
+
+    /// <summary>
+    /// The paths (keys) of the direct project references of a parsed <c>project.assets.json</c>, with <c>/</c> separators (the keys are written with the separators of the machine that
+    /// restored: a Windows path has backslashes), collected over every target framework, sorted and distinct.
+    /// </summary>
+    public static IReadOnlyList<string> ProjectReferencePathsOf(JsonDocument assets)
     {
         ArgumentNullException.ThrowIfNull(assets);
-        var names = new SortedSet<string>(StringComparer.Ordinal);
+        var paths = new SortedSet<string>(StringComparer.Ordinal);
         if (assets.RootElement.TryGetProperty("project", out var project)
             && project.TryGetProperty(RestoreSection, out var restore)
             && restore.TryGetProperty(FrameworksSection, out var frameworks)
@@ -52,13 +67,15 @@ internal static class ProjectAssets
                 {
                     foreach (var reference in references.EnumerateObject())
                     {
-                        // The keys are absolute paths written with the separators of the machine that restored (a Windows path has backslashes).
-                        names.Add(Path.GetFileNameWithoutExtension(reference.Name.Replace('\\', '/')));
+                        paths.Add(reference.Name.Replace('\\', '/'));
                     }
                 }
             }
         }
 
-        return [.. names];
+        return [.. paths];
     }
+
+    private static string[] NamesOf(IEnumerable<string> paths) =>
+        [.. paths.Select(Path.GetFileNameWithoutExtension).OfType<string>().Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
 }

@@ -16,6 +16,10 @@ internal sealed class FxCleanDbContext(DbContextOptions<FxCleanDbContext> option
         modelBuilder.Entity<WidgetRow>().ToTable("widgets");
         modelBuilder.Entity<GadgetRow>().ToTable("gadgets", FxCleanModule.Schema);
 
+        // The schema of the module written in capitals and in mixed case: the same schema (names are not case sensitive in the default collation of SQL Server).
+        modelBuilder.Entity<UpperRow>().ToTable("upper_rows", "FXCLEAN");
+        modelBuilder.Entity<MixedViewRow>().HasNoKey().ToView("mixed_view", "FxClean");
+
         // The annotations that IsTemporal of the SQL Server provider writes, by name (the fixture does not reference the provider; see the project file).
         modelBuilder.Entity<TemporalRow>()
             .ToTable("temporal_rows", FxCleanModule.Schema)
@@ -36,11 +40,20 @@ internal sealed class FxCleanDbContext(DbContextOptions<FxCleanDbContext> option
         // database functions (own schema, default schema, and a built-in function of the server, which names no schema).
         modelBuilder.HasSequence<int>("widget_numbers", FxCleanModule.Schema);
         modelBuilder.HasSequence<int>("gadget_numbers");
+        modelBuilder.HasSequence<int>("upper_numbers", "FXCLEAN");
         modelBuilder.HasDbFunction(typeof(FxCleanFunctions).GetMethod(nameof(FxCleanFunctions.Score))!).HasSchema(FxCleanModule.Schema);
         modelBuilder.HasDbFunction(typeof(FxCleanFunctions).GetMethod(nameof(FxCleanFunctions.Rank))!);
+        modelBuilder.HasDbFunction(typeof(FxCleanFunctions).GetMethod(nameof(FxCleanFunctions.Upper))!).HasSchema("FXCLEAN");
         modelBuilder.HasDbFunction(typeof(FxCleanFunctions).GetMethod(nameof(FxCleanFunctions.Length))!).HasName("LEN").IsBuiltIn();
+        modelBuilder.HasDbFunction(typeof(FxCleanFunctions).GetMethod(nameof(FxCleanFunctions.JsonValue))!).HasName("JSON_VALUE").IsBuiltIn();
     }
 }
+
+/// <summary>
+/// An abstract, non-generic context (a base for the real one): it cannot be instantiated, so the rule must not try to build it (the concrete subclass is the one that is built
+/// and checked). A module may declare one; only a generic definition is reported.
+/// </summary>
+internal abstract class FxCleanBaseDbContext(DbContextOptions options) : DbContext(options);
 
 /// <summary>CLR methods that the model maps to database functions (they are never called).</summary>
 internal static class FxCleanFunctions
@@ -49,7 +62,11 @@ internal static class FxCleanFunctions
 
     public static int Rank(int value) => throw new NotSupportedException("Only mapped, never called.");
 
+    public static int Upper(int value) => throw new NotSupportedException("Only mapped, never called.");
+
     public static int Length(string value) => throw new NotSupportedException("Only mapped, never called.");
+
+    public static string JsonValue(string json, string path) => throw new NotSupportedException("Only mapped, never called.");
 }
 
 internal sealed class WidgetRow
@@ -58,6 +75,16 @@ internal sealed class WidgetRow
 }
 
 internal sealed class GadgetRow
+{
+    public int Id { get; set; }
+}
+
+internal sealed class UpperRow
+{
+    public int Id { get; set; }
+}
+
+internal sealed class MixedViewRow
 {
     public int Id { get; set; }
 }

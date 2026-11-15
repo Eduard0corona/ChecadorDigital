@@ -23,7 +23,9 @@ internal static partial class ArchitectureRules
     /// temporal table (<c>IsTemporal(h =&gt; h.UseHistoryTable(name, schema))</c>; when no schema is given EF puts the history table in the
     /// schema of the main table, which is what the model reports). It also reads the objects that no entity maps: the sequences of the model
     /// (<c>HasSequence</c>, and the ones <c>UseHiLo</c> and <c>UseSequence</c> add: <c>GetSequences()</c>) and the database functions it registers
-    /// (<c>HasDbFunction</c>, <c>[DbFunction]</c> on a method of the context: <c>GetDbFunctions()</c>, skipping the built-in ones that name no schema).
+    /// (<c>HasDbFunction</c>, <c>[DbFunction]</c> on a method of the context: <c>GetDbFunctions()</c>). A built-in function (<c>IsBuiltIn</c>: EF adds no schema to it) is skipped only when its
+    /// name is a simple identifier (<see cref="IsSimpleIdentifier"/>): EF writes the name of a built-in function as is, so <c>HasName("org.fn").IsBuiltIn()</c> calls a function of
+    /// the schema <c>org</c>, and every built-in function whose name has a dot, a bracket or anything else that is not a plain identifier is reported.
     /// The schema of the module is the internal constant <c>{X}Module.Schema</c>. A context that cannot be built fails the rule (the rule fails closed, it never skips).
     /// A DbContext that is a generic definition (<c>GenericCtx&lt;T&gt;</c>, abstract or not) is reported without being built: no instance of it exists to build,
     /// its closed forms (<c>AddDbContext&lt;GenericCtx&lt;Foo&gt;&gt;</c>, <c>typeof(GenericCtx&lt;Foo&gt;)</c>) are not types of the assembly, and the rule would never see
@@ -145,9 +147,21 @@ internal static partial class ArchitectureRules
             // The function an entity is mapped to with ToFunction is also a model function, created from its name (it has no CLR method): the entity check above already
             // reports it (or finds it in the reviewed list), so it is not reported a second time here.
             var entityFunctions = model.GetEntityTypes().Select(entityType => entityType.GetFunctionName()).OfType<string>().ToHashSet(StringComparer.Ordinal);
-            foreach (var function in model.GetDbFunctions().Where(function => !function.IsBuiltIn && !(function.MethodInfo is null && entityFunctions.Contains(function.Name))))
+            foreach (var function in model.GetDbFunctions().Where(function => !(function.MethodInfo is null && entityFunctions.Contains(function.Name))))
             {
-                CheckDeclared("database function", function.Name, function.Schema);
+                if (!function.IsBuiltIn)
+                {
+                    CheckDeclared("database function", function.Name, function.Schema);
+                }
+                else if (!IsSimpleIdentifier(function.Name))
+                {
+                    // EF writes the name of a built-in function exactly as given (HasName("org.fn_people").IsBuiltIn() renders org.fn_people(...)): "built-in" only means that EF adds no
+                    // schema of its own, not that the name cannot carry one, so a built-in function is skipped only when its name is a plain identifier.
+                    violations.Add(
+                        $"R3 {contextType.FullName} (module {moduleName}, schema '{schema}') declares built-in database function '{function.Name}' whose name is not a simple identifier: "
+                        + "EF writes the name of a built-in function as is, so a name that carries a schema ('org.fn', '[org].[fn]') calls a function of that schema; a built-in function "
+                        + "of the server has a plain name such as LEN (05 §3.2, §3.4 rule 3).");
+                }
             }
         }
         catch (Exception exception) when (exception is InvalidOperationException or ArgumentException or TargetInvocationException or NotSupportedException or MissingMethodException)
@@ -196,6 +210,12 @@ internal static partial class ArchitectureRules
                 + $"{(objectSchema is null ? "'dbo' (no schema configured)" : $"'{objectSchema}'")}{owner} (05 §3.2, §3.4 rule 3).");
         }
     }
+
+    /// <summary>True for a plain identifier (<c>LEN</c>, <c>JSON_VALUE</c>): ASCII letters, digits and underscores, not starting with a digit; no dot, bracket, quote or space.</summary>
+    internal static bool IsSimpleIdentifier(string? name) =>
+        !string.IsNullOrEmpty(name)
+        && (char.IsAsciiLetter(name[0]) || name[0] == '_')
+        && name.All(c => char.IsAsciiLetterOrDigit(c) || c == '_');
 
     private static bool IsPrimary(string name, string? schema, string? primaryName, string? primarySchema) =>
         string.Equals(name, primaryName, StringComparison.Ordinal) && string.Equals(schema, primarySchema, StringComparison.Ordinal);

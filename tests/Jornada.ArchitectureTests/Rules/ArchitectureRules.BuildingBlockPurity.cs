@@ -81,8 +81,11 @@ internal static partial class ArchitectureRules
         return Normalize(violations);
     }
 
-    /// <summary>True for a first-party project (<c>Jornada.*</c>) that is neither <paramref name="self"/> nor one of the allowed building blocks.</summary>
-    private static bool IsProjectOutsideBuildingBlocks(string? assemblyName, string self, IEnumerable<string> allowed) =>
+    /// <summary>
+    /// True for a first-party project (<c>Jornada.*</c>) that is neither <paramref name="self"/> nor one of the allowed building blocks. The prefix and the names are compared ignoring case:
+    /// a reference spelled <c>jornada.api</c> builds the same project on a case-insensitive file system.
+    /// </summary>
+    internal static bool IsProjectOutsideBuildingBlocks(string? assemblyName, string self, IEnumerable<string> allowed) =>
         assemblyName is not null
         && assemblyName.StartsWith("Jornada.", StringComparison.OrdinalIgnoreCase)
         && !string.Equals(assemblyName, self, StringComparison.OrdinalIgnoreCase)

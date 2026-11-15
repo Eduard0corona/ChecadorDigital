@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Xml.Linq;
 using ArchUnitNET.Domain;
 using ArchUnitNET.Domain.Dependencies;
@@ -132,6 +133,9 @@ public partial class FixtureTests
         violations.ShouldReport("PersistenceAwareEntity", "depends on EF Core", "Microsoft.EntityFrameworkCore.DbContext");
         violations.ShouldReport("HttpAwareService", "depends on ASP.NET Core", "Microsoft.AspNetCore.Http.IHttpContextAccessor");
         violations.ShouldReport("CloudAwareService", "depends on Azure SDK", "Azure.Core.TokenCredential");
+
+        // The older libraries of the Azure SDK live in the namespace Microsoft.Azure, not in Azure (a local type stands in for one: the package is not in the repository).
+        violations.ShouldReport("MicrosoftAzureAwareService", "depends on Azure SDK", "Microsoft.Azure.Storage.StandInBlobClient");
     }
 
     [Fact]
@@ -170,7 +174,14 @@ public partial class FixtureTests
 
         violations.ShouldReport("ForeignSchemaRow", "'people'", "schema 'org'", "owned by module Organization");
         violations.ShouldReport("UnscopedRow", "'unscoped_rows'", "'dbo' (no schema configured)");
+
+        // The schema of another module written in capitals is the same schema (names are not case sensitive in the default collation of SQL Server) and still has its owner.
+        violations.ShouldReport("UpperSchemaRow", "to table 'people_upper' in schema 'ORG'", "owned by module Organization");
+
+        // The primary VIEW of an entity (ToView, not a fragment of a split entity) is read like its primary table.
+        violations.ShouldReport("ForeignViewRow", "to view 'people_view' in schema 'org'", "owned by module Organization");
         violations.ShouldNotReport("OwnRow");
+        violations.Count.ShouldBe(4);
     }
 
     [Fact]
@@ -197,6 +208,15 @@ public partial class FixtureTests
         entityTypes.ShouldContain("Jornada.Modules.FxClean.Infrastructure.SplitRow");
         entityTypes.ShouldContain("Jornada.Modules.FxClean.Infrastructure.ViewSplitRow");
 
+        // The schema of the module written in capitals or mixed case is the same schema, for a table, a view, a sequence and a function.
+        entityTypes.ShouldContain("Jornada.Modules.FxClean.Infrastructure.UpperRow");
+        entityTypes.ShouldContain("Jornada.Modules.FxClean.Infrastructure.MixedViewRow");
+
+        // An abstract context that is not generic (a base for the real one) is not built: it has no instance to build and its concrete subclass is the one that is checked.
+        var contexts = subject.Assemblies.Single().GetTypes().Where(t => typeof(DbContext).IsAssignableFrom(t)).ToList();
+        contexts.Where(t => t.IsAbstract).Select(t => t.Name).ShouldBe(["FxCleanBaseDbContext"]);
+        contexts.Where(t => t.IsAbstract).ShouldAllBe(t => !t.IsGenericTypeDefinition);
+
         ArchitectureRules.SchemaOwnership(subject).ShouldBeNone("Rule 3 on the clean fixture");
     }
 
@@ -208,8 +228,10 @@ public partial class FixtureTests
         violations.ShouldReport("QueryRow", "ToSqlQuery", "SELECT Id FROM org.people", "cannot be compared with the schema of the module");
         violations.ShouldReport("FunctionRow", "ToFunction", "fn_people_of_other_schema");
         violations.ShouldReport("ProcedureRow", "InsertStoredProcedure", "sp_insert_procedure_row");
+        violations.ShouldReport("UpdateProcedureRow", "UpdateStoredProcedure", "sp_update_procedure_row");
+        violations.ShouldReport("DeleteProcedureRow", "DeleteStoredProcedure", "sp_delete_procedure_row");
         violations.ShouldNotReport("OwnRow");
-        violations.Count.ShouldBe(3, "the table of ProcedureRow is in the schema of the module: only the stored procedure is reported");
+        violations.Count.ShouldBe(5, "the tables of the procedure rows are in the schema of the module: only the three stored procedures (insert, update, delete) are reported");
     }
 
     [Fact]
@@ -221,6 +243,11 @@ public partial class FixtureTests
             new ReviewedQueryMapping(context, "QueryRow", ReviewedQueryMappings.ToSqlQuery, "reads only the schema of the module (fixture)"),
             // Same context and entity names with another kind do not excuse the function.
             new ReviewedQueryMapping(context, "FunctionRow", ReviewedQueryMappings.ToSqlQuery, "wrong kind on purpose (fixture)"),
+            // Same context and kind with another entity do not excuse it either, nor does the right entity and kind in another context.
+            new ReviewedQueryMapping(context, "SomebodyElse", ReviewedQueryMappings.ToFunction, "wrong entity on purpose (fixture)"),
+            new ReviewedQueryMapping("Jornada.Modules.Other.OtherDbContext", "FunctionRow", ReviewedQueryMappings.ToFunction, "wrong context on purpose (fixture)"),
+            // The update and the delete procedure are reviewed one by one: accepting the update one says nothing of the delete one.
+            new ReviewedQueryMapping(context, "UpdateProcedureRow", ReviewedQueryMappings.UpdateStoredProcedure, "the procedure touches only the schema of the module (fixture)"),
         };
 
         var violations = ArchitectureRules.SchemaOwnership(Fixtures.Subject(Fixtures.R3QueryViolator), reviewedQueryMappings: reviewed);
@@ -228,6 +255,8 @@ public partial class FixtureTests
         violations.ShouldNotReport("QueryRow");
         violations.ShouldReport("FunctionRow", "ToFunction");
         violations.ShouldReport("ProcedureRow", "InsertStoredProcedure");
+        violations.ShouldNotReport("UpdateProcedureRow");
+        violations.ShouldReport("DeleteProcedureRow", "DeleteStoredProcedure");
         ReviewedQueryMappings.Official.ShouldBeEmpty("no DbContext exists yet: nothing has been reviewed");
     }
 
@@ -248,6 +277,34 @@ public partial class FixtureTests
         var violations = ArchitectureRules.SchemaOwnership(Fixtures.Subject(Fixtures.Clean), CannotBuild);
 
         violations.ShouldReport("FxCleanDbContext", "could not be built", "no tenant context");
+    }
+
+    [Theory]
+    [InlineData(nameof(InvalidOperationException))]
+    [InlineData(nameof(ArgumentException))]
+    [InlineData(nameof(TargetInvocationException))]
+    [InlineData(nameof(NotSupportedException))]
+    [InlineData(nameof(MissingMethodException))]
+    public void R3_reports_every_failure_to_build_a_context_that_the_construction_of_a_model_can_raise_and_does_not_skip_the_context(string failure)
+    {
+        // The ways a context fails to build: a service is missing (InvalidOperationException), an argument is wrong (ArgumentException), the constructor throws
+        // (TargetInvocationException), the model uses something the provider does not support (NotSupportedException) or a member is missing (MissingMethodException).
+        // The rule says so for each one; it never lets the exception end the run or skips the context.
+        Exception Fail() => failure switch
+        {
+            nameof(InvalidOperationException) => new InvalidOperationException("the context failed"),
+            nameof(ArgumentException) => new ArgumentException("the context failed"),
+            nameof(TargetInvocationException) => new TargetInvocationException("the context failed", new InvalidOperationException("inner")),
+            nameof(NotSupportedException) => new NotSupportedException("the context failed"),
+            nameof(MissingMethodException) => new MissingMethodException("the context failed"),
+            _ => throw new ArgumentOutOfRangeException(nameof(failure), failure, "Not a failure of the theory."),
+        };
+        DbContext CannotBuild(Type type, DbContextOptions options) => throw Fail();
+
+        var violations = ArchitectureRules.SchemaOwnership(Fixtures.Subject(Fixtures.Clean), CannotBuild);
+
+        violations.ShouldReport("R3", "FxCleanDbContext", "could not be built to read its EF model", $"{failure}: the context failed");
+        violations.Count.ShouldBe(1);
     }
 
     // ---------------------------------------------------------------- Rule 4

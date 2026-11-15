@@ -343,10 +343,40 @@ internal static partial class ArchitectureRules
     private static readonly string[] BclCollectionNamespaces = ["System.Collections.Generic", "System.Collections.ObjectModel", "System.Collections.Immutable"];
 
     /// <summary>
+    /// The assemblies of the framework that declare the collections of <see cref="BclCollectionNamespaces"/>, with the public key token of Microsoft that signs each one
+    /// (<c>System.Private.CoreLib</c> has its own token, the rest of the framework shares another). A namespace is only a name that any project can declare
+    /// (<c>namespace System.Collections.Generic { class PersonBag&lt;T&gt; }</c>), so a collection is the BCL's only when it also comes from one of these assemblies.
+    /// </summary>
+    private static readonly Dictionary<string, string> FrameworkCollectionAssemblies = new(StringComparer.Ordinal)
+    {
+        ["System.Private.CoreLib"] = "7cec85d7bea7798e",
+        ["System.Collections"] = "b03f5f7f11d50a3a",
+        ["System.Collections.Immutable"] = "b03f5f7f11d50a3a",
+        ["System.ObjectModel"] = "b03f5f7f11d50a3a",
+    };
+
+    /// <summary>
+    /// True when the assembly is one of the framework assemblies that declare the BCL collections (<see cref="FrameworkCollectionAssemblies"/>): its simple name and its public key
+    /// token must both be those of the framework. An assembly of the repository (an inspected one, or one of a project that it references) is never one of them.
+    /// </summary>
+    internal static bool IsFrameworkCollectionAssembly(AssemblyName assembly)
+    {
+        ArgumentNullException.ThrowIfNull(assembly);
+        return assembly.Name is { } name
+            && FrameworkCollectionAssemblies.TryGetValue(name, out var expectedToken)
+            && string.Equals(Convert.ToHexString(assembly.GetPublicKeyToken() ?? []), expectedToken, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>True for a collection type of the BCL: declared in one of <see cref="BclCollectionNamespaces"/> AND in a framework assembly, not in a type of our own that borrows the namespace.</summary>
+    private static bool IsFrameworkCollection(Type type) =>
+        BclCollectionNamespaces.Contains(type.Namespace, StringComparer.Ordinal) && IsFrameworkCollectionAssembly(type.Assembly.GetName());
+
+    /// <summary>
     /// True when the type is in the closed list of types that cannot identify a person on their own (R8 is deny-by-default: <c>false</c> means the parameter or property needs a
     /// classification). The list: <c>bool</c>, the integer types, enumerations, <c>TimeSpan</c>, <c>DateTimeOffset</c>, NodaTime <c>Instant</c> and <c>Duration</c>, an exception (the
     /// exception layer redacts it), <c>ILogger</c>, <c>CancellationToken</c>, a nullable of those, and an array or BCL collection (<c>System.Collections.Generic</c>,
-    /// <c>ObjectModel</c>, <c>Immutable</c>) whose elements and type arguments are all in the list, bytes excepted. A <c>char</c>, a tuple, a <c>KeyValuePair</c> (it is not a
+    /// <c>ObjectModel</c>, <c>Immutable</c>, declared in an assembly of the framework: a type of our own that borrows one of those namespaces is not a BCL collection) whose elements
+    /// and type arguments are all in the list, bytes excepted. A <c>char</c>, a tuple, a <c>KeyValuePair</c> (it is not a
     /// collection), a <c>StringBuilder</c>, a <c>Uri</c>, an <c>IPAddress</c>, a string, a <c>Guid</c>, a decimal number, <c>object</c> and every type of our own are not.
     /// </summary>
     private static bool CannotIdentifyAPerson(Type type)
@@ -378,7 +408,7 @@ internal static partial class ArchitectureRules
 
         return type.IsGenericType
             && !type.IsGenericTypeDefinition
-            && BclCollectionNamespaces.Contains(type.Namespace, StringComparer.Ordinal)
+            && IsFrameworkCollection(type)
             && typeof(System.Collections.IEnumerable).IsAssignableFrom(type)
             && type.GetGenericArguments().All(CollectionElementCannotIdentifyAPerson);
     }

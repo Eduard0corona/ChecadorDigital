@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using Jornada.SharedKernel;
 using Jornada.SharedKernel.Privacy;
 using Microsoft.Extensions.Logging;
 
@@ -32,7 +33,33 @@ internal sealed class PersonName
 /// <param name="Name">A class of our own with two strings.</param>
 /// <param name="Alias">Classified: fine.</param>
 /// <param name="Visits">A number: fine.</param>
-internal sealed record OpenProfile(Curp Curp, Curp Backup, Uri Website, PersonName Name, [property: PersonalData] string Alias, int Visits);
+/// <param name="Previous">A nullable of a value object of our own: it is followed into its own members like the non-nullable one.</param>
+/// <param name="Employee">A strongly typed id: a leaf (it is classified as a whole), not followed into its own members.</param>
+/// <param name="History">An array of a value object of our own: a leaf too (the members of an array type are not the ones of its elements).</param>
+internal sealed record OpenProfile(Curp Curp, Curp Backup, Uri Website, PersonName Name, [property: PersonalData] string Alias, int Visits, Curp? Previous, EmployeeId Employee, Curp[] History);
+
+/// <summary>
+/// A profile whose data is in public FIELDS and in properties. The generator of <c>[LogProperties]</c> logs only the properties (it refuses a type with none, LOGGEN020), and
+/// the rule reads the fields too, because a field is as public as a property and a later version of the generator could log it: an unclassified string field, a classified one and a
+/// field of a type of our own.
+/// </summary>
+internal sealed class FieldProfile
+{
+    /// <summary>An unclassified string in a public field: reported.</summary>
+    public string Handle = string.Empty;
+
+    /// <summary>A classified string in a public field: fine.</summary>
+    [PersonalData]
+    public string Alias = string.Empty;
+
+    /// <summary>A value object of our own in a public field: followed into its own members.</summary>
+    public Curp Owner = new("none");
+
+    /// <summary>A number in a property: fine (and it is what makes the type loggable for the generator).</summary>
+    public int Visits { get; set; }
+
+    public override string ToString() => "profile";
+}
 
 /// <summary>
 /// Log declarations whose parameter types are none of the ones the first version of rule R8 asked a classification for (a string, a <c>Guid</c>, a decimal number, an
@@ -82,4 +109,32 @@ internal sealed partial class OpenTypeLogs(ILogger<OpenTypeLogs> logger)
     /// <summary>The Uri of this one is reviewed (the rule is given it in an allow list by the test).</summary>
     [LoggerMessage(EventId = 43, Level = LogLevel.Information, Message = "Endpoint {Endpoint}")]
     public partial void EndpointLogged(Uri endpoint);
+
+    /// <summary>A BCL collection with ONE argument in the list and one outside it (a string key): all the arguments must be in the list, not any.</summary>
+    [LoggerMessage(EventId = 44, Level = LogLevel.Information, Message = "Counts {Counts}")]
+    public partial void MixedCountsLogged(Dictionary<string, int> counts);
+
+    /// <summary>A type of our own that declares itself in System.Collections.Generic: a namespace is no proof of being the BCL's, and its argument (an int) is in the list.</summary>
+    [LoggerMessage(EventId = 45, Level = LogLevel.Information, Message = "Bag {Bag}")]
+    public partial void BorrowedNamespaceLogged(PersonBag<int> bag);
+
+    /// <summary>A pair of numbers: <c>KeyValuePair</c> is in the namespace of the BCL collections but it is not a collection.</summary>
+    [LoggerMessage(EventId = 46, Level = LogLevel.Information, Message = "Pair {Pair}")]
+    public partial void NumberPairLogged(KeyValuePair<int, int> pair);
+
+    /// <summary>An <c>ArraySegment</c> of numbers: it is enumerable, but it lives in <c>System</c>, which is not one of the namespaces of the closed list.</summary>
+    [LoggerMessage(EventId = 47, Level = LogLevel.Information, Message = "Segment {Segment}")]
+    public partial void SegmentLogged(ArraySegment<int> segment);
+
+    /// <summary>A date and time: a birth date or a punch time can identify a person, so it is not on the closed list.</summary>
+    [LoggerMessage(EventId = 48, Level = LogLevel.Information, Message = "At {When}")]
+    public partial void DateLogged(DateTime when);
+
+    /// <summary>A sequence of signed bytes is a sequence of bytes like <c>byte[]</c> (a photo, a signature).</summary>
+    [LoggerMessage(EventId = 50, Level = LogLevel.Information, Message = "Signed {Bytes}")]
+    public partial void SignedBytesLogged(sbyte[] bytes);
+
+    /// <summary>A <c>[LogProperties]</c> object with public fields.</summary>
+    [LoggerMessage(EventId = 51, Level = LogLevel.Information, Message = "Fields")]
+    public partial void FieldsLogged([LogProperties] FieldProfile profile);
 }

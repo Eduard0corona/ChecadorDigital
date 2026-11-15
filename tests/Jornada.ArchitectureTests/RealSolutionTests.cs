@@ -25,6 +25,28 @@ public class RealSolutionTests
     }
 
     [Fact]
+    public void The_projects_the_rules_inspect_are_exactly_the_projects_jornada_slnx_lists_under_src()
+    {
+        // The list of inspected projects comes from a walk of src/ that skips bin, obj, node_modules... : the solution that the CI builds is the second witness of what is part of the product.
+        // The rule first (its report names the project that differs), then the arithmetic that makes the check not vacuous.
+        ArchitectureRules.InspectedProjectsMatchTheSolution(RealSolution.Projects, SolutionFile.Projects, "src/").ShouldBeNone("Inspection: the projects found under src/ and the ones Jornada.slnx lists");
+
+        SolutionFile.Projects.Count(path => path.StartsWith("src/", StringComparison.Ordinal)).ShouldBeGreaterThan(20, "the solution lists the hosts, the building blocks and the twenty module projects");
+        RealSolution.Projects.Count.ShouldBe(SolutionFile.Projects.Count(path => path.StartsWith("src/", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void Every_project_that_a_project_under_src_references_is_one_of_the_inspected_projects()
+    {
+        // The projects MSBuild resolved for each project of src/ (obj/project.assets.json) are all projects of src/: no code is linked into the product that no rule reads
+        // (a project of tools/, one in a folder the walk skips, one named like a building block but kept elsewhere).
+        var host = RealSolution.Projects.Single(p => p.AssemblyName == "Jornada.Api");
+        ProjectAssets.ResolvedProjectReferencePaths(RepoRoot.PathOf(host.RelativePath.Split('/'))).ShouldNotBeNull().Count.ShouldBeGreaterThan(2, "the Api references its modules and building blocks, so the check is not vacuous");
+
+        ArchitectureRules.ProjectReferencesStayInspected(RealSolution.Projects).ShouldBeNone("Inspection: the projects that src/ references (05 §3.4 rules 1 to 9 read src/ only)");
+    }
+
+    [Fact]
     public void The_model_has_the_types_of_every_module_so_the_rules_are_not_vacuous()
     {
         foreach (var expected in ModuleCatalog.Expected)
@@ -67,11 +89,12 @@ public class RealSolutionTests
     public void R1_no_props_or_targets_file_lives_under_src_modules_and_no_build_props_sits_between_it_and_the_root()
     {
         // A props or targets file under src/Modules/ (or a Directory.Build.props above it, below the root) is imported by the projects of modules and can add references
-        // that no project file shows. The files of the repository are read from disk, so the check is not vacuous: the root Directory.Build.props is among them.
+        // that no project file shows. The rule first (its report names the file), then what makes the check not vacuous: the files of the repository are read from disk, the root
+        // Directory.Build.props is among them and so are the twenty project files of the modules.
+        ArchitectureRules.ModuleBuildFiles(RepoFiles.MsBuild, "src/Modules/").ShouldBeNone("Rule 1: MSBuild files that every module imports without saying so (05 §3.4)");
+
         RepoFiles.MsBuild.Select(file => file.RelativePath).ShouldContain("Directory.Build.props");
         RepoFiles.MsBuild.Count(file => file.RelativePath.StartsWith("src/Modules/", StringComparison.Ordinal)).ShouldBe(2 * ModuleCatalog.Expected.Count);
-
-        ArchitectureRules.ModuleBuildFiles(RepoFiles.MsBuild, "src/Modules/").ShouldBeNone("Rule 1: MSBuild files that every module imports without saying so (05 §3.4)");
     }
 
     [Fact]

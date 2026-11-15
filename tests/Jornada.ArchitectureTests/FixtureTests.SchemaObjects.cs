@@ -45,20 +45,61 @@ public partial class FixtureTests
         violations.ShouldReport("declares database function 'fn_attribute' in schema 'org'", "owned by module Organization");
         violations.ShouldNotReport("seq_own");
         violations.ShouldNotReport("OwnSchemaFunction");
-        violations.ShouldNotReport("LEN");
+        violations.ShouldNotReport("'LEN'");
         violations.ShouldNotReport("own_rows");
-        violations.Count.ShouldBe(4, "the table of the entity is in the schema of the module: only two sequences and two functions are reported; the built-in function names no schema");
+        violations.Count.ShouldBe(7, "the table of the entity is in the schema of the module: two sequences, two functions and three built-in functions with a qualified name are reported; LEN names no schema");
+    }
+
+    [Fact]
+    public void R3_reports_a_built_in_database_function_whose_name_carries_a_schema_because_ef_writes_the_name_as_given()
+    {
+        // The evasion is real: the three functions are IsBuiltIn (EF adds no schema), and their names are written into the query as they are, so the call goes to the schema "org".
+        var model = ModelOf(Fixtures.R3Objects, "Jornada.Modules.FxR3Objects.FxR3ObjectsDbContext");
+        model.GetDbFunctions().Where(f => f.IsBuiltIn).Select(f => f.Name)
+            .ShouldBe(["LEN", "org.fn_people", "[org].[fn_other]", "[fn_bracketed]"], ignoreOrder: true);
+
+        var violations = ArchitectureRules.SchemaOwnership(Fixtures.Subject(Fixtures.R3Objects));
+
+        violations.ShouldReport("R3", "FxR3ObjectsDbContext", "declares built-in database function 'org.fn_people' whose name is not a simple identifier", "EF writes the name of a built-in function as is", "calls a function of that schema");
+        violations.ShouldReport("declares built-in database function '[org].[fn_other]' whose name is not a simple identifier");
+        violations.ShouldReport("declares built-in database function '[fn_bracketed]' whose name is not a simple identifier");
+        violations.ShouldNotReport("built-in database function 'LEN'");
+        violations.Count(v => v.Contains("built-in database function", StringComparison.Ordinal)).ShouldBe(3);
+    }
+
+    [Theory]
+    [InlineData("LEN", true)]
+    [InlineData("JSON_VALUE", true)]
+    [InlineData("_private1", true)]
+    [InlineData("a", true)]
+    [InlineData("org.fn_people", false)]
+    [InlineData("[fn_people]", false)]
+    [InlineData("\"fn_people\"", false)]
+    [InlineData("fn people", false)]
+    [InlineData("fn-people", false)]
+    [InlineData("1fn", false)]
+    [InlineData("fn_é", false)]
+    [InlineData("éfn", false)]
+    [InlineData("fn[1]", false)]
+    [InlineData("fn]", false)]
+    [InlineData("fn.x", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void R3_tells_a_simple_identifier_from_a_name_that_carries_a_schema_or_any_other_syntax(string? name, bool expected)
+    {
+        ArchitectureRules.IsSimpleIdentifier(name).ShouldBe(expected);
     }
 
     [Fact]
     public void R3_accepts_sequences_and_database_functions_inside_the_schema_of_the_module_with_or_without_an_explicit_schema()
     {
-        // The clean fixture really declares them (the rule is not vacuous on it): two sequences (one with no schema, which takes the default schema of the model) and
-        // three database functions (own schema, default schema and a built-in one).
+        // The clean fixture really declares them (the rule is not vacuous on it): three sequences (one with no schema, which takes the default schema of the model, and one with the
+        // schema of the module written in capitals: the same schema, schema names are not case sensitive in the default collation of SQL Server) and
+        // four database functions (own schema, default schema and two built-in ones with a simple name: letters, and letters with an underscore).
         var model = ModelOf(Fixtures.Clean, "Jornada.Modules.FxClean.Infrastructure.FxCleanDbContext");
-        model.GetSequences().Select(s => $"{s.Schema}.{s.Name}").ShouldBe(["fxclean.gadget_numbers", "fxclean.widget_numbers"], ignoreOrder: true);
-        model.GetDbFunctions().Where(f => !f.IsBuiltIn).Select(f => $"{f.Schema}.{f.Name}").ShouldBe(["fxclean.Rank", "fxclean.Score"], ignoreOrder: true);
-        model.GetDbFunctions().Count(f => f.IsBuiltIn).ShouldBe(1);
+        model.GetSequences().Select(s => $"{s.Schema}.{s.Name}").ShouldBe(["fxclean.gadget_numbers", "fxclean.widget_numbers", "FXCLEAN.upper_numbers"], ignoreOrder: true);
+        model.GetDbFunctions().Where(f => !f.IsBuiltIn).Select(f => $"{f.Schema}.{f.Name}").ShouldBe(["fxclean.Rank", "fxclean.Score", "FXCLEAN.Upper"], ignoreOrder: true);
+        model.GetDbFunctions().Where(f => f.IsBuiltIn).Select(f => f.Name).ShouldBe(["LEN", "JSON_VALUE"], ignoreOrder: true);
 
         ArchitectureRules.SchemaOwnership(Fixtures.Subject(Fixtures.Clean)).ShouldBeNone("Rule 3 on the clean fixture, with its sequences and functions");
     }
@@ -71,7 +112,7 @@ public partial class FixtureTests
         // ToFunction registers a model function made from the name: the entity check reports it (or the reviewed list accepts it) and the function check leaves it alone.
         violations.ShouldReport("FunctionRow", "ToFunction", "fn_people_of_other_schema");
         violations.ShouldNotReport("declares database function");
-        violations.Count.ShouldBe(3);
+        violations.Count.ShouldBe(5, "the query, the function and the three stored procedures");
     }
 
     private static IModel ModelOf(string assemblyName, string contextTypeName)

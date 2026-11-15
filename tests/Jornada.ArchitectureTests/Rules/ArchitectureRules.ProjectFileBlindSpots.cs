@@ -111,7 +111,7 @@ internal static partial class ArchitectureRules
         }
 
         return Normalize(
-            resolvedProjectNames.Select(reference => ForbiddenReference(assemblyName, source, reference) is { } reason
+            resolvedProjectNames.Select(reference => ForbiddenProjectReference(assemblyName, source, reference) is { } reason
                 ? $"R1 [resolved project reference] {assemblyName} references {reference} (resolved by MSBuild, read from obj/project.assets.json): {reason}."
                 : null));
     }

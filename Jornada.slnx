@@ -92,6 +92,8 @@
     <Project Path="tests/ArchitectureFixtures/Jornada.FxLogClean/Jornada.FxLogClean.csproj" />
     <Project Path="tests/ArchitectureFixtures/Jornada.FxLogViolator/Jornada.FxLogViolator.csproj" />
     <Project Path="tests/ArchitectureFixtures/Jornada.FxLogIntegrated/Jornada.FxLogIntegrated.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.FxLogIntegratedViolator/Jornada.FxLogIntegratedViolator.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.FxLogGenerated/Jornada.FxLogGenerated.csproj" />
     <Project Path="tests/ArchitectureFixtures/Jornada.FxTelemetryClean/Jornada.FxTelemetryClean.csproj" />
     <Project Path="tests/ArchitectureFixtures/Jornada.FxTelemetryViolator/Jornada.FxTelemetryViolator.csproj" />
     <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxProjectList/Jornada.Modules.FxProjectList.csproj" />
@@ -99,9 +101,13 @@
     <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR3Split/Jornada.Modules.FxR3Split.csproj" />
     <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR1Wildcard/Jornada.Modules.FxR1Wildcard.csproj" />
     <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR1Import/Jornada.Modules.FxR1Import.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR1Foreign/Jornada.Modules.FxR1Foreign.csproj" />
+    <Project Path="tests/ArchitectureFixtures/FxForeignLib/FxForeignLib.csproj" />
     <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR3Generic/Jornada.Modules.FxR3Generic.csproj" />
     <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR3Objects/Jornada.Modules.FxR3Objects.csproj" />
     <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR5Ado/Jornada.Modules.FxR5Ado.csproj" />
     <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR5Dapper/Jornada.Modules.FxR5Dapper.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR5Provider/Jornada.Modules.FxR5Provider.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Dapper.FxContrib/Dapper.FxContrib.csproj" />
   </Folder>
 </Solution>

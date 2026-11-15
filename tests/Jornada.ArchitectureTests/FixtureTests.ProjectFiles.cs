@@ -161,7 +161,10 @@ public partial class FixtureTests
 
         violations.ShouldReport("R1 [resolved project reference]", "references Jornada.Modules.Organization (resolved by MSBuild", "internal project of module Organization");
         violations.ShouldReport("references Jornada.ServiceDefaults", "only SharedKernel, Application, Infrastructure and *.Contracts");
-        violations.Count.ShouldBe(2, "the building blocks, the contracts of another module and a name that is not a Jornada project are allowed");
+
+        // A resolved PROJECT reference is first-party code whatever its name: one without the Jornada. prefix is judged like the rest (the metadata levels cannot tell a package from a project).
+        violations.ShouldReport("references Some.Package.Project (resolved by MSBuild", "only SharedKernel, Application, Infrastructure and *.Contracts");
+        violations.Count.ShouldBe(3, "the building blocks and the contracts of another module are allowed");
         ArchitectureRules.ModuleBoundariesOfResolvedReferences("Jornada.Api", ["Jornada.Modules.Organization"]).ShouldBeNone("a host may reference modules (05 §3.4)");
     }
 
@@ -225,7 +228,8 @@ public partial class FixtureTests
                     "net10.0": {
                       "projectReferences": {
                         "/repo/src/BuildingBlocks/Jornada.SharedKernel/Jornada.SharedKernel.csproj": { "projectPath": "/repo/src/BuildingBlocks/Jornada.SharedKernel/Jornada.SharedKernel.csproj" },
-                        "C:\\repo\\src\\Modules\\Organization\\Jornada.Modules.Organization\\Jornada.Modules.Organization.csproj": { "projectPath": "C:\\repo\\x.csproj" }
+                        "C:\\repo\\src\\Modules\\Organization\\Jornada.Modules.Organization\\Jornada.Modules.Organization.csproj": { "projectPath": "C:\\repo\\x.csproj" },
+                        "/repo/tools/Jornada.SharedKernel/Jornada.SharedKernel.csproj": { }
                       }
                     },
                     "net9.0": {
@@ -239,8 +243,16 @@ public partial class FixtureTests
             """);
         using var empty = JsonDocument.Parse("""{ "version": 3, "project": { "restore": { "projectName": "X" } } }""");
 
+        // The names are distinct (two projects with the same file name in different folders give one name), and the paths keep both: a name does not say where the project is.
         ProjectAssets.ProjectReferencesOf(assets).ShouldBe(["Jornada.Modules.Organization", "Jornada.SharedKernel"]);
+        ProjectAssets.ProjectReferencePathsOf(assets).ShouldBe(
+            [
+                "/repo/src/BuildingBlocks/Jornada.SharedKernel/Jornada.SharedKernel.csproj",
+                "/repo/tools/Jornada.SharedKernel/Jornada.SharedKernel.csproj",
+                "C:/repo/src/Modules/Organization/Jornada.Modules.Organization/Jornada.Modules.Organization.csproj",
+            ]);
         ProjectAssets.ProjectReferencesOf(empty).ShouldBeEmpty();
+        ProjectAssets.ProjectReferencePathsOf(empty).ShouldBeEmpty();
     }
 
     [Fact]
@@ -256,6 +268,8 @@ public partial class FixtureTests
             EmptyMsbuild("src/Modules/Organization/Jornada.Modules.Organization/Extra.PROPS"),
             EmptyMsbuild("src/Directory.Build.targets"),
             EmptyMsbuild("src/Directory.Packages.props"),
+            EmptyMsbuild("src/Directory.Build.props"),
+            EmptyMsbuild("src/DIRECTORY.build.PROPS"),
             EmptyMsbuild("src/Hosts/Directory.Build.props"),
             EmptyMsbuild("src/Hosts/Jornada.Api/Jornada.Api.csproj"),
             EmptyMsbuild("tests/Directory.Build.props"),
@@ -268,12 +282,17 @@ public partial class FixtureTests
         violations.ShouldReport("src/Modules/Organization/Jornada.Modules.Organization/Extra.PROPS", "under src/Modules/");
         violations.ShouldReport("src/Directory.Build.targets", "sits between src/Modules/ and the repository root", "replaces the Directory.Build.props of the root");
         violations.ShouldReport("src/Directory.Packages.props", "sits between src/Modules/ and the repository root");
+
+        // The Directory.Build.props of src/ is the one that MSBuild would pick for every module instead of the one of the root, which is the file that matters most; and the names of the
+        // MSBuild files of a directory are compared ignoring case (a case-insensitive file system picks DIRECTORY.build.PROPS too).
+        violations.ShouldReport("R1 [build file] src/Directory.Build.props sits between src/Modules/ and the repository root", "replaces the Directory.Build.props of the root");
+        violations.ShouldReport("R1 [build file] src/DIRECTORY.build.PROPS sits between src/Modules/ and the repository root");
         violations.ShouldNotReport("Jornada.Modules.Organization.csproj");
         violations.ShouldNotReport("src/Hosts");
         violations.ShouldNotReport("tests/Directory.Build.props");
         violations.ShouldNotReport("R1 [build file] Directory.Build.props ");
         violations.ShouldNotReport("R1 [build file] Directory.Packages.props ");
-        violations.Count.ShouldBe(5, "three under the modules directory (any name, any case of the extension) and the two that sit between it and the root");
+        violations.Count.ShouldBe(7, "three under the modules directory (any name, any case of the extension) and the four that sit between it and the root");
     }
 
     [Fact]
@@ -284,8 +303,93 @@ public partial class FixtureTests
         var violations = ArchitectureRules.ModuleBuildFiles(RepoFiles.MsBuild, folder);
 
         violations.ShouldReport("R1 [build file]", $"{folder}references.props", $"under {folder}");
-        violations.Count.ShouldBe(1, "the Directory.Build.props and Directory.Packages.props of the root are the shared settings and are not reported");
+
+        // The folder holds a .targets file and a file whose extension is in capitals too: the files of the repository are read by their extension ignoring case, and .targets is one of them.
+        violations.ShouldReport("R1 [build file]", $"{folder}shared.targets", $"under {folder}");
+        violations.ShouldReport("R1 [build file]", $"{folder}Extra.PROPS", $"under {folder}");
+        violations.Count.ShouldBe(3, "the Directory.Build.props and Directory.Packages.props of the root are the shared settings and are not reported");
         RepoFiles.MsBuild.Select(f => f.RelativePath).ShouldContain("Directory.Build.props");
+    }
+
+    [Fact]
+    public void The_msbuild_files_of_the_repository_are_found_by_their_extension_ignoring_case_skipping_build_output_and_reading_every_kind()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "jornada-arch-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            foreach (var path in new[]
+            {
+                "a/One.csproj", "a/Two.PROPS", "a/b/Three.Targets", "a/b/four.props", "a/b/skip.txt",
+                "node_modules/x/Hidden.csproj", "a/bin/Hidden.props", "a/obj/Hidden.targets", ".git/Hidden.props", "TestResults/Hidden.csproj", ".vs/Hidden.props", ".idea/Hidden.targets",
+                "Bin/Visible.props",
+            })
+            {
+                var full = Path.Combine(directory, path.Replace('/', Path.DirectorySeparatorChar));
+                Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+                File.WriteAllText(full, "<Project />");
+            }
+
+            var found = RepoFiles.Walk(directory, [".csproj", ".props", ".targets"])
+                .Select(path => Path.GetRelativePath(directory, path).Replace('\\', '/'))
+                .Order(StringComparer.Ordinal)
+                .ToList();
+
+            // The extensions are compared ignoring case; the folders named like build output or dependencies are skipped (their names are compared exactly: "Bin" is another folder).
+            found.ShouldBe(["Bin/Visible.props", "a/One.csproj", "a/Two.PROPS", "a/b/Three.Targets", "a/b/four.props"]);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+
+        // The repository read reads the three kinds (the real files include the .props of the root and the ones of a fixture, and a .targets file of a fixture).
+        var kinds = RepoFiles.MsBuild.Select(f => Path.GetExtension(f.RelativePath).ToLowerInvariant()).Distinct().Order(StringComparer.Ordinal).ToList();
+        kinds.ShouldBe([".csproj", ".props", ".targets"]);
+    }
+
+    [Fact]
+    public void The_items_of_an_msbuild_list_are_split_on_semicolons_trimmed_and_the_empty_ones_dropped()
+    {
+        RepoFiles.SplitItems("Foo;; Bar ; ;").ShouldBe(["Foo", "Bar"]);
+        RepoFiles.SplitItems(";").ShouldBeEmpty();
+        RepoFiles.SplitItems("  ").ShouldBeEmpty();
+        RepoFiles.SplitItems("").ShouldBeEmpty();
+        RepoFiles.SplitItems(null).ShouldBeEmpty();
+        RepoFiles.SplitItems("One").ShouldBe(["One"]);
+        RepoFiles.SplitItems("A;B\nC").ShouldBe(["A", "B\nC"]);
+        RepoFiles.SplitItems("..\\A\\A.csproj;\n   ..\\B\\B.csproj;\n").ShouldBe(["..\\A\\A.csproj", "..\\B\\B.csproj"], "several lines, as an Include of several lines is written");
+
+        // An empty item never becomes the name of a project that nobody references.
+        RepoFiles.ProjectReferencesOf(Project("""<ProjectReference Include=";..\A\A.csproj;;" />""")).ShouldBe(["A"]);
+    }
+
+    [Theory]
+    [InlineData("Jornada.Modules.Platform", "Platform", false)]
+    [InlineData("Jornada.Modules.Platform.Contracts", "Platform", true)]
+    [InlineData("jornada.modules.Platform", "Platform", false)]
+    [InlineData("JORNADA.MODULES.x", "x", false)]
+    [InlineData("jornada.modules.x.contracts", "x", true)]
+    [InlineData("Jornada.Modules.Platform.CONTRACTS", "Platform", true)]
+    [InlineData("Jornada.Modules.TimeTracking.cOnTrAcTs", "TimeTracking", true)]
+    public void A_module_or_contracts_assembly_name_is_recognised_ignoring_the_case_of_the_prefix_and_of_the_contracts_suffix_and_the_module_keeps_its_case(string assemblyName, string module, bool contracts)
+    {
+        ModuleAssemblyName.TryParse(assemblyName, out var parsed).ShouldBeTrue();
+        parsed.Module.ShouldBe(module);
+        parsed.IsContracts.ShouldBe(contracts);
+    }
+
+    [Theory]
+    [InlineData("Jornada.Modules.")]
+    [InlineData("Jornada.Modules.X.Y")]
+    [InlineData("Jornada.Modules.X.Y.Contracts")]
+    [InlineData("Jornada.Modules.1")]
+    [InlineData("Jornada.Modules.Platform.Infrastructure")]
+    [InlineData("Jornada.Platform")]
+    [InlineData("Other.Modules.Platform")]
+    [InlineData(null)]
+    public void An_assembly_name_that_is_not_a_module_or_a_contracts_assembly_is_not_parsed(string? assemblyName)
+    {
+        ModuleAssemblyName.TryParse(assemblyName, out _).ShouldBeFalse();
     }
 
     private static MsBuildFile EmptyMsbuild(string path) => new(path, XDocument.Parse("<Project />"));

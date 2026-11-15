@@ -18,6 +18,16 @@ internal sealed class FxR3QueryDbContext(DbContextOptions<FxR3QueryDbContext> op
         modelBuilder.Entity<ProcedureRow>()
             .ToTable("procedure_rows", FxR3QueryModule.Schema)
             .InsertUsingStoredProcedure("sp_insert_procedure_row", procedure => procedure.HasParameter(row => row.Id));
+
+        // The other two procedures of an entity, each on an entity of its own so that each report names exactly one kind.
+        modelBuilder.Entity<UpdateProcedureRow>().Property(row => row.Id).ValueGeneratedNever();
+        modelBuilder.Entity<UpdateProcedureRow>()
+            .ToTable("update_procedure_rows", FxR3QueryModule.Schema)
+            .UpdateUsingStoredProcedure("sp_update_procedure_row", procedure => procedure.HasOriginalValueParameter(row => row.Id));
+        modelBuilder.Entity<DeleteProcedureRow>().Property(row => row.Id).ValueGeneratedNever();
+        modelBuilder.Entity<DeleteProcedureRow>()
+            .ToTable("delete_procedure_rows", FxR3QueryModule.Schema)
+            .DeleteUsingStoredProcedure("sp_delete_procedure_row", procedure => procedure.HasOriginalValueParameter(row => row.Id));
     }
 }
 
@@ -37,6 +47,16 @@ internal sealed class FunctionRow
 }
 
 internal sealed class ProcedureRow
+{
+    public int Id { get; set; }
+}
+
+internal sealed class UpdateProcedureRow
+{
+    public int Id { get; set; }
+}
+
+internal sealed class DeleteProcedureRow
 {
     public int Id { get; set; }
 }
