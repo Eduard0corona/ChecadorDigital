@@ -48,4 +48,13 @@
     <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers" />
     <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.txt" Link="BannedSymbols.txt" />
   </ItemGroup>
+
+  <ItemGroup Label="Símbolos prohibidos solo en src/ (Console, Debug, Trace: SEC-047, PRV-002)" Condition="$(MSBuildProjectDirectory.StartsWith('$(MSBuildThisFileDirectory)src'))">
+    <!--
+      Console, Debug.Write* y Trace saltan la tubería de logs (sin clasificación ni redacción). Solo en src/: las pruebas capturan la
+      consola para demostrar la redacción y los fixtures de arquitectura escriben ejemplos de lo prohibido. El analizador lee todo
+      archivo adicional llamado BannedSymbols*.txt (comprobado con BannedSymbols.Production.txt).
+    -->
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.Production.txt" Link="BannedSymbols.Production.txt" />
+  </ItemGroup>
 </Project>

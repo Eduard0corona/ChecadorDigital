@@ -39,7 +39,15 @@
     "the unlicense": "Unlicense",
     "zlib license": "Zlib"
   },
-  "exceptions": [],
+  "exceptions": [
+    {
+      "ecosystem": "nuget",
+      "package": "Microsoft.Data.SqlClient.SNI.runtime",
+      "version": "6.0.2",
+      "justification": "Componente nativo de Microsoft (SNI) que Microsoft.Data.SqlClient 6.x trae en Windows; su LICENSE.txt es una licencia de Microsoft de uso y redistribución con la aplicación, no una licencia permisiva SPDX. Llega por Aspire.Hosting.SqlServer (AppHost, solo desarrollo local) y por Microsoft.EntityFrameworkCore.SqlServer (pruebas de arquitectura, regla 3); BLK-F0-004 lo vuelve a necesitar en el runtime porque 05 §3 exige EF Core + SqlClient contra Azure SQL (ADR-019). Versión exacta: cada actualización de SqlClient vuelve a pedir aprobación. Aprobada por el dueño del producto al abrir BLK-F0-003 (respuesta 'Excepción de versión exacta').",
+      "date": "2026-11-15"
+    }
+  ],
   "exceptions_format": {
     "ecosystem": "nuget | npm",
     "package": "nombre exacto del paquete (no distingue mayúsculas); se admite un único * final para familias por plataforma, p. ej. lightningcss-*",
