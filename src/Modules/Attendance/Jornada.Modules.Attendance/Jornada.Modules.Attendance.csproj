@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Módulo Attendance (05 §3.2, §3.3, BLK-F0-003): esquema SQL "att". Cubre jornada calculada (WorkdayRecord), faltantes, retardos y faltas, avisos, justificaciones, horas extra detectadas, resumen semanal, caso de objeción y cierre de periodo.
+    Un proyecto con tipos internal; lo único público es AttendanceModule. Esqueleto: sin endpoints ni handlers todavía.
+    Referencias permitidas (05 §3.4 regla 1): SharedKernel, Application y proyectos .Contracts (el propio; ninguno ajeno hoy).
+    Nunca el proyecto interno de otro módulo.
+    FrameworkReference de ASP.NET Core solo para IEndpointRouteBuilder (AttendanceModule.MapAttendanceEndpoints); Domain/ no lo usa (regla 2).
+  -->
+  <PropertyGroup>
+    <RootNamespace>Jornada.Modules.Attendance</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.SharedKernel\Jornada.SharedKernel.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Application\Jornada.Application.csproj" />
+    <ProjectReference Include="..\Jornada.Modules.Attendance.Contracts\Jornada.Modules.Attendance.Contracts.csproj" />
+  </ItemGroup>
+
+</Project>

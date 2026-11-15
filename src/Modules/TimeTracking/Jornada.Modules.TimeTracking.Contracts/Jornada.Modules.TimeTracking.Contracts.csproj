@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Contratos del módulo TimeTracking (05 §3.2, §3.3, BLK-F0-003): lo único que los demás módulos pueden referenciar de TimeTracking (consultas
+    síncronas, comandos publicados y eventos de integración versionados; solo IDs y enumeraciones, nunca datos personales).
+    Vacío a propósito: sin referencias hasta que un bloque funcional publique el primer contrato.
+  -->
+  <PropertyGroup>
+    <RootNamespace>Jornada.Modules.TimeTracking.Contracts</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+</Project>
