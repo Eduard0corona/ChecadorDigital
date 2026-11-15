@@ -1,0 +1,23 @@
+namespace Jornada.SharedKernel;
+
+/// <summary>
+/// Stable codes shared by every module and emitted by the building blocks themselves (07 §1.3). Module-specific codes
+/// (<c>DpaNotAccepted</c>, <c>PunchOutOfWindow</c>...) live with the module that emits them.
+/// SUPUESTO: this class only holds the generic codes the building blocks need; the full catalogue of 07 §1.3
+/// (<c>Jornada.SharedKernel.Errors</c>, with the test that every emitted code is listed) belongs to the block that adds the
+/// API layer.
+/// </summary>
+public static class ErrorCodes
+{
+    /// <summary>Invalid input shape (400); it carries the per-field errors.</summary>
+    public const string ValidationFailed = "ValidationFailed";
+
+    /// <summary>No session or an invalid token (401).</summary>
+    public const string Unauthenticated = "Unauthenticated";
+
+    /// <summary>Insufficient permission or scope on a visible resource (403).</summary>
+    public const string Forbidden = "Forbidden";
+
+    /// <summary>The resource does not exist or is not visible to the caller (404).</summary>
+    public const string NotFound = "NotFound";
+}
