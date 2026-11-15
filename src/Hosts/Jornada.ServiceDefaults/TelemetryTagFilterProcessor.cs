@@ -48,7 +48,10 @@ namespace Jornada.ServiceDefaults;
 /// emitter wrote (the stock instrumentations write protocol data; a call that suppresses RS0030 could put text under an allowed name). The control
 /// for the first group is not in this class: <c>BannedSymbols.txt</c> bans <c>Activity.AddEvent</c>, <c>AddException</c>, <c>AddLink</c>, <c>SetStatus</c>,
 /// <c>DisplayName</c>, <c>SetTag</c>, <c>AddTag</c>, <c>AddBaggage</c>, <c>SetBaggage</c>, <c>TraceStateString</c> and <c>ActivitySource.StartActivity</c> (RS0030,
-/// an error) and the approved way to emit a span or to enrich the current one is <see cref="JornadaSpans"/> (constant name, allow-listed tags, errors
+/// an error) and, round 4 (V3-PRIV 4), the same things through the trace API of OpenTelemetry that the hosts can reach (<c>Tracer.StartSpan</c>/<c>StartActiveSpan</c>/<c>StartRootSpan</c>,
+/// <c>TelemetrySpan.SetAttribute</c>/<c>AddEvent</c>/<c>AddLink</c>/<c>RecordException</c>/<c>SetStatus</c>/<c>UpdateName</c>, <c>Status.WithDescription</c>, the <c>ActivityExtensions</c> of
+/// OpenTelemetry, <c>Baggage.SetBaggage</c>/<c>Create</c>/<c>Current</c>): a span opened there has a free name and events that this processor cannot remove, exactly like one opened with
+/// <c>StartActivity</c>. The approved way to emit a span or to enrich the current one is <see cref="JornadaSpans"/> (constant name, allow-listed tags, errors
 /// by stable code and without text). A call that suppresses the ban, or an event added by a third-party instrumentation or by the runtime, would reach the
 /// exporters: the stock instrumentations are configured with <c>RecordException = false</c> and the tests read the spans they produce.
 /// </para>

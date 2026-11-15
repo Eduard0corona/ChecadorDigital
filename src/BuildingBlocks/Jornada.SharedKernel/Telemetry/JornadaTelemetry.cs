@@ -14,7 +14,8 @@ namespace Jornada.SharedKernel.Telemetry;
 /// Adding a tag name is a privacy review item: update <see cref="AllowedTagNames"/> and the fixed whitelist of the
 /// <c>PRV_002_TelemetryEventSchemaHasNoPersonalData</c> test in the same change. The OpenTelemetry pipeline configured by
 /// <c>AddServiceDefaults</c> drops, from the <c>Jornada</c> meter and source, any tag that is not in the list (and, from the spans of every other source,
-/// any tag that is neither in this list nor one of the protocol names of the stock instrumentations). It lives in
+/// any tag that is neither in this list nor one of the protocol names of the stock instrumentations; and from every other metric instrument, any tag whose
+/// NAME the stock instrumentations do not emit, see <c>MetricTagPolicy</c> in <c>Jornada.ServiceDefaults</c>). It lives in
 /// SharedKernel (and not in a host project) because modules may not reference hosts (05 §3.4 rule 1) and there must be exactly
 /// one <see cref="System.Diagnostics.Metrics.Meter"/> named <c>Jornada</c> in the process.
 /// <para>
@@ -28,6 +29,15 @@ namespace Jornada.SharedKernel.Telemetry;
 /// <c>tenant.id</c> a UUID, <c>error.code</c> a stable code) and drops the tag otherwise; the free-text ones (<c>channel</c>,
 /// <c>method</c>, <c>status</c>, <c>risk.code</c>, <c>command.type</c>, <c>query.type</c>) are not checked. The approved way to emit spans is
 /// <see cref="JornadaSpans"/>, which only accepts constant names and these tags (see its remarks for what the pipeline cannot remove).
+/// </para>
+/// <para>
+/// WHAT THE STOCK METRICS ADD TO THAT LIMIT (round 4, V3-PRIV 1): the instruments of ASP.NET Core and HttpClient (<c>http.server.request.duration</c>,
+/// <c>http.client.request.duration</c>) take extra tags from the application, through <c>IHttpMetricsTagsFeature.Tags</c> and
+/// <c>HttpMetricsEnrichmentContext.AddCallback(...AddCustomTag)</c>. The view drops every name that those instruments do not emit on their own, but a tag that
+/// REPEATS an allowed name (<c>http.route</c>) keeps whatever text it carries, because a view cannot look at a value. The control is that both APIs are banned
+/// (<c>BannedSymbols.txt</c>, RS0030): business dimensions go on the <c>Jornada</c> meter, with the names above and values that are never data of a person. A
+/// meter that nobody registered with <c>AddMeter</c> reaches no exporter, and creating a <see cref="System.Diagnostics.Metrics.Meter"/> outside this assembly is an
+/// architecture rule; neither is a control for the values of a tag on <see cref="Meter"/> itself.
 /// </para>
 /// </remarks>
 public static class JornadaTelemetry

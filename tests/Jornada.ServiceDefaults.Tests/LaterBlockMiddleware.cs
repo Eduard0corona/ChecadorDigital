@@ -23,6 +23,7 @@ internal static class LaterBlockMiddleware
         var directory = Path.Combine(Path.GetTempPath(), "jornada-static-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         File.WriteAllText(Path.Combine(directory, "a.txt"), "x");
+        File.WriteAllText(Path.Combine(directory, Marker.Email + ".txt"), "x"); // a file whose NAME holds personal data: the range test below asks for it
         return directory;
     }
 
@@ -64,6 +65,26 @@ internal static class LaterBlockMiddleware
         HostileTraffic.Map(app);
         app.MapGet("/secure/{id}", (string id) => id).RequireAuthorization().RequireRateLimiting("probe");
         app.MapGet("/cached/{id}", (string id) => id).CacheOutput();
+    }
+
+    /// <summary>
+    /// The traffic that makes a middleware or a result executor write data of the caller AT Warning, above the cap of the family (V3-PRIV 3 of round 4): static files
+    /// with a range that cannot be satisfied ('Range not satisfiable for {Path}') and an MVC result whose content type comes from the request.
+    /// </summary>
+    public static async Task RunWarningTrafficAsync(WebApplication app, Marker marker)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        ArgumentNullException.ThrowIfNull(marker);
+
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var client = new HttpClient { BaseAddress = TestApp.BaseAddress(app) };
+        using (var range = new HttpRequestMessage(HttpMethod.Get, new Uri($"/files/{Uri.EscapeDataString(Marker.Email)}.txt", UriKind.Relative)))
+        {
+            range.Headers.TryAddWithoutValidation("Range", "bytes=500-600");
+            using var response = await client.SendAsync(range, cancellationToken);
+        }
+
+        await HostileTraffic.NegotiateAsync(client, marker, cancellationToken);
     }
 
     /// <summary>The traffic: an origin, a proxy chain and a file path with an e-mail, a rewritten URL with a worker id, a protected and a cached endpoint.</summary>

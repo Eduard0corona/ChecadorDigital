@@ -40,4 +40,16 @@ public sealed class HostileMvcController : ControllerBase
 
     [HttpGet("/mvc/object/{id}")]
     public IActionResult AnObject(string id) => StatusCode(StatusCodes.Status200OK, new { id });
+
+    /// <summary>
+    /// A controller that takes the content type of its result from the request (the Accept header): no formatter writes it, and the executor of the object result
+    /// warns, AT Warning, with the content types it was given (V3-PRIV 3 of round 4).
+    /// </summary>
+    [HttpGet("/mvc/negotiate/{id}")]
+    public IActionResult Negotiate(string id)
+    {
+        var result = new ObjectResult(new { id });
+        result.ContentTypes.Add(Request.Headers.Accept.ToString());
+        return result;
+    }
 }

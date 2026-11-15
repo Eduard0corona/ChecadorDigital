@@ -107,6 +107,7 @@ public sealed class TelemetrySchemaTests
         client.DefaultRequestHeaders.UserAgent.ParseAdd(userAgent);
 
         using var response = await client.GetAsync(new Uri($"/echo?token={secret}", UriKind.Relative), TestContext.Current.CancellationToken);
+        await WaitForServerSpansAsync(capture, app.Services, expected: 1); // a server span ends AFTER the client got the response (found under CPU noise, round 4)
         capture.Flush(app.Services);
 
         response.EnsureSuccessStatusCode();
@@ -130,6 +131,7 @@ public sealed class TelemetrySchemaTests
         using var health = await client.GetAsync("/health", TestContext.Current.CancellationToken);
         using var alive = await client.GetAsync("/alive", TestContext.Current.CancellationToken);
         using var control = await client.GetAsync("/echo", TestContext.Current.CancellationToken);
+        await WaitForServerSpansAsync(capture, app.Services, expected: 1); // the control request's server span ends AFTER its response arrives
         capture.Flush(app.Services);
 
         health.EnsureSuccessStatusCode();

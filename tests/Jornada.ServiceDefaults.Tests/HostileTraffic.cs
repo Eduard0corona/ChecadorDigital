@@ -108,8 +108,22 @@ internal static class HostileTraffic
             _ = await client.GetAsync(new Uri($"/{path}/{marker.WorkerId}", UriKind.Relative), cancellationToken);
         }
 
+        // 4b. A content type taken from the request: ObjectResultExecutor warns (AT Warning, above the cap of the family) with the content types of the result.
+        await NegotiateAsync(client, marker, cancellationToken);
+
         // 5. An outgoing call whose path, query and headers hold personal data (the platform HttpClient pipeline, with resilience).
         await OutgoingCallAsync(app, marker);
+    }
+
+    /// <summary>A request whose <c>Accept</c> header holds personal data, to a controller that uses it as the content type of its result (see <see cref="HostileMvcController"/>).</summary>
+    public static async Task NegotiateAsync(HttpClient client, Marker marker, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        ArgumentNullException.ThrowIfNull(marker);
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri($"/mvc/negotiate/{marker.WorkerId}", UriKind.Relative));
+        request.Headers.TryAddWithoutValidation("Accept", "application/x-" + Marker.Curp);
+        using var response = await client.SendAsync(request, cancellationToken);
     }
 
     /// <summary>An outgoing call (through the platform HttpClient pipeline) whose path, query and headers hold personal data.</summary>

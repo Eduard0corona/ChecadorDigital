@@ -14,11 +14,21 @@ namespace Jornada.ServiceDefaults;
 /// <remarks>
 /// <para>
 /// THE POLICY (round 3: from a list to a default). Every category under <see cref="Families"/> (<c>Microsoft.AspNetCore</c>, <c>System.Net.Http</c>,
-/// <c>Microsoft.Extensions.Http</c>) is capped at <c>Warning</c> unless it is on the explicit, minimal list <see cref="Allowed"/> (categories that
+/// <c>Microsoft.Extensions.Http</c>, <c>System.ClientModel</c>) is capped at <c>Warning</c> unless it is on the explicit, minimal list <see cref="Allowed"/> (categories that
 /// were checked and copy no data of a request, each with its reason and its test); <c>Polly</c> is silenced. The previous design listed the categories
 /// that a sweep had found writing data, and every new idiom (a redirect, a download, a link, an MVC result) reopened the problem: the review of round 3
 /// found five categories that way. <see cref="Pins"/> stays as the catalog of the categories that the sweep has evidenced, with the reason of each: the
 /// longest match wins, so a pin keeps its level even if an allowed entry is added above it.
+/// </para>
+/// <para>
+/// WHAT THE FAMILY CAP DOES NOT HIDE (round 4, V3-PRIV 3): the cap is a ceiling on VERBOSITY, so what a family category writes AT Warning or above still
+/// goes out. A few templates of ASP.NET Core copy data of the caller at that level (static files and static assets: 'Range not satisfiable for {Path}';
+/// MVC: 'No output formatter was found for content types ...'; SignalR: 'The name of the user changed from ... to ...'; remote authentication: the value of the
+/// correlation cookie; Blazor Server: the URI of a failed navigation; the Razor cache tag helper: its key), and the pins of those categories are
+/// <c>Error</c> (or <c>None</c> when the category also writes the data at Error). They come from a sweep of the templates of the framework (the test
+/// <c>SEC_047_EveryWarningOrErrorTemplateThatCopiesDataOfTheCallerIsPinnedOrReviewed</c> reads the IL of every ASP.NET Core assembly and fails when a version adds a
+/// template with a placeholder that can hold data of the caller and nobody pinned or reviewed it) and, where a host can produce them, from a run
+/// (<c>LaterBlockMiddleware</c>: static files with a range that cannot be satisfied; an MVC result with a content type taken from the request).
 /// </para>
 /// <para>
 /// WHERE EACH LAYER HOLDS. (1) <c>ExceptionRedactingLoggerFactory</c> computes <see cref="CeilingOf"/> once per category and its loggers refuse to
@@ -31,13 +41,14 @@ namespace Jornada.ServiceDefaults;
 /// category that leaks in Development must be added to <see cref="Pins"/>, which the Development row of the sweep test finds.
 /// </para>
 /// <para>
-/// Each entry of <see cref="Pins"/> comes from a sweep with a real host at <c>Logging:LogLevel:Default=Trace</c> and synthetic personal data
+/// Each entry of <see cref="Pins"/> up to the link generator comes from a sweep with a real host at <c>Logging:LogLevel:Default=Trace</c> and synthetic personal data
 /// (an e-mail, a CURP, a worker id and coordinates) planted in a route, a query string, headers, bound values, a request body, raw
 /// invalid requests, the idioms of a REST API (created, link generation, redirect, file and stream, in minimal APIs and in MVC) and an outgoing call
 /// (test <c>SEC_047_FrameworkCategoriesBelowInformationNeverCopyRequestData</c>). The sweep is repeated by that test on every run, and the control
 /// (<c>SEC_047_SweepControlTheFrameworkWritesRequestDataWhenNothingPinsItsCategories</c>) shows that each pin protects something. What the sweep
 /// cannot reach (HTTP/2 and HTTP/3 frames, SignalR, authentication handlers, CORS, static files, forwarded headers, EF Core, SqlClient, the Azure SDK) is not
 /// covered by the sweep: the ASP.NET Core ones are capped by the family default, the rest must be swept when a block adds them (see the block note).
+/// The entries of round 4 come from the sweep of the templates (see above) and, where a host can produce the message, from a run.
 /// </para>
 /// <para>
 /// A pin is a CEILING that configuration cannot lift. In the rule layer it is applied in <c>PostConfigure</c> of <see cref="LoggerFilterOptions"/> as extra
@@ -46,9 +57,9 @@ namespace Jornada.ServiceDefaults;
 /// framework prefers a provider-specific rule to a rule without provider whatever the category (<c>Logging:Console:LogLevel:Default=Trace</c>
 /// would otherwise beat a code rule for <c>Polly</c>) and prefers the longest category (<c>Logging:LogLevel:System.Net.Http.HttpClient.x.ClientHandler=Trace</c>
 /// would otherwise beat a rule for the prefix). A pin also LOWERS the level that an operator configured when it is less verbose than the
-/// pin (an operator who sets <c>Error</c> for a pinned category gets the pin level): pins are <c>Warning</c> or <c>None</c> on purpose, so
-/// that this costs nothing. To troubleshoot one of these categories, reproduce the case locally with the pin lowered in code, never in a
-/// deployed host.
+/// pin (an operator who sets <c>Critical</c> for a pinned category gets the pin level): pins are <c>Warning</c>, <c>Error</c> or <c>None</c> on purpose, so
+/// that this costs nothing that matters. The longest category wins also among pins (a pin under another one keeps its own level, in the rules and in
+/// the decorator). To troubleshoot one of these categories, reproduce the case locally with the pin lowered in code, never in a deployed host.
 /// </para>
 /// <para>
 /// The provider that WebApplication registers for <see cref="EventSourceLoggerProvider"/> is the one that does not obey the level rules a host
@@ -93,6 +104,24 @@ internal static class FrameworkLoggingPolicy
             "Information (the default level): MVC's RedirectToRouteResult logs under the category of its own type, outside the Infrastructure namespace, and copies the generated destination ('redirecting to /employees/<id> from route ...')."),
         new("Microsoft.AspNetCore.Routing.DefaultLinkGenerator", LogLevel.Warning,
             "Debug/Trace: the link generator prints the URL it built and the route values it was given ('Link generation succeeded ... with result http://host/employees/<id>', 'Found the endpoints ... for address getEmployee(id=[<id>])'), whenever CreatedAtRoute, GetPathByName or GetUriByName runs."),
+
+        // Round 4 (V3-PRIV 3): what these categories write AT Warning (above the cap of the family), or at Error, with data of the caller in the text.
+        // Evidence: the sweep of the templates (SEC_047_EveryWarningOrErrorTemplateThatCopiesDataOfTheCallerIsPinnedOrReviewed) and, where a host can produce the
+        // message, a run (LaterBlockMiddleware and HostileMvcController).
+        new("Microsoft.AspNetCore.StaticFiles", LogLevel.Error,
+            "Warning: 'Range not satisfiable for {Path}' (StaticFileMiddleware) prints the path that the caller asked for (reproduced: a Range that cannot be satisfied on /files/<e-mail>.txt)."),
+        new("Microsoft.AspNetCore.StaticAssets", LogLevel.Error,
+            "Warning: 'Range not satisfiable for {Path}' (StaticAssetsInvoker, the static assets of MapStaticAssets) prints the path that the caller asked for."),
+        new("Microsoft.AspNetCore.Mvc.Infrastructure.ObjectResultExecutor", LogLevel.Error,
+            "Warning: 'No output formatter was found for content types '{ContentTypes}' to write the response' prints the content types of the result, which a controller may take from the Accept header of the request (reproduced). It lives under the Mvc.Infrastructure pin and, being longer, keeps its own level."),
+        new("Microsoft.AspNetCore.Http.Connections", LogLevel.Error,
+            "Warning: 'The name of the user changed from '{PreviousUserName}' to '{CurrentUserName}'' (SignalR/WebSocket connections, HttpConnectionDispatcher) prints two names of the authenticated user, which is personal data. Evidence by template (no host maps SignalR yet)."),
+        new("Microsoft.AspNetCore.Authentication", LogLevel.Error,
+            "Warning: 'The correlation cookie value '{CorrelationCookieName}' did not match the expected value '{CorrelationCookieValue}'' (remote authentication handlers: OAuth, OpenID Connect) copies the value of a cookie that the caller sent. Evidence by template (no host adds a remote handler yet)."),
+        new("Microsoft.AspNetCore.Components", LogLevel.None,
+            "Error: Blazor Server prints the URI of a failed navigation ('Location change to '{URI}' in circuit ... failed') and the text of the exception that failed ('Unhandled exception rendering component: {Message}'), at Warning and at Error, so only silencing the category closes them. The platform has no Razor components (the web client is a React app); a block that adds them reviews this entry. Evidence by template."),
+        new("Microsoft.AspNetCore.Mvc.TagHelpers", LogLevel.None,
+            "Error: the Razor cache tag helper prints the cache key it could not deserialize ('Couldn't deserialize cached value for key {Key}'), which is built from the values of the request that the view varies by. The platform has no Razor views; a block that adds them reviews this entry. Evidence by template."),
     ];
 
     /// <summary>
@@ -108,6 +137,8 @@ internal static class FrameworkLoggingPolicy
             "Default for the HttpClient stack: the categories print the URI (path ids and query included) and, at Trace, the headers of every outgoing call."),
         new("Microsoft.Extensions.Http", LogLevel.Warning,
             "Preventive default for the HttpClient factory and the Microsoft.Extensions.Http.* packages (extended logging, resilience): the sweep finds nothing under it today (the handlers log through System.Net.Http and Polly), but a handler of this family that logs does it with the URI and the failure of the call."),
+        new("System.ClientModel", LogLevel.Warning,
+            "Default for the clients built on System.ClientModel (it arrives with Azure.Core and with the Azure Monitor distro; the SDKs generated for Azure OpenAI and similar services use it): MessageLoggingPolicy writes 'Request [id] GET <full URI, path included>' at Information, the content of requests and responses at Debug and the content of an error response at Information, whenever a client receives the ILoggerFactory of the host (round 4, V3-PRIV 2: reproduced with a ClientPipeline; the query is redacted by the library, the path is not)."),
     ];
 
     /// <summary>
@@ -208,9 +239,26 @@ internal static class FrameworkLoggingPolicy
 
             foreach (var (provider, category) in targets)
             {
-                options.Rules.Add(new LoggerFilterRule(provider, category, pin.MinimumLevel, filter: null));
+                // The level is the one of the LONGEST pin that covers the category, not of the pin being processed: a pin under another one (the executor of
+                // MVC objects under the Mvc.Infrastructure pin) must keep its own level whatever the order of the list.
+                options.Rules.Add(new LoggerFilterRule(provider, category, PinLevelOf(category), filter: null));
             }
         }
+    }
+
+    /// <summary>The level of the pin with the longest category that covers <paramref name="category"/> (a pin always covers the categories that <see cref="Apply"/> asks about).</summary>
+    private static LogLevel PinLevelOf(string category)
+    {
+        Ceiling? best = null;
+        foreach (var pin in Pins)
+        {
+            if (Covers(pin.Category, category) && (best is null || pin.Category.Length > best.Value.Category.Length))
+            {
+                best = pin;
+            }
+        }
+
+        return best?.MinimumLevel ?? throw new InvalidOperationException($"No pin covers '{category}'.");
     }
 
     /// <summary>Removes the registration of the event-source logging provider. Idempotent.</summary>

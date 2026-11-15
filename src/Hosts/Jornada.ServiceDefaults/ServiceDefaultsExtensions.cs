@@ -154,11 +154,10 @@ public static class ServiceDefaultsExtensions
                     .AddRuntimeInstrumentation()
                     .AddMeter(JornadaTelemetry.MeterName)
 
-                    // PRV-002: instruments of the Jornada meter keep only the allow-listed tags (the rest are dropped).
-                    .AddView(
-                        instrument => string.Equals(instrument.Meter.Name, JornadaTelemetry.MeterName, StringComparison.Ordinal)
-                            ? new MetricStreamConfiguration { TagKeys = [.. JornadaTelemetry.AllowedTagNames] }
-                            : null);
+                    // PRV-002: EVERY instrument keeps only allow-listed tag names (the rest are dropped): the Jornada meter the names of
+                    // JornadaTelemetry, every other one the names that the stock instrumentations emit (MetricTagPolicy). The stock instruments take
+                    // tags from the application (IHttpMetricsTagsFeature, HttpMetricsEnrichmentContext) and the metrics pipeline has no processor.
+                    .AddView(MetricTagPolicy.ViewFor);
             })
             .WithTracing(tracing =>
             {

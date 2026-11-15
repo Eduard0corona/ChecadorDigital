@@ -177,7 +177,7 @@ public sealed class FrameworkLoggingTests
         var result = await SinkProbe.RunAsync(options, app => HostileTraffic.RunAsync(app, marker));
 
         var leaking = result.CategoriesHolding(marker.Forbidden);
-        foreach (var pin in FrameworkLoggingPolicy.Pins.Where(pin => pin.Category != "Polly")) // Polly has its own control (ResilienceLoggingTests)
+        foreach (var pin in FrameworkLoggingPolicy.Pins.Where(pin => PinsEvidencedByTheHostileTraffic.Contains(pin.Category, StringComparer.Ordinal)))
         {
             leaking.ShouldContain(category => FrameworkLoggingPolicy.Covers(pin.Category, category), $"nothing logged request data under {pin.Category}");
         }
@@ -186,7 +186,8 @@ public sealed class FrameworkLoggingTests
         // the ones that the review of round 3 found: they are named so that dropping one of them from the traffic fails here.
         // (Microsoft.Extensions.Http is preventive: the factory and the resilience handlers log through System.Net.Http and Polly, and the sweep finds
         // nothing of its own under it today; it is capped as the home of the handlers that a block may add.)
-        foreach (var family in FrameworkLoggingPolicy.Families.Where(family => family.Category != "Microsoft.Extensions.Http"))
+        // (System.ClientModel has its own control with a real ClientPipeline: ClientModelLoggingTests.)
+        foreach (var family in FrameworkLoggingPolicy.Families.Where(family => family.Category is not ("Microsoft.Extensions.Http" or "System.ClientModel")))
         {
             leaking.ShouldContain(category => FrameworkLoggingPolicy.Covers(family.Category, category), $"nothing logged request data under the family {family.Category}");
         }
@@ -201,7 +202,31 @@ public sealed class FrameworkLoggingTests
         leaking.ShouldContain("Microsoft.AspNetCore.Mvc.Infrastructure.FileStreamResultExecutor");
         leaking.ShouldContain("Microsoft.AspNetCore.Mvc.Infrastructure.ControllerActionInvoker");
         leaking.ShouldContain("Microsoft.AspNetCore.Mvc.RedirectToRouteResult");
+        leaking.ShouldContain("Microsoft.AspNetCore.Mvc.Infrastructure.ObjectResultExecutor", "the content types of the result, which a controller took from the request, AT Warning");
     }
+
+    /// <summary>
+    /// How each pin is evidenced (V3-PRIV 3 of round 4): by the hostile traffic of <see cref="HostileTraffic"/> (control above), by the traffic of the middlewares of later blocks
+    /// (<see cref="LaterBlockMiddleware"/>), by its own control (Polly: <c>ResilienceLoggingTests</c>) or by the template alone, in the sweep of the templates of the framework
+    /// (<c>LogTemplateSweepTests</c>), for the categories that no host of this block can make write. A new pin must be put in one of the lists: that is where its evidence is demanded.
+    /// </summary>
+    internal static readonly string[] PinsEvidencedByTheHostileTraffic =
+    [
+        "Microsoft.AspNetCore.Hosting.Diagnostics", "System.Net.Http.HttpClient", "Microsoft.AspNetCore.Routing.Matching.DfaMatcher",
+        "Microsoft.AspNetCore.Server.Kestrel.BadRequests", "Microsoft.AspNetCore.Http.RequestDelegateFactory", "Microsoft.AspNetCore.Http.Result",
+        "Microsoft.AspNetCore.Mvc.Infrastructure", "Microsoft.AspNetCore.Mvc.RedirectToRouteResult", "Microsoft.AspNetCore.Routing.DefaultLinkGenerator",
+        "Microsoft.AspNetCore.Mvc.Infrastructure.ObjectResultExecutor",
+    ];
+
+    internal static readonly string[] PinsEvidencedByTheLaterBlockTraffic = ["Microsoft.AspNetCore.StaticFiles"];
+
+    internal static readonly string[] PinsWithTheirOwnControl = ["Polly"];
+
+    internal static readonly string[] PinsEvidencedByTheirTemplateOnly =
+    [
+        "Microsoft.AspNetCore.StaticAssets", "Microsoft.AspNetCore.Http.Connections", "Microsoft.AspNetCore.Authentication",
+        "Microsoft.AspNetCore.Components", "Microsoft.AspNetCore.Mvc.TagHelpers",
+    ];
 
     [Fact]
     [Trait("TST", "TST-076")]
@@ -263,6 +288,7 @@ public sealed class FrameworkLoggingTests
     [InlineData("Microsoft.AspNetCore.Mvc.Synthetic.FutureExecutor")]
     [InlineData("System.Net.Http.Synthetic.FutureHandler")]
     [InlineData("Microsoft.Extensions.Http.Synthetic.FutureFactory")]
+    [InlineData("System.ClientModel.Synthetic.FutureLogger")]
     [Trait("TST", "TST-076")]
     public async Task SEC_047_ACategoryNobodyListedUnderAFamilyIsCappedAtWarningWhateverTheRulesSay(string category)
     {
@@ -299,8 +325,12 @@ public sealed class FrameworkLoggingTests
     [Trait("TST", "TST-076")]
     public async Task SEC_047_TheMiddlewaresALaterBlockAddsAreCappedByTheFamilyDefaultWithoutBeingListed(string level, bool tryToRaiseThePins)
     {
-        // The residues that the review of round 3 listed (CORS logs the Origin, static files and rewriting the path, forwarded headers the proxy) plus the
-        // access log of HTTP logging, which writes the whole request at Information. None is a pin: the default policy of the family closes them.
+        // WHAT THIS COVERS, EXACTLY: what the middlewares of later blocks write at INFORMATION AND BELOW. The residues that the review of round 3 listed (CORS logs
+        // the Origin, static files and rewriting the path, forwarded headers the proxy) plus the access log of HTTP logging, which writes the whole request at
+        // Information: none is pinned, and the default cap of the family (Warning) closes them. What a category of ASP.NET Core writes AT Warning OR ABOVE is NOT closed
+        // by the family: the templates that copy data of the caller at that level have their own pin (static files, static assets, MVC object results, SignalR
+        // connections, remote authentication, Razor components and cache tag helper: see Pins) and are covered by
+        // SEC_047_WhatAMiddlewareOrAResultExecutorWritesAtWarningWithDataOfTheCallerIsClosedByItsPin and by the sweep of the templates (LogTemplateSweepTests).
         var marker = Marker.New();
         var directory = LaterBlockMiddleware.NewStaticDirectory();
         try
@@ -355,6 +385,124 @@ public sealed class FrameworkLoggingTests
         {
             Directory.Delete(directory, recursive: true);
         }
+    }
+
+    [Theory]
+    [InlineData("Production", "Information", false)]
+    [InlineData("Production", "Trace", true)]
+    [InlineData("Staging", "Trace", true)]
+    [InlineData("Development", "Trace", false)]
+    [Trait("TST", "TST-076")]
+    public async Task SEC_047_WhatAMiddlewareOrAResultExecutorWritesAtWarningWithDataOfTheCallerIsClosedByItsPin(string environment, string level, bool tryToRaiseThePins)
+    {
+        // V3-PRIV 3 of round 4: the cap of the family is a ceiling at Warning, so what a category writes AT Warning still goes out. Static files ('Range not satisfiable for
+        // {Path}') and the executor of MVC object results ('No output formatter was found for content types ...') do it with data of the caller: their pins are at Error.
+        // The pins are rules too, so they hold in Development, where the exporters of a developer machine can point at any collector.
+        var marker = Marker.New();
+        var directory = LaterBlockMiddleware.NewStaticDirectory();
+        try
+        {
+            var options = new ProbeOptions
+            {
+                Environment = environment,
+                AzureMonitor = true,
+                Configure = LaterBlockMiddleware.AddServices,
+                Map = app => LaterBlockMiddleware.Map(app, directory),
+            };
+            options.Settings["Logging:LogLevel:Default"] = level;
+            if (tryToRaiseThePins)
+            {
+                RaiseEveryPin(options.Settings, Enum.Parse<LogLevel>(level), wildcards: environment != "Development");
+                options.Settings["Logging:LogLevel:Microsoft.AspNetCore.StaticFiles"] = level;
+                options.Settings["Logging:LogLevel:Microsoft.AspNetCore.Mvc.Infrastructure.ObjectResultExecutor"] = level;
+                options.Settings["Logging:Console:LogLevel:Microsoft.AspNetCore.StaticFiles"] = level;
+            }
+
+            var result = await SinkProbe.RunAsync(options, app => LaterBlockMiddleware.RunWarningTrafficAsync(app, marker));
+
+            result.ProviderLogs.ShouldContain(entry => entry.Category == "Microsoft.Hosting.Lifetime", "control: the host logged its start-up");
+            var pinned = FrameworkLoggingPolicy.Pins.Where(pin => pin.MinimumLevel >= LogLevel.Error).Select(pin => pin.Category).ToList();
+            result.CategoriesHolding(marker.Forbidden).ShouldNotContain(
+                category => pinned.Any(pin => FrameworkLoggingPolicy.Covers(pin, category)),
+                "a category with a pin at Error writes data of the caller at Warning");
+            if (environment != "Development")
+            {
+                // Development keeps the categories of the middlewares that nobody pinned at Information on purpose (no decorator there): only the pins are asserted.
+                result.CategoriesHolding(marker.Forbidden).ShouldBeEmpty("a category writes data of the caller");
+                result.ShouldNotContainAny(marker.Forbidden, $"{environment}/{level}: Warning of the middlewares of later blocks");
+            }
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    [Trait("TST", "TST-076")]
+    public async Task SEC_047_SweepControlTheWarningsOfAMiddlewareAndAResultExecutorCopyTheDataOfTheCallerWhenNothingPinsThem()
+    {
+        // The control of the test above, with the level at WARNING (what the family still lets through): on a host without the service defaults both categories
+        // write the data of the caller at that level, so only their pins keep it out.
+        var marker = Marker.New();
+        var directory = LaterBlockMiddleware.NewStaticDirectory();
+        try
+        {
+            var options = new ProbeOptions { ServiceDefaults = false, Configure = LaterBlockMiddleware.AddServices, Map = app => LaterBlockMiddleware.Map(app, directory) };
+            options.Settings["Logging:LogLevel:Default"] = "Warning";
+
+            var result = await SinkProbe.RunAsync(options, app => LaterBlockMiddleware.RunWarningTrafficAsync(app, marker));
+
+            result.ProviderLogs.ShouldContain(
+                entry => entry.Category == "Microsoft.AspNetCore.StaticFiles.StaticFileMiddleware" && entry.Level == LogLevel.Warning && entry.AllText().Any(text => text.Contains(Marker.Email, StringComparison.OrdinalIgnoreCase)),
+                "static files write the path of the caller at Warning");
+            result.ProviderLogs.ShouldContain(
+                entry => entry.Category == "Microsoft.AspNetCore.Mvc.Infrastructure.ObjectResultExecutor" && entry.Level == LogLevel.Warning && entry.AllText().Any(text => text.Contains(Marker.Curp, StringComparison.OrdinalIgnoreCase)),
+                "the executor of the object result writes the content types it was given at Warning");
+            result.Sinks[SinkNames.Console].ShouldContain(Marker.Email, Case.Insensitive, "the real console shows the path of the range");
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    [Trait("TST", "TST-076")]
+    public void SEC_047_EveryRuleThatAPinAddsCarriesTheLevelOfTheLongestPinThatCoversItsCategory()
+    {
+        // A pin under another one (the executor of MVC object results under the Mvc.Infrastructure pin) keeps its own level in the RULES, whatever the order of the list: a rule for
+        // a category that a config rule mentions under the outer pin must not carry the level of the outer pin.
+        var options = new LoggerFilterOptions { MinLevel = LogLevel.Trace };
+        string[] mentioned =
+        [
+            "Microsoft.AspNetCore.Mvc.Infrastructure.ObjectResultExecutor.Specific",
+            "microsoft.aspnetcore.mvc.infrastructure.objectresultexecutor",
+            "Microsoft.AspNetCore.Mvc.Infrastructure.ControllerActionInvoker.Specific",
+            "Microsoft.AspNetCore.StaticFiles.StaticFileMiddleware",
+        ];
+        foreach (var category in mentioned)
+        {
+            options.Rules.Add(new LoggerFilterRule(null, category, LogLevel.Trace, null));
+            options.Rules.Add(new LoggerFilterRule("Console", category, LogLevel.Trace, null));
+        }
+
+        var before = options.Rules.Count;
+        FrameworkLoggingPolicy.Apply(options);
+
+        var added = options.Rules.Skip(before).ToList();
+        added.ShouldNotBeEmpty();
+        foreach (var rule in added)
+        {
+            var longest = FrameworkLoggingPolicy.Pins
+                .Where(pin => FrameworkLoggingPolicy.Covers(pin.Category, rule.CategoryName!))
+                .OrderByDescending(pin => pin.Category.Length)
+                .First();
+            rule.LogLevel.ShouldBe(longest.MinimumLevel, $"rule for {rule.CategoryName} (provider {rule.ProviderName ?? "none"})");
+        }
+
+        added.ShouldContain(rule => rule.CategoryName == "Microsoft.AspNetCore.Mvc.Infrastructure.ObjectResultExecutor.Specific" && rule.LogLevel == LogLevel.Error);
+        added.ShouldContain(rule => rule.CategoryName == "Microsoft.AspNetCore.Mvc.Infrastructure.ControllerActionInvoker.Specific" && rule.LogLevel == LogLevel.Warning);
     }
 
     [Fact]
@@ -476,6 +624,19 @@ public sealed class FrameworkLoggingTests
     [InlineData("MICROSOFT.ASPNETCORE.DATAPROTECTION.KeyManagement.XmlKeyManager", LogLevel.Information)]
     [InlineData("Microsoft.AspNetCore.DataProtectionX", LogLevel.Warning)]
     [InlineData("Microsoft.Extensions.Http.DefaultHttpClientFactory", LogLevel.Warning)]
+    [InlineData("System.ClientModel", LogLevel.Warning)]
+    [InlineData("System.ClientModel.Primitives.MessageLoggingPolicy", LogLevel.Warning)]
+    [InlineData("system.clientmodel.internal.pipelinemessagelogger", LogLevel.Warning)]
+    [InlineData("System.ClientModelX", null)]
+    [InlineData("Microsoft.AspNetCore.StaticFiles.StaticFileMiddleware", LogLevel.Error)]
+    [InlineData("Microsoft.AspNetCore.StaticAssets.StaticAssetsInvoker", LogLevel.Error)]
+    [InlineData("Microsoft.AspNetCore.StaticFilesX", LogLevel.Warning)]
+    [InlineData("Microsoft.AspNetCore.Mvc.Infrastructure.ObjectResultExecutor", LogLevel.Error)]
+    [InlineData("Microsoft.AspNetCore.Mvc.Infrastructure.ControllerActionInvoker", LogLevel.Warning)]
+    [InlineData("Microsoft.AspNetCore.Http.Connections.Internal.HttpConnectionDispatcher", LogLevel.Error)]
+    [InlineData("Microsoft.AspNetCore.Authentication.OAuth.OAuthHandler", LogLevel.Error)]
+    [InlineData("Microsoft.AspNetCore.Components.Server.Circuits.CircuitHost", LogLevel.None)]
+    [InlineData("Microsoft.AspNetCore.Mvc.TagHelpers.Cache.DistributedCacheTagHelperService", LogLevel.None)]
     [InlineData("Microsoft.Hosting.Lifetime", null)]
     [InlineData("Microsoft.Extensions.Hosting.Internal.Host", null)]
     [InlineData("Microsoft.AspNetCoreX", null)]
@@ -494,8 +655,13 @@ public sealed class FrameworkLoggingTests
         all.Select(entry => entry.Category).Distinct(StringComparer.OrdinalIgnoreCase).Count().ShouldBe(all.Count, "no category twice");
         all.ShouldAllBe(entry => entry.Reason.Length > 40, "each entry says what it protects or why it is an exception");
 
-        FrameworkLoggingPolicy.Pins.ShouldAllBe(entry => entry.MinimumLevel == LogLevel.Warning || entry.MinimumLevel == LogLevel.None, "a pin is Warning or None (see the remarks of the policy)");
-        FrameworkLoggingPolicy.Families.Select(entry => entry.Category).ShouldBe(["Microsoft.AspNetCore", "System.Net.Http", "Microsoft.Extensions.Http"], ignoreOrder: true);
+        FrameworkLoggingPolicy.Pins.ShouldAllBe(entry => entry.MinimumLevel == LogLevel.Warning || entry.MinimumLevel == LogLevel.Error || entry.MinimumLevel == LogLevel.None, "a pin is Warning, Error or None (see the remarks of the policy)");
+        FrameworkLoggingPolicy.Families.Select(entry => entry.Category).ShouldBe(["Microsoft.AspNetCore", "System.Net.Http", "Microsoft.Extensions.Http", "System.ClientModel"], ignoreOrder: true);
+
+        // Every pin says how it is evidenced, in exactly one place.
+        var evidenced = PinsEvidencedByTheHostileTraffic.Concat(PinsEvidencedByTheLaterBlockTraffic).Concat(PinsWithTheirOwnControl).Concat(PinsEvidencedByTheirTemplateOnly).ToList();
+        evidenced.Distinct(StringComparer.Ordinal).Count().ShouldBe(evidenced.Count, "a pin is evidenced in one list only");
+        evidenced.ShouldBe(FrameworkLoggingPolicy.Pins.Select(pin => pin.Category), ignoreOrder: true, "every pin is in one of the evidence lists, and every entry of the lists is a pin");
         FrameworkLoggingPolicy.Families.ShouldAllBe(entry => entry.MinimumLevel == LogLevel.Warning);
 
         // An allowed entry lives under a family (otherwise it allows nothing), goes no lower than Information and is as short as it can be.

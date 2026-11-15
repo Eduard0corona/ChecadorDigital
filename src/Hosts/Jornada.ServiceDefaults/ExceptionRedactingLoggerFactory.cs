@@ -52,10 +52,15 @@ namespace Jornada.ServiceDefaults;
 /// that Live Metrics can stream when a live session is opened. Verified only on the wire, against a loopback endpoint. Control: workspace
 /// configuration (D12) and the Live Metrics decision of the owner.</item>
 /// <item>Framework categories OUTSIDE the families of <see cref="FrameworkLoggingPolicy"/> that write request data and were not found by the sweep (EF Core with
-/// sensitive data logging, SqlClient, the Azure SDK, a third-party library). Control: the sweep test and its control, to be repeated when a block adds one
-/// of them, and review of the dependency (ADR). The categories of ASP.NET Core, HttpClient and its factory (CORS, static files, rewriting, forwarded
-/// headers, HTTP logging, MVC, authentication... even those no host uses yet) are capped at Warning by the default policy outside Development/Test; what they
-/// write AT Warning or above is not swept for the middlewares that no host has (a block that adds one sweeps it: see <c>LaterBlockMiddleware</c> in the tests).</item>
+/// sensitive data logging, SqlClient, a third-party library). Control: the sweep test and its control, to be repeated when a block adds one
+/// of them, the sweep of templates (<c>SEC_047_EveryCategoryOutsideTheFamiliesWithAPlaceholderThatCanHoldDataOfTheCallerIsReviewed</c>, which reads the IL of the
+/// dependencies of the hosts and fails on a category that nobody reviewed) and review of the dependency (ADR). The categories of ASP.NET Core, HttpClient, its
+/// factory and System.ClientModel (CORS, static files, rewriting, forwarded headers, HTTP logging, MVC, authentication... even those no host uses yet) are capped at
+/// Warning by the default policy outside Development/Test. What they write AT Warning or above is NOT capped by the family: the templates of ASP.NET Core that copy
+/// data of the caller at that level are pinned (static files, static assets, MVC object results, SignalR connections, remote authentication, Razor components and
+/// cache tag helper) by a sweep of the templates that fails when a version adds one that nobody pinned or reviewed. What that sweep cannot see: a message whose
+/// template is built at run time, and the TEXT that a message copies from an exception into a placeholder (<c>{Message}</c>), which the exception redaction does not
+/// touch (the reviewed ones are listed with their reason in the test).</item>
 /// <item>Development/Test: the decorator is not installed there, so a wildcard rule such as <c>*Polly</c> and every category that is not a pin are NOT capped
 /// (the developer sees data on purpose, and scopes are kept); the exporters of a developer machine can then receive it. Control: pinned by
 /// <c>SEC_047_InDevelopmentOnlyThePinsAreRulesAndAWildcardRuleStillLiftsThemAsDocumented</c>; the Development row of the sweep finds a category that needs a pin.</item>

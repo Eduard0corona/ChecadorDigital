@@ -4,6 +4,7 @@ using Azure.Monitor.OpenTelemetry.AspNetCore;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using OpenTelemetry.Metrics;
 using Shouldly;
 
 namespace Jornada.ServiceDefaults.Tests;
@@ -57,6 +58,9 @@ internal sealed class ProbeResult
 
     /// <summary>The spans the in-memory exporter received (after the processors of the pipeline).</summary>
     public IReadOnlyList<Activity> Spans { get; init; } = [];
+
+    /// <summary>The metrics the in-memory exporter received (after the views of the pipeline).</summary>
+    public IReadOnlyList<MetricSnapshot> Metrics { get; init; } = [];
 
     /// <summary>Number of events the event-source listener received, or -1 when it was not listening.</summary>
     public int EventSourceEvents { get; init; } = -1;
@@ -205,6 +209,7 @@ internal static class SinkProbe
             Sinks = sinks,
             ProviderLogs = capture.Provider.Entries,
             Spans = [.. capture.Activities],
+            Metrics = [.. capture.Metrics],
             EventSourceEvents = listener?.Count ?? -1,
         };
     }

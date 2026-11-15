@@ -10,7 +10,10 @@ namespace Jornada.SharedKernel.Telemetry;
 /// Everything else that an <see cref="Activity"/> can carry is banned in <c>BannedSymbols.txt</c> (RS0030, an error):
 /// <c>Activity.AddException</c>, <c>Activity.AddEvent</c>, <c>Activity.AddLink</c>, <c>Activity.SetStatus</c> (it takes a description),
 /// <c>Activity.DisplayName</c>, <c>Activity.SetTag</c>, <c>Activity.AddTag</c>, <c>Activity.AddBaggage</c>, <c>Activity.SetBaggage</c>,
-/// <c>Activity.TraceStateString</c>, <c>ActivitySource.StartActivity</c>/<c>CreateActivity</c> and <c>new Activity(...)</c>.
+/// <c>Activity.TraceStateString</c>, <c>ActivitySource.StartActivity</c>/<c>CreateActivity</c> and <c>new Activity(...)</c>. The trace API of OpenTelemetry
+/// (<c>OpenTelemetry.Api</c>, which only the hosts can reach) is the same door under other names and is banned as well: <c>Tracer.StartSpan</c>,
+/// <c>StartActiveSpan</c>, <c>StartRootSpan</c>, <c>TelemetrySpan.SetAttribute</c>, <c>AddEvent</c>, <c>AddLink</c>, <c>RecordException</c>, <c>SetStatus</c>,
+/// <c>UpdateName</c>, <c>Status.WithDescription</c>, the <c>ActivityExtensions</c> of OpenTelemetry and the writers of <c>Baggage</c>.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -19,6 +22,14 @@ namespace Jornada.SharedKernel.Telemetry;
 /// (and so the <c>exception</c> event that <c>AddException</c> creates, with the message and the stack of the exception) cannot be
 /// removed once it is on the <see cref="Activity"/>: the type offers no way to do it, and every exporter (OTLP, Azure Monitor) reads
 /// the list when the span ends. The only reliable control is not to create events, which is what the ban and this helper do.
+/// </para>
+/// <para>
+/// Why the name must be a constant (round 4, V3-PRIV 5): the name of a span (<see cref="Start"/>) and the name of a tag (<see cref="WithTag"/>) are the one thing that
+/// the pipeline cannot filter or check, so the only control is that they are never built at run time. <see cref="ConstantExpectedAttribute"/> makes the
+/// analyzer CA1857 an error (the repository compiles with warnings as errors) when a caller passes anything but a constant. Two tests keep that control from being
+/// removed: one reads the attribute by reflection from every string parameter of the public API of this namespace
+/// (<c>PRV_002_EveryStringParameterOfTheTelemetryApiIsConstantExpectedOrReviewed</c>) and one compiles a caller with a name built from data and a caller with a
+/// constant name and asserts that CA1857 breaks exactly the first one (<c>PRV_002_ANameBuiltAtRunTimeBreaksTheBuildOfTheCaller</c>).
 /// </para>
 /// <para>
 /// What this does NOT cover: a call that suppresses RS0030 (<c>#pragma warning disable RS0030</c> is the visible mark that a reviewer
