@@ -28,11 +28,19 @@
 /Directory.Build.props   @Eduard0corona
 /Directory.Packages.props @Eduard0corona
 /BannedSymbols.txt       @Eduard0corona
+/BannedSymbols.Production.txt @Eduard0corona
 /.editorconfig           @Eduard0corona
 /Jornada.slnx            @Eduard0corona
 /global.json             @Eduard0corona
 /nuget.config            @Eduard0corona
 /tests/Jornada.Repo.Tests/ @Eduard0corona
+# BLK-F0-003 (SUPUESTO): las pruebas de arquitectura (05 §3.4) y sus fixtures son el control que impide que un módulo cruce sus
+# fronteras, use SQL crudo o registre logs sin clasificar; debilitarlas pasaría por un PR de código común. El contrato OpenAPI
+# versionado es el contrato público (05 §14.1): un cambio en openapi/ es un cambio de API que el dueño debe ver.
+/tests/Jornada.ArchitectureTests/ @Eduard0corona
+/tests/ArchitectureFixtures/ @Eduard0corona
+/tests/Jornada.ModuleLogging.Fixtures/ @Eduard0corona
+/openapi/                @Eduard0corona
 /package.json            @Eduard0corona
 /packages/               @Eduard0corona
 /pnpm-lock.yaml          @Eduard0corona

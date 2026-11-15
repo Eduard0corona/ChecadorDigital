@@ -81,6 +81,15 @@ jobs:
       - name: Pruebas
         run: dotnet test --solution Jornada.slnx -c Release --no-build
 
-      # TODO(BLK-F0-003): regenerar openapi/v1.json y fallar si difiere del versionado; `oasdiff breaking` contra main
-      #   (05 §18.4). La regeneración y comparación de `packages/api-client` llega con BLK-F0-010.
+      # Contrato OpenAPI (05 §14.1, §18.4): el Build regenera openapi/v1.json (Jornada.Api, GenerateDocumentsOnBuild). El archivo
+      # versionado debe ser exactamente el generado: falla si cambió (hay que commitearlo con el cambio de API) o si nunca se
+      # versionó (git diff solo no lo vería, porque un archivo sin seguimiento no entra en el diff).
+      - name: Contrato OpenAPI versionado
+        run: |
+          git ls-files --error-unmatch openapi/v1.json
+          git diff --exit-code -- openapi
+          test -z "$(git status --porcelain -- openapi)"
+
+      # TODO(BLK-F1-xxx, primer endpoint público): `oasdiff breaking` contra main (05 §18.4), cuando exista un contrato publicado
+      #   contra el cual comparar. La regeneración y comparación de `packages/api-client` llega con BLK-F0-010.
       # TODO(F1, módulo Integrity): verificador Python contra los vectores dorados (05 §18.4) cuando existan.

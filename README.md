@@ -7,7 +7,7 @@ SaaS B2B para que empleadores en México lleven el **registro electrónico de la
 ## Estado actual
 
 - **Fase:** **F0 — Fundaciones** (10 §2). **BLK-F0-001** (monorepo, convenciones para agentes y CI de PR) llega en su PR en borrador: la base de la solución .NET y del workspace pnpm (sin código de negocio), las herramientas de *gate* de `tools/`, la plantilla de PR, `CODEOWNERS` y los workflows de CI.
-- **Todavía no hay hosts ni módulos:** el código de `src/` empieza con BLK-F0-003 y el de `apps/` con BLK-F0-010; el despliegue, con BLK-F0-008 y BLK-F0-009.
+- **Esqueleto del monolito (BLK-F0-003, en su PR en borrador):** los cinco *hosts* (`Jornada.Api`, `Jornada.Identity`, `Jornada.Worker`, `Jornada.DbMigrator`, `Jornada.AppHost`), `Jornada.ServiceDefaults` (OpenTelemetry, *health checks*, redacción de datos personales), los *building blocks* `SharedKernel` y `Application`, los diez módulos vacíos con sus `*.Contracts`, el documento `openapi/v1.json` generado en el *build* y las pruebas de arquitectura. Todavía **no hay persistencia, identidad ni lógica de negocio**: llegan con BLK-F0-004 y siguientes; `apps/` empieza con BLK-F0-010 y el despliegue, con BLK-F0-008 y BLK-F0-009.
 - **Pendiente del dueño** (no se puede hacer desde el repositorio): ajustes de GitHub (protección de `main`, escaneo de secretos, Dependabot, CodeQL) y la etiqueta git `{{DOCS_TAG}}` del paquete normativo. Pasos en [`docs/development/ajustes-del-repositorio.md`](docs/development/ajustes-del-repositorio.md). **Atención:** mientras el repositorio sea privado y de una cuenta personal, GitHub no ofrece *push protection* ni CodeQL; la sección 0 de ese documento plantea las salidas.
 - **Fuente normativa:** [`docs/normative/v0.4/`](docs/normative/v0.4/AI-00_README_FIRST.md), apta para iniciar F0. **No** autoriza el piloto con datos reales: faltan el dictamen laboral y de protección de datos, la firma del registro de aprobaciones y el DPA y el aviso reales (ver su `README.md` §4).
 - **Calendario tentativo** (un desarrollador + agentes de IA): MVP núcleo ~abril de 2027, piloto ~mayo, disponibilidad general ~agosto de 2027.
@@ -37,10 +37,17 @@ docs/
   operations/       Runbooks y entornos
   releases/         Evidencia de gates y versiones
 packages/shared/    Único paquete del workspace por ahora (utilidades compartidas, de arranque)
-tests/              Jornada.Repo.Tests: pruebas de la línea base de compilación y de paquetes prohibidos
+src/
+  Hosts/            Jornada.Api, Jornada.Identity, Jornada.Worker, Jornada.DbMigrator, Jornada.AppHost (Aspire, solo
+                    desarrollo local) y Jornada.ServiceDefaults (telemetría, health checks, redacción)
+  BuildingBlocks/   Jornada.SharedKernel y Jornada.Application (despachador propio, sin MediatR)
+  Modules/          Los diez módulos (Jornada.Modules.<X> + <X>.Contracts), por ahora solo con su XModule.cs
+openapi/            v1.json: contrato OpenAPI 3.1 generado en el build y versionado (CI falla si difiere)
+tests/              Jornada.Repo.Tests (línea base y paquetes prohibidos), pruebas por building block y host,
+                    Jornada.ArchitectureTests (reglas de 05 §3.4 con fixtures que las violan) y sus fixtures
 tools/              Gates y herramientas de CI en Python (ver tools/README.md). No es docs/normative/v0.4/tools/
 Jornada.slnx        Solución .NET (formato .slnx del SDK 10)
-global.json · Directory.Build.props · Directory.Packages.props · nuget.config · BannedSymbols.txt · .editorconfig
+global.json · Directory.Build.props · Directory.Packages.props · nuget.config · BannedSymbols.txt · BannedSymbols.Production.txt · .editorconfig
                     Línea base de compilación .NET (net10.0, C# 14, advertencias como errores, versiones centralizadas)
 package.json · pnpm-workspace.yaml · pnpm-lock.yaml · .npmrc · .nvmrc · tsconfig.base.json · eslint.config.mjs · .prettierrc.json
                     Workspace pnpm 10 con Node 24
@@ -48,7 +55,7 @@ AGENTS.md · CLAUDE.md
                     Reglas permanentes para agentes de código y reglas de revisión
 ```
 
-Llegan con los siguientes bloques (estructura de 05 §3.3 y §15.1): `src/` (hosts, módulos y *building blocks*, BLK-F0-003), `db/security/` (RLS, BLK-F0-004), `openapi/` (BLK-F0-003), `infra/` (BLK-F0-008), `apps/web` (BLK-F0-010), `apps/mobile` y `apps/kiosk` (BLK-F0-011 y posteriores) y los demás paquetes de `packages/`.
+Llegan con los siguientes bloques (estructura de 05 §3.3 y §15.1): `src/BuildingBlocks/Jornada.Infrastructure` y `db/security/` (persistencia y RLS, BLK-F0-004), `infra/` (BLK-F0-008), `apps/web` (BLK-F0-010), `apps/mobile` y `apps/kiosk` (BLK-F0-011 y posteriores) y los demás paquetes de `packages/`.
 
 ## Cómo validar localmente
 
