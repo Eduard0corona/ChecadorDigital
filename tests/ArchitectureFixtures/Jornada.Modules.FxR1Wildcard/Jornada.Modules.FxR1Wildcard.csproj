@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Fixture de arquitectura (BLK-F0-003, ronda 3), reglas 1 y 6 (05 §3.4) a nivel de archivo de proyecto: referencias escondidas tras un COMODÍN en Include.
+    MSBuild expande "..\Jornada.Modules.FxProvider\*.csproj" al proyecto INTERNO de otro módulo (regla 1) y "..\Jornada.Modules.FxClean.Contracts\*.csproj" a unos
+    contratos que la tabla vacía de la prueba no permite (regla 6). El texto del archivo solo dice "*.csproj": ningún nombre de proyecto se lee de él, y el código
+    no usa ninguno de los dos, así que el compilador elimina la referencia y tampoco la delatan los metadatos del ensamblado ni las dependencias de tipo. La regla
+    debe fallar cerrada ante el comodín y, además, leer lo que MSBuild resolvió (obj/project.assets.json).
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Jornada.Modules.FxProvider\*.csproj" />
+    <ProjectReference Include="..\Jornada.Modules.FxClean.Contracts\*.csproj" />
+  </ItemGroup>
+
+</Project>

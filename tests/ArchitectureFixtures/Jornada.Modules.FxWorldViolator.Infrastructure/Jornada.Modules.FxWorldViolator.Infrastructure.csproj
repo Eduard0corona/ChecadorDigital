@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Fixture de arquitectura (BLK-F0-003), cierre del mundo de módulos (05 §3.3): un tercer proyecto "Infrastructure" de un módulo. Su nombre
+    de ensamblado empieza por Jornada.Modules. pero no es Jornada.Modules.{X} ni Jornada.Modules.{X}.Contracts, así que las reglas por módulo
+    lo ignoran; la regla de cierre debe reportarlo. Una capa de un módulo es una carpeta de su proyecto, no otro proyecto.
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+</Project>

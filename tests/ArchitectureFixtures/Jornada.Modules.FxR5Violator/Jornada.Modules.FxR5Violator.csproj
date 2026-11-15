@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Fixture de arquitectura (BLK-F0-003), regla 5 (05 §3.4): una clase que NO es *Reader y llama FromSqlRaw, ExecuteSqlRaw y SqlQueryRaw.
+    La regla debe reportar las tres llamadas.
+    RS0030: BannedSymbols.txt ya prohíbe FromSqlRaw en el compilador; este fixture debe poder llamarlo para probar que la regla de
+    arquitectura también lo detecta. Es la única supresión y solo en este proyecto de prueba.
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);RS0030</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+  </ItemGroup>
+
+</Project>

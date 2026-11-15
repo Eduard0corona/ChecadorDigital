@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Fixture de arquitectura (BLK-F0-003, ronda 3), regla 3 (05 §3.4): DbContext GENÉRICOS en un módulo. Una definición genérica no tiene instancia que construir y
+    sus formas cerradas (AddDbContext<GenericCtx<Foo>>, typeof(GenericCtx<Foo>)) no son tipos del ensamblado, así que la regla nunca vería las tablas que mapea
+    (aquí, en el esquema "org" de otro módulo). La regla debe reportar cada definición genérica (concreta o abstracta) sin construirla, y debe seguir construyendo
+    y revisando el contexto cerrado que sí es un tipo del módulo (ClosedCtx, subclase no genérica de la base abstracta).
+    CA1812: la regla instancia los DbContext por reflexión; nadie más lo hace.
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);CA1812</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+  </ItemGroup>
+
+</Project>

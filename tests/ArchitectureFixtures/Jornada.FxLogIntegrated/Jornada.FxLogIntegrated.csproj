@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Fixture limpio de arquitectura (BLK-F0-003, ronda 2), regla R8 (SEC-047): un proyecto que declara [LoggerMessage] SIN referenciar Jornada.SharedKernel,
+    así que el generador que corre es el INTEGRADO de Microsoft.Extensions.Logging (como el de Jornada.DbMigrator hoy), no Microsoft.Gen.Logging. El generador
+    integrado guarda un delegado LoggerMessage.Define por método en el inicializador estático (.cctor) del tipo de quien declara el log; solo el campo lleva
+    [GeneratedCode], el .cctor no. La regla de llamadas a LoggerMessage.Define desde código no generado no debe reportar esos delegados generados (los
+    parámetros de la declaración ya los revisa la regla de parámetros). Ninguna regla debe reportarle nada.
+    CA1812/CA1822: los tipos internal existen solo para ser analizados; nadie los instancia.
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);CA1812;CA1822</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+  </ItemGroup>
+
+</Project>

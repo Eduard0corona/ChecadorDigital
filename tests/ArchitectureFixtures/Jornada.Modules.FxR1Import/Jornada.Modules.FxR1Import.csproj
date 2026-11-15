@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Fixture de arquitectura (BLK-F0-003, ronda 3), reglas 1 y 6 (05 §3.4) a nivel de archivo de proyecto: referencias escondidas en un archivo IMPORTADO.
+    Este .csproj no tiene ningún ProjectReference; los declara references.props (el proyecto interno de otro módulo y unos contratos fuera de la tabla), que
+    MSBuild importa antes de resolver las referencias. El texto de este archivo no los muestra, el código no usa ninguno (el compilador elimina la referencia)
+    y por eso solo la restricción de <Import>, la de props bajo el directorio del módulo y lo que MSBuild resolvió (obj/project.assets.json) los delatan.
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <Import Project="references.props" />
+
+</Project>

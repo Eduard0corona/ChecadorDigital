@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Fixture de pruebas (BLK-F0-003, T4 / SEC-047): se comporta como un módulo o como la capa Application. Su ÚNICA referencia a un
+    proyecto de Jornada es SharedKernel (05 §3.4 regla 1: no referencia Jornada.ServiceDefaults ni ningún host) y declara un log con
+    parámetros clasificados. Sirve para demostrar que el generador de [LoggerMessage] aplica la clasificación (y por tanto la
+    redacción) en un proyecto que solo referencia SharedKernel. No referencia Microsoft.Extensions.Telemetry(.Abstractions) a
+    propósito: si lo necesitara, la prueba fallaría en vez de loguear el dato en claro.
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Jornada.ModuleLogging.Fixtures</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Lo que cualquier proyecto que escribe logs ya referencia (ILogger y el atributo [LoggerMessage]); Application hace lo mismo. -->
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\BuildingBlocks\Jornada.SharedKernel\Jornada.SharedKernel.csproj" />
+  </ItemGroup>
+
+</Project>
