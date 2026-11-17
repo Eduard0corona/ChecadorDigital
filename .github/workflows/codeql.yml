@@ -67,8 +67,9 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-      # Subir los resultados a Code Scanning. Dependabot y los forks reciben el token de solo lectura: ahí la subida falla
-      # y el check `CodeQL` sale rojo (explícito) en lugar de verde sin análisis; ver la pregunta abierta del PR.
+      # Subir los resultados a Code Scanning. Los PR desde forks reciben un token de solo lectura y ahí la subida puede
+      # fallar; con Dependabot hay que comprobar si se concede (no verificado). En ambos casos el check `CodeQL` sale rojo
+      # de forma explícita, en lugar de verde sin análisis. Ver la pregunta abierta "PR desde forks y de Dependabot".
       security-events: write
       actions: read
     strategy:
