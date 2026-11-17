@@ -27,10 +27,8 @@ jobs:
   # exista en todo PR.
   detect:
     name: Detectar lenguajes
-    # Forks y Dependabot no reciben permisos de escritura de seguridad: se omiten en lugar de fallar.
-    if: >-
-      github.event_name != 'pull_request' ||
-      (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
+    # Sin condición de actor ni de fork: si `detect` se omitiera, el check requerido `CodeQL` también y pasaría en verde sin
+    # analizar nada (GitHub toma un job omitido como aprobado). Solo lee el repositorio, así que corre siempre.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -69,7 +67,8 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-      # Subir los resultados a Code Scanning.
+      # Subir los resultados a Code Scanning. Dependabot y los forks reciben el token de solo lectura: ahí la subida falla
+      # y el check `CodeQL` sale rojo (explícito) en lugar de verde sin análisis; ver la pregunta abierta del PR.
       security-events: write
       actions: read
     strategy:
@@ -97,7 +96,9 @@ jobs:
   codeql:
     name: CodeQL
     needs: [detect, analyze]
-    if: ${{ !cancelled() && needs.detect.result != 'skipped' }}
+    # Siempre corre (salvo cancelación): un `skipped` de detect o de analyze por una causa distinta a "no hay código"
+    # no puede quedar como verde.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

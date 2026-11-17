@@ -21,15 +21,15 @@ concurrency:
 jobs:
   dependency-review:
     name: Dependency review
-    # Forks y Dependabot no reciben los permisos necesarios: se omiten en lugar de fallar.
-    if: >-
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.actor != 'dependabot[bot]'
+    # Sin condición de actor ni de fork: un job omitido cuenta como aprobado para un check requerido, y los PR de
+    # Dependabot son los que más dependencias cambian. La API solo necesita `contents: read`, que el token de Dependabot
+    # y el de un fork sí tienen; lo único que puede faltar es `pull-requests: write` para el comentario de resumen.
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
-      # El resumen en el PR cuando el check falla.
+      # El resumen en el PR cuando el check falla (Dependabot y los forks lo reciben de solo lectura: el comentario
+      # puede no publicarse, el análisis y el veredicto no dependen de él).
       pull-requests: write
 
     steps:
