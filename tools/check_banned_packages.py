@@ -8,8 +8,9 @@ Dos modos:
   python3 tools/check_banned_packages.py            # fuentes: *.csproj/*.props/*.targets/packages.config
   python3 tools/check_banned_packages.py --assets   # tras `dotnet restore`: obj/project.assets.json (con transitivos)
 
-En modo --assets los paquetes Polly.* transitivos se aceptan; los demás prohibidos no (un paquete prohibido que
-llega por una dependencia también viola la regla). Código de salida 1 ante cualquier hallazgo.
+En modo --assets Polly solo se acepta como transitivo vía Microsoft.Extensions.(Http.)Resilience; un Polly directo
+o que llega por otro paquete falla, igual que cualquier otro prohibido que llegue por una dependencia. Sin ningún
+project.assets.json el modo falla (no puede dar un verde sin haber revisado nada). Código de salida 1 ante cualquier hallazgo.
 """
 from __future__ import annotations
 
@@ -77,15 +78,48 @@ def source_problems(root: pathlib.Path):
                 yield f"{where}: el paquete {name} está prohibido sin ADR (05 §3.4 regla 4)"
 
 
-def asset_problems(root: pathlib.Path):
+# Paquetes por los que Polly puede llegar como dependencia transitiva (05 §3.4 regla 4).
+POLLY_PARENTS = ("microsoft.extensions.http.resilience", "microsoft.extensions.resilience")
+
+
+def asset_files(root: pathlib.Path):
+    # Sin filtrar por el nombre del directorio padre: con UseArtifactsOutput o BaseIntermediateOutputPath el archivo
+    # queda en artifacts/obj/<Proyecto>/project.assets.json.
     for path in sorted(root.rglob("project.assets.json")):
-        if path.parent.name != "obj" or "node_modules" in path.parts:
+        if "node_modules" not in path.parts and ".git" not in path.parts:
+            yield path
+
+
+def polly_problems(data: dict, where: str):
+    """Polly solo es válido como transitivo vía Microsoft.Extensions.(Http.)Resilience: ni directo ni por otro paquete."""
+    direct = [d.split(" ", 1)[0] for group in data.get("projectFileDependencyGroups", {}).values() for d in group]
+    for name in sorted({d for d in direct if d.lower() == "polly" or d.lower().startswith("polly.")}):
+        yield f"{where}: Polly referenciado directamente ({name}); solo se admite transitivo vía Microsoft.Extensions.Http.Resilience (05 §3.4 regla 4)"
+    parents: dict[str, set[str]] = {}
+    for packages in data.get("targets", {}).values():
+        for library, info in packages.items():
+            parent = library.split("/", 1)[0]
+            for dependency in (info or {}).get("dependencies", {}):
+                parents.setdefault(dependency.lower(), set()).add(parent)
+    for library in data.get("libraries", {}):
+        name = library.split("/", 1)[0]
+        if not (name.lower() == "polly" or name.lower().startswith("polly.")):
             continue
+        outsiders = sorted(p for p in parents.get(name.lower(), ())
+                           if not (p.lower().startswith("polly") or p.lower() in POLLY_PARENTS))
+        if outsiders:
+            yield f"{where}: {name} llega por {', '.join(outsiders)} y no por Microsoft.Extensions.Http.Resilience (05 §3.4 regla 4)"
+
+
+def asset_problems(root: pathlib.Path):
+    for path in asset_files(root):
+        where = str(path.relative_to(root))
         data = json.loads(path.read_text(encoding="utf-8-sig"))
         for library in data.get("libraries", {}):
             name = library.split("/", 1)[0]
             if is_banned(name, direct=False):
-                yield f"{path.relative_to(root)}: {name} llega como dependencia (directa o transitiva) y está prohibido sin ADR (05 §3.4 regla 4)"
+                yield f"{where}: {name} llega como dependencia (directa o transitiva) y está prohibido sin ADR (05 §3.4 regla 4)"
+        yield from polly_problems(data, where)
 
 
 def main(argv: list[str]) -> int:
@@ -93,6 +127,10 @@ def main(argv: list[str]) -> int:
     paths = [a for a in argv if not a.startswith("--")]
     root = pathlib.Path(paths[0]).resolve() if paths else ROOT
     found = list(asset_problems(root) if assets else source_problems(root))
+    # --assets corre después de un restore exitoso: si no hay ningún project.assets.json, el gate no vio nada y no puede
+    # dar un verde (fallaría abierto).
+    if assets and not any(True for _ in asset_files(root)):
+        found.append("no se encontró ningún project.assets.json: ¿corrió `dotnet restore` antes?")
     for problem in found:
         print(problem)
     if found:

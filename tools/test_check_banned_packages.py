@@ -64,18 +64,51 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(found, [])
 
 
+def assets(libraries, targets=None, direct=None):
+    return json.dumps({
+        "libraries": {k: {} for k in libraries},
+        "targets": {"net10.0": targets or {}},
+        "projectFileDependencyGroups": {"net10.0": direct or []},
+    })
+
+
 class AssetTests(unittest.TestCase):
-    def run_assets(self, libraries):
+    def run_assets(self, text, relative="src/A/obj/project.assets.json"):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
-            write(root, "src/A/obj/project.assets.json", json.dumps({"libraries": {k: {} for k in libraries}}))
+            write(root, relative, text)
             return list(cbp.asset_problems(root))
 
     def test_transitive_banned_package_fails(self):
-        self.assertEqual(len(self.run_assets(["AutoMapper/14.0.0", "NodaTime/3.2.0"])), 1)
+        self.assertEqual(len(self.run_assets(assets(["AutoMapper/14.0.0", "NodaTime/3.2.0"]))), 1)
 
-    def test_transitive_polly_is_allowed(self):
-        self.assertEqual(self.run_assets(["Polly.Core/8.6.0", "Polly.Extensions/8.6.0"]), [])
+    def test_artifacts_output_layout_is_scanned(self):
+        found = self.run_assets(assets(["AutoMapper/14.0.0"]), "artifacts/obj/A/project.assets.json")
+        self.assertEqual(len(found), 1)
+
+    def test_polly_via_http_resilience_is_allowed(self):
+        text = assets(["Polly.Core/8.6.0", "Microsoft.Extensions.Http.Resilience/10.0.0"],
+                      targets={"Microsoft.Extensions.Http.Resilience/10.0.0": {"dependencies": {"Polly.Core": "8.6.0"}}},
+                      direct=["Microsoft.Extensions.Http.Resilience >= 10.0.0"])
+        self.assertEqual(self.run_assets(text), [])
+
+    def test_polly_via_another_package_fails(self):
+        text = assets(["Polly/8.6.0", "Acme.HttpClient/1.0.0"],
+                      targets={"Acme.HttpClient/1.0.0": {"dependencies": {"Polly": "8.6.0"}}})
+        self.assertEqual(len(self.run_assets(text)), 1)
+
+    def test_direct_polly_fails(self):
+        self.assertEqual(len(self.run_assets(assets(["Polly.Core/8.6.0"], direct=["Polly.Core >= 8.6.0"]))), 1)
+
+
+class MainTests(unittest.TestCase):
+    def test_assets_mode_without_any_assets_file_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(cbp.main(["--assets", tmp]), 1)
+
+    def test_sources_mode_without_projects_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(cbp.main([tmp]), 0)
 
 
 if __name__ == "__main__":
