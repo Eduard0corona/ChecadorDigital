@@ -33,8 +33,8 @@
     },
     {
       "path": "README.md",
-      "bytes": 46657,
-      "sha256": "9c74d19e80eed39b9926a4c370f54fb2a4b9c96a3ae72a647b304db48a4a0f46"
+      "bytes": 47602,
+      "sha256": "69419af0cb03740e69d211fa8a0eecbc44a7b7241d11ed3b24a0ff2ae646c465"
     },
     {
       "path": "VALIDATION_RESULTS.txt",
@@ -133,8 +133,8 @@
     },
     {
       "path": "docs/adr/ADR-016-iac-bicep-cicd-migraciones.md",
-      "bytes": 4715,
-      "sha256": "956f6e2cc2211f53de2b9baf1b8459edbb1df9b08232792844d189c80d7f560f"
+      "bytes": 4735,
+      "sha256": "728b41369a7c3f0b16cba49630a62b18d5ca06cac09e7971141020a0bb96091c"
     },
     {
       "path": "docs/adr/ADR-017-monorepo-cliente-openapi.md",
@@ -163,8 +163,8 @@
     },
     {
       "path": "registro-de-aprobaciones.md",
-      "bytes": 5533,
-      "sha256": "c18f14f8167daeb4bb658ada16f8915581ace63e20cc4739bd1e4bd745aa7887"
+      "bytes": 5608,
+      "sha256": "85ccfdd176c707591990cf8e9490c5e303fdfc774392896b7a9957fca401a980"
     },
     {
       "path": "specs/01-marco-normativo.md",
@@ -188,13 +188,13 @@
     },
     {
       "path": "specs/05-arquitectura.md",
-      "bytes": 157382,
-      "sha256": "0494b04a1be146aeec14165f00c7af743734ade0a1d02fbf62f3a599fada9411"
+      "bytes": 157494,
+      "sha256": "edcfc03a36c7fe6db6b47617f4942a9e77d5960ef6a57b6f13c866c5153c9f45"
     },
     {
       "path": "specs/08-privacidad-y-seguridad.md",
-      "bytes": 124692,
-      "sha256": "38a647e7e8e9ff5b55abe663225bcfc4e833b3fadbe3b5e3ab6a9431ade23bfb"
+      "bytes": 124745,
+      "sha256": "3d1c591ee22e0b3372e216411364301da69818146840ac50644bc3b6d32b13ae"
     },
     {
       "path": "specs/09-ux-flujos-y-pantallas.md",
@@ -203,13 +203,13 @@
     },
     {
       "path": "specs/10-plan-de-implementacion.md",
-      "bytes": 158041,
-      "sha256": "9ed853761ce69280f65d7ee7dea2d2db96efd693ea890b7c096999b2f71543da"
+      "bytes": 158061,
+      "sha256": "9417d56b12afbd411b0f41e531f1998511a6db2019290b1f240e1e92124ca2d5"
     },
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
       "bytes": 29666,
-      "sha256": "f07d5314d4afafcd1be67a154525e4fc6d94db80830577b555c2bfd8305e9ad4"
+      "sha256": "b7bc2eded11019ce613e0f72a3926e3fbe8e4091cf74343d4078c916f25e8a2b"
     },
     {
       "path": "tests/11-estrategia-de-pruebas.md",
