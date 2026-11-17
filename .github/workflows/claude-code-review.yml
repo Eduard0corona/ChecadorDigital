@@ -1,8 +1,9 @@
 name: Claude Code Review
 
-# PRs hacia main (trunk-based). Los PRs de este repositorio siempre se abren en borrador y el dueño los marca listos al
-# final (CLAUDE.md), así que, a diferencia de un flujo con PRs "listos" desde el inicio, los borradores SÍ se revisan:
-# esperar a ready_for_review dejaría el PR sin revisión hasta el momento de fusionar.
+# PRs hacia main (trunk-based). Los PRs de este repositorio siempre se abren en borrador y el dueño los marca listos
+# cuando quiere la revisión (CLAUDE.md, D52): un borrador NO se revisa, y al pasar a "listo" (ready_for_review) corre la
+# revisión; después, en cada push. GitHub no permite fusionar un borrador, así que no queda un camino a `main` sin
+# revisión por este motivo.
 on:
   pull_request:
     types: [opened, synchronize, ready_for_review, reopened]
@@ -18,10 +19,12 @@ jobs:
   # no reporta nada; una revisión por área encuentra errores reales en el mismo código. Son jobs separados, no
   # subagentes: los subagentes corren en segundo plano y el resultado estructurado se fuerza antes de que regresen.
   review:
+    # Borradores: se revisan al marcarlos como listos (ready_for_review).
     # Forks: no se exponen secretos, se omite en lugar de fallar.
     # Dependabot: sus ejecuciones no reciben secretos de Actions, también se omiten.
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.draft == false &&
       github.actor != 'dependabot[bot]'
     name: review (${{ matrix.area }})
     runs-on: ubuntu-latest
