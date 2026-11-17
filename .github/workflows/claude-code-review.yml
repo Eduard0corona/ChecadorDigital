@@ -437,8 +437,10 @@ jobs:
           fi
 
           # El check se pone rojo con hallazgos BLOCKER o cuando parte del diff quedó sin revisar, así que un run verde
-          # significa una revisión completa (salvo los generados). El dueño decide cuándo fusionar (CLAUDE.md): este
-          # check informa, no fusiona. Quitar este bloque si la revisión no debe condicionar la fusión.
+          # significa una revisión completa (salvo los generados). Este check (`claude-review`) es obligatorio en `main`
+          # (D52): un PR listo no se fusiona hasta que la revisión termine y no tenga BLOCKER; la regla de protección de
+          # rama la configura el dueño en GitHub. El dueño sigue decidiendo cuándo fusionar (CLAUDE.md). Quitar este
+          # bloque si la revisión no debe condicionar la fusión.
           status=0
           if [ "$(jq '.blocker' <<<"$RESULT")" -gt 0 ]; then
             echo "::error::Claude review reported BLOCKER findings"
