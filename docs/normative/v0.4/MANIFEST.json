@@ -13,8 +13,8 @@
     },
     {
       "path": "AI-01_AGENT_OPERATING_CONTRACT.md",
-      "bytes": 5535,
-      "sha256": "627cc43639978c3419356e4bb5062bdac0999f6252a99f4977538684f1069bad"
+      "bytes": 5672,
+      "sha256": "4378ed478656680e52e82480d221b4e1e5e2fadcbff7f62235c43b17de79500a"
     },
     {
       "path": "AI-11_TASK_PROMPT_TEMPLATE.md",
@@ -33,8 +33,8 @@
     },
     {
       "path": "README.md",
-      "bytes": 48582,
-      "sha256": "b2fbca06ca0af208028e2bad7e98d5d852d4f4b1c67a46efa80848ebee7c5a89"
+      "bytes": 48696,
+      "sha256": "041ee37155655927fe0f4dddc4ecabf90fc9937f5f4d9c0a0ad546cca68b3efb"
     },
     {
       "path": "VALIDATION_RESULTS.txt",
@@ -203,13 +203,13 @@
     },
     {
       "path": "specs/10-plan-de-implementacion.md",
-      "bytes": 158061,
-      "sha256": "9417d56b12afbd411b0f41e531f1998511a6db2019290b1f240e1e92124ca2d5"
+      "bytes": 158856,
+      "sha256": "8510f5c20cdaf8060de336ba7c0a28dae197e85efa2ee0249f1aa4c16f1a259e"
     },
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
       "bytes": 29666,
-      "sha256": "3ca83c04eb9d00c1bb8b9afe3634906a91a75870c340bc94178c0c6a78d48a15"
+      "sha256": "95fbc39b04dcccc184bc43af4d11a2e054840ab870d7ed9dede261841e78dfc6"
     },
     {
       "path": "tests/11-estrategia-de-pruebas.md",

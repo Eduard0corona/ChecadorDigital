@@ -897,7 +897,8 @@ Versión de docs: {{DOCS_TAG}} · Tamaño: S|M|L · Carril: … · Fecha: …
 ## 8. Definición de terminado
 - [ ] CA de los RF listados, cada uno con una prueba nombrada `RF_XXX_NNN_CAn_...` (TST-090; `tools/check_rf_tests.py` lo verifica).
 - [ ] TST/CP listados verdes en CI; criterios D/C/E de los SEC/PRV listados con prueba o evidencia (TST-093).
-- [ ] CI completo verde (build sin warnings, arquitectura, licencias, OpenAPI sin cambios incompatibles, cliente regenerado) y revisión de seguridad por agentes (D52) sin hallazgos `BLOCKER` abiertos.
+- [ ] CI completo verde (build sin warnings, arquitectura, licencias, OpenAPI sin cambios incompatibles, cliente regenerado); `claude-review` no cuenta aquí, porque en borradores termina en rojo a propósito (D52).
+- [ ] Revisión de seguridad por agentes (D52): **no la marca el agente en el borrador**; se verifica en el gate G2b de §5.1, después de que el dueño marque el PR como Ready.
 - [ ] Migraciones expand/contract; cobertura RLS; scripts de seguridad idempotentes.
 - [ ] Sin datos personales en logs (TST-076) y, si hay UI, axe sin violaciones serious/critical y cadenas i18n.
 - [ ] Documentación técnica del módulo actualizada (README del módulo o comentarios XML de contratos).
@@ -1090,8 +1091,9 @@ aplicable, márcala `SUPUESTO:` y súbela como `PREGUNTA ABIERTA` en el PR.
 | Gate | Quién | Qué se verifica | Salida |
 |---|---|---|---|
 | **G0 Listo para empezar** | Dueño | Dependencias con merge; IDs resueltos en la versión de docs; preguntas abiertas que afectan al bloque respondidas o asumidas por escrito; *fixtures* disponibles; prompt revisado con la plantilla | Prompt publicado y bloque "en curso" |
-| **G1 PR Draft verde** | Agente + CI | CI completo verde; autoverificación del agente; checklist de §5.2 marcada por el agente | PR Draft con etiqueta `ready-for-owner` |
+| **G1 PR Draft verde** | Agente + CI | CI completo verde (salvo `claude-review`, que en borradores termina en rojo a propósito, D52); autoverificación del agente; checklist de §5.2 marcada por el agente | PR Draft con etiqueta `ready-for-owner` |
 | **G2 Revisión del dueño** | Dueño | Lectura del diff con §5.2; casos borde; nombres del glosario; pruebas que realmente prueban (no *mocks* de lo que se quiere probar) | Comentarios → el agente corrige (máx. 2 rondas; si hay una 3.ª, se replantea el bloque) |
+| **G2b Revisión por agentes (D52)** | Dueño + agente | Tras G2 el dueño marca el PR como Ready, lo que dispara `claude-code-review.yml`; el check `claude-review` termina en verde y sin hallazgos `BLOCKER`; los hallazgos los corrige el agente con las mismas rondas que G2 (máx. 2; una 3.ª replantea el bloque). Si la revisión no corre (PR de Dependabot, de forks o que modifica el workflow), no hay revisión automática y el dueño decide en G4 (hueco aceptado en D52) | Check `claude-review` en verde en el PR listo |
 | **G3 Verificación desplegada** | Dueño | Despliegue en `dev` (o `staging` para cambios de infraestructura, seguridad o integridad); *smoke*; para UI: revisión visual en 360 px y 1280 px; para móvil: prueba en el dispositivo de referencia de gama baja | Evidencia en el PR (capturas, video, salida de comandos) |
 | **G4 Merge** | Dueño | Aprobación (los PR los abre la identidad del agente; el dueño aprueba como `CODEOWNER`) y *squash merge* | Bloque cerrado; changelog |
 
