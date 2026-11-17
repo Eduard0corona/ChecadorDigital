@@ -4,7 +4,11 @@ name: CodeQL
 # sobre main para cazar reglas nuevas aunque el código no cambie.
 #
 # Mientras el repositorio no tenga código de un lenguaje, ese lenguaje no se analiza (CodeQL falla si no encuentra código
-# que analizar). El check requerido es el job final `CodeQL`: siempre corre y falla si algún análisis falló.
+# que analizar). El job final `CodeQL` es un check requerido de *ejecución*: siempre corre y falla si algún análisis NO
+# corrió o falló. NO bloquea por hallazgos: `analyze` termina en verde aunque CodeQL encuentre vulnerabilidades y las deja
+# como alertas de Code Scanning. Para bloquear la fusión por hallazgos (11 §7: "0 críticos/altos de CodeQL") hay que
+# agregar al ruleset de `main` la regla "Require code scanning results" para la herramienta CodeQL con umbral
+# "High or higher" (ajuste del repositorio, lo decide el dueño; ver *Preguntas abiertas* del PR).
 on:
   pull_request:
   push:
@@ -93,7 +97,8 @@ jobs:
         with:
           category: /language:${{ matrix.language }}
 
-  # Check requerido con nombre estable: verde si no hay código o si todos los análisis pasaron; rojo si alguno falló.
+  # Check requerido con nombre estable, de ejecución (no de hallazgos): verde si no hay código o si todos los análisis
+  # terminaron; rojo si alguno falló o no corrió. Las alertas se bloquean con el ruleset descrito arriba.
   codeql:
     name: CodeQL
     needs: [detect, analyze]
