@@ -43,9 +43,10 @@ jobs:
           vulnerability-check: true
           license-check: true
           # Por defecto la action solo falla por dependencias de `runtime`. Las de desarrollo (herramientas de build, paquetes de
-          # pruebas, devDependencies de web y móvil) corren en CI y generan lo que se despliega: un CVE alto o crítico ahí
-          # también debe fallar (SEC-050, TST-109).
-          fail-on-scopes: runtime, development
+          # pruebas, devDependencies de web y móvil) corren en CI y generan lo que se despliega, y las de scope `unknown` (por
+          # ejemplo, las que llegan por la dependency submission API sin scope) no deben ignorarse: un CVE alto o crítico en
+          # cualquiera de ellas también debe fallar (SEC-050, TST-109).
+          fail-on-scopes: runtime, development, unknown
           # AGENTS.md exige licencia permisiva. Se rechazan las licencias que obligan a abrir el código de un servicio de
           # red o de un producto distribuido (copyleft fuerte y de red) y las no libres. LGPL queda permitida (enlace
           # dinámico de una biblioteca) y se revisa a mano si aparece. Sin allow-licenses: una lista cerrada rechazaría
@@ -53,5 +54,6 @@ jobs:
           deny-licenses: >-
             AGPL-1.0-only, AGPL-1.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later,
             GPL-1.0-only, GPL-1.0-or-later, GPL-2.0-only, GPL-2.0-or-later, GPL-3.0-only, GPL-3.0-or-later,
-            SSPL-1.0, BUSL-1.1, Elastic-2.0, CC-BY-NC-4.0, CC-BY-NC-SA-4.0
+            SSPL-1.0, BUSL-1.1, Elastic-2.0, OSL-3.0, EUPL-1.1, EUPL-1.2, RPL-1.5, CPAL-1.0,
+            CC-BY-NC-3.0, CC-BY-NC-4.0, CC-BY-NC-SA-3.0, CC-BY-NC-SA-4.0, CC-BY-NC-ND-4.0, PolyForm-Noncommercial-1.0.0
           comment-summary-in-pr: on-failure
