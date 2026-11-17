@@ -209,12 +209,12 @@
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
       "bytes": 29666,
-      "sha256": "b7bc2eded11019ce613e0f72a3926e3fbe8e4091cf74343d4078c916f25e8a2b"
+      "sha256": "a00bae6e0afbd6b96db189b5cc1a754d938b5dcfa7200239cefb3db411a8114b"
     },
     {
       "path": "tests/11-estrategia-de-pruebas.md",
-      "bytes": 84079,
-      "sha256": "ee6572775f257b4fb4dde541597b6e2b0dfa8dafc7f734e2d36b5dc2d509b18e"
+      "bytes": 84685,
+      "sha256": "75f4efb6bd3c01470f98926b2cf0cff8cea23fd180bbcf4afc3cafb2a653bb1a"
     },
     {
       "path": "tools/build_matrix.py",
