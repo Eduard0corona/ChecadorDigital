@@ -2,8 +2,11 @@ name: Claude Code Review
 
 # PRs hacia main (trunk-based). Los PRs de este repositorio siempre se abren en borrador y el dueño los marca listos
 # cuando quiere la revisión (CLAUDE.md, D52): un borrador NO se revisa, y al pasar a "listo" (ready_for_review) corre la
-# revisión; después, en cada push. GitHub no permite fusionar un borrador, así que no queda un camino a `main` sin
-# revisión por este motivo.
+# revisión; después, en cada push. En un borrador el check `claude-review` termina en ROJO ("sin revisar") y no omitido:
+# un job omitido cuenta como aprobado, y como el `claude-review` del run nuevo solo aparece cuando terminan los jobs de
+# área, el check omitido del run en borrador podría satisfacer la regla de rama obligatoria y dejar fusionar un PR
+# recién marcado como listo mientras la revisión aún corre. Un check rojo viejo, en cambio, bloquea hasta que lo
+# reemplaza el nuevo. Dependabot y los forks siguen omitiéndose (hueco aceptado en D52).
 on:
   pull_request:
     types: [opened, synchronize, ready_for_review, reopened]
@@ -334,9 +337,15 @@ jobs:
           overwrite: true
 
   # Conserva el nombre del check de la revisión: un comentario y un veredicto para todo el PR.
+  # Corre también en los borradores del propio repositorio, para fallar de forma explícita (primer paso).
   claude-review:
     needs: review
-    if: ${{ !cancelled() && needs.review.result != 'skipped' }}
+    if: >-
+      !cancelled() && (
+        needs.review.result != 'skipped' ||
+        (github.event.pull_request.draft == true &&
+         github.event.pull_request.head.repo.full_name == github.repository &&
+         github.actor != 'dependabot[bot]'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -346,6 +355,14 @@ jobs:
       issues: read
 
     steps:
+      # Un borrador no se revisa: el check termina en rojo para que un `claude-review` omitido (que cuenta como aprobado) no
+      # pueda satisfacer la regla obligatoria cuando el PR pase a listo. Los pasos siguientes no corren tras este fallo.
+      - name: Borrador sin revisar
+        if: github.event.pull_request.draft == true
+        run: |
+          echo "::error::PR en borrador: la revisión de Claude no corre hasta marcarlo como listo (Ready). Este check queda en rojo a propósito (D52)."
+          exit 1
+
       # Un área cuyo resultado nunca llegó (su job venció o falló antes de guardarlo) cuenta como fallida más abajo.
       - name: Download the areas' results
         continue-on-error: true
