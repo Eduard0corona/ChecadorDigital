@@ -18,7 +18,7 @@ Atiende la auditoría comparativa de la v0.3 (V3-01…V3-08).
 
 ### Cambios posteriores a la publicación de v0.4
 
-- 2026-11-17 — **D52:** se elimina CodeQL; la revisión de seguridad del código la hacen el dueño y los agentes de IA (`claude-code-review.yml`). La revisión por agentes corre solo en PR marcados como listos, no en borradores. El dueño acepta el hueco de cobertura (PR de Dependabot, de forks y los que modifican el workflow). Actualiza 05 §17/§18.4, 08 (§ CI y SEC-050), 10 (BLK-F0-001 y lista de terminado), 11 (TST-109, §5), 12 (regenerada) y ADR-016.
+- 2026-11-17 — **D52:** se elimina CodeQL; la revisión de seguridad del código la hacen el dueño y los agentes de IA (`claude-code-review.yml`). La revisión por agentes corre solo en PR marcados como listos, no en borradores, y su check `claude-review` es obligatorio en `main`. El dueño acepta el hueco de cobertura (PR de Dependabot, de forks y los que modifican el workflow). Actualiza 05 §17/§18.4, 08 (§ CI y SEC-050), 10 (BLK-F0-001 y lista de terminado), 11 (TST-109, §5), 12 (regenerada) y ADR-016.
 
 ## v0.3 — 2026-11-13
 
