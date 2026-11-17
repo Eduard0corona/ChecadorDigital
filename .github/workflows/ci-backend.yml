@@ -1,0 +1,111 @@
+name: CI backend
+
+# BLK-F0-001 (10 §3.1) y 05 §18.4: restore → build sin warnings → pruebas, más el gate de paquetes prohibidos.
+# Objetivo de 11 §5.1: ≤ 15 min (p50). Los pasos de bloques posteriores (OpenAPI + oasdiff, verificador Python contra
+# vectores dorados, matriz de permisos, `traceability`) se agregan aquí cuando existan.
+#
+# Se ejecuta en todo PR, sin filtro de rutas, para poder ser un check requerido de la protección de rama: mientras el
+# repositorio no tenga la solución (Jornada.slnx, la crea BLK-F0-001 en su parte de código) los jobs de .NET se omiten
+# y solo corre el gate de paquetes prohibidos. En cuanto la solución aparece, se activan solos.
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-backend-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Paquetes prohibidos sin ADR (05 §3.4 regla 4): MediatR, MassTransit, AutoMapper, FluentAssertions y Polly directo.
+  # Mira las fuentes (csproj, props), así que no necesita el SDK de .NET. El mismo gate vuelve a correr sobre
+  # project.assets.json en el job backend para cazar los que llegan como dependencia transitiva.
+  banned-packages:
+    name: Paquetes prohibidos
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Pruebas del gate
+        run: python3 -I -m unittest discover -s tools -p 'test_*.py'
+
+      - name: Paquetes prohibidos en las fuentes
+        run: python3 tools/check_banned_packages.py
+
+  backend:
+    name: Backend (restore, build, pruebas)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      # Sin Jornada.slnx todavía no hay nada que construir: los pasos siguientes se omiten y el job termina en verde.
+      - name: Detectar la solución
+        id: detect
+        run: |
+          if [ -f Jornada.slnx ]; then
+            echo "dotnet=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "dotnet=false" >> "$GITHUB_OUTPUT"
+            echo "No hay Jornada.slnx: nada que construir todavía." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          # La caché de NuGet de setup-dotnet se calcula sobre los packages.lock.json; sin ellos la action falla.
+          if find . -name packages.lock.json -not -path '*/node_modules/*' | grep -q .; then
+            echo "lock=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "lock=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # El SDK sale de global.json (05 §3.3: .NET 10 fijado).
+      - name: Setup .NET
+        if: steps.detect.outputs.dotnet == 'true'
+        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        with:
+          global-json-file: global.json
+          cache: ${{ steps.detect.outputs.lock == 'true' }}
+          cache-dependency-path: "**/packages.lock.json"
+
+      # Con packages.lock.json (RestorePackagesWithLockFile en Directory.Build.props) el restore es reproducible y es
+      # lo que habilita la caché; sin ellos, restore normal.
+      - name: Restore
+        if: steps.detect.outputs.dotnet == 'true'
+        run: |
+          if [ "${{ steps.detect.outputs.lock }}" = true ]; then
+            dotnet restore Jornada.slnx --locked-mode
+          else
+            dotnet restore Jornada.slnx
+          fi
+
+      # TreatWarningsAsErrors ya está en Directory.Build.props; -warnaserror lo exige también si alguien lo quita.
+      - name: Build
+        if: steps.detect.outputs.dotnet == 'true'
+        run: dotnet build Jornada.slnx --no-restore --configuration Release -warnaserror
+
+      # Los paquetes prohibidos que llegan por una dependencia transitiva solo aparecen tras el restore.
+      - name: Paquetes prohibidos (incluidos transitivos)
+        if: steps.detect.outputs.dotnet == 'true'
+        run: python3 tools/check_banned_packages.py --assets
+
+      # Unitarias, arquitectura e integración (Testcontainers de SQL Server; Docker viene en el runner). Cuando el tiempo
+      # de esta etapa pase del presupuesto de 11 §5.1 se separan en jobs en paralelo.
+      - name: Test
+        if: steps.detect.outputs.dotnet == 'true'
+        run: dotnet test Jornada.slnx --no-build --configuration Release --verbosity normal --logger "trx;LogFileName=test-results.trx" --results-directory "$RUNNER_TEMP/test-results"
+
+      - name: Subir resultados de pruebas
+        if: always() && steps.detect.outputs.dotnet == 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: backend-test-results
+          path: ${{ runner.temp }}/test-results/
+          if-no-files-found: ignore
+          retention-days: 7

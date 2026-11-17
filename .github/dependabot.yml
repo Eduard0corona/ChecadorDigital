@@ -1,0 +1,34 @@
+# Dependabot (BLK-F0-001, SEC-050). Las actions están fijadas a SHA de commit (.github/scripts/check-pins.py):
+# Dependabot actualiza el SHA y el comentario de versión juntos. Los ecosistemas sin manifiesto todavía no producen
+# PRs; empiezan a hacerlo cuando aparece Directory.Packages.props o package.json.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "ci"
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "chore"
+    groups:
+      nuget-minor-patch:
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "chore"
+    groups:
+      npm-minor-patch:
+        update-types: ["minor", "patch"]

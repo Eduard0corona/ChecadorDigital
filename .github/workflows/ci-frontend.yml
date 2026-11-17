@@ -1,0 +1,84 @@
+name: CI frontend
+
+# BLK-F0-001 (10 §3.1) y 05 §18.4: pnpm install → typecheck → lint (incluye la regla de i18n, RNF-015) → pruebas →
+# build web. Objetivo de 11 §5.1: ≤ 10 min. Playwright de humo y axe se agregan con los bloques de web (TST-111).
+#
+# Sin filtro de rutas, para poder ser un check requerido: mientras no exista el workspace de pnpm
+# (pnpm-workspace.yaml) los pasos se omiten y el job termina en verde; con el workspace se activan solos.
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-frontend-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    name: Frontend (install, typecheck, lint, pruebas, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Detectar el workspace
+        id: detect
+        run: |
+          if [ -f pnpm-workspace.yaml ] && [ -f pnpm-lock.yaml ]; then
+            echo "pnpm=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "pnpm=false" >> "$GITHUB_OUTPUT"
+            echo "No hay pnpm-workspace.yaml con pnpm-lock.yaml: nada que construir todavía." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # pnpm 10 sale del campo "packageManager" del package.json raíz (05 §15.1) vía corepack, sin una action de terceros.
+      # corepack va antes de setup-node: la caché "pnpm" necesita el ejecutable en el PATH.
+      - name: Habilitar pnpm (corepack)
+        if: steps.detect.outputs.pnpm == 'true'
+        run: corepack enable
+
+      # Node 24 LTS (05 §15.1).
+      - name: Setup Node.js
+        if: steps.detect.outputs.pnpm == 'true'
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "24"
+          cache: pnpm
+
+      - name: Install
+        if: steps.detect.outputs.pnpm == 'true'
+        run: pnpm install --frozen-lockfile
+
+      # --if-present: cada workspace (apps/*, packages/*) define solo los scripts que le aplican. Un workspace sin
+      # script "typecheck" o "lint" no rompe el CI, pero tampoco lo cubre: BLK-F0-001 exige que existan en los que
+      # tengan código.
+      - name: Typecheck
+        if: steps.detect.outputs.pnpm == 'true'
+        run: pnpm -r --if-present run typecheck
+
+      # Incluye la regla que prohíbe cadenas visibles sin i18n (RNF-015).
+      - name: Lint
+        if: steps.detect.outputs.pnpm == 'true'
+        run: pnpm -r --if-present run lint
+
+      - name: Test
+        if: steps.detect.outputs.pnpm == 'true'
+        run: pnpm -r --if-present run test
+
+      - name: Build web
+        if: steps.detect.outputs.pnpm == 'true'
+        run: pnpm --filter web --if-present run build
+
+      # El lockfile no debe cambiar con `install --frozen-lockfile`; esto lo comprueba también para cualquier script
+      # que lo regenere.
+      - name: El lockfile no cambió
+        if: steps.detect.outputs.pnpm == 'true'
+        run: git diff --exit-code -- pnpm-lock.yaml
