@@ -16,6 +16,10 @@ Atiende la auditoría comparativa de la v0.3 (V3-01…V3-08).
 - Corregido texto viejo que contradecía correcciones anteriores (prompt de ejemplo de BLK-F1-013, TST-055, RF-MAR-005 CA1).
 - Primera publicación en el repo `ChecadorDigital` con estructura de paquete normativo (`AI-00`, `AI-01`, `AI-11`, manifiesto, checksums y `tools/validate_contracts.py`).
 
+### Cambios posteriores a la publicación de v0.4
+
+- 2026-11-17 — **D52:** se elimina CodeQL; la revisión de seguridad del código la hacen el dueño y los agentes de IA (`claude-code-review.yml`). La revisión por agentes corre solo en PR marcados como listos, no en borradores, y su check `claude-review` es obligatorio en `main` y termina en rojo en los borradores; el dueño aprueba el gate G2b de 10 §5.1. El dueño acepta el hueco de cobertura (PR de Dependabot, de forks y los que modifican el workflow). Actualiza README §1.3 (fila D52) y §4.2 (pregunta 11, resuelta), AI-01 §6 (la revisión por agentes se verifica en el gate G2b), 05 §17/§18.4, 08 (§ CI y SEC-050), 10 (BLK-F0-001, lista de terminado y §5.1 con el gate G2b), 11 (TST-109, §5), 12 (regenerada) y ADR-016.
+
 ## v0.3 — 2026-11-13
 
 Atiende la auditoría comparativa de la v0.2 (V2-01…V2-08): separación de custodia probatoria y recuperación operativa (D48), política de destinos por instrucción del responsable (D47, SEC-060), matriz ARCO de los cuatro derechos (08 §4.10), orden del gate F1 (BLK-F1-033 privacidad antes de BLK-F1-034), modelo de confianza de la hora offline, métricas de marcajes huérfanos, metadatos de decisión en los ADR y `registro-de-aprobaciones.md`.

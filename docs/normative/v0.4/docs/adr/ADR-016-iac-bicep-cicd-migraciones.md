@@ -17,7 +17,7 @@
    - Acceso público deshabilitado en datos.
    - TLS mínimo y diagnóstico obligatorio.
    - Defender habilitado.
-3. **GitHub Actions** con **OIDC federado** por entorno (sin secretos) y entornos con aprobación para `prod`. Workflows: `ci-backend`, `ci-frontend`, `ci-mobile`, `cd-backend`, `cd-infra` y `mobile-release` (05 §18.4). Escaneos: CodeQL, Dependabot, secret scanning con push protection, Trivy, revisión de licencias y ZAP nocturno en staging.
+3. **GitHub Actions** con **OIDC federado** por entorno (sin secretos) y entornos con aprobación para `prod`. Workflows: `ci-backend`, `ci-frontend`, `ci-mobile`, `cd-backend`, `cd-infra` y `mobile-release` (05 §18.4). Escaneos: Dependabot, secret scanning con push protection, Trivy, revisión de licencias y ZAP nocturno en staging; la revisión de seguridad del código (SAST) la hacen agentes de IA en los PR (D52, con sus excepciones), no CodeQL.
 4. **Migraciones:** **EF Core Migrations** por módulo como fuente de verdad del esquema, más **scripts SQL idempotentes** en `db/security/`. `Jornada.DbMigrator`, que corre en el pipeline con `jornada_migrator`, aplica las migraciones de los módulos en orden de dependencia, regenera la seguridad (RLS por introspección, permisos, triggers, auditoría) y **verifica la cobertura de RLS**, haciendo fallar el despliegue si hay huecos.
 5. **Regla expand/contract:** toda migración es compatible con el código N-1 (porque corre antes del *swap*). Los borrados de columnas o tablas van en una versión posterior. No hay *rollback* de esquema: se corrige hacia adelante, y PITR queda como último recurso.
 6. **Releases:** *trunk-based*, imágenes `dotnet publish -t:PublishContainer` con *artifact attestations*, slot `staging`, migración, *smoke tests* y *swap*. *Feature flags* en BD por plan, tenant y anillo. La app móvil se publica con EAS Build/Submit/Update (canales y firma de código).
@@ -31,7 +31,7 @@
 | DbUp (scripts SQL a mano) como única herramienta | Mantener el modelo EF y el SQL por separado propicia divergencias. DbUp-style se usa solo para los scripts de seguridad |
 | `dotnet ef database update` desde la app al arrancar | Varias instancias compitiendo; el principal de runtime necesitaría DDL (incumple SEC-004) |
 | Bundles de EF por contexto | No resuelven los scripts de seguridad ni la verificación de cobertura; el DbMigrator lo hace todo en un paso |
-| Azure DevOps | Válido, pero con el repositorio en GitHub, Actions cubre CI/CD, la seguridad (CodeQL, secret scanning, Dependabot) y el OIDC hacia Azure sin otra herramienta |
+| Azure DevOps | Válido, pero con el repositorio en GitHub, Actions cubre CI/CD, la seguridad (secret scanning, Dependabot, revisión por agentes) y el OIDC hacia Azure sin otra herramienta |
 
 ## Consecuencias
 
