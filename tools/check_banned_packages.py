@@ -17,6 +17,7 @@ import json
 import pathlib
 import re
 import sys
+import xml.etree.ElementTree as ET
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 # Prefijo o nombre exacto, sin distinguir mayúsculas.
@@ -26,8 +27,11 @@ BANNED_DIRECT = ("Polly",)
 SKIP_DIRS = {".git", "node_modules", "bin", "obj", "docs"}
 
 SOURCE_GLOBS = ("*.csproj", "*.fsproj", "*.vbproj", "*.props", "*.targets", "packages.config")
-REFERENCE = re.compile(r'<(?:PackageReference|PackageVersion|GlobalPackageReference|package)\b[^>]*?\b(?:Include|Update|id)\s*=\s*"([^"]+)"',
-                       re.IGNORECASE)
+REFERENCE_TAGS = {"packagereference", "packageversion", "globalpackagereference", "package"}
+REFERENCE_ATTRS = ("include", "update", "id")
+# Respaldo cuando el archivo no es XML válido: la etiqueta completa, aunque cruce líneas, con comillas simples o dobles.
+FALLBACK = re.compile(r"<(?:PackageReference|PackageVersion|GlobalPackageReference|package)\b[^>]*?\b(?:Include|Update|id)\s*=\s*[\"']([^\"']+)[\"']",
+                      re.IGNORECASE | re.DOTALL)
 
 
 def is_banned(name: str, direct: bool) -> bool:
@@ -46,13 +50,31 @@ def source_files(root: pathlib.Path):
                 yield path
 
 
+def referenced_names(text: str):
+    """Nombres de paquete referenciados: (nombre, línea). XML real primero; si no parsea, regex sobre el texto completo."""
+    try:
+        root = ET.fromstring(text.encode("utf-8"), parser=ET.XMLParser())
+    except ET.ParseError:
+        for match in FALLBACK.finditer(text):
+            yield match.group(1), text.count("\n", 0, match.start()) + 1
+        return
+    for element in root.iter():
+        # Sin espacio de nombres: packages.config y los proyectos antiguos de MSBuild los traen.
+        tag = element.tag.rsplit("}", 1)[-1].lower()
+        if tag not in REFERENCE_TAGS:
+            continue
+        for attr, value in element.attrib.items():
+            if attr.rsplit("}", 1)[-1].lower() in REFERENCE_ATTRS:
+                yield value, 0
+
+
 def source_problems(root: pathlib.Path):
     for path in sorted(source_files(root)):
         text = path.read_text(encoding="utf-8-sig", errors="replace")
-        for number, line in enumerate(text.splitlines(), 1):
-            for name in REFERENCE.findall(line):
-                if is_banned(name, direct=True):
-                    yield f"{path.relative_to(root)}:{number}: el paquete {name} está prohibido sin ADR (05 §3.4 regla 4)"
+        for name, number in referenced_names(text):
+            if is_banned(name.strip(), direct=True):
+                where = f"{path.relative_to(root)}:{number}" if number else str(path.relative_to(root))
+                yield f"{where}: el paquete {name} está prohibido sin ADR (05 §3.4 regla 4)"
 
 
 def asset_problems(root: pathlib.Path):

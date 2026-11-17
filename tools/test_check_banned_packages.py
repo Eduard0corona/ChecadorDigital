@@ -39,6 +39,26 @@ class SourceTests(unittest.TestCase):
         found = self.run_sources({"A.csproj": '<PackageReference Include="Microsoft.Extensions.Http.Resilience" />\n<PackageReference Include="Shouldly" />\n<PackageReference Include="NodaTime" />'})
         self.assertEqual(found, [])
 
+    def test_tag_split_across_lines_fails(self):
+        found = self.run_sources({"A.csproj": "<Project><ItemGroup>\n<PackageReference\n  Include=\"Polly\"\n  Version=\"8.0.0\" />\n</ItemGroup></Project>"})
+        self.assertEqual(len(found), 1)
+
+    def test_single_quotes_fail(self):
+        found = self.run_sources({"A.csproj": "<Project><ItemGroup><PackageReference Include='Polly' /></ItemGroup></Project>"})
+        self.assertEqual(len(found), 1)
+
+    def test_attribute_order_and_update_fail(self):
+        found = self.run_sources({"A.csproj": '<Project><ItemGroup><PackageReference Version="1.0" Update="AutoMapper" /></ItemGroup></Project>'})
+        self.assertEqual(len(found), 1)
+
+    def test_packages_config_fails(self):
+        found = self.run_sources({"packages.config": '<?xml version="1.0"?><packages><package id="MediatR" version="12.0.0" /></packages>'})
+        self.assertEqual(len(found), 1)
+
+    def test_invalid_xml_falls_back_to_text_search(self):
+        found = self.run_sources({"A.props": "<Project><ItemGroup><PackageVersion\n Include='FluentAssertions' Version='8' />"})
+        self.assertEqual(len(found), 1)
+
     def test_name_that_only_contains_a_banned_one_passes(self):
         found = self.run_sources({"A.csproj": '<PackageReference Include="MyMediatRThing" />'})
         self.assertEqual(found, [])
