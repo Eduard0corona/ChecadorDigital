@@ -2,7 +2,7 @@
 
 > **Dueño de los IDs** `BLK-<FASE>-###` (bloques de implementación).
 > **Estado editorial:** v0.4 — sigue la versión del README (historial de cambios en README §5) · **Fecha:** 13-nov-2026 · **Inicio de ejecución propuesto:** lunes 16-nov-2026.
-> **Vinculante:** decisiones D1–D51 del `README.md`, en especial **D20** (primero el MVP núcleo de cumplimiento), **D23** (Azure SQL General Purpose con redundancia de zona para el piloto, sin depender de réplicas de lectura) y **D24** (un desarrollador dirigiendo agentes de IA, sin trabajo paralelo de varios humanos).
+> **Vinculante:** decisiones D1–D52 del `README.md`, en especial **D20** (primero el MVP núcleo de cumplimiento), **D23** (Azure SQL General Purpose con redundancia de zona para el piloto, sin depender de réplicas de lectura) y **D24** (un desarrollador dirigiendo agentes de IA, sin trabajo paralelo de varios humanos).
 > **Depende de:** `01` (NRM, §5 parámetros), `02` (RF, RNF, §6 alcance), `03` (RN, CP-01…CP-40), `05` + `docs/adr/` (módulos, estructura, CI/CD, IaC, riesgos), `08` (PRV, SEC, matriz antifraude), `09` (UX, olas O1–O5). `04-reportes-y-metricas.md` (MET/REP), `06-modelo-de-datos.md` (ENT) y `07-api.md` (API) ya existen: los bloques citan sus IDs (`ENT-*`, `API-*`, `MET-###`, `REP-###`) y la tabla de §3.7 da, por bloque, las entidades y grupos de endpoints que toca (verificada con `tools/check_refs.py`); si contradicen a 05, manda la regla de §4.2 (Restricciones).
 > **Relación con `11-estrategia-de-pruebas.md`:** cada bloque declara las pruebas `TST-###` (y los `CP-##` de 03) que forman su definición de terminado.
 > **Convención:** `SUPUESTO:` y `PREGUNTA ABIERTA:` como en el README.
@@ -11,7 +11,7 @@
 
 ## 1. Estrategia
 
-1. **Un dueño, varios agentes, una fuente de verdad.** `docs/normative/vX.Y/` se congela por versión con una **etiqueta git real** (`docs-vX.Y`) que crea y aprueba el dueño; los prompts nunca escriben una versión a mano: usan la variable **`{{DOCS_TAG}}`**, que el script de prompts sustituye por la etiqueta aprobada vigente. Al 13-nov-2026 **no hay etiqueta creada**: la versión editorial es la del README (auditoría V3-07). Los agentes implementan; el dueño especifica, revisa e integra. Nada se decide en el código: una decisión nueva o un cambio a D1–D51 se registra primero como **ADR** (o como PR de documentación) y después se implementa.
+1. **Un dueño, varios agentes, una fuente de verdad.** `docs/normative/vX.Y/` se congela por versión con una **etiqueta git real** (`docs-vX.Y`) que crea y aprueba el dueño; los prompts nunca escriben una versión a mano: usan la variable **`{{DOCS_TAG}}`**, que el script de prompts sustituye por la etiqueta aprobada vigente. Al 13-nov-2026 **no hay etiqueta creada**: la versión editorial es la del README (auditoría V3-07). Los agentes implementan; el dueño especifica, revisa e integra. Nada se decide en el código: una decisión nueva o un cambio a D1–D52 se registra primero como **ADR** (o como PR de documentación) y después se implementa.
 2. **Bloques pequeños y verificables:** cada bloque cabe en **1–3 días-agente**, produce **un PR Draft** y tiene una definición de terminado ejecutable (pruebas `TST`/`CP` que pasan en CI). Si un bloque crece más, se parte antes de empezar.
 3. **`main` siempre verde y desplegable:** CI obligatorio, *trunk-based*, ramas cortas, *feature flags* por anillo (05 §18.5). Nada llega a `main` sin pasar los gates de §5.
 4. **Rebanadas verticales:** cada fase entrega flujos completos (API + BD + UI + prueba E2E), empezando por un **esqueleto caminante** en F0. Las piezas horizontales (cadena de hashes, RLS, outbox) se construyen una vez y se prueban con su primer consumidor real.
@@ -190,9 +190,9 @@ flowchart LR
 
 #### BLK-F0-001 · Monorepo, convenciones para agentes y CI de PR · `L` · infra
 - **Objetivo:** que cualquier agente pueda clonar, compilar, probar y abrir un PR Draft siguiendo reglas explícitas.
-- **Alcance:** estructura de 05 §3.3 y §15.1 (`Jornada.slnx`, `Directory.Build.props` con net10.0/C# 14/Nullable/TreatWarningsAsErrors, `Directory.Packages.props`, `global.json`; workspace pnpm 10 con Node 24); paquete normativo ya presente en `docs/normative/v0.4/` y la etiqueta real aprobada por el dueño (`{{DOCS_TAG}}`); `tools/check_doc_version.py` en el CI de documentación; `AGENTS.md` (contenido mínimo en §4.1) y `CLAUDE.md` que lo referencia; plantilla de PR (§4.2, sección 9); `CODEOWNERS` (dueño en `db/security/`, `src/Modules/Integrity/`, `src/Hosts/Jornada.Identity/`, `infra/`, `docs/`); `.editorconfig`; Conventional Commits con ID de bloque; protección de rama, *secret scanning* + *push protection*, Dependabot; workflows `ci-backend.yml` (restore, build, pruebas) y `ci-frontend.yml` (install, typecheck, lint) con caché; CodeQL; verificación de licencias y de paquetes prohibidos (05 §3.4 regla 4).
+- **Alcance:** estructura de 05 §3.3 y §15.1 (`Jornada.slnx`, `Directory.Build.props` con net10.0/C# 14/Nullable/TreatWarningsAsErrors, `Directory.Packages.props`, `global.json`; workspace pnpm 10 con Node 24); paquete normativo ya presente en `docs/normative/v0.4/` y la etiqueta real aprobada por el dueño (`{{DOCS_TAG}}`); `tools/check_doc_version.py` en el CI de documentación; `AGENTS.md` (contenido mínimo en §4.1) y `CLAUDE.md` que lo referencia; plantilla de PR (§4.2, sección 9); `CODEOWNERS` (dueño en `db/security/`, `src/Modules/Integrity/`, `src/Hosts/Jornada.Identity/`, `infra/`, `docs/`); `.editorconfig`; Conventional Commits con ID de bloque; protección de rama, *secret scanning* + *push protection*, Dependabot; workflows `ci-backend.yml` (restore, build, pruebas) y `ci-frontend.yml` (install, typecheck, lint) con caché; revisión de seguridad del código por agentes de IA en cada PR (D52; ya en `claude-code-review.yml`); verificación de licencias y de paquetes prohibidos (05 §3.4 regla 4).
 - **No incluye:** código de hosts o módulos, despliegues.
-- **Implementa:** D9, D10, D24; SEC-037, SEC-050 (SAST/SCA), SEC-053 (ramas protegidas); ADR-017.
+- **Implementa:** D9, D10, D24, D52; SEC-037, SEC-050 (SAST por agentes de IA, D52 / SCA), SEC-053 (ramas protegidas); ADR-017.
 - **Depende de:** —.
 - **Entregables:** repo inicial, workflows, `AGENTS.md`, plantilla de PR, scripts `tools/check-banned-packages` y un job de CI que ejecute `docs/normative/v0.4/tools/validate_contracts.py` (que ya incluye `check_refs.py` y `build_matrix.py`) (documentación: 0 referencias rotas y matriz 12 regenerada en cada PR que toque `docs/`), y los *gates* `tools/check_rf_tests.py` (TST-090) y `tools/check_sec_tests.py` (TST-093).
 - **Terminado cuando:** un PR de prueba que agrega `MediatR` falla en CI; el CI de un PR vacío tarda ≤ 8 min; un commit con una cadena de conexión es bloqueado por *push protection*; `AGENTS.md` contiene las reglas de §4.1.
@@ -848,7 +848,7 @@ Generada con `python3 tools/build_matrix.py --blk-table` (13-nov-2026) a partir 
 
 Lo que vale para **todos** los bloques vive en `AGENTS.md` (BLK-F0-001) y el prompt de cada bloque no lo repite. Contenido mínimo:
 
-1. **Fuente de verdad:** `docs/normative/<versión>/` (versión congelada indicada en el prompt; entrada: `AI-00_README_FIRST.md`). Orden de precedencia ante contradicciones: `README.md` (D1–D51) > ADR aceptados > `03` (reglas) > `05` (arquitectura) > `06`/`07` (forma de datos y contrato) > `02` > `09`. Nunca modificar `docs/` en un PR de código: proponer el cambio en la sección "Cambios a docs propuestos" del PR.
+1. **Fuente de verdad:** `docs/normative/<versión>/` (versión congelada indicada en el prompt; entrada: `AI-00_README_FIRST.md`). Orden de precedencia ante contradicciones: `README.md` (D1–D52) > ADR aceptados > `03` (reglas) > `05` (arquitectura) > `06`/`07` (forma de datos y contrato) > `02` > `09`. Nunca modificar `docs/` en un PR de código: proponer el cambio en la sección "Cambios a docs propuestos" del PR.
 2. **Idioma:** código, identificadores, tablas y commits en inglés con los nombres del glosario de 02 §7; textos de UI, mensajes de error visibles y documentación en español de México mediante i18n.
 3. **Estructura:** la de 05 §3.3 y §15.1; un módulo no referencia el proyecto interno de otro (solo `*.Contracts`); nada de EF/ASP.NET/Azure en `Domain/`.
 4. **Prohibido:** MediatR, MassTransit, AutoMapper, FluentAssertions, Polly directo (05 §3.4); `FromSqlRaw` con interpolación; floats en formas canónicas; `DateTime.Now`/`UtcNow` (usar `TimeProvider`/NodaTime); zonas que no sean IANA; dependencias nuevas sin justificación y licencia permisiva declaradas en el PR.
@@ -897,7 +897,7 @@ Versión de docs: {{DOCS_TAG}} · Tamaño: S|M|L · Carril: … · Fecha: …
 ## 8. Definición de terminado
 - [ ] CA de los RF listados, cada uno con una prueba nombrada `RF_XXX_NNN_CAn_...` (TST-090; `tools/check_rf_tests.py` lo verifica).
 - [ ] TST/CP listados verdes en CI; criterios D/C/E de los SEC/PRV listados con prueba o evidencia (TST-093).
-- [ ] CI completo verde (build sin warnings, arquitectura, licencias, CodeQL, OpenAPI sin cambios incompatibles, cliente regenerado).
+- [ ] CI completo verde (build sin warnings, arquitectura, licencias, OpenAPI sin cambios incompatibles, cliente regenerado) y revisión de seguridad por agentes (D52) sin hallazgos `BLOCKER` abiertos.
 - [ ] Migraciones expand/contract; cobertura RLS; scripts de seguridad idempotentes.
 - [ ] Sin datos personales en logs (TST-076) y, si hay UI, axe sin violaciones serious/critical y cadenas i18n.
 - [ ] Documentación técnica del módulo actualizada (README del módulo o comentarios XML de contratos).

@@ -2,7 +2,7 @@
 
 > **Dueño de los IDs** `ADR-###` (junto con `docs/adr/`).
 > **Estado editorial:** v0.4 — sigue la versión del README (historial de cambios en README §5) · **Corte de verificación de servicios Azure/Expo:** 13-nov-2026.
-> **Vinculante:** decisiones D1–D51 del `README.md` (D23 fija el nivel de base de datos, ADR-019; D25–D41 se reflejan en §6.6, §7, §9.2, §10, §11 y §23). Este documento las implementa; cambiar una de ellas exige ADR.
+> **Vinculante:** decisiones D1–D52 del `README.md` (D23 fija el nivel de base de datos, ADR-019; D25–D41 se reflejan en §6.6, §7, §9.2, §10, §11 y §23). Este documento las implementa; cambiar una de ellas exige ADR.
 > **Relación:** `02` (glosario, RF, RNF), `08` (PRV/SEC), `01` (§4.B, §4.K, §5), `03` (reglas de cálculo y estados; en paralelo), `09` (UX; en paralelo), `06` (modelo de datos) y `07` (API) siguen los principios de §13 y §14.
 > **Convención:** `SUPUESTO:` y `PREGUNTA ABIERTA:` como en el README. Los nombres de código siguen el glosario de `02` §7.
 
@@ -939,7 +939,7 @@ packages/
 | SEC-046 | Defender for Cloud + alertas de exportación masiva, accesos sensibles, RLS, `Reject`, JIT | 16 |
 | SEC-047 | Redacción por clasificación, HMAC de IDs, sin cuerpos ni parámetros SQL | 16 |
 | SEC-048 | SQL General Purpose ZR (Hyperscale tras migración, ADR-019), PITR 35 días con backups ZRS, simulacro trimestral de restauración | 19 |
-| SEC-050 | Dependabot, CodeQL, Trivy (contenedores), escaneo de Bicep (PSRule), ZAP en staging, revisión de licencias | 18.4 |
+| SEC-050 | Dependabot, revisión por agentes de IA (D52), Trivy (contenedores), PSRule (Bicep), ZAP en staging, licencias | 18.4 |
 | SEC-051 | Pentest externo antes de GA con alcance multi-tenant, offline y kiosco | 18.5 |
 | SEC-052 | Runbooks de incidente (fuga entre tenants, kiosco comprometido, filtración de selfies, ruptura de integridad) | 19.4 |
 | SEC-053 | Ramas protegidas, imágenes con *artifact attestations* de GitHub, EAS firmado, entornos sin datos productivos | 18.4 |
@@ -1004,7 +1004,8 @@ Grupo de administración `mg-jornada` con **Azure Policy**: *Allowed locations* 
 
 | Workflow | Disparador | Pasos |
 |---|---|---|
-| `ci-backend.yml` | PR | restore → build (`TreatWarningsAsErrors`) → pruebas unitarias → `Jornada.ArchitectureTests` → `Jornada.IntegrationTests` (Testcontainers SQL Server: RLS, aislamiento, append-only, cadena) → verificador Python vs vectores dorados → regenerar `openapi/v1.json` y `api-client` (falla si difieren) → `oasdiff breaking` → CodeQL → revisión de licencias |
+| `ci-backend.yml` | PR | restore → build (`TreatWarningsAsErrors`) → pruebas unitarias → `Jornada.ArchitectureTests` → `Jornada.IntegrationTests` (Testcontainers SQL Server: RLS, aislamiento, append-only, cadena) → verificador Python vs vectores dorados → regenerar `openapi/v1.json` y `api-client` (falla si difieren) → `oasdiff breaking` → revisión de licencias |
+| `claude-code-review.yml` | PR (incluye borradores) | Revisión de código y de seguridad por agentes de IA (D52): seis revisores en paralelo, uno por área del diff, contra las invariantes de AI-01 §4; comentarios en línea y un resumen con conteo `BLOCKER`/`MAJOR`/`MINOR`; el check falla con `BLOCKER` o revisión incompleta |
 | `ci-frontend.yml` | PR | pnpm install → typecheck → lint (incluye i18n) → pruebas (Vitest) → build web → axe (WCAG) |
 | `ci-mobile.yml` | PR | typecheck/pruebas; con etiqueta `build`: EAS Build `preview`; análisis estático de permisos (PRV-014) y MobSF (SEC-041) |
 | `cd-backend.yml` | merge a `main` | `dotnet publish -t:PublishContainer` (imágenes sin Dockerfile) → Trivy → *artifact attestation* → push a ACR → slot `staging` de cada app → **`Jornada.DbMigrator`** (principal `jornada_migrator`) → *smoke tests* → *swap* → repetir en prod con aprobación del entorno |

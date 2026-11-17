@@ -27,7 +27,7 @@ Este directorio contiene la documentación necesaria para construir un SaaS mult
 
 ### 1.3 Decisiones tomadas
 
-> **Cómo leer esta sección:** las decisiones **confirmadas por el dueño del producto** (D1–D6, D8, D10–D14, D22–D24, D42–D44, D47–D48, D51; registro en `registro-de-aprobaciones.md`, pendiente de firma) no se reabren sin un ADR nuevo. Las **tomadas por el coordinador** (D7, D9, D15–D21, D25–D41, D45–D46, D49–D50) son provisionales y revisables, igual que los ADR en estado *Propuesto* (D46). Si un documento contradice esta sección, el documento está mal.
+> **Cómo leer esta sección:** las decisiones **confirmadas por el dueño del producto** (D1–D6, D8, D10–D14, D22–D24, D42–D44, D47–D48, D51–D52; registro en `registro-de-aprobaciones.md`, pendiente de firma) no se reabren sin un ADR nuevo. Las **tomadas por el coordinador** (D7, D9, D15–D21, D25–D41, D45–D46, D49–D50) son provisionales y revisables, igual que los ADR en estado *Propuesto* (D46). Si un documento contradice esta sección, el documento está mal.
 
 | # | Decisión | Valor |
 |---|----------|-------|
@@ -141,6 +141,7 @@ Confirmada por el dueño del producto:
 | # | Decisión | Valor |
 |---|----------|-------|
 | D51 | Descarga programada de la copia de custodia (auditoría V3-06) | **Se mantiene, con contrato propio** (`CustomerPull`), para empresas sin almacenamiento en la nube: estados `Ready` → `Downloaded` → `CustomerAcknowledged` → `Verified`, con caducidad del archivo. Mientras no haya descarga **y** acuse del cliente, **no se reporta RPO probatorio** para ese tenant. El envío a almacenamiento del cliente queda como contrato separado (`PushToCustomerStorage`). |
+| D52 | Revisión de seguridad del código: agentes de IA, sin CodeQL | **No se usa CodeQL** (ni otro SAST de plataforma). La revisión de seguridad del código (SAST de SEC-050) la hacen **los agentes de IA junto con el dueño**: en cada PR, incluidos los borradores, `claude-code-review.yml` corre seis revisores en paralelo, uno por área del diff, contra las invariantes de AI-01 §4 y con la severidad de AI-01 §8 (`BLOCKER` falla el check); el dueño revisa y fusiona (CLAUDE.md). Se mantienen el SCA (Dependabot y `tools/check_banned_packages.py`), *secret scanning* con *push protection*, Trivy, PSRule, ZAP y MobSF. **Riesgo residual aceptado:** no hay análisis estático determinista y la revisión por agentes no es exhaustiva; se compensa con las pruebas de aislamiento y de RLS, el pentest externo (SEC-051) y el checklist ASVS/MASVS antes de GA (SEC-042). Reemplaza toda mención a CodeQL en 05, 08, 10, 11, 12 y ADR-016. |
 
 Tomada por el coordinador (revisable):
 

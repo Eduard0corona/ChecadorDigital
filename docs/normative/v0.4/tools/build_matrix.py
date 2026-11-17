@@ -279,7 +279,7 @@ def render_doc(c, definitions) -> str:
     w("> **Generada** con `python3 tools/build_matrix.py --write specs/12-matriz-de-trazabilidad.md` (desde la raíz del paquete) el **" + ts + "** y revisada a mano (§5).")
     w("> **Fuente:** las referencias reales escritas en 01–11 y `docs/adr/` (no se infiere nada que no esté escrito). Verificación de IDs: `python3 tools/check_refs.py` → "
       f"{len(definitions)} IDs definidos, {len(dups)} duplicados, {nbroken} referencias rotas.")
-    w("> **Vinculante:** README D1–D51. Este documento no define IDs nuevos: si una celda está mal, se corrige el documento dueño y se regenera.")
+    w("> **Vinculante:** README D1–D52. Este documento no define IDs nuevos: si una celda está mal, se corrige el documento dueño y se regenera.")
     w("")
     w("## 1. Cómo leerla")
     w("")
