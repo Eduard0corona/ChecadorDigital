@@ -90,10 +90,15 @@ def asset_files(root: pathlib.Path):
             yield path
 
 
+def is_polly(name: str) -> bool:
+    lowered = name.lower()
+    return lowered == "polly" or lowered.startswith("polly.")
+
+
 def polly_problems(data: dict, where: str):
     """Polly solo es válido como transitivo vía Microsoft.Extensions.(Http.)Resilience: ni directo ni por otro paquete."""
     direct = [d.split(" ", 1)[0] for group in data.get("projectFileDependencyGroups", {}).values() for d in group]
-    for name in sorted({d for d in direct if d.lower() == "polly" or d.lower().startswith("polly.")}):
+    for name in sorted({d for d in direct if is_polly(d)}):
         yield f"{where}: Polly referenciado directamente ({name}); solo se admite transitivo vía Microsoft.Extensions.Http.Resilience (05 §3.4 regla 4)"
     parents: dict[str, set[str]] = {}
     for packages in data.get("targets", {}).values():
@@ -103,10 +108,10 @@ def polly_problems(data: dict, where: str):
                 parents.setdefault(dependency.lower(), set()).add(parent)
     for library in data.get("libraries", {}):
         name = library.split("/", 1)[0]
-        if not (name.lower() == "polly" or name.lower().startswith("polly.")):
+        if not is_polly(name):
             continue
         outsiders = sorted(p for p in parents.get(name.lower(), ())
-                           if not (p.lower().startswith("polly") or p.lower() in POLLY_PARENTS))
+                           if not (is_polly(p) or p.lower() in POLLY_PARENTS))
         if outsiders:
             yield f"{where}: {name} llega por {', '.join(outsiders)} y no por Microsoft.Extensions.Http.Resilience (05 §3.4 regla 4)"
 

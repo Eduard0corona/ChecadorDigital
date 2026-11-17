@@ -97,6 +97,12 @@ class AssetTests(unittest.TestCase):
                       targets={"Acme.HttpClient/1.0.0": {"dependencies": {"Polly": "8.6.0"}}})
         self.assertEqual(len(self.run_assets(text)), 1)
 
+    def test_polly_via_a_lookalike_package_fails(self):
+        text = assets(["Polly/8.6.0", "PollyEx/1.0.0", "Acme.Http/1.0.0"],
+                      targets={"Acme.Http/1.0.0": {"dependencies": {"PollyEx": "1.0.0"}},
+                               "PollyEx/1.0.0": {"dependencies": {"Polly": "8.6.0"}}})
+        self.assertEqual(len(self.run_assets(text)), 1)
+
     def test_direct_polly_fails(self):
         self.assertEqual(len(self.run_assets(assets(["Polly.Core/8.6.0"], direct=["Polly.Core >= 8.6.0"]))), 1)
 
