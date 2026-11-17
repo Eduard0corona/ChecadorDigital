@@ -1,0 +1,53 @@
+name: Dependency review
+
+# SCA y licencias de PR (BLK-F0-001; 05 §3.4 regla 4; 11 TST-109; SEC-050): bloquea un PR que agrega o actualiza una
+# dependencia con una vulnerabilidad alta o crítica (SLA de SEC-050: crítica 7 días, alta 30) o con una licencia que
+# no es compatible con un producto SaaS cerrado. Compara el grafo de dependencias de la cabeza del PR con el de la base.
+#
+# Requiere el grafo de dependencias activo (y, en un repositorio privado, GitHub Code Security): sin eso la action falla
+# con "Dependency review is not supported on this repository". Los paquetes prohibidos por 05 §3.4 regla 4 (MediatR,
+# MassTransit, AutoMapper, FluentAssertions, Polly directo) los cubre tools/check_banned_packages.py: no son un problema
+# de licencia SPDX (cambiaron a licencia comercial) y esta action no los detecta.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-review-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dependency-review:
+    name: Dependency review
+    # Forks y Dependabot no reciben los permisos necesarios: se omiten en lugar de fallar.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # El resumen en el PR cuando el check falla.
+      pull-requests: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Dependency review
+        uses: actions/dependency-review-action@2031cfc080254a8a887f58cffee85186f0e49e48 # v4.9.0
+        with:
+          fail-on-severity: high
+          vulnerability-check: true
+          license-check: true
+          # AGENTS.md exige licencia permisiva. Se rechazan las licencias que obligan a abrir el código de un servicio de
+          # red o de un producto distribuido (copyleft fuerte y de red) y las no libres. LGPL queda permitida (enlace
+          # dinámico de una biblioteca) y se revisa a mano si aparece. Sin allow-licenses: una lista cerrada rechazaría
+          # paquetes con licencia desconocida (NOASSERTION) por un falso positivo.
+          deny-licenses: >-
+            AGPL-1.0-only, AGPL-1.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later,
+            GPL-1.0-only, GPL-1.0-or-later, GPL-2.0-only, GPL-2.0-or-later, GPL-3.0-only, GPL-3.0-or-later,
+            SSPL-1.0, BUSL-1.1, Elastic-2.0, CC-BY-NC-4.0, CC-BY-NC-SA-4.0
+          comment-summary-in-pr: on-failure
