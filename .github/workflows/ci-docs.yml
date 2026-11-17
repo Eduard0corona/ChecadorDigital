@@ -1,0 +1,66 @@
+name: CI docs
+
+# Gate del paquete normativo y de los workflows. El CI de backend, frontend y móvil (05 §18.4) llega con los bloques
+# BLK-F0-001 y siguientes, cuando exista código que construir.
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-docs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docs:
+    name: Docs (paquete normativo, pins, separación docs/código)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+
+      # Cada action y cada imagen de Docker ejecuta lo que se revisó: una etiqueta se puede mover a otro código, un SHA
+      # de commit o un digest no. La versión queda como comentario junto a cada pin.
+      - name: Actions e imágenes fijadas
+        run: python3 .github/scripts/check-pins.py
+
+      # CLAUDE.md: un cambio en docs/normative/** va en un PR de documentación, nunca dentro de un PR de código.
+      # Un PR "de documentación" solo toca docs/, tools/ o .github/ de documentación; si mezcla el paquete normativo
+      # con código, falla.
+      - name: El paquete normativo no se mezcla con código
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          base=$(git merge-base "origin/$BASE_REF" HEAD)
+          changed=$(git diff --name-only --find-renames "$base" HEAD)
+          if ! grep -q '^docs/normative/' <<<"$changed"; then
+            echo "El PR no toca docs/normative/: nada que separar."
+            exit 0
+          fi
+          outside=$(grep -v -e '^docs/' -e '^tools/' -e '^\.github/' -e '^[^/]*\.md$' <<<"$changed" || true)
+          if [ -n "$outside" ]; then
+            echo "$outside"
+            echo "::error::El PR cambia docs/normative/** y también código (arriba). El paquete normativo va en un PR de documentación aparte (CLAUDE.md)."
+            exit 1
+          fi
+
+      # MANIFEST.json, CHECKSUMS_SHA256.txt, IDs trazables, cobertura documental, matriz 12, versión editorial, tablas y
+      # fragmento OpenAPI. Debe terminar en VALIDATION_OK; si falla por el manifiesto, regenerarlo con
+      # `python3 tools/validate_contracts.py --update-manifest`.
+      - name: Validar el paquete normativo
+        working-directory: docs/normative/v0.4
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet pyyaml==6.0.3 openapi-spec-validator==0.7.2
+          "$RUNNER_TEMP/venv/bin/python" tools/validate_contracts.py | tee "$RUNNER_TEMP/validation.txt"
+          tail -n 1 "$RUNNER_TEMP/validation.txt" | grep -qx 'VALIDATION_OK'
