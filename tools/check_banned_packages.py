@@ -8,7 +8,7 @@ Dos modos:
   python3 tools/check_banned_packages.py            # fuentes: *.csproj/*.props/*.targets/packages.config
   python3 tools/check_banned_packages.py --assets   # tras `dotnet restore`: obj/project.assets.json (con transitivos)
 
-En modo --assets Polly solo se acepta como transitivo vía Microsoft.Extensions.(Http.)Resilience; un Polly directo
+En modo --assets Polly solo se acepta como transitivo vía Microsoft.Extensions.Http.Resilience (que trae Microsoft.Extensions.Resilience); un Polly directo
 o que llega por otro paquete falla, igual que cualquier otro prohibido que llegue por una dependencia. Sin ningún
 project.assets.json el modo falla (no puede dar un verde sin haber revisado nada). Código de salida 1 ante cualquier hallazgo.
 """
@@ -57,7 +57,9 @@ def referenced_names(text: str):
         root = ET.fromstring(text.encode("utf-8"), parser=ET.XMLParser())
     except ET.ParseError:
         for match in FALLBACK.finditer(text):
-            yield match.group(1), text.count("\n", 0, match.start()) + 1
+            line = text.count("\n", 0, match.start()) + 1
+            for part in match.group(1).split(";"):
+                yield part, line
         return
     for element in root.iter():
         # Sin espacio de nombres: packages.config y los proyectos antiguos de MSBuild los traen.
@@ -66,7 +68,9 @@ def referenced_names(text: str):
             continue
         for attr, value in element.attrib.items():
             if attr.rsplit("}", 1)[-1].lower() in REFERENCE_ATTRS:
-                yield value, 0
+                # MSBuild separa Include/Update por ";" y crea un ítem por cada parte.
+                for part in value.split(";"):
+                    yield part, 0
 
 
 def source_problems(root: pathlib.Path):
@@ -78,8 +82,11 @@ def source_problems(root: pathlib.Path):
                 yield f"{where}: el paquete {name} está prohibido sin ADR (05 §3.4 regla 4)"
 
 
-# Paquetes por los que Polly puede llegar como dependencia transitiva (05 §3.4 regla 4).
-POLLY_PARENTS = ("microsoft.extensions.http.resilience", "microsoft.extensions.resilience")
+# Única vía por la que Polly puede llegar como dependencia transitiva (05 §3.4 regla 4). La cadena real es
+# Http.Resilience -> Microsoft.Extensions.Resilience -> Polly.Extensions -> Polly.Core: Microsoft.Extensions.Resilience
+# es un padre válido solo mientras él mismo llegue por Http.Resilience y no se referencie directamente.
+HTTP_RESILIENCE = "microsoft.extensions.http.resilience"
+RESILIENCE = "microsoft.extensions.resilience"
 
 
 def asset_files(root: pathlib.Path):
@@ -95,11 +102,21 @@ def is_polly(name: str) -> bool:
     return lowered == "polly" or lowered.startswith("polly.")
 
 
+def valid_polly_parent(parent: str, parents: dict[str, set[str]], direct: set[str]) -> bool:
+    lowered = parent.lower()
+    if is_polly(parent) or lowered == HTTP_RESILIENCE:
+        return True  # los Polly.* se revisan por su cuenta; Http.Resilience es la vía permitida
+    if lowered == RESILIENCE:
+        return lowered not in direct and all(g.lower() == HTTP_RESILIENCE for g in parents.get(lowered, ()))
+    return False
+
+
 def polly_problems(data: dict, where: str):
     """Polly solo es válido como transitivo vía Microsoft.Extensions.(Http.)Resilience: ni directo ni por otro paquete."""
     direct = [d.split(" ", 1)[0] for group in data.get("projectFileDependencyGroups", {}).values() for d in group]
     for name in sorted({d for d in direct if is_polly(d)}):
         yield f"{where}: Polly referenciado directamente ({name}); solo se admite transitivo vía Microsoft.Extensions.Http.Resilience (05 §3.4 regla 4)"
+    direct_lower = {d.lower() for d in direct}
     parents: dict[str, set[str]] = {}
     for packages in data.get("targets", {}).values():
         for library, info in packages.items():
@@ -110,8 +127,7 @@ def polly_problems(data: dict, where: str):
         name = library.split("/", 1)[0]
         if not is_polly(name):
             continue
-        outsiders = sorted(p for p in parents.get(name.lower(), ())
-                           if not (is_polly(p) or p.lower() in POLLY_PARENTS))
+        outsiders = sorted(p for p in parents.get(name.lower(), ()) if not valid_polly_parent(p, parents, direct_lower))
         if outsiders:
             yield f"{where}: {name} llega por {', '.join(outsiders)} y no por Microsoft.Extensions.Http.Resilience (05 §3.4 regla 4)"
 

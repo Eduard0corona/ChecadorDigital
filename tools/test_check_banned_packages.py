@@ -59,6 +59,14 @@ class SourceTests(unittest.TestCase):
         found = self.run_sources({"A.props": "<Project><ItemGroup><PackageVersion\n Include='FluentAssertions' Version='8' />"})
         self.assertEqual(len(found), 1)
 
+    def test_semicolon_list_is_checked_part_by_part(self):
+        found = self.run_sources({"A.csproj": '<Project><ItemGroup><PackageReference Include="NodaTime;MediatR" /></ItemGroup></Project>'})
+        self.assertEqual(len(found), 1)
+
+    def test_semicolon_list_in_text_fallback(self):
+        found = self.run_sources({"A.props": "<Project><ItemGroup><PackageVersion Include='NodaTime;AutoMapper' />"})
+        self.assertEqual(len(found), 1)
+
     def test_name_that_only_contains_a_banned_one_passes(self):
         found = self.run_sources({"A.csproj": '<PackageReference Include="MyMediatRThing" />'})
         self.assertEqual(found, [])
@@ -86,11 +94,30 @@ class AssetTests(unittest.TestCase):
         found = self.run_assets(assets(["AutoMapper/14.0.0"]), "artifacts/obj/A/project.assets.json")
         self.assertEqual(len(found), 1)
 
-    def test_polly_via_http_resilience_is_allowed(self):
-        text = assets(["Polly.Core/8.6.0", "Microsoft.Extensions.Http.Resilience/10.0.0"],
-                      targets={"Microsoft.Extensions.Http.Resilience/10.0.0": {"dependencies": {"Polly.Core": "8.6.0"}}},
+    REAL_CHAIN = {
+        "Microsoft.Extensions.Http.Resilience/10.0.0": {"dependencies": {"Microsoft.Extensions.Resilience": "10.0.0"}},
+        "Microsoft.Extensions.Resilience/10.0.0": {"dependencies": {"Polly.Extensions": "8.6.0", "Polly.Core": "8.6.0"}},
+        "Polly.Extensions/8.6.0": {"dependencies": {"Polly.Core": "8.6.0"}},
+    }
+    LIBRARIES = ["Microsoft.Extensions.Http.Resilience/10.0.0", "Microsoft.Extensions.Resilience/10.0.0",
+                 "Polly.Extensions/8.6.0", "Polly.Core/8.6.0"]
+
+    def test_polly_via_the_real_http_resilience_chain_is_allowed(self):
+        text = assets(self.LIBRARIES, targets=self.REAL_CHAIN,
                       direct=["Microsoft.Extensions.Http.Resilience >= 10.0.0"])
         self.assertEqual(self.run_assets(text), [])
+
+    def test_direct_microsoft_extensions_resilience_fails(self):
+        text = assets(self.LIBRARIES[1:], targets={k: v for k, v in self.REAL_CHAIN.items() if not k.startswith("Microsoft.Extensions.Http")},
+                      direct=["Microsoft.Extensions.Resilience >= 10.0.0"])
+        self.assertGreaterEqual(len(self.run_assets(text)), 1)
+
+    def test_resilience_reached_through_another_package_fails(self):
+        chain = dict(self.REAL_CHAIN)
+        chain["Acme.Http/1.0.0"] = {"dependencies": {"Microsoft.Extensions.Resilience": "10.0.0"}}
+        del chain["Microsoft.Extensions.Http.Resilience/10.0.0"]
+        text = assets(self.LIBRARIES[1:] + ["Acme.Http/1.0.0"], targets=chain, direct=["Acme.Http >= 1.0.0"])
+        self.assertGreaterEqual(len(self.run_assets(text)), 1)
 
     def test_polly_via_another_package_fails(self):
         text = assets(["Polly/8.6.0", "Acme.HttpClient/1.0.0"],
