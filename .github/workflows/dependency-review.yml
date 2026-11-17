@@ -42,6 +42,10 @@ jobs:
           fail-on-severity: high
           vulnerability-check: true
           license-check: true
+          # Por defecto la action solo falla por dependencias de `runtime`. Las de desarrollo (herramientas de build, paquetes de
+          # pruebas, devDependencies de web y móvil) corren en CI y generan lo que se despliega: un CVE alto o crítico ahí
+          # también debe fallar (SEC-050, TST-109).
+          fail-on-scopes: runtime, development
           # AGENTS.md exige licencia permisiva. Se rechazan las licencias que obligan a abrir el código de un servicio de
           # red o de un producto distribuido (copyleft fuerte y de red) y las no libres. LGPL queda permitida (enlace
           # dinámico de una biblioteca) y se revisa a mano si aparece. Sin allow-licenses: una lista cerrada rechazaría
