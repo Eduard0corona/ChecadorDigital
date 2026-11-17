@@ -28,8 +28,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 3175,
-      "sha256": "aed64010ca61d56f634579951b18c73deeff6ad668a81f00c4ba55f3b194d299"
+      "bytes": 3218,
+      "sha256": "3cb7383689ba59e01fe6071348bdd6ba6f0604b2615dd31d19222e8e8e9648be"
     },
     {
       "path": "README.md",
@@ -163,8 +163,8 @@
     },
     {
       "path": "registro-de-aprobaciones.md",
-      "bytes": 6395,
-      "sha256": "51769b406cf30a1168b4bfabf72c61ae7ee509cdc0adcf759302d555875a1884"
+      "bytes": 6620,
+      "sha256": "650429706ed8971834d92e7291166773542c51da05614a8185a3d9b1349abac7"
     },
     {
       "path": "specs/01-marco-normativo.md",
@@ -209,7 +209,7 @@
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
       "bytes": 29666,
-      "sha256": "95fbc39b04dcccc184bc43af4d11a2e054840ab870d7ed9dede261841e78dfc6"
+      "sha256": "58cf927f30be73d0b246aeaf52d9e06d693c05b063cfa22661486a5d543e19a5"
     },
     {
       "path": "tests/11-estrategia-de-pruebas.md",
