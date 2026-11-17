@@ -48,15 +48,19 @@ jobs:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
-      # Sin Jornada.slnx todavía no hay nada que construir: los pasos siguientes se omiten y el job termina en verde.
+      # Los pasos se omiten solo cuando NO hay código .NET. Proyectos (*.csproj) sin Jornada.slnx es un error, no "todavía
+      # no hay nada": con el atajo, el check requerido saldría verde sin construir ni probar nada.
       - name: Detectar la solución
         id: detect
         run: |
           if [ -f Jornada.slnx ]; then
             echo "dotnet=true" >> "$GITHUB_OUTPUT"
+          elif find . -name '*.csproj' -not -path '*/node_modules/*' -not -path '*/obj/*' -not -path '*/bin/*' | grep -q .; then
+            echo "::error::Hay proyectos .NET (*.csproj) pero no Jornada.slnx en la raíz: el CI no puede construirlos (05 §3.3)."
+            exit 1
           else
             echo "dotnet=false" >> "$GITHUB_OUTPUT"
-            echo "No hay Jornada.slnx: nada que construir todavía." >> "$GITHUB_STEP_SUMMARY"
+            echo "No hay Jornada.slnx ni proyectos .NET: nada que construir todavía." >> "$GITHUB_STEP_SUMMARY"
           fi
           # La caché de NuGet de setup-dotnet se calcula sobre los packages.lock.json; sin ellos la action falla.
           if find . -name packages.lock.json -not -path '*/node_modules/*' | grep -q .; then

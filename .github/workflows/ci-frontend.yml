@@ -29,15 +29,20 @@ jobs:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
+      # Los pasos se omiten solo cuando NO existe el workspace. Un workspace sin lockfile no es "todavía no hay nada": con
+      # el atajo, el check requerido saldría verde sin correr install, typecheck, lint ni pruebas.
       - name: Detectar el workspace
         id: detect
         run: |
-          if [ -f pnpm-workspace.yaml ] && [ -f pnpm-lock.yaml ]; then
+          if [ ! -f pnpm-workspace.yaml ]; then
+            echo "pnpm=false" >> "$GITHUB_OUTPUT"
+            echo "No hay pnpm-workspace.yaml: nada que construir todavía." >> "$GITHUB_STEP_SUMMARY"
+          elif [ ! -f pnpm-lock.yaml ]; then
+            echo "::error::Hay pnpm-workspace.yaml pero falta pnpm-lock.yaml: súbelo (pnpm install) para que el CI pueda instalar con --frozen-lockfile."
+            exit 1
+          else
             echo "pnpm=true" >> "$GITHUB_OUTPUT"
             [ -f apps/web/package.json ] && echo "web=true" >> "$GITHUB_OUTPUT" || echo "web=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "pnpm=false" >> "$GITHUB_OUTPUT"
-            echo "No hay pnpm-workspace.yaml con pnpm-lock.yaml: nada que construir todavía." >> "$GITHUB_STEP_SUMMARY"
           fi
 
       # pnpm 10 sale del campo "packageManager" del package.json raíz (05 §15.1) vía corepack, sin una action de terceros.
