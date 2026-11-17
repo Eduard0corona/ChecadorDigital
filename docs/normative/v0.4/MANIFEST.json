@@ -28,13 +28,13 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 3004,
-      "sha256": "b158b1e9c5ed38d522713d416931e9dd4d4da094d6a562b0ebcc7e4c47014ceb"
+      "bytes": 3086,
+      "sha256": "6f88f3fff554f7f7e2b49bb9e4427d53b56178ef1f8f101f3b89feec9843beb8"
     },
     {
       "path": "README.md",
-      "bytes": 47817,
-      "sha256": "97e4be33967021734628213efc0ee1ca5de71f40c55cbac313859286d3ed76c1"
+      "bytes": 48022,
+      "sha256": "a9ab23acf8659c7221bb14c6d5108eb46925854ef6d34a231c4f3a2796cffef6"
     },
     {
       "path": "VALIDATION_RESULTS.txt",
@@ -163,8 +163,8 @@
     },
     {
       "path": "registro-de-aprobaciones.md",
-      "bytes": 5931,
-      "sha256": "c93f0a2b002cd70e15682e37e2194fc331ca0197e8e737a26308bb9bcf4a6059"
+      "bytes": 6050,
+      "sha256": "83e15bf0fcdfa1ba917391bd6529e6c1e78a5e6e19c7536b6a717dd91b6bd467"
     },
     {
       "path": "specs/01-marco-normativo.md",
@@ -188,8 +188,8 @@
     },
     {
       "path": "specs/05-arquitectura.md",
-      "bytes": 157494,
-      "sha256": "edcfc03a36c7fe6db6b47617f4942a9e77d5960ef6a57b6f13c866c5153c9f45"
+      "bytes": 157566,
+      "sha256": "7e5709db238ec428c0fa656a25a6993178a668deee7cb31404982887d9c80938"
     },
     {
       "path": "specs/08-privacidad-y-seguridad.md",
@@ -209,7 +209,7 @@
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
       "bytes": 29666,
-      "sha256": "3393c344364154ae18c417bb9ff5220b56aee379814c3fbaa2177212cb3ed515"
+      "sha256": "0799d25eb04d008ab8e8c52d51a9958c26801e49e07d2e5b312c63e8f310dcd3"
     },
     {
       "path": "tests/11-estrategia-de-pruebas.md",
