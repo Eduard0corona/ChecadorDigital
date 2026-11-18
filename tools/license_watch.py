@@ -76,6 +76,14 @@ def classify(expression: str | None) -> str:
     return best or "unknown"
 
 
+def clean_license(text) -> str:
+    """Licencia tal como la publica el registro (la controla quien publica el paquete): una sola línea, sin `<`, `>`, `|`
+    ni comillas invertidas (no puede formar un comentario HTML ni romper una tabla) y sin menciones."""
+    text = re.sub(r"[\x00-\x1f\x7f]+", " ", str(text or ""))
+    text = re.sub(r"[<>|`]", "", text).replace("@", "@\u200b")
+    return re.sub(r"\s+", " ", text).strip()[:200]
+
+
 def normalize(expression: str | None) -> str:
     return re.sub(r"\s+", " ", (expression or "").strip()).lower()
 
@@ -240,7 +248,7 @@ def evaluate(deps: list[dict], registry, accepted: list[dict] | None = None) -> 
                 "latest_license": None, "used_category": None, "latest_category": None}
         try:
             latest = registry.latest(eco, name)
-            latest_license = registry.license_of(eco, name, latest)
+            latest_license = clean_license(registry.license_of(eco, name, latest))
         except (LookupError, OSError, ValueError, KeyError, ET.ParseError) as error:
             failures += 1
             findings.append({**base, "kind": "indeterminate", "reason": f"no se pudo consultar el registro ({type(error).__name__})",
@@ -249,7 +257,7 @@ def evaluate(deps: list[dict], registry, accepted: list[dict] | None = None) -> 
         used_license = None
         if used:
             try:
-                used_license = registry.license_of(eco, name, used)
+                used_license = clean_license(registry.license_of(eco, name, used))
             except (LookupError, OSError, ValueError, KeyError, ET.ParseError):
                 used_license = None
         info = {**base, "latest_version": latest, "latest_license": latest_license, "used_license": used_license,
@@ -301,7 +309,7 @@ def verify_alternatives(proposals: dict, registry) -> dict:
             entry = {"ecosystem": eco, "name": name, "reason": clean(alt.get("reason"), 300)}
             try:
                 version = registry.latest(eco, name)
-                license_ = registry.license_of(eco, name, version)
+                license_ = clean_license(registry.license_of(eco, name, version))
                 entry.update(version=version, license=license_ or "(sin licencia declarada)", category=classify(license_))
             except (LookupError, OSError, ValueError, KeyError, ET.ParseError):
                 entry.update(version=None, license=None, category="no existe en el registro")

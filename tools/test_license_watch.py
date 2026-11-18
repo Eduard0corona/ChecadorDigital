@@ -233,6 +233,28 @@ class AlternativesAndRenderTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(len(lw.render([finding], {}, [body], pathlib.Path(tmp))), 1)
 
+    def test_licencia_del_registro_se_limpia_antes_de_entrar_al_issue(self):
+        victim = lw.marker("npm/a:agpl-3.0-only")
+        evil = "MIT " + victim + "\n::stop-commands::x | `@usuario`"
+        reg = FakeRegistry({("npm", "otra"): {"latest": "2.0.0", "licenses": {"1.0.0": "MIT", "2.0.0": evil}},
+                            ("npm", "a"): {"latest": "2.0.0", "licenses": {"1.0.0": "MIT", "2.0.0": "AGPL-3.0-only"}}})
+        findings, _ = lw.evaluate([dep("otra", eco="npm"), dep("a", eco="npm")], reg)
+        other, victim_finding = findings
+        title, body = lw.render_issue(other, None)
+        self.assertNotIn(victim, body)
+        self.assertNotIn("\n::", body)
+        self.assertNotIn("\n", title)
+        self.assertNotIn("@usuario", body + title)
+        self.assertNotIn("<", other["key"] + title)
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(len(lw.render([victim_finding], {}, [body], pathlib.Path(tmp))), 1)
+
+    def test_clean_license_conserva_expresiones_validas(self):
+        for expr in ("MIT", "(MIT OR Apache-2.0)".replace("(", "").replace(")", ""), "Apache-2.0 WITH LLVM-exception", "file:LICENSE.md"):
+            self.assertEqual(lw.clean_license(expr), expr)
+        self.assertEqual(lw.clean_license(" MIT \n"), "MIT")
+        self.assertEqual(lw.clean_license("x" * 500), "x" * 200)
+
     def test_texto_del_modelo_se_limpia(self):
         text = lw.clean("hola <!-- oculto --> @alguien " + "x" * 5000)
         self.assertNotIn("<!--", text)
