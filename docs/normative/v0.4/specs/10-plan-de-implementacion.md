@@ -899,6 +899,7 @@ Versión de docs: {{DOCS_TAG}} · Tamaño: S|M|L · Carril: … · Fecha: …
 - [ ] TST/CP listados verdes en CI; criterios D/C/E de los SEC/PRV listados con prueba o evidencia (TST-093).
 - [ ] CI completo verde (build sin warnings, arquitectura, paquetes prohibidos, OpenAPI sin cambios incompatibles, cliente regenerado); `claude-review` no cuenta aquí, porque en borradores termina en rojo a propósito (D52).
 - [ ] Revisión de seguridad por agentes (D52): **no la marca el agente en el borrador**; se verifica en el gate G2b de §5.1, después de que el dueño marque el PR como Ready.
+- [ ] Dependencias directas nuevas o con versión mayor declaradas en el PR con licencia SPDX y justificación, contra 05 §3.4.1 (D52).
 - [ ] Migraciones expand/contract; cobertura RLS; scripts de seguridad idempotentes.
 - [ ] Sin datos personales en logs (TST-076) y, si hay UI, axe sin violaciones serious/critical y cadenas i18n.
 - [ ] Documentación técnica del módulo actualizada (README del módulo o comentarios XML de contratos).
@@ -909,7 +910,7 @@ Título: `[BLK-<FASE>-###] <Título>`
 Secciones:
 1. Resumen (≤ 10 líneas).
 2. Trazabilidad: tabla ID (RF/RN/NRM/SEC/PRV/UX/TST) → archivo(s) → prueba(s).
-3. Decisiones y `SUPUESTO:` tomados.
+3. Decisiones y `SUPUESTO:` tomados; dependencias directas nuevas o con versión mayor, con licencia SPDX y justificación (05 §3.4.1).
 4. `PREGUNTA ABIERTA:` para el dueño.
 5. Migraciones: DDL resumido, clasificación expand/contract, impacto en ruta caliente.
 6. Pruebas: comandos ejecutados y resultado; capturas o video (UI); métricas (rendimiento).

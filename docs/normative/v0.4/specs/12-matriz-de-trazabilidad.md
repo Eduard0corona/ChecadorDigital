@@ -1,6 +1,6 @@
 # 12 — Matriz de trazabilidad
 
-> **Generada** con `python3 tools/build_matrix.py --write specs/12-matriz-de-trazabilidad.md` (desde la raíz del paquete) el **2026-11-18 01:51 UTC** y revisada a mano (§5).
+> **Generada** con `python3 tools/build_matrix.py --write specs/12-matriz-de-trazabilidad.md` (desde la raíz del paquete) el **2026-11-18 04:30 UTC** y revisada a mano (§5).
 > **Fuente:** las referencias reales escritas en 01–11 y `docs/adr/` (no se infiere nada que no esté escrito). Verificación de IDs: `python3 tools/check_refs.py` → 1100 IDs definidos, 0 duplicados, 0 referencias rotas.
 > **Vinculante:** README D1–D52. Este documento no define IDs nuevos: si una celda está mal, se corrige el documento dueño y se regenera.
 

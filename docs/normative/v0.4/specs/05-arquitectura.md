@@ -288,8 +288,9 @@ No hay escáner de licencias en CI (la revisión de dependencias de GitHub requi
 
 | Categoría | Licencias | Regla |
 |---|---|---|
-| Permitidas | MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, 0BSD, Zlib, Unlicense, CC0-1.0, MPL-2.0 (copyleft de archivo) | Sin condiciones adicionales |
+| Permitidas | MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, 0BSD, Zlib, Unlicense, CC0-1.0 | Sin condiciones adicionales |
 | Permitida solo para fuentes tipográficas | OFL-1.1 (SIL Open Font License; p. ej. `Inter`, 09 §2) | Autoalojadas, sin vender la fuente por separado |
+| Con condición | MPL-2.0 (copyleft de archivo) | Sin modificar los archivos MPL; si se modifican, publicar su fuente |
 | Con condición | CC-BY-4.0 (íconos e ilustraciones) | Atribución donde corresponda |
 | Con condición | LGPL-3.0 (núcleo de Hangfire, ADR-012) | Solo en el servidor, sin modificarla y sin distribuirla: nunca en la app móvil, el kiosco ni el *bundle* web |
 | Con condición | ODbL (datos de OpenStreetMap, D45) | Atribución visible en el mapa |

@@ -18,8 +18,8 @@
     },
     {
       "path": "AI-11_TASK_PROMPT_TEMPLATE.md",
-      "bytes": 2280,
-      "sha256": "bd2c11969841e9fbbc0d771ab608608cbd3b936eeddff229694ffb8f0e492225"
+      "bytes": 2380,
+      "sha256": "43371c0cf1c5a13daf155e99a2f695ec2f5614c118cebeccbe108eadd26447fc"
     },
     {
       "path": "CANONICAL_SOURCE_OF_TRUTH.md",
@@ -188,8 +188,8 @@
     },
     {
       "path": "specs/05-arquitectura.md",
-      "bytes": 161355,
-      "sha256": "cc585b3690334b925187b86f4538d8ba6f47caafbbc50c3389cc62b8e9bba260"
+      "bytes": 161445,
+      "sha256": "e2c3e831596bd2829d1c1ac54ed2936c49df436f6f3b76de0331a4fffe639acb"
     },
     {
       "path": "specs/08-privacidad-y-seguridad.md",
@@ -203,13 +203,13 @@
     },
     {
       "path": "specs/10-plan-de-implementacion.md",
-      "bytes": 158943,
-      "sha256": "e88107f8931394cceb8c6d0bce1d84b5b0a9123a2dab4358e27f7c89fb7a8c48"
+      "bytes": 159180,
+      "sha256": "02a7318a0cb3b82988e2a371ba43a58ba821607a989578ce86b4ccb162daedba"
     },
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
       "bytes": 29662,
-      "sha256": "d82a07f9fcc5b5e2706f3ba716637d68544be98b6cf0cf0117f3b511eb0f9f8e"
+      "sha256": "5a9c71706b6cbc38e9bcc65b5b71e0f2af7ad69f3c208964ec771e1a95d2b4ba"
     },
     {
       "path": "tests/11-estrategia-de-pruebas.md",
