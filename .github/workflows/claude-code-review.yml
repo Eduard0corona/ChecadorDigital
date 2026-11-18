@@ -121,7 +121,7 @@ jobs:
       # La cabeza del PR con su historial: los comentarios en línea van sobre las líneas de la cabeza, y el diff parte
       # de su base de fusión con main, la que muestra GitHub.
       - name: Checkout repository
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
@@ -173,7 +173,7 @@ jobs:
       - name: Run Claude Code Review
         id: claude-review
         if: steps.diff.outputs.empty == 'false'
-        uses: anthropics/claude-code-action@756cc22e19660d20e8cc9496b4f242475a7f7790 # v1.0.235
+        uses: anthropics/claude-code-action@f3b070c88125d33dbae5653df5f143101d4ea9dc # v1.0.276
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           prompt: |
@@ -328,7 +328,7 @@ jobs:
 
       - name: Upload the area's result
         if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: claude-review-result-${{ matrix.area }}
           path: ${{ runner.temp }}/claude-review-result/${{ matrix.area }}.json
@@ -366,7 +366,7 @@ jobs:
       # Un área cuyo resultado nunca llegó (su job venció o falló antes de guardarlo) cuenta como fallida más abajo.
       - name: Download the areas' results
         continue-on-error: true
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: claude-review-result-*
           path: ${{ runner.temp }}/claude-review-results
