@@ -417,6 +417,23 @@ class WorkflowTests(unittest.TestCase):
         self.assertGreater(text.count("uses: actions/checkout@"), 0)
 
 
+class AnalyzeJobTests(unittest.TestCase):
+    def analyze_block(self):
+        text = (pathlib.Path(__file__).resolve().parents[1] / ".github" / "workflows" / "license-watch.yml").read_text(encoding="utf-8")
+        start = text.index("\n  analyze:\n")
+        return text[start:text.index("\n  report:\n", start)]
+
+    def test_el_agente_no_recibe_el_token_de_la_app_de_claude(self):
+        block = self.analyze_block()
+        # Sin github_token la action cambia el OIDC por el token de la App (con escritura).
+        self.assertIn("github_token: ${{ github.token }}", block)
+        self.assertNotIn("id-token", block.replace("# ", "").split("steps:")[0])
+
+    def test_el_job_del_agente_solo_tiene_lectura(self):
+        permissions = self.analyze_block().split("permissions:")[1].split("steps:")[0]
+        self.assertEqual([line.strip() for line in permissions.strip().splitlines()], ["contents: read"])
+
+
 class ConcurrencyTests(unittest.TestCase):
     def test_pr_con_grupo_propio_y_el_resto_con_uno_comun(self):
         text = (pathlib.Path(__file__).resolve().parents[1] / ".github" / "workflows" / "license-watch.yml").read_text(encoding="utf-8")

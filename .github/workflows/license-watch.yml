@@ -73,7 +73,9 @@ jobs:
           path: ${{ runner.temp }}/findings.json
           retention-days: 7
 
-  # 2. El agente analiza y propone alternativas. Sin permiso de escritura: su salida es solo datos.
+  # 2. El agente analiza y propone alternativas. Sin permiso de escritura: su salida es solo datos. Corre con el token de
+  # este job (contents: read) y sin id-token: sin `github_token`, claude-code-action cambia el OIDC por el token de la
+  # GitHub App de Claude, que trae escritura aunque el bloque permissions no la tenga, y el agente lee texto no confiable.
   analyze:
     name: Análisis por IA
     needs: detect
@@ -82,7 +84,6 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
-      id-token: write
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -104,6 +105,8 @@ jobs:
         uses: anthropics/claude-code-action@756cc22e19660d20e8cc9496b4f242475a7f7790 # v1.0.235
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # El token de este job (solo lectura), no el de la App de Claude.
+          github_token: ${{ github.token }}
           prompt: |
             REPO: ${{ github.repository }}
             FINDINGS FILE: .license-watch/findings.json
