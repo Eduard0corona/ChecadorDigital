@@ -1,9 +1,11 @@
+import io
 import json
 import pathlib
 import re
 import sys
 import tempfile
 import unittest
+import zipfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import license_watch as lw  # noqa: E402
@@ -104,6 +106,81 @@ class RegistryParsingTests(unittest.TestCase):
         self.assertEqual(lw.latest_stable(["1.2.0", "1.10.0", "2.0.0-beta.1", "1.9.9"]), "1.10.0")
         with self.assertRaises(LookupError):
             lw.latest_stable(["1.0.0-rc.1"])
+
+
+def nupkg(files: dict) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as package:
+        for name, text in files.items():
+            package.writestr(name, text)
+    return buffer.getvalue()
+
+
+class LicenseFileTests(unittest.TestCase):
+    NUSPEC = b'<package><metadata><license type="file">LICENSE.md</license></metadata></package>'
+
+    def registry_with(self, files):
+        original = lw._get
+
+        def fake(url, limit=None):
+            return self.NUSPEC if url.endswith(".nuspec") else nupkg(files)
+        lw._get = fake
+        self.addCleanup(setattr, lw, "_get", original)
+        return lw.Registry()
+
+    def test_la_licencia_de_archivo_incluye_la_huella_del_contenido(self):
+        result = self.registry_with({"LICENSE.md": "Gratis hasta US$ 1 M"}).license_of("nuget", "P", "1.0.0")
+        self.assertTrue(result.startswith("file:LICENSE.md#sha256:"))
+        self.assertEqual(len(result.split("#sha256:")[1]), 16)
+
+    def test_la_huella_cambia_si_cambian_los_terminos_dentro_del_mismo_nombre(self):
+        before = self.registry_with({"LICENSE.md": "Gratis hasta US$ 1 M"}).license_of("nuget", "P", "1.0.0")
+        after = self.registry_with({"LICENSE.md": "Gratis hasta US$ 100 K"}).license_of("nuget", "P", "2.0.0")
+        self.assertNotEqual(before, after)
+        reg = FakeRegistry({("nuget", "P"): {"latest": "2.0.0", "licenses": {"1.0.0": before, "2.0.0": after}}})
+        findings, _ = lw.evaluate([dep("P")], reg)
+        self.assertEqual([f["kind"] for f in findings], ["changed"])
+        self.assertIn("sha256", findings[0]["key"])  # el issue cerrado de otros términos no silencia este
+
+    def test_fin_de_linea_y_espacios_finales_no_cambian_la_huella(self):
+        a = self.registry_with({"LICENSE.md": "uno\ndos\n"}).license_of("nuget", "P", "1.0.0")
+        b = self.registry_with({"LICENSE.md": "uno  \r\ndos\r\n\r\n"}).license_of("nuget", "P", "1.0.0")
+        self.assertEqual(a, b)
+
+    def test_busca_el_archivo_sin_importar_mayusculas_ni_separadores(self):
+        a = self.registry_with({"LICENSE.md": "x"}).license_of("nuget", "P", "1.0.0")
+        b = self.registry_with({"license.MD": "x"}).license_of("nuget", "P", "1.0.0")
+        self.assertEqual(a, b)
+
+    def test_la_licencia_aceptada_con_huella_solo_silencia_ese_contenido(self):
+        accepted_text = self.registry_with({"LICENSE.md": "terminos viejos"}).license_of("nuget", "P", "1.0.0")
+        accepted = [{"ecosystem": "nuget", "name": "P", "license": accepted_text}]
+        reg = FakeRegistry({("nuget", "P"): {"latest": "1.0.0", "licenses": {"1.0.0": accepted_text}}})
+        self.assertEqual(lw.evaluate([dep("P", None)], reg, accepted), ([], []))
+        changed = self.registry_with({"LICENSE.md": "terminos nuevos"}).license_of("nuget", "P", "2.0.0")
+        reg = FakeRegistry({("nuget", "P"): {"latest": "2.0.0", "licenses": {"2.0.0": changed}}})
+        findings, _ = lw.evaluate([dep("P", None)], reg, accepted)
+        self.assertEqual(len(findings), 1)
+
+    def test_archivo_ausente_o_paquete_ilegible_es_respuesta_invalida(self):
+        with self.assertRaises(ValueError):
+            self.registry_with({"OTRO.txt": "x"}).license_of("nuget", "P", "1.0.0")
+        with self.assertRaises(ValueError):
+            lw.license_file_digest(b"no es un zip", "LICENSE.md")
+
+    def test_descarga_con_limite_de_tamano(self):
+        seen = []
+        original = lw._get
+
+        def fake(url, limit=None):
+            seen.append(limit)
+            return self.NUSPEC if url.endswith(".nuspec") else nupkg({"LICENSE.md": "x"})
+        lw._get = fake
+        try:
+            lw.Registry().license_of("nuget", "P", "1.0.0")
+        finally:
+            lw._get = original
+        self.assertEqual(seen, [None, lw.MAX_PACKAGE_BYTES])
 
 
 class NugetVersionTests(unittest.TestCase):

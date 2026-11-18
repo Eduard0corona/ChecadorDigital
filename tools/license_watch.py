@@ -19,6 +19,8 @@ un paquete (fuentes, íconos, datos).
 from __future__ import annotations
 
 import argparse
+import hashlib
+import io
 import json
 import os
 import pathlib
@@ -29,6 +31,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
+import zipfile
 
 SKIP_DIRS = {".git", "node_modules", "bin", "obj", "docs"}
 USER_AGENT = "license-watch"
@@ -179,13 +182,19 @@ def collect(root: pathlib.Path) -> list[dict]:
 
 # --- Registros -----------------------------------------------------------------------------------------------------
 
-def _get(url: str) -> bytes:
+MAX_PACKAGE_BYTES = 200 * 1024 * 1024
+
+
+def _get(url: str, limit: int | None = None) -> bytes:
     last: Exception | None = None
     for attempt in range(3):
         request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
         try:
             with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
-                return response.read()
+                data = response.read(limit + 1) if limit else response.read()
+                if limit and len(data) > limit:
+                    raise ValueError(f"respuesta de más de {limit} bytes: {url}")
+                return data
         except urllib.error.HTTPError as error:
             if error.code == 404:
                 raise LookupError(url) from error
@@ -243,6 +252,24 @@ def nuget_version(version: str) -> str:
     return ".".join(str(int(p)) if p.isdigit() else p for p in parts) + (f"-{pre}" if pre else "")
 
 
+def license_file_digest(nupkg: bytes, filename: str) -> str:
+    """Huella (SHA-256, 16 hex) del archivo de licencia dentro de un .nupkg, sin distinguir fin de línea ni espacios
+    finales. Un archivo ausente o un paquete ilegible es una respuesta inválida (ValueError)."""
+    wanted = urllib.parse.unquote(filename).replace("\\", "/").lstrip("./").lower()
+    try:
+        with zipfile.ZipFile(io.BytesIO(nupkg)) as package:
+            for entry in package.namelist():
+                if urllib.parse.unquote(entry).replace("\\", "/").lstrip("./").lower() == wanted:
+                    text = package.read(entry).decode("utf-8", errors="replace").lstrip("\ufeff")
+                    break
+            else:
+                raise ValueError(f"el paquete no contiene el archivo de licencia {filename}")
+    except zipfile.BadZipFile as error:
+        raise ValueError("el paquete no es un .nupkg válido") from error
+    normalized = "\n".join(line.rstrip() for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n")).strip()
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:16]
+
+
 class Registry:
     """Consulta NuGet y npm. Los tests lo reemplazan por un doble con la misma interfaz."""
 
@@ -257,7 +284,13 @@ class Registry:
         if ecosystem == "nuget":
             lowered = name.lower()
             url = f"https://api.nuget.org/v3-flatcontainer/{lowered}/{nuget_version(version)}/{lowered}.nuspec"
-            return nuspec_license(_get(url).decode("utf-8-sig"))
+            license_ = nuspec_license(_get(url).decode("utf-8-sig"))
+            if license_.startswith("file:") and license_[5:]:
+                # Una licencia `file:` solo dice el nombre del archivo: sus términos pueden cambiar dentro del mismo
+                # nombre. La huella del contenido entra en la comparación, en la clave y en la licencia aceptada.
+                nupkg = f"https://api.nuget.org/v3-flatcontainer/{lowered}/{nuget_version(version)}/{lowered}.{nuget_version(version)}.nupkg"
+                license_ = f"{license_}#sha256:{license_file_digest(_get(nupkg, MAX_PACKAGE_BYTES), license_[5:])}"
+            return license_
         data = json.loads(_get(f"https://registry.npmjs.org/{urllib.parse.quote(name, safe='@')}/{version}"))
         return npm_license(data)
 
