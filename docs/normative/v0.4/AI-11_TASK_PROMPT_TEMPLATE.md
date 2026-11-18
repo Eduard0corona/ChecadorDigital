@@ -40,7 +40,7 @@ Decisiones aplicables: D…, ADR-…
 Título: [BLK-<FASE>-###] <Título>
 1. Resumen (≤ 10 líneas)
 2. Trazabilidad: ID (RF/RN/NRM/SEC/PRV/UX/TST) → archivo(s) → prueba(s)
-3. Decisiones y SUPUESTO tomados
+3. Decisiones y SUPUESTO tomados; dependencias directas nuevas o con versión mayor, con licencia SPDX y justificación (05 §3.4.1)
 4. PREGUNTA ABIERTA para el dueño
 5. Migraciones: DDL resumido, expand/contract, impacto en ruta caliente
 6. Pruebas: comandos ejecutados y resultado; capturas o video (UI); métricas

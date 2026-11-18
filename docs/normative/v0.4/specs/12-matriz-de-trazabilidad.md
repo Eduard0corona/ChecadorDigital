@@ -1,6 +1,6 @@
 # 12 — Matriz de trazabilidad
 
-> **Generada** con `python3 tools/build_matrix.py --write specs/12-matriz-de-trazabilidad.md` (desde la raíz del paquete) el **2026-11-17 16:15 UTC** y revisada a mano (§5).
+> **Generada** con `python3 tools/build_matrix.py --write specs/12-matriz-de-trazabilidad.md` (desde la raíz del paquete) el **2026-11-18 04:30 UTC** y revisada a mano (§5).
 > **Fuente:** las referencias reales escritas en 01–11 y `docs/adr/` (no se infiere nada que no esté escrito). Verificación de IDs: `python3 tools/check_refs.py` → 1100 IDs definidos, 0 duplicados, 0 referencias rotas.
 > **Vinculante:** README D1–D52. Este documento no define IDs nuevos: si una celda está mal, se corrige el documento dueño y se regenera.
 
@@ -157,7 +157,7 @@
 | SEC-046 | Defender for Cloud + alertas de exportación masiva, accesos sensibles, RLS, `Reject`, JIT (§16) | BLK-F3-010 | TST-093 |
 | SEC-047 | Redacción por clasificación, HMAC de IDs, sin cuerpos ni parámetros SQL (§16) | BLK-F0-003 | TST-076 |
 | SEC-048 | SQL General Purpose ZR (Hyperscale tras migración, ADR-019), PITR 35 días con backups ZRS, simulacro trimestr… (§19) | BLK-F1-034, BLK-F3-009 | TST-108 |
-| SEC-050 | Dependabot, revisión por agentes de IA (D52), Trivy (contenedores), PSRule (Bicep), ZAP en staging, licencias (§18.4) | BLK-F0-001, BLK-F3-010 | TST-109 |
+| SEC-050 | Dependabot, agentes IA (D52), Trivy (contenedores), PSRule (Bicep), ZAP en staging, licencias por PR (D52) (§18.4) | BLK-F0-001, BLK-F3-010 | TST-109 |
 | SEC-051 | Pentest externo antes de GA con alcance multi-tenant, offline y kiosco (§18.5) | BLK-F1-034, BLK-F3-010 | TST-110 |
 | SEC-052 | Runbooks de incidente (fuga entre tenants, kiosco comprometido, filtración de selfies, ruptura de integridad) (§19.4) | BLK-F1-034, BLK-F3-010 | TST-093 |
 | SEC-053 | Ramas protegidas, imágenes con *artifact attestations* de GitHub, EAS firmado, entornos sin datos productivos (§18.4) | BLK-F0-001, BLK-F0-009, BLK-F1-025 | TST-093 |

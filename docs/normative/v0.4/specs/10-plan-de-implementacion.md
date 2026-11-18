@@ -190,11 +190,11 @@ flowchart LR
 
 #### BLK-F0-001 · Monorepo, convenciones para agentes y CI de PR · `L` · infra
 - **Objetivo:** que cualquier agente pueda clonar, compilar, probar y abrir un PR Draft siguiendo reglas explícitas.
-- **Alcance:** estructura de 05 §3.3 y §15.1 (`Jornada.slnx`, `Directory.Build.props` con net10.0/C# 14/Nullable/TreatWarningsAsErrors, `Directory.Packages.props`, `global.json`; workspace pnpm 10 con Node 24); paquete normativo ya presente en `docs/normative/v0.4/` y la etiqueta real aprobada por el dueño (`{{DOCS_TAG}}`); `tools/check_doc_version.py` en el CI de documentación; `AGENTS.md` (contenido mínimo en §4.1) y `CLAUDE.md` que lo referencia; plantilla de PR (§4.2, sección 9); `CODEOWNERS` (dueño en `db/security/`, `src/Modules/Integrity/`, `src/Hosts/Jornada.Identity/`, `infra/`, `docs/`); `.editorconfig`; Conventional Commits con ID de bloque; protección de rama, *secret scanning* + *push protection*, Dependabot; workflows `ci-backend.yml` (restore, build, pruebas) y `ci-frontend.yml` (install, typecheck, lint) con caché; revisión de seguridad del código por agentes de IA en los PR (D52, con sus excepciones; ya en `claude-code-review.yml`); verificación de licencias y de paquetes prohibidos (05 §3.4 regla 4).
+- **Alcance:** estructura de 05 §3.3 y §15.1 (`Jornada.slnx`, `Directory.Build.props` con net10.0/C# 14/Nullable/TreatWarningsAsErrors, `Directory.Packages.props`, `global.json`; workspace pnpm 10 con Node 24); paquete normativo ya presente en `docs/normative/v0.4/` y la etiqueta real aprobada por el dueño (`{{DOCS_TAG}}`); `tools/check_doc_version.py` en el CI de documentación; `AGENTS.md` (contenido mínimo en §4.1) y `CLAUDE.md` que lo referencia; plantilla de PR (§4.2, sección 9); `CODEOWNERS` (dueño en `db/security/`, `src/Modules/Integrity/`, `src/Hosts/Jornada.Identity/`, `infra/`, `docs/`); `.editorconfig`; Conventional Commits con ID de bloque; protección de rama, *secret scanning* + *push protection*, Dependabot; workflows `ci-backend.yml` (restore, build, pruebas) y `ci-frontend.yml` (install, typecheck, lint) con caché; revisión de seguridad del código por agentes de IA en los PR (D52, con sus excepciones; ya en `claude-code-review.yml`); verificación de paquetes prohibidos (05 §3.4 regla 4); las licencias se revisan por dependencia en el PR, sin escáner en CI (D52, 05 §3.4.1).
 - **No incluye:** código de hosts o módulos, despliegues.
 - **Implementa:** D9, D10, D24, D52; SEC-037, SEC-050 (SAST por agentes de IA, D52 / SCA), SEC-053 (ramas protegidas); ADR-017.
 - **Depende de:** —.
-- **Entregables:** repo inicial, workflows, `AGENTS.md`, plantilla de PR, scripts `tools/check-banned-packages` y un job de CI que ejecute `docs/normative/v0.4/tools/validate_contracts.py` (que ya incluye `check_refs.py` y `build_matrix.py`) (documentación: 0 referencias rotas y matriz 12 regenerada en cada PR que toque `docs/`), y los *gates* `tools/check_rf_tests.py` (TST-090) y `tools/check_sec_tests.py` (TST-093).
+- **Entregables:** repo inicial, workflows, `AGENTS.md`, plantilla de PR, scripts `tools/check_banned_packages.py` y un job de CI que ejecute `docs/normative/v0.4/tools/validate_contracts.py` (que ya incluye `check_refs.py` y `build_matrix.py`) (documentación: 0 referencias rotas y matriz 12 regenerada en cada PR que toque `docs/`), y los *gates* `tools/check_rf_tests.py` (TST-090) y `tools/check_sec_tests.py` (TST-093).
 - **Terminado cuando:** un PR de prueba que agrega `MediatR` falla en CI; el CI de un PR vacío tarda ≤ 8 min; un commit con una cadena de conexión es bloqueado por *push protection*; `AGENTS.md` contiene las reglas de §4.1.
 - **Riesgos y notas:** no agregar herramientas "por si acaso" (Turborepo, Nx) sin medición; dar de alta **el día 1** las cuentas de organización de Apple Developer y Google Play (requieren D-U-N-S) y la solicitud de Acceso Limitado de Azure AI Face (D11).
 
@@ -897,8 +897,9 @@ Versión de docs: {{DOCS_TAG}} · Tamaño: S|M|L · Carril: … · Fecha: …
 ## 8. Definición de terminado
 - [ ] CA de los RF listados, cada uno con una prueba nombrada `RF_XXX_NNN_CAn_...` (TST-090; `tools/check_rf_tests.py` lo verifica).
 - [ ] TST/CP listados verdes en CI; criterios D/C/E de los SEC/PRV listados con prueba o evidencia (TST-093).
-- [ ] CI completo verde (build sin warnings, arquitectura, licencias, OpenAPI sin cambios incompatibles, cliente regenerado); `claude-review` no cuenta aquí, porque en borradores termina en rojo a propósito (D52).
+- [ ] CI completo verde (build sin warnings, arquitectura, paquetes prohibidos, OpenAPI sin cambios incompatibles, cliente regenerado); `claude-review` no cuenta aquí, porque en borradores termina en rojo a propósito (D52).
 - [ ] Revisión de seguridad por agentes (D52): **no la marca el agente en el borrador**; se verifica en el gate G2b de §5.1, después de que el dueño marque el PR como Ready.
+- [ ] Dependencias directas nuevas o con versión mayor declaradas en el PR con licencia SPDX y justificación, contra 05 §3.4.1 (D52).
 - [ ] Migraciones expand/contract; cobertura RLS; scripts de seguridad idempotentes.
 - [ ] Sin datos personales en logs (TST-076) y, si hay UI, axe sin violaciones serious/critical y cadenas i18n.
 - [ ] Documentación técnica del módulo actualizada (README del módulo o comentarios XML de contratos).
@@ -909,7 +910,7 @@ Título: `[BLK-<FASE>-###] <Título>`
 Secciones:
 1. Resumen (≤ 10 líneas).
 2. Trazabilidad: tabla ID (RF/RN/NRM/SEC/PRV/UX/TST) → archivo(s) → prueba(s).
-3. Decisiones y `SUPUESTO:` tomados.
+3. Decisiones y `SUPUESTO:` tomados; dependencias directas nuevas o con versión mayor, con licencia SPDX y justificación (05 §3.4.1).
 4. `PREGUNTA ABIERTA:` para el dueño.
 5. Migraciones: DDL resumido, clasificación expand/contract, impacto en ruta caliente.
 6. Pruebas: comandos ejecutados y resultado; capturas o video (UI); métricas (rendimiento).

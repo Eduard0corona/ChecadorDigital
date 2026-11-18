@@ -278,9 +278,28 @@ Reglas verificadas en CI (`Jornada.ArchitectureTests`):
 1. Un módulo solo referencia `SharedKernel`, `Application`, `Infrastructure` y proyectos `*.Contracts` de otros módulos. **Nunca** el proyecto interno de otro módulo.
 2. `Domain/` no referencia EF Core, ASP.NET Core ni Azure SDK.
 3. Ninguna clase de un módulo accede a tablas de otro esquema (los `DbContext` mapean solo su esquema; prueba sobre el modelo EF).
-4. Prohibidos en todo el repo: `MediatR`, `MassTransit`, `AutoMapper`, `FluentAssertions` (cambiaron a licencias comerciales en 2025); `Polly` solo transitivo vía `Microsoft.Extensions.Http.Resilience` (cuota de mantenimiento para referencias directas desde nov-2026). Revisión de licencias en CI.
+4. Prohibidos en todo el repo: `MediatR`, `MassTransit`, `AutoMapper`, `FluentAssertions` (cambiaron a licencias comerciales en 2025); `Polly` solo transitivo vía `Microsoft.Extensions.Http.Resilience` (cuota de mantenimiento para referencias directas desde nov-2026). Las licencias se revisan por dependencia en el PR, sin escáner en CI (D52), contra la lista de §3.4.1.
 5. Prohibido `FromSqlRaw` con interpolación; SQL crudo solo con `FromSql($"...")` parametrizado o Dapper en clases `*Reader` revisadas.
 6. El grafo de referencias a `*.Contracts` coincide con la tabla anterior y no tiene ciclos; desde `TimeTracking`, `Attendance` y `Scheduling` solo se referencian tipos de `Requests.Contracts.Approvals`; todo `subjectType` de `ApprovalStep` tiene un `IApprovalSubjectProvider` registrado (ADR-020).
+
+#### 3.4.1 Licencias de dependencias (D52)
+
+No hay escáner de licencias en CI (la revisión de dependencias de GitHub requiere GitHub Code Security, que una cuenta personal no ofrece). Cada dependencia directa nueva de lo que se despliega o se distribuye (paquete NuGet o npm, imagen base de un contenedor propio, fuente tipográfica, ícono, imagen o conjunto de datos), y cada actualización de **versión mayor** de una que ya está (así cambian las licencias, como pasó con los paquetes de la regla 4), se declara en su PR con licencia SPDX y justificación (AGENTS.md regla 4), y la revisan el dueño y la revisión por agentes (gate G2b de 10 §5.1) contra esta lista. La lista es propuesta del coordinador y revisable (D46); se reevalúa cuando haya una organización con GitHub Code Security o antes de GA. **Cambios de licencia en dependencias ya aceptadas:** el dueño decidió (18-nov-2026) que debe existir una **revisión por IA** que detecte cuándo una dependencia deja de ser gratuita (o pasa a una licencia no permitida) y **busque alternativas**. Esa revisión **todavía no existe**: su diseño está por definir (pregunta abierta del PR). Mientras no exista, nada detecta ese cambio: ni Dependabot, ni `tools/check_banned_packages.py`, ni la revisión por agentes (que no corre en los PR de Dependabot, D52), y las actualizaciones menores y de parche no se revisan en el PR.
+
+| Categoría | Licencias | Regla |
+|---|---|---|
+| Permitidas | MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, 0BSD, Zlib, Unlicense, CC0-1.0 | Sin condiciones adicionales |
+| Permitida solo para fuentes tipográficas | OFL-1.1 (SIL Open Font License; p. ej. `Inter`, 09 §2) | Autoalojadas, sin vender la fuente por separado |
+| Con condición | MPL-2.0 (copyleft de archivo) | Sin modificar los archivos MPL; si se modifican, publicar su fuente |
+| Con condición | CC-BY-4.0 (íconos e ilustraciones) | Atribución donde corresponda |
+| Con condición | LGPL-3.0 (núcleo de Hangfire, ADR-012) | Solo en el servidor, sin modificarla y sin distribuirla: nunca en la app móvil, el kiosco ni el *bundle* web |
+| Con condición | ODbL (datos de OpenStreetMap, D45) | Atribución visible en el mapa |
+| Con condición | QuestPDF Community | Gratis mientras los ingresos anuales sean < US$ 1 M (SUPUESTO A-07); después, licencia Professional |
+| Prohibidas sin ADR | AGPL, GPL, SSPL, OSL, EUPL, RPL, CPAL, BUSL, Elastic-2.0, CC-BY-NC, PolyForm-Noncommercial y cualquier licencia comercial o *source-available* | Los paquetes que cambiaron a licencia comercial están además en la regla 4 |
+| No listada | Cualquier licencia que no aparezca en una fila | La decide el dueño en el PR; hasta entonces no entra |
+| Herramientas y servicios de prueba o desarrollo que no se distribuyen | k6 (AGPL-3.0); SQL Server 2022 en contenedor (Testcontainers y .NET Aspire; términos de Microsoft, solo para pruebas y desarrollo) y Azurite | Solo en CI o en desarrollo local: nunca como dependencia del código ni dentro de una imagen que se despliegue |
+
+**Alcance.** La lista aplica a las dependencias directas de lo que se despliega o se distribuye. No aplica a: (a) los paquetes del sistema operativo de las imágenes base (Debian, Ubuntu o Azure Linux bajo `mcr.microsoft.com/dotnet/*`), que cubre Trivy (SEC-050); (b) los servicios gestionados de Azure, que se rigen por sus términos de servicio; (c) la infraestructura de pruebas y desarrollo que no se despliega ni se distribuye (última fila de la tabla).
 
 ### 3.5 Contratos internos, CQRS ligero y eventos
 
@@ -939,7 +958,7 @@ packages/
 | SEC-046 | Defender for Cloud + alertas de exportación masiva, accesos sensibles, RLS, `Reject`, JIT | 16 |
 | SEC-047 | Redacción por clasificación, HMAC de IDs, sin cuerpos ni parámetros SQL | 16 |
 | SEC-048 | SQL General Purpose ZR (Hyperscale tras migración, ADR-019), PITR 35 días con backups ZRS, simulacro trimestral de restauración | 19 |
-| SEC-050 | Dependabot, revisión por agentes de IA (D52), Trivy (contenedores), PSRule (Bicep), ZAP en staging, licencias | 18.4 |
+| SEC-050 | Dependabot, agentes IA (D52), Trivy (contenedores), PSRule (Bicep), ZAP en staging, licencias por PR (D52) | 18.4 |
 | SEC-051 | Pentest externo antes de GA con alcance multi-tenant, offline y kiosco | 18.5 |
 | SEC-052 | Runbooks de incidente (fuga entre tenants, kiosco comprometido, filtración de selfies, ruptura de integridad) | 19.4 |
 | SEC-053 | Ramas protegidas, imágenes con *artifact attestations* de GitHub, EAS firmado, entornos sin datos productivos | 18.4 |
@@ -1004,7 +1023,7 @@ Grupo de administración `mg-jornada` con **Azure Policy**: *Allowed locations* 
 
 | Workflow | Disparador | Pasos |
 |---|---|---|
-| `ci-backend.yml` | PR | restore → build (`TreatWarningsAsErrors`) → pruebas unitarias → `Jornada.ArchitectureTests` → `Jornada.IntegrationTests` (Testcontainers SQL Server: RLS, aislamiento, append-only, cadena) → verificador Python vs vectores dorados → regenerar `openapi/v1.json` y `api-client` (falla si difieren) → `oasdiff breaking` → revisión de licencias |
+| `ci-backend.yml` | PR | restore → build (`TreatWarningsAsErrors`) → pruebas unitarias → `Jornada.ArchitectureTests` → `Jornada.IntegrationTests` (Testcontainers SQL Server: RLS, aislamiento, append-only, cadena) → verificador Python vs vectores dorados → regenerar `openapi/v1.json` y `api-client` (falla si difieren) → `oasdiff breaking` → paquetes prohibidos (`tools/check_banned_packages.py`) |
 | `claude-code-review.yml` | PR de ramas del repositorio marcados como listos (Ready) y en cada push posterior; los borradores no se revisan y su check termina en rojo (**no corre** además en PR de Dependabot, de forks ni en los que modifican este workflow, D52) | Revisión de código y de seguridad por agentes de IA (D52): seis revisores en paralelo, uno por área del diff, contra las invariantes de AI-01 §4; comentarios en línea y un resumen con conteo `BLOCKER`/`MAJOR`/`MINOR`; el check `claude-review` falla con `BLOCKER` o revisión incompleta y es obligatorio en `main` (D52) |
 | `ci-frontend.yml` | PR | pnpm install → typecheck → lint (incluye i18n) → pruebas (Vitest) → build web → axe (WCAG) |
 | `ci-mobile.yml` | PR | typecheck/pruebas; con etiqueta `build`: EAS Build `preview`; análisis estático de permisos (PRV-014) y MobSF (SEC-041) |
@@ -1167,7 +1186,7 @@ Referencia: con la hipótesis de precio de 02 (S-01: MXN 39–69 por trabajador)
 | RT-09 | Seguridad del IdP propio (OpenIddict) | Media / Alta | Flujos mínimos y estándar, defaults de la librería, ASVS L2, pentest, actualizaciones al día |
 | RT-10 | Fuga entre tenants por error de código | Baja / Muy alta | RLS que falla cerrado, filtros EF, suite de aislamiento generada, alertas |
 | RT-11 | Costo de Log Analytics desbordado | Media / Media | Muestreo, tablas Basic, límite diario, *commitment tier* |
-| RT-12 | Cambios de licencia de dependencias OSS | Media / Media | Lista de prohibidas, revisión de licencias en CI, preferir BCL/Microsoft |
+| RT-12 | Cambios de licencia de dependencias OSS | Media / Media | Lista de prohibidas, revisión de licencias al agregar una dependencia (D52) y, **por crear**, revisión por IA que detecte cuándo una dependencia deja de ser gratuita y busque alternativas (§3.4.1; hasta que exista, ese cambio no se detecta), preferir BCL/Microsoft |
 | RT-13 | Las disposiciones de la STPS exigen formato o campos nuevos | Media / Alta | Plantillas de exportación en el catálogo normativo; el ledger guarda más de lo mínimo |
 | RT-14 | Contención por trabajador cuando dos dispositivos marcan a la vez | Baja / Baja | Bloqueo por fila en `ChainHead` (milisegundos); reintento automático ante *deadlock* |
 | RT-15 | Hangfire con almacenamiento SQL agrega carga de sondeo | Baja / Media | Esquema propio, intervalos ajustados, colas separadas; Redis como almacenamiento alterno si se mide problema |
