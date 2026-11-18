@@ -284,7 +284,7 @@ Reglas verificadas en CI (`Jornada.ArchitectureTests`):
 
 #### 3.4.1 Licencias de dependencias (D52)
 
-No hay escáner de licencias en CI (la revisión de dependencias de GitHub requiere GitHub Code Security, que una cuenta personal no ofrece). Cada dependencia nueva (paquete NuGet o npm, imagen, fuente tipográfica, ícono, imagen o conjunto de datos) se declara en su PR con licencia SPDX y justificación (AGENTS.md regla 4), y la revisan el dueño y la revisión por agentes (gate G2b de 10 §5.1) contra esta lista. La lista es propuesta del coordinador y revisable (D46); se reevalúa cuando haya una organización con GitHub Code Security o antes de GA.
+No hay escáner de licencias en CI (la revisión de dependencias de GitHub requiere GitHub Code Security, que una cuenta personal no ofrece). Cada dependencia directa nueva de lo que se despliega o se distribuye (paquete NuGet o npm, imagen base de un contenedor propio, fuente tipográfica, ícono, imagen o conjunto de datos) se declara en su PR con licencia SPDX y justificación (AGENTS.md regla 4), y la revisan el dueño y la revisión por agentes (gate G2b de 10 §5.1) contra esta lista. La lista es propuesta del coordinador y revisable (D46); se reevalúa cuando haya una organización con GitHub Code Security o antes de GA.
 
 | Categoría | Licencias | Regla |
 |---|---|---|
@@ -293,7 +293,9 @@ No hay escáner de licencias en CI (la revisión de dependencias de GitHub requi
 | Con condición | ODbL (datos de OpenStreetMap, D45) | Atribución visible en el mapa |
 | Con condición | QuestPDF Community | Gratis mientras los ingresos anuales sean < US$ 1 M (SUPUESTO A-07); después, licencia Professional |
 | Prohibidas sin ADR | AGPL, GPL, SSPL, OSL, EUPL, RPL, CPAL, BUSL, Elastic-2.0, CC-BY-NC, PolyForm-Noncommercial y cualquier licencia comercial o *source-available* | Los paquetes que cambiaron a licencia comercial están además en la regla 4 |
-| Herramientas que no se distribuyen | k6 (AGPL-3.0) | Solo como herramienta de pruebas: nunca como dependencia del código ni dentro de una imagen que se despliegue |
+| Herramientas y servicios de prueba o desarrollo que no se distribuyen | k6 (AGPL-3.0); SQL Server 2022 en contenedor (Testcontainers y .NET Aspire; términos de Microsoft, solo para pruebas y desarrollo) y Azurite | Solo en CI o en desarrollo local: nunca como dependencia del código ni dentro de una imagen que se despliegue |
+
+**Alcance.** La lista aplica a las dependencias directas de lo que se despliega o se distribuye. No aplica a: (a) los paquetes del sistema operativo de las imágenes base (Debian, Ubuntu o Azure Linux bajo `mcr.microsoft.com/dotnet/*`), que cubre Trivy (SEC-050); (b) los servicios gestionados de Azure, que se rigen por sus términos de servicio; (c) la infraestructura de pruebas y desarrollo que no se despliega ni se distribuye (última fila de la tabla).
 
 ### 3.5 Contratos internos, CQRS ligero y eventos
 
