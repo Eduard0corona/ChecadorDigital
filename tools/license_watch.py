@@ -104,8 +104,10 @@ def _nuget_version(value: str | None) -> str | None:
 
 
 def collect_nuget(root: pathlib.Path) -> dict[str, str | None]:
+    # Los ids de NuGet no distinguen mayúsculas: se indexa en minúsculas y se conserva el primer nombre visto.
     central: dict[str, str | None] = {}
     direct: dict[str, str | None] = {}
+    display: dict[str, str] = {}
     for pattern in ("*.props", "*.csproj", "*.fsproj", "*.vbproj", "*.targets"):
         for path in _files(root, pattern):
             try:
@@ -120,6 +122,8 @@ def collect_nuget(root: pathlib.Path) -> dict[str, str | None]:
                 name = attrs.get("include") or attrs.get("update")
                 if not name:
                     continue
+                display.setdefault(name.lower(), name)
+                name = name.lower()
                 child = next((c.text for c in element if c.tag.split("}")[-1].lower() == "version"), None)
                 version = _nuget_version(attrs.get("version") or attrs.get("versionoverride") or child)
                 if tag == "packageversion":
@@ -127,7 +131,7 @@ def collect_nuget(root: pathlib.Path) -> dict[str, str | None]:
                 elif direct.get(name) is None:
                     direct[name] = version
     names = {**{name: None for name in central}, **direct}
-    return {name: (direct.get(name) or central.get(name)) for name in names}
+    return {display[name]: (direct.get(name) or central.get(name)) for name in names}
 
 
 def collect_npm(root: pathlib.Path) -> dict[str, str | None]:
@@ -237,11 +241,15 @@ def safe_key(text: str) -> str:
     return re.sub(r"-{2,}", "-_", re.sub(r"[^A-Za-z0-9._@/:+ -]", "_", text)).strip()
 
 
-def evaluate(deps: list[dict], registry, accepted: list[dict] | None = None) -> tuple[list[dict], int]:
-    """Devuelve (hallazgos, consultas fallidas)."""
+def evaluate(deps: list[dict], registry, accepted: list[dict] | None = None) -> tuple[list[dict], list[dict]]:
+    """Devuelve (hallazgos, dependencias que no se pudieron consultar por un fallo del registro o de la red).
+
+    Un fallo pasajero no es un hallazgo: abrir un issue por cada paquete de una caída del registro inunda al dueño, y
+    cerrarlos silenciaría para siempre el aviso de ese paquete. Solo es hallazgo lo que el registro responde y es
+    permanente: el paquete no existe o no tiene versión estable (LookupError), o la respuesta no se puede leer."""
     accepted_by = {(a["ecosystem"], a["name"].lower()): normalize(a["license"]) for a in (accepted or [])}
     findings: list[dict] = []
-    failures = 0
+    unreachable: list[dict] = []
     for dep in deps:
         eco, name, used = dep["ecosystem"], dep["name"], dep.get("version")
         base = {"ecosystem": eco, "name": name, "used_version": used, "latest_version": None, "used_license": None,
@@ -249,10 +257,14 @@ def evaluate(deps: list[dict], registry, accepted: list[dict] | None = None) -> 
         try:
             latest = registry.latest(eco, name)
             latest_license = clean_license(registry.license_of(eco, name, latest))
-        except (LookupError, OSError, ValueError, KeyError, ET.ParseError) as error:
-            failures += 1
-            findings.append({**base, "kind": "indeterminate", "reason": f"no se pudo consultar el registro ({type(error).__name__})",
-                             "key": safe_key(f"{eco}/{name}:registro")})
+        except OSError:
+            unreachable.append(dep)
+            continue
+        except (LookupError, ValueError, KeyError, ET.ParseError) as error:
+            cause, reason = (("no-existe", "el paquete no existe en el registro o no tiene versión estable")
+                             if isinstance(error, LookupError) else
+                             ("respuesta-invalida", "la respuesta del registro no se pudo leer"))
+            findings.append({**base, "kind": "indeterminate", "reason": reason, "key": safe_key(f"{eco}/{name}:{cause}")})
             continue
         used_license = None
         if used:
@@ -278,7 +290,7 @@ def evaluate(deps: list[dict], registry, accepted: list[dict] | None = None) -> 
             continue
         findings.append({**info, "kind": kind, "reason": reason,
                          "key": safe_key(f"{eco}/{name}:{normalize(latest_license) or 'sin-licencia'}")})
-    return findings, failures
+    return findings, unreachable
 
 
 def load_accepted(path: pathlib.Path) -> list[dict]:
@@ -388,10 +400,17 @@ def main(argv: list[str] | None = None, registry=None) -> int:
 
     if args.command == "scan":
         deps = collect(pathlib.Path(args.root))
-        findings, failures = evaluate(deps, registry, load_accepted(pathlib.Path(args.accepted)))
-        if deps and failures == len(deps):
-            print("::error::Ninguna consulta al registro tuvo éxito: no se crean issues con datos que no se obtuvieron.")
-            return 1
+        findings, unreachable = evaluate(deps, registry, load_accepted(pathlib.Path(args.accepted)))
+        # Caída de un registro (la mitad o más de las dependencias de un ecosistema): el job falla y no crea nada; la
+        # siguiente ejecución reintenta. Si fallan pocas, se avisa y se siguen revisando las demás.
+        for eco in sorted({d["ecosystem"] for d in deps}):
+            total = sum(1 for d in deps if d["ecosystem"] == eco)
+            failed = sum(1 for d in unreachable if d["ecosystem"] == eco)
+            if failed and failed * 2 >= total:
+                print(f"::error::El registro de {eco} no respondió para {failed} de {total} dependencias: no se crean issues con datos que no se obtuvieron.")
+                return 1
+        for d in unreachable:
+            print(f"::warning::No se pudo consultar {d['ecosystem']}/{re.sub(r'[^A-Za-z0-9._@/-]', '_', d['name'])}; se reintenta en la próxima ejecución.")
         pathlib.Path(args.out).write_text(json.dumps(findings, ensure_ascii=False, indent=2), encoding="utf-8")
         print(f"{len(deps)} dependencias directas revisadas, {len(findings)} hallazgos.")
         for finding in findings:

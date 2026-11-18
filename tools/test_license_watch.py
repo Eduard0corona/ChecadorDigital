@@ -128,6 +128,11 @@ class CollectTests(unittest.TestCase):
         self.write("docs/c.csproj", '<Project><ItemGroup><PackageReference Include="C" Version="1.0.0"/></ItemGroup></Project>')
         self.assertEqual(lw.collect(self.root), [])
 
+    def test_nuget_no_distingue_mayusculas(self):
+        self.write("Directory.Packages.props", '<Project><ItemGroup><PackageVersion Include="Serilog" Version="4.1.0"/></ItemGroup></Project>')
+        self.write("a.csproj", '<Project><ItemGroup><PackageReference Include="serilog"/><PackageReference Include="SERILOG"/></ItemGroup></Project>')
+        self.assertEqual(lw.collect_nuget(self.root), {"Serilog": "4.1.0"})
+
     def test_sin_dependencias(self):
         self.assertEqual(lw.collect(self.root), [])
 
@@ -135,8 +140,8 @@ class CollectTests(unittest.TestCase):
 class EvaluateTests(unittest.TestCase):
     def test_licencia_que_pasa_a_prohibida_se_marca_como_cambio(self):
         reg = FakeRegistry({("nuget", "X"): {"latest": "2.0.0", "licenses": {"1.0.0": "MIT", "2.0.0": "BUSL-1.1"}}})
-        findings, failures = lw.evaluate([dep("X")], reg)
-        self.assertEqual(failures, 0)
+        findings, unreachable = lw.evaluate([dep("X")], reg)
+        self.assertEqual(unreachable, [])
         self.assertEqual(len(findings), 1)
         f = findings[0]
         self.assertEqual((f["kind"], f["used_license"], f["latest_license"], f["latest_category"]), ("changed", "MIT", "BUSL-1.1", "prohibited"))
@@ -148,18 +153,18 @@ class EvaluateTests(unittest.TestCase):
 
     def test_sin_cambio_y_permitida_no_marca(self):
         reg = FakeRegistry({("nuget", "X"): {"latest": "1.5.0", "licenses": {"1.0.0": "MIT", "1.5.0": "MIT"}}})
-        self.assertEqual(lw.evaluate([dep("X")], reg), ([], 0))
+        self.assertEqual(lw.evaluate([dep("X")], reg), ([], []))
 
     def test_condicionada_sin_cambio_no_marca(self):
         reg = FakeRegistry({("nuget", "Hangfire.Core"): {"latest": "1.9.0", "licenses": {"1.8.0": "LGPL-3.0-only", "1.9.0": "LGPL-3.0-only"}}})
-        self.assertEqual(lw.evaluate([dep("Hangfire.Core", "1.8.0")], reg), ([], 0))
+        self.assertEqual(lw.evaluate([dep("Hangfire.Core", "1.8.0")], reg), ([], []))
 
     def test_sin_version_en_uso_solo_revisa_la_ultima(self):
         reg = FakeRegistry({("nuget", "X"): {"latest": "2.0.0", "licenses": {"2.0.0": "SSPL-1.0"}}})
         findings, _ = lw.evaluate([dep("X", None)], reg)
         self.assertEqual([f["kind"] for f in findings], ["prohibited"])
         reg = FakeRegistry({("nuget", "X"): {"latest": "2.0.0", "licenses": {"2.0.0": "MIT"}}})
-        self.assertEqual(lw.evaluate([dep("X", None)], reg), ([], 0))
+        self.assertEqual(lw.evaluate([dep("X", None)], reg), ([], []))
 
     def test_no_listada_y_desconocida(self):
         reg = FakeRegistry({("nuget", "A"): {"latest": "1.0.0", "licenses": {"1.0.0": "Proprietary"}},
@@ -167,19 +172,20 @@ class EvaluateTests(unittest.TestCase):
         findings, _ = lw.evaluate([dep("A", "1.0.0"), dep("B", "1.0.0")], reg)
         self.assertEqual([f["kind"] for f in findings], ["unlisted", "indeterminate"])
 
-    def test_error_del_registro_es_indeterminado_y_cuenta_como_falla(self):
-        findings, failures = lw.evaluate([dep("X")], FakeRegistry({}, down=True))
-        self.assertEqual((failures, findings[0]["kind"]), (1, "indeterminate"))
+    def test_caida_del_registro_no_es_un_hallazgo(self):
+        findings, unreachable = lw.evaluate([dep("X")], FakeRegistry({}, down=True))
+        self.assertEqual((findings, [d["name"] for d in unreachable]), ([], ["X"]))
 
-    def test_paquete_inexistente_es_indeterminado(self):
-        findings, failures = lw.evaluate([dep("X")], FakeRegistry({}))
-        self.assertEqual(failures, 1)
+    def test_paquete_inexistente_es_indeterminado_con_clave_propia(self):
+        findings, unreachable = lw.evaluate([dep("X")], FakeRegistry({}))
+        self.assertEqual(unreachable, [])
         self.assertEqual(findings[0]["kind"], "indeterminate")
+        self.assertTrue(findings[0]["key"].endswith(":no-existe"))
 
     def test_licencia_aceptada_por_el_dueno_no_se_vuelve_a_marcar(self):
         reg = FakeRegistry({("nuget", "QuestPDF"): {"latest": "2026.1.0", "licenses": {"2026.1.0": "file:LICENSE.md"}}})
         accepted = [{"ecosystem": "nuget", "name": "questpdf", "license": "FILE:license.md"}]
-        self.assertEqual(lw.evaluate([dep("QuestPDF", None)], reg, accepted), ([], 0))
+        self.assertEqual(lw.evaluate([dep("QuestPDF", None)], reg, accepted), ([], []))
         reg = FakeRegistry({("nuget", "QuestPDF"): {"latest": "2026.1.0", "licenses": {"2026.1.0": "Commercial"}}})
         findings, _ = lw.evaluate([dep("QuestPDF", None)], reg, accepted)
         self.assertEqual(len(findings), 1)
@@ -293,6 +299,37 @@ class CliTests(unittest.TestCase):
                            registry=FakeRegistry({}))
             self.assertEqual(code, 0)
             self.assertEqual(json.loads(out.read_text()), [])
+
+    def test_falla_parcial_avisa_y_no_crea_issues_por_ellas(self):
+        class Partial(FakeRegistry):
+            def latest(self, eco, name):
+                if name == "caida":
+                    raise OSError("sin red")
+                return super().latest(eco, name)
+        reg = Partial({("npm", "a"): {"latest": "2.0.0", "licenses": {"1.0.0": "MIT", "2.0.0": "AGPL-3.0-only"}},
+                       ("npm", "b"): {"latest": "1.0.0", "licenses": {"1.0.0": "MIT"}},
+                       ("npm", "c"): {"latest": "1.0.0", "licenses": {"1.0.0": "MIT"}}})
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "package.json").write_text(json.dumps({"dependencies": {"a": "1.0.0", "b": "1.0.0", "c": "1.0.0", "caida": "1.0.0"}}))
+            code = lw.main(["scan", "--root", tmp, "--accepted", str(root / "no.json"), "--out", str(root / "f.json")], registry=reg)
+            self.assertEqual(code, 0)
+            self.assertEqual([f["name"] for f in json.loads((root / "f.json").read_text())], ["a"])
+
+    def test_caida_de_un_ecosistema_falla_aunque_el_otro_responda(self):
+        class NpmDown(FakeRegistry):
+            def latest(self, eco, name):
+                if eco == "npm":
+                    raise OSError("sin red")
+                return super().latest(eco, name)
+        reg = NpmDown({("nuget", "N"): {"latest": "1.0.0", "licenses": {"1.0.0": "MIT"}}})
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "package.json").write_text(json.dumps({"dependencies": {"a": "1.0.0", "b": "1.0.0", "c": "1.0.0"}}))
+            (root / "a.csproj").write_text('<Project><ItemGroup><PackageReference Include="N" Version="1.0.0"/></ItemGroup></Project>')
+            code = lw.main(["scan", "--root", tmp, "--accepted", str(root / "no.json"), "--out", str(root / "f.json")], registry=reg)
+            self.assertEqual(code, 1)
+            self.assertFalse((root / "f.json").exists())
 
     def test_scan_falla_si_el_registro_no_responde_para_ninguna(self):
         with tempfile.TemporaryDirectory() as tmp:
