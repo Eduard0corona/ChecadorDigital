@@ -39,6 +39,24 @@ class ClassifyTests(unittest.TestCase):
                      "PolyForm-Noncommercial-1.0.0", "GPL-2.0 WITH Classpath-exception-2.0"):
             self.assertEqual(lw.classify(expr), "prohibited", expr)
 
+    def test_excepcion_with_solo_se_acepta_si_es_de_la_lista_cerrada(self):
+        self.assertEqual(lw.classify("Apache-2.0 WITH LLVM-exception"), "permitted")
+        self.assertEqual(lw.classify("apache-2.0 with llvm-EXCEPTION"), "permitted")
+        self.assertEqual(lw.classify("MPL-2.0 WITH Classpath-exception-2.0"), "conditioned")
+        self.assertEqual(lw.classify("Apache-2.0 WITH Commons-Clause"), "unlisted")
+        self.assertEqual(lw.classify("MIT WITH LicenseRef-NoCommercial"), "unlisted")
+        self.assertEqual(lw.classify("MPL-2.0 WITH Commons-Clause"), "unlisted")
+        # Una excepción desconocida nunca mejora una licencia prohibida.
+        self.assertEqual(lw.classify("GPL-2.0-only WITH Classpath-exception-2.0"), "prohibited")
+        self.assertEqual(lw.classify("GPL-2.0-only WITH Commons-Clause"), "prohibited")
+        # OR elige la mejor opción: una opción limpia sigue ganando.
+        self.assertEqual(lw.classify("MIT OR Apache-2.0 WITH Commons-Clause"), "permitted")
+
+    def test_licencia_con_excepcion_desconocida_se_marca_aunque_no_haya_version_en_uso(self):
+        reg = FakeRegistry({("npm", "x"): {"latest": "2.0.0", "licenses": {"2.0.0": "Apache-2.0 WITH Commons-Clause"}}})
+        findings, _ = lw.evaluate([dep("x", None, eco="npm")], reg)
+        self.assertEqual([f["kind"] for f in findings], ["unlisted"])
+
     def test_lgpl_no_es_gpl(self):
         self.assertEqual(lw.classify("LGPL-2.1"), "unlisted")
 

@@ -40,22 +40,33 @@ CONDITIONED = {"mpl-2.0", "cc-by-4.0", "lgpl-3.0", "lgpl-3.0-only", "lgpl-3.0-or
 PROHIBITED_PREFIXES = ("agpl", "gpl", "sspl", "osl", "eupl", "rpl", "cpal", "busl", "elastic-2.0", "cc-by-nc",
                        "polyform-noncommercial")
 PACKAGE_NAME = re.compile(r"@?[A-Za-z0-9._/-]{1,214}")
+# Excepciones SPDX que no restringen el uso (amplían la licencia: enlazado, compilación, llamadas al sistema).
+SAFE_EXCEPTIONS = {"llvm-exception", "classpath-exception-2.0", "gcc-exception-2.0", "gcc-exception-3.1",
+                   "autoconf-exception-2.0", "autoconf-exception-3.0", "bison-exception-2.2", "font-exception-2.0",
+                   "linux-syscall-note", "swift-exception", "openssl-exception", "universal-foss-exception-1.0"}
 RANK = {"permitted": 0, "conditioned": 1, "unlisted": 2, "unknown": 3, "prohibited": 4}
 
 
 # --- Clasificación de licencias ------------------------------------------------------------------------------------
 
 def classify_id(token: str) -> str:
-    ident = re.split(r"\s+WITH\s+", token.strip(), flags=re.IGNORECASE)[0].strip().rstrip("+").lower()
+    parts = re.split(r"\s+WITH\s+", token.strip(), maxsplit=1, flags=re.IGNORECASE)
+    ident = parts[0].strip().rstrip("+").lower()
     if not ident:
         return "unknown"
     if ident in PERMITTED:
-        return "permitted"
-    if ident in CONDITIONED:
-        return "conditioned"
-    if ident.startswith(PROHIBITED_PREFIXES):
-        return "prohibited"
-    return "unlisted"
+        category = "permitted"
+    elif ident in CONDITIONED:
+        category = "conditioned"
+    elif ident.startswith(PROHIBITED_PREFIXES):
+        category = "prohibited"
+    else:
+        category = "unlisted"
+    # Una excepción puede quitarle libertades a la licencia (`Apache-2.0 WITH Commons-Clause` prohíbe vender): solo se
+    # acepta una lista cerrada de excepciones que no restringen el uso; cualquier otra deja la licencia en "no listada".
+    if len(parts) == 2 and parts[1].strip().lower() not in SAFE_EXCEPTIONS:
+        category = max(category, "unlisted", key=RANK.__getitem__)
+    return category
 
 
 def classify(expression: str | None) -> str:
