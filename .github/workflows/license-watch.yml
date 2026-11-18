@@ -26,8 +26,10 @@ on:
 permissions:
   contents: read
 
+# Un grupo por evento y ref: un PR que toque estos archivos no compite con la ejecución semanal (con un solo pendiente
+# por grupo, un PR podría reemplazar al cron y esa semana no habría revisión). La semanal sigue sin correr dos veces a la vez.
 concurrency:
-  group: license-watch
+  group: license-watch-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
