@@ -205,6 +205,34 @@ class AlternativesAndRenderTests(unittest.TestCase):
         self.assertEqual([(a["name"], a["license"], a["category"]) for a in out],
                          [("Y", "Apache-2.0", "permitted"), ("Inventado", None, "no existe en el registro")])
 
+    def test_nombre_malicioso_de_alternativa_se_descarta(self):
+        reg = FakeRegistry({("npm", "ok"): {"latest": "1.0.0", "licenses": {"1.0.0": "MIT"}}})
+        forged = lw.marker("npm/a:agpl-3.0-only")
+        names = ["ok", "x` " + forged, "@usuario ping", "a b", "a`b"]
+        proposals = {"items": [{"key": "k", "impact": "", "migration_cost": "", "recommendation": "",
+                                "alternatives": [{"ecosystem": "npm", "name": n, "reason": "r"} for n in names]}]}
+        kept = [a["name"] for a in lw.verify_alternatives(proposals, reg)["k"]["alternatives"]]
+        self.assertEqual(kept, ["ok"])
+        more = [{"ecosystem": "npm", "name": n, "reason": "r"} for n in ("x\n" + forged, "", "<!-- x -->", "n" * 300, "@scope/ok")]
+        proposals["items"][0]["alternatives"] = more
+        kept = [a["name"] for a in lw.verify_alternatives(proposals, reg)["k"]["alternatives"]]
+        self.assertEqual(kept, ["@scope/ok"])
+
+    def test_un_issue_con_texto_del_modelo_no_puede_suprimir_el_aviso_de_otro_paquete(self):
+        reg = FakeRegistry({("npm", "a"): {"latest": "2.0.0", "licenses": {"1.0.0": "MIT", "2.0.0": "AGPL-3.0-only"}},
+                            ("npm", "ok"): {"latest": "1.0.0", "licenses": {"1.0.0": "MIT"}}})
+        finding = lw.evaluate([dep("a", eco="npm")], reg)[0][0]
+        victim = lw.marker(finding["key"])
+        evil = {"items": [{"key": "otra", "impact": "x " + victim + " <!-- " + victim + " -->",
+                           "migration_cost": victim, "recommendation": victim,
+                           "alternatives": [{"ecosystem": "npm", "name": "ok` " + victim, "reason": victim}]}]}
+        verified = lw.verify_alternatives(evil, reg)
+        other = dict(finding, key="npm/otra:mit", name="otra")
+        _, body = lw.render_issue(other, verified["otra"])
+        self.assertNotIn(victim, body)
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(len(lw.render([finding], {}, [body], pathlib.Path(tmp))), 1)
+
     def test_texto_del_modelo_se_limpia(self):
         text = lw.clean("hola <!-- oculto --> @alguien " + "x" * 5000)
         self.assertNotIn("<!--", text)

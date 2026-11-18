@@ -39,6 +39,7 @@ PERMITTED = {"mit", "apache-2.0", "bsd-2-clause", "bsd-3-clause", "isc", "0bsd",
 CONDITIONED = {"mpl-2.0", "cc-by-4.0", "lgpl-3.0", "lgpl-3.0-only", "lgpl-3.0-or-later", "odbl-1.0", "ofl-1.1"}
 PROHIBITED_PREFIXES = ("agpl", "gpl", "sspl", "osl", "eupl", "rpl", "cpal", "busl", "elastic-2.0", "cc-by-nc",
                        "polyform-noncommercial")
+PACKAGE_NAME = re.compile(r"@?[A-Za-z0-9._/-]{1,214}")
 RANK = {"permitted": 0, "conditioned": 1, "unlisted": 2, "unknown": 3, "prohibited": 4}
 
 
@@ -293,7 +294,9 @@ def verify_alternatives(proposals: dict, registry) -> dict:
         verified = []
         for alt in (item.get("alternatives") or [])[:5]:
             eco, name = str(alt.get("ecosystem", "")).lower(), str(alt.get("name", "")).strip()
-            if eco not in ("nuget", "npm") or not name:
+            # El nombre sale del modelo y acaba entre comillas invertidas en un issue: solo se acepta la forma de un
+            # nombre de paquete. Una alternativa que no la cumple se descarta, no se limpia.
+            if eco not in ("nuget", "npm") or not PACKAGE_NAME.fullmatch(name):
                 continue
             entry = {"ecosystem": eco, "name": name, "reason": clean(alt.get("reason"), 300)}
             try:
