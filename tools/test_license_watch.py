@@ -1,0 +1,274 @@
+import json
+import pathlib
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import license_watch as lw  # noqa: E402
+
+
+class FakeRegistry:
+    """data[(eco, name)] = {"latest": "2.0.0", "licenses": {"1.0.0": "MIT", "2.0.0": "BUSL-1.1"}}"""
+
+    def __init__(self, data, down=False):
+        self.data, self.down = data, down
+
+    def latest(self, eco, name):
+        if self.down:
+            raise OSError("sin red")
+        return self.data[(eco, name)]["latest"]
+
+    def license_of(self, eco, name, version):
+        if self.down:
+            raise OSError("sin red")
+        return self.data[(eco, name)]["licenses"][version]
+
+
+def dep(name, version="1.0.0", eco="nuget"):
+    return {"ecosystem": eco, "name": name, "version": version}
+
+
+class ClassifyTests(unittest.TestCase):
+    def test_lista_de_05_3_4_1(self):
+        for expr in ("MIT", "Apache-2.0", "BSD-3-Clause", "0BSD", "CC0-1.0", "mit"):
+            self.assertEqual(lw.classify(expr), "permitted", expr)
+        for expr in ("MPL-2.0", "LGPL-3.0-only", "ODbL-1.0", "OFL-1.1", "CC-BY-4.0"):
+            self.assertEqual(lw.classify(expr), "conditioned", expr)
+        for expr in ("AGPL-3.0-only", "GPL-2.0-or-later", "GPL-3.0+", "SSPL-1.0", "BUSL-1.1", "Elastic-2.0", "CC-BY-NC-4.0",
+                     "PolyForm-Noncommercial-1.0.0", "GPL-2.0 WITH Classpath-exception-2.0"):
+            self.assertEqual(lw.classify(expr), "prohibited", expr)
+
+    def test_lgpl_no_es_gpl(self):
+        self.assertEqual(lw.classify("LGPL-2.1"), "unlisted")
+
+    def test_no_listada_y_vacia(self):
+        self.assertEqual(lw.classify("Proprietary"), "unlisted")
+        self.assertEqual(lw.classify("SEE LICENSE IN LICENSE.md"), "unlisted")
+        self.assertEqual(lw.classify(""), "unknown")
+        self.assertEqual(lw.classify(None), "unknown")
+
+    def test_or_elige_la_mejor_y_and_la_peor(self):
+        self.assertEqual(lw.classify("MIT OR GPL-3.0-only"), "permitted")
+        self.assertEqual(lw.classify("MIT AND GPL-3.0-only"), "prohibited")
+        self.assertEqual(lw.classify("(MIT OR Apache-2.0)"), "permitted")
+        self.assertEqual(lw.classify("Apache-2.0 WITH LLVM-exception"), "permitted")
+
+    def test_precedencia_mixta_con_parentesis_se_pide_revision(self):
+        self.assertEqual(lw.classify("(MIT AND ISC) OR GPL-3.0-only"), "unknown")
+
+
+class RegistryParsingTests(unittest.TestCase):
+    def test_nuspec_expression(self):
+        xml = '<package xmlns="x"><metadata><license type="expression">MIT</license></metadata></package>'
+        self.assertEqual(lw.nuspec_license(xml), "MIT")
+
+    def test_nuspec_license_url_de_nuget(self):
+        xml = '<package><metadata><licenseUrl>https://licenses.nuget.org/Apache-2.0</licenseUrl></metadata></package>'
+        self.assertEqual(lw.nuspec_license(xml), "Apache-2.0")
+
+    def test_nuspec_url_cualquiera_es_desconocida(self):
+        xml = '<package><metadata><licenseUrl>https://example.com/license.txt</licenseUrl></metadata></package>'
+        self.assertEqual(lw.classify(lw.nuspec_license(xml)), "unlisted")
+
+    def test_nuspec_archivo_y_sin_licencia(self):
+        self.assertTrue(lw.nuspec_license('<package><metadata><license type="file">LICENSE.txt</license></metadata></package>').startswith("file:"))
+        self.assertEqual(lw.nuspec_license("<package><metadata/></package>"), "")
+
+    def test_npm_formas_de_licencia(self):
+        self.assertEqual(lw.npm_license({"license": "MIT"}), "MIT")
+        self.assertEqual(lw.npm_license({"license": {"type": "ISC"}}), "ISC")
+        self.assertEqual(lw.npm_license({"licenses": [{"type": "MIT"}, {"type": "Apache-2.0"}]}), "MIT OR Apache-2.0")
+        self.assertEqual(lw.npm_license({}), "")
+
+    def test_ultima_estable(self):
+        self.assertEqual(lw.latest_stable(["1.2.0", "1.10.0", "2.0.0-beta.1", "1.9.9"]), "1.10.0")
+        with self.assertRaises(LookupError):
+            lw.latest_stable(["1.0.0-rc.1"])
+
+
+class CollectTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = pathlib.Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write(self, rel, text):
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def test_nuget_central_y_referencias(self):
+        self.write("Directory.Packages.props",
+                   '<Project><ItemGroup><PackageVersion Include="Serilog" Version="4.1.0"/>'
+                   '<PackageVersion Include="Hangfire.Core" Version="1.8.17"/></ItemGroup></Project>')
+        self.write("src/A/A.csproj",
+                   '<Project><ItemGroup><PackageReference Include="Serilog"/>'
+                   '<PackageReference Include="QuestPDF" Version="2025.7.0"/>'
+                   '<PackageReference Include="Algo" Version="$(AlgoVersion)"/></ItemGroup></Project>')
+        deps = {d["name"]: d["version"] for d in lw.collect(self.root)}
+        self.assertEqual(deps, {"Algo": None, "Hangfire.Core": "1.8.17", "QuestPDF": "2025.7.0", "Serilog": "4.1.0"})
+
+    def test_nuget_con_namespace_y_version_como_elemento(self):
+        self.write("a.csproj", '<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003"><ItemGroup>'
+                               '<PackageReference Include="X"><Version>3.0.1</Version></PackageReference></ItemGroup></Project>')
+        self.assertEqual(lw.collect_nuget(self.root), {"X": "3.0.1"})
+
+    def test_npm_ignora_workspace_y_resuelve_rangos(self):
+        self.write("package.json", json.dumps({
+            "dependencies": {"react": "^19.1.0", "@jornada/ui": "workspace:*", "x": "github:o/r", "y": "o/r", "z": "file:../z"},
+            "devDependencies": {"vite": "~7.0.2", "tipos": "*"}}))
+        self.assertEqual(lw.collect_npm(self.root), {"react": "19.1.0", "vite": "7.0.2", "tipos": None})
+
+    def test_ignora_node_modules_obj_y_docs(self):
+        self.write("node_modules/p/package.json", json.dumps({"dependencies": {"a": "1.0.0"}}))
+        self.write("obj/b.csproj", '<Project><ItemGroup><PackageReference Include="B" Version="1.0.0"/></ItemGroup></Project>')
+        self.write("docs/c.csproj", '<Project><ItemGroup><PackageReference Include="C" Version="1.0.0"/></ItemGroup></Project>')
+        self.assertEqual(lw.collect(self.root), [])
+
+    def test_sin_dependencias(self):
+        self.assertEqual(lw.collect(self.root), [])
+
+
+class EvaluateTests(unittest.TestCase):
+    def test_licencia_que_pasa_a_prohibida_se_marca_como_cambio(self):
+        reg = FakeRegistry({("nuget", "X"): {"latest": "2.0.0", "licenses": {"1.0.0": "MIT", "2.0.0": "BUSL-1.1"}}})
+        findings, failures = lw.evaluate([dep("X")], reg)
+        self.assertEqual(failures, 0)
+        self.assertEqual(len(findings), 1)
+        f = findings[0]
+        self.assertEqual((f["kind"], f["used_license"], f["latest_license"], f["latest_category"]), ("changed", "MIT", "BUSL-1.1", "prohibited"))
+
+    def test_cambio_entre_licencias_permitidas_tambien_se_avisa(self):
+        reg = FakeRegistry({("npm", "x"): {"latest": "2.0.0", "licenses": {"1.0.0": "MIT", "2.0.0": "Apache-2.0"}}})
+        findings, _ = lw.evaluate([dep("x", eco="npm")], reg)
+        self.assertEqual([f["kind"] for f in findings], ["changed"])
+
+    def test_sin_cambio_y_permitida_no_marca(self):
+        reg = FakeRegistry({("nuget", "X"): {"latest": "1.5.0", "licenses": {"1.0.0": "MIT", "1.5.0": "MIT"}}})
+        self.assertEqual(lw.evaluate([dep("X")], reg), ([], 0))
+
+    def test_condicionada_sin_cambio_no_marca(self):
+        reg = FakeRegistry({("nuget", "Hangfire.Core"): {"latest": "1.9.0", "licenses": {"1.8.0": "LGPL-3.0-only", "1.9.0": "LGPL-3.0-only"}}})
+        self.assertEqual(lw.evaluate([dep("Hangfire.Core", "1.8.0")], reg), ([], 0))
+
+    def test_sin_version_en_uso_solo_revisa_la_ultima(self):
+        reg = FakeRegistry({("nuget", "X"): {"latest": "2.0.0", "licenses": {"2.0.0": "SSPL-1.0"}}})
+        findings, _ = lw.evaluate([dep("X", None)], reg)
+        self.assertEqual([f["kind"] for f in findings], ["prohibited"])
+        reg = FakeRegistry({("nuget", "X"): {"latest": "2.0.0", "licenses": {"2.0.0": "MIT"}}})
+        self.assertEqual(lw.evaluate([dep("X", None)], reg), ([], 0))
+
+    def test_no_listada_y_desconocida(self):
+        reg = FakeRegistry({("nuget", "A"): {"latest": "1.0.0", "licenses": {"1.0.0": "Proprietary"}},
+                            ("nuget", "B"): {"latest": "1.0.0", "licenses": {"1.0.0": ""}}})
+        findings, _ = lw.evaluate([dep("A", "1.0.0"), dep("B", "1.0.0")], reg)
+        self.assertEqual([f["kind"] for f in findings], ["unlisted", "indeterminate"])
+
+    def test_error_del_registro_es_indeterminado_y_cuenta_como_falla(self):
+        findings, failures = lw.evaluate([dep("X")], FakeRegistry({}, down=True))
+        self.assertEqual((failures, findings[0]["kind"]), (1, "indeterminate"))
+
+    def test_paquete_inexistente_es_indeterminado(self):
+        findings, failures = lw.evaluate([dep("X")], FakeRegistry({}))
+        self.assertEqual(failures, 1)
+        self.assertEqual(findings[0]["kind"], "indeterminate")
+
+    def test_licencia_aceptada_por_el_dueno_no_se_vuelve_a_marcar(self):
+        reg = FakeRegistry({("nuget", "QuestPDF"): {"latest": "2026.1.0", "licenses": {"2026.1.0": "file:LICENSE.md"}}})
+        accepted = [{"ecosystem": "nuget", "name": "questpdf", "license": "FILE:license.md"}]
+        self.assertEqual(lw.evaluate([dep("QuestPDF", None)], reg, accepted), ([], 0))
+        reg = FakeRegistry({("nuget", "QuestPDF"): {"latest": "2026.1.0", "licenses": {"2026.1.0": "Commercial"}}})
+        findings, _ = lw.evaluate([dep("QuestPDF", None)], reg, accepted)
+        self.assertEqual(len(findings), 1)
+
+    def test_clave_estable_por_licencia_no_por_version(self):
+        reg1 = FakeRegistry({("nuget", "X"): {"latest": "2.0.0", "licenses": {"1.0.0": "MIT", "2.0.0": "BUSL-1.1"}}})
+        reg2 = FakeRegistry({("nuget", "X"): {"latest": "2.1.0", "licenses": {"1.0.0": "MIT", "2.1.0": "BUSL-1.1"}}})
+        self.assertEqual(lw.evaluate([dep("X")], reg1)[0][0]["key"], lw.evaluate([dep("X")], reg2)[0][0]["key"])
+
+
+class AlternativesAndRenderTests(unittest.TestCase):
+    def finding(self):
+        reg = FakeRegistry({("nuget", "X"): {"latest": "2.0.0", "licenses": {"1.0.0": "MIT", "2.0.0": "BUSL-1.1"}}})
+        return lw.evaluate([dep("X")], reg)[0][0]
+
+    def test_licencia_de_la_alternativa_sale_del_registro_no_del_agente(self):
+        reg = FakeRegistry({("nuget", "Y"): {"latest": "3.0.0", "licenses": {"3.0.0": "Apache-2.0"}}})
+        proposals = {"items": [{"key": "k", "impact": "alto", "migration_cost": "2 días", "recommendation": "migrar",
+                                "alternatives": [{"ecosystem": "nuget", "name": "Y", "reason": "MIT según el agente"},
+                                                 {"ecosystem": "nuget", "name": "Inventado", "reason": "x"},
+                                                 {"ecosystem": "pip", "name": "Z", "reason": "x"}]}]}
+        out = lw.verify_alternatives(proposals, reg)["k"]["alternatives"]
+        self.assertEqual([(a["name"], a["license"], a["category"]) for a in out],
+                         [("Y", "Apache-2.0", "permitted"), ("Inventado", None, "no existe en el registro")])
+
+    def test_texto_del_modelo_se_limpia(self):
+        text = lw.clean("hola <!-- oculto --> @alguien " + "x" * 5000)
+        self.assertNotIn("<!--", text)
+        self.assertNotIn("@alguien", text)
+        self.assertLessEqual(len(text), 1600)
+
+    def test_cuerpo_incluye_marcador_tabla_y_decision(self):
+        finding = self.finding()
+        title, body = lw.render_issue(finding, None)
+        self.assertIn(lw.marker(finding["key"]), body)
+        self.assertIn("MIT", body)
+        self.assertIn("BUSL-1.1", body)
+        self.assertIn("No hubo análisis de IA", body)
+        self.assertIn("license-watch.accepted.json", body)
+        self.assertTrue(title.startswith("Licencia: X"))
+
+    def test_render_omite_los_que_ya_tienen_issue_abierto_o_cerrado(self):
+        finding = self.finding()
+        with tempfile.TemporaryDirectory() as tmp:
+            index = lw.render([finding], {}, ["texto\n" + lw.marker(finding["key"]) + "\nmás"], pathlib.Path(tmp))
+            self.assertEqual(index, [])
+            index = lw.render([finding], {}, ["otro issue"], pathlib.Path(tmp))
+            self.assertEqual(len(index), 1)
+            self.assertTrue(pathlib.Path(index[0]["file"]).exists())
+
+    def test_clave_sin_secuencias_que_cierren_el_comentario(self):
+        self.assertNotIn("--", lw.safe_key("npm/a--b>c:MIT"))
+        self.assertNotIn(">", lw.safe_key("npm/a--b>c:MIT"))
+
+
+class CliTests(unittest.TestCase):
+    def test_scan_sin_dependencias_termina_en_cero(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = pathlib.Path(tmp) / "f.json"
+            code = lw.main(["scan", "--root", tmp, "--accepted", str(pathlib.Path(tmp) / "no.json"), "--out", str(out)],
+                           registry=FakeRegistry({}))
+            self.assertEqual(code, 0)
+            self.assertEqual(json.loads(out.read_text()), [])
+
+    def test_scan_falla_si_el_registro_no_responde_para_ninguna(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pathlib.Path(tmp, "p.json").write_text("{}")
+            pathlib.Path(tmp, "package.json").write_text(json.dumps({"dependencies": {"a": "1.0.0"}}))
+            code = lw.main(["scan", "--root", tmp, "--accepted", str(pathlib.Path(tmp) / "no.json"), "--out", str(pathlib.Path(tmp) / "f.json")],
+                           registry=FakeRegistry({}, down=True))
+            self.assertEqual(code, 1)
+            self.assertFalse(pathlib.Path(tmp, "f.json").exists())
+
+    def test_flujo_completo_scan_verify_render(self):
+        reg = FakeRegistry({("npm", "a"): {"latest": "2.0.0", "licenses": {"1.0.0": "MIT", "2.0.0": "AGPL-3.0-only"}},
+                            ("npm", "b"): {"latest": "1.0.0", "licenses": {"1.0.0": "MIT"}}})
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "package.json").write_text(json.dumps({"dependencies": {"a": "1.0.0", "b": "1.0.0"}}))
+            self.assertEqual(lw.main(["scan", "--root", tmp, "--accepted", str(root / "no.json"), "--out", str(root / "f.json")], registry=reg), 0)
+            findings = json.loads((root / "f.json").read_text())
+            self.assertEqual([f["name"] for f in findings], ["a"])
+            (root / "p.json").write_text("no es json")
+            self.assertEqual(lw.main(["verify", "--proposals", str(root / "p.json"), "--out", str(root / "v.json")], registry=reg), 0)
+            (root / "e.json").write_text("[]")
+            self.assertEqual(lw.main(["render", "--findings", str(root / "f.json"), "--verified", str(root / "v.json"),
+                                      "--existing", str(root / "e.json"), "--outdir", str(root / "out")], registry=reg), 0)
+            self.assertEqual(len(json.loads((root / "out" / "index.json").read_text())), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
