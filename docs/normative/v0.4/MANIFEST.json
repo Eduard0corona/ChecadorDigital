@@ -28,13 +28,13 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 3693,
-      "sha256": "92ae73a070c761b995e6dde2ebafa959cf68c4394c4643d3a60d337b6d5d4ef9"
+      "bytes": 4206,
+      "sha256": "3989c467ebf7f5c9d30b9978410f434179e6f0c15776f63173259d5e61c5c51f"
     },
     {
       "path": "README.md",
-      "bytes": 49105,
-      "sha256": "2e8d23fb42657514c70f5b35cba424464d846e1bd40d25bc46a950f21303b5a4"
+      "bytes": 49172,
+      "sha256": "a0fb2d5a4fb83242749eee9e4f4eaf4b5e5049b04ca71c3df1b87511d237f60e"
     },
     {
       "path": "VALIDATION_RESULTS.txt",
@@ -133,8 +133,8 @@
     },
     {
       "path": "docs/adr/ADR-016-iac-bicep-cicd-migraciones.md",
-      "bytes": 4788,
-      "sha256": "a530adc883fd12c949cf61daf3ede95284b8ba88103423aaf42e31721608580e"
+      "bytes": 4928,
+      "sha256": "fab10eb6a3a62de05d9adcaad32b740bdef7a267568eab92a71dae02fce6db2b"
     },
     {
       "path": "docs/adr/ADR-017-monorepo-cliente-openapi.md",
@@ -163,8 +163,8 @@
     },
     {
       "path": "registro-de-aprobaciones.md",
-      "bytes": 7159,
-      "sha256": "20be01e397b9e6c1011409a94a625821b07c03d13cb526e9113a0ad77e2dd6ec"
+      "bytes": 7527,
+      "sha256": "54d919441f3ac2ef744368aaf9994f6f64f1d01029dc7f2e995b25f02990abf8"
     },
     {
       "path": "specs/01-marco-normativo.md",
@@ -188,8 +188,8 @@
     },
     {
       "path": "specs/05-arquitectura.md",
-      "bytes": 161445,
-      "sha256": "e2c3e831596bd2829d1c1ac54ed2936c49df436f6f3b76de0331a4fffe639acb"
+      "bytes": 162822,
+      "sha256": "c8f2332c31da589bcc6e20769eb5478f9163e4484d2f34e85bbe2cb4e09b1441"
     },
     {
       "path": "specs/08-privacidad-y-seguridad.md",
@@ -203,18 +203,18 @@
     },
     {
       "path": "specs/10-plan-de-implementacion.md",
-      "bytes": 159180,
-      "sha256": "02a7318a0cb3b82988e2a371ba43a58ba821607a989578ce86b4ccb162daedba"
+      "bytes": 159296,
+      "sha256": "6b6071e243b38c3a848e91a886cba8b960758bc136abf74f9de2bbf3105e3c18"
     },
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
       "bytes": 29662,
-      "sha256": "5a9c71706b6cbc38e9bcc65b5b71e0f2af7ad69f3c208964ec771e1a95d2b4ba"
+      "sha256": "1b3c483ce44fc0cca78d2bb2e189fefc901f22e0dc5965c1c8879441fcefc15f"
     },
     {
       "path": "tests/11-estrategia-de-pruebas.md",
-      "bytes": 84765,
-      "sha256": "c6b661ccc2d9e1d14af2e0b627831199c266c735658a0e3a57e072e396ef2914"
+      "bytes": 84827,
+      "sha256": "141579056a05c77d67b0c835bdcea12ae9f7a2950b667db877c2978148792f02"
     },
     {
       "path": "tools/build_matrix.py",
