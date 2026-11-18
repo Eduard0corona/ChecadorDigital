@@ -39,6 +39,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          # Ningún job hace push: el token no se deja en .git/config, donde el agente (con WebFetch) podría leerlo.
+          persist-credentials: false
       - name: Pruebas
         run: python3 -I -m unittest discover -s tools -p 'test_license_watch.py'
 
@@ -53,6 +56,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          # Ningún job hace push: el token no se deja en .git/config, donde el agente (con WebFetch) podría leerlo.
+          persist-credentials: false
       - name: Escanear
         id: scan
         run: python3 -I tools/license_watch.py scan --out "$RUNNER_TEMP/findings.json"
@@ -77,6 +83,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          # Ningún job hace push: el token no se deja en .git/config, donde el agente (con WebFetch) podría leerlo.
+          persist-credentials: false
       - name: Descargar los hallazgos
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
@@ -162,6 +171,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          # Ningún job hace push: el token no se deja en .git/config, donde el agente (con WebFetch) podría leerlo.
+          persist-credentials: false
       - name: Descargar hallazgos y propuesta
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:

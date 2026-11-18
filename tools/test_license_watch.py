@@ -291,6 +291,13 @@ class AlternativesAndRenderTests(unittest.TestCase):
         self.assertNotIn(">", lw.safe_key("npm/a--b>c:MIT"))
 
 
+class WorkflowTests(unittest.TestCase):
+    def test_ningun_checkout_deja_el_token_en_git_config(self):
+        text = (pathlib.Path(__file__).resolve().parents[1] / ".github" / "workflows" / "license-watch.yml").read_text(encoding="utf-8")
+        self.assertEqual(text.count("uses: actions/checkout@"), text.count("persist-credentials: false"))
+        self.assertGreater(text.count("uses: actions/checkout@"), 0)
+
+
 class CliTests(unittest.TestCase):
     def test_scan_sin_dependencias_termina_en_cero(self):
         with tempfile.TemporaryDirectory() as tmp:
