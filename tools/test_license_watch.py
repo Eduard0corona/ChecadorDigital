@@ -87,6 +87,23 @@ class RegistryParsingTests(unittest.TestCase):
             lw.latest_stable(["1.0.0-rc.1"])
 
 
+class NugetVersionTests(unittest.TestCase):
+    def test_normaliza_como_el_flatcontainer(self):
+        for raw, expected in (("13.0", "13.0.0"), ("1.2.3.0", "1.2.3"), ("1.2.3.4", "1.2.3.4"), ("1.2", "1.2.0"), ("4.1.0", "4.1.0"),
+                              ("1.02.3", "1.2.3"), ("1.0.0-Beta.1", "1.0.0-beta.1"), ("1.0.0+abc", "1.0.0"), ("7", "7.0.0")):
+            self.assertEqual(lw.nuget_version(raw), expected, raw)
+
+    def test_la_url_del_nuspec_usa_la_version_normalizada(self):
+        urls = []
+        original = lw._get
+        lw._get = lambda url: (urls.append(url), b"<package><metadata><license type=\"expression\">MIT</license></metadata></package>")[1]
+        try:
+            self.assertEqual(lw.Registry().license_of("nuget", "Newtonsoft.Json", "13.0"), "MIT")
+        finally:
+            lw._get = original
+        self.assertEqual(urls, ["https://api.nuget.org/v3-flatcontainer/newtonsoft.json/13.0.0/newtonsoft.json.nuspec"])
+
+
 class CollectTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -182,6 +199,38 @@ class EvaluateTests(unittest.TestCase):
         self.assertEqual(findings[0]["kind"], "indeterminate")
         self.assertTrue(findings[0]["key"].endswith(":no-existe"))
 
+    def test_fallo_de_red_al_consultar_la_version_en_uso_se_avisa_y_sigue_con_la_ultima(self):
+        class UsedDown(FakeRegistry):
+            def license_of(self, eco, name, version):
+                if version == "1.0.0":
+                    raise OSError("sin red")
+                return super().license_of(eco, name, version)
+        reg = UsedDown({("nuget", "A"): {"latest": "2.0.0", "licenses": {"2.0.0": "MPL-2.0"}},
+                        ("nuget", "B"): {"latest": "2.0.0", "licenses": {"2.0.0": "SSPL-1.0"}}})
+        findings, unreachable = lw.evaluate([dep("A"), dep("B")], reg)
+        self.assertEqual([d["name"] for d in unreachable], ["A", "B"])
+        self.assertEqual([(f["name"], f["kind"]) for f in findings], [("B", "prohibited")])
+
+    def test_version_en_uso_inexistente_es_un_hallazgo_con_clave_propia(self):
+        reg = FakeRegistry({("nuget", "X"): {"latest": "2.0.0", "licenses": {"2.0.0": "MIT"}}})
+        findings, unreachable = lw.evaluate([dep("X", "13.0.0")], reg)
+        self.assertEqual(unreachable, [])
+        self.assertEqual([f["kind"] for f in findings], ["indeterminate"])
+        self.assertTrue(findings[0]["key"].endswith(":version-en-uso"))
+
+    def test_caida_al_consultar_la_version_en_uso_cuenta_para_el_umbral(self):
+        class UsedDown(FakeRegistry):
+            def license_of(self, eco, name, version):
+                if version == "1.0.0":
+                    raise OSError("sin red")
+                return super().license_of(eco, name, version)
+        reg = UsedDown({("npm", n): {"latest": "2.0.0", "licenses": {"2.0.0": "MIT"}} for n in "abc"})
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "package.json").write_text(json.dumps({"dependencies": {"a": "1.0.0", "b": "1.0.0", "c": "1.0.0"}}))
+            code = lw.main(["scan", "--root", tmp, "--accepted", str(root / "no.json"), "--out", str(root / "f.json")], registry=reg)
+            self.assertEqual(code, 1)
+
     def test_licencia_aceptada_por_el_dueno_no_se_vuelve_a_marcar(self):
         reg = FakeRegistry({("nuget", "QuestPDF"): {"latest": "2026.1.0", "licenses": {"2026.1.0": "file:LICENSE.md"}}})
         accepted = [{"ecosystem": "nuget", "name": "questpdf", "license": "FILE:license.md"}]
@@ -260,6 +309,38 @@ class AlternativesAndRenderTests(unittest.TestCase):
             self.assertEqual(lw.clean_license(expr), expr)
         self.assertEqual(lw.clean_license(" MIT \n"), "MIT")
         self.assertEqual(lw.clean_license("x" * 500), "x" * 200)
+
+    def test_marcador_anidado_en_el_texto_del_modelo_no_se_rearma(self):
+        victim = lw.marker("npm/a:busl-1.1")
+        nested = ["<!<!---- license-watch:npm/a:busl-1.1 ---->>", "<<!--!-- license-watch:npm/a:busl-1.1 --->->",
+                  "<!<!<!------ license-watch:npm/a:busl-1.1 ------>>>", "<!-<!---- license-watch:npm/a:busl-1.1 ---->->"]
+        for text in nested:
+            self.assertNotIn("<", lw.clean(text), text)
+            self.assertNotIn(victim, lw.clean(text), text)
+        reg = FakeRegistry({("npm", "ok"): {"latest": "1.0.0", "licenses": {"1.0.0": "MIT"}}})
+        proposals = {"items": [{"key": "k", "impact": nested[0], "migration_cost": nested[1], "recommendation": nested[2],
+                                "alternatives": [{"ecosystem": "npm", "name": "ok", "reason": nested[3] + "\n| x |"}]}]}
+        verified = lw.verify_alternatives(proposals, reg)["k"]
+        finding = dict(self.finding(), key="npm/otra:mit", name="otra")
+        _, body = lw.render_issue(finding, verified)
+        self.assertNotIn(victim, body)
+        self.assertEqual(body.count("<!--"), 1)  # solo el marcador propio
+        self.assertNotIn("x |", body.split("| `npm` · `ok`")[1].split("\n")[0].replace("/ x /", ""))
+
+    def test_ningun_campo_de_un_hallazgo_hostil_llega_sin_limpiar_al_issue(self):
+        hostile = "<!-- license-watch:npm/a:busl-1.1 -->\n::stop-commands::x | `@usuario`"
+        finding = {"ecosystem": hostile, "name": hostile, "used_version": hostile, "latest_version": hostile,
+                   "used_license": hostile, "latest_license": hostile, "used_category": hostile, "latest_category": hostile,
+                   "kind": "changed", "reason": hostile, "key": "npm/otra:mit"}
+        analysis = {"impact": hostile, "migration_cost": hostile, "recommendation": hostile,
+                    "alternatives": [{"ecosystem": hostile, "name": hostile, "version": hostile, "license": hostile,
+                                      "category": hostile, "reason": hostile}]}
+        title, body = lw.render_issue(finding, analysis)
+        self.assertEqual(body.count("<!--"), 1)
+        self.assertNotIn(lw.marker("npm/a:busl-1.1"), body)
+        self.assertNotIn("\n::", body)
+        self.assertNotIn("\n", title)
+        self.assertNotIn("@usuario", body + title)
 
     def test_texto_del_modelo_se_limpia(self):
         text = lw.clean("hola <!-- oculto --> @alguien " + "x" * 5000)

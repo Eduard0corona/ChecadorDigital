@@ -197,7 +197,10 @@ jobs:
             title=$(jq -r ".[$i].title" "$index")
             file=$(jq -r ".[$i].file" "$index")
             if [ "$DRY_RUN" = true ]; then
-              echo "::group::[dry-run] $title"; cat "$file"; echo "::endgroup::"
+              # Entre stop-commands: el texto del issue viene en parte del modelo y no debe ejecutar comandos de workflow.
+              stop=$(uuidgen)
+              echo "[dry-run] $title"
+              echo "::stop-commands::$stop"; cat "$file"; echo "::$stop::"
             else
               gh issue create --title "$title" --body-file "$file" --label licencia
             fi

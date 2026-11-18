@@ -216,6 +216,17 @@ def npm_license(document: dict) -> str:
     return str(value or "").strip()
 
 
+def nuget_version(version: str) -> str:
+    """Versión normalizada como la sirve NuGet: minúsculas, sin metadatos de compilación, 3 partes mínimo y sin el `.0`
+    de una cuarta parte (13.0 -> 13.0.0, 1.2.3.0 -> 1.2.3)."""
+    core, _, pre = version.strip().lower().split("+")[0].partition("-")
+    parts = core.split(".")
+    parts += ["0"] * (3 - len(parts))
+    if len(parts) == 4 and parts[3] in ("0", ""):
+        parts = parts[:3]
+    return ".".join(str(int(p)) if p.isdigit() else p for p in parts) + (f"-{pre}" if pre else "")
+
+
 class Registry:
     """Consulta NuGet y npm. Los tests lo reemplazan por un doble con la misma interfaz."""
 
@@ -229,7 +240,7 @@ class Registry:
     def license_of(self, ecosystem: str, name: str, version: str) -> str:
         if ecosystem == "nuget":
             lowered = name.lower()
-            url = f"https://api.nuget.org/v3-flatcontainer/{lowered}/{version.lower()}/{lowered}.nuspec"
+            url = f"https://api.nuget.org/v3-flatcontainer/{lowered}/{nuget_version(version)}/{lowered}.nuspec"
             return nuspec_license(_get(url).decode("utf-8-sig"))
         data = json.loads(_get(f"https://registry.npmjs.org/{urllib.parse.quote(name, safe='@')}/{version}"))
         return npm_license(data)
@@ -270,9 +281,17 @@ def evaluate(deps: list[dict], registry, accepted: list[dict] | None = None) -> 
         if used:
             try:
                 used_license = clean_license(registry.license_of(eco, name, used))
-            except (LookupError, OSError, ValueError, KeyError, ET.ParseError):
-                used_license = None
-        info = {**base, "latest_version": latest, "latest_license": latest_license, "used_license": used_license,
+            except OSError:
+                # Sin la licencia en uso no se puede comparar: se avisa y cuenta para el umbral de caída. Sigue la
+                # revisión de la última versión.
+                unreachable.append(dep)
+            except (LookupError, ValueError, KeyError, ET.ParseError) as error:
+                cause = "no existe en el registro" if isinstance(error, LookupError) else "la respuesta no se pudo leer"
+                findings.append({**base, "latest_version": clean_license(latest), "latest_license": latest_license,
+                                 "latest_category": classify(latest_license), "kind": "indeterminate",
+                                 "reason": f"no se pudo obtener la licencia de la versión en uso ({cause}): no se puede comparar con la última",
+                                 "key": safe_key(f"{eco}/{name}:version-en-uso")})
+        info = {**base, "latest_version": clean_license(latest), "latest_license": latest_license, "used_license": used_license,
                 "latest_category": classify(latest_license),
                 "used_category": classify(used_license) if used_license is not None else None}
         if accepted_by.get((eco, name.lower())) == normalize(latest_license) and normalize(latest_license):
@@ -302,10 +321,16 @@ def load_accepted(path: pathlib.Path) -> list[dict]:
 
 # --- Alternativas y cuerpo del issue --------------------------------------------------------------------------------
 
-def clean(text, limit: int = 1500) -> str:
-    """Texto del modelo: sin comentarios HTML ocultos ni menciones que notifiquen a alguien."""
+def clean(text, limit: int = 1500, inline: bool = False) -> str:
+    """Texto del modelo: sin comentarios HTML ocultos ni menciones que notifiquen a alguien.
+
+    No busca secuencias (`<!--`, `-->`): al quitar una puede volver a armarse otra anidada. Escapa `<` y `>`, así que
+    ningún texto puede formar un comentario HTML. Con `inline` queda en una línea y sin `|`, para una celda de tabla."""
     text = str(text or "")[:limit]
-    return text.replace("<!--", "").replace("-->", "").replace("@", "@​").strip()
+    if inline:
+        text = re.sub(r"\s+", " ", text).replace("|", "/")
+    # `::` al inicio de una línea es un comando de workflow si el cuerpo se imprime en el log (dry_run).
+    return text.replace("<", "&lt;").replace(">", "&gt;").replace("@", "@\u200b").replace("::", ":\u200b:").strip()
 
 
 def verify_alternatives(proposals: dict, registry) -> dict:
@@ -318,11 +343,11 @@ def verify_alternatives(proposals: dict, registry) -> dict:
             # nombre de paquete. Una alternativa que no la cumple se descarta, no se limpia.
             if eco not in ("nuget", "npm") or not PACKAGE_NAME.fullmatch(name):
                 continue
-            entry = {"ecosystem": eco, "name": name, "reason": clean(alt.get("reason"), 300)}
+            entry = {"ecosystem": eco, "name": name, "reason": clean(alt.get("reason"), 300, inline=True)}
             try:
                 version = registry.latest(eco, name)
                 license_ = clean_license(registry.license_of(eco, name, version))
-                entry.update(version=version, license=license_ or "(sin licencia declarada)", category=classify(license_))
+                entry.update(version=clean_license(version), license=license_ or "(sin licencia declarada)", category=classify(license_))
             except (LookupError, OSError, ValueError, KeyError, ET.ParseError):
                 entry.update(version=None, license=None, category="no existe en el registro")
             verified.append(entry)
@@ -337,22 +362,28 @@ def marker(key: str) -> str:
 
 
 def render_issue(finding: dict, analysis: dict | None) -> tuple[str, str]:
-    name, used, latest = finding["name"], finding.get("used_license"), finding.get("latest_license")
+    # Defensa en profundidad: ningún campo de texto llega a un issue sin pasar por una limpieza (el único `<!--` del
+    # cuerpo es el marcador de arriba).
+    def text(value):
+        return clean_license(value) if value is not None else None
+
+    name, used, latest = text(finding["name"]), text(finding.get("used_license")), text(finding.get("latest_license"))
     title = f"Licencia: {name} ({used or '?'} → {latest or '?'})"[:120]
     lines = [marker(finding["key"]), "",
-             f"**Dependencia:** `{finding['ecosystem']}` · `{name}`", f"**Motivo:** {finding['reason']}", "",
+             f"**Dependencia:** `{text(finding['ecosystem'])}` · `{name}`", f"**Motivo:** {text(finding['reason'])}", "",
              "| | Versión | Licencia | Categoría (05 §3.4.1) |", "|---|---|---|---|",
-             f"| En uso | {finding.get('used_version') or '—'} | {used if used is not None else '—'} | {finding.get('used_category') or '—'} |",
-             f"| Última publicada | {finding.get('latest_version') or '—'} | {latest if latest is not None else '—'} | {finding.get('latest_category') or '—'} |",
+             f"| En uso | {text(finding.get('used_version')) or '—'} | {used if used is not None else '—'} | {text(finding.get('used_category')) or '—'} |",
+             f"| Última publicada | {text(finding.get('latest_version')) or '—'} | {latest if latest is not None else '—'} | {text(finding.get('latest_category')) or '—'} |",
              "", "_Los datos de la tabla salen del registro público, no del agente de IA._", "", "### Análisis (IA)", ""]
     if analysis:
-        lines += [f"**Impacto.** {analysis['impact'] or '—'}", "", f"**Costo aproximado de migrar.** {analysis['migration_cost'] or '—'}", "",
-                  f"**Recomendación.** {analysis['recommendation'] or '—'}", ""]
+        lines += [f"**Impacto.** {clean(analysis['impact']) or '—'}", "",
+                  f"**Costo aproximado de migrar.** {clean(analysis['migration_cost']) or '—'}", "",
+                  f"**Recomendación.** {clean(analysis['recommendation']) or '—'}", ""]
         if analysis["alternatives"]:
             lines += ["**Alternativas** (la licencia la confirmó el script contra el registro):", "",
                       "| Paquete | Versión | Licencia | Categoría | Por qué |", "|---|---|---|---|---|"]
             for alt in analysis["alternatives"]:
-                lines.append(f"| `{alt['ecosystem']}` · `{alt['name']}` | {alt.get('version') or '—'} | {alt.get('license') or '—'} | {alt['category']} | {alt['reason'] or '—'} |")
+                lines.append(f"| `{text(alt['ecosystem'])}` · `{text(alt['name'])}` | {text(alt.get('version')) or '—'} | {text(alt.get('license')) or '—'} | {text(alt['category'])} | {clean(alt['reason'], 300, inline=True) or '—'} |")
             lines.append("")
     else:
         lines += ["No hubo análisis de IA en esta ejecución (el agente falló o no devolvió resultado).", ""]
