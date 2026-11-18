@@ -188,8 +188,8 @@
     },
     {
       "path": "specs/05-arquitectura.md",
-      "bytes": 164328,
-      "sha256": "256fc6f5eaf04b915e7a3b06d45320954e70978d6a262e3376d2e117cd47535e"
+      "bytes": 164779,
+      "sha256": "035a137bfa151418961cd29b64c0ebbf4ac4d2b77ef578d8758c18ba09b23c6b"
     },
     {
       "path": "specs/08-privacidad-y-seguridad.md",
@@ -209,7 +209,7 @@
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
       "bytes": 29674,
-      "sha256": "5650a4492343346db22506ec7a2fd044e5b386f0c12952fbbdedc4006c12c038"
+      "sha256": "d14ff8cc5aeeb51ec0f7702dfdddf5c2dfb9f606170f14d9c3021d13d3d04b6f"
     },
     {
       "path": "tests/11-estrategia-de-pruebas.md",
