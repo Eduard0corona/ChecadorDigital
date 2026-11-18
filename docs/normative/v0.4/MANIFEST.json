@@ -33,8 +33,8 @@
     },
     {
       "path": "README.md",
-      "bytes": 48929,
-      "sha256": "47c80e82eb1eb52f40422ef3b04d94cb99f570926f5dfe8d07f7559885467b24"
+      "bytes": 48968,
+      "sha256": "b363960e0fe7ba4725b808151b65968fa34e03e04a455eaa173f6f87fcc4dfe9"
     },
     {
       "path": "VALIDATION_RESULTS.txt",
@@ -188,8 +188,8 @@
     },
     {
       "path": "specs/05-arquitectura.md",
-      "bytes": 160104,
-      "sha256": "aa9f3bc44784685ae9d4d0ed5db614bab6a05dceecc9f8aa640ae070f53653ec"
+      "bytes": 161045,
+      "sha256": "debf38c84e50e4df40efbc617b31f07cb9d9f46baa825778e63f41c745e3e64d"
     },
     {
       "path": "specs/08-privacidad-y-seguridad.md",
@@ -209,7 +209,7 @@
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
       "bytes": 29662,
-      "sha256": "0cd798f8a178e47843815eec1e79b788eed26dbd05a1a0f52e465c527ce2842c"
+      "sha256": "d5e92d91bda6983cf5227c1c780c6bdba805704f4009496a0b000be41224262b"
     },
     {
       "path": "tests/11-estrategia-de-pruebas.md",
