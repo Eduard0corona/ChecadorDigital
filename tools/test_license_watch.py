@@ -1,5 +1,6 @@
 import json
 import pathlib
+import re
 import sys
 import tempfile
 import unittest
@@ -156,6 +157,12 @@ class CollectTests(unittest.TestCase):
             "dependencies": {"react": "^19.1.0", "@jornada/ui": "workspace:*", "x": "github:o/r", "y": "o/r", "z": "file:../z"},
             "devDependencies": {"vite": "~7.0.2", "tipos": "*"}}))
         self.assertEqual(lw.collect_npm(self.root), {"react": "19.1.0", "vite": "7.0.2", "tipos": None})
+
+    def test_alias_de_npm_se_revisa_con_el_paquete_real(self):
+        self.write("package.json", json.dumps({"dependencies": {
+            "charts": "npm:some-lib@^3.0.0", "ui": "npm:@scope/ui-kit@2.1.0", "sin-version": "npm:otra", "react": "^19.1.0"}}))
+        self.assertEqual(lw.collect_npm(self.root),
+                         {"some-lib": "3.0.0", "@scope/ui-kit": "2.1.0", "otra": None, "react": "19.1.0"})
 
     def test_ignora_node_modules_obj_y_docs(self):
         self.write("node_modules/p/package.json", json.dumps({"dependencies": {"a": "1.0.0"}}))
@@ -360,6 +367,19 @@ class AlternativesAndRenderTests(unittest.TestCase):
         self.assertNotIn("\n", title)
         self.assertNotIn("@usuario", body + title)
 
+    def test_caida_del_registro_no_se_presenta_como_alternativa_inexistente(self):
+        class Down(FakeRegistry):
+            def latest(self, eco, name):
+                if name == "caida":
+                    raise OSError("sin red")
+                return super().latest(eco, name)
+        reg = Down({("npm", "ok"): {"latest": "1.0.0", "licenses": {"1.0.0": "MIT"}}})
+        proposals = {"items": [{"key": "k", "impact": "", "migration_cost": "", "recommendation": "",
+                                "alternatives": [{"ecosystem": "npm", "name": n, "reason": "r"} for n in ("caida", "inexistente", "ok")]}]}
+        out = lw.verify_alternatives(proposals, reg)["k"]["alternatives"]
+        self.assertEqual([(a["name"], a["category"]) for a in out],
+                         [("caida", "no se pudo consultar el registro"), ("inexistente", "no existe en el registro"), ("ok", "permitted")])
+
     def test_texto_del_modelo_se_limpia(self):
         text = lw.clean("hola <!-- oculto --> @alguien " + "x" * 5000)
         self.assertNotIn("<!--", text)
@@ -395,6 +415,14 @@ class WorkflowTests(unittest.TestCase):
         text = (pathlib.Path(__file__).resolve().parents[1] / ".github" / "workflows" / "license-watch.yml").read_text(encoding="utf-8")
         self.assertEqual(text.count("uses: actions/checkout@"), text.count("persist-credentials: false"))
         self.assertGreater(text.count("uses: actions/checkout@"), 0)
+
+
+class ConcurrencyTests(unittest.TestCase):
+    def test_pr_con_grupo_propio_y_el_resto_con_uno_comun(self):
+        text = (pathlib.Path(__file__).resolve().parents[1] / ".github" / "workflows" / "license-watch.yml").read_text(encoding="utf-8")
+        group = re.search(r"^concurrency:\n\s+group: (.+)$", text, re.MULTILINE).group(1)
+        self.assertIn("github.event_name == 'pull_request' && github.ref || 'main'", group)
+        self.assertNotIn("github.event_name }}", group)
 
 
 class CliTests(unittest.TestCase):

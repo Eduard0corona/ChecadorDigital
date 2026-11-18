@@ -157,8 +157,13 @@ def collect_npm(root: pathlib.Path) -> dict[str, str | None]:
         for section in ("dependencies", "devDependencies", "optionalDependencies"):
             for name, spec in (data.get(section) or {}).items():
                 spec = str(spec)
+                # Alias de npm (`"charts": "npm:some-lib@^3.0.0"`): se descarga `some-lib` del registro público, que es el
+                # paquete cuya licencia importa.
+                alias = re.fullmatch(r"npm:((?:@[^/@]+/)?[^@/]+)(?:@(.*))?", spec)
+                if alias:
+                    name, spec = alias.group(1), alias.group(2) or ""
                 # Paquetes del propio workspace, de disco o de git: no vienen de un registro.
-                if (re.match(r"^(workspace|link|file|portal|git|github|https?|npm):", spec)
+                elif (re.match(r"^(workspace|link|file|portal|git|github|https?):", spec)
                         or spec.startswith((".", "/")) or re.match(r"^[\w.-]+/[\w.-]+$", spec)):
                     continue
                 match = re.search(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?", spec)
@@ -359,7 +364,10 @@ def verify_alternatives(proposals: dict, registry) -> dict:
                 version = registry.latest(eco, name)
                 license_ = clean_license(registry.license_of(eco, name, version))
                 entry.update(version=clean_license(version), license=license_ or "(sin licencia declarada)", category=classify(license_))
-            except (LookupError, OSError, ValueError, KeyError, ET.ParseError):
+            except OSError:
+                # Una caída del registro no es un dato: no se afirma que la alternativa no existe.
+                entry.update(version=None, license=None, category="no se pudo consultar el registro")
+            except (LookupError, ValueError, KeyError, ET.ParseError):
                 entry.update(version=None, license=None, category="no existe en el registro")
             verified.append(entry)
         out[str(item.get("key", ""))] = {

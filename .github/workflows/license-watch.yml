@@ -26,10 +26,11 @@ on:
 permissions:
   contents: read
 
-# Un grupo por evento y ref: un PR que toque estos archivos no compite con la ejecución semanal (con un solo pendiente
-# por grupo, un PR podría reemplazar al cron y esa semana no habría revisión). La semanal sigue sin correr dos veces a la vez.
+# Cada PR tiene su grupo, así no compite con la ejecución semanal (con un solo pendiente por grupo, un PR podría reemplazar
+# al cron y esa semana no habría revisión). El cron y la ejecución manual comparten un grupo común: nunca corren a la vez, y
+# así no crean el mismo issue dos veces.
 concurrency:
-  group: license-watch-${{ github.event_name }}-${{ github.ref }}
+  group: license-watch-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
   cancel-in-progress: false
 
 jobs:
