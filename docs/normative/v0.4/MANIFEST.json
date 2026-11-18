@@ -28,8 +28,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 4372,
-      "sha256": "b1494d02c99781b35c588327b12c8d580cdfc6f5ae3d3c2723edcd23503ec4ba"
+      "bytes": 4450,
+      "sha256": "cf9f2afbc3b55262bf5b51830e73e665a09cbec166e6016a2c44cc313951e7c5"
     },
     {
       "path": "README.md",
@@ -133,8 +133,8 @@
     },
     {
       "path": "docs/adr/ADR-016-iac-bicep-cicd-migraciones.md",
-      "bytes": 4928,
-      "sha256": "fab10eb6a3a62de05d9adcaad32b740bdef7a267568eab92a71dae02fce6db2b"
+      "bytes": 4966,
+      "sha256": "1636d46d1bea62448d969ea94d15177b9ecb6f5f641601be27d35dba3ee97852"
     },
     {
       "path": "docs/adr/ADR-017-monorepo-cliente-openapi.md",
@@ -188,8 +188,8 @@
     },
     {
       "path": "specs/05-arquitectura.md",
-      "bytes": 162925,
-      "sha256": "5cc1ed528b352ed7f4459800ae07c78f96025dfaa1506f23e9b48aca6306546b"
+      "bytes": 163915,
+      "sha256": "f83b864fe56674ba5e67d54e21718296dd53ac472f4f749d8e058aa021b034d5"
     },
     {
       "path": "specs/08-privacidad-y-seguridad.md",
@@ -209,7 +209,7 @@
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
       "bytes": 29674,
-      "sha256": "6d4436c1e1f5c4c781964296268cdabfd7814d673eba55c0375ee2cacc8987e0"
+      "sha256": "adfad42ca1187310a315f9d9a20cc7176994529cae9b91f7e67675471e663d2a"
     },
     {
       "path": "tests/11-estrategia-de-pruebas.md",
