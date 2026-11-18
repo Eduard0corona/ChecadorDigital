@@ -110,7 +110,7 @@ gantt
 | Preparación (semana del 26-abr) | Convenio y aviso revisados por abogado; importación de plantilla; configuración de centros, geocercas, horarios y reglas; capacitación de RH (2 h) y de trabajadores (video de 5 min + guía impresa con código QR de activación) |
 | Operación en paralelo (3-may → 28-may) | El método actual del cliente sigue siendo el oficial; se compara diariamente; defectos con severidad P1–P3 (RNF-030) |
 | Corte (~31-may) | Cuando se cumplen los criterios de salida del piloto, el sistema pasa a ser el registro oficial del cliente |
-| Criterios de salida del piloto (hacia GA) | ≥ 4 semanas como registro oficial; 0 marcajes perdidos (conciliación cliente–servidor); 0 discrepancias de integridad; ≥ 95 % de marcajes `Valid` tras ajustar reglas; revisión de marcajes con mediana < 24 h; ≥ 90 % de trabajadores con convenio aceptado; SUS ≥ 75 (RNF-020); exportación verificada con `jornada-verify` por el abogado del cliente; simulacro de requerimiento resuelto en ≤ 1 día hábil (11 §6) |
+| Criterios de salida del piloto (hacia GA) | ≥ 4 semanas como registro oficial; 0 marcajes perdidos (conciliación cliente–servidor); 0 discrepancias de integridad; ≥ 95 % de marcajes `Valid` tras ajustar reglas; revisión de marcajes con mediana < 24 h; ≥ 90 % de trabajadores con convenio aceptado; SUS ≥ 75 (RNF-020); exportación verificada con `jornada-verify` por el abogado del cliente; simulacro de requerimiento resuelto en ≤ 1 día hábil (11 §6); ingresos anuales previstos contrastados con el umbral de QuestPDF Community (US$ 1 M, 05 A-07): si se superan, licencia Professional antes de GA |
 | Si la STPS publica durante el piloto | Se ejecuta BLK-F3-012 (adecuación STPS, §6) con prioridad sobre F2/F3; los pilotos reciben la versión primero |
 
 ### 2.6 Detalle por fase
@@ -191,7 +191,7 @@ flowchart LR
 #### BLK-F0-001 · Monorepo, convenciones para agentes y CI de PR · `L` · infra
 - **Objetivo:** que cualquier agente pueda clonar, compilar, probar y abrir un PR Draft siguiendo reglas explícitas.
 - **Alcance:** estructura de 05 §3.3 y §15.1 (`Jornada.slnx`, `Directory.Build.props` con net10.0/C# 14/Nullable/TreatWarningsAsErrors, `Directory.Packages.props`, `global.json`; workspace pnpm 10 con Node 24); paquete normativo ya presente en `docs/normative/v0.4/` y la etiqueta real aprobada por el dueño (`{{DOCS_TAG}}`); `tools/check_doc_version.py` en el CI de documentación; `AGENTS.md` (contenido mínimo en §4.1) y `CLAUDE.md` que lo referencia; plantilla de PR (§4.2, sección 9); `CODEOWNERS` (dueño en `db/security/`, `src/Modules/Integrity/`, `src/Hosts/Jornada.Identity/`, `infra/`, `docs/`); `.editorconfig`; Conventional Commits con ID de bloque; protección de rama, *secret scanning* + *push protection*, Dependabot; workflows `ci-backend.yml` (restore, build, pruebas) y `ci-frontend.yml` (install, typecheck, lint) con caché; revisión de seguridad del código por agentes de IA en los PR (D52, con sus excepciones; ya en `claude-code-review.yml`); verificación de paquetes prohibidos (05 §3.4 regla 4); las licencias se revisan por dependencia en el PR, sin escáner en CI (D52, 05 §3.4.1).
-- **No incluye:** código de hosts o módulos, despliegues.
+- **No incluye:** código de hosts o módulos, despliegues; la revisión semanal de cambios de licencia por IA (`license-watch.yml`, 05 §3.4.1), que va en BLK-F0-009.
 - **Implementa:** D9, D10, D24, D52; SEC-037, SEC-050 (SAST por agentes de IA, D52 / SCA), SEC-053 (ramas protegidas); ADR-017.
 - **Depende de:** —.
 - **Entregables:** repo inicial, workflows, `AGENTS.md`, plantilla de PR, scripts `tools/check_banned_packages.py` y un job de CI que ejecute `docs/normative/v0.4/tools/validate_contracts.py` (que ya incluye `check_refs.py` y `build_matrix.py`) (documentación: 0 referencias rotas y matriz 12 regenerada en cada PR que toque `docs/`), y los *gates* `tools/check_rf_tests.py` (TST-090) y `tools/check_sec_tests.py` (TST-093).
@@ -264,10 +264,10 @@ flowchart LR
 
 #### BLK-F0-009 · Entrega continua del backend · `M` · infra
 - **Objetivo:** cada merge a `main` llega a `dev`; `staging` con aprobación; migraciones seguras.
-- **Alcance:** `cd-backend.yml` (05 §18.4): imágenes con `dotnet publish -t:PublishContainer`, Trivy, *artifact attestations*, ACR, *slot* de staging, `Jornada.DbMigrator` con `jornada_migrator`, *smoke tests*, *swap*; regla **expand/contract** verificada por script (marca operaciones destructivas en migraciones); *rollback* por *swap* inverso.
-- **Implementa:** ADR-016; 05 §18.4; SEC-053.
+- **Alcance:** `cd-backend.yml` (05 §18.4): imágenes con `dotnet publish -t:PublishContainer`, Trivy, *artifact attestations*, ACR, *slot* de staging, `Jornada.DbMigrator` con `jornada_migrator`, *smoke tests*, *swap*; regla **expand/contract** verificada por script (marca operaciones destructivas en migraciones); *rollback* por *swap* inverso; `license-watch.yml` (05 §3.4.1, D52): revisión semanal por IA de cambios de licencia de las dependencias directas, con su script y pruebas (sin bloque propio: cabe en el tamaño `M` y no cambia la capacidad de §2.3).
+- **Implementa:** ADR-016; 05 §18.4, §3.4.1; SEC-050, SEC-053.
 - **Depende de:** BLK-F0-004, BLK-F0-008.
-- **Terminado cuando:** un merge despliega a `dev` sin intervención; una migración con `DropColumn` es marcada y bloqueada; *smoke tests* verdes; *swap* inverso probado.
+- **Terminado cuando:** un merge despliega a `dev` sin intervención; una migración con `DropColumn` es marcada y bloqueada; *smoke tests* verdes; *swap* inverso probado; `license-watch.yml` abre un *issue* en una dependencia de prueba cuya licencia cambia a una no permitida (prueba del script sobre respuestas simuladas del registro).
 
 #### BLK-F0-010 · Web base: SPA, sistema de diseño y cliente de API · `L` · web
 - **Objetivo:** que los agentes construyan pantallas copiando patrones, no inventándolos (mitigación del punto débil de frontend).
