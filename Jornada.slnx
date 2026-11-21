@@ -1,0 +1,5 @@
+<Solution>
+  <Folder Name="/src/BuildingBlocks/">
+    <Project Path="src/BuildingBlocks/Jornada.SharedKernel/Jornada.SharedKernel.csproj" />
+  </Folder>
+</Solution>

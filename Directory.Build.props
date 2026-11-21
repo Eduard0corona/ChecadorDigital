@@ -1,0 +1,20 @@
+<Project>
+  <!-- 05 §3.3: .NET 10, C# 14, nullable, warnings as errors. Lo que vale para todos los proyectos vive aquí. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>14</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AnalysisMode>Recommended</AnalysisMode>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <Deterministic>true</Deterministic>
+    <!-- packages.lock.json: restore reproducible y base de la caché de NuGet del CI (ci-backend.yml). -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+
+  <!-- AGENTS.md regla 4: DateTime.Now/UtcNow prohibidos (UTC + NodaTime + zonas IANA); se hace cumplir al compilar. -->
+  <ItemGroup>
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.txt" Link="BannedSymbols.txt" />
+  </ItemGroup>
+</Project>

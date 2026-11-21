@@ -1,0 +1,14 @@
+<Project>
+  <!-- Central Package Management (05 §3.3): todas las versiones viven aquí. Cada dependencia directa nueva se declara
+       en su PR con licencia SPDX y justificación contra 05 §3.4.1 (D52). Prohibidos sin ADR: MediatR, MassTransit,
+       AutoMapper, FluentAssertions y Polly directo (05 §3.4 regla 4; tools/check_banned_packages.py). -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- MIT (permitida). Analizador de compilación: prohíbe DateTime.Now/UtcNow (BannedSymbols.txt). No se distribuye. -->
+    <GlobalPackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0" />
+  </ItemGroup>
+</Project>

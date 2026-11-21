@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 05 §3.3: Entity, ValueObject, Result/Error, IDs fuertes, IDomainEvent. Los tipos llegan con BLK-F0-003; aquí solo
+       existe el proyecto, para que restore, build y pruebas del CI corran sobre algo real desde el primer PR. -->
+  <PropertyGroup>
+    <RootNamespace>Jornada.SharedKernel</RootNamespace>
+  </PropertyGroup>
+</Project>
