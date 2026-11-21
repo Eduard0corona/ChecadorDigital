@@ -2,7 +2,7 @@
 
 Cómo se ramifica, se hace commit, se abre un PR y se pasan los *gates* en Checador Digital (BLK-F0-001). Es la guía práctica de lo que dicen `AGENTS.md` (10 §4.1) y `CLAUDE.md`; si difieren, prevalecen esos archivos y, sobre ellos, el paquete normativo (`docs/normative/v0.4/specs/10-plan-de-implementacion.md` §4 y §5).
 
-Los pasos que solo puede hacer el dueño en GitHub (protección de `main`, escaneo de secretos, Dependabot, CodeQL, la etiqueta `{{DOCS_TAG}}`) están en [`ajustes-del-repositorio.md`](ajustes-del-repositorio.md).
+Los pasos que solo puede hacer el dueño en GitHub (protección de `main`, escaneo de secretos, Dependabot, la etiqueta `{{DOCS_TAG}}`) están en [`ajustes-del-repositorio.md`](ajustes-del-repositorio.md).
 
 ## 1. Un bloque, una rama, un PR en Draft
 
@@ -69,8 +69,7 @@ Desde la raíz del repositorio. Requisitos: .NET SDK 10.0.404 o un parche poster
 | Dependencias npm | `pnpm install --frozen-lockfile` | Falla si `pnpm-lock.yaml` no coincide con los `package.json` |
 | Tipos, lint y pruebas | `pnpm -r typecheck` · `pnpm -r lint` · `pnpm -r test` | Un script por paquete del workspace |
 | Formato | `pnpm run format:check` | Para corregir: `pnpm run format` |
-| Paquetes prohibidos (05 §3.4 regla 4) | `python3 tools/check-banned-packages` | MediatR, MassTransit, AutoMapper, FluentAssertions y Polly directo; archivo sin extensión |
-| Licencias (SEC-050) | `python3 tools/check_licenses.py --ecosystem nuget` y `--ecosystem npm` | Después de `dotnet restore` y de `pnpm install`; política en `tools/licenses/policy.json` |
+| Paquetes prohibidos (05 §3.4 regla 4) | `python3 tools/check_banned_packages.py` | MediatR, MassTransit, AutoMapper, FluentAssertions y Polly directo; archivo sin extensión |
 | Una prueba por CA de RF (TST-090) | `python3 tools/check_rf_tests.py` | Solo los RF del registro `tools/gates/implemented-rf.txt`; con el registro vacío pasa con un aviso |
 | Prueba o evidencia por SEC/PRV (TST-093) | `python3 tools/check_sec_tests.py` | Registro `tools/gates/implemented-sec.txt`; evidencia fechada en `docs/security/evidence/` |
 | Commits y título del PR | `python3 tools/check_conventional_commits.py --base "$(git merge-base origin/main HEAD)" --head HEAD --pr-title "[BLK-F0-001] Título"` | Necesita `origin/main` en tu clon |
@@ -88,21 +87,22 @@ Al terminar un bloque que implementa RF, SEC o PRV, el **mismo PR** agrega los I
 
 ## 6. Qué hace cada workflow (`.github/workflows/`)
 
-Ningún workflow filtra por `paths:`: sus jobs son *checks* requeridos de `main` y un workflow omitido nunca reporta su check (el PR quedaría bloqueado). Todos corren con permisos de solo lectura (`CodeQL` agrega `security-events: write` solo en su job) y cancelan la ejecución anterior de un mismo PR.
+Ningún workflow filtra por `paths:`: sus jobs son *checks* requeridos de `main` y un workflow omitido nunca reporta su check (el PR quedaría bloqueado). Todos corren con permisos de solo lectura y cancelan la ejecución anterior de un mismo PR.
 
 | Workflow (nombre) | Archivo | Job(s) = check requerido | Qué hace |
 |---|---|---|---|
-| **CI Docs** | `ci-docs.yml` | `docs` | `validate_contracts.py` (0 referencias rotas, matriz 12 al día, manifiesto, checksums y fragmento OpenAPI; debe terminar en `VALIDATION_OK`) y `check_doc_version.py` |
-| **CI Backend** | `ci-backend.yml` | `backend` | restore → licencias NuGet → paquetes prohibidos (ya resueltos) → build `-warnaserror` → pruebas, con caché de NuGet |
-| **CI Frontend** | `ci-frontend.yml` | `frontend` | `pnpm install --frozen-lockfile` → licencias npm → typecheck → lint → pruebas → formato, con caché de pnpm |
-| **CI Guards** | `ci-guards.yml` | `banned-packages`, `rf-sec-gates`, `conventions`, `tools-selftest` | paquetes prohibidos; gates TST-090 y TST-093; commits y título del PR (solo en PR); autopruebas de `tools/` |
-| **CodeQL** | `codeql.yml` | `analyze` (una ejecución por lenguaje: C#, JavaScript/TypeScript y Actions) | análisis estático (SEC-050) en cada PR, en `main` y cada lunes. **Se omite hasta que el dueño cree la variable de repositorio `CODEQL_ENABLED=true`** (en un repositorio privado de cuenta personal GitHub no ofrece Code Scanning; véase `ajustes-del-repositorio.md` §0). No se marca como check requerido antes de eso |
+| **CI Docs** | `ci-docs.yml` | `Docs (paquete normativo, pins, separación docs/código)` | actions e imágenes fijadas (`check-pins.py`), el paquete normativo no se mezcla con código, `validate_contracts.py` (0 referencias rotas, matriz 12 al día, manifiesto, checksums y fragmento OpenAPI; debe terminar en `VALIDATION_OK`) y `check_doc_version.py` |
+| **CI Backend** | `ci-backend.yml` | `Backend (restore, build, pruebas)` | restore → paquetes prohibidos (ya resueltos) → build `-warnaserror` → pruebas, con caché de NuGet |
+| **CI Frontend** | `ci-frontend.yml` | `Frontend (install, typecheck, lint, pruebas, build)` | `pnpm install --frozen-lockfile` → typecheck → lint → pruebas → formato, con caché de pnpm |
+| **CI Guards** | `ci-guards.yml` | `Paquetes prohibidos`, `rf-sec-gates`, `conventions`, `tools-selftest` | paquetes prohibidos; gates TST-090 y TST-093; commits y título del PR (solo en PR); autopruebas de `tools/` |
+| **Claude Code Review** | `claude-code-review.yml` | `claude-review` | revisión de seguridad y de código por agentes de IA en los PR marcados como listos (D52); en borrador termina en rojo a propósito. **No hay CodeQL ni escáner de licencias en el CI** (D52) |
+| **License watch** | `license-watch.yml` | — (programado; en un PR solo sus pruebas) | revisión semanal por IA de cambios de licencia de las dependencias directas (05 §3.4.1) |
 | **Dependabot** | `dependabot.yml` | — (no es un check) | PR semanales (lunes 06:00, hora de Ciudad de México) para NuGet, npm, pip (PyYAML de `tools/requirements.txt`) y GitHub Actions, con menores y parches agrupados y cuarentena de 3 días |
 
 Reglas que el CI hace cumplir y que conviene conocer antes de abrir el PR:
 
-- **Un PR que agrega `MediatR` (o cualquier paquete prohibido) falla** en `banned-packages` y, si es transitivo, en el paso de paquetes prohibidos resueltos de `backend`.
-- **Licencias:** solo permisivas: MIT, Apache-2.0, BSD-*, ISC y las demás de `tools/licenses/policy.json` (0BSD, BlueOak-1.0.0, BSL-1.0, CC-BY-3.0/4.0, CC0-1.0, MIT-0, Python-2.0, PSF-2.0, Unlicense, Zlib). Una dependencia nueva se declara y se justifica en el PR (sección 3) y su versión va en `Directory.Packages.props` o en el catálogo de `pnpm-workspace.yaml`. Una excepción de licencia la aprueba el dueño y se registra en `policy.json`. `PREGUNTA ABIERTA:` Hangfire 1.8 (LGPL-3.0; ADR-012, BLK-F0-005) y QuestPDF Community (ADR-014) están en el plan pero no son permisivas: cuando lleguen, el gate fallará hasta que el dueño apruebe una excepción por paquete y versión.
+- **Un PR que agrega `MediatR` (o cualquier paquete prohibido) falla** en `Paquetes prohibidos` y, si es transitivo, en el paso de paquetes prohibidos resueltos de `Backend`.
+- **Licencias (D52, 05 §3.4.1):** no hay escáner en el CI. Una dependencia nueva, o con versión mayor, se declara y se justifica en el PR con su licencia SPDX (sección 3), contra la lista de 05 §3.4.1, y su versión va en `Directory.Packages.props` o en el `package.json`/catálogo de pnpm; la revisan el dueño y la revisión por agentes. `license-watch.yml` vigila después los cambios de licencia.
 - **Acciones de GitHub fijadas por SHA** de commit (con el número de versión en un comentario); Dependabot actualiza ambos.
 - **Presupuesto de tiempo:** el CI de un PR vacío debe tardar ≤ 8 min (criterio de terminado de BLK-F0-001); el gate de fase F0 → F1 pide ≤ 15 min (p50).
 

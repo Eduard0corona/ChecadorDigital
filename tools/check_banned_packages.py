@@ -22,7 +22,7 @@ El recorrido ignora node_modules, bin, obj y .git, pero no es una barrera: adem√
 Directory.Packages.props de sus carpetas ancestro. Una referencia con propiedad MSBuild sin resolver (Include="$(X)") no se
 puede verificar y se reporta como hallazgo (falla cerrado).
 
-Uso:    python3 tools/check-banned-packages [--root DIR]
+Uso:    python3 tools/check_banned_packages.py [--root DIR]
 Salida: 0 = sin hallazgos; 1 = hay paquetes prohibidos (cada uno como archivo:l√≠nea, paquete y regla).
 """
 from __future__ import annotations

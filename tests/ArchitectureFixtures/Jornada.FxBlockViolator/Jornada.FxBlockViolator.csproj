@@ -22,7 +22,7 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
     <!-- Declarado y sin uso a propósito: solo el .csproj lo delata. Ya llega transitivo por el Azure Monitor Distro (ver Directory.Packages.props). -->
     <PackageReference Include="Azure.Core" />
-    <!-- Solo para elevar la versión transitiva con licencia SPDX (Azure.Core → Microsoft.Identity.Client.Extensions.Msal pide la 4.5.0, de licencia desconocida para tools/check_licenses.py); ver Directory.Packages.props. -->
+    <!-- Solo para elevar la versión transitiva con licencia SPDX (Azure.Core → Microsoft.Identity.Client.Extensions.Msal pide la 4.5.0, de licencia desconocida para el escáner de licencias retirado (D52)); ver Directory.Packages.props. -->
     <PackageReference Include="System.Security.Cryptography.ProtectedData" />
   </ItemGroup>
 

@@ -1,5 +1,8 @@
 # BLK-F0-003 — Esqueleto del monolito modular
 
+> **Actualización (integración con `main`, 21-nov-2026):** D52 retiró el escáner de licencias del CI y CodeQL. Donde esta nota y los comentarios del código hablen de `check_licenses.py` o de `tools/licenses/policy.json`, es histórico: las licencias se revisan por dependencia en el PR (05 §3.4.1) y la excepción de `Microsoft.Data.SqlClient.SNI.runtime` 6.0.2 (licencia de Microsoft no permisiva, versión exacta, aprobada por el dueño al abrir el bloque) queda declarada en la descripción del PR. Los *pins* de versión que se agregaron para que ese escáner reconociera licencias SPDX se conservan: no hacen daño y fijan versiones elevadas de transitivos. El gate de paquetes prohibidos es ahora `tools/check_banned_packages.py`.
+
+
 Nota de implementación del bloque (10 §3.1; AI-01 §5). Tamaño L, carril backend, depende de BLK-F0-001. Fecha: 15-nov-2026. Paquete normativo: v0.4 (`docs/normative/**` no se tocó: `git diff -- docs/normative` vacío). Implementa ADR-001, la base de ADR-015, SEC-047, PRV-002 y la base de RNF-022. **No** incluye persistencia multi-tenant ni RLS (BLK-F0-004) ni identidad (BLK-F0-006 y BLK-F1-009).
 
 ## 1. Qué se entregó
@@ -61,8 +64,8 @@ Todo lo siguiente se corrió sobre el árbol final y, además, sobre un **clon l
 |---|---|
 | `dotnet restore Jornada.slnx` y `dotnet build Jornada.slnx -c Release -warnaserror --no-incremental` | 0 advertencias, 0 errores |
 | `dotnet test --solution Jornada.slnx -c Release --no-build` | **1015/1015**: Application 65, Api 67, Repo 18, SharedKernel 256, ArchitectureTests 197, ServiceDefaults 412 (~32 s). ServiceDefaults.Tests se repitió 5 veces seguidas, 3 con un solo CPU y 2 con carga de CPU, sin fallos |
-| `python3 tools/check-banned-packages` | OK, sin paquetes prohibidos (153 archivos de dependencias) |
-| `python3 tools/check_licenses.py --ecosystem nuget` | OK: 242 paquetes con licencia permitida (1 por excepción exacta: `SNI.runtime` 6.0.2) |
+| `python3 tools/check_banned_packages.py` | OK, sin paquetes prohibidos (153 archivos de dependencias) |
+| `python3 el escáner de licencias retirado (D52) --ecosystem nuget` | OK: 242 paquetes con licencia permitida (1 por excepción exacta: `SNI.runtime` 6.0.2) |
 | `python3 tools/check_sec_tests.py` | OK: TST-093 cumplido para SEC-047 y PRV-002. Casos negativos reproducidos por los revisores: renombrar, `Skip`, quitar el atributo, comentarlo y `Explicit` fallan; `SkipUnless`, `SkipWhen` y `#if` pasan (pregunta 15) |
 | `python3 tools/check_rf_tests.py` | Solo el aviso esperado: ningún RF implementado todavía (TST-090 se ejerce desde el primer bloque con RF) |
 | `python3 -m unittest discover -s tools/tests -p "test_*.py"` | 147 pruebas OK |
@@ -91,10 +94,10 @@ Los revisores de la ronda 4 reprodujeron además, en copias: el CI paso a paso, 
 | `TngTech.ArchUnitNET` | 0.13.5 | Apache-2.0 | Modelo de tipos y dependencias para las reglas de arquitectura. |
 | `Microsoft.EntityFrameworkCore.SqlServer`, `.Relational`, `Azure.Core` (solo pruebas de arquitectura) | 10.0.15 / 10.0.15 / 1.60.0 | MIT | Regla 3: modelo de EF construido sin conectar; fixtures de las reglas 2, 3 y 5. |
 | `Microsoft.Extensions.TimeProvider.Testing`, `.Diagnostics.Testing` (pruebas) | 10.11.0 | MIT | `FakeTimeProvider` y `FakeLogger`. |
-| `System.Security.Cryptography.ProtectedData` | 10.0.15 | MIT | Eleva la 4.5.0 transitiva (solo `licenseUrl`) para que `check_licenses.py` reconozca la licencia. |
-| **`Microsoft.Data.SqlClient.SNI.runtime`** (transitivo) | 6.0.2 | Licencia de Microsoft, **no permisiva** | Llega por `Aspire.Hosting.SqlServer` y `EntityFrameworkCore.SqlServer`. **Excepción de versión exacta en `tools/licenses/policy.json`, aprobada por el dueño al abrir este bloque**; cada actualización de SqlClient pide aprobación de nuevo (BLK-F0-004 la necesitará también en el *runtime*). |
+| `System.Security.Cryptography.ProtectedData` | 10.0.15 | MIT | Eleva la 4.5.0 transitiva (solo `licenseUrl`) para que el escáner de licencias retirado (D52) reconozca la licencia. |
+| **`Microsoft.Data.SqlClient.SNI.runtime`** (transitivo) | 6.0.2 | Licencia de Microsoft, **no permisiva** | Llega por `Aspire.Hosting.SqlServer` y `EntityFrameworkCore.SqlServer`. **Excepción de versión exacta en `la excepción declarada en el PR (D52)`, aprobada por el dueño al abrir este bloque**; cada actualización de SqlClient pide aprobación de nuevo (BLK-F0-004 la necesitará también en el *runtime*). |
 
-Polly no se referencia directamente. `check-banned-packages` y la regla 4 siguen en verde. Sin paquetes prohibidos (MediatR, MassTransit, AutoMapper, FluentAssertions).
+Polly no se referencia directamente. `check_banned_packages.py` y la regla 4 siguen en verde. Sin paquetes prohibidos (MediatR, MassTransit, AutoMapper, FluentAssertions).
 
 ## 6. `SUPUESTO:` principales
 
@@ -149,7 +152,7 @@ Polly no se referencia directamente. `check-banned-packages` y la regla 4 siguen
 
 ## 9. Acciones solo del dueño
 
-- Revisar la excepción de `SNI.runtime` 6.0.2 en `tools/licenses/policy.json` (pregunta 1) y, si se mantiene, decidir la política para actualizaciones de SqlClient.
+- Revisar la excepción de `SNI.runtime` 6.0.2 en `la excepción declarada en el PR (D52)` (pregunta 1) y, si se mantiene, decidir la política para actualizaciones de SqlClient.
 - Decidir Live Metrics, Statsbeat, muestreo y tope de ingesta antes del primer despliegue (pregunta 2); mientras tanto, el Distro corre con sus valores por omisión.
 - Proveer la llave de seudonimización (`Telemetry:Pseudonymization:Key` y `KeyId`) en Key Vault cuando existan los despliegues (BLK-F0-008/009): sin ella, un *host* fuera de Development/Test no arranca (falla cerrada, a propósito).
 - Confirmar que la captura de `stderr` de App Service tiene acceso y retención acotados (una excepción que termina el proceso la imprime la *runtime* con el mensaje completo, fuera del sistema de logging).

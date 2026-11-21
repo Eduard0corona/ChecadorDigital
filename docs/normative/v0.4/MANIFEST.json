@@ -2,24 +2,24 @@
   "project": "Checador Digital — paquete normativo",
   "version": "0.4",
   "bundle_revision": "v0.4",
-  "date": "2026-11-13",
+  "date": "2026-11-19",
   "status": "F0_READY_NOT_FROZEN",
   "file_count": 46,
   "files": [
     {
       "path": "AI-00_README_FIRST.md",
       "bytes": 4055,
-      "sha256": "9692d2dd2a799a5646031f90272690d89d0da13d4e672eb3b46d3dd52c16432a"
+      "sha256": "6212a7f7bc483101f2a425da155a9c2b06e3e27d0b91f9c1e7197600debf5697"
     },
     {
       "path": "AI-01_AGENT_OPERATING_CONTRACT.md",
-      "bytes": 5535,
-      "sha256": "627cc43639978c3419356e4bb5062bdac0999f6252a99f4977538684f1069bad"
+      "bytes": 5672,
+      "sha256": "4378ed478656680e52e82480d221b4e1e5e2fadcbff7f62235c43b17de79500a"
     },
     {
       "path": "AI-11_TASK_PROMPT_TEMPLATE.md",
-      "bytes": 2280,
-      "sha256": "bd2c11969841e9fbbc0d771ab608608cbd3b936eeddff229694ffb8f0e492225"
+      "bytes": 2380,
+      "sha256": "43371c0cf1c5a13daf155e99a2f695ec2f5614c118cebeccbe108eadd26447fc"
     },
     {
       "path": "CANONICAL_SOURCE_OF_TRUTH.md",
@@ -28,33 +28,33 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 2569,
-      "sha256": "c2f47cf611a1871acbc95be0f7a0afb3cc0841b76f7d768917eaf1d666912095"
+      "bytes": 5132,
+      "sha256": "acd13b4efe017759b854d1be0159c98b2f4079d308f641d31e7a7770dbb6dfdc"
     },
     {
       "path": "README.md",
-      "bytes": 45711,
-      "sha256": "bc7c5a6b46707d1febb040d62ef38ccd4d3034d05fe4be814bf200462f047e35"
+      "bytes": 49212,
+      "sha256": "6461c0d2703ea58fabe514e731b311903ee50ac131fd20004e697a410c2c1c4e"
     },
     {
       "path": "VALIDATION_RESULTS.txt",
-      "bytes": 637,
-      "sha256": "63db6417c1f67b823dd4a9c244497be62764058f8af104d3f5ab0fae2bd9bc14"
+      "bytes": 679,
+      "sha256": "362dc1ee2ce5aa943cd01d5b180b2891c172dcf2958370527aaae85fbbf4e6dc"
     },
     {
       "path": "contracts/07-api.md",
       "bytes": 142647,
-      "sha256": "5417cc10eec206f3bfcda0607f8948c0cd4719702b44fad4e4e29477b9562a35"
+      "sha256": "cc7d506ba81fc026d37bf94f287a676a5221b11fe9ee04427b9b49067fbd63b4"
     },
     {
       "path": "database/06-modelo-de-datos.md",
       "bytes": 188409,
-      "sha256": "c9f246f6a9d3e4bb651f55ebbb0201997fbea705dde5b7b911e96532b8402b11"
+      "sha256": "d27b8984338c4dacc3be8edebef6f10b59b2e85b181459c9e20c708a5e2b3189"
     },
     {
       "path": "decision-log.md",
-      "bytes": 2036,
-      "sha256": "76646742531f2b41773b6e6ab6f0a41e447beb770f0b61d944c4060d2ae8dd99"
+      "bytes": 2041,
+      "sha256": "25de696d6c7dc9037ea8bee438c30f648ad926b37f66649fb908c2f050e63d59"
     },
     {
       "path": "docs/adr/ADR-001-monolito-modular-dotnet.md",
@@ -133,8 +133,8 @@
     },
     {
       "path": "docs/adr/ADR-016-iac-bicep-cicd-migraciones.md",
-      "bytes": 4611,
-      "sha256": "c051b5c8825dac8308887b3adfa09e3e18cdc1b9c17e11a4331a3e400eb5d49e"
+      "bytes": 4941,
+      "sha256": "e8fdd7f96e18a3d9ec12178290aca0741708b6d43f2bcf3e0cc1648c786eab97"
     },
     {
       "path": "docs/adr/ADR-017-monorepo-cliente-openapi.md",
@@ -163,38 +163,38 @@
     },
     {
       "path": "registro-de-aprobaciones.md",
-      "bytes": 5066,
-      "sha256": "2744388e07e030c6f908abfa40dbf0079bfa77f4b2d10797449ed4c7a30c2700"
+      "bytes": 7934,
+      "sha256": "427d7ee59edcec0886fd8b91a23076cc64fd3f33d4af5aeed6336728959af585"
     },
     {
       "path": "specs/01-marco-normativo.md",
       "bytes": 96091,
-      "sha256": "c2bcb0f9afef23c49f0860de067c2c3b7de4cf50601422abe925362829e6b23c"
+      "sha256": "76b94caf8a3df6b9a3e9aed3c5b799637b54b662eee0e495faf53e9db88d31ef"
     },
     {
       "path": "specs/02-vision-y-requisitos.md",
       "bytes": 226182,
-      "sha256": "6b1daab1891f93f3d9da67554b8bdc67302f0d3f6c7c694e9a712b213916d39e"
+      "sha256": "f7ad8bc78da5abdad1bc1d842e66d203afbb2ba1a720851e926ff34158d1e07a"
     },
     {
       "path": "specs/03-reglas-de-negocio.md",
       "bytes": 153085,
-      "sha256": "bf420d246e3fddafc053742ca0bbdf97254ef508ad91f2513c6e43a44d4edc01"
+      "sha256": "fe0b6721ba062a3f492191d8af4f84239290a0127941df993873a761d86aa6c5"
     },
     {
       "path": "specs/04-reportes-y-metricas.md",
       "bytes": 139125,
-      "sha256": "eb097f5cdb7f3ad0c7c35f2bcdd33daf32dc1352809ed238aa835adabd3d3623"
+      "sha256": "1124d761473c46a0ab62a3500602f1c5290565e3bc71b99abf7e5dc8afa9c8f2"
     },
     {
       "path": "specs/05-arquitectura.md",
-      "bytes": 157058,
-      "sha256": "407ef35fe546d484536a3a4683c6218f313cba64f6fe29fb6478687b45b2891c"
+      "bytes": 165329,
+      "sha256": "6989c4ddb8ef1806da62c8d2a30157199358a9462684e74cfc0333ef31a8d8b5"
     },
     {
       "path": "specs/08-privacidad-y-seguridad.md",
-      "bytes": 124572,
-      "sha256": "019c7b0af84c31dea29d66bb0590a61051980ffd2df2f1d0ce1ed73a01b03216"
+      "bytes": 124745,
+      "sha256": "3d1c591ee22e0b3372e216411364301da69818146840ac50644bc3b6d32b13ae"
     },
     {
       "path": "specs/09-ux-flujos-y-pantallas.md",
@@ -203,23 +203,23 @@
     },
     {
       "path": "specs/10-plan-de-implementacion.md",
-      "bytes": 157848,
-      "sha256": "10c226b1040089e47dc2c6514ccdafed981418affe381bf02f009656d5305534"
+      "bytes": 159838,
+      "sha256": "310eb0a8281154087a4907b7cb85967f28c3724b46f128a98b32393255b9f4f2"
     },
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
-      "bytes": 29663,
-      "sha256": "06e481bd209054a4eb16a7a25352519dd165527e90a5cfd97796c27cc51d3bc8"
+      "bytes": 29674,
+      "sha256": "cf6170301e8914597e8bc2220759cae9a63208ed85c2ff2c9692f1b350e4efe4"
     },
     {
       "path": "tests/11-estrategia-de-pruebas.md",
-      "bytes": 83828,
-      "sha256": "1071928bbedec3140b2c235b3b540dc26ff145343b9e064f72cfc60dc8a2e7cb"
+      "bytes": 84902,
+      "sha256": "76171e2a94b20fbce9e23d06f69975557d974b40f3dc2261330f3a8d19d535f3"
     },
     {
       "path": "tools/build_matrix.py",
       "bytes": 19206,
-      "sha256": "83ae7d11177f9d7021963f71a545ae5da427fb69d4f50f3e66be258aa69eecec"
+      "sha256": "22334654290653c52df07ee91119e7d38e04d14887ed0de237fecea289bfb9d0"
     },
     {
       "path": "tools/check_doc_version.py",

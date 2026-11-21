@@ -8,7 +8,7 @@ SaaS B2B para que empleadores en México lleven el **registro electrónico de la
 
 - **Fase:** **F0 — Fundaciones** (10 §2). **BLK-F0-001** (monorepo, convenciones para agentes y CI de PR) llega en su PR en borrador: la base de la solución .NET y del workspace pnpm (sin código de negocio), las herramientas de *gate* de `tools/`, la plantilla de PR, `CODEOWNERS` y los workflows de CI.
 - **Esqueleto del monolito (BLK-F0-003, en su PR en borrador):** los cinco *hosts* (`Jornada.Api`, `Jornada.Identity`, `Jornada.Worker`, `Jornada.DbMigrator`, `Jornada.AppHost`), `Jornada.ServiceDefaults` (OpenTelemetry, *health checks*, redacción de datos personales), los *building blocks* `SharedKernel` y `Application`, los diez módulos vacíos con sus `*.Contracts`, el documento `openapi/v1.json` generado en el *build* y las pruebas de arquitectura. Todavía **no hay persistencia, identidad ni lógica de negocio**: llegan con BLK-F0-004 y siguientes; `apps/` empieza con BLK-F0-010 y el despliegue, con BLK-F0-008 y BLK-F0-009.
-- **Pendiente del dueño** (no se puede hacer desde el repositorio): ajustes de GitHub (protección de `main`, escaneo de secretos, Dependabot, CodeQL) y la etiqueta git `{{DOCS_TAG}}` del paquete normativo. Pasos en [`docs/development/ajustes-del-repositorio.md`](docs/development/ajustes-del-repositorio.md). **Atención:** mientras el repositorio sea privado y de una cuenta personal, GitHub no ofrece *push protection* ni CodeQL; la sección 0 de ese documento plantea las salidas.
+- **Pendiente del dueño** (no se puede hacer desde el repositorio): ajustes de GitHub (protección de `main`, escaneo de secretos, Dependabot) y la etiqueta git `{{DOCS_TAG}}` del paquete normativo. Pasos en [`docs/development/ajustes-del-repositorio.md`](docs/development/ajustes-del-repositorio.md). **Atención:** mientras el repositorio sea privado y de una cuenta personal, GitHub no ofrece *push protection* y no se usa CodeQL (D52); la sección 0 de ese documento plantea las salidas.
 - **Fuente normativa:** [`docs/normative/v0.4/`](docs/normative/v0.4/AI-00_README_FIRST.md), apta para iniciar F0. **No** autoriza el piloto con datos reales: faltan el dictamen laboral y de protección de datos, la firma del registro de aprobaciones y el DPA y el aviso reales (ver su `README.md` §4).
 - **Calendario tentativo** (un desarrollador + agentes de IA): MVP núcleo ~abril de 2027, piloto ~mayo, disponibilidad general ~agosto de 2027.
 
@@ -27,7 +27,7 @@ SaaS B2B para que empleadores en México lleven el **registro electrónico de la
 
 ```text
 .github/            Plantilla de PR, CODEOWNERS, Dependabot y workflows de CI (CI Docs, CI Backend, CI Frontend,
-                    CI Guards, CodeQL)
+                    CI Guards)
 docs/
   normative/v0.4/   Paquete normativo (fuente de verdad): AI-00, AI-01, AI-11, README con decisiones,
                     specs/, contracts/, database/, tests/, docs/adr/, tools/, MANIFEST y checksums
@@ -91,9 +91,7 @@ pnpm run format:check
 **Herramientas y *gates* del repositorio** (el de licencias va después de restaurar o instalar dependencias)
 
 ```bash
-python3 tools/check-banned-packages
-python3 tools/check_licenses.py --ecosystem nuget
-python3 tools/check_licenses.py --ecosystem npm
+python3 tools/check_banned_packages.py
 python3 tools/check_rf_tests.py
 python3 tools/check_sec_tests.py
 python3 tools/check_conventional_commits.py --base "$(git merge-base origin/main HEAD)" --head HEAD --pr-title "[BLK-F0-001] Título"

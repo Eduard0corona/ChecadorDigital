@@ -29,6 +29,7 @@ env:
 
 jobs:
   backend:
+    name: Backend (restore, build, pruebas)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -62,15 +63,13 @@ jobs:
       - name: Restore
         run: dotnet restore Jornada.slnx
 
-      # Revisión de licencias (05 §3.4 regla 4, SEC-050): necesita el restore previo (lee obj/project.assets.json y la
-      # caché de NuGet). Falla ante licencias no permisivas o desconocidas.
-      - name: Licencias de NuGet
-        run: python3 tools/check_licenses.py --ecosystem nuget
+      # Las licencias no se revisan en el CI (D52, 05 §3.4.1): cada dependencia nueva se declara en su PR y la revisan el
+      # dueño y la revisión por agentes; `license-watch.yml` vigila los cambios de licencia.
 
       # Refuerzo del gate de paquetes prohibidos: con el restore hecho también revisa los paquetes TRANSITIVOS
       # (obj/project.assets.json), que el job `banned-packages` de CI Guards no ve. Es el mismo script.
       - name: Paquetes prohibidos (resueltos)
-        run: python3 tools/check-banned-packages
+        run: python3 tools/check_banned_packages.py
 
       - name: Build
         run: dotnet build Jornada.slnx -c Release --no-restore -warnaserror

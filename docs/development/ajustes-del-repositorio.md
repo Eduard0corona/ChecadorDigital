@@ -1,6 +1,6 @@
 # Ajustes del repositorio en GitHub (acciones solo del dueño)
 
-Este documento reúne lo que **solo el dueño** (rol de administrador del repositorio) puede configurar en GitHub y que el repositorio no puede hacer por sí mismo: protección de la rama `main`, escaneo de secretos con *push protection*, Dependabot, análisis con CodeQL y la etiqueta `{{DOCS_TAG}}`. Es parte de BLK-F0-001 (10 §3.1; SEC-037, SEC-050, SEC-053; 05 §18.4). Los agentes no pueden ni deben hacerlo: ninguno de estos pasos toca el código.
+Este documento reúne lo que **solo el dueño** (rol de administrador del repositorio) puede configurar en GitHub y que el repositorio no puede hacer por sí mismo: protección de la rama `main`, escaneo de secretos con *push protection*, Dependabot y la etiqueta `{{DOCS_TAG}}`. Es parte de BLK-F0-001 (10 §3.1; SEC-037, SEC-050, SEC-053; 05 §18.4). Los agentes no pueden ni deben hacerlo: ninguno de estos pasos toca el código.
 
 Los nombres de menús corresponden a la interfaz de GitHub vigente al 14-nov-2026 y se contrastaron con su documentación; GitHub los renombra con frecuencia, así que si algo no coincide, busca el nombre equivalente en la documentación oficial citada en cada sección.
 
@@ -12,15 +12,15 @@ Los nombres de menús corresponden a la interfaz de GitHub vigente al 14-nov-202
 |---|---|---|
 | Protección de rama y *rulesets* (SEC-053) | Solo con **GitHub Pro** (o superior). Con el plan Free solo funcionan en repositorios públicos | Público (todos los planes); privado con Pro, Team o Enterprise Cloud |
 | *Secret scanning* y *push protection* (SEC-037) | **No disponibles** | Repositorios públicos (gratis); repositorios **de organización** con GitHub Secret Protection (planes Team o Enterprise Cloud) |
-| Code scanning con CodeQL (SEC-050, SAST) | **No disponible** | Repositorios públicos (gratis); repositorios **de organización** con GitHub Code Security (Team o Enterprise Cloud) |
+| Code scanning con CodeQL (SEC-050, SAST; **no se usa**, D52) | **No disponible** | Repositorios públicos (gratis); repositorios **de organización** con GitHub Code Security (Team o Enterprise Cloud) |
 | Dependabot (alertas, *security updates*, *version updates*) y grafo de dependencias (SEC-050, SCA) | Disponibles | Todos los planes |
 | *Artifact attestations* (los usará BLK-F0-009, 05 §18.4) | No disponibles en privados con Free, Pro ni Team | Públicos; privados con Enterprise Cloud |
 
 Fuentes: documentación de GitHub, "About GitHub Advanced Security", "Supported secret scanning patterns", "About code scanning", "About rulesets" y "About protected branches".
 
-**Consecuencia:** tal como está el repositorio, el criterio de terminado "un commit con una cadena de conexión es bloqueado por *push protection*" **no puede cumplirse**, y CodeQL (`codeql.yml`, job `analyze`) **fallaría** al subir los resultados y dejaría en rojo cada PR (G1 exige CI verde). Por eso el job viene **condicionado**: se omite mientras la variable de repositorio `CODEQL_ENABLED` no valga `true` (el dueño la crea al elegir la opción A o B). Si `analyze` se marcara como *check* requerido sin que CodeQL esté disponible, ningún PR podría fusionarse.
+**Consecuencia:** tal como está el repositorio, el criterio de terminado "un commit con una cadena de conexión es bloqueado por *push protection*" **no puede cumplirse** (decisión del dueño, D52: sin CodeQL; la revisión de seguridad del código la hacen el dueño y los agentes de IA con `claude-code-review.yml`, y las licencias se revisan por dependencia en el PR, 05 §3.4.1).
 
-`PREGUNTA ABIERTA:` (dueño) ¿cuál de estas salidas se elige? Mientras no se decida, se asume la **C** para no bloquear el flujo: CodeQL permanece omitido y los ajustes de las secciones 4 y 6 quedan condicionados.
+`PREGUNTA ABIERTA:` (dueño) ¿cuál de estas salidas se elige? Mientras no se decida, se asume la **C** para no bloquear el flujo.
 
 | Opción | Qué implica | Cumple SEC-037 y SEC-050 como están escritos |
 |---|---|---|
@@ -28,9 +28,9 @@ Fuentes: documentación de GitHub, "About GitHub Advanced Security", "Supported 
 | **B. Hacer público el repositorio** | Gratis, pero publica código y documentación (incluidos los análisis legales y el registro de aprobaciones). No se recomienda antes de la revisión legal de `docs/normative/v0.4/README.md` §4.1 | Sí |
 | **C. Mantenerlo privado y personal** (con Pro para tener protección de rama) | Sin *push protection* ni CodeQL. Hace falta una **excepción documentada** (ADR o fila `D##`, severidad `MAJOR`) con controles compensatorios: `.gitignore` de secretos, revisión del dueño vía `CODEOWNERS` y, si se desea, un escáner de secretos de código abierto en CI (requiere su propio ADR: no se agregan herramientas "por si acaso") | No: es una desviación aceptada por el dueño |
 
-Si se elige **C**: no crees la variable `CODEQL_ENABLED` y no marques `analyze` como requerido (no hay nada que retirar: el workflow ya se omite). Si se elige **A** o **B**: crea la variable (sección 6). Un job omitido a nivel de job no genera los *checks* con el nombre de la matriz (`analyze (csharp, manual)`, ...), así que esos nombres solo pueden elegirse como requeridos después de la primera ejecución real con la variable activa.
+Si se elige **C**: no hay nada que configurar de CodeQL (D52: no se usa).
 
-`PREGUNTA ABIERTA:` (dueño) 05 §18.4, 10 §3.1 y 08 SEC-037/SEC-050 suponen *secret scanning*, *push protection* y CodeQL sin indicar el prerrequisito de plataforma, y 05 §18.4 coloca CodeQL dentro de `ci-backend.yml` (aquí es un workflow aparte, con matriz de lenguajes). Se propone registrarlo como "Cambio a docs propuesto" (véase la nota del bloque).
+`PREGUNTA ABIERTA:` (dueño) 05 §18.4, 10 §3.1 y 08 SEC-037 suponen *secret scanning* y *push protection* sin indicar el prerrequisito de plataforma. Se propone registrarlo como "Cambio a docs propuesto" (véase la nota del bloque). Lo de CodeQL ya lo resolvió D52.
 
 ## 1. Orden recomendado y lista de verificación
 
@@ -40,7 +40,7 @@ Si se elige **C**: no crees la variable `CODEQL_ENABLED` y no marques `analyze` 
 4. [ ] Sección 3: protección de `main`.
 5. [ ] Sección 4: *secret scanning* y *push protection* (si la opción de la sección 0 lo permite).
 6. [ ] Sección 5: Dependabot.
-7. [ ] Sección 6: CodeQL (si la opción de la sección 0 lo permite).
+7. [x] Sección 6: retirada (D52: no se usa CodeQL).
 8. [ ] Sección 7: ajustes de GitHub Actions.
 9. [ ] Sección 9: pruebas de aceptación de BLK-F0-001.
 10. [ ] Sección 8: etiqueta `{{DOCS_TAG}}` (solo cuando termine la revisión legal; no depende de las anteriores).
@@ -79,14 +79,14 @@ Repositorio → **Settings** → **Rules** → **Rulesets** → **New ruleset** 
 
 | Check requerido | Workflow | Qué garantiza |
 |---|---|---|
-| `docs` | CI Docs (`ci-docs.yml`) | Paquete normativo válido: `VALIDATION_OK` y versión de docs sin hallazgos |
-| `backend` | CI Backend (`ci-backend.yml`) | restore, licencias NuGet, paquetes prohibidos, build `-warnaserror` y pruebas .NET |
-| `frontend` | CI Frontend (`ci-frontend.yml`) | install con lockfile congelado, licencias npm, typecheck, lint, pruebas y formato |
-| `banned-packages` | CI Guards (`ci-guards.yml`) | Sin MediatR, MassTransit, AutoMapper, FluentAssertions ni Polly directo |
+| `Docs (paquete normativo, pins, separación docs/código)` | CI Docs (`ci-docs.yml`) | Paquete normativo válido (`VALIDATION_OK`), actions fijadas a SHA, el paquete normativo no se mezcla con código y versión de docs sin hallazgos |
+| `Backend (restore, build, pruebas)` | CI Backend (`ci-backend.yml`) | restore, paquetes prohibidos (incluidos transitivos), build `-warnaserror` y pruebas .NET |
+| `Frontend (install, typecheck, lint, pruebas, build)` | CI Frontend (`ci-frontend.yml`) | install con lockfile congelado, typecheck, lint, pruebas y formato |
+| `Paquetes prohibidos` | CI Guards (`ci-guards.yml`) | Sin MediatR, MassTransit, AutoMapper, FluentAssertions ni Polly directo |
 | `rf-sec-gates` | CI Guards | Gates TST-090 y TST-093 |
 | `conventions` | CI Guards | Conventional Commits con ID de bloque y título `[BLK-F#-###] Título` |
 | `tools-selftest` | CI Guards | Autopruebas de `tools/` |
-| `analyze` | CodeQL (`codeql.yml`) | Análisis estático. **Solo con CodeQL disponible (sección 0) y la variable `CODEQL_ENABLED=true`.** El job usa una matriz (C#, JavaScript/TypeScript y Actions), así que en la lista aparece **una vez por lenguaje**, con los parámetros de la matriz entre paréntesis (con el workflow actual, por ejemplo `analyze (csharp, manual)`): agrega las tres entradas copiándolas tal cual de la lista de *checks* de un PR real. **Solo si CodeQL está disponible** (sección 0) |
+| `claude-review` | Claude Code Review (`claude-code-review.yml`) | Revisión de seguridad y de código por agentes de IA (D52). **Obligatorio en `main`**; en borrador termina en rojo a propósito. |
 
 Notas:
 
@@ -127,16 +127,9 @@ SLA de SEC-050: vulnerabilidad crítica 7 días, alta 30, media 90.
 
 Documentación: "Configuring Dependabot alerts" y "Configuring Dependabot security updates".
 
-## 6. Code scanning con CodeQL (SEC-050, SAST)
+## 6. Code scanning con CodeQL (retirado)
 
-Requiere repositorio público o de organización con GitHub Code Security (sección 0). **Primero crea la variable de repositorio `CODEQL_ENABLED` con el valor `true`** (Settings → **Secrets and variables** → **Actions** → pestaña **Variables** → **New repository variable**); hasta entonces `codeql.yml` omite el job `analyze`. El análisis ya está definido en `.github/workflows/codeql.yml` (C#, JavaScript/TypeScript y Actions, cada PR, `main` y los lunes). Se usa la **configuración avanzada** (el archivo del repositorio), no la predeterminada.
-
-1. Repositorio → **Settings** → **Security and quality** → **Advanced Security**.
-2. En **Code scanning**, fila **CodeQL analysis**: si aparece **Set up**, elige **Advanced** y **no** guardes el archivo que GitHub propone (ya existe `codeql.yml`). Si ya estaba activada la configuración predeterminada, en esa fila abre el menú **⋯** → **Switch to advanced** → **Disable CodeQL**; la predeterminada y la avanzada no pueden coexistir y la subida de resultados fallaría.
-3. Tras la primera ejecución, los resultados aparecen en **Security and quality** → **Code scanning**. Después agrega los *checks* `analyze` como requeridos (sección 3).
-4. El resultado de CodeQL no sustituye la revisión humana: una alerta crítica o alta sigue el SLA de la sección 5.
-
-Documentación: "Configuring advanced setup for code scanning".
+D52 (17-nov-2026): **no se usa CodeQL** ni otro SAST de plataforma. La revisión de seguridad del código la hacen el dueño y los agentes de IA (`claude-code-review.yml`, check `claude-review` obligatorio en `main`). Esta sección se conserva para no renumerar las demás.
 
 ## 7. GitHub Actions (recomendado; refuerza SEC-053)
 
@@ -197,7 +190,7 @@ Requiere la sección 4 activa. **No uses ningún secreto real** ni uno parecido 
    ```
    Como el contenido era ficticio no hay nada que rotar; si por error usaste algo real, trátalo como comprometido y rótalo.
 7. **Evidencia:** registra el resultado (sin la cadena) en `docs/security/evidence/SEC-037_AAAA-MM-DD_push-protection.md`, con la fecha real y una captura o el texto del rechazo, en un PR de documentación. Así `tools/check_sec_tests.py` puede aceptar SEC-037 (TST-093); después, ese mismo PR puede agregar `SEC-037 BLK-F0-001` a `tools/gates/implemented-sec.txt`.
-8. **SEC-053 y SEC-050:** de la misma forma, cuando el ruleset de la sección 3 esté activo registra su evidencia fechada (captura o JSON del ruleset) en `docs/security/evidence/SEC-053_AAAA-MM-DD_ruleset-main.md` y, cuando Dependabot y CodeQL estén activos, en `SEC-050_AAAA-MM-DD_*.md`; cada PR de evidencia agrega su ID a `implemented-sec.txt`. Hasta entonces SEC-037, SEC-050 y SEC-053 no figuran en el registro (el gate no puede aceptar algo que nadie ha demostrado).
+8. **SEC-053 y SEC-050:** de la misma forma, cuando el ruleset de la sección 3 esté activo registra su evidencia fechada (captura o JSON del ruleset) en `docs/security/evidence/SEC-053_AAAA-MM-DD_ruleset-main.md` y, cuando Dependabot estén activos, en `SEC-050_AAAA-MM-DD_*.md`; cada PR de evidencia agrega su ID a `implemented-sec.txt`. Hasta entonces SEC-037, SEC-050 y SEC-053 no figuran en el registro (el gate no puede aceptar algo que nadie ha demostrado).
 
 ### 9.2 Un PR que agrega `MediatR` falla en CI
 
@@ -231,7 +224,7 @@ Llena esta tabla al terminar cada ajuste (fecha, quién y dónde está la eviden
 | Ruleset `main-protegida` (3) | | | |
 | *Secret scanning* y *push protection* (4) | | | |
 | Dependabot (5) | | | |
-| CodeQL (6) | | | |
+| CodeQL (6): retirado (D52) | n/a | n/a | n/a |
 | Ajustes de Actions (7) | | | |
 | Etiqueta `{{DOCS_TAG}}` y su *ruleset* (8) | | | |
 | Prueba 9.1 (*push protection*) | | | |

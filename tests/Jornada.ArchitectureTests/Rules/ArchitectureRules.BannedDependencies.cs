@@ -4,7 +4,7 @@ namespace Jornada.ArchitectureTests.Rules;
 
 internal static partial class ArchitectureRules
 {
-    // The policy of tools/check-banned-packages and tests/Jornada.Repo.Tests/BannedPackagePolicy.cs (05 §3.4 rule 4). Keep the three in sync.
+    // The policy of tools/check_banned_packages.py and tests/Jornada.Repo.Tests/BannedPackagePolicy.cs (05 §3.4 rule 4). Keep the three in sync.
     // MediatR, MassTransit, AutoMapper and FluentAssertions changed to commercial licenses in 2025: banned in any form. Polly is banned
     // only as a direct reference: it arrives transitively through Microsoft.Extensions.Http.Resilience.
     private static readonly string[] BannedEverywhereFamilies = ["MediatR", "MassTransit", "AutoMapper", "FluentAssertions"];

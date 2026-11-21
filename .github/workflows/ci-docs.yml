@@ -27,6 +27,7 @@ defaults:
 
 jobs:
   docs:
+    name: Docs (paquete normativo, pins, separación docs/código)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -34,6 +35,33 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # El paso de separación docs/código necesita el historial para calcular el merge-base.
+          fetch-depth: 0
+
+      # Cada action y cada imagen de Docker ejecuta lo que se revisó: una etiqueta se puede mover a otro código, un SHA de
+      # commit o un digest no. La versión queda como comentario junto a cada pin.
+      - name: Actions e imágenes fijadas
+        run: python3 .github/scripts/check-pins.py
+
+      # CLAUDE.md: un cambio en docs/normative/** va en un PR de documentación, nunca dentro de un PR de código. Un PR "de
+      # documentación" solo toca docs/, tools/ o .github/; si mezcla el paquete normativo con código, falla.
+      - name: El paquete normativo no se mezcla con código
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          base=$(git merge-base "origin/$BASE_REF" HEAD)
+          changed=$(git diff --name-only --find-renames "$base" HEAD)
+          if ! grep -q '^docs/normative/' <<<"$changed"; then
+            echo "El PR no toca docs/normative/: nada que separar."
+            exit 0
+          fi
+          outside=$(grep -v -e '^docs/' -e '^tools/' -e '^\.github/' -e '^[^/]*\.md$' <<<"$changed" || true)
+          if [ -n "$outside" ]; then
+            echo "$outside"
+            echo "::error::El PR cambia docs/normative/** y también código (arriba). El paquete normativo va en un PR de documentación aparte (CLAUDE.md)."
+            exit 1
+          fi
 
       - name: Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0

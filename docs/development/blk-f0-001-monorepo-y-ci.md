@@ -1,5 +1,8 @@
 # BLK-F0-001 — Monorepo, convenciones para agentes y CI de PR
 
+> **Actualización (integración con `main`, 21-nov-2026):** este documento describe el bloque tal como se construyó el 14-nov-2026. Desde entonces el dueño decidió **D52**: no se usa CodeQL ni hay escáner de licencias en el CI. Por eso, en la integración con `main`, se retiraron `codeql.yml`, `tools/check_licenses.py` y `tools/licenses/policy.json`; las licencias se declaran y revisan por dependencia en cada PR (05 §3.4.1) y `license-watch.yml` vigila sus cambios. El gate de paquetes prohibidos se llama ahora `tools/check_banned_packages.py`. Lo que este documento diga sobre CodeQL y licencias en CI es histórico.
+
+
 Nota de implementación del bloque (10 §3.1; AI-01 §5). Tamaño L, carril infra, sin dependencias. Fecha: 14-nov-2026. Paquete normativo: v0.4 (sin etiqueta `{{DOCS_TAG}}` todavía; la crea el dueño). Implementa SEC-037, SEC-050 y SEC-053 en lo que se puede hacer desde el repositorio; lo demás son ajustes de GitHub que solo hace el dueño ([`ajustes-del-repositorio.md`](ajustes-del-repositorio.md)).
 
 ## 1. Qué se entregó
@@ -11,7 +14,7 @@ Nota de implementación del bloque (10 §3.1; AI-01 §5). Tamaño L, carril infr
 | Convenciones para agentes | `AGENTS.md` (las 8 reglas de 10 §4.1, con comandos reales), `CLAUDE.md` (enlaces), [`convenciones.md`](convenciones.md), plantilla de PR (`.github/PULL_REQUEST_TEMPLATE.md`, con la checklist literal de 10 §5.2), `.gitignore`, `.gitattributes`, `README.md` |
 | `CODEOWNERS` | `.github/CODEOWNERS`: las 5 rutas de 10 §3.1 (`db/security/`, `Integrity`, `Jornada.Identity`, `infra/`, `docs/`) y, por `SUPUESTO:`, las rutas de cadena de suministro |
 | CI de PR | `ci-docs.yml`, `ci-backend.yml`, `ci-frontend.yml`, `ci-guards.yml`, `codeql.yml`, `dependabot.yml`; acciones fijadas por SHA, `permissions: contents: read`, sin `pull_request_target`, sin interpolar `github.event.*` en `run:`, sin filtros `paths:` |
-| Gates de paquetes, licencias y aceptación | `tools/check-banned-packages`, `tools/check_licenses.py` (+ `licenses/policy.json`), `tools/check_rf_tests.py` (TST-090), `tools/check_sec_tests.py` (TST-093), `tools/check_conventional_commits.py`, `tools/tests/` (147 autopruebas), `tools/requirements.txt` (PyYAML con hashes) |
+| Gates de paquetes, licencias y aceptación | `tools/check_banned_packages.py`, `tools/check_licenses.py` (+ `licenses/policy.json`), `tools/check_rf_tests.py` (TST-090), `tools/check_sec_tests.py` (TST-093), `tools/check_conventional_commits.py`, `tools/tests/` (147 autopruebas), `tools/requirements.txt` (PyYAML con hashes) |
 | Validación del paquete normativo en CI | job `docs` de `ci-docs.yml`: `validate_contracts.py` (debe terminar en `VALIDATION_OK`) y `check_doc_version.py` |
 
 No hay hosts, módulos ni `apps/`: empiezan con BLK-F0-003 y BLK-F0-010. No se agregaron Turborepo ni Nx. `docs/normative/**` no se tocó (`git diff -- docs/normative` vacío).
@@ -28,7 +31,7 @@ Se implementó en un solo PR, con cinco agentes de propiedad disjunta de archivo
 
 | ID | Archivo(s) | Prueba(s) o evidencia |
 |---|---|---|
-| 05 §3.4 regla 4 (paquetes prohibidos) | `tools/check-banned-packages`, `tests/Jornada.Repo.Tests/BannedPackagePolicy.cs` | `tools/tests/test_check_banned_packages.py` (32), `PackagePolicyTests` (.NET); un `PackageVersion` de MediatR falla el gate y la prueba .NET |
+| 05 §3.4 regla 4 (paquetes prohibidos) | `tools/check_banned_packages.py`, `tests/Jornada.Repo.Tests/BannedPackagePolicy.cs` | `tools/tests/test_check_banned_packages.py` (32), `PackagePolicyTests` (.NET); un `PackageVersion` de MediatR falla el gate y la prueba .NET |
 | SEC-050 (SCA, licencias, SAST) | `check_licenses.py`, `dependabot.yml`, `codeql.yml`, `NuGetAudit` en `Directory.Build.props` | `test_check_licenses.py` (35); Dependabot y CodeQL quedan activos por ajuste del dueño |
 | SEC-053 (cadena de suministro) | acciones por SHA, `CODEOWNERS`, cuarentena y *scripts* bloqueados en `pnpm-workspace.yaml`, `.npmrc` | revisión de seguridad independiente; el ruleset de `main` lo crea el dueño |
 | SEC-037 (sin secretos en el repo) | `.gitignore`, sin secretos en workflows | *push protection*: acción del dueño y no disponible en el plan actual (§7) |
@@ -46,7 +49,7 @@ Toolchain: .NET SDK 10.0.404, Node 24.22.3, pnpm 10.28.0, Python 3.13.18.
 | `dotnet build Jornada.slnx -c Release --no-restore -warnaserror` | 0 advertencias, 0 errores |
 | `dotnet test --solution Jornada.slnx -c Release --no-build` | 18 de 18 |
 | `pnpm install --frozen-lockfile` · `pnpm -r typecheck` · `pnpm -r lint` · `pnpm -r test` · `pnpm run format:check` | OK (1 prueba en `@jornada/shared`) |
-| `python3 tools/check-banned-packages` | OK |
+| `python3 tools/check_banned_packages.py` | OK |
 | `python3 tools/check_licenses.py --ecosystem nuget` / `npm` | 23 paquetes NuGet y 127 npm con licencia permitida |
 | `python3 tools/check_rf_tests.py` / `check_sec_tests.py` | OK con aviso (registros vacíos; 170 RF y 98 SEC/PRV analizados) |
 | `python3 -m unittest discover -s tools/tests -p "test_*.py"` | 147 pruebas OK |
