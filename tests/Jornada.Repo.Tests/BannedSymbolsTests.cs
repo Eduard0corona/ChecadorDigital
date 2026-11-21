@@ -128,6 +128,12 @@ public partial class BannedSymbolsTests
     [InlineData("[" + SuppressAttribute + "(checkId: \"" + BannedApiRuleId + "\", category: \"x\")]")]
     [InlineData("[" + SuppressAttribute + "(@\"x\", @\"" + BannedApiRuleId + "\")]")]
     // checkId no literal (constante, nameof) o sin cierre: no se puede verificar, falla cerrado.
+    [InlineData("[" + SuppressAttribute + "(\"x\", \"\"\"" + BannedApiRuleId + "\"\"\")]")]
+    [InlineData("[" + SuppressAttribute + "(\"x\", \"\\u0052S0030\")]")]
+    [InlineData("[" + SuppressAttribute + "(\"x\", \"RS\\x30030\")]")]
+    [InlineData("[" + SuppressAttribute + "(\"x\", $\"RS{0030}\")]")]
+    [InlineData("using S = System.Diagnostics.CodeAnalysis." + SuppressAttribute + "Attribute;\n[S(\"x\", \"" + BannedApiRuleId + "\")]")]
+    [InlineData("global using S = System.Diagnostics.CodeAnalysis.Unconditional" + SuppressAttribute + "Attribute;")]
     [InlineData("[" + SuppressAttribute + "(\"x\", Ids.Banned)]")]
     [InlineData("[" + SuppressAttribute + "(\"x\", nameof(Banned))]")]
     [InlineData("[" + SuppressAttribute + "(\"x\", \"CA1822\"")]
@@ -227,6 +233,12 @@ public partial class BannedSymbolsTests
             {
                 found.Add($"línea {LineOf(source, pragma.Index)}: #pragma warning disable de RS0030");
             }
+        }
+
+        foreach (Match alias in SuppressMessageAlias().Matches(source))
+        {
+            // Con un alias, [S("x", "RS0030")] no lleva el nombre del atributo: no se puede seguir textualmente.
+            found.Add($"línea {LineOf(source, alias.Index)}: alias de {SuppressAttribute}Attribute (no se puede verificar)");
         }
 
         foreach (Match attribute in SuppressMessageStart().Matches(source))
@@ -352,11 +364,14 @@ public partial class BannedSymbolsTests
             return null;
         }
 
-        var literals = StringLiteral().Matches(value);
-        var rest = StringLiteral().Replace(value, string.Empty).Replace("+", string.Empty, StringComparison.Ordinal).Trim();
-        return literals.Count == 0 || rest.Length > 0
-            ? null
-            : string.Concat(literals.Select(m => m.Groups["text"].Value));
+        // Solo literales simples (o su concatenación), sin escapes, comillas internas, raw ni interpolación: esas formas
+        // pueden escribir RS0030 de maneras que este análisis textual no interpreta, así que fallan cerrado (null).
+        if (!PlainLiteralConcatenation().IsMatch(value))
+        {
+            return null;
+        }
+
+        return string.Concat(PlainLiteral().Matches(value).Select(m => m.Groups["text"].Value));
     }
 
     private static List<string> SplitTopLevel(string arguments)
@@ -412,8 +427,14 @@ public partial class BannedSymbolsTests
     [GeneratedRegex(@"^@?[A-Za-z_][A-Za-z0-9_]*\s*(?:=(?!=)|:)")]
     private static partial Regex PropertyOrParameterName();
 
-    [GeneratedRegex(@"@?""(?<text>(?:[^""\\]|\\.|"""")*)""")]
-    private static partial Regex StringLiteral();
+    [GeneratedRegex(@"^\s*(?:@?""[^""\\]*""\s*\+\s*)*@?""[^""\\]*""\s*$")]
+    private static partial Regex PlainLiteralConcatenation();
+
+    [GeneratedRegex(@"@?""(?<text>[^""\\]*)""")]
+    private static partial Regex PlainLiteral();
+
+    [GeneratedRegex(@"\busing\s+[A-Za-z_]\w*\s*=\s*[\w.:]*(?:Unconditional)?" + SuppressAttribute + @"(?:Attribute)?\s*;")]
+    private static partial Regex SuppressMessageAlias();
 
     private static List<string> FindRs0030Bypasses(XDocument document)
     {

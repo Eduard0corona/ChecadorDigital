@@ -407,7 +407,8 @@ MAX_TS_TITLE = 4096
 # Objeto de opciones tras el título (Vitest: test('título', { skip: true }, fn)). Ventana acotada: sin cierre dentro de
 # ella, la prueba cuenta como omitida (falla cerrado), igual que un atributo de C# demasiado largo.
 MAX_TS_OPTIONS = 4096
-_TS_OPTIONS_START = re.compile(r"\s{0,64},\s{0,64}\{")
+# Inicio de la función de la prueba como segundo argumento: `() =>`, `(ctx) =>`, `async ...`, `function ...` o `ctx =>`.
+_TS_TEST_FUNCTION = re.compile(r"(?:\(|async\b|function\b|[A-Za-z_$][\w$]*\s*=>)")
 # Clave skip/todo/fails del objeto (no un valor: `type: 'skip'` no cuenta). Cualquier valor salvo `false` literal, o la
 # forma abreviada `{ skip }`, la omite.
 _TS_OPTIONS_SKIP_KEY = re.compile(
@@ -511,16 +512,37 @@ def _ts_decls(text: str, name_re: re.Pattern[str], parens: dict[int, int]) -> li
     return found
 
 
+def _skip_spaces(text: str, i: int) -> int:
+    """Salta espacios sin cota (los comentarios ya llegan convertidos en espacios); lineal y anclado en `i`."""
+    while i < len(text) and text[i].isspace():
+        i += 1
+    return i
+
+
 def _ts_options_skip(text: str, after_title: int) -> bool:
-    """True si al título le sigue un objeto de opciones que omite la prueba (skip/todo/fails distinto de `false`)."""
-    start_match = _TS_OPTIONS_START.match(text, after_title)
-    if not start_match:
-        return False
-    start = start_match.end() - 1  # posición de la llave de apertura
+    """True si lo que sigue al título omite la prueba o no se puede verificar (falla cerrado).
+
+    - `test('t')` sin función: Vitest la trata como pendiente (todo).
+    - `test('t', fn)`: activa.
+    - `test('t', { ... }, fn)`: omitida si el objeto tiene skip/todo/fails distinto de `false`, si usa spread
+      (`{ ...opts }`) o si no cierra dentro de la ventana.
+    - Cualquier otro segundo argumento (una variable `opts`, una llamada `opciones()`): omitida, porque puede llevar
+      skip/todo/fails que este análisis textual no ve.
+    """
+    i = _skip_spaces(text, after_title)
+    if i >= len(text) or text[i] == ")":
+        return i < len(text)  # sin función: pendiente
+    if text[i] != ",":
+        return False  # el título sigue (p. ej. una concatenación): no hay argumento que analizar aquí
+    i = _skip_spaces(text, i + 1)
+    if i >= len(text):
+        return True
+    if text[i] != "{":
+        return _TS_TEST_FUNCTION.match(text, i) is None
+    start = i
     limit = min(len(text), start + MAX_TS_OPTIONS)
     depth = 0
     quote = ""
-    i = start
     while i < limit:
         char = text[i]
         if quote:
@@ -537,6 +559,8 @@ def _ts_options_skip(text: str, after_title: int) -> bool:
             depth -= 1
             if depth == 0:
                 body = text[start:i + 1]
+                if "..." in body:
+                    return True  # spread: las opciones reales no están escritas aquí
                 return any((m.group("value") or "").strip() != "false" for m in _TS_OPTIONS_SKIP_KEY.finditer(body))
         i += 1
     return True  # sin cierre dentro de la ventana: falla cerrado

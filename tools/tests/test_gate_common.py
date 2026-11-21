@@ -148,6 +148,26 @@ class TypeScriptDeclarationTests(unittest.TestCase):
             ("RF_MAR_005_CA4_d", True), ("RF_MAR_005_CA5_e", True), ("RF_MAR_005_CA6_f", False),
             ("RF_MAR_005_CA7_g", False), ("RF_MAR_005_CA8_h", False), ("RF_MAR_005_CA9_i", False)])
 
+    def test_options_that_cannot_be_verified_count_as_skipped(self):
+        long_comment = "// reactivar cuando el servicio de hora esté disponible en el runner de CI (ver ticket del CI)"
+        text = (
+            "test('RF_MAR_005_CA1_a', skipEnCi, () => {});\n"
+            "test('RF_MAR_005_CA2_b', { ...skipEnCi }, () => {});\n"
+            "test('RF_MAR_005_CA3_c', opciones(), () => {});\n"
+            f"test('RF_MAR_005_CA4_d', {long_comment}\n  {{ skip: true }}, () => {{}});\n"
+            "test('RF_MAR_005_CA5_e');\n"
+            "test('RF_MAR_005_CA6_f', () => {});\n"
+            "test('RF_MAR_005_CA7_g', async ({ page }) => {});\n"
+            "test('RF_MAR_005_CA8_h', function () {});\n"
+            "test('RF_MAR_005_CA9_i', ctx => {});\n"
+            f"test('RF_MAR_005_CA10_j', {long_comment}\n  () => {{}});\n"
+        )
+        self.assertEqual(declared(text, ".ts"), [
+            ("RF_MAR_005_CA1_a", True), ("RF_MAR_005_CA2_b", True), ("RF_MAR_005_CA3_c", True),
+            ("RF_MAR_005_CA4_d", True), ("RF_MAR_005_CA5_e", True), ("RF_MAR_005_CA6_f", False),
+            ("RF_MAR_005_CA7_g", False), ("RF_MAR_005_CA8_h", False), ("RF_MAR_005_CA9_i", False),
+            ("RF_MAR_005_CA10_j", False)])
+
     def test_unclosed_options_object_fails_closed(self):
         text = "test('RF_MAR_005_CA1_a', { timeout: 1" + " " * (common.MAX_TS_OPTIONS + 10) + "\n"
         self.assertEqual(declared(text, ".ts"), [("RF_MAR_005_CA1_a", True)])
