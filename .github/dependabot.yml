@@ -8,7 +8,7 @@
 # `ci(deps): bump ...`, que el job `conventions` de CI Guards acepta sin ID de bloque.
 #
 # Los PR de Dependabot los fusiona el dueño tras revisar el CI; nunca se fusionan solos. Cada PR pasa por los mismos
-# gates que cualquier otro: licencias, paquetes prohibidos y CodeQL.
+# gates que cualquier otro: paquetes prohibidos y el resto del CI; las licencias nuevas las revisa el dueño en el PR (D52).
 version: 2
 
 updates:

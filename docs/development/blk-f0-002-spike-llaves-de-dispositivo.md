@@ -1,5 +1,8 @@
 # BLK-F0-002 — Spike: llaves de dispositivo, reloj monotónico, cola cifrada y atestación
 
+> **Actualización (integración con `main`, 21-nov-2026):** D52 retiró el escáner de licencias del CI y CodeQL. Donde este documento, el ADR-021 o los comentarios de `packages/device-keys` hablen de `check_licenses.py` o de `tools/licenses/policy.json`, es histórico. La excepción de licencia de `lightningcss` y `lightningcss-*` 1.33.0 (MPL-2.0, herramienta de *build* transitiva de `@expo/metro-config`, sin modificar y sin redistribuir; autorizada por el dueño el 2026-11-14) queda **declarada en la descripción del PR**: 05 §3.4.1 permite MPL-2.0 con condición (sin modificar los archivos MPL). El gate de paquetes prohibidos es ahora `tools/check_banned_packages.py`. La pregunta abierta de la licencia de Play Integrity (Gradle) sigue vigente: ahora se resuelve en el PR que la declara, no con un gate.
+
+
 Nota de implementación del bloque (10 §3.1; AI-01 §5). Tamaño L, timebox 5 días hábiles, carril móvil, depende de BLK-F0-001. Fecha: 14-nov-2026. Paquete normativo: v0.4 (`docs/normative/**` no se tocó: `git diff -- docs/normative` vacío y `VALIDATION_OK`). Implementa en lo que se puede hacer **sin teléfonos** SEC-011, SEC-012, SEC-014, SEC-015 y SEC-039 (como prueba de concepto; véase la sección 6).
 
 > **Estado del bloque: entregado en lo que no depende de dispositivos; el criterio de terminado de 10 §3.1 NO se cumple todavía.** Faltan los teléfonos: tabla por dispositivo, 100 firmas de un teléfono real verificadas por .NET, reposo de 2 h, reinicio real, Key Attestation, Play Integrity y App Attest. El veredicto del ADR-021 es **PENDIENTE DE EJECUCIÓN (no-go por falta de evidencia)**. El procedimiento completo para correrlo en los teléfonos del dueño está en [`blk-f0-002-guia-de-dispositivos.md`](blk-f0-002-guia-de-dispositivos.md).
@@ -55,7 +58,7 @@ Toolchain: .NET SDK 10.0.404, Node 22.23.4 (el repo pide 24; el aviso de motor e
 | `pnpm install --frozen-lockfile` · `pnpm -r typecheck` · `pnpm -r lint` (`--max-warnings 0`) · `pnpm run format:check` | OK |
 | `pnpm -r test` | `shared` 1; `device-keys` 289 pasan y 1 omitida (la de archivos de teléfono real); `example` 57 |
 | `python3 tools/check_licenses.py --ecosystem npm` / `nuget` | OK: 567 paquetes npm (solo `lightningcss` y `lightningcss-linux-x64-gnu`, MPL-2.0, por excepción) y 23 NuGet |
-| `python3 tools/check-banned-packages` · `check_rf_tests.py` · `check_sec_tests.py` | OK (los registros de TST-090/093 siguen vacíos, con aviso) |
+| `python3 tools/check_banned_packages.py` · `check_rf_tests.py` · `check_sec_tests.py` | OK (los registros de TST-090/093 siguen vacíos, con aviso) |
 | `python3 -m unittest discover -s tools/tests -p "test_*.py"` | 147 pruebas OK |
 | `python3 docs/normative/v0.4/tools/validate_contracts.py` · `check_doc_version.py` | `VALIDATION_OK` · 0 hallazgos |
 | `python3 -I tests/vectors/envelope-v1/check_jcs_with_python.py` | 100 positivos y 23 negativos coinciden |

@@ -8,7 +8,7 @@ SaaS de registro electrónico de jornada para México: monolito modular .NET 10 
 
 - Paquete normativo v0.4: `docs/normative/v0.4/` (orden de lectura en `AI-00_README_FIRST.md`).
   - Contrato del agente: `AI-01_AGENT_OPERATING_CONTRACT.md` (leer primero).
-  - Decisiones vinculantes D1–D51: `README.md` §1.3; alcance aprobado por el dueño: `registro-de-aprobaciones.md`.
+  - Decisiones vinculantes D1–D52: `README.md` §1.3; alcance aprobado por el dueño: `registro-de-aprobaciones.md`.
   - Reglas y estados: `specs/03-reglas-de-negocio.md`; arquitectura: `specs/05-arquitectura.md` y `docs/adr/`.
   - Datos y RLS: `database/06-modelo-de-datos.md`; API y fragmento OpenAPI: `contracts/07-api.md`.
   - Privacidad y seguridad: `specs/08-privacidad-y-seguridad.md`; plan por bloques: `specs/10-plan-de-implementacion.md`; pruebas: `tests/11-estrategia-de-pruebas.md`.

@@ -1,7 +1,7 @@
 """Utilidades compartidas por las herramientas y gates de CI de Checador Digital.
 
 Solo biblioteca estándar de Python (3.10 o superior). No es una herramienta que se ejecute sola:
-la importan check_rf_tests.py, check_sec_tests.py, check_licenses.py y check-banned-packages.
+la importan check_rf_tests.py, check_sec_tests.py, check_banned_packages.py.
 
 Contenido:
   - ToolError: error que impide verificar. Las herramientas fallan cerradas (código de salida 1).

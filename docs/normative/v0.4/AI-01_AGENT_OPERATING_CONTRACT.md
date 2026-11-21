@@ -40,7 +40,7 @@ Código, migraciones expand/contract, pruebas exigidas, evidencia de ejecución,
 
 ## 6. Definition of Done
 
-La de cada bloque en 10 §3 y la lista de 10 §4.2 (sección 8): CA y TST verdes en CI, build sin warnings, cobertura RLS, suite de aislamiento, sin datos personales en logs (TST-076), accesibilidad si hay UI, y PR Draft completo. Ningún bloque se da por terminado con cobertura **documental** (11 §5.2.1).
+La de cada bloque en 10 §3 y la lista de 10 §4.2 (sección 8): CA y TST verdes en CI, build sin warnings, cobertura RLS, suite de aislamiento, sin datos personales en logs (TST-076), accesibilidad si hay UI, y PR Draft completo; la revisión de seguridad por agentes (D52) no se verifica en el borrador sino en el gate G2b de 10 §5.1, tras marcar el PR como Ready. Ningún bloque se da por terminado con cobertura **documental** (11 §5.2.1).
 
 ## 7. Entrega y ramas
 

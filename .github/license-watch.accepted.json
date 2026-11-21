@@ -1,0 +1,4 @@
+{
+  "_nota": "Licencias que el dueño aceptó tras un aviso de license-watch (05 §3.4.1). Cada entrada lleva su ADR. license-watch no vuelve a marcar el paquete mientras la licencia de la última versión sea exactamente esta.",
+  "accepted": []
+}

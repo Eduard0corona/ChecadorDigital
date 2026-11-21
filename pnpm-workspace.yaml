@@ -22,7 +22,7 @@ packages:
 # - @types/node ^24.19.2: must match the Node line of the project (24 LTS), not the newest one (26.x).
 # - vite ^7.3.8: a mandatory peer of vitest 5 (accepts ^6.4 || ^7 || ^8); the web app (BLK-F0-010) will use it too.
 #   Vite 8 is deliberately not used: it has a hard dependency on lightningcss, which is MPL-2.0, and that license is
-#   not on the permissive list of tools/licenses/policy.json (AGENTS.md rule 4). Vite 7 (all MIT) depends on esbuild,
+#   MPL-2.0 is only allowed with conditions in 05 section 3.4.1 (AGENTS.md rule 4), so it needs an owner decision. Vite 7 (all MIT) depends on esbuild,
 #   whose install script is ignored on purpose (see below). Revisit when BLK-F0-010 picks the Vite major.
 # - expo ~58.0.0, expo-modules-core ~58.0.30, react 19.3.0, react-native 0.88.1 (BLK-F0-002; ADR-017 and 05 §15.1 pick
 #   Expo SDK 58 with React Native 0.88): the last three are the exact versions that expo@58.0.23 lists in its

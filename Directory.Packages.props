@@ -4,7 +4,7 @@
     Solo se declara lo que el repositorio usa hoy. Cada bloque agrega aquí lo que necesita y lo justifica en su PR
     (licencia permisiva: MIT, Apache-2.0, BSD-*, ISC).
     Prohibidos (05 §3.4 regla 4): MediatR, MassTransit*, AutoMapper*, FluentAssertions*, Polly* directo.
-    Los verifican tests/Jornada.Repo.Tests y tools/check-banned-packages.
+    Los verifican tests/Jornada.Repo.Tests y tools/check_banned_packages.py.
   -->
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
