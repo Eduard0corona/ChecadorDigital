@@ -1,3 +1,4 @@
+using System.Xml.Linq;
 using Shouldly;
 
 namespace Jornada.Repo.Tests;
@@ -56,6 +57,79 @@ public class BannedSymbolsTests
     public void Rs0030_downgrade_detector_flags_any_non_error_override(string line)
     {
         Should.Throw<ShouldAssertException>(() => AssertRs0030IsNeverDowngraded(["dotnet_diagnostic.RS0030.severity = error", line]));
+    }
+
+    [Fact]
+    public void No_build_file_or_analyzer_config_can_silence_rs0030_or_remove_the_analyzer()
+    {
+        var offenders = new List<string>();
+        foreach (var path in RepoBuildFiles.All())
+        {
+            var relative = Path.GetRelativePath(RepoRoot.Directory, path);
+            offenders.AddRange(FindRs0030Bypasses(XDocument.Load(path)).Select(reason => $"{relative}: {reason}"));
+        }
+
+        foreach (var path in RepoBuildFiles.AnalyzerConfigs())
+        {
+            var downgraded = File.ReadAllLines(path)
+                .Select(line => line.Trim())
+                .Where(line => line.StartsWith("dotnet_diagnostic.RS0030.severity", StringComparison.OrdinalIgnoreCase))
+                .Where(line => !line.EndsWith("= error", StringComparison.Ordinal) && !line.EndsWith("=error", StringComparison.Ordinal));
+            offenders.AddRange(downgraded.Select(line => $"{Path.GetRelativePath(RepoRoot.Directory, path)}: {line}"));
+        }
+
+        offenders.ShouldBeEmpty("RS0030 (símbolos prohibidos, ADR-015) no puede silenciarse ni degradarse");
+    }
+
+    [Fact]
+    public void Rs0030_bypass_detector_flags_nowarn_warnings_not_as_errors_and_analyzer_removal()
+    {
+        var project = XDocument.Parse(
+            """
+            <Project>
+              <PropertyGroup>
+                <NoWarn>$(NoWarn);CA1822;rs0030</NoWarn>
+                <WarningsNotAsErrors>RS0030</WarningsNotAsErrors>
+                <GlobalAnalyzerConfigFiles>x.globalconfig</GlobalAnalyzerConfigFiles>
+              </PropertyGroup>
+              <ItemGroup>
+                <PackageReference Remove="Microsoft.CodeAnalysis.BannedApiAnalyzers" />
+                <PackageReference Update="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />
+              </ItemGroup>
+            </Project>
+            """);
+
+        FindRs0030Bypasses(project).Count.ShouldBe(4);
+        FindRs0030Bypasses(XDocument.Parse("<Project><PropertyGroup><NoWarn>CA1822</NoWarn></PropertyGroup></Project>")).ShouldBeEmpty();
+    }
+
+    private static List<string> FindRs0030Bypasses(XDocument document)
+    {
+        var found = new List<string>();
+        foreach (var element in document.Descendants())
+        {
+            var kind = element.Name.LocalName;
+            var mentionsRs0030 = element.Value.Contains("RS0030", StringComparison.OrdinalIgnoreCase);
+            if ((kind.Equals("NoWarn", StringComparison.OrdinalIgnoreCase) || kind.Equals("WarningsNotAsErrors", StringComparison.OrdinalIgnoreCase))
+                && mentionsRs0030)
+            {
+                found.Add($"<{kind}> menciona RS0030");
+            }
+
+            if (kind.Equals("GlobalAnalyzerConfigFiles", StringComparison.OrdinalIgnoreCase))
+            {
+                found.Add("<GlobalAnalyzerConfigFiles> puede degradar RS0030; usa .editorconfig");
+            }
+
+            var remove = element.Attributes().FirstOrDefault(a => a.Name.LocalName.Equals("Remove", StringComparison.OrdinalIgnoreCase))?.Value;
+            if (kind.Equals("PackageReference", StringComparison.OrdinalIgnoreCase)
+                && remove is not null && remove.Contains("BannedApiAnalyzers", StringComparison.OrdinalIgnoreCase))
+            {
+                found.Add("quita Microsoft.CodeAnalysis.BannedApiAnalyzers");
+            }
+        }
+
+        return found;
     }
 
     private static void AssertRs0030IsNeverDowngraded(IEnumerable<string> lines)

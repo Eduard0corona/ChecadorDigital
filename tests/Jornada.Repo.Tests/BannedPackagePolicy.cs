@@ -25,7 +25,8 @@ internal static class BannedPackagePolicy
 
     /// <summary>
     /// Ids of banned packages declared in an MSBuild file. Packages banned everywhere are reported from
-    /// <c>PackageReference</c>, <c>PackageVersion</c> and <c>GlobalPackageReference</c> (<c>Include</c> or <c>Update</c>).
+    /// <c>PackageReference</c>, <c>PackageVersion</c>, <c>GlobalPackageReference</c>, <c>PackageDownload</c> and
+    /// <c>DotNetCliToolReference</c> (<c>Include</c> or <c>Update</c>, names and attributes case-insensitive like MSBuild).
     /// Polly is reported only from a <c>PackageReference</c> or <c>GlobalPackageReference</c> with <c>Include</c>: a
     /// <c>PackageVersion</c> pin is not a reference, and security fixes may need to pin a transitive version.
     /// </summary>
@@ -36,10 +37,12 @@ internal static class BannedPackagePolicy
         {
             // MSBuild trata los nombres de elemento sin distinguir mayúsculas y admite varios ids separados por ';'.
             var kind = element.Name.LocalName;
-            var include = (string?)element.Attribute("Include");
-            var update = (string?)element.Attribute("Update");
-            var isReferenceElement = IsKind(kind, "PackageReference", "PackageVersion", "GlobalPackageReference");
-            var isDirectElement = IsKind(kind, "PackageReference", "GlobalPackageReference");
+            var include = AttributeIgnoringCase(element, "Include");
+            var update = AttributeIgnoringCase(element, "Update");
+            var isReferenceElement = IsKind(
+                kind, "PackageReference", "PackageVersion", "GlobalPackageReference", "PackageDownload", "DotNetCliToolReference");
+            var isDirectElement = IsKind(
+                kind, "PackageReference", "GlobalPackageReference", "PackageDownload", "DotNetCliToolReference");
 
             foreach (var id in SplitIds(include ?? update))
             {
@@ -53,6 +56,9 @@ internal static class BannedPackagePolicy
 
         return found;
     }
+
+    private static string? AttributeIgnoringCase(XElement element, string name) =>
+        element.Attributes().FirstOrDefault(a => a.Name.LocalName.Equals(name, StringComparison.OrdinalIgnoreCase))?.Value;
 
     private static bool IsKind(string kind, params string[] names) =>
         names.Any(name => name.Equals(kind, StringComparison.OrdinalIgnoreCase));

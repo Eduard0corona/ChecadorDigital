@@ -28,7 +28,7 @@ public class PackagePolicyTests
     public void Project_and_props_files_have_no_banned_package_references()
     {
         var offenders = new List<string>();
-        var files = BuildFilesUnderRepo().ToList();
+        var files = RepoBuildFiles.All().ToList();
         files.Select(f => Path.GetRelativePath(RepoRoot.Directory, f).Replace('\\', '/'))
             .ShouldContain("tests/Jornada.Repo.Tests/Jornada.Repo.Tests.csproj", "el recorrido no encontró los proyectos: la prueba no revisaría nada");
         foreach (var path in files)
@@ -118,48 +118,13 @@ public class PackagePolicyTests
                 <PackageReference Include="Shouldly;MediatR" />
                 <packagereference Include="Polly" />
                 <PACKAGEVERSION Update="xunit.v3; AutoMapper" />
+                <PackageReference include="FluentAssertions" />
+                <PackageDownload Include="MassTransit" Version="[1.0.0]" />
+                <DotNetCliToolReference Include="Polly" />
               </ItemGroup>
             </Project>
             """);
 
-        BannedPackagePolicy.FindBanned(project).ShouldBe(["MediatR", "Polly", "AutoMapper"]);
-    }
-
-    private static IEnumerable<string> BuildFilesUnderRepo()
-    {
-        foreach (var root in new[] { "src", "tests" })
-        {
-            var folder = RepoRoot.PathOf(root);
-            if (!Directory.Exists(folder))
-            {
-                continue;
-            }
-
-            var files = Directory.EnumerateFiles(folder, "*.*", SearchOption.AllDirectories)
-                .Where(f => f.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)
-                    || f.EndsWith(".props", StringComparison.OrdinalIgnoreCase)
-                    || f.EndsWith(".targets", StringComparison.OrdinalIgnoreCase))
-                .Where(f => !IsBuildOutput(f));
-            foreach (var file in files)
-            {
-                yield return file;
-            }
-        }
-
-        foreach (var name in new[] { "Directory.Build.props", "Directory.Build.targets" })
-        {
-            var path = RepoRoot.PathOf(name);
-            if (File.Exists(path))
-            {
-                yield return path;
-            }
-        }
-    }
-
-    private static bool IsBuildOutput(string path)
-    {
-        // Solo cuentan las carpetas dentro del repositorio: clonarlo en ~/bin/... no debe descartar todo.
-        var parts = Path.GetRelativePath(RepoRoot.Directory, path).Split(Path.DirectorySeparatorChar);
-        return parts.Contains("obj") || parts.Contains("bin") || parts.Contains("node_modules");
+        BannedPackagePolicy.FindBanned(project).ShouldBe(["MediatR", "Polly", "AutoMapper", "FluentAssertions", "MassTransit", "Polly"]);
     }
 }
