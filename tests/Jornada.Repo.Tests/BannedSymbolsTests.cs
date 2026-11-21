@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Shouldly;
 
@@ -11,7 +12,7 @@ namespace Jornada.Repo.Tests;
 /// proof by effect cannot see: an analyzer config that only applies to a subfolder (<c>root = true</c> outside the
 /// repository root) with a severity that keeps the compiler from computing the diagnostic.
 /// </summary>
-public class BannedSymbolsTests
+public partial class BannedSymbolsTests
 {
     [Theory]
     [InlineData("P:System.DateTime.Now;")]
@@ -113,6 +114,12 @@ public class BannedSymbolsTests
     [InlineData("tests/X/.editorconfig", "dotnet_analyzer_diagnostic.severity = warning")]
     [InlineData("x.globalconfig", "dotnet_diagnostic." + BannedApiRuleId + ".severity = silent")]
     [InlineData(".editorconfig", "dotnet_analyzer_diagnostic.category-apidesign.severity=suggestion")]
+    // Roslyn también acepta ':' como separador y quita el comentario final.
+    [InlineData("src/Modulo/Sub/.editorconfig", "dotnet_diagnostic." + BannedApiRuleId + ".severity: none")]
+    [InlineData("src/Modulo/Sub/.editorconfig", "dotnet_analyzer_diagnostic.category-ApiDesign.severity: none")]
+    [InlineData("src/Modulo/Sub/.editorconfig", "root = true # aislar")]
+    [InlineData("src/Modulo/Sub/.editorconfig", "root: true ; aislar")]
+    [InlineData("src/Modulo/.editorconfig", "dotnet_diagnostic." + BannedApiRuleId + ".severity = none # temporal")]
     public void Analyzer_config_detector_flags_root_outside_the_repo_root_and_downgrades(string path, string line)
     {
         FindAnalyzerConfigBypasses(path, ["[*.cs]", line]).ShouldNotBeEmpty();
@@ -123,6 +130,9 @@ public class BannedSymbolsTests
     [InlineData("src/Modulo/.editorconfig", "dotnet_analyzer_diagnostic.category-Performance.severity = none")]
     [InlineData("src/Modulo/.editorconfig", "dotnet_diagnostic." + BannedApiRuleId + ".severity = error")]
     [InlineData("src/Modulo/.editorconfig", "# root = true")]
+    [InlineData("src/Modulo/.editorconfig", "; root = true")]
+    [InlineData("src/Modulo/.editorconfig", "dotnet_diagnostic." + BannedApiRuleId + ".severity = error # se mantiene")]
+    [InlineData("src/Modulo/.editorconfig", "root = false")]
     public void Analyzer_config_detector_accepts_the_repo_root_and_other_categories(string path, string line)
     {
         FindAnalyzerConfigBypasses(path, ["[*.cs]", line]).ShouldBeEmpty();
@@ -145,15 +155,15 @@ public class BannedSymbolsTests
         ];
         foreach (var raw in lines)
         {
-            var line = raw.Trim();
-            var equals = line.IndexOf('=', StringComparison.Ordinal);
-            if (line.StartsWith('#') || line.StartsWith(';') || equals < 0)
+            // Misma lectura que Roslyn (AnalyzerConfig): separador '=' o ':', y sin el comentario final '#'/';'.
+            var property = AnalyzerConfigProperty().Match(raw);
+            if (AnalyzerConfigComment().IsMatch(raw) || !property.Success)
             {
                 continue;
             }
 
-            var key = line[..equals].Trim();
-            var value = line[(equals + 1)..].Trim();
+            var key = property.Groups["key"].Value;
+            var value = property.Groups["value"].Value;
             if (isEditorconfig && !isRepoRoot && key.Equals("root", StringComparison.OrdinalIgnoreCase)
                 && value.Equals("true", StringComparison.OrdinalIgnoreCase))
             {
@@ -167,6 +177,13 @@ public class BannedSymbolsTests
             }
         }
     }
+
+    // Expresiones de Roslyn para los archivos de configuración de analizadores (AnalyzerConfig.cs).
+    [GeneratedRegex(@"^\s*(?<key>[\w\.\-_]+)\s*[=:]\s*(?<value>.*?)\s*([#;].*)?$")]
+    private static partial Regex AnalyzerConfigProperty();
+
+    [GeneratedRegex(@"^\s*[#;]")]
+    private static partial Regex AnalyzerConfigComment();
 
     private static List<string> FindRs0030Bypasses(XDocument document)
     {
