@@ -144,13 +144,44 @@ public class Es256VerifierTests
     public void A_64_byte_P1363_signature_is_rejected_even_though_it_is_a_genuine_signature_of_the_message()
     {
         using var key = new TestKey();
-        var p1363 = key.SignP1363(Message);
+        var p1363 = SignP1363StartingWith(key, first => first != 0x30);
 
         p1363.Length.ShouldBe(64);
         var result = Es256Verifier.Verify(key.PublicJwk, Message, Base64UrlStrict.Encode(p1363));
 
         result.Status.ShouldBe(VerificationStatus.MalformedSignature, result.Detail);
         result.Detail.ShouldNotBeNull().ShouldContain("P1363");
+    }
+
+    // Una firma P1363 cuyo primer byte (el de r) es 0x30 parece el inicio de una SEQUENCE DER. El verificador debe rechazarla
+    // igual (por la longitud de la SEQUENCE), aunque el mensaje ya no mencione P1363. La prueba anterior dependía del azar:
+    // con una clave aleatoria, 1 de cada 256 firmas empieza con 0x30.
+    [Fact]
+    public void A_64_byte_P1363_signature_whose_first_byte_looks_like_a_DER_sequence_is_still_rejected()
+    {
+        using var key = new TestKey();
+        var p1363 = SignP1363StartingWith(key, first => first == 0x30);
+
+        p1363.Length.ShouldBe(64);
+        p1363[0].ShouldBe((byte)0x30);
+        var result = Es256Verifier.Verify(key.PublicJwk, Message, Base64UrlStrict.Encode(p1363));
+
+        result.Status.ShouldBe(VerificationStatus.MalformedSignature, result.Detail);
+    }
+
+    private static byte[] SignP1363StartingWith(TestKey key, Func<byte, bool> firstByte)
+    {
+        // ECDSA usa un nonce aleatorio: firmar de nuevo da otra firma válida; en promedio bastan ~2 intentos (o ~256 para 0x30).
+        for (var attempt = 0; attempt < 20_000; attempt++)
+        {
+            var signature = key.SignP1363(Message);
+            if (firstByte(signature[0]))
+            {
+                return signature;
+            }
+        }
+
+        throw new InvalidOperationException("No se obtuvo una firma con el primer byte pedido en 20,000 intentos.");
     }
 
     [Theory]
