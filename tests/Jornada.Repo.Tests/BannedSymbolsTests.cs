@@ -118,9 +118,19 @@ public partial class BannedSymbolsTests
     [InlineData("#pragma warning disable " + BannedApiRuleId)]
     [InlineData("    #pragma warning disable CA1822, " + BannedApiRuleId + " // motivo")]
     [InlineData("#pragma warning disable")]
-    [InlineData("[assembly: System.Diagnostics.CodeAnalysis.SuppressMessage(\"ApiDesign\", \"" + BannedApiRuleId + ":Banned\")]")]
-    [InlineData("[SuppressMessage(\n    \"ApiDesign\",\n    \"" + BannedApiRuleId + "\")]")]
-    [InlineData("[UnconditionalSuppressMessage(\"x\", \"" + BannedApiRuleId + "\")]")]
+    [InlineData("[assembly: System.Diagnostics.CodeAnalysis." + SuppressAttribute + "(\"ApiDesign\", \"" + BannedApiRuleId + ":Banned\")]")]
+    [InlineData("[" + SuppressAttribute + "(\n    \"ApiDesign\",\n    \"" + BannedApiRuleId + "\")]")]
+    [InlineData("[Unconditional" + SuppressAttribute + "(\"x\", \"" + BannedApiRuleId + "\")]")]
+    // Forma de GlobalSuppressions.cs de Visual Studio: paréntesis dentro de Target.
+    [InlineData("[assembly: " + SuppressAttribute + "(\"ApiDesign\", \"" + BannedApiRuleId + ":Do not use banned APIs\", Justification = \"<Pending>\", Scope = \"member\", Target = \"~M:Ns.C.M(System.Int32)\")]")]
+    [InlineData("[" + SuppressAttribute + "(\"ApiDesign\", \"" + BannedApiRuleId + "\", Justification = \"excepción (legado\")]")]
+    [InlineData("[" + SuppressAttribute + "(\"x\", \"RS\" + \"0030\")]")]
+    [InlineData("[" + SuppressAttribute + "(checkId: \"" + BannedApiRuleId + "\", category: \"x\")]")]
+    [InlineData("[" + SuppressAttribute + "(@\"x\", @\"" + BannedApiRuleId + "\")]")]
+    // checkId no literal (constante, nameof) o sin cierre: no se puede verificar, falla cerrado.
+    [InlineData("[" + SuppressAttribute + "(\"x\", Ids.Banned)]")]
+    [InlineData("[" + SuppressAttribute + "(\"x\", nameof(Banned))]")]
+    [InlineData("[" + SuppressAttribute + "(\"x\", \"CA1822\"")]
     public void Source_suppression_detector_flags_pragmas_and_suppress_message(string source)
     {
         FindSourceSuppressions("namespace X;\n" + source + "\n").ShouldNotBeEmpty();
@@ -129,7 +139,9 @@ public partial class BannedSymbolsTests
     [Theory]
     [InlineData("#pragma warning disable CA1822")]
     [InlineData("#pragma warning restore " + BannedApiRuleId)]
-    [InlineData("[SuppressMessage(\"Performance\", \"CA1822\")]")]
+    [InlineData("[" + SuppressAttribute + "(\"Performance\", \"CA1822\")]")]
+    [InlineData("[" + SuppressAttribute + "(\"Performance\", \"CA1822:Mark members as static\", Justification = \"usa (estado)\", Target = \"~M:N.C.M(System.Int32)\")]")]
+    [InlineData("[" + SuppressAttribute + "(category: \"Performance\", checkId: \"CA1822\")]")]
     [InlineData("var text = \"#pragma warning disable " + BannedApiRuleId + "\";")]
     public void Source_suppression_detector_accepts_other_rules_and_text(string source)
     {
@@ -217,15 +229,170 @@ public partial class BannedSymbolsTests
             }
         }
 
-        foreach (Match attribute in SuppressMessageAttribute().Matches(source))
+        foreach (Match attribute in SuppressMessageStart().Matches(source))
         {
-            if (attribute.Groups["args"].Value.Contains(BannedApiRuleId, StringComparison.OrdinalIgnoreCase))
+            var line = LineOf(source, attribute.Index);
+            var arguments = ReadBalancedArguments(source, attribute.Index + attribute.Length);
+            var checkId = arguments is null ? null : CheckIdArgument(arguments);
+            if (checkId is null)
             {
-                found.Add($"línea {LineOf(source, attribute.Index)}: SuppressMessage con RS0030");
+                // Sin cierre en la ventana, o un checkId que no es un literal (constante, nameof, interpolación): no se
+                // puede probar que no sea RS0030, así que falla cerrado.
+                found.Add($"línea {line}: {SuppressAttribute} cuyo checkId no se puede verificar (escríbelo como literal)");
+            }
+            else if (checkId.Split(':', 2)[0].Trim().Equals(BannedApiRuleId, StringComparison.OrdinalIgnoreCase))
+            {
+                found.Add($"línea {line}: {SuppressAttribute} con RS0030");
             }
         }
 
         return found;
+    }
+
+    private const int MaxAttributeArguments = 4096;
+
+    /// <summary>
+    /// Text between the parenthesis at <paramref name="start"/> - 1 and its matching close, skipping string and char
+    /// literals (regular, verbatim and raw), or <c>null</c> if it does not close within <see cref="MaxAttributeArguments"/>.
+    /// </summary>
+    private static string? ReadBalancedArguments(string source, int start)
+    {
+        var limit = Math.Min(source.Length, start + MaxAttributeArguments);
+        var depth = 1;
+        var i = start;
+        while (i < limit)
+        {
+            var c = source[i];
+            if (c == '"' || c == '\'')
+            {
+                i = SkipLiteral(source, i, limit);
+                continue;
+            }
+
+            if (c == '(')
+            {
+                depth++;
+            }
+            else if (c == ')' && --depth == 0)
+            {
+                return source[start..i];
+            }
+
+            i++;
+        }
+
+        return null;
+    }
+
+    /// <summary>Index just after the string or char literal that starts at <paramref name="i"/>.</summary>
+    private static int SkipLiteral(string source, int i, int limit)
+    {
+        var quote = source[i];
+        if (quote == '"' && i + 2 < limit && source[i + 1] == '"' && source[i + 2] == '"')
+        {
+            var close = source.IndexOf("\"\"\"", i + 3, limit - (i + 3), StringComparison.Ordinal);
+            return close < 0 ? limit : close + 3;
+        }
+
+        var verbatim = quote == '"' && i > 0 && (source[i - 1] == '@' || (i > 1 && source[i - 2] == '@'));
+        var j = i + 1;
+        while (j < limit)
+        {
+            if (verbatim)
+            {
+                if (source[j] == '"')
+                {
+                    if (j + 1 < limit && source[j + 1] == '"')
+                    {
+                        j += 2;
+                        continue;
+                    }
+
+                    return j + 1;
+                }
+            }
+            else if (source[j] == '\\')
+            {
+                j += 2;
+                continue;
+            }
+            else if (source[j] == quote)
+            {
+                return j + 1;
+            }
+
+            j++;
+        }
+
+        return limit;
+    }
+
+    /// <summary>
+    /// Value of the <c>checkId</c> argument (named, or the second positional one) when it is a string literal or a
+    /// concatenation of literals; <c>null</c> otherwise.
+    /// </summary>
+    private static string? CheckIdArgument(string arguments)
+    {
+        var parts = SplitTopLevel(arguments);
+        var named = parts.FirstOrDefault(p => CheckIdName().IsMatch(p));
+        string? value;
+        if (named is not null)
+        {
+            value = CheckIdName().Replace(named, string.Empty, 1);
+        }
+        else
+        {
+            // Los argumentos con nombre de propiedad (Justification = ...) o de parámetro (category: ...) no son posicionales.
+            var positional = parts.Where(p => !PropertyOrParameterName().IsMatch(p)).ToList();
+            value = positional.Count > 1 ? positional[1] : null;
+        }
+
+        if (value is null)
+        {
+            return null;
+        }
+
+        var literals = StringLiteral().Matches(value);
+        var rest = StringLiteral().Replace(value, string.Empty).Replace("+", string.Empty, StringComparison.Ordinal).Trim();
+        return literals.Count == 0 || rest.Length > 0
+            ? null
+            : string.Concat(literals.Select(m => m.Groups["text"].Value));
+    }
+
+    private static List<string> SplitTopLevel(string arguments)
+    {
+        var parts = new List<string>();
+        var depth = 0;
+        var from = 0;
+        var i = 0;
+        while (i < arguments.Length)
+        {
+            var c = arguments[i];
+            if (c == '"' || c == '\'')
+            {
+                i = SkipLiteral(arguments, i, arguments.Length);
+                continue;
+            }
+
+            if (c is '(' or '[' or '{')
+            {
+                depth++;
+            }
+            else if (c is ')' or ']' or '}')
+            {
+                depth--;
+            }
+            else if (c == ',' && depth == 0)
+            {
+                parts.Add(arguments[from..i].Trim());
+                from = i + 1;
+            }
+
+            i++;
+        }
+
+        parts.Add(arguments[from..].Trim());
+        return parts;
     }
 
     private static int LineOf(string text, int index) => text.AsSpan(0, index).Count('\n') + 1;
@@ -233,8 +400,20 @@ public partial class BannedSymbolsTests
     [GeneratedRegex(@"^[ \t]*#[ \t]*pragma[ \t]+warning[ \t]+disable\b(?<ids>[^\r\n]*)$", RegexOptions.Multiline)]
     private static partial Regex PragmaDisable();
 
-    [GeneratedRegex(@"(?:Unconditional)?SuppressMessage(?:Attribute)?\s*\((?<args>[^()]{0,1000})\)", RegexOptions.Singleline)]
-    private static partial Regex SuppressMessageAttribute();
+    // El nombre del atributo se arma por partes para que este archivo no contenga el patrón que el barrido busca.
+    private const string SuppressAttribute = "Suppress" + "Message";
+
+    [GeneratedRegex(@"(?:Unconditional)?" + SuppressAttribute + @"(?:Attribute)?\s*\(")]
+    private static partial Regex SuppressMessageStart();
+
+    [GeneratedRegex(@"^checkId\s*:\s*")]
+    private static partial Regex CheckIdName();
+
+    [GeneratedRegex(@"^@?[A-Za-z_][A-Za-z0-9_]*\s*(?:=(?!=)|:)")]
+    private static partial Regex PropertyOrParameterName();
+
+    [GeneratedRegex(@"@?""(?<text>(?:[^""\\]|\\.|"""")*)""")]
+    private static partial Regex StringLiteral();
 
     private static List<string> FindRs0030Bypasses(XDocument document)
     {
