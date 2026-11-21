@@ -136,8 +136,10 @@ def set_registry(root: Path, kind: str, *entries: str) -> None:
 # --------------------------------------------------------------------------------------------
 
 def write_assets(project_dir: Path, cache: Path, libraries: dict[str, str | None], *, direct: list[str] | None = None,
-                 dependencies: dict[str, list[str]] | None = None, extra_project_libs: list[str] | None = None) -> None:
-    """Escribe obj/project.assets.json. libraries: 'Nombre/Versión' → ruta relativa (o None = minúsculas)."""
+                 dependencies: dict[str, list[str]] | None = None, extra_project_libs: list[str] | None = None,
+                 assets_dir: Path | None = None, project_path: Path | None = None) -> None:
+    """Escribe obj/project.assets.json (o en assets_dir, p. ej. artifacts/obj/<Proyecto> con UseArtifactsOutput).
+    libraries: 'Nombre/Versión' → ruta relativa (o None = minúsculas)."""
     libs: dict[str, dict] = {}
     for key, path in libraries.items():
         name, _, version = key.partition("/")
@@ -155,7 +157,9 @@ def write_assets(project_dir: Path, cache: Path, libraries: dict[str, str | None
         "projectFileDependencyGroups": {"net10.0": [f"{d} >= 1.0.0" for d in (direct or [])]},
         "packageFolders": {str(cache) + os.sep: {}},
     }
-    obj = project_dir / "obj"
+    if project_path is not None:
+        data["project"] = {"restore": {"projectPath": str(project_path)}}
+    obj = assets_dir if assets_dir is not None else project_dir / "obj"
     obj.mkdir(parents=True, exist_ok=True)
     (obj / "project.assets.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
 

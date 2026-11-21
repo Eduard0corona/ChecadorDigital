@@ -69,9 +69,10 @@ jobs:
       # dueño y la revisión por agentes; `license-watch.yml` vigila los cambios de licencia.
 
       # Refuerzo del gate de paquetes prohibidos: con el restore hecho también revisa los paquetes TRANSITIVOS
-      # (obj/project.assets.json), que el job `banned-packages` de CI Guards no ve. Es el mismo script.
+      # (project.assets.json), que el job `banned-packages` de CI Guards no ve. Es el mismo script con --require-assets:
+      # falla si algún proyecto no tiene su archivo de activos (no puede dar un verde sin haber revisado lo resuelto).
       - name: Paquetes prohibidos (resueltos)
-        run: python3 tools/check_banned_packages.py
+        run: python3 tools/check_banned_packages.py --require-assets
 
       - name: Build
         run: dotnet build Jornada.slnx -c Release --no-restore -warnaserror

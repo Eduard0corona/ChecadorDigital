@@ -28,7 +28,10 @@ public class PackagePolicyTests
     public void Project_and_props_files_have_no_banned_package_references()
     {
         var offenders = new List<string>();
-        foreach (var path in BuildFilesUnderRepo())
+        var files = BuildFilesUnderRepo().ToList();
+        files.Select(f => Path.GetRelativePath(RepoRoot.Directory, f).Replace('\\', '/'))
+            .ShouldContain("tests/Jornada.Repo.Tests/Jornada.Repo.Tests.csproj", "el recorrido no encontró los proyectos: la prueba no revisaría nada");
+        foreach (var path in files)
         {
             var banned = BannedPackagePolicy.FindBanned(MsBuildXml.Load(path));
             offenders.AddRange(banned.Select(id => $"{Path.GetRelativePath(RepoRoot.Directory, path)}: {id}"));
@@ -155,7 +158,8 @@ public class PackagePolicyTests
 
     private static bool IsBuildOutput(string path)
     {
-        var parts = path.Split(Path.DirectorySeparatorChar);
+        // Solo cuentan las carpetas dentro del repositorio: clonarlo en ~/bin/... no debe descartar todo.
+        var parts = Path.GetRelativePath(RepoRoot.Directory, path).Split(Path.DirectorySeparatorChar);
         return parts.Contains("obj") || parts.Contains("bin") || parts.Contains("node_modules");
     }
 }
