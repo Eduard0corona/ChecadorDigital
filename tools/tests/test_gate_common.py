@@ -176,6 +176,9 @@ class TypeScriptDeclarationTests(unittest.TestCase):
             "test('RF_MAR_005_CA23_w', <T,>(x: T): void => {});\n"
             "test('RF_MAR_005_CA24_x', { tags: ['@fast', '@smoke'], timeout: 5 }, () => {});\n"
             "test('RF_MAR_005_CA25_y', (opts): ReturnType, () => {});\n"
+            "test('RF_MAR_005_CA26_z', { skip() { return true; } }, () => {});\n"
+            "test('RF_MAR_005_CA27_aa', { async skip() {} }, () => {});\n"
+            "test('RF_MAR_005_CA28_ab', { timeout: calcular(5) }, () => {});\n"
         )
         self.assertEqual(declared(text, ".ts"), [
             ("RF_MAR_005_CA1_a", True), ("RF_MAR_005_CA2_b", True), ("RF_MAR_005_CA3_c", True),
@@ -186,7 +189,8 @@ class TypeScriptDeclarationTests(unittest.TestCase):
             ("RF_MAR_005_CA16_p", False), ("RF_MAR_005_CA17_q", True), ("RF_MAR_005_CA18_r", True),
             ("RF_MAR_005_CA19_s", True), ("RF_MAR_005_CA20_t", False), ("RF_MAR_005_CA21_u", False),
             ("RF_MAR_005_CA22_v", False), ("RF_MAR_005_CA23_w", False), ("RF_MAR_005_CA24_x", False),
-            ("RF_MAR_005_CA25_y", True)])
+            ("RF_MAR_005_CA25_y", True), ("RF_MAR_005_CA26_z", True), ("RF_MAR_005_CA27_aa", True),
+            ("RF_MAR_005_CA28_ab", False)])
 
     def test_unclosed_title_counts_as_skipped(self):
         text = "test('RF_MAR_005_CA1_a" + " x" * (common.MAX_TS_TITLE) + "', { skip: true }, () => {});\n"

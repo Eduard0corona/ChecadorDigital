@@ -407,8 +407,13 @@ MAX_TS_TITLE = 4096
 # Objeto de opciones tras el título (Vitest: test('título', { skip: true }, fn)). Ventana acotada: sin cierre dentro de
 # ella, la prueba cuenta como omitida (falla cerrado), igual que un atributo de C# demasiado largo.
 MAX_TS_OPTIONS = 4096
-# Clave calculada (`{ ['skip']: true }`) o accesor (`{ get skip() { … } }`) en el objeto de opciones: no verificable.
-_TS_OPTIONS_UNVERIFIABLE_KEY = re.compile(r"[{,]\s*\[|[{,]\s*(?:get|set)\s+[\w$'\"\[]")
+# Clave calculada (`{ ['skip']: true }`), accesor (`{ get skip() { … } }`) o método abreviado en el objeto de opciones:
+# no verificable.
+_TS_OPTIONS_UNVERIFIABLE_KEY = re.compile(
+    r"[{,]\s*\[|[{,]\s*(?:get|set)\s+[\w$'\"\[]"
+    # Método abreviado (`{ skip() { … } }`, `{ async skip() {} }`): una función es un valor verdadero, Vitest la omite.
+    r"|[{,]\s*(?:async\s+)?\*?\s*['\"]?(?:skip|todo|fails)['\"]?\s*\("
+)
 # Inicio de la función de la prueba como segundo argumento: `async ...`, `function ...` o `ctx =>`. Un `(` solo cuenta
 # si su `)` correspondiente va seguido de `=>` (ver _is_arrow_with_params): `(opciones)` no es una función.
 _TS_TEST_FUNCTION = re.compile(r"(?:async\b|function\b|[A-Za-z_$][\w$]*\s*=>)")
