@@ -1,4 +1,4 @@
-# CI Backend (BLK-F0-001; 05 §18.4, SEC-050). Restore, build con advertencias como errores, pruebas y licencias.
+# CI Backend (BLK-F0-001; 05 §18.4, SEC-050). Restore bloqueado, build con advertencias como errores y pruebas.
 #
 # Sin filtro `paths:` a propósito: el job `backend` es un check requerido de `main`; un workflow omitido nunca reporta
 # su check y bloquearía el PR. Un PR vacío debe terminar en <= 8 min (plan 10, BLK-F0-001).
@@ -49,19 +49,21 @@ jobs:
         with:
           python-version: '3.13'
 
-      # Caché explícita de NuGet. No se usa `cache: true` de setup-dotnet porque exige archivos packages.lock.json y
-      # el repositorio usa Central Package Management sin lock files. La llave cambia con cualquier archivo que pueda
-      # modificar el grafo de paquetes; `restore-keys` reutiliza la caché más reciente como base.
+      # Caché explícita de NuGet (no se usa `cache: true` de setup-dotnet para controlar la llave). La llave cambia con los
+      # packages.lock.json y con cualquier archivo que pueda modificar el grafo de paquetes; `restore-keys` reutiliza la
+      # caché más reciente como base.
       - name: Caché de NuGet
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.nuget/packages
-          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/Directory.Packages.props', '**/Directory.Build.*', 'global.json', 'nuget.config') }}
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/packages.lock.json', '**/Directory.Packages.props', '**/Directory.Build.*', 'global.json', 'nuget.config') }}
           restore-keys: |
             nuget-${{ runner.os }}-
 
-      - name: Restore
-        run: dotnet restore Jornada.slnx
+      # Modo bloqueado (SEC-053): falla si la resolución difiere de packages.lock.json (paquete republicado, transitivo
+      # nuevo o lockfile desactualizado). Tras cambiar un paquete: `dotnet restore Jornada.slnx` y subir los lockfiles.
+      - name: Restore (modo bloqueado)
+        run: dotnet restore Jornada.slnx --locked-mode
 
       # Las licencias no se revisan en el CI (D52, 05 §3.4.1): cada dependencia nueva se declara en su PR y la revisan el
       # dueño y la revisión por agentes; `license-watch.yml` vigila los cambios de licencia.

@@ -111,7 +111,7 @@ Toolchain: .NET SDK 10.0.404, Node 24.22.3, pnpm 10.28.0, Python 3.13.18.
 
 ## 9. Acciones solo del dueño
 
-Todas en [`ajustes-del-repositorio.md`](ajustes-del-repositorio.md), en ese orden: decidir el plan de GitHub (§0); ajustes generales y etiqueta `ready-for-owner` (§2); *ruleset* de `main` con los *checks* `docs`, `backend`, `frontend`, `banned-packages`, `rf-sec-gates`, `conventions` y `tools-selftest` (§3); Dependabot (§5); variable `CODEQL_ENABLED` y CodeQL si se elige A o B (§6); ajustes de Actions (§7); etiqueta `{{DOCS_TAG}}` (§8, solo tras la revisión legal); pruebas 9.1 a 9.3; cuentas de Apple, Google y Azure AI Face (§10). Al terminar cada una, registrar la evidencia fechada en `docs/security/evidence/` y agregar SEC-037, SEC-050 y SEC-053 a `tools/gates/implemented-sec.txt`.
+Todas en [`ajustes-del-repositorio.md`](ajustes-del-repositorio.md), en ese orden: decidir el plan de GitHub (§0); ajustes generales y etiqueta `ready-for-owner` (§2); *ruleset* de `main` con los *checks* (nombres de job tal como GitHub los reporta: `Docs (paquete normativo, pins, separación docs/código)`, `Backend (restore, build, pruebas)`, `Frontend (install, typecheck, lint, pruebas, build)`, `Paquetes prohibidos`, `rf-sec-gates`, `conventions`, `tools-selftest` y `claude-review`; §3); Dependabot (§5); (D52: sin CodeQL ni variable `CODEQL_ENABLED`, §6 es histórico); ajustes de Actions (§7); etiqueta `{{DOCS_TAG}}` (§8, solo tras la revisión legal); pruebas 9.1 a 9.3; cuentas de Apple, Google y Azure AI Face (§10). Al terminar cada una, registrar la evidencia fechada en `docs/security/evidence/` y agregar SEC-037, SEC-050 y SEC-053 a `tools/gates/implemented-sec.txt`.
 
 ## 10. Límites conocidos
 

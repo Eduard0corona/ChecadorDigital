@@ -36,7 +36,7 @@ python3 -m unittest discover -s tools/tests -p "test_*.py"
 python3 tools/check_banned_packages.py [--root DIR]
 ```
 
-Archivo ejecutable **sin extensión** (shebang `python3`). Prohíbe, sin distinguir mayúsculas:
+Script de Python (shebang `python3`). Prohíbe, sin distinguir mayúsculas:
 
 | Paquete | Alcance | Motivo |
 |---|---|---|

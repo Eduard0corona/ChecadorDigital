@@ -382,7 +382,9 @@ _CS_TEST_ATTR = re.compile(r"[\[,]\s*(?:[\w:]+\.)*[A-Za-z_]*(?:Fact|Theory)(?:At
 _CS_METHOD_AFTER = re.compile(r"(?:Task|ValueTask|void)(?:<[^>\n]*>)?\s+(?P<m>[A-Za-z_]\w*)\s*\(")
 _CS_SKIP_ARG = re.compile(r"\bSkip\s*=|\bExplicit\s*=\s*true\b")
 
-_TS_MODIFIERS_SKIP = frozenset({"skip", "todo", "fixme", "fails", "failing"})
+# skipIf/runIf son condicionales: pueden omitir la prueba en el CI (p. ej. `skipIf(process.env.CI)`), que no falla si se
+# omite; por eso cuentan como omitidas (falla cerrado) y no como evidencia de un CA.
+_TS_MODIFIERS_SKIP = frozenset({"skip", "todo", "fixme", "fails", "failing", "skipIf", "runIf"})
 # Los espacios entre tokens se acotan ({0,64}): sin cota, `\\s*(?:<...>)?\\s*\\(` hace backtracking cuadrático con un
 # archivo adversario (un `it` seguido de ~1 MB de espacios).
 _TS_CALL = re.compile(

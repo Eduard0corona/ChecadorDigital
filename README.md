@@ -81,7 +81,7 @@ pnpm -r test
 pnpm run format:check
 ```
 
-**Herramientas y *gates* del repositorio** (el de licencias va después de restaurar o instalar dependencias)
+**Herramientas y *gates* del repositorio** (el de paquetes prohibidos revisa también los transitivos si corre después de restaurar)
 
 ```bash
 python3 tools/check_banned_packages.py

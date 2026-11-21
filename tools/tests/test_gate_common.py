@@ -140,8 +140,10 @@ class TypeScriptDeclarationTests(unittest.TestCase):
           test('RF_MAR_005_CA4_after the regex', () => {});
         });
         """
-        self.assertEqual([n for n, _ in declared(text, ".ts")], [
-            "RF_MAR_005_CA1_conditional", "RF_MAR_005_CA2_conditional", "RF_MAR_005_CA3_regex", "RF_MAR_005_CA4_after"])
+        # skipIf/runIf pueden omitir la prueba en el CI: cuentan como omitidas (falla cerrado), no como evidencia.
+        self.assertEqual(declared(text, ".ts"), [
+            ("RF_MAR_005_CA1_conditional", True), ("RF_MAR_005_CA2_conditional", True),
+            ("RF_MAR_005_CA3_regex", False), ("RF_MAR_005_CA4_after", False)])
 
     def test_generic_and_template_title(self):
         text = "test<Fixture>(`RF_MAR_005_CA1_template title`, async () => {});\n"

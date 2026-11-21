@@ -39,6 +39,8 @@
 
   <PropertyGroup Label="Build reproducible">
     <Deterministic>true</Deterministic>
+    <!-- packages.lock.json: restore reproducible (SEC-053). El CI restaura en modo bloqueado (locked mode) y su caché usa los lockfiles. -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <!-- GitHub Actions y la mayoría de los CI definen CI=true. Normaliza rutas para que el binario no dependa de la máquina. -->
     <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
   </PropertyGroup>

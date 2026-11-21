@@ -63,13 +63,13 @@ Desde la raíz del repositorio. Requisitos: .NET SDK 10.0.404 o un parche poster
 
 | Qué verifica | Comando | Notas |
 |---|---|---|
-| Restauración | `dotnet restore Jornada.slnx` | Antes de compilar y de revisar licencias de NuGet |
+| Restauración | `dotnet restore Jornada.slnx --locked-mode` | Falla si la resolución difiere de `packages.lock.json` (SEC-053); tras cambiar un paquete, `dotnet restore Jornada.slnx` sin la opción y subir los lockfiles. Antes de compilar y de correr el gate de paquetes prohibidos sobre lo resuelto |
 | Compilación sin advertencias | `dotnet build Jornada.slnx -c Release --no-restore -warnaserror` | `TreatWarningsAsErrors` ya está en `Directory.Build.props` |
 | Pruebas .NET | `dotnet test --solution Jornada.slnx -c Release --no-build` | xUnit v3 sobre Microsoft.Testing.Platform (modo nativo de .NET 10) |
 | Dependencias npm | `pnpm install --frozen-lockfile` | Falla si `pnpm-lock.yaml` no coincide con los `package.json` |
 | Tipos, lint y pruebas | `pnpm -r typecheck` · `pnpm -r lint` · `pnpm -r test` | Un script por paquete del workspace |
 | Formato | `pnpm run format:check` | Para corregir: `pnpm run format` |
-| Paquetes prohibidos (05 §3.4 regla 4) | `python3 tools/check_banned_packages.py` | MediatR, MassTransit, AutoMapper, FluentAssertions y Polly directo; archivo sin extensión |
+| Paquetes prohibidos (05 §3.4 regla 4) | `python3 tools/check_banned_packages.py` | MediatR, MassTransit, AutoMapper, FluentAssertions y Polly directo |
 | Una prueba por CA de RF (TST-090) | `python3 tools/check_rf_tests.py` | Solo los RF del registro `tools/gates/implemented-rf.txt`; con el registro vacío pasa con un aviso |
 | Prueba o evidencia por SEC/PRV (TST-093) | `python3 tools/check_sec_tests.py` | Registro `tools/gates/implemented-sec.txt`; evidencia fechada en `docs/security/evidence/` |
 | Commits y título del PR | `python3 tools/check_conventional_commits.py --base "$(git merge-base origin/main HEAD)" --head HEAD --pr-title "[BLK-F0-001] Título"` | Necesita `origin/main` en tu clon |

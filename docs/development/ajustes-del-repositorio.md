@@ -80,7 +80,7 @@ Repositorio → **Settings** → **Rules** → **Rulesets** → **New ruleset** 
 | Check requerido | Workflow | Qué garantiza |
 |---|---|---|
 | `Docs (paquete normativo, pins, separación docs/código)` | CI Docs (`ci-docs.yml`) | Paquete normativo válido (`VALIDATION_OK`), actions fijadas a SHA, el paquete normativo no se mezcla con código y versión de docs sin hallazgos |
-| `Backend (restore, build, pruebas)` | CI Backend (`ci-backend.yml`) | restore, paquetes prohibidos (incluidos transitivos), build `-warnaserror` y pruebas .NET |
+| `Backend (restore, build, pruebas)` | CI Backend (`ci-backend.yml`) | restore bloqueado por lockfile, paquetes prohibidos (incluidos transitivos), build `-warnaserror` y pruebas .NET |
 | `Frontend (install, typecheck, lint, pruebas, build)` | CI Frontend (`ci-frontend.yml`) | install con lockfile congelado, typecheck, lint, pruebas y formato |
 | `Paquetes prohibidos` | CI Guards (`ci-guards.yml`) | Sin MediatR, MassTransit, AutoMapper, FluentAssertions ni Polly directo |
 | `rf-sec-gates` | CI Guards | Gates TST-090 y TST-093 |
