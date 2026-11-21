@@ -1,6 +1,6 @@
 # 03 — Reglas de negocio `RN`
 
-> **Estado editorial:** v0.4 — sigue la versión del README (historial de cambios en README §5) · **Fecha:** 13-nov-2026 · **Depende de:** `README.md` (D1–D52, vinculantes; si este documento lo contradice, prevalece el README), `01-marco-normativo.md` (NRM y parámetros legales §5), `02-vision-y-requisitos.md` (glosario §7, RF), `08-privacidad-y-seguridad.md` (antifraude, retención).
+> **Estado editorial:** v0.4 — sigue la versión del README (historial de cambios en README §5) · **Fecha:** 13-nov-2026 · **Depende de:** `README.md` (D1–D53, vinculantes; si este documento lo contradice, prevalece el README), `01-marco-normativo.md` (NRM y parámetros legales §5), `02-vision-y-requisitos.md` (glosario §7, RF), `08-privacidad-y-seguridad.md` (antifraude, retención).
 > **Alcance:** cálculos, validaciones, clasificaciones y máquinas de estado deterministas. No calcula montos de nómina (README §1.5; 01 S-09): produce **minutos, clasificaciones y banderas** para nómina.
 
 ---
