@@ -74,7 +74,8 @@ updates:
           - version-update:semver-major
 
   - package-ecosystem: pip
-    # tools/requirements.txt: PyYAML con hashes, solo para validar el paquete normativo en CI Docs.
+    # tools/requirements.txt: PyYAML y openapi-spec-validator (con sus transitivas), todos con hashes; solo para validar
+    # el paquete normativo en CI Docs. Una actualización regenera los hashes en el mismo PR.
     directory: /tools
     schedule:
       interval: weekly

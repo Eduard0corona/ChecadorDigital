@@ -14,7 +14,7 @@ Nota de implementación del bloque (10 §3.1; AI-01 §5). Tamaño L, carril infr
 | Convenciones para agentes | `AGENTS.md` (las 8 reglas de 10 §4.1, con comandos reales), `CLAUDE.md` (enlaces), [`convenciones.md`](convenciones.md), plantilla de PR (`.github/PULL_REQUEST_TEMPLATE.md`, con la checklist literal de 10 §5.2), `.gitignore`, `.gitattributes`, `README.md` |
 | `CODEOWNERS` | `.github/CODEOWNERS`: las 5 rutas de 10 §3.1 (`db/security/`, `Integrity`, `Jornada.Identity`, `infra/`, `docs/`) y, por `SUPUESTO:`, las rutas de cadena de suministro |
 | CI de PR | `ci-docs.yml`, `ci-backend.yml`, `ci-frontend.yml`, `ci-guards.yml`, `codeql.yml`, `dependabot.yml`; acciones fijadas por SHA, `permissions: contents: read`, sin `pull_request_target`, sin interpolar `github.event.*` en `run:`, sin filtros `paths:` |
-| Gates de paquetes, licencias y aceptación | `tools/check_banned_packages.py`, `tools/check_licenses.py` (+ `licenses/policy.json`), `tools/check_rf_tests.py` (TST-090), `tools/check_sec_tests.py` (TST-093), `tools/check_conventional_commits.py`, `tools/tests/` (147 autopruebas), `tools/requirements.txt` (PyYAML con hashes) |
+| Gates de paquetes, licencias y aceptación | `tools/check_banned_packages.py`, `tools/check_licenses.py` (+ `licenses/policy.json`), `tools/check_rf_tests.py` (TST-090), `tools/check_sec_tests.py` (TST-093), `tools/check_conventional_commits.py`, `tools/tests/` (147 autopruebas), `tools/requirements.txt` (PyYAML y `openapi-spec-validator` con hashes) |
 | Validación del paquete normativo en CI | job `docs` de `ci-docs.yml`: `validate_contracts.py` (debe terminar en `VALIDATION_OK`) y `check_doc_version.py` |
 
 No hay hosts, módulos ni `apps/`: empiezan con BLK-F0-003 y BLK-F0-010. No se agregaron Turborepo ni Nx. `docs/normative/**` no se tocó (`git diff -- docs/normative` vacío).
@@ -71,6 +71,8 @@ Toolchain: .NET SDK 10.0.404, Node 24.22.3, pnpm 10.28.0, Python 3.13.18.
 | `Microsoft.CodeAnalysis.BannedApiAnalyzers` | 5.6.0 | MIT | Hace cumplir `BannedSymbols.txt` en compilación (ADR-015). |
 | `eslint`, `@eslint/js`, `typescript-eslint`, `typescript`, `vite`, `vitest`, `prettier`, `@types/node` | ver `pnpm-workspace.yaml` | MIT, Apache-2.0 y similares | Cadena de typecheck, lint, pruebas y formato (ADR-017). 127 paquetes en el árbol, todos con licencia permitida. |
 | `PyYAML` | 6.0.3 | MIT | Solo en CI Docs (`tools/requirements.txt`, con hashes); lo exige `validate_contracts.py`. |
+| `openapi-spec-validator` | 0.7.2 | Apache-2.0 | Solo en CI Docs (con hashes): valida el fragmento OpenAPI de `contracts/07-api.md` §7 contra el esquema 3.1 (`main` ya lo instalaba). |
+| Transitivas de `openapi-spec-validator` | ver `tools/requirements.txt` | MIT, Apache-2.0, BSD-2/3-Clause y **`certifi` MPL-2.0** | `openapi-schema-validator`, `jsonschema`, `jsonschema-specifications`, `jsonschema-path`, `referencing`, `rpds-py`, `attrs`, `pathable`, `lazy-object-proxy`, `requests`, `urllib3`, `idna`, `charset-normalizer`, `certifi`, `six`, `rfc3339-validator`. `certifi` (MPL-2.0, "con condición" en 05 §3.4.1) **la aceptó el dueño el 21-nov-2026** como transitiva solo de CI: es el almacén de certificados de `requests` en el runner y no entra al producto; si llegara al producto, se vuelve a decidir. |
 | Acciones de GitHub (`checkout`, `setup-dotnet`, `setup-node`, `setup-python`, `cache`, `pnpm/action-setup`, `codeql-action`) | fijadas por SHA | MIT | Ver comentarios de versión en cada workflow; Dependabot las mantiene. |
 
 ## 6. `SUPUESTO:` principales

@@ -3,6 +3,8 @@ namespace Jornada.Repo.Tests;
 /// <summary>MSBuild files of the repository (projects, props, targets) outside build output, relative to the repo root.</summary>
 internal static class RepoBuildFiles
 {
+    private static readonly string[] SourceRoots = ["src", "tests"];
+
     public static IEnumerable<string> All()
     {
         foreach (var root in new[] { "src", "tests" })
@@ -40,6 +42,14 @@ internal static class RepoBuildFiles
         var parts = Path.GetRelativePath(RepoRoot.Directory, path).Split(Path.DirectorySeparatorChar);
         return parts.Contains("obj") || parts.Contains("bin") || parts.Contains("node_modules");
     }
+
+    /// <summary>C# source files under <c>src/</c> and <c>tests/</c>, outside build output.</summary>
+    public static IEnumerable<string> CSharpSources() =>
+        SourceRoots
+            .Select(root => RepoRoot.PathOf(root))
+            .Where(Directory.Exists)
+            .SelectMany(folder => Directory.EnumerateFiles(folder, "*.cs", SearchOption.AllDirectories))
+            .Where(f => !IsBuildOutput(f));
 
     /// <summary>Analyzer config files that can change diagnostic severities (<c>*.globalconfig</c>, <c>.editorconfig</c>).</summary>
     public static IEnumerable<string> AnalyzerConfigs() =>

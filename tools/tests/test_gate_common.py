@@ -131,6 +131,27 @@ class TypeScriptDeclarationTests(unittest.TestCase):
         """
         self.assertEqual(declared(text, ".ts"), [])
 
+    def test_options_object_that_skips_counts_as_skipped(self):
+        text = """
+        test('RF_MAR_005_CA1_a', { skip: true }, () => {});
+        it("RF_MAR_005_CA2_b", { todo: true }, () => {});
+        test('RF_MAR_005_CA3_c', { fails: true }, () => {});
+        test('RF_MAR_005_CA4_d', { skip }, () => {});
+        test('RF_MAR_005_CA5_e', { timeout: 1000, skip: process.env.CI }, () => {});
+        test('RF_MAR_005_CA6_f', { skip: false, timeout: 1000 }, () => {});
+        test('RF_MAR_005_CA7_g', { timeout: 1000 }, () => {});
+        test('RF_MAR_005_CA8_h', { annotation: { type: 'skip', description: 'x' } }, async () => {});
+        test('RF_MAR_005_CA9_i', { skipDb: true }, () => {});
+        """
+        self.assertEqual(declared(text, ".ts"), [
+            ("RF_MAR_005_CA1_a", True), ("RF_MAR_005_CA2_b", True), ("RF_MAR_005_CA3_c", True),
+            ("RF_MAR_005_CA4_d", True), ("RF_MAR_005_CA5_e", True), ("RF_MAR_005_CA6_f", False),
+            ("RF_MAR_005_CA7_g", False), ("RF_MAR_005_CA8_h", False), ("RF_MAR_005_CA9_i", False)])
+
+    def test_unclosed_options_object_fails_closed(self):
+        text = "test('RF_MAR_005_CA1_a', { timeout: 1" + " " * (common.MAX_TS_OPTIONS + 10) + "\n"
+        self.assertEqual(declared(text, ".ts"), [("RF_MAR_005_CA1_a", True)])
+
     def test_each(self):
         text = "it.each([[1, 2], [3, 4]])('RF_MAR_005_CA1_sums %i', (a, b) => {});\n"
         self.assertEqual(declared(text, ".ts"), [("RF_MAR_005_CA1_sums", False)])

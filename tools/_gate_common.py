@@ -404,6 +404,15 @@ _TS_EACH_TAIL = re.compile(r"\s{0,64}\(\s{0,64}(?P<q>['\"`])")
 MAX_ATTRIBUTE_ARGS = 16384
 MAX_UNCLOSED_ATTRIBUTE = 1024
 MAX_TS_TITLE = 4096
+# Objeto de opciones tras el título (Vitest: test('título', { skip: true }, fn)). Ventana acotada: sin cierre dentro de
+# ella, la prueba cuenta como omitida (falla cerrado), igual que un atributo de C# demasiado largo.
+MAX_TS_OPTIONS = 4096
+_TS_OPTIONS_START = re.compile(r"\s{0,64},\s{0,64}\{")
+# Clave skip/todo/fails del objeto (no un valor: `type: 'skip'` no cuenta). Cualquier valor salvo `false` literal, o la
+# forma abreviada `{ skip }`, la omite.
+_TS_OPTIONS_SKIP_KEY = re.compile(
+    r"(?:^|[{,])\s*['\"]?(?:skip|todo|fails)['\"]?\s*(?::\s*(?P<value>[^,}]*?))?\s*(?=[,}]|$)"
+)
 MAX_TEST_FILE_BYTES = 1_048_576
 
 
@@ -495,10 +504,42 @@ def _ts_decls(text: str, name_re: re.Pattern[str], parens: dict[int, int]) -> li
         words = [w.strip() for w in re.split(r"\.", re.sub(r"\s+", "", callee))]
         if any(w in _TS_NOT_A_TEST for w in words[1:]):
             continue
-        skipped = words[0].startswith("x") or any(w in _TS_MODIFIERS_SKIP for w in words[1:])
+        skipped = (words[0].startswith("x") or any(w in _TS_MODIFIERS_SKIP for w in words[1:])
+                   or (j < limit and _ts_options_skip(text, j + 1)))
         for nm in name_re.finditer(title):
             found.append((nm.group(0), line_of(text, qpos + 1 + nm.start()), skipped))
     return found
+
+
+def _ts_options_skip(text: str, after_title: int) -> bool:
+    """True si al título le sigue un objeto de opciones que omite la prueba (skip/todo/fails distinto de `false`)."""
+    start_match = _TS_OPTIONS_START.match(text, after_title)
+    if not start_match:
+        return False
+    start = start_match.end() - 1  # posición de la llave de apertura
+    limit = min(len(text), start + MAX_TS_OPTIONS)
+    depth = 0
+    quote = ""
+    i = start
+    while i < limit:
+        char = text[i]
+        if quote:
+            if char == "\\":
+                i += 2
+                continue
+            if char == quote:
+                quote = ""
+        elif char in "'\"`":
+            quote = char
+        elif char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                body = text[start:i + 1]
+                return any((m.group("value") or "").strip() != "false" for m in _TS_OPTIONS_SKIP_KEY.finditer(body))
+        i += 1
+    return True  # sin cierre dentro de la ventana: falla cerrado
 
 
 def find_test_declarations(text: str, suffix: str, name_re: re.Pattern[str]) -> list[tuple[str, int, bool]]:
