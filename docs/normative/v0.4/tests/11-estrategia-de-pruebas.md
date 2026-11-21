@@ -2,7 +2,7 @@
 
 > **Dueño de los IDs** `TST-###` (casos y suites de prueba).
 > **Estado editorial:** v0.4 — sigue la versión del README (historial de cambios en README §5) · **Fecha:** 13-nov-2026.
-> **Vinculante:** decisiones D1–D52 del `README.md`. Este documento define **qué** debe demostrarse y **dónde** corre; cada bloque de `10-plan-de-implementacion.md` declara qué `TST` forman su definición de terminado.
+> **Vinculante:** decisiones D1–D53 del `README.md`. Este documento define **qué** debe demostrarse y **dónde** corre; cada bloque de `10-plan-de-implementacion.md` declara qué `TST` forman su definición de terminado.
 > **Depende de:** `01` (NRM), `02` (RF, RNF), `03` (RN y casos de referencia CP-01…CP-40), `05` + `docs/adr/` (arquitectura, §20 pruebas de carga), `08` (PRV, SEC, matriz antifraude §6), `09` (UX, §8 accesibilidad). Cita `04-reportes-y-metricas.md` (MET/REP), `06-modelo-de-datos.md` (ENT) y `07-api.md` (API) por sus IDs.
 > **Numeración:** `TST-001…040` = regresión de CP-01…CP-40 (1:1) · `TST-041…080` = casos críticos adicionales de cumplimiento · `TST-081…089` = casos de las decisiones D33–D41 y de ADR-020 · `TST-090…093` = aceptación por RF, métricas contra datos dorados, prolongación por siniestro y aceptación SEC/PRV (revisión ola 3) · `TST-101…118` = suites no funcionales.
 
@@ -440,7 +440,7 @@ Reglas: (1) ningún documento, material comercial ni conversación con un client
 
 | Ambiente | Datos | Para qué | Notas |
 |---|---|---|---|
-| `local` | Sintéticos | Desarrollo con .NET Aspire (SQL Server 2022, Azurite) | Mismo RLS que Azure SQL |
+| `local` | Sintéticos | Desarrollo con Docker Compose (SQL Server 2022, Azurite; D53) | Mismo RLS que Azure SQL |
 | CI efímero | Sintéticos por prueba | Unitarias, integración, contrato | Testcontainers; Respawn entre pruebas |
 | `dev` | Sintéticos | Integración continua de `main`, humo | GP *serverless*, sin WAF (BLK-F0-008) |
 | `staging` | **Solo sintéticos** (SEC-053) | E2E nocturno, DAST, WORM real, simulacros, operación sintética de 14 días, anillo 0 | Topología de prod a menor escala; se puede apagar fuera de ventanas de pruebas |
