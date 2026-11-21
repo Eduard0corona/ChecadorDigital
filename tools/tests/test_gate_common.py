@@ -161,12 +161,20 @@ class TypeScriptDeclarationTests(unittest.TestCase):
             "test('RF_MAR_005_CA8_h', function () {});\n"
             "test('RF_MAR_005_CA9_i', ctx => {});\n"
             f"test('RF_MAR_005_CA10_j', {long_comment}\n  () => {{}});\n"
+            "test('RF_MAR_005_CA11_k' + ' regresa el original', { skip: true }, () => {});\n"
+            "test('RF_MAR_005_CA12_l' as string, () => {});\n"
+            "test('RF_MAR_005_CA13_m', (skipEnCi), () => {});\n"
+            "test('RF_MAR_005_CA14_n', (cond ? { skip: true } : {}), () => {});\n"
+            "test('RF_MAR_005_CA15_o', (done) => {});\n"
+            "test('RF_MAR_005_CA16_p', ({ page }) => {});\n"
         )
         self.assertEqual(declared(text, ".ts"), [
             ("RF_MAR_005_CA1_a", True), ("RF_MAR_005_CA2_b", True), ("RF_MAR_005_CA3_c", True),
             ("RF_MAR_005_CA4_d", True), ("RF_MAR_005_CA5_e", True), ("RF_MAR_005_CA6_f", False),
             ("RF_MAR_005_CA7_g", False), ("RF_MAR_005_CA8_h", False), ("RF_MAR_005_CA9_i", False),
-            ("RF_MAR_005_CA10_j", False)])
+            ("RF_MAR_005_CA10_j", False), ("RF_MAR_005_CA11_k", True), ("RF_MAR_005_CA12_l", True),
+            ("RF_MAR_005_CA13_m", True), ("RF_MAR_005_CA14_n", True), ("RF_MAR_005_CA15_o", False),
+            ("RF_MAR_005_CA16_p", False)])
 
     def test_unclosed_options_object_fails_closed(self):
         text = "test('RF_MAR_005_CA1_a', { timeout: 1" + " " * (common.MAX_TS_OPTIONS + 10) + "\n"

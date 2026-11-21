@@ -407,8 +407,9 @@ MAX_TS_TITLE = 4096
 # Objeto de opciones tras el título (Vitest: test('título', { skip: true }, fn)). Ventana acotada: sin cierre dentro de
 # ella, la prueba cuenta como omitida (falla cerrado), igual que un atributo de C# demasiado largo.
 MAX_TS_OPTIONS = 4096
-# Inicio de la función de la prueba como segundo argumento: `() =>`, `(ctx) =>`, `async ...`, `function ...` o `ctx =>`.
-_TS_TEST_FUNCTION = re.compile(r"(?:\(|async\b|function\b|[A-Za-z_$][\w$]*\s*=>)")
+# Inicio de la función de la prueba como segundo argumento: `async ...`, `function ...` o `ctx =>`. Un `(` solo cuenta
+# si su `)` correspondiente va seguido de `=>` (ver _is_arrow_with_params): `(opciones)` no es una función.
+_TS_TEST_FUNCTION = re.compile(r"(?:async\b|function\b|[A-Za-z_$][\w$]*\s*=>)")
 # Clave skip/todo/fails del objeto (no un valor: `type: 'skip'` no cuenta). Cualquier valor salvo `false` literal, o la
 # forma abreviada `{ skip }`, la omite.
 _TS_OPTIONS_SKIP_KEY = re.compile(
@@ -519,10 +520,36 @@ def _skip_spaces(text: str, i: int) -> int:
     return i
 
 
+def _is_arrow_with_params(text: str, i: int) -> bool:
+    """True si el `(` en `i` abre los parámetros de una flecha: su `)` correspondiente va seguido de `=>`."""
+    limit = min(len(text), i + MAX_TS_OPTIONS)
+    depth = 0
+    quote = ""
+    while i < limit:
+        char = text[i]
+        if quote:
+            if char == "\\":
+                i += 2
+                continue
+            if char == quote:
+                quote = ""
+        elif char in "'\"`":
+            quote = char
+        elif char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                return text.startswith("=>", _skip_spaces(text, i + 1))
+        i += 1
+    return False
+
+
 def _ts_options_skip(text: str, after_title: int) -> bool:
     """True si lo que sigue al título omite la prueba o no se puede verificar (falla cerrado).
 
     - `test('t')` sin función: Vitest la trata como pendiente (todo).
+    - Un título que sigue tras la comilla (`'RF_…' + x`, `'RF_…' as string`): no verificable, omitida.
     - `test('t', fn)`: activa.
     - `test('t', { ... }, fn)`: omitida si el objeto tiene skip/todo/fails distinto de `false`, si usa spread
       (`{ ...opts }`) o si no cierra dentro de la ventana.
@@ -531,12 +558,14 @@ def _ts_options_skip(text: str, after_title: int) -> bool:
     """
     i = _skip_spaces(text, after_title)
     if i >= len(text) or text[i] == ")":
-        return i < len(text)  # sin función: pendiente
+        return True  # sin función: pendiente (o sin cierre)
     if text[i] != ",":
-        return False  # el título sigue (p. ej. una concatenación): no hay argumento que analizar aquí
+        return True  # el título sigue (`'RF_…' + x`, `'RF_…' as string`): no se puede verificar, falla cerrado
     i = _skip_spaces(text, i + 1)
     if i >= len(text):
         return True
+    if text[i] == "(":
+        return not _is_arrow_with_params(text, i)
     if text[i] != "{":
         return _TS_TEST_FUNCTION.match(text, i) is None
     start = i
