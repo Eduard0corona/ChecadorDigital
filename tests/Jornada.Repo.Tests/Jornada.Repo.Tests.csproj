@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Pruebas de la base del repositorio (BLK-F0-001): propiedades de compilación, global.json y política de paquetes.
+    Solo vive aquí para que restore/build/test sean reales desde el primer bloque; Jornada.ArchitectureTests llega en BLK-F0-003.
+  -->
+  <PropertyGroup>
+    <!-- xUnit v3: el proyecto de prueba es un ejecutable que hospeda Microsoft.Testing.Platform. -->
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Jornada.Repo.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Shouldly" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>

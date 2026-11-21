@@ -1,93 +1,72 @@
-name: CI frontend
-
-# BLK-F0-001 (10 §3.1) y 05 §18.4: pnpm install → typecheck → lint (incluye la regla de i18n, RNF-015) → pruebas →
-# build web. Objetivo de 11 §5.1: ≤ 10 min. Playwright de humo y axe se agregan con los bloques de web (TST-111).
+# CI Frontend (BLK-F0-001; 05 §18.4, §15.1, SEC-050). pnpm 10 + Node 24: install, typecheck, lint, pruebas, build y
+# formato.
 #
-# Sin filtro de rutas, para poder ser un check requerido: mientras no exista el workspace de pnpm
-# (pnpm-workspace.yaml) los pasos se omiten y el job termina en verde; con el workspace se activan solos.
+# Sin filtro `paths:` a propósito: el job `frontend` es un check requerido de `main`; un workflow omitido nunca reporta
+# su check y bloquearía el PR. Un PR vacío debe terminar en <= 8 min (plan 10, BLK-F0-001).
+name: CI Frontend
+
 on:
   pull_request:
   push:
-    branches:
-      - main
+    branches: [main]
   workflow_dispatch:
 
+# Mínimo privilegio: solo lectura. Sin secretos ni OIDC (llegan con BLK-F0-008/009).
 permissions:
   contents: read
 
 concurrency:
-  group: ci-frontend-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
   frontend:
     name: Frontend (install, typecheck, lint, pruebas, build)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
-
     steps:
       - name: Checkout
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-
-      # Los pasos se omiten solo cuando NO existe el workspace. Un workspace sin lockfile no es "todavía no hay nada": con
-      # el atajo, el check requerido saldría verde sin correr install, typecheck, lint ni pruebas.
-      - name: Detectar el workspace
-        id: detect
-        run: |
-          if [ ! -f pnpm-workspace.yaml ]; then
-            echo "pnpm=false" >> "$GITHUB_OUTPUT"
-            echo "No hay pnpm-workspace.yaml: nada que construir todavía." >> "$GITHUB_STEP_SUMMARY"
-          elif [ ! -f pnpm-lock.yaml ]; then
-            echo "::error::Hay pnpm-workspace.yaml pero falta pnpm-lock.yaml: súbelo (pnpm install) para que el CI pueda instalar con --frozen-lockfile."
-            exit 1
-          else
-            echo "pnpm=true" >> "$GITHUB_OUTPUT"
-            [ -f apps/web/package.json ] && echo "web=true" >> "$GITHUB_OUTPUT" || echo "web=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      # pnpm 10 sale del campo "packageManager" del package.json raíz (05 §15.1) vía corepack, sin una action de terceros.
-      # corepack va antes de setup-node: la caché "pnpm" necesita el ejecutable en el PATH.
-      - name: Habilitar pnpm (corepack)
-        if: steps.detect.outputs.pnpm == 'true'
-        run: corepack enable
-
-      # Node 24 LTS (05 §15.1).
-      - name: Setup Node.js
-        if: steps.detect.outputs.pnpm == 'true'
-        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: "24"
+          persist-credentials: false
+
+      # pnpm primero: setup-node necesita `pnpm` en el PATH para ubicar el store de la caché. Sin `version`, la acción
+      # toma la versión del campo `packageManager` de package.json (una sola fuente de verdad).
+      - name: pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      # Node sale de .nvmrc (24). `cache: pnpm` es explícito: setup-node solo activa la caché sola para npm.
+      - name: Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
           cache: pnpm
 
-      - name: Install
-        if: steps.detect.outputs.pnpm == 'true'
+      - name: Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+
+      # --frozen-lockfile: el CI nunca modifica pnpm-lock.yaml; si package.json y el lockfile difieren, falla.
+      - name: Instalar dependencias
         run: pnpm install --frozen-lockfile
 
-      # --if-present: cada workspace (apps/*, packages/*) define solo los scripts que le aplican. Un workspace sin
-      # script "typecheck" o "lint" no rompe el CI, pero tampoco lo cubre: BLK-F0-001 exige que existan en los que
-      # tengan código.
       - name: Typecheck
-        if: steps.detect.outputs.pnpm == 'true'
-        run: pnpm -r --if-present run typecheck
+        run: pnpm -r typecheck
 
-      # Incluye la regla que prohíbe cadenas visibles sin i18n (RNF-015).
       - name: Lint
-        if: steps.detect.outputs.pnpm == 'true'
-        run: pnpm -r --if-present run lint
+        run: pnpm -r lint
 
-      - name: Test
-        if: steps.detect.outputs.pnpm == 'true'
-        run: pnpm -r --if-present run test
+      - name: Pruebas
+        run: pnpm -r test
 
-      # Se filtra por carpeta (el nombre del paquete puede ser @jornada/web) y falla si no hay coincidencia o si el
-      # workspace no tiene script "build": un verde aquí significa que el web se construyó. Con el workspace pero sin
-      # apps/web todavía, el paso se omite.
-      - name: Build web
-        if: steps.detect.outputs.pnpm == 'true' && steps.detect.outputs.web == 'true'
-        run: pnpm --filter ./apps/web --fail-if-no-match run build
+      - name: Formato
+        run: pnpm run format:check
 
-      # El lockfile no debe cambiar con `install --frozen-lockfile`; esto lo comprueba también para cualquier script
-      # que lo regenere.
-      - name: El lockfile no cambió
-        if: steps.detect.outputs.pnpm == 'true'
-        run: git diff --exit-code -- pnpm-lock.yaml
+      # TODO(BLK-F0-010): build web (Vite), axe (WCAG 2.2 AA con @axe-core/playwright), lint de i18n (RNF-015) y
+      #   regeneración de `packages/api-client` desde openapi/v1.json (falla si difiere del versionado).
+      #   No se simulan pasos hasta que exista apps/web.

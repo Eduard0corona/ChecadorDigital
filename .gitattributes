@@ -1,0 +1,44 @@
+# .gitattributes — Checador Digital (codename Jornada). BLK-F0-001.
+
+# Fin de línea: LF en el repositorio y en el árbol de trabajo, en todos los sistemas operativos. Los checksums del
+# paquete normativo (docs/normative/v0.4/CHECKSUMS_SHA256.txt) y los hashes de las formas canónicas dependen de bytes
+# estables; .editorconfig usa end_of_line = lf.
+* text=auto eol=lf
+
+# Scripts de Windows: CRLF.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binarios: nunca se normalizan ni se muestran como diff de texto.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.pdf binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
+*.eot binary
+*.zip binary
+*.gz binary
+*.tgz binary
+*.7z binary
+*.mp4 binary
+*.pmtiles binary
+*.bin binary
+
+# Vectores dorados del verificador (05 §5.3): se comparan byte a byte, así que Git no debe tocarlos.
+# SUPUESTO: la ruta es la de 05 §5.3 (tests/Jornada.Verifier.Tests/vectors/v1/); se crea en el bloque de integridad.
+tests/Jornada.Verifier.Tests/vectors/** -text
+
+# Archivos generados: GitHub los colapsa en la revisión del PR y no los cuenta en las estadísticas de lenguajes.
+# El contrato OpenAPI se genera en el build (BLK-F0-003) y el cliente TypeScript lo genera Orval (ADR-017).
+# SUPUESTO: ADR-017 solo fija el paquete (packages/api-client); la subcarpeta src/generated/ es la convención que
+# se propone para la salida de Orval. Si el bloque del cliente elige otra, ajusta esta línea en ese PR.
+openapi/v1.json linguist-generated=true
+packages/api-client/src/generated/** linguist-generated=true
+pnpm-lock.yaml linguist-generated=true
+packages.lock.json linguist-generated=true

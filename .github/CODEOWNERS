@@ -1,7 +1,49 @@
-# 10 §3.1 (BLK-F0-001): el dueño revisa lo crítico. La regla de rama que lo exige la configura el dueño en GitHub.
-/docs/                        @Eduard0corona
-/db/security/                 @Eduard0corona
-/src/Modules/Integrity/       @Eduard0corona
+# CODEOWNERS — Checador Digital (codename Jornada). BLK-F0-001; SEC-037, SEC-053; 05 §18.4; 10 §3.1.
+#
+# Sintaxis: <patrón> <dueño>. La ÚLTIMA línea que coincide con un archivo gana, así que si se agrega una regla
+# más específica con otro dueño, va DESPUÉS de las generales. Un patrón que empieza con / se ancla a la raíz del
+# repositorio y uno que termina en / abarca toda la carpeta y sus subcarpetas.
+# Con la regla de rama "Require review from Code Owners" (docs/development/ajustes-del-repositorio.md), todo PR
+# que toque estas rutas necesita la aprobación del dueño.
+
+# --- Exigido por 10 §3.1 (BLK-F0-001) y 05 §18.4 ---------------------------------------------------------------------
+# Seguridad de base de datos: RLS, permisos, triggers append-only (SQL idempotente).
+/db/security/            @Eduard0corona
+# Integridad probatoria: cadena de hashes (jornada-ledger/v1, congelado), Merkle y anclaje WORM.
+/src/Modules/Integrity/  @Eduard0corona
+# Proveedor de identidad (OpenIddict, MFA, activación).
 /src/Hosts/Jornada.Identity/  @Eduard0corona
-/infra/                       @Eduard0corona
-/.github/                     @Eduard0corona
+# Infraestructura como código (Bicep, residencia, políticas).
+/infra/                  @Eduard0corona
+# Documentación, incluido el paquete normativo (docs/normative/**).
+/docs/                   @Eduard0corona
+
+# --- SUPUESTO (conservador, SEC-053 cadena de suministro): el dueño revisa también estas rutas -----------------
+# Quien edita los workflows, las herramientas de gate, las reglas de dependencias (props, lockfile, scripts de
+# instalación de package.json), las reglas del compilador (NuGetAudit, TreatWarningsAsErrors, BannedSymbols) o el
+# .gitignore (que protege los secretos) puede debilitar el CI o introducir código de terceros o secretos sin que los
+# demás controles lo vean. Solo se hace cumplir cuando existe la regla de rama "Require review from Code Owners".
+/.github/                @Eduard0corona
+/tools/                  @Eduard0corona
+/Directory.Build.props   @Eduard0corona
+/Directory.Packages.props @Eduard0corona
+/BannedSymbols.txt       @Eduard0corona
+/.editorconfig           @Eduard0corona
+/Jornada.slnx            @Eduard0corona
+/global.json             @Eduard0corona
+/nuget.config            @Eduard0corona
+/tests/Jornada.Repo.Tests/ @Eduard0corona
+/package.json            @Eduard0corona
+/packages/               @Eduard0corona
+/pnpm-lock.yaml          @Eduard0corona
+**/packages.lock.json     @Eduard0corona
+/.npmrc                  @Eduard0corona
+/.nvmrc                  @Eduard0corona
+/pnpm-workspace.yaml     @Eduard0corona
+/.gitignore              @Eduard0corona
+/.gitattributes          @Eduard0corona
+/AGENTS.md               @Eduard0corona
+/CLAUDE.md               @Eduard0corona
+
+# PREGUNTA ABIERTA (dueño): ¿se agregan /src/Tools/ (jornada-verify) y /tests/Jornada.Verifier.Tests/ (vectores
+# dorados)? Son parte de la verificación independiente de la cadena (RT-04 de 05 pide CODEOWNERS en Integrity).

@@ -1,0 +1,22 @@
+# Prettier formats the frontend only (apps/ and packages/) plus the root configuration files that belong to the
+# Node workspace. Everything else in the repository (the normative docs, which are protected by checksums, .NET, SQL,
+# workflows, Python, infrastructure, generated OpenAPI) has its own format and must NOT be touched by Prettier.
+# This is an allow list (ignore everything, then re-include what applies) so that a new top-level directory can never
+# end up in `pnpm run format:check` by accident.
+/*
+!/apps
+!/packages
+!/package.json
+!/pnpm-workspace.yaml
+!/tsconfig.base.json
+!/eslint.config.mjs
+!/.prettierrc.json
+
+# Inside the allowed paths: build output, caches and generated code.
+**/node_modules
+**/dist
+**/build
+**/coverage
+**/.expo
+**/.turbo
+# packages/api-client/src/generated (Orval output; add it when the package is created)

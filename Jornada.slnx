@@ -1,5 +1,13 @@
 <Solution>
-  <Folder Name="/src/BuildingBlocks/">
-    <Project Path="src/BuildingBlocks/Jornada.SharedKernel/Jornada.SharedKernel.csproj" />
+  <Folder Name="/Solution Items/">
+    <File Path=".editorconfig" />
+    <File Path="BannedSymbols.txt" />
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Packages.props" />
+    <File Path="global.json" />
+    <File Path="nuget.config" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Jornada.Repo.Tests/Jornada.Repo.Tests.csproj" />
   </Folder>
 </Solution>
