@@ -1,0 +1,7 @@
+# 10 §3.1 (BLK-F0-001): el dueño revisa lo crítico. La regla de rama que lo exige la configura el dueño en GitHub.
+/docs/                        @Eduard0corona
+/db/security/                 @Eduard0corona
+/src/Modules/Integrity/       @Eduard0corona
+/src/Hosts/Jornada.Identity/  @Eduard0corona
+/infra/                       @Eduard0corona
+/.github/                     @Eduard0corona

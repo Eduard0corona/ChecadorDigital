@@ -1,0 +1,5 @@
+# 05 §15.1: apps/ (web, mobile, kiosk) y packages/ (api-client, device-keys, offline-queue, i18n, shared).
+# Se crean con los bloques de web y móvil; mientras no haya ninguno el workspace está vacío.
+packages:
+  - "apps/*"
+  - "packages/*"

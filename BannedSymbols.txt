@@ -1,0 +1,6 @@
+# AGENTS.md regla 4 y AI-01 §4: tiempo solo desde TimeProvider / NodaTime (UTC, zonas IANA). Cualquier uso rompe el build.
+P:System.DateTime.Now;Usar TimeProvider.GetUtcNow() o IClock (NodaTime), nunca la hora local de la máquina
+P:System.DateTime.UtcNow;Usar TimeProvider.GetUtcNow() o IClock (NodaTime)
+P:System.DateTime.Today;Usar TimeProvider y una zona IANA (DateTimeZone de NodaTime)
+P:System.DateTimeOffset.Now;Usar TimeProvider.GetUtcNow() o IClock (NodaTime)
+P:System.DateTimeOffset.UtcNow;Usar TimeProvider.GetUtcNow() o IClock (NodaTime)

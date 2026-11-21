@@ -7,3 +7,16 @@ __pycache__/
 Thumbs.db
 .vscode/
 .idea/
+
+# .NET
+bin/
+obj/
+TestResults/
+*.trx
+
+# Node / pnpm
+node_modules/
+.pnpm-store/
+dist/
+coverage/
+.expo/
