@@ -18,8 +18,8 @@ namespace Jornada.Repo.Tests;
 /// in source silenced, in any file of the project: <c>#pragma warning disable</c>, <c>SuppressMessage</c> or
 /// <c>UnconditionalSuppressMessage</c> written in any syntax (raw or escaped literals, aliases, comments between the
 /// arguments...). The compiler decides what is suppressed, so no C# is parsed with regular expressions here.
-/// Two canaries keep those assumptions honest on every build: the probe carries one read suppressed on purpose, which
-/// the SARIF log must report (if not, the channel stopped working and the test fails), and a second probe file,
+/// Canaries keep those assumptions honest on every build: the probe carries one read suppressed on purpose with
+/// <c>#pragma</c> and another with <c>SuppressMessage</c>, which the SARIF log must report (if not, the channel stopped working and the test fails), and a second probe file,
 /// <c>*.g.cs</c> with <c>// &lt;auto-generated/&gt;</c>, must also fail with RS0030 (BannedApiAnalyzers analyzes generated
 /// code today; if a future version stops, the test says so).
 /// What it does not cover, and the static checks of <see cref="BannedSymbolsTests"/> do: an .editorconfig that only
@@ -72,7 +72,7 @@ public class BannedSymbolsEnforcementTests
         var probeDirectory = Directory.CreateTempSubdirectory("jornada-rs0030-");
         try
         {
-            var (source, symbolLines, canaryLine) = ProbeSource();
+            var (source, symbolLines, canaries) = ProbeSource();
             var probeTargets = Path.Combine(probeDirectory.FullName, "Rs0030Probe.targets");
             await File.WriteAllTextAsync(probeTargets, ProbeTargets, cancellationToken);
 
@@ -96,7 +96,7 @@ public class BannedSymbolsEnforcementTests
                             project, configuration, probeTargets, probeFile, generatedProbeFile, errorLog, cancellationToken);
                         var relative = Path.GetRelativePath(RepoRoot.Directory, project);
                         var context = $"{relative} ({configuration})";
-                        failures.AddRange(CheckSuppressions(errorLog, probeFile, canaryLine).Select(s => $"{context}: {s}"));
+                        failures.AddRange(CheckSuppressions(errorLog, probeFile, canaries).Select(s => $"{context}: {s}"));
                         if (!ReportsRs0030At(output, GeneratedProbeFileName, GeneratedProbeReadLine))
                         {
                             failures.Add(
@@ -132,7 +132,8 @@ public class BannedSymbolsEnforcementTests
         }
     }
 
-    private static (string Source, List<(string Symbol, int Line)> SymbolLines, int CanaryLine) ProbeSource()
+    private static (string Source, List<(string Symbol, int Line)> SymbolLines, List<(string Kind, int Line)> Canaries)
+        ProbeSource()
     {
         var lines = new List<string>
         {
@@ -152,16 +153,23 @@ public class BannedSymbolsEnforcementTests
 
         lines.Add("    ];");
         lines.Add(string.Empty);
-        // Canario del canal SARIF: una lectura suprimida a propósito que el registro debe informar como suprimida.
-        lines.Add("    internal static object Canary()");
+        // Canarios del canal SARIF: lecturas suprimidas a propósito que el registro debe informar como suprimidas. Hay una
+        // por cada camino de Roslyn: #pragma se filtra al recopilar los diagnósticos y SuppressMessage lo aplica el driver
+        // de analizadores, así que un cambio en uno no lo detectaría el canario del otro.
+        var canaries = new List<(string Kind, int Line)>();
+        lines.Add("    internal static object CanaryPragma()");
         lines.Add("    {");
         lines.Add("#pragma warning disable RS0030 // canario: el registro SARIF debe informar esta supresión");
         lines.Add("        return System.DateTime.UtcNow;");
-        var canaryLine = lines.Count;
+        canaries.Add(("#pragma warning disable", lines.Count));
         lines.Add("#pragma warning restore RS0030");
         lines.Add("    }");
+        lines.Add(string.Empty);
+        lines.Add("    [System.Diagnostics.CodeAnalysis.SuppressMessage(\"ApiDesign\", \"RS0030\", Justification = \"canario\")]");
+        lines.Add("    internal static object CanarySuppressMessage() => System.DateTime.UtcNow;");
+        canaries.Add(("SuppressMessage", lines.Count));
         lines.Add("}");
-        return (string.Join('\n', lines) + "\n", symbolLines, canaryLine);
+        return (string.Join('\n', lines) + "\n", symbolLines, canaries);
     }
 
     private const string ProbeTargets =
@@ -183,10 +191,11 @@ public class BannedSymbolsEnforcementTests
     /// <summary>
     /// RS0030 diagnostics that the compiler computed but that a suppression in source silenced (<c>#pragma warning
     /// disable</c>, <c>SuppressMessage</c>/<c>UnconditionalSuppressMessage</c> in any syntax, through an alias...), read
-    /// from the compiler's SARIF log. The probe's canary (a read suppressed on purpose) must be reported and is the only
-    /// one allowed: if it is missing, the SARIF channel stopped working and the check fails closed, as with no log at all.
+    /// from the compiler's SARIF log. The probe's canaries (one read suppressed on purpose with <c>#pragma</c> and one with
+    /// <c>SuppressMessage</c>, two different paths in Roslyn) must be reported and are the only ones allowed: if one is
+    /// missing, that SARIF path stopped working and the check fails closed, as with no log at all.
     /// </summary>
-    private static List<string> CheckSuppressions(string errorLog, string probeFile, int canaryLine)
+    private static List<string> CheckSuppressions(string errorLog, string probeFile, List<(string Kind, int Line)> canaries)
     {
         if (!File.Exists(errorLog))
         {
@@ -195,7 +204,7 @@ public class BannedSymbolsEnforcementTests
 
         using var sarif = JsonDocument.Parse(File.ReadAllText(errorLog));
         var found = new List<string>();
-        var canaryReported = false;
+        var reportedCanaryLines = new HashSet<int>();
         foreach (var run in sarif.RootElement.GetProperty("runs").EnumerateArray())
         {
             if (!run.TryGetProperty("results", out var results))
@@ -213,9 +222,10 @@ public class BannedSymbolsEnforcementTests
                 }
 
                 var (file, line) = Location(result);
-                if (line == canaryLine && string.Equals(Path.GetFullPath(file), Path.GetFullPath(probeFile), PathComparison))
+                if (canaries.Any(c => c.Line == line)
+                    && string.Equals(Path.GetFullPath(file), Path.GetFullPath(probeFile), PathComparison))
                 {
-                    canaryReported = true;
+                    reportedCanaryLines.Add(line);
                     continue;
                 }
 
@@ -224,11 +234,11 @@ public class BannedSymbolsEnforcementTests
             }
         }
 
-        if (!canaryReported)
+        foreach (var (kind, line) in canaries.Where(c => !reportedCanaryLines.Contains(c.Line)))
         {
             found.Add(
-                $"el registro SARIF no informó la supresión canario de {ProbeFileName}:{canaryLine}: la detección de "
-                + "supresiones en el código no funciona (¿cambió el formato del registro o la versión del compilador?)");
+                $"el registro SARIF no informó la supresión canario con {kind} de {ProbeFileName}:{line}: la detección "
+                + "de esas supresiones en el código no funciona (¿cambió el formato del registro o la versión del compilador?)");
         }
 
         return found;
