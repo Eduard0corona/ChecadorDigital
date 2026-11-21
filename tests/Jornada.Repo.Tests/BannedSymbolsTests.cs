@@ -5,7 +5,8 @@ namespace Jornada.Repo.Tests;
 
 /// <summary>
 /// Guards the wiring that enforces ADR-015 (no wall-clock APIs) and 05 §3.4 rule 5 (no FromSqlRaw) at compile time.
-/// The real proof is that a file using DateTime.UtcNow breaks the build; these tests keep the wiring from being removed.
+/// The proof by effect is <see cref="BannedSymbolsEnforcementTests"/> (every project must fail to compile when it reads
+/// the wall clock); these static checks only give faster, clearer messages for the usual ways of breaking the wiring.
 /// </summary>
 public class BannedSymbolsTests
 {
