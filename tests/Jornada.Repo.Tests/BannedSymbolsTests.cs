@@ -46,5 +46,23 @@ public class BannedSymbolsTests
         var lines = File.ReadAllLines(RepoRoot.PathOf(".editorconfig")).Select(line => line.Trim());
 
         lines.ShouldContain("dotnet_diagnostic.RS0030.severity = error");
+        AssertRs0030IsNeverDowngraded(lines);
+    }
+
+    [Theory]
+    [InlineData("dotnet_diagnostic.RS0030.severity = none")]
+    [InlineData("dotnet_diagnostic.rs0030.severity=warning")]
+    [InlineData("dotnet_diagnostic.RS0030.severity = suggestion")]
+    public void Rs0030_downgrade_detector_flags_any_non_error_override(string line)
+    {
+        Should.Throw<ShouldAssertException>(() => AssertRs0030IsNeverDowngraded(["dotnet_diagnostic.RS0030.severity = error", line]));
+    }
+
+    private static void AssertRs0030IsNeverDowngraded(IEnumerable<string> lines)
+    {
+        var overrides = lines
+            .Where(l => l.StartsWith("dotnet_diagnostic.RS0030.severity", StringComparison.OrdinalIgnoreCase))
+            .Select(l => l[(l.IndexOf('=', StringComparison.Ordinal) + 1)..].Trim());
+        overrides.ShouldAllBe(v => v == "error", "RS0030 no puede degradarse en ningún bloque del .editorconfig");
     }
 }

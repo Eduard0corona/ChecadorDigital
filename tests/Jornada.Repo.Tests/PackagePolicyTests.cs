@@ -105,6 +105,23 @@ public class PackagePolicyTests
         BannedPackagePolicy.FindBanned(packages).ShouldBeEmpty();
     }
 
+    [Fact]
+    public void Banned_package_detector_flags_semicolon_lists_and_ignores_element_name_casing()
+    {
+        var project = XDocument.Parse(
+            """
+            <Project>
+              <ItemGroup>
+                <PackageReference Include="Shouldly;MediatR" />
+                <packagereference Include="Polly" />
+                <PACKAGEVERSION Update="xunit.v3; AutoMapper" />
+              </ItemGroup>
+            </Project>
+            """);
+
+        BannedPackagePolicy.FindBanned(project).ShouldBe(["MediatR", "Polly", "AutoMapper"]);
+    }
+
     private static IEnumerable<string> BuildFilesUnderRepo()
     {
         foreach (var root in new[] { "src", "tests" })

@@ -34,24 +34,31 @@ internal static class BannedPackagePolicy
         var found = new List<string>();
         foreach (var element in document.Descendants())
         {
+            // MSBuild trata los nombres de elemento sin distinguir mayúsculas y admite varios ids separados por ';'.
             var kind = element.Name.LocalName;
             var include = (string?)element.Attribute("Include");
-            var id = include ?? (string?)element.Attribute("Update");
-            if (string.IsNullOrWhiteSpace(id))
-            {
-                continue;
-            }
+            var update = (string?)element.Attribute("Update");
+            var isReferenceElement = IsKind(kind, "PackageReference", "PackageVersion", "GlobalPackageReference");
+            var isDirectElement = IsKind(kind, "PackageReference", "GlobalPackageReference");
 
-            var isReferenceElement = kind is "PackageReference" or "PackageVersion" or "GlobalPackageReference";
-            var isDirectReference = include is not null && (kind is "PackageReference" or "GlobalPackageReference");
-            if ((isReferenceElement && IsBannedEverywhere(id)) || (isDirectReference && IsBannedAsDirectReference(id)))
+            foreach (var id in SplitIds(include ?? update))
             {
-                found.Add(id);
+                var isDirectReference = include is not null && isDirectElement;
+                if ((isReferenceElement && IsBannedEverywhere(id)) || (isDirectReference && IsBannedAsDirectReference(id)))
+                {
+                    found.Add(id);
+                }
             }
         }
 
         return found;
     }
+
+    private static bool IsKind(string kind, params string[] names) =>
+        names.Any(name => name.Equals(kind, StringComparison.OrdinalIgnoreCase));
+
+    private static string[] SplitIds(string? value) =>
+        (value ?? string.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     private static bool IsInFamilies(string packageId, string[] families) =>
         families.Any(family =>

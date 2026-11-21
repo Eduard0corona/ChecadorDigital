@@ -107,14 +107,15 @@ Valida `git log --no-merges base..head` (los commits de fusión se ignoran) y el
 |---|---|
 | Commit | `tipo(BLK-F#-###): descripción`; `!` antes de los dos puntos marca un cambio incompatible. |
 | Tipos | `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`, `ci`, `chore`, `revert` (en minúsculas). |
-| Ámbito | `BLK-F[0-4]-###` obligatorio, salvo: `docs` y `chore` pueden ir sin ámbito (`docs: clarify the README`) y los ámbitos `deps`/`deps-dev` de Dependabot (`build(deps): ...`, `build(deps-dev): ...`, `ci(deps): ...`; también con `chore`). |
-| Título del PR | `[BLK-F#-###] Título`. También se aceptan, sin bloque, los títulos de PR de `docs`/`chore` y de Dependabot con la forma de un commit válido. |
+| Ámbito | `BLK-F[0-4]-###` obligatorio, salvo el trabajo que no es de un bloque: `docs`, `ci` y `chore` van sin ámbito o con uno libre (`docs: clarify the README`, `docs(D52): record the decision`, `ci: make claude-review fail on drafts`); el ámbito `ci` con cualquier tipo (`fix(ci): pin the action`); y los ámbitos `deps`/`deps-dev` de Dependabot (`build(deps): ...`, `ci(deps): ...`; también con `chore`). Un ID de bloque mal escrito (`BLK-F0-01`, `blk-f0-001`) nunca pasa como ámbito libre. |
+| Título del PR | `[BLK-F#-###] Título`. También se aceptan, sin bloque, los títulos de PR de `docs`/`ci`/`chore`, de `fix(ci)` y de Dependabot con la forma de un commit válido. |
 | Reverts | `Revert "<asunto válido>"` (el que generan `git revert` y el botón de GitHub) es válido si lo revertido lo es; en el título del PR, `Revert "[BLK-F#-###] Título"`. |
 
 Ejemplo correcto: `feat(BLK-F0-001): add root build props`. Cada error imprime el formato y un ejemplo.
 
 ## Supuestos y límites
 
+- `SUPUESTO:` `check_conventional_commits.py` deja pasar sin ID de bloque los commits y títulos de `docs`, `ci` y `chore` (ámbito libre o ninguno) y `fix(ci)`: es lo que `main` ya usa (de 46 commits reales, 33 se habrían rechazado con la regla estricta) y AGENTS.md regla 8 solo fija el formato para los commits de bloque. El dueño puede endurecerlo en `tools/check_conventional_commits.py` si prefiere un ámbito cerrado.
 - `SUPUESTO:` `MediatR.*`, `Microsoft.Extensions.Http.Polly` (predecesor obsoleto de `Microsoft.Extensions.Http.Resilience`) se tratan según lo descrito arriba; el dueño puede ajustarlo en `check_banned_packages.py`.
 - Las pruebas de aceptación se detectan en `.cs`, `.ts` y `.tsx`; flujos Maestro (`.yaml`), pruebas de IaC con PSRule o del verificador Python no se reconocen todavía: para SEC/PRV se cubren con evidencia fechada, y para RF habría que extender `tools/_gate_common.py`.
 - La detección es textual (no compila): un nombre correcto dentro de una prueba que nunca se ejecuta (por ejemplo, un archivo fuera de cualquier proyecto de pruebas) no se detecta; el gate comprueba nombres, y que las pruebas pasen lo comprueban `dotnet test` y `pnpm -r test`.

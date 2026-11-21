@@ -25,7 +25,7 @@ tipo(BLK-F#-###): descripción en inglés, en imperativo
 |---|---|
 | Tipos | `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`, `ci`, `chore`, `revert` (siempre en minúsculas) |
 | Ámbito | `BLK-F[0-4]-###` obligatorio y en mayúsculas, con tres dígitos |
-| Excepciones | `docs` y `chore` pueden ir sin ámbito cuando el cambio no pertenece a un bloque (`docs: clarify the README`); y los ámbitos `deps` y `deps-dev` de Dependabot (`build(deps): ...`, `build(deps-dev): ...`, `ci(deps): ...`) |
+| Excepciones | `docs`, `ci` y `chore` pueden ir sin ámbito o con uno libre cuando el cambio no pertenece a un bloque (`docs: clarify the README`, `docs(D52): record the decision`, `ci: make claude-review fail on drafts`); `fix(ci)`; y los ámbitos `deps` y `deps-dev` de Dependabot (`build(deps): ...`, `build(deps-dev): ...`, `ci(deps): ...`) |
 | Cambio incompatible | `!` antes de los dos puntos: `feat(BLK-F1-006)!: change punch contract` |
 | Fusiones | Los commits de merge se ignoran |
 | Reverts | El asunto que generan `git revert` y el botón de GitHub, `Revert "<asunto válido>"`, es válido si el asunto revertido lo es; lo mismo vale para el título del PR (`Revert "[BLK-F#-###] Título"`) |
