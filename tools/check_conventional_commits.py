@@ -48,6 +48,8 @@ BLOCK_SCOPE_RE = re.compile(r"BLK-F[0-4]-\d{3}")
 HEADER_RE = re.compile(r"^(?P<type>[A-Za-z]+)(?:\((?P<scope>[^()]*)\))?(?P<bang>!)?: (?P<desc>.*)$")
 PR_TITLE_RE = re.compile(r"^\[(?P<block>BLK-F[0-4]-\d{3})\] (?P<title>\S.*)$")
 REVERT_RE = re.compile(r'^Revert "(?P<inner>.+)"$')
+# Sufijo que agrega GitHub al asunto del commit de un PR fusionado por squash: "[BLK-F0-001] Título (#1)".
+SQUASH_SUFFIX_RE = re.compile(r" \(#\d+\)$")
 REF_RE = re.compile(r"^[0-9A-Za-z][0-9A-Za-z._/@^~-]{0,199}$")
 
 EXAMPLE_COMMIT = "feat(BLK-F0-001): add root build props"
@@ -62,7 +64,12 @@ def validate_subject(subject: str) -> str | None:
     """Devuelve el motivo del rechazo, o None si el asunto del commit es válido."""
     revert = REVERT_RE.match(subject)
     if revert:  # asunto que generan `git revert` y el botón de GitHub: vale si lo revertido es válido
-        return validate_subject(revert.group("inner"))
+        inner = revert.group("inner")
+        # Con squash, el commit revertido de un bloque es el título del PR más " (#N)": "[BLK-F0-001] Título (#1)"
+        # (rollback documentado en la plantilla del PR y en AGENTS.md regla 8).
+        if validate_subject(inner) is None or validate_pr_title(SQUASH_SUFFIX_RE.sub("", inner)) is None:
+            return None
+        return validate_subject(inner)
     match = HEADER_RE.match(subject)
     if not match:
         return "no sigue el formato 'tipo(BLK-F#-###): descripción' (falta el tipo, los dos puntos o el espacio posterior)"
@@ -95,8 +102,8 @@ def validate_subject(subject: str) -> str | None:
 def validate_pr_title(title: str) -> str | None:
     """Devuelve el motivo del rechazo, o None si el título del PR es válido."""
     revert = REVERT_RE.match(title)
-    if revert:  # título que propone GitHub al revertir un PR: Revert "[BLK-F#-###] Título"
-        return validate_pr_title(revert.group("inner"))
+    if revert:  # título que propone GitHub al revertir un PR: Revert "[BLK-F#-###] Título (#N)"
+        return validate_pr_title(SQUASH_SUFFIX_RE.sub("", revert.group("inner")))
     if PR_TITLE_RE.match(title):
         return None
     if validate_subject(title) is None:

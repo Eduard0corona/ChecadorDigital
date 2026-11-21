@@ -8,11 +8,14 @@ namespace Jornada.Repo.Tests;
 /// Proof by effect of ADR-015 (no wall-clock APIs; AI-01 §4 invariant 8). Every C# project of the repository is compiled
 /// with one extra file that reads <c>DateTime.Now/UtcNow/Today</c> and <c>DateTimeOffset.Now/UtcNow</c>, and every one of
 /// those reads must fail the compilation with RS0030. It does not matter how RS0030 could be silenced (NoWarn,
-/// WarningsNotAsErrors, RunAnalyzers=false, removing BannedSymbols.txt from AdditionalFiles, excluding the analyzer
-/// assets, a .globalconfig, an .editorconfig section...): the build itself is the check, with each project's own evaluation.
+/// WarningsNotAsErrors, RunAnalyzers=false, removing BannedSymbols.txt from AdditionalFiles, a .globalconfig, an
+/// .editorconfig in the project folder or above it...): the build itself is the check, with each project's own evaluation.
+/// The probe file is written inside the project folder (<c>obj/Rs0030ProbeSource/</c>, outside the default globs) so the
+/// same .editorconfig chain applies as to the project's code up to its folder; an .editorconfig section that targets only
+/// a specific subfolder of a project is not covered (the static checks of <see cref="BannedSymbolsTests"/> look for those).
 /// The project files are not modified: the probe is injected with <c>CustomAfterMicrosoftCommonTargets</c> only into the
-/// project under test, and the outputs go to a separate configuration (<c>bin/Rs0030Probe</c>, <c>obj/Rs0030Probe</c>).
-/// Requires a prior <c>dotnet restore</c> (CI and <c>dotnet test</c> already do it).
+/// project under test, the outputs go to a separate configuration (<c>bin/Rs0030Probe</c>, <c>obj/Rs0030Probe</c>) and the
+/// probe file is deleted after each build. Requires a prior <c>dotnet restore</c> (CI and <c>dotnet test</c> already do it).
 /// </summary>
 public class BannedSymbolsEnforcementTests
 {
@@ -39,15 +42,28 @@ public class BannedSymbolsEnforcementTests
         try
         {
             var (source, symbolLines) = ProbeSource();
-            var probeFile = Path.Combine(probeDirectory.FullName, ProbeFileName);
-            await File.WriteAllTextAsync(probeFile, source, cancellationToken);
             var probeTargets = Path.Combine(probeDirectory.FullName, "Rs0030Probe.targets");
-            await File.WriteAllTextAsync(probeTargets, ProbeTargets(probeFile), cancellationToken);
+            await File.WriteAllTextAsync(probeTargets, ProbeTargets, cancellationToken);
 
             var failures = new List<string>();
             foreach (var project in projects)
             {
-                var (exitCode, output) = await BuildWithProbeAsync(project, probeTargets, cancellationToken);
+                // Dentro de la carpeta del proyecto: el .editorconfig se resuelve por la ruta del archivo fuente.
+                var probeSourceDirectory = Path.Combine(Path.GetDirectoryName(project)!, "obj", "Rs0030ProbeSource");
+                var probeFile = Path.Combine(probeSourceDirectory, ProbeFileName);
+                Directory.CreateDirectory(probeSourceDirectory);
+                await File.WriteAllTextAsync(probeFile, source, cancellationToken);
+                (int ExitCode, string Output) result;
+                try
+                {
+                    result = await BuildWithProbeAsync(project, probeTargets, probeFile, cancellationToken);
+                }
+                finally
+                {
+                    Directory.Delete(probeSourceDirectory, recursive: true);
+                }
+
+                var (exitCode, output) = result;
                 var missing = symbolLines
                     .Where(pair => !ReportsRs0030At(output, pair.Line))
                     .Select(pair => pair.Symbol)
@@ -93,12 +109,12 @@ public class BannedSymbolsEnforcementTests
         return (string.Join('\n', lines) + "\n", symbolLines);
     }
 
-    private static string ProbeTargets(string probeFile) =>
-        $"""
+    private const string ProbeTargets =
+        """
         <Project>
           <!-- Solo en el proyecto bajo prueba; sus ProjectReference compilan sin la sonda. -->
           <ItemGroup Condition="'$(MSBuildProjectFullPath)' == '$(JornadaRs0030ProbeProject)'">
-            <Compile Include="{probeFile}" />
+            <Compile Include="$(JornadaRs0030ProbeFile)" />
           </ItemGroup>
         </Project>
         """;
@@ -109,7 +125,7 @@ public class BannedSymbolsEnforcementTests
             && text.Contains("error RS0030", StringComparison.Ordinal));
 
     private static async Task<(int ExitCode, string Output)> BuildWithProbeAsync(
-        string project, string probeTargets, CancellationToken cancellationToken)
+        string project, string probeTargets, string probeFile, CancellationToken cancellationToken)
     {
         var dotnetHost = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH");
         var startInfo = new ProcessStartInfo(File.Exists(dotnetHost) ? dotnetHost : "dotnet")
@@ -125,6 +141,7 @@ public class BannedSymbolsEnforcementTests
                      "-c", ProbeConfiguration,
                      $"-p:CustomAfterMicrosoftCommonTargets={probeTargets}",
                      $"-p:JornadaRs0030ProbeProject={project}",
+                     $"-p:JornadaRs0030ProbeFile={probeFile}",
                  })
         {
             startInfo.ArgumentList.Add(argument);

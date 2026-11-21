@@ -28,7 +28,7 @@ tipo(BLK-F#-###): descripción en inglés, en imperativo
 | Excepciones | `docs`, `ci` y `chore` pueden ir sin ámbito o con uno libre cuando el cambio no pertenece a un bloque (`docs: clarify the README`, `docs(D52): record the decision`, `ci: make claude-review fail on drafts`); `fix(ci)`; y los ámbitos `deps` y `deps-dev` de Dependabot (`build(deps): ...`, `build(deps-dev): ...`, `ci(deps): ...`) |
 | Cambio incompatible | `!` antes de los dos puntos: `feat(BLK-F1-006)!: change punch contract` |
 | Fusiones | Los commits de merge se ignoran |
-| Reverts | El asunto que generan `git revert` y el botón de GitHub, `Revert "<asunto válido>"`, es válido si el asunto revertido lo es; lo mismo vale para el título del PR (`Revert "[BLK-F#-###] Título"`) |
+| Reverts | El asunto que generan `git revert` y el botón de GitHub, `Revert "<asunto válido>"`, es válido si el asunto revertido lo es. Con *squash*, el commit revertido de un bloque es el título del PR con ` (#N)`, así que `Revert "[BLK-F#-###] Título (#N)"` también es válido (es el rollback de AGENTS.md regla 8); lo mismo vale para el título del PR |
 | Idioma | Commits y código en inglés (AGENTS.md regla 2); documentación en español de México |
 
 Correctos: `feat(BLK-F0-001): add root build props` · `fix(BLK-F1-013): reject replayed ClientPunchId` · `docs: clarify the README`.

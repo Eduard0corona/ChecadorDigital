@@ -124,6 +124,10 @@ class TypeScriptDeclarationTests(unittest.TestCase):
         // it('RF_MAR_005_CA1_commented', () => {});
         /* test('RF_MAR_005_CA2_block', () => {}); */
         describe('RF_MAR_005_CA3_only_describe', () => {});
+        test.describe('RF_MAR_005_CA4_playwright_describe', () => {});
+        test.describe.serial('RF_MAR_005_CA5_serial', () => {});
+        test.step('RF_MAR_005_CA6_step', async () => {});
+        test.beforeEach('RF_MAR_005_CA7_hook', async () => {});
         """
         self.assertEqual(declared(text, ".ts"), [])
 

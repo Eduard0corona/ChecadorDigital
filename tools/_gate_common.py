@@ -385,6 +385,9 @@ _CS_SKIP_ARG = re.compile(r"\bSkip\s*=|\bExplicit\s*=\s*true\b")
 # skipIf/runIf son condicionales: pueden omitir la prueba en el CI (p. ej. `skipIf(process.env.CI)`), que no falla si se
 # omite; por eso cuentan como omitidas (falla cerrado) y no como evidencia de un CA.
 _TS_MODIFIERS_SKIP = frozenset({"skip", "todo", "fixme", "fails", "failing", "skipIf", "runIf"})
+# Llamadas con forma `test.<x>(...)` que NO son una prueba: grupos, pasos y ganchos de Playwright/Vitest (un título
+# `RF_..._CAn` en ellos no ejecuta nada por sí solo, igual que `describe(...)`).
+_TS_NOT_A_TEST = frozenset({"describe", "step", "extend", "use", "beforeEach", "afterEach", "beforeAll", "afterAll"})
 # Los espacios entre tokens se acotan ({0,64}): sin cota, `\\s*(?:<...>)?\\s*\\(` hace backtracking cuadrático con un
 # archivo adversario (un `it` seguido de ~1 MB de espacios).
 _TS_CALL = re.compile(
@@ -490,6 +493,8 @@ def _ts_decls(text: str, name_re: re.Pattern[str], parens: dict[int, int]) -> li
             j += 2 if text[j] == "\\" else 1
         title = text[qpos + 1:min(j, limit)]
         words = [w.strip() for w in re.split(r"\.", re.sub(r"\s+", "", callee))]
+        if any(w in _TS_NOT_A_TEST for w in words[1:]):
+            continue
         skipped = words[0].startswith("x") or any(w in _TS_MODIFIERS_SKIP for w in words[1:])
         for nm in name_re.finditer(title):
             found.append((nm.group(0), line_of(text, qpos + 1 + nm.start()), skipped))

@@ -345,7 +345,7 @@ def _polly_outsiders(name: str, parents: dict[str, set[str]], direct: set[str]) 
 
 
 def _reverse_dependencies(data: dict) -> dict[str, set[str]]:
-    """Mapa nombre en minúsculas → paquetes que lo requieren (primer marco de destino del archivo de activos)."""
+    """Mapa nombre en minúsculas → paquetes que lo requieren, unido sobre TODOS los marcos de destino (multi-target)."""
     result: dict[str, set[str]] = {}
     targets = data.get("targets") or {}
     for _tfm, packages in targets.items():
@@ -356,7 +356,6 @@ def _reverse_dependencies(data: dict) -> dict[str, set[str]]:
                 continue
             for dep in (info.get("dependencies") or {}):
                 result.setdefault(dep.lower(), set()).add(key.replace("/", " "))
-        break
     return result
 
 

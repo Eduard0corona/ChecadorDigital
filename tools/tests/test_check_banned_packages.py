@@ -227,6 +227,18 @@ class BannedPackagesCliTests(TempRepoTestCase):
         )
         self.assertExit(self.run_gate(), 1)
 
+    def test_polly_via_another_package_in_a_second_target_framework_fails(self):
+        """Multi-target: el grafo de net9.0 también cuenta, aunque net10.0 no traiga Polly."""
+        write(self.root, "src/App/App.csproj", CLEAN_CSPROJ)
+        write_assets(
+            self.root / "src/App", self.root / "cache",
+            {"Acme.Http/1.0.0": None, "Polly/8.6.0": None}, direct=["Acme.Http"],
+            dependencies={}, extra_tfm_dependencies={"Acme.Http/1.0.0": ["Polly"]},
+        )
+        proc = self.run_gate()
+        self.assertExit(proc, 1)
+        self.assertIn("acme.http", proc.stdout.lower())
+
     def test_polly_through_http_resilience_and_resilience_passes(self):
         write(self.root, "src/App/App.csproj", CLEAN_CSPROJ)
         write_assets(

@@ -121,10 +121,12 @@ public class PackagePolicyTests
                 <PackageReference include="FluentAssertions" />
                 <PackageDownload Include="MassTransit" Version="[1.0.0]" />
                 <DotNetCliToolReference Include="Polly" />
+                <Reference Include="MediatR.Contracts, Version=2.0.1.0, Culture=neutral, PublicKeyToken=null" />
+                <Reference Include="System.Net.Http, Version=4.2.0.0" />
               </ItemGroup>
             </Project>
             """);
 
-        BannedPackagePolicy.FindBanned(project).ShouldBe(["MediatR", "Polly", "AutoMapper", "FluentAssertions", "MassTransit", "Polly"]);
+        BannedPackagePolicy.FindBanned(project).ShouldBe(["MediatR", "Polly", "AutoMapper", "FluentAssertions", "MassTransit", "Polly", "MediatR.Contracts"]);
     }
 }

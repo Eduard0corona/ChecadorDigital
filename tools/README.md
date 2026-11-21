@@ -84,7 +84,7 @@ public async Task RF_MAR_005_CA1_DuplicateReturnsOriginalPunch() { /* ... */ }
 test('RF_MAR_005_CA2_rapid second punch is rejected', async () => { /* ... */ });
 ```
 
-No cuentan: pruebas comentadas, atributos con argumentos de más de 16 KiB o sin cierre (se tratan como omitidos), `[Fact(Skip = ...)]`, `[Fact(Explicit = true)]`, `it.skip`, `it.todo`, `test.fixme`, `xit`, métodos auxiliares sin `[Fact]`/`[Theory]`, `describe(...)` por sí solo, archivos en `node_modules`/`bin`/`obj`/`dist`, ni pruebas fuera de `tests/`, `apps/` y `packages/`. Extensiones: `.cs`, `.ts`, `.tsx`. **Límites conocidos:** la detección es textual, así que una prueba dentro de `describe.skip(...)`/`describe.todo(...)` o de un bloque `#if false` **cuenta como activa**; un archivo de pruebas de más de 1 MiB que menciona IDs de RF/SEC se rechaza (falla cerrado) y los argumentos se analizan con ventanas acotadas para que el costo sea lineal.
+No cuentan: pruebas comentadas, atributos con argumentos de más de 16 KiB o sin cierre (se tratan como omitidos), `[Fact(Skip = ...)]`, `[Fact(Explicit = true)]`, `it.skip`, `it.todo`, `test.fixme`, `xit`, métodos auxiliares sin `[Fact]`/`[Theory]`, `describe(...)` por sí solo (tampoco `test.describe(...)`, `test.step(...)` ni los ganchos `test.beforeEach(...)` y similares de Playwright/Vitest), archivos en `node_modules`/`bin`/`obj`/`dist`, ni pruebas fuera de `tests/`, `apps/` y `packages/`. Extensiones: `.cs`, `.ts`, `.tsx`. **Límites conocidos:** la detección es textual, así que una prueba dentro de `describe.skip(...)`/`describe.todo(...)` o de un bloque `#if false` **cuenta como activa**; un archivo de pruebas de más de 1 MiB que menciona IDs de RF/SEC se rechaza (falla cerrado) y los argumentos se analizan con ventanas acotadas para que el costo sea lineal.
 
 ### SEC/PRV: prueba o evidencia fechada
 
@@ -109,7 +109,7 @@ Valida `git log --no-merges base..head` (los commits de fusión se ignoran) y el
 | Tipos | `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`, `ci`, `chore`, `revert` (en minúsculas). |
 | Ámbito | `BLK-F[0-4]-###` obligatorio, salvo el trabajo que no es de un bloque: `docs`, `ci` y `chore` van sin ámbito o con uno libre (`docs: clarify the README`, `docs(D52): record the decision`, `ci: make claude-review fail on drafts`); el ámbito `ci` con cualquier tipo (`fix(ci): pin the action`); y los ámbitos `deps`/`deps-dev` de Dependabot (`build(deps): ...`, `ci(deps): ...`; también con `chore`). Un ID de bloque mal escrito (`BLK-F0-01`, `blk-f0-001`) nunca pasa como ámbito libre. |
 | Título del PR | `[BLK-F#-###] Título`. También se aceptan, sin bloque, los títulos de PR de `docs`/`ci`/`chore`, de `fix(ci)` y de Dependabot con la forma de un commit válido. |
-| Reverts | `Revert "<asunto válido>"` (el que generan `git revert` y el botón de GitHub) es válido si lo revertido lo es; en el título del PR, `Revert "[BLK-F#-###] Título"`. |
+| Reverts | `Revert "<asunto válido>"` (el que generan `git revert` y el botón de GitHub) es válido si lo revertido lo es; incluye el revert de un PR fusionado por *squash*, `Revert "[BLK-F#-###] Título (#N)"` (y el revert de ese revert). En el título del PR, `Revert "[BLK-F#-###] Título (#N)"`. |
 
 Ejemplo correcto: `feat(BLK-F0-001): add root build props`. Cada error imprime el formato y un ejemplo.
 

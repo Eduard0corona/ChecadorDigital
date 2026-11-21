@@ -42,6 +42,10 @@ class SubjectTests(unittest.TestCase):
         'Revert "feat(BLK-F0-001): add root build props"',
         'Revert "Revert "fix(BLK-F1-013): handle duplicate punch ids""',
         'Revert "docs: clarify the README"',
+        # Revert de un PR fusionado por squash: el commit revertido es el título del PR más " (#N)" (rollback, AGENTS.md 8).
+        'Revert "[BLK-F0-001] Monorepo y CI (#1)"',
+        'Revert "Revert "[BLK-F0-001] Monorepo y CI (#1)" (#2)"',
+        'Revert "docs(D52): record the license review decision (#15)"',
         "build(deps): bump xunit.v3 from 3.0.0 to 3.1.0",
         "build(deps-dev): bump typescript from 5.9.2 to 5.9.3",
         "ci(deps): bump actions/checkout from 4 to 5",
@@ -72,6 +76,8 @@ class SubjectTests(unittest.TestCase):
         ('Revert "Add root build props"', "no sigue el formato"),
         ('Revert "feat: add root build props"', "falta el ámbito de bloque"),
         ('Revert ""', "no sigue el formato"),
+        ('Revert "[BLK-F5-001] Algo (#1)"', "no sigue el formato"),
+        ('Revert "Monorepo y CI (#1)"', "no sigue el formato"),
     ]
 
     def test_valid_subjects(self):
@@ -89,7 +95,9 @@ class SubjectTests(unittest.TestCase):
                       "docs: actualizar el paquete normativo", "build(deps): bump x from 1 to 2",
                       "docs(D52): diseño de la revisión semanal por IA", "ci: make claude-review fail on drafts",
                       "fix(ci): pin the action",
-                      'Revert "[BLK-F0-001] Monorepo, convenciones para agentes y CI de PR"'):
+                      'Revert "[BLK-F0-001] Monorepo, convenciones para agentes y CI de PR"',
+                      'Revert "[BLK-F0-001] Monorepo y CI (#1)"',
+                      'Revert "Revert "[BLK-F0-001] Monorepo y CI (#1)" (#2)"'):
             self.assertIsNone(tool.validate_pr_title(title), msg=title)
         for title in ("BLK-F0-001 Monorepo", "[BLK-F0-001]Monorepo", "[BLK-F0-001] ", "[blk-f0-001] Algo",
                       "[BLK-F5-001] Algo", "[BLK-F0-1] Algo", "Monorepo y CI",

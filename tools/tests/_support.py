@@ -137,7 +137,8 @@ def set_registry(root: Path, kind: str, *entries: str) -> None:
 
 def write_assets(project_dir: Path, cache: Path, libraries: dict[str, str | None], *, direct: list[str] | None = None,
                  dependencies: dict[str, list[str]] | None = None, extra_project_libs: list[str] | None = None,
-                 assets_dir: Path | None = None, project_path: Path | None = None) -> None:
+                 assets_dir: Path | None = None, project_path: Path | None = None,
+                 extra_tfm_dependencies: dict[str, list[str]] | None = None) -> None:
     """Escribe obj/project.assets.json (o en assets_dir, p. ej. artifacts/obj/<Proyecto> con UseArtifactsOutput).
     libraries: 'Nombre/Versión' → ruta relativa (o None = minúsculas)."""
     libs: dict[str, dict] = {}
@@ -150,6 +151,11 @@ def write_assets(project_dir: Path, cache: Path, libraries: dict[str, str | None
         key: {"type": "package", "dependencies": {d: "[1.0.0, )" for d in (dependencies or {}).get(key, [])}}
         for key in libraries
     }}
+    if extra_tfm_dependencies is not None:  # segundo marco de destino (proyecto multi-target) con su propio grafo
+        targets["net9.0"] = {
+            key: {"type": "package", "dependencies": {d: "[1.0.0, )" for d in extra_tfm_dependencies.get(key, [])}}
+            for key in libraries
+        }
     data = {
         "version": 3,
         "targets": targets,
