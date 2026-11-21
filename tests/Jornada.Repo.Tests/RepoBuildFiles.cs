@@ -3,6 +3,7 @@ namespace Jornada.Repo.Tests;
 /// <summary>MSBuild files of the repository (projects, props, targets) outside build output, relative to the repo root.</summary>
 internal static class RepoBuildFiles
 {
+
     public static IEnumerable<string> All()
     {
         foreach (var root in new[] { "src", "tests" })

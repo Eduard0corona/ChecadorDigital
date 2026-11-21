@@ -61,7 +61,7 @@ Es lo mismo que ejecuta el CI de cada PR (detalle por workflow y por *gate* en [
 | .NET SDK | 10.0.404 o un parche posterior de la banda 10.0.4xx | `global.json` |
 | Node.js | 24 (LTS) | `.nvmrc`, `engines` de `package.json` |
 | pnpm | 10 | `packageManager` de `package.json` (con `corepack enable` se usa esa versión) |
-| Python | 3.10 o superior (se prueba con 3.13); PyYAML para validar los docs | — |
+| Python | 3.10 o superior (se prueba con 3.13); PyYAML y openapi-spec-validator para validar los docs | — |
 
 **Backend (.NET)**
 
@@ -94,7 +94,7 @@ python3 -m unittest discover -s tools/tests -p "test_*.py"
 **Documentación** (debe terminar en `VALIDATION_OK`)
 
 ```bash
-python3 -m pip install --require-hashes -r tools/requirements.txt   # PyYAML fijado con hashes; una sola vez
+python3 -m pip install --require-hashes -r tools/requirements.txt   # PyYAML y openapi-spec-validator con hashes; una sola vez
 python3 docs/normative/v0.4/tools/validate_contracts.py
 python3 docs/normative/v0.4/tools/check_doc_version.py
 ```

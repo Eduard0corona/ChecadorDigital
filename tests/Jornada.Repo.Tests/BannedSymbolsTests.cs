@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Shouldly;
 
@@ -5,10 +6,13 @@ namespace Jornada.Repo.Tests;
 
 /// <summary>
 /// Guards the wiring that enforces ADR-015 (no wall-clock APIs) and 05 §3.4 rule 5 (no FromSqlRaw) at compile time.
-/// The proof by effect is <see cref="BannedSymbolsEnforcementTests"/> (every project must fail to compile when it reads
-/// the wall clock); these static checks only give faster, clearer messages for the usual ways of breaking the wiring.
+/// The proof by effect is <see cref="BannedSymbolsEnforcementTests"/> (every project must fail to compile, in Debug and
+/// Release, when it reads the wall clock, and no suppression in source may silence RS0030, read from the compiler's SARIF
+/// log). These static checks give faster, clearer messages for the usual ways of breaking the wiring and cover what the
+/// proof by effect cannot see: an analyzer config that only applies to a subfolder (<c>root = true</c> outside the
+/// repository root) with a severity that keeps the compiler from computing the diagnostic.
 /// </summary>
-public class BannedSymbolsTests
+public partial class BannedSymbolsTests
 {
     [Theory]
     [InlineData("P:System.DateTime.Now;")]
@@ -72,12 +76,10 @@ public class BannedSymbolsTests
 
         foreach (var path in RepoBuildFiles.AnalyzerConfigs())
         {
-            var downgraded = File.ReadAllLines(path)
-                .Select(line => line.Trim())
-                .Where(line => line.StartsWith("dotnet_diagnostic.RS0030.severity", StringComparison.OrdinalIgnoreCase))
-                .Where(line => !line.EndsWith("= error", StringComparison.Ordinal) && !line.EndsWith("=error", StringComparison.Ordinal));
-            offenders.AddRange(downgraded.Select(line => $"{Path.GetRelativePath(RepoRoot.Directory, path)}: {line}"));
+            var relative = Path.GetRelativePath(RepoRoot.Directory, path).Replace('\\', '/');
+            offenders.AddRange(FindAnalyzerConfigBypasses(relative, File.ReadAllLines(path)).Select(reason => $"{relative}: {reason}"));
         }
+
 
         offenders.ShouldBeEmpty("RS0030 (símbolos prohibidos, ADR-015) no puede silenciarse ni degradarse");
     }
@@ -103,6 +105,85 @@ public class BannedSymbolsTests
         FindRs0030Bypasses(project).Count.ShouldBe(4);
         FindRs0030Bypasses(XDocument.Parse("<Project><PropertyGroup><NoWarn>CA1822</NoWarn></PropertyGroup></Project>")).ShouldBeEmpty();
     }
+
+    private const string BannedApiRuleId = "RS0030";
+
+    [Theory]
+    [InlineData("src/Modulo/.editorconfig", "root = true")]
+    [InlineData("src/Modulo/.editorconfig", "dotnet_analyzer_diagnostic.category-ApiDesign.severity = none")]
+    [InlineData("tests/X/.editorconfig", "dotnet_analyzer_diagnostic.severity = warning")]
+    [InlineData("x.globalconfig", "dotnet_diagnostic." + BannedApiRuleId + ".severity = silent")]
+    [InlineData(".editorconfig", "dotnet_analyzer_diagnostic.category-apidesign.severity=suggestion")]
+    // Roslyn también acepta ':' como separador y quita el comentario final.
+    [InlineData("src/Modulo/Sub/.editorconfig", "dotnet_diagnostic." + BannedApiRuleId + ".severity: none")]
+    [InlineData("src/Modulo/Sub/.editorconfig", "dotnet_analyzer_diagnostic.category-ApiDesign.severity: none")]
+    [InlineData("src/Modulo/Sub/.editorconfig", "root = true # aislar")]
+    [InlineData("src/Modulo/Sub/.editorconfig", "root: true ; aislar")]
+    [InlineData("src/Modulo/.editorconfig", "dotnet_diagnostic." + BannedApiRuleId + ".severity = none # temporal")]
+    public void Analyzer_config_detector_flags_root_outside_the_repo_root_and_downgrades(string path, string line)
+    {
+        FindAnalyzerConfigBypasses(path, ["[*.cs]", line]).ShouldNotBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(".editorconfig", "root = true")]
+    [InlineData("src/Modulo/.editorconfig", "dotnet_analyzer_diagnostic.category-Performance.severity = none")]
+    [InlineData("src/Modulo/.editorconfig", "dotnet_diagnostic." + BannedApiRuleId + ".severity = error")]
+    [InlineData("src/Modulo/.editorconfig", "# root = true")]
+    [InlineData("src/Modulo/.editorconfig", "; root = true")]
+    [InlineData("src/Modulo/.editorconfig", "dotnet_diagnostic." + BannedApiRuleId + ".severity = error # se mantiene")]
+    [InlineData("src/Modulo/.editorconfig", "root = false")]
+    public void Analyzer_config_detector_accepts_the_repo_root_and_other_categories(string path, string line)
+    {
+        FindAnalyzerConfigBypasses(path, ["[*.cs]", line]).ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// Ways to silence RS0030 in an .editorconfig/.globalconfig: a non-error severity for RS0030, for its category
+    /// (ApiDesign) or for every analyzer, and <c>root = true</c> outside the repository root (it cuts the inheritance of
+    /// <c>dotnet_diagnostic.RS0030.severity = error</c> for that subfolder).
+    /// </summary>
+    private static IEnumerable<string> FindAnalyzerConfigBypasses(string relativePath, IEnumerable<string> lines)
+    {
+        var isEditorconfig = Path.GetFileName(relativePath).Equals(".editorconfig", StringComparison.OrdinalIgnoreCase);
+        var isRepoRoot = relativePath.Equals(".editorconfig", StringComparison.OrdinalIgnoreCase);
+        string[] severityKeys =
+        [
+            $"dotnet_diagnostic.{BannedApiRuleId}.severity",
+            "dotnet_analyzer_diagnostic.category-ApiDesign.severity",
+            "dotnet_analyzer_diagnostic.severity",
+        ];
+        foreach (var raw in lines)
+        {
+            // Misma lectura que Roslyn (AnalyzerConfig): separador '=' o ':', y sin el comentario final '#'/';'.
+            var property = AnalyzerConfigProperty().Match(raw);
+            if (AnalyzerConfigComment().IsMatch(raw) || !property.Success)
+            {
+                continue;
+            }
+
+            var key = property.Groups["key"].Value;
+            var value = property.Groups["value"].Value;
+            if (isEditorconfig && !isRepoRoot && key.Equals("root", StringComparison.OrdinalIgnoreCase)
+                && value.Equals("true", StringComparison.OrdinalIgnoreCase))
+            {
+                yield return "root = true fuera de la raíz corta la herencia de la severidad error de RS0030";
+            }
+
+            if (severityKeys.Any(k => k.Equals(key, StringComparison.OrdinalIgnoreCase))
+                && !value.Equals("error", StringComparison.OrdinalIgnoreCase))
+            {
+                yield return $"{key} = {value} degrada RS0030";
+            }
+        }
+    }
+
+    // Expresiones de Roslyn para los archivos de configuración de analizadores (AnalyzerConfig.cs).
+    [GeneratedRegex(@"^\s*(?<key>[\w\.\-_]+)\s*[=:]\s*(?<value>.*?)\s*([#;].*)?$")]
+    private static partial Regex AnalyzerConfigProperty();
+
+    [GeneratedRegex(@"^\s*[#;]")]
+    private static partial Regex AnalyzerConfigComment();
 
     private static List<string> FindRs0030Bypasses(XDocument document)
     {
