@@ -60,7 +60,7 @@ pnpm -r typecheck
 pnpm -r lint
 pnpm -r test
 pnpm run format:check
-python3 tools/check-banned-packages
+python3 tools/check_banned_packages.py
 python3 tools/check_rf_tests.py
 python3 tools/check_sec_tests.py
 ```
@@ -70,7 +70,7 @@ python3 tools/check_sec_tests.py
 <!-- Copia literal de 10 §5.2 (no condensada). Marca solo lo que verificaste. Si una categoría no aplica, escribe "N/A" y por qué; no la dejes en blanco. G1 exige que el agente marque esta lista; G2 la usa el dueño. -->
 
 **Generales (10 §4.2, sección 8)**
-- [ ] CI completo verde: build sin warnings, pruebas, licencias, paquetes prohibidos y, cuando el dueño habilitó Code Scanning (variable `CODEQL_ENABLED`), CodeQL.
+- [ ] CI completo verde: build sin warnings, pruebas y paquetes prohibidos. Sin CodeQL ni escáner de licencias en CI (D52): la revisión de seguridad la hacen el dueño y los agentes (`claude-review` no cuenta en borrador) y las licencias de cada dependencia nueva se declaran y revisan en este PR (05 §3.4.1).
 - [ ] Cada CA de RF tiene una prueba `RF_XXX_NNN_CAn_...` (TST-090) y los TST/CP listados están verdes.
 - [ ] Documentación técnica actualizada y PR en Draft con esta plantilla completa.
 

@@ -1,4 +1,4 @@
-"""Autopruebas de tools/check-banned-packages (05 §3.4 regla 4)."""
+"""Autopruebas de tools/check_banned_packages.py (05 §3.4 regla 4)."""
 import json
 import unittest
 
@@ -25,7 +25,7 @@ CLEAN_CSPROJ = """
 
 class BannedRuleTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.tool = load_tool("check-banned-packages")
+        self.tool = load_tool("check_banned_packages.py")
 
     def matching(self, name: str, direct: bool = True) -> list[str]:
         return [r.label for r in self.tool.BANNED_RULES if r.matches(name) and (direct or not r.direct_only)]
@@ -51,7 +51,7 @@ class BannedRuleTests(unittest.TestCase):
 
 class BannedPackagesCliTests(TempRepoTestCase):
     def run_gate(self):
-        return run_tool("check-banned-packages", "--root", str(self.root))
+        return run_tool("check_banned_packages.py", "--root", str(self.root))
 
     def test_clean_repository_passes(self):
         write(self.root, "Directory.Packages.props", CLEAN_PROPS)
@@ -65,7 +65,7 @@ class BannedPackagesCliTests(TempRepoTestCase):
 
     def test_script_is_executable_with_python3_shebang(self):
         from _support import TOOLS_DIR
-        path = TOOLS_DIR / "check-banned-packages"
+        path = TOOLS_DIR / "check_banned_packages.py"
         self.assertTrue(path.read_text(encoding="utf-8").startswith("#!/usr/bin/env python3"))
         self.assertTrue(path.stat().st_mode & 0o111, "debe ser ejecutable")
 
@@ -320,7 +320,7 @@ class BannedPackagesCliTests(TempRepoTestCase):
         self.assertIn("legacy/packages.config:1", proc.stdout)
 
     def test_invalid_root_fails_with_message(self):
-        proc = run_tool("check-banned-packages", "--root", str(self.root / "no-existe"))
+        proc = run_tool("check_banned_packages.py", "--root", str(self.root / "no-existe"))
         self.assertExit(proc, 1)
         self.assertIn("ERROR", proc.stdout)
 

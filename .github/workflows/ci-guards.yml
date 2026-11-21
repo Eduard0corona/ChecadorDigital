@@ -30,6 +30,7 @@ jobs:
   # Criterio de terminado de BLK-F0-001: un PR que agrega MediatR falla aquí (y, para paquetes transitivos, en el
   # paso "Paquetes prohibidos (resueltos)" de CI Backend, que corre después del restore).
   banned-packages:
+    name: Paquetes prohibidos
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -44,7 +45,7 @@ jobs:
           python-version: '3.13'
 
       - name: Paquetes prohibidos
-        run: python3 tools/check-banned-packages
+        run: python3 tools/check_banned_packages.py
 
   # Gates de aceptación: una prueba por cada CA de los RF declarados implementados (TST-090) y una prueba o evidencia
   # fechada por cada SEC/PRV declarado implementado (TST-093). Los registros viven en tools/gates/.

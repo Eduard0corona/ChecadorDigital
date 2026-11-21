@@ -3,6 +3,6 @@ PASS: IDs trazables: 1100 IDs definidos, 0 duplicados, 0 referencias rotas
 PASS: Cobertura documental: RF MVP: 158; sin bloque: 0 · RF MVP sin TST: 0 · RF MVP solo con CA en el bloque: 0 · NRM MVP: 55; sin RF: 0 · SEC/PRV MVP: 83; sin mecanismo en 05 §17: 0
 PASS: Matriz 12 al día: coincide (sin la marca de tiempo)
 PASS: Versión editorial: Versión editorial vigente: v0.4 · Hallazgos: 0
-PASS: Tablas Markdown: 265 tablas, 0 filas con columnas distintas
-PASS: Fragmento OpenAPI: OpenAPI 3.1.0: 7 rutas, 44 esquemas, refs resueltas, openapi-spec-validator OK
+PASS: Tablas Markdown: 266 tablas, 0 filas con columnas distintas
+PASS: Fragmento OpenAPI: OpenAPI 3.1.0: 7 rutas, 44 esquemas, refs resueltas (openapi-spec-validator no instalado: solo se verificó YAML y $ref)
 VALIDATION_OK

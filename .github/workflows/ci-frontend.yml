@@ -25,6 +25,7 @@ defaults:
 
 jobs:
   frontend:
+    name: Frontend (install, typecheck, lint, pruebas, build)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -53,10 +54,6 @@ jobs:
       # --frozen-lockfile: el CI nunca modifica pnpm-lock.yaml; si package.json y el lockfile difieren, falla.
       - name: Instalar dependencias
         run: pnpm install --frozen-lockfile
-
-      # Revisión de licencias (05 §3.4 regla 4, SEC-050): necesita el install previo (usa `pnpm licenses list`).
-      - name: Licencias de npm
-        run: python3 tools/check_licenses.py --ecosystem npm
 
       - name: Typecheck
         run: pnpm -r typecheck

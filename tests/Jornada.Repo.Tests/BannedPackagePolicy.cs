@@ -5,7 +5,7 @@ namespace Jornada.Repo.Tests;
 /// <summary>
 /// Package ids forbidden by 05 §3.4 rule 4. MediatR, MassTransit, AutoMapper and FluentAssertions changed to commercial
 /// licenses in 2025 and are banned in any form. Polly is banned only as a direct reference: it may arrive transitively
-/// through Microsoft.Extensions.Http.Resilience. Keep in sync with <c>tools/check-banned-packages</c>.
+/// through Microsoft.Extensions.Http.Resilience. Keep in sync with <c>tools/check_banned_packages.py</c>.
 /// </summary>
 internal static class BannedPackagePolicy
 {

@@ -2,7 +2,7 @@
 
 > **Dueño de los IDs** `BLK-<FASE>-###` (bloques de implementación).
 > **Estado editorial:** v0.4 — sigue la versión del README (historial de cambios en README §5) · **Fecha:** 13-nov-2026 · **Inicio de ejecución propuesto:** lunes 16-nov-2026.
-> **Vinculante:** decisiones D1–D51 del `README.md`, en especial **D20** (primero el MVP núcleo de cumplimiento), **D23** (Azure SQL General Purpose con redundancia de zona para el piloto, sin depender de réplicas de lectura) y **D24** (un desarrollador dirigiendo agentes de IA, sin trabajo paralelo de varios humanos).
+> **Vinculante:** decisiones D1–D52 del `README.md`, en especial **D20** (primero el MVP núcleo de cumplimiento), **D23** (Azure SQL General Purpose con redundancia de zona para el piloto, sin depender de réplicas de lectura) y **D24** (un desarrollador dirigiendo agentes de IA, sin trabajo paralelo de varios humanos).
 > **Depende de:** `01` (NRM, §5 parámetros), `02` (RF, RNF, §6 alcance), `03` (RN, CP-01…CP-40), `05` + `docs/adr/` (módulos, estructura, CI/CD, IaC, riesgos), `08` (PRV, SEC, matriz antifraude), `09` (UX, olas O1–O5). `04-reportes-y-metricas.md` (MET/REP), `06-modelo-de-datos.md` (ENT) y `07-api.md` (API) ya existen: los bloques citan sus IDs (`ENT-*`, `API-*`, `MET-###`, `REP-###`) y la tabla de §3.7 da, por bloque, las entidades y grupos de endpoints que toca (verificada con `tools/check_refs.py`); si contradicen a 05, manda la regla de §4.2 (Restricciones).
 > **Relación con `11-estrategia-de-pruebas.md`:** cada bloque declara las pruebas `TST-###` (y los `CP-##` de 03) que forman su definición de terminado.
 > **Convención:** `SUPUESTO:` y `PREGUNTA ABIERTA:` como en el README.
@@ -11,7 +11,7 @@
 
 ## 1. Estrategia
 
-1. **Un dueño, varios agentes, una fuente de verdad.** `docs/normative/vX.Y/` se congela por versión con una **etiqueta git real** (`docs-vX.Y`) que crea y aprueba el dueño; los prompts nunca escriben una versión a mano: usan la variable **`{{DOCS_TAG}}`**, que el script de prompts sustituye por la etiqueta aprobada vigente. Al 13-nov-2026 **no hay etiqueta creada**: la versión editorial es la del README (auditoría V3-07). Los agentes implementan; el dueño especifica, revisa e integra. Nada se decide en el código: una decisión nueva o un cambio a D1–D51 se registra primero como **ADR** (o como PR de documentación) y después se implementa.
+1. **Un dueño, varios agentes, una fuente de verdad.** `docs/normative/vX.Y/` se congela por versión con una **etiqueta git real** (`docs-vX.Y`) que crea y aprueba el dueño; los prompts nunca escriben una versión a mano: usan la variable **`{{DOCS_TAG}}`**, que el script de prompts sustituye por la etiqueta aprobada vigente. Al 13-nov-2026 **no hay etiqueta creada**: la versión editorial es la del README (auditoría V3-07). Los agentes implementan; el dueño especifica, revisa e integra. Nada se decide en el código: una decisión nueva o un cambio a D1–D52 se registra primero como **ADR** (o como PR de documentación) y después se implementa.
 2. **Bloques pequeños y verificables:** cada bloque cabe en **1–3 días-agente**, produce **un PR Draft** y tiene una definición de terminado ejecutable (pruebas `TST`/`CP` que pasan en CI). Si un bloque crece más, se parte antes de empezar.
 3. **`main` siempre verde y desplegable:** CI obligatorio, *trunk-based*, ramas cortas, *feature flags* por anillo (05 §18.5). Nada llega a `main` sin pasar los gates de §5.
 4. **Rebanadas verticales:** cada fase entrega flujos completos (API + BD + UI + prueba E2E), empezando por un **esqueleto caminante** en F0. Las piezas horizontales (cadena de hashes, RLS, outbox) se construyen una vez y se prueban con su primer consumidor real.
@@ -110,7 +110,7 @@ gantt
 | Preparación (semana del 26-abr) | Convenio y aviso revisados por abogado; importación de plantilla; configuración de centros, geocercas, horarios y reglas; capacitación de RH (2 h) y de trabajadores (video de 5 min + guía impresa con código QR de activación) |
 | Operación en paralelo (3-may → 28-may) | El método actual del cliente sigue siendo el oficial; se compara diariamente; defectos con severidad P1–P3 (RNF-030) |
 | Corte (~31-may) | Cuando se cumplen los criterios de salida del piloto, el sistema pasa a ser el registro oficial del cliente |
-| Criterios de salida del piloto (hacia GA) | ≥ 4 semanas como registro oficial; 0 marcajes perdidos (conciliación cliente–servidor); 0 discrepancias de integridad; ≥ 95 % de marcajes `Valid` tras ajustar reglas; revisión de marcajes con mediana < 24 h; ≥ 90 % de trabajadores con convenio aceptado; SUS ≥ 75 (RNF-020); exportación verificada con `jornada-verify` por el abogado del cliente; simulacro de requerimiento resuelto en ≤ 1 día hábil (11 §6) |
+| Criterios de salida del piloto (hacia GA) | ≥ 4 semanas como registro oficial; 0 marcajes perdidos (conciliación cliente–servidor); 0 discrepancias de integridad; ≥ 95 % de marcajes `Valid` tras ajustar reglas; revisión de marcajes con mediana < 24 h; ≥ 90 % de trabajadores con convenio aceptado; SUS ≥ 75 (RNF-020); exportación verificada con `jornada-verify` por el abogado del cliente; simulacro de requerimiento resuelto en ≤ 1 día hábil (11 §6); ingresos anuales previstos contrastados con el umbral de QuestPDF Community (US$ 1 M, 05 A-07): si se superan, licencia Professional antes de GA |
 | Si la STPS publica durante el piloto | Se ejecuta BLK-F3-012 (adecuación STPS, §6) con prioridad sobre F2/F3; los pilotos reciben la versión primero |
 
 ### 2.6 Detalle por fase
@@ -190,11 +190,11 @@ flowchart LR
 
 #### BLK-F0-001 · Monorepo, convenciones para agentes y CI de PR · `L` · infra
 - **Objetivo:** que cualquier agente pueda clonar, compilar, probar y abrir un PR Draft siguiendo reglas explícitas.
-- **Alcance:** estructura de 05 §3.3 y §15.1 (`Jornada.slnx`, `Directory.Build.props` con net10.0/C# 14/Nullable/TreatWarningsAsErrors, `Directory.Packages.props`, `global.json`; workspace pnpm 10 con Node 24); paquete normativo ya presente en `docs/normative/v0.4/` y la etiqueta real aprobada por el dueño (`{{DOCS_TAG}}`); `tools/check_doc_version.py` en el CI de documentación; `AGENTS.md` (contenido mínimo en §4.1) y `CLAUDE.md` que lo referencia; plantilla de PR (§4.2, sección 9); `CODEOWNERS` (dueño en `db/security/`, `src/Modules/Integrity/`, `src/Hosts/Jornada.Identity/`, `infra/`, `docs/`); `.editorconfig`; Conventional Commits con ID de bloque; protección de rama, *secret scanning* + *push protection*, Dependabot; workflows `ci-backend.yml` (restore, build, pruebas) y `ci-frontend.yml` (install, typecheck, lint) con caché; CodeQL; verificación de licencias y de paquetes prohibidos (05 §3.4 regla 4).
-- **No incluye:** código de hosts o módulos, despliegues.
-- **Implementa:** D9, D10, D24; SEC-037, SEC-050 (SAST/SCA), SEC-053 (ramas protegidas); ADR-017.
+- **Alcance:** estructura de 05 §3.3 y §15.1 (`Jornada.slnx`, `Directory.Build.props` con net10.0/C# 14/Nullable/TreatWarningsAsErrors, `Directory.Packages.props`, `global.json`; workspace pnpm 10 con Node 24); paquete normativo ya presente en `docs/normative/v0.4/` y la etiqueta real aprobada por el dueño (`{{DOCS_TAG}}`); `tools/check_doc_version.py` en el CI de documentación; `AGENTS.md` (contenido mínimo en §4.1) y `CLAUDE.md` que lo referencia; plantilla de PR (§4.2, sección 9); `CODEOWNERS` (dueño en `db/security/`, `src/Modules/Integrity/`, `src/Hosts/Jornada.Identity/`, `infra/`, `docs/`); `.editorconfig`; Conventional Commits con ID de bloque; protección de rama, *secret scanning* + *push protection*, Dependabot; workflows `ci-backend.yml` (restore, build, pruebas) y `ci-frontend.yml` (install, typecheck, lint) con caché; revisión de seguridad del código por agentes de IA en los PR (D52, con sus excepciones; ya en `claude-code-review.yml`); verificación de paquetes prohibidos (05 §3.4 regla 4); las licencias se revisan por dependencia en el PR, sin escáner en CI (D52, 05 §3.4.1).
+- **No incluye:** código de hosts o módulos, despliegues; la revisión semanal de cambios de licencia por IA (`license-watch.yml`, 05 §3.4.1), que va en BLK-F0-009.
+- **Implementa:** D9, D10, D24, D52; SEC-037, SEC-050 (SAST por agentes de IA, D52 / SCA), SEC-053 (ramas protegidas); ADR-017.
 - **Depende de:** —.
-- **Entregables:** repo inicial, workflows, `AGENTS.md`, plantilla de PR, scripts `tools/check-banned-packages` y un job de CI que ejecute `docs/normative/v0.4/tools/validate_contracts.py` (que ya incluye `check_refs.py` y `build_matrix.py`) (documentación: 0 referencias rotas y matriz 12 regenerada en cada PR que toque `docs/`), y los *gates* `tools/check_rf_tests.py` (TST-090) y `tools/check_sec_tests.py` (TST-093).
+- **Entregables:** repo inicial, workflows, `AGENTS.md`, plantilla de PR, scripts `tools/check_banned_packages.py` y un job de CI que ejecute `docs/normative/v0.4/tools/validate_contracts.py` (que ya incluye `check_refs.py` y `build_matrix.py`) (documentación: 0 referencias rotas y matriz 12 regenerada en cada PR que toque `docs/`), y los *gates* `tools/check_rf_tests.py` (TST-090) y `tools/check_sec_tests.py` (TST-093).
 - **Terminado cuando:** un PR de prueba que agrega `MediatR` falla en CI; el CI de un PR vacío tarda ≤ 8 min; un commit con una cadena de conexión es bloqueado por *push protection*; `AGENTS.md` contiene las reglas de §4.1.
 - **Riesgos y notas:** no agregar herramientas "por si acaso" (Turborepo, Nx) sin medición; dar de alta **el día 1** las cuentas de organización de Apple Developer y Google Play (requieren D-U-N-S) y la solicitud de Acceso Limitado de Azure AI Face (D11).
 
@@ -264,10 +264,10 @@ flowchart LR
 
 #### BLK-F0-009 · Entrega continua del backend · `M` · infra
 - **Objetivo:** cada merge a `main` llega a `dev`; `staging` con aprobación; migraciones seguras.
-- **Alcance:** `cd-backend.yml` (05 §18.4): imágenes con `dotnet publish -t:PublishContainer`, Trivy, *artifact attestations*, ACR, *slot* de staging, `Jornada.DbMigrator` con `jornada_migrator`, *smoke tests*, *swap*; regla **expand/contract** verificada por script (marca operaciones destructivas en migraciones); *rollback* por *swap* inverso.
-- **Implementa:** ADR-016; 05 §18.4; SEC-053.
+- **Alcance:** `cd-backend.yml` (05 §18.4): imágenes con `dotnet publish -t:PublishContainer`, Trivy, *artifact attestations*, ACR, *slot* de staging, `Jornada.DbMigrator` con `jornada_migrator`, *smoke tests*, *swap*; regla **expand/contract** verificada por script (marca operaciones destructivas en migraciones); *rollback* por *swap* inverso; `license-watch.yml` (05 §3.4.1, D52): revisión semanal por IA de cambios de licencia de las dependencias directas, con su script y pruebas (sin bloque propio: cabe en el tamaño `M` y no cambia la capacidad de §2.3).
+- **Implementa:** ADR-016; 05 §18.4, §3.4.1; SEC-050, SEC-053.
 - **Depende de:** BLK-F0-004, BLK-F0-008.
-- **Terminado cuando:** un merge despliega a `dev` sin intervención; una migración con `DropColumn` es marcada y bloqueada; *smoke tests* verdes; *swap* inverso probado.
+- **Terminado cuando:** un merge despliega a `dev` sin intervención; una migración con `DropColumn` es marcada y bloqueada; *smoke tests* verdes; *swap* inverso probado; `license-watch.yml` abre un *issue* en una dependencia de prueba cuya licencia cambia a una no permitida (prueba del script sobre respuestas simuladas del registro).
 
 #### BLK-F0-010 · Web base: SPA, sistema de diseño y cliente de API · `L` · web
 - **Objetivo:** que los agentes construyan pantallas copiando patrones, no inventándolos (mitigación del punto débil de frontend).
@@ -848,7 +848,7 @@ Generada con `python3 tools/build_matrix.py --blk-table` (13-nov-2026) a partir 
 
 Lo que vale para **todos** los bloques vive en `AGENTS.md` (BLK-F0-001) y el prompt de cada bloque no lo repite. Contenido mínimo:
 
-1. **Fuente de verdad:** `docs/normative/<versión>/` (versión congelada indicada en el prompt; entrada: `AI-00_README_FIRST.md`). Orden de precedencia ante contradicciones: `README.md` (D1–D51) > ADR aceptados > `03` (reglas) > `05` (arquitectura) > `06`/`07` (forma de datos y contrato) > `02` > `09`. Nunca modificar `docs/` en un PR de código: proponer el cambio en la sección "Cambios a docs propuestos" del PR.
+1. **Fuente de verdad:** `docs/normative/<versión>/` (versión congelada indicada en el prompt; entrada: `AI-00_README_FIRST.md`). Orden de precedencia ante contradicciones: `README.md` (D1–D52) > ADR aceptados > `03` (reglas) > `05` (arquitectura) > `06`/`07` (forma de datos y contrato) > `02` > `09`. Nunca modificar `docs/` en un PR de código: proponer el cambio en la sección "Cambios a docs propuestos" del PR.
 2. **Idioma:** código, identificadores, tablas y commits en inglés con los nombres del glosario de 02 §7; textos de UI, mensajes de error visibles y documentación en español de México mediante i18n.
 3. **Estructura:** la de 05 §3.3 y §15.1; un módulo no referencia el proyecto interno de otro (solo `*.Contracts`); nada de EF/ASP.NET/Azure en `Domain/`.
 4. **Prohibido:** MediatR, MassTransit, AutoMapper, FluentAssertions, Polly directo (05 §3.4); `FromSqlRaw` con interpolación; floats en formas canónicas; `DateTime.Now`/`UtcNow` (usar `TimeProvider`/NodaTime); zonas que no sean IANA; dependencias nuevas sin justificación y licencia permisiva declaradas en el PR.
@@ -897,7 +897,9 @@ Versión de docs: {{DOCS_TAG}} · Tamaño: S|M|L · Carril: … · Fecha: …
 ## 8. Definición de terminado
 - [ ] CA de los RF listados, cada uno con una prueba nombrada `RF_XXX_NNN_CAn_...` (TST-090; `tools/check_rf_tests.py` lo verifica).
 - [ ] TST/CP listados verdes en CI; criterios D/C/E de los SEC/PRV listados con prueba o evidencia (TST-093).
-- [ ] CI completo verde (build sin warnings, arquitectura, licencias, CodeQL, OpenAPI sin cambios incompatibles, cliente regenerado).
+- [ ] CI completo verde (build sin warnings, arquitectura, paquetes prohibidos, OpenAPI sin cambios incompatibles, cliente regenerado); `claude-review` no cuenta aquí, porque en borradores termina en rojo a propósito (D52).
+- [ ] Revisión de seguridad por agentes (D52): **no la marca el agente en el borrador**; se verifica en el gate G2b de §5.1, después de que el dueño marque el PR como Ready.
+- [ ] Dependencias directas nuevas o con versión mayor declaradas en el PR con licencia SPDX y justificación, contra 05 §3.4.1 (D52).
 - [ ] Migraciones expand/contract; cobertura RLS; scripts de seguridad idempotentes.
 - [ ] Sin datos personales en logs (TST-076) y, si hay UI, axe sin violaciones serious/critical y cadenas i18n.
 - [ ] Documentación técnica del módulo actualizada (README del módulo o comentarios XML de contratos).
@@ -908,7 +910,7 @@ Título: `[BLK-<FASE>-###] <Título>`
 Secciones:
 1. Resumen (≤ 10 líneas).
 2. Trazabilidad: tabla ID (RF/RN/NRM/SEC/PRV/UX/TST) → archivo(s) → prueba(s).
-3. Decisiones y `SUPUESTO:` tomados.
+3. Decisiones y `SUPUESTO:` tomados; dependencias directas nuevas o con versión mayor, con licencia SPDX y justificación (05 §3.4.1).
 4. `PREGUNTA ABIERTA:` para el dueño.
 5. Migraciones: DDL resumido, clasificación expand/contract, impacto en ruta caliente.
 6. Pruebas: comandos ejecutados y resultado; capturas o video (UI); métricas (rendimiento).
@@ -1090,8 +1092,9 @@ aplicable, márcala `SUPUESTO:` y súbela como `PREGUNTA ABIERTA` en el PR.
 | Gate | Quién | Qué se verifica | Salida |
 |---|---|---|---|
 | **G0 Listo para empezar** | Dueño | Dependencias con merge; IDs resueltos en la versión de docs; preguntas abiertas que afectan al bloque respondidas o asumidas por escrito; *fixtures* disponibles; prompt revisado con la plantilla | Prompt publicado y bloque "en curso" |
-| **G1 PR Draft verde** | Agente + CI | CI completo verde; autoverificación del agente; checklist de §5.2 marcada por el agente | PR Draft con etiqueta `ready-for-owner` |
+| **G1 PR Draft verde** | Agente + CI | CI completo verde (salvo `claude-review`, que en borradores termina en rojo a propósito, D52); autoverificación del agente; checklist de §5.2 marcada por el agente | PR Draft con etiqueta `ready-for-owner` |
 | **G2 Revisión del dueño** | Dueño | Lectura del diff con §5.2; casos borde; nombres del glosario; pruebas que realmente prueban (no *mocks* de lo que se quiere probar) | Comentarios → el agente corrige (máx. 2 rondas; si hay una 3.ª, se replantea el bloque) |
+| **G2b Revisión por agentes (D52)** | Dueño + agente | Tras G2 el dueño marca el PR como Ready, lo que dispara `claude-code-review.yml`; el check `claude-review` termina en verde y sin hallazgos `BLOCKER`; los hallazgos los corrige el agente con las mismas rondas que G2 (máx. 2; una 3.ª replantea el bloque). Si la revisión no corre (PR de Dependabot, de forks o que modifica el workflow), no hay revisión automática y el dueño decide en G4 (hueco aceptado en D52) | Check `claude-review` en verde en el PR listo |
 | **G3 Verificación desplegada** | Dueño | Despliegue en `dev` (o `staging` para cambios de infraestructura, seguridad o integridad); *smoke*; para UI: revisión visual en 360 px y 1280 px; para móvil: prueba en el dispositivo de referencia de gama baja | Evidencia en el PR (capturas, video, salida de comandos) |
 | **G4 Merge** | Dueño | Aprobación (los PR los abre la identidad del agente; el dueño aprueba como `CODEOWNER`) y *squash merge* | Bloque cerrado; changelog |
 

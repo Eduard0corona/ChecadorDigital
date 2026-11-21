@@ -2,7 +2,7 @@
 
 > **Dueño de los IDs** `ENT-<Nombre>`.
 > **Estado editorial:** v0.4 — sigue la versión del README (historial de cambios en README §5) · **Fecha:** 13-nov-2026.
-> **Vinculante:** README D1–D51 (en especial D12, D14, D17, D18, D22, D23, D25–D30 y D33–D41), 05 §4, §5, §12 y **§13 (principios de datos)**, ADR-002/003/004/011/014/015/016/019.
+> **Vinculante:** README D1–D52 (en especial D12, D14, D17, D18, D22, D23, D25–D30 y D33–D41), 05 §4, §5, §12 y **§13 (principios de datos)**, ADR-002/003/004/011/014/015/016/019.
 > **Relación:** `03` (reglas, estados, claves de política), `04` §2 y §7 (contrato de los hechos `rep.*` y parámetros `P.Reports.*`), `02` §7 (glosario: los nombres de tablas y enumeraciones salen de ahí), `08` §3–§4 (inventario, retención, cifrado), `07` (API que expone este modelo).
 > **Convenciones:** `SUPUESTO:` y `PREGUNTA ABIERTA:` como en el README. Identificadores de código y esquema en inglés.
 
