@@ -407,6 +407,8 @@ MAX_TS_TITLE = 4096
 # Objeto de opciones tras el título (Vitest: test('título', { skip: true }, fn)). Ventana acotada: sin cierre dentro de
 # ella, la prueba cuenta como omitida (falla cerrado), igual que un atributo de C# demasiado largo.
 MAX_TS_OPTIONS = 4096
+# Clave calculada (`{ ['skip']: true }`) o accesor (`{ get skip() { … } }`) en el objeto de opciones: no verificable.
+_TS_OPTIONS_UNVERIFIABLE_KEY = re.compile(r"[{,]\s*\[|[{,]\s*(?:get|set)\s+[\w$'\"\[]")
 # Inicio de la función de la prueba como segundo argumento: `async ...`, `function ...` o `ctx =>`. Un `(` solo cuenta
 # si su `)` correspondiente va seguido de `=>` (ver _is_arrow_with_params): `(opciones)` no es una función.
 _TS_TEST_FUNCTION = re.compile(r"(?:async\b|function\b|[A-Za-z_$][\w$]*\s*=>)")
@@ -507,7 +509,7 @@ def _ts_decls(text: str, name_re: re.Pattern[str], parens: dict[int, int]) -> li
         if any(w in _TS_NOT_A_TEST for w in words[1:]):
             continue
         skipped = (words[0].startswith("x") or any(w in _TS_MODIFIERS_SKIP for w in words[1:])
-                   or (j < limit and _ts_options_skip(text, j + 1)))
+                   or j >= limit or _ts_options_skip(text, j + 1))
         for nm in name_re.finditer(title):
             found.append((nm.group(0), line_of(text, qpos + 1 + nm.start()), skipped))
     return found
@@ -540,9 +542,56 @@ def _is_arrow_with_params(text: str, i: int) -> bool:
         elif char == ")":
             depth -= 1
             if depth == 0:
-                return text.startswith("=>", _skip_spaces(text, i + 1))
+                after = _skip_spaces(text, i + 1)
+                if text.startswith("=>", after):
+                    return True
+                # Tipo de retorno de TypeScript: `(): void =>`, `({ page }): Promise<void> =>`.
+                return after < len(text) and text[after] == ":" and _return_type_then_arrow(text, after + 1, limit)
         i += 1
     return False
+
+
+def _return_type_then_arrow(text: str, i: int, limit: int) -> bool:
+    """True si desde `i` hay una anotación de tipo seguida de `=>` en profundidad 0 (antes de una `,` o `)` sueltas)."""
+    depth = 0
+    quote = ""
+    while i < limit:
+        char = text[i]
+        if quote:
+            if char == "\\":
+                i += 2
+                continue
+            if char == quote:
+                quote = ""
+        elif char in "'\"`":
+            quote = char
+        elif char in "([{":
+            depth += 1
+        elif char in ")]}":
+            if depth == 0:
+                return False
+            depth -= 1
+        elif depth == 0 and text.startswith("=>", i):
+            return True
+        elif depth == 0 and char == ",":
+            return False
+        i += 1
+    return False
+
+
+def _skip_generic_params(text: str, i: int) -> int:
+    """Índice tras los parámetros genéricos `<…>` que empiezan en `i` (o -1 si no cierran en la ventana)."""
+    limit = min(len(text), i + MAX_TS_OPTIONS)
+    depth = 0
+    while i < limit:
+        if text[i] == "<":
+            depth += 1
+        elif text[i] == ">":
+            depth -= 1
+            if depth == 0:
+                return i + 1
+        i += 1
+    return -1
 
 
 def _ts_options_skip(text: str, after_title: int) -> bool:
@@ -564,6 +613,10 @@ def _ts_options_skip(text: str, after_title: int) -> bool:
     i = _skip_spaces(text, i + 1)
     if i >= len(text):
         return True
+    if text[i] == "<":  # flecha genérica: <T>(x: T) =>
+        after_generics = _skip_generic_params(text, i)
+        i = _skip_spaces(text, after_generics) if after_generics >= 0 else len(text)
+        return not (i < len(text) and text[i] == "(" and _is_arrow_with_params(text, i))
     if text[i] == "(":
         return not _is_arrow_with_params(text, i)
     if text[i] != "{":
@@ -588,8 +641,8 @@ def _ts_options_skip(text: str, after_title: int) -> bool:
             depth -= 1
             if depth == 0:
                 body = text[start:i + 1]
-                if "..." in body:
-                    return True  # spread: las opciones reales no están escritas aquí
+                if "..." in body or _TS_OPTIONS_UNVERIFIABLE_KEY.search(body):
+                    return True  # spread, clave calculada o accesor: las opciones reales no están escritas aquí
                 return any((m.group("value") or "").strip() != "false" for m in _TS_OPTIONS_SKIP_KEY.finditer(body))
         i += 1
     return True  # sin cierre dentro de la ventana: falla cerrado

@@ -167,6 +167,15 @@ class TypeScriptDeclarationTests(unittest.TestCase):
             "test('RF_MAR_005_CA14_n', (cond ? { skip: true } : {}), () => {});\n"
             "test('RF_MAR_005_CA15_o', (done) => {});\n"
             "test('RF_MAR_005_CA16_p', ({ page }) => {});\n"
+            "test('RF_MAR_005_CA17_q', { ['skip']: true }, () => {});\n"
+            "test('RF_MAR_005_CA18_r', { [`todo`]: true }, () => {});\n"
+            "test('RF_MAR_005_CA19_s', { get skip() { return true; } }, () => {});\n"
+            "test('RF_MAR_005_CA20_t', (): void => {});\n"
+            "test('RF_MAR_005_CA21_u', async ({ page }): Promise<void> => {});\n"
+            "test('RF_MAR_005_CA22_v', ({ page }): Promise<void> => {});\n"
+            "test('RF_MAR_005_CA23_w', <T,>(x: T): void => {});\n"
+            "test('RF_MAR_005_CA24_x', { tags: ['@fast', '@smoke'], timeout: 5 }, () => {});\n"
+            "test('RF_MAR_005_CA25_y', (opts): ReturnType, () => {});\n"
         )
         self.assertEqual(declared(text, ".ts"), [
             ("RF_MAR_005_CA1_a", True), ("RF_MAR_005_CA2_b", True), ("RF_MAR_005_CA3_c", True),
@@ -174,7 +183,14 @@ class TypeScriptDeclarationTests(unittest.TestCase):
             ("RF_MAR_005_CA7_g", False), ("RF_MAR_005_CA8_h", False), ("RF_MAR_005_CA9_i", False),
             ("RF_MAR_005_CA10_j", False), ("RF_MAR_005_CA11_k", True), ("RF_MAR_005_CA12_l", True),
             ("RF_MAR_005_CA13_m", True), ("RF_MAR_005_CA14_n", True), ("RF_MAR_005_CA15_o", False),
-            ("RF_MAR_005_CA16_p", False)])
+            ("RF_MAR_005_CA16_p", False), ("RF_MAR_005_CA17_q", True), ("RF_MAR_005_CA18_r", True),
+            ("RF_MAR_005_CA19_s", True), ("RF_MAR_005_CA20_t", False), ("RF_MAR_005_CA21_u", False),
+            ("RF_MAR_005_CA22_v", False), ("RF_MAR_005_CA23_w", False), ("RF_MAR_005_CA24_x", False),
+            ("RF_MAR_005_CA25_y", True)])
+
+    def test_unclosed_title_counts_as_skipped(self):
+        text = "test('RF_MAR_005_CA1_a" + " x" * (common.MAX_TS_TITLE) + "', { skip: true }, () => {});\n"
+        self.assertEqual(declared(text, ".ts"), [("RF_MAR_005_CA1_a", True)])
 
     def test_unclosed_options_object_fails_closed(self):
         text = "test('RF_MAR_005_CA1_a', { timeout: 1" + " " * (common.MAX_TS_OPTIONS + 10) + "\n"
