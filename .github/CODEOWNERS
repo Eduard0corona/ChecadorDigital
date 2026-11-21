@@ -33,6 +33,11 @@
 /global.json             @Eduard0corona
 /nuget.config            @Eduard0corona
 /tests/Jornada.Repo.Tests/ @Eduard0corona
+# BLK-F0-002: vectores dorados de la firma del sobre de marcaje (JCS + ECDSA P-256) y la prueba de interoperabilidad
+# .NET que los verifica. Son la referencia probatoria del formato de firma: cambiarlos sin revisión rompería la
+# verificación de marcajes ya firmados.
+/tests/vectors/          @Eduard0corona
+/tests/Jornada.DeviceKeys.Interop.Tests/ @Eduard0corona
 /package.json            @Eduard0corona
 /packages/               @Eduard0corona
 /pnpm-lock.yaml          @Eduard0corona

@@ -20,3 +20,11 @@
 **/.expo
 **/.turbo
 # packages/api-client/src/generated (Orval output; add it when the package is created)
+# Native projects, by EXACT path (an `ios/` or `android/` folder elsewhere may hold TypeScript to format): the
+# Kotlin/Swift sources and Gradle/Xcode files of packages/device-keys, and what `expo prebuild` generates in the
+# example app. Their formats are not Prettier's, and generated JSON/plist must not be touched. Add the exact paths of
+# apps/mobile and apps/kiosk when they appear.
+/packages/device-keys/android
+/packages/device-keys/ios
+/packages/device-keys/example/android
+/packages/device-keys/example/ios
