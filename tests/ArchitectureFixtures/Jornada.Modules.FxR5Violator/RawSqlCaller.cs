@@ -5,7 +5,9 @@ namespace Jornada.Modules.FxR5Violator;
 /// <summary>Violates rule 5: raw SQL outside a *Reader class.</summary>
 internal static class RawSqlCaller
 {
+#pragma warning disable RS0030 // Fixture de la regla 5: debe llamar FromSqlRaw (prohibido) para que la prueba de arquitectura lo vea.
     public static IQueryable<AuditRow> FromRaw(DbContext context, string sql) => context.Set<AuditRow>().FromSqlRaw(sql);
+#pragma warning restore RS0030
 
     public static int ExecuteRaw(DbContext context, string sql) => context.Database.ExecuteSqlRaw(sql);
 

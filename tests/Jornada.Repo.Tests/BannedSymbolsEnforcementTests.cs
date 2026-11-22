@@ -6,7 +6,8 @@ using Shouldly;
 namespace Jornada.Repo.Tests;
 
 /// <summary>
-/// Proof by effect of ADR-015 (no wall-clock APIs; AI-01 §4 invariant 8). Every C# project of the repository is compiled
+/// Proof by effect of ADR-015 (no wall-clock APIs; AI-01 §4 invariant 8). Every C# project of the repository (except the
+/// architecture fixtures under <c>tests/ArchitectureFixtures/</c>, inputs of Jornada.ArchitectureTests that never ship) is compiled
 /// with one extra file that reads <c>DateTime.Now/UtcNow/Today</c> and <c>DateTimeOffset.Now/UtcNow</c>, and every one of
 /// those reads must fail the compilation with RS0030, in <c>Debug</c> and in <c>Release</c> (the configuration CI builds),
 /// so a condition on <c>$(Configuration)</c> is evaluated as in the real build.
@@ -14,8 +15,9 @@ namespace Jornada.Repo.Tests;
 /// RunAnalyzers/RunAnalyzersDuringBuild=false, removing BannedSymbols.txt from AdditionalFiles, a .globalconfig, and any
 /// .editorconfig in the project folder or above it (the probe file is written in <c>obj/Rs0030ProbeSource/</c>, inside the
 /// project folder and outside the default globs).
-/// It also reads the compiler's SARIF log of the project under test and fails on any RS0030 diagnostic that a suppression
-/// in source silenced, in any file of the project: <c>#pragma warning disable</c>, <c>SuppressMessage</c> or
+/// It also reads the compiler's SARIF log of the project under test and fails on any RS0030 diagnostic about the wall clock
+/// that a suppression in source silenced, in any file of the project (RS0030 also guards other APIs, such as telemetry and
+/// Console, whose approved callers suppress it with a justification; those are out of the scope of this test): <c>#pragma warning disable</c>, <c>SuppressMessage</c> or
 /// <c>UnconditionalSuppressMessage</c> written in any syntax (raw or escaped literals, aliases, comments between the
 /// arguments...). The compiler decides what is suppressed, so no C# is parsed with regular expressions here.
 /// Canaries keep those assumptions honest on every build: the probe carries one read suppressed on purpose with
@@ -64,6 +66,11 @@ public class BannedSymbolsEnforcementTests
         var cancellationToken = TestContext.Current.CancellationToken;
         var projects = RepoBuildFiles.All()
             .Where(path => path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
+            // Los fixtures de arquitectura son entradas de Jornada.ArchitectureTests: nunca se despliegan ni los referencia src/. Se
+            // quedan fuera de esta prueba (son la mitad de los proyectos y la duplicarían); las pruebas estáticas de BannedSymbolsTests
+            // siguen revisando sus .csproj y su configuración de analizadores.
+            .Where(path => !Path.GetRelativePath(RepoRoot.Directory, path).Replace('\\', '/')
+                .StartsWith("tests/ArchitectureFixtures/", StringComparison.Ordinal))
             .Select(Path.GetFullPath)
             .Order(StringComparer.Ordinal)
             .ToList();
@@ -216,8 +223,10 @@ public class BannedSymbolsEnforcementTests
             {
                 var isRs0030 = result.TryGetProperty("ruleId", out var ruleId) && ruleId.GetString() == "RS0030";
                 var isSuppressed = result.TryGetProperty("suppressions", out var suppressions) && suppressions.GetArrayLength() > 0;
-                if (!isRs0030 || !isSuppressed)
+                if (!isRs0030 || !isSuppressed || !ReadsTheWallClock(result))
                 {
+                    // RS0030 también protege otras APIs (telemetría, Console, FromSqlRaw) con llamadores aprobados que la suprimen
+                    // con justificación; esta prueba solo cubre ADR-015, el reloj del sistema.
                     continue;
                 }
 
@@ -246,6 +255,13 @@ public class BannedSymbolsEnforcementTests
 
     private static readonly StringComparison PathComparison =
         OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+    // Roslyn escribe "The symbol 'DateTime.UtcNow' is banned in this project: …". Si el formato cambiara, los canarios (lecturas de
+    // DateTime.UtcNow) dejarían de reconocerse y la prueba fallaría cerrada.
+    private static bool ReadsTheWallClock(JsonElement result) =>
+        result.TryGetProperty("message", out var message)
+        && message.TryGetProperty("text", out var text)
+        && ProbedSymbols.Any(symbol => (text.GetString() ?? string.Empty).Contains($"'{symbol}'", StringComparison.Ordinal));
 
     private static string Describe(JsonElement suppressions) =>
         string.Join(", ", suppressions.EnumerateArray().Select(s =>
@@ -293,7 +309,9 @@ public class BannedSymbolsEnforcementTests
         };
         foreach (var argument in new[]
                  {
-                     "build", project, "--no-restore", "--disable-build-servers", "-nologo", "-v:q",
+                     // Con los servidores de compilación (MSBuild y el compilador) que el SDK deja vivos entre invocaciones: cada
+                     // build de la sonda tarda una fracción de lo que tardaría arrancando todo en frío.
+                     "build", project, "--no-restore", "-nologo", "-v:q",
                      // Configuración real (para que cuenten las condiciones por $(Configuration)) con salidas aparte:
                      // como propiedades globales tienen prioridad sobre las de la SDK y reutilizan el mismo restore.
                      "-c", configuration,
