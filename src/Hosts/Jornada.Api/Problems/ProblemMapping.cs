@@ -38,8 +38,15 @@ public static class ProblemMapping
         [StatusCodes.Status404NotFound] = ByErrorType[ErrorType.NotFound],
         [StatusCodes.Status405MethodNotAllowed] = new(StatusCodes.Status405MethodNotAllowed, ProblemCodes.MethodNotAllowed, "El método HTTP no está permitido para este recurso"),
         [StatusCodes.Status409Conflict] = ByErrorType[ErrorType.Conflict],
+        [StatusCodes.Status412PreconditionFailed] = new(StatusCodes.Status412PreconditionFailed, ProblemCodes.ConcurrencyConflict, "El recurso cambió desde que lo consultaste"),
         [StatusCodes.Status413PayloadTooLarge] = new(StatusCodes.Status413PayloadTooLarge, ProblemCodes.PayloadTooLarge, "La solicitud excede el tamaño permitido"),
         [StatusCodes.Status415UnsupportedMediaType] = new(StatusCodes.Status415UnsupportedMediaType, ProblemCodes.UnsupportedMediaType, "El tipo de contenido no es compatible"),
+        [StatusCodes.Status428PreconditionRequired] = new(StatusCodes.Status428PreconditionRequired, ProblemCodes.PreconditionRequired, "Falta la condición previa que exige la solicitud"),
+
+        // 429 and 503 carry Retry-After and the mobile client decides whether to retry by the code (07 §1.3): a rate limiter that
+        // writes no body (its default rejection is a bare 503) must not come out as RequestRejected or InternalError.
+        [StatusCodes.Status429TooManyRequests] = new(StatusCodes.Status429TooManyRequests, ProblemCodes.RateLimited, "Se excedió el límite de solicitudes; intenta más tarde"),
+        [StatusCodes.Status503ServiceUnavailable] = new(StatusCodes.Status503ServiceUnavailable, ProblemCodes.ServiceUnavailable, "El servicio no está disponible por el momento; intenta más tarde"),
     }.ToFrozenDictionary();
 
     private static readonly ProblemShape OtherClientError =

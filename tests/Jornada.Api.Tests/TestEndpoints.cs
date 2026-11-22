@@ -31,6 +31,10 @@ internal static class TestEndpoints
         group.MapGet("/result/failure", () => Result.Failure<int>(Error.NotFound(ErrorCodes.NotFound, "No se encontró el empleado.")).ToHttpResult());
 
         group.MapGet("/ok", () => TypedResults.Ok("pong"));
+
+        // A bare status with no body, as a rate limiter or an If-Match check would write it: status code pages and the normalizer
+        // must give it the shape and the code of the catalogue.
+        group.MapGet("/status/{status:int}", (int status) => Results.StatusCode(status));
         group.MapGet("/throw", () =>
         {
             throw new InvalidOperationException($"{SecretInput} could not be processed");

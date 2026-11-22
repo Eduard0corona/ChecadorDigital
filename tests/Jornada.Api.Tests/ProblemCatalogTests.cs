@@ -20,10 +20,14 @@ public sealed class ProblemCatalogTests
         "NotFound",
         "MethodNotAllowed",
         "Conflict",
+        "ConcurrencyConflict",
         "PayloadTooLarge",
         "UnsupportedMediaType",
+        "PreconditionRequired",
+        "RateLimited",
         "RequestRejected",
         "InternalError",
+        "ServiceUnavailable",
     ];
 
     [Fact]
@@ -89,6 +93,33 @@ public sealed class ProblemCatalogTests
         {
             ProblemCodes.All.ShouldContain(ProblemMapping.DefaultCodeOf(type), $"{type} maps to a code outside the catalogue");
             ProblemMapping.StatusOf(type).ShouldBeInRange(400, 599);
+        }
+    }
+
+    // The statuses of 07 §1.3 that the framework (a rate limiter, an If-Match check, routing) can produce without a body.
+    [Theory]
+    [InlineData(412, "ConcurrencyConflict")]
+    [InlineData(428, "PreconditionRequired")]
+    [InlineData(429, "RateLimited")]
+    [InlineData(503, "ServiceUnavailable")]
+    public void A_bare_status_named_in_the_catalogue_gets_the_code_of_the_catalogue(int status, string code)
+    {
+        var shape = ProblemMapping.ShapeOfStatus(status);
+
+        shape.Status.ShouldBe(status);
+        shape.Code.ShouldBe(code);
+    }
+
+    [Fact]
+    public void Every_error_status_the_framework_can_produce_maps_to_a_code_in_the_catalogue()
+    {
+        for (var status = 400; status <= 599; status++)
+        {
+            var shape = ProblemMapping.ShapeOfStatus(status);
+
+            ProblemCodes.All.ShouldContain(shape.Code, $"status {status} maps to a code outside the catalogue");
+            shape.Status.ShouldBe(status);
+            shape.Title.ShouldNotBeNullOrWhiteSpace();
         }
     }
 

@@ -143,6 +143,29 @@ public sealed class ProblemDetailsContractTests(TestEndpointsApiFactory factory)
         problem["code"]!.GetValue<string>().ShouldBe("MethodNotAllowed");
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.PreconditionFailed, "ConcurrencyConflict")]
+    [InlineData(HttpStatusCode.PreconditionRequired, "PreconditionRequired")]
+    [InlineData(HttpStatusCode.TooManyRequests, "RateLimited")]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "ServiceUnavailable")]
+    [InlineData(HttpStatusCode.Conflict, "Conflict")]
+    [InlineData(HttpStatusCode.Gone, "RequestRejected")]
+    [InlineData(HttpStatusCode.BadGateway, "InternalError")]
+    public async Task A_bare_status_written_by_the_framework_gets_the_code_of_the_catalogue(HttpStatusCode status, string code)
+    {
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync($"{TestEndpoints.Prefix}/status/{(int)status}", TestContext.Current.CancellationToken);
+        var problem = await ReadProblemAsync(response);
+
+        response.StatusCode.ShouldBe(status);
+        response.Content.Headers.ContentType?.MediaType.ShouldBe("application/problem+json");
+        problem["status"]!.GetValue<int>().ShouldBe((int)status);
+        problem["code"]!.GetValue<string>().ShouldBe(code);
+        problem["type"]!.GetValue<string>().ShouldBe($"https://errors.jornada.mx/{code}");
+        problem["traceId"]!.GetValue<string>().ShouldNotBeNullOrWhiteSpace();
+    }
+
     [Fact]
     public async Task An_unsupported_content_type_is_an_UnsupportedMediaType_problem()
     {
