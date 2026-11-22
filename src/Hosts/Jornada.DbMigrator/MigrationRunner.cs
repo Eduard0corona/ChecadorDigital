@@ -5,7 +5,7 @@ namespace Jornada.DbMigrator;
 
 /// <summary>
 /// Placeholder for the database migration run: logs that there is nothing to migrate yet and stops the host, so the process
-/// ends by itself (Aspire <c>WaitForCompletion</c> and the pipeline both wait for it).
+/// ends by itself (the pipeline, and whoever runs it locally before the other hosts, wait for it).
 /// </summary>
 internal sealed partial class MigrationRunner(IHostApplicationLifetime lifetime, ILogger<MigrationRunner> logger) : IHostedService
 {

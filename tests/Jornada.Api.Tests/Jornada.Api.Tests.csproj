@@ -20,8 +20,6 @@
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="Shouldly" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
-    <!-- Arma el modelo del AppHost de Aspire sin arrancar contenedores (AppHostModelTests). -->
-    <PackageReference Include="Aspire.Hosting.Testing" />
   </ItemGroup>
 
   <ItemGroup>
@@ -33,11 +31,6 @@
     <ProjectReference Include="..\..\src\Hosts\Jornada.Identity\Jornada.Identity.csproj" Aliases="Identity" />
     <ProjectReference Include="..\..\src\Hosts\Jornada.Worker\Jornada.Worker.csproj" Aliases="Worker" />
     <ProjectReference Include="..\..\src\Hosts\Jornada.DbMigrator\Jornada.DbMigrator.csproj" Aliases="DbMigrator" />
-    <!--
-      Solo para construir su modelo en AppHostModelTests: el AppHost no se ejecuta (no hay Docker en CI para este bloque). Alias de
-      ensamblado porque el Program del AppHost y el del Api (WebApplicationFactory) se llaman igual en el espacio global.
-    -->
-    <ProjectReference Include="..\..\src\Hosts\Jornada.AppHost\Jornada.AppHost.csproj" Aliases="AppHost" />
   </ItemGroup>
 
   <ItemGroup>

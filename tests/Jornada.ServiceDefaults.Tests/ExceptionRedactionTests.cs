@@ -67,7 +67,7 @@ public sealed partial class ExceptionRedactionTests
     [Trait("TST", "TST-076")]
     public async Task SEC_047_InDevelopmentTheExportersStillNeverReceiveTheExceptionMessage(string path)
     {
-        // Development keeps the whole exception on the console for the developer (next test), but the exporters (the Aspire
+        // Development keeps the whole exception on the console for the developer (next test), but the exporters (an OTLP
         // dashboard over OTLP, and anything a developer wires up) get the same redaction as in production.
         var capture = new TelemetryCapture();
         await using (var app = await RunPathAsync(path, TestApp.CreateBuilder("Development", capture: capture), capture))
@@ -132,7 +132,7 @@ public sealed partial class ExceptionRedactionTests
     [Trait("TST", "TST-076")]
     public async Task SEC_047_OtlpWireFormatDoesNotCarryTheExceptionMessage(string path)
     {
-        // The REAL OTLP exporter (the one of the Aspire dashboard and of any collector), pointed at a local endpoint: what it puts
+        // The REAL OTLP exporter (the one any collector uses), pointed at a local endpoint: what it puts
         // on the wire is what leaves the process. It reads LogRecord.Exception and sends exception.message and the full text.
         await using var collector = await LocalCollector.StartAsync(TestContext.Current.CancellationToken);
         var settings = TestApp.KeySettings(TestApp.NewKey(), KeyId);

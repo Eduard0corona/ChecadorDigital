@@ -1,0 +1,42 @@
+# Desarrollo local (05 §3.3 y §18.1, D53): SQL Server 2022 y Azurite en contenedores, sin .NET Aspire. Los hosts se ejecutan
+# aparte con `dotnet run` (README, "Desarrollo local"). Solo para desarrollo: nunca se despliega (05 §3.4.1).
+#
+#   docker compose up -d        levanta los dos servicios (la primera vez descarga las imágenes)
+#   docker compose down         los detiene; los datos siguen en los volúmenes con nombre
+#   docker compose down -v      los detiene y borra los datos
+#
+# La contraseña del usuario sa no está en el repositorio: se toma de JORNADA_SQL_SA_PASSWORD (variable de entorno o archivo .env
+# en la raíz, ignorado por git). Docker Compose falla con un mensaje claro si falta. SQL Server exige al menos 8 caracteres con
+# mayúsculas, minúsculas, dígitos o símbolos.
+name: jornada
+
+services:
+  sqlserver:
+    # SQL Server 2022 (D23: el MVP corre en Azure SQL General Purpose; las pruebas de integración usan el mismo motor). SUPUESTO: la
+    # etiqueta móvil "2022-latest" (la actualización acumulada más reciente), no una fija; BLK-F0-004 fija la actualización
+    # acumulada cuando las pruebas de integración (Testcontainers) y el entorno local deban correr exactamente la misma build.
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      # Edición Developer: gratuita y solo para desarrollo y pruebas (términos de Microsoft, 05 §3.4.1).
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: ${JORNADA_SQL_SA_PASSWORD:?define JORNADA_SQL_SA_PASSWORD (variable de entorno o archivo .env, que git ignora)}
+    ports:
+      # Solo en la interfaz local de la máquina; 14330 para no chocar con un SQL Server instalado en el puerto estándar.
+      - "127.0.0.1:14330:1433"
+    volumes:
+      - jornada-sqlserver-data:/var/opt/mssql
+
+  azurite:
+    # Emulador de Azure Blob Storage (las selfies de evidencia llegan en F1). Versión fija.
+    image: mcr.microsoft.com/azure-storage/azurite:3.38.0
+    command: ["azurite-blob", "--blobHost", "0.0.0.0", "--blobPort", "10000", "--location", "/data"]
+    ports:
+      # Puerto estándar del emulador: la cadena de conexión "UseDevelopmentStorage=true" funciona sin más configuración.
+      - "127.0.0.1:10000:10000"
+    volumes:
+      - jornada-azurite-data:/data
+
+volumes:
+  jornada-sqlserver-data:
+  jornada-azurite-data:

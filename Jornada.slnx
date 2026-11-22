@@ -14,7 +14,6 @@
     <Project Path="src/Hosts/Jornada.Identity/Jornada.Identity.csproj" />
     <Project Path="src/Hosts/Jornada.Worker/Jornada.Worker.csproj" />
     <Project Path="src/Hosts/Jornada.DbMigrator/Jornada.DbMigrator.csproj" />
-    <Project Path="src/Hosts/Jornada.AppHost/Jornada.AppHost.csproj" />
   </Folder>
   <Folder Name="/src/BuildingBlocks/">
     <Project Path="src/BuildingBlocks/Jornada.SharedKernel/Jornada.SharedKernel.csproj" />

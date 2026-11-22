@@ -17,8 +17,9 @@ using OpenTelemetry.Trace;
 namespace Jornada.ServiceDefaults;
 
 /// <summary>
-/// Defaults shared by every host (ADR-001, 05 §16): OpenTelemetry, health checks, HTTP resilience, service discovery and
-/// log redaction. Based on the .NET Aspire service defaults template, hardened for the privacy rules of the platform.
+/// Defaults shared by every host (ADR-001, 05 §16): OpenTelemetry, health checks, HTTP resilience and log redaction. It started
+/// from the shape of the .NET Aspire service defaults template, hardened for the privacy rules of the platform; Aspire itself is not
+/// used (D53), so there is no service discovery: outbound clients take their base address from configuration.
 /// </summary>
 public static class ServiceDefaultsExtensions
 {
@@ -39,7 +40,7 @@ public static class ServiceDefaultsExtensions
     /// Adds the shared defaults: log redaction (classified parameters, and exceptions: type and call stack only, never the message,
     /// see <c>ExceptionRedactionExtensions</c>), the log categories of the framework and of libraries that copy request data into their messages
     /// capped below the level at which they do it (<c>FrameworkLoggingPolicy</c>: the categories that a sweep evidenced and, by default, every category
-    /// of ASP.NET Core and of the HttpClient stack), OpenTelemetry (with the allow-list of span tags), health checks, service discovery and the
+    /// of ASP.NET Core and of the HttpClient stack), OpenTelemetry (with the allow-list of span tags), health checks and the
     /// standard HTTP resilience handler for every <see cref="HttpClient"/>.
     /// </summary>
     /// <typeparam name="TBuilder">Type of the host builder.</typeparam>
@@ -56,14 +57,11 @@ public static class ServiceDefaultsExtensions
         builder.ConfigureOpenTelemetry();
         builder.AddDefaultHealthChecks();
 
-        builder.Services.AddServiceDiscovery();
-
         builder.Services.ConfigureHttpClientDefaults(http =>
         {
             // Retry, circuit breaker and timeouts for every outbound call. Polly arrives only as a transitive dependency
             // of Microsoft.Extensions.Http.Resilience (05 §3.4 rule 4).
             http.AddStandardResilienceHandler();
-            http.AddServiceDiscovery();
         });
 
         return builder;
@@ -190,7 +188,7 @@ public static class ServiceDefaultsExtensions
 
         if (!string.IsNullOrWhiteSpace(builder.Configuration[OtlpEndpointKey]))
         {
-            // Local development: the Aspire dashboard (or any OTLP collector) receives logs, metrics and traces.
+            // Local development: any OTLP collector (when OTEL_EXPORTER_OTLP_ENDPOINT is set) receives logs, metrics and traces.
             openTelemetry.UseOtlpExporter();
         }
 

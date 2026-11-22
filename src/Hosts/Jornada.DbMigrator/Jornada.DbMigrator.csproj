@@ -2,7 +2,7 @@
 
   <!--
     Aplicador de migraciones (05 §3.3, ADR-016): consola que corre una vez por despliegue (pipeline) y en desarrollo antes del Api
-    y el Worker (Aspire WaitForCompletion). BLK-F0-003 solo entrega el esqueleto; las migraciones por módulo, los scripts de
+    y el Worker (`dotnet run`, D53). BLK-F0-003 solo entrega el esqueleto; las migraciones por módulo, los scripts de
     seguridad y la verificación de cobertura RLS llegan en BLK-F0-004. Sin EF Core ni SQL todavía.
   -->
   <PropertyGroup>

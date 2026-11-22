@@ -36,7 +36,7 @@
       SDK de OpenTelemetry para hosts genéricos (AddOpenTelemetry).
     -->
     <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.15.3" />
-    <!-- Exportador OTLP (solo si OTEL_EXPORTER_OTLP_ENDPOINT, p. ej. el panel de Aspire en desarrollo). Apache-2.0. -->
+    <!-- Exportador OTLP (solo si OTEL_EXPORTER_OTLP_ENDPOINT, p. ej. un colector OTLP local en desarrollo). Apache-2.0. -->
     <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.15.3" />
     <!-- Instrumentación de ASP.NET Core, HttpClient y runtime .NET (sin cuerpos ni parámetros). Apache-2.0. -->
     <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.15.2" />
@@ -48,8 +48,6 @@
     <PackageVersion Include="Microsoft.Extensions.Telemetry" Version="10.11.0" />
     <!-- Resiliencia por omisión para HttpClient (AddStandardResilienceHandler); Polly entra solo como transitivo (05 §3.4 regla 4). MIT. -->
     <PackageVersion Include="Microsoft.Extensions.Http.Resilience" Version="10.11.0" />
-    <!-- Descubrimiento de servicios de Aspire para los HttpClient de los hosts. MIT. -->
-    <PackageVersion Include="Microsoft.Extensions.ServiceDiscovery" Version="10.11.0" />
     <!-- Solo pruebas: exportadores en memoria para comprobar qué sale por la tubería real de OpenTelemetry (TST-076). Apache-2.0. -->
     <PackageVersion Include="OpenTelemetry.Exporter.InMemory" Version="1.15.3" />
     <!--
@@ -92,12 +90,6 @@
     <PackageVersion Include="Microsoft.Extensions.ApiDescription.Server" Version="10.0.15" />
     <!-- Solo pruebas: WebApplicationFactory para ejercitar el host Api completo en memoria. MIT. -->
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.15" />
-    <!-- Aspire (solo desarrollo local, 05 §3.3): modelo de la aplicación con SQL Server 2022 y Azurite. El SDK Aspire.AppHost.Sdk 13.6.5 va en el Sdk del .csproj. MIT. -->
-    <PackageVersion Include="Aspire.Hosting.AppHost" Version="13.6.5" />
-    <PackageVersion Include="Aspire.Hosting.SqlServer" Version="13.6.5" />
-    <PackageVersion Include="Aspire.Hosting.Azure.Storage" Version="13.6.5" />
-    <!-- Solo pruebas: arma el modelo del AppHost sin arrancar contenedores (no hay Docker en CI de este bloque). MIT. -->
-    <PackageVersion Include="Aspire.Hosting.Testing" Version="13.6.5" />
     <!-- Host genérico de Jornada.DbMigrator (consola sin ASP.NET Core): ciclo de vida, configuración y logging. MIT. -->
     <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.15" />
   </ItemGroup>
@@ -108,8 +100,8 @@
       Regla 3 (05 §3.4): el modelo de EF de cada DbContext de módulo se construye con UseSqlServer y una cadena de conexión ficticia (sin conectar).
       Solo lo referencia Jornada.ArchitectureTests; ningún proyecto de src/ lo usa en este bloque (la persistencia llega en BLK-F0-004). MIT.
       Arrastra Microsoft.Data.SqlClient y con él Microsoft.Data.SqlClient.SNI.runtime 6.0.2, cuya licencia de Microsoft no es permisiva:
-      la excepción declarada en el PR (D52) registra una excepción de versión exacta aprobada por el dueño (también la necesita el AppHost vía
-      Aspire.Hosting.SqlServer, y BLK-F0-004 en el runtime). Cada actualización de SqlClient vuelve a pedir aprobación.
+      la excepción declarada en el PR (D52) registra una excepción de versión exacta aprobada por el dueño (también la necesitará BLK-F0-004 en el
+      runtime). Cada actualización de SqlClient vuelve a pedir aprobación.
     -->
     <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.15" />
     <!--

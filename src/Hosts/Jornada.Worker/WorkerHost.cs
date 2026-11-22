@@ -18,7 +18,7 @@ namespace Jornada.Worker;
 /// Composition root of the worker host (BLK-F0-003): the shared services and the ten modules. It lives in a method, not in the
 /// top-level statements of <c>Program</c>, so a test can build it and check the container without starting a process.
 /// Background processing (outbox dispatcher, Hangfire server, jobs) arrives with BLK-F0-005 and the module blocks.
-/// SUPUESTO: no HTTP health endpoint. The standard Aspire worker template has none (Aspire watches the process), and the probes of
+/// SUPUESTO: no HTTP health endpoint. The standard worker template has none (the platform watches the process), and the probes of
 /// 05 §16 are for the Api and Identity hosts. When a job host needs readiness (Hangfire), BLK-F0-005 decides how to expose it.
 /// </summary>
 public static class WorkerHost

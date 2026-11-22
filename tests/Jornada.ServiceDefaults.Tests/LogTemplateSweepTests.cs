@@ -72,7 +72,6 @@ public sealed class LogTemplateSweepTests
         new("Microsoft.Extensions.Diagnostics.HealthChecks", ["HealthCheckName", "HealthCheckDescription"], "The name of a health check, chosen in code, and the description of its result: RedactingHealthChecks wraps every registration and drops the description, the data and the message of the exception (HealthEndpointsTests)."),
         new("Microsoft.Extensions.Hosting", ["ContentRoot", "EnvName"], "The content root and the environment name of the host that ConsoleLifetime prints at start-up (Information): configuration."),
         new("Microsoft.Extensions.Localization", ["Key"], "The resource key that a localizer did not find (Debug): a key in the code of the application."),
-        new("Microsoft.Extensions.ServiceDiscovery", ["ConfiguredEndpoints", "EndpointName", "Endpoints", "Path", "ServiceName"], "Service names, endpoints and configuration paths of service discovery (Debug and Error): the service name is the host part of an outgoing call chosen in code, and the endpoints come from configuration. They name the infrastructure of the platform, not a person."),
     ];
 
     private static string SharedFrameworkDirectory() => Path.GetDirectoryName(typeof(WebApplication).Assembly.Location)!;
@@ -257,7 +256,6 @@ public sealed class LogTemplateSweepTests
         // Control: the scan reaches the libraries of the graph and sees System.ClientModel, which only the family keeps quiet.
         Others.Value.ShouldContain(template => template.Assembly == "System.ClientModel" && template.Template.StartsWith("Request [{requestId}] {method} {uri}", StringComparison.Ordinal));
         Others.Value.Where(template => template.Assembly == "System.ClientModel").ShouldAllBe(template => FrameworkLoggingPolicy.CeilingOf(CategoryOf(template)) == LogLevel.Warning);
-        Others.Value.ShouldContain(template => template.Assembly == "Microsoft.Extensions.ServiceDiscovery");
         Others.Value.ShouldContain(template => template.Assembly == "Polly.Extensions" && FrameworkLoggingPolicy.CeilingOf(CategoryOf(template)) == LogLevel.None);
     }
 }

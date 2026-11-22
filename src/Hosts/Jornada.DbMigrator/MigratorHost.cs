@@ -6,9 +6,9 @@ namespace Jornada.DbMigrator;
 /// <summary>
 /// Composition root of the migrator (BLK-F0-003). It lives in a method, not in the top-level statements of <c>Program</c>, so a test
 /// can run it and check that it logs and ends by itself.
-/// SUPUESTO: Jornada.ServiceDefaults is not referenced. This is a short-lived tool run by the pipeline and by Aspire before the
-/// other hosts; it handles no identifiers, and the shared defaults would require the pseudonymization key (fail closed outside
-/// Development) in the pipeline for no benefit. Aspire already captures its console output in the dashboard.
+/// SUPUESTO: Jornada.ServiceDefaults is not referenced. This is a short-lived tool run by the pipeline, and locally by hand before
+/// the other hosts; it handles no identifiers, and the shared defaults would require the pseudonymization key (fail closed outside
+/// Development) in the pipeline for no benefit. Its console output is enough to follow it.
 /// </summary>
 public static class MigratorHost
 {

@@ -8,7 +8,7 @@ using Shouldly;
 
 namespace Jornada.ServiceDefaults.Tests;
 
-/// <summary>Outbound HTTP defaults of every host: standard resilience handler and service discovery (ADR-001, 05 §16).</summary>
+/// <summary>Outbound HTTP defaults of every host: the standard resilience handler (ADR-001, 05 §16). No service discovery (D53).</summary>
 public sealed class HttpDefaultsTests
 {
     [Fact]
@@ -31,22 +31,5 @@ public sealed class HttpDefaultsTests
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldBe("recovered");
         calls.ShouldBe(3, "two 503 answers must have been retried by the default resilience handler");
-    }
-
-    [Fact]
-    public async Task Every_http_client_resolves_service_names_through_service_discovery()
-    {
-        var builder = TestApp.CreateBuilder();
-        builder.Services.AddHttpClient("discovered");
-        await using var app = await TestApp.StartAsync(builder, application => application.MapGet("/ping", () => "pong"));
-
-        // Aspire-style endpoint configuration: Services:<name>:<scheme>:<index>. Set once the ephemeral port is known.
-        app.Configuration["Services:probe-service:http:0"] = TestApp.BaseAddress(app).ToString();
-        using var client = app.Services.GetRequiredService<IHttpClientFactory>().CreateClient("discovered");
-
-        using var response = await client.GetAsync(new Uri("http://probe-service/ping"), TestContext.Current.CancellationToken);
-
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldBe("pong");
     }
 }
