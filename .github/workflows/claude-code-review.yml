@@ -110,7 +110,7 @@ jobs:
             focus: >-
               un PR de código que modifica docs/normative/** (el paquete normativo solo cambia en un PR de
               documentación aparte; los cambios propuestos van en el PR, no en el paquete); un PR de documentación
-              que cambia una decisión D1-D52 o una regla RN sin registro-de-aprobaciones.md, ADR o fila D##;
+              que cambia una decisión D## vigente (README.md §1.3) o una regla RN sin registro-de-aprobaciones.md, ADR o fila D##;
               ADR y notas de docs/development que contradicen el código; dependencias nuevas sin justificación ni
               licencia permisiva declaradas, y paquetes prohibidos sin ADR (microservicios, Kubernetes, broker,
               MediatR, MassTransit, AutoMapper, FluentAssertions, Polly directo); cuerpo del PR contra la plantilla
@@ -198,7 +198,7 @@ jobs:
             2. The checkout is the PR head. Read any file for context (callers, callees, the entity behind a DTO,
                the test of a handler, the ADR the PR adds), but comment only on lines of your patch.
                Rules, in this order of precedence: the normative package in docs/normative/v0.4/ (entry point
-               AI-00_README_FIRST.md; the binding decisions D1-D52 in README.md section 1.3; business rules and states
+               AI-00_README_FIRST.md; the binding D## decisions in README.md section 1.3; business rules and states
                in specs/03-reglas-de-negocio.md; architecture in specs/05-arquitectura.md and docs/adr/; data and RLS
                in database/06-modelo-de-datos.md; API in contracts/07-api.md; privacy and security in
                specs/08-privacidad-y-seguridad.md), AGENTS.md and CLAUDE.md at the root, and
