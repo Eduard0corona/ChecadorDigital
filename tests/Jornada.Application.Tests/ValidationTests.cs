@@ -55,6 +55,26 @@ public class ValidationTests
         fields.Count.ShouldBe(3);
     }
 
+    // Error.Validation accepts an empty dictionary: without this rule the request was rejected with a 400 that said nothing.
+    [Fact]
+    public async Task An_error_with_no_field_messages_keeps_its_own_message_under_the_empty_field()
+    {
+        using var harness = Harness.Create((services, _) => services
+            .AddValidator<ValidatedCommand>(_ =>
+            [
+                Error.Validation("EmptyFields", "La regla de periodo no se cumple.", new Dictionary<string, string[]>()),
+                Error.Validation("EmptyLists", "La regla de horario no se cumple.", new Dictionary<string, string[]> { ["shift"] = [] }),
+            ])
+            .AddCommandHandler<ValidatedCommand, string>((_, _) => Task.FromResult<Result<string>>("unreachable")));
+
+        var result = await harness.Dispatcher.Send(new ValidatedCommand(Secret, "Ana"), TestContext.Current.CancellationToken);
+
+        result.Error!.Code.ShouldBe(ErrorCodes.ValidationFailed);
+        var fields = result.Error.FieldErrors!;
+        fields[string.Empty].ShouldBe(["La regla de periodo no se cumple.", "La regla de horario no se cumple."]);
+        fields.Count.ShouldBe(1);
+    }
+
     [Fact]
     public async Task The_validation_error_never_echoes_the_command_content()
     {

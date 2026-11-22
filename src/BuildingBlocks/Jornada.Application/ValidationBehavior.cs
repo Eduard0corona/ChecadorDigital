@@ -5,6 +5,8 @@ namespace Jornada.Application;
 /// <summary>
 /// Third decorator, commands and queries: runs every <see cref="IValidator{T}"/> registered for the request and, if any rule is
 /// broken, returns one <c>ValidationFailed</c> error with the messages per field WITHOUT calling the rest of the pipeline.
+/// An error that brings no message for any field (no <see cref="Error.FieldErrors"/>, an empty dictionary or only empty lists)
+/// goes under the general field with its own message, so a rejected request always says why.
 /// </summary>
 internal sealed class ValidationBehavior<TRequest, TResult>(IEnumerable<IValidator<TRequest>> validators)
 {
@@ -21,14 +23,19 @@ internal sealed class ValidationBehavior<TRequest, TResult>(IEnumerable<IValidat
             foreach (var error in validator.Validate(request))
             {
                 byField ??= [];
-                foreach (var (field, messages) in error.FieldErrors ?? new Dictionary<string, string[]> { [GeneralField] = [error.Message] })
+                var addedAny = false;
+                foreach (var (field, messages) in error.FieldErrors ?? EmptyFieldErrors)
                 {
-                    if (!byField.TryGetValue(field, out var list))
+                    if (messages is { Length: > 0 })
                     {
-                        byField[field] = list = [];
+                        Add(byField, field, messages);
+                        addedAny = true;
                     }
+                }
 
-                    list.AddRange(messages);
+                if (!addedAny)
+                {
+                    Add(byField, GeneralField, [error.Message]);
                 }
             }
         }
@@ -40,5 +47,17 @@ internal sealed class ValidationBehavior<TRequest, TResult>(IEnumerable<IValidat
 
         var fieldErrors = byField.ToDictionary(pair => pair.Key, pair => pair.Value.ToArray());
         return Task.FromResult(Result.Failure<TResult>(Error.Validation(ErrorCodes.ValidationFailed, FailedMessage, fieldErrors)));
+    }
+
+    private static readonly Dictionary<string, string[]> EmptyFieldErrors = [];
+
+    private static void Add(Dictionary<string, List<string>> byField, string field, string[] messages)
+    {
+        if (!byField.TryGetValue(field, out var list))
+        {
+            byField[field] = list = [];
+        }
+
+        list.AddRange(messages);
     }
 }
