@@ -179,6 +179,108 @@ class BannedPackagesCliTests(TempRepoTestCase):
         self.assertIn("transitivo", proc.stdout)
         self.assertIn("Some.Library 1.0.0", proc.stdout)
 
+    def run_gate_with(self, *extra: str):
+        return run_tool("check_banned_packages.py", "--root", str(self.root), *extra)
+
+    def test_polly_via_another_package_fails(self):
+        """Polly que llega por un paquete ajeno a Http.Resilience incumple 05 §3.4 regla 4 (no solo "es transitivo")."""
+        write(self.root, "src/App/App.csproj", CLEAN_CSPROJ)
+        write_assets(
+            self.root / "src/App", self.root / "cache",
+            {"Acme.HttpClient/1.0.0": None, "Polly/8.6.0": None}, direct=["Acme.HttpClient"],
+            dependencies={"Acme.HttpClient/1.0.0": ["Polly"]},
+        )
+        proc = self.run_gate()
+        self.assertExit(proc, 1)
+        self.assertIn("acme.httpclient", proc.stdout.lower())
+        self.assertIn("Microsoft.Extensions.Http.Resilience", proc.stdout)
+
+    def test_polly_via_a_lookalike_package_fails(self):
+        write(self.root, "src/App/App.csproj", CLEAN_CSPROJ)
+        write_assets(
+            self.root / "src/App", self.root / "cache",
+            {"Microsoft.Extensions.Http.Resilience.Extras/1.0.0": None, "Polly.Core/8.4.2": None},
+            direct=["Microsoft.Extensions.Http.Resilience.Extras"],
+            dependencies={"Microsoft.Extensions.Http.Resilience.Extras/1.0.0": ["Polly.Core"]},
+        )
+        self.assertExit(self.run_gate(), 1)
+
+    def test_direct_microsoft_extensions_resilience_fails(self):
+        """Resilience referenciado directo ya no es la vía permitida: el único punto de entrada es Http.Resilience."""
+        write(self.root, "src/App/App.csproj", CLEAN_CSPROJ)
+        write_assets(
+            self.root / "src/App", self.root / "cache",
+            {"Microsoft.Extensions.Resilience/10.0.0": None, "Polly.Core/8.4.2": None},
+            direct=["Microsoft.Extensions.Resilience"],
+            dependencies={"Microsoft.Extensions.Resilience/10.0.0": ["Polly.Core"]},
+        )
+        self.assertExit(self.run_gate(), 1)
+
+    def test_resilience_reached_through_another_package_fails(self):
+        write(self.root, "src/App/App.csproj", CLEAN_CSPROJ)
+        write_assets(
+            self.root / "src/App", self.root / "cache",
+            {"Acme.Lib/1.0.0": None, "Microsoft.Extensions.Resilience/10.0.0": None, "Polly.Core/8.4.2": None},
+            direct=["Acme.Lib"],
+            dependencies={"Acme.Lib/1.0.0": ["Microsoft.Extensions.Resilience"],
+                          "Microsoft.Extensions.Resilience/10.0.0": ["Polly.Core"]},
+        )
+        self.assertExit(self.run_gate(), 1)
+
+    def test_polly_via_another_package_in_a_second_target_framework_fails(self):
+        """Multi-target: el grafo de net9.0 también cuenta, aunque net10.0 no traiga Polly."""
+        write(self.root, "src/App/App.csproj", CLEAN_CSPROJ)
+        write_assets(
+            self.root / "src/App", self.root / "cache",
+            {"Acme.Http/1.0.0": None, "Polly/8.6.0": None}, direct=["Acme.Http"],
+            dependencies={}, extra_tfm_dependencies={"Acme.Http/1.0.0": ["Polly"]},
+        )
+        proc = self.run_gate()
+        self.assertExit(proc, 1)
+        self.assertIn("acme.http", proc.stdout.lower())
+
+    def test_polly_through_http_resilience_and_resilience_passes(self):
+        write(self.root, "src/App/App.csproj", CLEAN_CSPROJ)
+        write_assets(
+            self.root / "src/App", self.root / "cache",
+            {"Microsoft.Extensions.Http.Resilience/10.0.0": None, "Microsoft.Extensions.Resilience/10.0.0": None,
+             "Polly.Core/8.4.2": None},
+            direct=["Microsoft.Extensions.Http.Resilience"],
+            dependencies={"Microsoft.Extensions.Http.Resilience/10.0.0": ["Microsoft.Extensions.Resilience"],
+                          "Microsoft.Extensions.Resilience/10.0.0": ["Polly.Core"]},
+        )
+        self.assertExit(self.run_gate_with("--require-assets"), 0)
+
+    def test_require_assets_without_restore_fails_closed(self):
+        write(self.root, "src/App/App.csproj", CLEAN_CSPROJ)
+        self.assertExit(self.run_gate(), 0)  # sin --require-assets (job de CI Guards, sin restore) pasa
+        proc = self.run_gate_with("--require-assets")
+        self.assertExit(proc, 1)
+        self.assertIn("dotnet restore", proc.stdout)
+
+    def test_require_assets_needs_one_file_per_project(self):
+        write(self.root, "src/App/App.csproj", CLEAN_CSPROJ)
+        write(self.root, "src/Lib/Lib.csproj", CLEAN_CSPROJ)
+        write_assets(self.root / "src/App", self.root / "cache", {"Shouldly/4.3.0": None}, direct=["Shouldly"])
+        proc = self.run_gate_with("--require-assets")
+        self.assertExit(proc, 1)
+        self.assertIn("src/Lib/Lib.csproj", proc.stdout)
+
+    def test_artifacts_output_layout_is_scanned(self):
+        """Con UseArtifactsOutput el archivo queda en artifacts/obj/<Proyecto>/: se revisa y cubre al proyecto."""
+        write(self.root, "src/App/App.csproj", CLEAN_CSPROJ)
+        assets_dir = self.root / "artifacts/obj/App"
+        write_assets(
+            self.root / "src/App", self.root / "cache",
+            {"Some.Library/1.0.0": None, "MediatR/12.4.1": None}, direct=["Some.Library"],
+            dependencies={"Some.Library/1.0.0": ["MediatR"]},
+            assets_dir=assets_dir, project_path=self.root / "src/App/App.csproj",
+        )
+        proc = self.run_gate_with("--require-assets")
+        self.assertExit(proc, 1)
+        self.assertIn("MediatR", proc.stdout)
+        self.assertNotIn("no hay project.assets.json", proc.stdout)
+
     def test_packages_lock_json_direct_vs_transitive_polly(self):
         write(self.root, "src/App/packages.lock.json", json.dumps({
             "version": 2,

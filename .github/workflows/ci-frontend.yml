@@ -1,5 +1,5 @@
-# CI Frontend (BLK-F0-001; 05 §18.4, §15.1, SEC-050). pnpm 10 + Node 24: install, typecheck, lint, pruebas, formato y
-# licencias.
+# CI Frontend (BLK-F0-001; 05 §18.4, §15.1, SEC-050). pnpm 10 + Node 24: install, typecheck, lint, pruebas, build y
+# formato.
 #
 # Sin filtro `paths:` a propósito: el job `frontend` es un check requerido de `main`; un workflow omitido nunca reporta
 # su check y bloquearía el PR. Un PR vacío debe terminar en <= 8 min (plan 10, BLK-F0-001).

@@ -28,7 +28,7 @@
 
 ## Consecuencias
 
-- **Positivas:** consistencia transaccional donde más importa; un build y un despliegue; depuración local con .NET Aspire; fronteras explícitas que facilitan asignar bloques a agentes; un módulo (por ejemplo `Notifications`) se puede extraer después si se mide la necesidad.
+- **Positivas:** consistencia transaccional donde más importa; un build y un despliegue; depuración local con Docker Compose (SQL Server 2022 y Azurite) y los hosts con `dotnet run` (D53; antes .NET Aspire); fronteras explícitas que facilitan asignar bloques a agentes; un módulo (por ejemplo `Notifications`) se puede extraer después si se mide la necesidad.
 - **Negativas:** hay una sola base de datos como punto de escala, lo que se mitiga con escalado vertical de General Purpose y migración a Hyperscale al cruzar disparadores (ADR-019, D23). La disciplina de fronteras depende de las pruebas de arquitectura. Un error grave en un módulo puede degradar el proceso entero, lo que se mitiga con al menos dos instancias y *health checks*.
 - **Regla de extracción:** solo se extrae un módulo con una necesidad medida de escala o de despliegue independiente, y siempre que ya se comunique exclusivamente por contratos y eventos.
 

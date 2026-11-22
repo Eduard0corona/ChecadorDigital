@@ -1,7 +1,7 @@
 # 02 — Visión, alcance y requisitos
 
 > **Documento:** visión de producto, benchmark, personas, modalidades, estructura organizacional, alcance, glosario ES↔EN, requisitos funcionales (`RF-<MOD>-###`) y no funcionales (`RNF-###`).
-> **Estado editorial:** v0.4 — sigue la versión del README (historial de cambios en README §5) · **Fecha:** 12-nov-2026 · **Depende de:** `README.md` (decisiones D1–D52, convenciones). Si este documento contradice al README, prevalece el README.
+> **Estado editorial:** v0.4 — sigue la versión del README (historial de cambios en README §5) · **Fecha:** 12-nov-2026 · **Depende de:** `README.md` (decisiones D1–D53, convenciones). Si este documento contradice al README, prevalece el README.
 > **Trazabilidad normativa:** los artículos de la LFT se citan como referencia orientativa. Cada RF/RNF cita los IDs `NRM-###` (01-marco-normativo.md) y `PRV-###`/`SEC-###` (08-privacidad-y-seguridad.md) que implementa; "—" indica que no tiene fundamento normativo directo (requisito de producto). Los nombres de señales de riesgo son los del catálogo canónico de 06 §3.6.1 (D35), reproducido en 03 RN-143.
 
 ---

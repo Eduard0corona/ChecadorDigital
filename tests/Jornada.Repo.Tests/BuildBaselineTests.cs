@@ -48,11 +48,15 @@ public class BuildBaselineTests
     {
         var config = MsBuildXml.Load(RepoRoot.PathOf("nuget.config"));
 
-        var sources = MsBuildXml.Elements(config, "add")
-            .Where(e => e.Parent?.Name.LocalName == "packageSources")
-            .ToList();
+        var packageSources = MsBuildXml.Elements(config, "packageSources").ToList();
+        packageSources.Count.ShouldBe(1);
+        packageSources[0].Elements().Select(e => e.Name.LocalName).First()
+            .ShouldBe("clear", "<clear /> debe ir primero para descartar fuentes heredadas de otros nuget.config");
+
+        var sources = packageSources[0].Elements().Where(e => e.Name.LocalName == "add").ToList();
         sources.Count.ShouldBe(1, "solo se admite nuget.org como fuente de paquetes");
         ((string?)sources[0].Attribute("key")).ShouldBe("nuget.org");
+        ((string?)sources[0].Attribute("value")).ShouldBe("https://api.nuget.org/v3/index.json");
 
         MsBuildXml.Elements(config, "packageSourceMapping").ShouldNotBeEmpty("falta package source mapping");
     }

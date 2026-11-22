@@ -25,7 +25,8 @@ internal static class BannedPackagePolicy
 
     /// <summary>
     /// Ids of banned packages declared in an MSBuild file. Packages banned everywhere are reported from
-    /// <c>PackageReference</c>, <c>PackageVersion</c> and <c>GlobalPackageReference</c> (<c>Include</c> or <c>Update</c>).
+    /// <c>PackageReference</c>, <c>PackageVersion</c>, <c>GlobalPackageReference</c>, <c>PackageDownload</c>,
+    /// <c>DotNetCliToolReference</c> and <c>Reference</c> (strong name suffix ignored) (<c>Include</c> or <c>Update</c>, names and attributes case-insensitive like MSBuild).
     /// Polly is reported only from a <c>PackageReference</c> or <c>GlobalPackageReference</c> with <c>Include</c>: a
     /// <c>PackageVersion</c> pin is not a reference, and security fixes may need to pin a transitive version.
     /// </summary>
@@ -34,24 +35,44 @@ internal static class BannedPackagePolicy
         var found = new List<string>();
         foreach (var element in document.Descendants())
         {
+            // MSBuild trata los nombres de elemento sin distinguir mayúsculas y admite varios ids separados por ';'.
             var kind = element.Name.LocalName;
-            var include = (string?)element.Attribute("Include");
-            var id = include ?? (string?)element.Attribute("Update");
-            if (string.IsNullOrWhiteSpace(id))
-            {
-                continue;
-            }
+            var include = AttributeIgnoringCase(element, "Include");
+            var update = AttributeIgnoringCase(element, "Update");
+            var isReferenceElement = IsKind(
+                kind, "PackageReference", "PackageVersion", "GlobalPackageReference", "PackageDownload", "DotNetCliToolReference",
+                "Reference");
+            var isDirectElement = IsKind(
+                kind, "PackageReference", "GlobalPackageReference", "PackageDownload", "DotNetCliToolReference", "Reference");
+            var isAssemblyReference = IsKind(kind, "Reference");
 
-            var isReferenceElement = kind is "PackageReference" or "PackageVersion" or "GlobalPackageReference";
-            var isDirectReference = include is not null && (kind is "PackageReference" or "GlobalPackageReference");
-            if ((isReferenceElement && IsBannedEverywhere(id)) || (isDirectReference && IsBannedAsDirectReference(id)))
+            foreach (var id in SplitIds(include ?? update, isAssemblyReference))
             {
-                found.Add(id);
+                var isDirectReference = include is not null && isDirectElement;
+                if ((isReferenceElement && IsBannedEverywhere(id)) || (isDirectReference && IsBannedAsDirectReference(id)))
+                {
+                    found.Add(id);
+                }
             }
         }
 
         return found;
     }
+
+    private static string? AttributeIgnoringCase(XElement element, string name) =>
+        element.Attributes().FirstOrDefault(a => a.Name.LocalName.Equals(name, StringComparison.OrdinalIgnoreCase))?.Value;
+
+    private static bool IsKind(string kind, params string[] names) =>
+        names.Any(name => name.Equals(kind, StringComparison.OrdinalIgnoreCase));
+
+    // En <Reference> el Include puede llevar el nombre fuerte ("MediatR, Version=12.0.0.0, Culture=neutral"): cuenta lo
+    // que va antes de la primera coma, igual que tools/check_banned_packages.py.
+    private static string[] SplitIds(string? value, bool isAssemblyReference) =>
+        (value ?? string.Empty)
+            .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(id => isAssemblyReference ? id.Split(',')[0].Trim() : id)
+            .Where(id => id.Length > 0)
+            .ToArray();
 
     private static bool IsInFamilies(string packageId, string[] families) =>
         families.Any(family =>

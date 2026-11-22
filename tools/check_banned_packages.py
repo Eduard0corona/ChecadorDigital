@@ -5,24 +5,25 @@ Busca en el repositorio referencias a paquetes prohibidos:
   - MediatR (y MediatR.*), MassTransit (y MassTransit.*), AutoMapper (y AutoMapper.*),
     FluentAssertions (y FluentAssertions.*): prohibidos en cualquier forma (referencia directa o transitiva);
     cambiaron a licencias comerciales en 2025.
-  - Polly (y Polly.*, y Microsoft.Extensions.Http.Polly): prohibidos SOLO como referencia directa;
-    se permite transitivo vía Microsoft.Extensions.Http.Resilience (cuota de mantenimiento para
-    referencias directas desde nov-2026).
+  - Polly (y Polly.*, y Microsoft.Extensions.Http.Polly): prohibidos como referencia directa; como transitivo SOLO
+    se admite si llega por Microsoft.Extensions.Http.Resilience (directo, o a través de Microsoft.Extensions.Resilience
+    sin referencia directa). Polly que llega por cualquier otro paquete es un hallazgo (05 §3.4 regla 4).
 
 Fuentes revisadas (la comparación no distingue mayúsculas de minúsculas):
   - *.csproj, *.fsproj, *.vbproj, *.props, *.targets, *.proj: PackageReference, PackageVersion,
     GlobalPackageReference, PackageDownload, DotNetCliToolReference y Reference (incluye Directory.Packages.props).
   - packages.config y packages.lock.json (en el lock, Polly solo si es "Direct").
   - .config/dotnet-tools.json.
-  - obj/project.assets.json de cada proyecto, si existe (paquetes resueltos, incluidos los transitivos;
-    para Polly solo las dependencias directas del proyecto).
+  - Todo project.assets.json del repositorio (obj/ o artifacts/obj/, UseArtifactsOutput): paquetes resueltos, incluidos
+    los transitivos. Con --require-assets (tras `dotnet restore`) cada proyecto debe tener el suyo; si no, falla
+    cerrado (un verde sin haber revisado lo resuelto no es una garantía).
   - Directivas "#:package" de aplicaciones .NET de un solo archivo (*.cs).
 El recorrido ignora node_modules, bin, obj y .git, pero no es una barrera: además se revisa todo proyecto listado en un
 .slnx/.sln o alcanzable por <ProjectReference>, aunque viva en una carpeta ignorada, y los Directory.Build.props/targets y
 Directory.Packages.props de sus carpetas ancestro. Una referencia con propiedad MSBuild sin resolver (Include="$(X)") no se
 puede verificar y se reporta como hallazgo (falla cerrado).
 
-Uso:    python3 tools/check_banned_packages.py [--root DIR]
+Uso:    python3 tools/check_banned_packages.py [--root DIR] [--require-assets]
 Salida: 0 = sin hallazgos; 1 = hay paquetes prohibidos (cada uno como archivo:línea, paquete y regla).
 """
 from __future__ import annotations
@@ -112,8 +113,9 @@ class Notice:
 
 
 class Scanner:
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, *, require_assets: bool = False) -> None:
         self.root = root
+        self.require_assets = require_assets
         self.findings: set[Finding] = set()
         self.warnings: set[Notice] = set()
         self.unverifiable: set[Notice] = set()
@@ -217,6 +219,7 @@ class Scanner:
             raise ToolError(f"{rel(path, self.root)}: JSON inválido ({exc}); no se puede verificar.") from exc
         libraries = data.get("libraries", {}) if isinstance(data, dict) else {}
         parents = _reverse_dependencies(data)
+        parent_names = _parent_names(data)
         direct_names: set[str] = set()
         for group in (data.get("projectFileDependencyGroups") or {}).values():
             for entry in group:
@@ -236,6 +239,14 @@ class Scanner:
                 who = ", ".join(sorted(parents.get(name.lower(), ())))[:200]
                 how = f"{name} {version}, transitivo" + (f" requerido por: {who}" if who else "")
             self._check(path, line, name, direct=is_direct, how=how)
+            if not is_direct:
+                outsiders = _polly_outsiders(name, parent_names, direct_names)
+                for rule in BANNED_RULES:
+                    if rule.direct_only and rule.matches(name) and outsiders:
+                        self.findings.add(Finding(
+                            rel(path, self.root), line, name, rule,
+                            f"{name} {version}, transitivo que llega por {', '.join(outsiders)} y no por "
+                            "Microsoft.Extensions.Http.Resilience"))
 
     # -- directivas #:package de aplicaciones de un archivo -----------------------------------
     def scan_file_based_app(self, path: Path) -> None:
@@ -247,7 +258,7 @@ class Scanner:
     # -- orquestación -----------------------------------------------------------------------
     def run(self) -> None:
         skip = COMMON_SKIP_DIRS
-        project_dirs: list[Path] = []
+        project_files: list[Path] = []
         seen: set[str] = set()
         discovered = discover_dotnet_projects(self.root)
         extra_msbuild = list(discovered) + directory_files_for(discovered, self.root)
@@ -263,7 +274,7 @@ class Scanner:
                 self.files_scanned += 1
                 self.scan_msbuild(path)
                 if suffix in PROJECT_SUFFIXES:
-                    project_dirs.append(path.parent)
+                    project_files.append(path)
             elif name == "packages.config":
                 self.files_scanned += 1
                 self.scan_packages_config(path)
@@ -281,15 +292,60 @@ class Scanner:
             handle(path)
         for path in extra_msbuild:
             handle(path)
-        for project_dir in sorted(set(project_dirs)):
-            assets = project_dir / "obj" / "project.assets.json"
-            if assets.is_file():
-                self.files_scanned += 1
-                self.scan_assets(assets)
+        # project.assets.json en cualquier ruta (obj/ o artifacts/obj/ con UseArtifactsOutput/BaseIntermediateOutputPath).
+        covered: set[str] = set()
+        for assets in walk_files(self.root, skip_dirs=("node_modules", ".git"), names=("project.assets.json",)):
+            self.files_scanned += 1
+            self.scan_assets(assets)
+            covered.update(_assets_projects(assets))
+        if self.require_assets:
+            for project in sorted(set(project_files)):
+                if str(project.resolve()) not in covered and not (project.parent / "obj" / "project.assets.json").is_file():
+                    self.unverifiable.add(Notice(
+                        rel(project, self.root), 0,
+                        "no hay project.assets.json de este proyecto: ¿corrió `dotnet restore` antes? "
+                        "Sin él no se pueden revisar los paquetes transitivos"))
+
+
+def _assets_projects(path: Path) -> set[str]:
+    """Rutas (resueltas) de los proyectos a los que pertenece un project.assets.json."""
+    try:
+        data = json.loads(read_text(path))
+        restore = (data.get("project") or {}).get("restore") or {}
+        project_path = restore.get("projectPath")
+    except (ValueError, AttributeError):
+        return set()
+    return {str(Path(project_path).resolve())} if project_path else set()
+
+
+HTTP_RESILIENCE = "microsoft.extensions.http.resilience"
+RESILIENCE = "microsoft.extensions.resilience"
+
+
+def _parent_names(data: dict) -> dict[str, set[str]]:
+    """Mapa nombre en minúsculas → nombres (en minúsculas, sin versión) de los paquetes que lo requieren."""
+    return {name: {p.split(" ", 1)[0].lower() for p in parents} for name, parents in _reverse_dependencies(data).items()}
+
+
+def _polly_outsiders(name: str, parents: dict[str, set[str]], direct: set[str]) -> list[str]:
+    """Padres de un Polly transitivo que NO son la vía permitida (Http.Resilience → Resilience → Polly.*)."""
+
+    def is_polly_family(candidate: str) -> bool:
+        lowered = candidate.lower()
+        return lowered == "polly" or lowered.startswith("polly.") or lowered == "microsoft.extensions.http.polly"
+
+    def valid(parent: str) -> bool:
+        if is_polly_family(parent) or parent == HTTP_RESILIENCE:
+            return True  # los Polly.* se revisan por su cuenta; Http.Resilience es la vía permitida
+        if parent == RESILIENCE:
+            return parent not in direct and all(g == HTTP_RESILIENCE for g in parents.get(parent, ()))
+        return False
+
+    return sorted(p for p in parents.get(name.lower(), ()) if not valid(p))
 
 
 def _reverse_dependencies(data: dict) -> dict[str, set[str]]:
-    """Mapa nombre en minúsculas → paquetes que lo requieren (primer marco de destino del archivo de activos)."""
+    """Mapa nombre en minúsculas → paquetes que lo requieren, unido sobre TODOS los marcos de destino (multi-target)."""
     result: dict[str, set[str]] = {}
     targets = data.get("targets") or {}
     for _tfm, packages in targets.items():
@@ -300,12 +356,11 @@ def _reverse_dependencies(data: dict) -> dict[str, set[str]]:
                 continue
             for dep in (info.get("dependencies") or {}):
                 result.setdefault(dep.lower(), set()).add(key.replace("/", " "))
-        break
     return result
 
 
-def scan(root: Path) -> Scanner:
-    scanner = Scanner(root)
+def scan(root: Path, *, require_assets: bool = False) -> Scanner:
+    scanner = Scanner(root, require_assets=require_assets)
     scanner.run()
     return scanner
 
@@ -316,10 +371,12 @@ def main(argv: list[str] | None = None) -> int:
         description="Falla si el repositorio referencia paquetes prohibidos por 05 §3.4 regla 4 "
                     "(MediatR, MassTransit, AutoMapper, FluentAssertions; Polly como referencia directa).")
     parser.add_argument("--root", default=None, help="raíz del repositorio (por defecto, la carpeta que contiene tools/)")
+    parser.add_argument("--require-assets", action="store_true",
+                        help="tras `dotnet restore`: exige el project.assets.json de cada proyecto (falla cerrado si falta)")
     args = parser.parse_args(argv)
     try:
         root = resolve_root(args.root)
-        scanner = scan(root)
+        scanner = scan(root, require_assets=args.require_assets)
     except ToolError as exc:
         print(f"ERROR: {exc}")
         return EXIT_FINDINGS

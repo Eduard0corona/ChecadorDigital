@@ -28,7 +28,10 @@ public class PackagePolicyTests
     public void Project_and_props_files_have_no_banned_package_references()
     {
         var offenders = new List<string>();
-        foreach (var path in BuildFilesUnderRepo())
+        var files = RepoBuildFiles.All().ToList();
+        files.Select(f => Path.GetRelativePath(RepoRoot.Directory, f).Replace('\\', '/'))
+            .ShouldContain("tests/Jornada.Repo.Tests/Jornada.Repo.Tests.csproj", "el recorrido no encontró los proyectos: la prueba no revisaría nada");
+        foreach (var path in files)
         {
             var banned = BannedPackagePolicy.FindBanned(MsBuildXml.Load(path));
             offenders.AddRange(banned.Select(id => $"{Path.GetRelativePath(RepoRoot.Directory, path)}: {id}"));
@@ -105,40 +108,25 @@ public class PackagePolicyTests
         BannedPackagePolicy.FindBanned(packages).ShouldBeEmpty();
     }
 
-    private static IEnumerable<string> BuildFilesUnderRepo()
+    [Fact]
+    public void Banned_package_detector_flags_semicolon_lists_and_ignores_element_name_casing()
     {
-        foreach (var root in new[] { "src", "tests" })
-        {
-            var folder = RepoRoot.PathOf(root);
-            if (!Directory.Exists(folder))
-            {
-                continue;
-            }
+        var project = XDocument.Parse(
+            """
+            <Project>
+              <ItemGroup>
+                <PackageReference Include="Shouldly;MediatR" />
+                <packagereference Include="Polly" />
+                <PACKAGEVERSION Update="xunit.v3; AutoMapper" />
+                <PackageReference include="FluentAssertions" />
+                <PackageDownload Include="MassTransit" Version="[1.0.0]" />
+                <DotNetCliToolReference Include="Polly" />
+                <Reference Include="MediatR.Contracts, Version=2.0.1.0, Culture=neutral, PublicKeyToken=null" />
+                <Reference Include="System.Net.Http, Version=4.2.0.0" />
+              </ItemGroup>
+            </Project>
+            """);
 
-            var files = Directory.EnumerateFiles(folder, "*.*", SearchOption.AllDirectories)
-                .Where(f => f.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)
-                    || f.EndsWith(".props", StringComparison.OrdinalIgnoreCase)
-                    || f.EndsWith(".targets", StringComparison.OrdinalIgnoreCase))
-                .Where(f => !IsBuildOutput(f));
-            foreach (var file in files)
-            {
-                yield return file;
-            }
-        }
-
-        foreach (var name in new[] { "Directory.Build.props", "Directory.Build.targets" })
-        {
-            var path = RepoRoot.PathOf(name);
-            if (File.Exists(path))
-            {
-                yield return path;
-            }
-        }
-    }
-
-    private static bool IsBuildOutput(string path)
-    {
-        var parts = path.Split(Path.DirectorySeparatorChar);
-        return parts.Contains("obj") || parts.Contains("bin") || parts.Contains("node_modules");
+        BannedPackagePolicy.FindBanned(project).ShouldBe(["MediatR", "Polly", "AutoMapper", "FluentAssertions", "MassTransit", "Polly", "MediatR.Contracts"]);
     }
 }

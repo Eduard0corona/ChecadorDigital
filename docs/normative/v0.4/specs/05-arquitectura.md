@@ -2,7 +2,7 @@
 
 > **Dueño de los IDs** `ADR-###` (junto con `docs/adr/`).
 > **Estado editorial:** v0.4 — sigue la versión del README (historial de cambios en README §5) · **Corte de verificación de servicios Azure/Expo:** 13-nov-2026.
-> **Vinculante:** decisiones D1–D52 del `README.md` (D23 fija el nivel de base de datos, ADR-019; D25–D41 se reflejan en §6.6, §7, §9.2, §10, §11 y §23). Este documento las implementa; cambiar una de ellas exige ADR.
+> **Vinculante:** decisiones D1–D53 del `README.md` (D23 fija el nivel de base de datos, ADR-019; D25–D41 se reflejan en §6.6, §7, §9.2, §10, §11 y §23). Este documento las implementa; cambiar una de ellas exige ADR.
 > **Relación:** `02` (glosario, RF, RNF), `08` (PRV/SEC), `01` (§4.B, §4.K, §5), `03` (reglas de cálculo y estados; en paralelo), `09` (UX; en paralelo), `06` (modelo de datos) y `07` (API) siguen los principios de §13 y §14.
 > **Convención:** `SUPUESTO:` y `PREGUNTA ABIERTA:` como en el README. Los nombres de código siguen el glosario de `02` §7.
 
@@ -174,13 +174,13 @@ Agrupación en bounded contexts: **Plataforma** (`Platform`), **Organización y 
 ├─ Directory.Build.props            net10.0, C# 14, Nullable, TreatWarningsAsErrors, analizadores
 ├─ Directory.Packages.props         versiones centralizadas (Central Package Management)
 ├─ global.json                      SDK .NET 10 fijado
+├─ compose.yaml                     desarrollo local con Docker Compose: SQL Server 2022 + Azurite (D53)
 ├─ src/
 │  ├─ Hosts/
 │  │  ├─ Jornada.Api/               REST + BFF + SPA (wwwroot) + /verify; Minimal APIs
 │  │  ├─ Jornada.Identity/          OpenIddict server + Razor Pages de login/MFA/activación
 │  │  ├─ Jornada.Worker/            outbox dispatcher, Hangfire server, jobs
 │  │  ├─ Jornada.DbMigrator/        aplica migraciones EF + scripts de seguridad (solo en pipeline)
-│  │  ├─ Jornada.AppHost/           .NET Aspire, solo desarrollo local (SQL Server, Azurite)
 │  │  └─ Jornada.ServiceDefaults/   OpenTelemetry, health checks, resiliencia, redacción
 │  ├─ BuildingBlocks/
 │  │  ├─ Jornada.SharedKernel/      Entity, ValueObject, Result/Error, IDs fuertes, IDomainEvent
@@ -297,7 +297,7 @@ No hay escáner de licencias en CI (la revisión de dependencias de GitHub requi
 | Con condición | QuestPDF Community | Gratis mientras los ingresos anuales sean < US$ 1 M (SUPUESTO A-07); después, licencia Professional |
 | Prohibidas sin ADR | AGPL, GPL, SSPL, OSL, EUPL, RPL, CPAL, BUSL, Elastic-2.0, CC-BY-NC, PolyForm-Noncommercial y cualquier licencia comercial o *source-available* | Los paquetes que cambiaron a licencia comercial están además en la regla 4 |
 | No listada | Cualquier licencia que no aparezca en una fila | La decide el dueño en el PR; hasta entonces no entra |
-| Herramientas y servicios de prueba o desarrollo que no se distribuyen | k6 (AGPL-3.0); SQL Server 2022 en contenedor (Testcontainers y .NET Aspire; términos de Microsoft, solo para pruebas y desarrollo) y Azurite | Solo en CI o en desarrollo local: nunca como dependencia del código ni dentro de una imagen que se despliegue |
+| Herramientas y servicios de prueba o desarrollo que no se distribuyen | k6 (AGPL-3.0); SQL Server 2022 en contenedor (Testcontainers y Docker Compose; términos de Microsoft, solo para pruebas y desarrollo) y Azurite | Solo en CI o en desarrollo local: nunca como dependencia del código ni dentro de una imagen que se despliegue |
 
 **Alcance.** La lista aplica a las dependencias directas de lo que se despliega o se distribuye. No aplica a: (a) los paquetes del sistema operativo de las imágenes base (Debian, Ubuntu o Azure Linux bajo `mcr.microsoft.com/dotnet/*`), que cubre Trivy (SEC-050); (b) los servicios gestionados de Azure, que se rigen por sus términos de servicio; (c) la infraestructura de pruebas y desarrollo que no se despliega ni se distribuye (última fila de la tabla).
 
@@ -996,7 +996,7 @@ packages/
 
 | Entorno | Suscripción | Propósito | Diferencias con prod |
 |---|---|---|---|
-| `local` | — | Desarrollo con **.NET Aspire** (`Jornada.AppHost`): SQL Server 2022 en contenedor (RLS idéntico), Azurite, emulación de proveedores | Sin Azure |
+| `local` | — | Desarrollo con **Docker Compose** (`compose.yaml`, D53): SQL Server 2022 en contenedor (RLS idéntico), Azurite, emulación de proveedores; los hosts se ejecutan con `dotnet run` | Sin Azure |
 | `dev` | `sub-jornada-nonprod` | Integración continua de `main` | 1 instancia P0v3, SQL General Purpose *serverless* (pausa automática), sin WAF, sin zona-redundancia |
 | `staging` | `sub-jornada-nonprod` | Preproducción, DAST, pruebas de carga reducidas, simulacros | Topología de prod (WAF, private endpoints) a menor escala; **solo datos sintéticos** (SEC-053) |
 | `perf` (temporal) | `sub-jornada-nonprod` | Pruebas de volumen del año 3 | Se crea y destruye con IaC |

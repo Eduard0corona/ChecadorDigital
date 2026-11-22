@@ -44,6 +44,7 @@
 /package.json            @Eduard0corona
 /packages/               @Eduard0corona
 /pnpm-lock.yaml          @Eduard0corona
+**/packages.lock.json     @Eduard0corona
 /.npmrc                  @Eduard0corona
 /.nvmrc                  @Eduard0corona
 /pnpm-workspace.yaml     @Eduard0corona

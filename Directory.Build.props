@@ -5,7 +5,12 @@
   -->
 
   <PropertyGroup Label="Lenguaje y plataforma">
-    <!-- Condicionado para que un proyecto pueda declarar TargetFrameworks (multi-target) sin chocar con este valor. -->
+    <!--
+      Directory.Build.props se evalúa ANTES del cuerpo del .csproj: aquí $(TargetFrameworks) solo existe si llega por la
+      línea de comandos, así que un proyecto que lo declare en su .csproj NO queda multi-target (el SDK solo lo considera
+      si TargetFramework está vacío). Un proyecto multi-target debe quitar este valor en su .csproj
+      (<TargetFramework />) o BLK-F0-003 debe moverlo a Directory.Build.targets. Hoy ningún proyecto es multi-target.
+    -->
     <TargetFramework Condition="'$(TargetFramework)' == '' And '$(TargetFrameworks)' == ''">net10.0</TargetFramework>
     <LangVersion>14</LangVersion>
     <Nullable>enable</Nullable>
@@ -39,6 +44,8 @@
 
   <PropertyGroup Label="Build reproducible">
     <Deterministic>true</Deterministic>
+    <!-- packages.lock.json: restore reproducible (SEC-053). El CI restaura en modo bloqueado (locked mode) y su caché usa los lockfiles. -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <!-- GitHub Actions y la mayoría de los CI definen CI=true. Normaliza rutas para que el binario no dependa de la máquina. -->
     <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
   </PropertyGroup>

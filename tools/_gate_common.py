@@ -382,7 +382,12 @@ _CS_TEST_ATTR = re.compile(r"[\[,]\s*(?:[\w:]+\.)*[A-Za-z_]*(?:Fact|Theory)(?:At
 _CS_METHOD_AFTER = re.compile(r"(?:Task|ValueTask|void)(?:<[^>\n]*>)?\s+(?P<m>[A-Za-z_]\w*)\s*\(")
 _CS_SKIP_ARG = re.compile(r"\bSkip\s*=|\bExplicit\s*=\s*true\b")
 
-_TS_MODIFIERS_SKIP = frozenset({"skip", "todo", "fixme", "fails", "failing"})
+# skipIf/runIf son condicionales: pueden omitir la prueba en el CI (p. ej. `skipIf(process.env.CI)`), que no falla si se
+# omite; por eso cuentan como omitidas (falla cerrado) y no como evidencia de un CA.
+_TS_MODIFIERS_SKIP = frozenset({"skip", "todo", "fixme", "fails", "failing", "skipIf", "runIf"})
+# Llamadas con forma `test.<x>(...)` que NO son una prueba: grupos, pasos y ganchos de Playwright/Vitest (un título
+# `RF_..._CAn` en ellos no ejecuta nada por sí solo, igual que `describe(...)`).
+_TS_NOT_A_TEST = frozenset({"describe", "step", "extend", "use", "beforeEach", "afterEach", "beforeAll", "afterAll"})
 # Los espacios entre tokens se acotan ({0,64}): sin cota, `\\s*(?:<...>)?\\s*\\(` hace backtracking cuadrático con un
 # archivo adversario (un `it` seguido de ~1 MB de espacios).
 _TS_CALL = re.compile(
@@ -399,6 +404,24 @@ _TS_EACH_TAIL = re.compile(r"\s{0,64}\(\s{0,64}(?P<q>['\"`])")
 MAX_ATTRIBUTE_ARGS = 16384
 MAX_UNCLOSED_ATTRIBUTE = 1024
 MAX_TS_TITLE = 4096
+# Objeto de opciones tras el título (Vitest: test('título', { skip: true }, fn)). Ventana acotada: sin cierre dentro de
+# ella, la prueba cuenta como omitida (falla cerrado), igual que un atributo de C# demasiado largo.
+MAX_TS_OPTIONS = 4096
+# Clave calculada (`{ ['skip']: true }`), accesor (`{ get skip() { … } }`) o método abreviado en el objeto de opciones:
+# no verificable.
+_TS_OPTIONS_UNVERIFIABLE_KEY = re.compile(
+    r"[{,]\s*\[|[{,]\s*(?:get|set)\s+[\w$'\"\[]"
+    # Método abreviado (`{ skip() { … } }`, `{ async skip() {} }`): una función es un valor verdadero, Vitest la omite.
+    r"|[{,]\s*(?:async\s+)?\*?\s*['\"]?(?:skip|todo|fails)['\"]?\s*\("
+)
+# Inicio de la función de la prueba como segundo argumento: `async ...`, `function ...` o `ctx =>`. Un `(` solo cuenta
+# si su `)` correspondiente va seguido de `=>` (ver _is_arrow_with_params): `(opciones)` no es una función.
+_TS_TEST_FUNCTION = re.compile(r"(?:async\b|function\b|[A-Za-z_$][\w$]*\s*=>)")
+# Clave skip/todo/fails del objeto (no un valor: `type: 'skip'` no cuenta). Cualquier valor salvo `false` literal, o la
+# forma abreviada `{ skip }`, la omite.
+_TS_OPTIONS_SKIP_KEY = re.compile(
+    r"(?:^|[{,])\s*['\"]?(?:skip|todo|fails)['\"]?\s*(?::\s*(?P<value>[^,}]*?))?\s*(?=[,}]|$)"
+)
 MAX_TEST_FILE_BYTES = 1_048_576
 
 
@@ -488,10 +511,146 @@ def _ts_decls(text: str, name_re: re.Pattern[str], parens: dict[int, int]) -> li
             j += 2 if text[j] == "\\" else 1
         title = text[qpos + 1:min(j, limit)]
         words = [w.strip() for w in re.split(r"\.", re.sub(r"\s+", "", callee))]
-        skipped = words[0].startswith("x") or any(w in _TS_MODIFIERS_SKIP for w in words[1:])
+        if any(w in _TS_NOT_A_TEST for w in words[1:]):
+            continue
+        skipped = (words[0].startswith("x") or any(w in _TS_MODIFIERS_SKIP for w in words[1:])
+                   or j >= limit or _ts_options_skip(text, j + 1))
         for nm in name_re.finditer(title):
             found.append((nm.group(0), line_of(text, qpos + 1 + nm.start()), skipped))
     return found
+
+
+def _skip_spaces(text: str, i: int) -> int:
+    """Salta espacios sin cota (los comentarios ya llegan convertidos en espacios); lineal y anclado en `i`."""
+    while i < len(text) and text[i].isspace():
+        i += 1
+    return i
+
+
+def _is_arrow_with_params(text: str, i: int) -> bool:
+    """True si el `(` en `i` abre los parámetros de una flecha: su `)` correspondiente va seguido de `=>`."""
+    limit = min(len(text), i + MAX_TS_OPTIONS)
+    depth = 0
+    quote = ""
+    while i < limit:
+        char = text[i]
+        if quote:
+            if char == "\\":
+                i += 2
+                continue
+            if char == quote:
+                quote = ""
+        elif char in "'\"`":
+            quote = char
+        elif char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                after = _skip_spaces(text, i + 1)
+                if text.startswith("=>", after):
+                    return True
+                # Tipo de retorno de TypeScript: `(): void =>`, `({ page }): Promise<void> =>`.
+                return after < len(text) and text[after] == ":" and _return_type_then_arrow(text, after + 1, limit)
+        i += 1
+    return False
+
+
+def _return_type_then_arrow(text: str, i: int, limit: int) -> bool:
+    """True si desde `i` hay una anotación de tipo seguida de `=>` en profundidad 0 (antes de una `,` o `)` sueltas)."""
+    depth = 0
+    quote = ""
+    while i < limit:
+        char = text[i]
+        if quote:
+            if char == "\\":
+                i += 2
+                continue
+            if char == quote:
+                quote = ""
+        elif char in "'\"`":
+            quote = char
+        elif char in "([{":
+            depth += 1
+        elif char in ")]}":
+            if depth == 0:
+                return False
+            depth -= 1
+        elif depth == 0 and text.startswith("=>", i):
+            return True
+        elif depth == 0 and char == ",":
+            return False
+        i += 1
+    return False
+
+
+def _skip_generic_params(text: str, i: int) -> int:
+    """Índice tras los parámetros genéricos `<…>` que empiezan en `i` (o -1 si no cierran en la ventana)."""
+    limit = min(len(text), i + MAX_TS_OPTIONS)
+    depth = 0
+    while i < limit:
+        if text[i] == "<":
+            depth += 1
+        elif text[i] == ">":
+            depth -= 1
+            if depth == 0:
+                return i + 1
+        i += 1
+    return -1
+
+
+def _ts_options_skip(text: str, after_title: int) -> bool:
+    """True si lo que sigue al título omite la prueba o no se puede verificar (falla cerrado).
+
+    - `test('t')` sin función: Vitest la trata como pendiente (todo).
+    - Un título que sigue tras la comilla (`'RF_…' + x`, `'RF_…' as string`): no verificable, omitida.
+    - `test('t', fn)`: activa.
+    - `test('t', { ... }, fn)`: omitida si el objeto tiene skip/todo/fails distinto de `false`, si usa spread
+      (`{ ...opts }`) o si no cierra dentro de la ventana.
+    - Cualquier otro segundo argumento (una variable `opts`, una llamada `opciones()`): omitida, porque puede llevar
+      skip/todo/fails que este análisis textual no ve.
+    """
+    i = _skip_spaces(text, after_title)
+    if i >= len(text) or text[i] == ")":
+        return True  # sin función: pendiente (o sin cierre)
+    if text[i] != ",":
+        return True  # el título sigue (`'RF_…' + x`, `'RF_…' as string`): no se puede verificar, falla cerrado
+    i = _skip_spaces(text, i + 1)
+    if i >= len(text):
+        return True
+    if text[i] == "<":  # flecha genérica: <T>(x: T) =>
+        after_generics = _skip_generic_params(text, i)
+        i = _skip_spaces(text, after_generics) if after_generics >= 0 else len(text)
+        return not (i < len(text) and text[i] == "(" and _is_arrow_with_params(text, i))
+    if text[i] == "(":
+        return not _is_arrow_with_params(text, i)
+    if text[i] != "{":
+        return _TS_TEST_FUNCTION.match(text, i) is None
+    start = i
+    limit = min(len(text), start + MAX_TS_OPTIONS)
+    depth = 0
+    quote = ""
+    while i < limit:
+        char = text[i]
+        if quote:
+            if char == "\\":
+                i += 2
+                continue
+            if char == quote:
+                quote = ""
+        elif char in "'\"`":
+            quote = char
+        elif char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                body = text[start:i + 1]
+                if "..." in body or _TS_OPTIONS_UNVERIFIABLE_KEY.search(body):
+                    return True  # spread, clave calculada o accesor: las opciones reales no están escritas aquí
+                return any((m.group("value") or "").strip() != "false" for m in _TS_OPTIONS_SKIP_KEY.finditer(body))
+        i += 1
+    return True  # sin cierre dentro de la ventana: falla cerrado
 
 
 def find_test_declarations(text: str, suffix: str, name_re: re.Pattern[str]) -> list[tuple[str, int, bool]]:

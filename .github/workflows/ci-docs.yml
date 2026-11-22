@@ -68,10 +68,10 @@ jobs:
         with:
           python-version: '3.13'
 
-      # validate_contracts.py necesita PyYAML (carga el fragmento OpenAPI de contracts/07-api.md §7). La versión y los
-      # hashes viven en tools/requirements.txt (Dependabot, ecosistema pip). openapi-spec-validator es opcional para el
-      # validador y no se instala: sin él solo se verifica YAML y $ref.
-      - name: Instalar PyYAML
+      # validate_contracts.py necesita PyYAML (carga el fragmento OpenAPI de contracts/07-api.md §7) y
+      # openapi-spec-validator (lo valida contra el esquema OpenAPI 3.1; sin él solo se verificaría YAML y $ref). Las
+      # versiones y los hashes viven en tools/requirements.txt (Dependabot, ecosistema pip).
+      - name: Instalar PyYAML y openapi-spec-validator
         run: python3 -m pip install --disable-pip-version-check --no-input --require-hashes -r tools/requirements.txt
 
       # Ya incluye check_refs.py (0 referencias rotas), build_matrix.py (matriz 12 regenerada y al día),
