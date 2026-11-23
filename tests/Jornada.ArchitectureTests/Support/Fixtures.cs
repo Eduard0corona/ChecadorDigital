@@ -49,6 +49,9 @@ internal static class Fixtures
     /// <summary>Rule 7: contracts whose integration event carries a string and objects.</summary>
     public const string R7ViolatorContracts = "Jornada.Modules.FxR7Violator.Contracts";
 
+    /// <summary>Rule 7: an integration event with personal data under <c>integrationevents/</c> (lower case), whose namespace is <c>...integrationevents</c>.</summary>
+    public const string R7LowercaseContracts = "Jornada.Modules.FxR7Lowercase.Contracts";
+
     /// <summary>Module world: a third project of a module ("Infrastructure"), named like a module but neither the module nor its contracts.</summary>
     public const string WorldViolator = "Jornada.Modules.FxWorldViolator.Infrastructure";
 

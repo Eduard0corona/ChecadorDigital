@@ -564,6 +564,20 @@ public partial class FixtureTests
     }
 
     [Fact]
+    public void PRV_002_R7_reports_an_integration_event_whose_folder_and_namespace_are_written_in_lower_case()
+    {
+        var subject = Fixtures.Subject(Fixtures.R7LowercaseContracts);
+
+        // The evasion is real: folder and namespace agree ("integrationevents"), so the folder rule says nothing, and the event is in the model under that namespace.
+        ArchitectureRules.FolderNamespace(Fixtures.ProjectsOf(Fixtures.R7LowercaseContracts)).ShouldBeNone("Folder = namespace on the lower-case fixture");
+        subject.TypesOf(Fixtures.R7LowercaseContracts).ShouldContain(t => t.FullName == "Jornada.Modules.FxR7Lowercase.Contracts.integrationevents.FxLowercaseRegisteredV1");
+
+        var violations = ArchitectureRules.IntegrationEvents(subject);
+        violations.ShouldReport("FxLowercaseRegisteredV1.Curp", "String", "personal data");
+        violations.ShouldNotReport("FxLowercaseRegisteredV1.UserId");
+    }
+
+    [Fact]
     public void R7_accepts_ids_enumerations_instants_booleans_numbers_and_collections_of_those()
     {
         ArchitectureRules.IntegrationEvents(Fixtures.Subject(Fixtures.CleanContracts)).ShouldBeNone("Rule 7 on the clean fixture");

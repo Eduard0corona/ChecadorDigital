@@ -52,9 +52,13 @@ internal static partial class ArchitectureRules
                 continue;
             }
 
+            // Not case sensitive, like rule 2: "integrationevents" agrees with its folder (the folder rule says nothing) and an exact comparison would
+            // not find the event, which would leave with personal data (FxR7Lowercase.Contracts).
             var eventsNamespace = name + ".IntegrationEvents";
             var eventTypes = assembly.GetTypes().Where(t =>
-                t.Namespace is { } ns && IsInNamespace(ns, eventsNamespace) && !t.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false));
+                t.Namespace is { } ns
+                && IsInNamespace(ns, eventsNamespace, StringComparison.OrdinalIgnoreCase)
+                && !t.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false));
             foreach (var eventType in eventTypes)
             {
                 foreach (var (declaringType, memberName, memberType) in InstanceStateOf(eventType))

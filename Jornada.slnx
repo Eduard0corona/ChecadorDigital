@@ -82,6 +82,7 @@
     <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR6CycleB/Jornada.Modules.FxR6CycleB.csproj" />
     <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR6CycleB.Contracts/Jornada.Modules.FxR6CycleB.Contracts.csproj" />
     <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR7Violator.Contracts/Jornada.Modules.FxR7Violator.Contracts.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR7Lowercase.Contracts/Jornada.Modules.FxR7Lowercase.Contracts.csproj" />
     <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxWorldViolator.Infrastructure/Jornada.Modules.FxWorldViolator.Infrastructure.csproj" />
     <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR2Evasion/Jornada.Modules.FxR2Evasion.csproj" />
     <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR3Query/Jornada.Modules.FxR3Query.csproj" />
