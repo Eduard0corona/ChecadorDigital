@@ -68,7 +68,7 @@
       DataClassificationAttribute y DataClassification. Es la única dependencia de clasificación que ve un módulo; los redactores se
       configuran en Jornada.ServiceDefaults. MIT.
     -->
-    <PackageVersion Include="Microsoft.Extensions.Compliance.Abstractions" Version="10.11.0" />
+    <PackageVersion Include="Microsoft.Extensions.Compliance.Abstractions" Version="11.0.0" />
     <!--
       Generador de [LoggerMessage] que entiende la clasificación de datos (Microsoft.Gen.Logging) y sustituye al generador integrado, que la
       ignora y registraría el valor "clasificado" en claro sin ningún aviso. Lo referencia SharedKernel (PrivateAssets="none" explícito) para
