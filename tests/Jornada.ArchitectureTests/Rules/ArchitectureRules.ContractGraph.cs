@@ -39,7 +39,7 @@ internal static partial class ArchitectureRules
             }
             else if (allowed.Kind == ContractEdgeKind.Port)
             {
-                violations.AddRange(PortViolations(subject, consumer, provider, allowed.PortNamespace ?? string.Empty));
+                violations.AddRange(PortViolations(subject, consumer, provider, allowed.PortNamespaces));
             }
         }
 
@@ -118,11 +118,12 @@ internal static partial class ArchitectureRules
         }
     }
 
-    /// <summary>The types of the consumer that depend on the provider's contracts outside the namespace of the port.</summary>
-    private static IEnumerable<string> PortViolations(ArchitectureSubject subject, string consumer, string provider, string portNamespace)
+    /// <summary>The types of the consumer that depend on the provider's contracts outside the namespaces of the port.</summary>
+    private static IEnumerable<string> PortViolations(ArchitectureSubject subject, string consumer, string provider, IReadOnlyList<string> portNamespaces)
     {
         var providerContracts = new ModuleAssemblyName(provider, IsContracts: true);
-        var portPrefix = $"{providerContracts.ContractsName}.{portNamespace}";
+        var portPrefixes = portNamespaces.Select(portNamespace => $"{providerContracts.ContractsName}.{portNamespace}").ToList();
+        var portPrefix = string.Join(" or ", portPrefixes);
         foreach (var assembly in subject.Assemblies)
         {
             var name = ArchitectureSubject.NameOf(assembly);
@@ -137,7 +138,7 @@ internal static partial class ArchitectureRules
                 {
                     var target = dependency.Target;
                     if (ArchitectureSubject.SimpleAssemblyName(target) == providerContracts.ContractsName
-                        && !IsInNamespace(target.FullName, portPrefix))
+                        && !portPrefixes.Any(prefix => IsInNamespace(target.FullName, prefix)))
                     {
                         yield return $"R6 {type.FullName} (module {consumer}) uses {target.FullName}, but {consumer} may use only the types under {portPrefix} of {provider}.Contracts (05 §3.4 rule 6, ADR-020).";
                     }

@@ -185,6 +185,36 @@ public class RealSolutionTests
     }
 
     [Fact]
+    [Trait("TST", "TST-089")]
+    public void R6_notifications_reaches_the_modules_only_through_their_events_and_they_reach_it_only_through_its_requests()
+    {
+        // 05 §3.4: Notifications consumes "Eventos de todos" and the recipient queries of Organization; "nadie depende de él salvo por INotificationRequests".
+        var table = ContractWhitelist.Official;
+        foreach (var (consumer, provider, edge) in table.All.Where(e => e.Consumer == "Notifications"))
+        {
+            if (provider == "Platform")
+            {
+                edge.Kind.ShouldBe(ContractEdgeKind.Core, "Platform.Contracts is consumable by every module");
+                continue;
+            }
+
+            edge.Kind.ShouldBe(ContractEdgeKind.Port, $"{consumer} -> {provider}");
+            edge.PortNamespaces.ShouldContain("IntegrationEvents", $"{consumer} -> {provider}");
+            var extra = provider switch { "Organization" => "Recipients", "Compliance" => "Retention", _ => null };
+            edge.PortNamespaces.ShouldBe(extra is null ? ["IntegrationEvents"] : ["IntegrationEvents", extra], ignoreOrder: true, $"{consumer} -> {provider}");
+        }
+
+        table.All.Count(e => e.Consumer == "Notifications").ShouldBe(9, "the other nine modules, each through its events (and Platform whole)");
+        foreach (var (consumer, _, edge) in table.All.Where(e => e.Provider == "Notifications"))
+        {
+            edge.Kind.ShouldBe(ContractEdgeKind.Port, $"{consumer} -> Notifications");
+            edge.PortNamespaces.ShouldBe(["NotificationRequests"], $"{consumer} -> Notifications");
+        }
+
+        table.All.Count(e => e.Provider == "Notifications").ShouldBe(7, "every business module (not Platform nor Integrity, which consume nothing)");
+    }
+
+    [Fact]
     public void R7_integration_events_carry_only_ids_and_enumerations()
     {
         ArchitectureRules.IntegrationEvents(RealSolution.Subject).ShouldBeNone("Rule 7 (05 §3.5)");

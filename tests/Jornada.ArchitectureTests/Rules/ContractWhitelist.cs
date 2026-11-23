@@ -7,20 +7,20 @@ internal enum ContractEdgeKind
     Core,
 
     /// <summary>
-    /// A transversal consumer (the "Transversales" column of the table: Integrity, Notifications): any type of the provider's contracts.
-    /// 05 §3.4 leaves these arrows out of the acyclicity claim, so they are not counted in the cycle check.
+    /// A transversal provider (the "Transversales" column of the table: Integrity): any type of the provider's contracts. 05 §3.4 leaves these
+    /// arrows out of the acyclicity claim, so they are not counted in the cycle check.
     /// </summary>
     Transversal,
 
     /// <summary>
-    /// A port: the consumer may use only the types under one namespace of the provider's contracts (the approvals port of ADR-020,
-    /// the retention part of Compliance, the export request of Reporting). Not counted in the cycle check either.
+    /// A port: the consumer may use only the types under the given namespaces of the provider's contracts (the approvals port of ADR-020, the
+    /// retention part of Compliance, the export request of Reporting, the events and requests of Notifications). Not counted in the cycle check either.
     /// </summary>
     Port,
 }
 
-/// <summary>One allowed edge: <paramref name="Kind"/> and, for a port, the namespace segment under <c>Contracts</c> that it may use.</summary>
-internal sealed record ContractEdge(ContractEdgeKind Kind, string? PortNamespace);
+/// <summary>One allowed edge: <paramref name="Kind"/> and, for a port, the namespace segments under <c>Contracts</c> that it may use (one or more).</summary>
+internal sealed record ContractEdge(ContractEdgeKind Kind, IReadOnlyList<string> PortNamespaces);
 
 /// <summary>
 /// The table "Puede consumir contratos de" of 05 §3.4 as data: which module may reference the <c>*.Contracts</c> of which other
@@ -39,14 +39,21 @@ internal sealed class ContractWhitelist
         edges.Select(e => (e.Key.Consumer, e.Key.Provider, e.Value));
 
     /// <summary>Allows the consumer to use the whole contracts of each provider, counted in the acyclicity check.</summary>
-    public ContractWhitelist Core(string consumer, params string[] providers) => Add(consumer, providers, new ContractEdge(ContractEdgeKind.Core, null));
+    public ContractWhitelist Core(string consumer, params string[] providers) => Add(consumer, providers, new ContractEdge(ContractEdgeKind.Core, []));
 
     /// <summary>Allows the consumer to use the whole contracts of each provider, outside the acyclicity check (transversal consumers).</summary>
-    public ContractWhitelist Transversal(string consumer, params string[] providers) => Add(consumer, providers, new ContractEdge(ContractEdgeKind.Transversal, null));
+    public ContractWhitelist Transversal(string consumer, params string[] providers) => Add(consumer, providers, new ContractEdge(ContractEdgeKind.Transversal, []));
 
-    /// <summary>Allows the consumer to use only the types under <c>{provider}.Contracts.{portNamespace}</c>.</summary>
-    public ContractWhitelist Port(string consumer, string provider, string portNamespace) =>
-        Add(consumer, [provider], new ContractEdge(ContractEdgeKind.Port, portNamespace));
+    /// <summary>Allows the consumer to use only the types under <c>{provider}.Contracts.{portNamespace}</c>, for each of the given namespaces.</summary>
+    public ContractWhitelist Port(string consumer, string provider, params string[] portNamespaces)
+    {
+        if (portNamespaces.Length == 0 || portNamespaces.Any(string.IsNullOrWhiteSpace))
+        {
+            throw new ArgumentException("A port names at least one namespace, and none is empty (an empty one would allow the whole contracts).", nameof(portNamespaces));
+        }
+
+        return Add(consumer, [provider], new ContractEdge(ContractEdgeKind.Port, portNamespaces));
+    }
 
     private ContractWhitelist Add(string consumer, string[] providers, ContractEdge edge)
     {
@@ -65,58 +72,70 @@ internal sealed class ContractWhitelist
     /// (a port for the three); a block that needs more of <c>Requests.Contracts</c> in Attendance proposes the change to 05 §3.4 first.
     /// SUPUESTO: the namespace of the retention part of <c>Compliance.Contracts</c> ("consumible por todos") is <c>Retention</c> and the
     /// one of the export request of <c>Reporting.Contracts</c> is <c>Exports</c> (05 §3.4 names the latter; the former is by analogy).
+    /// Notifications, as 05 §3.4 writes it: it consumes "Eventos de todos" and the recipient queries of Organization, and "nadie depende de él
+    /// salvo por <c>INotificationRequests</c>". So Notifications reaches every module only through <c>IntegrationEvents</c> (plus <c>Recipients</c>
+    /// of Organization, and Platform and the retention part of Compliance, which every module may consume), and every module reaches
+    /// Notifications only through <c>NotificationRequests</c>. SUPUESTO: the namespaces <c>Recipients</c> and <c>NotificationRequests</c> are named
+    /// by this block (05 §3.4 names the contracts, not their namespaces; <c>IntegrationEvents</c> is fixed by 05 §3.5).
+    /// SUPUESTO / PREGUNTA ABIERTA: Integrity stays transversal (any type of <c>Integrity.Contracts</c>): 05 §3.4 draws it as the port
+    /// <c>IIntegrityLedger</c> (and "manifiestos" for Reporting), whose namespace is not fixed yet; the block that creates the ledger turns
+    /// these edges into a port.
     /// </summary>
     public static ContractWhitelist Official { get; } = BuildOfficial();
 
     private static ContractWhitelist BuildOfficial()
     {
+        const string NotificationRequests = "NotificationRequests";
         var table = new ContractWhitelist();
 
         // Platform: no consumes. Integrity: only SharedKernel.
 
         table.Core("Organization", "Platform")
-            .Transversal("Organization", "Integrity", "Notifications")
+            .Transversal("Organization", "Integrity")
+            .Port("Organization", "Notifications", NotificationRequests)
             .Port("Organization", "Compliance", "Retention");
 
         table.Core("Compliance", "Platform", "Organization")
-            .Transversal("Compliance", "Integrity", "Notifications")
+            .Transversal("Compliance", "Integrity")
+            .Port("Compliance", "Notifications", NotificationRequests)
             .Port("Compliance", "Reporting", "Exports");
 
         table.Core("Scheduling", "Platform", "Organization")
-            .Transversal("Scheduling", "Notifications")
+            .Port("Scheduling", "Notifications", NotificationRequests)
             .Port("Scheduling", "Requests", "Approvals")
             .Port("Scheduling", "Compliance", "Retention");
 
         table.Core("TimeTracking", "Platform", "Organization", "Scheduling")
-            .Transversal("TimeTracking", "Integrity", "Notifications")
+            .Transversal("TimeTracking", "Integrity")
+            .Port("TimeTracking", "Notifications", NotificationRequests)
             .Port("TimeTracking", "Requests", "Approvals")
             .Port("TimeTracking", "Compliance", "Retention")
             .Port("TimeTracking", "Reporting", "Exports");
 
         table.Core("Requests", "Platform", "Organization", "Scheduling")
-            .Transversal("Requests", "Notifications")
+            .Port("Requests", "Notifications", NotificationRequests)
             .Port("Requests", "Compliance", "Retention");
 
         table.Core("Attendance", "Platform", "Organization", "Scheduling", "TimeTracking", "Compliance")
-            .Transversal("Attendance", "Integrity", "Notifications")
+            .Transversal("Attendance", "Integrity")
+            .Port("Attendance", "Notifications", NotificationRequests)
             .Port("Attendance", "Requests", "Approvals");
 
         table.Core("Reporting", "Platform", "Organization", "TimeTracking", "Requests", "Attendance")
-            .Transversal("Reporting", "Integrity", "Notifications")
+            .Transversal("Reporting", "Integrity")
+            .Port("Reporting", "Notifications", NotificationRequests)
             .Port("Reporting", "Compliance", "Retention");
 
-        // Notifications consumes the events of every module ("Eventos de todos") and asks Organization for recipients.
-        table.Transversal(
-            "Notifications",
-            "Platform",
-            "Organization",
-            "Compliance",
-            "Scheduling",
-            "TimeTracking",
-            "Attendance",
-            "Requests",
-            "Reporting",
-            "Integrity");
+        // Notifications consumes the events of every module ("Eventos de todos") and asks Organization for recipients; Platform and the retention part
+        // of Compliance are consumable by every module.
+        const string Events = "IntegrationEvents";
+        table.Core("Notifications", "Platform")
+            .Port("Notifications", "Organization", Events, "Recipients")
+            .Port("Notifications", "Compliance", Events, "Retention");
+        foreach (var provider in new[] { "Scheduling", "TimeTracking", "Attendance", "Requests", "Reporting", "Integrity" })
+        {
+            table.Port("Notifications", provider, Events);
+        }
 
         return table;
     }

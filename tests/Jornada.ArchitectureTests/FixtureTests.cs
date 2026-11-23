@@ -489,6 +489,29 @@ public partial class FixtureTests
 
     [Fact]
     [Trait("TST", "TST-089")]
+    public void R6_a_port_may_name_several_namespaces_and_a_type_outside_all_of_them_is_still_reported()
+    {
+        // A uses B's Approvals and B's Queries: with both in the port nothing is reported; with Approvals and another namespace, Queries is.
+        var both = new ContractWhitelist()
+            .Port("FxR6CycleA", "FxR6CycleB", "Approvals", "Queries")
+            .Port("FxR6CycleB", "FxR6CycleA", "Approvals");
+        ArchitectureRules.ContractGraph(RealCycleSubject(), both).ShouldNotReport("CycleAConsumer");
+
+        var other = new ContractWhitelist()
+            .Port("FxR6CycleA", "FxR6CycleB", "IntegrationEvents", "Approvals")
+            .Port("FxR6CycleB", "FxR6CycleA", "Approvals");
+        ArchitectureRules.ContractGraph(RealCycleSubject(), other).ShouldReport(
+            "CycleAConsumer",
+            "IFxR6CycleBQueries",
+            "may use only the types under Jornada.Modules.FxR6CycleB.Contracts.IntegrationEvents or Jornada.Modules.FxR6CycleB.Contracts.Approvals");
+
+        // A port with no namespace (or an empty one) would allow the whole contracts: refused when the table is built.
+        Should.Throw<ArgumentException>(() => new ContractWhitelist().Port("A", "B"));
+        Should.Throw<ArgumentException>(() => new ContractWhitelist().Port("A", "B", " "));
+    }
+
+    [Fact]
+    [Trait("TST", "TST-089")]
     public void R6_accepts_an_allowed_acyclic_edge()
     {
         var table = new ContractWhitelist().Core("FxClean", "FxProvider");
