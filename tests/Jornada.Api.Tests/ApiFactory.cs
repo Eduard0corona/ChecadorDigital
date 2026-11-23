@@ -17,14 +17,7 @@ public class ApiFactory : WebApplicationFactory<Program>
     private readonly bool _withTestEndpoints;
     private readonly string? _pseudonymizationKey;
 
-    static ApiFactory()
-    {
-        // A developer machine may export telemetry settings (Application Insights, an OTLP collector): neutralize them so the tests
-        // never send anything out and never depend on the machine. The configuration is read while the host is being composed, which
-        // is before any ConfigureAppConfiguration callback could override it, hence the environment.
-        Environment.SetEnvironmentVariable("APPLICATIONINSIGHTS_CONNECTION_STRING", string.Empty);
-        Environment.SetEnvironmentVariable("OTEL_EXPORTER_OTLP_ENDPOINT", string.Empty);
-    }
+    // The telemetry settings of the machine are neutralized for the whole assembly by TelemetryIsolation (an assembly fixture), before any host is built.
 
     /// <summary>The real host as it is in Development, without any test endpoint.</summary>
     public ApiFactory()

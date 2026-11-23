@@ -19,6 +19,11 @@
     <ProjectReference Include="..\..\BuildingBlocks\Jornada.Application\Jornada.Application.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- La prueba de humo compara WorkerHost.Modules (internal) con la lista de módulos del Api. -->
+    <InternalsVisibleTo Include="Jornada.Api.Tests" />
+  </ItemGroup>
+
   <ItemGroup Label="Módulos (05 §3.2)">
     <ProjectReference Include="..\..\Modules\Platform\Jornada.Modules.Platform\Jornada.Modules.Platform.csproj" />
     <ProjectReference Include="..\..\Modules\Organization\Jornada.Modules.Organization\Jornada.Modules.Organization.csproj" />

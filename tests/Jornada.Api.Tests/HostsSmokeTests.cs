@@ -26,6 +26,14 @@ namespace Jornada.Api.Tests;
 public sealed class HostsSmokeTests
 {
     [Fact]
+    public void The_telemetry_settings_of_the_machine_are_neutralized_before_any_host_of_this_assembly_is_built()
+    {
+        // TelemetryIsolation runs before every test of the assembly; Identity and the Worker are built here without ApiFactory, so they rely on it too.
+        Environment.GetEnvironmentVariable("APPLICATIONINSIGHTS_CONNECTION_STRING").ShouldBeNullOrEmpty();
+        Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_ENDPOINT").ShouldBeNullOrEmpty();
+    }
+
+    [Fact]
     public async Task Identity_answers_health_and_alive_with_200()
     {
         await using var factory = new WebApplicationFactory<Identity::Program>();
@@ -69,6 +77,18 @@ public sealed class HostsSmokeTests
         scope.ServiceProvider.GetService(typeof(HealthCheckService)).ShouldNotBeNull("the service defaults (health checks)");
 
         await host.StopAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public void The_worker_registers_the_same_ten_modules_as_the_api_each_from_its_own_assembly()
+    {
+        // The container of the worker cannot show a missing module today (every AddXModule scans an assembly without handlers), so the list itself is checked.
+        WorkerHost.Modules.Select(static m => m.Name).ShouldBe(Jornada.Api.ModuleRegistration.Modules.Select(static m => m.Name));
+        WorkerHost.Modules.Count.ShouldBe(10);
+        foreach (var (name, add) in WorkerHost.Modules)
+        {
+            add.Method.DeclaringType!.Assembly.GetName().Name.ShouldBe($"Jornada.Modules.{name}");
+        }
     }
 
     [Fact]

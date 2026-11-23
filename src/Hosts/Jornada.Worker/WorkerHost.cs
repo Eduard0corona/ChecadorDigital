@@ -23,6 +23,25 @@ namespace Jornada.Worker;
 /// </summary>
 public static class WorkerHost
 {
+    /// <summary>
+    /// The ten modules in the order of 05 §3.2, as a list a test can compare with the one of the Api (<c>ModuleRegistration</c>): written as a chain of calls,
+    /// a module dropped from the worker went unnoticed. The worker registers modules and maps no endpoint, so it keeps its own list of names and
+    /// <c>Add{X}Module</c> calls.
+    /// </summary>
+    internal static IReadOnlyList<(string Name, Func<IServiceCollection, IServiceCollection> Add)> Modules { get; } =
+    [
+        ("Platform", PlatformModule.AddPlatformModule),
+        ("Organization", OrganizationModule.AddOrganizationModule),
+        ("Compliance", ComplianceModule.AddComplianceModule),
+        ("Scheduling", SchedulingModule.AddSchedulingModule),
+        ("TimeTracking", TimeTrackingModule.AddTimeTrackingModule),
+        ("Attendance", AttendanceModule.AddAttendanceModule),
+        ("Requests", RequestsModule.AddRequestsModule),
+        ("Reporting", ReportingModule.AddReportingModule),
+        ("Notifications", NotificationsModule.AddNotificationsModule),
+        ("Integrity", IntegrityModule.AddIntegrityModule),
+    ];
+
     /// <summary>Creates the host builder with the shared defaults, time, the application layer and every module registered.</summary>
     /// <param name="args">Command-line arguments (the environment can be given as <c>--environment</c>).</param>
     public static HostApplicationBuilder CreateBuilder(string[] args)
@@ -34,17 +53,10 @@ public static class WorkerHost
 
         // Modules register their own handlers and validators (each AddXModule scans its assembly), so no assembly is listed here.
         builder.Services.AddJornadaApplication();
-        builder.Services
-            .AddPlatformModule()
-            .AddOrganizationModule()
-            .AddComplianceModule()
-            .AddSchedulingModule()
-            .AddTimeTrackingModule()
-            .AddAttendanceModule()
-            .AddRequestsModule()
-            .AddReportingModule()
-            .AddNotificationsModule()
-            .AddIntegrityModule();
+        foreach (var module in Modules)
+        {
+            module.Add(builder.Services);
+        }
 
         return builder;
     }
