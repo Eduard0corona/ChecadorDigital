@@ -80,9 +80,42 @@ jobs:
               entrada de usuario que termina en 500, x-rf/x-sec/x-roles); Jornada.Identity (OpenIddict, MFA,
               activación); Worker y jobs (contexto de tenant en cada job, outbox); Bicep (secretos solo en Key Vault,
               residencia de datos en México, nada que dependa de Hyperscale o réplicas de lectura, OIDC federado).
+          # Las pruebas se reparten en cuatro áreas: un bloque grande (BLK-F0-003: unas 20,000 líneas en tests/) no le cabe a
+          # un solo revisor y la revisión quedaba incompleta. Las tres primeras toman las carpetas que más crecen; "tests"
+          # se queda con el resto, incluidas las carpetas de prueba que agreguen los bloques futuros.
+          - area: tests-architecture
+            title: Pruebas de arquitectura
+            paths: tests/Jornada.ArchitectureTests
+            focus: >-
+              reglas de arquitectura (05 §3.4 y las que agregue cada bloque) que seguirían pasando con el código mal:
+              una regla que no ve todos los ensamblados, proyectos o símbolos que debe (filtros por nombre demasiado
+              estrechos, tipos genéricos o anidados, código generado, referencias por Import o Directory.Build.props),
+              una lista de revisados que excusa más de lo que dice, y aserciones que pasan en vacío (sin comprobar que
+              el modelo de la solución real tiene los proyectos y tipos que se esperan); que cada regla tenga su
+              fixture violador y su fixture limpio en tests/ArchitectureFixtures.
+          - area: architecture-fixtures
+            title: Fixtures de arquitectura
+            paths: tests/ArchitectureFixtures
+            focus: >-
+              fixtures de Jornada.ArchitectureTests: cada proyecto violador debe violar exactamente la regla que su
+              prueba espera (no fallar por otra razón ni dejar de compilar), y cada proyecto limpio no debe violar
+              ninguna; un fixture que ya no ejercita su regla la deja sin prueba. Que ninguno lo referencie src/ ni
+              se despliegue, que una supresión de analizador sea acotada (#pragma con justificación, nunca NoWarn de
+              proyecto) y que no lleve datos personales reales ni secretos.
+          - area: tests-telemetry
+            title: Pruebas de telemetría y ServiceDefaults
+            paths: tests/Jornada.ServiceDefaults.Tests
+            focus: >-
+              pruebas de privacidad de logs, spans, métricas y excepciones (SEC-047, PRV-002, TST-076) que seguirían
+              pasando con una fuga: sin control positivo (la entrada de log, el span o la métrica existen), un solo
+              destino revisado cuando la tubería tiene varios (proveedor de logs, exportador por lotes, OTLP, Azure
+              Monitor, consola), dobles que reemplazan la tubería real de AddServiceDefaults, y aserciones que buscan
+              un literal en lugar de cada valor sensible de la entrada; pruebas dependientes del orden o del tiempo.
           - area: tests
             title: Pruebas
-            paths: tests
+            paths: >-
+              tests :(exclude)tests/Jornada.ArchitectureTests :(exclude)tests/ArchitectureFixtures
+              :(exclude)tests/Jornada.ServiceDefaults.Tests
             focus: >-
               pruebas que seguirían pasando con el código mal (aserciones que no comprueban nada, resultados de
               preparación sin afirmar, mocks que reemplazan lo que se prueba, bases en memoria donde SQL Server se
@@ -127,7 +160,9 @@ jobs:
           fetch-depth: 0
 
       # El diff del área sin archivos generados: el CI los verifica y la misma lista está en el job que publica. Se lee
-      # con Read, no con `gh pr diff`, que trae todos los archivos del PR.
+      # con Read, no con `gh pr diff`, que trae todos los archivos del PR. Los packages.lock.json los escribe `dotnet
+      # restore`: el CI restaura en modo bloqueado y el gate de paquetes prohibidos los lee (Polly directo incluido),
+      # igual que pnpm-lock.yaml con `pnpm install --frozen-lockfile`.
       - name: Build the area's diff
         id: diff
         env:
@@ -143,6 +178,7 @@ jobs:
             ':(exclude)openapi/v1.json'
             ':(exclude)packages/api-client/src/generated'
             ':(exclude)pnpm-lock.yaml'
+            ':(exclude,glob)**/packages.lock.json'
             ':(exclude)docs/normative/v0.4/MANIFEST.json'
             ':(exclude)docs/normative/v0.4/CHECKSUMS_SHA256.txt'
             ':(exclude)docs/normative/v0.4/VALIDATION_RESULTS.txt'
@@ -181,7 +217,7 @@ jobs:
             PR NUMBER: ${{ github.event.pull_request.number }}
             AREA: ${{ matrix.title }}
 
-            You are one of five reviewers of this pull request into main. Each one reviews one area of the diff at
+            You are one of several reviewers of this pull request into main. Each one reviews one area of the diff at
             the same time; yours is "${{ matrix.title }}". Checador Digital is an electronic working-time register
             for Mexico whose records are evidence: a bug here is a legal and probative problem, not only a defect.
             Your job is to find the bugs before they reach main, not to confirm that the rules are followed.
@@ -379,7 +415,9 @@ jobs:
           GH_REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           # Las áreas de la matriz del job review, en el mismo orden.
-          REVIEW_AREAS: backend-modules integrity-and-tools hosts-data-infra tests frontends docs-and-rest
+          REVIEW_AREAS: >-
+            backend-modules integrity-and-tools hosts-data-infra tests-architecture architecture-fixtures tests-telemetry
+            tests frontends docs-and-rest
         run: |
           marker='<!-- claude-code-review -->'
           results="$RUNNER_TEMP/claude-review-results"
@@ -406,7 +444,7 @@ jobs:
           # este workflow) no.
           RESULT=$(jq '
             def generated:
-              test("^(.+/)?Migrations/[^/]+\\.Designer\\.cs$|^(.+/)?Migrations/[^/]*ModelSnapshot\\.cs$|^openapi/v1\\.json$|^packages/api-client/src/generated(/.*)?$|^pnpm-lock\\.yaml$|^docs/normative/v0\\.4/(MANIFEST\\.json|CHECKSUMS_SHA256\\.txt|VALIDATION_RESULTS\\.txt)$");
+              test("^(.+/)?Migrations/[^/]+\\.Designer\\.cs$|^(.+/)?Migrations/[^/]*ModelSnapshot\\.cs$|^openapi/v1\\.json$|^packages/api-client/src/generated(/.*)?$|^pnpm-lock\\.yaml$|^(.+/)?packages\\.lock\\.json$|^docs/normative/v0\\.4/(MANIFEST\\.json|CHECKSUMS_SHA256\\.txt|VALIDATION_RESULTS\\.txt)$");
             def only_generated:
               [sub("\\s*\\([^()/.]*\\)\\s*$"; "") | splits("[\\s,`]+") | ltrimstr("./") | select(. != "")]
               | length > 0 and all(generated);
