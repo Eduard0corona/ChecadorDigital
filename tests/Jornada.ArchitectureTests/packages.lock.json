@@ -1072,7 +1072,10 @@
         "type": "Project"
       },
       "jornada.modules.fxr7violator.contracts": {
-        "type": "Project"
+        "type": "Project",
+        "dependencies": {
+          "Jornada.SharedKernel": "[1.0.0, )"
+        }
       },
       "jornada.modules.fxworldviolator.infrastructure": {
         "type": "Project"

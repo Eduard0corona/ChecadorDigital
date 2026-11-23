@@ -3,12 +3,18 @@
   <!--
     Fixture de arquitectura (BLK-F0-003), regla 7 (05 §3.5, PRV-002): un evento de integración con un correo (string), un objeto y una
     colección de strings. La regla debe reportar los tres y no el Guid. También FxPhotoUploadedV1 (byte[], ReadOnlyMemory<byte> y una colección de
-    bytes) y FxInheritedPersonalDataV1 (un evento cuyos datos personales vienen de un record base fuera de IntegrationEvents).
+    bytes), FxInheritedPersonalDataV1 (un evento cuyos datos personales vienen de un record base fuera de IntegrationEvents) FxWorkerHiredV1 (un
+    "id" que implementa IStronglyTypedId pero además lleva una CURP; por eso este proyecto referencia SharedKernel) y FxPunchLocatedV1 (coordenadas
+    en double y decimal y una precisión en float).
     CA1819: un byte[] en una propiedad es justo la violación que el fixture debe tener.
   -->
   <PropertyGroup>
     <IsPackable>false</IsPackable>
     <NoWarn>$(NoWarn);CA1819</NoWarn>
   </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\BuildingBlocks\Jornada.SharedKernel\Jornada.SharedKernel.csproj" />
+  </ItemGroup>
 
 </Project>

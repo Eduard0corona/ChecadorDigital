@@ -8,10 +8,12 @@ namespace Jornada.ArchitectureTests.Rules;
 
 internal static partial class ArchitectureRules
 {
+    // Integers only: 05 §3.5 and 07 §5.2 say "only ids and enumerations", and the integers of the catalogue of 07 §5.2 are counters (revision, seq, level,
+    // snapshotVersion). A float, double or decimal is a measurement, and the measurement an event would carry is a coordinate of a punch: personal data.
     private static readonly HashSet<Type> ScalarEventTypes =
     [
         typeof(Guid), typeof(bool), typeof(byte), typeof(sbyte), typeof(short), typeof(ushort), typeof(int), typeof(uint),
-        typeof(long), typeof(ulong), typeof(float), typeof(double), typeof(decimal), typeof(DateTimeOffset),
+        typeof(long), typeof(ulong), typeof(DateTimeOffset),
     ];
 
     private static readonly HashSet<Type> CollectionEventTypes =
@@ -28,8 +30,9 @@ internal static partial class ArchitectureRules
 
     /// <summary>
     /// Integration events (05 §3.5, PRV-002): the records under <c>{X}.Contracts.IntegrationEvents</c> carry only identifiers (Guid and the
-    /// strongly typed ids), enumerations, booleans, numbers, <c>Instant</c> or <c>DateTimeOffset</c> and collections of those. Never a
-    /// string or an object: the consumer queries what it needs, so personal data cannot travel in an event.
+    /// strongly typed ids), enumerations, booleans, integers, <c>Instant</c> or <c>DateTimeOffset</c> and collections of those. Never a
+    /// string or an object: the consumer queries what it needs, so personal data cannot travel in an event. Never a <c>float</c>,
+    /// <c>double</c> or <c>decimal</c> either: no event of 07 §5.2 has one, and a coordinate of a punch is the measurement one would carry.
     /// SUPUESTO: dates without a zone (<c>LocalDate</c>) and <c>TimeSpan</c> are not in the list of the plan, so they are reported; a
     /// block that needs one adds it here with its justification.
     /// A sequence of bytes (<c>byte[]</c>, <c>ReadOnlyMemory&lt;byte&gt;</c>, a collection of <c>byte</c>) is reported too: a photo, a signature
@@ -103,6 +106,12 @@ internal static partial class ArchitectureRules
             return EventMemberProblem(underlying);
         }
 
+        if (ImplementsStronglyTypedId(type) && ExtraStateOfAnId(type) is { Length: > 0 } extra)
+        {
+            // IStronglyTypedId only demands a Guid Value: nothing stops the struct from carrying more, and that would travel in the event (05 §3.5).
+            return $"a strongly typed id holds only its Guid, and this one also carries {extra}";
+        }
+
         if (ScalarEventTypes.Contains(type) || type.IsEnum || type.FullName == "NodaTime.Instant" || IsStronglyTypedId(type))
         {
             return null;
@@ -123,9 +132,14 @@ internal static partial class ArchitectureRules
             return type.GetGenericArguments().Select(EventMemberProblem).FirstOrDefault(problem => problem is not null);
         }
 
+        if (type == typeof(float) || type == typeof(double) || type == typeof(decimal))
+        {
+            return "a floating or decimal number is a measurement, such as a coordinate of a punch (personal data); events carry integers only";
+        }
+
         return type == typeof(string)
             ? "a string can carry personal data"
-            : "only ids, enumerations, booleans, numbers, Instant, DateTimeOffset and collections of those are allowed";
+            : "only ids, enumerations, booleans, integers, Instant, DateTimeOffset and collections of those are allowed";
     }
 
     /// <summary>True for <c>byte[]</c>, <c>ReadOnlyMemory&lt;byte&gt;</c>, <c>IReadOnlyList&lt;byte&gt;</c> and the like (also of <c>sbyte</c>).</summary>
@@ -139,6 +153,17 @@ internal static partial class ArchitectureRules
         return element == typeof(byte) || element == typeof(sbyte);
     }
 
-    private static bool IsStronglyTypedId(Type type) =>
+    /// <summary>A strongly typed id for rule 7: it implements <see cref="IStronglyTypedId{TSelf}"/> AND its whole instance state is its <see cref="Guid"/>.</summary>
+    private static bool IsStronglyTypedId(Type type) => ImplementsStronglyTypedId(type) && ExtraStateOfAnId(type).Length == 0;
+
+    private static bool ImplementsStronglyTypedId(Type type) =>
         type.GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IStronglyTypedId<>));
+
+    /// <summary>The members of an id's instance state that are not a <see cref="Guid"/> ("Curp (String)"), or an empty text when it holds only Guids.</summary>
+    private static string ExtraStateOfAnId(Type type)
+    {
+        var state = InstanceStateOf(type).ToList();
+        var extra = state.Where(member => member.Type != typeof(Guid)).Select(member => $"{member.Name} ({member.Type.Name})").ToList();
+        return state.Count == 0 ? "no Guid at all" : string.Join(", ", extra);
+    }
 }

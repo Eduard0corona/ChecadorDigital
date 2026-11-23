@@ -564,6 +564,31 @@ public partial class FixtureTests
     }
 
     [Fact]
+    public void PRV_002_R7_reports_floating_and_decimal_numbers_and_accepts_integers()
+    {
+        var violations = ArchitectureRules.IntegrationEvents(Fixtures.Subject(Fixtures.R7ViolatorContracts));
+
+        violations.ShouldReport("FxPunchLocatedV1.Latitude", "Double", "coordinate of a punch");
+        violations.ShouldReport("FxPunchLocatedV1.Longitude", "Decimal", "coordinate of a punch");
+        violations.ShouldReport("FxPunchLocatedV1.Accuracy", "Single", "coordinate of a punch");
+        violations.ShouldNotReport("FxPunchLocatedV1.Revision");
+        violations.ShouldNotReport("FxPunchLocatedV1.PunchId");
+    }
+
+    [Fact]
+    public void PRV_002_R7_reports_a_strongly_typed_id_that_carries_more_than_its_guid()
+    {
+        var subject = Fixtures.Subject(Fixtures.R7ViolatorContracts);
+
+        // The evasion is real: the type does implement IStronglyTypedId<>, so the rule cannot accept it by the interface alone.
+        var worker = subject.Assemblies.Single().GetType("Jornada.Modules.FxR7Violator.Contracts.Ids.FxWorkerRef").ShouldNotBeNull();
+        worker.GetInterfaces().ShouldContain(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(Jornada.SharedKernel.IStronglyTypedId<>));
+
+        var violations = ArchitectureRules.IntegrationEvents(subject);
+        violations.ShouldReport("FxWorkerHiredV1.Worker", "FxWorkerRef", "a strongly typed id holds only its Guid", "Curp (String)");
+    }
+
+    [Fact]
     public void PRV_002_R7_reports_an_integration_event_whose_folder_and_namespace_are_written_in_lower_case()
     {
         var subject = Fixtures.Subject(Fixtures.R7LowercaseContracts);
@@ -578,7 +603,7 @@ public partial class FixtureTests
     }
 
     [Fact]
-    public void R7_accepts_ids_enumerations_instants_booleans_numbers_and_collections_of_those()
+    public void R7_accepts_ids_enumerations_instants_booleans_integers_and_collections_of_those()
     {
         ArchitectureRules.IntegrationEvents(Fixtures.Subject(Fixtures.CleanContracts)).ShouldBeNone("Rule 7 on the clean fixture");
     }
