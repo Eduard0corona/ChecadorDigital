@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Fixture de arquitectura (BLK-F0-003, ronda 2), regla 2 (05 §3.4), evasión por MAYÚSCULAS: la carpeta y el espacio de nombres se llaman "domain" (en
+    minúsculas; es fácil crearla así por accidente en Windows o macOS, de sistema de archivos que no distingue mayúsculas). Cumplen la regla de
+    carpeta = espacio de nombres, así que esa regla no dice nada, pero la regla 2 buscaba el prefijo "{ensamblado}.Domain." con comparación exacta y no veía
+    el tipo. La regla 2 debe reportar que depende de EF Core.
+    CA1812: el tipo internal existe solo para ser analizado; nadie lo instancia.
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);CA1812</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+  </ItemGroup>
+
+</Project>

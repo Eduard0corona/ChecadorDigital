@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Módulo Integrity (05 §3.2, §3.3, BLK-F0-003): esquema SQL "integ". Cubre cadena de hashes, anclaje diario WORM, verificación y firma de manifiestos.
+    Un proyecto con tipos internal; lo único público es IntegrityModule. Esqueleto: sin endpoints ni handlers todavía.
+    Referencias permitidas (05 §3.4 regla 1 y tabla): Integrity solo referencia SharedKernel y su propio .Contracts; no depende de
+    ningún módulo de negocio ni, por ahora, de Application.
+    SUPUESTO: se sigue la tabla de 05 §3.4 al pie de la letra (Integrity solo SharedKernel). Ver PREGUNTA ABIERTA en src/Modules/README.md.
+    FrameworkReference de ASP.NET Core solo para IEndpointRouteBuilder (IntegrityModule.MapIntegrityEndpoints); Domain/ no lo usa (regla 2).
+  -->
+  <PropertyGroup>
+    <RootNamespace>Jornada.Modules.Integrity</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.SharedKernel\Jornada.SharedKernel.csproj" />
+    <ProjectReference Include="..\Jornada.Modules.Integrity.Contracts\Jornada.Modules.Integrity.Contracts.csproj" />
+  </ItemGroup>
+
+</Project>

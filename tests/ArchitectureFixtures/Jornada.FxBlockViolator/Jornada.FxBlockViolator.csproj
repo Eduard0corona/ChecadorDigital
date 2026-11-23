@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Fixture de arquitectura (BLK-F0-003), pureza de un building block (05 §3.4 regla 2, extendida a SharedKernel y Application): una biblioteca que
+    se hace pasar por un building block y depende de EF Core y de ASP.NET Core en el código, y declara en el .csproj el Azure SDK y el
+    FrameworkReference de ASP.NET Core aunque el código no los use (el compilador elimina una referencia sin uso: solo el archivo de proyecto la delata).
+    También referencia un host (Jornada.ServiceDefaults, que arrastra ASP.NET Core y el Azure SDK) y USA uno de sus tipos, y referencia el proyecto interno de
+    un módulo (Jornada.Modules.FxProvider) sin usarlo: un building block solo puede referenciar a otros building blocks. La regla debe reportar el host en los
+    tres niveles (archivo de proyecto, referencia de ensamblado y dependencia de tipo) y el módulo solo en el archivo de proyecto (el compilador elimina la
+    referencia sin uso). CA1812: los tipos internal existen solo para ser analizados; nadie los instancia.
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);CA1812</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+    <!-- Declarado y sin uso a propósito: solo el .csproj lo delata. Ya llega transitivo por el Azure Monitor Distro (ver Directory.Packages.props). -->
+    <PackageReference Include="Azure.Core" />
+    <!-- Solo para elevar la versión transitiva con licencia SPDX (Azure.Core → Microsoft.Identity.Client.Extensions.Msal pide la 4.5.0, de licencia desconocida para el escáner de licencias retirado (D52)); ver Directory.Packages.props. -->
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Hosts\Jornada.ServiceDefaults\Jornada.ServiceDefaults.csproj" />
+    <ProjectReference Include="..\Jornada.Modules.FxProvider\Jornada.Modules.FxProvider.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -11,3 +11,7 @@
 #
 # Quién lo edita: el PR del bloque que implementa el requisito, en el mismo PR que agrega la prueba o la evidencia.
 # Con el registro vacío el gate pasa con un aviso explícito. Ver tools/README.md.
+
+# BLK-F0-003 (esqueleto del monolito modular): redacción de datos personales en logs y esquema de telemetría sin datos personales.
+SEC-047 BLK-F0-003
+PRV-002 BLK-F0-003

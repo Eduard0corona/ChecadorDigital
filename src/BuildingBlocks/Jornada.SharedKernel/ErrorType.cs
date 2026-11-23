@@ -1,0 +1,32 @@
+namespace Jornada.SharedKernel;
+
+/// <summary>
+/// Category of an <see cref="Error"/>. It decides the HTTP status when the host turns the error into Problem Details
+/// (07 §1.3); the stable <see cref="Error.Code"/> is what clients decide on.
+/// </summary>
+public enum ErrorType
+{
+    /// <summary>
+    /// A failure that no other category describes. The host maps it to HTTP 500 (internal error): it is NOT a business-rule
+    /// failure and it is never a 422 or a 409 (use <see cref="Conflict"/> for state conflicts). 07 §1.3 also requires 422, 412, 428,
+    /// 429 and 503 answers, which need their own categories; they do not exist yet. The first block that needs one adds the
+    /// <see cref="ErrorType"/> value and its mapping row in the host (and nowhere else), so a rule failure is never reported as a 5xx by
+    /// returning <c>Error.Failure</c>.
+    /// </summary>
+    Failure = 0,
+
+    /// <summary>The input has an invalid shape (400, includes per-field errors).</summary>
+    Validation,
+
+    /// <summary>The resource does not exist or is not visible to the caller, including other tenants' resources (404, 05 §4.5).</summary>
+    NotFound,
+
+    /// <summary>The operation conflicts with the current state of the resource (409).</summary>
+    Conflict,
+
+    /// <summary>The caller is authenticated but the action is not allowed on a visible resource (403).</summary>
+    Forbidden,
+
+    /// <summary>The caller is not authenticated, or must authenticate again (401).</summary>
+    Unauthorized,
+}

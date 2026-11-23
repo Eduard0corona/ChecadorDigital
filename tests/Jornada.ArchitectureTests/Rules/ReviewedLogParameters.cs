@@ -1,0 +1,58 @@
+namespace Jornada.ArchitectureTests.Rules;
+
+/// <summary>A parameter of a <c>[LoggerMessage]</c> method that may be logged without a classification attribute, accepted after review.</summary>
+/// <param name="Assembly">Simple name of the assembly that declares the method.</param>
+/// <param name="Method">Full name of the method: <c>Namespace.Type.Method</c> (nested types as <c>Outer+Inner</c>).</param>
+/// <param name="Parameter">Name of the parameter.</param>
+/// <param name="Reason">Why it cannot carry personal data (what the value is, and who writes it).</param>
+internal sealed record ReviewedLogParameter(string Assembly, string Method, string Parameter, string Reason);
+
+/// <summary>
+/// The reviewed list for rule R8 (SEC-047): the only parameters of type string, Guid, strongly typed id, double, float, decimal or object (or a
+/// collection of them) that a <c>[LoggerMessage]</c> method may declare without <c>[PersonalData]</c>, <c>[SensitiveData]</c>,
+/// <c>[PseudonymizedId]</c> or another classification of <c>Microsoft.Extensions.Compliance</c>. Keep it short and minimal: every entry says
+/// what the value is and why it cannot identify a person. A value that might (a name, an e-mail, a CURP, an id of a worker, a coordinate) is never
+/// listed here: it is classified. The rule reports an entry that no longer matches a parameter, so the list cannot keep growing stale.
+/// </summary>
+internal static class ReviewedLogParameters
+{
+    /// <summary>The parameters reviewed and accepted in the real solution.</summary>
+    public static IReadOnlyList<ReviewedLogParameter> Official { get; } =
+    [
+        new(
+            "Jornada.Application",
+            "Jornada.Application.LoggingAuditSink.CommandSucceeded",
+            "commandType",
+            "The CLR type name of the command (a class name written by us), never a value of the command."),
+        new(
+            "Jornada.Application",
+            "Jornada.Application.LoggingAuditSink.CommandFailed",
+            "commandType",
+            "The CLR type name of the command (a class name written by us), never a value of the command."),
+        new(
+            "Jornada.Application",
+            "Jornada.Application.LoggingAuditSink.CommandFailed",
+            "errorCode",
+            "A code of the closed catalog of errors (ErrorCodes), not text typed by a user."),
+        new(
+            "Jornada.Api",
+            "Jornada.Api.Problems.GlobalExceptionHandler.LogUnhandled",
+            "exceptionType",
+            "The full name of the exception CLR type; the message and the stack are deliberately not logged."),
+        new(
+            "Jornada.Api",
+            "Jornada.Api.Problems.GlobalExceptionHandler.LogUnhandled",
+            "requestId",
+            "The W3C trace id the server generates (a client-sent X-Request-Id is ignored, see RequestIds)."),
+        new(
+            "Jornada.ServiceDefaults",
+            "Jornada.ServiceDefaults.EphemeralKeyNotice.LogEphemeralKey",
+            "configurationSection",
+            "The name of a configuration section (a constant of the code), not a configuration value."),
+        new(
+            "Jornada.ServiceDefaults",
+            "Jornada.ServiceDefaults.RedactingHealthCheck.CheckThrew",
+            "healthCheckName",
+            "The registration name of a health check, chosen in code by the host."),
+    ];
+}

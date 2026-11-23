@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Fixture de arquitectura (BLK-F0-003), regla 2 (05 §3.4): tipos bajo Domain/ que dependen de EF Core, de ASP.NET Core y del Azure SDK,
+    uno por cada uno. La regla debe reportar los tres. Ronda 4: también una dependencia del espacio de nombres Microsoft.Azure (el Azure SDK antiguo: Microsoft.Azure.Storage,
+    Microsoft.Azure.Cosmos...), con un tipo local en ese espacio de nombres: no se agrega ningún paquete.
+    CA1812: los tipos internal existen solo para ser analizados; nadie los instancia (igual que un tipo de dominio aún sin uso).
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);CA1812</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+    <!-- Referencia directa (ya llega transitiva por el Azure Monitor Distro) para que el fixture use un tipo del Azure SDK a propósito. -->
+    <PackageReference Include="Azure.Core" />
+    <!-- Solo para elevar la versión transitiva con licencia SPDX (Azure.Core → Microsoft.Identity.Client.Extensions.Msal pide la 4.5.0, de licencia desconocida para el escáner de licencias retirado (D52)); ver Directory.Packages.props. -->
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" />
+  </ItemGroup>
+
+</Project>

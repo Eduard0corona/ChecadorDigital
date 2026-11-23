@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Fixture limpio de arquitectura (BLK-F0-003, ronda 2), regla R9 (PRV-002): usa la telemetría de la plataforma como debe (el meter y la fuente de
+    Jornada.SharedKernel.Telemetry, crea instrumentos en un meter que recibe, abre un span con JornadaSpans) y no crea ningún Meter ni ActivitySource. Además
+    tiene un tipo propio llamado Meter, que la regla no debe confundir con System.Diagnostics.Metrics.Meter. La regla no debe reportarle nada.
+    CA1812: los tipos internal existen solo para ser analizados; nadie los instancia.
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);CA1812</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\BuildingBlocks\Jornada.SharedKernel\Jornada.SharedKernel.csproj" />
+  </ItemGroup>
+
+</Project>

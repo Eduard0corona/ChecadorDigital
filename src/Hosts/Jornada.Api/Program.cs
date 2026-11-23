@@ -1,0 +1,44 @@
+using Jornada.Api;
+using Jornada.Api.OpenApi;
+using Jornada.Api.Problems;
+using Jornada.ServiceDefaults;
+
+// The OpenAPI tool of the build (GetDocument.Insider) builds this host without running it and no environment is configured there,
+// so it would start as Production and fail closed for lack of the pseudonymization key. Development gives it the ephemeral
+// in-memory key (nothing is written or logged: the host is never started), which is the same environment the tests use.
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+{
+    Args = args,
+    EnvironmentName = OpenApiBuildMode.IsActive ? Environments.Development : null,
+});
+
+// The Server response header only advertises the web server (and version) to whoever scans the host.
+builder.WebHost.ConfigureKestrel(kestrel => kestrel.AddServerHeader = false);
+
+builder.AddServiceDefaults();
+builder.Services.AddJornadaTime();
+builder.Services.AddJornadaProblemDetails();
+builder.Services.AddJornadaOpenApi();
+
+// The dispatcher and its decorators; every module registers its own handlers and validators in AddJornadaModules.
+builder.Services.AddJornadaApplication();
+builder.Services.AddJornadaModules();
+
+var app = builder.Build();
+
+// First in the pipeline: request id, unhandled exceptions and status code pages, all as Problem Details (05 §14.5).
+app.UseJornadaProblemDetails();
+
+if (app.Environment.IsDevelopment())
+{
+    // The document is also written at build time to openapi/v1.json; serving it live is a development convenience only.
+    app.MapOpenApi();
+}
+
+app.MapDefaultEndpoints();
+app.MapJornadaModules();
+
+app.Run();
+
+/// <summary>Entry point type made public so integration tests can host the real application (WebApplicationFactory).</summary>
+public partial class Program;

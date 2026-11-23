@@ -6,8 +6,8 @@ SaaS B2B para que empleadores en México lleven el **registro electrónico de la
 
 ## Estado actual
 
-- **Fase:** **F0 — Fundaciones** (10 §2). **BLK-F0-001** (monorepo, convenciones para agentes y CI de PR) llega en su PR en borrador: la base de la solución .NET y del workspace pnpm (sin código de negocio), las herramientas de *gate* de `tools/`, la plantilla de PR, `CODEOWNERS` y los workflows de CI.
-- **Todavía no hay hosts ni módulos:** el código de `src/` empieza con BLK-F0-003 y el de `apps/` con BLK-F0-010; el despliegue, con BLK-F0-008 y BLK-F0-009.
+- **Fase:** **F0 — Fundaciones** (10 §2). **BLK-F0-001** (monorepo, convenciones para agentes y CI de PR) está en `main`: la base de la solución .NET y del workspace pnpm (sin código de negocio), las herramientas de *gate* de `tools/`, la plantilla de PR, `CODEOWNERS` y los workflows de CI.
+- **Esqueleto del monolito (BLK-F0-003, en su PR en borrador):** los cuatro *hosts* (`Jornada.Api`, `Jornada.Identity`, `Jornada.Worker`, `Jornada.DbMigrator`), el `compose.yaml` de desarrollo local (SQL Server 2022 y Azurite; sin .NET Aspire, D53), `Jornada.ServiceDefaults` (OpenTelemetry, *health checks*, redacción de datos personales), los *building blocks* `SharedKernel` y `Application`, los diez módulos vacíos con sus `*.Contracts`, el documento `openapi/v1.json` generado en el *build* y las pruebas de arquitectura. Todavía **no hay persistencia, identidad ni lógica de negocio**: llegan con BLK-F0-004 y siguientes; `apps/` empieza con BLK-F0-010 y el despliegue, con BLK-F0-008 y BLK-F0-009.
 - **Pendiente del dueño** (no se puede hacer desde el repositorio): ajustes de GitHub (protección de `main`, escaneo de secretos, Dependabot) y la etiqueta git `{{DOCS_TAG}}` del paquete normativo. Pasos en [`docs/development/ajustes-del-repositorio.md`](docs/development/ajustes-del-repositorio.md). **Atención:** mientras el repositorio sea privado y de una cuenta personal, GitHub no ofrece *push protection* y no se usa CodeQL (D52); la sección 0 de ese documento plantea las salidas.
 - **Fuente normativa:** [`docs/normative/v0.4/`](docs/normative/v0.4/AI-00_README_FIRST.md), apta para iniciar F0. **No** autoriza el piloto con datos reales: faltan el dictamen laboral y de protección de datos, la firma del registro de aprobaciones y el DPA y el aviso reales (ver su `README.md` §4).
 - **Calendario tentativo** (un desarrollador + agentes de IA): MVP núcleo ~abril de 2027, piloto ~mayo, disponibilidad general ~agosto de 2027.
@@ -37,10 +37,18 @@ docs/
   operations/       Runbooks y entornos
   releases/         Evidencia de gates y versiones
 packages/shared/    Único paquete del workspace por ahora (utilidades compartidas, de arranque)
-tests/              Jornada.Repo.Tests: pruebas de la línea base de compilación y de paquetes prohibidos
+src/
+  Hosts/            Jornada.Api, Jornada.Identity, Jornada.Worker, Jornada.DbMigrator y Jornada.ServiceDefaults
+                    (telemetría, health checks, redacción)
+  BuildingBlocks/   Jornada.SharedKernel y Jornada.Application (despachador propio, sin MediatR)
+  Modules/          Los diez módulos (Jornada.Modules.<X> + <X>.Contracts), por ahora solo con su XModule.cs
+openapi/            v1.json: contrato OpenAPI 3.1 generado en el build y versionado (CI falla si difiere)
+tests/              Jornada.Repo.Tests (línea base y paquetes prohibidos), pruebas por building block y host,
+                    Jornada.ArchitectureTests (reglas de 05 §3.4 con fixtures que las violan) y sus fixtures
 tools/              Gates y herramientas de CI en Python (ver tools/README.md). No es docs/normative/v0.4/tools/
 Jornada.slnx        Solución .NET (formato .slnx del SDK 10)
-global.json · Directory.Build.props · Directory.Packages.props · nuget.config · BannedSymbols.txt · .editorconfig
+compose.yaml        Desarrollo local con Docker Compose: SQL Server 2022 y Azurite (D53; sin .NET Aspire)
+global.json · Directory.Build.props · Directory.Packages.props · nuget.config · BannedSymbols.txt · BannedSymbols.Production.txt · .editorconfig
                     Línea base de compilación .NET (net10.0, C# 14, advertencias como errores, versiones centralizadas)
 package.json · pnpm-workspace.yaml · pnpm-lock.yaml · .npmrc · .nvmrc · tsconfig.base.json · eslint.config.mjs · .prettierrc.json
                     Workspace pnpm 10 con Node 24
@@ -48,7 +56,7 @@ AGENTS.md · CLAUDE.md
                     Reglas permanentes para agentes de código y reglas de revisión
 ```
 
-Llegan con los siguientes bloques (estructura de 05 §3.3 y §15.1): `src/` (hosts, módulos y *building blocks*, BLK-F0-003), `db/security/` (RLS, BLK-F0-004), `openapi/` (BLK-F0-003), `infra/` (BLK-F0-008), `apps/web` (BLK-F0-010), `apps/mobile` y `apps/kiosk` (BLK-F0-011 y posteriores) y los demás paquetes de `packages/`.
+Llegan con los siguientes bloques (estructura de 05 §3.3 y §15.1): `src/BuildingBlocks/Jornada.Infrastructure` y `db/security/` (persistencia y RLS, BLK-F0-004), `infra/` (BLK-F0-008), `apps/web` (BLK-F0-010), `apps/mobile` y `apps/kiosk` (BLK-F0-011 y posteriores) y los demás paquetes de `packages/`.
 
 ## Cómo validar localmente
 
@@ -98,6 +106,29 @@ python3 -m pip install --require-hashes -r tools/requirements.txt   # PyYAML y o
 python3 docs/normative/v0.4/tools/validate_contracts.py
 python3 docs/normative/v0.4/tools/check_doc_version.py
 ```
+
+## Desarrollo local
+
+Sin .NET Aspire (D53): los servicios de los que dependen los *hosts* corren en contenedores con Docker Compose y los *hosts* se ejecutan con `dotnet run`. Hace falta Docker (Docker Desktop o Docker Engine con el *plugin* `compose`).
+
+1. Define la contraseña del usuario `sa` del SQL Server local, fuera del repositorio. Puede ser una variable de entorno o una línea `JORNADA_SQL_SA_PASSWORD=...` en un archivo `.env` en la raíz, que git ignora. Docker Compose se niega a arrancar si falta.
+2. Levanta SQL Server 2022 (en `127.0.0.1:14330`) y Azurite (blobs en `127.0.0.1:10000`):
+
+   ```bash
+   docker compose up -d
+   ```
+
+3. Ejecuta los *hosts* que necesites, cada uno en su terminal: el aplicador de migraciones primero y luego los demás.
+
+   ```bash
+   dotnet run --project src/Hosts/Jornada.DbMigrator
+   ```
+
+   ```bash
+   dotnet run --project src/Hosts/Jornada.Api
+   ```
+
+Hoy ningún *host* se conecta todavía a la base ni al almacenamiento: la persistencia, la base `jornada` y sus cadenas de conexión llegan con BLK-F0-004, que documentará aquí cómo pasarlas (secretos de usuario de .NET o variables de entorno, nunca en el repositorio). Para Azurite basta `UseDevelopmentStorage=true`. Para detener los contenedores: `docker compose down`; para además borrar sus datos: `docker compose down -v`.
 
 ## Cómo se trabaja
 

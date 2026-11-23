@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Fixture de arquitectura (BLK-F0-003), regla 1 (05 §3.4): un módulo ficticio que referencia el proyecto INTERNO de otro módulo
+    (Jornada.Modules.FxProvider) y usa un tipo suyo. La regla debe reportar la referencia de proyecto, la de ensamblado y la dependencia de tipo.
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Jornada.Modules.FxProvider\Jornada.Modules.FxProvider.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Fixture de arquitectura (BLK-F0-003): contratos del módulo ficticio FxProvider. Una consulta (fuera del puerto) y un tipo del puerto
+    "Approvals" (como Requests.Contracts.Approvals, ADR-020) para los fixtures de la regla 6. Sin referencias.
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+</Project>

@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Fixture de arquitectura (BLK-F0-003), regla 2 (05 §3.4), evasión por espacio de nombres: el archivo Domain/MisplacedEntity.cs depende de EF Core
+    pero declara el espacio de nombres ...Infrastructure, y la regla 2 reconoce Domain por el espacio de nombres (Jornada.Modules.{X}.Domain.),
+    así que no lo ve. La regla de carpeta = espacio de nombres debe reportarlo.
+    CA1812: el tipo internal existe solo para ser analizado; nadie lo instancia.
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);CA1812</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+  </ItemGroup>
+
+</Project>

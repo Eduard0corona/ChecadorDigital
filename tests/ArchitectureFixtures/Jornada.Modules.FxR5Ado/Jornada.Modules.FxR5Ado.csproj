@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Fixture de arquitectura (BLK-F0-003, ronda 3), regla 5 (05 §3.4): SQL crudo por ADO.NET fuera de una clase *Reader. 05 §3.4 regla 5 permite SQL crudo solo con
+    FromSql($"...") parametrizado o Dapper en clases *Reader revisadas; un DbCommand con el CommandText concatenado salta los métodos crudos de EF Core que la regla
+    ya miraba. AdoRawCaller usa DbConnection.CreateCommand, DbCommand.CommandText y DbCommand.ExecuteScalarAsync/ExecuteNonQuery/ExecuteReader y la regla debe reportar
+    cada uno; AdoReader hace lo mismo dentro de una clase *Reader (el lugar revisado) y no debe reportarse.
+    Solo usa System.Data.Common, que viene en el marco de trabajo: no referencia un proveedor de ADO.NET (SqlClient arrastraría paquetes de licencia no permisiva).
+    CA2100: el fixture concatena texto en un CommandText a propósito, que es justo lo que la regla debe detectar.
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);CA2100</NoWarn>
+  </PropertyGroup>
+
+</Project>

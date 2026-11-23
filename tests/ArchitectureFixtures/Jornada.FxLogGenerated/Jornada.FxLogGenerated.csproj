@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Fixture de arquitectura (BLK-F0-003, ronda 4), regla R8 (SEC-047): dónde termina el "código generado" que la regla de ILogger.Log / BeginScope / LoggerMessage.Define no mira.
+    El generador de [LoggerMessage] llama a esas APIs desde métodos marcados [GeneratedCode]; la regla trata como generado todo método o tipo (o tipo que lo contiene) marcado
+    [GeneratedCode], y el generador INTEGRADO de Microsoft.Extensions.Logging deja sus delegados Define en el inicializador estático de quien declara el log, con el campo (no el
+    inicializador) marcado [GeneratedCode]. Este proyecto fija la frontera con formas escritas a mano:
+      - MarkedType (y su tipo anidado): un tipo marcado a mano [GeneratedCode] llama a ILogger.Log: es "código generado" por definición y no se reporta (la marca puesta a mano
+        evade esa parte de la regla: es la limitación declarada en el README, visible en la revisión);
+      - HandDefinedBesideLogMethod: un Define escrito a mano en un tipo que tiene un método [LoggerMessage] pero ningún campo generado (con Microsoft.Gen.Logging no hay campo): se reporta;
+      - MarkedFieldWithoutLogMethods: un campo marcado [GeneratedCode] con un Define, sin ningún método [LoggerMessage]: se reporta;
+      - MarkedFieldAndLogMethod: con método [LoggerMessage] Y campo marcado, el Define del inicializador estático es la forma del generador integrado y no se reporta, pero un Define de un
+        constructor de instancia y una llamada a ILogger.Log desde el inicializador estático sí.
+    Referencia SharedKernel (como un módulo): el generador de Microsoft.Gen.Logging le llega por SharedKernel.
+    CA1848, CA1873, CA2254 y CA1810: llama a ILogger y a LoggerMessage.Define a mano a propósito. CA1812/CA1822: los tipos internal existen solo para ser analizados.
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);CA1848;CA1873;CA2254;CA1810;CA1812;CA1822</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\BuildingBlocks\Jornada.SharedKernel\Jornada.SharedKernel.csproj" />
+  </ItemGroup>
+
+</Project>

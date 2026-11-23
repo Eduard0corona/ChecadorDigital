@@ -2,12 +2,112 @@
   <Folder Name="/Solution Items/">
     <File Path=".editorconfig" />
     <File Path="BannedSymbols.txt" />
+    <File Path="BannedSymbols.Production.txt" />
     <File Path="Directory.Build.props" />
     <File Path="Directory.Packages.props" />
     <File Path="global.json" />
     <File Path="nuget.config" />
   </Folder>
+  <Folder Name="/src/Hosts/">
+    <Project Path="src/Hosts/Jornada.ServiceDefaults/Jornada.ServiceDefaults.csproj" />
+    <Project Path="src/Hosts/Jornada.Api/Jornada.Api.csproj" />
+    <Project Path="src/Hosts/Jornada.Identity/Jornada.Identity.csproj" />
+    <Project Path="src/Hosts/Jornada.Worker/Jornada.Worker.csproj" />
+    <Project Path="src/Hosts/Jornada.DbMigrator/Jornada.DbMigrator.csproj" />
+  </Folder>
+  <Folder Name="/src/BuildingBlocks/">
+    <Project Path="src/BuildingBlocks/Jornada.SharedKernel/Jornada.SharedKernel.csproj" />
+    <Project Path="src/BuildingBlocks/Jornada.Application/Jornada.Application.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Platform/">
+    <Project Path="src/Modules/Platform/Jornada.Modules.Platform/Jornada.Modules.Platform.csproj" />
+    <Project Path="src/Modules/Platform/Jornada.Modules.Platform.Contracts/Jornada.Modules.Platform.Contracts.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Organization/">
+    <Project Path="src/Modules/Organization/Jornada.Modules.Organization/Jornada.Modules.Organization.csproj" />
+    <Project Path="src/Modules/Organization/Jornada.Modules.Organization.Contracts/Jornada.Modules.Organization.Contracts.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Compliance/">
+    <Project Path="src/Modules/Compliance/Jornada.Modules.Compliance/Jornada.Modules.Compliance.csproj" />
+    <Project Path="src/Modules/Compliance/Jornada.Modules.Compliance.Contracts/Jornada.Modules.Compliance.Contracts.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Scheduling/">
+    <Project Path="src/Modules/Scheduling/Jornada.Modules.Scheduling/Jornada.Modules.Scheduling.csproj" />
+    <Project Path="src/Modules/Scheduling/Jornada.Modules.Scheduling.Contracts/Jornada.Modules.Scheduling.Contracts.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/TimeTracking/">
+    <Project Path="src/Modules/TimeTracking/Jornada.Modules.TimeTracking/Jornada.Modules.TimeTracking.csproj" />
+    <Project Path="src/Modules/TimeTracking/Jornada.Modules.TimeTracking.Contracts/Jornada.Modules.TimeTracking.Contracts.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Attendance/">
+    <Project Path="src/Modules/Attendance/Jornada.Modules.Attendance/Jornada.Modules.Attendance.csproj" />
+    <Project Path="src/Modules/Attendance/Jornada.Modules.Attendance.Contracts/Jornada.Modules.Attendance.Contracts.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Requests/">
+    <Project Path="src/Modules/Requests/Jornada.Modules.Requests/Jornada.Modules.Requests.csproj" />
+    <Project Path="src/Modules/Requests/Jornada.Modules.Requests.Contracts/Jornada.Modules.Requests.Contracts.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Reporting/">
+    <Project Path="src/Modules/Reporting/Jornada.Modules.Reporting/Jornada.Modules.Reporting.csproj" />
+    <Project Path="src/Modules/Reporting/Jornada.Modules.Reporting.Contracts/Jornada.Modules.Reporting.Contracts.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Notifications/">
+    <Project Path="src/Modules/Notifications/Jornada.Modules.Notifications/Jornada.Modules.Notifications.csproj" />
+    <Project Path="src/Modules/Notifications/Jornada.Modules.Notifications.Contracts/Jornada.Modules.Notifications.Contracts.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Integrity/">
+    <Project Path="src/Modules/Integrity/Jornada.Modules.Integrity/Jornada.Modules.Integrity.csproj" />
+    <Project Path="src/Modules/Integrity/Jornada.Modules.Integrity.Contracts/Jornada.Modules.Integrity.Contracts.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Jornada.Repo.Tests/Jornada.Repo.Tests.csproj" />
+    <Project Path="tests/Jornada.SharedKernel.Tests/Jornada.SharedKernel.Tests.csproj" />
+    <Project Path="tests/Jornada.Application.Tests/Jornada.Application.Tests.csproj" />
+    <Project Path="tests/Jornada.ServiceDefaults.Tests/Jornada.ServiceDefaults.Tests.csproj" />
+    <Project Path="tests/Jornada.ModuleLogging.Fixtures/Jornada.ModuleLogging.Fixtures.csproj" />
+    <Project Path="tests/Jornada.Api.Tests/Jornada.Api.Tests.csproj" />
+    <Project Path="tests/Jornada.ArchitectureTests/Jornada.ArchitectureTests.csproj" />
+  </Folder>
+  <Folder Name="/tests/ArchitectureFixtures/">
+    <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxProvider/Jornada.Modules.FxProvider.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxProvider.Contracts/Jornada.Modules.FxProvider.Contracts.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxClean/Jornada.Modules.FxClean.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxClean.Contracts/Jornada.Modules.FxClean.Contracts.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR1Violator/Jornada.Modules.FxR1Violator.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR2Violator/Jornada.Modules.FxR2Violator.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR3Violator/Jornada.Modules.FxR3Violator.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR5Violator/Jornada.Modules.FxR5Violator.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR6CycleA/Jornada.Modules.FxR6CycleA.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR6CycleA.Contracts/Jornada.Modules.FxR6CycleA.Contracts.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR6CycleB/Jornada.Modules.FxR6CycleB.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR6CycleB.Contracts/Jornada.Modules.FxR6CycleB.Contracts.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR7Violator.Contracts/Jornada.Modules.FxR7Violator.Contracts.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR7Lowercase.Contracts/Jornada.Modules.FxR7Lowercase.Contracts.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxWorldViolator.Infrastructure/Jornada.Modules.FxWorldViolator.Infrastructure.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR2Evasion/Jornada.Modules.FxR2Evasion.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR3Query/Jornada.Modules.FxR3Query.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR3NoSchema/Jornada.Modules.FxR3NoSchema.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.FxBlockClean/Jornada.FxBlockClean.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.FxBlockViolator/Jornada.FxBlockViolator.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.FxLogClean/Jornada.FxLogClean.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.FxLogViolator/Jornada.FxLogViolator.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.FxLogIntegrated/Jornada.FxLogIntegrated.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.FxLogIntegratedViolator/Jornada.FxLogIntegratedViolator.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.FxLogGenerated/Jornada.FxLogGenerated.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.FxTelemetryClean/Jornada.FxTelemetryClean.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.FxTelemetryViolator/Jornada.FxTelemetryViolator.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxProjectList/Jornada.Modules.FxProjectList.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR2Lowercase/Jornada.Modules.FxR2Lowercase.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR3Split/Jornada.Modules.FxR3Split.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR1Wildcard/Jornada.Modules.FxR1Wildcard.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR1Import/Jornada.Modules.FxR1Import.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR1Foreign/Jornada.Modules.FxR1Foreign.csproj" />
+    <Project Path="tests/ArchitectureFixtures/FxForeignLib/FxForeignLib.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR3Generic/Jornada.Modules.FxR3Generic.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR3Objects/Jornada.Modules.FxR3Objects.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR5Ado/Jornada.Modules.FxR5Ado.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR5Dapper/Jornada.Modules.FxR5Dapper.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR5Provider/Jornada.Modules.FxR5Provider.csproj" />
+    <Project Path="tests/ArchitectureFixtures/Dapper.FxContrib/Dapper.FxContrib.csproj" />
   </Folder>
 </Solution>

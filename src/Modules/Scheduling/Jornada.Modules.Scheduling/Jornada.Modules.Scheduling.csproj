@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Módulo Scheduling (05 §3.2, §3.3, BLK-F0-003): esquema SQL "sched". Cubre horarios, turnos, rotaciones, festivos, modalidad efectiva del día, viajes y domicilio de teletrabajo.
+    Un proyecto con tipos internal; lo único público es SchedulingModule. Esqueleto: sin endpoints ni handlers todavía.
+    Referencias permitidas (05 §3.4 regla 1): SharedKernel, Application y proyectos .Contracts (el propio; ninguno ajeno hoy).
+    Nunca el proyecto interno de otro módulo.
+    FrameworkReference de ASP.NET Core solo para IEndpointRouteBuilder (SchedulingModule.MapSchedulingEndpoints); Domain/ no lo usa (regla 2).
+  -->
+  <PropertyGroup>
+    <RootNamespace>Jornada.Modules.Scheduling</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.SharedKernel\Jornada.SharedKernel.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Application\Jornada.Application.csproj" />
+    <ProjectReference Include="..\Jornada.Modules.Scheduling.Contracts\Jornada.Modules.Scheduling.Contracts.csproj" />
+  </ItemGroup>
+
+</Project>

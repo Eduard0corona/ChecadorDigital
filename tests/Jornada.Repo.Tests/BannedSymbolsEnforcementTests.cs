@@ -6,7 +6,8 @@ using Shouldly;
 namespace Jornada.Repo.Tests;
 
 /// <summary>
-/// Proof by effect of ADR-015 (no wall-clock APIs; AI-01 §4 invariant 8). Every C# project of the repository is compiled
+/// Proof by effect of ADR-015 (no wall-clock APIs; AI-01 §4 invariant 8). Every C# project of the repository (except the
+/// architecture fixtures under <c>tests/ArchitectureFixtures/</c>, inputs of Jornada.ArchitectureTests that never ship) is compiled
 /// with one extra file that reads <c>DateTime.Now/UtcNow/Today</c> and <c>DateTimeOffset.Now/UtcNow</c>, and every one of
 /// those reads must fail the compilation with RS0030, in <c>Debug</c> and in <c>Release</c> (the configuration CI builds),
 /// so a condition on <c>$(Configuration)</c> is evaluated as in the real build.
@@ -14,12 +15,18 @@ namespace Jornada.Repo.Tests;
 /// RunAnalyzers/RunAnalyzersDuringBuild=false, removing BannedSymbols.txt from AdditionalFiles, a .globalconfig, and any
 /// .editorconfig in the project folder or above it (the probe file is written in <c>obj/Rs0030ProbeSource/</c>, inside the
 /// project folder and outside the default globs).
-/// It also reads the compiler's SARIF log of the project under test and fails on any RS0030 diagnostic that a suppression
-/// in source silenced, in any file of the project: <c>#pragma warning disable</c>, <c>SuppressMessage</c> or
+/// It also reads the compiler's SARIF log of the project under test and checks every RS0030 diagnostic that a suppression in
+/// source silenced, in any file of the project: <c>#pragma warning disable</c>, <c>SuppressMessage</c> or
 /// <c>UnconditionalSuppressMessage</c> written in any syntax (raw or escaped literals, aliases, comments between the
-/// arguments...). The compiler decides what is suppressed, so no C# is parsed with regular expressions here.
+/// arguments...). The compiler decides what is suppressed, so no C# is parsed with regular expressions here. A suppressed read
+/// of the wall clock fails anywhere. In <c>src/</c>, any other suppressed RS0030 (telemetry, Console, Debug, Trace, FromSqlRaw:
+/// SEC-047, PRV-002) fails unless it is in the closed list <see cref="ApprovedProductionSuppressions"/> (file + symbol), so a new
+/// suppression only passes by editing that list, where the reviewer sees it; an entry that no longer appears fails too. In
+/// <c>tests/</c> the other suppressions are out of scope (tests call the banned APIs to prove the telemetry filter; they never ship).
 /// Canaries keep those assumptions honest on every build: the probe carries one read suppressed on purpose with
-/// <c>#pragma</c> and another with <c>SuppressMessage</c>, which the SARIF log must report (if not, the channel stopped working and the test fails), and a second probe file,
+/// <c>#pragma</c> and another with <c>SuppressMessage</c>, and in <c>src/</c> a <c>Console.WriteLine</c> suppressed with
+/// <c>#pragma</c>; the SARIF log must report each one and the check must reject it (if not, the channel or the closed list
+/// stopped working and the test fails), and a second probe file,
 /// <c>*.g.cs</c> with <c>// &lt;auto-generated/&gt;</c>, must also fail with RS0030 (BannedApiAnalyzers analyzes generated
 /// code today; if a future version stops, the test says so).
 /// What it does not cover, and the static checks of <see cref="BannedSymbolsTests"/> do: an .editorconfig that only
@@ -58,12 +65,35 @@ public class BannedSymbolsEnforcementTests
 
     private static readonly TimeSpan BuildTimeout = TimeSpan.FromMinutes(10);
 
+    // Supresiones de RS0030 aprobadas en src/: lista cerrada (archivo + símbolo, tal como el compilador lo escribe en el registro SARIF:
+    // "The symbol 'Activity.SetTag(string, object?)' is banned…"). Cada una lleva su justificación en el '#pragma' del código. Agregar
+    // una supresión en src/ obliga a agregarla aquí, en el mismo PR, y el revisor la ve; una entrada que ya no aparece hace fallar la
+    // prueba. Las del reloj (ADR-015) nunca se aprueban.
+    private static readonly (string File, string Symbol)[] ApprovedProductionSuppressions =
+    [
+        // JornadaSpans: la única vía aprobada para crear y etiquetar spans (PRV-002, SEC-047).
+        ("src/BuildingBlocks/Jornada.SharedKernel/Telemetry/JornadaSpans.cs", "ActivitySource.StartActivity(string, ActivityKind)"),
+        ("src/BuildingBlocks/Jornada.SharedKernel/Telemetry/JornadaSpans.cs", "Activity.SetTag(string, object?)"),
+        ("src/BuildingBlocks/Jornada.SharedKernel/Telemetry/JornadaSpans.cs", "Activity.SetStatus(ActivityStatusCode, string?)"),
+
+        // El procesador de la tubería: quita etiquetas, baggage y tracestate, y restablece el estado y el nombre del span.
+        ("src/Hosts/Jornada.ServiceDefaults/TelemetryTagFilterProcessor.cs", "Activity.SetTag(string, object?)"),
+        ("src/Hosts/Jornada.ServiceDefaults/TelemetryTagFilterProcessor.cs", "Activity.SetStatus(ActivityStatusCode, string?)"),
+        ("src/Hosts/Jornada.ServiceDefaults/TelemetryTagFilterProcessor.cs", "Activity.TraceStateString"),
+        ("src/Hosts/Jornada.ServiceDefaults/TelemetryTagFilterProcessor.cs", "Activity.SetBaggage(string, string?)"),
+        ("src/Hosts/Jornada.ServiceDefaults/TelemetryTagFilterProcessor.cs", "Activity.DisplayName"),
+    ];
+
     [Fact]
     public async Task Every_csharp_project_fails_to_compile_when_it_reads_the_wall_clock()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         var projects = RepoBuildFiles.All()
             .Where(path => path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
+            // Los fixtures de arquitectura son entradas de Jornada.ArchitectureTests: nunca se despliegan ni los referencia src/. Se
+            // quedan fuera de esta prueba (son la mitad de los proyectos y la duplicarían); las pruebas estáticas de BannedSymbolsTests
+            // siguen revisando sus .csproj y su configuración de analizadores.
+            .Where(path => !RelativeToRepo(path).StartsWith("tests/ArchitectureFixtures/", StringComparison.Ordinal))
             .Select(Path.GetFullPath)
             .Order(StringComparer.Ordinal)
             .ToList();
@@ -77,8 +107,10 @@ public class BannedSymbolsEnforcementTests
             await File.WriteAllTextAsync(probeTargets, ProbeTargets, cancellationToken);
 
             var failures = new List<string>();
+            var usedApprovals = new HashSet<(string File, string Symbol)>();
             foreach (var project in projects)
             {
+                var isProduction = RelativeToRepo(project).StartsWith("src/", StringComparison.Ordinal);
                 // Dentro de la carpeta del proyecto: el .editorconfig se resuelve por la ruta del archivo fuente.
                 var probeSourceDirectory = Path.Combine(Path.GetDirectoryName(project)!, "obj", "Rs0030ProbeSource");
                 var probeFile = Path.Combine(probeSourceDirectory, ProbeFileName);
@@ -96,7 +128,9 @@ public class BannedSymbolsEnforcementTests
                             project, configuration, probeTargets, probeFile, generatedProbeFile, errorLog, cancellationToken);
                         var relative = Path.GetRelativePath(RepoRoot.Directory, project);
                         var context = $"{relative} ({configuration})";
-                        failures.AddRange(CheckSuppressions(errorLog, probeFile, canaries).Select(s => $"{context}: {s}"));
+                        var expectedCanaries = canaries.Where(c => isProduction || !c.ProductionOnly).ToList();
+                        failures.AddRange(
+                            CheckSuppressions(errorLog, probeFile, expectedCanaries, usedApprovals).Select(s => $"{context}: {s}"));
                         if (!ReportsRs0030At(output, GeneratedProbeFileName, GeneratedProbeReadLine))
                         {
                             failures.Add(
@@ -123,8 +157,15 @@ public class BannedSymbolsEnforcementTests
                 }
             }
 
+            failures.AddRange(ApprovedProductionSuppressions
+                .Where(approval => !usedApprovals.Contains(approval))
+                .Select(approval =>
+                    $"{approval.File}: la supresión aprobada de '{approval.Symbol}' ya no aparece en el registro SARIF; quítala de "
+                    + $"{nameof(ApprovedProductionSuppressions)} (la lista es cerrada y exacta)"));
+
             failures.ShouldBeEmpty(
-                "algún proyecto puede leer el reloj del sistema: RS0030 (BannedSymbols.txt, ADR-015) está apagado o degradado");
+                "RS0030 está apagado, degradado o suprimido sin aprobación: algún proyecto puede leer el reloj del sistema (ADR-015) "
+                + "o escribir fuera de la tubería de logs y telemetría (SEC-047, PRV-002)");
         }
         finally
         {
@@ -132,8 +173,7 @@ public class BannedSymbolsEnforcementTests
         }
     }
 
-    private static (string Source, List<(string Symbol, int Line)> SymbolLines, List<(string Kind, int Line)> Canaries)
-        ProbeSource()
+    private static (string Source, List<(string Symbol, int Line)> SymbolLines, List<Canary> Canaries) ProbeSource()
     {
         var lines = new List<string>
         {
@@ -153,21 +193,30 @@ public class BannedSymbolsEnforcementTests
 
         lines.Add("    ];");
         lines.Add(string.Empty);
-        // Canarios del canal SARIF: lecturas suprimidas a propósito que el registro debe informar como suprimidas. Hay una
-        // por cada camino de Roslyn: #pragma se filtra al recopilar los diagnósticos y SuppressMessage lo aplica el driver
-        // de analizadores, así que un cambio en uno no lo detectaría el canario del otro.
-        var canaries = new List<(string Kind, int Line)>();
+        // Canarios: supresiones a propósito que el registro debe informar como suprimidas y que el chequeo debe rechazar. Hay una
+        // lectura del reloj por cada camino de Roslyn: #pragma se filtra al recopilar los diagnósticos y SuppressMessage lo aplica el
+        // driver de analizadores, así que un cambio en uno no lo detectaría el canario del otro. La de Console (prohibido solo en
+        // src/, BannedSymbols.Production.txt) prueba la lista cerrada: una supresión que no es del reloj y no está aprobada.
+        var canaries = new List<Canary>();
         lines.Add("    internal static object CanaryPragma()");
         lines.Add("    {");
         lines.Add("#pragma warning disable RS0030 // canario: el registro SARIF debe informar esta supresión");
         lines.Add("        return System.DateTime.UtcNow;");
-        canaries.Add(("#pragma warning disable", lines.Count));
+        canaries.Add(new("#pragma warning disable (reloj)", lines.Count, ProductionOnly: false));
         lines.Add("#pragma warning restore RS0030");
         lines.Add("    }");
         lines.Add(string.Empty);
         lines.Add("    [System.Diagnostics.CodeAnalysis.SuppressMessage(\"ApiDesign\", \"RS0030\", Justification = \"canario\")]");
         lines.Add("    internal static object CanarySuppressMessage() => System.DateTime.UtcNow;");
-        canaries.Add(("SuppressMessage", lines.Count));
+        canaries.Add(new("SuppressMessage (reloj)", lines.Count, ProductionOnly: false));
+        lines.Add(string.Empty);
+        lines.Add("    internal static void CanaryConsole()");
+        lines.Add("    {");
+        lines.Add("#pragma warning disable RS0030 // canario: una supresión en src/ fuera de la lista cerrada");
+        lines.Add("        System.Console.WriteLine();");
+        canaries.Add(new("#pragma warning disable (Console, fuera de la lista cerrada)", lines.Count, ProductionOnly: true));
+        lines.Add("#pragma warning restore RS0030");
+        lines.Add("    }");
         lines.Add("}");
         return (string.Join('\n', lines) + "\n", symbolLines, canaries);
     }
@@ -191,11 +240,12 @@ public class BannedSymbolsEnforcementTests
     /// <summary>
     /// RS0030 diagnostics that the compiler computed but that a suppression in source silenced (<c>#pragma warning
     /// disable</c>, <c>SuppressMessage</c>/<c>UnconditionalSuppressMessage</c> in any syntax, through an alias...), read
-    /// from the compiler's SARIF log. The probe's canaries (one read suppressed on purpose with <c>#pragma</c> and one with
-    /// <c>SuppressMessage</c>, two different paths in Roslyn) must be reported and are the only ones allowed: if one is
-    /// missing, that SARIF path stopped working and the check fails closed, as with no log at all.
+    /// from the compiler's SARIF log, and judged by <see cref="RejectionOf"/>. The probe's canaries must be reported and
+    /// rejected: if one is missing, that SARIF path stopped working; if one is accepted, the judgement stopped working. Either
+    /// way the check fails closed, as with no log at all.
     /// </summary>
-    private static List<string> CheckSuppressions(string errorLog, string probeFile, List<(string Kind, int Line)> canaries)
+    private static List<string> CheckSuppressions(
+        string errorLog, string probeFile, List<Canary> canaries, HashSet<(string File, string Symbol)> usedApprovals)
     {
         if (!File.Exists(errorLog))
         {
@@ -222,30 +272,90 @@ public class BannedSymbolsEnforcementTests
                 }
 
                 var (file, line) = Location(result);
-                if (canaries.Any(c => c.Line == line)
+                var message = MessageOf(result);
+                var relative = file.Length == 0 ? string.Empty : RelativeToRepo(file);
+                var rejection = RejectionOf(relative, message, usedApprovals);
+                if (file.Length > 0
+                    && canaries.Any(c => c.Line == line)
                     && string.Equals(Path.GetFullPath(file), Path.GetFullPath(probeFile), PathComparison))
                 {
                     reportedCanaryLines.Add(line);
+                    if (rejection is null)
+                    {
+                        found.Add(
+                            $"el chequeo aceptó la supresión canario de {ProbeFileName}:{line}: ya no rechaza las supresiones "
+                            + "prohibidas (¿cambió el formato del mensaje de RS0030 o la lista de aprobadas?)");
+                    }
+
                     continue;
                 }
 
-                var where = file.Length == 0 ? "ubicación desconocida" : $"{Path.GetRelativePath(RepoRoot.Directory, file)}:{line}";
-                found.Add($"RS0030 suprimido en el código ({Describe(suppressions)}) en {where}");
+                if (rejection is not null)
+                {
+                    var where = relative.Length == 0 ? "ubicación desconocida" : $"{relative}:{line}";
+                    found.Add($"RS0030 suprimido en el código ({Describe(suppressions)}) en {where}: {rejection}. {message}");
+                }
             }
         }
 
-        foreach (var (kind, line) in canaries.Where(c => !reportedCanaryLines.Contains(c.Line)))
+        foreach (var canary in canaries.Where(c => !reportedCanaryLines.Contains(c.Line)))
         {
             found.Add(
-                $"el registro SARIF no informó la supresión canario con {kind} de {ProbeFileName}:{line}: la detección "
-                + "de esas supresiones en el código no funciona (¿cambió el formato del registro o la versión del compilador?)");
+                $"el registro SARIF no informó la supresión canario con {canary.Kind} de {ProbeFileName}:{canary.Line}: la "
+                + "detección de esas supresiones en el código no funciona (¿cambió el formato del registro o la versión del compilador?)");
         }
 
         return found;
     }
 
+    /// <summary>
+    /// Why a suppressed RS0030 is not allowed, or <see langword="null"/> when it is: a read of the wall clock never is (ADR-015);
+    /// in <c>src/</c> anything else must be in <see cref="ApprovedProductionSuppressions"/> (and is then marked as used); in
+    /// <c>tests/</c> the rest is out of scope. Without a location there is nothing to compare, so it is rejected.
+    /// </summary>
+    private static string? RejectionOf(string relativeFile, string message, HashSet<(string File, string Symbol)> usedApprovals)
+    {
+        if (ProbedSymbols.Any(symbol => Names(message, symbol)))
+        {
+            return "lee el reloj del sistema (ADR-015), y esa supresión nunca se aprueba";
+        }
+
+        if (relativeFile.Length == 0)
+        {
+            return "sin ubicación, no se puede comparar con la lista de supresiones aprobadas";
+        }
+
+        if (!relativeFile.StartsWith("src/", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        foreach (var approval in ApprovedProductionSuppressions)
+        {
+            if (string.Equals(approval.File, relativeFile, StringComparison.Ordinal) && Names(message, approval.Symbol))
+            {
+                usedApprovals.Add(approval);
+                return null;
+            }
+        }
+
+        return $"no está en la lista cerrada de supresiones aprobadas en src/ ({nameof(ApprovedProductionSuppressions)})";
+    }
+
+    private static string RelativeToRepo(string path) => Path.GetRelativePath(RepoRoot.Directory, path).Replace('\\', '/');
+
     private static readonly StringComparison PathComparison =
         OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+    // Roslyn escribe "The symbol 'DateTime.UtcNow' is banned in this project: …": el símbolo va entre comillas simples. Si el formato
+    // cambiara, los canarios dejarían de reconocerse (el del reloj quedaría aceptado) y la prueba fallaría cerrada, igual que las
+    // supresiones aprobadas, que dejarían de coincidir.
+    private static bool Names(string message, string symbol) => message.Contains($"'{symbol}'", StringComparison.Ordinal);
+
+    private static string MessageOf(JsonElement result) =>
+        result.TryGetProperty("message", out var message) && message.TryGetProperty("text", out var text)
+            ? text.GetString() ?? string.Empty
+            : string.Empty;
 
     private static string Describe(JsonElement suppressions) =>
         string.Join(", ", suppressions.EnumerateArray().Select(s =>
@@ -293,7 +403,9 @@ public class BannedSymbolsEnforcementTests
         };
         foreach (var argument in new[]
                  {
-                     "build", project, "--no-restore", "--disable-build-servers", "-nologo", "-v:q",
+                     // Con los servidores de compilación (MSBuild y el compilador) que el SDK deja vivos entre invocaciones: cada
+                     // build de la sonda tarda una fracción de lo que tardaría arrancando todo en frío.
+                     "build", project, "--no-restore", "-nologo", "-v:q",
                      // Configuración real (para que cuenten las condiciones por $(Configuration)) con salidas aparte:
                      // como propiedades globales tienen prioridad sobre las de la SDK y reutilizan el mismo restore.
                      "-c", configuration,
@@ -337,6 +449,9 @@ public class BannedSymbolsEnforcementTests
             throw;
         }
     }
+
+    /// <summary>A suppression the probe makes on purpose: the SARIF log must report it and the check must reject it.</summary>
+    private sealed record Canary(string Kind, int Line, bool ProductionOnly);
 
     private static string Tail(string output, int lines)
     {

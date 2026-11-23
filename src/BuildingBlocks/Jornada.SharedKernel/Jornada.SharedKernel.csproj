@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    SharedKernel (05 §3.3, BLK-F0-003): bloques de dominio sin infraestructura. Entity, AggregateRoot, ValueObject, IDomainEvent,
+    IDs fuertes (UUIDv7), Result/Error y el adaptador IClock de NodaTime sobre TimeProvider. Lo referencian todos los módulos.
+    Sin EF Core, ASP.NET Core ni Azure SDK (05 §3.4 regla 2).
+
+    Vocabulario compartido de telemetría y privacidad (SEC-047, PRV-002), para que los módulos y Application puedan usarlo sin
+    referenciar un host (05 §3.4 regla 1): Jornada.SharedKernel.Telemetry (Meter y ActivitySource "Jornada", nombres de etiqueta y la
+    lista cerrada) y Jornada.SharedKernel.Privacy ([PersonalData], [SensitiveData], [PseudonymizedId] y la taxonomía). Los
+    redactores y los procesadores de la tubería se configuran en Jornada.ServiceDefaults.
+
+    Microsoft.Extensions.Telemetry.Abstractions: trae Microsoft.Gen.Logging, el generador de [LoggerMessage] que aplica la
+    clasificación de los parámetros ([PersonalData]...) y sustituye al generador integrado de Microsoft.Extensions.Logging.Abstractions,
+    que la ignora y registraría el valor "clasificado" en claro sin ningún aviso ni error de compilación. Al referenciarlo aquí (con
+    PrivateAssets="none" explícito, para que la intención no dependa del valor por omisión de NuGet), el generador llega a todo
+    proyecto que referencie SharedKernel (módulos, Application, hosts) sin que cada uno tenga que acordarse de agregarlo. Verificado
+    con el fixture tests/Jornada.ModuleLogging.Fixtures, que solo referencia SharedKernel y Logging.Abstractions: la prueba
+    SEC_047_ClassifiedLogDeclaredInAProjectThatOnlyReferencesSharedKernel... falla si el generador deja de llegar. Sin esta
+    referencia ese mismo proyecto registra el correo, la CURP y el token en claro. No agrega código de ejecución propio a SharedKernel.
+  -->
+  <PropertyGroup>
+    <RootNamespace>Jornada.SharedKernel</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <!--
+      CA1716 (nombres que coinciden con palabras reservadas de VB): los nombres Error (tipo) y New (IStronglyTypedId.New) los fija el
+      plan (10 §3.1: Result/Error, IDs fuertes con New). El repositorio es solo C#: no hay consumidores de otro lenguaje.
+    -->
+    <NoWarn>$(NoWarn);CA1716</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="NodaTime" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Compliance.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Telemetry.Abstractions" PrivateAssets="none" />
+  </ItemGroup>
+
+</Project>

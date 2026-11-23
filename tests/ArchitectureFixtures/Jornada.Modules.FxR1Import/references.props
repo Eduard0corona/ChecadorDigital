@@ -1,0 +1,9 @@
+<Project>
+
+  <!-- Las referencias que el fixture esconde en un archivo importado (ver Jornada.Modules.FxR1Import.csproj). -->
+  <ItemGroup>
+    <ProjectReference Include="..\Jornada.Modules.FxProvider\Jornada.Modules.FxProvider.csproj" />
+    <ProjectReference Include="..\Jornada.Modules.FxClean.Contracts\Jornada.Modules.FxClean.Contracts.csproj" />
+  </ItemGroup>
+
+</Project>

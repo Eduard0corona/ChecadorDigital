@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Pruebas del host Jornada.Api (BLK-F0-003): sondas /health y /alive, Problem Details RFC 9457 con códigos estables, X-Request-Id,
+    el documento OpenAPI 3.1 versionado y el registro de los diez módulos. Usan el host real con WebApplicationFactory; los
+    endpoints de prueba existen solo aquí. Patrón de proyecto copiado de Jornada.Repo.Tests.
+  -->
+  <PropertyGroup>
+    <!-- xUnit v3: el proyecto de prueba es un ejecutable que hospeda Microsoft.Testing.Platform. -->
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Jornada.Api.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Shouldly" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Hosts\Jornada.Api\Jornada.Api.csproj" />
+    <!--
+      Identity, Worker y DbMigrator: pruebas de humo de su composición (HostsSmokeTests). Cada uno con alias de ensamblado porque el
+      Program de cada host está en el espacio global y chocaría con el del Api (WebApplicationFactory).
+    -->
+    <ProjectReference Include="..\..\src\Hosts\Jornada.Identity\Jornada.Identity.csproj" Aliases="Identity" />
+    <ProjectReference Include="..\..\src\Hosts\Jornada.Worker\Jornada.Worker.csproj" Aliases="Worker" />
+    <ProjectReference Include="..\..\src\Hosts\Jornada.DbMigrator\Jornada.DbMigrator.csproj" Aliases="DbMigrator" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>

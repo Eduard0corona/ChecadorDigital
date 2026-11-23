@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Módulo Requests (05 §3.2, §3.3, BLK-F0-003): esquema SQL "req". Cubre solicitudes con rutas de aprobación, delegaciones, saldos de vacaciones y el motor de aprobaciones de todos los módulos (puerto Requests.Contracts.Approvals, ADR-020).
+    Un proyecto con tipos internal; lo único público es RequestsModule. Esqueleto: sin endpoints ni handlers todavía.
+    Referencias permitidas (05 §3.4 regla 1): SharedKernel, Application y proyectos .Contracts (el propio; ninguno ajeno hoy).
+    Nunca el proyecto interno de otro módulo.
+    FrameworkReference de ASP.NET Core solo para IEndpointRouteBuilder (RequestsModule.MapRequestsEndpoints); Domain/ no lo usa (regla 2).
+  -->
+  <PropertyGroup>
+    <RootNamespace>Jornada.Modules.Requests</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.SharedKernel\Jornada.SharedKernel.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Application\Jornada.Application.csproj" />
+    <ProjectReference Include="..\Jornada.Modules.Requests.Contracts\Jornada.Modules.Requests.Contracts.csproj" />
+  </ItemGroup>
+
+</Project>
