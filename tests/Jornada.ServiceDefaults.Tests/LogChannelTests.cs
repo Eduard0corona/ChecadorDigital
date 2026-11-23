@@ -15,6 +15,7 @@ public sealed partial class LogChannelTests
 {
     private const string OtherCategory = "Jornada.Tests.Other";
     private const string ScopedCategory = "Jornada.Tests.Scoped";
+    private const string OpenTelemetryIncludeScopes = "Logging:OpenTelemetry:IncludeScopes";
 
     [Fact]
     [Trait("TST", "TST-076")]
@@ -163,18 +164,46 @@ public sealed partial class LogChannelTests
     public async Task SEC_047_OpenTelemetryNeverExportsTheScopesOfALogCall(string environment)
     {
         // M22 of the review: IncludeScopes = true on the OpenTelemetry logger exports every scope as attributes, RequestPath (a route with the id
-        // of a worker) included. In Development nothing but IncludeScopes = false stops it; in a deployed host the decorator does too.
+        // of a worker) included. An operator turns it on with the setting below (the provider binds Logging:OpenTelemetry); the code of the service
+        // defaults sets it back to false after the binding. In Development nothing but that line stops it; in a deployed host the decorator does too.
+        // The option is off by default, so without the setting this test would pass with that line removed: the control below shows what it stops.
         var marker = Marker.New();
         var options = new ProbeOptions { Environment = environment, AzureMonitor = true, Map = MapScopedEndpoint };
+        options.Settings[OpenTelemetryIncludeScopes] = "true";
 
         var result = await SinkProbe.RunAsync(options, app => CallScopedEndpointAsync(app, marker));
 
         result.Sinks[SinkNames.ExportedLogs].ShouldContain("inside scope", customMessage: "control: the log reached the exporter");
+        result.Sinks[SinkNames.Otlp].ShouldContain("inside scope", customMessage: "control: the log reached the OTLP wire");
+        result.Sinks[SinkNames.AzureMonitor].ShouldContain("inside scope", customMessage: "control: the log reached the Azure Monitor wire");
         result.ShouldNotContainAny(
             marker.Forbidden,
             "the exporters get the log, never its scopes",
             SinkNames.Provider,
             SinkNames.Console);
+    }
+
+    [Fact]
+    [Trait("TST", "TST-076")]
+    public async Task SEC_047_OpenTelemetryControlWithoutTheServiceDefaultsTheSameSettingExportsTheRequestPathOfTheScope()
+    {
+        // The control of the test above: the same setting and the same request on a host with the stock OpenTelemetry logger and the real OTLP exporter
+        // and none of the service defaults. The hosting scope carries the concrete path, so the id of the worker is on the wire.
+        var marker = Marker.New();
+        var options = new ProbeOptions { ServiceDefaults = false, Configure = AddStockOpenTelemetryLogging, Map = MapScopedEndpoint };
+        options.Settings[OpenTelemetryIncludeScopes] = "true";
+
+        var result = await SinkProbe.RunAsync(options, app => CallScopedEndpointAsync(app, marker));
+
+        var wire = result.Sinks[SinkNames.Otlp];
+        wire.ShouldContain("inside scope", customMessage: "control: the log reached the OTLP wire");
+        wire.ShouldContain(marker.WorkerId.ToString("D"), customMessage: "with IncludeScopes = true the scope (RequestPath) is exported as attributes");
+    }
+
+    private static void AddStockOpenTelemetryLogging(WebApplicationBuilder builder)
+    {
+        builder.Logging.AddOpenTelemetry();
+        StockTelemetry.Add(builder);
     }
 
     private static void MapScopedEndpoint(WebApplication app)
