@@ -14,7 +14,7 @@
 
   <ItemGroup Label="Pruebas">
     <!-- xUnit v3 sobre Microsoft.Testing.Platform (runner nativo de `dotnet test` en modo solución). Apache-2.0. -->
-    <PackageVersion Include="xunit.v3" Version="4.0.2" />
+    <PackageVersion Include="xunit.v3" Version="4.0.3" />
     <!-- Aserciones. BSD-3-Clause. -->
     <PackageVersion Include="Shouldly" Version="4.3.0" />
   </ItemGroup>
