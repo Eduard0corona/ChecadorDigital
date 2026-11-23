@@ -53,7 +53,11 @@ public partial class FixtureTests
     public void R5_exempts_only_a_class_whose_name_ends_in_exactly_Reader_not_one_that_contains_it_or_ends_in_reader_in_another_case()
     {
         // The two classes make a call of the list and are not a reviewed place: a name that merely contains "Reader" (ThreadReaderHelper) or ends in "reader" (Datareader) is no exemption.
-        var violations = ArchitectureRules.RawSql(Fixtures.Subject(Fixtures.R5Ado));
+        var subject = Fixtures.Subject(Fixtures.R5Ado);
+        var violations = ArchitectureRules.RawSql(subject);
+
+        // The exempt class is real and in the same assembly as the violators, so the absence of its calls below is not vacuous.
+        subject.TypesOf(Fixtures.R5Ado).ShouldContain(t => t.FullName == "Jornada.Modules.FxR5Ado.AdoReader");
 
         violations.ShouldReport("Jornada.Modules.FxR5Ado.ThreadReaderHelper.Run calls DbCommand.ExecuteNonQuery", "hand-written ADO.NET SQL");
         violations.ShouldReport("Jornada.Modules.FxR5Ado.Datareader.Run calls DbCommand.ExecuteNonQuery", "hand-written ADO.NET SQL");

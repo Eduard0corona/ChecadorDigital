@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    Fixture limpio de arquitectura (BLK-F0-003), pureza de un building block: usa lo mismo que SharedKernel y Application (Meter de
-    System.Diagnostics.Metrics, atributos de clasificación de Microsoft.Extensions.Compliance, ILogger, IServiceCollection, NodaTime) y nada de
+    Fixture limpio de arquitectura (BLK-F0-003), pureza de un building block: usa lo mismo que SharedKernel y Application (instrumentos de
+    System.Diagnostics.Metrics sobre el medidor de la plataforma, JornadaTelemetry.Meter, sin crear uno propio: regla R9; atributos de clasificación de Microsoft.Extensions.Compliance, ILogger, IServiceCollection, NodaTime) y nada de
     EF Core, ASP.NET Core ni Azure SDK. La regla no debe reportarle nada: evita que pase por marcar todo.
     CA1812: los tipos internal existen solo para ser analizados; nadie los instancia.
   -->

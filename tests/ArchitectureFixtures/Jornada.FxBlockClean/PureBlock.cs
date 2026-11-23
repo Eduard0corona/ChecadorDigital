@@ -1,6 +1,7 @@
 using System.Diagnostics.Metrics;
 using Jornada.SharedKernel;
 using Jornada.SharedKernel.Privacy;
+using Jornada.SharedKernel.Telemetry;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using NodaTime;
@@ -10,9 +11,8 @@ namespace Jornada.FxBlockClean;
 /// <summary>What a pure building block does: metrics, data classification, logging, DI abstractions and NodaTime. No persistence, no web, no cloud.</summary>
 internal sealed class PureBlock(ILogger<PureBlock> logger, IClock clock)
 {
-    private static readonly Meter BlockMeter = new("Jornada.FxBlockClean");
-
-    private static readonly Counter<long> Calls = BlockMeter.CreateCounter<long>("fx.calls");
+    // Instruments on the one platform meter (rule R9: only SharedKernel creates a Meter), like Application does.
+    private static readonly Counter<long> Calls = JornadaTelemetry.Meter.CreateCounter<long>("fx.calls");
 
     [PersonalData]
     public string? Name { get; set; }

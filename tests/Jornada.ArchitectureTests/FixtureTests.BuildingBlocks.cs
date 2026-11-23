@@ -40,13 +40,16 @@ public partial class FixtureTests
 
         // The allowed technologies are really used by the clean fixture (what SharedKernel and Application use).
         var targets = subject.TypesOf(Fixtures.BlockClean).SelectMany(t => t.Dependencies).Select(d => d.Target.FullName).ToList();
-        targets.ShouldContain("System.Diagnostics.Metrics.Meter");
+        targets.ShouldContain(name => name.StartsWith("System.Diagnostics.Metrics.Counter", StringComparison.Ordinal));
         targets.ShouldContain(name => name.StartsWith("Microsoft.Extensions.Logging.", StringComparison.Ordinal));
         targets.ShouldContain(name => name.StartsWith("Microsoft.Extensions.DependencyInjection.", StringComparison.Ordinal));
         targets.ShouldContain(name => name.StartsWith("Jornada.SharedKernel.Privacy.", StringComparison.Ordinal));
         targets.ShouldContain(name => name.StartsWith("NodaTime.", StringComparison.Ordinal));
 
         ArchitectureRules.BuildingBlockPurity(subject, [Fixtures.BlockClean]).ShouldBeNone("Purity of the clean building block");
+
+        // Clean for R9 too: it uses the platform meter and creates none (a clean fixture that another rule reports would teach the wrong pattern).
+        ArchitectureRules.TelemetryOwnership(subject).ShouldBeNone("Rule R9 on the clean building block");
     }
 
     [Fact]

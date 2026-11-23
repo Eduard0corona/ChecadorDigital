@@ -47,6 +47,20 @@ internal static class AdoRawCaller
 }
 
 /// <summary>
+/// The reviewed place (05 §3.4 rule 5): the same hand-written ADO.NET as <see cref="AdoRawCaller.CountAsync"/>, inside a class whose name ends in exactly "Reader", in the
+/// same assembly as the violators. The rule must not report any of its calls.
+/// </summary>
+internal static class AdoReader
+{
+    public static async Task<object?> CountAsync(DbConnection connection, string name, CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = "select count(*) from org.people where name = '" + name + "'";
+        return await command.ExecuteScalarAsync(cancellationToken);
+    }
+}
+
+/// <summary>
 /// Not a reviewed place: the name only CONTAINS "Reader" (the exemption is for a class whose name ENDS in it, case sensitive), so the call made here is reported.
 /// </summary>
 internal static class ThreadReaderHelper
