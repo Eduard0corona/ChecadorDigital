@@ -43,7 +43,7 @@
     <PackageVersion Include="OpenTelemetry.Instrumentation.Http" Version="1.15.1" />
     <PackageVersion Include="OpenTelemetry.Instrumentation.Runtime" Version="1.15.1" />
     <!-- Clasificación de datos y redacción de logs: [PersonalData]/[SensitiveData], ErasingRedactor y HmacRedactor (SEC-047, PRV-002). MIT. -->
-    <PackageVersion Include="Microsoft.Extensions.Compliance.Redaction" Version="10.11.0" />
+    <PackageVersion Include="Microsoft.Extensions.Compliance.Redaction" Version="11.0.0" />
     <!-- Logging extendido con redacción (EnableRedaction) y generador de LoggerMessage con clasificación. MIT. -->
     <PackageVersion Include="Microsoft.Extensions.Telemetry" Version="10.11.0" />
     <!-- Resiliencia por omisión para HttpClient (AddStandardResilienceHandler); Polly entra solo como transitivo (05 §3.4 regla 4). MIT. -->
