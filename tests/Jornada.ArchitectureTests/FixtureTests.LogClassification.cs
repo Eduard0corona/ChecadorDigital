@@ -63,6 +63,20 @@ public partial class FixtureTests
     }
 
     [Fact]
+    public void SEC_047_R8_accepts_only_the_exception_of_the_call_and_asks_a_classification_of_an_exception_that_is_data()
+    {
+        // The exception layer redacts only the exception argument of ILogger.Log. A second exception parameter, or an exception member of a [LogProperties] object, is written
+        // with its ToString() (message, inner exceptions and stack) and never reaches that layer.
+        var violations = ArchitectureRules.LogClassification(Fixtures.Subject(Fixtures.LogViolator), []);
+
+        const string logs = "Jornada.FxLogViolator.ExceptionDataLogs";
+        violations.ShouldReport($"{logs}.ExceptionSummaryLogged parameter summary is [LogProperties]", "summary.LastError (InvalidOperationException)");
+        violations.ShouldReport($"{logs}.TwoExceptionsLogged parameter other is Exception with no classification");
+        violations.ShouldNotReport($"{logs}.TwoExceptionsLogged parameter exception ");
+        violations.ShouldNotReport($"{ViolatorLogs}.FailureLogged");
+    }
+
+    [Fact]
     public void SEC_047_R8_reports_a_member_of_our_own_type_that_is_classified_only_inside_when_the_log_properties_parameter_is_not_transitive()
     {
         // The generator writes InnerClassifiedAddress { Street = ... } in the clear: the classification of Street is never applied without Transitive = true.
@@ -274,7 +288,7 @@ public partial class FixtureTests
         violations.ShouldReport($"{OpenTypeLogs}.SegmentLogged parameter segment is ArraySegment<Int32> with no classification");
 
         // The message says what the default is, so the fix is not a guess.
-        violations.ShouldReport($"{OpenTypeLogs}.CurpLogged", "only booleans, integers, enumerations, TimeSpan, DateTimeOffset, Instant, Duration, exceptions, loggers", "[LogProperties]", "ReviewedLogParameters");
+        violations.ShouldReport($"{OpenTypeLogs}.CurpLogged", "only booleans, integers, enumerations, TimeSpan, DateTimeOffset, Instant, Duration, the exception of the call, loggers", "[LogProperties]", "ReviewedLogParameters");
     }
 
     [Fact]
@@ -422,9 +436,12 @@ public partial class FixtureTests
         var violations = ArchitectureRules.LogClassification(subject, []);
 
         violations.ShouldReport("Jornada.FxLogIntegratedViolator.IntegratedViolatorLogs.ObjectLogged parameter value is Object with no classification");
+
+        // An exception named in the template is formatted with its ToString() in the message (SYSLIB1013 only warns): it is data, not the exception of the call.
+        violations.ShouldReport("Jornada.FxLogIntegratedViolator.IntegratedViolatorLogs.TemplateExceptionLogged parameter error is Exception with no classification");
         violations.ShouldNotReport("IntegratedViolatorLogs.Failed");
         violations.ShouldNotReport("parameter logger");
-        violations.Count.ShouldBe(1, "the delegates of the integrated generator in the static initializer are not reported either");
+        violations.Count.ShouldBe(2, "the delegates of the integrated generator in the static initializer are not reported either");
     }
 
     [Fact]

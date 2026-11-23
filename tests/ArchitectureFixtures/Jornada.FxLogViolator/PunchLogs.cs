@@ -105,3 +105,25 @@ internal static class DefinedLogs
 
     public static IDisposable? Scope(ILogger logger, string curp) => ScopeOf(logger, curp);
 }
+
+/// <summary>
+/// A summary with an exception as DATA (a member of a <c>[LogProperties]</c> object): the generator writes it with its <c>ToString()</c> (message, inner exceptions and stack,
+/// which can quote a CURP from a constraint error), and the exception layer never sees it: it redacts only the exception argument of the call.
+/// </summary>
+/// <param name="Count">A number.</param>
+/// <param name="LastError">An exception as data: needs a classification like any other member.</param>
+internal sealed record ExceptionSummary(int Count, InvalidOperationException? LastError);
+
+/// <summary>
+/// Exceptions that are data, not the exception of the call: R8 must ask for their classification. (An exception referenced in the template is refused by this generator,
+/// LOGGEN009; the integrated one only warns, SYSLIB1013: that case is in FxLogIntegratedViolator.)
+/// </summary>
+internal sealed partial class ExceptionDataLogs(ILogger<ExceptionDataLogs> logger)
+{
+    [LoggerMessage(EventId = 1, Level = LogLevel.Warning, Message = "Summary with an error")]
+    public partial void ExceptionSummaryLogged([LogProperties] ExceptionSummary summary);
+
+    [LoggerMessage(EventId = 2, Level = LogLevel.Warning, Message = "Failed twice")]
+    public partial void TwoExceptionsLogged(Exception exception, Exception other);
+
+}

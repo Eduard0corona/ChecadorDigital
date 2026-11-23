@@ -24,8 +24,9 @@ internal static partial class ArchitectureRules
     /// The logging pipeline redacts what is classified, so whoever writes a log statement must classify every parameter that could identify a person.
     /// The default is DENY (ronda 3, V2-ARCH 2): a parameter needs a classification unless its type is in a closed, minimal list of types that cannot identify
     /// a person on their own (<see cref="CannotIdentifyAPerson"/>): <c>bool</c>, the integer types, enumerations, <c>TimeSpan</c>, <c>DateTimeOffset</c>, NodaTime
-    /// <c>Instant</c> and <c>Duration</c>, exceptions (the exception layer redacts them), <c>ILogger</c>, <c>CancellationToken</c>, and arrays or BCL collections whose
-    /// elements are all in the list (a sequence of bytes is not: it can be a photo or a signature). A <c>char</c>, a tuple, a <c>KeyValuePair</c>, a <c>StringBuilder</c>, a
+    /// <c>Instant</c> and <c>Duration</c>, <c>ILogger</c>, <c>CancellationToken</c>, and arrays or BCL collections whose
+    /// elements are all in the list (a sequence of bytes is not: it can be a photo or a signature). The exception of the call (<see cref="ExceptionOfTheCall"/>) needs none either:
+    /// the exception layer redacts it; an exception anywhere else is data. A <c>char</c>, a tuple, a <c>KeyValuePair</c>, a <c>StringBuilder</c>, a
     /// <c>Uri</c>, an <c>IPAddress</c>, a dictionary of strings, a type of our own (a struct, a class, a record, a value object that wraps a string) or anything else not in
     /// the list needs a classification on the parameter, or <c>[LogProperties]</c> with its properties classified. The previous version listed what needed one
     /// (strings, <c>Guid</c>, decimals, <c>object</c>, strongly typed ids) and let everything else through, so a <c>Curp</c> value object or a <c>Uri</c> reached every sink in the clear.
@@ -122,8 +123,15 @@ internal static partial class ArchitectureRules
             foreach (var method in type.GetMethods(AllDeclaredMethods).Where(m => HasAttribute(m, LoggerMessageAttributeName)))
             {
                 var methodName = $"{type.FullName}.{method.Name}";
+                var exceptionOfTheCall = ExceptionOfTheCall(method);
                 foreach (var parameter in method.GetParameters())
                 {
+                    // THE exception of the call is the only exception the exception layer redacts (it replaces the exception argument of ILogger.Log); any other one is data.
+                    if (parameter == exceptionOfTheCall)
+                    {
+                        continue;
+                    }
+
                     var parameterType = parameter.ParameterType.IsByRef ? parameter.ParameterType.GetElementType()! : parameter.ParameterType;
                     if (HasAttribute(parameter, LogPropertiesAttributeName))
                     {
@@ -145,7 +153,7 @@ internal static partial class ArchitectureRules
 
                     violations.Add(
                         $"R8 {methodName} parameter {parameter.Name} is {TypeDisplayName(parameterType)} with no classification: only booleans, integers, enumerations, TimeSpan, "
-                        + "DateTimeOffset, Instant, Duration, exceptions, loggers, cancellation tokens and arrays or collections of those are logged without one; classify it with "
+                        + "DateTimeOffset, Instant, Duration, the exception of the call, loggers, cancellation tokens and arrays or collections of those are logged without one; classify it with "
                         + "[PersonalData], [SensitiveData] or [PseudonymizedId] (or use [LogProperties] on an object whose properties are classified), or, if it can never identify a "
                         + "person, list it in ReviewedLogParameters with the reason (SEC-047, PRV-002).");
                 }
@@ -394,12 +402,36 @@ internal static partial class ArchitectureRules
 
     /// <summary>
     /// True when the type is in the closed list of types that cannot identify a person on their own (R8 is deny-by-default: <c>false</c> means the parameter or property needs a
-    /// classification). The list: <c>bool</c>, the integer types, enumerations, <c>TimeSpan</c>, <c>DateTimeOffset</c>, NodaTime <c>Instant</c> and <c>Duration</c>, an exception (the
-    /// exception layer redacts it), <c>ILogger</c>, <c>CancellationToken</c>, a nullable of those, and an array or BCL collection (<c>System.Collections.Generic</c>,
+    /// classification). The list: <c>bool</c>, the integer types, enumerations, <c>TimeSpan</c>, <c>DateTimeOffset</c>, NodaTime <c>Instant</c> and <c>Duration</c>, <c>ILogger</c>, <c>CancellationToken</c>, a nullable of those, and an array or BCL collection (<c>System.Collections.Generic</c>,
     /// <c>ObjectModel</c>, <c>Immutable</c>, declared in an assembly of the framework: a type of our own that borrows one of those namespaces is not a BCL collection) whose elements
     /// and type arguments are all in the list, bytes excepted. A <c>char</c>, a tuple, a <c>KeyValuePair</c> (it is not a
     /// collection), a <c>StringBuilder</c>, a <c>Uri</c>, an <c>IPAddress</c>, a string, a <c>Guid</c>, a decimal number, <c>object</c> and every type of our own are not.
     /// </summary>
+    /// <summary>
+    /// The exception of the call of a <c>[LoggerMessage]</c> method: its first parameter of an exception type, unless the template names it (then the generator writes its
+    /// <c>ToString()</c> in the message: SYSLIB1013 warns, LOGGEN009 refuses). Only that one reaches the exception argument of <c>ILogger.Log</c>, which the exception layer
+    /// redacts; an exception anywhere else (a second parameter, a member of a <c>[LogProperties]</c> object, a template) is data and needs a classification.
+    /// </summary>
+    private static ParameterInfo? ExceptionOfTheCall(MethodInfo method)
+    {
+        var first = method.GetParameters().FirstOrDefault(p => typeof(Exception).IsAssignableFrom(p.ParameterType.IsByRef ? p.ParameterType.GetElementType() : p.ParameterType));
+        if (first is null)
+        {
+            return null;
+        }
+
+        var template = CustomAttributeData.GetCustomAttributes(method)
+            .Where(data => data.AttributeType.FullName == LoggerMessageAttributeName)
+            .SelectMany(data => data.ConstructorArguments.Select(a => a.Value as string)
+                .Concat(data.NamedArguments.Where(a => a.MemberName == "Message").Select(a => a.TypedValue.Value as string)))
+            .FirstOrDefault(text => text is not null) ?? string.Empty;
+        var named = TemplatePlaceholder().Matches(template).Any(m => string.Equals(m.Groups["name"].Value, first.Name, StringComparison.OrdinalIgnoreCase));
+        return named ? null : first;
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\{(?<name>[^{}:,]+)")]
+    private static partial System.Text.RegularExpressions.Regex TemplatePlaceholder();
+
     private static bool CannotIdentifyAPerson(Type type)
     {
         if (type.IsByRef)
@@ -415,7 +447,6 @@ internal static partial class ArchitectureRules
         if (type.IsEnum
             || NonIdentifyingTypes.Contains(type)
             || type.FullName is "NodaTime.Instant" or "NodaTime.Duration"
-            || typeof(Exception).IsAssignableFrom(type)
             || type.FullName == LoggerTypeName
             || type.GetInterfaces().Any(i => i.FullName == LoggerTypeName))
         {
