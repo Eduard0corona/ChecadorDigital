@@ -29,7 +29,10 @@ namespace Jornada.Application;
 /// unless a test opts in with <c>AddPassThroughUnitOfWork</c>. It may change the shape of this interface (for example to share a
 /// connection and a transaction across the module DbContexts, 05 §3.5) and must then update this contract, ship a reusable
 /// contract test that checks the four points above (commit only on success, rollback on failure and on exception, nested
-/// calls, retries), and fail at host start in Production if the registered unit of work is the pass-through one.
+/// calls, retries), and fail at host start in Production if the registered unit of work is the pass-through one. When it
+/// decides nested calls it must also decide their audit entries: today a nested command is audited before the outer commit
+/// (remarks of AuditBehavior); defer those entries to the outer commit, or refuse nested calls, before any sink writes
+/// <c>compl.AuditEntry</c>.
 /// </para>
 /// </remarks>
 public interface IUnitOfWork

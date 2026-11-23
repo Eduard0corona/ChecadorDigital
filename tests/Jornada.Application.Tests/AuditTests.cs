@@ -29,6 +29,10 @@ public class AuditTests
 
     private sealed record CancelledAfterCommitCommand : ICommand<string>;
 
+    private sealed record OuterCommand : ICommand<string>;
+
+    private sealed record NestedCommand : ICommand<string>;
+
     [Fact]
     public async Task A_successful_command_is_audited_with_its_type_and_no_error_code()
     {
@@ -234,5 +238,90 @@ public class AuditTests
     {
         public ValueTask RecordAsync(AuditEntry entry, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("the sink is down");
+    }
+
+    // Fixes today's behaviour of a nested Send (SUPUESTO of AuditBehavior and IAuditSink): the entry of the nested command is
+    // written while the outer transaction is still open and stays "succeeded" although that transaction rolls back. BLK-F0-004
+    // decides nested calls (note of IUnitOfWork): when it defers those entries to the outer commit, or refuses nested calls,
+    // this test must change with it, before any sink writes compl.AuditEntry.
+    [Fact]
+    public async Task A_nested_command_is_audited_before_the_outer_commit_and_its_entry_survives_an_outer_rollback()
+    {
+        using var harness = Harness.Create(
+            (services, _) =>
+            {
+                services.AddScoped<IUnitOfWork, JoiningUnitOfWork>();
+                services.AddCommandHandler<NestedCommand, string>((_, _) => Task.FromResult<Result<string>>("nested ok"));
+                services.AddScoped<ICommandHandler<OuterCommand, string>>(sp => new DelegateCommandHandler<OuterCommand, string>(
+                    async (_, cancellationToken) =>
+                    {
+                        var nested = await sp.GetRequiredService<IDispatcher>().Send(new NestedCommand(), cancellationToken);
+                        nested.IsSuccess.ShouldBeTrue();
+                        return Error.Conflict("OuterConflict", "La operación externa no se pudo completar.");
+                    }));
+            },
+            recordingUnitOfWork: false);
+
+        var result = await harness.Dispatcher.Send(new OuterCommand(), TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        harness.Probe.Events.ShouldBe(["tx:begin", "audit", "tx:rollback", "audit"]);
+        var entries = harness.Audit.Entries;
+        entries.Count.ShouldBe(2);
+        entries[0].CommandType.ShouldBe(typeof(NestedCommand).FullName);
+        entries[0].Succeeded.ShouldBeTrue();
+        entries[1].CommandType.ShouldBe(typeof(OuterCommand).FullName);
+        entries[1].Succeeded.ShouldBeFalse();
+        entries[1].ErrorCode.ShouldBe("OuterConflict");
+    }
+
+    /// <summary>
+    /// Honours point 3 of the contract of <see cref="IUnitOfWork"/>: a nested call joins the open transaction, only the outermost
+    /// call commits, and a failure anywhere makes the whole transaction roll back. Logs "tx:begin", "tx:commit" and "tx:rollback"
+    /// of the outermost call only.
+    /// </summary>
+    private sealed class JoiningUnitOfWork(Probe probe) : IUnitOfWork
+    {
+        private int _depth;
+        private bool _rollbackOnly;
+
+        public async Task<Result<T>> ExecuteInTransactionAsync<T>(
+            Func<CancellationToken, Task<Result<T>>> action,
+            CancellationToken cancellationToken)
+        {
+            var outermost = _depth == 0;
+            if (outermost)
+            {
+                probe.Add("tx:begin");
+                _rollbackOnly = false;
+            }
+
+            _depth++;
+            try
+            {
+                var result = await action(cancellationToken);
+                _rollbackOnly |= result.IsFailure;
+                if (outermost)
+                {
+                    probe.Add(_rollbackOnly ? "tx:rollback" : "tx:commit");
+                }
+
+                return result;
+            }
+            catch
+            {
+                _rollbackOnly = true;
+                if (outermost)
+                {
+                    probe.Add("tx:rollback");
+                }
+
+                throw;
+            }
+            finally
+            {
+                _depth--;
+            }
+        }
     }
 }
