@@ -56,11 +56,12 @@ namespace Jornada.ServiceDefaults;
 /// of them, the sweep of templates (<c>SEC_047_EveryCategoryOutsideTheFamiliesWithAPlaceholderThatCanHoldDataOfTheCallerIsReviewed</c>, which reads the IL of the
 /// dependencies of the hosts and fails on a category that nobody reviewed) and review of the dependency (ADR). The categories of ASP.NET Core, HttpClient, its
 /// factory and System.ClientModel (CORS, static files, rewriting, forwarded headers, HTTP logging, MVC, authentication... even those no host uses yet) are capped at
-/// Warning by the default policy outside Development/Test. What they write AT Warning or above is NOT capped by the family: the templates of ASP.NET Core that copy
-/// data of the caller at that level are pinned (static files, static assets, MVC object results, SignalR connections, remote authentication, Razor components and
-/// cache tag helper) by a sweep of the templates that fails when a version adds one that nobody pinned or reviewed. What that sweep cannot see: a message whose
-/// template is built at run time, and the TEXT that a message copies from an exception into a placeholder (<c>{Message}</c>), which the exception redaction does not
-/// touch (the reviewed ones are listed with their reason in the test).</item>
+/// Warning by the default policy outside Development/Test. What they write AT Warning or above is NOT capped by the family: the templates of these families that copy
+/// data of the caller at that level are pinned (static files, static assets, MVC object results, SignalR connections, remote authentication, Razor components,
+/// cache tag helper and the extended HttpClient logging) or reviewed (the headers of an error response of System.ClientModel, which the library redacts) by a sweep of
+/// the templates that fails when a version adds one that nobody pinned or reviewed. What that sweep cannot see (the list is in LogTemplateSweepTests, "WHAT THE SWEEP
+/// CANNOT SEE"): a template that is not a literal, a message formatted by hand, a library that does not log through ILogger, and the TEXT that a message copies from
+/// an exception into a placeholder (<c>{Message}</c>), which the exception redaction does not touch (the reviewed ones are listed with their reason in the test).</item>
 /// <item>Development/Test: the decorator is not installed there, so a wildcard rule such as <c>*Polly</c> and every category that is not a pin are NOT capped
 /// (the developer sees data on purpose, and scopes are kept); the exporters of a developer machine can then receive it. Control: pinned by
 /// <c>SEC_047_InDevelopmentOnlyThePinsAreRulesAndAWildcardRuleStillLiftsThemAsDocumented</c>; the Development row of the sweep finds a category that needs a pin.</item>
