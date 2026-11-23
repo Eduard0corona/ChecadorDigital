@@ -160,7 +160,31 @@ public abstract class StronglyTypedIdContractTests<TId>
     {
         var exception = Should.Throw<JsonException>(() => JsonSerializer.Deserialize<TId>(json));
 
-        exception.Message.ShouldNotContain("not-a-uuid");
+        ShouldNotEcho(exception, json);
+    }
+
+    // ReadAsPropertyName: an invalid id as the key of a dictionary must not come back in the message either.
+    [Theory]
+    [InlineData("not-a-uuid")]
+    [InlineData("{0192f4a0-7b3c-7d2e-8a1f-3c4d5e6f7a8b}")]
+    [InlineData("00000000-0000-0000-0000-000000000000")]
+    public void Json_rejects_an_invalid_dictionary_key_without_echoing_it(string key)
+    {
+        var json = $"{{\"Id\":\"{Canonical}\",\"Counts\":{{\"{key}\":7}},\"Optional\":null}}";
+
+        var exception = Should.Throw<JsonException>(() => JsonSerializer.Deserialize<Holder>(json));
+
+        ShouldNotEcho(exception, key);
+    }
+
+    // The input without its JSON quotes; very short inputs ("", null, true) could appear in any message by chance.
+    private static void ShouldNotEcho(Exception exception, string json)
+    {
+        var inner = json.Trim().Trim('"');
+        if (inner.Length > 3)
+        {
+            exception.Message.ShouldNotContain(inner);
+        }
     }
 
     [Theory]
