@@ -5,7 +5,8 @@
     un proyecto referencia Jornada.SharedKernel) NO deja declarar un parámetro object (LOGGEN036: no tiene ToString propio ni IFormattable), pero el generador INTEGRADO de
     Microsoft.Extensions.Logging (el que corre en un proyecto que no referencia SharedKernel, como Jornada.DbMigrator hoy) sí lo acepta: un [LoggerMessage] con un object escribe
     en claro lo que contenga. Por eso este fixture no puede vivir en Jornada.FxLogViolator (no compilaría) y no referencia SharedKernel, como Jornada.FxLogIntegrated.
-    La regla debe reportar el parámetro object (y no ILogger ni los números) y no debe reportar los delegados que el generador integrado deja en el .cctor.
+    La regla debe reportar el parámetro object y la excepción que nombra la plantilla (TemplateExceptionLogged: el generador integrado solo advierte,
+    SYSLIB1013, y la escribe con su ToString() en el mensaje), y no ILogger ni los números, ni los delegados que el generador integrado deja en el .cctor.
     CA1812/CA1822: los tipos internal existen solo para ser analizados; nadie los instancia.
   -->
   <PropertyGroup>

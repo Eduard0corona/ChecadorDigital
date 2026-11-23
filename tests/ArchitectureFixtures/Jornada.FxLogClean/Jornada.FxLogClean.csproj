@@ -4,7 +4,7 @@
     Fixture limpio de arquitectura (BLK-F0-003), regla R8 de clasificación de logs (SEC-047): declaraciones de [LoggerMessage] cuyos
     parámetros de tipo string, Guid, ID fuerte, double o decimal llevan una clasificación (los atributos de Jornada.SharedKernel.Privacy o uno propio
     derivado de DataClassificationAttribute de Microsoft.Extensions.Compliance), un objeto [LogProperties] con propiedades clasificadas y parámetros
-    que no pueden llevar datos personales (int, bool, enumeración, Exception). La regla no debe reportarle nada: evita los falsos positivos.
+    que no pueden llevar datos personales (int, bool, enumeración y la excepción de la llamada: el primer Exception que la plantilla no nombra). La regla no debe reportarle nada: evita los falsos positivos.
     CA1812/CA1822: los tipos internal existen solo para ser analizados; nadie los instancia ni los usa.
   -->
   <PropertyGroup>

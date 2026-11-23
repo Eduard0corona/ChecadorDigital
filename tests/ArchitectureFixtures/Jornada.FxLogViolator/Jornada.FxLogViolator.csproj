@@ -6,7 +6,8 @@
     (LogInformation, BeginScope), que meten sus argumentos en un object[] y no se pueden clasificar; llamadas a mano a ILogger.Log<TState> y
     ILogger.BeginScope<TState> (también dentro de una lambda) y LoggerMessage.Define/DefineScope (lo que CA1848 propone en lugar de la plantilla), cuyos
     valores no llevan metadatos de clasificación. La regla debe reportar cada una y no los parámetros clasificados ni los que no pueden llevar datos
-    personales (int, bool, enumeración, Exception) ni el código que genera [LoggerMessage] (que llama a ILogger.Log).
+    personales (int, bool, enumeración y la excepción de la llamada: el primer Exception que la plantilla no nombra; una excepción como dato,
+    en ExceptionDataLogs, sí se reporta) ni el código que genera [LoggerMessage] (que llama a ILogger.Log).
     Solo referencia SharedKernel (como un módulo): el generador de Microsoft.Gen.Logging le llega por SharedKernel.
     CA1848, CA1873 y CA2254: el fixture llama a ILogger con plantilla a propósito, que es justo lo que la regla debe detectar. CA1812/CA1822: los tipos
     internal existen solo para ser analizados; nadie los instancia ni los usa.
