@@ -141,6 +141,38 @@ public partial class FixtureTests
     }
 
     [Fact]
+    public void R1_reports_a_file_item_that_brings_code_from_outside_the_folder_of_the_module_project()
+    {
+        // The code of another module linked into this assembly: no project reference, no assembly reference and no file in the folder of the project.
+        var linked = XDocument.Parse(
+            """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <ItemGroup>
+                <Compile Include="..\..\Organization\Jornada.Modules.Organization\Domain\Employee.cs" Link="Domain\Employee.cs" />
+                <compile include="/abs/path/Other.cs" />
+                <None Include="$(SolutionDir)secrets.json" />
+                <Content Include="Assets/**/*.json; ../Shared/x.json" />
+                <Compile Include="Generated\**\*.cs" />
+                <None Include="README.md" />
+              </ItemGroup>
+            </Project>
+            """);
+
+        var violations = ArchitectureRules.ModuleBoundariesOfProjectFile("Jornada.Modules.TimeTracking", linked);
+
+        violations.ShouldReport("R1 [project file]", "declares <Compile Include=\"..\\..\\Organization\\Jornada.Modules.Organization\\Domain\\Employee.cs\">", "includes only its own files");
+        violations.ShouldReport("declares <compile Include=\"/abs/path/Other.cs\">");
+        violations.ShouldReport("declares <None Include=\"$(SolutionDir)secrets.json\">");
+        violations.ShouldReport("declares <Content Include=\"../Shared/x.json\">");
+
+        // Files inside the folder of the project, wildcards included, are not reported.
+        violations.ShouldNotReport("Generated");
+        violations.ShouldNotReport("README.md");
+        violations.ShouldNotReport("Assets/");
+        violations.Count.ShouldBe(4);
+    }
+
+    [Fact]
     public void R1_accepts_the_project_files_and_the_resolved_references_of_the_clean_fixtures()
     {
         // No false positives: a literal project reference, the allowed SDK and no import (the shape of every real module, which the real-solution tests cover).

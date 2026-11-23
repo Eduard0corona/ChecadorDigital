@@ -47,7 +47,25 @@ public partial class FixtureTests
         violations.ShouldNotReport("OwnSchemaFunction");
         violations.ShouldNotReport("'LEN'");
         violations.ShouldNotReport("own_rows");
-        violations.Count.ShouldBe(7, "the table of the entity is in the schema of the module: two sequences, two functions and three built-in functions with a qualified name are reported; LEN names no schema");
+        violations.Count.ShouldBe(8, "the table of the entity is in the schema of the module: two sequences, two functions, three built-in functions with a qualified name and the translated function are reported; LEN names no schema");
+    }
+
+    [Fact]
+    public void R3_asks_a_review_for_a_database_function_with_a_translation_even_when_its_schema_is_the_one_of_the_module()
+    {
+        // The evasion is real: the schema of the function is the one of the module, and the translation calls org.fn_translated.
+        var model = ModelOf(Fixtures.R3Objects, "Jornada.Modules.FxR3Objects.FxR3ObjectsDbContext");
+        var translated = model.GetDbFunctions().Single(f => f.Translation is not null);
+        translated.Schema.ShouldBe("fxr3o");
+
+        var violations = ArchitectureRules.SchemaOwnership(Fixtures.Subject(Fixtures.R3Objects));
+        violations.ShouldReport("R3", "FxR3ObjectsDbContext", $"declares database function '{translated.Name}' with HasTranslation", "list it in ReviewedQueryMappings");
+
+        // A reviewed entry for that function (by context, function name and kind) accepts it.
+        var reviewed = ArchitectureRules.SchemaOwnership(
+            Fixtures.Subject(Fixtures.R3Objects),
+            reviewedQueryMappings: [new ReviewedQueryMapping("Jornada.Modules.FxR3Objects.FxR3ObjectsDbContext", translated.Name, ReviewedQueryMappings.Translation, "fixture: reviewed")]);
+        reviewed.ShouldNotReport("HasTranslation");
     }
 
     [Fact]

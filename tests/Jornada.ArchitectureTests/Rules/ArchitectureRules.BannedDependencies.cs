@@ -13,9 +13,15 @@ internal static partial class ArchitectureRules
 
     private static readonly string[] DirectReferenceExactNames = ["Microsoft.Extensions.Http.Polly"];
 
+    // The only packages through which Polly may arrive (05 §3.4 rule 4, as _polly_outsiders of tools/check_banned_packages.py): Microsoft.Extensions.Http.Resilience
+    // and the Microsoft.Extensions.Resilience it builds on, plus the assemblies of Polly itself (Polly.Extensions references Polly.Core).
+    private static readonly string[] PollyCarriers = ["Microsoft.Extensions.Http.Resilience", "Microsoft.Extensions.Resilience"];
+
     /// <summary>
     /// Rule 4 on assemblies (05 §3.4): no assembly of the graph references MediatR, MassTransit, AutoMapper or FluentAssertions, not
-    /// even transitively; and no first-party assembly references Polly (a transitive Polly through another package is allowed).
+    /// even transitively; no first-party assembly references Polly; and a dependency references Polly only if it is
+    /// <c>Microsoft.Extensions.Http.Resilience</c>, <c>Microsoft.Extensions.Resilience</c> or Polly itself ("Polly solo transitivo vía
+    /// <c>Microsoft.Extensions.Http.Resilience</c>").
     /// </summary>
     public static IReadOnlyList<string> BannedAssemblyReferences(AssemblyGraph graph)
     {
@@ -35,6 +41,12 @@ internal static partial class ArchitectureRules
                 else if (isFirstParty && IsBannedAsDirectReference(reference))
                 {
                     violations.Add($"R4 first-party assembly {assembly} references {reference} directly; Polly may only arrive transitively through Microsoft.Extensions.Http.Resilience (05 §3.4 rule 4).");
+                }
+                else if (!isFirstParty && IsBannedAsDirectReference(reference) && !IsPollyCarrier(assembly))
+                {
+                    violations.Add(
+                        $"R4 dependency {assembly} references {reference}: Polly may only arrive transitively through Microsoft.Extensions.Http.Resilience (05 §3.4 rule 4, as "
+                        + "tools/check_banned_packages.py), not through another package.");
                 }
             }
         }
@@ -94,6 +106,9 @@ internal static partial class ArchitectureRules
 
     private static bool IsBannedAsDirectReference(string name) =>
         IsInFamilies(name, DirectReferenceFamilies) || DirectReferenceExactNames.Contains(name, StringComparer.OrdinalIgnoreCase);
+
+    private static bool IsPollyCarrier(string name) =>
+        PollyCarriers.Contains(name, StringComparer.OrdinalIgnoreCase) || IsInFamilies(name, DirectReferenceFamilies);
 
     private static bool IsInFamilies(string name, string[] families) =>
         families.Any(family =>

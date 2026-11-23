@@ -125,15 +125,21 @@ public partial class FixtureTests
                 <PackageReference Include="Azure.Identity" />
                 <FrameworkReference Include="Microsoft.AspNetCore.App" />
                 <ProjectReference Include="..\Microsoft.AspNetCore.Fake\Microsoft.AspNetCore.Fake.csproj" />
+                <frameworkreference include="Microsoft.AspNetCore.App.Lower" />
+                <PACKAGEREFERENCE INCLUDE="Azure.Storage.Blobs" />
                 """));
 
         violations.ShouldReport("<PackageReference> Microsoft.EntityFrameworkCore (EF Core)");
         violations.ShouldReport("<PackageReference> Azure.Identity (Azure SDK)");
         violations.ShouldReport("<FrameworkReference> Microsoft.AspNetCore.App (ASP.NET Core)");
         violations.ShouldReport("<ProjectReference> Microsoft.AspNetCore.Fake (ASP.NET Core)");
+
+        // MSBuild does not tell case in item types nor in attribute names: these are a FrameworkReference and a PackageReference all the same.
+        violations.ShouldReport("<FrameworkReference> Microsoft.AspNetCore.App.Lower (ASP.NET Core)");
+        violations.ShouldReport("<PackageReference> Azure.Storage.Blobs (Azure SDK)");
         violations.ShouldNotReport("NodaTime");
         violations.ShouldNotReport("Compliance");
-        violations.Count.ShouldBe(4);
+        violations.Count.ShouldBe(6);
     }
 
     [Fact]

@@ -316,7 +316,10 @@ public partial class FixtureTests
         var graph = Graph(
             firstParty: ["Jornada.Fx"],
             ("Jornada.Fx", ["MediatR", "AutoMapper", "Polly.Core", "System.Runtime"]),
-            ("Some.Library", ["MassTransit.Abstractions", "FluentAssertions.Core", "Polly.Core"]));
+            ("Some.Library", ["MassTransit.Abstractions", "FluentAssertions.Core", "Polly.Core"]),
+            ("Microsoft.Extensions.Http.Resilience", ["Polly.Extensions", "Polly.RateLimiting"]),
+            ("Microsoft.Extensions.Resilience", ["Polly.Core"]),
+            ("Polly.Extensions", ["Polly.Core"]));
 
         var violations = ArchitectureRules.BannedAssemblyReferences(graph);
 
@@ -325,7 +328,12 @@ public partial class FixtureTests
         violations.ShouldReport("Jornada.Fx", "Polly.Core", "directly");
         violations.ShouldReport("Some.Library", "banned assembly MassTransit.Abstractions", "(transitive)");
         violations.ShouldReport("Some.Library", "banned assembly FluentAssertions.Core", "(transitive)");
-        violations.ShouldNotReport("Some.Library references Polly");
+
+        // Polly arrives only through Microsoft.Extensions.Http.Resilience (and the Resilience it builds on, and Polly itself), as tools/check_banned_packages.py says.
+        violations.ShouldReport("dependency Some.Library references Polly.Core", "only arrive transitively through Microsoft.Extensions.Http.Resilience");
+        violations.ShouldNotReport("Microsoft.Extensions.Http.Resilience references");
+        violations.ShouldNotReport("Microsoft.Extensions.Resilience references");
+        violations.ShouldNotReport("Polly.Extensions references");
         violations.ShouldNotReport("System.Runtime");
     }
 
