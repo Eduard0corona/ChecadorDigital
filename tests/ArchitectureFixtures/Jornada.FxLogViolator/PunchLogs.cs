@@ -22,6 +22,18 @@ internal sealed record UnclassifiedSummary(string Email, Guid EmployeeGuid, int 
 /// <param name="Street">A string without classification.</param>
 internal sealed record UnclassifiedAddress(string Street);
 
+/// <summary>
+/// A summary whose nested object classifies its own member but is not classified as a whole. Without <c>Transitive = true</c> the generator logs the nested object with its
+/// <c>ToString()</c> (<c>InnerClassifiedAddress { Street = ... }</c>, in the clear): the inner classification is never applied, so the rule must report the member.
+/// </summary>
+/// <param name="Count">A number.</param>
+/// <param name="Address">A nested object classified inside, not as a whole.</param>
+internal sealed record InnerClassifiedSummary(int Count, InnerClassifiedAddress Address);
+
+/// <summary>A nested object of <see cref="InnerClassifiedSummary"/>.</summary>
+/// <param name="Street">Personal data, classified here: not enough when the parent is logged without Transitive.</param>
+internal sealed record InnerClassifiedAddress([property: PersonalData] string Street);
+
 internal sealed partial class PunchLogs(ILogger<PunchLogs> logger)
 {
     [LoggerMessage(EventId = 1, Level = LogLevel.Information, Message = "Punch of {Email}")]
@@ -38,6 +50,14 @@ internal sealed partial class PunchLogs(ILogger<PunchLogs> logger)
 
     [LoggerMessage(EventId = 5, Level = LogLevel.Information, Message = "Summary")]
     public partial void SummaryLogged([LogProperties] UnclassifiedSummary summary);
+
+#pragma warning disable EXTEXP0003 // Fixture de R8: Transitive es experimental en Microsoft.Extensions.Telemetry.Abstractions y la regla debe leerlo.
+    [LoggerMessage(EventId = 10, Level = LogLevel.Information, Message = "Summary transitive")]
+    public partial void SummaryTransitiveLogged([LogProperties(Transitive = true)] UnclassifiedSummary summary);
+#pragma warning restore EXTEXP0003
+
+    [LoggerMessage(EventId = 11, Level = LogLevel.Information, Message = "Summary classified inside")]
+    public partial void InnerClassifiedLogged([LogProperties] InnerClassifiedSummary summary);
 
     [LoggerMessage(EventId = 6, Level = LogLevel.Information, Message = "Mixed {Kind} {Token} {Count}")]
     public partial void MixedLogged(string kind, [SensitiveData] string token, int count);

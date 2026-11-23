@@ -22,7 +22,10 @@ public enum FxKind
     One,
 }
 
-/// <summary>A summary whose properties are classified one by one (logged through <c>[LogProperties]</c>), with a nested object that is classified too.</summary>
+/// <summary>
+/// A summary whose properties are classified one by one, logged through <c>[LogProperties(Transitive = true)]</c>: only then does the generator log the nested object member by
+/// member and apply its inner classification (without Transitive it would write <c>ClassifiedAddress { Street = ... }</c> in the clear).
+/// </summary>
 /// <param name="Name">Personal data.</param>
 /// <param name="Employee">A pseudonymized identifier.</param>
 /// <param name="Count">A number: it cannot identify anybody.</param>
@@ -51,8 +54,10 @@ internal sealed partial class PunchLogs(ILogger<PunchLogs> logger)
     [LoggerMessage(EventId = 4, Level = LogLevel.Information, Message = "Related {Ids}")]
     public partial void ManyLogged([PseudonymizedId] IReadOnlyList<Guid> ids);
 
+#pragma warning disable EXTEXP0003 // Fixture de R8: Transitive es experimental en Microsoft.Extensions.Telemetry.Abstractions y la regla debe leerlo.
     [LoggerMessage(EventId = 5, Level = LogLevel.Information, Message = "Summary")]
-    public partial void SummaryLogged([LogProperties] ClassifiedSummary summary);
+    public partial void SummaryLogged([LogProperties(Transitive = true)] ClassifiedSummary summary);
+#pragma warning restore EXTEXP0003
 
     [LoggerMessage(EventId = 6, Level = LogLevel.Information, Message = "Mixed {Kind} {Token} {Count}")]
     public partial void MixedLogged([FxClassified] string kind, [SensitiveData] string token, int count);

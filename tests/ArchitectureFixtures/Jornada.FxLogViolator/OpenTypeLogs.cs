@@ -52,7 +52,7 @@ internal sealed class FieldProfile
     [PersonalData]
     public string Alias = string.Empty;
 
-    /// <summary>A value object of our own in a public field: followed into its own members.</summary>
+    /// <summary>A value object of our own in a public field: the parameter is not transitive, so it is logged whole and needs its classification as a whole.</summary>
     public Curp Owner = new("none");
 
     /// <summary>A number in a property: fine (and it is what makes the type loggable for the generator).</summary>
@@ -103,8 +103,15 @@ internal sealed partial class OpenTypeLogs(ILogger<OpenTypeLogs> logger)
     [LoggerMessage(EventId = 41, Level = LogLevel.Information, Message = "Names {Names}")]
     public partial void NamesLogged(IReadOnlyList<PersonName> names);
 
+#pragma warning disable EXTEXP0003 // Fixture de R8: Transitive es experimental en Microsoft.Extensions.Telemetry.Abstractions y la regla debe leerlo.
+    /// <summary>Transitive: the generator logs the members of the types of our own one by one, so the rule follows them at any depth.</summary>
     [LoggerMessage(EventId = 42, Level = LogLevel.Information, Message = "Profile")]
-    public partial void ProfileLogged([LogProperties] OpenProfile profile);
+    public partial void ProfileLogged([LogProperties(Transitive = true)] OpenProfile profile);
+#pragma warning restore EXTEXP0003
+
+    /// <summary>Not transitive (the default): every member of a type of our own is logged whole with its ToString(), so it is a leaf that needs its classification.</summary>
+    [LoggerMessage(EventId = 52, Level = LogLevel.Information, Message = "Profile whole")]
+    public partial void ProfileWholeLogged([LogProperties] OpenProfile profile);
 
     /// <summary>The Uri of this one is reviewed (the rule is given it in an allow list by the test).</summary>
     [LoggerMessage(EventId = 43, Level = LogLevel.Information, Message = "Endpoint {Endpoint}")]

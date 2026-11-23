@@ -127,7 +127,7 @@ internal static partial class ArchitectureRules
                     var parameterType = parameter.ParameterType.IsByRef ? parameter.ParameterType.GetElementType()! : parameter.ParameterType;
                     if (HasAttribute(parameter, LogPropertiesAttributeName))
                     {
-                        CheckLogProperties(parameterType, parameter.Name ?? string.Empty, ownAssemblies, [parameterType], property =>
+                        CheckLogProperties(parameterType, parameter.Name ?? string.Empty, ownAssemblies, [parameterType], IsTransitive(parameter), property =>
                             violations.Add($"R8 {methodName} parameter {parameter.Name} is [LogProperties] and its property {property} has no classification (SEC-047)."));
                         continue;
                     }
@@ -157,7 +157,13 @@ internal static partial class ArchitectureRules
         }
     }
 
-    private static void CheckLogProperties(Type type, string path, IReadOnlySet<string> ownAssemblies, HashSet<Type> visited, Action<string> report)
+    /// <summary>
+    /// Checks the members that <c>[LogProperties]</c> logs. Microsoft.Gen.Logging follows a member of a complex type into its own members only with
+    /// <c>Transitive = true</c>; without it (the default) the member is ONE tag with its <c>ToString()</c> (LOGGEN036 asks for one), and the classification of its
+    /// inner members is never applied: a record <c>Address([PersonalData] string Street)</c> is logged as <c>Address { Street = ... }</c> in the clear (checked against
+    /// the generator). So a member of a type of our own is followed only when the parameter is transitive; otherwise it is a leaf that needs its classification as a whole.
+    /// </summary>
+    private static void CheckLogProperties(Type type, string path, IReadOnlySet<string> ownAssemblies, HashSet<Type> visited, bool transitive, Action<string> report)
     {
         foreach (var (member, memberType) in LoggedMembers(type))
         {
@@ -167,15 +173,23 @@ internal static partial class ArchitectureRules
                 continue;
             }
 
-            // A member of a type of our own (a value object, a nested record) is logged through its own members: follow it. A strongly typed id is a leaf (it is classified as a whole),
-            // and so is anything that is not ours (a Uri, a string, a BCL type: only a classification on the member makes it safe).
+            // A member of a type of our own (a value object, a nested record) is logged through its own members only with Transitive = true: follow it then. Without it, it is
+            // logged whole with its ToString(), so it is a leaf. A strongly typed id is a leaf either way (it is classified as a whole), and so is anything that is not ours (a Uri,
+            // a string, a BCL type: only a classification on the member makes it safe).
             var inner = Nullable.GetUnderlyingType(memberType) ?? memberType;
             if (IsOwnComplexType(inner, ownAssemblies))
             {
-                // Only the types on the path from the root are tracked (a type that contains itself is not followed forever); the same type in two members is reported in each.
+                if (!transitive)
+                {
+                    report($"{memberPath} ({TypeDisplayName(memberType)}, logged whole with its ToString() because the parameter is not [LogProperties(Transitive = true)]: classify the member as a whole or make the parameter transitive)");
+                    continue;
+                }
+
+                // Only the types on the path from the root are tracked (a type that contains itself is not followed forever; the generator refuses it anyway, LOGGEN021); the same
+                // type in two members is reported in each.
                 if (visited.Add(inner))
                 {
-                    CheckLogProperties(inner, memberPath, ownAssemblies, visited, report);
+                    CheckLogProperties(inner, memberPath, ownAssemblies, visited, transitive, report);
                     visited.Remove(inner);
                 }
 
@@ -185,6 +199,13 @@ internal static partial class ArchitectureRules
             report($"{memberPath} ({TypeDisplayName(memberType)})");
         }
     }
+
+    /// <summary>True when the <c>[LogProperties]</c> of the parameter sets <c>Transitive = true</c> (read from the metadata, as every attribute of this rule).</summary>
+    private static bool IsTransitive(ParameterInfo parameter) =>
+        CustomAttributeData.GetCustomAttributes(parameter)
+            .Where(data => data.AttributeType.FullName == LogPropertiesAttributeName)
+            .SelectMany(data => data.NamedArguments)
+            .Any(argument => argument.MemberName == "Transitive" && argument.TypedValue.Value is true);
 
     /// <summary>The public readable properties (not indexers) and public fields of a type: what <c>[LogProperties]</c> logs.</summary>
     private static IEnumerable<(MemberInfo Member, Type Type)> LoggedMembers(Type type)

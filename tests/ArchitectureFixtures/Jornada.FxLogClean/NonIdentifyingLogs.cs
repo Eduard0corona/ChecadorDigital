@@ -17,25 +17,32 @@ internal readonly record struct Curp(string Value);
 /// <param name="Last">Personal data.</param>
 internal sealed record ClassifiedName([property: PersonalData] string First, [property: PersonalData] string Last);
 
-/// <summary>A profile logged through <c>[LogProperties]</c>, every member classified (the value object as a whole, the nested class member by member) or a number.</summary>
+/// <summary>
+/// A profile logged through <c>[LogProperties]</c> (not transitive), every member classified as a whole or a number: without Transitive the generator logs a member of a
+/// type of our own with its <c>ToString()</c>, so the classification of its inner members would not apply.
+/// </summary>
 /// <param name="Curp">Classified as a whole.</param>
 /// <param name="Website">Classified as a whole.</param>
-/// <param name="Name">A nested class whose members are classified themselves.</param>
+/// <param name="Name">A nested class classified as a whole (its members are classified too, which only counts with Transitive).</param>
 /// <param name="Visits">A number.</param>
 /// <param name="Kind">An enumeration.</param>
 internal sealed record ClassifiedProfile(
     [property: PersonalData] Curp Curp,
     [property: PersonalData] Uri Website,
-    ClassifiedName Name,
+    [property: PersonalData] ClassifiedName Name,
     int Visits,
     FxKind Kind);
 
-/// <summary>A type that contains itself (a linked node): the rule follows it into its own members once per path and must not loop.</summary>
+/// <summary>
+/// A type that contains itself (a linked node), logged without Transitive (the generator refuses a cycle with it, LOGGEN021): the member of its own type is logged whole, so
+/// it is classified as a whole.
+/// </summary>
 internal sealed class ClassifiedNode
 {
     [PersonalData]
     public string Label { get; set; } = string.Empty;
 
+    [PersonalData]
     public ClassifiedNode? Next { get; set; }
 
     public override string ToString() => "node";

@@ -43,14 +43,34 @@ public partial class FixtureTests
     }
 
     [Fact]
-    public void SEC_047_R8_reports_unclassified_properties_of_a_log_properties_object_at_any_depth()
+    public void SEC_047_R8_reports_unclassified_properties_of_a_log_properties_object_at_any_depth_when_it_is_transitive()
     {
         var violations = ArchitectureRules.LogClassification(Fixtures.Subject(Fixtures.LogViolator), []);
 
-        violations.ShouldReport($"{ViolatorLogs}.SummaryLogged parameter summary is [LogProperties]", "summary.Email (String)");
-        violations.ShouldReport($"{ViolatorLogs}.SummaryLogged parameter summary is [LogProperties]", "summary.EmployeeGuid (Guid)");
-        violations.ShouldReport($"{ViolatorLogs}.SummaryLogged parameter summary is [LogProperties]", "summary.Address.Street (String)");
+        const string summary = $"{ViolatorLogs}.SummaryLogged parameter summary is [LogProperties]";
+        violations.ShouldReport(summary, "summary.Email (String)");
+        violations.ShouldReport(summary, "summary.EmployeeGuid (Guid)");
+
+        // Not transitive (the default): the nested object is logged whole with its ToString(), so the member itself is reported, not the members inside.
+        violations.ShouldReport(summary, "summary.Address (UnclassifiedAddress, logged whole with its ToString()", "Transitive = true");
+        violations.ShouldNotContain(v => v.Contains(summary, StringComparison.Ordinal) && v.Contains("summary.Address.Street", StringComparison.Ordinal));
+
+        // Transitive: the generator logs the nested object member by member, so the rule follows it.
+        const string transitive = $"{ViolatorLogs}.SummaryTransitiveLogged parameter summary is [LogProperties]";
+        violations.ShouldReport(transitive, "summary.Address.Street (String)");
+        violations.ShouldNotContain(v => v.Contains(transitive, StringComparison.Ordinal) && v.Contains("summary.Address (", StringComparison.Ordinal));
         violations.ShouldNotReport("summary.Count");
+    }
+
+    [Fact]
+    public void SEC_047_R8_reports_a_member_of_our_own_type_that_is_classified_only_inside_when_the_log_properties_parameter_is_not_transitive()
+    {
+        // The generator writes InnerClassifiedAddress { Street = ... } in the clear: the classification of Street is never applied without Transitive = true.
+        var violations = ArchitectureRules.LogClassification(Fixtures.Subject(Fixtures.LogViolator), []);
+
+        const string inner = $"{ViolatorLogs}.InnerClassifiedLogged parameter summary is [LogProperties]";
+        violations.ShouldReport(inner, "summary.Address (InnerClassifiedAddress, logged whole with its ToString()");
+        violations.Count(v => v.Contains(inner, StringComparison.Ordinal)).ShouldBe(1, "only the nested object: the number is fine and the classified street is not what gets logged");
     }
 
     [Fact]
@@ -271,15 +291,33 @@ public partial class FixtureTests
 
         // A nullable of a value object of our own is followed into its own members like the non-nullable one (not reported as an opaque "Curp?").
         violations.ShouldReport(profile, "profile.Previous.Value (String)");
-        violations.ShouldNotReport("profile.Previous (");
+        violations.ShouldNotContain(v => v.Contains(profile, StringComparison.Ordinal) && v.Contains("profile.Previous (", StringComparison.Ordinal));
 
         // An array of value objects is a leaf (reported as such, not followed into the members of an array type).
         violations.ShouldReport(profile, "profile.History (Curp[])");
         violations.ShouldNotReport("profile.History.");
         violations.ShouldNotReport("profile.Alias");
         violations.ShouldNotReport("profile.Visits");
-        violations.ShouldNotReport("profile.Name (");
-        violations.ShouldNotReport("profile.Curp (");
+        violations.ShouldNotContain(v => v.Contains(profile, StringComparison.Ordinal) && v.Contains("profile.Name (", StringComparison.Ordinal));
+        violations.ShouldNotContain(v => v.Contains(profile, StringComparison.Ordinal) && v.Contains("profile.Curp (", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void SEC_047_R8_treats_every_member_of_our_own_type_as_a_leaf_when_the_log_properties_parameter_is_not_transitive()
+    {
+        // The same profile without Transitive (the default): the generator writes each member of a type of our own whole with its ToString() (the CURP, the name), so each one
+        // needs its classification as a whole and the rule does not look inside.
+        var violations = ArchitectureRules.LogClassification(Fixtures.Subject(Fixtures.LogViolator), []);
+
+        const string whole = $"{OpenTypeLogs}.ProfileWholeLogged parameter profile is [LogProperties]";
+        violations.ShouldReport(whole, "profile.Curp (Curp, logged whole with its ToString()");
+        violations.ShouldReport(whole, "profile.Backup (Curp, logged whole with its ToString()");
+        violations.ShouldReport(whole, "profile.Name (PersonName, logged whole with its ToString()");
+        violations.ShouldReport(whole, "profile.Previous (Curp?, logged whole with its ToString()");
+        violations.ShouldReport(whole, "profile.Website (Uri)");
+        violations.ShouldReport(whole, "profile.History (Curp[])");
+        violations.ShouldNotContain(v => v.Contains(whole, StringComparison.Ordinal) && v.Contains(".Value (", StringComparison.Ordinal));
+        violations.ShouldNotContain(v => v.Contains(whole, StringComparison.Ordinal) && v.Contains("profile.Name.", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -301,10 +339,10 @@ public partial class FixtureTests
 
         const string fields = $"{OpenTypeLogs}.FieldsLogged parameter profile is [LogProperties]";
         violations.ShouldReport(fields, "profile.Handle (String)");
-        violations.ShouldReport(fields, "profile.Owner.Value (String)");
+        violations.ShouldReport(fields, "profile.Owner (Curp, logged whole with its ToString()");
         violations.ShouldNotReport("profile.Alias");
         violations.ShouldNotReport("profile.Visits");
-        violations.Count(v => v.Contains("FieldsLogged", StringComparison.Ordinal)).ShouldBe(2, "the unclassified string field and the string inside the value object field; the classified field and the number are fine");
+        violations.Count(v => v.Contains("FieldsLogged", StringComparison.Ordinal)).ShouldBe(2, "the unclassified string field and the value object field (logged whole: not transitive); the classified field and the number are fine");
     }
 
     [Fact]
@@ -440,7 +478,8 @@ public partial class FixtureTests
         classified.GetMethods(all).SelectMany(m => m.GetParameters()).Select(p => p.ParameterType.Name)
             .ShouldBe(["Curp", "ClassifiedName", "Uri", "Dictionary`2", "IPAddress", "Char[]", "ValueTuple`2", "KeyValuePair`2", "StringBuilder", "Char", "Byte[]", "ClassifiedProfile", "ClassifiedNode"], ignoreOrder: true);
 
-        // ClassifiedNode contains itself: the rule follows it once per path and terminates, and reports nothing because every member is classified.
+        // ClassifiedProfile and ClassifiedNode are not transitive: their members of our own type are classified as a whole (ClassifiedSummary, which is transitive, classifies
+        // its nested object member by member).
         ArchitectureRules.LogClassification(subject, []).ShouldBeNone("Rule R8 on the clean fixture: the closed list, and the open types classified");
     }
 }
