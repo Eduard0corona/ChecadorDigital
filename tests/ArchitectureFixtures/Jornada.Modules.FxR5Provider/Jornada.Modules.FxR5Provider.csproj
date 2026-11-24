@@ -3,17 +3,15 @@
   <!--
     Fixture de arquitectura (BLK-F0-003, ronda 4), regla 5 (05 §3.4): SQL crudo por un PROVEEDOR de ADO.NET (el espacio de nombres Microsoft.Data.SqlClient) fuera de
     una clase *Reader. La regla reconoce los tipos de System.Data* y Microsoft.Data* por el espacio de nombres; el repositorio no puede referenciar Microsoft.Data.SqlClient
-    en un fixture (arrastra SNI.runtime y Microsoft.Identity.Client.NativeInterop, de licencia no permisiva y de otra versión que la excepción de la excepción declarada en el PR (D52)),
-    así que este proyecto declara TIPOS LOCALES en el espacio de nombres Microsoft.Data.SqlClient (SqlConnection, SqlCommand, SqlDataAdapter) con la misma forma que los
+    en un fixture (arrastra SNI.runtime y Microsoft.Identity.Client.NativeInterop, de licencia no permisiva según la lista de 05 §3.4.1 y de otra versión
+    que la excepción que aprobó el dueño para BLK-F0-003; las licencias se revisan por dependencia en el PR, D52), así que este proyecto declara TIPOS LOCALES en el espacio de nombres Microsoft.Data.SqlClient (SqlConnection, SqlCommand, SqlDataAdapter) con la misma forma que los
     del proveedor: los constructores de comando con el texto, las formas begin/end del modelo asíncrono antiguo (BeginExecuteReader...), ExecuteXmlReader y su forma async.
     No agrega ningún paquete. ProviderCaller hace cada llamada en un método propio y la regla debe reportarlas; ProviderReader hace lo mismo dentro de una clase *Reader (el lugar
     revisado) y no debe reportarse; ProviderQuiet usa los mismos tipos sin escribir SQL (constructor sin texto, cadena de conexión) y no debe reportarse.
-    CA1812: los tipos internal existen solo para ser analizados. CA1822/IDE0060/CA1801: los tipos locales imitan al proveedor y nunca se ejecutan. CA2100: el fixture concatena
-    texto en un comando a propósito, que es justo lo que la regla debe detectar. CA1707: nombres como el proveedor.
+    Sin supresiones de analizadores: compila limpio con -warnaserror sin ninguna (comprobado una por una al quitar las seis que tenía).
   -->
   <PropertyGroup>
     <IsPackable>false</IsPackable>
-    <NoWarn>$(NoWarn);CA1812;CA1822;IDE0060;CA1801;CA2100;CA1720</NoWarn>
   </PropertyGroup>
 
 </Project>

@@ -95,6 +95,9 @@ internal static partial class ArchitectureRules
         $"a building block references only other building blocks ({string.Join(", ", allowed.Where(a => a != name))}); a host, a module or Infrastructure is not one, and "
         + "whatever it carries (ASP.NET Core, the Azure SDK, EF Core) flows to every module through the block (05 §3.4 rules 1 and 2).";
 
+    /// <summary>The item types through which a project file brings a package, a framework or a project.</summary>
+    private static readonly string[] BuildingBlockItemTypes = ["PackageReference", "FrameworkReference", "ProjectReference"];
+
     /// <summary>
     /// The same rule on the items of one project file (the level that also sees a reference the code never uses): no package, framework or project
     /// of EF Core, ASP.NET Core or the Azure SDK (names compared ignoring case, as NuGet and MSBuild do), and no <c>ProjectReference</c> to a project
@@ -110,14 +113,16 @@ internal static partial class ArchitectureRules
         var violations = new List<string>();
         foreach (var element in project.Descendants())
         {
-            var kind = element.Name.LocalName;
-            if (kind is not ("PackageReference" or "FrameworkReference" or "ProjectReference"))
+            // MSBuild does not tell case in item types nor in attribute names (<frameworkreference include="..."> is a FrameworkReference), as R1 and R4 already read them.
+            var kind = BuildingBlockItemTypes.FirstOrDefault(name => string.Equals(name, element.Name.LocalName, StringComparison.OrdinalIgnoreCase));
+            if (kind is null)
             {
                 continue;
             }
 
             // MSBuild reads a list in Include (Include="Foo;Azure.Core") and trims the spaces around each item.
-            foreach (var include in RepoFiles.SplitItems((string?)element.Attribute("Include")))
+            var includeAttribute = element.Attributes().FirstOrDefault(a => string.Equals(a.Name.LocalName, "Include", StringComparison.OrdinalIgnoreCase));
+            foreach (var include in RepoFiles.SplitItems(includeAttribute?.Value))
             {
                 var reference = kind == "ProjectReference" ? Path.GetFileNameWithoutExtension(include.Replace('\\', '/')) : include;
                 if (ForbiddenLabel(reference, reference, StringComparison.OrdinalIgnoreCase) is { } label)

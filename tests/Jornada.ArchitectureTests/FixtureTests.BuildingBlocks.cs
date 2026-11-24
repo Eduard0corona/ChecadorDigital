@@ -40,13 +40,16 @@ public partial class FixtureTests
 
         // The allowed technologies are really used by the clean fixture (what SharedKernel and Application use).
         var targets = subject.TypesOf(Fixtures.BlockClean).SelectMany(t => t.Dependencies).Select(d => d.Target.FullName).ToList();
-        targets.ShouldContain("System.Diagnostics.Metrics.Meter");
+        targets.ShouldContain(name => name.StartsWith("System.Diagnostics.Metrics.Counter", StringComparison.Ordinal));
         targets.ShouldContain(name => name.StartsWith("Microsoft.Extensions.Logging.", StringComparison.Ordinal));
         targets.ShouldContain(name => name.StartsWith("Microsoft.Extensions.DependencyInjection.", StringComparison.Ordinal));
         targets.ShouldContain(name => name.StartsWith("Jornada.SharedKernel.Privacy.", StringComparison.Ordinal));
         targets.ShouldContain(name => name.StartsWith("NodaTime.", StringComparison.Ordinal));
 
         ArchitectureRules.BuildingBlockPurity(subject, [Fixtures.BlockClean]).ShouldBeNone("Purity of the clean building block");
+
+        // Clean for R9 too: it uses the platform meter and creates none (a clean fixture that another rule reports would teach the wrong pattern).
+        ArchitectureRules.TelemetryOwnership(subject).ShouldBeNone("Rule R9 on the clean building block");
     }
 
     [Fact]
@@ -122,15 +125,21 @@ public partial class FixtureTests
                 <PackageReference Include="Azure.Identity" />
                 <FrameworkReference Include="Microsoft.AspNetCore.App" />
                 <ProjectReference Include="..\Microsoft.AspNetCore.Fake\Microsoft.AspNetCore.Fake.csproj" />
+                <frameworkreference include="Microsoft.AspNetCore.App.Lower" />
+                <PACKAGEREFERENCE INCLUDE="Azure.Storage.Blobs" />
                 """));
 
         violations.ShouldReport("<PackageReference> Microsoft.EntityFrameworkCore (EF Core)");
         violations.ShouldReport("<PackageReference> Azure.Identity (Azure SDK)");
         violations.ShouldReport("<FrameworkReference> Microsoft.AspNetCore.App (ASP.NET Core)");
         violations.ShouldReport("<ProjectReference> Microsoft.AspNetCore.Fake (ASP.NET Core)");
+
+        // MSBuild does not tell case in item types nor in attribute names: these are a FrameworkReference and a PackageReference all the same.
+        violations.ShouldReport("<FrameworkReference> Microsoft.AspNetCore.App.Lower (ASP.NET Core)");
+        violations.ShouldReport("<PackageReference> Azure.Storage.Blobs (Azure SDK)");
         violations.ShouldNotReport("NodaTime");
         violations.ShouldNotReport("Compliance");
-        violations.Count.ShouldBe(4);
+        violations.Count.ShouldBe(6);
     }
 
     [Fact]

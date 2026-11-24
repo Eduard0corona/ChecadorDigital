@@ -88,6 +88,50 @@ public sealed partial class LogRedactionTests
 
     [Fact]
     [Trait("TST", "TST-076")]
+    public async Task SEC_047_TheRealWiresOfOtlpAndAzureMonitorAndTheConsoleCarryThePunchWithoutPersonalData()
+    {
+        // The tests above read two in-memory doubles (a logging provider and an OpenTelemetry exporter). This one runs the same statements through the
+        // REAL exporters, pointed at loopback endpoints, and the real console: what reaches a wire is what an operator of the telemetry would read.
+        var employeeId = Guid.NewGuid();
+        var summary = new PunchSummary
+        {
+            Channel = "kiosk",
+            EmployeeId = employeeId,
+            Latitude = Latitude,
+            Longitude = Longitude,
+            AuthorizationHeader = Token,
+            Curp = Curp,
+            Email = Email,
+            ClientIp = ClientIp,
+            SelfieSha256 = SelfieSha256,
+            SelfieBlobPath = SelfieBlobPath,
+        };
+
+        var result = await SinkProbe.RunAsync(new ProbeOptions { AzureMonitor = true }, app =>
+        {
+            var logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(PunchCategory);
+            PunchLog.PunchProcessed(logger, "mobile", employeeId, Latitude, Longitude, Token, Curp, Email, ClientIp, SelfieSha256, SelfieBlobPath);
+            PunchLog.PunchSummarized(logger, summary);
+            return Task.CompletedTask;
+        });
+
+        // Positive controls: both statements and the pseudonym reached each wire, so the absence below is not an empty wire. The pseudonym is compared up to
+        // its first character that JSON may escape (the Azure Monitor wire writes '+' as \u002B).
+        var pseudonym = result.ProviderLogs.First(entry => entry.Category == PunchCategory && entry.Value("EmployeeId") is not null).Value("EmployeeId")!;
+        PseudonymFormat().IsMatch(pseudonym).ShouldBeTrue($"'{pseudonym}' should be '{KeyId}:<base64 HMAC>'");
+        var escapeFree = pseudonym.IndexOfAny(['+', '/', '=']) is var cut and >= 0 ? pseudonym[..cut] : pseudonym;
+        foreach (var wire in new[] { SinkNames.Otlp, SinkNames.AzureMonitor })
+        {
+            result.Sinks[wire].ShouldContain("Punch processed channel=mobile", customMessage: $"control: the punch reached the {wire}");
+            result.Sinks[wire].ShouldContain("Punch summarized", customMessage: $"control: the summary reached the {wire}");
+            result.Sinks[wire].ShouldContain($"employee={escapeFree}", customMessage: $"control: the pseudonym, not the id, reached the {wire}");
+        }
+
+        result.ShouldNotContainAny(ForbiddenTexts(employeeId), "no sink of a deployed host, real wires included, carries personal data of the punch");
+    }
+
+    [Fact]
+    [Trait("TST", "TST-076")]
     public async Task SEC_047_PseudonymIsStablePerEmployeeAcrossLogStatementsAndDiffersBetweenEmployees()
     {
         var capture = new TelemetryCapture();

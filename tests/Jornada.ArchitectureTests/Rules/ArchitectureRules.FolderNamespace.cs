@@ -23,7 +23,7 @@ internal static partial class ArchitectureRules
         foreach (var project in projects.Where(p => ModuleAssemblyName.TryParse(p.AssemblyName, out _)))
         {
             var projectDirectory = project.DirectoryPath;
-            foreach (var file in RepoFiles.Walk(projectDirectory, [".cs"]))
+            foreach (var file in CompiledSourceFiles(projectDirectory))
             {
                 var pathInProject = Path.GetRelativePath(projectDirectory, file).Replace('\\', '/');
                 violations.AddRange(FolderNamespaceOfSource(project.AssemblyName, pathInProject, File.ReadAllText(file)));
@@ -31,6 +31,33 @@ internal static partial class ArchitectureRules
         }
 
         return Normalize(violations);
+    }
+
+    /// <summary>
+    /// The <c>.cs</c> files that Microsoft.NET.Sdk compiles by default in a project folder: all of them except those under <c>bin/</c> and <c>obj/</c> at the root
+    /// of the project (<c>BaseOutputPath</c>, <c>BaseIntermediateOutputPath</c>) and under a folder whose name starts with a dot (<c>DefaultItemExcludes</c>). Not
+    /// <see cref="RepoFiles.Walk"/>, which skips <c>bin</c>, <c>obj</c>, <c>TestResults</c> and <c>node_modules</c> at any depth: a <c>Domain/TestResults/X.cs</c> is
+    /// compiled, and a walker that skipped it would let it declare another namespace unseen.
+    /// </summary>
+    internal static IEnumerable<string> CompiledSourceFiles(string projectDirectory)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(projectDirectory);
+        foreach (var file in Directory.EnumerateFiles(projectDirectory, "*.cs", SearchOption.AllDirectories))
+        {
+            var segments = Path.GetRelativePath(projectDirectory, file).Replace('\\', '/').Split('/');
+            var folders = segments[..^1];
+            if (folders.Length > 0 && folders[0] is "bin" or "obj")
+            {
+                continue;
+            }
+
+            if (folders.Any(folder => folder.StartsWith('.')))
+            {
+                continue;
+            }
+
+            yield return file;
+        }
     }
 
     /// <summary>The same rule on the text of one file.</summary>
@@ -46,7 +73,8 @@ internal static partial class ArchitectureRules
         var folders = pathInProject.Split('/')[..^1];
         var expected = string.Join('.', [assemblyName, .. folders.Select(NamespaceSegment)]);
         var code = NonCodeRegex().Replace(source, " ");
-        var declared = NamespaceDeclarationRegex().Matches(code).Select(m => m.Groups[1].Value).ToList();
+        // C# allows spaces around the dots of a name (namespace Jornada .Modules.X); they are removed before the comparison.
+        var declared = NamespaceDeclarationRegex().Matches(code).Select(m => WhitespaceRegex().Replace(m.Groups[1].Value, string.Empty)).ToList();
 
         if (declared.Count == 0)
         {
@@ -76,8 +104,13 @@ internal static partial class ArchitectureRules
     [GeneratedRegex(""""//[^\r\n]*|/\*[\s\S]*?\*/|\$*"""[\s\S]*?"""|[@$]{1,2}"(?:""|[^"])*"|\$?"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])+'"""")]
     private static partial Regex NonCodeRegex();
 
-    [GeneratedRegex(@"^[ \t]*namespace[ \t\r\n]+([A-Za-z_][A-Za-z0-9_.]*)[ \t\r\n]*[;{]", RegexOptions.Multiline)]
+    // A declaration starts a line or follows ';', '{' or '}' (a second block-scoped namespace after the closing brace of the first: "} namespace X {"), and its
+    // name may have spaces around the dots.
+    [GeneratedRegex(@"(?:^|[;{}])\s*namespace\s+([A-Za-z_][A-Za-z0-9_]*(?:\s*\.\s*[A-Za-z_][A-Za-z0-9_]*)*)\s*[;{]", RegexOptions.Multiline)]
     private static partial Regex NamespaceDeclarationRegex();
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex WhitespaceRegex();
 
     [GeneratedRegex(@"\b(?:class|struct|interface|enum|record|delegate)\b\s+[A-Za-z_@]")]
     private static partial Regex TypeDeclarationRegex();

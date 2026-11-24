@@ -166,6 +166,27 @@ public sealed class ProblemDetailsContractTests(TestEndpointsApiFactory factory)
         problem["traceId"]!.GetValue<string>().ShouldNotBeNullOrWhiteSpace();
     }
 
+    // 07 §1.3: every 4xx/5xx is application/problem+json. The default writer of status code pages refuses an Accept without JSON and falls back to text/plain
+    // (no code, no traceId), so the host writes the framework's bare statuses itself, whatever the client accepts.
+    [Theory]
+    [InlineData("GET", "/api/v1/route-that-does-not-exist", HttpStatusCode.NotFound, "NotFound")]
+    [InlineData("POST", TestEndpoints.Prefix + "/ok", HttpStatusCode.MethodNotAllowed, "MethodNotAllowed")]
+    [InlineData("GET", TestEndpoints.Prefix + "/status/429", HttpStatusCode.TooManyRequests, "RateLimited")]
+    public async Task A_framework_error_is_problem_json_even_when_the_client_accepts_only_html(string method, string path, HttpStatusCode status, string code)
+    {
+        using var client = factory.CreateClient();
+        using var request = new HttpRequestMessage(new HttpMethod(method), path);
+        request.Headers.Accept.ParseAdd("text/html");
+
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+        var problem = await ReadProblemAsync(response);
+
+        response.StatusCode.ShouldBe(status);
+        response.Content.Headers.ContentType?.MediaType.ShouldBe("application/problem+json");
+        problem["code"]!.GetValue<string>().ShouldBe(code);
+        problem["traceId"]!.GetValue<string>().ShouldNotBeNullOrWhiteSpace();
+    }
+
     [Fact]
     public async Task An_unsupported_content_type_is_an_UnsupportedMediaType_problem()
     {

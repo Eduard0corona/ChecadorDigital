@@ -51,8 +51,8 @@
     <!-- Solo pruebas: exportadores en memoria para comprobar qué sale por la tubería real de OpenTelemetry (TST-076). Apache-2.0. -->
     <PackageVersion Include="OpenTelemetry.Exporter.InMemory" Version="1.15.3" />
     <!--
-      Eleva la versión transitiva (Azure.Monitor → Azure.Identity → MSAL pide 4.5.0, cuyo nuspec solo trae licenseUrl y
-      el escáner de licencias retirado (D52) lo marca como licencia desconocida). 10.0.x declara MIT como expresión SPDX. MIT.
+      Eleva la versión transitiva (Azure.Monitor → Azure.Identity → MSAL pide 4.5.0, cuyo nuspec solo trae licenseUrl: el escáner de
+      licencias de entonces, retirado por D52, la marcaba como licencia desconocida). 10.0.x declara MIT como expresión SPDX. MIT.
     -->
     <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="10.0.15" />
   </ItemGroup>
@@ -99,9 +99,10 @@
     <!--
       Regla 3 (05 §3.4): el modelo de EF de cada DbContext de módulo se construye con UseSqlServer y una cadena de conexión ficticia (sin conectar).
       Solo lo referencia Jornada.ArchitectureTests; ningún proyecto de src/ lo usa en este bloque (la persistencia llega en BLK-F0-004). MIT.
-      Arrastra Microsoft.Data.SqlClient y con él Microsoft.Data.SqlClient.SNI.runtime 6.0.2, cuya licencia de Microsoft no es permisiva:
-      la excepción declarada en el PR (D52) registra una excepción de versión exacta aprobada por el dueño (también la necesitará BLK-F0-004 en el
-      runtime). Cada actualización de SqlClient vuelve a pedir aprobación.
+      Arrastra Microsoft.Data.SqlClient y con él Microsoft.Data.SqlClient.SNI.runtime 6.0.2, cuya licencia de Microsoft no es permisiva
+      (fila «No listada» de 05 §3.4.1): el dueño aprobó una excepción de versión exacta, declarada en la descripción del PR de BLK-F0-003
+      (también la necesitará BLK-F0-004 en el runtime). Cada actualización de SqlClient vuelve a pedir aprobación (D52: las licencias se
+      revisan por dependencia en el PR).
     -->
     <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.15" />
     <!--

@@ -6,7 +6,7 @@
     temporal cuya tabla de historial (UseHistoryTable) vive en el esquema "org". La regla debe leer todos los objetos de almacén de cada entidad
     (GetTableMappings, GetViewMappings, el historial temporal), no solo la tabla primaria. Las tablas propias (own_rows) no deben reportarse.
     No referencia el proveedor de SQL Server (Microsoft.EntityFrameworkCore.SqlServer): arrastraría Microsoft.Data.SqlClient y con él Microsoft.Data.SqlClient.SNI.runtime
-    y Microsoft.Identity.Client.NativeInterop, de licencia no permisiva para el escáner de licencias retirado (D52) (ver Directory.Packages.props). La tabla temporal se declara con las
+    y Microsoft.Identity.Client.NativeInterop, de licencia no permisiva según la lista de 05 §3.4.1 (ver Directory.Packages.props). La tabla temporal se declara con las
     anotaciones por nombre que escribe IsTemporal (SqlServer:IsTemporal y la tabla de historial); el proveedor que usa la regla 3 al construir el modelo (el proyecto de
     pruebas de arquitectura sí lo referencia) las lee igual y su convención agrega las columnas de período.
     CA1812: la regla instancia el DbContext por reflexión; nadie más lo hace.

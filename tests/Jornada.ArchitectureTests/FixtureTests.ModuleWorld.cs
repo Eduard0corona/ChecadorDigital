@@ -110,6 +110,47 @@ public partial class FixtureTests
             "namespace Jornada.Modules.Attendance.Domain { internal sealed class A; }\nnamespace Jornada.Modules.Attendance.Infrastructure { internal sealed class B; }\n");
         several.Count.ShouldBe(1);
         several.ShouldReport("declares namespace Jornada.Modules.Attendance.Infrastructure");
+
+        // A second declaration right after the closing brace of the first (not at the start of a line), and a name with spaces around a dot: both seen.
+        var afterBrace = ArchitectureRules.FolderNamespaceOfSource(
+            "Jornada.Modules.Attendance",
+            "Domain/Overtime.cs",
+            "namespace Jornada.Modules.Attendance.Domain\n{\n    internal sealed class A;\n} namespace Jornada.Modules.Attendance.Infrastructure\n{\n    internal sealed class B;\n}\n");
+        afterBrace.ShouldReport("declares namespace Jornada.Modules.Attendance.Infrastructure");
+
+        var spaced = ArchitectureRules.FolderNamespaceOfSource(
+            "Jornada.Modules.Attendance",
+            "Domain/Overtime.cs",
+            "namespace Jornada .Modules.Attendance. Infrastructure;\ninternal sealed class B;\n");
+        spaced.ShouldReport("declares namespace Jornada.Modules.Attendance.Infrastructure");
+
+        ArchitectureRules.FolderNamespaceOfSource("Jornada.Modules.Attendance", "Domain/Overtime.cs", "namespace Jornada . Modules . Attendance . Domain;\ninternal sealed class A;\n")
+            .ShouldBeNone("spaces around the dots of the right name are the right name");
+    }
+
+    [Fact]
+    public void R2_folder_rule_reads_every_file_the_sdk_compiles_including_bin_obj_and_test_results_below_the_root()
+    {
+        // Microsoft.NET.Sdk skips only bin/ and obj/ at the root of the project and folders whose name starts with a dot; Domain/TestResults/ and Domain/bin/ are compiled.
+        var directory = Directory.CreateTempSubdirectory("jornada-folder-rule-");
+        try
+        {
+            string[] files = ["Domain/TestResults/A.cs", "Domain/bin/B.cs", "Domain/node_modules/C.cs", "Domain/D.cs", "bin/E.cs", "obj/F.cs", ".hidden/G.cs", "Domain/.cache/H.cs"];
+            foreach (var file in files)
+            {
+                var path = Path.Combine(directory.FullName, file);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, "namespace X;\n");
+            }
+
+            ArchitectureRules.CompiledSourceFiles(directory.FullName)
+                .Select(path => Path.GetRelativePath(directory.FullName, path).Replace('\\', '/'))
+                .ShouldBe(["Domain/TestResults/A.cs", "Domain/bin/B.cs", "Domain/node_modules/C.cs", "Domain/D.cs"], ignoreOrder: true);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
     }
 
     [Fact]

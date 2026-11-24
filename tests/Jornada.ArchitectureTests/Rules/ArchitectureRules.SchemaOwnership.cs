@@ -149,6 +149,21 @@ internal static partial class ArchitectureRules
             var entityFunctions = model.GetEntityTypes().Select(entityType => entityType.GetFunctionName()).OfType<string>().ToHashSet(StringComparer.Ordinal);
             foreach (var function in model.GetDbFunctions().Where(function => !(function.MethodInfo is null && entityFunctions.Contains(function.Name))))
             {
+                // HasTranslation: EF writes the expression the translation returns and never uses the schema of the function, so the schema says nothing about the SQL
+                // behind it (as with ToSqlQuery, ToFunction and stored procedures): it needs a review.
+                if (function.Translation is not null)
+                {
+                    if (!reviewed.Any(r => r.Context == contextType.FullName && r.Entity == function.Name && r.Kind == ReviewedQueryMappings.Translation))
+                    {
+                        violations.Add(
+                            $"R3 {contextType.FullName} (module {moduleName}, schema '{schema}') declares database function '{function.Name}' with HasTranslation: EF writes the "
+                            + "expression the translation returns, not a call in the schema of the function, so the SQL behind it cannot be compared with the schema of the module; "
+                            + "list it in ReviewedQueryMappings with the reason (05 §3.2, §3.4 rule 3).");
+                    }
+
+                    continue;
+                }
+
                 if (!function.IsBuiltIn)
                 {
                     CheckDeclared("database function", function.Name, function.Schema);

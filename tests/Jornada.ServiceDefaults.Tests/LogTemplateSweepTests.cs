@@ -19,9 +19,18 @@ internal sealed record SweepReview(string Assembly, string[] Placeholders, strin
 /// of the template, or be reviewed here with the reason. A version of ASP.NET Core or of a library that adds a template of that kind fails these tests: nobody had read it.
 /// </summary>
 /// <remarks>
-/// WHAT THE SWEEP CANNOT SEE (declared): a template that is built at run time instead of being a literal, a message that the framework formats by hand (the access log of
-/// <c>Hosting.Diagnostics</c> is one: pinned by the sweep with a real host), and what a placeholder holds at run time: the review reads the name and the code that fills it
-/// (the reason says what it is); a placeholder whose name does not look like data of the caller is not listed at all.
+/// WHAT THE SWEEP CANNOT SEE (declared):
+/// <list type="bullet">
+/// <item>A template that is not a literal in the position of the template (built at run time, read from a field or a resource, chosen by a conditional expression), and a
+/// <c>{OriginalFormat}</c> tag that is not built from two literals in a row: the template is not listed.</item>
+/// <item>A message that the framework formats by hand (the access log of <c>Hosting.Diagnostics</c> is one: pinned by the sweep with a real host), and a library that writes to an
+/// <c>EventSource</c> or its own abstraction instead of <see cref="ILogger"/>.</item>
+/// <item>A level that is not a constant (a variable, a field, a call, a state type that is generic): the scanner reports <c>Unknown</c> and the sweep counts it as <c>Critical</c>,
+/// so only a pin <c>None</c> or a review covers it.</item>
+/// <item>The category is approximated by the namespace and the outermost type of the call site; a logger created with another name is judged by the name of its code.</item>
+/// <item>What a placeholder holds at run time: the review reads the name and the code that fills it (the reason says what it is); a placeholder whose name does not look like
+/// data of the caller is not listed at all.</item>
+/// </list>
 /// </remarks>
 public sealed class LogTemplateSweepTests
 {
@@ -72,6 +81,10 @@ public sealed class LogTemplateSweepTests
         new("Microsoft.Extensions.Diagnostics.HealthChecks", ["HealthCheckName", "HealthCheckDescription"], "The name of a health check, chosen in code, and the description of its result: RedactingHealthChecks wraps every registration and drops the description, the data and the message of the exception (HealthEndpointsTests)."),
         new("Microsoft.Extensions.Hosting", ["ContentRoot", "EnvName"], "The content root and the environment name of the host that ConsoleLifetime prints at start-up (Information): configuration."),
         new("Microsoft.Extensions.Localization", ["Key"], "The resource key that a localizer did not find (Debug): a key in the code of the application."),
+
+        // Under a family, at or above its ceiling (Warning), so they reach every sink.
+        new("Microsoft.Extensions.Http", ["ClientName"], "The name of a named client in the code of the host ('HttpMessageHandler.Dispose() threw ... for client: '{ClientName}'', Error), in the copy of Microsoft.Extensions.Http that arrives as a package: chosen in code."),
+        new("System.ClientModel", ["headers"], "The headers of an error response that a client received ('Error response [...] {status} {reasonPhrase} ...\n{headers}', Warning): the library writes the value only of the headers of ClientLoggingOptions.AllowedHeaderNames and REDACTED for the rest (ClientModelLoggingTests plants a Location and a header with data of a person in an error response and finds them in no sink). A block that adds a header name to that list reviews this entry."),
     ];
 
     private static string SharedFrameworkDirectory() => Path.GetDirectoryName(typeof(WebApplication).Assembly.Location)!;
@@ -79,7 +92,12 @@ public sealed class LogTemplateSweepTests
     private static string CategoryOf(LogTemplate template) =>
         template.Category.StartsWith("Microsoft.Extensions.Logging", StringComparison.Ordinal) ? template.Assembly : template.Category; // a helper class shared by many assemblies
 
-    private static LogLevel LevelOf(LogTemplate template) => template.Level == "Unknown" ? LogLevel.Information : Enum.Parse<LogLevel>(template.Level);
+    /// <summary>The level of a template; one that the scanner could not read counts as <c>Critical</c>, the most conservative: no cap of a family hides it, only a pin <c>None</c>.</summary>
+    private static LogLevel LevelOf(LogTemplate template) => template.Level == "Unknown" ? LogLevel.Critical : Enum.Parse<LogLevel>(template.Level);
+
+    /// <summary>Whether the policy keeps the template quiet: an entry covers its category with a ceiling above its level (or <c>None</c>). The same criterion for every sweep.</summary>
+    private static bool IsHiddenByThePolicy(LogTemplate template) =>
+        FrameworkLoggingPolicy.CeilingOf(CategoryOf(template)) is { } minimum && (minimum == LogLevel.None || minimum > LevelOf(template));
 
     private static IEnumerable<string> CallerDataPlaceholders(LogTemplate template) =>
         template.Placeholders.Where(name => CallerDataName.IsMatch(name) || IpName.IsMatch(name)).Distinct(StringComparer.Ordinal);
@@ -91,16 +109,33 @@ public sealed class LogTemplateSweepTests
     [Trait("TST", "TST-076")]
     public void SEC_047_TheScannerReadsTheLevelAndTheTemplateOfWhatAnAssemblyCanLog()
     {
-        // The control of the sweep: the three ways that the framework writes a message, in this very test assembly (ScannerProbe), and the templates that the pins rely on.
+        // The control of the sweep: the ways that the framework and the libraries write a message, in this very test assembly (ScannerProbe), and the templates that the pins rely on.
         var probe = LogTemplateScanner.Scan(typeof(ScannerProbe).Assembly.Location).Where(template => template.Template.StartsWith("scanner probe", StringComparison.Ordinal)).ToList();
-        probe.Select(template => (template.Level, template.Template)).Order().ToList().ShouldBe(
+        probe.Select(template => (template.Level, template.Template))
+            .OrderBy(pair => pair.Level, StringComparer.Ordinal)
+            .ThenBy(pair => pair.Template, StringComparer.Ordinal)
+            .ToList()
+            .ShouldBe(
             [
                 ("Critical", "scanner probe by extension {Text}"),
+                ("Debug", "scanner probe in a try {Text}"),
+                ("Debug", "scanner probe of the extended generator {A} {B} {C} {D} {E} {F} {G}"),
+                ("Error", "scanner probe by Log with a level {Text}"),
+                ("Error", "scanner probe in a handler {Text}"),
                 ("Error", "scanner probe with a static event id {Text}"),
+                ("Information", "scanner probe with a literal argument {Method} {Path}"),
                 ("Information", "scanner probe with a name {Text}"),
+                ("Unknown", "scanner probe by Log with a variable level {Text}"),
+                ("Warning", "scanner probe of the built-in generator {A} {B} {C} {D} {E} {F} {G}"),
+                ("Warning", "scanner probe with a conditional argument {Text}"),
                 ("Warning", "scanner probe with an event id {Text}"),
+                ("Warning", "scanner probe with an implicit event id {Text}"),
+                ("Warning", "scanner probe with five boxed arguments {Method} {Path} {Host} {Port} {Elapsed}"),
             ],
-            "the level and the template of a LoggerMessage.Define (with the event id built in place and read from a field) and of LoggerExtensions are read from the IL");
+            "the level and the template of LoggerMessage.Define (event id built in place, read from a field, converted from an int), of LoggerExtensions (many arguments, a literal or "
+            + "conditional argument, a handler, the level as an argument) and of the {OriginalFormat} tag of both generators of [LoggerMessage] are read from the IL; a level that is a "
+            + "variable is Unknown");
+        probe.ShouldNotContain(template => template.Template == "GET" || template.Template == "short", "a literal argument is never taken for the template");
 
         var templates = AspNetCore.Value;
         templates.Count.ShouldBeGreaterThan(500, "the sweep reads the whole shared framework");
@@ -110,14 +145,19 @@ public sealed class LogTemplateSweepTests
         }
 
         templates.ShouldContain(template => template.Template == "Range not satisfiable for {Path}" && template.Level == "Warning");
+
+        // Read through a state type: the access log (Hosting passes the state as 'object' to ILogger.Log), the binders of MVC (a state struct of the built-in generator, nested in a generic class).
+        templates.ShouldContain(template => template.Template.StartsWith("Request starting {Protocol} {Method}", StringComparison.Ordinal) && template.Level == "Information"
+            && template.Category == "Microsoft.AspNetCore.Hosting.HostingApplicationDiagnostics");
+        templates.ShouldContain(template => template.Template.StartsWith("Attempting to bind model with name '{ModelName}'", StringComparison.Ordinal) && template.Level == "Debug");
         templates.ShouldContain(template => template.Template.StartsWith("Sending HTTP request {HttpMethod} {Uri}", StringComparison.Ordinal) && template.Level == "Information");
-        templates.Count(template => template.Level == "Unknown").ShouldBeLessThan(templates.Count / 100, "the scanner reads the level of almost every template");
+        templates.Count(template => template.Level == "Unknown").ShouldBeLessThan(templates.Count / 100, "the scanner reads the level of almost every template (and the sweep counts the rest as Critical)");
 
         // The review of round 4 listed 'Unknown proxy: {RemoteIpAndPort}' and 'Unparsable IP: {IpAndPortText}' of the forwarded headers middleware as Warning: in this framework they are
         // Debug, which the cap of the family hides (a version that raises them makes the sweep below ask for a pin, because both placeholders hold an IP).
         templates.ShouldContain(template => template.Template == "Unknown proxy: {RemoteIpAndPort}" && template.Level == "Debug");
         templates.ShouldContain(template => template.Template == "Unparsable IP: {IpAndPortText}" && template.Level == "Debug");
-        new LogTemplate("a", "b", "Warning", "x {A} {B:N2} {{literal}} {@C}", "m").Placeholders.ShouldBe(["A", "B", "C"]);
+        new LogTemplate("a", "b", "Warning", "x {A} {B:N2} {{literal}} {@C} {url.path}", "m").Placeholders.ShouldBe(["A", "B", "C", "url.path"]);
     }
 
     [Theory]
@@ -137,6 +177,9 @@ public sealed class LogTemplateSweepTests
     [InlineData("CorrelationCookieValue", true)]
     [InlineData("Message", true)]
     [InlineData("HealthCheckDescription", true)]
+    [InlineData("url.path", true)]
+    [InlineData("server.address", true)]
+    [InlineData("http.request.method", false)]
     [InlineData("ElapsedMilliseconds", false)]
     [InlineData("StatusCode", false)]
     [InlineData("ConnectionId", false)]
@@ -154,18 +197,10 @@ public sealed class LogTemplateSweepTests
     public void SEC_047_EveryWarningOrErrorTemplateThatCopiesDataOfTheCallerIsPinnedOrReviewed()
     {
         // A template at Warning, Error or Critical is NOT hidden by the cap of its family (Warning): only a pin above its level (or None) hides it. A template whose level the scanner
-        // could not read counts as Information, which the family cap does hide. What is neither pinned nor reviewed is listed with the template that carries it.
+        // could not read counts as Critical (LevelOf), so only a pin None or a review covers it. What is neither pinned nor reviewed is listed with the template that carries it.
         var unreviewed = new SortedSet<string>(StringComparer.Ordinal);
-        foreach (var template in AspNetCore.Value.Where(template => LevelOf(template) >= LogLevel.Information))
+        foreach (var template in AspNetCore.Value.Where(template => LevelOf(template) >= LogLevel.Information && !IsHiddenByThePolicy(template)))
         {
-            var level = LevelOf(template);
-            var ceiling = FrameworkLoggingPolicy.CeilingOf(CategoryOf(template));
-            var hidden = ceiling is { } minimum && (minimum == LogLevel.None || minimum > level);
-            if (hidden)
-            {
-                continue;
-            }
-
             foreach (var placeholder in CallerDataPlaceholders(template).Where(placeholder => !IsReviewed(AspNetCoreReviews, template.Assembly, placeholder)))
             {
                 unreviewed.Add($"{template.Assembly} | {CategoryOf(template)} | {template.Level} | {{{placeholder}}} in '{template.Template}'");
@@ -201,6 +236,37 @@ public sealed class LogTemplateSweepTests
                 }
             }
         }
+    }
+
+    /// <summary>What the sweep of the rest lists: every placeholder that can hold data of the caller, of a template that the policy does not hide, that <paramref name="reviews"/> does not cover.</summary>
+    private static SortedSet<string> UnreviewedOutsideTheFamilies(IReadOnlyList<SweepReview> reviews)
+    {
+        var unreviewed = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var template in Others.Value.Where(template => !IsHiddenByThePolicy(template)))
+        {
+            foreach (var placeholder in CallerDataPlaceholders(template).Where(placeholder => !IsReviewed(reviews, template.Assembly, placeholder)))
+            {
+                unreviewed.Add($"{template.Assembly} | {CategoryOf(template)} | {template.Level} | {{{placeholder}}} in '{template.Template}'");
+            }
+        }
+
+        return unreviewed;
+    }
+
+    [Theory]
+    [InlineData("Microsoft.AspNetCore.Routing.Anything", "Information", true)] // under the family (Warning)
+    [InlineData("Microsoft.AspNetCore.Routing.Anything", "Warning", false)]
+    [InlineData("Microsoft.AspNetCore.Routing.Anything", "Unknown", false)] // a level that was not read is Critical, not Information
+    [InlineData("Microsoft.AspNetCore.StaticFiles.Anything", "Warning", true)] // a pin at Error
+    [InlineData("Microsoft.AspNetCore.StaticFiles.Anything", "Unknown", false)]
+    [InlineData("Polly.Anything", "Critical", true)] // a pin None
+    [InlineData("Polly.Anything", "Unknown", true)]
+    [InlineData("System.ClientModel.Anything", "Warning", false)] // the ceiling of a family lets its own level through
+    [InlineData("Jornada.Tests.NoEntry", "Trace", false)] // no entry: every level
+    [Trait("TST", "TST-076")]
+    public void SEC_047_EverySweepHidesATemplateOnlyBelowTheCeilingOfItsCategoryAndALevelThatWasNotReadOnlyBehindAPinNone(string category, string level, bool hidden)
+    {
+        IsHiddenByThePolicy(new LogTemplate("Synthetic", category, level, "x {Path}", "m")).ShouldBe(hidden, $"{level} under {category}");
     }
 
     public static TheoryData<string, string, string, string> PinEvidence => new()
@@ -239,15 +305,10 @@ public sealed class LogTemplateSweepTests
     {
         // V3-PRIV 2 of round 4: the libraries of the dependency graph of the hosts (Azure.Core, the Azure Monitor distro, OpenTelemetry, MSAL, System.ClientModel, Polly, service
         // discovery...) and the rest of the shared framework. A category under no entry of the policy logs at every level, so ANY template with such a placeholder needs a review
-        // (System.ClientModel was the one that did not: it is a family now). Most of these libraries write to an EventSource and not to ILogger: the scan shows it.
-        var unreviewed = new SortedSet<string>(StringComparer.Ordinal);
-        foreach (var template in Others.Value.Where(template => FrameworkLoggingPolicy.CeilingOf(CategoryOf(template)) is null))
-        {
-            foreach (var placeholder in CallerDataPlaceholders(template).Where(placeholder => !IsReviewed(OutsideTheFamiliesReviews, template.Assembly, placeholder)))
-            {
-                unreviewed.Add($"{template.Assembly} | {CategoryOf(template)} | {template.Level} | {{{placeholder}}} in '{template.Template}'");
-            }
-        }
+        // (System.ClientModel was the one that did not: it is a family now). A category under a family or a pin is skipped only for the templates below its ceiling, the criterion
+        // of the sweep of ASP.NET Core: what a family lets through at Warning is read here too, and so is an assembly of ASP.NET Core that arrives as a package. Most of these
+        // libraries write to an EventSource and not to ILogger: the scan shows it.
+        var unreviewed = UnreviewedOutsideTheFamilies(OutsideTheFamiliesReviews);
 
         unreviewed.ShouldBeEmpty(
             "a library writes a placeholder that can hold data of the caller from a category that no policy entry covers: read it, then add its category as a family or a pin (FrameworkLoggingPolicy) or review "
@@ -257,5 +318,15 @@ public sealed class LogTemplateSweepTests
         Others.Value.ShouldContain(template => template.Assembly == "System.ClientModel" && template.Template.StartsWith("Request [{requestId}] {method} {uri}", StringComparison.Ordinal));
         Others.Value.Where(template => template.Assembly == "System.ClientModel").ShouldAllBe(template => FrameworkLoggingPolicy.CeilingOf(CategoryOf(template)) == LogLevel.Warning);
         Others.Value.ShouldContain(template => template.Assembly == "Polly.Extensions" && FrameworkLoggingPolicy.CeilingOf(CategoryOf(template)) == LogLevel.None);
+
+        // Control of the criterion: under the family of System.ClientModel (Warning) the error response is at Warning, so without its review the sweep lists it.
+        UnreviewedOutsideTheFamilies([.. OutsideTheFamiliesReviews.Where(review => review.Assembly != "System.ClientModel")])
+            .ShouldContain(entry => entry.StartsWith("System.ClientModel |", StringComparison.Ordinal) && entry.Contains("{headers}", StringComparison.Ordinal), "a family does not hide what it lets through");
+
+        // The extended HttpClient logging (the generator of Microsoft.Extensions.Telemetry, dotted placeholders, a level chosen at run time) is read, and only its pin hides it.
+        var extended = Others.Value.Where(template => template.Assembly == "Microsoft.Extensions.Http.Diagnostics" && template.Placeholders.Contains("url.path")).ToList();
+        extended.ShouldContain(template => template.Level == "Error");
+        extended.ShouldContain(template => template.Level == "Unknown" && template.Template == "{http.request.method} {server.address}/{url.path}");
+        extended.ShouldAllBe(template => FrameworkLoggingPolicy.CeilingOf(CategoryOf(template)) == LogLevel.None);
     }
 }

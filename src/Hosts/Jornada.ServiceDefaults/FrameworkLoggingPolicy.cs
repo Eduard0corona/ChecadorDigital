@@ -122,6 +122,8 @@ internal static class FrameworkLoggingPolicy
             "Error: Blazor Server prints the URI of a failed navigation ('Location change to '{URI}' in circuit ... failed') and the text of the exception that failed ('Unhandled exception rendering component: {Message}'), at Warning and at Error, so only silencing the category closes them. The platform has no Razor components (the web client is a React app); a block that adds them reviews this entry. Evidence by template."),
         new("Microsoft.AspNetCore.Mvc.TagHelpers", LogLevel.None,
             "Error: the Razor cache tag helper prints the cache key it could not deserialize ('Couldn't deserialize cached value for key {Key}'), which is built from the values of the request that the view varies by. The platform has no Razor views; a block that adds them reviews this entry. Evidence by template."),
+        new("Microsoft.Extensions.Http.Logging", LogLevel.None,
+            "Error, and a level chosen at run time: the extended HttpClient logging of Microsoft.Extensions.Http.Diagnostics (AddExtendedHttpClientLogging; the package arrives with Microsoft.Extensions.Http.Resilience) writes '{http.request.method} {server.address}/{url.path}' of every outgoing call, and of a call whose logging failed at Error, which the cap of the family does not hide; the path of a call to Blob Storage is the path of a selfie. No host turns it on; a block that does reviews this entry. Evidence by template (LogTemplateSweepTests)."),
     ];
 
     /// <summary>
@@ -136,7 +138,7 @@ internal static class FrameworkLoggingPolicy
         new("System.Net.Http", LogLevel.Warning,
             "Default for the HttpClient stack: the categories print the URI (path ids and query included) and, at Trace, the headers of every outgoing call."),
         new("Microsoft.Extensions.Http", LogLevel.Warning,
-            "Preventive default for the HttpClient factory and the Microsoft.Extensions.Http.* packages (extended logging, resilience): the sweep finds nothing under it today (the handlers log through System.Net.Http and Polly), but a handler of this family that logs does it with the URI and the failure of the call."),
+            "Preventive default for the HttpClient factory and the Microsoft.Extensions.Http.* packages (extended logging, resilience): the sweep with a real host finds nothing under it today (the handlers log through System.Net.Http and Polly), but a handler of this family that logs does it with the URI and the failure of the call. The sweep of the templates finds the extended logging, pinned on its own."),
         new("System.ClientModel", LogLevel.Warning,
             "Default for the clients built on System.ClientModel (it arrives with Azure.Core and with the Azure Monitor distro; the SDKs generated for Azure OpenAI and similar services use it): MessageLoggingPolicy writes 'Request [id] GET <full URI, path included>' at Information, the content of requests and responses at Debug and the content of an error response at Information, whenever a client receives the ILoggerFactory of the host (round 4, V3-PRIV 2: reproduced with a ClientPipeline; the query is redacted by the library, the path is not)."),
     ];

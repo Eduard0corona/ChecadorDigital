@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Query.SqlExpressions;
 
 namespace Jornada.Modules.FxR3Objects;
 
@@ -32,6 +33,13 @@ internal sealed class FxR3ObjectsDbContext(DbContextOptions<FxR3ObjectsDbContext
         modelBuilder.HasDbFunction(typeof(FxFunctions).GetMethod(nameof(FxFunctions.QualifiedBuiltInFunction))!).HasName("org.fn_people").IsBuiltIn();
         modelBuilder.HasDbFunction(typeof(FxFunctions).GetMethod(nameof(FxFunctions.BracketedQualifiedBuiltInFunction))!).HasName("[org].[fn_other]").IsBuiltIn();
         modelBuilder.HasDbFunction(typeof(FxFunctions).GetMethod(nameof(FxFunctions.BracketedBuiltInFunction))!).HasName("[fn_bracketed]").IsBuiltIn();
+
+        // HasTranslation: the schema of the function is the one of the module, but EF never uses it: it writes the expression the translation returns, here a call
+        // to org.fn_translated. The schema cannot be compared with the SQL behind it, so the rule asks for a review.
+        modelBuilder.HasDbFunction(typeof(FxFunctions).GetMethod(nameof(FxFunctions.TranslatedFunction))!)
+            .HasSchema(FxR3ObjectsModule.Schema)
+            .HasTranslation(arguments => new SqlFunctionExpression(
+                "org", "fn_translated", arguments, nullable: true, argumentsPropagateNullability: arguments.Select(_ => true), typeof(int), typeMapping: null));
     }
 }
 
@@ -54,4 +62,6 @@ internal static class FxFunctions
     public static int BracketedQualifiedBuiltInFunction(int value) => throw new NotSupportedException("Only mapped, never called.");
 
     public static int BracketedBuiltInFunction(int value) => throw new NotSupportedException("Only mapped, never called.");
+
+    public static int TranslatedFunction(int value) => throw new NotSupportedException("Only mapped, never called.");
 }

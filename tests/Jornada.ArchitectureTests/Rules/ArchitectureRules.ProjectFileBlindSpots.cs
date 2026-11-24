@@ -13,6 +13,21 @@ internal static partial class ArchitectureRules
 
     private static readonly string[] AncestorBuildFileNames = ["Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props"];
 
+    /// <summary>Property, item and metadata references: what they expand to is not in the text.</summary>
+    private static readonly string[] MsBuildReferenceMarkers = ["$(", "@(", "%("];
+
+    /// <summary>The items that bring a file into the build or the output of a project.</summary>
+    private static readonly string[] FileItemTypes = ["Compile", "None", "Content"];
+
+    /// <summary>A path that is absolute, climbs out with a <c>..</c> segment, or depends on a property, item or metadata reference (it can point anywhere).</summary>
+    private static bool LeavesTheProjectFolder(string path)
+    {
+        var normalized = path.Replace('\\', '/');
+        return Path.IsPathRooted(normalized)
+            || normalized.Split('/').Any(segment => segment == "..")
+            || MsBuildReferenceMarkers.Any(marker => normalized.Contains(marker, StringComparison.Ordinal));
+    }
+
     /// <summary>
     /// Why the text of a module project file does not say, by itself, which projects the module references (rules 1 and 6, project-file level). The text of a
     /// <c>.csproj</c> is read as literal <c>ProjectReference Include</c> items; three things make that reading blind, and each one is reported (the rules fail
@@ -23,7 +38,10 @@ internal static partial class ArchitectureRules
     /// and builds);</item>
     /// <item>any <c>&lt;Import&gt;</c>: the imported file can declare <c>ProjectReference</c> items (and any other item) that this file does not contain;</item>
     /// <item>an SDK other than <c>Microsoft.NET.Sdk</c> (the <c>Sdk</c> attribute of <c>Project</c> or of <c>Import</c>, or an <c>&lt;Sdk&gt;</c> element): an SDK is a bundle
-    /// of imported props and targets.</item>
+    /// of imported props and targets;</item>
+    /// <item>a <c>Compile</c>, <c>None</c> or <c>Content</c> item whose path leaves the folder of the project (absolute, a <c>..</c> segment, or a property, item or
+    /// metadata reference): <c>&lt;Compile Include="..\..\Organization\...\Domain\Employee.cs" Link="..." /&gt;</c> builds the internal code of another module into
+    /// this assembly without any project reference, and the folder rule never sees the linked file.</item>
     /// </list>
     /// The restore output (<see cref="ProjectAssets"/>) is the second witness for what these hide: it lists what MSBuild resolved, wildcards and imports included.
     /// </summary>
@@ -45,6 +63,16 @@ internal static partial class ArchitectureRules
         {
             var imported = AttributeValue(import, "Project") ?? AttributeValue(import, "Sdk") ?? "(no Project)";
             reasons.Add($"has <Import Project=\"{imported}\">: an imported file can declare ProjectReference items that this file does not show; a module project file imports nothing");
+        }
+
+        foreach (var element in project.Descendants().Where(e => FileItemTypes.Contains(e.Name.LocalName, StringComparer.OrdinalIgnoreCase)))
+        {
+            foreach (var path in RepoFiles.SplitItems(AttributeValue(element, "Include")).Where(LeavesTheProjectFolder))
+            {
+                reasons.Add(
+                    $"declares <{element.Name.LocalName} Include=\"{path}\">: a file from outside the folder of the project is built into (or shipped with) this assembly "
+                    + "without any project reference, and the folder rule does not read it; a module project file includes only its own files");
+            }
         }
 
         foreach (var sdk in SdksOf(project).Where(sdk => !AllowedModuleSdks.Contains(sdk, StringComparer.OrdinalIgnoreCase)))

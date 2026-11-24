@@ -14,6 +14,12 @@ namespace Jornada.Application;
 /// that disconnects (or a timeout that fires) at that instant must not lose the audit entry of a change that was committed.
 /// The cost is that a sink cannot be interrupted by the caller; it must bound its own work (SUPUESTO: sinks have their own
 /// timeouts). Cancellation BEFORE the commit never reaches this point: the exception skips the entry, and nothing changed.
+/// SUPUESTO (nested commands): all of the above holds for the outermost command only. A command sent from inside a handler
+/// joins the open transaction (point 3 of <see cref="IUnitOfWork"/>), so its entry is written BEFORE the outer commit: it says
+/// "succeeded" even if the outer transaction later rolls back, a retrying execution strategy can write it twice, and an
+/// exception of the sink there rolls back the outer command. Harmless while the sink only writes a log; BLK-F0-004 decides
+/// nested calls and must defer these entries to the outer commit (or refuse nested calls) before a sink writes
+/// <c>compl.AuditEntry</c> (05 §13.3, SEC-045). A test of AuditTests fixes today's behaviour.
 /// </remarks>
 internal sealed class AuditBehavior<TCommand, TResult>(IAuditSink sink)
 {

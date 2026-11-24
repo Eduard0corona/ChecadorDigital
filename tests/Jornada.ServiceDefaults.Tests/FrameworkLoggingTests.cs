@@ -225,7 +225,7 @@ public sealed class FrameworkLoggingTests
     internal static readonly string[] PinsEvidencedByTheirTemplateOnly =
     [
         "Microsoft.AspNetCore.StaticAssets", "Microsoft.AspNetCore.Http.Connections", "Microsoft.AspNetCore.Authentication",
-        "Microsoft.AspNetCore.Components", "Microsoft.AspNetCore.Mvc.TagHelpers",
+        "Microsoft.AspNetCore.Components", "Microsoft.AspNetCore.Mvc.TagHelpers", "Microsoft.Extensions.Http.Logging",
     ];
 
     [Fact]
@@ -624,6 +624,7 @@ public sealed class FrameworkLoggingTests
     [InlineData("MICROSOFT.ASPNETCORE.DATAPROTECTION.KeyManagement.XmlKeyManager", LogLevel.Information)]
     [InlineData("Microsoft.AspNetCore.DataProtectionX", LogLevel.Warning)]
     [InlineData("Microsoft.Extensions.Http.DefaultHttpClientFactory", LogLevel.Warning)]
+    [InlineData("Microsoft.Extensions.Http.Logging.Internal.HttpClientLogger", LogLevel.None)]
     [InlineData("System.ClientModel", LogLevel.Warning)]
     [InlineData("System.ClientModel.Primitives.MessageLoggingPolicy", LogLevel.Warning)]
     [InlineData("system.clientmodel.internal.pipelinemessagelogger", LogLevel.Warning)]
