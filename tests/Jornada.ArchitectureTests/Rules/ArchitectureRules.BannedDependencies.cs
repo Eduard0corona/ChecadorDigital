@@ -13,20 +13,28 @@ internal static partial class ArchitectureRules
 
     private static readonly string[] DirectReferenceExactNames = ["Microsoft.Extensions.Http.Polly"];
 
-    // The only packages through which Polly may arrive (05 §3.4 rule 4, as _polly_outsiders of tools/check_banned_packages.py): Microsoft.Extensions.Http.Resilience
-    // and the Microsoft.Extensions.Resilience it builds on, plus the assemblies of Polly itself (Polly.Extensions references Polly.Core).
-    private static readonly string[] PollyCarriers = ["Microsoft.Extensions.Http.Resilience", "Microsoft.Extensions.Resilience"];
+    // The only packages through which Polly may arrive (05 §3.4 rule 4, as _polly_outsiders of tools/check_banned_packages.py): Microsoft.Extensions.Http.Resilience,
+    // the assemblies of Polly itself (Polly.Extensions references Polly.Core), and Microsoft.Extensions.Resilience only when Microsoft.Extensions.Http.Resilience is the
+    // only assembly of the graph that references it (another package, or an assembly of this repository, that references it is another way in).
+    private const string HttpResilience = "Microsoft.Extensions.Http.Resilience";
+
+    private const string Resilience = "Microsoft.Extensions.Resilience";
 
     /// <summary>
     /// Rule 4 on assemblies (05 §3.4): no assembly of the graph references MediatR, MassTransit, AutoMapper or FluentAssertions, not
     /// even transitively; no first-party assembly references Polly; and a dependency references Polly only if it is
-    /// <c>Microsoft.Extensions.Http.Resilience</c>, <c>Microsoft.Extensions.Resilience</c> or Polly itself ("Polly solo transitivo vía
-    /// <c>Microsoft.Extensions.Http.Resilience</c>").
+    /// <c>Microsoft.Extensions.Http.Resilience</c>, Polly itself, or <c>Microsoft.Extensions.Resilience</c> when only <c>Microsoft.Extensions.Http.Resilience</c>
+    /// references it ("Polly solo transitivo vía <c>Microsoft.Extensions.Http.Resilience</c>").
     /// </summary>
     public static IReadOnlyList<string> BannedAssemblyReferences(AssemblyGraph graph)
     {
         ArgumentNullException.ThrowIfNull(graph);
         var violations = new List<string>();
+        var resilienceOutsiders = graph.References
+            .Where(pair => !pair.Key.Equals(HttpResilience, StringComparison.OrdinalIgnoreCase) && pair.Value.Contains(Resilience, StringComparer.OrdinalIgnoreCase))
+            .Select(pair => pair.Key)
+            .Order(StringComparer.Ordinal)
+            .ToList();
         foreach (var (assembly, references) in graph.References)
         {
             var isFirstParty = graph.FirstParty.Contains(assembly);
@@ -41,6 +49,12 @@ internal static partial class ArchitectureRules
                 else if (isFirstParty && IsBannedAsDirectReference(reference))
                 {
                     violations.Add($"R4 first-party assembly {assembly} references {reference} directly; Polly may only arrive transitively through Microsoft.Extensions.Http.Resilience (05 §3.4 rule 4).");
+                }
+                else if (!isFirstParty && IsBannedAsDirectReference(reference) && assembly.Equals(Resilience, StringComparison.OrdinalIgnoreCase) && resilienceOutsiders.Count > 0)
+                {
+                    violations.Add(
+                        $"R4 dependency {assembly} references {reference}, and {string.Join(", ", resilienceOutsiders)} reference(s) {assembly}: it carries Polly only when "
+                        + "Microsoft.Extensions.Http.Resilience is what references it (05 §3.4 rule 4, as tools/check_banned_packages.py).");
                 }
                 else if (!isFirstParty && IsBannedAsDirectReference(reference) && !IsPollyCarrier(assembly))
                 {
@@ -107,8 +121,9 @@ internal static partial class ArchitectureRules
     private static bool IsBannedAsDirectReference(string name) =>
         IsInFamilies(name, DirectReferenceFamilies) || DirectReferenceExactNames.Contains(name, StringComparer.OrdinalIgnoreCase);
 
+    // Microsoft.Extensions.Resilience is judged above, by who references it.
     private static bool IsPollyCarrier(string name) =>
-        PollyCarriers.Contains(name, StringComparer.OrdinalIgnoreCase) || IsInFamilies(name, DirectReferenceFamilies);
+        name.Equals(HttpResilience, StringComparison.OrdinalIgnoreCase) || name.Equals(Resilience, StringComparison.OrdinalIgnoreCase) || IsInFamilies(name, DirectReferenceFamilies);
 
     private static bool IsInFamilies(string name, string[] families) =>
         families.Any(family =>

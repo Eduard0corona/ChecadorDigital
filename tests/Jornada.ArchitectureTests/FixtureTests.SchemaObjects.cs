@@ -47,25 +47,40 @@ public partial class FixtureTests
         violations.ShouldNotReport("OwnSchemaFunction");
         violations.ShouldNotReport("'LEN'");
         violations.ShouldNotReport("own_rows");
-        violations.Count.ShouldBe(8, "the table of the entity is in the schema of the module: two sequences, two functions, three built-in functions with a qualified name and the translated function are reported; LEN names no schema");
+        violations.Count.ShouldBe(9, "the table of the entity is in the schema of the module: two sequences, two functions, three built-in functions with a qualified name and the two translated overloads are reported; LEN names no schema");
     }
 
     [Fact]
     public void R3_asks_a_review_for_a_database_function_with_a_translation_even_when_its_schema_is_the_one_of_the_module()
     {
-        // The evasion is real: the schema of the function is the one of the module, and the translation calls org.fn_translated.
+        // The evasion is real: the schema of the two overloads is the one of the module, and their translations call org.fn_translated and org.fn_people.
         var model = ModelOf(Fixtures.R3Objects, "Jornada.Modules.FxR3Objects.FxR3ObjectsDbContext");
-        var translated = model.GetDbFunctions().Single(f => f.Translation is not null);
-        translated.Schema.ShouldBe("fxr3o");
+        var translated = model.GetDbFunctions().Where(f => f.Translation is not null).OrderBy(f => f.ModelName, StringComparer.Ordinal).ToList();
+        translated.Count.ShouldBe(2);
+        translated.ShouldAllBe(f => f.Schema == "fxr3o" && f.Name == "TranslatedFunction", "the overloads share the store name and the schema");
+        translated[0].ModelName.ShouldNotBe(translated[1].ModelName, "the model name tells them apart");
 
         var violations = ArchitectureRules.SchemaOwnership(Fixtures.Subject(Fixtures.R3Objects));
-        violations.ShouldReport("R3", "FxR3ObjectsDbContext", $"declares database function '{translated.Name}' with HasTranslation", "list it in ReviewedQueryMappings");
+        foreach (var function in translated)
+        {
+            violations.ShouldReport("R3", "FxR3ObjectsDbContext", $"declares database function 'TranslatedFunction' (model name '{function.ModelName}') with HasTranslation", "list it in ReviewedQueryMappings");
+        }
 
-        // A reviewed entry for that function (by context, function name and kind) accepts it.
-        var reviewed = ArchitectureRules.SchemaOwnership(
-            Fixtures.Subject(Fixtures.R3Objects),
-            reviewedQueryMappings: [new ReviewedQueryMapping("Jornada.Modules.FxR3Objects.FxR3ObjectsDbContext", translated.Name, ReviewedQueryMappings.Translation, "fixture: reviewed")]);
-        reviewed.ShouldNotReport("HasTranslation");
+        // A reviewed entry for one overload (by context, model name and kind) accepts that one only.
+        foreach (var (accepted, other) in new[] { (translated[0], translated[1]), (translated[1], translated[0]) })
+        {
+            var reviewed = ArchitectureRules.SchemaOwnership(
+                Fixtures.Subject(Fixtures.R3Objects),
+                reviewedQueryMappings: [new ReviewedQueryMapping("Jornada.Modules.FxR3Objects.FxR3ObjectsDbContext", accepted.ModelName, ReviewedQueryMappings.Translation, "fixture: reviewed")]);
+            reviewed.ShouldNotReport($"(model name '{accepted.ModelName}')");
+            reviewed.ShouldReport($"(model name '{other.ModelName}') with HasTranslation");
+        }
+
+        // The store name, shared by both, is not an entry that accepts either.
+        ArchitectureRules.SchemaOwnership(
+                Fixtures.Subject(Fixtures.R3Objects),
+                reviewedQueryMappings: [new ReviewedQueryMapping("Jornada.Modules.FxR3Objects.FxR3ObjectsDbContext", "TranslatedFunction", ReviewedQueryMappings.Translation, "fixture: reviewed")])
+            .Count(violation => violation.Contains("HasTranslation", StringComparison.Ordinal)).ShouldBe(2);
     }
 
     [Fact]

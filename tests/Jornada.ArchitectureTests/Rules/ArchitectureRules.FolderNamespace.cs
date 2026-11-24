@@ -104,9 +104,10 @@ internal static partial class ArchitectureRules
     [GeneratedRegex(""""//[^\r\n]*|/\*[\s\S]*?\*/|\$*"""[\s\S]*?"""|[@$]{1,2}"(?:""|[^"])*"|\$?"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])+'"""")]
     private static partial Regex NonCodeRegex();
 
-    // A declaration starts a line or follows ';', '{' or '}' (a second block-scoped namespace after the closing brace of the first: "} namespace X {"), and its
-    // name may have spaces around the dots.
-    [GeneratedRegex(@"(?:^|[;{}])\s*namespace\s+([A-Za-z_][A-Za-z0-9_]*(?:\s*\.\s*[A-Za-z_][A-Za-z0-9_]*)*)\s*[;{]", RegexOptions.Multiline)]
+    // Comments and literals are gone, so "namespace" in what is left is the keyword wherever it is, whatever token comes before it (the start of a line, ';', the
+    // closing brace of a first block-scoped namespace, the ']' of a global attribute on the same line...): only a longer identifier ("mynamespace"), a verbatim
+    // identifier ("@namespace") or a member access is not one. Its name may have spaces around the dots.
+    [GeneratedRegex(@"(?<![A-Za-z0-9_@.])namespace\s+([A-Za-z_][A-Za-z0-9_]*(?:\s*\.\s*[A-Za-z_][A-Za-z0-9_]*)*)\s*[;{]")]
     private static partial Regex NamespaceDeclarationRegex();
 
     [GeneratedRegex(@"\s+")]

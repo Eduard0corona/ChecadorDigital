@@ -4,7 +4,9 @@ namespace Jornada.ArchitectureTests.Rules;
 /// An entity that a <c>DbContext</c> maps with <c>ToSqlQuery</c>, <c>ToFunction</c> or a stored procedure, accepted after review.
 /// </summary>
 /// <param name="Context">Full name of the <c>DbContext</c> class.</param>
-/// <param name="Entity">Display name of the entity type (its class name), or, for <see cref="ReviewedQueryMappings.Translation"/>, the name of the database function.</param>
+/// <param name="Entity">Display name of the entity type (its class name), or, for <see cref="ReviewedQueryMappings.Translation"/>, the model name of the database function
+/// (<c>IDbFunction.ModelName</c>, unique in the model: for a CLR method it carries the type, the method and its parameters, so one overload never excuses another; the
+/// message of rule 3 prints it).</param>
 /// <param name="Kind">One of <see cref="ReviewedQueryMappings.ToSqlQuery"/>, <see cref="ReviewedQueryMappings.ToFunction"/>, <see cref="ReviewedQueryMappings.InsertStoredProcedure"/>,
 /// <see cref="ReviewedQueryMappings.UpdateStoredProcedure"/> or <see cref="ReviewedQueryMappings.DeleteStoredProcedure"/>.</param>
 /// <param name="Reason">Why it is safe: the SQL behind it reads only the schema of the module (and who reviewed it).</param>
@@ -34,7 +36,7 @@ internal static class ReviewedQueryMappings
     /// <summary>Kind of a mapping with a delete stored procedure.</summary>
     public const string DeleteStoredProcedure = "DeleteStoredProcedure";
 
-    /// <summary>Kind of a database function declared with <c>HasTranslation</c> (the entry names the function, not an entity).</summary>
+    /// <summary>Kind of a database function declared with <c>HasTranslation</c> (the entry names the function by its model name, not an entity).</summary>
     public const string Translation = "Translation";
 
     /// <summary>The entities reviewed and accepted in the real solution (none yet).</summary>

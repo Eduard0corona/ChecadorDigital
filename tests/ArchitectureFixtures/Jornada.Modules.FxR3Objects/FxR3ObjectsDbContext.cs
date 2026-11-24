@@ -36,10 +36,16 @@ internal sealed class FxR3ObjectsDbContext(DbContextOptions<FxR3ObjectsDbContext
 
         // HasTranslation: the schema of the function is the one of the module, but EF never uses it: it writes the expression the translation returns, here a call
         // to org.fn_translated. The schema cannot be compared with the SQL behind it, so the rule asks for a review.
-        modelBuilder.HasDbFunction(typeof(FxFunctions).GetMethod(nameof(FxFunctions.TranslatedFunction))!)
+        modelBuilder.HasDbFunction(typeof(FxFunctions).GetMethod(nameof(FxFunctions.TranslatedFunction), [typeof(int)])!)
             .HasSchema(FxR3ObjectsModule.Schema)
             .HasTranslation(arguments => new SqlFunctionExpression(
                 "org", "fn_translated", arguments, nullable: true, argumentsPropagateNullability: arguments.Select(_ => true), typeof(int), typeMapping: null));
+
+        // An overload of the same method: the same store name and schema, its own translation (org.fn_people). A review of the first one must not excuse it.
+        modelBuilder.HasDbFunction(typeof(FxFunctions).GetMethod(nameof(FxFunctions.TranslatedFunction), [typeof(string)])!)
+            .HasSchema(FxR3ObjectsModule.Schema)
+            .HasTranslation(arguments => new SqlFunctionExpression(
+                "org", "fn_people", arguments, nullable: true, argumentsPropagateNullability: arguments.Select(_ => true), typeof(int), typeMapping: null));
     }
 }
 
@@ -64,4 +70,6 @@ internal static class FxFunctions
     public static int BracketedBuiltInFunction(int value) => throw new NotSupportedException("Only mapped, never called.");
 
     public static int TranslatedFunction(int value) => throw new NotSupportedException("Only mapped, never called.");
+
+    public static int TranslatedFunction(string value) => throw new NotSupportedException("Only mapped, never called.");
 }
