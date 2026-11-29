@@ -34,7 +34,8 @@ namespace Jornada.Infrastructure.Outbox.Migrations
                         .HasColumnType("varchar(200)");
 
                     b.Property<DateTime>("ProcessedAtUtc")
-                        .HasColumnType("datetime2");
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
 
                     b.HasKey("MessageId", "Handler");
 
@@ -53,7 +54,8 @@ namespace Jornada.Infrastructure.Outbox.Migrations
                         .HasColumnType("smallint");
 
                     b.Property<DateTime>("AvailableAtUtc")
-                        .HasColumnType("datetime2");
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
 
                     b.Property<string>("LastError")
                         .HasMaxLength(1000)
@@ -63,14 +65,16 @@ namespace Jornada.Infrastructure.Outbox.Migrations
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<DateTime>("OccurredAtUtc")
-                        .HasColumnType("datetime2");
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
 
                     b.Property<string>("PayloadJson")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
                     b.Property<DateTime?>("ProcessedAtUtc")
-                        .HasColumnType("datetime2");
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uniqueidentifier");

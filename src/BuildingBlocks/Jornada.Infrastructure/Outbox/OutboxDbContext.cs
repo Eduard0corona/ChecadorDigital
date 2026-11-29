@@ -21,6 +21,14 @@ public sealed class OutboxDbContext(DbContextOptions<OutboxDbContext> options) :
     internal DbSet<InboxMessageRow> Inbox => Set<InboxMessageRow>();
 
     /// <inheritdoc />
+    /// <summary>Every instant is <c>datetime2(3)</c> UTC (06 §1, the <c>dt</c> of 06 §3.12).</summary>
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
+    {
+        ArgumentNullException.ThrowIfNull(configurationBuilder);
+        configurationBuilder.Properties<DateTime>().HavePrecision(3);
+        configurationBuilder.Properties<DateTime?>().HavePrecision(3);
+    }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);

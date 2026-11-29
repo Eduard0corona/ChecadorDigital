@@ -19,7 +19,8 @@ internal sealed class Dispatcher(IServiceProvider services) : IDispatcher
     public Task<Result<TResult>> Send<TResult>(ICommand<TResult> command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-        cancellationToken.ThrowIfCancellationRequested();
+
+        // The cancellation check runs inside the invoker, where a failure is reported to the unit of work like any other.
         var key = (command.GetType(), typeof(TResult));
         var invoker = (CommandInvoker<TResult>)Invokers.GetOrAdd(key, static k => Create(typeof(CommandInvoker<,>), k));
         return invoker.Invoke(services, command, cancellationToken);
@@ -45,33 +46,34 @@ internal sealed class Dispatcher(IServiceProvider services) : IDispatcher
     private sealed class CommandInvoker<TCommand, TResult> : CommandInvoker<TResult>
         where TCommand : ICommand<TResult>
     {
-        public override Task<Result<TResult>> Invoke(IServiceProvider sp, ICommand<TResult> command, CancellationToken ct)
-        {
-            var request = (TCommand)command;
-            var handler = sp.GetRequiredService<ICommandHandler<TCommand, TResult>>();
-            var metrics = sp.GetRequiredService<MetricsBehavior<TCommand, TResult>>();
-            var audit = sp.GetRequiredService<AuditBehavior<TCommand, TResult>>();
-            var validation = sp.GetRequiredService<ValidationBehavior<TCommand, TResult>>();
-            var transaction = sp.GetRequiredService<TransactionBehavior<TResult>>();
+        public override Task<Result<TResult>> Invoke(IServiceProvider sp, ICommand<TResult> command, CancellationToken ct) =>
+            ReportFailureAsync(sp.GetService<IUnitOfWork>(), () =>
+            {
+                // Inside the try of ReportFailureAsync: a cancelled token or a handler or behavior that cannot be resolved is a failed command too.
+                ct.ThrowIfCancellationRequested();
+                var request = (TCommand)command;
+                var handler = sp.GetRequiredService<ICommandHandler<TCommand, TResult>>();
+                var metrics = sp.GetRequiredService<MetricsBehavior<TCommand, TResult>>();
+                var audit = sp.GetRequiredService<AuditBehavior<TCommand, TResult>>();
+                var validation = sp.GetRequiredService<ValidationBehavior<TCommand, TResult>>();
+                var transaction = sp.GetRequiredService<TransactionBehavior<TResult>>();
 
-            // Outermost first: reading from the top is the order in which the decorators wrap the handler.
-            return ReportFailureAsync(
-                sp.GetService<IUnitOfWork>(),
-                metrics.Handle(
+                // Outermost first: reading from the top is the order in which the decorators wrap the handler.
+                return metrics.Handle(
                     JornadaMetrics.Commands,
                     () => audit.Handle(
                         () => validation.Handle(
                             request,
                             () => transaction.Handle(token => handler.Handle(request, token), ct))),
-                    ct));
-        }
+                    ct);
+            });
 
-        private static async Task<Result<TResult>> ReportFailureAsync(IUnitOfWork? unitOfWork, Task<Result<TResult>> pipeline)
+        private static async Task<Result<TResult>> ReportFailureAsync(IUnitOfWork? unitOfWork, Func<Task<Result<TResult>>> pipeline)
         {
             Result<TResult> result;
             try
             {
-                result = await pipeline.ConfigureAwait(false);
+                result = await pipeline().ConfigureAwait(false);
             }
             catch
             {

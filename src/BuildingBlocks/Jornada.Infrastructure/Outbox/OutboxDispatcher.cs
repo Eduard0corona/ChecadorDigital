@@ -43,7 +43,8 @@ internal sealed partial class OutboxDispatcher(
         await using var connection = new SqlConnection(connectionString.Get());
         await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken).ConfigureAwait(false);
-        var batch = await OutboxReader.ClaimAsync(connection, transaction, _options.BatchSize, _options.MaxAttempts, cancellationToken).ConfigureAwait(false);
+        var batch = await OutboxReader.ClaimAsync(
+            connection, transaction, _options.BatchSize, _options.MaxAttempts, timeProvider.GetUtcNow().UtcDateTime, cancellationToken).ConfigureAwait(false);
         foreach (var message in batch)
         {
             var envelope = new OutboxEnvelope(
@@ -55,7 +56,7 @@ internal sealed partial class OutboxDispatcher(
             try
             {
                 await transport.DeliverAsync(envelope, cancellationToken).ConfigureAwait(false);
-                await OutboxReader.MarkProcessedAsync(connection, transaction, message.Id, cancellationToken).ConfigureAwait(false);
+                await OutboxReader.MarkProcessedAsync(connection, transaction, message.Id, timeProvider.GetUtcNow().UtcDateTime, cancellationToken).ConfigureAwait(false);
                 Dispatched.Add(1, new KeyValuePair<string, object?>(JornadaTelemetry.Tags.Outcome, JornadaTelemetry.Outcomes.Success));
                 Lag.Record((timeProvider.GetUtcNow() - new DateTimeOffset(DateTime.SpecifyKind(message.OccurredAtUtc, DateTimeKind.Utc))).TotalMilliseconds);
             }
@@ -67,7 +68,12 @@ internal sealed partial class OutboxDispatcher(
 
                 // Only the type of the exception: its message could carry data of the handler (PRV-002).
                 await OutboxReader.MarkFailedAsync(
-                    connection, transaction, message.Id, exception.GetType().FullName ?? "Exception", _options.RetryDelay(attempts), cancellationToken).ConfigureAwait(false);
+                    connection,
+                    transaction,
+                    message.Id,
+                    exception.GetType().FullName ?? "Exception",
+                    (timeProvider.GetUtcNow() + _options.RetryDelay(attempts)).UtcDateTime,
+                    cancellationToken).ConfigureAwait(false);
                 Dispatched.Add(1, new KeyValuePair<string, object?>(JornadaTelemetry.Tags.Outcome, JornadaTelemetry.Outcomes.Failure));
                 if (attempts >= _options.MaxAttempts)
                 {
