@@ -8,6 +8,11 @@ namespace Jornada.DbMigrator;
 /// <c>TenantId</c> column inside the exempt schemas that 06 §4.2 does not list (a new one breaks the gate until it is justified there). A history table
 /// (temporal or ledger) needs the filter only: SQL Server refuses block predicates on it (error 33510), and it takes no direct DML.
 /// </summary>
+/// <remarks>
+/// A predicate counts only when its definition is exactly <see cref="TenantPredicateDefinition"/>, the normalized text SQL Server stores for
+/// <c>Security.fn_TenantPredicate(TenantId)</c> however it was written: a function of the same name in another schema, one whose name starts the same, or
+/// the right function on another column do not isolate the table by its tenant.
+/// </remarks>
 /// <remarks>Named <c>*Reader</c> on purpose: rule 5 of 05 §3.4 confines hand-written SQL to the reviewed <c>*Reader</c> classes. It only reads the catalog.</remarks>
 internal static class RlsCoverageReader
 {
@@ -21,7 +26,10 @@ internal static class RlsCoverageReader
         "identity.TenantMembership", "identity.ActivationCode", "outbox.OutboxMessage",
     ];
 
-    private const string UncoveredSql = """
+    /// <summary>The definition that SQL Server stores for <c>Security.fn_TenantPredicate(TenantId)</c> in <c>sys.security_predicates</c>.</summary>
+    public const string TenantPredicateDefinition = "([Security].[fn_TenantPredicate]([TenantId]))";
+
+    private const string UncoveredSql = $"""
         WITH Covered AS (
             SELECT p.target_object_id,
                    SUM(CASE WHEN p.predicate_type = 0 THEN 1 ELSE 0 END) AS Filters,
@@ -30,7 +38,7 @@ internal static class RlsCoverageReader
                    SUM(CASE WHEN p.predicate_type = 1 AND p.operation = 3 THEN 1 ELSE 0 END) AS BeforeUpdate
             FROM sys.security_predicates AS p
             JOIN sys.security_policies AS sp ON sp.object_id = p.object_id AND sp.is_enabled = 1
-            WHERE p.predicate_definition LIKE N'%fn_TenantPredicate%(%TenantId%)%'
+            WHERE p.predicate_definition = N'{TenantPredicateDefinition}'
             GROUP BY p.target_object_id)
         SELECT s.name + N'.' + t.name
         FROM sys.tables AS t

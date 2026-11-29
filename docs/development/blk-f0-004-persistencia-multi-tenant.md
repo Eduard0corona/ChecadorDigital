@@ -61,7 +61,7 @@ SEC-002 queda en `tools/gates/implemented-sec.txt`, con pruebas nombradas `SEC_0
 
 - **El despacho de eventos de dominio no está todavía.** El interceptor de `SaveChanges` que despacha antes del *commit* (05 §3.5) llega con el primer bloque cuyos agregados los emitan.
 - **No hay `TenantResolutionMiddleware`.** Sacar el tenant del token es parte de BLK-F0-006, y el `TenantScope` por mensaje o job, de BLK-F0-005.
-- **La compuerta reconoce el predicado por su texto** (`fn_TenantPredicate(…TenantId…)`). Una función con otro nombre no cuenta como cobertura, lo cual es fallar cerrado.
+- **La compuerta reconoce el predicado por su definición normalizada**, exactamente `([Security].[fn_TenantPredicate]([TenantId]))`, como la guarda SQL Server sin importar cómo se escribió. Una función de otro esquema, otra cuyo nombre empieza igual, o la función correcta sobre otra columna no cuentan como cobertura: falla cerrado (MINOR de la revisión de Eduard0corona/ChecadorDigital#48).
 
 ## 7. Excepciones de licencia (resuelto)
 

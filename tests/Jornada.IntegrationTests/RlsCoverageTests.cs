@@ -80,6 +80,32 @@ public sealed class RlsCoverageTests(SqlServerFixture sql)
 
     [Fact]
     [Trait("TST", "TST-048")]
+    public async Task SEC_002_a_predicate_of_another_function_or_on_another_column_is_not_coverage()
+    {
+        // The gate wants exactly Security.fn_TenantPredicate(TenantId): a function of the same name in another schema, one whose name starts the same, or the
+        // right function on another column leave the table without isolation by its TenantId, even with the four predicates in an enabled policy.
+        await using var database = await TestDatabase.CreateAsync(sql);
+        await using var connection = await database.OpenAsync();
+        await ExecuteAsync(connection, """
+            CREATE TABLE sample.OtherSchema (Id uniqueidentifier NOT NULL PRIMARY KEY, TenantId uniqueidentifier NOT NULL);
+            CREATE TABLE sample.OtherName (Id uniqueidentifier NOT NULL PRIMARY KEY, TenantId uniqueidentifier NOT NULL);
+            CREATE TABLE sample.OtherColumn (Id uniqueidentifier NOT NULL PRIMARY KEY, TenantId uniqueidentifier NOT NULL, OwnerTenantId uniqueidentifier NOT NULL);
+            """);
+        await ExecuteAsync(connection, "EXEC (N'CREATE FUNCTION dbo.fn_TenantPredicate(@TenantId uniqueidentifier) RETURNS TABLE WITH SCHEMABINDING AS RETURN SELECT 1 AS Allowed;');");
+        await ExecuteAsync(connection, "EXEC (N'CREATE FUNCTION Security.fn_TenantPredicateAll(@TenantId uniqueidentifier) RETURNS TABLE WITH SCHEMABINDING AS RETURN SELECT 1 AS Allowed;');");
+        await ExecuteAsync(connection, "CREATE SECURITY POLICY dbo.Lookalike "
+            + AllFourPredicates("dbo.fn_TenantPredicate", "TenantId", "sample.OtherSchema") + ", "
+            + AllFourPredicates("Security.fn_TenantPredicateAll", "TenantId", "sample.OtherName") + ", "
+            + AllFourPredicates("Security.fn_TenantPredicate", "OwnerTenantId", "sample.OtherColumn")
+            + " WITH (STATE = ON);");
+
+        (await PredicatesOfAsync(connection, "sample.OtherColumn")).Count.ShouldBe(4, "control: the look-alike policy is enabled with the four predicates");
+        (await RlsCoverageReader.FindUncoveredAsync(connection, TestContext.Current.CancellationToken))
+            .ShouldBe(["sample.OtherColumn", "sample.OtherName", "sample.OtherSchema"], ignoreOrder: true);
+    }
+
+    [Fact]
+    [Trait("TST", "TST-048")]
     public async Task SEC_002_a_disabled_policy_covers_nothing_and_every_tenant_table_is_a_hole()
     {
         // A policy switched off keeps its predicates in the catalog but enforces none of them: the gate counts only the predicates of an enabled policy.
@@ -133,6 +159,12 @@ public sealed class RlsCoverageTests(SqlServerFixture sql)
         unclassified.ExitCode.ShouldNotBe(0, "a business table that table-classes.json does not classify fails the deployment (06 §5.1)");
         unclassified.Output.ShouldContain("org.Unclassified");
     }
+
+    private static string AllFourPredicates(string function, string column, string table) =>
+        $"ADD FILTER PREDICATE {function}({column}) ON {table}, "
+        + $"ADD BLOCK PREDICATE {function}({column}) ON {table} AFTER INSERT, "
+        + $"ADD BLOCK PREDICATE {function}({column}) ON {table} AFTER UPDATE, "
+        + $"ADD BLOCK PREDICATE {function}({column}) ON {table} BEFORE UPDATE";
 
     internal static async Task ExecuteAsync(SqlConnection connection, string sql)
     {
