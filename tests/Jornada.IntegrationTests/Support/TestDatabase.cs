@@ -47,7 +47,7 @@ public sealed class TestDatabase : IAsyncDisposable
     /// <summary>Creates the database, the sample table and runs the migrator (security scripts and gate), unless <paramref name="withRowLevelSecurity"/> is false.</summary>
     public static async Task<TestDatabase> CreateAsync(
         SqlServerFixture sql, string? connectionStringSuffix = null, bool withRowLevelSecurity = true, bool withOutbox = false, Action<IServiceCollection>? configure = null,
-        bool withJobs = false, bool withApi = false)
+        bool withJobs = false, bool withApi = false, bool withIdentity = false)
     {
         var connectionString = await sql.CreateDatabaseAsync();
         if (connectionStringSuffix is not null)
@@ -66,6 +66,11 @@ public sealed class TestDatabase : IAsyncDisposable
         if (withRowLevelSecurity)
         {
             var migrations = new List<ISchemaMigration>();
+            if (withIdentity)
+            {
+                migrations.Add(new IdentitySchemaMigration());
+            }
+
             if (withOutbox)
             {
                 migrations.Add(new OutboxSchemaMigration());
