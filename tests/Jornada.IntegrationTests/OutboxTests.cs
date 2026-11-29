@@ -274,6 +274,31 @@ public sealed class OutboxTests(SqlServerFixture sql)
         (await ScalarAsync(database, "SELECT COUNT(*) FROM outbox.InboxMessage;")).ShouldBe(0);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_event_a_consumer_adds_without_a_command_is_written_when_its_delivery_commits_and_discarded_when_it_rolls_back(bool consumerFails)
+    {
+        await using var database = await CreateAsync();
+        await AddCommandEventAsync(database, consumerFails ? SampleCommandMode.PublishThenFail : SampleCommandMode.Publish);
+
+        (await DispatchAsync(database)).ShouldBe(1);
+
+        var messages = await MessagesAsync(database);
+        if (consumerFails)
+        {
+            messages.ShouldHaveSingleItem("the event of a delivery that rolled back is never published");
+        }
+        else
+        {
+            messages.Count.ShouldBe(2);
+            messages[1].ShouldSatisfyAllConditions(
+                message => message.Type.ShouldBe(nameof(SampleHappenedV1)),
+                message => message.TenantId.ShouldBe(TestDatabase.TenantA.Value, "stamped with the tenant of the delivery"),
+                message => message.ProcessedAtUtc.ShouldBeNull());
+        }
+    }
+
     private Task<TestDatabase> CreateAsync(Action<OutboxDispatcherOptions>? options = null, bool countDeliveries = false) =>
         TestDatabase.CreateAsync(sql, withOutbox: true, configure: services =>
         {
@@ -434,6 +459,12 @@ public enum SampleCommandMode
 
     /// <summary>It writes and succeeds, and then the consumer throws.</summary>
     ConsumerFailsAfter,
+
+    /// <summary>No command: the consumer adds an event to the outbox itself (IOutbox in the transaction of the consumer).</summary>
+    Publish,
+
+    /// <summary>No command: the consumer adds an event and then throws.</summary>
+    PublishThenFail,
 }
 
 /// <summary>A sample integration event whose consumer sends a command (only an id and an enumeration, rule 7 of 05 §3.4).</summary>
@@ -461,11 +492,22 @@ public sealed class SampleWriteHandler(SampleDbContext samples, IDispatcher disp
 }
 
 /// <summary>Writes a row of its own and sends <see cref="SampleWriteCommand"/>, ignoring a failed result or a <see cref="SampleConsumerException"/> on purpose.</summary>
-public sealed class CommandSendingConsumer(SampleDbContext samples, IDispatcher dispatcher) : IIntegrationEventConsumer<SampleCommandRequestedV1>
+public sealed class CommandSendingConsumer(SampleDbContext samples, IDispatcher dispatcher, IOutbox outbox) : IIntegrationEventConsumer<SampleCommandRequestedV1>
 {
     public async Task HandleAsync(SampleCommandRequestedV1 integrationEvent, IntegrationEventContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
+        if (integrationEvent.Mode is SampleCommandMode.Publish or SampleCommandMode.PublishThenFail)
+        {
+            outbox.Add(new SampleHappenedV1(integrationEvent.RecordId));
+            if (integrationEvent.Mode == SampleCommandMode.PublishThenFail)
+            {
+                throw new SampleConsumerException("the consumer fails after adding an event");
+            }
+
+            return;
+        }
+
         if (integrationEvent.Mode == SampleCommandMode.ConsumerFailsAfter)
         {
             (await dispatcher.Send(new SampleWriteCommand("command", SampleCommandMode.Succeed), cancellationToken)).IsSuccess.ShouldBeTrue();
