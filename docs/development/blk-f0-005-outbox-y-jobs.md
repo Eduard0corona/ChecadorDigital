@@ -12,7 +12,7 @@
 | `OutboxDbContext` + migración `InitialOutbox` | ídem | El modelo del esquema `outbox` (06 §3.12), con su historial en `outbox.__EFMigrationsHistory`. `OutboxMessage` usa un `bigint IDENTITY` agrupado con `OPTIMIZE_FOR_SEQUENTIAL_KEY`, un `MessageId` único y un índice filtrado de pendientes. `InboxMessage` tiene la clave `(MessageId, Handler)`. |
 | `OutboxReader`, `InboxReader` | ídem | El SQL a mano: el *insert* del comando, la reclamación con `UPDLOCK, READPAST, ROWLOCK`, el resultado y el registro en el inbox. Llevan el sufijo `*Reader` por la regla 5 de 05 §3.4. |
 | `OutboxDispatcher` | ídem | `BackgroundService` del Worker. Reclama lotes de 200 y entrega cada mensaje. Anota el resultado en la misma transacción: procesado, o un intento más con espera exponencial. A los 10 intentos el mensaje pasa a *poison*: deja de reclamarse, emite un log `Critical` y suma al contador `outbox.poison`. El sondeo es adaptativo: 200 ms con trabajo y 2 s en reposo. Métricas: `outbox.dispatched` (por `outcome`), `outbox.poison` y `outbox.lag`. |
-| `IIntegrationEventTransport` + `InProcessIntegrationEventTransport` | ídem | El transporte (ADR-011). Cada consumidor corre en un ámbito de DI propio, con `TenantScope.Begin(tenant del mensaje)` y dentro de una transacción de la unidad de trabajo. Esa transacción registra primero la entrega en el inbox; si el registro ya existía, salta al consumidor. |
+| `IIntegrationEventTransport` + `InProcessIntegrationEventTransport` | ídem | El transporte (ADR-011). Cada consumidor corre en un ámbito de DI propio, con `TenantScope.Begin(tenant del mensaje)` y dentro de una transacción de la unidad de trabajo. Esa transacción registra primero la entrega en el inbox; si el registro ya existía, el consumidor no se invoca. Un comando que el consumidor envíe se une a esa transacción (punto 3 del contrato de `IUnitOfWork`): su efecto y el registro del inbox se confirman juntos. Si el comando falla, aunque el consumidor ignore el fallo, la entrega entera se revierte con `ConsumerCommandFailedException` y se reintenta. Un comando dentro de ese comando sigue rechazado. |
 | `AddIntegrationEventConsumer<TEvent, TConsumer>`, `AddOutboxDispatcher` | ídem | Registro en DI. El Worker registra el despachador. `AddJornadaPersistence` registra `IOutbox` en los dos *hosts*. |
 | `OutboxSchemaMigration` | `Jornada.DbMigrator` | Aplica las migraciones de `outbox` después de las de módulos y antes de `db/security` (06 §9.1). |
 | `db/security/030_outbox.sql` | raíz | Permisos (05 §4.4). La app puede insertar y leer mensajes. El Worker solo actualiza las columnas de estado y puede insertar y leer en el inbox. Nadie borra. |
@@ -21,6 +21,7 @@
 
 - **El evento entra en la transacción del comando, no en una propia.** `SqlUnitOfWork` vacía el búfer después de que la acción tiene éxito y antes del *commit*. Si el vaciado falla, revierte todo.
 - **Idempotencia del consumidor en su misma transacción.** El registro en el inbox y el trabajo del consumidor se confirman o se revierten juntos. Si se pierde el resultado de la primera entrega (entrega *at-least-once*), la segunda encuentra el registro y no repite el efecto.
+- **Un comando del consumidor se une a su transacción.** El consumidor corre en la transacción que abre el transporte (`SqlUnitOfWork.ExecuteConsumerTransactionAsync`). Si envía un comando por `IDispatcher`, ese comando no abre otra transacción ni se rechaza: se une a la del consumidor, como describe el punto 3 del contrato de `IUnitOfWork`. Así su efecto y el registro del inbox se confirman juntos. Si el comando falla, sea con un resultado fallido o con una excepción, la transacción queda marcada *rollback-only*. La entrega entera se revierte con `ConsumerCommandFailedException` y se reintenta, aunque el consumidor haya ignorado el fallo. Fuera de un consumidor, y dentro del comando que se unió, un comando anidado sigue rechazado.
 - **Contexto de tenant por mensaje (TST-051).** El despachador no tiene tenant: el esquema `outbox` está exento de RLS (06 §4.2). Cada consumidor corre en el tenant de su mensaje. La prueba lo comprueba sin el filtro de EF: lo que el consumidor ve es lo que deja pasar la RLS.
 - **Migraciones con `dotnet-ef`** (herramienta local en `.config/dotnet-tools.json`). El proyecto de arranque de diseño es `tests/Jornada.IntegrationTests`, que referencia `Microsoft.EntityFrameworkCore.Design` y tiene la fábrica en `Support/DesignTimeFactories.cs`; ningún *host* lleva las herramientas de diseño. Comando para una migración nueva:
   ```bash
@@ -34,13 +35,14 @@
 | ID | Prueba(s) |
 |---|---|
 | Terminado cuando: un comando con *rollback* no deja mensaje | `A_command_that_rolls_back_leaves_no_message_and_one_that_commits_leaves_one_stamped_with_its_tenant`, `A_failed_command_leaves_nothing_for_the_next_command_of_the_same_scope` |
-| Terminado cuando: doble entrega sin efecto doble | `A_message_delivered_twice_reaches_its_consumer_once_and_its_effect_happens_once` |
+| Terminado cuando: doble entrega sin efecto doble | `A_message_delivered_twice_reaches_its_consumer_once_and_its_effect_happens_once`, `A_command_sent_by_a_consumer_joins_its_transaction_so_its_effect_and_the_inbox_record_commit_together` |
+| Contrato de `IUnitOfWork`, punto 3 (comando de un consumidor) | `A_failed_command_of_a_consumer_rolls_the_whole_delivery_back_even_if_the_consumer_ignores_the_failure` (resultado fallido y excepción capturada), `A_command_sent_from_inside_the_command_of_a_consumer_is_still_refused` |
 | TST-051 (SEC-002), parte de outbox | `SEC_002_a_message_runs_its_consumer_inside_its_tenant_and_the_consumer_sees_only_the_rows_of_that_tenant` |
 | 05 §9.1 (`UPDLOCK, READPAST`, varias instancias) | `Two_dispatchers_in_parallel_process_every_message_exactly_once`. Un contador en el transporte ve las reclamaciones dobles que el inbox ocultaría |
 | 05 §9.1 (reintentos, *poison*) | `A_message_whose_consumer_keeps_failing_is_retried_with_a_delay_and_becomes_poison_after_the_maximum_attempts`, `A_failed_attempt_waits_before_the_next_one_and_a_message_no_consumer_knows_is_retried_not_dropped` |
 | 05 §4.4 (permisos de `outbox`) | `SEC_004_the_application_writes_messages_the_worker_updates_their_state_and_records_deliveries_and_nobody_deletes` |
 
-**Mutaciones:** once, todas detectadas:
+**Mutaciones:** diecinueve, todas detectadas:
 - sin descartar el búfer;
 - sin vaciado antes del *commit*;
 - sin inbox;
@@ -51,7 +53,13 @@
 - `LastError` con el mensaje de la excepción;
 - un tipo desconocido marcado como procesado;
 - el Worker sin `UPDATE` de estado;
-- la app con `UPDATE` completo.
+- la app con `UPDATE` completo;
+- el transporte con la transacción de un comando (rechaza el comando del consumidor);
+- un comando fallido del consumidor sin marcar *rollback-only*, una vez por resultado fallido y otra por excepción;
+- el *commit* pese a *rollback-only*;
+- un comando dentro del comando unido;
+- el `GRANT` del Worker sin `AvailableAtUtc`;
+- el Worker con `DELETE` o con `UPDATE` sobre el inbox.
 
 La de `UPDLOCK` solo se detecta contando las entregas en el transporte, porque el inbox protege al consumidor.
 

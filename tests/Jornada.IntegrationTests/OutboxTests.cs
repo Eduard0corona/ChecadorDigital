@@ -207,6 +207,56 @@ public sealed class OutboxTests(SqlServerFixture sql)
         message.LastError.ShouldBe(typeof(UnknownIntegrationEventException).FullName);
     }
 
+    [Fact]
+    public async Task A_command_sent_by_a_consumer_joins_its_transaction_so_its_effect_and_the_inbox_record_commit_together()
+    {
+        await using var database = await CreateAsync();
+        await AddCommandEventAsync(database, SampleCommandMode.Succeed);
+
+        (await DispatchAsync(database)).ShouldBe(1);
+        await ExecuteAsync(database, "UPDATE outbox.OutboxMessage SET ProcessedAtUtc = NULL;");
+        (await DispatchAsync(database)).ShouldBe(1, "control: the message was claimed again");
+
+        (await MessagesAsync(database)).Single().ShouldSatisfyAllConditions(
+            message => message.ProcessedAtUtc.ShouldNotBeNull(),
+            message => message.Attempts.ShouldBe((short)0, "the nested command is not refused: the delivery never failed"));
+        (await ScalarAsync(database, "SELECT COUNT(*) FROM sample.SampleEvent WHERE Note = N'command';")).ShouldBe(1, "the effect of the command happened once");
+        (await ScalarAsync(database, "SELECT COUNT(*) FROM outbox.InboxMessage;")).ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData(SampleCommandMode.Fail)]
+    [InlineData(SampleCommandMode.Throw)]
+    public async Task A_failed_command_of_a_consumer_rolls_the_whole_delivery_back_even_if_the_consumer_ignores_the_failure(SampleCommandMode mode)
+    {
+        await using var database = await CreateAsync();
+        await AddCommandEventAsync(database, mode);
+
+        (await DispatchAsync(database)).ShouldBe(1);
+
+        (await MessagesAsync(database)).Single().ShouldSatisfyAllConditions(
+            message => message.ProcessedAtUtc.ShouldBeNull("the delivery is retried"),
+            message => message.Attempts.ShouldBe((short)1),
+            message => message.LastError.ShouldBe(typeof(ConsumerCommandFailedException).FullName));
+        (await ScalarAsync(database, "SELECT COUNT(*) FROM sample.SampleEvent;")).ShouldBe(0, "neither the write of the failed command nor the one of the consumer is committed");
+        (await ScalarAsync(database, "SELECT COUNT(*) FROM outbox.InboxMessage;")).ShouldBe(0, "the inbox record rolls back with them, so the retry runs the consumer");
+    }
+
+    [Fact]
+    public async Task A_command_sent_from_inside_the_command_of_a_consumer_is_still_refused()
+    {
+        await using var database = await CreateAsync();
+        await AddCommandEventAsync(database, SampleCommandMode.Nested);
+
+        (await DispatchAsync(database)).ShouldBe(1);
+
+        (await MessagesAsync(database)).Single().ShouldSatisfyAllConditions(
+            message => message.ProcessedAtUtc.ShouldBeNull(),
+            message => message.LastError.ShouldBe(typeof(InvalidOperationException).FullName, "the unit of work refuses a command inside a command"));
+        (await ScalarAsync(database, "SELECT COUNT(*) FROM sample.SampleEvent;")).ShouldBe(0);
+        (await ScalarAsync(database, "SELECT COUNT(*) FROM outbox.InboxMessage;")).ShouldBe(0);
+    }
+
     private Task<TestDatabase> CreateAsync(Action<OutboxDispatcherOptions>? options = null, bool countDeliveries = false) =>
         TestDatabase.CreateAsync(sql, withOutbox: true, configure: services =>
         {
@@ -221,6 +271,9 @@ public sealed class OutboxTests(SqlServerFixture sql)
             services.AddSingleton<ConsumerLog>();
             services.AddIntegrationEventConsumer<SampleHappenedV1, RecordingConsumer>();
             services.AddIntegrationEventConsumer<SampleFailingV1, FailingConsumer>();
+            services.AddIntegrationEventConsumer<SampleCommandRequestedV1, CommandSendingConsumer>();
+            services.AddJornadaApplication();
+            services.AddScoped<ICommandHandler<SampleWriteCommand, int>, SampleWriteHandler>();
             services.AddOutboxDispatcher();
             services.Configure<OutboxDispatcherOptions>(o => options?.Invoke(o));
         });
@@ -237,6 +290,12 @@ public sealed class OutboxTests(SqlServerFixture sql)
     private static Task<Result<int>> AddEventAsync(TestDatabase database, TenantId tenant) => RunAsync(database, tenant, outbox =>
     {
         outbox.Add(new SampleHappenedV1(Guid.CreateVersion7()));
+        return Result.Success(0);
+    });
+
+    private static Task<Result<int>> AddCommandEventAsync(TestDatabase database, SampleCommandMode mode) => RunAsync(database, TestDatabase.TenantA, outbox =>
+    {
+        outbox.Add(new SampleCommandRequestedV1(Guid.CreateVersion7(), mode));
         return Result.Success(0);
     });
 
@@ -335,3 +394,66 @@ public sealed class FailingConsumer(SampleDbContext samples) : IIntegrationEvent
 
 /// <summary>The failure of <see cref="FailingConsumer"/>.</summary>
 public sealed class SampleConsumerException(string message) : Exception(message);
+
+/// <summary>What the command of <see cref="CommandSendingConsumer"/> does.</summary>
+public enum SampleCommandMode
+{
+    /// <summary>It writes its effect and succeeds.</summary>
+    Succeed,
+
+    /// <summary>It writes and returns a failed result.</summary>
+    Fail,
+
+    /// <summary>It writes and sends another command.</summary>
+    Nested,
+
+    /// <summary>It writes and throws; the consumer catches the exception.</summary>
+    Throw,
+}
+
+/// <summary>A sample integration event whose consumer sends a command (only an id and an enumeration, rule 7 of 05 §3.4).</summary>
+public sealed record SampleCommandRequestedV1(Guid RecordId, SampleCommandMode Mode);
+
+/// <summary>Writes a note and then does what <see cref="Mode"/> says.</summary>
+public sealed record SampleWriteCommand(string Note, SampleCommandMode Mode) : ICommand<int>;
+
+/// <summary>The handler of <see cref="SampleWriteCommand"/>.</summary>
+public sealed class SampleWriteHandler(SampleDbContext samples, IDispatcher dispatcher) : ICommandHandler<SampleWriteCommand, int>
+{
+    public async Task<Result<int>> Handle(SampleWriteCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        samples.Events.Add(new SampleEvent { Note = command.Note });
+        await samples.SaveChangesAsync(cancellationToken);
+        return command.Mode switch
+        {
+            SampleCommandMode.Fail => Result.Failure<int>(Error.Validation("SampleCommandFailed", "the command refuses after writing")),
+            SampleCommandMode.Nested => await dispatcher.Send(new SampleWriteCommand("inner", SampleCommandMode.Succeed), cancellationToken),
+            SampleCommandMode.Throw => throw new SampleConsumerException("the command fails after writing"),
+            _ => Result.Success(1),
+        };
+    }
+}
+
+/// <summary>Writes a row of its own and sends <see cref="SampleWriteCommand"/>, ignoring a failed result or a <see cref="SampleConsumerException"/> on purpose.</summary>
+public sealed class CommandSendingConsumer(SampleDbContext samples, IDispatcher dispatcher) : IIntegrationEventConsumer<SampleCommandRequestedV1>
+{
+    public async Task HandleAsync(SampleCommandRequestedV1 integrationEvent, IntegrationEventContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(integrationEvent);
+        if (integrationEvent.Mode != SampleCommandMode.Succeed)
+        {
+            samples.Events.Add(new SampleEvent { Note = "consumer" });
+            await samples.SaveChangesAsync(cancellationToken);
+        }
+
+        try
+        {
+            _ = await dispatcher.Send(new SampleWriteCommand("command", integrationEvent.Mode), cancellationToken);
+        }
+        catch (SampleConsumerException)
+        {
+            // Ignored on purpose: the delivery must roll back anyway.
+        }
+    }
+}
