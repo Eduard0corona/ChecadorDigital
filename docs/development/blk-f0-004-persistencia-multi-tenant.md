@@ -46,7 +46,7 @@ SEC-002 queda en `tools/gates/implemented-sec.txt`, con pruebas nombradas `SEC_0
 |---|---|---|---|
 | `Testcontainers.MsSql` (y sus dependencias: `Testcontainers`, `Docker.DotNet.Enhanced`, `SharpZipLib`, `BouncyCastle.Cryptography`) | 4.17.0 | MIT | Solo pruebas: SQL Server en contenedor (05 §3.4.1 lo prevé así) |
 | `Microsoft.Extensions.Hosting.Abstractions` | 10.0.15 | MIT | `IHostedService` e `IHostEnvironment` en `Jornada.Infrastructure` |
-| `Microsoft.EntityFrameworkCore.SqlServer` en el runtime | 10.0.15 (ya estaba) | MIT | Ahora la usan `Jornada.Infrastructure`, Api, Worker y DbMigrator. Trae `Microsoft.Data.SqlClient` 6.1.7 y **`Microsoft.Data.SqlClient.SNI.runtime` 6.0.3**, ver §7 |
+| `Microsoft.EntityFrameworkCore.SqlServer` en el runtime | 10.0.15 (ya estaba) | MIT | Ahora la usan `Jornada.Infrastructure`, Api, Worker y DbMigrator. Trae `Microsoft.Data.SqlClient` 6.1.7 y, con él, dos transitivas de licencia de Microsoft no permisiva: **`Microsoft.Data.SqlClient.SNI.runtime` 6.0.3** y **`Microsoft.Identity.Client.NativeInterop` 0.20.6** (vía `Microsoft.Identity.Client.Broker`). Excepción de versión exacta aprobada por el dueño, ver §7 |
 
 ## 5. `SUPUESTO:` principales
 
@@ -63,9 +63,16 @@ SEC-002 queda en `tools/gates/implemented-sec.txt`, con pruebas nombradas `SEC_0
 - **No hay `TenantResolutionMiddleware`.** Sacar el tenant del token es parte de BLK-F0-006, y el `TenantScope` por mensaje o job, de BLK-F0-005.
 - **La compuerta reconoce el predicado por su texto** (`fn_TenantPredicate(…TenantId…)`). Una función con otro nombre no cuenta como cobertura, lo cual es fallar cerrado.
 
-## 7. `PREGUNTA ABIERTA:` para el dueño
+## 7. Excepciones de licencia (resuelto)
 
-1. **Excepción de licencia de `Microsoft.Data.SqlClient.SNI.runtime` 6.0.3.** La excepción aprobada en BLK-F0-003 es de la versión exacta 6.0.2. EF Core 10.0.15 exige SqlClient ≥ 6.1.7, y este exige SNI 6.0.3, así que la 6.0.2 ya no se puede usar. `main` ya resuelve la 6.0.3 en las pruebas de arquitectura, y este bloque la lleva al runtime desplegado. El texto de la licencia es idéntico (`LICENSE.txt`, SHA-256 `9335e8ba…932a` en las dos versiones). ¿Se aprueba la 6.0.3? Mientras no se decida, el PR no se fusiona.
+El dueño las aprobó el **2026-11-29**, ambas de **versión exacta**, y quedaron declaradas en la descripción de Eduard0corona/ChecadorDigital#46 (D52: las licencias se revisan por dependencia en el PR). Las dos llegan por `Microsoft.Data.SqlClient` 6.1.7, que exige EF Core 10.0.15. Cada actualización de SqlClient vuelve a pedir aprobación.
+
+| Paquete | Versión | Licencia | Notas |
+|---|---|---|---|
+| `Microsoft.Data.SqlClient.SNI.runtime` | 6.0.3 | Microsoft Software License Terms. `LICENSE.txt` con SHA-256 `9335e8ba…932a` | El mismo texto que la 6.0.2 aprobada en BLK-F0-003. Es la capa de red nativa de SqlClient |
+| `Microsoft.Identity.Client.NativeInterop` | 0.20.6 | Microsoft Software License Terms. `LICENSE` con SHA-256 `0fe665c2…14e3`. Prohíbe compartirlo, distribuirlo o arrendarlo | Lo trae `Microsoft.Identity.Client.Broker`, dependencia de SqlClient. Es el *broker* de inicio de sesión de escritorio; en Linux no se carga. Al principio se omitió en #46 y se declaró al revisar los transitivos del runtime |
+
+Ninguno de los dos se distribuye a terceros: corren solo en los servidores propios en Azure, y ni la app móvil ni la web los llevan.
 
 ## 8. Cambios a docs propuestos (PR de documentación aparte)
 
