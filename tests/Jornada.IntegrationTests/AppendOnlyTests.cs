@@ -85,25 +85,61 @@ public sealed class AppendOnlyTests(SqlServerFixture sql)
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await ExecuteAsync(connection, "INSERT INTO sample.SampleEvent (Id, TenantId, Note) VALUES (NEWID(), @tenant, N'evidence');");
         await DatabasePermissionsTests.CreateUserInRoleAsync(connection, "test_retention", "jornada_retention_role");
+        await DatabasePermissionsTests.CreateUserInRoleAsync(connection, "test_api", "jornada_app_role");
 
-        // SUPUESTO of the test: the purge procedure (retention.usp_PurgeTenant) arrives with the retention block; here the permission it would carry is granted
-        // directly so that the trigger is what decides.
-        await ExecuteAsync(connection, "GRANT UPDATE, DELETE ON sample.SampleEvent TO test_retention;");
+        // The DELETE permission comes from the role, as the migrator grants it: the purge procedures run with the permissions of the caller (06 §8).
         await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_retention"))
         {
             (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "DELETE FROM sample.SampleEvent;"))).Number
-                .ShouldBe(51000, "without the purge flag the retention role is refused too");
+                .ShouldBe(51000, "without the purge flag the retention role reaches the trigger and is refused");
         }
 
         await ExecuteAsync(connection, "EXEC sys.sp_set_session_context @key = N'Jornada.PurgeMode', @value = 'TenantPurge';");
+
+        // With the flag set, whoever is not in the retention role is still refused: the owner (every permission) by the trigger, the application by its DENY.
+        (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "DELETE FROM sample.SampleEvent;"))).Number
+            .ShouldBe(51000, "the owner of the database is not a member of the retention role");
+        await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_api"))
+        {
+            (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "DELETE FROM sample.SampleEvent;"))).Number.ShouldBe(229);
+        }
+
+        // An UPDATE permission granted by mistake still meets the trigger: never an UPDATE, not even while purging.
+        await ExecuteAsync(connection, "GRANT UPDATE ON sample.SampleEvent TO test_retention;");
         await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_retention"))
         {
             (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "UPDATE sample.SampleEvent SET Note = N'changed';"))).Number
                 .ShouldBe(51000, "never an UPDATE, not even while purging");
-            await ExecuteAsync(connection, "DELETE FROM sample.SampleEvent;");
+            (await ScalarAsync(connection, "SELECT Note FROM sample.SampleEvent;")).ShouldBe("evidence");
+            (await ExecuteAsync(connection, "DELETE FROM sample.SampleEvent;")).ShouldBe(1, "the retention role with the flag purges the row");
         }
 
         (await ScalarAsync(connection, "SELECT COUNT(*) FROM sample.SampleEvent;")).ShouldBe(0, "the purge deleted the row");
+    }
+
+    [Fact]
+    [Trait("TST", "TST-046")]
+    public async Task SEC_005_the_retention_mode_deletes_only_from_an_append_only_table_of_limited_life()
+    {
+        // 06 §5.1: only the append-only tables of limited life (RiskSignal, AuditEntry, PurgeLogEntry) take the Retention mode; the rest only TenantPurge
+        // and Archive.
+        await using var database = await TestDatabase.CreateAsync(sql);
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await ExecuteAsync(connection, "CREATE TABLE sample.RetentionSignal (Id uniqueidentifier NOT NULL PRIMARY KEY, TenantId uniqueidentifier NOT NULL, Note nvarchar(100) NOT NULL);");
+        await new DatabaseMigrator([], TestDatabase.Classification).MigrateAsync(database.ConnectionString, TestContext.Current.CancellationToken);
+        await ExecuteAsync(connection, "INSERT INTO sample.SampleEvent (Id, TenantId, Note) VALUES (NEWID(), @tenant, N'evidence');");
+        await ExecuteAsync(connection, "INSERT INTO sample.RetentionSignal (Id, TenantId, Note) VALUES (NEWID(), @tenant, N'signal');");
+        await DatabasePermissionsTests.CreateUserInRoleAsync(connection, "test_retention", "jornada_retention_role");
+
+        await ExecuteAsync(connection, "EXEC sys.sp_set_session_context @key = N'Jornada.PurgeMode', @value = 'Retention';");
+        await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_retention"))
+        {
+            (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "DELETE FROM sample.SampleEvent;"))).Number
+                .ShouldBe(51000, "a table without retentionDelete refuses the Retention mode");
+            (await ExecuteAsync(connection, "DELETE FROM sample.RetentionSignal;")).ShouldBe(1, "a table of limited life takes it");
+        }
+
+        (await ScalarAsync(connection, "SELECT COUNT(*) FROM sample.SampleEvent;")).ShouldBe(1);
     }
 
     [Fact]

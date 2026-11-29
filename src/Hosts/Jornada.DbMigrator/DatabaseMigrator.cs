@@ -1,3 +1,4 @@
+using Jornada.Infrastructure.Persistence;
 using Microsoft.Data.SqlClient;
 
 namespace Jornada.DbMigrator;
@@ -44,7 +45,7 @@ public sealed class DatabaseMigrator(IEnumerable<ISchemaMigration> migrations, T
         var uncovered = await RlsCoverageReader.FindUncoveredAsync(connection, cancellationToken).ConfigureAwait(false);
         var unlistedExempt = await RlsCoverageReader.FindUnlistedExemptAsync(connection, cancellationToken).ConfigureAwait(false);
         var unclassified = catalog
-            .Where(pair => !pair.Value.IsHistory && !IsExempt(pair.Key) && !_classification.Rules.ContainsKey(pair.Key))
+            .Where(pair => !pair.Value.IsHistory && !IsExempt(pair.Key) && !IsMigrationsHistory(pair.Key) && !_classification.Rules.ContainsKey(pair.Key))
             .Select(static pair => pair.Key)
             .Order(StringComparer.Ordinal)
             .ToList();
@@ -55,6 +56,10 @@ public sealed class DatabaseMigrator(IEnumerable<ISchemaMigration> migrations, T
 
         return new MigrationReport(ordered.Count, scripts, audited);
     }
+
+    // <schema>.__EFMigrationsHistory of each module context: the migrator writes it, the application gets no permission on it, so it is not classified.
+    private static bool IsMigrationsHistory(string table) =>
+        table.EndsWith("." + TenantDbContext.MigrationsHistoryTableName, StringComparison.OrdinalIgnoreCase);
 
     private static bool IsExempt(string table) =>
         RlsCoverageReader.ExemptSchemas.Contains(table[..table.IndexOf('.', StringComparison.Ordinal)], StringComparer.OrdinalIgnoreCase);

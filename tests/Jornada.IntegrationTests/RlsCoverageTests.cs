@@ -166,6 +166,21 @@ public sealed class RlsCoverageTests(SqlServerFixture sql)
         + $"ADD BLOCK PREDICATE {function}({column}) ON {table} AFTER UPDATE, "
         + $"ADD BLOCK PREDICATE {function}({column}) ON {table} BEFORE UPDATE";
 
+    [Fact]
+    public async Task The_migrations_history_table_of_a_module_is_not_a_business_table_to_classify()
+    {
+        // Each module context keeps <schema>.__EFMigrationsHistory (06 §9.1): the migrator writes it and the application gets no permission on it.
+        await using var database = await TestDatabase.CreateAsync(sql);
+        await using var connection = await database.OpenAsync();
+        await ExecuteAsync(connection, "CREATE TABLE sample.__EFMigrationsHistory (MigrationId nvarchar(150) NOT NULL PRIMARY KEY, ProductVersion nvarchar(32) NOT NULL);");
+        await ExecuteAsync(connection, "CREATE TABLE sample.Unlisted (Id int NOT NULL PRIMARY KEY);");
+
+        var failure = await Should.ThrowAsync<SecurityGateException>(
+            () => new DatabaseMigrator([], TestDatabase.Classification).MigrateAsync(database.ConnectionString, TestContext.Current.CancellationToken));
+
+        failure.Unclassified.ShouldBe(["sample.Unlisted"], "control: another unclassified table of the schema still fails; the history table does not");
+    }
+
     internal static async Task ExecuteAsync(SqlConnection connection, string sql)
     {
         await using var command = connection.CreateCommand();

@@ -23,6 +23,9 @@ public abstract class TenantDbContext : DbContext
     /// <summary>The name of the query filter that restricts every tenant-owned entity to the tenant of the context.</summary>
     public const string TenantFilterName = "Tenant";
 
+    /// <summary>The table of EF Core migrations that every module keeps in its own schema (06 §9.1); it belongs to the migrator, not to the application.</summary>
+    public const string MigrationsHistoryTableName = "__EFMigrationsHistory";
+
     private static readonly MethodInfo ApplyTenantFilterMethod =
         typeof(TenantDbContext).GetMethod(nameof(ApplyTenantFilter), BindingFlags.NonPublic | BindingFlags.Instance)!;
 

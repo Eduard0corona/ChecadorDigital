@@ -138,6 +138,27 @@ La de `REVOKE` se escapó en la primera pasada: un `GRANT` reemplaza al `DENY` p
 - la compuerta excluye las tablas de historia;
 - la lista de tablas cubiertas vacía.
 
+## 12. Hallazgos de la revisión de la segunda parte (Eduard0corona/ChecadorDigital#47)
+
+| Severidad | Hallazgo | Cambio | Prueba |
+|---|---|---|---|
+| BLOCKER | TST-049 recorría las tablas que tenían filtro y aceptaba un subconjunto: una tabla vacía, o una que perdió el filtro, pasaba sin comprobar nada | Recorre todas las tablas de negocio con `TenantId` (el universo de la compuerta), siembra filas de A y de B en cada una y exige la coincidencia exacta; la prueba sin tenant verifica antes que la tabla tiene filas | `SEC_002_a_select_without_where_on_every_tenant_table_…`, `SEC_002_without_a_tenant_in_the_session_every_tenant_table_returns_no_row` |
+| MAJOR | `jornada_retention_role` no tenía `DELETE` en las tablas append-only: como los procedimientos de retención no usan `EXECUTE AS OWNER` (06 §8), la purga fallaba con 229 antes del trigger | `GRANT SELECT, DELETE` al rol de retención en cada tabla AppendOnly; el trigger sigue exigiendo la bandera y nunca deja pasar un `UPDATE` | `SEC_005_only_the_retention_role_with_the_purge_flag_…` (el permiso ya no se otorga a mano en la prueba) |
+| MAJOR | Las pruebas no ejercitaban la condición `IS_MEMBER` del trigger ni el rechazo del modo `Retention` en una tabla sin `retentionDelete` | Con la bandera puesta, el dueño recibe 51000 y la aplicación 229; prueba nueva con una tabla de vida limitada | `SEC_005_only_the_retention_role_…`, `SEC_005_the_retention_mode_deletes_only_from_an_append_only_table_of_limited_life` |
+| MINOR | La compuerta de clasificación contaba `<esquema>.__EFMigrationsHistory` como tabla de negocio | Se excluye por nombre (`TenantDbContext.MigrationsHistoryTableName`); la aplicación no recibe permisos sobre ella | `The_migrations_history_table_of_a_module_is_not_a_business_table_to_classify` |
+| MINOR | Las notas de licencia de los fixtures decían que ninguno trae el proveedor | `FxR3Tenant` lo trae por `Jornada.Infrastructure`, dentro de la excepción aprobada | — |
+
+**Mutaciones:** siete, todas detectadas:
+- `SampleEvent` sin filtro;
+- sembrar solo `SampleRecord`;
+- el rol de retención sin `DELETE`;
+- el trigger sin `IS_MEMBER`;
+- el trigger que acepta siempre `Retention`;
+- el trigger sin `NOT EXISTS (inserted)`;
+- la compuerta que clasifica el historial de EF.
+
+La primera se escapaba con la lista de tablas tomada de los predicados: quitarle el filtro a una tabla la sacaba de la lista.
+
 ## 9. Rollback
 
 Revertir el *squash* del PR. No hay tablas de negocio ni datos. Una base ya migrada conserva la política y la función de RLS, que no estorban: las tablas cubiertas no existen sin los módulos. Se pueden quitar con `DROP SECURITY POLICY Security.TenantIsolation; DROP FUNCTION Security.fn_TenantPredicate;`.

@@ -9,6 +9,12 @@ namespace Jornada.DbMigrator;
 /// class keeps nothing of the old one. Never a <c>GRANT</c> of <c>UPDATE</c> or <c>DELETE</c> at schema level, and never a table <c>DENY</c> together with a column
 /// <c>GRANT</c> of the same permission (in SQL Server the column grant would win).
 /// </summary>
+/// <remarks>
+/// The retention role gets <c>DELETE</c> on every append-only table: the purge procedures belong to that role and run without <c>EXECUTE AS OWNER</c> (06 §8), so
+/// their <c>DELETE</c> is checked against the permissions of the caller, and without the grant it would fail with 229 before the trigger. The trigger is what
+/// lets it through, only with the purge flag of the session and never as an <c>UPDATE</c> (06 §5.2). The retention principal is not a member of the application
+/// role, whose <c>DENY</c> would win over the grant.
+/// </remarks>
 internal static class PermissionScriptBuilder
 {
     private const string AppRole = "[jornada_app_role]";
@@ -53,6 +59,7 @@ internal static class PermissionScriptBuilder
                 case TableClass.AppendOnly:
                     sql.AppendLine(CultureInfo.InvariantCulture, $"GRANT SELECT, INSERT ON {target} TO {AppRole};");
                     sql.AppendLine(CultureInfo.InvariantCulture, $"DENY UPDATE, DELETE ON {target} TO {AppRole};");
+                    sql.AppendLine(CultureInfo.InvariantCulture, $"GRANT SELECT, DELETE ON {target} TO {RetentionRole};");
                     sql.AppendLine(Exec(AppendOnlyTrigger(rule, shape, target, appendOnlyTrigger)));
                     break;
 
