@@ -1,4 +1,7 @@
+using Jornada.Infrastructure.Idempotency;
+using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Data.SqlClient;
 using Shouldly;
 
@@ -22,7 +25,10 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
         // without checking anything. The tables come from their TenantId column, not from the policy: a table that lost its filter is still checked.
         // A tenant table that the seeding misses fails here, which makes the block that adds it seed it.
         var tables = await TenantTablesAsync(connectionA);
-        tables.ShouldBe(["[sample].[SampleCorrection]", "[sample].[SampleEvent]", "[sample].[SampleRecord]"], ignoreOrder: true, "control: the tables of the sample module");
+        tables.ShouldBe(
+            ["[api].[IdempotencyRecord]", "[sample].[SampleCorrection]", "[sample].[SampleEvent]", "[sample].[SampleRecord]"],
+            ignoreOrder: true,
+            "control: the tables of the sample module and of the api schema");
         foreach (var table in tables)
         {
             (await TenantsInAsync(connectionA, table)).ShouldBe([TestDatabase.TenantA.Value], $"{table} with the session of A shows its rows and none of another tenant");
@@ -61,6 +67,14 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
         var move = await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "UPDATE sample.SampleRecord SET TenantId = @tenant;", TestDatabase.TenantB.Value));
         move.Number.ShouldBe(33504, "AFTER UPDATE block predicate");
 
+        // The same for the table of the API host (BLK-F0-005), which the migrator covers by introspection like any module.
+        (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, """
+            INSERT INTO api.IdempotencyRecord (TenantId, IdempotencyKey, RequestHash, Status, CreatedAtUtc, ExpiresAtUtc)
+            VALUES (@tenant, NEWID(), 0x00, 0, SYSUTCDATETIME(), SYSUTCDATETIME());
+            """, TestDatabase.TenantB.Value))).Number.ShouldBe(33504);
+        (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "UPDATE api.IdempotencyRecord SET TenantId = @tenant;", TestDatabase.TenantB.Value)))
+            .Number.ShouldBe(33504);
+
         (await ExecuteAsync(connection, "INSERT INTO sample.SampleRecord (Id, TenantId, Note) VALUES (NEWID(), @tenant, N'own');", TestDatabase.TenantA.Value))
             .ShouldBe(1, "control: a row of the tenant of the session is inserted");
     }
@@ -79,12 +93,20 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
         (await TenantsInAsync(connection, "sample.SampleRecord")).ShouldBe([TestDatabase.TenantA.Value], "the session still belongs to A");
     }
 
-    // Rows of both tenants in every table of the sample module, through EF Core (the stamping interceptor sets the tenant of each row).
+    // Rows of both tenants in every tenant table: the sample module through EF Core (the stamping interceptor sets the tenant of each row) and
+    // api.IdempotencyRecord through its store.
     private async Task<TestDatabase> SeededAsync()
     {
-        var database = await TestDatabase.CreateAsync(sql);
+        var database = await TestDatabase.CreateAsync(sql, withApi: true, configure: services => services.AddJornadaIdempotencyStore());
         await database.AddRowsInEveryTableAsync(TestDatabase.TenantA, "a1", "a2");
         await database.AddRowsInEveryTableAsync(TestDatabase.TenantB, "b1");
+        foreach (var tenant in new[] { TestDatabase.TenantA, TestDatabase.TenantB })
+        {
+            using var tenantScope = TenantScope.Begin(tenant);
+            await using var scope = database.Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<IIdempotencyStore>().BeginAsync(Guid.CreateVersion7(), new byte[32], subject: null, TestContext.Current.CancellationToken);
+        }
+
         return database;
     }
 

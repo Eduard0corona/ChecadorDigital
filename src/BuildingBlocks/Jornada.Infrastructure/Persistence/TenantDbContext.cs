@@ -68,6 +68,10 @@ public abstract class TenantDbContext : DbContext
         configurationBuilder.Properties<TenantId>().HaveConversion<StronglyTypedIdConverter<TenantId>>();
         configurationBuilder.Properties<EmployeeId>().HaveConversion<StronglyTypedIdConverter<EmployeeId>>();
         configurationBuilder.Properties<UserId>().HaveConversion<StronglyTypedIdConverter<UserId>>();
+
+        // 06 §1: an instant is datetime2(3) UTC, in every module.
+        configurationBuilder.Properties<DateTime>().HavePrecision(3);
+        configurationBuilder.Properties<DateTime?>().HavePrecision(3);
     }
 
     /// <inheritdoc />

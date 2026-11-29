@@ -1,6 +1,9 @@
+using Jornada.Application;
+using Jornada.Infrastructure.Idempotency;
 using Jornada.Infrastructure.Outbox;
 using Jornada.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Jornada.SharedKernel;
 using Microsoft.EntityFrameworkCore.Design;
 
 namespace Jornada.IntegrationTests.Support;
@@ -19,4 +22,23 @@ public sealed class OutboxDesignTimeFactory : IDesignTimeDbContextFactory<Outbox
             "Server=design-time;Database=jornada",
             sql => sql.MigrationsHistoryTable(TenantDbContext.MigrationsHistoryTableName, OutboxDbContext.Schema))
         .Options);
+}
+
+/// <summary>
+/// The context of the <c>api</c> schema for <c>dotnet ef migrations add</c>:
+/// <code>dotnet ef migrations add &lt;Name&gt; --project src/BuildingBlocks/Jornada.Infrastructure --startup-project tests/Jornada.IntegrationTests --context ApiDbContext --output-dir Idempotency/Migrations</code>
+/// </summary>
+public sealed class ApiDesignTimeFactory : IDesignTimeDbContextFactory<ApiDbContext>
+{
+    /// <inheritdoc />
+    public ApiDbContext CreateDbContext(string[] args) => new(
+        new DbContextOptionsBuilder<ApiDbContext>()
+            .UseSqlServer("Server=design-time;Database=jornada", sql => sql.MigrationsHistoryTable(TenantDbContext.MigrationsHistoryTableName, ApiDbContext.Schema))
+            .Options,
+        new NoTenantContext());
+
+    private sealed class NoTenantContext : ITenantContext
+    {
+        public TenantId? TenantId => null;
+    }
 }
