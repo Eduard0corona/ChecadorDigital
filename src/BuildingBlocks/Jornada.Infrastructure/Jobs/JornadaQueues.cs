@@ -1,6 +1,10 @@
 namespace Jornada.Infrastructure.Jobs;
 
-/// <summary>The queues of Hangfire (05 §9.2, ADR-012), in priority order: a worker takes from the first non-empty one.</summary>
+/// <summary>
+/// The queues of Hangfire (05 §9.2, ADR-012). They give no priority with <c>Hangfire.SqlServer</c>: it takes them in alphanumeric order and ignores the
+/// order of the array (only Hangfire.Pro.Redis honors it). Isolation between queues comes from servers or a <c>WorkerCount</c> per queue (ADR-012 §2),
+/// configured when the business jobs arrive.
+/// </summary>
 public static class JornadaQueues
 {
     /// <summary>Integrity (anchoring, verification): a failure is P1.</summary>
@@ -21,6 +25,6 @@ public static class JornadaQueues
     /// <summary>Retention, cleanups, tzdb updates, billing.</summary>
     public const string Maintenance = "maintenance";
 
-    /// <summary>Every queue, in priority order.</summary>
+    /// <summary>Every queue (the order is not a priority with SQL Server storage).</summary>
     public static IReadOnlyList<string> All { get; } = [Critical, Default, Recalc, Notifications, Exports, Maintenance];
 }

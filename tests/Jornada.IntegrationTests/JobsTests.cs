@@ -118,7 +118,21 @@ public sealed class JobsTests(SqlServerFixture sql)
         {
             (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "CREATE TABLE hangfire.Tampered (Id int);"))).Number
                 .ShouldBe(262, "no DDL: the migrator installs the schema (SEC-004)");
+
+            // CREATE TABLE needs a database permission no host has, so it says nothing of the schema: DDL on objects that exist does.
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "ALTER TABLE hangfire.Job ADD Tampered int NULL;"))).Number
+                .ShouldBe(1088, "no ALTER on the schema");
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "DROP TABLE hangfire.Job;"))).Number
+                .ShouldBe(3701, "no CONTROL on the schema");
+            (await ScalarAsync(connection, "SELECT HAS_PERMS_BY_NAME(N'hangfire', N'SCHEMA', N'ALTER');")).ShouldBe(0);
         }
+    }
+
+    private static async Task<int> ScalarAsync(SqlConnection connection, string sqlText)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = sqlText;
+        return Convert.ToInt32(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken), System.Globalization.CultureInfo.InvariantCulture);
     }
 
     private Task<TestDatabase> CreateAsync() =>
