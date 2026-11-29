@@ -12,7 +12,8 @@ namespace Jornada.Infrastructure.Outbox;
 /// <summary>
 /// The transport of the MVP (ADR-011): the handlers run in the worker. Each handler gets a DI scope of its own, the tenant of the message
 /// (<see cref="TenantScope"/>, 05 §4.3) and a transaction of the unit of work in which the delivery is first recorded in the inbox: when the record
-/// already exists, the handler has processed the message and is skipped, so a message delivered twice has its effect once.
+/// already exists, the handler has processed the message and is skipped, so a message delivered twice has its effect once. A command the handler sends
+/// joins that transaction (<see cref="SqlUnitOfWork.ExecuteConsumerTransactionAsync"/>), so its effect and the inbox record commit together.
 /// </summary>
 internal sealed class InProcessIntegrationEventTransport(IServiceScopeFactory scopes, IntegrationEventRegistry registry) : IIntegrationEventTransport
 {
@@ -42,12 +43,12 @@ internal sealed class InProcessIntegrationEventTransport(IServiceScopeFactory sc
         {
             await using var scope = scopes.CreateAsyncScope();
             using var tenantScope = TenantScope.Begin(envelope.TenantId);
-            var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+            var unitOfWork = scope.ServiceProvider.GetRequiredService<SqlUnitOfWork>();
             var connection = scope.ServiceProvider.GetRequiredService<UnitOfWorkConnection>();
             var handler = scope.ServiceProvider.GetRequiredService(handlerType);
             var handlerName = handlerType.FullName ?? handlerType.Name;
 
-            var result = await unitOfWork.ExecuteInTransactionAsync(
+            var result = await unitOfWork.ExecuteConsumerTransactionAsync(
                 async token =>
                 {
                     var transaction = connection.CurrentTransaction ?? throw new InvalidOperationException("No transaction is in progress.");

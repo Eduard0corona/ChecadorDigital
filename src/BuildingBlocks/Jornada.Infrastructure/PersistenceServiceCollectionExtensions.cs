@@ -37,7 +37,8 @@ public static class PersistenceServiceCollectionExtensions
                 ? connectionString
                 : throw new InvalidOperationException($"The connection string 'ConnectionStrings:{ConnectionStringName}' is not configured.")));
         services.TryAddScoped(provider => new UnitOfWorkConnection(provider.GetRequiredService<SqlConnectionStringSource>().Get));
-        services.Replace(ServiceDescriptor.Scoped<IUnitOfWork, SqlUnitOfWork>());
+        services.TryAddScoped<SqlUnitOfWork>();
+        services.Replace(ServiceDescriptor.Scoped<IUnitOfWork>(static provider => provider.GetRequiredService<SqlUnitOfWork>()));
 
         // The transactional outbox (05 §9.1): the events of a command wait in the scope and are written in its transaction right before the commit.
         services.TryAddScoped<OutboxBuffer>();

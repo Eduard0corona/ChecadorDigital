@@ -7,6 +7,12 @@ namespace Jornada.Application;
 /// A consumer of an integration event (05 §9.1; a "handler" in the spec). The worker calls it in a DI scope of its own, inside the tenant of the event and inside a transaction that
 /// also records the delivery in the inbox: a message delivered twice reaches each handler once. Delivery is at least once and without a global order, so a
 /// handler whose result depends on order recomputes from the source instead of applying a delta.
+/// <para>
+/// A command the handler sends (<see cref="IDispatcher.Send{TResult}"/>) JOINS that transaction (point 3 of <see cref="IUnitOfWork"/>): its effect and the
+/// inbox record commit together. If the command fails (a failed result or an exception, even one the handler catches), the whole delivery rolls back and is
+/// retried, so a handler checks with a query whatever would make its command refuse, instead of sending it and ignoring the failure. The command may not send
+/// another command.
+/// </para>
 /// </summary>
 /// <typeparam name="TEvent">The integration event type.</typeparam>
 public interface IIntegrationEventConsumer<in TEvent>

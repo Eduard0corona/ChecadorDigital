@@ -27,7 +27,8 @@ namespace Jornada.Application;
 /// <para>
 /// THE IMPLEMENTATION OF THE HOSTS (BLK-F0-004) is <c>SqlUnitOfWork</c> of Jornada.Infrastructure, registered by <c>AddJornadaPersistence</c>:
 /// one connection and one SQL transaction per command, shared by the module contexts of the scope (05 §3.5). It REFUSES nested calls
-/// (point 3), so the audit of a nested command written before an outer commit does not arise with it; it has no retrying execution
+/// (point 3), so the audit of a nested command written before an outer commit does not arise with it, except inside the transaction of an
+/// integration event consumer (BLK-F0-005), where a command the consumer sends JOINS it with the rollback-only semantics above; it has no retrying execution
 /// strategy (point 4). A Production host refuses to start with the pass-through unit of work or with none. The reusable contract test
 /// of the four points is <c>UnitOfWorkContractTests</c> (tests/Jornada.IntegrationTests): a new implementation derives from it.
 /// </para>

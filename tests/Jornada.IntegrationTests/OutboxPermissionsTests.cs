@@ -6,7 +6,7 @@ namespace Jornada.IntegrationTests;
 
 /// <summary>
 /// The permissions of the <c>outbox</c> schema (05 §4.4, §9.1; <c>db/security/030_outbox.sql</c>): the application inserts and reads messages, the worker
-/// updates only their state and records deliveries in the inbox, and nobody deletes.
+/// updates only their state and records deliveries in the inbox (it neither changes nor deletes them), and nobody deletes.
 /// </summary>
 public sealed class OutboxPermissionsTests(SqlServerFixture sql)
 {
@@ -34,7 +34,7 @@ public sealed class OutboxPermissionsTests(SqlServerFixture sql)
 
         await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_worker"))
         {
-            (await AppendOnlyTests.ExecuteAsync(connection, "UPDATE outbox.OutboxMessage SET Attempts = Attempts + 1, LastError = N'x', ProcessedAtUtc = SYSUTCDATETIME();"))
+            (await AppendOnlyTests.ExecuteAsync(connection, "UPDATE outbox.OutboxMessage SET Attempts = Attempts + 1, LastError = N'x', AvailableAtUtc = SYSUTCDATETIME(), ProcessedAtUtc = SYSUTCDATETIME();"))
                 .ShouldBe(1, "the dispatcher records the outcome");
             (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "UPDATE outbox.OutboxMessage SET Type = 'Other';"))).Number
                 .ShouldBe(230, "only the state columns, never the content of a message");
@@ -42,6 +42,10 @@ public sealed class OutboxPermissionsTests(SqlServerFixture sql)
                 connection, "INSERT INTO outbox.InboxMessage (MessageId, Handler, ProcessedAtUtc) VALUES (NEWID(), 'x', SYSUTCDATETIME());")).ShouldBe(1);
             (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM outbox.OutboxMessage;"))).Number
                 .ShouldBe(229, "the cleanup of old messages arrives with its own job");
+
+            // A delivery recorded in the inbox is what makes a second delivery skip the consumer: deleting or changing it would repeat the effect.
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM outbox.InboxMessage;"))).Number.ShouldBe(229);
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "UPDATE outbox.InboxMessage SET Handler = N'y';"))).Number.ShouldBe(229);
         }
     }
 }
