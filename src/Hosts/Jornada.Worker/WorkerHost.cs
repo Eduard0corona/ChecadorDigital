@@ -17,7 +17,7 @@ namespace Jornada.Worker;
 /// <summary>
 /// Composition root of the worker host (BLK-F0-003): the shared services and the ten modules. It lives in a method, not in the
 /// top-level statements of <c>Program</c>, so a test can build it and check the container without starting a process.
-/// Background processing (outbox dispatcher, Hangfire server, jobs) arrives with BLK-F0-005 and the module blocks.
+/// Background processing: the outbox dispatcher (BLK-F0-005); the Hangfire server and the jobs arrive with the second part of BLK-F0-005 and the module blocks.
 /// SUPUESTO: no HTTP health endpoint. The standard worker template has none (the platform watches the process), and the probes of
 /// 05 §16 are for the Api and Identity hosts. When a job host needs readiness (Hangfire), BLK-F0-005 decides how to expose it.
 /// </summary>
@@ -54,8 +54,9 @@ public static class WorkerHost
         // Modules register their own handlers and validators (each AddXModule scans its assembly), so no assembly is listed here.
         builder.Services.AddJornadaApplication();
 
-        // The multi-tenant persistence (05 §4.3); the tenant of each message or job is opened with TenantScope (BLK-F0-005).
+        // The multi-tenant persistence (05 §4.3) and the dispatcher of the outbox (05 §9.1): each message runs its consumers inside its own tenant.
         builder.Services.AddJornadaPersistence(builder.Configuration);
+        builder.Services.AddOutboxDispatcher();
         foreach (var module in Modules)
         {
             module.Add(builder.Services);

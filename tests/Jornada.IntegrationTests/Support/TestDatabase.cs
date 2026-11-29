@@ -44,7 +44,8 @@ public sealed class TestDatabase : IAsyncDisposable
     public ServiceProvider Services { get; }
 
     /// <summary>Creates the database, the sample table and runs the migrator (security scripts and gate), unless <paramref name="withRowLevelSecurity"/> is false.</summary>
-    public static async Task<TestDatabase> CreateAsync(SqlServerFixture sql, string? connectionStringSuffix = null, bool withRowLevelSecurity = true)
+    public static async Task<TestDatabase> CreateAsync(
+        SqlServerFixture sql, string? connectionStringSuffix = null, bool withRowLevelSecurity = true, bool withOutbox = false, Action<IServiceCollection>? configure = null)
     {
         var connectionString = await sql.CreateDatabaseAsync();
         if (connectionStringSuffix is not null)
@@ -52,7 +53,7 @@ public sealed class TestDatabase : IAsyncDisposable
             connectionString += ";" + connectionStringSuffix;
         }
 
-        var services = BuildServices(connectionString);
+        var services = BuildServices(connectionString, configure);
         var database = new TestDatabase(connectionString, services);
         await using (var scope = services.CreateAsyncScope())
         {
@@ -62,13 +63,14 @@ public sealed class TestDatabase : IAsyncDisposable
 
         if (withRowLevelSecurity)
         {
-            await new DatabaseMigrator([], Classification).MigrateAsync(connectionString, TestContext.Current.CancellationToken);
+            ISchemaMigration[] migrations = withOutbox ? [new OutboxSchemaMigration()] : [];
+            await new DatabaseMigrator(migrations, Classification).MigrateAsync(connectionString, TestContext.Current.CancellationToken);
         }
 
         return database;
     }
 
-    public static ServiceProvider BuildServices(string connectionString)
+    public static ServiceProvider BuildServices(string connectionString, Action<IServiceCollection>? configure = null)
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Sql"] = connectionString })
@@ -77,6 +79,7 @@ public sealed class TestDatabase : IAsyncDisposable
         services.AddSingleton<IHostEnvironment>(new HostingEnvironment { EnvironmentName = Environments.Development });
         services.AddJornadaPersistence(configuration);
         services.AddTenantDbContext<SampleDbContext>(SampleDbContext.Schema);
+        configure?.Invoke(services);
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
     }
 

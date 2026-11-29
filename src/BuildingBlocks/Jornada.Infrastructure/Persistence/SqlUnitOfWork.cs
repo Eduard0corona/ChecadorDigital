@@ -1,11 +1,13 @@
 using Jornada.Application;
+using Jornada.Infrastructure.Outbox;
 using Jornada.SharedKernel;
 
 namespace Jornada.Infrastructure.Persistence;
 
 /// <summary>
 /// The <see cref="IUnitOfWork"/> of the hosts (05 §3.5): one connection and one SQL transaction per command, shared by every module context of the scope. It
-/// honors the contract of <see cref="IUnitOfWork"/>: it commits only a successful result; a failed result rolls back and comes back as the same instance; an
+/// writes the integration events of the command (<see cref="IOutbox"/>) in its transaction right before the commit, and honors the contract of
+/// <see cref="IUnitOfWork"/>: it commits only a successful result; a failed result rolls back and comes back as the same instance; an
 /// exception or a cancellation rolls back and is rethrown as the same instance (a failure of the rollback itself never replaces it).
 /// </summary>
 /// <remarks>
@@ -15,7 +17,7 @@ namespace Jornada.Infrastructure.Persistence;
 /// <para>No retrying execution strategy (point 4): a transient failure surfaces as an exception and the command fails. SUPUESTO: retries of transient faults
 /// of Azure SQL are added with the deployment (they must re-run the whole command, with the change trackers of the scope cleared).</para>
 /// </remarks>
-internal sealed class SqlUnitOfWork(UnitOfWorkConnection connection, ITenantContext tenantContext) : IUnitOfWork
+internal sealed class SqlUnitOfWork(UnitOfWorkConnection connection, ITenantContext tenantContext, OutboxBuffer outbox) : IUnitOfWork
 {
     public async Task<Result<T>> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<Result<T>>> action, CancellationToken cancellationToken)
     {
@@ -50,11 +52,24 @@ internal sealed class SqlUnitOfWork(UnitOfWorkConnection connection, ITenantCont
                 return result;
             }
 
+            // The integration events of the command go into its own transaction, right before the commit (05 §9.1): published if and only if it commits.
+            try
+            {
+                await outbox.FlushAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+                await RollbackQuietlyAsync().ConfigureAwait(false);
+                throw;
+            }
+
             await connection.CommitAsync(cancellationToken).ConfigureAwait(false);
             return result;
         }
         finally
         {
+            // A command that did not commit leaves nothing for the next command of the scope.
+            outbox.Discard();
             await connection.EndAsync().ConfigureAwait(false);
         }
     }

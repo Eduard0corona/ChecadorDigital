@@ -1,0 +1,84 @@
+# BLK-F0-005 — Outbox, jobs y contexto de tenant en procesos de fondo
+
+> **Estado (29-nov-2026):** el bloque va en dos PR. El primero entrega el outbox transaccional, su despachador y el contexto de tenant de cada mensaje. El segundo entregará Hangfire con `TenantJobFilter`, los jobs recurrentes con zona IANA y la idempotencia por `Idempotency-Key` (`api.IdempotencyRecord`).
+
+## 1. Qué se entregó (parte 1: outbox)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| `IOutbox` | `Jornada.Application` | `Add(evento)` dentro de un comando. El evento se escribe en la transacción del comando justo antes del *commit*, así que se publica solo si el comando se confirma (05 §9.1). Fuera de un comando o sin tenant, lanza excepción. |
+| `IIntegrationEventConsumer<T>` | ídem | El consumidor ("handler" en 05 §9.1). Recibe el evento y un `IntegrationEventContext` (id del mensaje, tenant y momento del comando). |
+| `OutboxBuffer` | `Jornada.Infrastructure/Outbox` | Guarda los eventos del comando en curso. `SqlUnitOfWork` los escribe antes del *commit* y los descarta si el comando falla, para que no los herede el siguiente comando del ámbito. |
+| `OutboxDbContext` + migración `InitialOutbox` | ídem | El modelo del esquema `outbox` (06 §3.12), con su historial en `outbox.__EFMigrationsHistory`. `OutboxMessage` usa un `bigint IDENTITY` agrupado con `OPTIMIZE_FOR_SEQUENTIAL_KEY`, un `MessageId` único y un índice filtrado de pendientes. `InboxMessage` tiene la clave `(MessageId, Handler)`. |
+| `OutboxReader`, `InboxReader` | ídem | El SQL a mano: el *insert* del comando, la reclamación con `UPDLOCK, READPAST, ROWLOCK`, el resultado y el registro en el inbox. Llevan el sufijo `*Reader` por la regla 5 de 05 §3.4. |
+| `OutboxDispatcher` | ídem | `BackgroundService` del Worker. Reclama lotes de 200 y entrega cada mensaje. Anota el resultado en la misma transacción: procesado, o un intento más con espera exponencial. A los 10 intentos el mensaje pasa a *poison*: deja de reclamarse, emite un log `Critical` y suma al contador `outbox.poison`. El sondeo es adaptativo: 200 ms con trabajo y 2 s en reposo. Métricas: `outbox.dispatched` (por `outcome`), `outbox.poison` y `outbox.lag`. |
+| `IIntegrationEventTransport` + `InProcessIntegrationEventTransport` | ídem | El transporte (ADR-011). Cada consumidor corre en un ámbito de DI propio, con `TenantScope.Begin(tenant del mensaje)` y dentro de una transacción de la unidad de trabajo. Esa transacción registra primero la entrega en el inbox; si el registro ya existía, salta al consumidor. |
+| `AddIntegrationEventConsumer<TEvent, TConsumer>`, `AddOutboxDispatcher` | ídem | Registro en DI. El Worker registra el despachador. `AddJornadaPersistence` registra `IOutbox` en los dos *hosts*. |
+| `OutboxSchemaMigration` | `Jornada.DbMigrator` | Aplica las migraciones de `outbox` después de las de módulos y antes de `db/security` (06 §9.1). |
+| `db/security/030_outbox.sql` | raíz | Permisos (05 §4.4). La app puede insertar y leer mensajes. El Worker solo actualiza las columnas de estado y puede insertar y leer en el inbox. Nadie borra. |
+
+## 2. Cómo se hizo
+
+- **El evento entra en la transacción del comando, no en una propia.** `SqlUnitOfWork` vacía el búfer después de que la acción tiene éxito y antes del *commit*. Si el vaciado falla, revierte todo.
+- **Idempotencia del consumidor en su misma transacción.** El registro en el inbox y el trabajo del consumidor se confirman o se revierten juntos. Si se pierde el resultado de la primera entrega (entrega *at-least-once*), la segunda encuentra el registro y no repite el efecto.
+- **Contexto de tenant por mensaje (TST-051).** El despachador no tiene tenant: el esquema `outbox` está exento de RLS (06 §4.2). Cada consumidor corre en el tenant de su mensaje. La prueba lo comprueba sin el filtro de EF: lo que el consumidor ve es lo que deja pasar la RLS.
+- **Migraciones con `dotnet-ef`** (herramienta local en `.config/dotnet-tools.json`). El proyecto de arranque de diseño es `tests/Jornada.IntegrationTests`, que referencia `Microsoft.EntityFrameworkCore.Design` y tiene la fábrica en `Support/DesignTimeFactories.cs`; ningún *host* lleva las herramientas de diseño. Comando para una migración nueva:
+  ```bash
+  dotnet tool restore
+  dotnet ef migrations add <Nombre> --project src/BuildingBlocks/Jornada.Infrastructure --startup-project tests/Jornada.IntegrationTests --context OutboxDbContext --output-dir Outbox/Migrations
+  ```
+  El `.editorconfig` marca `src/**/Migrations/*.cs` como código generado.
+
+## 3. Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| Terminado cuando: un comando con *rollback* no deja mensaje | `A_command_that_rolls_back_leaves_no_message_and_one_that_commits_leaves_one_stamped_with_its_tenant`, `A_failed_command_leaves_nothing_for_the_next_command_of_the_same_scope` |
+| Terminado cuando: doble entrega sin efecto doble | `A_message_delivered_twice_reaches_its_consumer_once_and_its_effect_happens_once` |
+| TST-051 (SEC-002), parte de outbox | `SEC_002_a_message_runs_its_consumer_inside_its_tenant_and_the_consumer_sees_only_the_rows_of_that_tenant` |
+| 05 §9.1 (`UPDLOCK, READPAST`, varias instancias) | `Two_dispatchers_in_parallel_process_every_message_exactly_once`. Un contador en el transporte ve las reclamaciones dobles que el inbox ocultaría |
+| 05 §9.1 (reintentos, *poison*) | `A_message_whose_consumer_keeps_failing_is_retried_with_a_delay_and_becomes_poison_after_the_maximum_attempts`, `A_failed_attempt_waits_before_the_next_one_and_a_message_no_consumer_knows_is_retried_not_dropped` |
+| 05 §4.4 (permisos de `outbox`) | `SEC_004_the_application_writes_messages_the_worker_updates_their_state_and_records_deliveries_and_nobody_deletes` |
+
+**Mutaciones:** once, todas detectadas:
+- sin descartar el búfer;
+- sin vaciado antes del *commit*;
+- sin inbox;
+- sin `TenantScope` por mensaje;
+- sin `UPDLOCK`;
+- sin límite de intentos;
+- sin espera entre intentos;
+- `LastError` con el mensaje de la excepción;
+- un tipo desconocido marcado como procesado;
+- el Worker sin `UPDATE` de estado;
+- la app con `UPDATE` completo.
+
+La de `UPDLOCK` solo se detecta contando las entregas en el transporte, porque el inbox protege al consumidor.
+
+## 4. Dependencias nuevas
+
+| Paquete | Versión | Licencia | Para qué |
+|---|---|---|---|
+| `Microsoft.EntityFrameworkCore.Design` (`PrivateAssets=all`) | 10.0.15 | MIT | Solo `Jornada.IntegrationTests`, como proyecto de arranque de `dotnet-ef`. Sus transitivas, también MIT: `Humanizer.Core`, `Microsoft.Build.Framework`, `Microsoft.CodeAnalysis.*`, `Microsoft.Extensions.DependencyModel`, `Microsoft.VisualStudio.SolutionPersistence`, `Mono.TextTemplating`, `Newtonsoft.Json` y `System.Composition.*` |
+| `dotnet-ef` (herramienta local) | 10.0.15 | MIT | Generar las migraciones |
+
+## 5. `SUPUESTO:` principales
+
+- **`PayloadJson` es `nvarchar(max)` con `CHECK (ISJSON(...) = 1)`**, no el tipo `json` de 06 §3.12: SQL Server 2022, el motor local y el de las pruebas, no tiene ese tipo. Pasar a `json` en Azure SQL es una migración posterior.
+- **Un mensaje de un tipo que el Worker no conoce se reintenta, no se marca procesado.** Durante un despliegue gradual, un Worker viejo puede leer el evento de una versión nueva; a los 10 intentos pasa a *poison* con alerta. Por eso todo evento publicado debe tener al menos un consumidor registrado.
+- **Espera entre intentos:** empieza en 1 s y se duplica en cada intento, con un tope de 5 min. 05 §9.1 dice «*backoff*» sin fijar los valores.
+- **El *poison* es el mensaje con `Attempts >= 10` y sin procesar.** Así no hace falta una columna nueva en 06 §3.12.
+- **`LastError` guarda solo el tipo de la excepción**, nunca su mensaje, que podría traer datos personales (PRV-002).
+- **Los logs del despachador solo llevan el número de intento y la excepción** (regla R8: ni `Guid` ni cadenas). La excepción pasa por la redacción de `ServiceDefaults`.
+- **El nombre del evento en la tabla es el nombre de su *record*** (`PunchRecordedV1`). Dos *records* con el mismo nombre fallan al registrar a su consumidor.
+
+## 6. Pendiente (parte 2)
+
+- Hangfire 1.8 en el esquema `hangfire`, con las colas de 05 §9.2. Su licencia, LGPL-3.0, entra en la fila «Con condición» de 05 §3.4.1: solo en el servidor, sin modificar y sin distribuir.
+- `TenantJobFilter`: un job sin `TenantId` falla.
+- Los jobs recurrentes con `TimeZone` IANA.
+- `api.IdempotencyRecord` (con RLS) y el *middleware* `Idempotency-Key`: 24 h, misma clave con cuerpo distinto → 422 y respuesta repetida con `Idempotent-Replayed: true` (07 §1.4).
+
+## 7. Rollback
+
+Revertir el *squash*. En una base ya migrada quedan el esquema `outbox` vacío y sus permisos, que no estorban. Se pueden quitar con `DROP TABLE outbox.InboxMessage, outbox.OutboxMessage, outbox.__EFMigrationsHistory; DROP SCHEMA outbox;`.

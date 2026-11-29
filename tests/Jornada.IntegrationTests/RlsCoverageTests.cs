@@ -147,7 +147,13 @@ public sealed class RlsCoverageTests(SqlServerFixture sql)
 
         await using var connection = new SqlConnection(connectionString);
         await connection.OpenAsync(TestContext.Current.CancellationToken);
-        await ExecuteAsync(connection, "EXEC (N'CREATE SCHEMA outbox');");
+        await using (var check = connection.CreateCommand())
+        {
+            check.CommandText = "SELECT COUNT(*) FROM sys.tables WHERE SCHEMA_NAME(schema_id) = N'outbox' AND name IN (N'OutboxMessage', N'InboxMessage');";
+            ((int)(await check.ExecuteScalarAsync(TestContext.Current.CancellationToken))!).ShouldBe(2, "the migrator process applied the migration of the outbox schema (06 §9.1)");
+        }
+
+        await ExecuteAsync(connection, "IF SCHEMA_ID(N'outbox') IS NULL EXEC (N'CREATE SCHEMA outbox');");
         await ExecuteAsync(connection, "CREATE TABLE outbox.Unlisted (Id bigint NOT NULL PRIMARY KEY, TenantId uniqueidentifier NOT NULL);");
         var unlisted = await RunMigratorAsync(connectionString);
         unlisted.ExitCode.ShouldNotBe(0);

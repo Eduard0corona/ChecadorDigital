@@ -1,0 +1,337 @@
+using System.Collections.Concurrent;
+using Jornada.Application;
+using Jornada.Infrastructure.Outbox;
+using Jornada.Infrastructure.Persistence;
+using Jornada.Infrastructure.Tenancy;
+using Jornada.IntegrationTests.Support;
+using Jornada.SharedKernel;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Shouldly;
+
+namespace Jornada.IntegrationTests;
+
+/// <summary>
+/// The transactional outbox and its dispatcher (05 §9.1, ADR-011; BLK-F0-005) against SQL Server: a message exists if and only if its command commits, a
+/// consumer runs inside the tenant of its message and sees only its rows (TST-051), a message delivered twice has its effect once, two dispatchers never
+/// process the same message, and a message that keeps failing becomes poison.
+/// </summary>
+public sealed class OutboxTests(SqlServerFixture sql)
+{
+    [Fact]
+    [Trait("TST", "TST-051")]
+    public async Task A_command_that_rolls_back_leaves_no_message_and_one_that_commits_leaves_one_stamped_with_its_tenant()
+    {
+        await using var database = await CreateAsync();
+        var failure = Result.Failure<int>(Error.Validation("SampleRejected", "the command fails after adding an event"));
+
+        (await RunAsync(database, TestDatabase.TenantA, outbox =>
+        {
+            outbox.Add(new SampleHappenedV1(Guid.CreateVersion7()));
+            return failure;
+        })).ShouldBeSameAs(failure);
+        await Should.ThrowAsync<InvalidOperationException>(() => RunAsync(database, TestDatabase.TenantA, outbox =>
+        {
+            outbox.Add(new SampleHappenedV1(Guid.CreateVersion7()));
+            throw new InvalidOperationException("boom");
+        }));
+        (await MessagesAsync(database)).ShouldBeEmpty("a command that does not commit publishes nothing");
+
+        var recordId = Guid.CreateVersion7();
+        (await RunAsync(database, TestDatabase.TenantA, outbox =>
+        {
+            outbox.Add(new SampleHappenedV1(recordId));
+            return Result.Success(1);
+        })).IsSuccess.ShouldBeTrue();
+
+        var message = (await MessagesAsync(database)).ShouldHaveSingleItem();
+        message.TenantId.ShouldBe(TestDatabase.TenantA.Value);
+        message.Type.ShouldBe(nameof(SampleHappenedV1));
+        message.PayloadJson.ShouldContain(recordId.ToString());
+        message.ProcessedAtUtc.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_failed_command_leaves_nothing_for_the_next_command_of_the_same_scope()
+    {
+        await using var database = await CreateAsync();
+        using (TenantScope.Begin(TestDatabase.TenantA))
+        {
+            await using var scope = database.Services.CreateAsyncScope();
+            var outbox = scope.ServiceProvider.GetRequiredService<IOutbox>();
+            var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+            await unitOfWork.ExecuteInTransactionAsync(
+                _ =>
+                {
+                    outbox.Add(new SampleHappenedV1(Guid.CreateVersion7()));
+                    return Task.FromResult(Result.Failure<int>(Error.Validation("SampleRejected", "rejected")));
+                },
+                TestContext.Current.CancellationToken);
+            (await unitOfWork.ExecuteInTransactionAsync(_ => Task.FromResult(Result.Success(0)), TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+        }
+
+        (await MessagesAsync(database)).ShouldBeEmpty("the event of the failed command was discarded, not written by the next commit");
+    }
+
+    [Fact]
+    public async Task Adding_an_event_outside_a_command_or_without_a_tenant_fails()
+    {
+        await using var database = await CreateAsync();
+        await using (var scope = database.Services.CreateAsyncScope())
+        {
+            using var tenant = TenantScope.Begin(TestDatabase.TenantA);
+            Should.Throw<InvalidOperationException>(() => scope.ServiceProvider.GetRequiredService<IOutbox>().Add(new SampleHappenedV1(Guid.CreateVersion7())))
+                .Message.ShouldContain("outside a command");
+        }
+
+        await using (var scope = database.Services.CreateAsyncScope())
+        {
+            var outbox = scope.ServiceProvider.GetRequiredService<IOutbox>();
+            await Should.ThrowAsync<InvalidOperationException>(() => scope.ServiceProvider.GetRequiredService<IUnitOfWork>().ExecuteInTransactionAsync(
+                _ =>
+                {
+                    outbox.Add(new SampleHappenedV1(Guid.CreateVersion7()));
+                    return Task.FromResult(Result.Success(0));
+                },
+                TestContext.Current.CancellationToken));
+        }
+
+        (await MessagesAsync(database)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("TST", "TST-051")]
+    public async Task SEC_002_a_message_runs_its_consumer_inside_its_tenant_and_the_consumer_sees_only_the_rows_of_that_tenant()
+    {
+        await using var database = await CreateAsync();
+        await database.AddRecordsAsync(TestDatabase.TenantA, "a1", "a2");
+        await database.AddRecordsAsync(TestDatabase.TenantB, "b1");
+        await AddEventAsync(database, TestDatabase.TenantA);
+        await AddEventAsync(database, TestDatabase.TenantB);
+
+        (await DispatchAsync(database)).ShouldBe(2);
+
+        var log = database.Services.GetRequiredService<ConsumerLog>();
+        log.Deliveries.Count.ShouldBe(2);
+
+        // The consumer ignores the EF filter on purpose: what it sees is what row-level security lets through with the tenant of the message.
+        log.Deliveries.Single(d => d.Tenant == TestDatabase.TenantA).TenantsSeen.ShouldBe([TestDatabase.TenantA.Value]);
+        log.Deliveries.Single(d => d.Tenant == TestDatabase.TenantB).TenantsSeen.ShouldBe([TestDatabase.TenantB.Value]);
+        (await MessagesAsync(database)).ShouldAllBe(message => message.ProcessedAtUtc != null);
+    }
+
+    [Fact]
+    public async Task A_message_delivered_twice_reaches_its_consumer_once_and_its_effect_happens_once()
+    {
+        await using var database = await CreateAsync();
+        await AddEventAsync(database, TestDatabase.TenantA);
+        (await DispatchAsync(database)).ShouldBe(1);
+
+        // A second delivery of the same message (at least once: the outcome of the first was lost, for example).
+        await ExecuteAsync(database, "UPDATE outbox.OutboxMessage SET ProcessedAtUtc = NULL;");
+        (await DispatchAsync(database)).ShouldBe(1, "control: the message was claimed again");
+
+        database.Services.GetRequiredService<ConsumerLog>().Deliveries.Count.ShouldBe(1, "the inbox skipped the second delivery");
+        (await ScalarAsync(database, "SELECT COUNT(*) FROM sample.SampleEvent;")).ShouldBe(1, "the effect of the consumer happened once");
+        (await ScalarAsync(database, "SELECT COUNT(*) FROM outbox.InboxMessage;")).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Two_dispatchers_in_parallel_process_every_message_exactly_once()
+    {
+        await using var database = await CreateAsync(options => options.BatchSize = 7, countDeliveries: true);
+        database.Services.GetRequiredService<ConsumerLog>().Delay = TimeSpan.FromMilliseconds(15);
+        await RunAsync(database, TestDatabase.TenantA, outbox =>
+        {
+            for (var i = 0; i < 40; i++)
+            {
+                outbox.Add(new SampleHappenedV1(Guid.CreateVersion7()));
+            }
+
+            return Result.Success(0);
+        });
+
+        // Two dispatchers on two connections, as two worker instances: READPAST makes each skip the rows the other holds.
+        var first = database.Services.GetRequiredService<OutboxDispatcher>();
+        var second = ActivatorUtilities.CreateInstance<OutboxDispatcher>(database.Services);
+        await Task.WhenAll(DrainAsync(first), DrainAsync(second));
+
+        var log = database.Services.GetRequiredService<ConsumerLog>();
+        log.Deliveries.Select(delivery => delivery.MessageId).Distinct().Count().ShouldBe(40);
+        log.Deliveries.Count.ShouldBe(40, "no message reached its consumer twice");
+
+        // The inbox would hide a double claim from the consumer; the transport sees every claim.
+        database.Services.GetRequiredService<CountingTransport>().Deliveries.Count.ShouldBe(40, "UPDLOCK, READPAST: no message was claimed by both dispatchers");
+        (await ScalarAsync(database, "SELECT COUNT(*) FROM outbox.OutboxMessage WHERE ProcessedAtUtc IS NULL;")).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task A_message_whose_consumer_keeps_failing_is_retried_with_a_delay_and_becomes_poison_after_the_maximum_attempts()
+    {
+        await using var database = await CreateAsync(options => options.FirstRetryDelay = TimeSpan.Zero);
+        await RunAsync(database, TestDatabase.TenantA, outbox =>
+        {
+            outbox.Add(new SampleFailingV1(Guid.CreateVersion7()));
+            return Result.Success(0);
+        });
+
+        for (var attempt = 1; attempt <= 10; attempt++)
+        {
+            (await DispatchAsync(database)).ShouldBe(1, $"attempt {attempt} claims the message");
+        }
+
+        (await DispatchAsync(database)).ShouldBe(0, "after 10 attempts the message is poison and no longer claimed");
+        var message = (await MessagesAsync(database)).ShouldHaveSingleItem();
+        message.Attempts.ShouldBe((short)10);
+        message.ProcessedAtUtc.ShouldBeNull();
+        message.LastError.ShouldBe(typeof(SampleConsumerException).FullName, "only the type of the exception is stored, never its message (PRV-002)");
+        (await ScalarAsync(database, "SELECT COUNT(*) FROM sample.SampleEvent;")).ShouldBe(0, "every failed attempt rolled back the work of the consumer");
+    }
+
+    [Fact]
+    public async Task A_failed_attempt_waits_before_the_next_one_and_a_message_no_consumer_knows_is_retried_not_dropped()
+    {
+        await using var database = await CreateAsync();
+        await ExecuteAsync(database, $$"""
+            INSERT INTO outbox.OutboxMessage (MessageId, TenantId, Type, PayloadJson, OccurredAtUtc, AvailableAtUtc, Attempts)
+            VALUES (NEWID(), '{{TestDatabase.TenantA.Value}}', 'NobodyConsumesV1', N'{}', SYSUTCDATETIME(), SYSUTCDATETIME(), 0);
+            """);
+
+        (await DispatchAsync(database)).ShouldBe(1);
+        (await DispatchAsync(database)).ShouldBe(0, "the default first retry delay (1 s) has not passed");
+
+        var message = (await MessagesAsync(database)).ShouldHaveSingleItem();
+        message.Attempts.ShouldBe((short)1);
+        message.ProcessedAtUtc.ShouldBeNull("an event the worker does not know may belong to a newer version: it is retried, not marked processed");
+        message.LastError.ShouldBe(typeof(UnknownIntegrationEventException).FullName);
+    }
+
+    private Task<TestDatabase> CreateAsync(Action<OutboxDispatcherOptions>? options = null, bool countDeliveries = false) =>
+        TestDatabase.CreateAsync(sql, withOutbox: true, configure: services =>
+        {
+            services.AddLogging();
+            if (countDeliveries)
+            {
+                services.AddSingleton<InProcessIntegrationEventTransport>();
+                services.AddSingleton(provider => new CountingTransport(provider.GetRequiredService<InProcessIntegrationEventTransport>()));
+                services.AddSingleton<IIntegrationEventTransport>(provider => provider.GetRequiredService<CountingTransport>());
+            }
+
+            services.AddSingleton<ConsumerLog>();
+            services.AddIntegrationEventConsumer<SampleHappenedV1, RecordingConsumer>();
+            services.AddIntegrationEventConsumer<SampleFailingV1, FailingConsumer>();
+            services.AddOutboxDispatcher();
+            services.Configure<OutboxDispatcherOptions>(o => options?.Invoke(o));
+        });
+
+    private static async Task<Result<int>> RunAsync(TestDatabase database, TenantId tenant, Func<IOutbox, Result<int>> action)
+    {
+        using var tenantScope = TenantScope.Begin(tenant);
+        await using var scope = database.Services.CreateAsyncScope();
+        var outbox = scope.ServiceProvider.GetRequiredService<IOutbox>();
+        return await scope.ServiceProvider.GetRequiredService<IUnitOfWork>()
+            .ExecuteInTransactionAsync(_ => Task.FromResult(action(outbox)), TestContext.Current.CancellationToken);
+    }
+
+    private static Task<Result<int>> AddEventAsync(TestDatabase database, TenantId tenant) => RunAsync(database, tenant, outbox =>
+    {
+        outbox.Add(new SampleHappenedV1(Guid.CreateVersion7()));
+        return Result.Success(0);
+    });
+
+    private static Task<int> DispatchAsync(TestDatabase database) =>
+        database.Services.GetRequiredService<OutboxDispatcher>().DispatchBatchAsync(TestContext.Current.CancellationToken);
+
+    private static async Task DrainAsync(OutboxDispatcher dispatcher)
+    {
+        while (await dispatcher.DispatchBatchAsync(TestContext.Current.CancellationToken) > 0)
+        {
+        }
+    }
+
+    private static async Task<List<OutboxMessageRow>> MessagesAsync(TestDatabase database)
+    {
+        var options = new DbContextOptionsBuilder<OutboxDbContext>().UseSqlServer(database.ConnectionString).Options;
+        await using var context = new OutboxDbContext(options);
+        return await context.Messages.AsNoTracking().OrderBy(m => m.Id).ToListAsync(TestContext.Current.CancellationToken);
+    }
+
+    private static async Task ExecuteAsync(TestDatabase database, string sqlText)
+    {
+        await using var connection = await database.OpenAsync();
+        await AppendOnlyTests.ExecuteAsync(connection, sqlText);
+    }
+
+    private static async Task<int> ScalarAsync(TestDatabase database, string sqlText)
+    {
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await using var command = connection.CreateCommand();
+        command.CommandText = sqlText;
+        return Convert.ToInt32(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken), System.Globalization.CultureInfo.InvariantCulture);
+    }
+}
+
+/// <summary>A sample integration event: only an id (rule 7 of 05 §3.4).</summary>
+public sealed record SampleHappenedV1(Guid RecordId);
+
+/// <summary>A sample integration event whose consumer always fails.</summary>
+public sealed record SampleFailingV1(Guid RecordId);
+
+/// <summary>What the consumers saw, for the assertions.</summary>
+public sealed class ConsumerLog
+{
+    public ConcurrentQueue<(Guid MessageId, TenantId Tenant, List<Guid> TenantsSeen)> Deliveries { get; } = new();
+
+    /// <summary>A pause inside the consumer, so that two dispatchers overlap.</summary>
+    public TimeSpan Delay { get; set; }
+}
+
+/// <summary>Counts every message the dispatchers hand to the transport, before the inbox.</summary>
+internal sealed class CountingTransport(IIntegrationEventTransport inner) : IIntegrationEventTransport
+{
+    public ConcurrentQueue<Guid> Deliveries { get; } = new();
+
+    public Task DeliverAsync(OutboxEnvelope envelope, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(envelope);
+        Deliveries.Enqueue(envelope.MessageId);
+        return inner.DeliverAsync(envelope, cancellationToken);
+    }
+}
+
+/// <summary>Reads the tenants it can see (bypassing the EF filter, so only row-level security restricts) and writes one append-only row as its effect.</summary>
+public sealed class RecordingConsumer(SampleDbContext samples, ConsumerLog log) : IIntegrationEventConsumer<SampleHappenedV1>
+{
+    public async Task HandleAsync(SampleHappenedV1 integrationEvent, IntegrationEventContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(integrationEvent);
+        ArgumentNullException.ThrowIfNull(context);
+        var tenants = await samples.Records.IgnoreQueryFilters([TenantDbContext.TenantFilterName])
+            .Select(record => record.TenantId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+        if (log.Delay > TimeSpan.Zero)
+        {
+            await Task.Delay(log.Delay, cancellationToken);
+        }
+
+        samples.Events.Add(new SampleEvent { Note = "effect" });
+        await samples.SaveChangesAsync(cancellationToken);
+        log.Deliveries.Enqueue((context.MessageId, context.TenantId, [.. tenants.Select(tenant => tenant.Value)]));
+    }
+}
+
+/// <summary>Writes its effect and then fails, so the effect must roll back.</summary>
+public sealed class FailingConsumer(SampleDbContext samples) : IIntegrationEventConsumer<SampleFailingV1>
+{
+    public async Task HandleAsync(SampleFailingV1 integrationEvent, IntegrationEventContext context, CancellationToken cancellationToken)
+    {
+        samples.Events.Add(new SampleEvent { Note = "never committed" });
+        await samples.SaveChangesAsync(cancellationToken);
+        throw new SampleConsumerException("the consumer fails with data that must not reach the outbox: secret");
+    }
+}
+
+/// <summary>The failure of <see cref="FailingConsumer"/>.</summary>
+public sealed class SampleConsumerException(string message) : Exception(message);

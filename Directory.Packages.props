@@ -116,6 +116,11 @@
     -->
     <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.15" />
     <!--
+      Herramientas de diseño de EF Core (MIT) para generar las migraciones con dotnet-ef (herramienta local en .config/dotnet-tools.json). Solo la
+      referencia Jornada.IntegrationTests, que es el proyecto de arranque de diseño (fábricas IDesignTimeDbContextFactory en Support/); nunca un host.
+    -->
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15" />
+    <!--
       Los fixtures de arquitectura (tests/ArchitectureFixtures) violan las reglas 2, 3 y 5 a propósito con EF Core: solo necesitan el núcleo relacional
       (DbContext, ToTable con esquema, FromSqlRaw/ExecuteSqlRaw/SqlQueryRaw), no el proveedor de SQL Server; así no arrastran SqlClient ni sus
       paquetes de licencia no permisiva. Solo pruebas. MIT.

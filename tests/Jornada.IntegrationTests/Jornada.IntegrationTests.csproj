@@ -16,6 +16,8 @@
     <PackageReference Include="Shouldly" />
     <PackageReference Include="Testcontainers.MsSql" />
     <PackageReference Include="Microsoft.Extensions.Hosting" />
+    <!-- Design-time tools of EF Core: this project is the startup project of dotnet-ef (factories in Support/DesignTimeFactories.cs). -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>
