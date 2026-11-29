@@ -14,20 +14,26 @@ namespace Jornada.Application;
 /// that disconnects (or a timeout that fires) at that instant must not lose the audit entry of a change that was committed.
 /// The cost is that a sink cannot be interrupted by the caller; it must bound its own work (SUPUESTO: sinks have their own
 /// timeouts). Cancellation BEFORE the commit never reaches this point: the exception skips the entry, and nothing changed.
-/// SUPUESTO (nested commands): all of the above holds for the outermost command only. With a unit of work that lets a nested
-/// command JOIN the open transaction (point 3 of <see cref="IUnitOfWork"/>), its entry would be written BEFORE the outer commit: it
-/// would say "succeeded" even if the outer transaction later rolled back. The unit of work of the hosts (SqlUnitOfWork, BLK-F0-004)
-/// refuses nested commands, so this does not arise in the product; an implementation that joins must defer these entries to the
-/// outer commit before a sink writes <c>compl.AuditEntry</c> (05 §13.3, SEC-045). A test of AuditTests fixes the behaviour with a
-/// joining unit of work.
+/// Nested commands: a command that JOINS an outer transaction still open (point 3 of <see cref="IUnitOfWork"/>; in the hosts, the
+/// command of an integration event consumer, BLK-F0-005) has not committed when this runs. Its entry waits for the end of that
+/// transaction (<see cref="IUnitOfWork.TryDeferToOuterTransaction"/>): if it commits, the entry is written; if it rolls back, a
+/// success is dropped, because its effect never happened, and a failure is written, because the command did fail (05 §13.3,
+/// SEC-045). A unit of work that joins without deferring would write the entry at once; AuditTests fixes both behaviours.
 /// </remarks>
-internal sealed class AuditBehavior<TCommand, TResult>(IAuditSink sink)
+internal sealed class AuditBehavior<TCommand, TResult>(IAuditSink sink, IUnitOfWork? unitOfWork = null)
 {
     public async Task<Result<TResult>> Handle(Func<Task<Result<TResult>>> next)
     {
         var result = await next().ConfigureAwait(false);
         var commandType = typeof(TCommand).FullName ?? typeof(TCommand).Name;
-        await sink.RecordAsync(new AuditEntry(commandType, result.IsSuccess, result.Error?.Code), CancellationToken.None).ConfigureAwait(false);
+        var entry = new AuditEntry(commandType, result.IsSuccess, result.Error?.Code);
+        if (unitOfWork is not null && unitOfWork.TryDeferToOuterTransaction(
+                committed => committed || !entry.Succeeded ? sink.RecordAsync(entry, CancellationToken.None) : ValueTask.CompletedTask))
+        {
+            return result;
+        }
+
+        await sink.RecordAsync(entry, CancellationToken.None).ConfigureAwait(false);
         return result;
     }
 }

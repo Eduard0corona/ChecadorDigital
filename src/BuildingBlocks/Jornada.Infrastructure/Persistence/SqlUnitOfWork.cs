@@ -18,7 +18,8 @@ namespace Jornada.Infrastructure.Persistence;
 /// consumer sends JOINS it, as point 3 describes, so the effect of the command and the inbox record of the delivery commit together or not at all. The
 /// command does not commit on its own; a failed result or an exception of the command marks the transaction rollback-only, and the delivery rolls back
 /// with <see cref="ConsumerCommandFailedException"/> and is retried even if the consumer ignored the failure. A command sent from inside that joined
-/// command is still refused.</para>
+/// command is still refused. The audit entry of a joined command waits for the end of the transaction of the consumer
+/// (<see cref="TryDeferToOuterTransaction"/>): written if it commits; if it rolls back, a success is dropped and a failure is written.</para>
 /// <para>No retrying execution strategy (point 4): a transient failure surfaces as an exception and the command fails. SUPUESTO: retries of transient faults
 /// of Azure SQL are added with the deployment (they must re-run the whole command, with the change trackers of the scope cleared).</para>
 /// </remarks>
@@ -38,6 +39,9 @@ internal sealed class SqlUnitOfWork(
 
     // A joined command failed: the transaction of the consumer must not commit.
     private bool _rollbackOnly;
+
+    // What the joined commands deferred to the end of the transaction of the consumer (their audit entries).
+    private readonly List<Func<bool, ValueTask>> _deferred = [];
 
     public Task<Result<T>> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<Result<T>>> action, CancellationToken cancellationToken)
     {
@@ -72,6 +76,20 @@ internal sealed class SqlUnitOfWork(
         return RunAsync(action, consumer: true, cancellationToken);
     }
 
+    public bool TryDeferToOuterTransaction(Func<bool, ValueTask> onOuterEnd)
+    {
+        ArgumentNullException.ThrowIfNull(onOuterEnd);
+
+        // Only the transaction of a consumer has commands joined to it; the audit of any other command runs after its own transaction ended.
+        if (connection.CurrentTransaction is null || !_consumerTransaction)
+        {
+            return false;
+        }
+
+        _deferred.Add(onOuterEnd);
+        return true;
+    }
+
     private async Task<Result<T>> JoinAsync<T>(Func<CancellationToken, Task<Result<T>>> action, CancellationToken cancellationToken)
     {
         _joinedCommandRunning = true;
@@ -97,6 +115,50 @@ internal sealed class SqlUnitOfWork(
     }
 
     private async Task<Result<T>> RunAsync<T>(Func<CancellationToken, Task<Result<T>>> action, bool consumer, CancellationToken cancellationToken)
+    {
+        Result<T> result;
+        try
+        {
+            result = await RunCoreAsync(action, consumer, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Nothing committed. The exception that ended the transaction is the one that matters: a deferred entry that cannot be written does not replace it.
+            await RunDeferredAsync(committed: false, quietly: true).ConfigureAwait(false);
+            throw;
+        }
+
+        // A successful result committed; a failed one rolled back.
+        await RunDeferredAsync(committed: result.IsSuccess, quietly: false).ConfigureAwait(false);
+        return result;
+    }
+
+    private async Task RunDeferredAsync(bool committed, bool quietly)
+    {
+        var deferred = _deferred.ToArray();
+        _deferred.Clear();
+        foreach (var onOuterEnd in deferred)
+        {
+            if (!quietly)
+            {
+                await onOuterEnd(committed).ConfigureAwait(false);
+                continue;
+            }
+
+            try
+            {
+                await onOuterEnd(committed).ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // Swallowed on purpose: the exception that rolled the transaction back is rethrown by the caller.
+            catch (Exception)
+#pragma warning restore CA1031
+            {
+                // The sink reports its own failures (SUPUESTO of IAuditSink); the delivery is retried and audits again.
+            }
+        }
+    }
+
+    private async Task<Result<T>> RunCoreAsync<T>(Func<CancellationToken, Task<Result<T>>> action, bool consumer, CancellationToken cancellationToken)
     {
         // BeginAsync is inside the try: if it fails after opening the connection (a cancellation, a transient fault before the session context is set or the
         // transaction begun), EndAsync still closes it. A connection left open would be reused by the scope without the tenant in its session: the next
