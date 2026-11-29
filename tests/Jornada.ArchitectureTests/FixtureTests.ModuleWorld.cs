@@ -126,6 +126,24 @@ public partial class FixtureTests
 
         ArchitectureRules.FolderNamespaceOfSource("Jornada.Modules.Attendance", "Domain/Overtime.cs", "namespace Jornada . Modules . Attendance . Domain;\ninternal sealed class A;\n")
             .ShouldBeNone("spaces around the dots of the right name are the right name");
+
+        // A global attribute on the same line as the first declaration (with and without a space after its ']'), and a second, right one below it: the first is seen.
+        foreach (var attribute in new[] { "[assembly: System.Reflection.AssemblyMetadata(\"a\", \"b\")] ", "[assembly: System.CLSCompliant(false)]" })
+        {
+            var afterAttribute = ArchitectureRules.FolderNamespaceOfSource(
+                "Jornada.Modules.Attendance",
+                "Domain/Overtime.cs",
+                attribute + "namespace Jornada.Modules.Attendance.Infrastructure { internal sealed class B : DbContext { } }\nnamespace Jornada.Modules.Attendance.Domain { }\n");
+            afterAttribute.Count.ShouldBe(1, attribute);
+            afterAttribute.ShouldReport("declares namespace Jornada.Modules.Attendance.Infrastructure");
+        }
+
+        // Words that only contain "namespace" are not declarations.
+        ArchitectureRules.FolderNamespaceOfSource(
+                "Jornada.Modules.Attendance",
+                "Domain/Overtime.cs",
+                "namespace Jornada.Modules.Attendance.Domain;\ninternal sealed class A { private int mynamespace; private int @namespace; }\n")
+            .ShouldBeNone("an identifier that contains or is the word is not a declaration");
     }
 
     [Fact]

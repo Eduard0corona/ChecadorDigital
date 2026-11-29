@@ -329,12 +329,46 @@ public partial class FixtureTests
         violations.ShouldReport("Some.Library", "banned assembly MassTransit.Abstractions", "(transitive)");
         violations.ShouldReport("Some.Library", "banned assembly FluentAssertions.Core", "(transitive)");
 
-        // Polly arrives only through Microsoft.Extensions.Http.Resilience (and the Resilience it builds on, and Polly itself), as tools/check_banned_packages.py says.
+        // Polly arrives only through Microsoft.Extensions.Http.Resilience (and the Resilience it builds on, when nothing else references it, and Polly itself), as
+        // tools/check_banned_packages.py says.
         violations.ShouldReport("dependency Some.Library references Polly.Core", "only arrive transitively through Microsoft.Extensions.Http.Resilience");
         violations.ShouldNotReport("Microsoft.Extensions.Http.Resilience references");
         violations.ShouldNotReport("Microsoft.Extensions.Resilience references");
         violations.ShouldNotReport("Polly.Extensions references");
         violations.ShouldNotReport("System.Runtime");
+    }
+
+    [Fact]
+    public void R4_counts_microsoft_extensions_resilience_as_a_way_for_polly_only_when_only_http_resilience_references_it()
+    {
+        // Another package that references Microsoft.Extensions.Resilience brings Polly in through it, as tools/check_banned_packages.py (_polly_outsiders) says.
+        var throughAnotherPackage = Graph(
+            firstParty: ["Jornada.Fx"],
+            ("Jornada.Fx", ["Microsoft.Extensions.Http.Resilience", "Some.Library"]),
+            ("Some.Library", ["Microsoft.Extensions.Resilience"]),
+            ("Microsoft.Extensions.Http.Resilience", ["Microsoft.Extensions.Resilience", "Polly.Extensions"]),
+            ("Microsoft.Extensions.Resilience", ["Polly.Core"]),
+            ("Polly.Extensions", ["Polly.Core"]));
+        var viaPackage = ArchitectureRules.BannedAssemblyReferences(throughAnotherPackage);
+        viaPackage.Count.ShouldBe(1);
+        viaPackage.ShouldReport("dependency Microsoft.Extensions.Resilience references Polly.Core", "Some.Library reference(s) Microsoft.Extensions.Resilience");
+
+        // So does an assembly of this repository that references it directly.
+        var direct = ArchitectureRules.BannedAssemblyReferences(Graph(
+            firstParty: ["Jornada.Fx"],
+            ("Jornada.Fx", ["Microsoft.Extensions.Resilience"]),
+            ("Microsoft.Extensions.Resilience", ["Polly.Core"])));
+        direct.Count.ShouldBe(1);
+        direct.ShouldReport("dependency Microsoft.Extensions.Resilience references Polly.Core", "Jornada.Fx reference(s) Microsoft.Extensions.Resilience");
+
+        // Control: the graph of the hosts, where only Microsoft.Extensions.Http.Resilience references it.
+        ArchitectureRules.BannedAssemblyReferences(Graph(
+                firstParty: ["Jornada.Fx"],
+                ("Jornada.Fx", ["Microsoft.Extensions.Http.Resilience"]),
+                ("Microsoft.Extensions.Http.Resilience", ["Microsoft.Extensions.Resilience", "Polly.Extensions"]),
+                ("Microsoft.Extensions.Resilience", ["Polly.Core"]),
+                ("Polly.Extensions", ["Polly.Core"])))
+            .ShouldBeNone("Rule 4 when Polly arrives through Microsoft.Extensions.Http.Resilience and the Resilience it builds on");
     }
 
     [Fact]

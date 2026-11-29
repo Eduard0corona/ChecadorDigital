@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.EventSource;
+using OpenTelemetry.Logs;
 using Shouldly;
 
 namespace Jornada.ServiceDefaults.Tests;
@@ -183,28 +184,40 @@ public sealed partial class LogChannelTests
             SinkNames.Console);
     }
 
-    [Fact]
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     [Trait("TST", "TST-076")]
-    public async Task SEC_047_OpenTelemetryControlWithoutTheServiceDefaultsTheSameSettingExportsTheRequestPathOfTheScope()
+    public async Task SEC_047_OpenTelemetryControlWithoutTheServiceDefaultsTheSettingAloneDecidesWhetherTheRequestPathOfTheScopeIsExported(bool includeScopes)
     {
-        // The control of the test above: the same setting and the same request on a host with the stock OpenTelemetry logger and the real OTLP exporter
-        // and none of the service defaults. The hosting scope carries the concrete path, so the id of the worker is on the wire.
+        // The control of the test above: the same setting and the same request on a host with the stock OpenTelemetry logger, the real OTLP exporter and nothing
+        // else. Only logs are exported (no spans, which carry url.path and url.full) and ASP.NET Core is at Warning (the access log carries the path), so the id of
+        // the worker can reach the wire only inside the hosting scope (RequestPath): with true it does, with false it does not. If a version stops reading
+        // Logging:OpenTelemetry, the row "true" fails, and the test above is no longer evidence of anything.
         var marker = Marker.New();
-        var options = new ProbeOptions { ServiceDefaults = false, Configure = AddStockOpenTelemetryLogging, Map = MapScopedEndpoint };
-        options.Settings[OpenTelemetryIncludeScopes] = "true";
+        var options = new ProbeOptions { ServiceDefaults = false, Configure = AddOpenTelemetryLogsOnly, Map = MapScopedEndpoint };
+        options.Settings[OpenTelemetryIncludeScopes] = includeScopes ? "true" : "false";
+        options.Settings["Logging:LogLevel:Microsoft.AspNetCore"] = "Warning";
 
         var result = await SinkProbe.RunAsync(options, app => CallScopedEndpointAsync(app, marker));
 
         var wire = result.Sinks[SinkNames.Otlp];
         wire.ShouldContain("inside scope", customMessage: "control: the log reached the OTLP wire");
-        wire.ShouldContain(marker.WorkerId.ToString("D"), customMessage: "with IncludeScopes = true the scope (RequestPath) is exported as attributes");
+        wire.ShouldNotContain("Request starting", customMessage: "control: the access log, which carries the path, is not exported");
+        if (includeScopes)
+        {
+            wire.ShouldContain(marker.WorkerId.ToString("D"), customMessage: "with IncludeScopes = true the hosting scope (RequestPath) is exported as attributes");
+            wire.ShouldContain("RequestPath", customMessage: "the id arrives as the attribute of the scope");
+        }
+        else
+        {
+            wire.ShouldNotContain(marker.WorkerId.ToString("D"), customMessage: "with IncludeScopes = false nothing else on this wire carries the id");
+        }
     }
 
-    private static void AddStockOpenTelemetryLogging(WebApplicationBuilder builder)
-    {
-        builder.Logging.AddOpenTelemetry();
-        StockTelemetry.Add(builder);
-    }
+    /// <summary>The stock OpenTelemetry logger with the real OTLP exporter (its endpoint comes from the settings of the probe), and no spans or metrics.</summary>
+    private static void AddOpenTelemetryLogsOnly(WebApplicationBuilder builder) =>
+        builder.Services.AddOpenTelemetry().WithLogging(logging => logging.AddOtlpExporter());
 
     private static void MapScopedEndpoint(WebApplication app)
     {

@@ -150,13 +150,15 @@ internal static partial class ArchitectureRules
             foreach (var function in model.GetDbFunctions().Where(function => !(function.MethodInfo is null && entityFunctions.Contains(function.Name))))
             {
                 // HasTranslation: EF writes the expression the translation returns and never uses the schema of the function, so the schema says nothing about the SQL
-                // behind it (as with ToSqlQuery, ToFunction and stored procedures): it needs a review.
+                // behind it (as with ToSqlQuery, ToFunction and stored procedures): it needs a review. The review names the function by its model name, unique in the model:
+                // the store name is shared by overloads and by functions of different classes, each with its own translation.
                 if (function.Translation is not null)
                 {
-                    if (!reviewed.Any(r => r.Context == contextType.FullName && r.Entity == function.Name && r.Kind == ReviewedQueryMappings.Translation))
+                    if (!reviewed.Any(r => r.Context == contextType.FullName && r.Entity == function.ModelName && r.Kind == ReviewedQueryMappings.Translation))
                     {
                         violations.Add(
-                            $"R3 {contextType.FullName} (module {moduleName}, schema '{schema}') declares database function '{function.Name}' with HasTranslation: EF writes the "
+                            $"R3 {contextType.FullName} (module {moduleName}, schema '{schema}') declares database function '{function.Name}' (model name '{function.ModelName}') "
+                            + "with HasTranslation: EF writes the "
                             + "expression the translation returns, not a call in the schema of the function, so the SQL behind it cannot be compared with the schema of the module; "
                             + "list it in ReviewedQueryMappings with the reason (05 §3.2, §3.4 rule 3).");
                     }
