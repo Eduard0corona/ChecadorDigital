@@ -22,7 +22,8 @@ namespace Jornada.Infrastructure.Outbox;
 /// the newer version publishes a new version of the event (<c>…V2</c>) that only it consumes. A new event type needs neither: an older worker retries
 /// a type it does not know (below).
 /// </remarks>
-internal sealed class InProcessIntegrationEventTransport(IServiceScopeFactory scopes, IntegrationEventRegistry registry) : IIntegrationEventTransport
+internal sealed class InProcessIntegrationEventTransport(IServiceScopeFactory scopes, IntegrationEventRegistry registry, TimeProvider timeProvider)
+    : IIntegrationEventTransport
 {
     private static readonly MethodInfo InvokeMethod =
         typeof(InProcessIntegrationEventTransport).GetMethod(nameof(InvokeAsync), BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -59,7 +60,7 @@ internal sealed class InProcessIntegrationEventTransport(IServiceScopeFactory sc
                 async token =>
                 {
                     var transaction = connection.CurrentTransaction ?? throw new InvalidOperationException("No transaction is in progress.");
-                    if (await InboxReader.TryRecordAsync(connection.Connection, transaction, envelope.MessageId, handlerName, token).ConfigureAwait(false))
+                    if (await InboxReader.TryRecordAsync(connection.Connection, transaction, envelope.MessageId, handlerName, timeProvider.GetUtcNow().UtcDateTime, token).ConfigureAwait(false))
                     {
                         await invoke(handler, integrationEvent, context, token).ConfigureAwait(false);
                     }

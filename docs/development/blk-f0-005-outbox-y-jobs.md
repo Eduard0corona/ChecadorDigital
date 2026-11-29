@@ -44,13 +44,15 @@
 | 05 §13.3, SEC-045 (auditoría de un comando unido) | `A_consumer_that_fails_after_its_command_succeeded_rolls_both_back_and_no_audit_entry_says_the_command_happened`, las aserciones de auditoría de las pruebas anteriores y, en `AuditTests`, `With_a_unit_of_work_that_defers_the_entry_of_a_joined_command_waits_for_the_outer_end_and_a_success_rolled_back_is_dropped` |
 | Contrato de `IUnitOfWork`, punto 3 (comando del consumidor rechazado por un validador) | `A_failed_command_of_a_consumer_rolls_the_whole_delivery_back_even_if_the_consumer_ignores_the_failure(mode: Invalid)`; en `FailedCommandReportTests`, `A_command_rejected_by_a_validator_failed_by_its_handler_or_that_throws_is_reported_and_a_successful_one_is_not` |
 | 05 §9.1 (despliegue con un consumidor nuevo de un evento existente; `SUPUESTO`) | `A_worker_delivers_only_to_the_consumers_it_knows_so_a_consumer_added_to_an_existing_event_needs_a_deployment_without_overlap` |
+| 06 §1 (instantes `datetime2(3)` con el reloj de la app) | `Every_instant_of_the_outbox_is_datetime2_3`, `The_claim_and_the_retry_delay_follow_the_clock_of_the_app_not_the_one_of_the_server` |
+| Contrato de `IUnitOfWork`, punto 3 (comando del consumidor que no se puede resolver o con el token cancelado) | `A_failed_command_of_a_consumer_rolls_the_whole_delivery_back_even_if_the_consumer_ignores_the_failure(mode: Unresolvable)`; en `FailedCommandReportTests`, `A_command_whose_handler_cannot_be_resolved_or_whose_token_is_cancelled_is_reported_too` |
 | Contrato de `IOutbox` (en la transacción de un consumidor) | `An_event_a_consumer_adds_without_a_command_is_written_when_its_delivery_commits_and_discarded_when_it_rolls_back` |
 | TST-051 (SEC-002), parte de outbox | `SEC_002_a_message_runs_its_consumer_inside_its_tenant_and_the_consumer_sees_only_the_rows_of_that_tenant` |
 | 05 §9.1 (`UPDLOCK, READPAST`, varias instancias) | `Two_dispatchers_in_parallel_process_every_message_exactly_once`. Un contador en el transporte ve las reclamaciones dobles que el inbox ocultaría |
 | 05 §9.1 (reintentos, *poison*) | `A_message_whose_consumer_keeps_failing_is_retried_with_a_delay_and_becomes_poison_after_the_maximum_attempts`, `A_failed_attempt_waits_before_the_next_one_and_a_message_no_consumer_knows_is_retried_not_dropped` |
 | 05 §4.4 (permisos de `outbox`) | `SEC_004_the_application_writes_messages_the_worker_updates_their_state_and_records_deliveries_and_nobody_deletes` |
 
-**Mutaciones:** veintisiete, todas detectadas:
+**Mutaciones:** treinta y uno, todas detectadas:
 - sin descartar el búfer;
 - sin vaciado antes del *commit*;
 - sin inbox;
@@ -74,7 +76,11 @@
 - lo diferido sin correr tras el *commit*;
 - lo diferido sin correr tras una excepción;
 - el `Dispatcher` sin avisar de un resultado fallido, o de una excepción;
-- la unidad de trabajo que ignora el aviso.
+- la unidad de trabajo que ignora el aviso;
+- el pipeline arrancado fuera del `try` del aviso (excepciones síncronas);
+- la reclamación con el reloj del servidor;
+- la espera con el reloj del servidor;
+- una columna de instante sin `datetime2(3)`.
 
 La de `UPDLOCK` solo se detecta contando las entregas en el transporte, porque el inbox protege al consumidor.
 
@@ -88,6 +94,7 @@ La de `UPDLOCK` solo se detecta contando las entregas en el transporte, porque e
 ## 5. `SUPUESTO:` principales
 
 - **Agregar un consumidor a un evento que ya existe se despliega sin traslape de Workers**: los N-1 se detienen antes de que arranquen los N, y los mensajes esperan en el outbox mientras tanto. La alternativa es que la versión nueva publique un evento `…V2` que solo ella consume. Un Worker entrega a los consumidores que él registra y después marca el mensaje como procesado, así que un consumidor nuevo perdería lo que un Worker viejo procesó durante el traslape. Un tipo de evento nuevo no lo necesita: un Worker viejo reintenta el tipo que no conoce. Es una regla para el despliegue del Worker (BLK-F0-008).
+- **Los instantes del outbox son `datetime2(3)` y salen del reloj de la app** (`TimeProvider`, 06 §1): la reclamación, la espera entre intentos y las marcas de procesado y de inbox ya no usan `SYSUTCDATETIME()`. La migración `OutboxInstantPrecision` corrige la precisión de `InitialOutbox`, y quita y recrea el índice filtrado de pendientes, porque SQL Server no deja alterar columnas de las que depende un índice.
 - **`PayloadJson` es `nvarchar(max)` con `CHECK (ISJSON(...) = 1)`**, no el tipo `json` de 06 §3.12: SQL Server 2022, el motor local y el de las pruebas, no tiene ese tipo. Pasar a `json` en Azure SQL es una migración posterior.
 - **Un mensaje de un tipo que el Worker no conoce se reintenta, no se marca procesado.** Durante un despliegue gradual, un Worker viejo puede leer el evento de una versión nueva; a los 10 intentos pasa a *poison* con alerta. Por eso todo evento publicado debe tener al menos un consumidor registrado.
 - **Espera entre intentos:** empieza en 1 s y se duplica en cada intento, con un tope de 5 min. 05 §9.1 dice «*backoff*» sin fijar los valores.

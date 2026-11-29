@@ -21,6 +21,8 @@ public class FailedCommandReportTests
 
     private sealed record SomeQuery : IQuery<string>;
 
+    private sealed record UnhandledCommand : ICommand<string>;
+
     [Fact]
     public async Task A_command_rejected_by_a_validator_failed_by_its_handler_or_that_throws_is_reported_and_a_successful_one_is_not()
     {
@@ -48,5 +50,21 @@ public class FailedCommandReportTests
 
         await harness.Dispatcher.Query(new SomeQuery(), ct);
         unitOfWork.FailedCommands.ShouldBe(3, "a query has no transaction to protect");
+    }
+
+    [Fact]
+    public async Task A_command_whose_handler_cannot_be_resolved_or_whose_token_is_cancelled_is_reported_too()
+    {
+        using var harness = Harness.Create((services, _) => services
+            .AddCommandHandler<OkCommand, string>((_, _) => Task.FromResult<Result<string>>("ok")));
+        var unitOfWork = (RecordingUnitOfWork)harness.Services.GetRequiredService<IUnitOfWork>();
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        await Should.ThrowAsync<InvalidOperationException>(() => harness.Dispatcher.Send(new UnhandledCommand(), TestContext.Current.CancellationToken));
+        unitOfWork.FailedCommands.ShouldBe(1, "the resolution of the handler throws inside the report");
+
+        await Should.ThrowAsync<OperationCanceledException>(() => harness.Dispatcher.Send(new OkCommand(), cancelled.Token));
+        unitOfWork.FailedCommands.ShouldBe(2, "so does the cancellation check");
     }
 }

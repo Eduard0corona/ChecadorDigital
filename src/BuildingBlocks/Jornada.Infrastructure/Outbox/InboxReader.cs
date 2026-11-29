@@ -13,12 +13,13 @@ internal static class InboxReader
     // The insert happens only when the row does not exist; the key (MessageId, Handler) still rejects a concurrent duplicate.
     private const string RecordSql = """
         INSERT INTO outbox.InboxMessage (MessageId, Handler, ProcessedAtUtc)
-        SELECT @MessageId, @Handler, SYSUTCDATETIME()
+        SELECT @MessageId, @Handler, @ProcessedAtUtc
         WHERE NOT EXISTS (SELECT 1 FROM outbox.InboxMessage WITH (UPDLOCK, HOLDLOCK) WHERE MessageId = @MessageId AND Handler = @Handler);
         """;
 
     /// <summary>Records the delivery; <c>false</c> when the handler had already processed the message.</summary>
-    public static async Task<bool> TryRecordAsync(DbConnection connection, DbTransaction transaction, Guid messageId, string handler, CancellationToken cancellationToken)
+    public static async Task<bool> TryRecordAsync(
+        DbConnection connection, DbTransaction transaction, Guid messageId, string handler, DateTime processedAtUtc, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(connection);
         await using var command = connection.CreateCommand();
@@ -34,6 +35,11 @@ internal static class InboxReader
         name.DbType = DbType.AnsiString;
         name.Value = handler;
         command.Parameters.Add(name);
+        var at = command.CreateParameter();
+        at.ParameterName = "@ProcessedAtUtc";
+        at.DbType = DbType.DateTime2;
+        at.Value = processedAtUtc;
+        command.Parameters.Add(at);
         return await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) == 1;
     }
 }
