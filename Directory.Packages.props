@@ -121,6 +121,18 @@
     -->
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15" />
     <!--
+      Hangfire 1.8 (ADR-012, 05 §9.2): jobs diferidos y recurrentes del Worker con almacenamiento en el esquema hangfire. Núcleo LGPL-3.0 (doble licencia
+      con la comercial): fila «Con condición» de 05 §3.4.1, solo en el servidor, sin modificarlo y sin distribuirlo (nunca en la app ni en el bundle web).
+      Hangfire.SqlServer no arrastra cliente SQL: usa las conexiones de Microsoft.Data.SqlClient que le da Jornada.Infrastructure. Dependencia transitiva:
+      Newtonsoft.Json (MIT).
+    -->
+    <PackageVersion Include="Hangfire.Core" Version="1.8.25" />
+    <PackageVersion Include="Hangfire.SqlServer" Version="1.8.25" />
+    <PackageVersion Include="Hangfire.NetCore" Version="1.8.25" />
+    <!-- Pin transitivo (CentralPackageTransitivePinningEnabled): Hangfire.Core pide Newtonsoft.Json >= 11.0.1, que tiene una vulnerabilidad alta
+         (GHSA-5crp-9r3c-p9vr, NU1903). 13.0.4 la corrige. MIT. -->
+    <PackageVersion Include="Newtonsoft.Json" Version="13.0.4" />
+    <!--
       Los fixtures de arquitectura (tests/ArchitectureFixtures) violan las reglas 2, 3 y 5 a propósito con EF Core: solo necesitan el núcleo relacional
       (DbContext, ToTable con esquema, FromSqlRaw/ExecuteSqlRaw/SqlQueryRaw), no el proveedor de SQL Server; así no arrastran SqlClient ni sus
       paquetes de licencia no permisiva. Solo pruebas. MIT.
