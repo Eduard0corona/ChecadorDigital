@@ -160,6 +160,24 @@ public sealed class IdempotencyKeyTests(IdempotencyApiFactory factory) : IClassF
     }
 
     [Fact]
+    public async Task A_request_that_failed_after_its_commit_is_never_run_again_and_its_retry_is_told_to_read_the_resource()
+    {
+        using var client = factory.CreateTenantClient();
+        var key = Guid.NewGuid();
+        var body = $$"""{"name":"aplicada-{{key:N}}"}""";
+
+        using var failed = await PostAsync(client, Path + "/commit-then-fail", key, body);
+        using var retried = await PostAsync(client, Path + "/commit-then-fail", key, body);
+
+        failed.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
+        retried.StatusCode.ShouldBe(HttpStatusCode.Conflict, "the effect happened: running it again would repeat it");
+        retried.Headers.RetryAfter.ShouldBeNull("the response is gone for good: waiting would not bring it back");
+        var problem = await ReadProblemAsync(retried);
+        problem["code"]!.GetValue<string>().ShouldBe("Conflict");
+        problem["detail"]!.GetValue<string>().ShouldContain("ya se aplicó");
+    }
+
+    [Fact]
     public async Task An_exception_forgets_the_key_so_the_retry_runs()
     {
         using var client = factory.CreateTenantClient();
@@ -203,6 +221,7 @@ public sealed class IdempotencyKeyTests(IdempotencyApiFactory factory) : IClassF
         using (concurrent)
         {
             concurrent.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            concurrent.Headers.RetryAfter.ShouldNotBeNull("still running: retry in a few seconds");
             (await ReadProblemAsync(concurrent))["code"]!.GetValue<string>().ShouldBe("Conflict");
         }
 
@@ -335,10 +354,20 @@ public sealed class IdempotencyApiFactory : ApiFactory
     }
 
     /// <summary>The store with the semantics of <c>SqlIdempotencyStore</c>, keyed by tenant and key, in memory.</summary>
-    private sealed class InMemoryIdempotencyStore(ITenantContext tenantContext) : IIdempotencyStore
+    private sealed class InMemoryIdempotencyStore(ITenantContext tenantContext) : IIdempotencyStore, TestEndpoints.ICommitSimulator
     {
         private readonly Lock _gate = new();
         private readonly Dictionary<(TenantId, Guid), (byte[] Hash, StoredResponse? Response)> _records = [];
+        private readonly HashSet<(TenantId, Guid)> _committed = [];
+
+        // What IdempotencyCommitParticipant does in the transaction of a command.
+        public void MarkCommitted(Guid key)
+        {
+            lock (_gate)
+            {
+                _committed.Add(Id(key));
+            }
+        }
 
         public Task<IdempotencyBegin> BeginAsync(Guid key, byte[] requestHash, CancellationToken cancellationToken)
         {
@@ -353,8 +382,9 @@ public sealed class IdempotencyApiFactory : ApiFactory
 
                 return Task.FromResult(
                     !record.Hash.AsSpan().SequenceEqual(requestHash) ? new IdempotencyBegin(IdempotencyOutcome.Mismatch)
-                    : record.Response is null ? new IdempotencyBegin(IdempotencyOutcome.InProgress)
-                    : new IdempotencyBegin(IdempotencyOutcome.Replay, record.Response));
+                    : record.Response is not null ? new IdempotencyBegin(IdempotencyOutcome.Replay, record.Response)
+                    : _committed.Contains(id) ? new IdempotencyBegin(IdempotencyOutcome.AppliedWithoutResponse)
+                    : new IdempotencyBegin(IdempotencyOutcome.InProgress));
             }
         }
 
@@ -364,7 +394,7 @@ public sealed class IdempotencyApiFactory : ApiFactory
             {
                 // The test endpoints commit nothing: an error response is forgotten, as SqlIdempotencyStore does without a committed command.
                 var id = Id(key);
-                if (response.Status >= 400)
+                if (response.Status >= 400 && !_committed.Contains(id))
                 {
                     _records.Remove(id);
                 }
@@ -381,7 +411,11 @@ public sealed class IdempotencyApiFactory : ApiFactory
         {
             lock (_gate)
             {
-                _records.Remove(Id(key));
+                // Only before a commit, as SqlIdempotencyStore.
+                if (!_committed.Contains(Id(key)))
+                {
+                    _records.Remove(Id(key));
+                }
             }
 
             return Task.CompletedTask;

@@ -12,7 +12,8 @@ namespace Jornada.Api.Idempotency;
 /// <item>without the header on a POST that requires it → 428 <c>IdempotencyKeyRequired</c>; a header that is not a UUID → 400;</item>
 /// <item>a new key → the request runs and its response (below 500) is stored 24 h;</item>
 /// <item>the same key with the same canonical body → the stored response, with <c>Idempotent-Replayed: true</c>, and the endpoint does not run again;</item>
-/// <item>the same key with another body → 422 <c>IdempotencyKeyReused</c>; the same key still running → 409.</item>
+/// <item>the same key with another body → 422 <c>IdempotencyKeyReused</c>; the same key still running → 409 with <c>Retry-After</c>;</item>
+/// <item>the same key whose command committed but whose response was lost → 409 without <c>Retry-After</c>: read the resource, do not retry.</item>
 /// </list>
 /// A 5xx or an exception forgets the key, so the client can retry, and so does an error response (4xx) of a request whose commands never committed: a rate
 /// limit or a refused permission had no effect, and repeating it for 24 h would block a retry that may now succeed. A replay carries the headers of the
@@ -83,7 +84,17 @@ internal sealed class IdempotencyKeyMiddleware(RequestDelegate next)
                     "La cabecera Idempotency-Key ya se usó con otra solicitud; usa un UUID nuevo para otra operación.").ConfigureAwait(false);
                 return;
             case IdempotencyOutcome.InProgress:
+                // SUPUESTO: Conflict, a code of the catalog (07 §1.3 has none for this). Retry-After tells it apart from AppliedWithoutResponse.
+                context.Response.Headers.RetryAfter = "1";
                 await new ProblemResult(Error.Conflict(ProblemCodes.Conflict, "Otra solicitud con la misma clave de idempotencia sigue en curso; reintenta en unos segundos."))
+                    .ExecuteAsync(context).ConfigureAwait(false);
+                return;
+            case IdempotencyOutcome.AppliedWithoutResponse:
+                // The effect happened and its response was lost: a retry would wait forever, so no Retry-After and a detail that sends the client to the
+                // resource. PREGUNTA ABIERTA: a code of its own in 07 §1.3 (proposed); until then, Conflict.
+                await new ProblemResult(Error.Conflict(
+                        ProblemCodes.Conflict,
+                        "La operación con esta clave de idempotencia ya se aplicó, pero su respuesta no se conservó; consulta el recurso en lugar de repetirla."))
                     .ExecuteAsync(context).ConfigureAwait(false);
                 return;
             default:

@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Jornada.Api.Tests;
 
@@ -70,6 +71,13 @@ internal static class TestEndpoints
             http.Response.Headers.LastModified = "Wed, 01 Jan 2031 00:00:00 GMT";
             return created;
         }).RequireIdempotencyKey();
+        group.MapPost("/idempotent/commit-then-fail", (EchoBody body, HttpContext http) =>
+        {
+            // The command of the request commits (the store marks the key), then the request fails.
+            var store = http.RequestServices.GetRequiredService<Jornada.Infrastructure.Idempotency.IIdempotencyStore>();
+            ((ICommitSimulator)store).MarkCommitted(Guid.Parse(http.Request.Headers[IdempotencyKeyMiddleware.HeaderName].ToString()));
+            return Results.StatusCode(StatusCodes.Status500InternalServerError);
+        }).RequireIdempotencyKey();
         group.MapPost("/idempotent/wait", async (EchoBody body) =>
         {
             var gate = Gates.GetOrAdd(body.Name, static _ => new Gate());
@@ -111,6 +119,12 @@ internal static class TestEndpoints
     internal sealed record EchoBody(string Name);
 
     internal sealed record IdempotentRun(string Name, int Run);
+
+    /// <summary>Lets a test endpoint do what the commit of a command does to its Idempotency-Key.</summary>
+    internal interface ICommitSimulator
+    {
+        void MarkCommitted(Guid key);
+    }
 
     internal sealed class Gate
     {

@@ -12,8 +12,14 @@ public enum IdempotencyOutcome
     /// <summary>Same key and another body: 422 <c>IdempotencyKeyReused</c>.</summary>
     Mismatch,
 
-    /// <summary>Same key and same body, still running in another request: 409.</summary>
+    /// <summary>Same key and same body, still running in another request: 409, retry in a few seconds.</summary>
     InProgress,
+
+    /// <summary>
+    /// Same key and same body, whose command committed but whose response was not stored (the process died before, or the request failed after the
+    /// commit): the effect happened and the original response is gone. Never run again; the client reads the resource instead of retrying.
+    /// </summary>
+    AppliedWithoutResponse,
 }
 
 /// <summary>A stored response, for a replay.</summary>

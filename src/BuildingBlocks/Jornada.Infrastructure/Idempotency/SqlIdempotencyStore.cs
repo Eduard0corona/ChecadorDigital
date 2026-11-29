@@ -129,7 +129,12 @@ internal sealed class SqlIdempotencyStore(ApiDbContext context, IdempotencyClaim
             return new IdempotencyBegin(IdempotencyOutcome.Mismatch);
         }
 
-        if (record.Status is IdempotencyRecord.InProgress or IdempotencyRecord.Committed)
+        if (record.Status == IdempotencyRecord.Committed)
+        {
+            return new IdempotencyBegin(IdempotencyOutcome.AppliedWithoutResponse);
+        }
+
+        if (record.Status == IdempotencyRecord.InProgress)
         {
             return new IdempotencyBegin(IdempotencyOutcome.InProgress);
         }

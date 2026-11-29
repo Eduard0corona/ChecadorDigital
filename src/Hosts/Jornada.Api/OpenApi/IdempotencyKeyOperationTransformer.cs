@@ -53,7 +53,9 @@ internal sealed class IdempotencyKeyOperationTransformer : IOpenApiOperationTran
         }
 
         operation.Responses.TryAdd("400", Problem($"{ProblemCodes.ValidationFailed}: la cabecera Idempotency-Key no es un UUID.", context));
-        operation.Responses.TryAdd("409", Problem($"{ProblemCodes.Conflict}: otra solicitud con la misma Idempotency-Key sigue en curso.", context));
+        operation.Responses.TryAdd("409", Problem(
+            $"{ProblemCodes.Conflict}: otra solicitud con la misma Idempotency-Key sigue en curso (con Retry-After), o ya se aplicó y su respuesta no se conservó (sin Retry-After: consulta el recurso).",
+            context));
         operation.Responses.TryAdd("422", Problem($"{ProblemCodes.IdempotencyKeyReused}: la misma Idempotency-Key con otro cuerpo.", context));
         if (metadata.Required)
         {

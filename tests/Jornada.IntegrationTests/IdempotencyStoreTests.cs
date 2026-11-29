@@ -83,7 +83,7 @@ public sealed class IdempotencyStoreTests(SqlServerFixture sql)
 
         await RequestAsync(database, key, BodyA, commandSucceeds: true, abandon: true);
 
-        (await BeginAsync(database, TestDatabase.TenantA, key, BodyA)).Outcome.ShouldBe(IdempotencyOutcome.InProgress, "409: the effect happened, the response was lost");
+        (await BeginAsync(database, TestDatabase.TenantA, key, BodyA)).Outcome.ShouldBe(IdempotencyOutcome.AppliedWithoutResponse, "the effect happened, the response was lost");
         (await BeginAsync(database, TestDatabase.TenantA, key, BodyB)).Outcome.ShouldBe(IdempotencyOutcome.Mismatch);
         (await StatusAsync(database, key)).ShouldBe(IdempotencyRecord.Committed, "marked in the transaction of the command");
         (await ScalarAsync(database, "SELECT COUNT(*) FROM sample.SampleRecord;")).ShouldBe(1);
@@ -135,7 +135,7 @@ public sealed class IdempotencyStoreTests(SqlServerFixture sql)
         }
 
         (await BeginAsync(database, TestDatabase.TenantA, died, BodyA)).Outcome.ShouldBe(IdempotencyOutcome.Started, "the request died before its command committed");
-        (await BeginAsync(database, TestDatabase.TenantA, committed, BodyA)).Outcome.ShouldBe(IdempotencyOutcome.InProgress, "its effect happened: never run again");
+        (await BeginAsync(database, TestDatabase.TenantA, committed, BodyA)).Outcome.ShouldBe(IdempotencyOutcome.AppliedWithoutResponse, "its effect happened: never run again");
     }
 
     [Fact]
