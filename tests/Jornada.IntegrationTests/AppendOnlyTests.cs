@@ -54,12 +54,16 @@ public sealed class AppendOnlyTests(SqlServerFixture sql)
         await using var database = await TestDatabase.CreateAsync(sql);
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await ExecuteAsync(connection, "INSERT INTO sample.SampleEvent (Id, TenantId, Note) VALUES (NEWID(), @tenant, N'evidence');");
+        await ExecuteAsync(connection, "INSERT INTO sample.SampleCorrection (Id, TenantId, Status, Note) VALUES (NEWID(), @tenant, N'Pending', N'reason');");
         await DatabasePermissionsTests.CreateUserInRoleAsync(connection, "test_api", "jornada_app_role");
         await ExecuteAsync(connection, "GRANT UPDATE, DELETE ON SCHEMA::sample TO jornada_app_role;");
 
         await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_api"))
         {
-            (await ExecuteAsync(connection, "UPDATE sample.SampleRecord SET Note = N'x';")).ShouldBe(0, "control: the schema grant reaches a mutable table");
+            // Control: the schema grant is in force. The app role may update only the status columns of SampleCorrection (230 on Note without the schema
+            // grant); with it, the permission passes and the content-immutable trigger stops the change (51001).
+            (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "UPDATE sample.SampleCorrection SET Note = N'x';"))).Number
+                .ShouldBe(51001, "control: the schema grant reaches a table the app role cannot update by column (230 without it)");
             (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "UPDATE sample.SampleEvent SET Note = N'changed';"))).Number.ShouldBe(229);
             (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "DELETE FROM sample.SampleEvent;"))).Number.ShouldBe(229);
         }
