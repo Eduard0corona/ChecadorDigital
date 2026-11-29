@@ -1062,7 +1062,7 @@ COMMIT TRANSACTION;
 
 ### 4.3 Pruebas (Testcontainers SQL Server, `Jornada.IntegrationTests`)
 
-1. **Gate de cobertura** (falla el pipeline y el DbMigrator). Exige cada tipo de predicado de `fn_TenantPredicate` por separado, y solo en una política habilitada. Contar 4 predicados no basta: no distingue cuáles faltan y no ve una política con `STATE = OFF`. Una tabla de historia exige solo el filtro.
+1. **Gate de cobertura** (falla el pipeline y el DbMigrator). Exige cada tipo de predicado por separado y solo en una política habilitada. Contar 4 predicados no basta: no distingue cuáles faltan y no ve una política con `STATE = OFF`. Una tabla de historia exige solo el filtro. El predicado debe ser exactamente `Security.fn_TenantPredicate(TenantId)`: se compara la definición normalizada que guarda SQL Server, sin importar cómo se escribió. Así no cuentan una función del mismo nombre en otro esquema, otra cuyo nombre empieza igual ni la función correcta sobre otra columna.
    ```sql
    WITH Covered AS (
        SELECT p.target_object_id,
@@ -1072,7 +1072,7 @@ COMMIT TRANSACTION;
               SUM(CASE WHEN p.predicate_type = 1 AND p.operation = 3 THEN 1 ELSE 0 END) AS BeforeUpdate
        FROM sys.security_predicates p
        JOIN sys.security_policies sp ON sp.object_id = p.object_id AND sp.is_enabled = 1
-       WHERE p.predicate_definition LIKE N'%fn_TenantPredicate%(%TenantId%)%'
+       WHERE p.predicate_definition = N'([Security].[fn_TenantPredicate]([TenantId]))'
        GROUP BY p.target_object_id)
    SELECT s.name AS SchemaName, t.name AS TableName
    FROM sys.tables t JOIN sys.schemas s ON s.schema_id = t.schema_id
