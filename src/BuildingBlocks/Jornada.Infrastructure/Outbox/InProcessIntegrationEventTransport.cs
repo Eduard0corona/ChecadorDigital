@@ -15,6 +15,13 @@ namespace Jornada.Infrastructure.Outbox;
 /// already exists, the handler has processed the message and is skipped, so a message delivered twice has its effect once. A command the handler sends
 /// joins that transaction (<see cref="SqlUnitOfWork.ExecuteConsumerTransactionAsync"/>), so its effect and the inbox record commit together.
 /// </summary>
+/// <remarks>
+/// SUPUESTO (rolling deployments): a worker delivers a message to the consumers IT registers, and the dispatcher then marks the message processed. A
+/// consumer that a newer version adds to an event that already exists therefore misses every message that an older worker processes while both run.
+/// Such a change is deployed without overlap of workers (the older ones stop before the newer ones start; the messages wait in the outbox meanwhile), or
+/// the newer version publishes a new version of the event (<c>…V2</c>) that only it consumes. A new event type needs neither: an older worker retries
+/// a type it does not know (below).
+/// </remarks>
 internal sealed class InProcessIntegrationEventTransport(IServiceScopeFactory scopes, IntegrationEventRegistry registry) : IIntegrationEventTransport
 {
     private static readonly MethodInfo InvokeMethod =

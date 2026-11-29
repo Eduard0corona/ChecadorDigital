@@ -18,7 +18,8 @@ namespace Jornada.Infrastructure.Persistence;
 /// consumer sends JOINS it, as point 3 describes, so the effect of the command and the inbox record of the delivery commit together or not at all. The
 /// command does not commit on its own; a failed result or an exception of the command marks the transaction rollback-only, and the delivery rolls back
 /// with <see cref="ConsumerCommandFailedException"/> and is retried even if the consumer ignored the failure. A command sent from inside that joined
-/// command is still refused. The audit entry of a joined command waits for the end of the transaction of the consumer
+/// command is still refused. A command of the consumer that a validator rejects, before it reaches this unit of work, makes the transaction rollback-only
+/// too (<see cref="OnCommandFailed"/>, called by the dispatcher). The audit entry of a joined command waits for the end of the transaction of the consumer
 /// (<see cref="TryDeferToOuterTransaction"/>): written if it commits; if it rolls back, a success is dropped and a failure is written.</para>
 /// <para>No retrying execution strategy (point 4): a transient failure surfaces as an exception and the command fails. SUPUESTO: retries of transient faults
 /// of Azure SQL are added with the deployment (they must re-run the whole command, with the change trackers of the scope cleared).</para>
@@ -68,6 +69,15 @@ internal sealed class SqlUnitOfWork(UnitOfWorkConnection connection, ITenantCont
         }
 
         return RunAsync(action, consumer: true, cancellationToken);
+    }
+
+    public void OnCommandFailed()
+    {
+        // A command of the consumer that failed before its transaction (a validator rejected it) never reached JoinAsync; the delivery must not commit.
+        if (connection.CurrentTransaction is not null && _consumerTransaction)
+        {
+            _rollbackOnly = true;
+        }
     }
 
     public bool TryDeferToOuterTransaction(Func<bool, ValueTask> onOuterEnd)
