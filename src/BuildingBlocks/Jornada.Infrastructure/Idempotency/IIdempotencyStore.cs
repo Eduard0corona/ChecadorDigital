@@ -25,7 +25,11 @@ public sealed record StoredResponse(int Status, IReadOnlyDictionary<string, stri
 /// <summary>The result of <see cref="IIdempotencyStore.BeginAsync"/>.</summary>
 /// <param name="Outcome">What was found.</param>
 /// <param name="Response">The stored response, for <see cref="IdempotencyOutcome.Replay"/>.</param>
-public sealed record IdempotencyBegin(IdempotencyOutcome Outcome, StoredResponse? Response = null);
+/// <param name="StartedAtUtc">
+/// For <see cref="IdempotencyOutcome.Started"/>, the identity of the record this request owns: after its lease ends a retry may take the key over with a
+/// record of its own, and <see cref="IIdempotencyStore.CompleteAsync"/> and <see cref="IIdempotencyStore.AbandonAsync"/> then touch nothing.
+/// </param>
+public sealed record IdempotencyBegin(IdempotencyOutcome Outcome, StoredResponse? Response = null, DateTime StartedAtUtc = default);
 
 /// <summary>
 /// The records of <c>Idempotency-Key</c> of the current tenant (07 §1.4, 06 §3.12): 24 h, keyed by tenant and key, compared by the hash of the canonical body.
@@ -35,9 +39,9 @@ public interface IIdempotencyStore
     /// <summary>Looks the key up and, when it is new (or expired), records it as in progress.</summary>
     Task<IdempotencyBegin> BeginAsync(Guid key, byte[] requestHash, CancellationToken cancellationToken);
 
-    /// <summary>Stores the response of a request that <see cref="BeginAsync"/> started.</summary>
-    Task CompleteAsync(Guid key, StoredResponse response, CancellationToken cancellationToken);
+    /// <summary>Stores the response of a request that <see cref="BeginAsync"/> started, if the record is still its own.</summary>
+    Task CompleteAsync(Guid key, DateTime startedAtUtc, StoredResponse response, CancellationToken cancellationToken);
 
-    /// <summary>Forgets a started key whose request failed (5xx or exception), so the client can retry it.</summary>
-    Task AbandonAsync(Guid key, CancellationToken cancellationToken);
+    /// <summary>Forgets a started key whose request failed (5xx or exception), so the client can retry it; only its own record, and only before a commit.</summary>
+    Task AbandonAsync(Guid key, DateTime startedAtUtc, CancellationToken cancellationToken);
 }

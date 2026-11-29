@@ -7,8 +7,8 @@ namespace Jornada.Api.OpenApi;
 
 /// <summary>
 /// Declares <c>Idempotency-Key</c> on the POSTs that take it (<see cref="IdempotencyKeyMetadata"/>, 07 §1.4): the header (a UUID, required or optional) and
-/// the responses it adds, 422 <c>IdempotencyKeyReused</c> and, when required, 428 <c>IdempotencyKeyRequired</c>. The Spectral ruleset of 07 §5 checks the
-/// header on every POST that is not idempotent by itself.
+/// the responses it adds, 409 while the same key runs, 422 <c>IdempotencyKeyReused</c> and, when required, 428 <c>IdempotencyKeyRequired</c>. The Spectral
+/// ruleset of 07 §5 will check the header on every POST that is not idempotent by itself once it runs (with the first endpoint).
 /// </summary>
 internal sealed class IdempotencyKeyOperationTransformer : IOpenApiOperationTransformer
 {
@@ -36,6 +36,7 @@ internal sealed class IdempotencyKeyOperationTransformer : IOpenApiOperationTran
         });
 
         operation.Responses ??= [];
+        operation.Responses.TryAdd("409", Problem($"{ProblemCodes.Conflict}: otra solicitud con la misma Idempotency-Key sigue en curso.", context));
         operation.Responses.TryAdd("422", Problem($"{ProblemCodes.IdempotencyKeyReused}: la misma Idempotency-Key con otro cuerpo.", context));
         if (metadata.Required)
         {

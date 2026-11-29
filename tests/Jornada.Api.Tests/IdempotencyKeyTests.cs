@@ -326,7 +326,7 @@ public sealed class IdempotencyApiFactory : ApiFactory
             }
         }
 
-        public Task CompleteAsync(Guid key, StoredResponse response, CancellationToken cancellationToken)
+        public Task CompleteAsync(Guid key, DateTime startedAtUtc, StoredResponse response, CancellationToken cancellationToken)
         {
             lock (_gate)
             {
@@ -337,7 +337,7 @@ public sealed class IdempotencyApiFactory : ApiFactory
             return Task.CompletedTask;
         }
 
-        public Task AbandonAsync(Guid key, CancellationToken cancellationToken)
+        public Task AbandonAsync(Guid key, DateTime startedAtUtc, CancellationToken cancellationToken)
         {
             lock (_gate)
             {

@@ -32,7 +32,9 @@ internal sealed class SqlIdempotencyStore(ApiDbContext context, IdempotencyClaim
     public async Task<IdempotencyBegin> BeginAsync(Guid key, byte[] requestHash, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(requestHash);
-        var now = timeProvider.GetUtcNow().UtcDateTime;
+        // Whole milliseconds, as datetime2(3) stores them: CreatedAtUtc is the identity of the record of this request.
+        var ticks = timeProvider.GetUtcNow().UtcTicks;
+        var now = new DateTime(ticks - (ticks % TimeSpan.TicksPerMillisecond), DateTimeKind.Utc);
         var existing = await context.IdempotencyRecords.AsNoTracking()
             .SingleOrDefaultAsync(record => record.IdempotencyKey == key, cancellationToken).ConfigureAwait(false);
         if (existing is not null && !Replaceable(existing, now))
@@ -63,7 +65,8 @@ internal sealed class SqlIdempotencyStore(ApiDbContext context, IdempotencyClaim
             await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             context.Entry(record).State = EntityState.Detached;
             claim.Key = key;
-            return new IdempotencyBegin(IdempotencyOutcome.Started);
+            claim.StartedAtUtc = now;
+            return new IdempotencyBegin(IdempotencyOutcome.Started, StartedAtUtc: now);
         }
         catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: DuplicateKey })
         {
@@ -74,11 +77,20 @@ internal sealed class SqlIdempotencyStore(ApiDbContext context, IdempotencyClaim
         }
     }
 
-    public async Task CompleteAsync(Guid key, StoredResponse response, CancellationToken cancellationToken)
+    public async Task CompleteAsync(Guid key, DateTime startedAtUtc, StoredResponse response, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(response);
         claim.Key = null;
-        var record = await context.IdempotencyRecords.SingleAsync(r => r.IdempotencyKey == key, cancellationToken).ConfigureAwait(false);
+
+        // Only its own record: a request that outlived its lease lost the key to a retry, whose response must not be overwritten.
+        var record = await context.IdempotencyRecords
+            .SingleOrDefaultAsync(r => r.IdempotencyKey == key && r.CreatedAtUtc == startedAtUtc, cancellationToken)
+            .ConfigureAwait(false);
+        if (record is null)
+        {
+            return;
+        }
+
         record.Status = (short)response.Status;
         record.ResponseBody = Compress(response.Body);
         record.ResponseHeadersJson = JsonSerializer.Serialize(response.Headers);
@@ -86,12 +98,13 @@ internal sealed class SqlIdempotencyStore(ApiDbContext context, IdempotencyClaim
         context.Entry(record).State = EntityState.Detached;
     }
 
-    public async Task AbandonAsync(Guid key, CancellationToken cancellationToken)
+    public async Task AbandonAsync(Guid key, DateTime startedAtUtc, CancellationToken cancellationToken)
     {
         // Only a request whose command never committed: after a commit, running it again would repeat the effect, so the key stays (409 until it expires).
+        // And only its own record: after its lease a retry may own the key.
         claim.Key = null;
         await context.IdempotencyRecords
-            .Where(record => record.IdempotencyKey == key && record.Status == IdempotencyRecord.InProgress)
+            .Where(record => record.IdempotencyKey == key && record.CreatedAtUtc == startedAtUtc && record.Status == IdempotencyRecord.InProgress)
             .ExecuteDeleteAsync(cancellationToken)
             .ConfigureAwait(false);
     }

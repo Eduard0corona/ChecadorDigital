@@ -28,9 +28,10 @@ public sealed class IdempotencyStoreTests(SqlServerFixture sql)
         await using var database = await CreateAsync();
         var key = Guid.CreateVersion7();
 
-        (await BeginAsync(database, TestDatabase.TenantA, key, BodyA)).Outcome.ShouldBe(IdempotencyOutcome.Started);
+        var begin = await BeginAsync(database, TestDatabase.TenantA, key, BodyA);
+        begin.Outcome.ShouldBe(IdempotencyOutcome.Started);
         var response = new StoredResponse(201, new Dictionary<string, string> { ["Content-Type"] = "application/json", ["Location"] = "/api/v1/things/1" }, Encoding.UTF8.GetBytes("{\"id\":1}"));
-        await WithStoreAsync(database, TestDatabase.TenantA, store => store.CompleteAsync(key, response, TestContext.Current.CancellationToken));
+        await WithStoreAsync(database, TestDatabase.TenantA, store => store.CompleteAsync(key, begin.StartedAtUtc, response, TestContext.Current.CancellationToken));
 
         var replay = await BeginAsync(database, TestDatabase.TenantA, key, BodyA);
         replay.Outcome.ShouldBe(IdempotencyOutcome.Replay);
@@ -56,14 +57,16 @@ public sealed class IdempotencyStoreTests(SqlServerFixture sql)
     {
         await using var database = await CreateAsync();
         var abandoned = Guid.CreateVersion7();
-        (await BeginAsync(database, TestDatabase.TenantA, abandoned, BodyA)).Outcome.ShouldBe(IdempotencyOutcome.Started);
-        await WithStoreAsync(database, TestDatabase.TenantA, store => store.AbandonAsync(abandoned, TestContext.Current.CancellationToken));
+        var first = await BeginAsync(database, TestDatabase.TenantA, abandoned, BodyA);
+        first.Outcome.ShouldBe(IdempotencyOutcome.Started);
+        await WithStoreAsync(database, TestDatabase.TenantA, store => store.AbandonAsync(abandoned, first.StartedAtUtc, TestContext.Current.CancellationToken));
         (await BeginAsync(database, TestDatabase.TenantA, abandoned, BodyB)).Outcome.ShouldBe(IdempotencyOutcome.Started, "a failed request can be retried, even with another body");
 
         var expired = Guid.CreateVersion7();
-        (await BeginAsync(database, TestDatabase.TenantA, expired, BodyA)).Outcome.ShouldBe(IdempotencyOutcome.Started);
+        var second = await BeginAsync(database, TestDatabase.TenantA, expired, BodyA);
+        second.Outcome.ShouldBe(IdempotencyOutcome.Started);
         await WithStoreAsync(database, TestDatabase.TenantA, store => store.CompleteAsync(
-            expired, new StoredResponse(201, new Dictionary<string, string>(), []), TestContext.Current.CancellationToken));
+            expired, second.StartedAtUtc, new StoredResponse(201, new Dictionary<string, string>(), []), TestContext.Current.CancellationToken));
         await using (var connection = await database.OpenAsync(TestDatabase.TenantA))
         {
             await AppendOnlyTests.ExecuteAsync(connection, "UPDATE api.IdempotencyRecord SET ExpiresAtUtc = DATEADD(hour, -1, SYSUTCDATETIME());");
@@ -110,8 +113,7 @@ public sealed class IdempotencyStoreTests(SqlServerFixture sql)
         });
         var key = Guid.CreateVersion7();
 
-        await Should.ThrowAsync<InvalidOperationException>(() => RequestAsync(database, key, BodyA, commandSucceeds: true, abandon: false));
-        await WithStoreAsync(database, TestDatabase.TenantA, store => store.AbandonAsync(key, TestContext.Current.CancellationToken));
+        await Should.ThrowAsync<InvalidOperationException>(() => RequestAsync(database, key, BodyA, commandSucceeds: true, abandon: true));
 
         (await BeginAsync(database, TestDatabase.TenantA, key, BodyA)).Outcome.ShouldBe(IdempotencyOutcome.Started, "the mark rolled back with the effect");
         (await ScalarAsync(database, "SELECT COUNT(*) FROM sample.SampleRecord;")).ShouldBe(0);
@@ -137,6 +139,66 @@ public sealed class IdempotencyStoreTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task A_request_with_two_commands_marks_its_key_and_both_commit()
+    {
+        await using var database = await CreateAsync();
+        var key = Guid.CreateVersion7();
+
+        await RequestAsync(database, key, BodyA, commandSucceeds: true, abandon: false, commands: 2);
+
+        (await ScalarAsync(database, "SELECT COUNT(*) FROM sample.SampleRecord;")).ShouldBe(2, "the second command finds the key already committed by the first, still its own");
+        (await StatusAsync(database, key)).ShouldBe(IdempotencyRecord.Committed);
+    }
+
+    [Fact]
+    public async Task A_request_that_outlives_its_lease_cannot_commit_its_command_over_the_retry_that_took_its_key()
+    {
+        var clock = new ManualClock(new DateTimeOffset(2031, 1, 1, 0, 0, 0, TimeSpan.Zero));
+        await using var database = await CreateWithClockAsync(clock);
+        var key = Guid.CreateVersion7();
+        using var tenantScope = TenantScope.Begin(TestDatabase.TenantA);
+        await using var slow = database.Services.CreateAsyncScope();
+        await using var retry = database.Services.CreateAsyncScope();
+        var slowStore = slow.ServiceProvider.GetRequiredService<IIdempotencyStore>();
+        var retryStore = retry.ServiceProvider.GetRequiredService<IIdempotencyStore>();
+        var slowBegin = await slowStore.BeginAsync(key, BodyA, TestContext.Current.CancellationToken);
+
+        clock.Advance(SqlIdempotencyStore.InProgressLease + TimeSpan.FromSeconds(1));
+        var retryBegin = await retryStore.BeginAsync(key, BodyA, TestContext.Current.CancellationToken);
+        retryBegin.Outcome.ShouldBe(IdempotencyOutcome.Started, "control: the retry took the key over");
+
+        await Should.ThrowAsync<IdempotencyKeyLostException>(() => CommandAsync(slow.ServiceProvider, "slow"));
+        await slowStore.AbandonAsync(key, slowBegin.StartedAtUtc, TestContext.Current.CancellationToken);
+        (await CommandAsync(retry.ServiceProvider, "retry")).IsSuccess.ShouldBeTrue();
+        await retryStore.CompleteAsync(
+            key, retryBegin.StartedAtUtc, new StoredResponse(201, new Dictionary<string, string>(), Encoding.UTF8.GetBytes("retry")), TestContext.Current.CancellationToken);
+
+        (await ScalarAsync(database, "SELECT COUNT(*) FROM sample.SampleRecord;")).ShouldBe(1, "one effect for the key (07 §1.4): the one of the retry");
+        Encoding.UTF8.GetString((await BeginAsync(database, TestDatabase.TenantA, key, BodyA)).Response!.Body).ShouldBe("retry");
+    }
+
+    [Fact]
+    public async Task A_request_that_outlives_its_lease_neither_abandons_nor_overwrites_the_record_of_the_retry()
+    {
+        var clock = new ManualClock(new DateTimeOffset(2031, 1, 1, 0, 0, 0, TimeSpan.Zero));
+        await using var database = await CreateWithClockAsync(clock);
+        var key = Guid.CreateVersion7();
+        var slow = await BeginAsync(database, TestDatabase.TenantA, key, BodyA);
+        clock.Advance(SqlIdempotencyStore.InProgressLease + TimeSpan.FromSeconds(1));
+        var retry = await BeginAsync(database, TestDatabase.TenantA, key, BodyA);
+        retry.Outcome.ShouldBe(IdempotencyOutcome.Started);
+
+        await WithStoreAsync(database, TestDatabase.TenantA, store => store.AbandonAsync(key, slow.StartedAtUtc, TestContext.Current.CancellationToken));
+        (await BeginAsync(database, TestDatabase.TenantA, key, BodyA)).Outcome.ShouldBe(IdempotencyOutcome.InProgress, "the record of the retry is still there");
+
+        await WithStoreAsync(database, TestDatabase.TenantA, store => store.CompleteAsync(
+            key, retry.StartedAtUtc, new StoredResponse(201, new Dictionary<string, string>(), Encoding.UTF8.GetBytes("retry")), TestContext.Current.CancellationToken));
+        await WithStoreAsync(database, TestDatabase.TenantA, store => store.CompleteAsync(
+            key, slow.StartedAtUtc, new StoredResponse(201, new Dictionary<string, string>(), Encoding.UTF8.GetBytes("slow")), TestContext.Current.CancellationToken));
+        Encoding.UTF8.GetString((await BeginAsync(database, TestDatabase.TenantA, key, BodyA)).Response!.Body).ShouldBe("retry");
+    }
+
+    [Fact]
     public async Task Every_instant_of_the_api_schema_is_datetime2_3()
     {
         await using var database = await CreateAsync();
@@ -155,9 +217,10 @@ public sealed class IdempotencyStoreTests(SqlServerFixture sql)
     {
         await using var database = await CreateAsync();
         var key = Guid.CreateVersion7();
-        (await BeginAsync(database, TestDatabase.TenantA, key, BodyA)).Outcome.ShouldBe(IdempotencyOutcome.Started);
+        var begin = await BeginAsync(database, TestDatabase.TenantA, key, BodyA);
+        begin.Outcome.ShouldBe(IdempotencyOutcome.Started);
         await WithStoreAsync(database, TestDatabase.TenantA, store => store.CompleteAsync(
-            key, new StoredResponse(201, new Dictionary<string, string>(), Encoding.UTF8.GetBytes("{\"of\":\"A\"}")), TestContext.Current.CancellationToken));
+            key, begin.StartedAtUtc, new StoredResponse(201, new Dictionary<string, string>(), Encoding.UTF8.GetBytes("{\"of\":\"A\"}")), TestContext.Current.CancellationToken));
 
         (await BeginAsync(database, TestDatabase.TenantB, key, BodyA)).Outcome.ShouldBe(IdempotencyOutcome.Started, "the key of tenant A is invisible to tenant B");
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
@@ -167,28 +230,49 @@ public sealed class IdempotencyStoreTests(SqlServerFixture sql)
     private Task<TestDatabase> CreateAsync() =>
         TestDatabase.CreateAsync(sql, withApi: true, configure: services => services.AddJornadaIdempotencyStore());
 
-    // One request in one scope, as the middleware runs it: begin the key, send a command that writes a record, then abandon the key (a 5xx) or not.
-    private static async Task RequestAsync(TestDatabase database, Guid key, byte[] hash, bool commandSucceeds, bool abandon)
+    private Task<TestDatabase> CreateWithClockAsync(TimeProvider clock) =>
+        TestDatabase.CreateAsync(sql, withApi: true, configure: services =>
+        {
+            services.AddJornadaIdempotencyStore();
+            services.AddSingleton(clock);
+        });
+
+    // One request in one scope, as the middleware runs it: begin the key, send the commands, each writing a record, then abandon the key (a 5xx, or an
+    // exception, as the middleware does) or not.
+    private static async Task RequestAsync(TestDatabase database, Guid key, byte[] hash, bool commandSucceeds, bool abandon, int commands = 1)
     {
         using var tenantScope = TenantScope.Begin(TestDatabase.TenantA);
         await using var scope = database.Services.CreateAsyncScope();
         var store = scope.ServiceProvider.GetRequiredService<IIdempotencyStore>();
-        (await store.BeginAsync(key, hash, TestContext.Current.CancellationToken)).Outcome.ShouldBe(IdempotencyOutcome.Started);
+        var begin = await store.BeginAsync(key, hash, TestContext.Current.CancellationToken);
+        begin.Outcome.ShouldBe(IdempotencyOutcome.Started);
+        try
+        {
+            for (var i = 0; i < commands; i++)
+            {
+                await CommandAsync(scope.ServiceProvider, "effect", commandSucceeds);
+            }
+        }
+        finally
+        {
+            if (abandon)
+            {
+                await store.AbandonAsync(key, begin.StartedAtUtc, TestContext.Current.CancellationToken);
+            }
+        }
+    }
 
-        var samples = scope.ServiceProvider.GetRequiredService<SampleDbContext>();
-        await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().ExecuteInTransactionAsync(
+    private static Task<Result<int>> CommandAsync(IServiceProvider services, string note, bool succeeds = true)
+    {
+        var samples = services.GetRequiredService<SampleDbContext>();
+        return services.GetRequiredService<IUnitOfWork>().ExecuteInTransactionAsync(
             async token =>
             {
-                samples.Records.Add(new SampleRecord { Note = "effect" });
+                samples.Records.Add(new SampleRecord { Note = note });
                 await samples.SaveChangesAsync(token);
-                return commandSucceeds ? Result.Success(1) : Result.Failure<int>(Error.Validation("SampleCommandFailed", "the command refuses after writing"));
+                return succeeds ? Result.Success(1) : Result.Failure<int>(Error.Validation("SampleCommandFailed", "the command refuses after writing"));
             },
             TestContext.Current.CancellationToken);
-
-        if (abandon)
-        {
-            await store.AbandonAsync(key, TestContext.Current.CancellationToken);
-        }
     }
 
     private static async Task<short> StatusAsync(TestDatabase database, Guid key)

@@ -163,11 +163,11 @@ Revertir el *squash*. En una base ya migrada quedan el esquema `outbox` vacío y
 |---|---|---|
 | `api.IdempotencyRecord`, `ApiDbContext` y la migración `InitialApi` | `Jornada.Infrastructure/Idempotency` | La tabla de 06 §3.12 en el esquema `api`, con RLS: es clase `Mutable` en `table-classes.json`. Sus instantes son `datetime2(3)` por la convención de `TenantDbContext` (06 §1), que vale para todos los módulos. Tiene la PK `(TenantId, IdempotencyKey)`, `RequestHash binary(32)`, la respuesta comprimida con GZIP (el formato de `COMPRESS`) y un índice por `ExpiresAtUtc` para la purga. |
 | `SqlIdempotencyStore` | ídem | `BeginAsync` guarda la clave nueva como «en curso» en su propia transacción, antes de que corra la solicitud. Una solicitud concurrente con la misma clave la encuentra, o choca con la PK, y recibe 409. Con la misma clave y el mismo hash devuelve la respuesta guardada; con otro hash, 422. `CompleteAsync` guarda el estado, las cabeceras `Content-Type` y `Location` y el cuerpo. `AbandonAsync` olvida una clave cuyo comando no se confirmó. |
-| `IdempotencyCommitParticipant` (un `ICommitParticipant` de `SqlUnitOfWork`) | ídem y `Persistence` | En la transacción de cada comando de la solicitud, justo antes del *commit*, marca el registro como `Committed`. Así, una solicitud que falla después del *commit* conserva su clave: el reintento recibe 409 y nunca repite el efecto. Una clave «en curso» que lleva 5 min sin *commit* es de una solicitud que murió (una caída del proceso), y un reintento la retoma. |
+| `IdempotencyCommitParticipant` (un `ICommitParticipant` de `SqlUnitOfWork`) | ídem y `Persistence` | En la transacción de cada comando de la solicitud, justo antes del *commit*, marca el registro como `Committed`. Así, una solicitud que falla después del *commit* conserva su clave: el reintento recibe 409 y nunca repite el efecto. Una clave «en curso» que lleva 5 min sin *commit* es de una solicitud que murió (una caída del proceso), y un reintento la retoma. Cada solicitud conoce la identidad de su registro (`CreatedAtUtc`): si sigue viva cuando un reintento ya retomó la clave, su marca no encuentra su registro, lanza `IdempotencyKeyLostException` y el comando se revierte. `CompleteAsync` y `AbandonAsync` tampoco tocan el registro del reintento. |
 | `ApiSchemaMigration` | `Jornada.DbMigrator` | Aplica las migraciones de `api` (orden 905), entre las de `outbox` y `hangfire` y antes de `db/security` (06 §9.1). |
 | `IdempotencyKeyMiddleware`, `RequireIdempotencyKey()` y `AcceptIdempotencyKey()` | `Jornada.Api/Idempotency` | El *middleware* solo actúa en los POST de endpoints con `IdempotencyKeyMetadata`, y solo para ellos resuelve el store. Respuestas: <ul><li>sin cabecera en un POST que la exige, 428 `IdempotencyKeyRequired`;</li><li>una cabecera que no es UUID, 400 `ValidationFailed` con el error en el campo `Idempotency-Key`;</li><li>la misma clave en curso, 409 `Conflict`;</li><li>la repetición lleva `Idempotent-Replayed: true`.</li></ul>Un 5xx o una excepción llaman a `AbandonAsync`. |
 | `CanonicalRequestHash` | ídem | SHA-256 del método, la ruta y el cuerpo. Un cuerpo JSON se canoniza antes: ordena los miembros de cada objeto por nombre y quita los espacios. El orden de los arreglos se respeta, porque es contenido. Cualquier otro cuerpo se usa tal cual. |
-| `IdempotencyKeyOperationTransformer` | `Jornada.Api/OpenApi` | Declara en OpenAPI la cabecera (UUID, obligatoria u opcional) y sus respuestas: 422 siempre y 428 si es obligatoria. Es lo que revisa Spectral (07 §5). |
+| `IdempotencyKeyOperationTransformer` | `Jornada.Api/OpenApi` | Declara en OpenAPI la cabecera (UUID, obligatoria u opcional) y sus respuestas: 409 y 422 siempre, y 428 si es obligatoria. Spectral lo revisará (07 §5) cuando se active con el primer endpoint; hoy no corre en CI. |
 | `ProblemCodes.IdempotencyKeyReused`, `ProblemCodes.IdempotencyKeyRequired` | `Jornada.Api/Problems` | Los dos códigos de 07 §1.3. |
 
 **Trazabilidad:**
@@ -178,11 +178,12 @@ Revertir el *squash*. En una base ya migrada quedan el esquema `outbox` vacío y
 | 07 §1.4 (repetición con `Idempotent-Replayed`, un solo efecto) | `The_same_key_and_body_repeat_the_first_response_with_the_replay_header_and_a_single_effect`, `The_same_json_with_other_member_order_and_spacing_is_the_same_request`, `A_new_key_starts_and_after_its_response_the_same_key_and_body_replay_that_response` |
 | 07 §1.3 (428, 400, 409) | `A_post_that_creates_a_resource_without_the_header_is_refused_with_428`, `A_key_that_is_not_a_uuid_is_a_validation_error_on_the_header`, `The_same_key_while_the_first_request_runs_is_a_409_and_the_endpoint_runs_once` |
 | 07 §1.4 (transiciones: recomendada; solo POST) | `A_transition_action_accepts_a_request_without_the_header_and_an_endpoint_without_the_metadata_ignores_it`, `Only_a_post_takes_the_key_a_put_goes_by_If_Match` |
-| Fallos sin efecto doble | `A_server_error_forgets_the_key_so_the_retry_runs_and_is_then_replayed`, `An_exception_forgets_the_key_so_the_retry_runs`, `A_request_that_fails_after_its_command_committed_keeps_its_key_so_a_retry_never_repeats_the_effect`, `A_request_whose_command_failed_forgets_its_key_so_the_retry_runs`, `A_key_in_progress_past_its_lease_is_taken_over_and_a_committed_one_is_not`, `An_abandoned_key_and_an_expired_key_start_again` |
+| Fallos sin efecto doble | `A_server_error_forgets_the_key_so_the_retry_runs_and_is_then_replayed`, `An_exception_forgets_the_key_so_the_retry_runs`, `A_request_that_fails_after_its_command_committed_keeps_its_key_so_a_retry_never_repeats_the_effect`, `A_request_whose_command_failed_forgets_its_key_so_the_retry_runs`, `A_key_in_progress_past_its_lease_is_taken_over_and_a_committed_one_is_not`, `An_abandoned_key_and_an_expired_key_start_again`, `A_request_with_two_commands_marks_its_key_and_both_commit` |
+| Una sola vez por clave aunque la solicitud pierda su plazo | `A_request_that_outlives_its_lease_cannot_commit_its_command_over_the_retry_that_took_its_key`, `A_request_that_outlives_its_lease_neither_abandons_nor_overwrites_the_record_of_the_retry` |
 | TST-049 (SEC-002) sobre `api.IdempotencyRecord` | `SEC_002_the_same_key_in_another_tenant_is_another_record_and_never_replays_the_response_of_the_first`, `Each_tenant_has_its_own_keys` |
 | 07 §5 (OpenAPI) | `IdempotencyOpenApiTests` (3 pruebas) |
 
-**Mutaciones:** dieciséis, todas detectadas. En el *middleware*:
+**Mutaciones:** veintidós, todas detectadas, y una equivalente. En el *middleware*:
 - sin 428;
 - hash de los bytes crudos;
 - sin la ruta en el hash;
@@ -200,7 +201,15 @@ y en el store:
 - sin retomar una clave vencida su plazo;
 - retomar también una confirmada;
 - el participante después del *commit*;
-- la clave sin anotar en la solicitud.
+- la clave sin anotar en la solicitud;
+- la marca sin comprobar la identidad del registro;
+- la marca sin comprobar que afectó una fila;
+- la marca que exige «en curso» (el segundo comando de una solicitud);
+- `AbandonAsync` sin comprobar la identidad;
+- `CompleteAsync` sin comprobar la identidad;
+- OpenAPI sin el 409.
+
+La equivalente es la identidad sin truncar a milisegundos. EF tipa el parámetro como `datetime2(3)`, igual que la columna, así que el valor se redondea igual al insertarlo y al compararlo. El truncado se queda porque hace explícito que la identidad es exactamente lo que guarda la base.
 
 **`SUPUESTO:`**
 - **En curso → 409 `Conflict`**, un código que ya está en el catálogo. 07 §1.4 no dice qué responder a una segunda solicitud con la misma clave mientras la primera corre.

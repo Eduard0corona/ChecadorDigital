@@ -24,7 +24,7 @@ public sealed class IdempotencyOpenApiTests
         header.In.ShouldBe(ParameterLocation.Header);
         header.Required.ShouldBeTrue();
         header.Schema!.Format.ShouldBe("uuid");
-        foreach (var status in new[] { "422", "428" })
+        foreach (var status in new[] { "409", "422", "428" })
         {
             var schema = operation.Responses![status].Content!["application/problem+json"].Schema.ShouldBeOfType<OpenApiSchemaReference>();
             schema.Reference.Id.ShouldBe("ProblemDetails");

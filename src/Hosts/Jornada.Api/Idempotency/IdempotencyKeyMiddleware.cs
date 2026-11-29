@@ -85,12 +85,12 @@ internal sealed class IdempotencyKeyMiddleware(RequestDelegate next)
                     .ExecuteAsync(context).ConfigureAwait(false);
                 return;
             default:
-                await RunAndStoreAsync(context, store, key).ConfigureAwait(false);
+                await RunAndStoreAsync(context, store, key, begin.StartedAtUtc).ConfigureAwait(false);
                 return;
         }
     }
 
-    private async Task RunAndStoreAsync(HttpContext context, IIdempotencyStore store, Guid key)
+    private async Task RunAndStoreAsync(HttpContext context, IIdempotencyStore store, Guid key, DateTime startedAtUtc)
     {
         var original = context.Response.Body;
         using var buffer = new MemoryStream();
@@ -102,21 +102,21 @@ internal sealed class IdempotencyKeyMiddleware(RequestDelegate next)
         catch
         {
             context.Response.Body = original;
-            await store.AbandonAsync(key, CancellationToken.None).ConfigureAwait(false);
+            await store.AbandonAsync(key, startedAtUtc, CancellationToken.None).ConfigureAwait(false);
             throw;
         }
 
         context.Response.Body = original;
         if (context.Response.StatusCode >= StatusCodes.Status500InternalServerError)
         {
-            await store.AbandonAsync(key, CancellationToken.None).ConfigureAwait(false);
+            await store.AbandonAsync(key, startedAtUtc, CancellationToken.None).ConfigureAwait(false);
         }
         else
         {
             var headers = RepeatedHeaders
                 .Where(name => context.Response.Headers.ContainsKey(name))
                 .ToDictionary(name => name, name => context.Response.Headers[name].ToString(), StringComparer.OrdinalIgnoreCase);
-            await store.CompleteAsync(key, new StoredResponse(context.Response.StatusCode, headers, buffer.ToArray()), CancellationToken.None).ConfigureAwait(false);
+            await store.CompleteAsync(key, startedAtUtc, new StoredResponse(context.Response.StatusCode, headers, buffer.ToArray()), CancellationToken.None).ConfigureAwait(false);
         }
 
         buffer.Position = 0;
