@@ -1,3 +1,6 @@
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using Jornada.Api.Problems;
 using Jornada.Application;
 using Jornada.Infrastructure.Idempotency;
@@ -71,10 +74,19 @@ internal sealed class IdempotencyKeyMiddleware(RequestDelegate next)
             return;
         }
 
+        // An authenticated principal that cannot be identified would share its keys with everyone in the same situation: fail closed.
+        if (!TryGetSubject(context, out var subject))
+        {
+            await new ProblemResult(Error.Forbidden(
+                    ProblemCodes.Forbidden, "La identidad de la sesión no tiene un sujeto, así que no puede usar una clave de idempotencia."))
+                .ExecuteAsync(context).ConfigureAwait(false);
+            return;
+        }
+
         var store = context.RequestServices.GetRequiredService<IIdempotencyStore>();
         context.Request.EnableBuffering();
         var hash = await CanonicalRequestHash.ComputeAsync(context.Request, context.RequestAborted).ConfigureAwait(false);
-        var begin = await store.BeginAsync(key, hash, SubjectOf(context), context.RequestAborted).ConfigureAwait(false);
+        var begin = await store.BeginAsync(key, hash, subject, context.RequestAborted).ConfigureAwait(false);
         switch (begin.Outcome)
         {
             case IdempotencyOutcome.Replay:
@@ -139,15 +151,34 @@ internal sealed class IdempotencyKeyMiddleware(RequestDelegate next)
 
     // SUPUESTO: the subject is the "sub" claim of the validated token (OpenIddict, BLK-F0-006), or the name identifier a handler maps it to. The key is
     // bound to it, so another user of the tenant never gets a response generated for someone else, nor bypasses the authorization of the endpoint.
-    private static Guid? SubjectOf(HttpContext context)
+    // - Anonymous: no subject (null).
+    // - A UUID subject (a user): that UUID, so UserId is the id of the user (06 §3.12).
+    // - Any other subject (the client_id of client credentials, for one): a stable UUID derived from it, so it never collapses into "no subject".
+    // - Authenticated without a subject: false, and the request is refused.
+    private static bool TryGetSubject(HttpContext context, out Guid? subject)
     {
+        subject = null;
         if (context.User.Identity?.IsAuthenticated != true)
         {
-            return null;
+            return true;
         }
 
-        var value = context.User.FindFirst("sub")?.Value ?? context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
-        return Guid.TryParse(value, out var subject) ? subject : null;
+        var value = context.User.FindFirst("sub")?.Value ?? context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return false;
+        }
+
+        subject = Guid.TryParse(value, out var id) ? id : DeriveSubject(value);
+        return true;
+    }
+
+    // The first 16 bytes of SHA-256 over a domain prefix and the subject: stable across instances and restarts, and a collision with a real UUID is negligible.
+    private static Guid DeriveSubject(string value)
+    {
+        Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
+        SHA256.HashData(Encoding.UTF8.GetBytes("jornada/idempotency-subject/v1\n" + value), hash);
+        return new Guid(hash[..16]);
     }
 
     private static async Task ReplayAsync(HttpContext context, StoredResponse response)

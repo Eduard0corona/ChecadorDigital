@@ -264,6 +264,34 @@ public sealed class IdempotencyKeyTests(IdempotencyApiFactory factory) : IClassF
     }
 
     [Fact]
+    public async Task Two_principals_whose_subject_is_not_a_uuid_never_share_a_key()
+    {
+        var tenant = Guid.CreateVersion7();
+        using var integrationA = factory.CreateClientFor(tenant, "integracion-nomina");
+        using var integrationB = factory.CreateClientFor(tenant, "integracion-erp");
+        var key = Guid.NewGuid();
+
+        using var fromA = await PostAsync(integrationA, Path, key, """{"name":"cliente"}""");
+        using var fromB = await PostAsync(integrationB, Path, key, """{"name":"cliente"}""");
+        using var againFromA = await PostAsync(integrationA, Path, key, """{"name":"cliente"}""");
+
+        fromA.StatusCode.ShouldBe(HttpStatusCode.Created);
+        fromB.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity, "a subject that is not a UUID is still a subject, never \"no subject\"");
+        againFromA.Headers.Contains(IdempotencyKeyMiddleware.ReplayedHeaderName).ShouldBeTrue("control: the same client_id is the same subject");
+    }
+
+    [Fact]
+    public async Task An_authenticated_principal_without_a_subject_is_refused_instead_of_sharing_keys()
+    {
+        using var client = factory.CreateClientWithoutSubject(Guid.CreateVersion7());
+
+        using var response = await PostAsync(client, Path, Guid.NewGuid(), """{"name":"sin-sujeto"}""");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await ReadProblemAsync(response))["code"]!.GetValue<string>().ShouldBe("Forbidden");
+    }
+
+    [Fact]
     public async Task A_transition_action_accepts_a_request_without_the_header_and_an_endpoint_without_the_metadata_ignores_it()
     {
         using var client = factory.CreateTenantClient();
@@ -327,6 +355,8 @@ public sealed class IdempotencyApiFactory : ApiFactory
 
     internal const string UserHeader = "X-Test-User";
 
+    internal const string WithoutSubjectHeader = "X-Test-Principal-Without-Subject";
+
     public IdempotencyApiFactory()
         : base("Development", withTestEndpoints: true, pseudonymizationKey: null)
     {
@@ -336,15 +366,27 @@ public sealed class IdempotencyApiFactory : ApiFactory
     internal HttpClient CreateTenantClient() => CreateClientFor(Guid.CreateVersion7(), user: null);
 
     /// <summary>A client of a tenant and, optionally, an authenticated user of it.</summary>
-    internal HttpClient CreateClientFor(Guid tenant, Guid? user)
+    internal HttpClient CreateClientFor(Guid tenant, Guid? user) => CreateClientFor(tenant, user?.ToString("D"));
+
+    /// <summary>A client of a tenant and, optionally, a principal whose subject is any text (a client_id, for one).</summary>
+    internal HttpClient CreateClientFor(Guid tenant, string? subject)
     {
         var client = CreateClient();
         client.DefaultRequestHeaders.Add(TenantHeader, tenant.ToString("D"));
-        if (user is { } subject)
+        if (subject is not null)
         {
-            client.DefaultRequestHeaders.Add(UserHeader, subject.ToString("D"));
+            client.DefaultRequestHeaders.Add(UserHeader, subject);
         }
 
+        return client;
+    }
+
+    /// <summary>A client of a tenant whose principal is authenticated but has no subject.</summary>
+    internal HttpClient CreateClientWithoutSubject(Guid tenant)
+    {
+        var client = CreateClient();
+        client.DefaultRequestHeaders.Add(TenantHeader, tenant.ToString("D"));
+        client.DefaultRequestHeaders.Add(WithoutSubjectHeader, "1");
         return client;
     }
 
@@ -370,6 +412,10 @@ public sealed class IdempotencyApiFactory : ApiFactory
                 {
                     context.User = new System.Security.Claims.ClaimsPrincipal(
                         new System.Security.Claims.ClaimsIdentity([new System.Security.Claims.Claim("sub", user.ToString())], authenticationType: "Test"));
+                }
+                else if (context.Request.Headers.ContainsKey(WithoutSubjectHeader))
+                {
+                    context.User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(authenticationType: "Test"));
                 }
 
                 if (context.Request.Headers.TryGetValue(TenantHeader, out var value) && TenantId.TryParse(value.ToString(), out var tenant))
