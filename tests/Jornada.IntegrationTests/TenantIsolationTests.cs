@@ -20,9 +20,12 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
 
         foreach (var table in await CoveredTablesAsync(connectionA))
         {
-            (await TenantsInAsync(connectionA, table)).ShouldBe([TestDatabase.TenantA.Value], $"{table} with the session of A");
-            (await TenantsInAsync(connectionB, table)).ShouldBe([TestDatabase.TenantB.Value], $"{table} with the session of B");
+            (await TenantsInAsync(connectionA, table)).ShouldBeSubsetOf([TestDatabase.TenantA.Value], $"{table} with the session of A shows no row of another tenant");
+            (await TenantsInAsync(connectionB, table)).ShouldBeSubsetOf([TestDatabase.TenantB.Value], $"{table} with the session of B shows no row of another tenant");
         }
+
+        (await TenantsInAsync(connectionA, "[sample].[SampleRecord]")).ShouldBe([TestDatabase.TenantA.Value], "control: the seeded table shows the rows of A");
+        (await TenantsInAsync(connectionB, "[sample].[SampleRecord]")).ShouldBe([TestDatabase.TenantB.Value], "control: and of B");
     }
 
     [Fact]

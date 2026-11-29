@@ -1,0 +1,206 @@
+using Jornada.DbMigrator;
+using Jornada.IntegrationTests.Support;
+using Microsoft.Data.SqlClient;
+using Shouldly;
+
+namespace Jornada.IntegrationTests;
+
+/// <summary>
+/// TST-046 (SEC-005, 05 §5.2, 06 §5.1–§5.2): an append-only table cannot be updated nor deleted, neither by the application roles (denied) nor by the owner of
+/// the database (the trigger), and the SQL audit records each attempt; the only way out is a DELETE of the retention role with the purge flag of its session.
+/// </summary>
+public sealed class AppendOnlyTests(SqlServerFixture sql)
+{
+    [Fact]
+    [Trait("TST", "TST-046")]
+    public async Task SEC_005_the_application_roles_insert_into_an_append_only_table_but_cannot_update_or_delete_it_and_the_audit_records_the_attempts()
+    {
+        await using var database = await TestDatabase.CreateAsync(sql);
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        foreach (var (user, role) in new[] { ("test_api", "jornada_app_role"), ("test_worker", "jornada_worker_role") })
+        {
+            await DatabasePermissionsTests.CreateUserInRoleAsync(connection, user, role);
+            await using (DatabasePermissionsTests.ImpersonateAsync(connection, user))
+            {
+                (await ExecuteAsync(connection, "INSERT INTO sample.SampleEvent (Id, TenantId, Note) VALUES (NEWID(), @tenant, N'evidence');"))
+                    .ShouldBe(1, $"control: {role} inserts");
+                (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "UPDATE sample.SampleEvent SET Note = N'changed';"))).Number
+                    .ShouldBe(229, $"{role}: UPDATE is denied");
+                (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "DELETE FROM sample.SampleEvent;"))).Number
+                    .ShouldBe(229, $"{role}: DELETE is denied");
+            }
+        }
+
+        // The server audit writes its file asynchronously (QUEUE_DELAY, one second by default): wait until the four attempts are there.
+        var audited = await AuditedAttemptsAsync(connection, database, "SampleEvent");
+        for (var attempt = 0; attempt < 30 && audited.Count < 4; attempt++)
+        {
+            await Task.Delay(500, TestContext.Current.CancellationToken);
+            audited = await AuditedAttemptsAsync(connection, database, "SampleEvent");
+        }
+
+        audited.ShouldContain(("UP", false, "test_api"));
+        audited.ShouldContain(("DL", false, "test_api"));
+        audited.ShouldContain(("UP", false, "test_worker"));
+        audited.ShouldContain(("DL", false, "test_worker"));
+    }
+
+    [Fact]
+    [Trait("TST", "TST-046")]
+    public async Task SEC_005_the_table_deny_of_an_append_only_table_wins_over_a_schema_grant_given_by_mistake()
+    {
+        // 06 §5.1: never a schema-level GRANT of UPDATE or DELETE. If one is given anyway, the DENY on the table still stops the application roles.
+        await using var database = await TestDatabase.CreateAsync(sql);
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await ExecuteAsync(connection, "INSERT INTO sample.SampleEvent (Id, TenantId, Note) VALUES (NEWID(), @tenant, N'evidence');");
+        await DatabasePermissionsTests.CreateUserInRoleAsync(connection, "test_api", "jornada_app_role");
+        await ExecuteAsync(connection, "GRANT UPDATE, DELETE ON SCHEMA::sample TO jornada_app_role;");
+
+        await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_api"))
+        {
+            (await ExecuteAsync(connection, "UPDATE sample.SampleRecord SET Note = N'x';")).ShouldBe(0, "control: the schema grant reaches a mutable table");
+            (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "UPDATE sample.SampleEvent SET Note = N'changed';"))).Number.ShouldBe(229);
+            (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "DELETE FROM sample.SampleEvent;"))).Number.ShouldBe(229);
+        }
+    }
+
+    [Fact]
+    [Trait("TST", "TST-046")]
+    public async Task SEC_005_not_even_the_owner_of_the_database_can_update_or_delete_an_append_only_row_the_trigger_stops_it()
+    {
+        await using var database = await TestDatabase.CreateAsync(sql);
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await ExecuteAsync(connection, "INSERT INTO sample.SampleEvent (Id, TenantId, Note) VALUES (NEWID(), @tenant, N'evidence');");
+
+        (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "UPDATE sample.SampleEvent SET Note = N'changed';"))).Number.ShouldBe(51000);
+        (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "DELETE FROM sample.SampleEvent;"))).Number.ShouldBe(51000);
+        (await ScalarAsync(connection, "SELECT Note FROM sample.SampleEvent;")).ShouldBe("evidence");
+    }
+
+    [Fact]
+    [Trait("TST", "TST-046")]
+    public async Task SEC_005_only_the_retention_role_with_the_purge_flag_deletes_an_append_only_row_and_never_updates_it()
+    {
+        await using var database = await TestDatabase.CreateAsync(sql);
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await ExecuteAsync(connection, "INSERT INTO sample.SampleEvent (Id, TenantId, Note) VALUES (NEWID(), @tenant, N'evidence');");
+        await DatabasePermissionsTests.CreateUserInRoleAsync(connection, "test_retention", "jornada_retention_role");
+
+        // SUPUESTO of the test: the purge procedure (retention.usp_PurgeTenant) arrives with the retention block; here the permission it would carry is granted
+        // directly so that the trigger is what decides.
+        await ExecuteAsync(connection, "GRANT UPDATE, DELETE ON sample.SampleEvent TO test_retention;");
+        await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_retention"))
+        {
+            (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "DELETE FROM sample.SampleEvent;"))).Number
+                .ShouldBe(51000, "without the purge flag the retention role is refused too");
+        }
+
+        await ExecuteAsync(connection, "EXEC sys.sp_set_session_context @key = N'Jornada.PurgeMode', @value = 'TenantPurge';");
+        await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_retention"))
+        {
+            (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "UPDATE sample.SampleEvent SET Note = N'changed';"))).Number
+                .ShouldBe(51000, "never an UPDATE, not even while purging");
+            await ExecuteAsync(connection, "DELETE FROM sample.SampleEvent;");
+        }
+
+        (await ScalarAsync(connection, "SELECT COUNT(*) FROM sample.SampleEvent;")).ShouldBe(0, "the purge deleted the row");
+    }
+
+    [Fact]
+    public async Task A_content_immutable_table_takes_updates_of_its_status_columns_only_and_no_delete()
+    {
+        await using var database = await TestDatabase.CreateAsync(sql);
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await DatabasePermissionsTests.CreateUserInRoleAsync(connection, "test_api", "jornada_app_role");
+        await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_api"))
+        {
+            await ExecuteAsync(connection, "INSERT INTO sample.SampleCorrection (Id, TenantId, Status, Note) VALUES (NEWID(), @tenant, N'Pending', N'reason');");
+            (await ExecuteAsync(connection, "UPDATE sample.SampleCorrection SET Status = N'Accepted';")).ShouldBe(1, "a status column changes");
+            (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "UPDATE sample.SampleCorrection SET Note = N'rewritten';"))).Number
+                .ShouldBe(230, "no permission on a column outside the list");
+            (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "DELETE FROM sample.SampleCorrection;"))).Number.ShouldBe(229);
+        }
+
+        // The owner has every permission: the trigger keeps the content.
+        (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "UPDATE sample.SampleCorrection SET Note = N'rewritten';"))).Number.ShouldBe(51001);
+        (await ScalarAsync(connection, "SELECT Note FROM sample.SampleCorrection;")).ShouldBe("reason");
+    }
+
+    [Fact]
+    public async Task A_table_that_changes_class_keeps_nothing_of_the_old_permissions_or_trigger()
+    {
+        await using var database = await TestDatabase.CreateAsync(sql);
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await DatabasePermissionsTests.CreateUserInRoleAsync(connection, "test_api", "jornada_app_role");
+        await ExecuteAsync(connection, "INSERT INTO sample.SampleRecord (Id, TenantId, Note) VALUES (NEWID(), @tenant, N'mutable');");
+        await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_api"))
+        {
+            (await ExecuteAsync(connection, "UPDATE sample.SampleRecord SET Note = N'edited';")).ShouldBe(1, "control: a Mutable table is updated");
+        }
+
+        var appendOnly = new TableClassification(
+            TestDatabase.Classification.Rules.Values.Select(rule => rule.Table == "sample.SampleRecord" ? rule with { Class = TableClass.AppendOnly } : rule));
+        await new DatabaseMigrator([], appendOnly).MigrateAsync(database.ConnectionString, TestContext.Current.CancellationToken);
+        await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_api"))
+        {
+            (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "UPDATE sample.SampleRecord SET Note = N'again';"))).Number.ShouldBe(229);
+        }
+
+        await new DatabaseMigrator([], TestDatabase.Classification).MigrateAsync(database.ConnectionString, TestContext.Current.CancellationToken);
+        await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_api"))
+        {
+            (await ExecuteAsync(connection, "UPDATE sample.SampleRecord SET Note = N'back';")).ShouldBe(1, "Mutable again: the DENY and the trigger are gone");
+        }
+
+        // A class that gives less: the grants of the old class must not survive (a GRANT never takes away an earlier one; only the REVOKE does).
+        var suppressible = new TableClassification(
+            TestDatabase.Classification.Rules.Values.Select(rule => rule.Table == "sample.SampleRecord" ? rule with { Class = TableClass.Suppressible } : rule));
+        await new DatabaseMigrator([], suppressible).MigrateAsync(database.ConnectionString, TestContext.Current.CancellationToken);
+        await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_api"))
+        {
+            (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "DELETE FROM sample.SampleRecord;"))).Number
+                .ShouldBe(229, "Suppressible: only the retention role deletes");
+            (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "UPDATE sample.SampleRecord SET Note = N'x';"))).Number.ShouldBe(229);
+        }
+    }
+
+    internal static async Task<int> ExecuteAsync(SqlConnection connection, string sql)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        if (sql.Contains("@tenant", StringComparison.Ordinal))
+        {
+            command.Parameters.AddWithValue("@tenant", TestDatabase.TenantA.Value);
+        }
+
+        return await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+    }
+
+    private static async Task<object?> ScalarAsync(SqlConnection connection, string sql)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        return await command.ExecuteScalarAsync(TestContext.Current.CancellationToken);
+    }
+
+    private static async Task<List<(string Action, bool Succeeded, string User)>> AuditedAttemptsAsync(SqlConnection connection, TestDatabase database, string table)
+    {
+        var name = new SqlConnectionStringBuilder(database.ConnectionString).InitialCatalog;
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            SELECT RTRIM(action_id), succeeded, database_principal_name
+            FROM sys.fn_get_audit_file(N'{SqlServerFixture.AuditPath}*.sqlaudit', DEFAULT, DEFAULT)
+            WHERE database_name = @database AND object_name = @table;
+            """;
+        command.Parameters.AddWithValue("@database", name);
+        command.Parameters.AddWithValue("@table", table);
+        var rows = new List<(string, bool, string)>();
+        await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
+        while (await reader.ReadAsync(TestContext.Current.CancellationToken))
+        {
+            rows.Add((reader.GetString(0), reader.GetBoolean(1), reader.GetString(2)));
+        }
+
+        return rows;
+    }
+}

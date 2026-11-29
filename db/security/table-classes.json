@@ -1,0 +1,4 @@
+{
+  "$comment": "Clase de cada tabla de los esquemas de negocio (06 §5.1). Jornada.DbMigrator genera desde aquí los permisos tabla por tabla y los triggers de protección, y su compuerta falla si una tabla de negocio no está clasificada. Clases: AppendOnly (SELECT, INSERT; DENY UPDATE, DELETE; trigger INSTEAD OF UPDATE, DELETE; retentionDelete: true admite DELETE del rol de retención con Jornada.PurgeMode = 'Retention'), ContentImmutable (SELECT, INSERT, UPDATE solo de mutableColumns; trigger AFTER UPDATE), Suppressible (la app SELECT, INSERT y UPDATE de appUpdateColumns; la retención UPDATE y DELETE), Projection y Mutable (DML completo). Cada bloque agrega sus tablas en el mismo PR que las crea. Las tablas de los esquemas exentos (plat, identity, outbox, hangfire) no se clasifican aquí.",
+  "tables": {}
+}

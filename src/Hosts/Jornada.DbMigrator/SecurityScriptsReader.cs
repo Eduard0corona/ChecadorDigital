@@ -33,9 +33,12 @@ internal static class SecurityScriptsReader
         return reader.ReadToEnd();
     }
 
-    /// <summary>Runs every script in one transaction on an open connection.</summary>
-    /// <returns>The number of scripts that ran.</returns>
-    public static async Task<int> ApplyAsync(SqlConnection connection, CancellationToken cancellationToken)
+    /// <summary>Runs every script, then the generated permissions and triggers, in one transaction on an open connection.</summary>
+    /// <param name="connection">An open connection of the migrator.</param>
+    /// <param name="generated">The script of <see cref="PermissionScriptBuilder"/> (empty when no classified table exists).</param>
+    /// <param name="cancellationToken">Cancels the run.</param>
+    /// <returns>The number of embedded scripts that ran.</returns>
+    public static async Task<int> ApplyAsync(SqlConnection connection, string generated, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(connection);
         if (ScriptNames.Count == 0)
@@ -50,6 +53,15 @@ internal static class SecurityScriptsReader
             command.Transaction = transaction;
             command.CommandTimeout = 300;
             command.CommandText = Read(name);
+            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        if (!string.IsNullOrWhiteSpace(generated))
+        {
+            await using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandTimeout = 300;
+            command.CommandText = generated;
             await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
 

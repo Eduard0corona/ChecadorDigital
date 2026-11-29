@@ -18,3 +18,6 @@ PRV-002 BLK-F0-003
 
 # BLK-F0-004 (persistencia multi-tenant con RLS): aislamiento por tenant en la base de datos (filtro + 3 bloqueos, compuerta de cobertura en el DbMigrator).
 SEC-002 BLK-F0-004
+# BLK-F0-004 (parte 2): roles de las identidades de la aplicación sin DDL ni ALTER ANY SECURITY POLICY, y tablas append-only con DENY, trigger y auditoría SQL.
+SEC-004 BLK-F0-004
+SEC-005 BLK-F0-004

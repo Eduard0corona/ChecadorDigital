@@ -28,6 +28,16 @@ public sealed class TestDatabase : IAsyncDisposable
 
     public static readonly TenantId TenantB = TenantId.From(Guid.Parse("0199b000-0000-7000-8000-00000000000b"));
 
+    /// <summary>The classification of the tables of the tests (06 §5.1); the embedded one of the product lists no table yet.</summary>
+    public static readonly TableClassification Classification = new([
+        new TableRule("sample.SampleRecord", TableClass.Mutable),
+        new TableRule("sample.SampleEvent", TableClass.AppendOnly),
+        new TableRule("sample.SampleCorrection", TableClass.ContentImmutable, MutableColumns: ["Status"]),
+        new TableRule("sample.Later", TableClass.Mutable),
+        new TableRule("sample.Setting", TableClass.Mutable),
+        new TableRule("sample.FilterOnly", TableClass.Mutable),
+    ]);
+
     public string ConnectionString { get; }
 
     public ServiceProvider Services { get; }
@@ -51,7 +61,7 @@ public sealed class TestDatabase : IAsyncDisposable
 
         if (withRowLevelSecurity)
         {
-            await new DatabaseMigrator([]).MigrateAsync(connectionString, TestContext.Current.CancellationToken);
+            await new DatabaseMigrator([], Classification).MigrateAsync(connectionString, TestContext.Current.CancellationToken);
         }
 
         return database;

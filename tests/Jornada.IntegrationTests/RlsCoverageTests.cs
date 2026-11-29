@@ -34,7 +34,7 @@ public sealed class RlsCoverageTests(SqlServerFixture sql)
 
         (await RlsCoverageReader.FindUncoveredAsync(connection, TestContext.Current.CancellationToken)).ShouldBe(["sample.Later"], "a table with TenantId that the policy does not cover is a hole");
 
-        await new DatabaseMigrator([]).MigrateAsync(database.ConnectionString, TestContext.Current.CancellationToken);
+        await new DatabaseMigrator([], TestDatabase.Classification).MigrateAsync(database.ConnectionString, TestContext.Current.CancellationToken);
         (await PredicatesOfAsync(connection, "sample.Later")).Count.ShouldBe(4, "the migrator regenerates the policy by introspection: no SQL was written for the new table");
     }
 
@@ -67,7 +67,7 @@ public sealed class RlsCoverageTests(SqlServerFixture sql)
             WITH (SYSTEM_VERSIONING = ON (HISTORY_TABLE = sample.SettingHistory));
             """);
 
-        await new DatabaseMigrator([]).MigrateAsync(database.ConnectionString, TestContext.Current.CancellationToken);
+        await new DatabaseMigrator([], TestDatabase.Classification).MigrateAsync(database.ConnectionString, TestContext.Current.CancellationToken);
 
         (await PredicatesOfAsync(connection, "sample.Setting")).Count.ShouldBe(4);
         (await PredicatesOfAsync(connection, "sample.SettingHistory")).ShouldBe(["FILTER"]);
@@ -81,11 +81,11 @@ public sealed class RlsCoverageTests(SqlServerFixture sql)
         await using var connection = await database.OpenAsync();
         await ExecuteAsync(connection, "EXEC (N'CREATE SCHEMA plat');");
         await ExecuteAsync(connection, "CREATE TABLE plat.Subscription (Id uniqueidentifier NOT NULL PRIMARY KEY, TenantId uniqueidentifier NOT NULL);");
-        await new DatabaseMigrator([]).MigrateAsync(database.ConnectionString, TestContext.Current.CancellationToken);
+        await new DatabaseMigrator([], TestDatabase.Classification).MigrateAsync(database.ConnectionString, TestContext.Current.CancellationToken);
 
         await ExecuteAsync(connection, "CREATE TABLE plat.Unlisted (Id uniqueidentifier NOT NULL PRIMARY KEY, TenantId uniqueidentifier NOT NULL);");
-        var failure = await Should.ThrowAsync<RlsCoverageException>(
-            () => new DatabaseMigrator([]).MigrateAsync(database.ConnectionString, TestContext.Current.CancellationToken));
+        var failure = await Should.ThrowAsync<SecurityGateException>(
+            () => new DatabaseMigrator([], TestDatabase.Classification).MigrateAsync(database.ConnectionString, TestContext.Current.CancellationToken));
 
         failure.UnlistedExempt.ShouldBe(["plat.Unlisted"]);
         failure.Uncovered.ShouldBeEmpty();
@@ -94,21 +94,26 @@ public sealed class RlsCoverageTests(SqlServerFixture sql)
 
     [Fact]
     [Trait("TST", "TST-048")]
-    public async Task SEC_002_the_migrator_process_exits_with_zero_on_a_covered_database_and_non_zero_when_the_gate_fails()
+    public async Task SEC_002_the_migrator_process_exits_with_zero_on_a_covered_database_and_non_zero_when_a_gate_fails()
     {
-        // The deployment runs the migrator as a process and stops on a non-zero exit code (ADR-016).
-        await using var database = await TestDatabase.CreateAsync(sql);
-        (await RunMigratorAsync(database.ConnectionString)).ExitCode.ShouldBe(0);
+        // The deployment runs the migrator as a process and stops on a non-zero exit code (ADR-016). The process uses the classification embedded in the
+        // product, which lists no table yet: the database starts with no business table.
+        var connectionString = await sql.CreateDatabaseAsync();
+        (await RunMigratorAsync(connectionString)).ExitCode.ShouldBe(0);
 
-        await using (var connection = await database.OpenAsync())
-        {
-            await ExecuteAsync(connection, "EXEC (N'CREATE SCHEMA outbox');");
-            await ExecuteAsync(connection, "CREATE TABLE outbox.Unlisted (Id bigint NOT NULL PRIMARY KEY, TenantId uniqueidentifier NOT NULL);");
-        }
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await ExecuteAsync(connection, "EXEC (N'CREATE SCHEMA outbox');");
+        await ExecuteAsync(connection, "CREATE TABLE outbox.Unlisted (Id bigint NOT NULL PRIMARY KEY, TenantId uniqueidentifier NOT NULL);");
+        var unlisted = await RunMigratorAsync(connectionString);
+        unlisted.ExitCode.ShouldNotBe(0);
+        unlisted.Output.ShouldContain("outbox.Unlisted");
 
-        var failed = await RunMigratorAsync(database.ConnectionString);
-        failed.ExitCode.ShouldNotBe(0);
-        failed.Output.ShouldContain("outbox.Unlisted");
+        await ExecuteAsync(connection, "DROP TABLE outbox.Unlisted; EXEC (N'CREATE SCHEMA org');");
+        await ExecuteAsync(connection, "CREATE TABLE org.Unclassified (Id uniqueidentifier NOT NULL PRIMARY KEY, TenantId uniqueidentifier NOT NULL);");
+        var unclassified = await RunMigratorAsync(connectionString);
+        unclassified.ExitCode.ShouldNotBe(0, "a business table that table-classes.json does not classify fails the deployment (06 §5.1)");
+        unclassified.Output.ShouldContain("org.Unclassified");
     }
 
     internal static async Task ExecuteAsync(SqlConnection connection, string sql)
