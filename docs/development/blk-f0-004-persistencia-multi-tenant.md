@@ -102,6 +102,10 @@ La precisión de 05 §4.4 y 06 §5.1/§8 va al PR de documentación.
 - **06 §4.1 (script de referencia) y §4.3 punto 1 (compuerta), y TST-048 en 11.** Una tabla de historia temporal o de ledger lleva solo el **filtro**, no "filtro + 3 bloqueos": SQL Server rechaza los bloqueos sobre ella (error 33510). El script de referencia de 06 falla en cuanto exista una tabla temporal con `TenantId`.
 - **06 §4.1: sin tablas cubiertas, no se crea la política.** `CREATE SECURITY POLICY` exige al menos un predicado, y el script de referencia concatenaría `NULL`.
 - **05 §3.4 regla 5.** Precisar que el SQL de infraestructura revisado (contexto de sesión, scripts del migrador, consultas al catálogo) también vive en clases `*Reader`, o nombrar esas excepciones.
+- **06 §9.1.** La especificación de auditoría de base corre fuera de la transacción de `db/security` (error 574).
+- **05 §4.4, 06 §5.1 y 06 §8: firma de módulo en los procedimientos de `retention`** (decisión del dueño, §7). El rol de retención recibe `EXECUTE` y ningún DML directo fuera de las Suppressible. Cada procedimiento lleva sus permisos por un certificado.
+
+Todo esto está en Eduard0corona/ChecadorDigital#48.
 
 ## 10. Segunda parte: append-only, roles, permisos y auditoría (TST-046, SEC-004, SEC-005)
 
@@ -129,7 +133,7 @@ La precisión de 05 §4.4 y 06 §5.1/§8 va al PR de documentación.
 
 **`SUPUESTO:` de esta parte:**
 - Las tablas de los esquemas exentos (`plat`, `identity`, `outbox`, `hangfire`) no se clasifican en `table-classes.json`. Sus permisos llegan con sus bloques (BLK-F0-005 en adelante).
-- El procedimiento de purga (`retention.usp_PurgeTenant`) llega con el bloque de retención. Por eso la prueba del camino de retención otorga el permiso directamente.
+- Los procedimientos de `retention` (`usp_PurgeTenant` y los demás) llegan con el bloque de retención, firmados con certificado (§7). Mientras tanto, la prueba monta un procedimiento firmado de muestra en el esquema `retention`. Al rol nunca se le da `DELETE` directo sobre una tabla append-only.
 - En SQL Server, la auditoría de servidor `JornadaAudit` la crea quien administra el servidor; el migrador solo agrega la especificación de la base.
 
 **Mutaciones:** diez, todas detectadas:
