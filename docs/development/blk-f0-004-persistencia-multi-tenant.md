@@ -1,6 +1,6 @@
 # BLK-F0-004 — Persistencia multi-tenant con RLS
 
-> **Estado (29-nov-2026):** primera parte en su PR. Entrega la persistencia, la RLS y el DbMigrator con su compuerta de cobertura. La segunda parte está pendiente y queda en otro PR del mismo bloque: tablas append-only (plantilla `DENY` + trigger `INSTEAD OF UPDATE, DELETE` desde `db/security/table-classes.json`), principales y permisos de 05 §4.4, especificación de auditoría SQL y TST-046.
+> **Estado (29-nov-2026):** el bloque va en dos PR. El primero entrega la persistencia, la RLS y el DbMigrator con su compuerta de cobertura. El segundo entrega las tablas append-only, los roles con sus permisos por tabla y la auditoría SQL, con TST-046; esa parte está en §10.
 
 ## 1. Qué se entregó
 
@@ -72,6 +72,48 @@ SEC-002 queda en `tools/gates/implemented-sec.txt`, con pruebas nombradas `SEC_0
 - **06 §4.1 (script de referencia) y §4.3 punto 1 (compuerta), y TST-048 en 11.** Una tabla de historia temporal o de ledger lleva solo el **filtro**, no "filtro + 3 bloqueos": SQL Server rechaza los bloqueos sobre ella (error 33510). El script de referencia de 06 falla en cuanto exista una tabla temporal con `TenantId`.
 - **06 §4.1: sin tablas cubiertas, no se crea la política.** `CREATE SECURITY POLICY` exige al menos un predicado, y el script de referencia concatenaría `NULL`.
 - **05 §3.4 regla 5.** Precisar que el SQL de infraestructura revisado (contexto de sesión, scripts del migrador, consultas al catálogo) también vive en clases `*Reader`, o nombrar esas excepciones.
+
+## 10. Segunda parte: append-only, roles, permisos y auditoría (TST-046, SEC-004, SEC-005)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| `db/security/020_roles.sql` | raíz | Crea los roles `jornada_app_role`, `jornada_worker_role` (miembro del primero), `jornada_identity_role`, `jornada_retention_role` y `jornada_reader_role`. Ninguno recibe DDL ni `ALTER ANY SECURITY POLICY`. Los usuarios contenidos de Entra los crea la IaC de cada entorno (BLK-F0-008). |
+| `db/security/table-classes.json` | raíz | La clase de cada tabla de negocio (06 §5.1): `AppendOnly`, `ContentImmutable`, `Suppressible`, `Projection` o `Mutable`. Hoy está vacío; cada bloque agrega sus tablas en el mismo PR que las crea. |
+| `PermissionScriptBuilder` | DbMigrator | Por cada tabla clasificada genera, en este orden, dentro de la transacción de seguridad: `REVOKE` de todo a los roles, el `DROP` del trigger de otra clase, los `GRANT` de su clase, el `DENY UPDATE, DELETE` (append-only) y el trigger. Nunca otorga `UPDATE` ni `DELETE` a nivel de esquema. |
+| Trigger `TR_<tabla>_AppendOnly` | generado | `INSTEAD OF UPDATE, DELETE`, de la plantilla de 06 §5.2. Lanza el error 51000 salvo un `DELETE` del rol de retención con `Jornada.PurgeMode` (`TenantPurge` o `Archive`; `Retention` en las de vida limitada). |
+| Trigger `TR_<tabla>_ContentImmutable` | generado | `AFTER UPDATE`: lanza el error 51001 si cambia una columna fuera de `mutableColumns`. |
+| `AuditSpecificationReader` | DbMigrator | Especificación `JornadaAppendOnlyAudit` (`UPDATE`, `DELETE` por `public` en cada tabla append-only) sobre la auditoría de servidor `JornadaAudit`. Se aplica fuera de la transacción, porque SQL Server no la admite dentro (error 574). En Azure SQL Database no hace nada: allí la configura la IaC. |
+| Compuerta de clasificación | DbMigrator | Una tabla de negocio sin clasificar hace fallar el despliegue; tampoco recibe permisos (falla cerrada). |
+
+**Pruebas:**
+- `AppendOnlyTests` (TST-046):
+  - los roles de la app insertan, pero `UPDATE` y `DELETE` dan error 229, y la auditoría registra los cuatro intentos con `succeeded = 0`;
+  - el `DENY` de tabla gana sobre un `GRANT` de esquema puesto por error;
+  - ni el dueño de la base modifica una fila (el trigger lanza 51000);
+  - solo la retención con la bandera de purga borra, y nunca actualiza;
+  - una tabla de contenido inmutable solo acepta cambios en sus columnas de estado;
+  - una tabla que cambia de clase no conserva nada de la anterior.
+- `DatabasePermissionsTests` (SEC-004):
+  - ningún rol tiene DDL ni `ALTER ANY SECURITY POLICY`;
+  - el rol de lectura solo lee.
+
+**`SUPUESTO:` de esta parte:**
+- Las tablas de los esquemas exentos (`plat`, `identity`, `outbox`, `hangfire`) no se clasifican en `table-classes.json`. Sus permisos llegan con sus bloques (BLK-F0-005 en adelante).
+- El procedimiento de purga (`retention.usp_PurgeTenant`) llega con el bloque de retención. Por eso la prueba del camino de retención otorga el permiso directamente.
+- En SQL Server, la auditoría de servidor `JornadaAudit` la crea quien administra el servidor; el migrador solo agrega la especificación de la base.
+
+**Mutaciones:** diez, todas detectadas:
+- sin `DENY`;
+- sin trigger append-only;
+- un trigger que permite `UPDATE` en purga, o que ignora la bandera;
+- sin `REVOKE`;
+- sin trigger de contenido;
+- el rol de lectura con `INSERT`;
+- sin auditoría;
+- la compuerta de clasificación apagada;
+- un rol con `ALTER ANY SECURITY POLICY`.
+
+La de `REVOKE` se escapó en la primera pasada: un `GRANT` reemplaza al `DENY` previo, así que hacía falta un cambio de clase que *quite* permisos (de Mutable a Suppressible).
 
 ## 9. Rollback
 
