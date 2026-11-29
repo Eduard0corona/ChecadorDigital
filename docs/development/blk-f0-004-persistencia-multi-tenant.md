@@ -1,6 +1,6 @@
 # BLK-F0-004 — Persistencia multi-tenant con RLS
 
-> **Estado (29-nov-2026):** primera parte en su PR. Entrega la persistencia, la RLS y el DbMigrator con su compuerta de cobertura. La segunda parte está pendiente y queda en otro PR del mismo bloque: tablas append-only (plantilla `DENY` + trigger `INSTEAD OF UPDATE, DELETE` desde `db/security/table-classes.json`), principales y permisos de 05 §4.4, especificación de auditoría SQL y TST-046.
+> **Estado (29-nov-2026):** el bloque va en dos PR. El primero entrega la persistencia, la RLS y el DbMigrator con su compuerta de cobertura. El segundo entrega las tablas append-only, los roles con sus permisos por tabla y la auditoría SQL, con TST-046; esa parte está en §10.
 
 ## 1. Qué se entregó
 
@@ -46,7 +46,7 @@ SEC-002 queda en `tools/gates/implemented-sec.txt`, con pruebas nombradas `SEC_0
 |---|---|---|---|
 | `Testcontainers.MsSql` (y sus dependencias: `Testcontainers`, `Docker.DotNet.Enhanced`, `SharpZipLib`, `BouncyCastle.Cryptography`) | 4.17.0 | MIT | Solo pruebas: SQL Server en contenedor (05 §3.4.1 lo prevé así) |
 | `Microsoft.Extensions.Hosting.Abstractions` | 10.0.15 | MIT | `IHostedService` e `IHostEnvironment` en `Jornada.Infrastructure` |
-| `Microsoft.EntityFrameworkCore.SqlServer` en el runtime | 10.0.15 (ya estaba) | MIT | Ahora la usan `Jornada.Infrastructure`, Api, Worker y DbMigrator. Trae `Microsoft.Data.SqlClient` 6.1.7 y **`Microsoft.Data.SqlClient.SNI.runtime` 6.0.3**, ver §7 |
+| `Microsoft.EntityFrameworkCore.SqlServer` en el runtime | 10.0.15 (ya estaba) | MIT | Ahora la usan `Jornada.Infrastructure`, Api, Worker y DbMigrator. Trae `Microsoft.Data.SqlClient` 6.1.7 y, con él, dos transitivas de licencia de Microsoft no permisiva: **`Microsoft.Data.SqlClient.SNI.runtime` 6.0.3** y **`Microsoft.Identity.Client.NativeInterop` 0.20.6** (vía `Microsoft.Identity.Client.Broker`). Excepción de versión exacta aprobada por el dueño, ver §7 |
 
 ## 5. `SUPUESTO:` principales
 
@@ -61,17 +61,141 @@ SEC-002 queda en `tools/gates/implemented-sec.txt`, con pruebas nombradas `SEC_0
 
 - **El despacho de eventos de dominio no está todavía.** El interceptor de `SaveChanges` que despacha antes del *commit* (05 §3.5) llega con el primer bloque cuyos agregados los emitan.
 - **No hay `TenantResolutionMiddleware`.** Sacar el tenant del token es parte de BLK-F0-006, y el `TenantScope` por mensaje o job, de BLK-F0-005.
-- **La compuerta reconoce el predicado por su texto** (`fn_TenantPredicate(…TenantId…)`). Una función con otro nombre no cuenta como cobertura, lo cual es fallar cerrado.
+- **La compuerta reconoce el predicado por su definición normalizada**, exactamente `([Security].[fn_TenantPredicate]([TenantId]))`, como la guarda SQL Server sin importar cómo se escribió. Una función de otro esquema, otra cuyo nombre empieza igual, o la función correcta sobre otra columna no cuentan como cobertura: falla cerrado (MINOR de la revisión de Eduard0corona/ChecadorDigital#48).
 
-## 7. `PREGUNTA ABIERTA:` para el dueño
+## 7. Excepciones de licencia (resuelto)
 
-1. **Excepción de licencia de `Microsoft.Data.SqlClient.SNI.runtime` 6.0.3.** La excepción aprobada en BLK-F0-003 es de la versión exacta 6.0.2. EF Core 10.0.15 exige SqlClient ≥ 6.1.7, y este exige SNI 6.0.3, así que la 6.0.2 ya no se puede usar. `main` ya resuelve la 6.0.3 en las pruebas de arquitectura, y este bloque la lleva al runtime desplegado. El texto de la licencia es idéntico (`LICENSE.txt`, SHA-256 `9335e8ba…932a` en las dos versiones). ¿Se aprueba la 6.0.3? Mientras no se decida, el PR no se fusiona.
+El dueño las aprobó el **2026-11-29**, ambas de **versión exacta**, y quedaron declaradas en la descripción de Eduard0corona/ChecadorDigital#46 (D52: las licencias se revisan por dependencia en el PR). Las dos llegan por `Microsoft.Data.SqlClient` 6.1.7, que exige EF Core 10.0.15. Cada actualización de SqlClient vuelve a pedir aprobación.
+
+| Paquete | Versión | Licencia | Notas |
+|---|---|---|---|
+| `Microsoft.Data.SqlClient.SNI.runtime` | 6.0.3 | Microsoft Software License Terms. `LICENSE.txt` con SHA-256 `9335e8ba…932a` | El mismo texto que la 6.0.2 aprobada en BLK-F0-003. Es la capa de red nativa de SqlClient |
+| `Microsoft.Identity.Client.NativeInterop` | 0.20.6 | Microsoft Software License Terms. `LICENSE` con SHA-256 `0fe665c2…14e3`. Prohíbe compartirlo, distribuirlo o arrendarlo | Lo trae `Microsoft.Identity.Client.Broker`, dependencia de SqlClient. Es el *broker* de inicio de sesión de escritorio; en Linux no se carga. Al principio se omitió en #46 y se declaró al revisar los transitivos del runtime |
+
+Ninguno de los dos se distribuye a terceros: corren solo en los servidores propios en Azure, y ni la app móvil ni la web los llevan.
+
+### Permisos de los procedimientos de retención: firma de módulo (decidido por el dueño el 2026-11-29)
+
+El paquete normativo se contradecía:
+- **05 §4.4 (SEC-004):** sobre las tablas append-only, la retención actúa «solo mediante procedimiento».
+- **06 §8:** los procedimientos de `retention` son propiedad de `jornada_retention_role`, sin `EXECUTE AS OWNER`.
+
+Con dueños distintos (el rol contra `dbo`), la cadena de propiedad se rompe y SQL Server valida cada `DELETE` o `UPDATE` con los permisos de quien llama. La revisión de Eduard0corona/ChecadorDigital#47 lo encontró en las tablas AppendOnly y después en las Mutable, Projection y ContentImmutable que tocan `usp_PurgeTenant` y `usp_DissociateEmployee`.
+
+**Decisión del dueño: firma de módulo.** Cada procedimiento de `retention` se firma con un certificado (`ADD SIGNATURE … BY CERTIFICATE`). El usuario creado desde ese certificado recibe solo el DML que ese procedimiento necesita. `jornada_retention_role` recibe `EXECUTE` sobre los procedimientos y ningún DML directo fuera de las tablas Suppressible (06 §5.1). Así se cumplen los dos textos.
+
+**Qué hace este bloque:**
+- El generador no le da al rol de retención nada sobre las tablas AppendOnly, Mutable, Projection ni ContentImmutable.
+- En las Suppressible sí le da `UPDATE` y `DELETE` directos, como piden 06 §5.1 y 05 §4.4.
+- Las pruebas montan un procedimiento firmado igual que lo hará el bloque de retención: esquema `retention` del rol, certificado con contraseña aleatoria por corrida y usuario del certificado con `DELETE`. Comprueban que el rol no puede borrar directo (229), que el procedimiento firmado sí puede con la bandera, y que el trigger sigue decidiendo: `IS_MEMBER` evalúa a quien llama aunque esté dentro del procedimiento firmado.
+
+**Qué queda para el bloque de retención:**
+- los procedimientos;
+- su certificado, en Key Vault o generado y desechado en el despliegue;
+- volver a firmar cuando cambie un procedimiento (un cambio invalida la firma);
+- los `GRANT` del usuario del certificado.
+
+La precisión de 05 §4.4 y 06 §5.1/§8 va al PR de documentación.
 
 ## 8. Cambios a docs propuestos (PR de documentación aparte)
 
 - **06 §4.1 (script de referencia) y §4.3 punto 1 (compuerta), y TST-048 en 11.** Una tabla de historia temporal o de ledger lleva solo el **filtro**, no "filtro + 3 bloqueos": SQL Server rechaza los bloqueos sobre ella (error 33510). El script de referencia de 06 falla en cuanto exista una tabla temporal con `TenantId`.
 - **06 §4.1: sin tablas cubiertas, no se crea la política.** `CREATE SECURITY POLICY` exige al menos un predicado, y el script de referencia concatenaría `NULL`.
 - **05 §3.4 regla 5.** Precisar que el SQL de infraestructura revisado (contexto de sesión, scripts del migrador, consultas al catálogo) también vive en clases `*Reader`, o nombrar esas excepciones.
+
+## 10. Segunda parte: append-only, roles, permisos y auditoría (TST-046, SEC-004, SEC-005)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| `db/security/020_roles.sql` | raíz | Crea los roles `jornada_app_role`, `jornada_worker_role` (miembro del primero), `jornada_identity_role`, `jornada_retention_role` y `jornada_reader_role`. Ninguno recibe DDL ni `ALTER ANY SECURITY POLICY`. Los usuarios contenidos de Entra los crea la IaC de cada entorno (BLK-F0-008). |
+| `db/security/table-classes.json` | raíz | La clase de cada tabla de negocio (06 §5.1): `AppendOnly`, `ContentImmutable`, `Suppressible`, `Projection` o `Mutable`. Hoy está vacío; cada bloque agrega sus tablas en el mismo PR que las crea. |
+| `PermissionScriptBuilder` | DbMigrator | Por cada tabla clasificada genera, en este orden, dentro de la transacción de seguridad: `REVOKE` de todo a los roles, el `DROP` del trigger de otra clase, los `GRANT` de su clase, el `DENY UPDATE, DELETE` (append-only) y el trigger. Nunca otorga `UPDATE` ni `DELETE` a nivel de esquema. |
+| Trigger `TR_<tabla>_AppendOnly` | generado | `INSTEAD OF UPDATE, DELETE`, de la plantilla de 06 §5.2. Lanza el error 51000 salvo un `DELETE` del rol de retención con `Jornada.PurgeMode` (`TenantPurge` o `Archive`; `Retention` en las de vida limitada). |
+| Trigger `TR_<tabla>_ContentImmutable` | generado | `AFTER UPDATE`: lanza el error 51001 si cambia una columna fuera de `mutableColumns`. |
+| `AuditSpecificationReader` | DbMigrator | Especificación `JornadaAppendOnlyAudit` (`UPDATE`, `DELETE` por `public` en cada tabla append-only) sobre la auditoría de servidor `JornadaAudit`. Se aplica fuera de la transacción, porque SQL Server no la admite dentro (error 574). En Azure SQL Database no hace nada: allí la configura la IaC. |
+| Compuerta de clasificación | DbMigrator | Una tabla de negocio sin clasificar hace fallar el despliegue; tampoco recibe permisos (falla cerrada). |
+
+**Pruebas:**
+- `AppendOnlyTests` (TST-046):
+  - los roles de la app insertan, pero `UPDATE` y `DELETE` dan error 229, y la auditoría registra los cuatro intentos con `succeeded = 0`;
+  - el `DENY` de tabla gana sobre un `GRANT` de esquema puesto por error;
+  - ni el dueño de la base modifica una fila (el trigger lanza 51000);
+  - solo la retención con la bandera de purga borra, y nunca actualiza;
+  - una tabla de contenido inmutable solo acepta cambios en sus columnas de estado;
+  - una tabla que cambia de clase no conserva nada de la anterior.
+- `DatabasePermissionsTests` (SEC-004):
+  - ningún rol tiene DDL ni `ALTER ANY SECURITY POLICY`;
+  - el rol de lectura solo lee.
+
+**`SUPUESTO:` de esta parte:**
+- Las tablas de los esquemas exentos (`plat`, `identity`, `outbox`, `hangfire`) no se clasifican en `table-classes.json`. Sus permisos llegan con sus bloques (BLK-F0-005 en adelante).
+- El procedimiento de purga (`retention.usp_PurgeTenant`) llega con el bloque de retención. Por eso la prueba del camino de retención otorga el permiso directamente.
+- En SQL Server, la auditoría de servidor `JornadaAudit` la crea quien administra el servidor; el migrador solo agrega la especificación de la base.
+
+**Mutaciones:** diez, todas detectadas:
+- sin `DENY`;
+- sin trigger append-only;
+- un trigger que permite `UPDATE` en purga, o que ignora la bandera;
+- sin `REVOKE`;
+- sin trigger de contenido;
+- el rol de lectura con `INSERT`;
+- sin auditoría;
+- la compuerta de clasificación apagada;
+- un rol con `ALTER ANY SECURITY POLICY`.
+
+La de `REVOKE` se escapó en la primera pasada: un `GRANT` reemplaza al `DENY` previo, así que hacía falta un cambio de clase que *quite* permisos (de Mutable a Suppressible).
+
+## 11. MINOR de la revisión de la primera parte (Eduard0corona/ChecadorDigital#46)
+
+| Hallazgo | Cambio | Prueba |
+|---|---|---|
+| `BeginAsync` fuera del `try/finally` de `SqlUnitOfWork`: una falla después de abrir la conexión la dejaba abierta y sin tenant en la sesión | `BeginAsync` pasa adentro del `try`, así que `EndAsync` la cierra | `A_command_that_fails_right_after_opening_the_connection_closes_it_…` (cancelación justo al abrir) |
+| Sin prueba para un contexto creado dentro de un comando | Prueba nueva; `TenantDbContext` sella `OnConfiguring`, porque `Enlist` inicializa el contexto desde el constructor base, antes del cuerpo del constructor derivado | `A_context_first_resolved_inside_a_command_joins_its_transaction_and_rolls_back_with_it` |
+| La compuerta sin prueba negativa para una historia sin filtro ni para una política deshabilitada | Dos casos negativos | `SEC_002_the_history_table_…_and_a_history_without_the_filter_is_a_hole`, `SEC_002_a_disabled_policy_covers_nothing_…` |
+| TST-049 pasaba en vacío si la política no cubría ninguna tabla | Control `ShouldContain("[sample].[SampleRecord]")` antes del ciclo | `SEC_002_a_select_without_where_on_every_covered_table_…` |
+
+**Mutaciones:** cinco, todas detectadas:
+- `BeginAsync` fuera del `try`;
+- `Enlist` sin `UseTransaction`;
+- la compuerta sin `is_enabled = 1`;
+- la compuerta excluye las tablas de historia;
+- la lista de tablas cubiertas vacía.
+
+## 12. Hallazgos de la revisión de la segunda parte (Eduard0corona/ChecadorDigital#47)
+
+| Severidad | Hallazgo | Cambio | Prueba |
+|---|---|---|---|
+| BLOCKER | TST-049 recorría las tablas que tenían filtro y aceptaba un subconjunto: una tabla vacía, o una que perdió el filtro, pasaba sin comprobar nada | Recorre todas las tablas de negocio con `TenantId` (el universo de la compuerta), siembra filas de A y de B en cada una y exige la coincidencia exacta; la prueba sin tenant verifica antes que la tabla tiene filas | `SEC_002_a_select_without_where_on_every_tenant_table_…`, `SEC_002_without_a_tenant_in_the_session_every_tenant_table_returns_no_row` |
+| MAJOR | `jornada_retention_role` no tenía `DELETE` en las tablas append-only: como los procedimientos de retención no usan `EXECUTE AS OWNER` (06 §8), la purga fallaba con 229 antes del trigger | Primero, un `DELETE` directo provisional. Luego, por decisión del dueño (§7), firma de módulo: el rol no tiene `DELETE` directo y el procedimiento firmado lleva el permiso | `SEC_005_only_the_retention_role_through_a_signed_procedure_with_the_purge_flag_…` |
+| MAJOR | Las pruebas no ejercitaban la condición `IS_MEMBER` del trigger ni el rechazo del modo `Retention` en una tabla sin `retentionDelete` | Con la bandera puesta, el dueño recibe 51000 y la aplicación 229; prueba nueva con una tabla de vida limitada | `SEC_005_only_the_retention_role_…`, `SEC_005_the_retention_mode_deletes_only_from_an_append_only_table_of_limited_life` |
+| MINOR | La compuerta de clasificación contaba `<esquema>.__EFMigrationsHistory` como tabla de negocio | Se excluye por nombre (`TenantDbContext.MigrationsHistoryTableName`); la aplicación no recibe permisos sobre ella | `The_migrations_history_table_of_a_module_is_not_a_business_table_to_classify` |
+| MINOR | Las notas de licencia de los fixtures decían que ninguno trae el proveedor | `FxR3Tenant` lo trae por `Jornada.Infrastructure`, dentro de la excepción aprobada | — |
+| MAJOR (2.ª pasada) | La prueba de SEC-004 solo leía `fn_my_permissions(NULL, 'DATABASE')`: un `ALTER` o `CONTROL` sobre un esquema o una tabla pasaba inadvertido, y nunca intentaba el DDL | También lee los permisos sobre los esquemas `sample` y `Security` y sobre cada tabla, e intenta `ALTER TABLE`, `DISABLE TRIGGER` y `ALTER SECURITY POLICY` con cada rol; al final verifica que nada cambió | `SEC_004_no_role_of_the_application_can_alter_the_security_policy_or_the_schema` |
+| MINOR (2.ª pasada) | El rol de lectura no se probaba con `UPDATE` | Se agrega el intento (229) | `SEC_004_the_reader_role_only_reads_…` |
+| MAJOR y MINOR (2.ª pasada) | Los procedimientos de retención también necesitarían permisos en las tablas Mutable, Projection y ContentImmutable, y el `DELETE` directo deja de cumplir «solo mediante procedimiento» (05 §4.4) | El dueño decidió la firma de módulo (§7). Se quita el `DELETE` directo; los permisos de cada procedimiento llegan con el bloque de retención | `SEC_005_only_the_retention_role_through_a_signed_procedure_…`, `SEC_005_the_retention_mode_…` |
+
+**Mutaciones:** siete, todas detectadas:
+- `SampleEvent` sin filtro;
+- sembrar solo `SampleRecord`;
+- el rol de retención sin `DELETE`;
+- el trigger sin `IS_MEMBER`;
+- el trigger que acepta siempre `Retention`;
+- el trigger sin `NOT EXISTS (inserted)`;
+- la compuerta que clasifica el historial de EF.
+
+La primera se escapaba con la lista de tablas tomada de los predicados: quitarle el filtro a una tabla la sacaba de la lista.
+
+**Segunda pasada:** tres mutaciones más, todas detectadas:
+- `GRANT ALTER ON SCHEMA::sample` a la app;
+- `GRANT CONTROL` de una tabla a un rol;
+- el rol de lectura con `UPDATE`.
+
+**Firma de módulo:** cinco mutaciones más, todas detectadas:
+- volver a dar `DELETE` directo al rol de retención;
+- el trigger sin `IS_MEMBER`;
+- el trigger que acepta siempre `Retention`;
+- el trigger sin `NOT EXISTS (inserted)`;
+- de control, el procedimiento sin firma.
 
 ## 9. Rollback
 

@@ -12,30 +12,37 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
 {
     [Fact]
     [Trait("TST", "TST-049")]
-    public async Task SEC_002_a_select_without_where_on_every_covered_table_returns_only_the_rows_of_the_tenant_of_the_session()
+    public async Task SEC_002_a_select_without_where_on_every_tenant_table_returns_only_the_rows_of_the_tenant_of_the_session()
     {
         await using var database = await SeededAsync();
         await using var connectionA = await database.OpenAsync(TestDatabase.TenantA);
         await using var connectionB = await database.OpenAsync(TestDatabase.TenantB);
 
-        foreach (var table in await CoveredTablesAsync(connectionA))
+        // Every tenant table holds rows of both tenants (SeededAsync), so an exact match proves the filter: an empty table would pass a subset check
+        // without checking anything. The tables come from their TenantId column, not from the policy: a table that lost its filter is still checked.
+        // A tenant table that the seeding misses fails here, which makes the block that adds it seed it.
+        var tables = await TenantTablesAsync(connectionA);
+        tables.ShouldBe(["[sample].[SampleCorrection]", "[sample].[SampleEvent]", "[sample].[SampleRecord]"], ignoreOrder: true, "control: the tables of the sample module");
+        foreach (var table in tables)
         {
-            (await TenantsInAsync(connectionA, table)).ShouldBe([TestDatabase.TenantA.Value], $"{table} with the session of A");
-            (await TenantsInAsync(connectionB, table)).ShouldBe([TestDatabase.TenantB.Value], $"{table} with the session of B");
+            (await TenantsInAsync(connectionA, table)).ShouldBe([TestDatabase.TenantA.Value], $"{table} with the session of A shows its rows and none of another tenant");
+            (await TenantsInAsync(connectionB, table)).ShouldBe([TestDatabase.TenantB.Value], $"{table} with the session of B shows its rows and none of another tenant");
         }
     }
 
     [Fact]
     [Trait("TST", "TST-049")]
-    public async Task SEC_002_without_a_tenant_in_the_session_every_covered_table_returns_no_row()
+    public async Task SEC_002_without_a_tenant_in_the_session_every_tenant_table_returns_no_row()
     {
         await using var database = await SeededAsync();
         await using var connection = await database.OpenAsync();
+        await using var connectionA = await database.OpenAsync(TestDatabase.TenantA);
 
-        var tables = await CoveredTablesAsync(connection);
-        tables.ShouldNotBeEmpty("control: the policy covers the tables of the module");
+        var tables = await TenantTablesAsync(connection);
+        tables.ShouldNotBeEmpty("control: the database has the tables of the sample module");
         foreach (var table in tables)
         {
+            (await CountAsync(connectionA, table)).ShouldBeGreaterThan(0, $"control: {table} has rows, so zero without a tenant means the filter, not an empty table");
             (await CountAsync(connection, table)).ShouldBe(0, $"{table} fails closed without SESSION_CONTEXT");
         }
     }
@@ -72,21 +79,26 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
         (await TenantsInAsync(connection, "sample.SampleRecord")).ShouldBe([TestDatabase.TenantA.Value], "the session still belongs to A");
     }
 
+    // Rows of both tenants in every table of the sample module, through EF Core (the stamping interceptor sets the tenant of each row).
     private async Task<TestDatabase> SeededAsync()
     {
         var database = await TestDatabase.CreateAsync(sql);
-        await database.AddRecordsAsync(TestDatabase.TenantA, "a1", "a2");
-        await database.AddRecordsAsync(TestDatabase.TenantB, "b1");
+        await database.AddRowsInEveryTableAsync(TestDatabase.TenantA, "a1", "a2");
+        await database.AddRowsInEveryTableAsync(TestDatabase.TenantB, "b1");
         return database;
     }
 
-    // The tables of the policy, read from the catalog: the test covers every table the migrator covered, not a list written here.
-    internal static async Task<List<string>> CoveredTablesAsync(SqlConnection connection)
+    // The business tables with a TenantId column, read from the catalog the way the gate reads them (06 §4.2): the test checks every table that must be
+    // isolated, not a list written here, and not only the tables the policy happens to cover.
+    internal static async Task<List<string>> TenantTablesAsync(SqlConnection connection)
     {
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT DISTINCT QUOTENAME(OBJECT_SCHEMA_NAME(p.target_object_id)) + N'.' + QUOTENAME(OBJECT_NAME(p.target_object_id))
-            FROM sys.security_predicates AS p WHERE p.predicate_type = 0;
+            SELECT QUOTENAME(s.name) + N'.' + QUOTENAME(t.name)
+            FROM sys.tables AS t
+            JOIN sys.schemas AS s ON s.schema_id = t.schema_id
+            JOIN sys.columns AS c ON c.object_id = t.object_id AND c.name = N'TenantId'
+            WHERE s.name NOT IN (N'plat', N'identity', N'outbox', N'hangfire', N'Security', N'retention') AND t.is_ms_shipped = 0;
             """;
         var tables = new List<string>();
         await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);

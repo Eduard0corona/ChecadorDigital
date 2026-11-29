@@ -1,4 +1,6 @@
+using System.Data;
 using Jornada.Application;
+using Jornada.Infrastructure.Persistence;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
 using Jornada.SharedKernel;
@@ -131,7 +133,7 @@ public abstract class UnitOfWorkContractTests
             .ExecuteInTransactionAsync(_ => action(context), TestContext.Current.CancellationToken);
     }
 
-    private static async Task<List<string>> NotesAsync(TestDatabase database)
+    protected static async Task<List<string>> NotesAsync(TestDatabase database)
     {
         using var tenantScope = TenantScope.Begin(TestDatabase.TenantA);
         await using var scope = database.Services.CreateAsyncScope();
@@ -140,10 +142,78 @@ public abstract class UnitOfWorkContractTests
     }
 }
 
-/// <summary>The contract of <see cref="IUnitOfWork"/> run on the unit of work of the hosts, against SQL Server.</summary>
+/// <summary>
+/// The contract of <see cref="IUnitOfWork"/> run on the unit of work of the hosts, against SQL Server, and what is particular to it: the connection and the
+/// transaction shared by the scope (<see cref="UnitOfWorkConnection"/>).
+/// </summary>
 public sealed class SqlUnitOfWorkContractTests(SqlServerFixture sql) : UnitOfWorkContractTests
 {
     protected override bool RefusesNestedCalls => true;
 
     protected override Task<TestDatabase> CreateDatabaseAsync() => TestDatabase.CreateAsync(sql);
+
+    [Fact]
+    public async Task A_context_first_resolved_inside_a_command_joins_its_transaction_and_rolls_back_with_it()
+    {
+        await using var database = await CreateDatabaseAsync();
+        var failure = Result.Failure<int>(Error.Validation("SampleLateFailed", "the command fails after a context resolved inside it saved"));
+
+        Result<int> returned;
+        using (TenantScope.Begin(TestDatabase.TenantA))
+        {
+            await using var scope = database.Services.CreateAsyncScope();
+
+            // Nothing of the scope resolves the context before the command: it is created inside it, like the Integrity context resolved by a handler to
+            // chain the ledger and write the outbox in the same transaction.
+            returned = await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().ExecuteInTransactionAsync(
+                async cancellationToken =>
+                {
+                    var late = scope.ServiceProvider.GetRequiredService<SampleDbContext>();
+                    late.Records.Add(new SampleRecord { Note = "late" });
+                    await late.SaveChangesAsync(cancellationToken);
+                    return failure;
+                },
+                TestContext.Current.CancellationToken);
+        }
+
+        returned.ShouldBeSameAs(failure, "the save of the late context ran in the transaction (without it, a command on a connection with a pending transaction fails)");
+        (await NotesAsync(database)).ShouldBeEmpty("the row of the late context rolled back with the command");
+    }
+
+    [Fact]
+    public async Task A_command_that_fails_right_after_opening_the_connection_closes_it_and_the_next_command_of_the_scope_sets_the_tenant_again()
+    {
+        await using var database = await CreateDatabaseAsync();
+        await database.AddRecordsAsync(TestDatabase.TenantA, "a1");
+        using var tenantScope = TenantScope.Begin(TestDatabase.TenantA);
+        await using var scope = database.Services.CreateAsyncScope();
+        var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+        var shared = scope.ServiceProvider.GetRequiredService<UnitOfWorkConnection>();
+        var context = scope.ServiceProvider.GetRequiredService<SampleDbContext>();
+
+        // Cancelled as soon as the connection opens: the tenant is never set in the session and no transaction begins (a cancellation or a transient fault).
+        using var cancellation = new CancellationTokenSource();
+        shared.Connection.StateChange += (_, change) =>
+        {
+            if (change.CurrentState == ConnectionState.Open && !cancellation.IsCancellationRequested)
+            {
+                cancellation.Cancel();
+            }
+        };
+        var ran = false;
+        await Should.ThrowAsync<OperationCanceledException>(() => unitOfWork.ExecuteInTransactionAsync(
+            _ =>
+            {
+                ran = true;
+                return Task.FromResult(Result.Success(0));
+            },
+            cancellation.Token));
+
+        ran.ShouldBeFalse("control: the command failed before its action");
+        shared.Connection.State.ShouldBe(ConnectionState.Closed, "the connection that the failed command opened goes back to the pool");
+        var count = await unitOfWork.ExecuteInTransactionAsync(
+            async cancellationToken => Result.Success(await context.Records.CountAsync(cancellationToken)),
+            TestContext.Current.CancellationToken);
+        count.Value.ShouldBe(1, "the next command of the scope opens the connection again, with the tenant in its session");
+    }
 }

@@ -107,12 +107,12 @@
     <!-- Modelo de tipos, métodos y dependencias de los ensamblados para las reglas de 05 §3.4 (Jornada.ArchitectureTests). Apache-2.0. -->
     <PackageVersion Include="TngTech.ArchUnitNET" Version="0.13.5" />
     <!--
-      Regla 3 (05 §3.4): el modelo de EF de cada DbContext de módulo se construye con UseSqlServer y una cadena de conexión ficticia (sin conectar).
-      Solo lo referencia Jornada.ArchitectureTests; ningún proyecto de src/ lo usa en este bloque (la persistencia llega en BLK-F0-004). MIT.
-      Arrastra Microsoft.Data.SqlClient y con él Microsoft.Data.SqlClient.SNI.runtime 6.0.2, cuya licencia de Microsoft no es permisiva
-      (fila «No listada» de 05 §3.4.1): el dueño aprobó una excepción de versión exacta, declarada en la descripción del PR de BLK-F0-003
-      (también la necesitará BLK-F0-004 en el runtime). Cada actualización de SqlClient vuelve a pedir aprobación (D52: las licencias se
-      revisan por dependencia en el PR).
+      El proveedor de SQL Server de EF Core (MIT). Lo usan Jornada.Infrastructure, Api, Worker y DbMigrator (BLK-F0-004) y Jornada.ArchitectureTests
+      (regla 3 de 05 §3.4: el modelo de cada DbContext de módulo se construye con UseSqlServer y una cadena ficticia, sin conectar).
+      Arrastra Microsoft.Data.SqlClient 6.1.7 y, con él, Microsoft.Data.SqlClient.SNI.runtime 6.0.3 y Microsoft.Identity.Client.NativeInterop
+      0.20.6, de licencia de Microsoft no permisiva (fila «No listada» de 05 §3.4.1). El dueño aprobó una excepción de versión exacta para los dos
+      el 2026-11-29, declarada en la descripción del PR #46 (D52: las licencias se revisan por dependencia en el PR). Cada actualización de
+      SqlClient vuelve a pedir aprobación.
     -->
     <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.15" />
     <!--

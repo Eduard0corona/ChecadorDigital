@@ -54,7 +54,7 @@ public static class PersistenceServiceCollectionExtensions
         ArgumentException.ThrowIfNullOrWhiteSpace(schema);
 
         services.AddDbContext<TContext>((provider, options) => options
-            .UseSqlServer(provider.GetRequiredService<UnitOfWorkConnection>().Connection, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", schema))
+            .UseSqlServer(provider.GetRequiredService<UnitOfWorkConnection>().Connection, sql => sql.MigrationsHistoryTable(TenantDbContext.MigrationsHistoryTableName, schema))
             .AddInterceptors(provider.GetRequiredService<TenantSessionContextInterceptor>(), provider.GetRequiredService<TenantStampingInterceptor>()));
         return services;
     }

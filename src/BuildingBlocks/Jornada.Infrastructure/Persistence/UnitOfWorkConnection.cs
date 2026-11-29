@@ -33,6 +33,11 @@ public sealed class UnitOfWorkConnection : IDisposable, IAsyncDisposable
     public DbTransaction? CurrentTransaction { get; private set; }
 
     /// <summary>Registers a context of this scope so that it joins the transaction of the current and of every later command.</summary>
+    /// <remarks>
+    /// A context first resolved inside a command (the <c>Integrity</c> context for the ledger and the outbox, resolved by a handler) joins the transaction
+    /// in progress right here, from the constructor of <see cref="TenantDbContext"/>: that initializes the context before the body of the derived constructor
+    /// runs, which is why <see cref="TenantDbContext"/> seals <c>OnConfiguring</c>.
+    /// </remarks>
     /// <param name="context">A context created over <see cref="Connection"/>.</param>
     public void Enlist(DbContext context)
     {

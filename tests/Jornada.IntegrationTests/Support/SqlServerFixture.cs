@@ -31,7 +31,22 @@ public sealed class SqlServerFixture : IAsyncLifetime
         return new SqlConnectionStringBuilder(_container.GetConnectionString()) { InitialCatalog = name }.ConnectionString;
     }
 
-    public ValueTask InitializeAsync() => new(_container.StartAsync());
+    /// <summary>Where the server audit writes (a folder of the container that SQL Server can write).</summary>
+    public const string AuditPath = "/var/opt/mssql/data/";
+
+    /// <summary>
+    /// Starts the container and creates the server audit <c>JornadaAudit</c>, as the administrator of a SQL Server does: the migrator only adds to it the
+    /// database audit specification of the append-only tables (Azure SQL Database configures its audit through the infrastructure as code).
+    /// </summary>
+    public async ValueTask InitializeAsync()
+    {
+        await _container.StartAsync();
+        await using var connection = new SqlConnection(_container.GetConnectionString());
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"CREATE SERVER AUDIT JornadaAudit TO FILE (FILEPATH = '{AuditPath}'); ALTER SERVER AUDIT JornadaAudit WITH (STATE = ON);";
+        await command.ExecuteNonQueryAsync();
+    }
 
     public ValueTask DisposeAsync() => _container.DisposeAsync();
 }

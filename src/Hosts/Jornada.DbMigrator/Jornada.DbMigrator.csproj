@@ -26,6 +26,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="..\..\..\db\security\*.sql" LogicalName="db/security/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\..\db\security\table-classes.json" LogicalName="db/security/table-classes.json" />
   </ItemGroup>
 
   <ItemGroup>

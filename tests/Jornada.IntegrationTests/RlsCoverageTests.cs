@@ -34,7 +34,7 @@ public sealed class RlsCoverageTests(SqlServerFixture sql)
 
         (await RlsCoverageReader.FindUncoveredAsync(connection, TestContext.Current.CancellationToken)).ShouldBe(["sample.Later"], "a table with TenantId that the policy does not cover is a hole");
 
-        await new DatabaseMigrator([]).MigrateAsync(database.ConnectionString, TestContext.Current.CancellationToken);
+        await new DatabaseMigrator([], TestDatabase.Classification).MigrateAsync(database.ConnectionString, TestContext.Current.CancellationToken);
         (await PredicatesOfAsync(connection, "sample.Later")).Count.ShouldBe(4, "the migrator regenerates the policy by introspection: no SQL was written for the new table");
     }
 
@@ -54,7 +54,7 @@ public sealed class RlsCoverageTests(SqlServerFixture sql)
 
     [Fact]
     [Trait("TST", "TST-048")]
-    public async Task SEC_002_the_history_table_of_a_temporal_table_gets_the_filter_and_the_table_the_four_predicates()
+    public async Task SEC_002_the_history_table_of_a_temporal_table_gets_the_filter_and_the_table_the_four_predicates_and_a_history_without_the_filter_is_a_hole()
     {
         // SQL Server refuses block predicates on a history table (error 33510) and the history takes no direct DML; reading it is filtered (08 §4.7).
         await using var database = await TestDatabase.CreateAsync(sql);
@@ -67,10 +67,54 @@ public sealed class RlsCoverageTests(SqlServerFixture sql)
             WITH (SYSTEM_VERSIONING = ON (HISTORY_TABLE = sample.SettingHistory));
             """);
 
-        await new DatabaseMigrator([]).MigrateAsync(database.ConnectionString, TestContext.Current.CancellationToken);
+        await new DatabaseMigrator([], TestDatabase.Classification).MigrateAsync(database.ConnectionString, TestContext.Current.CancellationToken);
 
         (await PredicatesOfAsync(connection, "sample.Setting")).Count.ShouldBe(4);
         (await PredicatesOfAsync(connection, "sample.SettingHistory")).ShouldBe(["FILTER"]);
+        (await RlsCoverageReader.FindUncoveredAsync(connection, TestContext.Current.CancellationToken)).ShouldBeEmpty();
+
+        // Without its filter, the history shows the past rows of every tenant: the gate must see a history table too, not skip it.
+        await ExecuteAsync(connection, "ALTER SECURITY POLICY Security.TenantIsolation DROP FILTER PREDICATE ON sample.SettingHistory;");
+        (await RlsCoverageReader.FindUncoveredAsync(connection, TestContext.Current.CancellationToken)).ShouldBe(["sample.SettingHistory"]);
+    }
+
+    [Fact]
+    [Trait("TST", "TST-048")]
+    public async Task SEC_002_a_predicate_of_another_function_or_on_another_column_is_not_coverage()
+    {
+        // The gate wants exactly Security.fn_TenantPredicate(TenantId): a function of the same name in another schema, one whose name starts the same, or the
+        // right function on another column leave the table without isolation by its TenantId, even with the four predicates in an enabled policy.
+        await using var database = await TestDatabase.CreateAsync(sql);
+        await using var connection = await database.OpenAsync();
+        await ExecuteAsync(connection, """
+            CREATE TABLE sample.OtherSchema (Id uniqueidentifier NOT NULL PRIMARY KEY, TenantId uniqueidentifier NOT NULL);
+            CREATE TABLE sample.OtherName (Id uniqueidentifier NOT NULL PRIMARY KEY, TenantId uniqueidentifier NOT NULL);
+            CREATE TABLE sample.OtherColumn (Id uniqueidentifier NOT NULL PRIMARY KEY, TenantId uniqueidentifier NOT NULL, OwnerTenantId uniqueidentifier NOT NULL);
+            """);
+        await ExecuteAsync(connection, "EXEC (N'CREATE FUNCTION dbo.fn_TenantPredicate(@TenantId uniqueidentifier) RETURNS TABLE WITH SCHEMABINDING AS RETURN SELECT 1 AS Allowed;');");
+        await ExecuteAsync(connection, "EXEC (N'CREATE FUNCTION Security.fn_TenantPredicateAll(@TenantId uniqueidentifier) RETURNS TABLE WITH SCHEMABINDING AS RETURN SELECT 1 AS Allowed;');");
+        await ExecuteAsync(connection, "CREATE SECURITY POLICY dbo.Lookalike "
+            + AllFourPredicates("dbo.fn_TenantPredicate", "TenantId", "sample.OtherSchema") + ", "
+            + AllFourPredicates("Security.fn_TenantPredicateAll", "TenantId", "sample.OtherName") + ", "
+            + AllFourPredicates("Security.fn_TenantPredicate", "OwnerTenantId", "sample.OtherColumn")
+            + " WITH (STATE = ON);");
+
+        (await PredicatesOfAsync(connection, "sample.OtherColumn")).Count.ShouldBe(4, "control: the look-alike policy is enabled with the four predicates");
+        (await RlsCoverageReader.FindUncoveredAsync(connection, TestContext.Current.CancellationToken))
+            .ShouldBe(["sample.OtherColumn", "sample.OtherName", "sample.OtherSchema"], ignoreOrder: true);
+    }
+
+    [Fact]
+    [Trait("TST", "TST-048")]
+    public async Task SEC_002_a_disabled_policy_covers_nothing_and_every_tenant_table_is_a_hole()
+    {
+        // A policy switched off keeps its predicates in the catalog but enforces none of them: the gate counts only the predicates of an enabled policy.
+        await using var database = await TestDatabase.CreateAsync(sql);
+        await using var connection = await database.OpenAsync();
+        await ExecuteAsync(connection, "ALTER SECURITY POLICY Security.TenantIsolation WITH (STATE = OFF);");
+
+        (await RlsCoverageReader.FindUncoveredAsync(connection, TestContext.Current.CancellationToken))
+            .ShouldBe(["sample.SampleCorrection", "sample.SampleEvent", "sample.SampleRecord"], ignoreOrder: true);
     }
 
     [Fact]
@@ -81,11 +125,11 @@ public sealed class RlsCoverageTests(SqlServerFixture sql)
         await using var connection = await database.OpenAsync();
         await ExecuteAsync(connection, "EXEC (N'CREATE SCHEMA plat');");
         await ExecuteAsync(connection, "CREATE TABLE plat.Subscription (Id uniqueidentifier NOT NULL PRIMARY KEY, TenantId uniqueidentifier NOT NULL);");
-        await new DatabaseMigrator([]).MigrateAsync(database.ConnectionString, TestContext.Current.CancellationToken);
+        await new DatabaseMigrator([], TestDatabase.Classification).MigrateAsync(database.ConnectionString, TestContext.Current.CancellationToken);
 
         await ExecuteAsync(connection, "CREATE TABLE plat.Unlisted (Id uniqueidentifier NOT NULL PRIMARY KEY, TenantId uniqueidentifier NOT NULL);");
-        var failure = await Should.ThrowAsync<RlsCoverageException>(
-            () => new DatabaseMigrator([]).MigrateAsync(database.ConnectionString, TestContext.Current.CancellationToken));
+        var failure = await Should.ThrowAsync<SecurityGateException>(
+            () => new DatabaseMigrator([], TestDatabase.Classification).MigrateAsync(database.ConnectionString, TestContext.Current.CancellationToken));
 
         failure.UnlistedExempt.ShouldBe(["plat.Unlisted"]);
         failure.Uncovered.ShouldBeEmpty();
@@ -94,21 +138,47 @@ public sealed class RlsCoverageTests(SqlServerFixture sql)
 
     [Fact]
     [Trait("TST", "TST-048")]
-    public async Task SEC_002_the_migrator_process_exits_with_zero_on_a_covered_database_and_non_zero_when_the_gate_fails()
+    public async Task SEC_002_the_migrator_process_exits_with_zero_on_a_covered_database_and_non_zero_when_a_gate_fails()
     {
-        // The deployment runs the migrator as a process and stops on a non-zero exit code (ADR-016).
+        // The deployment runs the migrator as a process and stops on a non-zero exit code (ADR-016). The process uses the classification embedded in the
+        // product, which lists no table yet: the database starts with no business table.
+        var connectionString = await sql.CreateDatabaseAsync();
+        (await RunMigratorAsync(connectionString)).ExitCode.ShouldBe(0);
+
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await ExecuteAsync(connection, "EXEC (N'CREATE SCHEMA outbox');");
+        await ExecuteAsync(connection, "CREATE TABLE outbox.Unlisted (Id bigint NOT NULL PRIMARY KEY, TenantId uniqueidentifier NOT NULL);");
+        var unlisted = await RunMigratorAsync(connectionString);
+        unlisted.ExitCode.ShouldNotBe(0);
+        unlisted.Output.ShouldContain("outbox.Unlisted");
+
+        await ExecuteAsync(connection, "DROP TABLE outbox.Unlisted; EXEC (N'CREATE SCHEMA org');");
+        await ExecuteAsync(connection, "CREATE TABLE org.Unclassified (Id uniqueidentifier NOT NULL PRIMARY KEY, TenantId uniqueidentifier NOT NULL);");
+        var unclassified = await RunMigratorAsync(connectionString);
+        unclassified.ExitCode.ShouldNotBe(0, "a business table that table-classes.json does not classify fails the deployment (06 §5.1)");
+        unclassified.Output.ShouldContain("org.Unclassified");
+    }
+
+    private static string AllFourPredicates(string function, string column, string table) =>
+        $"ADD FILTER PREDICATE {function}({column}) ON {table}, "
+        + $"ADD BLOCK PREDICATE {function}({column}) ON {table} AFTER INSERT, "
+        + $"ADD BLOCK PREDICATE {function}({column}) ON {table} AFTER UPDATE, "
+        + $"ADD BLOCK PREDICATE {function}({column}) ON {table} BEFORE UPDATE";
+
+    [Fact]
+    public async Task The_migrations_history_table_of_a_module_is_not_a_business_table_to_classify()
+    {
+        // Each module context keeps <schema>.__EFMigrationsHistory (06 §9.1): the migrator writes it and the application gets no permission on it.
         await using var database = await TestDatabase.CreateAsync(sql);
-        (await RunMigratorAsync(database.ConnectionString)).ExitCode.ShouldBe(0);
+        await using var connection = await database.OpenAsync();
+        await ExecuteAsync(connection, "CREATE TABLE sample.__EFMigrationsHistory (MigrationId nvarchar(150) NOT NULL PRIMARY KEY, ProductVersion nvarchar(32) NOT NULL);");
+        await ExecuteAsync(connection, "CREATE TABLE sample.Unlisted (Id int NOT NULL PRIMARY KEY);");
 
-        await using (var connection = await database.OpenAsync())
-        {
-            await ExecuteAsync(connection, "EXEC (N'CREATE SCHEMA outbox');");
-            await ExecuteAsync(connection, "CREATE TABLE outbox.Unlisted (Id bigint NOT NULL PRIMARY KEY, TenantId uniqueidentifier NOT NULL);");
-        }
+        var failure = await Should.ThrowAsync<SecurityGateException>(
+            () => new DatabaseMigrator([], TestDatabase.Classification).MigrateAsync(database.ConnectionString, TestContext.Current.CancellationToken));
 
-        var failed = await RunMigratorAsync(database.ConnectionString);
-        failed.ExitCode.ShouldNotBe(0);
-        failed.Output.ShouldContain("outbox.Unlisted");
+        failure.Unclassified.ShouldBe(["sample.Unlisted"], "control: another unclassified table of the schema still fails; the history table does not");
     }
 
     internal static async Task ExecuteAsync(SqlConnection connection, string sql)

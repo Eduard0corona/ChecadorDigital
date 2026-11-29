@@ -27,9 +27,12 @@ internal sealed class SqlUnitOfWork(UnitOfWorkConnection connection, ITenantCont
                 + "handler, or publish an integration event and let its consumer run the second command in its own transaction.");
         }
 
-        await connection.BeginAsync(tenantContext.TenantId, cancellationToken).ConfigureAwait(false);
+        // BeginAsync is inside the try: if it fails after opening the connection (a cancellation, a transient fault before the session context is set or the
+        // transaction begun), EndAsync still closes it. A connection left open would be reused by the scope without the tenant in its session: the next
+        // BeginAsync and the EF interceptor only set it when they open the connection, so every later query would return nothing.
         try
         {
+            await connection.BeginAsync(tenantContext.TenantId, cancellationToken).ConfigureAwait(false);
             Result<T> result;
             try
             {
