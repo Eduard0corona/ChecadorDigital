@@ -53,6 +53,9 @@ public static class WorkerHost
 
         // Modules register their own handlers and validators (each AddXModule scans its assembly), so no assembly is listed here.
         builder.Services.AddJornadaApplication();
+
+        // The multi-tenant persistence (05 §4.3); the tenant of each message or job is opened with TenantScope (BLK-F0-005).
+        builder.Services.AddJornadaPersistence(builder.Configuration);
         foreach (var module in Modules)
         {
             module.Add(builder.Services);

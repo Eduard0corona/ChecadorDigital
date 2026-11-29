@@ -1,0 +1,99 @@
+using Jornada.DbMigrator;
+using Jornada.Infrastructure.Tenancy;
+using Jornada.SharedKernel;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Hosting.Internal;
+
+namespace Jornada.IntegrationTests.Support;
+
+/// <summary>
+/// A fresh database with the sample table, migrated by the real <see cref="DatabaseMigrator"/> (security scripts and gate), and the services of a host: the
+/// persistence of <c>AddJornadaPersistence</c> and the sample context over the shared connection of each scope.
+/// </summary>
+public sealed class TestDatabase : IAsyncDisposable
+{
+    private TestDatabase(string connectionString, ServiceProvider services)
+    {
+        ConnectionString = connectionString;
+        Services = services;
+    }
+
+    public static readonly TenantId TenantA = TenantId.From(Guid.Parse("0199a000-0000-7000-8000-00000000000a"));
+
+    public static readonly TenantId TenantB = TenantId.From(Guid.Parse("0199b000-0000-7000-8000-00000000000b"));
+
+    public string ConnectionString { get; }
+
+    public ServiceProvider Services { get; }
+
+    /// <summary>Creates the database, the sample table and runs the migrator (security scripts and gate), unless <paramref name="withRowLevelSecurity"/> is false.</summary>
+    public static async Task<TestDatabase> CreateAsync(SqlServerFixture sql, string? connectionStringSuffix = null, bool withRowLevelSecurity = true)
+    {
+        var connectionString = await sql.CreateDatabaseAsync();
+        if (connectionStringSuffix is not null)
+        {
+            connectionString += ";" + connectionStringSuffix;
+        }
+
+        var services = BuildServices(connectionString);
+        var database = new TestDatabase(connectionString, services);
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<SampleDbContext>();
+            await context.GetService<IRelationalDatabaseCreator>().CreateTablesAsync(TestContext.Current.CancellationToken);
+        }
+
+        if (withRowLevelSecurity)
+        {
+            await new DatabaseMigrator([]).MigrateAsync(connectionString, TestContext.Current.CancellationToken);
+        }
+
+        return database;
+    }
+
+    public static ServiceProvider BuildServices(string connectionString)
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Sql"] = connectionString })
+            .Build();
+        var services = new ServiceCollection();
+        services.AddSingleton<IHostEnvironment>(new HostingEnvironment { EnvironmentName = Environments.Development });
+        services.AddJornadaPersistence(configuration);
+        services.AddTenantDbContext<SampleDbContext>(SampleDbContext.Schema);
+        return services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+    }
+
+    /// <summary>Saves records for a tenant through EF Core (the stamping interceptor sets their tenant).</summary>
+    public async Task AddRecordsAsync(TenantId tenant, params string[] notes)
+    {
+        using var tenantScope = TenantScope.Begin(tenant);
+        await using var scope = Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<SampleDbContext>();
+        context.Records.AddRange(notes.Select(note => new SampleRecord { Note = note }));
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>Opens a raw connection; with a tenant, sets it in the session the way the interceptor does (read-only).</summary>
+    public async Task<SqlConnection> OpenAsync(TenantId? tenant = null)
+    {
+        var connection = new SqlConnection(ConnectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        if (tenant is { } value)
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = "EXEC sys.sp_set_session_context @key = N'TenantId', @value = @tenant, @read_only = 1;";
+            command.Parameters.AddWithValue("@tenant", value.Value);
+            await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        }
+
+        return connection;
+    }
+
+    public async ValueTask DisposeAsync() => await Services.DisposeAsync();
+}

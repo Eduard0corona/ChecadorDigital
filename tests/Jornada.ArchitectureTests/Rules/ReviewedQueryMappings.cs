@@ -16,7 +16,7 @@ internal sealed record ReviewedQueryMapping(string Context, string Entity, strin
 /// The reviewed list for rule 3 (05 §3.4): the only entities that may be mapped with <c>ToSqlQuery</c>, <c>ToFunction</c> or a stored procedure.
 /// Rule 3 reads the schema of every mapped table and view, but the SQL behind a raw query, a database function or a stored procedure cannot be
 /// compared with the schema of the module, so each one is reviewed by a person and listed here, with the reason, in the PR that adds it.
-/// It is empty today: no <c>DbContext</c> exists yet (BLK-F0-004 adds them). Keep it minimal: an entry that no longer matches a mapping is
+/// It is empty today: no module has a <c>DbContext</c> yet (each block adds its own on <c>TenantDbContext</c>, BLK-F0-004). Keep it minimal: an entry that no longer matches a mapping is
 /// harmless, but remove it.
 /// </summary>
 internal static class ReviewedQueryMappings

@@ -146,8 +146,9 @@ public class RealSolutionTests
     [Fact]
     public void R3_no_dbcontext_of_a_module_maps_tables_of_another_schema()
     {
-        // There is no DbContext yet (BLK-F0-004 adds them): the rule has nothing to build today and the fixtures prove it fires.
-        ArchitectureRules.SchemaOwnership(RealSolution.Subject).ShouldBeNone("Rule 3 (05 §3.4)");
+        // The module contexts derive from TenantDbContext (BLK-F0-004), whose constructor takes an ITenantContext: the factory gives it a double. No module has
+        // a DbContext yet (each block adds its own); the fixtures prove the rule builds one on TenantDbContext and fires.
+        ArchitectureRules.SchemaOwnership(RealSolution.Subject, TenantContexts.Create).ShouldBeNone("Rule 3 (05 §3.4)");
     }
 
     [Fact]

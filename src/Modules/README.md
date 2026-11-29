@@ -5,7 +5,7 @@ Los diez módulos de negocio del monolito modular (ADR-001, `05-arquitectura.md`
 - `Jornada.Modules.<X>`: la implementación. Tipos `internal`; lo único público es la clase estática `<X>Module` con `Add<X>Module(IServiceCollection)` y `Map<X>Endpoints(IEndpointRouteBuilder)`.
 - `Jornada.Modules.<X>.Contracts`: lo único que los demás módulos pueden referenciar de `<X>` (consultas síncronas, comandos publicados y eventos de integración versionados; solo IDs y enumeraciones, nunca datos personales). Tiene un tipo marcador público `<X>Contracts` para poder localizar el ensamblado con `typeof(<X>Contracts).Assembly`.
 
-Estado hoy (BLK-F0-003): esqueleto. No hay endpoints, handlers, `DbContext` ni referencias entre módulos; cada bloque funcional agrega lo suyo. Los `DbContext` por módulo llegan con BLK-F0-004 y la regla 3 de las pruebas de arquitectura compara su esquema con la constante `<X>Module.Schema` (interna).
+Estado hoy (BLK-F0-004): esqueleto con la base de persistencia lista. No hay endpoints, handlers, `DbContext` ni referencias entre módulos; cada bloque funcional agrega lo suyo. El `DbContext` de un módulo deriva de `TenantDbContext` (`Jornada.Infrastructure`), configura su modelo en `ConfigureModel`, se registra con `AddTenantDbContext<T>(schema)` y sus migraciones se aplican desde `Jornada.DbMigrator` (`ISchemaMigration`, orden de 06 §9.1); la regla 3 de las pruebas de arquitectura compara su esquema con la constante `<X>Module.Schema` (interna).
 
 ## Módulos, esquemas y responsabilidades
 

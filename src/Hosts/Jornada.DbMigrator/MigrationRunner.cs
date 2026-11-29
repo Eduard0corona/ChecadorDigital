@@ -1,23 +1,55 @@
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace Jornada.DbMigrator;
 
 /// <summary>
-/// Placeholder for the database migration run: logs that there is nothing to migrate yet and stops the host, so the process
-/// ends by itself (the pipeline, and whoever runs it locally before the other hosts, wait for it).
+/// Runs the migration once and stops the host. A failure (a gate, a migration, a script, a connection) is recorded in <see cref="MigrationOutcome"/> before the
+/// host stops, and the process ends with a non-zero exit code, so the pipeline, and whoever runs it locally before the other hosts, sees the deployment fail
+/// (ADR-016: the deployment does not go on with a hole in the security).
 /// </summary>
-internal sealed partial class MigrationRunner(IHostApplicationLifetime lifetime, ILogger<MigrationRunner> logger) : IHostedService
+internal sealed partial class MigrationRunner(
+    DatabaseMigrator migrator,
+    MigrationOutcome outcome,
+    IConfiguration configuration,
+    IHostApplicationLifetime lifetime,
+    ILogger<MigrationRunner> logger) : IHostedService
 {
-    public Task StartAsync(CancellationToken cancellationToken)
+    /// <summary>The configuration key of the connection string of the migrator (principal <c>jornada_migrator</c> in the pipeline).</summary>
+    public const string ConnectionStringName = "Sql";
+
+    public async Task StartAsync(CancellationToken cancellationToken)
     {
-        LogNoMigrations(logger);
-        lifetime.StopApplication();
-        return Task.CompletedTask;
+        try
+        {
+            var connectionString = configuration.GetConnectionString(ConnectionStringName);
+            if (string.IsNullOrWhiteSpace(connectionString))
+            {
+                throw new InvalidOperationException($"The connection string 'ConnectionStrings:{ConnectionStringName}' is not configured.");
+            }
+
+            var report = await migrator.MigrateAsync(connectionString, cancellationToken).ConfigureAwait(false);
+            LogMigrated(logger, report.ModuleMigrations, report.SecurityScripts);
+        }
+#pragma warning disable CA1031 // Any failure must end the process with a non-zero exit code instead of crashing the host with an unhandled exception.
+        catch (Exception exception)
+#pragma warning restore CA1031
+        {
+            LogFailed(logger, exception);
+            outcome.Failed = true;
+        }
+        finally
+        {
+            lifetime.StopApplication();
+        }
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-    [LoggerMessage(EventId = 1, Level = LogLevel.Information, Message = "Sin migraciones todavía (BLK-F0-004).")]
-    private static partial void LogNoMigrations(ILogger logger);
+    [LoggerMessage(EventId = 1, Level = LogLevel.Information, Message = "Migración terminada: {ModuleMigrations} migraciones de módulo y {SecurityScripts} scripts de seguridad; cobertura RLS completa.")]
+    private static partial void LogMigrated(ILogger logger, int moduleMigrations, int securityScripts);
+
+    [LoggerMessage(EventId = 2, Level = LogLevel.Critical, Message = "La migración falló; el despliegue no debe continuar.")]
+    private static partial void LogFailed(ILogger logger, Exception exception);
 }

@@ -1,0 +1,157 @@
+using System.Diagnostics;
+using Jornada.DbMigrator;
+using Jornada.IntegrationTests.Support;
+using Microsoft.Data.SqlClient;
+using Shouldly;
+
+namespace Jornada.IntegrationTests;
+
+/// <summary>
+/// TST-048 (SEC-002, 06 §4.3 points 1 and 7): every table with <c>TenantId</c> has one filter and three block predicates (a history table, the filter), the
+/// migrator regenerates the policy for a new table, and a hole fails the migrator and therefore the deployment.
+/// </summary>
+public sealed class RlsCoverageTests(SqlServerFixture sql)
+{
+    [Fact]
+    [Trait("TST", "TST-048")]
+    public async Task SEC_002_the_migrator_covers_every_tenant_table_with_one_filter_and_three_block_predicates()
+    {
+        await using var database = await TestDatabase.CreateAsync(sql);
+        await using var connection = await database.OpenAsync();
+
+        (await PredicatesOfAsync(connection, "sample.SampleRecord")).ShouldBe(["BLOCK AFTER INSERT", "BLOCK AFTER UPDATE", "BLOCK BEFORE UPDATE", "FILTER"], ignoreOrder: true);
+        (await RlsCoverageReader.FindUncoveredAsync(connection, TestContext.Current.CancellationToken)).ShouldBeEmpty();
+        (await RlsCoverageReader.FindUnlistedExemptAsync(connection, TestContext.Current.CancellationToken)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("TST", "TST-048")]
+    public async Task SEC_002_a_table_created_after_the_migrator_is_a_hole_in_the_gate_until_the_migrator_runs_again_and_covers_it()
+    {
+        await using var database = await TestDatabase.CreateAsync(sql);
+        await using var connection = await database.OpenAsync();
+        await ExecuteAsync(connection, "CREATE TABLE sample.Later (Id uniqueidentifier NOT NULL PRIMARY KEY, TenantId uniqueidentifier NOT NULL);");
+
+        (await RlsCoverageReader.FindUncoveredAsync(connection, TestContext.Current.CancellationToken)).ShouldBe(["sample.Later"], "a table with TenantId that the policy does not cover is a hole");
+
+        await new DatabaseMigrator([]).MigrateAsync(database.ConnectionString, TestContext.Current.CancellationToken);
+        (await PredicatesOfAsync(connection, "sample.Later")).Count.ShouldBe(4, "the migrator regenerates the policy by introspection: no SQL was written for the new table");
+    }
+
+    [Fact]
+    [Trait("TST", "TST-048")]
+    public async Task SEC_002_a_table_with_the_filter_but_without_the_block_predicates_is_a_hole()
+    {
+        // A filter alone hides the rows of other tenants but lets a session insert or move rows into them: the gate wants the three blocks too.
+        await using var database = await TestDatabase.CreateAsync(sql);
+        await using var connection = await database.OpenAsync();
+        await ExecuteAsync(connection, "CREATE TABLE sample.FilterOnly (Id uniqueidentifier NOT NULL PRIMARY KEY, TenantId uniqueidentifier NOT NULL);");
+        await ExecuteAsync(connection, "ALTER SECURITY POLICY Security.TenantIsolation ADD FILTER PREDICATE Security.fn_TenantPredicate(TenantId) ON sample.FilterOnly;");
+
+        (await PredicatesOfAsync(connection, "sample.FilterOnly")).ShouldBe(["FILTER"], "control: the table has the filter");
+        (await RlsCoverageReader.FindUncoveredAsync(connection, TestContext.Current.CancellationToken)).ShouldBe(["sample.FilterOnly"]);
+    }
+
+    [Fact]
+    [Trait("TST", "TST-048")]
+    public async Task SEC_002_the_history_table_of_a_temporal_table_gets_the_filter_and_the_table_the_four_predicates()
+    {
+        // SQL Server refuses block predicates on a history table (error 33510) and the history takes no direct DML; reading it is filtered (08 §4.7).
+        await using var database = await TestDatabase.CreateAsync(sql);
+        await using var connection = await database.OpenAsync();
+        await ExecuteAsync(connection, """
+            CREATE TABLE sample.Setting (
+                Id int NOT NULL PRIMARY KEY, TenantId uniqueidentifier NOT NULL, Value int NOT NULL,
+                ValidFrom datetime2 GENERATED ALWAYS AS ROW START NOT NULL, ValidTo datetime2 GENERATED ALWAYS AS ROW END NOT NULL,
+                PERIOD FOR SYSTEM_TIME (ValidFrom, ValidTo))
+            WITH (SYSTEM_VERSIONING = ON (HISTORY_TABLE = sample.SettingHistory));
+            """);
+
+        await new DatabaseMigrator([]).MigrateAsync(database.ConnectionString, TestContext.Current.CancellationToken);
+
+        (await PredicatesOfAsync(connection, "sample.Setting")).Count.ShouldBe(4);
+        (await PredicatesOfAsync(connection, "sample.SettingHistory")).ShouldBe(["FILTER"]);
+    }
+
+    [Fact]
+    [Trait("TST", "TST-048")]
+    public async Task SEC_002_a_table_with_tenant_in_an_exempt_schema_that_06_does_not_list_fails_the_migrator_and_a_listed_one_does_not()
+    {
+        await using var database = await TestDatabase.CreateAsync(sql);
+        await using var connection = await database.OpenAsync();
+        await ExecuteAsync(connection, "EXEC (N'CREATE SCHEMA plat');");
+        await ExecuteAsync(connection, "CREATE TABLE plat.Subscription (Id uniqueidentifier NOT NULL PRIMARY KEY, TenantId uniqueidentifier NOT NULL);");
+        await new DatabaseMigrator([]).MigrateAsync(database.ConnectionString, TestContext.Current.CancellationToken);
+
+        await ExecuteAsync(connection, "CREATE TABLE plat.Unlisted (Id uniqueidentifier NOT NULL PRIMARY KEY, TenantId uniqueidentifier NOT NULL);");
+        var failure = await Should.ThrowAsync<RlsCoverageException>(
+            () => new DatabaseMigrator([]).MigrateAsync(database.ConnectionString, TestContext.Current.CancellationToken));
+
+        failure.UnlistedExempt.ShouldBe(["plat.Unlisted"]);
+        failure.Uncovered.ShouldBeEmpty();
+        failure.Message.ShouldContain("06 §4.2");
+    }
+
+    [Fact]
+    [Trait("TST", "TST-048")]
+    public async Task SEC_002_the_migrator_process_exits_with_zero_on_a_covered_database_and_non_zero_when_the_gate_fails()
+    {
+        // The deployment runs the migrator as a process and stops on a non-zero exit code (ADR-016).
+        await using var database = await TestDatabase.CreateAsync(sql);
+        (await RunMigratorAsync(database.ConnectionString)).ExitCode.ShouldBe(0);
+
+        await using (var connection = await database.OpenAsync())
+        {
+            await ExecuteAsync(connection, "EXEC (N'CREATE SCHEMA outbox');");
+            await ExecuteAsync(connection, "CREATE TABLE outbox.Unlisted (Id bigint NOT NULL PRIMARY KEY, TenantId uniqueidentifier NOT NULL);");
+        }
+
+        var failed = await RunMigratorAsync(database.ConnectionString);
+        failed.ExitCode.ShouldNotBe(0);
+        failed.Output.ShouldContain("outbox.Unlisted");
+    }
+
+    internal static async Task ExecuteAsync(SqlConnection connection, string sql)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+    }
+
+    internal static async Task<List<string>> PredicatesOfAsync(SqlConnection connection, string table)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT p.predicate_type_desc + CASE WHEN p.operation_desc IS NULL THEN N'' ELSE N' ' + p.operation_desc END
+            FROM sys.security_predicates AS p
+            JOIN sys.security_policies AS sp ON sp.object_id = p.object_id AND sp.is_enabled = 1
+            WHERE p.target_object_id = OBJECT_ID(@table);
+            """;
+        command.Parameters.AddWithValue("@table", table);
+        var result = new List<string>();
+        await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
+        while (await reader.ReadAsync(TestContext.Current.CancellationToken))
+        {
+            result.Add(reader.GetString(0));
+        }
+
+        return result;
+    }
+
+    private static async Task<(int ExitCode, string Output)> RunMigratorAsync(string connectionString)
+    {
+        var start = new ProcessStartInfo("dotnet", [typeof(MigratorHost).Assembly.Location])
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        start.Environment["ConnectionStrings__Sql"] = connectionString;
+        start.Environment["DOTNET_ENVIRONMENT"] = "Production";
+        using var process = Process.Start(start)!;
+        var output = process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
+        var error = process.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
+        await process.WaitForExitAsync(TestContext.Current.CancellationToken);
+        return (process.ExitCode, await output + await error);
+    }
+}

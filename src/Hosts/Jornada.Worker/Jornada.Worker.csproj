@@ -17,6 +17,7 @@
     <ProjectReference Include="..\Jornada.ServiceDefaults\Jornada.ServiceDefaults.csproj" />
     <ProjectReference Include="..\..\BuildingBlocks\Jornada.SharedKernel\Jornada.SharedKernel.csproj" />
     <ProjectReference Include="..\..\BuildingBlocks\Jornada.Application\Jornada.Application.csproj" />
+    <ProjectReference Include="..\..\BuildingBlocks\Jornada.Infrastructure\Jornada.Infrastructure.csproj" />
   </ItemGroup>
 
   <ItemGroup>

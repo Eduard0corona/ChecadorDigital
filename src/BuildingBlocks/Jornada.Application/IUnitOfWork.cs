@@ -25,14 +25,11 @@ namespace Jornada.Application;
 /// repeat (handlers already must be: they load, decide and save).</item>
 /// </list>
 /// <para>
-/// NOTE FOR BLK-F0-004 (persistence). It replaces nothing: there is no default implementation and no pass-through is registered
-/// unless a test opts in with <c>AddPassThroughUnitOfWork</c>. It may change the shape of this interface (for example to share a
-/// connection and a transaction across the module DbContexts, 05 §3.5) and must then update this contract, ship a reusable
-/// contract test that checks the four points above (commit only on success, rollback on failure and on exception, nested
-/// calls, retries), and fail at host start in Production if the registered unit of work is the pass-through one. When it
-/// decides nested calls it must also decide their audit entries: today a nested command is audited before the outer commit
-/// (remarks of AuditBehavior); defer those entries to the outer commit, or refuse nested calls, before any sink writes
-/// <c>compl.AuditEntry</c>.
+/// THE IMPLEMENTATION OF THE HOSTS (BLK-F0-004) is <c>SqlUnitOfWork</c> of Jornada.Infrastructure, registered by <c>AddJornadaPersistence</c>:
+/// one connection and one SQL transaction per command, shared by the module contexts of the scope (05 §3.5). It REFUSES nested calls
+/// (point 3), so the audit of a nested command written before an outer commit does not arise with it; it has no retrying execution
+/// strategy (point 4). A Production host refuses to start with the pass-through unit of work or with none. The reusable contract test
+/// of the four points is <c>UnitOfWorkContractTests</c> (tests/Jornada.IntegrationTests): a new implementation derives from it.
 /// </para>
 /// </remarks>
 public interface IUnitOfWork
