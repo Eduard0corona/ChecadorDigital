@@ -138,12 +138,16 @@ public partial class FixtureTests
             afterAttribute.ShouldReport("declares namespace Jornada.Modules.Attendance.Infrastructure");
         }
 
-        // Words that only contain "namespace" are not declarations.
-        ArchitectureRules.FolderNamespaceOfSource(
-                "Jornada.Modules.Attendance",
-                "Domain/Overtime.cs",
-                "namespace Jornada.Modules.Attendance.Domain;\ninternal sealed class A { private int mynamespace; private int @namespace; }\n")
-            .ShouldBeNone("an identifier that contains or is the word is not a declaration");
+        // A type whose name contains or is the word, followed by a variable: without the lookbehind "namespace value;" would read as a declaration of the namespace
+        // "value". One case per character the lookbehind excludes (a letter, '_', a digit, '@'), and a verbatim name behind 'global::'.
+        foreach (var field in new[] { "private mynamespace value;", "private my_namespace value;", "private v2namespace value;", "private @namespace value;", "private global::@namespace value;" })
+        {
+            ArchitectureRules.FolderNamespaceOfSource(
+                    "Jornada.Modules.Attendance",
+                    "Domain/Overtime.cs",
+                    "namespace Jornada.Modules.Attendance.Domain;\ninternal sealed class A { " + field + " }\n")
+                .ShouldBeNone($"'{field}' names a type, it declares no namespace");
+        }
     }
 
     [Fact]
