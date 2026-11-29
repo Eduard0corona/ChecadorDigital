@@ -8,7 +8,9 @@ namespace Jornada.Application;
 /// The own dispatcher (05 §3.5, ADR-001), instead of MediatR: it finds the handler by DI and wraps it in the decorators.
 /// Commands: metrics -> audit -> validation -> transaction -> handler (outermost first). Queries: metrics -> validation -> handler.
 /// The generic invoker of each request type is built once, with reflection, and cached; later calls only do a dictionary lookup.
-/// Resolve it from a DI scope, whose provider it uses to find the scoped handlers.
+/// Resolve it from a DI scope, whose provider it uses to find the scoped handlers. A command that fails or throws, wherever in the pipeline, is reported
+/// to the unit of work (<see cref="IUnitOfWork.OnCommandFailed"/>): a command joined to an outer transaction that a validator rejects must make that
+/// transaction rollback-only too, although it never reached the transaction decorator.
 /// </summary>
 internal sealed class Dispatcher(IServiceProvider services) : IDispatcher
 {
@@ -53,13 +55,36 @@ internal sealed class Dispatcher(IServiceProvider services) : IDispatcher
             var transaction = sp.GetRequiredService<TransactionBehavior<TResult>>();
 
             // Outermost first: reading from the top is the order in which the decorators wrap the handler.
-            return metrics.Handle(
-                JornadaMetrics.Commands,
-                () => audit.Handle(
-                    () => validation.Handle(
-                        request,
-                        () => transaction.Handle(token => handler.Handle(request, token), ct))),
-                ct);
+            return ReportFailureAsync(
+                sp.GetService<IUnitOfWork>(),
+                metrics.Handle(
+                    JornadaMetrics.Commands,
+                    () => audit.Handle(
+                        () => validation.Handle(
+                            request,
+                            () => transaction.Handle(token => handler.Handle(request, token), ct))),
+                    ct));
+        }
+
+        private static async Task<Result<TResult>> ReportFailureAsync(IUnitOfWork? unitOfWork, Task<Result<TResult>> pipeline)
+        {
+            Result<TResult> result;
+            try
+            {
+                result = await pipeline.ConfigureAwait(false);
+            }
+            catch
+            {
+                unitOfWork?.OnCommandFailed();
+                throw;
+            }
+
+            if (result.IsFailure)
+            {
+                unitOfWork?.OnCommandFailed();
+            }
+
+            return result;
         }
     }
 
