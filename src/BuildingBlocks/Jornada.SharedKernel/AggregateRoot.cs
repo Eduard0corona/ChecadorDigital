@@ -4,8 +4,9 @@ namespace Jornada.SharedKernel;
 
 /// <summary>
 /// Entity that is the consistency boundary of a module and collects the <see cref="IDomainEvent"/>s it raises while it is
-/// modified. The persistence layer (BLK-F0-004) dispatches <see cref="DomainEvents"/> before the commit and then calls
-/// <see cref="ClearDomainEvents"/>.
+/// modified. The persistence dispatches <see cref="DomainEvents"/> before the commit, from a SaveChanges interceptor (05 §3.5), and then
+/// calls <see cref="ClearDomainEvents"/>; the interceptor arrives with the first block whose aggregates raise domain events (BLK-F0-004
+/// delivers the persistence base without it).
 /// </summary>
 /// <typeparam name="TId">Identifier type, normally a strongly typed id.</typeparam>
 public abstract class AggregateRoot<TId> : Entity<TId>

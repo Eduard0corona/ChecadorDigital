@@ -92,14 +92,16 @@ public sealed class HostsSmokeTests
     }
 
     [Fact]
-    public async Task The_migrator_logs_that_there_is_nothing_to_migrate_and_ends_by_itself()
+    public async Task The_migrator_without_a_connection_string_reports_the_failure_and_ends_by_itself()
     {
+        // The run against a real database (exit codes, gate) is in Jornada.IntegrationTests; here, only that the host ends by itself and records the failure.
         var logs = new CapturingLoggerProvider();
-        var builder = MigratorHost.CreateBuilder([]);
+        var builder = MigratorHost.CreateBuilder(["--ConnectionStrings:Sql="]);
         builder.Logging.ClearProviders();
         builder.Logging.AddProvider(logs);
 
         using var host = builder.Build();
+        var outcome = host.Services.GetRequiredService<MigrationOutcome>(); // RunAsync disposes the host when it stops
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
 
@@ -107,6 +109,7 @@ public sealed class HostsSmokeTests
         await host.RunAsync(timeout.Token);
 
         timeout.IsCancellationRequested.ShouldBeFalse("the migrator must end by itself, not because the test gave up waiting");
-        logs.Entries.ShouldContain(static e => e.Message == "Sin migraciones todavía (BLK-F0-004).");
+        logs.Entries.ShouldContain(static e => e.Message == "La migración falló; el despliegue no debe continuar.");
+        outcome.ExitCode.ShouldBe(1, "the process ends with a non-zero exit code");
     }
 }

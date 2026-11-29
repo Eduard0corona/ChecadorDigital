@@ -240,10 +240,10 @@ public class AuditTests
             throw new InvalidOperationException("the sink is down");
     }
 
-    // Fixes today's behaviour of a nested Send (SUPUESTO of AuditBehavior and IAuditSink): the entry of the nested command is
-    // written while the outer transaction is still open and stays "succeeded" although that transaction rolls back. BLK-F0-004
-    // decides nested calls (note of IUnitOfWork): when it defers those entries to the outer commit, or refuses nested calls,
-    // this test must change with it, before any sink writes compl.AuditEntry.
+    // Fixes the behaviour of a nested Send with a unit of work that JOINS (SUPUESTO of AuditBehavior and IAuditSink): the entry of the
+    // nested command is written while the outer transaction is still open and stays "succeeded" although that transaction rolls back.
+    // The unit of work of the hosts (SqlUnitOfWork, BLK-F0-004) refuses nested calls, so this only happens with a joining
+    // implementation; one that joins must defer those entries to the outer commit before any sink writes compl.AuditEntry.
     [Fact]
     public async Task A_nested_command_is_audited_before_the_outer_commit_and_its_entry_survives_an_outer_rollback()
     {

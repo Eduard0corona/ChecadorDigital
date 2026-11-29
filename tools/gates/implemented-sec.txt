@@ -15,3 +15,6 @@
 # BLK-F0-003 (esqueleto del monolito modular): redacción de datos personales en logs y esquema de telemetría sin datos personales.
 SEC-047 BLK-F0-003
 PRV-002 BLK-F0-003
+
+# BLK-F0-004 (persistencia multi-tenant con RLS): aislamiento por tenant en la base de datos (filtro + 3 bloqueos, compuerta de cobertura en el DbMigrator).
+SEC-002 BLK-F0-004

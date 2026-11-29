@@ -12,10 +12,10 @@ name: jornada
 
 services:
   sqlserver:
-    # SQL Server 2022 (D23: el MVP corre en Azure SQL General Purpose; las pruebas de integración usan el mismo motor). SUPUESTO: la
-    # etiqueta móvil "2022-latest" (la actualización acumulada más reciente), no una fija; BLK-F0-004 fija la actualización
-    # acumulada cuando las pruebas de integración (Testcontainers) y el entorno local deban correr exactamente la misma build.
-    image: mcr.microsoft.com/mssql/server:2022-latest
+    # SQL Server 2022 (D23: el MVP corre en Azure SQL General Purpose; las pruebas de integración usan el mismo motor). La actualización
+    # acumulada está fijada (BLK-F0-004) y es la misma que usan las pruebas de integración (tests/Jornada.IntegrationTests, SqlServerFixture):
+    # cámbiala en los dos lugares a la vez.
+    image: mcr.microsoft.com/mssql/server:2022-CU28-ubuntu-22.04
     environment:
       ACCEPT_EULA: "Y"
       # Edición Developer: gratuita y solo para desarrollo y pruebas (términos de Microsoft, 05 §3.4.1).

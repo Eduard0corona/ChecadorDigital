@@ -1,11 +1,12 @@
 using Jornada.DbMigrator;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
-// Migrator skeleton (BLK-F0-003): a generic host that runs one hosted service and exits with code 0. It has no persistence yet:
-// BLK-F0-004 adds the per-module EF migrations, the security scripts and the RLS coverage check. A failure there must set
-// Environment.ExitCode (non-zero) before stopping the host, so the pipeline (and whoever runs it locally) sees the deployment fail
-// instead of an exit code 0 that was hard-coded here.
+// The migrator (BLK-F0-004): a generic host that runs one hosted service and exits. The exit code comes from how the run ended: non-zero when it failed, so
+// the pipeline sees the deployment fail.
+// RunAsync disposes the host when it stops: the outcome is taken before.
 using var host = MigratorHost.CreateBuilder(args).Build();
+var outcome = host.Services.GetRequiredService<MigrationOutcome>();
 await host.RunAsync();
 
-return Environment.ExitCode;
+return outcome.ExitCode;

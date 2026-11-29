@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Pruebas de integración de la persistencia multi-tenant (BLK-F0-004, 06 §4.3): row-level security, filtros de EF Core, estampado de TenantId, unidad
+    de trabajo, contexto de sesión en el pool de conexiones y la compuerta de cobertura del DbMigrator, contra SQL Server 2022 real en un contenedor
+    (Testcontainers; necesita Docker, que los runners de GitHub tienen). Una base de datos nueva por prueba. xUnit v3 sobre Microsoft.Testing.Platform.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Jornada.IntegrationTests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Shouldly" />
+    <PackageReference Include="Testcontainers.MsSql" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\BuildingBlocks\Jornada.SharedKernel\Jornada.SharedKernel.csproj" />
+    <ProjectReference Include="..\..\src\BuildingBlocks\Jornada.Application\Jornada.Application.csproj" />
+    <ProjectReference Include="..\..\src\BuildingBlocks\Jornada.Infrastructure\Jornada.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Hosts\Jornada.DbMigrator\Jornada.DbMigrator.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>

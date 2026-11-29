@@ -121,6 +121,9 @@ internal static class Fixtures
     /// <summary>Rule 3: a DbContext whose tables are in its schema but whose sequences and database functions are not.</summary>
     public const string R3Objects = "Jornada.Modules.FxR3Objects";
 
+    /// <summary>Rule 3 from a context built on <c>TenantDbContext</c> (its constructor also takes an <c>ITenantContext</c>): a table in "org".</summary>
+    public const string R3Tenant = "Jornada.Modules.FxR3Tenant";
+
     /// <summary>Rule 5: hand-written ADO.NET (a <c>DbCommand</c> with its text concatenated) outside a *Reader class, and the same inside one.</summary>
     public const string R5Ado = "Jornada.Modules.FxR5Ado";
 

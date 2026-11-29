@@ -18,6 +18,7 @@
   <Folder Name="/src/BuildingBlocks/">
     <Project Path="src/BuildingBlocks/Jornada.SharedKernel/Jornada.SharedKernel.csproj" />
     <Project Path="src/BuildingBlocks/Jornada.Application/Jornada.Application.csproj" />
+    <Project Path="src/BuildingBlocks/Jornada.Infrastructure/Jornada.Infrastructure.csproj" />
   </Folder>
   <Folder Name="/src/Modules/Platform/">
     <Project Path="src/Modules/Platform/Jornada.Modules.Platform/Jornada.Modules.Platform.csproj" />
@@ -63,12 +64,14 @@
     <Project Path="tests/Jornada.Repo.Tests/Jornada.Repo.Tests.csproj" />
     <Project Path="tests/Jornada.SharedKernel.Tests/Jornada.SharedKernel.Tests.csproj" />
     <Project Path="tests/Jornada.Application.Tests/Jornada.Application.Tests.csproj" />
+    <Project Path="tests/Jornada.IntegrationTests/Jornada.IntegrationTests.csproj" />
     <Project Path="tests/Jornada.ServiceDefaults.Tests/Jornada.ServiceDefaults.Tests.csproj" />
     <Project Path="tests/Jornada.ModuleLogging.Fixtures/Jornada.ModuleLogging.Fixtures.csproj" />
     <Project Path="tests/Jornada.Api.Tests/Jornada.Api.Tests.csproj" />
     <Project Path="tests/Jornada.ArchitectureTests/Jornada.ArchitectureTests.csproj" />
   </Folder>
   <Folder Name="/tests/ArchitectureFixtures/">
+    <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR3Tenant/Jornada.Modules.FxR3Tenant.csproj" />
     <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxProvider/Jornada.Modules.FxProvider.csproj" />
     <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxProvider.Contracts/Jornada.Modules.FxProvider.Contracts.csproj" />
     <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxClean/Jornada.Modules.FxClean.csproj" />

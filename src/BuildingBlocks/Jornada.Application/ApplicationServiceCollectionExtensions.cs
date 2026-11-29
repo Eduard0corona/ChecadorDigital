@@ -73,6 +73,14 @@ public static class ApplicationServiceCollectionExtensions
         return services;
     }
 
+    /// <summary>
+    /// Whether <paramref name="unitOfWork"/> is the one of <see cref="AddPassThroughUnitOfWork"/>, which runs commands without a transaction. The persistence
+    /// uses it to refuse to start a host in Production with it (BLK-F0-004).
+    /// </summary>
+    /// <param name="unitOfWork">The registered unit of work.</param>
+    /// <returns><c>true</c> for the pass-through unit of work.</returns>
+    public static bool IsPassThroughUnitOfWork(IUnitOfWork unitOfWork) => unitOfWork is PassThroughUnitOfWork;
+
     private static void AddHandler(IServiceCollection services, Type contract, Type implementation)
     {
         var existing = services.FirstOrDefault(d => d.ServiceType == contract);

@@ -22,6 +22,9 @@ builder.Services.AddJornadaOpenApi();
 
 // The dispatcher and its decorators; every module registers its own handlers and validators in AddJornadaModules.
 builder.Services.AddJornadaApplication();
+
+// The multi-tenant persistence (05 §4.3): tenant context, interceptors, one shared connection per scope and the transactional unit of work of the commands.
+builder.Services.AddJornadaPersistence(builder.Configuration);
 builder.Services.AddJornadaModules();
 
 var app = builder.Build();
