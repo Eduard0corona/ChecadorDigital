@@ -54,7 +54,7 @@ public sealed class RlsCoverageTests(SqlServerFixture sql)
 
     [Fact]
     [Trait("TST", "TST-048")]
-    public async Task SEC_002_the_history_table_of_a_temporal_table_gets_the_filter_and_the_table_the_four_predicates()
+    public async Task SEC_002_the_history_table_of_a_temporal_table_gets_the_filter_and_the_table_the_four_predicates_and_a_history_without_the_filter_is_a_hole()
     {
         // SQL Server refuses block predicates on a history table (error 33510) and the history takes no direct DML; reading it is filtered (08 §4.7).
         await using var database = await TestDatabase.CreateAsync(sql);
@@ -71,6 +71,24 @@ public sealed class RlsCoverageTests(SqlServerFixture sql)
 
         (await PredicatesOfAsync(connection, "sample.Setting")).Count.ShouldBe(4);
         (await PredicatesOfAsync(connection, "sample.SettingHistory")).ShouldBe(["FILTER"]);
+        (await RlsCoverageReader.FindUncoveredAsync(connection, TestContext.Current.CancellationToken)).ShouldBeEmpty();
+
+        // Without its filter, the history shows the past rows of every tenant: the gate must see a history table too, not skip it.
+        await ExecuteAsync(connection, "ALTER SECURITY POLICY Security.TenantIsolation DROP FILTER PREDICATE ON sample.SettingHistory;");
+        (await RlsCoverageReader.FindUncoveredAsync(connection, TestContext.Current.CancellationToken)).ShouldBe(["sample.SettingHistory"]);
+    }
+
+    [Fact]
+    [Trait("TST", "TST-048")]
+    public async Task SEC_002_a_disabled_policy_covers_nothing_and_every_tenant_table_is_a_hole()
+    {
+        // A policy switched off keeps its predicates in the catalog but enforces none of them: the gate counts only the predicates of an enabled policy.
+        await using var database = await TestDatabase.CreateAsync(sql);
+        await using var connection = await database.OpenAsync();
+        await ExecuteAsync(connection, "ALTER SECURITY POLICY Security.TenantIsolation WITH (STATE = OFF);");
+
+        (await RlsCoverageReader.FindUncoveredAsync(connection, TestContext.Current.CancellationToken))
+            .ShouldBe(["sample.SampleCorrection", "sample.SampleEvent", "sample.SampleRecord"], ignoreOrder: true);
     }
 
     [Fact]

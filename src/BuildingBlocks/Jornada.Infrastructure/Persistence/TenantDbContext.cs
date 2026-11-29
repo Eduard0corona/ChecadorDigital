@@ -45,6 +45,14 @@ public abstract class TenantDbContext : DbContext
 
     private TenantId FilterTenant => _tenantContext.TenantId ?? default;
 
+    /// <summary>
+    /// Sealed: a module context is configured by <c>AddTenantDbContext</c> (provider, shared connection, interceptors, history table), never here. A context
+    /// created inside a command joins its transaction from the base constructor (<see cref="UnitOfWorkConnection.Enlist"/>), which initializes the context and
+    /// runs <c>OnConfiguring</c> before the body of the derived constructor: an override reading fields of the module would see them unassigned.
+    /// </summary>
+    /// <param name="optionsBuilder">The options builder.</param>
+    protected sealed override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) => base.OnConfiguring(optionsBuilder);
+
     /// <summary>Configures the model of the module. The tenant filters are added after it.</summary>
     /// <param name="modelBuilder">The model builder.</param>
     protected abstract void ConfigureModel(ModelBuilder modelBuilder);

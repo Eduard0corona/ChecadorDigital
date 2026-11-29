@@ -18,7 +18,9 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
         await using var connectionA = await database.OpenAsync(TestDatabase.TenantA);
         await using var connectionB = await database.OpenAsync(TestDatabase.TenantB);
 
-        foreach (var table in await CoveredTablesAsync(connectionA))
+        var tables = await CoveredTablesAsync(connectionA);
+        tables.ShouldContain("[sample].[SampleRecord]", "control: the policy covers the seeded table, so the loop checks something");
+        foreach (var table in tables)
         {
             (await TenantsInAsync(connectionA, table)).ShouldBeSubsetOf([TestDatabase.TenantA.Value], $"{table} with the session of A shows no row of another tenant");
             (await TenantsInAsync(connectionB, table)).ShouldBeSubsetOf([TestDatabase.TenantB.Value], $"{table} with the session of B shows no row of another tenant");

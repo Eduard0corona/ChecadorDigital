@@ -115,6 +115,22 @@ SEC-002 queda en `tools/gates/implemented-sec.txt`, con pruebas nombradas `SEC_0
 
 La de `REVOKE` se escapó en la primera pasada: un `GRANT` reemplaza al `DENY` previo, así que hacía falta un cambio de clase que *quite* permisos (de Mutable a Suppressible).
 
+## 11. MINOR de la revisión de la primera parte (Eduard0corona/ChecadorDigital#46)
+
+| Hallazgo | Cambio | Prueba |
+|---|---|---|
+| `BeginAsync` fuera del `try/finally` de `SqlUnitOfWork`: una falla después de abrir la conexión la dejaba abierta y sin tenant en la sesión | `BeginAsync` pasa adentro del `try`, así que `EndAsync` la cierra | `A_command_that_fails_right_after_opening_the_connection_closes_it_…` (cancelación justo al abrir) |
+| Sin prueba para un contexto creado dentro de un comando | Prueba nueva; `TenantDbContext` sella `OnConfiguring`, porque `Enlist` inicializa el contexto desde el constructor base, antes del cuerpo del constructor derivado | `A_context_first_resolved_inside_a_command_joins_its_transaction_and_rolls_back_with_it` |
+| La compuerta sin prueba negativa para una historia sin filtro ni para una política deshabilitada | Dos casos negativos | `SEC_002_the_history_table_…_and_a_history_without_the_filter_is_a_hole`, `SEC_002_a_disabled_policy_covers_nothing_…` |
+| TST-049 pasaba en vacío si la política no cubría ninguna tabla | Control `ShouldContain("[sample].[SampleRecord]")` antes del ciclo | `SEC_002_a_select_without_where_on_every_covered_table_…` |
+
+**Mutaciones:** cinco, todas detectadas:
+- `BeginAsync` fuera del `try`;
+- `Enlist` sin `UseTransaction`;
+- la compuerta sin `is_enabled = 1`;
+- la compuerta excluye las tablas de historia;
+- la lista de tablas cubiertas vacía.
+
 ## 9. Rollback
 
 Revertir el *squash* del PR. No hay tablas de negocio ni datos. Una base ya migrada conserva la política y la función de RLS, que no estorban: las tablas cubiertas no existen sin los módulos. Se pueden quitar con `DROP SECURITY POLICY Security.TenantIsolation; DROP FUNCTION Security.fn_TenantPredicate;`.
