@@ -137,6 +137,19 @@ public sealed class IdempotencyStoreTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task Every_instant_of_the_api_schema_is_datetime2_3()
+    {
+        await using var database = await CreateAsync();
+
+        (await ScalarAsync(database, """
+            SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+            WHERE TABLE_SCHEMA = N'api' AND TABLE_NAME <> N'__EFMigrationsHistory' AND DATA_TYPE = N'datetime2' AND DATETIME_PRECISION <> 3;
+            """)).ShouldBe(0, "06 §1: instants are datetime2(3) UTC");
+        (await ScalarAsync(database, "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = N'api' AND DATA_TYPE = N'datetime2';"))
+            .ShouldBe(2, "control: CreatedAtUtc and ExpiresAtUtc");
+    }
+
+    [Fact]
     [Trait("TST", "TST-049")]
     public async Task SEC_002_the_same_key_in_another_tenant_is_another_record_and_never_replays_the_response_of_the_first()
     {

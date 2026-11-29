@@ -26,8 +26,8 @@ namespace Jornada.Infrastructure.Idempotency.Migrations
                     Status = table.Column<short>(type: "smallint", nullable: false),
                     ResponseBody = table.Column<byte[]>(type: "varbinary(max)", nullable: true),
                     ResponseHeadersJson = table.Column<string>(type: "nvarchar(max)", nullable: true),
-                    CreatedAtUtc = table.Column<DateTime>(type: "datetime2", nullable: false),
-                    ExpiresAtUtc = table.Column<DateTime>(type: "datetime2", nullable: false)
+                    CreatedAtUtc = table.Column<DateTime>(type: "datetime2(3)", precision: 3, nullable: false),
+                    ExpiresAtUtc = table.Column<DateTime>(type: "datetime2(3)", precision: 3, nullable: false)
                 },
                 constraints: table =>
                 {
