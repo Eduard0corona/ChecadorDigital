@@ -242,6 +242,7 @@ public sealed class OutboxTests(SqlServerFixture sql)
     [InlineData(SampleCommandMode.Fail)]
     [InlineData(SampleCommandMode.Throw)]
     [InlineData(SampleCommandMode.Invalid)]
+    [InlineData(SampleCommandMode.Unresolvable)]
     public async Task A_failed_command_of_a_consumer_rolls_the_whole_delivery_back_even_if_the_consumer_ignores_the_failure(SampleCommandMode mode)
     {
         await using var database = await CreateAsync();
@@ -322,6 +323,47 @@ public sealed class OutboxTests(SqlServerFixture sql)
         });
         (await newer.GetRequiredService<OutboxDispatcher>().DispatchBatchAsync(TestContext.Current.CancellationToken)).ShouldBe(0);
         newer.GetRequiredService<ConsumerLog>().Deliveries.ShouldBeEmpty("the consumer added in N never receives what N-1 processed");
+    }
+
+    [Fact]
+    public async Task The_claim_and_the_retry_delay_follow_the_clock_of_the_app_not_the_one_of_the_server()
+    {
+        // Years away from the clock of SQL Server: only the clock of the app (06 §1) decides when a message is due.
+        var clock = new ManualClock(new DateTimeOffset(2031, 1, 1, 0, 0, 0, TimeSpan.Zero));
+        await using var database = await TestDatabase.CreateAsync(sql, withOutbox: true, configure: services =>
+        {
+            Configure(services, options: null, countDeliveries: false);
+            services.AddSingleton<TimeProvider>(clock);
+        });
+        await RunAsync(database, TestDatabase.TenantA, outbox =>
+        {
+            outbox.Add(new SampleFailingV1(Guid.CreateVersion7()));
+            return Result.Success(0);
+        });
+
+        (await DispatchAsync(database)).ShouldBe(1, "the message was written at the time of the app and is due at once");
+        (await DispatchAsync(database)).ShouldBe(0, "the first retry waits 1 s of the clock of the app");
+        clock.Advance(TimeSpan.FromMilliseconds(999));
+        (await DispatchAsync(database)).ShouldBe(0);
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        (await DispatchAsync(database)).ShouldBe(1, "due once the clock of the app reaches it");
+
+        var message = (await MessagesAsync(database)).ShouldHaveSingleItem();
+        message.OccurredAtUtc.ShouldBe(new DateTime(2031, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        message.AvailableAtUtc.ShouldBe(new DateTime(2031, 1, 1, 0, 0, 3, DateTimeKind.Utc), "the second retry waits 2 s more");
+    }
+
+    [Fact]
+    public async Task Every_instant_of_the_outbox_is_datetime2_3()
+    {
+        await using var database = await CreateAsync();
+
+        (await ScalarAsync(database, """
+            SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+            WHERE TABLE_SCHEMA = N'outbox' AND TABLE_NAME <> N'__EFMigrationsHistory' AND DATA_TYPE = N'datetime2' AND DATETIME_PRECISION <> 3;
+            """)).ShouldBe(0, "06 §1: instants are datetime2(3) UTC");
+        (await ScalarAsync(database, "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = N'outbox' AND DATA_TYPE = N'datetime2';"))
+            .ShouldBe(4, "control: OccurredAtUtc, AvailableAtUtc and ProcessedAtUtc of the messages, ProcessedAtUtc of the inbox");
     }
 
     private Task<TestDatabase> CreateAsync(Action<OutboxDispatcherOptions>? options = null, bool countDeliveries = false) =>
@@ -507,10 +549,16 @@ public enum SampleCommandMode
 
     /// <summary>A validator rejects it, so it never reaches the unit of work.</summary>
     Invalid,
+
+    /// <summary>The consumer sends a command without a handler and catches the exception of its resolution.</summary>
+    Unresolvable,
 }
 
 /// <summary>A sample integration event whose consumer sends a command (only an id and an enumeration, rule 7 of 05 §3.4).</summary>
 public sealed record SampleCommandRequestedV1(Guid RecordId, SampleCommandMode Mode);
+
+/// <summary>A command that no handler handles: its resolution throws.</summary>
+public sealed record UnhandledSampleCommand : ICommand<int>;
 
 /// <summary>Writes a note and then does what <see cref="Mode"/> says.</summary>
 public sealed record SampleWriteCommand(string Note, SampleCommandMode Mode) : ICommand<int>;
@@ -574,9 +622,17 @@ public sealed class CommandSendingConsumer(SampleDbContext samples, IDispatcher 
 
         try
         {
-            _ = await dispatcher.Send(new SampleWriteCommand("command", integrationEvent.Mode), cancellationToken);
+            if (integrationEvent.Mode == SampleCommandMode.Unresolvable)
+            {
+                _ = await dispatcher.Send(new UnhandledSampleCommand(), cancellationToken);
+            }
+            else
+            {
+                _ = await dispatcher.Send(new SampleWriteCommand("command", integrationEvent.Mode), cancellationToken);
+            }
         }
-        catch (SampleConsumerException)
+        catch (Exception exception) when (exception is SampleConsumerException
+            || (integrationEvent.Mode == SampleCommandMode.Unresolvable && exception is InvalidOperationException))
         {
             // Ignored on purpose: the delivery must roll back anyway.
         }
@@ -593,4 +649,14 @@ public sealed class RecordingAuditSink : IAuditSink
         Entries.Enqueue(entry);
         return ValueTask.CompletedTask;
     }
+}
+
+/// <summary>A clock of the app that only moves when a test moves it.</summary>
+internal sealed class ManualClock(DateTimeOffset start) : TimeProvider
+{
+    private DateTimeOffset _now = start;
+
+    public override DateTimeOffset GetUtcNow() => _now;
+
+    public void Advance(TimeSpan by) => _now += by;
 }

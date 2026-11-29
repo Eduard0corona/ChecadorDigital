@@ -12,7 +12,11 @@ internal sealed record ClaimedOutboxMessage(long Id, Guid MessageId, Guid Tenant
 /// <summary>
 /// The hand-written SQL of <c>outbox.OutboxMessage</c> (05 §9.1): the insert of a command, and the claim and the outcome of the dispatcher.
 /// </summary>
-/// <remarks>Named <c>*Reader</c> on purpose: rule 5 of 05 §3.4 confines hand-written SQL to the reviewed <c>*Reader</c> classes. Constant SQL, parameters only.</remarks>
+/// <remarks>
+/// Named <c>*Reader</c> on purpose: rule 5 of 05 §3.4 confines hand-written SQL to the reviewed <c>*Reader</c> classes. Constant SQL, parameters only. Every
+/// instant comes from the clock of the app (<see cref="TimeProvider"/>, 06 §1), never from <c>SYSUTCDATETIME()</c>: the message is written with that
+/// clock, so the claim and the retry delay compare instants of the same clock.
+/// </remarks>
 internal static class OutboxReader
 {
     private const string InsertSql = """
@@ -24,17 +28,17 @@ internal static class OutboxReader
     private const string ClaimSql = """
         SELECT TOP (@BatchSize) Id, MessageId, TenantId, Type, PayloadJson, OccurredAtUtc, Attempts
         FROM outbox.OutboxMessage WITH (UPDLOCK, READPAST, ROWLOCK)
-        WHERE ProcessedAtUtc IS NULL AND AvailableAtUtc <= SYSUTCDATETIME() AND Attempts < @MaxAttempts
+        WHERE ProcessedAtUtc IS NULL AND AvailableAtUtc <= @NowUtc AND Attempts < @MaxAttempts
         ORDER BY Id;
         """;
 
     private const string ProcessedSql = """
-        UPDATE outbox.OutboxMessage SET ProcessedAtUtc = SYSUTCDATETIME(), LastError = NULL WHERE Id = @Id;
+        UPDATE outbox.OutboxMessage SET ProcessedAtUtc = @NowUtc, LastError = NULL WHERE Id = @Id;
         """;
 
     private const string FailedSql = """
         UPDATE outbox.OutboxMessage
-        SET Attempts = Attempts + 1, LastError = @LastError, AvailableAtUtc = DATEADD(millisecond, @DelayMilliseconds, SYSUTCDATETIME())
+        SET Attempts = Attempts + 1, LastError = @LastError, AvailableAtUtc = @AvailableAtUtc
         WHERE Id = @Id;
         """;
 
@@ -59,13 +63,14 @@ internal static class OutboxReader
 
     /// <summary>Claims the next batch of pending messages for the transaction of the dispatcher.</summary>
     public static async Task<IReadOnlyList<ClaimedOutboxMessage>> ClaimAsync(
-        DbConnection connection, DbTransaction transaction, int batchSize, int maxAttempts, CancellationToken cancellationToken)
+        DbConnection connection, DbTransaction transaction, int batchSize, int maxAttempts, DateTime nowUtc, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(connection);
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = ClaimSql;
         Add(command, "@BatchSize", DbType.Int32, batchSize);
+        Add(command, "@NowUtc", DbType.DateTime2, nowUtc);
         Add(command, "@MaxAttempts", DbType.Int16, (short)maxAttempts);
         var messages = new List<ClaimedOutboxMessage>();
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
@@ -79,11 +84,12 @@ internal static class OutboxReader
     }
 
     /// <summary>Marks a message as processed.</summary>
-    public static Task MarkProcessedAsync(DbConnection connection, DbTransaction transaction, long id, CancellationToken cancellationToken) =>
-        ExecuteAsync(connection, transaction, ProcessedSql, cancellationToken, ("@Id", DbType.Int64, id));
+    public static Task MarkProcessedAsync(DbConnection connection, DbTransaction transaction, long id, DateTime nowUtc, CancellationToken cancellationToken) =>
+        ExecuteAsync(connection, transaction, ProcessedSql, cancellationToken, ("@Id", DbType.Int64, id), ("@NowUtc", DbType.DateTime2, nowUtc));
 
-    /// <summary>Counts a failed attempt and makes the message available again after <paramref name="delay"/>.</summary>
-    public static Task MarkFailedAsync(DbConnection connection, DbTransaction transaction, long id, string lastError, TimeSpan delay, CancellationToken cancellationToken) =>
+    /// <summary>Counts a failed attempt and makes the message available again at <paramref name="availableAtUtc"/>.</summary>
+    public static Task MarkFailedAsync(
+        DbConnection connection, DbTransaction transaction, long id, string lastError, DateTime availableAtUtc, CancellationToken cancellationToken) =>
         ExecuteAsync(
             connection,
             transaction,
@@ -91,7 +97,7 @@ internal static class OutboxReader
             cancellationToken,
             ("@Id", DbType.Int64, id),
             ("@LastError", DbType.String, lastError.Length <= 1000 ? lastError : lastError[..1000]),
-            ("@DelayMilliseconds", DbType.Int32, (int)Math.Min(delay.TotalMilliseconds, int.MaxValue)));
+            ("@AvailableAtUtc", DbType.DateTime2, availableAtUtc));
 
     private static async Task ExecuteAsync(
         DbConnection connection, DbTransaction transaction, string sql, CancellationToken cancellationToken, params (string Name, DbType Type, object Value)[] parameters)

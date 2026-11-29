@@ -1,6 +1,9 @@
 # BLK-F0-005 — Outbox, jobs y contexto de tenant en procesos de fondo
 
-> **Estado (29-nov-2026):** el bloque va en dos PR. El primero entrega el outbox transaccional, su despachador y el contexto de tenant de cada mensaje. El segundo entregará Hangfire con `TenantJobFilter`, los jobs recurrentes con zona IANA y la idempotencia por `Idempotency-Key` (`api.IdempotencyRecord`).
+> **Estado (29-nov-2026):** el bloque va en tres PR:
+> 1. El outbox transaccional, su despachador y el contexto de tenant de cada mensaje (§1–§5).
+> 2. Hangfire con `TenantJobFilter` y los jobs recurrentes con zona IANA (§8).
+> 3. La idempotencia por `Idempotency-Key` (`api.IdempotencyRecord`).
 
 ## 1. Qué se entregó (parte 1: outbox)
 
@@ -41,13 +44,15 @@
 | 05 §13.3, SEC-045 (auditoría de un comando unido) | `A_consumer_that_fails_after_its_command_succeeded_rolls_both_back_and_no_audit_entry_says_the_command_happened`, las aserciones de auditoría de las pruebas anteriores y, en `AuditTests`, `With_a_unit_of_work_that_defers_the_entry_of_a_joined_command_waits_for_the_outer_end_and_a_success_rolled_back_is_dropped` |
 | Contrato de `IUnitOfWork`, punto 3 (comando del consumidor rechazado por un validador) | `A_failed_command_of_a_consumer_rolls_the_whole_delivery_back_even_if_the_consumer_ignores_the_failure(mode: Invalid)`; en `FailedCommandReportTests`, `A_command_rejected_by_a_validator_failed_by_its_handler_or_that_throws_is_reported_and_a_successful_one_is_not` |
 | 05 §9.1 (despliegue con un consumidor nuevo de un evento existente; `SUPUESTO`) | `A_worker_delivers_only_to_the_consumers_it_knows_so_a_consumer_added_to_an_existing_event_needs_a_deployment_without_overlap` |
+| 06 §1 (instantes `datetime2(3)` con el reloj de la app) | `Every_instant_of_the_outbox_is_datetime2_3`, `The_claim_and_the_retry_delay_follow_the_clock_of_the_app_not_the_one_of_the_server` |
+| Contrato de `IUnitOfWork`, punto 3 (comando del consumidor que no se puede resolver o con el token cancelado) | `A_failed_command_of_a_consumer_rolls_the_whole_delivery_back_even_if_the_consumer_ignores_the_failure(mode: Unresolvable)`; en `FailedCommandReportTests`, `A_command_whose_handler_cannot_be_resolved_or_whose_token_is_cancelled_is_reported_too` |
 | Contrato de `IOutbox` (en la transacción de un consumidor) | `An_event_a_consumer_adds_without_a_command_is_written_when_its_delivery_commits_and_discarded_when_it_rolls_back` |
 | TST-051 (SEC-002), parte de outbox | `SEC_002_a_message_runs_its_consumer_inside_its_tenant_and_the_consumer_sees_only_the_rows_of_that_tenant` |
 | 05 §9.1 (`UPDLOCK, READPAST`, varias instancias) | `Two_dispatchers_in_parallel_process_every_message_exactly_once`. Un contador en el transporte ve las reclamaciones dobles que el inbox ocultaría |
 | 05 §9.1 (reintentos, *poison*) | `A_message_whose_consumer_keeps_failing_is_retried_with_a_delay_and_becomes_poison_after_the_maximum_attempts`, `A_failed_attempt_waits_before_the_next_one_and_a_message_no_consumer_knows_is_retried_not_dropped` |
 | 05 §4.4 (permisos de `outbox`) | `SEC_004_the_application_writes_messages_the_worker_updates_their_state_and_records_deliveries_and_nobody_deletes` |
 
-**Mutaciones:** veintisiete, todas detectadas:
+**Mutaciones:** treinta y uno, todas detectadas:
 - sin descartar el búfer;
 - sin vaciado antes del *commit*;
 - sin inbox;
@@ -71,7 +76,11 @@
 - lo diferido sin correr tras el *commit*;
 - lo diferido sin correr tras una excepción;
 - el `Dispatcher` sin avisar de un resultado fallido, o de una excepción;
-- la unidad de trabajo que ignora el aviso.
+- la unidad de trabajo que ignora el aviso;
+- el pipeline arrancado fuera del `try` del aviso (excepciones síncronas);
+- la reclamación con el reloj del servidor;
+- la espera con el reloj del servidor;
+- una columna de instante sin `datetime2(3)`.
 
 La de `UPDLOCK` solo se detecta contando las entregas en el transporte, porque el inbox protege al consumidor.
 
@@ -85,6 +94,7 @@ La de `UPDLOCK` solo se detecta contando las entregas en el transporte, porque e
 ## 5. `SUPUESTO:` principales
 
 - **Agregar un consumidor a un evento que ya existe se despliega sin traslape de Workers**: los N-1 se detienen antes de que arranquen los N, y los mensajes esperan en el outbox mientras tanto. La alternativa es que la versión nueva publique un evento `…V2` que solo ella consume. Un Worker entrega a los consumidores que él registra y después marca el mensaje como procesado, así que un consumidor nuevo perdería lo que un Worker viejo procesó durante el traslape. Un tipo de evento nuevo no lo necesita: un Worker viejo reintenta el tipo que no conoce. Es una regla para el despliegue del Worker (BLK-F0-008).
+- **Los instantes del outbox son `datetime2(3)` y salen del reloj de la app** (`TimeProvider`, 06 §1): la reclamación, la espera entre intentos y las marcas de procesado y de inbox ya no usan `SYSUTCDATETIME()`. La migración `OutboxInstantPrecision` corrige la precisión de `InitialOutbox`, y quita y recrea el índice filtrado de pendientes, porque SQL Server no deja alterar columnas de las que depende un índice.
 - **`PayloadJson` es `nvarchar(max)` con `CHECK (ISJSON(...) = 1)`**, no el tipo `json` de 06 §3.12: SQL Server 2022, el motor local y el de las pruebas, no tiene ese tipo. Pasar a `json` en Azure SQL es una migración posterior.
 - **Un mensaje de un tipo que el Worker no conoce se reintenta, no se marca procesado.** Durante un despliegue gradual, un Worker viejo puede leer el evento de una versión nueva; a los 10 intentos pasa a *poison* con alerta. Por eso todo evento publicado debe tener al menos un consumidor registrado.
 - **Espera entre intentos:** empieza en 1 s y se duplica en cada intento, con un tope de 5 min. 05 §9.1 dice «*backoff*» sin fijar los valores.
@@ -93,13 +103,54 @@ La de `UPDLOCK` solo se detecta contando las entregas en el transporte, porque e
 - **Los logs del despachador solo llevan el número de intento y la excepción** (regla R8: ni `Guid` ni cadenas). La excepción pasa por la redacción de `ServiceDefaults`.
 - **El nombre del evento en la tabla es el nombre de su *record*** (`PunchRecordedV1`). Dos *records* con el mismo nombre fallan al registrar a su consumidor.
 
-## 6. Pendiente (parte 2)
+## 6. Pendiente (tercera parte)
 
-- Hangfire 1.8 en el esquema `hangfire`, con las colas de 05 §9.2. Su licencia, LGPL-3.0, entra en la fila «Con condición» de 05 §3.4.1: solo en el servidor, sin modificar y sin distribuir.
-- `TenantJobFilter`: un job sin `TenantId` falla.
-- Los jobs recurrentes con `TimeZone` IANA.
 - `api.IdempotencyRecord` (con RLS) y el *middleware* `Idempotency-Key`: 24 h, misma clave con cuerpo distinto → 422 y respuesta repetida con `Idempotent-Replayed: true` (07 §1.4).
 
 ## 7. Rollback
 
 Revertir el *squash*. En una base ya migrada quedan el esquema `outbox` vacío y sus permisos, que no estorban. Se pueden quitar con `DROP TABLE outbox.InboxMessage, outbox.OutboxMessage, outbox.__EFMigrationsHistory; DROP SCHEMA outbox;`.
+
+## 8. Segunda parte: Hangfire (05 §9.2, ADR-012)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| `AddJornadaJobs`, `AddJornadaJobServer` | `Jornada.Infrastructure` | Registran Hangfire 1.8.25 con almacenamiento SQL Server en el esquema `hangfire`. Las conexiones salen de `Microsoft.Data.SqlClient` con la cadena de la aplicación, y se usan los valores recomendados para SQL Server 2016+. El Worker usa `AddJornadaJobServer`, con las colas de 05 §9.2 en orden de prioridad. Cada job corre en su propio ámbito de DI (activador de Hangfire.NetCore). |
+| `TenantJobFilter` | `Jornada.Infrastructure/Jobs` | Antes de correr el job busca su argumento `TenantId` y abre `TenantScope`, con lo que la conexión y la RLS quedan en ese tenant. Lo cierra al terminar. Sin `TenantId` y sin `[PlatformJob]`, el job falla con `JobWithoutTenantException` sin correr su cuerpo y sin reintentos: el `AutomaticRetry` global excluye esa excepción. |
+| `[PlatformJob]` | ídem | El único tipo de job que corre sin tenant (ADR-012 punto 3): enumera tenants y encola un job por cada uno. |
+| `StronglyTypedIdNewtonsoftConverter` | ídem | Hangfire guarda los argumentos con Newtonsoft.Json. El convertidor guarda los IDs fuertes como texto UUID, igual que `StronglyTypedIdJsonConverter` en System.Text.Json. |
+| `JornadaRecurringJobs.AddOrUpdateInZone` | ídem | Registra un job recurrente con una zona IANA validada contra el tzdb de NodaTime (05 §12). Un id de Windows o una errata fallan al registrar. |
+| `JornadaQueues` | ídem | `critical`, `default`, `recalc`, `notifications`, `exports`, `maintenance`. |
+| `HangfireSchemaMigration` | `Jornada.DbMigrator` | Instala o actualiza el almacenamiento con `SqlServerObjectsInstaller` antes de `db/security`. Los *hosts* corren con `PrepareSchemaIfNecessary = false` porque sus identidades no tienen DDL (SEC-004). |
+| `db/security/040_hangfire.sql` | raíz | `SELECT, INSERT, UPDATE, DELETE` sobre el esquema `hangfire` solo para `jornada_worker_role` (05 §4.4). |
+
+**Trazabilidad:**
+
+| ID | Prueba(s) |
+|---|---|
+| TST-051 (SEC-002), parte de jobs | `SEC_002_a_job_runs_inside_the_tenant_of_its_argument_and_sees_only_the_rows_of_that_tenant` (sin el filtro de EF) |
+| Terminado cuando: un job sin `TenantId` falla | `A_job_without_a_tenant_argument_fails_before_running_and_is_not_retried` |
+| ADR-012 punto 3 (jobs de plataforma) | `A_platform_job_runs_without_a_tenant` |
+| ADR-012 punto 4 (recurrentes con zona IANA) | `A_recurring_job_keeps_its_iana_zone_and_queue_and_a_zone_that_is_not_iana_is_refused` |
+| 05 §4.4, SEC-004 (permisos de `hangfire`) | `SEC_004_only_the_worker_role_touches_the_hangfire_schema` |
+
+**Mutaciones:** siete, todas detectadas:
+- el filtro sin `TenantScope`;
+- el filtro que deja pasar un job sin tenant;
+- el filtro que ignora `[PlatformJob]`;
+- reintentos de un job sin tenant;
+- sin convertidor de IDs;
+- la zona sin validar;
+- el Worker sin permisos en `hangfire`.
+
+**Dependencias nuevas:**
+
+| Paquete | Versión | Licencia | Para qué |
+|---|---|---|---|
+| `Hangfire.Core`, `Hangfire.SqlServer`, `Hangfire.NetCore` | 1.8.25 | LGPL-3.0, con doble licencia comercial (`LICENSE.md`) | Jobs del Worker (ADR-012). Fila «Con condición» de 05 §3.4.1: solo en el servidor, sin modificar y sin distribuir. Llegan a los *hosts* por `Jornada.Infrastructure`, y no entran nunca en la app móvil, el kiosco ni el *bundle* web |
+| `Newtonsoft.Json` (pin transitivo) | 13.0.4 | MIT | `Hangfire.Core` pide ≥ 11.0.1, que tiene una vulnerabilidad alta (GHSA-5crp-9r3c-p9vr, NU1903) |
+
+**`SUPUESTO:`**
+- **`GRANT` a nivel de esquema en `hangfire`.** El almacenamiento de Hangfire es una caja negra de infraestructura con sus propias tablas. La regla «nunca a nivel de esquema» de 06 §5.1 es para las tablas de negocio.
+- **La API no encola jobs todavía**, así que no tiene permisos en `hangfire`. El *dashboard* `/ops/jobs` llega en F3 (10 §BLK-F0-005, riesgos).
+- **La cola de un job recurrente va en el job**, con el argumento `queue` de Hangfire 1.8. `RecurringJobOptions.QueueName` está obsoleto.
