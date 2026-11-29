@@ -14,7 +14,9 @@ namespace Jornada.Api.Idempotency;
 /// <item>the same key with the same canonical body → the stored response, with <c>Idempotent-Replayed: true</c>, and the endpoint does not run again;</item>
 /// <item>the same key with another body → 422 <c>IdempotencyKeyReused</c>; the same key still running → 409.</item>
 /// </list>
-/// A 5xx or an exception forgets the key, so the client can retry. The record belongs to the tenant of the request (row-level security). The store is resolved
+/// A 5xx or an exception forgets the key, so the client can retry, and so does an error response (4xx) of a request whose commands never committed: a rate
+/// limit or a refused permission had no effect, and repeating it for 24 h would block a retry that may now succeed. A replay carries the headers of the
+/// contract of the original response: <c>Content-Type</c>, <c>Location</c>, <c>ETag</c> (07 §1.6), <c>Last-Modified</c> and <c>Retry-After</c> (07 §1.7). The record belongs to the tenant of the request (row-level security). The store is resolved
 /// only for an endpoint that declares the header, so the probes and the GETs never open the database for it.
 /// </summary>
 internal sealed class IdempotencyKeyMiddleware(RequestDelegate next)
@@ -25,7 +27,7 @@ internal sealed class IdempotencyKeyMiddleware(RequestDelegate next)
     /// <summary>The header of a repeated response (07 §1.4).</summary>
     public const string ReplayedHeaderName = "Idempotent-Replayed";
 
-    private static readonly string[] RepeatedHeaders = ["Content-Type", "Location"];
+    private static readonly string[] RepeatedHeaders = ["Content-Type", "Location", "ETag", "Last-Modified", "Retry-After"];
 
     public async Task InvokeAsync(HttpContext context)
     {

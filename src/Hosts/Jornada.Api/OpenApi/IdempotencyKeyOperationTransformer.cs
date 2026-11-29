@@ -36,6 +36,23 @@ internal sealed class IdempotencyKeyOperationTransformer : IOpenApiOperationTran
         });
 
         operation.Responses ??= [];
+
+        // A replay is the original 2xx response plus this header (07 §1.4).
+        foreach (var (status, response) in operation.Responses.Where(static r => r.Key.StartsWith('2')).ToList())
+        {
+            if (response is OpenApiResponse concrete)
+            {
+                concrete.Headers ??= new Dictionary<string, IOpenApiHeader>(StringComparer.Ordinal);
+                concrete.Headers[IdempotencyKeyMiddleware.ReplayedHeaderName] = new OpenApiHeader
+                {
+                    Description = "true cuando la respuesta es la repetición de la original, por la misma Idempotency-Key y el mismo cuerpo.",
+                    Schema = new OpenApiSchema { Type = JsonSchemaType.String, Enum = [System.Text.Json.Nodes.JsonValue.Create("true")] },
+                };
+                operation.Responses[status] = concrete;
+            }
+        }
+
+        operation.Responses.TryAdd("400", Problem($"{ProblemCodes.ValidationFailed}: la cabecera Idempotency-Key no es un UUID.", context));
         operation.Responses.TryAdd("409", Problem($"{ProblemCodes.Conflict}: otra solicitud con la misma Idempotency-Key sigue en curso.", context));
         operation.Responses.TryAdd("422", Problem($"{ProblemCodes.IdempotencyKeyReused}: la misma Idempotency-Key con otro cuerpo.", context));
         if (metadata.Required)

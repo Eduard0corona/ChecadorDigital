@@ -91,6 +91,15 @@ internal sealed class SqlIdempotencyStore(ApiDbContext context, IdempotencyClaim
             return;
         }
 
+        // An error response with no committed command had no effect (a rate limit, a permission, a validation): it is forgotten, as after a 5xx, so the
+        // retry runs again instead of repeating a refusal that may no longer hold. After a commit every response is the outcome of the operation and stays.
+        if (record.Status == IdempotencyRecord.InProgress && response.Status >= 400)
+        {
+            context.IdempotencyRecords.Remove(record);
+            await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
         record.Status = (short)response.Status;
         record.ResponseBody = Compress(response.Body);
         record.ResponseHeadersJson = JsonSerializer.Serialize(response.Headers);

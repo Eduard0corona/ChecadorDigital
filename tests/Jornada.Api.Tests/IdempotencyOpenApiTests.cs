@@ -24,7 +24,8 @@ public sealed class IdempotencyOpenApiTests
         header.In.ShouldBe(ParameterLocation.Header);
         header.Required.ShouldBeTrue();
         header.Schema!.Format.ShouldBe("uuid");
-        foreach (var status in new[] { "409", "422", "428" })
+        operation.Responses!["201"].Headers!.ContainsKey(IdempotencyKeyMiddleware.ReplayedHeaderName).ShouldBeTrue("a replay is the 2xx plus this header (07 §1.4)");
+        foreach (var status in new[] { "400", "409", "422", "428" })
         {
             var schema = operation.Responses![status].Content!["application/problem+json"].Schema.ShouldBeOfType<OpenApiSchemaReference>();
             schema.Reference.Id.ShouldBe("ProblemDetails");
@@ -50,7 +51,8 @@ public sealed class IdempotencyOpenApiTests
         foreach (var operation in new[] { withoutMetadata, put })
         {
             (operation.Parameters ?? []).ShouldBeEmpty();
-            (operation.Responses ?? []).ShouldBeEmpty();
+            operation.Responses!.Keys.ShouldBe(["201"]);
+            (operation.Responses["201"].Headers ?? new Dictionary<string, IOpenApiHeader>()).ShouldBeEmpty();
         }
     }
 
@@ -69,7 +71,7 @@ public sealed class IdempotencyOpenApiTests
             ApplicationServices = services,
             Document = new OpenApiDocument(),
         };
-        var operation = new OpenApiOperation();
+        var operation = new OpenApiOperation { Responses = new OpenApiResponses { ["201"] = new OpenApiResponse { Description = "Creado." } } };
         await new IdempotencyKeyOperationTransformer().TransformAsync(operation, context, TestContext.Current.CancellationToken);
         return operation;
     }

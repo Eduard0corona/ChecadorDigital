@@ -139,6 +139,33 @@ public sealed class IdempotencyStoreTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task An_error_response_without_a_committed_command_is_forgotten_and_one_after_a_commit_is_stored()
+    {
+        await using var database = await CreateAsync();
+        var refused = Guid.CreateVersion7();
+        var afterCommit = Guid.CreateVersion7();
+
+        var begin = await BeginAsync(database, TestDatabase.TenantA, refused, BodyA);
+        await WithStoreAsync(database, TestDatabase.TenantA, store => store.CompleteAsync(
+            refused, begin.StartedAtUtc, new StoredResponse(429, new Dictionary<string, string> { ["Retry-After"] = "1" }, []), TestContext.Current.CancellationToken));
+        (await BeginAsync(database, TestDatabase.TenantA, refused, BodyA)).Outcome.ShouldBe(IdempotencyOutcome.Started, "a 429 had no effect: the retry runs");
+
+        using (TenantScope.Begin(TestDatabase.TenantA))
+        {
+            await using var scope = database.Services.CreateAsyncScope();
+            var store = scope.ServiceProvider.GetRequiredService<IIdempotencyStore>();
+            var started = await store.BeginAsync(afterCommit, BodyA, TestContext.Current.CancellationToken);
+            (await CommandAsync(scope.ServiceProvider, "effect")).IsSuccess.ShouldBeTrue();
+            await store.CompleteAsync(
+                afterCommit, started.StartedAtUtc, new StoredResponse(422, new Dictionary<string, string>(), Encoding.UTF8.GetBytes("refused")), TestContext.Current.CancellationToken);
+        }
+
+        var replay = await BeginAsync(database, TestDatabase.TenantA, afterCommit, BodyA);
+        replay.Outcome.ShouldBe(IdempotencyOutcome.Replay, "after a commit the error is the outcome of the operation");
+        replay.Response!.Status.ShouldBe(422);
+    }
+
+    [Fact]
     public async Task A_request_with_two_commands_marks_its_key_and_both_commit()
     {
         await using var database = await CreateAsync();

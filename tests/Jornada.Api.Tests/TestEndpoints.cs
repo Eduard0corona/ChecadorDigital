@@ -53,6 +53,23 @@ internal static class TestEndpoints
             .RequireIdempotencyKey();
         group.MapPost("/idempotent/throw-once", (EchoBody body) => FirstAttempt(body) ? throw new InvalidOperationException("first attempt") : Created(body))
             .RequireIdempotencyKey();
+        group.MapPost("/idempotent/rate-limited-once", (EchoBody body, HttpContext http) =>
+        {
+            if (!FirstAttempt(body))
+            {
+                return (IResult)Created(body);
+            }
+
+            http.Response.Headers.RetryAfter = "1";
+            return Results.StatusCode(StatusCodes.Status429TooManyRequests);
+        }).RequireIdempotencyKey();
+        group.MapPost("/idempotent/with-etag", (EchoBody body, HttpContext http) =>
+        {
+            var created = Created(body);
+            http.Response.Headers.ETag = $"\"{created.Value!.Run}\"";
+            http.Response.Headers.LastModified = "Wed, 01 Jan 2031 00:00:00 GMT";
+            return created;
+        }).RequireIdempotencyKey();
         group.MapPost("/idempotent/wait", async (EchoBody body) =>
         {
             var gate = Gates.GetOrAdd(body.Name, static _ => new Gate());

@@ -18,7 +18,7 @@ public enum IdempotencyOutcome
 
 /// <summary>A stored response, for a replay.</summary>
 /// <param name="Status">The HTTP status.</param>
-/// <param name="Headers">The headers to repeat (<c>Content-Type</c>, <c>Location</c>).</param>
+/// <param name="Headers">The headers to repeat (<c>Content-Type</c>, <c>Location</c>, <c>ETag</c>, <c>Last-Modified</c>, <c>Retry-After</c>).</param>
 /// <param name="Body">The body.</param>
 public sealed record StoredResponse(int Status, IReadOnlyDictionary<string, string> Headers, byte[] Body);
 
@@ -39,7 +39,10 @@ public interface IIdempotencyStore
     /// <summary>Looks the key up and, when it is new (or expired), records it as in progress.</summary>
     Task<IdempotencyBegin> BeginAsync(Guid key, byte[] requestHash, CancellationToken cancellationToken);
 
-    /// <summary>Stores the response of a request that <see cref="BeginAsync"/> started, if the record is still its own.</summary>
+    /// <summary>
+    /// Stores the response of a request that <see cref="BeginAsync"/> started, if the record is still its own. An error response (4xx) of a request whose
+    /// commands never committed had no effect and is forgotten instead, as <see cref="AbandonAsync"/> does.
+    /// </summary>
     Task CompleteAsync(Guid key, DateTime startedAtUtc, StoredResponse response, CancellationToken cancellationToken);
 
     /// <summary>Forgets a started key whose request failed (5xx or exception), so the client can retry it; only its own record, and only before a commit.</summary>

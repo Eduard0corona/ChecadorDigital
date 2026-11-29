@@ -128,6 +128,38 @@ public sealed class IdempotencyKeyTests(IdempotencyApiFactory factory) : IClassF
     }
 
     [Fact]
+    public async Task A_rate_limited_response_forgets_the_key_so_the_retry_after_its_delay_runs()
+    {
+        using var client = factory.CreateTenantClient();
+        var key = Guid.NewGuid();
+        var body = $$"""{"name":"limite-{{key:N}}"}""";
+
+        using var limited = await PostAsync(client, Path + "/rate-limited-once", key, body);
+        using var retried = await PostAsync(client, Path + "/rate-limited-once", key, body);
+
+        limited.StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
+        limited.Headers.RetryAfter.ShouldNotBeNull();
+        retried.StatusCode.ShouldBe(HttpStatusCode.Created, "a 429 had no effect: repeating it would block the retry for 24 h");
+        retried.Headers.Contains(IdempotencyKeyMiddleware.ReplayedHeaderName).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_replay_carries_the_headers_of_the_contract_of_the_original_response()
+    {
+        using var client = factory.CreateTenantClient();
+        var key = Guid.NewGuid();
+
+        using var first = await PostAsync(client, Path + "/with-etag", key, """{"name":"etag"}""");
+        using var second = await PostAsync(client, Path + "/with-etag", key, """{"name":"etag"}""");
+
+        first.Headers.ETag.ShouldNotBeNull();
+        second.Headers.Contains(IdempotencyKeyMiddleware.ReplayedHeaderName).ShouldBeTrue();
+        second.Headers.ETag.ShouldBe(first.Headers.ETag, "07 §1.6: the client sends it in the If-Match of its next change");
+        second.Content.Headers.LastModified.ShouldBe(first.Content.Headers.LastModified);
+        second.Headers.Location.ShouldBe(first.Headers.Location);
+    }
+
+    [Fact]
     public async Task An_exception_forgets_the_key_so_the_retry_runs()
     {
         using var client = factory.CreateTenantClient();
@@ -330,8 +362,16 @@ public sealed class IdempotencyApiFactory : ApiFactory
         {
             lock (_gate)
             {
+                // The test endpoints commit nothing: an error response is forgotten, as SqlIdempotencyStore does without a committed command.
                 var id = Id(key);
-                _records[id] = (_records[id].Hash, response);
+                if (response.Status >= 400)
+                {
+                    _records.Remove(id);
+                }
+                else
+                {
+                    _records[id] = (_records[id].Hash, response);
+                }
             }
 
             return Task.CompletedTask;
