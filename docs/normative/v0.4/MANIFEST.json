@@ -28,8 +28,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 6660,
-      "sha256": "59d0d59cf409749861aadbb66d7b1c798fc8be0383e157aad88984afdc0e55c4"
+      "bytes": 6777,
+      "sha256": "6c1634feaeeddbcb8d5ffe34e4cc459f3e0934d95673c6bf2d83fcadcaa2645c"
     },
     {
       "path": "README.md",
@@ -188,8 +188,8 @@
     },
     {
       "path": "specs/05-arquitectura.md",
-      "bytes": 165708,
-      "sha256": "a3eff8db6be1efaf6d1ed38a299ccd0020c03d32be4d1880b4371d4d06a5bd1e"
+      "bytes": 165861,
+      "sha256": "4acdfd993f12c8a3f542b459301c4086ad3cb8c629a0a437e18fa56e5b8c756f"
     },
     {
       "path": "specs/08-privacidad-y-seguridad.md",
@@ -203,8 +203,8 @@
     },
     {
       "path": "specs/10-plan-de-implementacion.md",
-      "bytes": 159886,
-      "sha256": "52314df3e7dde2543f105092d27d3ce48079ddaf26a060cbd72ba534217fea6c"
+      "bytes": 159935,
+      "sha256": "2bb4f395189c562bd4e833b4def43d54fcd73d25b0936198850aacfaf68117db"
     },
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
