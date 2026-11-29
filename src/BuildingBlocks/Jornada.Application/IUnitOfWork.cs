@@ -39,4 +39,14 @@ public interface IUnitOfWork
     Task<Result<T>> ExecuteInTransactionAsync<T>(
         Func<CancellationToken, Task<Result<T>>> action,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// When the caller runs JOINED to an outer transaction that is still open (point 3), defers <paramref name="onOuterEnd"/> to the end of that
+    /// transaction and returns <c>true</c>; the callback receives whether it committed. Otherwise returns <c>false</c> and the caller acts at once (the
+    /// transaction of its command already ended). The audit uses it, so the entry of a joined command never says "succeeded" for work that was then
+    /// rolled back (05 §13.3, SEC-045).
+    /// </summary>
+    /// <remarks>The default defers nothing: an implementation that refuses nested calls, or opens no transaction, never has an outer one open.</remarks>
+    /// <param name="onOuterEnd">What to do when the outer transaction ends; the argument says whether it committed.</param>
+    bool TryDeferToOuterTransaction(Func<bool, ValueTask> onOuterEnd) => false;
 }
