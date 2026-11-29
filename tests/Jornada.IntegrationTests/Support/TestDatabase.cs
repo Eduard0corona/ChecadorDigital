@@ -37,6 +37,7 @@ public sealed class TestDatabase : IAsyncDisposable
         new TableRule("sample.Later", TableClass.Mutable),
         new TableRule("sample.Setting", TableClass.Mutable),
         new TableRule("sample.FilterOnly", TableClass.Mutable),
+        new TableRule("api.IdempotencyRecord", TableClass.Mutable),
     ]);
 
     public string ConnectionString { get; }
@@ -46,7 +47,7 @@ public sealed class TestDatabase : IAsyncDisposable
     /// <summary>Creates the database, the sample table and runs the migrator (security scripts and gate), unless <paramref name="withRowLevelSecurity"/> is false.</summary>
     public static async Task<TestDatabase> CreateAsync(
         SqlServerFixture sql, string? connectionStringSuffix = null, bool withRowLevelSecurity = true, bool withOutbox = false, Action<IServiceCollection>? configure = null,
-        bool withJobs = false)
+        bool withJobs = false, bool withApi = false)
     {
         var connectionString = await sql.CreateDatabaseAsync();
         if (connectionStringSuffix is not null)
@@ -73,6 +74,11 @@ public sealed class TestDatabase : IAsyncDisposable
             if (withJobs)
             {
                 migrations.Add(new HangfireSchemaMigration());
+            }
+
+            if (withApi)
+            {
+                migrations.Add(new ApiSchemaMigration());
             }
 
             await new DatabaseMigrator(migrations, Classification).MigrateAsync(connectionString, TestContext.Current.CancellationToken);

@@ -22,8 +22,14 @@ namespace Jornada.Infrastructure.Persistence;
 /// <para>No retrying execution strategy (point 4): a transient failure surfaces as an exception and the command fails. SUPUESTO: retries of transient faults
 /// of Azure SQL are added with the deployment (they must re-run the whole command, with the change trackers of the scope cleared).</para>
 /// </remarks>
-internal sealed class SqlUnitOfWork(UnitOfWorkConnection connection, ITenantContext tenantContext, OutboxBuffer outbox) : IUnitOfWork
+internal sealed class SqlUnitOfWork(
+    UnitOfWorkConnection connection,
+    ITenantContext tenantContext,
+    OutboxBuffer outbox,
+    IEnumerable<ICommitParticipant> participants) : IUnitOfWork
 {
+    private readonly ICommitParticipant[] _participants = [.. participants];
+
     // The open transaction is the one of an integration event consumer: a command joins it.
     private bool _consumerTransaction;
 
@@ -123,9 +129,14 @@ internal sealed class SqlUnitOfWork(UnitOfWorkConnection connection, ITenantCont
             }
 
             // The integration events of the command go into its own transaction, right before the commit (05 §9.1): published if and only if it commits.
+            // So do the writes of the participants (the Idempotency-Key of the request is marked committed with the effect of its command).
             try
             {
                 await outbox.FlushAsync(cancellationToken).ConfigureAwait(false);
+                foreach (var participant in _participants)
+                {
+                    await participant.BeforeCommitAsync(cancellationToken).ConfigureAwait(false);
+                }
             }
             catch
             {

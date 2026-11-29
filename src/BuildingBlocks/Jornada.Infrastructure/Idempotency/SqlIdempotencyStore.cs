@@ -1,0 +1,145 @@
+using System.IO.Compression;
+using System.Text.Json;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+
+namespace Jornada.Infrastructure.Idempotency;
+
+/// <summary>
+/// The store of the API (07 §1.4) over <c>api.IdempotencyRecord</c>. Each call saves on its own, outside the transaction of the command: the in-progress row is
+/// committed before the request runs, so a concurrent request with the same key finds it (or collides on the key) and gets 409 instead of running twice.
+/// </summary>
+/// <remarks>
+/// The commands of the request mark the row <see cref="IdempotencyRecord.Committed"/> in their own transaction (<see cref="IdempotencyCommitParticipant"/>). So
+/// a request that fails after its command committed keeps its key (a retry gets 409, never a second effect), and a row still
+/// <see cref="IdempotencyRecord.InProgress"/> after <see cref="InProgressLease"/> belongs to a request that died before committing (a crash of the process),
+/// which a retry takes over instead of waiting 24 h.
+/// </remarks>
+internal sealed class SqlIdempotencyStore(ApiDbContext context, IdempotencyClaim claim, TimeProvider timeProvider) : IIdempotencyStore
+{
+    /// <summary>How long a key is kept (07 §1.4: 24 h).</summary>
+    internal static readonly TimeSpan Lifetime = TimeSpan.FromHours(24);
+
+    /// <summary>
+    /// How long a request may stay in progress without committing before a retry takes its key over. SUPUESTO: well above the longest request of the API
+    /// (the long work is asynchronous, 202 + job).
+    /// </summary>
+    internal static readonly TimeSpan InProgressLease = TimeSpan.FromMinutes(5);
+
+    // SQL Server error of a duplicate key (the primary key of the record).
+    private const int DuplicateKey = 2627;
+
+    public async Task<IdempotencyBegin> BeginAsync(Guid key, byte[] requestHash, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(requestHash);
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        var existing = await context.IdempotencyRecords.AsNoTracking()
+            .SingleOrDefaultAsync(record => record.IdempotencyKey == key, cancellationToken).ConfigureAwait(false);
+        if (existing is not null && !Replaceable(existing, now))
+        {
+            return Found(existing, requestHash);
+        }
+
+        if (existing is not null)
+        {
+            // Only the row that was read: when a concurrent request replaced it first, this deletes nothing and the insert below collides with its row.
+            await context.IdempotencyRecords
+                .Where(record => record.IdempotencyKey == key && record.CreatedAtUtc == existing.CreatedAtUtc && record.Status == existing.Status)
+                .ExecuteDeleteAsync(cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        var record = new IdempotencyRecord
+        {
+            IdempotencyKey = key,
+            RequestHash = requestHash,
+            Status = IdempotencyRecord.InProgress,
+            CreatedAtUtc = now,
+            ExpiresAtUtc = now + Lifetime,
+        };
+        context.IdempotencyRecords.Add(record);
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            context.Entry(record).State = EntityState.Detached;
+            claim.Key = key;
+            return new IdempotencyBegin(IdempotencyOutcome.Started);
+        }
+        catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: DuplicateKey })
+        {
+            // Another request inserted the same key between the lookup and the insert.
+            context.Entry(record).State = EntityState.Detached;
+            var winner = await context.IdempotencyRecords.AsNoTracking().SingleAsync(r => r.IdempotencyKey == key, cancellationToken).ConfigureAwait(false);
+            return Found(winner, requestHash);
+        }
+    }
+
+    public async Task CompleteAsync(Guid key, StoredResponse response, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(response);
+        claim.Key = null;
+        var record = await context.IdempotencyRecords.SingleAsync(r => r.IdempotencyKey == key, cancellationToken).ConfigureAwait(false);
+        record.Status = (short)response.Status;
+        record.ResponseBody = Compress(response.Body);
+        record.ResponseHeadersJson = JsonSerializer.Serialize(response.Headers);
+        await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        context.Entry(record).State = EntityState.Detached;
+    }
+
+    public async Task AbandonAsync(Guid key, CancellationToken cancellationToken)
+    {
+        // Only a request whose command never committed: after a commit, running it again would repeat the effect, so the key stays (409 until it expires).
+        claim.Key = null;
+        await context.IdempotencyRecords
+            .Where(record => record.IdempotencyKey == key && record.Status == IdempotencyRecord.InProgress)
+            .ExecuteDeleteAsync(cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    // An expired key is free (07 §1.4); a key in progress whose lease ended belongs to a request that died before its command committed.
+    private static bool Replaceable(IdempotencyRecord record, DateTime now) =>
+        record.ExpiresAtUtc <= now || (record.Status == IdempotencyRecord.InProgress && record.CreatedAtUtc + InProgressLease <= now);
+
+    private static IdempotencyBegin Found(IdempotencyRecord record, byte[] requestHash)
+    {
+        if (!record.RequestHash.AsSpan().SequenceEqual(requestHash))
+        {
+            return new IdempotencyBegin(IdempotencyOutcome.Mismatch);
+        }
+
+        if (record.Status is IdempotencyRecord.InProgress or IdempotencyRecord.Committed)
+        {
+            return new IdempotencyBegin(IdempotencyOutcome.InProgress);
+        }
+
+        var headers = record.ResponseHeadersJson is { Length: > 0 } json
+            ? JsonSerializer.Deserialize<Dictionary<string, string>>(json) ?? []
+            : [];
+        return new IdempotencyBegin(IdempotencyOutcome.Replay, new StoredResponse(record.Status, headers, Decompress(record.ResponseBody)));
+    }
+
+    private static byte[] Compress(byte[] body)
+    {
+        using var output = new MemoryStream();
+        using (var gzip = new GZipStream(output, CompressionLevel.Fastest, leaveOpen: true))
+        {
+            gzip.Write(body);
+        }
+
+        return output.ToArray();
+    }
+
+    private static byte[] Decompress(byte[]? body)
+    {
+        if (body is null || body.Length == 0)
+        {
+            return [];
+        }
+
+        using var input = new MemoryStream(body);
+        using var gzip = new GZipStream(input, CompressionMode.Decompress);
+        using var output = new MemoryStream();
+        gzip.CopyTo(output);
+        return output.ToArray();
+    }
+}

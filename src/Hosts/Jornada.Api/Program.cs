@@ -1,4 +1,5 @@
 using Jornada.Api;
+using Jornada.Api.Idempotency;
 using Jornada.Api.OpenApi;
 using Jornada.Api.Problems;
 using Jornada.ServiceDefaults;
@@ -25,12 +26,16 @@ builder.Services.AddJornadaApplication();
 
 // The multi-tenant persistence (05 §4.3): tenant context, interceptors, one shared connection per scope and the transactional unit of work of the commands.
 builder.Services.AddJornadaPersistence(builder.Configuration);
+builder.Services.AddJornadaIdempotency();
 builder.Services.AddJornadaModules();
 
 var app = builder.Build();
 
 // First in the pipeline: request id, unhandled exceptions and status code pages, all as Problem Details (05 §14.5).
 app.UseJornadaProblemDetails();
+
+// Idempotency-Key on the POSTs that declare it (07 §1.4). TenantResolutionMiddleware (BLK-F0-006) goes before it.
+app.UseJornadaIdempotency();
 
 if (app.Environment.IsDevelopment())
 {

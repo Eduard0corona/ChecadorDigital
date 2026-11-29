@@ -1,0 +1,216 @@
+using System.Security.Cryptography;
+using System.Text;
+using Jornada.Application;
+using Jornada.Infrastructure.Idempotency;
+using Jornada.Infrastructure.Persistence;
+using Jornada.Infrastructure.Tenancy;
+using Jornada.IntegrationTests.Support;
+using Jornada.SharedKernel;
+using Microsoft.Extensions.DependencyInjection;
+using Shouldly;
+
+namespace Jornada.IntegrationTests;
+
+/// <summary>
+/// The store of <c>Idempotency-Key</c> (07 §1.4, 06 §3.12) over <c>api.IdempotencyRecord</c> against SQL Server: a new key starts, the same key with the same
+/// body replays the stored response, with another body it is a mismatch, while running it is in progress, a failed request can be retried, an expired key
+/// starts again, and the record belongs to its tenant (row-level security). A request whose command committed is never run again, even if it then fails;
+/// one that died before committing is taken over after its lease.
+/// </summary>
+public sealed class IdempotencyStoreTests(SqlServerFixture sql)
+{
+    private static readonly byte[] BodyA = SHA256.HashData(Encoding.UTF8.GetBytes("{\"note\":\"a\"}"));
+    private static readonly byte[] BodyB = SHA256.HashData(Encoding.UTF8.GetBytes("{\"note\":\"b\"}"));
+
+    [Fact]
+    public async Task A_new_key_starts_and_after_its_response_the_same_key_and_body_replay_that_response()
+    {
+        await using var database = await CreateAsync();
+        var key = Guid.CreateVersion7();
+
+        (await BeginAsync(database, TestDatabase.TenantA, key, BodyA)).Outcome.ShouldBe(IdempotencyOutcome.Started);
+        var response = new StoredResponse(201, new Dictionary<string, string> { ["Content-Type"] = "application/json", ["Location"] = "/api/v1/things/1" }, Encoding.UTF8.GetBytes("{\"id\":1}"));
+        await WithStoreAsync(database, TestDatabase.TenantA, store => store.CompleteAsync(key, response, TestContext.Current.CancellationToken));
+
+        var replay = await BeginAsync(database, TestDatabase.TenantA, key, BodyA);
+        replay.Outcome.ShouldBe(IdempotencyOutcome.Replay);
+        replay.Response.ShouldNotBeNull();
+        replay.Response.Status.ShouldBe(201);
+        replay.Response.Headers["Location"].ShouldBe("/api/v1/things/1");
+        Encoding.UTF8.GetString(replay.Response.Body).ShouldBe("{\"id\":1}");
+    }
+
+    [Fact]
+    public async Task The_same_key_with_another_body_is_a_mismatch_and_with_the_same_body_while_running_is_in_progress()
+    {
+        await using var database = await CreateAsync();
+        var key = Guid.CreateVersion7();
+
+        (await BeginAsync(database, TestDatabase.TenantA, key, BodyA)).Outcome.ShouldBe(IdempotencyOutcome.Started);
+        (await BeginAsync(database, TestDatabase.TenantA, key, BodyA)).Outcome.ShouldBe(IdempotencyOutcome.InProgress, "the first request has not answered yet");
+        (await BeginAsync(database, TestDatabase.TenantA, key, BodyB)).Outcome.ShouldBe(IdempotencyOutcome.Mismatch, "422 IdempotencyKeyReused");
+    }
+
+    [Fact]
+    public async Task An_abandoned_key_and_an_expired_key_start_again()
+    {
+        await using var database = await CreateAsync();
+        var abandoned = Guid.CreateVersion7();
+        (await BeginAsync(database, TestDatabase.TenantA, abandoned, BodyA)).Outcome.ShouldBe(IdempotencyOutcome.Started);
+        await WithStoreAsync(database, TestDatabase.TenantA, store => store.AbandonAsync(abandoned, TestContext.Current.CancellationToken));
+        (await BeginAsync(database, TestDatabase.TenantA, abandoned, BodyB)).Outcome.ShouldBe(IdempotencyOutcome.Started, "a failed request can be retried, even with another body");
+
+        var expired = Guid.CreateVersion7();
+        (await BeginAsync(database, TestDatabase.TenantA, expired, BodyA)).Outcome.ShouldBe(IdempotencyOutcome.Started);
+        await WithStoreAsync(database, TestDatabase.TenantA, store => store.CompleteAsync(
+            expired, new StoredResponse(201, new Dictionary<string, string>(), []), TestContext.Current.CancellationToken));
+        await using (var connection = await database.OpenAsync(TestDatabase.TenantA))
+        {
+            await AppendOnlyTests.ExecuteAsync(connection, "UPDATE api.IdempotencyRecord SET ExpiresAtUtc = DATEADD(hour, -1, SYSUTCDATETIME());");
+        }
+
+        (await BeginAsync(database, TestDatabase.TenantA, expired, BodyB)).Outcome.ShouldBe(IdempotencyOutcome.Started, "after 24 h the key is free (07 §1.4)");
+    }
+
+    [Fact]
+    public async Task A_request_that_fails_after_its_command_committed_keeps_its_key_so_a_retry_never_repeats_the_effect()
+    {
+        await using var database = await CreateAsync();
+        var key = Guid.CreateVersion7();
+
+        await RequestAsync(database, key, BodyA, commandSucceeds: true, abandon: true);
+
+        (await BeginAsync(database, TestDatabase.TenantA, key, BodyA)).Outcome.ShouldBe(IdempotencyOutcome.InProgress, "409: the effect happened, the response was lost");
+        (await BeginAsync(database, TestDatabase.TenantA, key, BodyB)).Outcome.ShouldBe(IdempotencyOutcome.Mismatch);
+        (await StatusAsync(database, key)).ShouldBe(IdempotencyRecord.Committed, "marked in the transaction of the command");
+        (await ScalarAsync(database, "SELECT COUNT(*) FROM sample.SampleRecord;")).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_request_whose_command_failed_forgets_its_key_so_the_retry_runs()
+    {
+        await using var database = await CreateAsync();
+        var key = Guid.CreateVersion7();
+
+        await RequestAsync(database, key, BodyA, commandSucceeds: false, abandon: true);
+
+        (await BeginAsync(database, TestDatabase.TenantA, key, BodyA)).Outcome.ShouldBe(IdempotencyOutcome.Started, "the mark rolled back with the command");
+        (await ScalarAsync(database, "SELECT COUNT(*) FROM sample.SampleRecord;")).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task The_committed_mark_and_the_effect_of_the_command_commit_together_or_not_at_all()
+    {
+        await using var database = await TestDatabase.CreateAsync(sql, withApi: true, configure: services =>
+        {
+            services.AddJornadaIdempotencyStore();
+
+            // After the participant of the store: the commit fails once the mark is written.
+            services.AddScoped<ICommitParticipant, FailingParticipant>();
+        });
+        var key = Guid.CreateVersion7();
+
+        await Should.ThrowAsync<InvalidOperationException>(() => RequestAsync(database, key, BodyA, commandSucceeds: true, abandon: false));
+        await WithStoreAsync(database, TestDatabase.TenantA, store => store.AbandonAsync(key, TestContext.Current.CancellationToken));
+
+        (await BeginAsync(database, TestDatabase.TenantA, key, BodyA)).Outcome.ShouldBe(IdempotencyOutcome.Started, "the mark rolled back with the effect");
+        (await ScalarAsync(database, "SELECT COUNT(*) FROM sample.SampleRecord;")).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task A_key_in_progress_past_its_lease_is_taken_over_and_a_committed_one_is_not()
+    {
+        await using var database = await CreateAsync();
+        var died = Guid.CreateVersion7();
+        var committed = Guid.CreateVersion7();
+        (await BeginAsync(database, TestDatabase.TenantA, died, BodyA)).Outcome.ShouldBe(IdempotencyOutcome.Started);
+        await RequestAsync(database, committed, BodyA, commandSucceeds: true, abandon: false);
+
+        (await BeginAsync(database, TestDatabase.TenantA, died, BodyA)).Outcome.ShouldBe(IdempotencyOutcome.InProgress, "control: within its lease");
+        await using (var connection = await database.OpenAsync(TestDatabase.TenantA))
+        {
+            await AppendOnlyTests.ExecuteAsync(connection, "UPDATE api.IdempotencyRecord SET CreatedAtUtc = DATEADD(minute, -6, CreatedAtUtc);");
+        }
+
+        (await BeginAsync(database, TestDatabase.TenantA, died, BodyA)).Outcome.ShouldBe(IdempotencyOutcome.Started, "the request died before its command committed");
+        (await BeginAsync(database, TestDatabase.TenantA, committed, BodyA)).Outcome.ShouldBe(IdempotencyOutcome.InProgress, "its effect happened: never run again");
+    }
+
+    [Fact]
+    [Trait("TST", "TST-049")]
+    public async Task SEC_002_the_same_key_in_another_tenant_is_another_record_and_never_replays_the_response_of_the_first()
+    {
+        await using var database = await CreateAsync();
+        var key = Guid.CreateVersion7();
+        (await BeginAsync(database, TestDatabase.TenantA, key, BodyA)).Outcome.ShouldBe(IdempotencyOutcome.Started);
+        await WithStoreAsync(database, TestDatabase.TenantA, store => store.CompleteAsync(
+            key, new StoredResponse(201, new Dictionary<string, string>(), Encoding.UTF8.GetBytes("{\"of\":\"A\"}")), TestContext.Current.CancellationToken));
+
+        (await BeginAsync(database, TestDatabase.TenantB, key, BodyA)).Outcome.ShouldBe(IdempotencyOutcome.Started, "the key of tenant A is invisible to tenant B");
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        (await TenantIsolationTests.TenantsInAsync(connection, "api.IdempotencyRecord")).ShouldBe([TestDatabase.TenantA.Value]);
+    }
+
+    private Task<TestDatabase> CreateAsync() =>
+        TestDatabase.CreateAsync(sql, withApi: true, configure: services => services.AddJornadaIdempotencyStore());
+
+    // One request in one scope, as the middleware runs it: begin the key, send a command that writes a record, then abandon the key (a 5xx) or not.
+    private static async Task RequestAsync(TestDatabase database, Guid key, byte[] hash, bool commandSucceeds, bool abandon)
+    {
+        using var tenantScope = TenantScope.Begin(TestDatabase.TenantA);
+        await using var scope = database.Services.CreateAsyncScope();
+        var store = scope.ServiceProvider.GetRequiredService<IIdempotencyStore>();
+        (await store.BeginAsync(key, hash, TestContext.Current.CancellationToken)).Outcome.ShouldBe(IdempotencyOutcome.Started);
+
+        var samples = scope.ServiceProvider.GetRequiredService<SampleDbContext>();
+        await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().ExecuteInTransactionAsync(
+            async token =>
+            {
+                samples.Records.Add(new SampleRecord { Note = "effect" });
+                await samples.SaveChangesAsync(token);
+                return commandSucceeds ? Result.Success(1) : Result.Failure<int>(Error.Validation("SampleCommandFailed", "the command refuses after writing"));
+            },
+            TestContext.Current.CancellationToken);
+
+        if (abandon)
+        {
+            await store.AbandonAsync(key, TestContext.Current.CancellationToken);
+        }
+    }
+
+    private static async Task<short> StatusAsync(TestDatabase database, Guid key)
+    {
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT Status FROM api.IdempotencyRecord WHERE IdempotencyKey = @Key;";
+        command.Parameters.AddWithValue("@Key", key);
+        return (short)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+    }
+
+    private static async Task<int> ScalarAsync(TestDatabase database, string sqlText)
+    {
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await using var command = connection.CreateCommand();
+        command.CommandText = sqlText;
+        return (int)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+    }
+
+    private static async Task<IdempotencyBegin> BeginAsync(TestDatabase database, TenantId tenant, Guid key, byte[] hash)
+    {
+        IdempotencyBegin? result = null;
+        await WithStoreAsync(database, tenant, async store => result = await store.BeginAsync(key, hash, TestContext.Current.CancellationToken));
+        return result!;
+    }
+
+    private static async Task WithStoreAsync(TestDatabase database, TenantId tenant, Func<IIdempotencyStore, Task> action)
+    {
+        using var tenantScope = TenantScope.Begin(tenant);
+        await using var scope = database.Services.CreateAsyncScope();
+        await action(scope.ServiceProvider.GetRequiredService<IIdempotencyStore>());
+    }
+
+    private sealed class FailingParticipant : ICommitParticipant
+    {
+        public Task BeforeCommitAsync(CancellationToken cancellationToken) => throw new InvalidOperationException("the commit fails after the mark");
+    }
+}

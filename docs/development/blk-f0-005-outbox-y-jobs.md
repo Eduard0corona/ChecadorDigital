@@ -83,9 +83,11 @@ La de `UPDLOCK` solo se detecta contando las entregas en el transporte, porque e
 - **Los logs del despachador solo llevan el número de intento y la excepción** (regla R8: ni `Guid` ni cadenas). La excepción pasa por la redacción de `ServiceDefaults`.
 - **El nombre del evento en la tabla es el nombre de su *record*** (`PunchRecordedV1`). Dos *records* con el mismo nombre fallan al registrar a su consumidor.
 
-## 6. Pendiente (tercera parte)
+## 6. Pendiente
 
-- `api.IdempotencyRecord` (con RLS) y el *middleware* `Idempotency-Key`: 24 h, misma clave con cuerpo distinto → 422 y respuesta repetida con `Idempotent-Replayed: true` (07 §1.4).
+- La tercera parte (`Idempotency-Key`) está en §9.
+- La purga horaria de `api.IdempotencyRecord` y la de `outbox` a los 7 días (06 §7) llegan con el bloque de retención. Mientras tanto, una clave vencida se reemplaza al reusarse.
+- `UserId` de `api.IdempotencyRecord` queda nulo hasta que exista el usuario autenticado (BLK-F0-006).
 
 ## 7. Rollback
 
@@ -134,3 +136,59 @@ Revertir el *squash*. En una base ya migrada quedan el esquema `outbox` vacío y
 - **`GRANT` a nivel de esquema en `hangfire`.** El almacenamiento de Hangfire es una caja negra de infraestructura con sus propias tablas. La regla «nunca a nivel de esquema» de 06 §5.1 es para las tablas de negocio.
 - **La API no encola jobs todavía**, así que no tiene permisos en `hangfire`. El *dashboard* `/ops/jobs` llega en F3 (10 §BLK-F0-005, riesgos).
 - **La cola de un job recurrente va en el job**, con el argumento `queue` de Hangfire 1.8. `RecurringJobOptions.QueueName` está obsoleto.
+
+## 9. Tercera parte: `Idempotency-Key` (07 §1.4, 05 §14 punto 3)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| `api.IdempotencyRecord`, `ApiDbContext` y la migración `InitialApi` | `Jornada.Infrastructure/Idempotency` | La tabla de 06 §3.12 en el esquema `api`, con RLS: es clase `Mutable` en `table-classes.json`. Tiene la PK `(TenantId, IdempotencyKey)`, `RequestHash binary(32)`, la respuesta comprimida con GZIP (el formato de `COMPRESS`) y un índice por `ExpiresAtUtc` para la purga. |
+| `SqlIdempotencyStore` | ídem | `BeginAsync` guarda la clave nueva como «en curso» en su propia transacción, antes de que corra la solicitud. Una solicitud concurrente con la misma clave la encuentra, o choca con la PK, y recibe 409. Con la misma clave y el mismo hash devuelve la respuesta guardada; con otro hash, 422. `CompleteAsync` guarda el estado, las cabeceras `Content-Type` y `Location` y el cuerpo. `AbandonAsync` olvida una clave cuyo comando no se confirmó. |
+| `IdempotencyCommitParticipant` (un `ICommitParticipant` de `SqlUnitOfWork`) | ídem y `Persistence` | En la transacción de cada comando de la solicitud, justo antes del *commit*, marca el registro como `Committed`. Así, una solicitud que falla después del *commit* conserva su clave: el reintento recibe 409 y nunca repite el efecto. Una clave «en curso» que lleva 5 min sin *commit* es de una solicitud que murió (una caída del proceso), y un reintento la retoma. |
+| `ApiSchemaMigration` | `Jornada.DbMigrator` | Aplica las migraciones de `api` (orden 905), entre las de `outbox` y `hangfire` y antes de `db/security` (06 §9.1). |
+| `IdempotencyKeyMiddleware`, `RequireIdempotencyKey()` y `AcceptIdempotencyKey()` | `Jornada.Api/Idempotency` | El *middleware* solo actúa en los POST de endpoints con `IdempotencyKeyMetadata`, y solo para ellos resuelve el store. Respuestas: <ul><li>sin cabecera en un POST que la exige, 428 `IdempotencyKeyRequired`;</li><li>una cabecera que no es UUID, 400 `ValidationFailed` con el error en el campo `Idempotency-Key`;</li><li>la misma clave en curso, 409 `Conflict`;</li><li>la repetición lleva `Idempotent-Replayed: true`.</li></ul>Un 5xx o una excepción llaman a `AbandonAsync`. |
+| `CanonicalRequestHash` | ídem | SHA-256 del método, la ruta y el cuerpo. Un cuerpo JSON se canoniza antes: ordena los miembros de cada objeto por nombre y quita los espacios. El orden de los arreglos se respeta, porque es contenido. Cualquier otro cuerpo se usa tal cual. |
+| `IdempotencyKeyOperationTransformer` | `Jornada.Api/OpenApi` | Declara en OpenAPI la cabecera (UUID, obligatoria u opcional) y sus respuestas: 422 siempre y 428 si es obligatoria. Es lo que revisa Spectral (07 §5). |
+| `ProblemCodes.IdempotencyKeyReused`, `ProblemCodes.IdempotencyKeyRequired` | `Jornada.Api/Problems` | Los dos códigos de 07 §1.3. |
+
+**Trazabilidad:**
+
+| ID | Prueba(s) |
+|---|---|
+| Terminado cuando: misma `Idempotency-Key` con cuerpo distinto → 422 | `The_same_key_with_another_body_or_on_another_endpoint_is_refused_with_422` (HTTP), `The_same_key_with_another_body_is_a_mismatch_and_with_the_same_body_while_running_is_in_progress` (SQL) |
+| 07 §1.4 (repetición con `Idempotent-Replayed`, un solo efecto) | `The_same_key_and_body_repeat_the_first_response_with_the_replay_header_and_a_single_effect`, `The_same_json_with_other_member_order_and_spacing_is_the_same_request`, `A_new_key_starts_and_after_its_response_the_same_key_and_body_replay_that_response` |
+| 07 §1.3 (428, 400, 409) | `A_post_that_creates_a_resource_without_the_header_is_refused_with_428`, `A_key_that_is_not_a_uuid_is_a_validation_error_on_the_header`, `The_same_key_while_the_first_request_runs_is_a_409_and_the_endpoint_runs_once` |
+| 07 §1.4 (transiciones: recomendada; solo POST) | `A_transition_action_accepts_a_request_without_the_header_and_an_endpoint_without_the_metadata_ignores_it`, `Only_a_post_takes_the_key_a_put_goes_by_If_Match` |
+| Fallos sin efecto doble | `A_server_error_forgets_the_key_so_the_retry_runs_and_is_then_replayed`, `An_exception_forgets_the_key_so_the_retry_runs`, `A_request_that_fails_after_its_command_committed_keeps_its_key_so_a_retry_never_repeats_the_effect`, `A_request_whose_command_failed_forgets_its_key_so_the_retry_runs`, `A_key_in_progress_past_its_lease_is_taken_over_and_a_committed_one_is_not`, `An_abandoned_key_and_an_expired_key_start_again` |
+| TST-049 (SEC-002) sobre `api.IdempotencyRecord` | `SEC_002_the_same_key_in_another_tenant_is_another_record_and_never_replays_the_response_of_the_first`, `Each_tenant_has_its_own_keys` |
+| 07 §5 (OpenAPI) | `IdempotencyOpenApiTests` (3 pruebas) |
+
+**Mutaciones:** dieciséis, todas detectadas. En el *middleware*:
+- sin 428;
+- hash de los bytes crudos;
+- sin la ruta en el hash;
+- un 5xx guardado;
+- sin abandonar ante una excepción;
+- sin la cabecera de repetición;
+- arreglos ordenados;
+- «en curso» que corre la solicitud;
+- sin `Location` guardada;
+- también en métodos que no son POST;
+
+y en el store:
+- el participante sin registrar;
+- `AbandonAsync` que borra una clave confirmada;
+- sin retomar una clave vencida su plazo;
+- retomar también una confirmada;
+- el participante después del *commit*;
+- la clave sin anotar en la solicitud.
+
+**`SUPUESTO:`**
+- **En curso → 409 `Conflict`**, un código que ya está en el catálogo. 07 §1.4 no dice qué responder a una segunda solicitud con la misma clave mientras la primera corre.
+- **El método y la ruta entran en el hash.** Una clave reusada en otro endpoint con el mismo cuerpo es 422, no una repetición.
+- **Plazo de 5 min para una clave en curso sin *commit*.** Queda muy por encima de la solicitud más larga de la API, porque el trabajo largo es asíncrono (202 + job).
+- **Sin tenant, el *middleware* no busca la clave**: una solicitud sin tenant no está autenticada y su autorización la rechaza. El *middleware* va después de la resolución del tenant, que llega en BLK-F0-006.
+- **Los estados 0 (en curso) y 1 (confirmado) viven en la columna `Status`**, que fuera de esos dos valores guarda el código HTTP (06 §3.12). Así no hace falta una columna nueva.
+
+**Cambios a docs propuestos:** que 07 §1.4 diga qué responder a una clave en curso (aquí, 409 `Conflict`) y que el método y la ruta entran en el hash; que 06 §3.12 documente los valores 0 y 1 de `Status`.
+
+**Rollback:** revertir el *squash*. En una base ya migrada quedan el esquema `api` vacío y sus permisos, que no estorban. Se pueden quitar con `DROP TABLE api.IdempotencyRecord, api.__EFMigrationsHistory; DROP SCHEMA api;` antes de volver a correr `db/security`.

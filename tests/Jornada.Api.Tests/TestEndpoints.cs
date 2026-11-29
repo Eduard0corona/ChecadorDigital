@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using Jornada.Api.Idempotency;
 using Jornada.Api.Problems;
 using Jornada.SharedKernel;
 using Microsoft.AspNetCore.Builder;
@@ -41,7 +43,39 @@ internal static class TestEndpoints
         });
 
         group.MapPost("/echo", (EchoBody body) => TypedResults.Ok(body));
+
+        // Idempotency-Key (07 §1.4). Each run takes a new number, so a replay shows the number of the run it repeats.
+        group.MapPost("/idempotent", (EchoBody body) => Created(body)).RequireIdempotencyKey();
+        group.MapPost("/idempotent/other", (EchoBody body) => Created(body)).RequireIdempotencyKey();
+        group.MapPost("/idempotent/optional", (EchoBody body) => Created(body)).AcceptIdempotencyKey();
+        group.MapMethods("/idempotent/put-too", [HttpMethods.Post, HttpMethods.Put], (EchoBody body) => Created(body)).RequireIdempotencyKey();
+        group.MapPost("/idempotent/fail-once", (EchoBody body) => FirstAttempt(body) ? Results.StatusCode(StatusCodes.Status503ServiceUnavailable) : Created(body))
+            .RequireIdempotencyKey();
+        group.MapPost("/idempotent/throw-once", (EchoBody body) => FirstAttempt(body) ? throw new InvalidOperationException("first attempt") : Created(body))
+            .RequireIdempotencyKey();
+        group.MapPost("/idempotent/wait", async (EchoBody body) =>
+        {
+            var gate = Gates.GetOrAdd(body.Name, static _ => new Gate());
+            gate.Entered.TrySetResult();
+            await gate.Release.Task;
+            return Created(body);
+        }).RequireIdempotencyKey();
     }
+
+    /// <summary>The gates of <c>/idempotent/wait</c>, by name: the test sees the request inside the endpoint and lets it finish.</summary>
+    internal static ConcurrentDictionary<string, Gate> Gates { get; } = new(StringComparer.Ordinal);
+
+    private static readonly ConcurrentDictionary<string, int> Attempts = new(StringComparer.Ordinal);
+
+    private static int _runs;
+
+    private static Microsoft.AspNetCore.Http.HttpResults.Created<IdempotentRun> Created(EchoBody body)
+    {
+        var run = Interlocked.Increment(ref _runs);
+        return TypedResults.Created($"{Prefix}/idempotent/{run}", new IdempotentRun(body.Name, run));
+    }
+
+    private static bool FirstAttempt(EchoBody body) => Attempts.AddOrUpdate(body.Name, 1, static (_, attempts) => attempts + 1) == 1;
 
     private static Error ErrorFor(ErrorType type, string? code) => type switch
     {
@@ -58,6 +92,15 @@ internal static class TestEndpoints
     };
 
     internal sealed record EchoBody(string Name);
+
+    internal sealed record IdempotentRun(string Name, int Run);
+
+    internal sealed class Gate
+    {
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
 
     /// <summary>
     /// Maps <see cref="TestEndpoints"/> into the route builder of the application once its pipeline is composed (request id,

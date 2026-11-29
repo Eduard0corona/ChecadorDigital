@@ -57,6 +57,12 @@ public static class ProblemCodes
     /// <summary>Any other client error the framework rejects by itself (4xx without a more specific code).</summary>
     public const string RequestRejected = "RequestRejected";
 
+    /// <summary>The same <c>Idempotency-Key</c> with another body (422, 07 §1.4).</summary>
+    public const string IdempotencyKeyReused = "IdempotencyKeyReused";
+
+    /// <summary>A POST that creates a resource without <c>Idempotency-Key</c> (428, 07 §1.4).</summary>
+    public const string IdempotencyKeyRequired = "IdempotencyKeyRequired";
+
     /// <summary>Unexpected failure (500). Never carries the message or stack of the exception.</summary>
     public const string InternalError = "InternalError";
 
@@ -78,6 +84,8 @@ public static class ProblemCodes
         PreconditionRequired,
         RateLimited,
         RequestRejected,
+        IdempotencyKeyReused,
+        IdempotencyKeyRequired,
         InternalError,
         ServiceUnavailable,
     ];

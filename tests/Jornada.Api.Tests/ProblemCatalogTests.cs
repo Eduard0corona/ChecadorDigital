@@ -26,6 +26,8 @@ public sealed class ProblemCatalogTests
         "PreconditionRequired",
         "RateLimited",
         "RequestRejected",
+        "IdempotencyKeyReused",
+        "IdempotencyKeyRequired",
         "InternalError",
         "ServiceUnavailable",
     ];
