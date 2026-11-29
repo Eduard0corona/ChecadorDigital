@@ -107,7 +107,7 @@ La de `UPDLOCK` solo se detecta contando las entregas en el transporte, porque e
 
 - La tercera parte (`Idempotency-Key`) está en §9.
 - La purga horaria de `api.IdempotencyRecord` y la de `outbox` a los 7 días (06 §7) llegan con el bloque de retención. Mientras tanto, una clave vencida se reemplaza al reusarse.
-- `UserId` de `api.IdempotencyRecord` queda nulo hasta que exista el usuario autenticado (BLK-F0-006).
+- `UserId` de `api.IdempotencyRecord` toma el claim `sub` cuando BLK-F0-006 valide el token; mientras no haya autenticación, queda nulo.
 
 ## 7. Rollback
 
@@ -180,13 +180,14 @@ Revertir el *squash*. En una base ya migrada quedan el esquema `outbox` vacío y
 | 07 §1.4 (transiciones: recomendada; solo POST) | `A_transition_action_accepts_a_request_without_the_header_and_an_endpoint_without_the_metadata_ignores_it`, `Only_a_post_takes_the_key_a_put_goes_by_If_Match` |
 | Fallos sin efecto doble | `A_server_error_forgets_the_key_so_the_retry_runs_and_is_then_replayed`, `An_exception_forgets_the_key_so_the_retry_runs`, `A_request_that_fails_after_its_command_committed_keeps_its_key_so_a_retry_never_repeats_the_effect`, `A_request_whose_command_failed_forgets_its_key_so_the_retry_runs`, `A_key_in_progress_past_its_lease_is_taken_over_and_a_committed_one_is_not`, `An_abandoned_key_and_an_expired_key_start_again`, `A_request_with_two_commands_marks_its_key_and_both_commit` |
 | Efecto aplicado sin respuesta guardada | `A_request_that_failed_after_its_commit_is_never_run_again_and_its_retry_is_told_to_read_the_resource`, `A_request_that_fails_after_its_command_committed_keeps_its_key_so_a_retry_never_repeats_the_effect` |
+| La clave es del sujeto (SEC-002) | `Another_user_of_the_tenant_with_the_same_key_gets_422_and_never_the_response_of_the_first`, `The_key_of_one_user_is_never_replayed_nor_taken_over_for_another_user_of_the_tenant` |
 | TST-049 completo en `api.IdempotencyRecord` (lectura, sin sesión, 33504) | `TenantIsolationTests` (la tabla entra en la lista de control y en la prueba de 33504) |
 | Errores sin efecto y cabeceras de contrato (07 §1.4, §1.6, §1.7) | `A_rate_limited_response_forgets_the_key_so_the_retry_after_its_delay_runs`, `A_replay_carries_the_headers_of_the_contract_of_the_original_response`, `An_error_response_without_a_committed_command_is_forgotten_and_one_after_a_commit_is_stored` |
 | Una sola vez por clave aunque la solicitud pierda su plazo | `A_request_that_outlives_its_lease_cannot_commit_its_command_over_the_retry_that_took_its_key`, `A_request_that_outlives_its_lease_neither_abandons_nor_overwrites_the_record_of_the_retry` |
 | TST-049 (SEC-002) sobre `api.IdempotencyRecord` | `SEC_002_the_same_key_in_another_tenant_is_another_record_and_never_replays_the_response_of_the_first`, `Each_tenant_has_its_own_keys` |
 | 07 §5 (OpenAPI) | `IdempotencyOpenApiTests` (3 pruebas) |
 
-**Mutaciones:** treinta y una, todas detectadas, y una equivalente. En el *middleware*:
+**Mutaciones:** treinta y siete, todas detectadas, y una equivalente. En el *middleware*:
 - sin 428;
 - hash de los bytes crudos;
 - sin la ruta en el hash;
@@ -219,13 +220,19 @@ y en el store:
 - OpenAPI sin el 400;
 - una clave confirmada sin respuesta tratada como «en curso»;
 - ese caso con `Retry-After`;
-- «en curso» sin `Retry-After`.
+- «en curso» sin `Retry-After`;
+- el store sin comprobar el sujeto;
+- el store sin guardar el sujeto;
+- otro sujeto que retoma una clave vencida;
+- el *middleware* sin sujeto;
+- `CompleteAsync` y `AbandonAsync` con otra identidad.
 
 La equivalente es la identidad sin truncar a milisegundos. EF tipa el parámetro como `datetime2(3)`, igual que la columna, así que el valor se redondea igual al insertarlo y al compararlo. El truncado se queda porque hace explícito que la identidad es exactamente lo que guarda la base.
 
 **`SUPUESTO:`**
 - **Una respuesta de error sin ningún comando confirmado no se guarda.** No tuvo efecto, así que repetirla no protege nada y bloquearía el reintento (un 429, un 403). La «respuesta original» de 07 §1.4 se guarda para lo que tuvo efecto o respondió con éxito.
 - **Una clave confirmada sin respuesta guardada → 409 `Conflict` sin `Retry-After`.** El catálogo de 07 §1.3 no tiene un código para «ya se aplicó y su respuesta no se conservó»; `PREGUNTA ABIERTA` para el dueño (abajo). La ausencia de `Retry-After` y el detalle la distinguen de una clave en curso.
+- **La clave es del tenant y del sujeto autenticado** (el claim `sub` del token validado; `UserId` de 06 §3.12). La misma clave de otro usuario del tenant es 422 `IdempotencyKeyReused`: nunca recibe una respuesta generada para otro, ni se salta la autorización del endpoint. Tampoco puede retomar una clave en curso cuyo plazo venció.
 - **En curso → 409 `Conflict`** con `Retry-After: 1`, un código que ya está en el catálogo. 07 §1.4 no dice qué responder a una segunda solicitud con la misma clave mientras la primera corre.
 - **El método y la ruta entran en el hash.** Una clave reusada en otro endpoint con el mismo cuerpo es 422, no una repetición.
 - **Plazo de 5 min para una clave en curso sin *commit*.** Queda muy por encima de la solicitud más larga de la API, porque el trabajo largo es asíncrono (202 + job).
@@ -237,4 +244,18 @@ La equivalente es la identidad sin truncar a milisegundos. EF tipa el parámetro
 - **07 §1.3** podría agregar un código propio para una clave ya aplicada cuya respuesta no se conservó, por ejemplo `IdempotentRequestAlreadyApplied` (409). Es la `PREGUNTA ABIERTA` de esta parte.
 - **06 §3.12** debería documentar los valores 0 y 1 de `Status`.
 
-**Rollback:** revertir el *squash*. En una base ya migrada quedan el esquema `api` vacío y sus permisos, que no estorban. Se pueden quitar con `DROP TABLE api.IdempotencyRecord, api.__EFMigrationsHistory; DROP SCHEMA api;` antes de volver a correr `db/security`.
+**Rollback:** revertir el *squash* y, en una base ya migrada, borrar el esquema `api` **antes** de correr el DbMigrator de la versión revertida. Ese paso es obligatorio. La versión revertida ya no clasifica `api.IdempotencyRecord` en `table-classes.json`, y `api` no es un esquema exento, así que la compuerta de clasificación (06 §5.1) lanzaría `SecurityGateException` y detendría el despliegue. La política `Security.TenantIsolation` tiene `SCHEMABINDING`, así que primero se quitan los predicados de la tabla. Todo va en una transacción:
+
+```sql
+BEGIN TRANSACTION;
+ALTER SECURITY POLICY Security.TenantIsolation
+    DROP FILTER PREDICATE ON api.IdempotencyRecord,
+    DROP BLOCK PREDICATE ON api.IdempotencyRecord AFTER INSERT,
+    DROP BLOCK PREDICATE ON api.IdempotencyRecord AFTER UPDATE,
+    DROP BLOCK PREDICATE ON api.IdempotencyRecord BEFORE UPDATE;
+DROP TABLE api.IdempotencyRecord, api.__EFMigrationsHistory;
+DROP SCHEMA api;
+COMMIT;
+```
+
+El script se probó contra SQL Server 2022, con otras tablas en la política y con `api.IdempotencyRecord` como única tabla. Las claves que se pierden son de las últimas 24 h: tras el rollback, un reintento con la misma clave vuelve a ejecutar la operación.

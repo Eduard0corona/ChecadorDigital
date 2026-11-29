@@ -29,7 +29,7 @@ internal sealed class SqlIdempotencyStore(ApiDbContext context, IdempotencyClaim
     // SQL Server error of a duplicate key (the primary key of the record).
     private const int DuplicateKey = 2627;
 
-    public async Task<IdempotencyBegin> BeginAsync(Guid key, byte[] requestHash, CancellationToken cancellationToken)
+    public async Task<IdempotencyBegin> BeginAsync(Guid key, byte[] requestHash, Guid? subject, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(requestHash);
         // Whole milliseconds, as datetime2(3) stores them: CreatedAtUtc is the identity of the record of this request.
@@ -37,9 +37,15 @@ internal sealed class SqlIdempotencyStore(ApiDbContext context, IdempotencyClaim
         var now = new DateTime(ticks - (ticks % TimeSpan.TicksPerMillisecond), DateTimeKind.Utc);
         var existing = await context.IdempotencyRecords.AsNoTracking()
             .SingleOrDefaultAsync(record => record.IdempotencyKey == key, cancellationToken).ConfigureAwait(false);
+        // A live key of another subject of the tenant is never theirs: no replay of a response generated for someone else, and no takeover either.
+        if (existing is not null && existing.ExpiresAtUtc > now && existing.UserId != subject)
+        {
+            return new IdempotencyBegin(IdempotencyOutcome.Mismatch);
+        }
+
         if (existing is not null && !Replaceable(existing, now))
         {
-            return Found(existing, requestHash);
+            return Found(existing, requestHash, subject);
         }
 
         if (existing is not null)
@@ -54,6 +60,7 @@ internal sealed class SqlIdempotencyStore(ApiDbContext context, IdempotencyClaim
         var record = new IdempotencyRecord
         {
             IdempotencyKey = key,
+            UserId = subject,
             RequestHash = requestHash,
             Status = IdempotencyRecord.InProgress,
             CreatedAtUtc = now,
@@ -73,7 +80,7 @@ internal sealed class SqlIdempotencyStore(ApiDbContext context, IdempotencyClaim
             // Another request inserted the same key between the lookup and the insert.
             context.Entry(record).State = EntityState.Detached;
             var winner = await context.IdempotencyRecords.AsNoTracking().SingleAsync(r => r.IdempotencyKey == key, cancellationToken).ConfigureAwait(false);
-            return Found(winner, requestHash);
+            return Found(winner, requestHash, subject);
         }
     }
 
@@ -122,9 +129,9 @@ internal sealed class SqlIdempotencyStore(ApiDbContext context, IdempotencyClaim
     private static bool Replaceable(IdempotencyRecord record, DateTime now) =>
         record.ExpiresAtUtc <= now || (record.Status == IdempotencyRecord.InProgress && record.CreatedAtUtc + InProgressLease <= now);
 
-    private static IdempotencyBegin Found(IdempotencyRecord record, byte[] requestHash)
+    private static IdempotencyBegin Found(IdempotencyRecord record, byte[] requestHash, Guid? subject)
     {
-        if (!record.RequestHash.AsSpan().SequenceEqual(requestHash))
+        if (record.UserId != subject || !record.RequestHash.AsSpan().SequenceEqual(requestHash))
         {
             return new IdempotencyBegin(IdempotencyOutcome.Mismatch);
         }

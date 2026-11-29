@@ -246,6 +246,24 @@ public sealed class IdempotencyKeyTests(IdempotencyApiFactory factory) : IClassF
     }
 
     [Fact]
+    public async Task Another_user_of_the_tenant_with_the_same_key_gets_422_and_never_the_response_of_the_first()
+    {
+        var tenant = Guid.CreateVersion7();
+        using var ana = factory.CreateClientFor(tenant, Guid.CreateVersion7());
+        using var luis = factory.CreateClientFor(tenant, Guid.CreateVersion7());
+        var key = Guid.NewGuid();
+
+        using var fromAna = await PostAsync(ana, Path, key, """{"name":"compartida"}""");
+        using var fromLuis = await PostAsync(luis, Path, key, """{"name":"compartida"}""");
+        using var againFromAna = await PostAsync(ana, Path, key, """{"name":"compartida"}""");
+
+        fromAna.StatusCode.ShouldBe(HttpStatusCode.Created);
+        fromLuis.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity, "the key of Ana is not Luis's: no replay, and the endpoint authorizes Luis on its own");
+        (await ReadProblemAsync(fromLuis))["code"]!.GetValue<string>().ShouldBe("IdempotencyKeyReused");
+        againFromAna.Headers.Contains(IdempotencyKeyMiddleware.ReplayedHeaderName).ShouldBeTrue("control: Ana still gets her response");
+    }
+
+    [Fact]
     public async Task A_transition_action_accepts_a_request_without_the_header_and_an_endpoint_without_the_metadata_ignores_it()
     {
         using var client = factory.CreateTenantClient();
@@ -307,16 +325,26 @@ public sealed class IdempotencyApiFactory : ApiFactory
 {
     internal const string TenantHeader = "X-Test-Tenant";
 
+    internal const string UserHeader = "X-Test-User";
+
     public IdempotencyApiFactory()
         : base("Development", withTestEndpoints: true, pseudonymizationKey: null)
     {
     }
 
     /// <summary>A client of a new tenant.</summary>
-    internal HttpClient CreateTenantClient()
+    internal HttpClient CreateTenantClient() => CreateClientFor(Guid.CreateVersion7(), user: null);
+
+    /// <summary>A client of a tenant and, optionally, an authenticated user of it.</summary>
+    internal HttpClient CreateClientFor(Guid tenant, Guid? user)
     {
         var client = CreateClient();
-        client.DefaultRequestHeaders.Add(TenantHeader, Guid.CreateVersion7().ToString("D"));
+        client.DefaultRequestHeaders.Add(TenantHeader, tenant.ToString("D"));
+        if (user is { } subject)
+        {
+            client.DefaultRequestHeaders.Add(UserHeader, subject.ToString("D"));
+        }
+
         return client;
     }
 
@@ -337,6 +365,13 @@ public sealed class IdempotencyApiFactory : ApiFactory
         {
             app.Use(async (context, nextMiddleware) =>
             {
+                // The subject the token validation of BLK-F0-006 will set ("sub").
+                if (context.Request.Headers.TryGetValue(UserHeader, out var user))
+                {
+                    context.User = new System.Security.Claims.ClaimsPrincipal(
+                        new System.Security.Claims.ClaimsIdentity([new System.Security.Claims.Claim("sub", user.ToString())], authenticationType: "Test"));
+                }
+
                 if (context.Request.Headers.TryGetValue(TenantHeader, out var value) && TenantId.TryParse(value.ToString(), out var tenant))
                 {
                     using (TenantScope.Begin(tenant))
@@ -357,8 +392,9 @@ public sealed class IdempotencyApiFactory : ApiFactory
     private sealed class InMemoryIdempotencyStore(ITenantContext tenantContext) : IIdempotencyStore, TestEndpoints.ICommitSimulator
     {
         private readonly Lock _gate = new();
-        private readonly Dictionary<(TenantId, Guid), (byte[] Hash, StoredResponse? Response)> _records = [];
+        private readonly Dictionary<(TenantId, Guid), (byte[] Hash, StoredResponse? Response, Guid? Subject, DateTime StartedAtUtc)> _records = [];
         private readonly HashSet<(TenantId, Guid)> _committed = [];
+        private long _starts;
 
         // What IdempotencyCommitParticipant does in the transaction of a command.
         public void MarkCommitted(Guid key)
@@ -369,19 +405,21 @@ public sealed class IdempotencyApiFactory : ApiFactory
             }
         }
 
-        public Task<IdempotencyBegin> BeginAsync(Guid key, byte[] requestHash, CancellationToken cancellationToken)
+        public Task<IdempotencyBegin> BeginAsync(Guid key, byte[] requestHash, Guid? subject, CancellationToken cancellationToken)
         {
             lock (_gate)
             {
                 var id = Id(key);
                 if (!_records.TryGetValue(id, out var record))
                 {
-                    _records[id] = (requestHash, null);
-                    return Task.FromResult(new IdempotencyBegin(IdempotencyOutcome.Started));
+                    // A distinct identity per record, as the CreatedAtUtc of SqlIdempotencyStore: Complete and Abandon must get it back.
+                    var startedAtUtc = new DateTime(2031, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds(++_starts);
+                    _records[id] = (requestHash, null, subject, startedAtUtc);
+                    return Task.FromResult(new IdempotencyBegin(IdempotencyOutcome.Started, StartedAtUtc: startedAtUtc));
                 }
 
                 return Task.FromResult(
-                    !record.Hash.AsSpan().SequenceEqual(requestHash) ? new IdempotencyBegin(IdempotencyOutcome.Mismatch)
+                    record.Subject != subject || !record.Hash.AsSpan().SequenceEqual(requestHash) ? new IdempotencyBegin(IdempotencyOutcome.Mismatch)
                     : record.Response is not null ? new IdempotencyBegin(IdempotencyOutcome.Replay, record.Response)
                     : _committed.Contains(id) ? new IdempotencyBegin(IdempotencyOutcome.AppliedWithoutResponse)
                     : new IdempotencyBegin(IdempotencyOutcome.InProgress));
@@ -394,13 +432,18 @@ public sealed class IdempotencyApiFactory : ApiFactory
             {
                 // The test endpoints commit nothing: an error response is forgotten, as SqlIdempotencyStore does without a committed command.
                 var id = Id(key);
+                if (!_records.TryGetValue(id, out var record) || record.StartedAtUtc != startedAtUtc)
+                {
+                    return Task.CompletedTask;
+                }
+
                 if (response.Status >= 400 && !_committed.Contains(id))
                 {
                     _records.Remove(id);
                 }
                 else
                 {
-                    _records[id] = (_records[id].Hash, response);
+                    _records[id] = record with { Response = response };
                 }
             }
 
@@ -411,10 +454,11 @@ public sealed class IdempotencyApiFactory : ApiFactory
         {
             lock (_gate)
             {
-                // Only before a commit, as SqlIdempotencyStore.
-                if (!_committed.Contains(Id(key)))
+                // Only its own record, and only before a commit, as SqlIdempotencyStore.
+                var id = Id(key);
+                if (!_committed.Contains(id) && _records.TryGetValue(id, out var record) && record.StartedAtUtc == startedAtUtc)
                 {
-                    _records.Remove(Id(key));
+                    _records.Remove(id);
                 }
             }
 

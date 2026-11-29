@@ -42,8 +42,15 @@ public sealed record IdempotencyBegin(IdempotencyOutcome Outcome, StoredResponse
 /// </summary>
 public interface IIdempotencyStore
 {
-    /// <summary>Looks the key up and, when it is new (or expired), records it as in progress.</summary>
-    Task<IdempotencyBegin> BeginAsync(Guid key, byte[] requestHash, CancellationToken cancellationToken);
+    /// <summary>
+    /// Looks the key up and, when it is new (or expired), records it as in progress for <paramref name="subject"/>. A key of another subject of the tenant is
+    /// a <see cref="IdempotencyOutcome.Mismatch"/>: never a replay of a response generated for someone else, nor a takeover.
+    /// </summary>
+    /// <param name="key">The <c>Idempotency-Key</c>.</param>
+    /// <param name="requestHash">The canonical hash of the request.</param>
+    /// <param name="subject">The authenticated subject of the request (<c>UserId</c> of 06 §3.12), or <c>null</c> without one.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    Task<IdempotencyBegin> BeginAsync(Guid key, byte[] requestHash, Guid? subject, CancellationToken cancellationToken);
 
     /// <summary>
     /// Stores the response of a request that <see cref="BeginAsync"/> started, if the record is still its own. An error response (4xx) of a request whose

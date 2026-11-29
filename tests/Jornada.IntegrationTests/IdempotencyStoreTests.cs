@@ -154,7 +154,7 @@ public sealed class IdempotencyStoreTests(SqlServerFixture sql)
         {
             await using var scope = database.Services.CreateAsyncScope();
             var store = scope.ServiceProvider.GetRequiredService<IIdempotencyStore>();
-            var started = await store.BeginAsync(afterCommit, BodyA, TestContext.Current.CancellationToken);
+            var started = await store.BeginAsync(afterCommit, BodyA, subject: null, TestContext.Current.CancellationToken);
             (await CommandAsync(scope.ServiceProvider, "effect")).IsSuccess.ShouldBeTrue();
             await store.CompleteAsync(
                 afterCommit, started.StartedAtUtc, new StoredResponse(422, new Dictionary<string, string>(), Encoding.UTF8.GetBytes("refused")), TestContext.Current.CancellationToken);
@@ -188,10 +188,10 @@ public sealed class IdempotencyStoreTests(SqlServerFixture sql)
         await using var retry = database.Services.CreateAsyncScope();
         var slowStore = slow.ServiceProvider.GetRequiredService<IIdempotencyStore>();
         var retryStore = retry.ServiceProvider.GetRequiredService<IIdempotencyStore>();
-        var slowBegin = await slowStore.BeginAsync(key, BodyA, TestContext.Current.CancellationToken);
+        var slowBegin = await slowStore.BeginAsync(key, BodyA, subject: null, TestContext.Current.CancellationToken);
 
         clock.Advance(SqlIdempotencyStore.InProgressLease + TimeSpan.FromSeconds(1));
-        var retryBegin = await retryStore.BeginAsync(key, BodyA, TestContext.Current.CancellationToken);
+        var retryBegin = await retryStore.BeginAsync(key, BodyA, subject: null, TestContext.Current.CancellationToken);
         retryBegin.Outcome.ShouldBe(IdempotencyOutcome.Started, "control: the retry took the key over");
 
         await Should.ThrowAsync<IdempotencyKeyLostException>(() => CommandAsync(slow.ServiceProvider, "slow"));
@@ -223,6 +223,29 @@ public sealed class IdempotencyStoreTests(SqlServerFixture sql)
         await WithStoreAsync(database, TestDatabase.TenantA, store => store.CompleteAsync(
             key, slow.StartedAtUtc, new StoredResponse(201, new Dictionary<string, string>(), Encoding.UTF8.GetBytes("slow")), TestContext.Current.CancellationToken));
         Encoding.UTF8.GetString((await BeginAsync(database, TestDatabase.TenantA, key, BodyA)).Response!.Body).ShouldBe("retry");
+    }
+
+    [Fact]
+    public async Task The_key_of_one_user_is_never_replayed_nor_taken_over_for_another_user_of_the_tenant()
+    {
+        var clock = new ManualClock(new DateTimeOffset(2031, 1, 1, 0, 0, 0, TimeSpan.Zero));
+        await using var database = await CreateWithClockAsync(clock);
+        var key = Guid.CreateVersion7();
+        var ana = Guid.CreateVersion7();
+        var luis = Guid.CreateVersion7();
+        var begin = await BeginAsync(database, TestDatabase.TenantA, key, BodyA, ana);
+        await WithStoreAsync(database, TestDatabase.TenantA, store => store.CompleteAsync(
+            key, begin.StartedAtUtc, new StoredResponse(201, new Dictionary<string, string>(), Encoding.UTF8.GetBytes("de Ana")), TestContext.Current.CancellationToken));
+
+        (await BeginAsync(database, TestDatabase.TenantA, key, BodyA, luis)).Outcome.ShouldBe(IdempotencyOutcome.Mismatch, "422: the response of Ana is not for Luis");
+        (await BeginAsync(database, TestDatabase.TenantA, key, BodyA, subject: null)).Outcome.ShouldBe(IdempotencyOutcome.Mismatch);
+        (await BeginAsync(database, TestDatabase.TenantA, key, BodyA, ana)).Outcome.ShouldBe(IdempotencyOutcome.Replay, "control: Ana still gets her response");
+
+        var stale = Guid.CreateVersion7();
+        (await BeginAsync(database, TestDatabase.TenantA, stale, BodyA, ana)).Outcome.ShouldBe(IdempotencyOutcome.Started);
+        clock.Advance(SqlIdempotencyStore.InProgressLease + TimeSpan.FromSeconds(1));
+        (await BeginAsync(database, TestDatabase.TenantA, stale, BodyA, luis)).Outcome.ShouldBe(IdempotencyOutcome.Mismatch, "another user never takes a key over");
+        (await BeginAsync(database, TestDatabase.TenantA, stale, BodyA, ana)).Outcome.ShouldBe(IdempotencyOutcome.Started, "control: its owner does");
     }
 
     [Fact]
@@ -271,7 +294,7 @@ public sealed class IdempotencyStoreTests(SqlServerFixture sql)
         using var tenantScope = TenantScope.Begin(TestDatabase.TenantA);
         await using var scope = database.Services.CreateAsyncScope();
         var store = scope.ServiceProvider.GetRequiredService<IIdempotencyStore>();
-        var begin = await store.BeginAsync(key, hash, TestContext.Current.CancellationToken);
+        var begin = await store.BeginAsync(key, hash, subject: null, TestContext.Current.CancellationToken);
         begin.Outcome.ShouldBe(IdempotencyOutcome.Started);
         try
         {
@@ -319,10 +342,10 @@ public sealed class IdempotencyStoreTests(SqlServerFixture sql)
         return (int)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
     }
 
-    private static async Task<IdempotencyBegin> BeginAsync(TestDatabase database, TenantId tenant, Guid key, byte[] hash)
+    private static async Task<IdempotencyBegin> BeginAsync(TestDatabase database, TenantId tenant, Guid key, byte[] hash, Guid? subject = null)
     {
         IdempotencyBegin? result = null;
-        await WithStoreAsync(database, tenant, async store => result = await store.BeginAsync(key, hash, TestContext.Current.CancellationToken));
+        await WithStoreAsync(database, tenant, async store => result = await store.BeginAsync(key, hash, subject, TestContext.Current.CancellationToken));
         return result!;
     }
 

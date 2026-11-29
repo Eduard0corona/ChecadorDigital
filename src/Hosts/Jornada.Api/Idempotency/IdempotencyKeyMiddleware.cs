@@ -15,7 +15,8 @@ namespace Jornada.Api.Idempotency;
 /// <item>the same key with another body → 422 <c>IdempotencyKeyReused</c>; the same key still running → 409 with <c>Retry-After</c>;</item>
 /// <item>the same key whose command committed but whose response was lost → 409 without <c>Retry-After</c>: read the resource, do not retry.</item>
 /// </list>
-/// A 5xx or an exception forgets the key, so the client can retry, and so does an error response (4xx) of a request whose commands never committed: a rate
+/// The key belongs to the tenant (row-level security) and to the authenticated subject of the request: the same key from another user of the tenant is a
+/// 422, never a replay. A 5xx or an exception forgets the key, so the client can retry, and so does an error response (4xx) of a request whose commands never committed: a rate
 /// limit or a refused permission had no effect, and repeating it for 24 h would block a retry that may now succeed. A replay carries the headers of the
 /// contract of the original response: <c>Content-Type</c>, <c>Location</c>, <c>ETag</c> (07 §1.6), <c>Last-Modified</c> and <c>Retry-After</c> (07 §1.7). The record belongs to the tenant of the request (row-level security). The store is resolved
 /// only for an endpoint that declares the header, so the probes and the GETs never open the database for it.
@@ -73,7 +74,7 @@ internal sealed class IdempotencyKeyMiddleware(RequestDelegate next)
         var store = context.RequestServices.GetRequiredService<IIdempotencyStore>();
         context.Request.EnableBuffering();
         var hash = await CanonicalRequestHash.ComputeAsync(context.Request, context.RequestAborted).ConfigureAwait(false);
-        var begin = await store.BeginAsync(key, hash, context.RequestAborted).ConfigureAwait(false);
+        var begin = await store.BeginAsync(key, hash, SubjectOf(context), context.RequestAborted).ConfigureAwait(false);
         switch (begin.Outcome)
         {
             case IdempotencyOutcome.Replay:
@@ -134,6 +135,19 @@ internal sealed class IdempotencyKeyMiddleware(RequestDelegate next)
 
         buffer.Position = 0;
         await buffer.CopyToAsync(original, context.RequestAborted).ConfigureAwait(false);
+    }
+
+    // SUPUESTO: the subject is the "sub" claim of the validated token (OpenIddict, BLK-F0-006), or the name identifier a handler maps it to. The key is
+    // bound to it, so another user of the tenant never gets a response generated for someone else, nor bypasses the authorization of the endpoint.
+    private static Guid? SubjectOf(HttpContext context)
+    {
+        if (context.User.Identity?.IsAuthenticated != true)
+        {
+            return null;
+        }
+
+        var value = context.User.FindFirst("sub")?.Value ?? context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        return Guid.TryParse(value, out var subject) ? subject : null;
     }
 
     private static async Task ReplayAsync(HttpContext context, StoredResponse response)

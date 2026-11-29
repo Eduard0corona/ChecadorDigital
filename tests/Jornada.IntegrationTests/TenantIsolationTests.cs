@@ -104,7 +104,7 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
         {
             using var tenantScope = TenantScope.Begin(tenant);
             await using var scope = database.Services.CreateAsyncScope();
-            await scope.ServiceProvider.GetRequiredService<IIdempotencyStore>().BeginAsync(Guid.CreateVersion7(), new byte[32], TestContext.Current.CancellationToken);
+            await scope.ServiceProvider.GetRequiredService<IIdempotencyStore>().BeginAsync(Guid.CreateVersion7(), new byte[32], subject: null, TestContext.Current.CancellationToken);
         }
 
         return database;
