@@ -1,0 +1,78 @@
+# BLK-F0-004 — Persistencia multi-tenant con RLS
+
+> **Estado (29-nov-2026):** primera parte en su PR. Entrega la persistencia, la RLS y el DbMigrator con su compuerta de cobertura. La segunda parte está pendiente y queda en otro PR del mismo bloque: tablas append-only (plantilla `DENY` + trigger `INSTEAD OF UPDATE, DELETE` desde `db/security/table-classes.json`), principales y permisos de 05 §4.4, especificación de auditoría SQL y TST-046.
+
+## 1. Qué se entregó
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| `ITenantOwned` | `Jornada.SharedKernel` | Marca de toda entidad de negocio: su tabla lleva `TenantId`. |
+| `ITenantContext` | `Jornada.Application` | El tenant del flujo actual. Sale solo del token o la sesión BFF validados (BLK-F0-006), o del mensaje o job (BLK-F0-005). |
+| `TenantScope` | `Jornada.Infrastructure/Tenancy` | Ámbito `AsyncLocal`. Se puede anidar con el mismo tenant; otro tenant dentro del mismo flujo se rechaza. |
+| `TenantDbContext` | `Jornada.Infrastructure/Persistence` | Base de todo `DbContext` de módulo. Su `OnModelCreating` es sellado y aplica el filtro con nombre `"Tenant"` (EF Core 10) a toda entidad `ITenantOwned`. Una entidad con `TenantId` que no es `ITenantOwned` rompe el modelo. |
+| `TenantSessionContextInterceptor` | ídem | En cada apertura de conexión ejecuta `sp_set_session_context … @read_only = 1`. Sin tenant no fija nada, y la RLS falla cerrada. |
+| `TenantStampingInterceptor` | ídem | Al guardar estampa el tenant del ámbito en las entidades nuevas. Lanza excepción si no hay ámbito o si una entidad agregada, modificada o borrada es de otro tenant. |
+| `UnitOfWorkConnection` + `SqlUnitOfWork` | ídem | Una conexión y una transacción por comando, compartidas por los contextos del ámbito (05 §3.5). Rechaza comandos anidados. |
+| `UnitOfWorkStartupGuard` | ídem | Un *host* de Production no arranca sin unidad de trabajo transaccional (ninguna, o la *pass-through*). |
+| `AddJornadaPersistence`, `AddTenantDbContext<T>` | ídem | Registro en DI. La cadena de conexión `ConnectionStrings:Sql` se lee al primer uso. Los contextos nunca usan *pool*. Api y Worker ya lo registran. |
+| `db/security/010_rls.sql` | raíz | Función de predicado, y política regenerada por introspección en cada despliegue. |
+| `Jornada.DbMigrator` | `src/Hosts` | Orden de 06 §9.1: migraciones por módulo (`ISchemaMigration`; ninguna todavía), luego los scripts de `db/security` incrustados en una transacción, luego la compuerta de cobertura. Termina con código distinto de cero si falla. |
+| `Jornada.IntegrationTests` | `tests/` | SQL Server 2022 (CU28) en Testcontainers, con una base nueva por prueba. |
+
+## 2. Cómo se hizo
+
+- **Dos capas que se prueban por separado.** Cada prueba de EF también muestra que la RLS sola habría bastado: `IgnoreQueryFilters(["Tenant"])` devuelve lo mismo, porque el predicado de la base filtra igual.
+- **El SQL a mano vive en clases `*Reader`.** Hay tres: `SessionContextReader`, `SecurityScriptsReader` y `RlsCoverageReader`. La regla 5 de 05 §3.4 limita el SQL crudo a las clases `*Reader` revisadas, y la prueba de arquitectura la aplica a todo ensamblado, *hosts* incluidos. Los tres nombres llevan el sufijo para cumplir la regla tal como está, sin debilitarla, y su documentación explica por qué.
+- **La política se regenera completa.** Una tabla nueva con `TenantId` queda cubierta en el siguiente despliegue sin escribir SQL. La compuerta revisa lo que quedó: el filtro y los tres bloqueos con `fn_TenantPredicate` en una política activa, más la lista cerrada de tablas exentas de 06 §4.2.
+- **Pruebas sobre el entregable real.** El DbMigrator se ejecuta como proceso, igual que en el *pipeline*, y la prueba comprueba su código de salida. El contrato de la unidad de trabajo es una clase abstracta reutilizable (`UnitOfWorkContractTests`).
+- **Regla 3 con `TenantDbContext`.** La prueba sobre la solución real construye los contextos con `TenantContexts.Create`, un doble de `ITenantContext`. El fixture `FxR3Tenant` prueba que así se reporta su tabla en otro esquema, y que la fábrica por omisión lo reporta como "no se pudo construir" en vez de saltarlo.
+
+## 3. Trazabilidad
+
+| ID | Prueba |
+|---|---|
+| TST-048 (SEC-002) | `RlsCoverageTests`: cobertura con filtro y 3 bloqueos; tabla nueva; tabla temporal y su historia; tabla exenta no listada; código de salida del proceso |
+| TST-049 (SEC-002) | `TenantIsolationTests`: `SELECT` sin `WHERE` por tabla cubierta (la lista sale del catálogo), sin contexto da 0 filas, error 33504 al insertar o mover, contexto de solo lectura (error 15664). `TenantDbContextTests`: filtro y RLS por separado |
+| TST-051, parte de conexión (SEC-002) | `ConnectionPoolTests`: un *pool* de tamaño 1 alterna tenants sin fuga; una conexión reabierta fuera de ámbito no lleva tenant |
+| 05 §3.5, contrato de `IUnitOfWork` | `SqlUnitOfWorkContractTests`, con los cuatro puntos |
+| 05 §4.3 | `TenantScopeTests`, `UnitOfWorkStartupGuardTests`, `TenantDbContextTests` (estampado y modelo) |
+| 05 §3.4 regla 3 | `R3_builds_a_context_on_tenant_db_context_with_the_tenant_double_and_reports_its_table_in_another_schema` |
+
+SEC-002 queda en `tools/gates/implemented-sec.txt`, con pruebas nombradas `SEC_002_…`.
+
+## 4. Dependencias nuevas
+
+| Paquete | Versión | Licencia | Para qué |
+|---|---|---|---|
+| `Testcontainers.MsSql` (y sus dependencias: `Testcontainers`, `Docker.DotNet.Enhanced`, `SharpZipLib`, `BouncyCastle.Cryptography`) | 4.17.0 | MIT | Solo pruebas: SQL Server en contenedor (05 §3.4.1 lo prevé así) |
+| `Microsoft.Extensions.Hosting.Abstractions` | 10.0.15 | MIT | `IHostedService` e `IHostEnvironment` en `Jornada.Infrastructure` |
+| `Microsoft.EntityFrameworkCore.SqlServer` en el runtime | 10.0.15 (ya estaba) | MIT | Ahora la usan `Jornada.Infrastructure`, Api, Worker y DbMigrator. Trae `Microsoft.Data.SqlClient` 6.1.7 y **`Microsoft.Data.SqlClient.SNI.runtime` 6.0.3**, ver §7 |
+
+## 5. `SUPUESTO:` principales
+
+- **La unidad de trabajo rechaza los comandos anidados** (punto 3 del contrato). Es la opción conservadora, y con ella deja de existir el problema de auditar un comando anidado antes del *commit* externo (pregunta 5 de BLK-F0-003).
+- **Sin estrategia de reintento de fallas transitorias.** Reintentar exige volver a correr el comando completo con los *change trackers* limpios. Se agrega con el despliegue.
+- **La conexión de lectura `SqlRead` (05 §3.5) no se agrega todavía.** No hay consultas pesadas ni `*Reader` de módulo que la usen.
+- **Las tablas de historia temporal o de ledger llevan solo el filtro.** SQL Server rechaza predicados de bloqueo sobre ellas (error 33510, reproducido) y tampoco admiten DML directo. Ver §8.
+- **La base de datos no la crea el migrador.** En Azure la crea la IaC (BLK-F0-008); en desarrollo, un comando del README.
+- **La imagen de SQL Server queda fijada en `2022-CU28-ubuntu-22.04`**, la misma en `compose.yaml` y en las pruebas, como la nota de BLK-F0-003 dejó pendiente.
+
+## 6. Limitaciones conocidas
+
+- **El despacho de eventos de dominio no está todavía.** El interceptor de `SaveChanges` que despacha antes del *commit* (05 §3.5) llega con el primer bloque cuyos agregados los emitan.
+- **No hay `TenantResolutionMiddleware`.** Sacar el tenant del token es parte de BLK-F0-006, y el `TenantScope` por mensaje o job, de BLK-F0-005.
+- **La compuerta reconoce el predicado por su texto** (`fn_TenantPredicate(…TenantId…)`). Una función con otro nombre no cuenta como cobertura, lo cual es fallar cerrado.
+
+## 7. `PREGUNTA ABIERTA:` para el dueño
+
+1. **Excepción de licencia de `Microsoft.Data.SqlClient.SNI.runtime` 6.0.3.** La excepción aprobada en BLK-F0-003 es de la versión exacta 6.0.2. EF Core 10.0.15 exige SqlClient ≥ 6.1.7, y este exige SNI 6.0.3, así que la 6.0.2 ya no se puede usar. `main` ya resuelve la 6.0.3 en las pruebas de arquitectura, y este bloque la lleva al runtime desplegado. El texto de la licencia es idéntico (`LICENSE.txt`, SHA-256 `9335e8ba…932a` en las dos versiones). ¿Se aprueba la 6.0.3? Mientras no se decida, el PR no se fusiona.
+
+## 8. Cambios a docs propuestos (PR de documentación aparte)
+
+- **06 §4.1 (script de referencia) y §4.3 punto 1 (compuerta), y TST-048 en 11.** Una tabla de historia temporal o de ledger lleva solo el **filtro**, no "filtro + 3 bloqueos": SQL Server rechaza los bloqueos sobre ella (error 33510). El script de referencia de 06 falla en cuanto exista una tabla temporal con `TenantId`.
+- **06 §4.1: sin tablas cubiertas, no se crea la política.** `CREATE SECURITY POLICY` exige al menos un predicado, y el script de referencia concatenaría `NULL`.
+- **05 §3.4 regla 5.** Precisar que el SQL de infraestructura revisado (contexto de sesión, scripts del migrador, consultas al catálogo) también vive en clases `*Reader`, o nombrar esas excepciones.
+
+## 9. Rollback
+
+Revertir el *squash* del PR. No hay tablas de negocio ni datos. Una base ya migrada conserva la política y la función de RLS, que no estorban: las tablas cubiertas no existen sin los módulos. Se pueden quitar con `DROP SECURITY POLICY Security.TenantIsolation; DROP FUNCTION Security.fn_TenantPredicate;`.
