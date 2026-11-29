@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Jornada.DbMigrator;
 using Jornada.IntegrationTests.Support;
 using Microsoft.Data.SqlClient;
@@ -79,29 +80,38 @@ public sealed class AppendOnlyTests(SqlServerFixture sql)
 
     [Fact]
     [Trait("TST", "TST-046")]
-    public async Task SEC_005_only_the_retention_role_with_the_purge_flag_deletes_an_append_only_row_and_never_updates_it()
+    public async Task SEC_005_only_the_retention_role_through_a_signed_procedure_with_the_purge_flag_deletes_an_append_only_row_and_never_updates_it()
     {
         await using var database = await TestDatabase.CreateAsync(sql);
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await ExecuteAsync(connection, "INSERT INTO sample.SampleEvent (Id, TenantId, Note) VALUES (NEWID(), @tenant, N'evidence');");
         await DatabasePermissionsTests.CreateUserInRoleAsync(connection, "test_retention", "jornada_retention_role");
         await DatabasePermissionsTests.CreateUserInRoleAsync(connection, "test_api", "jornada_app_role");
+        await CreateSignedPurgeProceduresAsync(connection, "sample.SampleEvent");
 
-        // The DELETE permission comes from the role, as the migrator grants it: the purge procedures run with the permissions of the caller (06 §8).
         await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_retention"))
         {
-            (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "DELETE FROM sample.SampleEvent;"))).Number
-                .ShouldBe(51000, "without the purge flag the retention role reaches the trigger and is refused");
+            (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "EXEC retention.usp_PurgeSampleEvent;"))).Number
+                .ShouldBe(51000, "without the purge flag the signed procedure reaches the trigger and is refused");
         }
 
         await ExecuteAsync(connection, "EXEC sys.sp_set_session_context @key = N'Jornada.PurgeMode', @value = 'TenantPurge';");
 
-        // With the flag set, whoever is not in the retention role is still refused: the owner (every permission) by the trigger, the application by its DENY.
+        // Only through the procedure (05 §4.4): the retention role has no DELETE of its own on an append-only table.
+        await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_retention"))
+        {
+            (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "DELETE FROM sample.SampleEvent;"))).Number
+                .ShouldBe(229, "a direct DELETE of the retention role, flag or not");
+        }
+
+        // Whoever is not in the retention role is refused, flag or not: the owner (every permission) by the trigger, the application by its DENY and
+        // because it cannot run the procedures of the retention schema.
         (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "DELETE FROM sample.SampleEvent;"))).Number
             .ShouldBe(51000, "the owner of the database is not a member of the retention role");
         await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_api"))
         {
             (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "DELETE FROM sample.SampleEvent;"))).Number.ShouldBe(229);
+            (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "EXEC retention.usp_PurgeSampleEvent;"))).Number.ShouldBe(229);
         }
 
         // An UPDATE permission granted by mistake still meets the trigger: never an UPDATE, not even while purging.
@@ -110,11 +120,15 @@ public sealed class AppendOnlyTests(SqlServerFixture sql)
         {
             (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "UPDATE sample.SampleEvent SET Note = N'changed';"))).Number
                 .ShouldBe(51000, "never an UPDATE, not even while purging");
-            (await ScalarAsync(connection, "SELECT Note FROM sample.SampleEvent;")).ShouldBe("evidence");
-            (await ExecuteAsync(connection, "DELETE FROM sample.SampleEvent;")).ShouldBe(1, "the retention role with the flag purges the row");
         }
 
-        (await ScalarAsync(connection, "SELECT COUNT(*) FROM sample.SampleEvent;")).ShouldBe(0, "the purge deleted the row");
+        (await ScalarAsync(connection, "SELECT Note FROM sample.SampleEvent;")).ShouldBe("evidence", "the refused UPDATE changed nothing");
+        await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_retention"))
+        {
+            await ExecuteAsync(connection, "EXEC retention.usp_PurgeSampleEvent;");
+        }
+
+        (await ScalarAsync(connection, "SELECT COUNT(*) FROM sample.SampleEvent;")).ShouldBe(0, "the signed procedure, called by the retention role with the flag, purged the row");
     }
 
     [Fact]
@@ -130,16 +144,18 @@ public sealed class AppendOnlyTests(SqlServerFixture sql)
         await ExecuteAsync(connection, "INSERT INTO sample.SampleEvent (Id, TenantId, Note) VALUES (NEWID(), @tenant, N'evidence');");
         await ExecuteAsync(connection, "INSERT INTO sample.RetentionSignal (Id, TenantId, Note) VALUES (NEWID(), @tenant, N'signal');");
         await DatabasePermissionsTests.CreateUserInRoleAsync(connection, "test_retention", "jornada_retention_role");
+        await CreateSignedPurgeProceduresAsync(connection, "sample.SampleEvent", "sample.RetentionSignal");
 
         await ExecuteAsync(connection, "EXEC sys.sp_set_session_context @key = N'Jornada.PurgeMode', @value = 'Retention';");
         await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_retention"))
         {
-            (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "DELETE FROM sample.SampleEvent;"))).Number
+            (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "EXEC retention.usp_PurgeSampleEvent;"))).Number
                 .ShouldBe(51000, "a table without retentionDelete refuses the Retention mode");
-            (await ExecuteAsync(connection, "DELETE FROM sample.RetentionSignal;")).ShouldBe(1, "a table of limited life takes it");
+            await ExecuteAsync(connection, "EXEC retention.usp_PurgeRetentionSignal;");
         }
 
         (await ScalarAsync(connection, "SELECT COUNT(*) FROM sample.SampleEvent;")).ShouldBe(1);
+        (await ScalarAsync(connection, "SELECT COUNT(*) FROM sample.RetentionSignal;")).ShouldBe(0, "a table of limited life takes it");
     }
 
     [Fact]
@@ -197,6 +213,24 @@ public sealed class AppendOnlyTests(SqlServerFixture sql)
             (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "DELETE FROM sample.SampleRecord;"))).Number
                 .ShouldBe(229, "Suppressible: only the retention role deletes");
             (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "UPDATE sample.SampleRecord SET Note = N'x';"))).Number.ShouldBe(229);
+        }
+    }
+
+    // Module signing as the retention block will set it up (06 §8, decided by the owner on 2026-11-29): one procedure per table in the retention schema, owned by
+    // the retention role (so the ownership chain with the dbo tables is broken and EXECUTE AS OWNER is not used), signed with a certificate whose user gets just
+    // the DELETE that procedure needs. The password of the certificate is random per run: nothing secret is written in the repository.
+    private static async Task CreateSignedPurgeProceduresAsync(SqlConnection connection, params string[] tables)
+    {
+        var password = Convert.ToBase64String(RandomNumberGenerator.GetBytes(24)) + "aA1!";
+        await ExecuteAsync(connection, "IF SCHEMA_ID(N'retention') IS NULL EXEC (N'CREATE SCHEMA retention AUTHORIZATION jornada_retention_role');");
+        await ExecuteAsync(connection, $"CREATE CERTIFICATE RetentionSigning ENCRYPTION BY PASSWORD = '{password}' WITH SUBJECT = N'Jornada retention procedures (test)';");
+        await ExecuteAsync(connection, "CREATE USER RetentionSigning FROM CERTIFICATE RetentionSigning;");
+        foreach (var table in tables)
+        {
+            var procedure = "retention.usp_Purge" + table[(table.IndexOf('.', StringComparison.Ordinal) + 1)..];
+            await ExecuteAsync(connection, $"GRANT DELETE ON {table} TO RetentionSigning;");
+            await ExecuteAsync(connection, $"EXEC (N'CREATE PROCEDURE {procedure} AS DELETE FROM {table};');");
+            await ExecuteAsync(connection, $"ADD SIGNATURE TO {procedure} BY CERTIFICATE RetentionSigning WITH PASSWORD = '{password}';");
         }
     }
 

@@ -10,10 +10,11 @@ namespace Jornada.DbMigrator;
 /// <c>GRANT</c> of the same permission (in SQL Server the column grant would win).
 /// </summary>
 /// <remarks>
-/// The retention role gets <c>DELETE</c> on every append-only table: the purge procedures belong to that role and run without <c>EXECUTE AS OWNER</c> (06 §8), so
-/// their <c>DELETE</c> is checked against the permissions of the caller, and without the grant it would fail with 229 before the trigger. The trigger is what
-/// lets it through, only with the purge flag of the session and never as an <c>UPDATE</c> (06 §5.2). The retention principal is not a member of the application
-/// role, whose <c>DENY</c> would win over the grant.
+/// The retention role gets direct <c>UPDATE</c> and <c>DELETE</c> only on the suppressible tables (06 §5.1, 05 §4.4). Everywhere else, append-only tables included,
+/// it acts only through the procedures of the <c>retention</c> schema, which carry their permissions by module signing (decided by the owner on 2026-11-29): each
+/// procedure is signed with a certificate whose user gets just the DML that procedure needs, and the role gets <c>EXECUTE</c>. Those procedures, their certificate
+/// and its grants arrive with the retention block; this builder grants the retention role nothing on an append-only table. Inside a signed procedure the trigger
+/// still decides: <c>IS_MEMBER</c> looks at the caller, the purge flag must be set, and an <c>UPDATE</c> never passes (06 §5.2).
 /// </remarks>
 internal static class PermissionScriptBuilder
 {
@@ -59,7 +60,6 @@ internal static class PermissionScriptBuilder
                 case TableClass.AppendOnly:
                     sql.AppendLine(CultureInfo.InvariantCulture, $"GRANT SELECT, INSERT ON {target} TO {AppRole};");
                     sql.AppendLine(CultureInfo.InvariantCulture, $"DENY UPDATE, DELETE ON {target} TO {AppRole};");
-                    sql.AppendLine(CultureInfo.InvariantCulture, $"GRANT SELECT, DELETE ON {target} TO {RetentionRole};");
                     sql.AppendLine(Exec(AppendOnlyTrigger(rule, shape, target, appendOnlyTrigger)));
                     break;
 

@@ -74,20 +74,28 @@ El dueño las aprobó el **2026-11-29**, ambas de **versión exacta**, y quedaro
 
 Ninguno de los dos se distribuye a terceros: corren solo en los servidores propios en Azure, y ni la app móvil ni la web los llevan.
 
-### `PREGUNTA ABIERTA:` ¿cómo obtienen sus permisos los procedimientos de retención?
+### Permisos de los procedimientos de retención: firma de módulo (decidido por el dueño el 2026-11-29)
 
-El paquete normativo se contradice:
-- **05 §4.4 (SEC-004):** sobre las tablas append-only, la retención actúa «solo mediante procedimiento `retention.usp_PurgeTenant`».
-- **06 §8:** los procedimientos de `retention` son propiedad de `jornada_retention_role` y prohíbe `EXECUTE AS OWNER`. Con dueños distintos (el rol contra `dbo`), la cadena de propiedad se rompe y SQL Server valida cada `DELETE` o `UPDATE` con los permisos de quien llama.
+El paquete normativo se contradecía:
+- **05 §4.4 (SEC-004):** sobre las tablas append-only, la retención actúa «solo mediante procedimiento».
+- **06 §8:** los procedimientos de `retention` son propiedad de `jornada_retention_role`, sin `EXECUTE AS OWNER`.
 
-La revisión de Eduard0corona/ChecadorDigital#47 lo encontró dos veces: primero en las tablas AppendOnly y después en las Mutable, Projection y ContentImmutable que tocan `usp_PurgeTenant` y `usp_DissociateEmployee` (06 §5.4, PRV-027).
+Con dueños distintos (el rol contra `dbo`), la cadena de propiedad se rompe y SQL Server valida cada `DELETE` o `UPDATE` con los permisos de quien llama. La revisión de Eduard0corona/ChecadorDigital#47 lo encontró en las tablas AppendOnly y después en las Mutable, Projection y ContentImmutable que tocan `usp_PurgeTenant` y `usp_DissociateEmployee`.
 
-Opciones:
-1. **Firma de módulo (recomendada).** Cada procedimiento se firma con un certificado (`ADD SIGNATURE … BY CERTIFICATE`). El usuario creado desde ese certificado recibe el DML que el procedimiento necesita, y el rol de retención recibe solo `EXECUTE` sobre los procedimientos. Cumple «solo mediante procedimiento» y «sin `EXECUTE AS OWNER`». El trigger append-only sigue funcionando, porque `IS_MEMBER` evalúa a quien llama. Se implementa en el bloque de retención, cuando existan los procedimientos. En este bloque se quitaría el `DELETE` directo sobre las AppendOnly.
-2. **Permisos directos al rol de retención** sobre cada tabla que purga o disocia (`DELETE` en todas, `UPDATE` de columnas personales en las Mutable). Con la bandera puesta, el rol puede borrar sin pasar por el procedimiento, es decir, sin `PurgeLogEntry` ni `AuditEntry`; solo queda la auditoría SQL. Contradice 05 §4.4.
-3. **Procedimientos propiedad de `dbo`** (cadena de propiedad intacta). Contradice 06 §8.
+**Decisión del dueño: firma de módulo.** Cada procedimiento de `retention` se firma con un certificado (`ADD SIGNATURE … BY CERTIFICATE`). El usuario creado desde ese certificado recibe solo el DML que ese procedimiento necesita. `jornada_retention_role` recibe `EXECUTE` sobre los procedimientos y ningún DML directo fuera de las tablas Suppressible (06 §5.1). Así se cumplen los dos textos.
 
-Estado provisional: el rol de retención tiene `DELETE` directo solo en las tablas AppendOnly (§12), y el trigger es el que decide. En producción no tiene efecto todavía, porque `table-classes.json` está vacío. Lo que se elija va al PR de documentación (05 §4.4 / 06 §8).
+**Qué hace este bloque:**
+- El generador no le da al rol de retención nada sobre las tablas AppendOnly, Mutable, Projection ni ContentImmutable.
+- En las Suppressible sí le da `UPDATE` y `DELETE` directos, como piden 06 §5.1 y 05 §4.4.
+- Las pruebas montan un procedimiento firmado igual que lo hará el bloque de retención: esquema `retention` del rol, certificado con contraseña aleatoria por corrida y usuario del certificado con `DELETE`. Comprueban que el rol no puede borrar directo (229), que el procedimiento firmado sí puede con la bandera, y que el trigger sigue decidiendo: `IS_MEMBER` evalúa a quien llama aunque esté dentro del procedimiento firmado.
+
+**Qué queda para el bloque de retención:**
+- los procedimientos;
+- su certificado, en Key Vault o generado y desechado en el despliegue;
+- volver a firmar cuando cambie un procedimiento (un cambio invalida la firma);
+- los `GRANT` del usuario del certificado.
+
+La precisión de 05 §4.4 y 06 §5.1/§8 va al PR de documentación.
 
 ## 8. Cambios a docs propuestos (PR de documentación aparte)
 
@@ -158,13 +166,13 @@ La de `REVOKE` se escapó en la primera pasada: un `GRANT` reemplaza al `DENY` p
 | Severidad | Hallazgo | Cambio | Prueba |
 |---|---|---|---|
 | BLOCKER | TST-049 recorría las tablas que tenían filtro y aceptaba un subconjunto: una tabla vacía, o una que perdió el filtro, pasaba sin comprobar nada | Recorre todas las tablas de negocio con `TenantId` (el universo de la compuerta), siembra filas de A y de B en cada una y exige la coincidencia exacta; la prueba sin tenant verifica antes que la tabla tiene filas | `SEC_002_a_select_without_where_on_every_tenant_table_…`, `SEC_002_without_a_tenant_in_the_session_every_tenant_table_returns_no_row` |
-| MAJOR | `jornada_retention_role` no tenía `DELETE` en las tablas append-only: como los procedimientos de retención no usan `EXECUTE AS OWNER` (06 §8), la purga fallaba con 229 antes del trigger | Provisional, a la espera de la `PREGUNTA ABIERTA` de §7: `GRANT SELECT, DELETE` al rol de retención en cada tabla AppendOnly; el trigger sigue exigiendo la bandera y nunca deja pasar un `UPDATE` | `SEC_005_only_the_retention_role_with_the_purge_flag_…` (el permiso ya no se otorga a mano en la prueba) |
+| MAJOR | `jornada_retention_role` no tenía `DELETE` en las tablas append-only: como los procedimientos de retención no usan `EXECUTE AS OWNER` (06 §8), la purga fallaba con 229 antes del trigger | Primero, un `DELETE` directo provisional. Luego, por decisión del dueño (§7), firma de módulo: el rol no tiene `DELETE` directo y el procedimiento firmado lleva el permiso | `SEC_005_only_the_retention_role_through_a_signed_procedure_with_the_purge_flag_…` |
 | MAJOR | Las pruebas no ejercitaban la condición `IS_MEMBER` del trigger ni el rechazo del modo `Retention` en una tabla sin `retentionDelete` | Con la bandera puesta, el dueño recibe 51000 y la aplicación 229; prueba nueva con una tabla de vida limitada | `SEC_005_only_the_retention_role_…`, `SEC_005_the_retention_mode_deletes_only_from_an_append_only_table_of_limited_life` |
 | MINOR | La compuerta de clasificación contaba `<esquema>.__EFMigrationsHistory` como tabla de negocio | Se excluye por nombre (`TenantDbContext.MigrationsHistoryTableName`); la aplicación no recibe permisos sobre ella | `The_migrations_history_table_of_a_module_is_not_a_business_table_to_classify` |
 | MINOR | Las notas de licencia de los fixtures decían que ninguno trae el proveedor | `FxR3Tenant` lo trae por `Jornada.Infrastructure`, dentro de la excepción aprobada | — |
 | MAJOR (2.ª pasada) | La prueba de SEC-004 solo leía `fn_my_permissions(NULL, 'DATABASE')`: un `ALTER` o `CONTROL` sobre un esquema o una tabla pasaba inadvertido, y nunca intentaba el DDL | También lee los permisos sobre los esquemas `sample` y `Security` y sobre cada tabla, e intenta `ALTER TABLE`, `DISABLE TRIGGER` y `ALTER SECURITY POLICY` con cada rol; al final verifica que nada cambió | `SEC_004_no_role_of_the_application_can_alter_the_security_policy_or_the_schema` |
 | MINOR (2.ª pasada) | El rol de lectura no se probaba con `UPDATE` | Se agrega el intento (229) | `SEC_004_the_reader_role_only_reads_…` |
-| MAJOR y MINOR (2.ª pasada) | Los procedimientos de retención también necesitarían permisos en las tablas Mutable, Projection y ContentImmutable, y el `DELETE` directo deja de cumplir «solo mediante procedimiento» (05 §4.4) | `PREGUNTA ABIERTA` para el dueño (§7) | — |
+| MAJOR y MINOR (2.ª pasada) | Los procedimientos de retención también necesitarían permisos en las tablas Mutable, Projection y ContentImmutable, y el `DELETE` directo deja de cumplir «solo mediante procedimiento» (05 §4.4) | El dueño decidió la firma de módulo (§7). Se quita el `DELETE` directo; los permisos de cada procedimiento llegan con el bloque de retención | `SEC_005_only_the_retention_role_through_a_signed_procedure_…`, `SEC_005_the_retention_mode_…` |
 
 **Mutaciones:** siete, todas detectadas:
 - `SampleEvent` sin filtro;
@@ -181,6 +189,13 @@ La primera se escapaba con la lista de tablas tomada de los predicados: quitarle
 - `GRANT ALTER ON SCHEMA::sample` a la app;
 - `GRANT CONTROL` de una tabla a un rol;
 - el rol de lectura con `UPDATE`.
+
+**Firma de módulo:** cinco mutaciones más, todas detectadas:
+- volver a dar `DELETE` directo al rol de retención;
+- el trigger sin `IS_MEMBER`;
+- el trigger que acepta siempre `Retention`;
+- el trigger sin `NOT EXISTS (inserted)`;
+- de control, el procedimiento sin firma.
 
 ## 9. Rollback
 
