@@ -240,17 +240,16 @@ public class AuditTests
             throw new InvalidOperationException("the sink is down");
     }
 
-    // Fixes the behaviour of a nested Send with a unit of work that JOINS (SUPUESTO of AuditBehavior and IAuditSink): the entry of the
+    // Fixes the behaviour of a nested Send with a unit of work that JOINS WITHOUT deferring (remarks of AuditBehavior): the entry of the
     // nested command is written while the outer transaction is still open and stays "succeeded" although that transaction rolls back.
-    // The unit of work of the hosts (SqlUnitOfWork, BLK-F0-004) refuses nested calls, so this only happens with a joining
-    // implementation; one that joins must defer those entries to the outer commit before any sink writes compl.AuditEntry.
+    // SqlUnitOfWork, the one of the hosts, defers (the tests below).
     [Fact]
-    public async Task A_nested_command_is_audited_before_the_outer_commit_and_its_entry_survives_an_outer_rollback()
+    public async Task With_a_unit_of_work_that_joins_without_deferring_a_nested_command_is_audited_before_the_outer_commit()
     {
         using var harness = Harness.Create(
             (services, _) =>
             {
-                services.AddScoped<IUnitOfWork, JoiningUnitOfWork>();
+                services.AddScoped<IUnitOfWork>(sp => new JoiningUnitOfWork(sp.GetRequiredService<Probe>(), defers: false));
                 services.AddCommandHandler<NestedCommand, string>((_, _) => Task.FromResult<Result<string>>("nested ok"));
                 services.AddScoped<ICommandHandler<OuterCommand, string>>(sp => new DelegateCommandHandler<OuterCommand, string>(
                     async (_, cancellationToken) =>
@@ -275,15 +274,73 @@ public class AuditTests
         entries[1].ErrorCode.ShouldBe("OuterConflict");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task With_a_unit_of_work_that_defers_the_entry_of_a_joined_command_waits_for_the_outer_end_and_a_success_rolled_back_is_dropped(
+        bool outerSucceeds)
+    {
+        using var harness = Harness.Create(
+            (services, _) =>
+            {
+                services.AddScoped<IUnitOfWork>(sp => new JoiningUnitOfWork(sp.GetRequiredService<Probe>(), defers: true));
+                services.AddCommandHandler<NestedCommand, string>((_, _) => Task.FromResult<Result<string>>("nested ok"));
+                services.AddCommandHandler<AuditedFailingCommand, string>((_, _) =>
+                    Task.FromResult<Result<string>>(Error.Conflict("NestedConflict", "La operación anidada no se pudo completar.")));
+                services.AddScoped<ICommandHandler<OuterCommand, string>>(sp => new DelegateCommandHandler<OuterCommand, string>(
+                    async (_, cancellationToken) =>
+                    {
+                        var dispatcher = sp.GetRequiredService<IDispatcher>();
+                        (await dispatcher.Send(new NestedCommand(), cancellationToken)).IsSuccess.ShouldBeTrue();
+                        if (outerSucceeds)
+                        {
+                            return "outer ok";
+                        }
+
+                        (await dispatcher.Send(new AuditedFailingCommand(Curp, Email), cancellationToken)).IsFailure.ShouldBeTrue();
+                        return Error.Conflict("OuterConflict", "La operación externa no se pudo completar.");
+                    }));
+            },
+            recordingUnitOfWork: false);
+
+        await harness.Dispatcher.Send(new OuterCommand(), TestContext.Current.CancellationToken);
+
+        var entries = harness.Audit.Entries;
+        if (outerSucceeds)
+        {
+            harness.Probe.Events.ShouldBe(["tx:begin", "tx:commit", "audit", "audit"], "the nested entry waits for the commit");
+            entries.Select(static e => $"{e.CommandType}:{e.Succeeded}").ShouldBe([$"{typeof(NestedCommand).FullName}:True", $"{typeof(OuterCommand).FullName}:True"]);
+        }
+        else
+        {
+            harness.Probe.Events.ShouldBe(["tx:begin", "tx:rollback", "audit", "audit"]);
+            entries.Select(static e => $"{e.CommandType}:{e.Succeeded}:{e.ErrorCode}").ShouldBe(
+                [$"{typeof(AuditedFailingCommand).FullName}:False:NestedConflict", $"{typeof(OuterCommand).FullName}:False:OuterConflict"],
+                "the success of the nested command was rolled back: no entry says it happened");
+        }
+    }
+
     /// <summary>
     /// Honours point 3 of the contract of <see cref="IUnitOfWork"/>: a nested call joins the open transaction, only the outermost
     /// call commits, and a failure anywhere makes the whole transaction roll back. Logs "tx:begin", "tx:commit" and "tx:rollback"
-    /// of the outermost call only.
+    /// of the outermost call only. With <c>defers</c>, it runs what a joined call deferred right after the outermost call ends.
     /// </summary>
-    private sealed class JoiningUnitOfWork(Probe probe) : IUnitOfWork
+    private sealed class JoiningUnitOfWork(Probe probe, bool defers) : IUnitOfWork
     {
+        private readonly List<Func<bool, ValueTask>> _deferred = [];
         private int _depth;
         private bool _rollbackOnly;
+
+        public bool TryDeferToOuterTransaction(Func<bool, ValueTask> onOuterEnd)
+        {
+            if (!defers || _depth == 0)
+            {
+                return false;
+            }
+
+            _deferred.Add(onOuterEnd);
+            return true;
+        }
 
         public async Task<Result<T>> ExecuteInTransactionAsync<T>(
             Func<CancellationToken, Task<Result<T>>> action,
@@ -304,6 +361,9 @@ public class AuditTests
                 if (outermost)
                 {
                     probe.Add(_rollbackOnly ? "tx:rollback" : "tx:commit");
+                    _depth--;
+                    await RunDeferredAsync(committed: !_rollbackOnly);
+                    _depth++;
                 }
 
                 return result;
@@ -321,6 +381,16 @@ public class AuditTests
             finally
             {
                 _depth--;
+            }
+        }
+
+        private async Task RunDeferredAsync(bool committed)
+        {
+            var deferred = _deferred.ToArray();
+            _deferred.Clear();
+            foreach (var onOuterEnd in deferred)
+            {
+                await onOuterEnd(committed);
             }
         }
     }

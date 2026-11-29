@@ -1,4 +1,5 @@
 using Jornada.Application;
+using Jornada.Infrastructure.Outbox;
 using Jornada.Infrastructure.Persistence;
 using Jornada.Infrastructure.Tenancy;
 using Microsoft.EntityFrameworkCore;
@@ -14,9 +15,9 @@ public static class PersistenceServiceCollectionExtensions
     public const string ConnectionStringName = "Sql";
 
     /// <summary>
-    /// Registers the tenant context (the current <see cref="TenantScope"/>), the two interceptors, one <see cref="UnitOfWorkConnection"/> per scope and the
-    /// transactional <see cref="IUnitOfWork"/> (replacing any registered before), plus a check that refuses to start a Production host with a pass-through
-    /// unit of work. The connection string (<c>ConnectionStrings:Sql</c>) is read on first use, not here: a host that never touches the database starts
+    /// Registers the tenant context (the current <see cref="TenantScope"/>), the two interceptors, one <see cref="UnitOfWorkConnection"/> per scope, the
+    /// transactional <see cref="IUnitOfWork"/> (replacing any registered before) and the <see cref="IOutbox"/> it writes before each commit, plus a check that
+    /// refuses to start a Production host with a pass-through unit of work. The connection string (<c>ConnectionStrings:Sql</c>) is read on first use, not here: a host that never touches the database starts
     /// without one. In Azure it names the managed identity of the host, never a password (secrets only in Key Vault).
     /// </summary>
     /// <param name="services">The service collection.</param>
@@ -27,14 +28,22 @@ public static class PersistenceServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
 
+        services.AddJornadaTime(); // the outbox stamps its messages (idempotent: TryAdd)
         services.TryAddSingleton<ITenantContext, AmbientTenantContext>();
         services.TryAddSingleton<TenantSessionContextInterceptor>();
         services.TryAddSingleton<TenantStampingInterceptor>();
-        services.TryAddScoped(_ => new UnitOfWorkConnection(() =>
+        services.TryAddSingleton(new SqlConnectionStringSource(() =>
             configuration.GetConnectionString(ConnectionStringName) is { Length: > 0 } connectionString
                 ? connectionString
                 : throw new InvalidOperationException($"The connection string 'ConnectionStrings:{ConnectionStringName}' is not configured.")));
-        services.Replace(ServiceDescriptor.Scoped<IUnitOfWork, SqlUnitOfWork>());
+        services.TryAddScoped(provider => new UnitOfWorkConnection(provider.GetRequiredService<SqlConnectionStringSource>().Get));
+        services.TryAddScoped<SqlUnitOfWork>();
+        services.Replace(ServiceDescriptor.Scoped<IUnitOfWork>(static provider => provider.GetRequiredService<SqlUnitOfWork>()));
+
+        // The transactional outbox (05 §9.1): the events of a command wait in the scope and are written in its transaction right before the commit.
+        services.TryAddScoped<OutboxBuffer>();
+        services.TryAddScoped<IOutbox>(provider => provider.GetRequiredService<OutboxBuffer>());
+        OutboxServiceCollectionExtensions.Registry(services);
         services.AddHostedService<UnitOfWorkStartupGuard>();
         return services;
     }
