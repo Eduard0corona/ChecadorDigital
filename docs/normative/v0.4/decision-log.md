@@ -12,6 +12,14 @@ Las decisiones y su texto completo viven en `README.md` §1.3 (D1–D53); el alc
 | ADR *Propuesto* | El resto (principio aprobado o no, mecanismo propuesto) | Se siguen; pueden reabrirse sin ADR nuevo |
 | ADR *Reemplazado* | ADR-010 (por ADR-019) | Historial |
 
+## Anotaciones
+
+- **2026-11-29 — Permisos de los procedimientos de retención.**
+  - *Contexto:* 05 §4.4 pide que sobre append-only se actúe solo mediante procedimiento, y 06 §8 hace los procedimientos propiedad del rol, sin `EXECUTE AS OWNER`. Con dueños distintos, quien llama necesitaría DML directo en cada tabla (revisión de BLK-F0-004, #47).
+  - *Opción elegida:* firma de módulo con certificado.
+  - *Decide:* el dueño, en sesión (registro §3).
+  - *Implementación:* el generador de BLK-F0-004 no da DML directo al rol fuera de las Suppressible. Los procedimientos firmados llegan con el bloque de retención.
+
 ## Pendientes
 
 - **Dictamen legal** (README §4.1, preguntas 1–10): horas extra contra jornada pactada, prueba plena con aceptación electrónica, triples, prima dominical en turnos que cruzan medianoche, incapacidad durante vacaciones, traslado de viajeros, art. 784 fr. VIII, clasificación de destinos de custodia (D47), excepción de correo (D42) y convenio de registro.

@@ -357,7 +357,7 @@ ALTER SECURITY POLICY Security.TenantIsolation
 | `jornada_api` | Jornada.Api | DML sobre esquemas de negocio; `DENY UPDATE, DELETE` sobre tablas append-only; `INSERT, SELECT` en `outbox`; sin DDL |
 | `jornada_identity` | Jornada.Identity | DML solo en esquema `identity`; `SELECT` sobre vistas mínimas de `org` vía procedimiento (estado de membresía) |
 | `jornada_worker` | Jornada.Worker | Igual que `jornada_api` + `hangfire`, `outbox` (UPDATE de estado) |
-| `jornada_retention` | Jobs de retención y baja de tenant (en Worker, conexión separada) | `DELETE`/`UPDATE` sobre tablas suprimibles; sobre append-only solo mediante procedimiento `retention.usp_PurgeTenant` (baja de tenant), auditado |
+| `jornada_retention` | Jobs de retención y baja de tenant (en Worker, conexión separada) | `DELETE`/`UPDATE` directos solo sobre tablas suprimibles. Sobre las demás (append-only incluidas), solo mediante los procedimientos de `retention` (`usp_PurgeTenant`, `usp_DissociateEmployee`…), auditados: el rol recibe `EXECUTE` y cada procedimiento lleva sus permisos por **firma de módulo** (certificado cuyo usuario recibe solo el DML de ese procedimiento; 06 §8) |
 | `jornada_reader` | Consultas de reportes y exportaciones (primario en el MVP; réplica de lectura solo tras migrar a Hyperscale, ADR-019) | `SELECT` |
 | `jornada_migrator` | Pipeline (DbMigrator) | `db_owner` en ventana de despliegue; nunca en runtime |
 | Break-glass (grupo Entra) | Emergencias | Elevación JIT con PIM, alerta inmediata (SEC-030) |
