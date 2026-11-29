@@ -279,7 +279,7 @@ Reglas verificadas en CI (`Jornada.ArchitectureTests`):
 2. `Domain/` no referencia EF Core, ASP.NET Core ni Azure SDK.
 3. Ninguna clase de un módulo accede a tablas de otro esquema (los `DbContext` mapean solo su esquema; prueba sobre el modelo EF).
 4. Prohibidos en todo el repo: `MediatR`, `MassTransit`, `AutoMapper`, `FluentAssertions` (cambiaron a licencias comerciales en 2025); `Polly` solo transitivo vía `Microsoft.Extensions.Http.Resilience` (cuota de mantenimiento para referencias directas desde nov-2026). Las licencias se revisan por dependencia en el PR, sin escáner en CI (D52), contra la lista de §3.4.1.
-5. Prohibido `FromSqlRaw` con interpolación; SQL crudo solo con `FromSql($"...")` parametrizado o Dapper en clases `*Reader` revisadas.
+5. Prohibido `FromSqlRaw` con interpolación; SQL crudo solo con `FromSql($"...")` parametrizado o Dapper en clases `*Reader` revisadas. El SQL de infraestructura escrito a mano (fijar el contexto de sesión, aplicar los scripts de `db/security`, leer el catálogo en el DbMigrator) también vive en clases `*Reader`: los valores van como parámetros y los identificadores que salen del catálogo se citan con corchetes escapados, nunca se interpolan valores.
 6. El grafo de referencias a `*.Contracts` coincide con la tabla anterior y no tiene ciclos; desde `TimeTracking`, `Attendance` y `Scheduling` solo se referencian tipos de `Requests.Contracts.Approvals`; todo `subjectType` de `ApprovalStep` tiene un `IApprovalSubjectProvider` registrado (ADR-020).
 
 #### 3.4.1 Licencias de dependencias (D52)
