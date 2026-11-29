@@ -241,6 +241,7 @@ public sealed class OutboxTests(SqlServerFixture sql)
     [Theory]
     [InlineData(SampleCommandMode.Fail)]
     [InlineData(SampleCommandMode.Throw)]
+    [InlineData(SampleCommandMode.Invalid)]
     public async Task A_failed_command_of_a_consumer_rolls_the_whole_delivery_back_even_if_the_consumer_ignores_the_failure(SampleCommandMode mode)
     {
         await using var database = await CreateAsync();
@@ -255,8 +256,13 @@ public sealed class OutboxTests(SqlServerFixture sql)
         (await ScalarAsync(database, "SELECT COUNT(*) FROM sample.SampleEvent;")).ShouldBe(0, "neither the write of the failed command nor the one of the consumer is committed");
         (await ScalarAsync(database, "SELECT COUNT(*) FROM outbox.InboxMessage;")).ShouldBe(0, "the inbox record rolls back with them, so the retry runs the consumer");
 
-        // A failed command is audited (it did fail); one that threw is not (an exception skips the entry, as for any command).
-        AuditOf(database).ShouldBe(mode == SampleCommandMode.Fail ? [$"{typeof(SampleWriteCommand).FullName}:False:SampleCommandFailed"] : []);
+        // A failed command is audited (it did fail), rejected by the handler or by a validator; one that threw is not (an exception skips the entry).
+        AuditOf(database).ShouldBe(mode switch
+        {
+            SampleCommandMode.Fail => [$"{typeof(SampleWriteCommand).FullName}:False:SampleCommandFailed"],
+            SampleCommandMode.Invalid => [$"{typeof(SampleWriteCommand).FullName}:False:{ErrorCodes.ValidationFailed}"],
+            _ => [],
+        });
     }
 
     [Fact]
@@ -274,28 +280,75 @@ public sealed class OutboxTests(SqlServerFixture sql)
         (await ScalarAsync(database, "SELECT COUNT(*) FROM outbox.InboxMessage;")).ShouldBe(0);
     }
 
-    private Task<TestDatabase> CreateAsync(Action<OutboxDispatcherOptions>? options = null, bool countDeliveries = false) =>
-        TestDatabase.CreateAsync(sql, withOutbox: true, configure: services =>
-        {
-            services.AddLogging();
-            if (countDeliveries)
-            {
-                services.AddSingleton<InProcessIntegrationEventTransport>();
-                services.AddSingleton(provider => new CountingTransport(provider.GetRequiredService<InProcessIntegrationEventTransport>()));
-                services.AddSingleton<IIntegrationEventTransport>(provider => provider.GetRequiredService<CountingTransport>());
-            }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_event_a_consumer_adds_without_a_command_is_written_when_its_delivery_commits_and_discarded_when_it_rolls_back(bool consumerFails)
+    {
+        await using var database = await CreateAsync();
+        await AddCommandEventAsync(database, consumerFails ? SampleCommandMode.PublishThenFail : SampleCommandMode.Publish);
 
-            services.AddSingleton<ConsumerLog>();
-            services.AddIntegrationEventConsumer<SampleHappenedV1, RecordingConsumer>();
-            services.AddIntegrationEventConsumer<SampleFailingV1, FailingConsumer>();
-            services.AddIntegrationEventConsumer<SampleCommandRequestedV1, CommandSendingConsumer>();
-            services.AddSingleton<RecordingAuditSink>();
-            services.AddSingleton<IAuditSink>(provider => provider.GetRequiredService<RecordingAuditSink>());
-            services.AddJornadaApplication();
-            services.AddScoped<ICommandHandler<SampleWriteCommand, int>, SampleWriteHandler>();
-            services.AddOutboxDispatcher();
-            services.Configure<OutboxDispatcherOptions>(o => options?.Invoke(o));
+        (await DispatchAsync(database)).ShouldBe(1);
+
+        var messages = await MessagesAsync(database);
+        if (consumerFails)
+        {
+            messages.ShouldHaveSingleItem("the event of a delivery that rolled back is never published");
+        }
+        else
+        {
+            messages.Count.ShouldBe(2);
+            messages[1].ShouldSatisfyAllConditions(
+                message => message.Type.ShouldBe(nameof(SampleHappenedV1)),
+                message => message.TenantId.ShouldBe(TestDatabase.TenantA.Value, "stamped with the tenant of the delivery"),
+                message => message.ProcessedAtUtc.ShouldBeNull());
+        }
+    }
+
+    [Fact]
+    public async Task A_worker_delivers_only_to_the_consumers_it_knows_so_a_consumer_added_to_an_existing_event_needs_a_deployment_without_overlap()
+    {
+        await using var database = await CreateAsync();
+        await AddEventAsync(database, TestDatabase.TenantA);
+
+        // The older worker (N-1) knows one consumer of the event: it delivers to it and marks the message processed.
+        (await DispatchAsync(database)).ShouldBe(1);
+
+        // The newer worker (N), on the same database, adds a consumer of the same event: there is nothing left for it (SUPUESTO of the transport).
+        await using var newer = TestDatabase.BuildServices(database.ConnectionString, services =>
+        {
+            Configure(services, options: null, countDeliveries: false);
+            services.AddIntegrationEventConsumer<SampleHappenedV1, LateConsumer>();
         });
+        (await newer.GetRequiredService<OutboxDispatcher>().DispatchBatchAsync(TestContext.Current.CancellationToken)).ShouldBe(0);
+        newer.GetRequiredService<ConsumerLog>().Deliveries.ShouldBeEmpty("the consumer added in N never receives what N-1 processed");
+    }
+
+    private Task<TestDatabase> CreateAsync(Action<OutboxDispatcherOptions>? options = null, bool countDeliveries = false) =>
+        TestDatabase.CreateAsync(sql, withOutbox: true, configure: services => Configure(services, options, countDeliveries));
+
+    private static void Configure(IServiceCollection services, Action<OutboxDispatcherOptions>? options, bool countDeliveries)
+    {
+        services.AddLogging();
+        if (countDeliveries)
+        {
+            services.AddSingleton<InProcessIntegrationEventTransport>();
+            services.AddSingleton(provider => new CountingTransport(provider.GetRequiredService<InProcessIntegrationEventTransport>()));
+            services.AddSingleton<IIntegrationEventTransport>(provider => provider.GetRequiredService<CountingTransport>());
+        }
+
+        services.AddSingleton<ConsumerLog>();
+        services.AddIntegrationEventConsumer<SampleHappenedV1, RecordingConsumer>();
+        services.AddIntegrationEventConsumer<SampleFailingV1, FailingConsumer>();
+        services.AddIntegrationEventConsumer<SampleCommandRequestedV1, CommandSendingConsumer>();
+        services.AddSingleton<RecordingAuditSink>();
+        services.AddSingleton<IAuditSink>(provider => provider.GetRequiredService<RecordingAuditSink>());
+        services.AddJornadaApplication();
+        services.AddScoped<ICommandHandler<SampleWriteCommand, int>, SampleWriteHandler>();
+        services.AddScoped<IValidator<SampleWriteCommand>, SampleWriteValidator>();
+        services.AddOutboxDispatcher();
+        services.Configure<OutboxDispatcherOptions>(o => options?.Invoke(o));
+    }
 
     private static async Task<Result<int>> RunAsync(TestDatabase database, TenantId tenant, Func<IOutbox, Result<int>> action)
     {
@@ -403,6 +456,17 @@ public sealed class RecordingConsumer(SampleDbContext samples, ConsumerLog log) 
     }
 }
 
+/// <summary>A consumer that a newer worker adds to <see cref="SampleHappenedV1"/>.</summary>
+public sealed class LateConsumer(ConsumerLog log) : IIntegrationEventConsumer<SampleHappenedV1>
+{
+    public Task HandleAsync(SampleHappenedV1 integrationEvent, IntegrationEventContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        log.Deliveries.Enqueue((context.MessageId, context.TenantId, []));
+        return Task.CompletedTask;
+    }
+}
+
 /// <summary>Writes its effect and then fails, so the effect must roll back.</summary>
 public sealed class FailingConsumer(SampleDbContext samples) : IIntegrationEventConsumer<SampleFailingV1>
 {
@@ -434,6 +498,15 @@ public enum SampleCommandMode
 
     /// <summary>It writes and succeeds, and then the consumer throws.</summary>
     ConsumerFailsAfter,
+
+    /// <summary>No command: the consumer adds an event to the outbox itself (IOutbox in the transaction of the consumer).</summary>
+    Publish,
+
+    /// <summary>No command: the consumer adds an event and then throws.</summary>
+    PublishThenFail,
+
+    /// <summary>A validator rejects it, so it never reaches the unit of work.</summary>
+    Invalid,
 }
 
 /// <summary>A sample integration event whose consumer sends a command (only an id and an enumeration, rule 7 of 05 §3.4).</summary>
@@ -460,12 +533,33 @@ public sealed class SampleWriteHandler(SampleDbContext samples, IDispatcher disp
     }
 }
 
+/// <summary>Rejects <see cref="SampleCommandMode.Invalid"/>, before the transaction decorator.</summary>
+public sealed class SampleWriteValidator : IValidator<SampleWriteCommand>
+{
+    public IReadOnlyList<Error> Validate(SampleWriteCommand instance)
+    {
+        ArgumentNullException.ThrowIfNull(instance);
+        return instance.Mode == SampleCommandMode.Invalid ? [Error.InvalidField("mode", "SampleModeInvalid", "El modo no es válido.")] : [];
+    }
+}
+
 /// <summary>Writes a row of its own and sends <see cref="SampleWriteCommand"/>, ignoring a failed result or a <see cref="SampleConsumerException"/> on purpose.</summary>
-public sealed class CommandSendingConsumer(SampleDbContext samples, IDispatcher dispatcher) : IIntegrationEventConsumer<SampleCommandRequestedV1>
+public sealed class CommandSendingConsumer(SampleDbContext samples, IDispatcher dispatcher, IOutbox outbox) : IIntegrationEventConsumer<SampleCommandRequestedV1>
 {
     public async Task HandleAsync(SampleCommandRequestedV1 integrationEvent, IntegrationEventContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
+        if (integrationEvent.Mode is SampleCommandMode.Publish or SampleCommandMode.PublishThenFail)
+        {
+            outbox.Add(new SampleHappenedV1(integrationEvent.RecordId));
+            if (integrationEvent.Mode == SampleCommandMode.PublishThenFail)
+            {
+                throw new SampleConsumerException("the consumer fails after adding an event");
+            }
+
+            return;
+        }
+
         if (integrationEvent.Mode == SampleCommandMode.ConsumerFailsAfter)
         {
             (await dispatcher.Send(new SampleWriteCommand("command", SampleCommandMode.Succeed), cancellationToken)).IsSuccess.ShouldBeTrue();

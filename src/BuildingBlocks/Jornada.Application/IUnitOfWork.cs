@@ -49,4 +49,14 @@ public interface IUnitOfWork
     /// <remarks>The default defers nothing: an implementation that refuses nested calls, or opens no transaction, never has an outer one open.</remarks>
     /// <param name="onOuterEnd">What to do when the outer transaction ends; the argument says whether it committed.</param>
     bool TryDeferToOuterTransaction(Func<bool, ValueTask> onOuterEnd) => false;
+
+    /// <summary>
+    /// Tells the unit of work that a command of this scope failed, wherever in the pipeline: a validator that rejected it before it reached
+    /// <see cref="ExecuteInTransactionAsync{T}"/>, for one. When an outer transaction is open (the command ran joined to it, point 3), that transaction
+    /// becomes rollback-only, as for a failure inside it; otherwise nothing happens. The dispatcher calls it for every command that fails or throws.
+    /// </summary>
+    /// <remarks>The default does nothing: an implementation that refuses nested calls never has an outer transaction open.</remarks>
+    void OnCommandFailed()
+    {
+    }
 }
