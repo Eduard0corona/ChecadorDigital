@@ -54,6 +54,9 @@ internal static class SessionPagesSetup
         });
 
         services.AddSingleton<IBreachedPasswords>(provider => LocalBreachedPasswords.FromConfiguration(provider.GetRequiredService<IConfiguration>(), environment));
+
+        // Loaded when the host starts: a wrong path or file fails the deployment, not the first password change.
+        services.AddHostedService<BreachedPasswordsWarmUp>();
         services.AddScoped<IPasswordValidator<JornadaUser>, BreachedPasswordValidator>();
         services.AddScoped<IUserValidator<JornadaUser>, UniqueEmailValidator>();
         services.AddSingleton<ITenantDirectory, UnnamedTenantDirectory>();

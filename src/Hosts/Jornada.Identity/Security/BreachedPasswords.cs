@@ -17,8 +17,11 @@ internal interface IBreachedPasswords
 /// the file of <see cref="PathKey"/>, plus a short built-in list of obvious passwords written for this code (no third-party data).
 /// </summary>
 /// <remarks>
-/// PREGUNTA ABIERTA (BLK-F0-006 parte 2): which breached-password set to deploy and under which license; none is listed in 05 §3.4.1. SUPUESTO: until the
-/// owner decides, only the built-in list applies (the file is optional), so the check is weaker than SEC-023 asks but never absent.
+/// <para>PREGUNTA ABIERTA (BLK-F0-006 parte 2): which breached-password set to deploy and under which license; none is listed in 05 §3.4.1. SUPUESTO: until
+/// the owner decides, only the built-in list applies (the file is optional), so the check is weaker than SEC-023 asks but never absent.</para>
+/// <para>The list lives in memory, about 40 bytes per entry (the first 128 bits of each SHA-1): a few million entries fit; the complete public sets (close to
+/// a billion) need another structure (a binary search over the sorted file on disk), to choose together with the set. The list is loaded when the host
+/// starts, so a wrong path fails the deployment instead of a request.</para>
 /// </remarks>
 internal sealed class LocalBreachedPasswords : IBreachedPasswords
 {
@@ -34,21 +37,22 @@ internal sealed class LocalBreachedPasswords : IBreachedPasswords
         "bienvenido1", "administrador", "admin123", "admin1234", "abcdefgh", "abc12345", "america1", "chivas123", "futbol123",
     ];
 
-    private readonly HashSet<string> _hashes;
+    private readonly HashSet<UInt128> _hashes;
 
-    private LocalBreachedPasswords(IEnumerable<string> hashes) => _hashes = new HashSet<string>(hashes, StringComparer.Ordinal);
+    private LocalBreachedPasswords(IEnumerable<UInt128> hashes) => _hashes = [.. hashes];
 
     public static LocalBreachedPasswords FromConfiguration(IConfiguration configuration, IHostEnvironment environment)
     {
         ArgumentNullException.ThrowIfNull(configuration);
         ArgumentNullException.ThrowIfNull(environment);
-        var hashes = BuiltIn.Select(Hash).ToList();
+        IEnumerable<UInt128> hashes = BuiltIn.Select(Hash);
         if (configuration[PathKey] is { Length: > 0 } path)
         {
             var file = Path.IsPathRooted(path) ? path : Path.Combine(environment.ContentRootPath, path);
-            hashes.AddRange(File.ReadLines(file)
-                .Select(static line => line.Split(':', 2)[0].Trim().ToUpperInvariant())
-                .Where(static hash => hash.Length == 40));
+            hashes = hashes.Concat(File.ReadLines(file)
+                .Select(static line => line.Split(':', 2)[0].Trim())
+                .Where(static hash => hash.Length == 40)
+                .Select(static hash => Prefix(Convert.FromHexString(hash))));
         }
 
         return new LocalBreachedPasswords(hashes);
@@ -61,8 +65,11 @@ internal sealed class LocalBreachedPasswords : IBreachedPasswords
     }
 
 #pragma warning disable CA5350 // SHA-1 is the format of the breached-password sets; it identifies a password, it protects nothing.
-    private static string Hash(string password) => Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(password)));
+    private static UInt128 Hash(string password) => Prefix(SHA1.HashData(Encoding.UTF8.GetBytes(password)));
 #pragma warning restore CA5350
+
+    // The first 128 of the 160 bits: a collision between two passwords of the list is irrelevant, and it takes half the memory of the hex text.
+    private static UInt128 Prefix(byte[] sha1) => System.Buffers.Binary.BinaryPrimitives.ReadUInt128BigEndian(sha1);
 }
 
 /// <summary>Refuses a password on the breached list (SEC-023) with a generic message: it never says which list or where it appeared.</summary>
@@ -74,4 +81,16 @@ internal sealed class BreachedPasswordValidator(IBreachedPasswords breached) : I
         Task.FromResult(password is not null && breached.Contains(password)
             ? IdentityResult.Failed(new IdentityError { Code = ErrorCode, Description = "Esa contraseña es muy común o apareció en filtraciones de datos. Elige otra." })
             : IdentityResult.Success);
+}
+
+/// <summary>Loads the breached-password list when the host starts (instead of on the first password change).</summary>
+internal sealed class BreachedPasswordsWarmUp(IBreachedPasswords breached) : IHostedService
+{
+    public Task StartAsync(CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(breached);
+        return Task.CompletedTask;
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }

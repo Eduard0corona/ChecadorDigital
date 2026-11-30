@@ -49,10 +49,13 @@ internal sealed class LoginModel(
             return Page();
         }
 
-        // Every failed attempt costs exactly one password verification, whatever the account: an unknown or locked account would otherwise answer faster
-        // than a known one (SignInManager refuses a locked account before hashing) and tell by timing that it exists.
+        // Every failed attempt costs exactly one password verification, whatever the account: an unknown, locked or passwordless account (invited, not
+        // activated yet) would otherwise answer faster than a known one (Identity refuses those before hashing) and tell by timing that it exists. The
+        // write of the failed attempt of an existing account remains a smaller difference.
         var user = await users.FindByEmailAsync(Input.Email).ConfigureAwait(false);
-        if (user is null || await users.IsLockedOutAsync(user).ConfigureAwait(false))
+        if (user is null
+            || await users.IsLockedOutAsync(user).ConfigureAwait(false)
+            || !await users.HasPasswordAsync(user).ConfigureAwait(false))
         {
             hasher.VerifyHashedPassword(new JornadaUser(), UnknownAccountHash.Value, Input.Password);
             return Failed();
