@@ -1,4 +1,5 @@
 using Jornada.Identity.Oidc;
+using Jornada.Identity.Security;
 using Jornada.Infrastructure.Identity;
 using Microsoft.AspNetCore.Identity;
 using static OpenIddict.Abstractions.OpenIddictConstants;
@@ -43,6 +44,7 @@ internal static class IdentityServerSetup
             })
             .AddSignInManager()
             .AddEntityFrameworkStores<JornadaIdentityDbContext>()
+            .AddUserStore<JornadaUserStore>()
             .AddDefaultTokenProviders();
 
         services.AddAuthentication(IdentityConstants.ApplicationScheme).AddIdentityCookies();
@@ -71,6 +73,8 @@ internal static class IdentityServerSetup
         });
 
         services.AddScoped<TenantMemberships>();
+        services.AddScoped<AuthenticatorCodes>();
+        services.AddSingleton<IMfaPolicy, EveryAccountRequiresMfa>();
         services.AddScoped<SessionSignIn>();
 
         services.AddOpenIddict()

@@ -1,0 +1,18 @@
+@page
+@model Jornada.Identity.Pages.Account.LoginWithRecoveryCodeModel
+@{
+    ViewData["Title"] = "Código de recuperación";
+}
+<h1>Código de recuperación</h1>
+<p>Escribe uno de los códigos que guardaste al configurar la verificación en dos pasos. Cada código sirve una sola vez.</p>
+@if (Model.Error is not null)
+{
+    <p class="alert" role="alert">@Model.Error</p>
+}
+<form method="post" novalidate>
+    <input type="hidden" asp-for="ReturnUrl" />
+    <label asp-for="Input.Code">Código de recuperación</label>
+    <input asp-for="Input.Code" type="text" autocomplete="off" required aria-describedby="code-error" />
+    <span asp-validation-for="Input.Code" class="error" id="code-error"></span>
+    <button type="submit">Entrar</button>
+</form>

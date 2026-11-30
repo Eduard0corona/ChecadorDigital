@@ -50,7 +50,7 @@ public sealed class SessionPagesTests(SqlServerFixture sql)
     [Fact]
     public async Task A_right_password_opens_the_session_and_the_browser_goes_back_to_the_authorization_request()
     {
-        await using var server = await IdentityServer.StartAsync(sql);
+        await using var server = await IdentityServer.StartAsync(sql, IdentityServer.WithoutRequiredMfa);
         var user = await server.CreateUserAsync(email: "ana@example.test", password: Password);
         await server.AddMembershipAsync(user, TenantA);
         using var browser = server.CreateBrowser();
@@ -200,7 +200,7 @@ public sealed class SessionPagesTests(SqlServerFixture sql)
     [Fact]
     public async Task The_page_never_sends_the_browser_outside_the_identity_provider()
     {
-        await using var server = await IdentityServer.StartAsync(sql);
+        await using var server = await IdentityServer.StartAsync(sql, IdentityServer.WithoutRequiredMfa);
         await server.CreateUserAsync(email: "ana@example.test", password: Password);
         using var browser = server.CreateBrowser();
 

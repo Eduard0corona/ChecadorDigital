@@ -18,6 +18,12 @@ internal static class SessionPaths
     /// <summary>The second factor, after the password.</summary>
     public const string LoginWith2fa = "/Account/LoginWith2fa";
 
+    /// <summary>A recovery code instead of the second factor.</summary>
+    public const string LoginWithRecoveryCode = "/Account/LoginWithRecoveryCode";
+
+    /// <summary>Enrolment of the authenticator app of an account that must have a second factor (SEC-024).</summary>
+    public const string EnrollAuthenticator = "/Account/EnrollAuthenticator";
+
     /// <summary>Choice of tenant: the authorization endpoint sends here a person with several memberships and no <c>tenant_hint</c>.</summary>
     public const string SelectTenant = "/Account/SelectTenant";
 }

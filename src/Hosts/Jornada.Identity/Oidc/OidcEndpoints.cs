@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Jornada.Identity.Security;
 using Jornada.Infrastructure.Identity;
 using Microsoft.AspNetCore;
 using Microsoft.AspNetCore.Authentication;
@@ -35,7 +36,7 @@ internal static class OidcEndpoints
     /// tenant of the token: the <c>tenant_hint</c> of the client if the person is an active member, else the only active membership; several and no hint
     /// send the person to choose.
     /// </summary>
-    internal static async Task<IResult> AuthorizeAsync(HttpContext context, UserManager<JornadaUser> users, TenantMemberships memberships)
+    internal static async Task<IResult> AuthorizeAsync(HttpContext context, UserManager<JornadaUser> users, TenantMemberships memberships, IMfaPolicy mfa)
     {
         var request = context.GetOpenIddictServerRequest() ?? throw new InvalidOperationException("The OpenID Connect request cannot be retrieved.");
         var session = await context.AuthenticateAsync(IdentityConstants.ApplicationScheme).ConfigureAwait(false);
@@ -58,6 +59,21 @@ internal static class OidcEndpoints
         if (user is null || user.Status != UserStatus.Active)
         {
             return Forbid(Errors.AccessDenied, "The account cannot sign in.");
+        }
+
+        // SEC-024: an account that must use a second factor gets no token from a session opened without one (signed in before the requirement, or by any
+        // other path): it signs in again, and the sign-in asks for the factor or makes it enrol one.
+        if (await mfa.IsRequiredAsync(user, context.RequestAborted).ConfigureAwait(false)
+            && !session.Principal.HasClaim(Claims.AuthenticationMethodReference, "mfa"))
+        {
+            if (request.HasPromptValue(PromptValues.None))
+            {
+                return Forbid(Errors.InteractionRequired, "The user must sign in with a second factor.");
+            }
+
+            return Results.Challenge(
+                new AuthenticationProperties { RedirectUri = ReturnUrl(context.Request, removeFreshAuthentication: true) },
+                [IdentityConstants.ApplicationScheme]);
         }
 
         var tenants = await memberships.ActiveTenantsAsync(user.Id, context.RequestAborted).ConfigureAwait(false);

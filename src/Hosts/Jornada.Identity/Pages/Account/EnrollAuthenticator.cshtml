@@ -1,0 +1,38 @@
+@page
+@model Jornada.Identity.Pages.Account.EnrollAuthenticatorModel
+@{
+    ViewData["Title"] = "Configura la verificación en dos pasos";
+}
+@if (Model.RecoveryCodes is { } recoveryCodes)
+{
+    <h1>Guarda tus códigos de recuperación</h1>
+    <p>Úsalos si pierdes tu teléfono. Cada código sirve una sola vez y no los volveremos a mostrar.</p>
+    <ul class="codes">
+        @foreach (var code in recoveryCodes)
+        {
+            <li><code>@code</code></li>
+        }
+    </ul>
+    <p><a class="button" href="@Model.ContinueUrl">Ya los guardé, continuar</a></p>
+}
+else
+{
+    <h1>Configura la verificación en dos pasos</h1>
+    <p>Tu cuenta da acceso a datos de otras personas: necesita un segundo paso al iniciar sesión.</p>
+    <ol>
+        <li>Instala una app autenticadora en tu teléfono.</li>
+        <li>Agrega una cuenta con esta clave: <code id="key">@Model.FormattedKey</code>. <a href="@Model.AuthenticatorUri">Abrir en la app</a></li>
+        <li>Escribe el código de 6 dígitos que te muestra la app.</li>
+    </ol>
+    @if (Model.Error is not null)
+    {
+        <p class="alert" role="alert">@Model.Error</p>
+    }
+    <form method="post" novalidate>
+        <input type="hidden" asp-for="ReturnUrl" />
+        <label asp-for="Input.Code">Código de verificación</label>
+        <input asp-for="Input.Code" type="text" inputmode="numeric" autocomplete="one-time-code" required aria-describedby="code-error" />
+        <span asp-validation-for="Input.Code" class="error" id="code-error"></span>
+        <button type="submit">Activar</button>
+    </form>
+}

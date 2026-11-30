@@ -45,6 +45,9 @@ internal static class SessionPagesSetup
             cookie.Cookie.HttpOnly = true;
             cookie.Cookie.SecurePolicy = CookieSecurePolicy.Always;
             cookie.Cookie.SameSite = SameSiteMode.Strict;
+
+            // Long enough to install an authenticator app and enrol it (SEC-024); the password must be typed again after it.
+            cookie.ExpireTimeSpan = TimeSpan.FromMinutes(15);
         });
 
         services.AddSingleton<IBreachedPasswords>(provider => LocalBreachedPasswords.FromConfiguration(provider.GetRequiredService<IConfiguration>(), environment));
@@ -105,7 +108,9 @@ internal static class SessionPagesSetup
     private static bool IsAttempt(HttpRequest request) =>
         HttpMethods.IsPost(request.Method)
         && (request.Path.Equals(SessionPaths.Login, StringComparison.OrdinalIgnoreCase)
-            || request.Path.Equals(SessionPaths.LoginWith2fa, StringComparison.OrdinalIgnoreCase));
+            || request.Path.Equals(SessionPaths.LoginWith2fa, StringComparison.OrdinalIgnoreCase)
+            || request.Path.Equals(SessionPaths.LoginWithRecoveryCode, StringComparison.OrdinalIgnoreCase)
+            || request.Path.Equals(SessionPaths.EnrollAuthenticator, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>The tenant chosen on the selection page, back on the authorization request (<c>tenant_hint</c>).</summary>
     public static string WithTenantHint(string authorizationRequest, Guid tenant) =>

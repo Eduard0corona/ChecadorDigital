@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
 using Jornada.Identity.Oidc;
+using Jornada.Identity.Security;
 using Jornada.Infrastructure.Identity;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
@@ -12,13 +13,15 @@ namespace Jornada.Identity.Pages.Account;
 /// <summary>
 /// Sign-in with e-mail and password (UX-130, staff with access to data of others). One generic message for every failure (wrong password, unknown account,
 /// locked or inactive account: SEC-027, no enumeration), and an unknown account costs the same password verification as a known one (no enumeration by
-/// timing). An account with a second factor goes on to <see cref="LoginWith2faModel"/>; the session is opened only after it.
+/// timing). An account with a second factor goes on to <see cref="LoginWith2faModel"/>, and one that must have a factor and has none to
+/// <see cref="EnrollAuthenticatorModel"/> (SEC-024); the session is opened only after them.
 /// </summary>
 internal sealed class LoginModel(
     UserManager<JornadaUser> users,
     SignInManager<JornadaUser> signInManager,
     SessionSignIn session,
-    IPasswordHasher<JornadaUser> hasher) : PageModel
+    IPasswordHasher<JornadaUser> hasher,
+    IMfaPolicy mfa) : PageModel
 {
     /// <summary>The message for any failed attempt.</summary>
     public const string FailedMessage =
@@ -60,15 +63,28 @@ internal sealed class LoginModel(
         var returnUrl = SessionUrls.LocalOrHome(Url, ReturnUrl);
         if (await users.GetTwoFactorEnabledAsync(user).ConfigureAwait(false))
         {
-            // The password is right; the second factor completes the sign-in (Identity's short-lived cookie of the pending second factor).
-            var pending = new ClaimsIdentity(IdentityConstants.TwoFactorUserIdScheme);
-            pending.AddClaim(new Claim(ClaimTypes.Name, user.Id.ToString()));
-            await HttpContext.SignInAsync(IdentityConstants.TwoFactorUserIdScheme, new ClaimsPrincipal(pending)).ConfigureAwait(false);
+            // The password is right; the second factor completes the sign-in.
+            await SignInPendingAsync(user).ConfigureAwait(false);
             return RedirectToPage("./LoginWith2fa", new { ReturnUrl = returnUrl });
+        }
+
+        if (await mfa.IsRequiredAsync(user, HttpContext.RequestAborted).ConfigureAwait(false))
+        {
+            // SEC-024: no second factor yet and one is required: the person enrols it before getting a session.
+            await SignInPendingAsync(user).ConfigureAwait(false);
+            return RedirectToPage("./EnrollAuthenticator", new { ReturnUrl = returnUrl });
         }
 
         await session.SignInAsync(user, "pwd").ConfigureAwait(false);
         return LocalRedirect(returnUrl);
+    }
+
+    // Identity's short-lived cookie of the pending second factor: the password is verified, the session is not open.
+    private Task SignInPendingAsync(JornadaUser user)
+    {
+        var pending = new ClaimsIdentity(IdentityConstants.TwoFactorUserIdScheme);
+        pending.AddClaim(new Claim(ClaimTypes.Name, user.Id.ToString()));
+        return HttpContext.SignInAsync(IdentityConstants.TwoFactorUserIdScheme, new ClaimsPrincipal(pending));
     }
 
     private PageResult Failed()
