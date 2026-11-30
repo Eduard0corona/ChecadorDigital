@@ -55,8 +55,8 @@ namespace Jornada.Infrastructure.Identity.Migrations
                     b.Property<bool>("LockoutEnabled")
                         .HasColumnType("bit");
 
-                    b.Property<DateTimeOffset?>("LockoutEnd")
-                        .HasColumnType("datetimeoffset");
+                    b.Property<DateTime?>("LockoutEnd")
+                        .HasColumnType("datetime2(3)");
 
                     b.Property<string>("NormalizedEmail")
                         .HasMaxLength(254)
@@ -103,7 +103,10 @@ namespace Jornada.Infrastructure.Identity.Migrations
                         .HasDatabaseName("UserNameIndex")
                         .HasFilter("[NormalizedUserName] IS NOT NULL");
 
-                    b.ToTable("User", "identity");
+                    b.ToTable("User", "identity", t =>
+                        {
+                            t.HasCheckConstraint("CK_User_Status", "[Status] COLLATE Latin1_General_100_BIN2 IN ('Active', 'Locked', 'Disabled', 'Deleted')");
+                        });
                 });
 
             modelBuilder.Entity("Jornada.Infrastructure.Identity.TenantMembership", b =>
@@ -137,7 +140,10 @@ namespace Jornada.Infrastructure.Identity.Migrations
                         .IsUnique()
                         .HasFilter("[EmployeeId] IS NOT NULL");
 
-                    b.ToTable("TenantMembership", "identity");
+                    b.ToTable("TenantMembership", "identity", t =>
+                        {
+                            t.HasCheckConstraint("CK_TenantMembership_Status", "[Status] COLLATE Latin1_General_100_BIN2 IN ('Invited', 'Active', 'Suspended', 'Revoked')");
+                        });
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<System.Guid>", b =>
