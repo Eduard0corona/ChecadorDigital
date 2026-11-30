@@ -1,0 +1,96 @@
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Jornada.Infrastructure.Identity;
+
+/// <summary>
+/// The schema <c>identity</c> (06 §3.2): the users of ASP.NET Core Identity with passkeys (schema version 3 of .NET 10), the memberships to tenants and the
+/// stores of OpenIddict 7. Exempt from row-level security (06 §4.2): it holds no data of workers beyond ids, and only <c>jornada_identity</c> writes it.
+/// </summary>
+public sealed class JornadaIdentityDbContext(DbContextOptions<JornadaIdentityDbContext> options)
+    : IdentityUserContext<JornadaUser, Guid, IdentityUserClaim<Guid>, IdentityUserLogin<Guid>, IdentityUserToken<Guid>, IdentityUserPasskey<Guid>>(options)
+{
+    /// <summary>The schema.</summary>
+    public const string Schema = "identity";
+
+    // The schema version comes from IdentityOptions in the services of the application. The migrator and the design-time tools build the context without
+    // them, so the context brings its own: version 3, with passkeys (.NET 10). A host registers it with AddIdentityCore (Stores.SchemaVersion).
+    private static readonly IServiceProvider SchemaVersion3 = new ServiceCollection()
+        .Configure<IdentityOptions>(options => options.Stores.SchemaVersion = IdentitySchemaVersions.Version3)
+        .BuildServiceProvider();
+
+    /// <summary>The memberships of the users to tenants.</summary>
+    public DbSet<TenantMembership> Memberships => Set<TenantMembership>();
+
+    /// <inheritdoc />
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+    {
+        ArgumentNullException.ThrowIfNull(optionsBuilder);
+        if (optionsBuilder.Options.FindExtension<CoreOptionsExtension>()?.ApplicationServiceProvider is null)
+        {
+            optionsBuilder.UseApplicationServiceProvider(SchemaVersion3);
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
+    {
+        ArgumentNullException.ThrowIfNull(configurationBuilder);
+
+        // 06 §1: an instant is datetime2(3) UTC.
+        configurationBuilder.Properties<DateTime>().HavePrecision(3);
+        configurationBuilder.Properties<DateTime?>().HavePrecision(3);
+    }
+
+    /// <inheritdoc />
+    protected override void OnModelCreating(ModelBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+
+        base.OnModelCreating(builder);
+        builder.HasDefaultSchema(Schema);
+
+        builder.Entity<JornadaUser>(user =>
+        {
+            // 06 §1.1: an enumeration is stored as varchar with its English value and a domain CHECK. Binary collation in the CHECK: the database collation
+            // ignores case, and 'active' would pass a plain IN while EF could not read it back as the enumeration.
+            user.ToTable(
+                "User",
+                table => table.HasCheckConstraint("CK_User_Status", "[Status] COLLATE Latin1_General_100_BIN2 IN ('Active', 'Locked', 'Disabled', 'Deleted')"));
+            user.Property(u => u.DisplayName).HasMaxLength(200);
+            user.Property(u => u.Email).HasMaxLength(254);
+            user.Property(u => u.NormalizedEmail).HasMaxLength(254);
+            user.Property(u => u.PhoneNumber).HasMaxLength(16).IsUnicode(false);
+            user.Property(u => u.Status).HasConversion<string>().HasMaxLength(16).IsUnicode(false);
+
+            // 06 §1: the end of a lockout is an instant, datetime2(3) UTC like the rest; Identity models it as DateTimeOffset (always written in UTC).
+            user.Property(u => u.LockoutEnd)
+                .HasConversion(
+                    value => value.HasValue ? value.Value.UtcDateTime : (DateTime?)null,
+                    value => value.HasValue ? new DateTimeOffset(DateTime.SpecifyKind(value.Value, DateTimeKind.Utc)) : null)
+                .HasColumnType("datetime2(3)");
+        });
+        builder.Entity<IdentityUserClaim<Guid>>().ToTable("UserClaim");
+        builder.Entity<IdentityUserLogin<Guid>>().ToTable("UserLogin");
+        builder.Entity<IdentityUserToken<Guid>>().ToTable("UserToken");
+        builder.Entity<IdentityUserPasskey<Guid>>().ToTable("UserPasskey");
+
+        builder.Entity<TenantMembership>(membership =>
+        {
+            membership.ToTable(
+                "TenantMembership",
+                table => table.HasCheckConstraint(
+                    "CK_TenantMembership_Status", "[Status] COLLATE Latin1_General_100_BIN2 IN ('Invited', 'Active', 'Suspended', 'Revoked')"));
+            membership.HasKey(m => new { m.UserId, m.TenantId });
+            membership.Property(m => m.Status).HasConversion<string>().HasMaxLength(16).IsUnicode(false);
+            membership.HasIndex(m => new { m.TenantId, m.EmployeeId }).IsUnique().HasFilter("[EmployeeId] IS NOT NULL");
+            membership.HasOne<JornadaUser>().WithMany().HasForeignKey(m => m.UserId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // The stores of OpenIddict 7 (06 §3.2, ENT-OpenIddictStore), in the same schema.
+        builder.UseOpenIddict<Guid>();
+    }
+}

@@ -1,5 +1,6 @@
 using Jornada.Application;
 using Jornada.Infrastructure.Idempotency;
+using Jornada.Infrastructure.Identity;
 using Jornada.Infrastructure.Outbox;
 using Jornada.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -41,4 +42,18 @@ public sealed class ApiDesignTimeFactory : IDesignTimeDbContextFactory<ApiDbCont
     {
         public TenantId? TenantId => null;
     }
+}
+
+/// <summary>
+/// The context of the <c>identity</c> schema for <c>dotnet ef migrations add</c>:
+/// <code>dotnet ef migrations add &lt;Name&gt; --project src/BuildingBlocks/Jornada.Infrastructure --startup-project tests/Jornada.IntegrationTests --context JornadaIdentityDbContext --output-dir Identity/Migrations</code>
+/// </summary>
+public sealed class IdentityDesignTimeFactory : IDesignTimeDbContextFactory<JornadaIdentityDbContext>
+{
+    /// <inheritdoc />
+    public JornadaIdentityDbContext CreateDbContext(string[] args) => new(new DbContextOptionsBuilder<JornadaIdentityDbContext>()
+        .UseSqlServer(
+            "Server=design-time;Database=jornada",
+            sql => sql.MigrationsHistoryTable(TenantDbContext.MigrationsHistoryTableName, JornadaIdentityDbContext.Schema))
+        .Options);
 }
