@@ -27,4 +27,29 @@ internal sealed class SessionSignIn(SignInManager<JornadaUser> signInManager, Ti
         claims.AddRange(methods.Select(static method => new Claim(Claims.AuthenticationMethodReference, method)));
         return signInManager.SignInWithClaimsAsync(user, isPersistent: false, claims);
     }
+
+    /// <summary>
+    /// Carries <c>auth_time</c> and <c>amr</c> of the session over to the principal the security stamp validator re-creates: they describe the sign-in, and
+    /// a principal rebuilt from the account alone would lose them (and with them the reauthentication of 05 §8.3).
+    /// </summary>
+    public static Task CarryOverAsync(SecurityStampRefreshingPrincipalContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        if (context.CurrentPrincipal is not { } current || context.NewPrincipal?.Identity is not ClaimsIdentity next)
+        {
+            return Task.CompletedTask;
+        }
+
+        foreach (var type in (string[])[Claims.AuthenticationTime, Claims.AuthenticationMethodReference])
+        {
+            foreach (var stale in next.FindAll(type).ToList())
+            {
+                next.RemoveClaim(stale);
+            }
+
+            next.AddClaims(current.FindAll(type).Select(static claim => new Claim(claim.Type, claim.Value, claim.ValueType)));
+        }
+
+        return Task.CompletedTask;
+    }
 }

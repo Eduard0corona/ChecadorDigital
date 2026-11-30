@@ -14,6 +14,9 @@ internal static class IdentityServerSetup
     /// <summary>The configuration key of the issuer (the public origin of the host). Without it, the origin of each request.</summary>
     public const string IssuerKey = "Identity:Issuer";
 
+    /// <summary>How often the session of the identity provider checks the security stamp of its account.</summary>
+    public static readonly TimeSpan SecurityStampValidationInterval = TimeSpan.FromMinutes(5);
+
     /// <summary>05 §8.2 and SEC-026: access tokens live 15 minutes.</summary>
     public static readonly TimeSpan AccessTokenLifetime = TimeSpan.FromMinutes(15);
 
@@ -56,6 +59,15 @@ internal static class IdentityServerSetup
             cookie.ExpireTimeSpan = TimeSpan.FromMinutes(30);
             cookie.SlidingExpiration = true;
             cookie.LoginPath = SessionPaths.Login;
+        });
+
+        // The security stamp is checked every 5 minutes (a changed password or second factor closes the other sessions). With the default of 30 minutes it
+        // would never run: the 30-minute sliding cookie is renewed, and its issue time reset, before that. The check re-creates the session principal;
+        // auth_time and amr describe the sign-in, not the check, and are carried over (05 §8.3).
+        services.Configure<SecurityStampValidatorOptions>(options =>
+        {
+            options.ValidationInterval = SecurityStampValidationInterval;
+            options.OnRefreshingPrincipal = SessionSignIn.CarryOverAsync;
         });
 
         services.AddScoped<TenantMemberships>();

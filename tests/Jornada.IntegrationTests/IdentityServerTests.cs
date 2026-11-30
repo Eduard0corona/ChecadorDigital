@@ -2,6 +2,7 @@ extern alias Identity;
 
 using System.Net;
 using System.Text.Json;
+using Identity::Jornada.Identity;
 using Identity::Jornada.Identity.Oidc;
 using Jornada.Infrastructure.Identity;
 using Jornada.IntegrationTests.Support;
@@ -159,6 +160,46 @@ public sealed class IdentityServerTests(SqlServerFixture sql)
             returnUrl.ShouldNotContain("max_age");
             returnUrl.ShouldContain("code_challenge=", Case.Sensitive, "the rest of the request is kept");
         }
+    }
+
+    [Fact]
+    public async Task The_periodic_check_of_the_security_stamp_keeps_the_time_and_methods_of_the_sign_in()
+    {
+        var clock = new FakeTimeProvider(TimeProvider.System.GetUtcNow());
+        await using var server = await IdentityServer.StartAsync(sql, services => services.AddSingleton<TimeProvider>(clock));
+        var user = await server.CreateUserAsync();
+        await server.AddMembershipAsync(user, TenantA);
+        using var browser = server.CreateBrowser();
+        var signedInAt = clock.GetUtcNow().ToUnixTimeSeconds();
+        await IdentityServer.SignInAsync(browser, user);
+
+        clock.Advance(IdentityServerSetup.SecurityStampValidationInterval + TimeSpan.FromMinutes(1));
+        var client = server.Bff();
+        var callback = await IdentityServer.AuthorizeAsync(browser, client);
+        callback.ShouldContainKey("code", "the session is still alive: the stamp did not change");
+        var tokens = await IdentityServer.ExchangeCodeAsync(browser, client, callback["code"]);
+
+        var identity = IdentityServer.Read(tokens.IdentityToken.ShouldNotBeNull());
+        long.Parse(identity.GetClaim("auth_time").Value, System.Globalization.CultureInfo.InvariantCulture)
+            .ShouldBe(signedInAt, "the time of the sign-in, not the time the stamp was checked");
+        identity.GetClaim("amr").Value.ShouldBe("pwd");
+    }
+
+    [Fact]
+    public async Task A_changed_security_stamp_closes_the_session_within_the_check_interval()
+    {
+        var clock = new FakeTimeProvider(TimeProvider.System.GetUtcNow());
+        await using var server = await IdentityServer.StartAsync(sql, services => services.AddSingleton<TimeProvider>(clock));
+        var user = await server.CreateUserAsync();
+        await server.AddMembershipAsync(user, TenantA);
+        using var browser = server.CreateBrowser();
+        await IdentityServer.SignInAsync(browser, user);
+
+        await server.UpdateSecurityStampAsync(user);
+        clock.Advance(IdentityServerSetup.SecurityStampValidationInterval + TimeSpan.FromMinutes(1));
+
+        using var response = await browser.GetAsync(IdentityServer.AuthorizeUrl(server.Bff()), TestContext.Current.CancellationToken);
+        response.Headers.Location.ShouldNotBeNull().AbsolutePath.ShouldBe(SessionPaths.Login, "a new password or second factor closes the other sessions");
     }
 
     [Fact]

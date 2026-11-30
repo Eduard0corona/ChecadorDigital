@@ -112,6 +112,13 @@ internal sealed class IdentityServer : IAsyncDisposable
         (await users.UpdateAsync(user)).Succeeded.ShouldBeTrue();
     }
 
+    public async Task UpdateSecurityStampAsync(Guid userId)
+    {
+        await using var scope = Factory.Services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<JornadaUser>>();
+        (await users.UpdateSecurityStampAsync((await users.FindByIdAsync(userId.ToString())).ShouldNotBeNull())).Succeeded.ShouldBeTrue();
+    }
+
     public static async Task SignInAsync(HttpClient browser, Guid userId)
     {
         using var response = await browser.PostAsync(SignInPath + "?user=" + userId, content: null, TestContext.Current.CancellationToken);
