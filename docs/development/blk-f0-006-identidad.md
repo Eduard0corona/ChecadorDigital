@@ -1,0 +1,88 @@
+# BLK-F0-006 — Identidad: OpenIddict, BFF y MFA
+
+> **Estado (30-nov-2026):** el bloque va en cuatro PR apilados:
+> 1. **1a** — El esquema `identity`: cuentas, membresías y almacenes de OpenIddict (§1).
+> 2. **1b** — El servidor OpenIddict en `Jornada.Identity` y el registro de clientes (§2).
+> 3. **2** — Páginas Razor es-MX: inicio de sesión, contraseña con verificación de filtradas, TOTP y passkeys, recuperación, selección de tenant, reautenticación y límites de tasa (SEC-023, SEC-024, SEC-027).
+> 4. **3** — BFF en `Jornada.Api` (cookie `__Host-jornada`, `X-CSRF`, `/bff/*`, `/me/session`), resolución del tenant desde el token (TST-053) y E2E con Playwright.
+
+## 1. Esquema `identity` (parte 1a)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| `JornadaUser` | `Jornada.Infrastructure/Identity` | La persona que inicia sesión (06 §3.2, `ENT-User`), global: puede pertenecer a varios tenants. ASP.NET Core Identity con passkeys (`IdentitySchemaVersions.Version3`), mapeado a `identity.User`, `UserClaim`, `UserLogin`, `UserToken` y `UserPasskey`. Sin `Role`/`UserRole`: los roles viven en `org.RoleAssignment` (05 §8.5). |
+| `TenantMembership` | ídem | `(UserId, TenantId)`, `EmployeeId` opcional y único por tenant, `Status` (`Invited`, `Active`, `Suspended`, `Revoked`). Solo IDs. |
+| `JornadaIdentityDbContext` + migración `InitialIdentity` | ídem | El esquema con los almacenes EF de OpenIddict (`OpenIddictApplications`, `Authorizations`, `Scopes`, `Tokens`). Instantes en `datetime2(3)` UTC, también el `LockoutEnd` de Identity (convertidor desde `DateTimeOffset`). `CHECK` de dominio en los dos `Status` (06 §1.1), con intercalación binaria: la de la base ignora mayúsculas y EF no podría leer `'active'`. Historial en `identity.__EFMigrationsHistory`. |
+| `AddJornadaIdentityStore` | `IdentityServiceCollectionExtensions` | Registra el contexto y fija la versión de esquema de Identity: Identity la lee del proveedor de servicios, y sin ella el modelo no tendría passkeys y no coincidiría con la migración. Lo prueba `IdentityModelTests`. |
+| `IdentitySchemaMigration` | `Jornada.DbMigrator` | Orden 20 de 06 §9.1: después de `plat`, antes de los módulos. |
+| `db/security/050_identity.sql` | raíz | `jornada_identity_role`: DML en el esquema (`SUPUESTO:` excepción a 06 §5.1, tablas de biblioteca como `hangfire`), con `DENY` sobre `__EFMigrationsHistory`, que es del migrador. `jornada_app_role`: solo `SELECT` de `TenantMembership` (`GET /me/tenants`; `SUPUESTO:` 05 §4.4 no lo lista). |
+
+El esquema está exento de RLS y de la clasificación de `table-classes.json` (06 §4.2); `RlsCoverageReader` ya lo tenía en la lista.
+
+## 2. Servidor OpenIddict (parte 1b)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| `IdentityServerSetup` | `Jornada.Identity` | Identity (sin roles; contraseña ≥ 8 sin reglas de composición, SEC-023) con su cookie `__Host-jornada-id`, y el servidor OpenIddict: Authorization Code + PKCE (solo S256) y refresh tokens; sin *implicit* ni *password*. Access token de 15 min, JWT firmado sin cifrar (05 §8.1). Refresh con rotación y **sin margen de reutilización** (SEC-026). |
+| `OidcEndpoints` | `Jornada.Identity/Oidc` | Los endpoints *passthrough*: `/connect/authorize`, `/connect/token` y `/connect/logout` (OpenIddict valida el protocolo antes). `/connect/revoke` y el descubrimiento los atiende OpenIddict. |
+| `TenantMemberships` | ídem | Las membresías activas de una persona: de ellas sale el único tenant del token. |
+| `SessionSignIn` | ídem | Abre la sesión del proveedor con `auth_time` y `amr` como *claims* (05 §8.3). Las páginas de la parte 2 lo llaman; las pruebas de la 1b, desde un endpoint solo de prueba. |
+| `RefreshTokenReuseAlert` | ídem | Manejador de OpenIddict justo antes del que revoca la familia de un refresh ya canjeado: registra la alerta de SEC-026 (`EventId` 4201, `Critical`) con el cliente y la autorización seudonimizada. |
+| `OidcTokenPruning` | ídem | Poda cada hora tokens y autorizaciones que ya no son válidos y tienen más de 14 días. |
+| `OidcCredentials` | ídem | Certificados de firma y cifrado desde la configuración (Key Vault). Fuera de Development, sin ellos el *host* no arranca. |
+| `JornadaOidc`, `OidcClientRegistration` | `Jornada.Infrastructure/Identity` | Los nombres del contrato (`api`, `jornada-api`, `tenant_id`, `tenant_hint`, `jornada-bff`, `jornada-mobile`) y el alta o actualización de los clientes. |
+| `OidcClientsMigration` | `Jornada.DbMigrator` | Orden 21: registra los clientes de la sección `Identity:Clients` en cada despliegue. |
+
+### Cómo decide el endpoint de autorización
+
+1. **Sesión.** Sin sesión, o con `prompt=login` o `max_age`, manda a `/Account/Login` (página de la parte 2) con la solicitud como `ReturnUrl`, sin `prompt=login` ni `max_age` para que la sesión nueva la satisfaga sin bucle. Con `prompt=none` responde `login_required`.
+2. **Cuenta.** Si no está `Active`, `access_denied`.
+3. **Tenant** (05 §8.1, TST-053). Con `tenant_hint`, ese tenant si la membresía está activa; si no, `access_denied` (nunca lo sustituye por otro). Sin pista: la única membresía activa; ninguna, `access_denied`; varias, manda a `/Account/SelectTenant` (parte 2), que vuelve con `tenant_hint`.
+4. **Token.** `sub`, `tenant_id`, `auth_time` y `amr` en el access token y en el de identidad: la API pide la reautenticación reciente desde el access token (05 §8.3, RFC 9470), también con Bearer. Sin nombre, correo, teléfono ni roles. Audiencia `jornada-api` con el *scope* `api`. Un *claim* privado con el *hash* del *security stamp* de la cuenta va solo en los códigos y refresh tokens cifrados.
+
+En `/connect/token`, cada canje (código o refresh) vuelve a exigir que la cuenta esté activa y sin bloqueo, que su membresía en el tenant del token siga activa y que su *security stamp* sea el del inicio de sesión. Si no, `invalid_grant`: un cambio de contraseña o de segundo factor detiene todas las familias de refresh emitidas antes (SEC-026, revocación por usuario).
+
+### Decisiones
+
+- **Sin margen de reutilización del refresh.** OpenIddict acepta por defecto un refresh canjeado durante 30 s (peticiones concurrentes). Con margen cero, cualquier reutilización revoca la autorización y todos sus tokens. `SUPUESTO:` los clientes serializan sus *refresh* (la app móvil lo hará en BLK-F0-011; el BFF, en la parte 3).
+- **Una familia por inicio de sesión.** No se crean autorizaciones permanentes: OpenIddict crea una *ad hoc* por flujo, así que una reutilización revoca solo esa sesión y no las de otros dispositivos (la prueba lo verifica).
+- **Poda a 14 días**, la vida de un refresh: mientras un refresh canjeado pueda reproducirse, sigue en el almacén y su reutilización se detecta y revoca la familia.
+- **Clientes registrados por el DbMigrator**, no al arrancar el *host*: varias instancias arrancando a la vez competirían por crear el mismo cliente. El *host* tampoco toca la base al arrancar.
+- **Cookie del proveedor `SameSite=Lax`**, no `Strict`: la solicitud de autorización llega como navegación de primer nivel desde el origen del cliente, y una cookie `Strict` no viajaría (bucle de inicio de sesión). La cookie `Strict` es la del BFF (05 §8.2). `Path=/` explícito, porque el prefijo `__Host-` lo exige y por defecto la ruta es el `PathBase`.
+- **El *security stamp* se revisa cada 5 min**, no cada 30 (el valor por defecto): con la cookie deslizante de 30 min, la revisión nunca llegaría a correr, porque la cookie se renueva y su hora de emisión se reinicia antes. Así, un cambio de contraseña o de segundo factor cierra las otras sesiones en 5 min como máximo. La revisión regenera el principal de la sesión y `SessionSignIn.CarryOverAsync` le pasa `auth_time` y `amr`, que describen el inicio de sesión y no la revisión.
+- **`SUPUESTO:` cualquier `max_age` pide autenticación nueva.** 05 §8.3 solo usa `max_age=0`. Nunca deja una autenticación más vieja de lo pedido; la parte 2 puede afinarlo.
+- **Paquetes mínimos:** `OpenIddict.Server.AspNetCore` (y la validación en la parte 3), no el metapaquete `OpenIddict.AspNetCore`, que arrastra el cliente OIDC y sus integraciones web.
+- **IdentityModel alineado en 8.23.0:** OpenIddict sube `Microsoft.IdentityModel.Tokens` y `JsonWebTokens`, y `Microsoft.Data.SqlClient` pedía `Protocols.OpenIdConnect` y `System.IdentityModel.Tokens.Jwt` 7.7.1; Microsoft solo admite la familia en una misma versión, así que hay dos *pins* transitivos.
+
+### Configuración
+
+| Clave | Quién | Valor |
+|---|---|---|
+| `ConnectionStrings:Sql` | Identity, DbMigrator | Como los demás *hosts*. En Azure, la identidad administrada de `jornada_identity`. |
+| `Identity:Issuer` | Identity | Origen público del proveedor (p. ej. `https://id.jornada.mx/`). Sin él, el de cada solicitud. |
+| `Identity:Credentials:SigningCertificates:N`, `Identity:Credentials:EncryptionCertificates:N` | Identity | PFX en base64 desde Key Vault (BLK-F0-008). Varios por sección para la rotación de 90 días con traslape. Solo Development arranca sin ellos. |
+| `Identity:Clients:Bff:Secret`, `:RedirectUris:N`, `:PostLogoutRedirectUris:N` | DbMigrator | El secreto viene de Key Vault en el *pipeline*; nunca en el repositorio. |
+| `Identity:Clients:Mobile:RedirectUris:N`, `:PostLogoutRedirectUris:N` | DbMigrator | Los App Links / Universal Links verificados. |
+
+En local: `dotnet run --project src/Hosts/Jornada.Identity --launch-profile https` (OpenIddict rechaza HTTP; usa el certificado de `dotnet dev-certs https`). En Development, OpenIddict crea sus certificados de desarrollo en el almacén del usuario.
+
+`SUPUESTO:` el anillo de llaves de Data Protection (cookie del proveedor, tokens de Identity) se comparte entre instancias con el despliegue (BLK-F0-008/009). En local y en las pruebas basta el de cada proceso.
+
+## 3. Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| 06 §1, §1.1, §3.2, §4.2; SEC-004 | `IdentitySchemaTests` (4), `IdentityModelTests` (2) |
+| 05 §8.2 (Code + PKCE, sin *implicit* ni *password*) | `The_discovery_document_offers_only_the_code_flow_with_pkce_s256_and_refresh_tokens`, `An_authorization_request_without_pkce_or_with_plain_pkce_is_refused`, `A_code_is_not_exchanged_without_its_verifier_nor_twice`, `The_bff_must_authenticate_with_its_secret`, `The_mobile_app_is_a_public_client_with_pkce_and_refresh_tokens` |
+| SEC-026 (access 15 min; rotación; reutilización revoca la familia y alerta; revocación por usuario) | `A_session_and_its_code_with_the_verifier_get_a_15_minute_access_token_…`, `SEC_026_a_refresh_token_rotates_and_its_reuse_revokes_the_whole_family_…`, `SEC_026_a_new_password_or_second_factor_stops_every_refresh_token_issued_before`, `The_pruning_keeps_a_redeemed_refresh_token_while_it_could_be_replayed_…` |
+| 05 §8.1, TST-053 (parte servidor: un solo `tenant_id`) | `TST_053_a_member_of_two_tenants_chooses_one_…`, `A_tenant_hint_outside_the_active_memberships_is_refused_instead_of_replaced`, `A_person_without_an_active_membership_or_with_a_disabled_account_gets_no_code`, `A_refresh_token_stops_working_once_the_membership_is_revoked_or_the_account_disabled` |
+| 05 §8.3 (`prompt=login`, `max_age`, `auth_time`, `amr`) | `Prompt_login_and_max_age_ask_for_a_fresh_sign_in_and_come_back_without_them`, `Without_a_session_the_authorization_endpoint_sends_the_person_to_sign_in_…`, `The_periodic_check_of_the_security_stamp_keeps_the_time_and_methods_of_the_sign_in` |
+| Sesión del proveedor (*security stamp*) | `A_changed_security_stamp_closes_the_session_within_the_check_interval` |
+| 05 §8.1 (certificados desde Key Vault) | `OidcCredentialsTests` (3) |
+| Registro de clientes | `OidcClientRegistrationTests` (4), `The_end_session_endpoint_closes_the_session_and_returns_to_the_registered_uri_only` |
+
+Las pruebas del servidor corren el *host* real contra SQL Server 2022 conectado con un *login* que solo tiene `jornada_identity_role`: lo que hace el *host* cabe en los permisos de 05 §4.4.
+
+SEC-026 entra a `tools/gates/implemented-sec.txt` al cerrar el bloque: le falta la inactividad web de 30 min (BFF, parte 3).
+
+**Mutaciones (1b), todas detectadas:** margen de reutilización por defecto; PKCE `plain` admitido; refresh sin revisar la membresía; `tenant_hint` sustituido por la única membresía; sin el manejador de la alerta; `tenant_id` solo en el token de identidad; `max_age` ignorado; cuenta deshabilitada autorizada; *security stamp* con el intervalo por defecto; sin pasar `auth_time`/`amr` al principal regenerado; `auth_time`/`amr` solo en el token de identidad; refresh sin revisar el *security stamp*; el *stamp* en el access token. Equivalente: quitar `RequireProofKeyForCodeExchange()` del servidor, porque cada cliente también exige PKCE por su requisito `ft:pkce`.

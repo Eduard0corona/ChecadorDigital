@@ -299,6 +299,15 @@
         "resolved": "7.10.0",
         "contentHash": "kHK8IWxIVXIp7Ba3iTmWDaEaaZKDRknKxlIc7KebdGJyTSC8hmB9bYNShhNkt5llQVBJEJ4Mgy9ZVe4gfNhA+Q=="
       },
+      "OpenIddict.Server": {
+        "type": "Transitive",
+        "resolved": "7.10.0",
+        "contentHash": "n1KdxtFn+fnB6hwso8TP8At8UKa9bheGwFuK/1ZbHUXkYhw075lTQM5X3wFi6qmfUdowqc+BZ8Rf1kJwyLUtAQ==",
+        "dependencies": {
+          "Microsoft.IdentityModel.JsonWebTokens": "8.23.0",
+          "OpenIddict.Abstractions": "7.10.0"
+        }
+      },
       "OpenTelemetry": {
         "type": "Transitive",
         "resolved": "1.15.3",
@@ -502,7 +511,9 @@
       "jornada.identity": {
         "type": "Project",
         "dependencies": {
-          "Jornada.ServiceDefaults": "[1.0.0, )"
+          "Jornada.Infrastructure": "[1.0.0, )",
+          "Jornada.ServiceDefaults": "[1.0.0, )",
+          "OpenIddict.Server.AspNetCore": "[7.10.0, )"
         }
       },
       "jornada.infrastructure": {
@@ -846,6 +857,15 @@
           "Microsoft.EntityFrameworkCore.Relational": "10.0.15",
           "OpenIddict.Core": "7.10.0",
           "OpenIddict.EntityFrameworkCore.Models": "7.10.0"
+        }
+      },
+      "OpenIddict.Server.AspNetCore": {
+        "type": "CentralTransitive",
+        "requested": "[7.10.0, )",
+        "resolved": "7.10.0",
+        "contentHash": "qcZNsB3z536YpTxL4b2UgH7QTkhMpkBn2LvxsAaLjzRYEQ1cMAWSvlTvWWT/eOBXLfRaiiTUh7BeTwbatTIlWg==",
+        "dependencies": {
+          "OpenIddict.Server": "7.10.0"
         }
       },
       "OpenTelemetry.Exporter.OpenTelemetryProtocol": {

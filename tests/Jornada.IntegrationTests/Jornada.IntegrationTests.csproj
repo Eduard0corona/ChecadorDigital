@@ -12,10 +12,17 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="Shouldly" />
     <PackageReference Include="Testcontainers.MsSql" />
-    <PackageReference Include="Microsoft.Extensions.Hosting" />
+    <!-- El host Jornada.Identity real contra SQL (BLK-F0-006): WebApplicationFactory, registros de log y reloj de prueba. -->
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Microsoft.Extensions.Diagnostics.Testing" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <!-- Design-time tools of EF Core: this project is the startup project of dotnet-ef (factories in Support/DesignTimeFactories.cs). -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
   </ItemGroup>
@@ -25,6 +32,8 @@
     <ProjectReference Include="..\..\src\BuildingBlocks\Jornada.Application\Jornada.Application.csproj" />
     <ProjectReference Include="..\..\src\BuildingBlocks\Jornada.Infrastructure\Jornada.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Hosts\Jornada.DbMigrator\Jornada.DbMigrator.csproj" />
+    <!-- Alias: el Program del host está en el espacio global (como el del DbMigrator). -->
+    <ProjectReference Include="..\..\src\Hosts\Jornada.Identity\Jornada.Identity.csproj" Aliases="Identity" />
   </ItemGroup>
 
   <ItemGroup>

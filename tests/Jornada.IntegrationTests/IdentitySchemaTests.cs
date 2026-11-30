@@ -1,4 +1,5 @@
 using System.Globalization;
+using Jornada.Infrastructure.Identity;
 using Jornada.IntegrationTests.Support;
 using Microsoft.Data.SqlClient;
 using Shouldly;
@@ -61,13 +62,24 @@ public sealed class IdentitySchemaTests(SqlServerFixture sql)
         (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, string.Format(CultureInfo.InvariantCulture, insertUser, Guid.NewGuid(), "active"))))
             .Number.ShouldBe(547, "06 §1.1: CK_User_Status, case-sensitive");
         (await AppendOnlyTests.ExecuteAsync(connection, string.Format(CultureInfo.InvariantCulture, insertUser, user, "Active"))).ShouldBe(1, "control");
+
+        // Every value of the enumerations passes: the CHECK is a list written by hand, and a missing or misspelled value would fail a save in production.
+        foreach (var status in Enum.GetNames<UserStatus>())
+        {
+            (await AppendOnlyTests.ExecuteAsync(connection, string.Format(CultureInfo.InvariantCulture, insertUser, Guid.NewGuid(), status))).ShouldBe(1, status);
+        }
+
+        foreach (var status in Enum.GetNames<MembershipStatus>())
+        {
+            (await AppendOnlyTests.ExecuteAsync(connection, $"INSERT INTO [identity].TenantMembership (UserId, TenantId, Status) VALUES ('{user}', NEWID(), '{status}');"))
+                .ShouldBe(1, status);
+        }
+
         (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection,
             $"INSERT INTO [identity].TenantMembership (UserId, TenantId, Status) VALUES ('{user}', NEWID(), 'Activo');"))).Number.ShouldBe(547, "CK_TenantMembership_Status");
         (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection,
             $"INSERT INTO [identity].TenantMembership (UserId, TenantId, Status) VALUES ('{user}', NEWID(), 'active');"))).Number
             .ShouldBe(547, "case-sensitive although the database collation is not: EF could not read 'active' back");
-        (await AppendOnlyTests.ExecuteAsync(connection, $"INSERT INTO [identity].TenantMembership (UserId, TenantId, Status) VALUES ('{user}', NEWID(), 'Active');"))
-            .ShouldBe(1, "control");
     }
 
     [Fact]

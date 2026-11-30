@@ -134,9 +134,11 @@
     <PackageVersion Include="Newtonsoft.Json" Version="13.0.4" />
     <!--
       Identidad (BLK-F0-006, 05 §8.1, D16): ASP.NET Core Identity con almacenes EF Core (MIT) y los almacenes EF Core de OpenIddict 7 (Apache-2.0, fila
-      «Permitidas» de 05 §3.4.1) en el esquema identity (06 §3.2). El servidor OIDC (OpenIddict.AspNetCore) llega con Jornada.Identity.
+      «Permitidas» de 05 §3.4.1) en el esquema identity (06 §3.2). OpenIddict.Server.AspNetCore: el servidor OIDC de Jornada.Identity, sin el metapaquete
+      OpenIddict.AspNetCore (que arrastra el cliente OIDC y sus integraciones web, que no se usan).
     -->
     <PackageVersion Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.15" />
+    <PackageVersion Include="OpenIddict.Server.AspNetCore" Version="7.10.0" />
     <PackageVersion Include="OpenIddict.EntityFrameworkCore" Version="7.10.0" />
     <!-- Pins transitivos (CentralPackageTransitivePinningEnabled): OpenIddict sube Microsoft.IdentityModel.Tokens/Logging a 8.23.0, y
          Microsoft.Data.SqlClient pide JsonWebTokens, Protocols.OpenIdConnect y System.IdentityModel.Tokens.Jwt 7.7.1, que quedarían compilados contra
