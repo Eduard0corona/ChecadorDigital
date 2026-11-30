@@ -138,6 +138,12 @@
     -->
     <PackageVersion Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.15" />
     <PackageVersion Include="OpenIddict.EntityFrameworkCore" Version="7.10.0" />
+    <!-- Pins transitivos (CentralPackageTransitivePinningEnabled): OpenIddict sube Microsoft.IdentityModel.Tokens/Logging a 8.23.0, y
+         Microsoft.Data.SqlClient pide JsonWebTokens, Protocols.OpenIdConnect y System.IdentityModel.Tokens.Jwt 7.7.1, que quedarían compilados contra
+         Tokens 7.x. Microsoft solo admite la familia IdentityModel en una misma versión; se alinean en 8.23.0. MIT. -->
+    <PackageVersion Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.23.0" />
+    <PackageVersion Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" Version="8.23.0" />
+    <PackageVersion Include="System.IdentityModel.Tokens.Jwt" Version="8.23.0" />
     <!--
       Los fixtures de arquitectura (tests/ArchitectureFixtures) violan las reglas 2, 3 y 5 a propósito con EF Core: solo necesitan el núcleo relacional
       (DbContext, ToTable con esquema, FromSqlRaw/ExecuteSqlRaw/SqlQueryRaw), no el proveedor de SQL Server; así no arrastran SqlClient ni sus
