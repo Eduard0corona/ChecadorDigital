@@ -18,6 +18,9 @@ internal static class IdentityServerSetup
     /// <summary>How often the session of the identity provider checks the security stamp of its account.</summary>
     public static readonly TimeSpan SecurityStampValidationInterval = TimeSpan.FromMinutes(5);
 
+    /// <summary>How long the link to choose a new password works.</summary>
+    public static readonly TimeSpan PasswordResetLinkLifetime = TimeSpan.FromHours(1);
+
     /// <summary>05 §8.2 and SEC-026: access tokens live 15 minutes.</summary>
     public static readonly TimeSpan AccessTokenLifetime = TimeSpan.FromMinutes(15);
 
@@ -45,7 +48,11 @@ internal static class IdentityServerSetup
             .AddSignInManager()
             .AddEntityFrameworkStores<JornadaIdentityDbContext>()
             .AddUserStore<JornadaUserStore>()
+            .AddErrorDescriber<SpanishIdentityErrorDescriber>()
             .AddDefaultTokenProviders();
+
+        // The link to choose a new password lives one hour (and works once: the new password changes the security stamp).
+        services.Configure<DataProtectionTokenProviderOptions>(options => options.TokenLifespan = PasswordResetLinkLifetime);
 
         services.AddAuthentication(IdentityConstants.ApplicationScheme).AddIdentityCookies();
         services.ConfigureApplicationCookie(cookie =>

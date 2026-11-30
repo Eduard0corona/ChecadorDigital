@@ -159,9 +159,18 @@ internal static class OidcEndpoints
         return Results.SignIn(new ClaimsPrincipal(identity), properties: null, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
     }
 
-    /// <summary>The end session endpoint: closes the session of the identity provider; OpenIddict validates the post-logout redirect URI.</summary>
+    /// <summary>
+    /// The end session endpoint: closes the session of the identity provider; OpenIddict validates the post-logout redirect URI. A GET without
+    /// <c>id_token_hint</c> is a link anyone could plant (the Lax session cookie travels with a cross-site navigation): the person confirms it first.
+    /// </summary>
     internal static async Task<IResult> EndSessionAsync(HttpContext context, SignInManager<JornadaUser> signInManager)
     {
+        var request = context.GetOpenIddictServerRequest() ?? throw new InvalidOperationException("The OpenID Connect request cannot be retrieved.");
+        if (HttpMethods.IsGet(context.Request.Method) && string.IsNullOrEmpty(request.IdTokenHint))
+        {
+            return Results.Redirect(SessionPaths.Logout + context.Request.QueryString);
+        }
+
         await signInManager.SignOutAsync().ConfigureAwait(false);
         return Results.SignOut(new AuthenticationProperties { RedirectUri = "/" }, [OpenIddictServerAspNetCoreDefaults.AuthenticationScheme]);
     }

@@ -1,0 +1,141 @@
+extern alias Identity;
+
+using System.Collections.Concurrent;
+using System.Net;
+using Identity::Jornada.Identity;
+using Identity::Jornada.Identity.Oidc;
+using Identity::Jornada.Identity.Pages.Account;
+using Identity::Jornada.Identity.Security;
+using Jornada.Infrastructure.Identity;
+using Jornada.IntegrationTests.Support;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Shouldly;
+
+namespace Jornada.IntegrationTests;
+
+/// <summary>
+/// "¿Olvidaste tu contraseña?" (UX-130; BLK-F0-006 part 2c): the same answer for any address (SEC-027), a one-hour link that works once, the new password
+/// checked like any other (SEC-023), and every session and refresh family of the account closed by it (SEC-026). Real host, real SQL.
+/// </summary>
+public sealed class PasswordRecoveryTests(SqlServerFixture sql)
+{
+    private const string Password = "Correcaminos-del-2026";
+    private const string NewPassword = "Una-frase-larga-y-nueva-2027";
+    private static readonly Guid Tenant = TestDatabase.TenantA.Value;
+
+    [Fact]
+    public async Task SEC_027_the_same_answer_for_any_address_and_a_link_only_for_an_active_account_with_a_password()
+    {
+        var mail = new CapturingEmailSender();
+        await using var server = await IdentityServer.StartAsync(sql, services => services.AddSingleton<IIdentityEmailSender>(mail));
+        await server.CreateUserAsync(email: "ana@example.test", password: Password);
+        await server.CreateUserAsync(UserStatus.Disabled, email: "beto@example.test", password: Password);
+        await server.CreateUserAsync(email: "invitada@example.test");
+
+        var answers = new List<string>();
+        foreach (var email in new[] { "ana@example.test", "nadie@example.test", "beto@example.test", "invitada@example.test" })
+        {
+            using var browser = server.CreateBrowser();
+            using var response = await IdentityServer.SubmitAsync(browser, SessionPaths.ForgotPassword, new Dictionary<string, string> { ["Input.Email"] = email });
+            response.StatusCode.ShouldBe(HttpStatusCode.OK, email);
+            answers.Add(Status(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)));
+        }
+
+        answers.Distinct().Count().ShouldBe(1, "the page never tells whether the account exists");
+        mail.Sent.Select(static message => message.Email).ShouldBe(["ana@example.test"], "only an active account with a password gets a link");
+        var link = mail.Sent.Single().Link;
+        link.AbsolutePath.ShouldBe(SessionPaths.ResetPassword);
+        QueryHelpers.ParseQuery(link.Query).Keys.ShouldBe(["userId", "code"], ignoreOrder: true);
+        server.Factory.Services.GetRequiredService<IOptions<DataProtectionTokenProviderOptions>>().Value.TokenLifespan
+            .ShouldBe(IdentityServerSetup.PasswordResetLinkLifetime, "the link lives one hour");
+    }
+
+    [Fact]
+    public async Task SEC_026_a_new_password_from_the_link_closes_every_session_and_refresh_family_and_the_link_works_once()
+    {
+        var mail = new CapturingEmailSender();
+        await using var server = await IdentityServer.StartAsync(sql, services => services.AddSingleton<IIdentityEmailSender>(mail));
+        var user = await server.CreateUserAsync(email: "ana@example.test", password: Password);
+        await server.AddMembershipAsync(user, Tenant);
+        using var device = server.CreateBrowser();
+        var tokens = await IdentityServer.SignInAndGetTokensAsync(device, server.Bff(), user);
+
+        using (var browser = server.CreateBrowser())
+        {
+            using var asked = await IdentityServer.SubmitAsync(browser, SessionPaths.ForgotPassword, new Dictionary<string, string> { ["Input.Email"] = "ana@example.test" });
+        }
+
+        var reset = mail.Sent.Single().Link.PathAndQuery;
+        using var page = server.CreateBrowser();
+        foreach (var (password, confirmation, expected) in new[]
+        {
+            ("contraseña1", "contraseña1", "apareció en filtraciones"),
+            ("corta", "corta", "al menos 8 caracteres"),
+            (NewPassword, NewPassword + "x", "no coinciden"),
+        })
+        {
+            using var refused = await IdentityServer.SubmitAsync(page, reset, Passwords(password, confirmation));
+            System.Net.WebUtility.HtmlDecode(await refused.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain(expected, Case.Insensitive, password);
+            (await PasswordOfAsync(server, user, Password)).ShouldBeTrue("nothing changed yet");
+        }
+
+        using (var saved = await IdentityServer.SubmitAsync(page, reset, Passwords(NewPassword, NewPassword)))
+        {
+            System.Net.WebUtility.HtmlDecode(await saved.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain("ya puedes entrar con tu contraseña nueva");
+        }
+
+        (await PasswordOfAsync(server, user, NewPassword)).ShouldBeTrue();
+        (await PasswordOfAsync(server, user, Password)).ShouldBeFalse();
+        (await IdentityServer.RefreshAsync(device, server.Bff(), tokens.RefreshToken!)).Error.ShouldBe("invalid_grant", "a refresh token issued before the new password stops");
+
+        using (var again = await IdentityServer.SubmitAsync(page, reset, Passwords(NewPassword + "-otra", NewPassword + "-otra")))
+        {
+            System.Net.WebUtility.HtmlDecode(await again.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))
+                .ShouldContain("El enlace no es válido o ya venció", Case.Sensitive, "the link works once");
+        }
+
+        using var forged = await IdentityServer.SubmitAsync(page, SessionPaths.ResetPassword + "?userId=" + user + "&code=no-es-un-codigo", Passwords(NewPassword, NewPassword));
+        System.Net.WebUtility.HtmlDecode(await forged.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain("El enlace no es válido o ya venció");
+    }
+
+    [Fact]
+    public async Task The_sign_in_page_links_to_the_recovery()
+    {
+        await using var server = await IdentityServer.StartAsync(sql);
+        using var browser = server.CreateBrowser();
+
+        var (_, page, _) = await IdentityServer.GetPageAsync(browser, SessionPaths.Login);
+
+        page.ShouldContain($"href=\"{SessionPaths.ForgotPassword}\"");
+        page.ShouldContain("¿Olvidaste tu contraseña?");
+    }
+
+    private static Dictionary<string, string> Passwords(string password, string confirmation) =>
+        new() { ["Input.Password"] = password, ["Input.Confirmation"] = confirmation };
+
+    private static string Status(string page) =>
+        System.Text.RegularExpressions.Regex.Match(page, "<p role=\"status\">(.*?)</p>", System.Text.RegularExpressions.RegexOptions.Singleline).Groups[1].Value;
+
+    private static async Task<bool> PasswordOfAsync(IdentityServer server, Guid userId, string password)
+    {
+        await using var scope = server.Factory.Services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<JornadaUser>>();
+        return await users.CheckPasswordAsync((await users.FindByIdAsync(userId.ToString())).ShouldNotBeNull(), password);
+    }
+
+    private sealed class CapturingEmailSender : IIdentityEmailSender
+    {
+        private readonly ConcurrentQueue<(string Email, Uri Link)> _sent = new();
+
+        public IReadOnlyList<(string Email, Uri Link)> Sent => [.. _sent];
+
+        public Task SendPasswordResetAsync(string email, Uri link, CancellationToken cancellationToken)
+        {
+            _sent.Enqueue((email, link));
+            return Task.CompletedTask;
+        }
+    }
+}

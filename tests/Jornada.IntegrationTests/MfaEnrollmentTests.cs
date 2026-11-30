@@ -4,7 +4,9 @@ using System.Net;
 using System.Text.RegularExpressions;
 using Identity::Jornada.Identity.Oidc;
 using Identity::Jornada.Identity.Pages.Account;
+using Jornada.Infrastructure.Identity;
 using Jornada.IntegrationTests.Support;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
@@ -189,6 +191,26 @@ public sealed partial class MfaEnrollmentTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task When_the_factor_cannot_be_saved_the_enrolment_says_so_and_opens_no_session()
+    {
+        await using var server = await IdentityServer.StartAsync(sql, services => services.AddScoped<IUserValidator<JornadaUser>, RefuseTurningTheFactorOn>());
+        var user = await server.CreateUserAsync(email: "rh@example.test", password: Password);
+        await server.AddMembershipAsync(user, Tenant);
+        using var browser = server.CreateBrowser();
+        using var signIn = await IdentityServer.SubmitAsync(browser, SessionPaths.Login, Credentials("rh@example.test", Password));
+        var enrolment = signIn.Headers.Location.ShouldNotBeNull().OriginalString;
+        var (_, page, _) = await IdentityServer.GetPageAsync(browser, enrolment);
+
+        using var failed = await IdentityServer.SubmitAsync(browser, enrolment, Code(IdentityServer.Totp(KeyOf(page))));
+
+        var body = System.Net.WebUtility.HtmlDecode(await failed.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        body.ShouldContain(EnrollAuthenticatorModel.NotSavedMessage);
+        RecoveryCodesOf(body).ShouldBeEmpty("no page that promises codes without them");
+        using var authorize = await browser.GetAsync(IdentityServer.AuthorizeUrl(server.Bff()), TestContext.Current.CancellationToken);
+        authorize.Headers.Location.ShouldNotBeNull().AbsolutePath.ShouldBe(SessionPaths.Login, "no session over a factor that is still off");
+    }
+
+    [Fact]
     public async Task An_account_still_enrolling_cannot_sign_in_through_the_second_step_with_its_new_key()
     {
         await using var server = await IdentityServer.StartAsync(sql);
@@ -270,6 +292,13 @@ public sealed partial class MfaEnrollmentTests(SqlServerFixture sql)
         await using var command = connection.CreateCommand();
         command.CommandText = sqlText;
         return (string?)await command.ExecuteScalarAsync(TestContext.Current.CancellationToken);
+    }
+
+    // Fails the save that turns the factor on, as a concurrent write to the row of the account would (ConcurrencyFailure).
+    private sealed class RefuseTurningTheFactorOn : IUserValidator<JornadaUser>
+    {
+        public Task<IdentityResult> ValidateAsync(UserManager<JornadaUser> manager, JornadaUser user) =>
+            Task.FromResult(user.TwoFactorEnabled ? IdentityResult.Failed(manager.ErrorDescriber.ConcurrencyFailure()) : IdentityResult.Success);
     }
 
     [GeneratedRegex("<code id=\"key\">([a-z0-9 ]+)</code>")]

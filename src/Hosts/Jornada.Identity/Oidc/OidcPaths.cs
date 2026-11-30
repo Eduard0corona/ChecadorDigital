@@ -24,6 +24,15 @@ internal static class SessionPaths
     /// <summary>Enrolment of the authenticator app of an account that must have a second factor (SEC-024).</summary>
     public const string EnrollAuthenticator = "/Account/EnrollAuthenticator";
 
+    /// <summary>The confirmation of a sign-out requested by a link (GET without <c>id_token_hint</c>).</summary>
+    public const string Logout = "/Account/Logout";
+
+    /// <summary>"¿Olvidaste tu contraseña?": the link to choose a new password.</summary>
+    public const string ForgotPassword = "/Account/ForgotPassword";
+
+    /// <summary>The new password, from the link.</summary>
+    public const string ResetPassword = "/Account/ResetPassword";
+
     /// <summary>Choice of tenant: the authorization endpoint sends here a person with several memberships and no <c>tenant_hint</c>.</summary>
     public const string SelectTenant = "/Account/SelectTenant";
 }

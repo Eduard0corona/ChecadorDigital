@@ -370,31 +370,54 @@ public sealed class IdentityServerTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task The_end_session_endpoint_closes_the_session_and_returns_to_the_registered_uri_only()
+    public async Task The_end_session_endpoint_closes_the_session_after_a_confirmation_and_returns_to_the_registered_uri_only()
     {
         await using var server = await IdentityServer.StartAsync(sql);
         var user = await server.CreateUserAsync();
         await server.AddMembershipAsync(user, TenantA);
         using var browser = server.CreateBrowser();
         await IdentityServer.SignInAsync(browser, user);
-        (await IdentityServer.AuthorizeAsync(browser, server.Bff())).ShouldContainKey("code");
+        var request = "/connect/logout?client_id=jornada-bff&post_logout_redirect_uri=" + Uri.EscapeDataString(IdentityServer.BffPostLogoutRedirectUri.ToString());
 
-        using (var foreign = await browser.GetAsync(
-            "/connect/logout?client_id=jornada-bff&post_logout_redirect_uri=" + Uri.EscapeDataString("https://evil.test/"), TestContext.Current.CancellationToken))
+        // A link (GET without id_token_hint) asks first: the Lax session cookie travels with a cross-site navigation.
+        string confirmation;
+        using (var link = await browser.GetAsync(request, TestContext.Current.CancellationToken))
         {
-            foreign.Headers.Location?.Host.ShouldNotBe("evil.test");
+            link.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+            confirmation = link.Headers.Location.ShouldNotBeNull().OriginalString;
+            confirmation.ShouldStartWith(SessionPaths.Logout + "?", Case.Sensitive);
         }
 
-        using (var logout = await browser.GetAsync(
-            "/connect/logout?client_id=jornada-bff&post_logout_redirect_uri=" + Uri.EscapeDataString(IdentityServer.BffPostLogoutRedirectUri.ToString()),
-            TestContext.Current.CancellationToken))
+        (await IdentityServer.AuthorizeAsync(browser, server.Bff())).ShouldContainKey("code", "the link alone closes nothing");
+
+        var (status, page, _) = await IdentityServer.GetPageAsync(browser, confirmation);
+        status.ShouldBe(HttpStatusCode.OK);
+        var fields = HiddenFields(page);
+        fields["post_logout_redirect_uri"].ShouldBe(IdentityServer.BffPostLogoutRedirectUri.ToString());
+
+        using (var foreign = await PostFormAsync(browser, "/connect/logout", new Dictionary<string, string>(fields) { ["post_logout_redirect_uri"] = "https://evil.test/" }))
         {
-            logout.StatusCode.ShouldBe(HttpStatusCode.Redirect);
-            logout.Headers.Location.ShouldNotBeNull().GetLeftPart(UriPartial.Path).ShouldBe(IdentityServer.BffPostLogoutRedirectUri.ToString());
+            foreign.Headers.Location?.Host.ShouldNotBe("evil.test", "an unregistered post-logout URI is never followed");
+        }
+
+        using (var confirmed = await PostFormAsync(browser, "/connect/logout", fields))
+        {
+            confirmed.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+            confirmed.Headers.Location.ShouldNotBeNull().GetLeftPart(UriPartial.Path).ShouldBe(IdentityServer.BffPostLogoutRedirectUri.ToString());
         }
 
         using var after = await browser.GetAsync(IdentityServer.AuthorizeUrl(server.Bff()), TestContext.Current.CancellationToken);
         after.Headers.Location.ShouldNotBeNull().AbsolutePath.ShouldBe(SessionPaths.Login, "the session is closed");
+    }
+
+    private static Dictionary<string, string> HiddenFields(string page) =>
+        System.Text.RegularExpressions.Regex.Matches(page, "<input type=\"hidden\" name=\"([^\"]+)\" value=\"([^\"]*)\" />")
+            .ToDictionary(static match => match.Groups[1].Value, static match => System.Net.WebUtility.HtmlDecode(match.Groups[2].Value));
+
+    private static async Task<HttpResponseMessage> PostFormAsync(HttpClient browser, string url, IDictionary<string, string> fields)
+    {
+        using var content = new FormUrlEncodedContent(fields);
+        return await browser.PostAsync(url, content, TestContext.Current.CancellationToken);
     }
 
     [Fact]

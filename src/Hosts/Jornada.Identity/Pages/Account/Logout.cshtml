@@ -1,0 +1,14 @@
+@page
+@model Jornada.Identity.Pages.Account.LogoutModel
+@{
+    ViewData["Title"] = "Cerrar sesión";
+}
+<h1>¿Cerrar sesión?</h1>
+<p>Vas a cerrar tu sesión en Jornada en este navegador.</p>
+<form method="post" action="/connect/logout">
+    @foreach (var (name, value) in Model.Parameters)
+    {
+        <input type="hidden" name="@name" value="@value" />
+    }
+    <button type="submit">Cerrar sesión</button>
+</form>
