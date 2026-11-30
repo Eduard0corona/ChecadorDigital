@@ -30,6 +30,9 @@ internal sealed class IdentityServer : IAsyncDisposable
     public static readonly Uri BffPostLogoutRedirectUri = new("https://bff.test/bff/signout-callback");
     public static readonly Uri MobileRedirectUri = new("https://app.test/auth/callback");
 
+    /// <summary>The client address a test request comes from (test-only header).</summary>
+    public const string ClientIpHeader = "X-Test-Client-Ip";
+
     private const string SignInPath = "/test/sign-in";
 
     private IdentityServer(TestDatabase database, WebApplicationFactory<Identity::Program> factory, string bffSecret)
@@ -45,7 +48,8 @@ internal sealed class IdentityServer : IAsyncDisposable
 
     public string BffSecret { get; }
 
-    public static async Task<IdentityServer> StartAsync(SqlServerFixture sql, Action<IServiceCollection>? configure = null)
+    public static async Task<IdentityServer> StartAsync(
+        SqlServerFixture sql, Action<IServiceCollection>? configure = null, IDictionary<string, string?>? configuration = null)
     {
         var database = await TestDatabase.CreateAsync(sql, withIdentity: true);
         var bffSecret = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
@@ -59,6 +63,11 @@ internal sealed class IdentityServer : IAsyncDisposable
         var factory = new WebApplicationFactory<Identity::Program>().WithWebHostBuilder(host =>
         {
             host.UseSetting("ConnectionStrings:Sql", hostConnectionString);
+            foreach (var (key, value) in configuration ?? new Dictionary<string, string?>())
+            {
+                host.UseSetting(key, value);
+            }
+
             host.ConfigureServices(services =>
             {
                 services.AddTransient<IStartupFilter, TestSignInEndpoint>();
@@ -76,14 +85,86 @@ internal sealed class IdentityServer : IAsyncDisposable
         HandleCookies = true,
     });
 
-    public async Task<Guid> CreateUserAsync(UserStatus status = UserStatus.Active)
+    public async Task<Guid> CreateUserAsync(UserStatus status = UserStatus.Active, string? email = null, string? password = null)
     {
         await using var scope = Factory.Services.CreateAsyncScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<JornadaUser>>();
         var id = Guid.CreateVersion7();
-        var result = await users.CreateAsync(new JornadaUser { Id = id, UserName = "u" + id.ToString("N"), DisplayName = "Persona de prueba", Status = status });
+        var user = new JornadaUser { Id = id, UserName = "u" + id.ToString("N"), Email = email, DisplayName = "Persona de prueba", Status = status };
+        var result = password is null ? await users.CreateAsync(user) : await users.CreateAsync(user, password);
         result.Succeeded.ShouldBeTrue(string.Join("; ", result.Errors.Select(static error => error.Code)));
         return id;
+    }
+
+    /// <summary>Turns on the second factor of the account with a new authenticator key, which it returns (base32, as the app would scan it).</summary>
+    public async Task<string> EnableAuthenticatorAsync(Guid userId)
+    {
+        await using var scope = Factory.Services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<JornadaUser>>();
+        var user = (await users.FindByIdAsync(userId.ToString())).ShouldNotBeNull();
+        (await users.ResetAuthenticatorKeyAsync(user)).Succeeded.ShouldBeTrue();
+        (await users.SetTwoFactorEnabledAsync(user, enabled: true)).Succeeded.ShouldBeTrue();
+        return (await users.GetAuthenticatorKeyAsync(user)).ShouldNotBeNull();
+    }
+
+    public async Task<DateTimeOffset?> LockoutEndAsync(Guid userId)
+    {
+        await using var scope = Factory.Services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<JornadaUser>>();
+        return await users.GetLockoutEndDateAsync((await users.FindByIdAsync(userId.ToString())).ShouldNotBeNull());
+    }
+
+    /// <summary>The code an authenticator app shows for <paramref name="base32Key"/> now (RFC 6238: HMAC-SHA1, 30-second steps, 6 digits).</summary>
+    public static string Totp(string base32Key, long stepOffset = 0)
+    {
+        var step = (TimeProvider.System.GetUtcNow().ToUnixTimeSeconds() / 30) + stepOffset;
+        var counter = new byte[8];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt64BigEndian(counter, step);
+#pragma warning disable CA5350 // RFC 6238 is HMAC-SHA1: what the authenticator apps compute.
+        var hash = HMACSHA1.HashData(Base32(base32Key), counter);
+#pragma warning restore CA5350
+        var offset = hash[^1] & 0x0F;
+        var binary = ((hash[offset] & 0x7F) << 24) | (hash[offset + 1] << 16) | (hash[offset + 2] << 8) | hash[offset + 3];
+        return (binary % 1_000_000).ToString("D6", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>Gets a page and its antiforgery token.</summary>
+    public static async Task<(HttpStatusCode Status, string Body, string? Token)> GetPageAsync(HttpClient browser, string url)
+    {
+        using var response = await browser.GetAsync(url, TestContext.Current.CancellationToken);
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        var match = System.Text.RegularExpressions.Regex.Match(body, "name=\"__RequestVerificationToken\" type=\"hidden\" value=\"([^\"]+)\"");
+        return (response.StatusCode, body, match.Success ? match.Groups[1].Value : null);
+    }
+
+    /// <summary>Gets the form of a page and posts it with <paramref name="fields"/>, as a browser would.</summary>
+    public static async Task<HttpResponseMessage> SubmitAsync(HttpClient browser, string url, IDictionary<string, string> fields)
+    {
+        var (_, body, token) = await GetPageAsync(browser, url);
+        token.ShouldNotBeNull("the form carries its antiforgery token: " + body);
+        var form = new Dictionary<string, string>(fields) { ["__RequestVerificationToken"] = token };
+        using var content = new FormUrlEncodedContent(form);
+        return await browser.PostAsync(url, content, TestContext.Current.CancellationToken);
+    }
+
+    private static byte[] Base32(string value)
+    {
+        const string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+        var bits = 0;
+        var buffer = 0;
+        var bytes = new List<byte>();
+        foreach (var character in value.TrimEnd('=').ToUpperInvariant())
+        {
+            buffer = (buffer << 5) | alphabet.IndexOf(character, StringComparison.Ordinal);
+            bits += 5;
+            if (bits >= 8)
+            {
+                bytes.Add((byte)(buffer >> (bits - 8)));
+                bits -= 8;
+            }
+        }
+
+        return [.. bytes];
     }
 
     public async Task AddMembershipAsync(Guid userId, Guid tenantId, MembershipStatus status = MembershipStatus.Active)
@@ -245,6 +326,16 @@ internal sealed class IdentityServer : IAsyncDisposable
     {
         public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
         {
+            // TestServer gives every request the same (empty) client address: a test chooses one with this header to tell per-IP limits from global ones.
+            app.Use(static (context, nextMiddleware) =>
+            {
+                if (context.Request.Headers.TryGetValue(ClientIpHeader, out var ip) && IPAddress.TryParse(ip.ToString(), out var address))
+                {
+                    context.Connection.RemoteIpAddress = address;
+                }
+
+                return nextMiddleware(context);
+            });
             app.Map(SignInPath, branch => branch.Run(async context =>
             {
                 var users = context.RequestServices.GetRequiredService<UserManager<JornadaUser>>();

@@ -1,0 +1,24 @@
+@page
+@model Jornada.Identity.Pages.Account.LoginModel
+@{
+    ViewData["Title"] = "Iniciar sesión";
+}
+<h1>Iniciar sesión</h1>
+@if (Model.Error is not null)
+{
+    <p class="alert" role="alert" id="login-error">@Model.Error</p>
+}
+<form method="post" novalidate>
+    <input type="hidden" asp-for="ReturnUrl" />
+    <label asp-for="Input.Email">Correo electrónico</label>
+    <input asp-for="Input.Email" type="email" autocomplete="username" inputmode="email" required
+           aria-describedby="email-error" aria-invalid="@(Model.HasError(nameof(Model.Input.Email)) ? "true" : "false")" />
+    <span asp-validation-for="Input.Email" class="error" id="email-error"></span>
+
+    <label asp-for="Input.Password">Contraseña</label>
+    <input asp-for="Input.Password" type="password" autocomplete="current-password" required
+           aria-describedby="password-error" aria-invalid="@(Model.HasError(nameof(Model.Input.Password)) ? "true" : "false")" />
+    <span asp-validation-for="Input.Password" class="error" id="password-error"></span>
+
+    <button type="submit">Entrar</button>
+</form>

@@ -1,10 +1,11 @@
 # BLK-F0-006 — Identidad: OpenIddict, BFF y MFA
 
-> **Estado (30-nov-2026):** el bloque va en cuatro PR apilados:
+> **Estado (30-nov-2026):** el bloque va en PR apilados:
 > 1. **1a** — El esquema `identity`: cuentas, membresías y almacenes de OpenIddict (§1).
 > 2. **1b** — El servidor OpenIddict en `Jornada.Identity` y el registro de clientes (§2).
-> 3. **2** — Páginas Razor es-MX: inicio de sesión, contraseña con verificación de filtradas, TOTP y passkeys, recuperación, selección de tenant, reautenticación y límites de tasa (SEC-023, SEC-024, SEC-027).
-> 4. **3** — BFF en `Jornada.Api` (cookie `__Host-jornada`, `X-CSRF`, `/bff/*`, `/me/session`), resolución del tenant desde el token (TST-053) y E2E con Playwright.
+> 3. **2a** — Páginas Razor es-MX: inicio de sesión, segundo factor TOTP, selección de tenant, límites de tasa y contraseñas filtradas (§3).
+> 4. **2b** — Enrolamiento de TOTP y passkeys, recuperación, MFA obligatoria por rol (SEC-024) y código por correo o SMS para trabajadores.
+> 5. **3** — BFF en `Jornada.Api` (cookie `__Host-jornada`, `X-CSRF`, `/bff/*`, `/me/session`), resolución del tenant desde el token (TST-053) y E2E con Playwright.
 
 ## 1. Esquema `identity` (parte 1a)
 
@@ -68,7 +69,31 @@ En local: `dotnet run --project src/Hosts/Jornada.Identity --launch-profile http
 
 `SUPUESTO:` el anillo de llaves de Data Protection (cookie del proveedor, tokens de Identity) se comparte entre instancias con el despliegue (BLK-F0-008/009). En local y en las pruebas basta el de cada proceso.
 
-## 3. Trazabilidad
+## 3. Páginas de la sesión (parte 2a)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| `Login` | `Jornada.Identity/Pages/Account` | Correo y contraseña (UX-130, personal con acceso a datos de terceros). Un solo mensaje genérico para todo fallo: contraseña equivocada, cuenta inexistente, bloqueada o inactiva (SEC-027, sin enumeración). Una cuenta inexistente cuesta la misma verificación de contraseña que una real (sin enumeración por tiempo). `autocomplete` para gestores de contraseñas y sin CAPTCHA (WCAG 3.3.8). |
+| `LoginWith2fa` | ídem | Segundo factor con app autenticadora (SEC-024). Un código equivocado cuenta como intento fallido de la cuenta. Cada código se acepta una sola vez (`AuthenticatorCodes`). La sesión abre con `amr` = `pwd`, `otp`, `mfa`. Entre los dos pasos, la cookie corta de Identity (`__Host-jornada-2fa`, `SameSite=Strict`). |
+| `SelectTenant` | ídem | Las membresías activas; la elegida vuelve a la solicitud de autorización como `tenant_hint`, que el endpoint revisa otra vez. Solo regresa a `/connect/authorize` (sin redirección abierta). |
+| `SessionPagesSetup` | `Jornada.Identity/Pages` | Bloqueo de la cuenta a los 5 fallos por 5 min (Identity). Límite por IP de 20 intentos por minuto en cada formulario; arriba, 429 (SEC-027). Encabezados de una página con credenciales: `frame-ancestors 'none'`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, CSP; HSTS con *preload* fuera de Development (SEC-031). |
+| `LocalBreachedPasswords`, `BreachedPasswordValidator` | `Jornada.Identity/Security` | Contraseñas filtradas o demasiado comunes, revisadas localmente (la contraseña no sale del *host*), con un mensaje genérico (SEC-023). |
+| `UniqueEmailValidator` + índice único filtrado `EmailIndex` | ídem; migración `UniqueEmail` | Una cuenta por correo (el inicio de sesión busca por él); las cuentas sin correo pueden ser muchas. |
+| `ITenantDirectory` | `Jornada.Identity/Oidc` | Los nombres de los tenants en la página de selección. |
+
+### Decisiones
+
+- **Mensaje genérico también para el bloqueo.** UX-130 pide un "mensaje de bloqueo temporal"; SEC-027 pide mensajes sin enumeración. Un mensaje distinto para una cuenta bloqueada revelaría que existe, así que el único mensaje dice las dos cosas ("…después de varios intentos fallidos la cuenta se bloquea unos minutos").
+- **El límite cuelga del *endpoint* de la página, no de la ruta** (`[EnableRateLimiting]` en el modelo de la página): `/Account/Login/`, `/ACCOUNT/LOGIN` y cualquier otra forma que llegue a la página cuentan como el mismo formulario. Solo los POST son intentos.
+- **Todo intento fallido cuesta exactamente una verificación de contraseña**, también el de una cuenta bloqueada (Identity la rechaza antes de calcular el *hash*) o inexistente: el tiempo no revela si la cuenta existe.
+- **Cada código TOTP se acepta una sola vez:** se recuerdan todos los aceptados en 5 min, no solo el último (un código anterior sigue vigente después de usar uno nuevo), y el registro se guarda con el *concurrency stamp* de la cuenta, así que de dos POST simultáneos con el mismo código solo uno pasa.
+- **El límite por IP no cubre el endpoint de token.** Los *refresh* de miles de usuarios detrás de un NAT de operador comparten IP. El código de autorización exige PKCE y el refresh es de un solo uso (SEC-026).
+- **`SUPUESTO:` la IP del cliente llega bien al *host*:** App Service para Linux habilita los *forwarded headers*; detrás de Application Gateway (staging/prod) se configura con el despliegue (BLK-F0-009). Si no, todos los intentos compartirían una partición.
+- **`PREGUNTA ABIERTA:` el conjunto de contraseñas filtradas** y su licencia (ninguno está en 05 §3.4.1). Mientras tanto, `SUPUESTO:` aplica una lista corta de contraseñas obvias escrita para este código, más el archivo de `Identity:BreachedPasswords:Path` (SHA-1 por línea, el formato habitual) si se configura.
+- **`SUPUESTO:` nombres de los tenants.** Viven en `plat.Tenant`, que aún no existe y que `jornada_identity` no lee. Hasta que llegue el módulo de plataforma (con una vista mínima para `jornada_identity`, 05 §4.4), cada tenant se muestra como "Empresa" y el inicio de su id.
+- **Fuera de la parte 2a** (van en la 2b): enrolamiento de TOTP y passkeys, códigos de recuperación, restablecimiento de contraseña, MFA obligatoria por rol (SEC-024 CA, con los roles de BLK-F0-007), código por correo o SMS para trabajadores (`ISmsSender` falso) y confirmación de cierre de sesión.
+
+## 4. Trazabilidad
 
 | ID | Prueba(s) |
 |---|---|
@@ -80,6 +105,7 @@ En local: `dotnet run --project src/Hosts/Jornada.Identity --launch-profile http
 | Sesión del proveedor (*security stamp*) | `A_changed_security_stamp_closes_the_session_within_the_check_interval` |
 | 05 §8.1 (certificados desde Key Vault) | `OidcCredentialsTests` (3) |
 | Registro de clientes | `OidcClientRegistrationTests` (4), `The_end_session_endpoint_closes_the_session_and_returns_to_the_registered_uri_only` |
+| UX-130, SEC-023, SEC-024 (segundo factor), SEC-027, TST-053 (selección) | `SessionPagesTests` (14) |
 
 Las pruebas del servidor corren el *host* real contra SQL Server 2022 conectado con un *login* que solo tiene `jornada_identity_role`: lo que hace el *host* cabe en los permisos de 05 §4.4.
 

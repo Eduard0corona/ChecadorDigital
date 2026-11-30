@@ -1,0 +1,19 @@
+@page
+@model Jornada.Identity.Pages.Account.LoginWith2faModel
+@{
+    ViewData["Title"] = "Verificación en dos pasos";
+}
+<h1>Verificación en dos pasos</h1>
+@if (Model.Error is not null)
+{
+    <p class="alert" role="alert">@Model.Error</p>
+}
+<form method="post" novalidate>
+    <input type="hidden" asp-for="ReturnUrl" />
+    <label asp-for="Input.Code">Código de verificación</label>
+    <p class="hint" id="code-hint">Escribe el código de 6 dígitos de tu app autenticadora.</p>
+    <input asp-for="Input.Code" type="text" inputmode="numeric" autocomplete="one-time-code" required
+           aria-describedby="code-hint code-error" aria-invalid="@(Model.HasCodeError ? "true" : "false")" />
+    <span asp-validation-for="Input.Code" class="error" id="code-error"></span>
+    <button type="submit">Verificar</button>
+</form>

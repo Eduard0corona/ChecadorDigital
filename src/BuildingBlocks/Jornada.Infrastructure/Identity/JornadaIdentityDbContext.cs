@@ -63,6 +63,9 @@ public sealed class JornadaIdentityDbContext(DbContextOptions<JornadaIdentityDbC
             user.Property(u => u.DisplayName).HasMaxLength(200);
             user.Property(u => u.Email).HasMaxLength(254);
             user.Property(u => u.NormalizedEmail).HasMaxLength(254);
+
+            // One account per e-mail (the sign-in looks the account up by it); workers without e-mail are many, hence filtered.
+            user.HasIndex(u => u.NormalizedEmail).HasDatabaseName("EmailIndex").IsUnique().HasFilter("[NormalizedEmail] IS NOT NULL");
             user.Property(u => u.PhoneNumber).HasMaxLength(16).IsUnicode(false);
             user.Property(u => u.Status).HasConversion<string>().HasMaxLength(16).IsUnicode(false);
 

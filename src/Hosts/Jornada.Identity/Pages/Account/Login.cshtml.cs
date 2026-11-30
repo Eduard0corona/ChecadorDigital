@@ -1,0 +1,97 @@
+using System.ComponentModel.DataAnnotations;
+using System.Security.Claims;
+using Jornada.Identity.Oidc;
+using Jornada.Infrastructure.Identity;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.AspNetCore.RateLimiting;
+
+namespace Jornada.Identity.Pages.Account;
+
+/// <summary>
+/// Sign-in with e-mail and password (UX-130, staff with access to data of others). One generic message for every failure (wrong password, unknown account,
+/// locked or inactive account: SEC-027, no enumeration), and an unknown account costs the same password verification as a known one (no enumeration by
+/// timing). An account with a second factor goes on to <see cref="LoginWith2faModel"/>; the session is opened only after it.
+/// </summary>
+[EnableRateLimiting(SessionPagesSetup.SignInAttemptsPolicy)]
+internal sealed class LoginModel(
+    UserManager<JornadaUser> users,
+    SignInManager<JornadaUser> signInManager,
+    SessionSignIn session,
+    IPasswordHasher<JornadaUser> hasher) : PageModel
+{
+    /// <summary>The message for any failed attempt.</summary>
+    public const string FailedMessage =
+        "No pudimos iniciar sesión con esos datos. Después de varios intentos fallidos la cuenta se bloquea unos minutos; espera e intenta de nuevo.";
+
+    private static readonly Lazy<string> UnknownAccountHash = new(static () =>
+        new PasswordHasher<JornadaUser>().HashPassword(new JornadaUser(), Guid.NewGuid().ToString("N")));
+
+    [BindProperty]
+    public LoginInput Input { get; set; } = new();
+
+    [BindProperty(SupportsGet = true)]
+    public string? ReturnUrl { get; set; }
+
+    public string? Error { get; private set; }
+
+    public bool HasError(string field) => ModelState.TryGetValue(nameof(Input) + "." + field, out var entry) && entry.Errors.Count > 0;
+
+    public async Task<IActionResult> OnPostAsync()
+    {
+        if (!ModelState.IsValid)
+        {
+            return Page();
+        }
+
+        // Every failed attempt costs exactly one password verification, whatever the account: an unknown or locked account would otherwise answer faster
+        // than a known one (SignInManager refuses a locked account before hashing) and tell by timing that it exists.
+        var user = await users.FindByEmailAsync(Input.Email).ConfigureAwait(false);
+        if (user is null || await users.IsLockedOutAsync(user).ConfigureAwait(false))
+        {
+            hasher.VerifyHashedPassword(new JornadaUser(), UnknownAccountHash.Value, Input.Password);
+            return Failed();
+        }
+
+        var result = await signInManager.CheckPasswordSignInAsync(user, Input.Password, lockoutOnFailure: true).ConfigureAwait(false);
+        if (!result.Succeeded || user.Status != UserStatus.Active)
+        {
+            return Failed();
+        }
+
+        var returnUrl = SessionUrls.LocalOrHome(Url, ReturnUrl);
+        if (await users.GetTwoFactorEnabledAsync(user).ConfigureAwait(false))
+        {
+            // The password is right; the second factor completes the sign-in (Identity's short-lived cookie of the pending second factor).
+            var pending = new ClaimsIdentity(IdentityConstants.TwoFactorUserIdScheme);
+            pending.AddClaim(new Claim(ClaimTypes.Name, user.Id.ToString()));
+            await HttpContext.SignInAsync(IdentityConstants.TwoFactorUserIdScheme, new ClaimsPrincipal(pending)).ConfigureAwait(false);
+            return RedirectToPage("./LoginWith2fa", new { ReturnUrl = returnUrl });
+        }
+
+        await session.SignInAsync(user, "pwd").ConfigureAwait(false);
+        return LocalRedirect(returnUrl);
+    }
+
+    private PageResult Failed()
+    {
+        Error = FailedMessage;
+        return Page();
+    }
+
+    /// <summary>The fields of the form.</summary>
+    public sealed class LoginInput
+    {
+        [Required(ErrorMessage = "Escribe tu correo electrónico.")]
+        [EmailAddress(ErrorMessage = "Escribe un correo electrónico válido.")]
+        [Display(Name = "Correo electrónico")]
+        public string Email { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Escribe tu contraseña.")]
+        [DataType(DataType.Password)]
+        [Display(Name = "Contraseña")]
+        public string Password { get; set; } = string.Empty;
+    }
+}
