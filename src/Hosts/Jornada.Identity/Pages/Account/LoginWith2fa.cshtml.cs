@@ -1,31 +1,27 @@
 using System.ComponentModel.DataAnnotations;
-using System.Globalization;
 using Jornada.Identity.Oidc;
+using Jornada.Identity.Security;
 using Jornada.Infrastructure.Identity;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Jornada.Identity.Pages.Account;
 
 /// <summary>
 /// The second factor after the password (SEC-024, UX-130): a code of the authenticator app. A wrong code counts as a failed attempt of the account (locked
 /// after five, SEC-027) and gets the same generic message; a code already used is refused while it is still valid (no replay of an observed code). The
-/// session is opened with <c>amr</c> = <c>pwd</c>, <c>otp</c>, <c>mfa</c> (RFC 8176).
+/// session is opened with <c>amr</c> = <c>pwd</c>, <c>otp</c>, <c>mfa</c> (RFC 8176). The codes are checked by <see cref="AuthenticatorCodes"/>.
 /// </summary>
-internal sealed class LoginWith2faModel(UserManager<JornadaUser> users, SignInManager<JornadaUser> signInManager, SessionSignIn session, TimeProvider timeProvider)
+[EnableRateLimiting(SessionPagesSetup.SignInAttemptsPolicy)]
+internal sealed class LoginWith2faModel(UserManager<JornadaUser> users, SignInManager<JornadaUser> signInManager, SessionSignIn session, AuthenticatorCodes codes)
     : PageModel
 {
     /// <summary>The message for any failed attempt.</summary>
     public const string FailedMessage =
         "El código no es válido. Después de varios intentos fallidos la cuenta se bloquea unos minutos; espera e intenta de nuevo.";
-
-    private const string LastCodeProvider = "Jornada";
-    private const string LastCodeName = "LastAuthenticatorCode";
-
-    // Identity accepts a code for a few 30-second steps around now; a used code is remembered at least that long.
-    private static readonly TimeSpan CodeReuseWindow = TimeSpan.FromMinutes(5);
 
     [BindProperty]
     public CodeInput Input { get; set; } = new();
@@ -60,30 +56,16 @@ internal sealed class LoginWith2faModel(UserManager<JornadaUser> users, SignInMa
             return Failed();
         }
 
-        var code = new string([.. Input.Code.Where(char.IsAsciiDigit)]);
-        var now = timeProvider.GetUtcNow();
-        if (await WasUsedAsync(user, code, now).ConfigureAwait(false)
-            || !await users.VerifyTwoFactorTokenAsync(user, users.Options.Tokens.AuthenticatorTokenProvider, code).ConfigureAwait(false))
+        if (!await codes.VerifyAsync(user, Input.Code).ConfigureAwait(false))
         {
             await users.AccessFailedAsync(user).ConfigureAwait(false);
             return Failed();
         }
 
-        await users.SetAuthenticationTokenAsync(user, LastCodeProvider, LastCodeName, code + "|" + now.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture))
-            .ConfigureAwait(false);
         await users.ResetAccessFailedCountAsync(user).ConfigureAwait(false);
         await HttpContext.SignOutAsync(IdentityConstants.TwoFactorUserIdScheme).ConfigureAwait(false);
         await session.SignInAsync(user, "pwd", "otp", "mfa").ConfigureAwait(false);
         return LocalRedirect(SessionUrls.LocalOrHome(Url, ReturnUrl));
-    }
-
-    private async Task<bool> WasUsedAsync(JornadaUser user, string code, DateTimeOffset now)
-    {
-        var last = await users.GetAuthenticationTokenAsync(user, LastCodeProvider, LastCodeName).ConfigureAwait(false);
-        return last?.Split('|') is [var usedCode, var usedAt]
-            && usedCode == code
-            && long.TryParse(usedAt, NumberStyles.None, CultureInfo.InvariantCulture, out var seconds)
-            && now - DateTimeOffset.FromUnixTimeSeconds(seconds) < CodeReuseWindow;
     }
 
     private PageResult Failed()

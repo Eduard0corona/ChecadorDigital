@@ -160,6 +160,25 @@ public sealed class SessionPagesTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task An_older_code_is_still_refused_after_a_newer_one_was_used()
+    {
+        await using var server = await IdentityServer.StartAsync(sql);
+        var user = await server.CreateUserAsync(email: "rh@example.test", password: Password);
+        var key = await server.EnableAuthenticatorAsync(user);
+        var older = IdentityServer.Totp(key, stepOffset: -1);
+        var newer = IdentityServer.Totp(key);
+
+        foreach (var (code, expected) in new[] { (older, HttpStatusCode.Redirect), (newer, HttpStatusCode.Redirect), (older, HttpStatusCode.OK) })
+        {
+            using var browser = server.CreateBrowser();
+            using var signIn = await IdentityServer.SubmitAsync(browser, SessionPaths.Login, Credentials("rh@example.test", Password));
+            using var verified = await IdentityServer.SubmitAsync(
+                browser, signIn.Headers.Location.ShouldNotBeNull().OriginalString, new Dictionary<string, string> { ["Input.Code"] = code });
+            verified.StatusCode.ShouldBe(expected, "every code accepted in the window is remembered, not just the last one");
+        }
+    }
+
+    [Fact]
     public async Task SEC_027_twenty_wrong_codes_in_a_minute_get_429_and_the_account_is_locked()
     {
         await using var server = await IdentityServer.StartAsync(sql);
@@ -182,19 +201,55 @@ public sealed class SessionPagesTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task SEC_027_twenty_sign_in_attempts_in_a_minute_from_one_ip_get_429()
+    public async Task SEC_027_twenty_sign_in_attempts_in_a_minute_from_one_ip_get_429_whatever_the_spelling_of_the_path_and_not_for_other_ips()
     {
         await using var server = await IdentityServer.StartAsync(sql);
         using var browser = server.CreateBrowser();
+        browser.DefaultRequestHeaders.Add(IdentityServer.ClientIpHeader, "203.0.113.10");
+        string[] spellings = [SessionPaths.Login, SessionPaths.Login + "/", SessionPaths.Login.ToLowerInvariant()];
 
         for (var attempt = 0; attempt < SessionPagesSetup.AttemptsPerIpAndMinute; attempt++)
         {
-            using var failed = await IdentityServer.SubmitAsync(browser, SessionPaths.Login, Credentials("nadie" + attempt + "@example.test", Password));
-            failed.StatusCode.ShouldBe(HttpStatusCode.OK);
+            using var failed = await IdentityServer.SubmitAsync(browser, spellings[attempt % spellings.Length], Credentials("nadie" + attempt + "@example.test", Password));
+            failed.StatusCode.ShouldBe(HttpStatusCode.OK, spellings[attempt % spellings.Length]);
         }
 
-        using var next = await IdentityServer.SubmitAsync(browser, SessionPaths.Login, Credentials("otra@example.test", Password));
-        next.StatusCode.ShouldBe(HttpStatusCode.TooManyRequests, "whatever the account (credential stuffing, 08 F14)");
+        foreach (var spelling in spellings)
+        {
+            using var next = await IdentityServer.SubmitAsync(browser, spelling, Credentials("otra@example.test", Password));
+            next.StatusCode.ShouldBe(HttpStatusCode.TooManyRequests, "whatever the account (credential stuffing, 08 F14) and whatever the spelling: " + spelling);
+        }
+
+        using var otherIp = server.CreateBrowser();
+        otherIp.DefaultRequestHeaders.Add(IdentityServer.ClientIpHeader, "203.0.113.20");
+        using var fromElsewhere = await IdentityServer.SubmitAsync(otherIp, SessionPaths.Login, Credentials("otra@example.test", Password));
+        fromElsewhere.StatusCode.ShouldBe(HttpStatusCode.OK, "the limit is per IP, not global");
+    }
+
+    [Fact]
+    public async Task SEC_027_every_failed_sign_in_costs_one_password_verification_so_timing_never_tells_an_account_exists()
+    {
+        var hasher = new CountingPasswordHasher();
+        await using var server = await IdentityServer.StartAsync(sql, services => services.AddSingleton<IPasswordHasher<JornadaUser>>(hasher));
+        await server.CreateUserAsync(email: "ana@example.test", password: Password);
+        using var browser = server.CreateBrowser();
+
+        async Task<int> VerificationsOfAsync(string email, string password)
+        {
+            var before = hasher.Verifications;
+            using var response = await IdentityServer.SubmitAsync(browser, SessionPaths.Login, Credentials(email, password));
+            response.StatusCode.ShouldBe(HttpStatusCode.OK);
+            return hasher.Verifications - before;
+        }
+
+        (await VerificationsOfAsync("nadie@example.test", Password)).ShouldBe(1, "an unknown account");
+        for (var attempt = 0; attempt < SessionPagesSetup.FailedAttemptsBeforeLockout; attempt++)
+        {
+            (await VerificationsOfAsync("ana@example.test", "contraseña-equivocada")).ShouldBe(1, "a wrong password, attempt " + attempt);
+        }
+
+        (await VerificationsOfAsync("ana@example.test", "contraseña-equivocada")).ShouldBe(1, "a locked account (Identity refuses it before hashing)");
+        (await VerificationsOfAsync("ana@example.test", Password)).ShouldBe(1, "a locked account with the right password");
     }
 
     [Fact]
@@ -219,6 +274,8 @@ public sealed class SessionPagesTests(SqlServerFixture sql)
         var user = await server.CreateUserAsync(email: "auditora@example.test", password: Password);
         await server.AddMembershipAsync(user, TenantA);
         await server.AddMembershipAsync(user, TenantB);
+        var suspended = Guid.NewGuid();
+        await server.AddMembershipAsync(user, suspended, MembershipStatus.Suspended);
         using var browser = server.CreateBrowser();
         var client = server.Bff();
         await IdentityServer.SignInAsync(browser, user);
@@ -233,10 +290,12 @@ public sealed class SessionPagesTests(SqlServerFixture sql)
         status.ShouldBe(HttpStatusCode.OK);
         body.ShouldContain($"value=\"{TenantA}\"");
         body.ShouldContain($"value=\"{TenantB}\"");
+        body.ShouldNotContain(suspended.ToString(), Case.Insensitive, "a suspended membership is not offered");
 
-        using (var foreign = await IdentityServer.SubmitAsync(browser, selection, new Dictionary<string, string> { ["Tenant"] = Guid.NewGuid().ToString() }))
+        foreach (var refused in new[] { Guid.NewGuid(), suspended })
         {
-            foreign.StatusCode.ShouldBe(HttpStatusCode.OK, "a tenant outside the memberships is not accepted");
+            using var foreign = await IdentityServer.SubmitAsync(browser, selection, new Dictionary<string, string> { ["Tenant"] = refused.ToString() });
+            foreign.StatusCode.ShouldBe(HttpStatusCode.OK, "a tenant outside the active memberships is not accepted");
         }
 
         using var chosen = await IdentityServer.SubmitAsync(browser, selection, new Dictionary<string, string> { ["Tenant"] = TenantB.ToString() });
@@ -296,6 +355,23 @@ public sealed class SessionPagesTests(SqlServerFixture sql)
             INSERT INTO [identity].[User] (Id, DisplayName, Status, Email, NormalizedEmail, EmailConfirmed, PhoneNumberConfirmed, TwoFactorEnabled, LockoutEnabled, AccessFailedCount)
             VALUES (NEWID(), N'Otra', 'Active', N'ana@example.test', N'ANA@EXAMPLE.TEST', 0, 0, 0, 1, 0);
             """))).Number.ShouldBe(2601, "the unique index backs the validator (" + first + ")");
+    }
+
+    // Counts the password verifications; hashing itself is Identity's.
+    private sealed class CountingPasswordHasher : IPasswordHasher<JornadaUser>
+    {
+        private readonly PasswordHasher<JornadaUser> _inner = new();
+        private int _verifications;
+
+        public int Verifications => Volatile.Read(ref _verifications);
+
+        public string HashPassword(JornadaUser user, string password) => _inner.HashPassword(user, password);
+
+        public PasswordVerificationResult VerifyHashedPassword(JornadaUser user, string hashedPassword, string providedPassword)
+        {
+            Interlocked.Increment(ref _verifications);
+            return _inner.VerifyHashedPassword(user, hashedPassword, providedPassword);
+        }
     }
 
     private static Dictionary<string, string> Credentials(string email, string password) =>
