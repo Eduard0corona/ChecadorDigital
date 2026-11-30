@@ -81,13 +81,14 @@ namespace Jornada.Infrastructure.Identity.Migrations
                     PhoneNumber = table.Column<string>(type: "varchar(16)", unicode: false, maxLength: 16, nullable: true),
                     PhoneNumberConfirmed = table.Column<bool>(type: "bit", nullable: false),
                     TwoFactorEnabled = table.Column<bool>(type: "bit", nullable: false),
-                    LockoutEnd = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: true),
+                    LockoutEnd = table.Column<DateTime>(type: "datetime2(3)", nullable: true),
                     LockoutEnabled = table.Column<bool>(type: "bit", nullable: false),
                     AccessFailedCount = table.Column<int>(type: "int", nullable: false)
                 },
                 constraints: table =>
                 {
                     table.PrimaryKey("PK_User", x => x.Id);
+                    table.CheckConstraint("CK_User_Status", "[Status] COLLATE Latin1_General_100_BIN2 IN ('Active', 'Locked', 'Disabled', 'Deleted')");
                 });
 
             migrationBuilder.CreateTable(
@@ -131,6 +132,7 @@ namespace Jornada.Infrastructure.Identity.Migrations
                 constraints: table =>
                 {
                     table.PrimaryKey("PK_TenantMembership", x => new { x.UserId, x.TenantId });
+                    table.CheckConstraint("CK_TenantMembership_Status", "[Status] COLLATE Latin1_General_100_BIN2 IN ('Invited', 'Active', 'Suspended', 'Revoked')");
                     table.ForeignKey(
                         name: "FK_TenantMembership_User_UserId",
                         column: x => x.UserId,

@@ -55,12 +55,23 @@ public sealed class JornadaIdentityDbContext(DbContextOptions<JornadaIdentityDbC
 
         builder.Entity<JornadaUser>(user =>
         {
-            user.ToTable("User");
+            // 06 §1.1: an enumeration is stored as varchar with its English value and a domain CHECK. Binary collation in the CHECK: the database collation
+            // ignores case, and 'active' would pass a plain IN while EF could not read it back as the enumeration.
+            user.ToTable(
+                "User",
+                table => table.HasCheckConstraint("CK_User_Status", "[Status] COLLATE Latin1_General_100_BIN2 IN ('Active', 'Locked', 'Disabled', 'Deleted')"));
             user.Property(u => u.DisplayName).HasMaxLength(200);
             user.Property(u => u.Email).HasMaxLength(254);
             user.Property(u => u.NormalizedEmail).HasMaxLength(254);
             user.Property(u => u.PhoneNumber).HasMaxLength(16).IsUnicode(false);
             user.Property(u => u.Status).HasConversion<string>().HasMaxLength(16).IsUnicode(false);
+
+            // 06 §1: the end of a lockout is an instant, datetime2(3) UTC like the rest; Identity models it as DateTimeOffset (always written in UTC).
+            user.Property(u => u.LockoutEnd)
+                .HasConversion(
+                    value => value.HasValue ? value.Value.UtcDateTime : (DateTime?)null,
+                    value => value.HasValue ? new DateTimeOffset(DateTime.SpecifyKind(value.Value, DateTimeKind.Utc)) : null)
+                .HasColumnType("datetime2(3)");
         });
         builder.Entity<IdentityUserClaim<Guid>>().ToTable("UserClaim");
         builder.Entity<IdentityUserLogin<Guid>>().ToTable("UserLogin");
@@ -69,7 +80,10 @@ public sealed class JornadaIdentityDbContext(DbContextOptions<JornadaIdentityDbC
 
         builder.Entity<TenantMembership>(membership =>
         {
-            membership.ToTable("TenantMembership");
+            membership.ToTable(
+                "TenantMembership",
+                table => table.HasCheckConstraint(
+                    "CK_TenantMembership_Status", "[Status] COLLATE Latin1_General_100_BIN2 IN ('Invited', 'Active', 'Suspended', 'Revoked')"));
             membership.HasKey(m => new { m.UserId, m.TenantId });
             membership.Property(m => m.Status).HasConversion<string>().HasMaxLength(16).IsUnicode(false);
             membership.HasIndex(m => new { m.TenantId, m.EmployeeId }).IsUnique().HasFilter("[EmployeeId] IS NOT NULL");
