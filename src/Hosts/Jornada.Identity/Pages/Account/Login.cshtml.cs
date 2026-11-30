@@ -1,9 +1,7 @@
 using System.ComponentModel.DataAnnotations;
-using System.Security.Claims;
 using Jornada.Identity.Oidc;
 using Jornada.Identity.Security;
 using Jornada.Infrastructure.Identity;
-using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -23,7 +21,8 @@ internal sealed class LoginModel(
     SignInManager<JornadaUser> signInManager,
     SessionSignIn session,
     IPasswordHasher<JornadaUser> hasher,
-    IMfaPolicy mfa) : PageModel
+    IMfaPolicy mfa,
+    PendingSignIn pending) : PageModel
 {
     /// <summary>The message for any failed attempt.</summary>
     public const string FailedMessage =
@@ -71,7 +70,7 @@ internal sealed class LoginModel(
         if (await users.GetTwoFactorEnabledAsync(user).ConfigureAwait(false))
         {
             // The password is right; the second factor completes the sign-in.
-            await SignInPendingAsync(user).ConfigureAwait(false);
+            await pending.SignInAsync(HttpContext, user).ConfigureAwait(false);
             return RedirectToPage("./LoginWith2fa", new { ReturnUrl = returnUrl });
         }
 
@@ -80,20 +79,12 @@ internal sealed class LoginModel(
             // SEC-024: no second factor yet and one is required: the person enrols it before getting a session. A new key for every enrolment: a key
             // shown to an earlier sign-in (perhaps with a leaked password) never becomes the factor that the person enrols later.
             await users.ResetAuthenticatorKeyAsync(user).ConfigureAwait(false);
-            await SignInPendingAsync(user).ConfigureAwait(false);
+            await pending.SignInAsync(HttpContext, user).ConfigureAwait(false);
             return RedirectToPage("./EnrollAuthenticator", new { ReturnUrl = returnUrl });
         }
 
         await session.SignInAsync(user, "pwd").ConfigureAwait(false);
         return LocalRedirect(returnUrl);
-    }
-
-    // Identity's short-lived cookie of the pending second factor: the password is verified, the session is not open.
-    private Task SignInPendingAsync(JornadaUser user)
-    {
-        var pending = new ClaimsIdentity(IdentityConstants.TwoFactorUserIdScheme);
-        pending.AddClaim(new Claim(ClaimTypes.Name, user.Id.ToString()));
-        return HttpContext.SignInAsync(IdentityConstants.TwoFactorUserIdScheme, new ClaimsPrincipal(pending));
     }
 
     private PageResult Failed()

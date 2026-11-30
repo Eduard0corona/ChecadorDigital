@@ -14,7 +14,7 @@ namespace Jornada.Identity.Pages.Account;
 /// session opens with <c>amr</c> = <c>pwd</c>, <c>otp</c>, <c>mfa</c>: a recovery code is a one-time password of the account.
 /// </summary>
 [EnableRateLimiting(SessionPagesSetup.SignInAttemptsPolicy)]
-internal sealed class LoginWithRecoveryCodeModel(UserManager<JornadaUser> users, SignInManager<JornadaUser> signInManager, SessionSignIn session) : PageModel
+internal sealed class LoginWithRecoveryCodeModel(UserManager<JornadaUser> users, PendingSignIn pending, SessionSignIn session) : PageModel
 {
     public const string FailedMessage =
         "El código no es válido o ya se usó. Después de varios intentos fallidos la cuenta se bloquea unos minutos; espera e intenta de nuevo.";
@@ -28,11 +28,11 @@ internal sealed class LoginWithRecoveryCodeModel(UserManager<JornadaUser> users,
     public string? Error { get; private set; }
 
     public async Task<IActionResult> OnGetAsync() =>
-        await signInManager.GetTwoFactorAuthenticationUserAsync().ConfigureAwait(false) is null ? RedirectToPage("./Login", new { ReturnUrl }) : Page();
+        await pending.UserAsync(HttpContext).ConfigureAwait(false) is null ? RedirectToPage("./Login", new { ReturnUrl }) : Page();
 
     public async Task<IActionResult> OnPostAsync()
     {
-        var user = await signInManager.GetTwoFactorAuthenticationUserAsync().ConfigureAwait(false);
+        var user = await pending.UserAsync(HttpContext).ConfigureAwait(false);
         if (user is null)
         {
             return RedirectToPage("./Login", new { ReturnUrl });

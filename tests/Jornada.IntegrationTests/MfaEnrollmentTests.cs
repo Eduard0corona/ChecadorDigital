@@ -125,6 +125,23 @@ public sealed partial class MfaEnrollmentTests(SqlServerFixture sql)
         key.ShouldNotBe(seen, "a new key for every enrolment");
         KeyOf((await IdentityServer.GetPageAsync(browser, enrolment)).Body).ShouldBe(key, "the same key while the pending sign-in lasts (the page can be reloaded)");
 
+        // The intruder's pending sign-in is still within its 15 minutes, but bound to the stamp the new key replaced: it never sees nor enrols the new key.
+        using (var reload = await intruder.GetAsync(SessionPaths.EnrollAuthenticator, TestContext.Current.CancellationToken))
+        {
+            reload.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+            reload.Headers.Location.ShouldNotBeNull().OriginalString.ShouldStartWith(SessionPaths.Login, Case.Sensitive, "the older pending sign-in ended");
+            (await reload.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldNotContain(key, Case.Insensitive);
+        }
+
+        var (_, intruderPage, intruderToken) = await IdentityServer.GetPageAsync(intruder, SessionPaths.Login);
+        intruderPage.ShouldNotContain(key, Case.Insensitive);
+        using (var content = new FormUrlEncodedContent(new Dictionary<string, string> { ["Input.Code"] = IdentityServer.Totp(key), ["__RequestVerificationToken"] = intruderToken! }))
+        using (var hijack = await intruder.PostAsync(SessionPaths.EnrollAuthenticator, content, TestContext.Current.CancellationToken))
+        {
+            hijack.StatusCode.ShouldBe(HttpStatusCode.Redirect, "the older pending sign-in cannot enrol the new key either");
+            hijack.Headers.Location.ShouldNotBeNull().OriginalString.ShouldStartWith(SessionPaths.Login, Case.Sensitive);
+        }
+
         using (var withSeenKey = await IdentityServer.SubmitAsync(browser, enrolment, Code(IdentityServer.Totp(seen))))
         {
             System.Net.WebUtility.HtmlDecode(await withSeenKey.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))

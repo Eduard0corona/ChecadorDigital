@@ -113,7 +113,7 @@ internal static class OidcEndpoints
         identity.SetClaim(Claims.Subject, user.Id.ToString());
         identity.SetClaim(JornadaOidc.TenantIdClaim, tenant.ToString());
         CopySessionClaims(session.Principal, identity);
-        identity.SetClaim(SecurityStampClaim, StampOf(await users.GetSecurityStampAsync(user).ConfigureAwait(false)));
+        identity.SetClaim(SecurityStampClaim, SecurityStampHash.Of(await users.GetSecurityStampAsync(user).ConfigureAwait(false)));
         identity.SetScopes(request.GetScopes());
         if (request.HasScope(JornadaOidc.ApiScope))
         {
@@ -149,7 +149,7 @@ internal static class OidcEndpoints
             || user.Status != UserStatus.Active
             || await users.IsLockedOutAsync(user).ConfigureAwait(false)
             || !await memberships.IsActiveAsync(userId, tenantId, context.RequestAborted).ConfigureAwait(false)
-            || principal.GetClaim(SecurityStampClaim) != StampOf(await users.GetSecurityStampAsync(user).ConfigureAwait(false)))
+            || principal.GetClaim(SecurityStampClaim) != SecurityStampHash.Of(await users.GetSecurityStampAsync(user).ConfigureAwait(false)))
         {
             return Forbid(Errors.InvalidGrant, "The token is no longer valid.");
         }
@@ -165,10 +165,6 @@ internal static class OidcEndpoints
         await signInManager.SignOutAsync().ConfigureAwait(false);
         return Results.SignOut(new AuthenticationProperties { RedirectUri = "/" }, [OpenIddictServerAspNetCoreDefaults.AuthenticationScheme]);
     }
-
-    // The stamp never leaves the server, not even inside an encrypted token: only its hash.
-    private static string StampOf(string? stamp) =>
-        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(stamp ?? string.Empty)));
 
     private static void CopySessionClaims(ClaimsPrincipal session, ClaimsIdentity identity)
     {

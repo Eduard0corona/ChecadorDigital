@@ -59,6 +59,7 @@ internal static class SessionPagesSetup
         services.AddHostedService<BreachedPasswordsWarmUp>();
         services.AddScoped<IPasswordValidator<JornadaUser>, BreachedPasswordValidator>();
         services.AddScoped<IUserValidator<JornadaUser>, UniqueEmailValidator>();
+        services.AddScoped<PendingSignIn>();
         services.AddSingleton<ITenantDirectory, UnnamedTenantDirectory>();
 
         services.AddRateLimiter(options =>

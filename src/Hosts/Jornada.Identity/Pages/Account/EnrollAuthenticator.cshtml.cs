@@ -19,7 +19,7 @@ namespace Jornada.Identity.Pages.Account;
 [EnableRateLimiting(SessionPagesSetup.SignInAttemptsPolicy)]
 internal sealed class EnrollAuthenticatorModel(
     UserManager<JornadaUser> users,
-    SignInManager<JornadaUser> signInManager,
+    PendingSignIn pending,
     SessionSignIn session,
     AuthenticatorCodes codes,
     UrlEncoder urlEncoder) : PageModel
@@ -93,8 +93,9 @@ internal sealed class EnrollAuthenticatorModel(
         return Page();
     }
 
+    // The account of a pending sign-in still bound to the current stamp: a new key (another enrolment) ends the older pending sign-ins.
     private async Task<JornadaUser?> PendingUserAsync() =>
-        await signInManager.GetTwoFactorAuthenticationUserAsync().ConfigureAwait(false) is { Status: UserStatus.Active } user ? user : null;
+        await pending.UserAsync(HttpContext).ConfigureAwait(false) is { Status: UserStatus.Active } user ? user : null;
 
     // The key of the app: a new one for every sign-in that leads here (Login), kept while that pending sign-in lasts (the person may scan it and reload).
     private async Task LoadKeyAsync(JornadaUser user)
