@@ -60,6 +60,7 @@ internal static class SessionPagesSetup
         services.AddScoped<IPasswordValidator<JornadaUser>, BreachedPasswordValidator>();
         services.AddScoped<IUserValidator<JornadaUser>, UniqueEmailValidator>();
         services.AddScoped<PendingSignIn>();
+        services.AddSingleton<IIdentityEmailSender, UnsentIdentityEmailSender>();
         services.AddSingleton<ITenantDirectory, UnnamedTenantDirectory>();
 
         services.AddRateLimiter(options =>

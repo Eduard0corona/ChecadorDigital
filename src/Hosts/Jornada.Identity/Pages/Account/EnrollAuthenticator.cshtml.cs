@@ -26,6 +26,8 @@ internal sealed class EnrollAuthenticatorModel(
 {
     public const string FailedMessage = "El código no es válido. Revisa que la hora de tu teléfono sea automática e intenta con el código nuevo.";
 
+    public const string NotSavedMessage = "No pudimos guardar la verificación en dos pasos. Vuelve a iniciar sesión e inténtalo de nuevo.";
+
     private const int RecoveryCodeCount = 10;
 
     [BindProperty]
@@ -85,8 +87,19 @@ internal sealed class EnrollAuthenticatorModel(
             return Page();
         }
 
-        await users.SetTwoFactorEnabledAsync(user, enabled: true).ConfigureAwait(false);
-        RecoveryCodes = [.. await users.GenerateNewTwoFactorRecoveryCodesAsync(user, RecoveryCodeCount).ConfigureAwait(false) ?? []];
+        // The codes first, then the factor: if either save fails the factor stays off, the next sign-in enrols again and no session opens (a session with
+        // mfa over a factor still off, or a factor on without the codes the page promised, would leave the account without recovery). Codes saved before
+        // a failed factor were never shown and are useless: a recovery code needs the factor on, and the next enrolment replaces them.
+        var recoveryCodes = await users.GenerateNewTwoFactorRecoveryCodesAsync(user, RecoveryCodeCount).ConfigureAwait(false) is { } generated
+            ? generated.ToList()
+            : [];
+        if (recoveryCodes.Count == 0 || !(await users.SetTwoFactorEnabledAsync(user, enabled: true).ConfigureAwait(false)).Succeeded)
+        {
+            Error = NotSavedMessage;
+            return Page();
+        }
+
+        RecoveryCodes = recoveryCodes;
         await users.ResetAccessFailedCountAsync(user).ConfigureAwait(false);
         await HttpContext.SignOutAsync(IdentityConstants.TwoFactorUserIdScheme).ConfigureAwait(false);
         await session.SignInAsync(user, "pwd", "otp", "mfa").ConfigureAwait(false);

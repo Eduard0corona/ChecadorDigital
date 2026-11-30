@@ -159,11 +159,43 @@ internal static class OidcEndpoints
         return Results.SignIn(new ClaimsPrincipal(identity), properties: null, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
     }
 
-    /// <summary>The end session endpoint: closes the session of the identity provider; OpenIddict validates the post-logout redirect URI.</summary>
+    /// <summary>
+    /// The end session endpoint: closes the session of the identity provider; OpenIddict validates the post-logout redirect URI and the signature and
+    /// issuer of the <c>id_token_hint</c>. A GET is a link anyone could plant (the Lax session cookie travels with a cross-site navigation): it closes the
+    /// session without asking only when its hint names the account of that session; any other GET asks the person first.
+    /// </summary>
     internal static async Task<IResult> EndSessionAsync(HttpContext context, SignInManager<JornadaUser> signInManager)
     {
-        await signInManager.SignOutAsync().ConfigureAwait(false);
+        var request = context.GetOpenIddictServerRequest() ?? throw new InvalidOperationException("The OpenID Connect request cannot be retrieved.");
+        var session = await context.AuthenticateAsync(IdentityConstants.ApplicationScheme).ConfigureAwait(false);
+        if (HttpMethods.IsGet(context.Request.Method)
+            && session.Succeeded
+            && !await HintNamesTheSessionAsync(context, request, signInManager.UserManager.GetUserId(session.Principal)).ConfigureAwait(false))
+        {
+            return Results.Redirect(SessionPaths.Logout + context.Request.QueryString);
+        }
+
+        // Without a session there is nothing of the person to close (the session of the provider ended before the one of the client): no cookie is touched.
+        if (session.Succeeded)
+        {
+            await signInManager.SignOutAsync().ConfigureAwait(false);
+        }
+
         return Results.SignOut(new AuthenticationProperties { RedirectUri = "/" }, [OpenIddictServerAspNetCoreDefaults.AuthenticationScheme]);
+    }
+
+    // OpenIddict accepts the id_token of any account it issued (an expired one too): the hint proves who the client signed in, not who holds this browser.
+    private static async Task<bool> HintNamesTheSessionAsync(HttpContext context, OpenIddictRequest request, string? sessionUserId)
+    {
+        if (string.IsNullOrEmpty(request.IdTokenHint))
+        {
+            return false;
+        }
+
+        var hint = await context.AuthenticateAsync(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme).ConfigureAwait(false);
+        return Guid.TryParse(hint.Principal?.GetClaim(Claims.Subject), out var hinted)
+            && Guid.TryParse(sessionUserId, out var signedIn)
+            && hinted == signedIn;
     }
 
     private static void CopySessionClaims(ClaimsPrincipal session, ClaimsIdentity identity)

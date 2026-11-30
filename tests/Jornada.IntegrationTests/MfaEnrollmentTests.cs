@@ -4,7 +4,9 @@ using System.Net;
 using System.Text.RegularExpressions;
 using Identity::Jornada.Identity.Oidc;
 using Identity::Jornada.Identity.Pages.Account;
+using Jornada.Infrastructure.Identity;
 using Jornada.IntegrationTests.Support;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
@@ -188,6 +190,41 @@ public sealed partial class MfaEnrollmentTests(SqlServerFixture sql)
         }
     }
 
+    [Theory]
+    [InlineData(typeof(RefuseSavingTheRecoveryCodes))]
+    [InlineData(typeof(RefuseTurningTheFactorOn))]
+    public async Task When_the_codes_or_the_factor_cannot_be_saved_the_factor_stays_off_and_no_session_opens(Type refusal)
+    {
+        await using var server = await IdentityServer.StartAsync(sql, services => services.AddScoped(typeof(IUserValidator<JornadaUser>), refusal));
+        var user = await server.CreateUserAsync(email: "rh@example.test", password: Password);
+        await server.AddMembershipAsync(user, Tenant);
+        using var browser = server.CreateBrowser();
+        using var signIn = await IdentityServer.SubmitAsync(browser, SessionPaths.Login, Credentials("rh@example.test", Password));
+        var enrolment = signIn.Headers.Location.ShouldNotBeNull().OriginalString;
+        var (_, page, _) = await IdentityServer.GetPageAsync(browser, enrolment);
+
+        using var failed = await IdentityServer.SubmitAsync(browser, enrolment, Code(IdentityServer.Totp(KeyOf(page))));
+
+        var body = System.Net.WebUtility.HtmlDecode(await failed.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        body.ShouldContain(EnrollAuthenticatorModel.NotSavedMessage);
+        RecoveryCodesOf(body).ShouldBeEmpty("no page that promises codes without them");
+        using (var authorize = await browser.GetAsync(IdentityServer.AuthorizeUrl(server.Bff()), TestContext.Current.CancellationToken))
+        {
+            authorize.Headers.Location.ShouldNotBeNull().AbsolutePath.ShouldBe(SessionPaths.Login, "no session over a factor that is still off");
+        }
+
+        await using (var connection = await server.Database.OpenAsync())
+        {
+            (await ScalarAsync(connection, $"SELECT CONVERT(nvarchar(1), TwoFactorEnabled) FROM [identity].[User] WHERE Id = '{user}';"))
+                .ShouldBe("0", "a factor without its recovery codes, or codes without their factor, never reaches the database as an enrolment");
+        }
+
+        // The message tells the person to sign in again: that sign-in enrols again (a factor left on would ask for a code instead).
+        using var retry = server.CreateBrowser();
+        using var again = await IdentityServer.SubmitAsync(retry, SessionPaths.Login, Credentials("rh@example.test", Password));
+        again.Headers.Location.ShouldNotBeNull().OriginalString.ShouldStartWith(SessionPaths.EnrollAuthenticator, Case.Sensitive);
+    }
+
     [Fact]
     public async Task An_account_still_enrolling_cannot_sign_in_through_the_second_step_with_its_new_key()
     {
@@ -270,6 +307,22 @@ public sealed partial class MfaEnrollmentTests(SqlServerFixture sql)
         await using var command = connection.CreateCommand();
         command.CommandText = sqlText;
         return (string?)await command.ExecuteScalarAsync(TestContext.Current.CancellationToken);
+    }
+
+    // Fails the save that turns the factor on, as a concurrent write to the row of the account would (ConcurrencyFailure).
+    private sealed class RefuseTurningTheFactorOn : IUserValidator<JornadaUser>
+    {
+        public Task<IdentityResult> ValidateAsync(UserManager<JornadaUser> manager, JornadaUser user) =>
+            Task.FromResult(user.TwoFactorEnabled ? IdentityResult.Failed(manager.ErrorDescriber.ConcurrencyFailure()) : IdentityResult.Success);
+    }
+
+    // Fails the save of new recovery codes (pending in the context of the store, factor still off), the same way.
+    private sealed class RefuseSavingTheRecoveryCodes : IUserValidator<JornadaUser>
+    {
+        public async Task<IdentityResult> ValidateAsync(UserManager<JornadaUser> manager, JornadaUser user) =>
+            !user.TwoFactorEnabled && await manager.CountRecoveryCodesAsync(user) > 0
+                ? IdentityResult.Failed(manager.ErrorDescriber.ConcurrencyFailure())
+                : IdentityResult.Success;
     }
 
     [GeneratedRegex("<code id=\"key\">([a-z0-9 ]+)</code>")]

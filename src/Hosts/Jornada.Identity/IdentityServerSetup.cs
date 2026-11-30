@@ -12,11 +12,17 @@ namespace Jornada.Identity;
 /// </summary>
 internal static class IdentityServerSetup
 {
-    /// <summary>The configuration key of the issuer (the public origin of the host). Without it, the origin of each request.</summary>
+    /// <summary>
+    /// The configuration key of the issuer: the public origin of the host, for its tokens and for the links it mails. Required outside Development; in
+    /// Development, without it, the origin of each request.
+    /// </summary>
     public const string IssuerKey = "Identity:Issuer";
 
     /// <summary>How often the session of the identity provider checks the security stamp of its account.</summary>
     public static readonly TimeSpan SecurityStampValidationInterval = TimeSpan.FromMinutes(5);
+
+    /// <summary>How long the link to choose a new password works.</summary>
+    public static readonly TimeSpan PasswordResetLinkLifetime = TimeSpan.FromHours(1);
 
     /// <summary>05 §8.2 and SEC-026: access tokens live 15 minutes.</summary>
     public static readonly TimeSpan AccessTokenLifetime = TimeSpan.FromMinutes(15);
@@ -28,6 +34,8 @@ internal static class IdentityServerSetup
     /// <returns>The same collection.</returns>
     public static IServiceCollection AddJornadaIdentityServer(this IServiceCollection services, IConfiguration configuration, IHostEnvironment environment)
     {
+        var issuer = Issuer(configuration, environment);
+        services.AddSingleton(new PublicOrigin(issuer));
         services.AddJornadaTime();
         services.AddJornadaIdentityStore(configuration);
         services.AddIdentityCore<JornadaUser>(options =>
@@ -45,7 +53,11 @@ internal static class IdentityServerSetup
             .AddSignInManager()
             .AddEntityFrameworkStores<JornadaIdentityDbContext>()
             .AddUserStore<JornadaUserStore>()
+            .AddErrorDescriber<SpanishIdentityErrorDescriber>()
             .AddDefaultTokenProviders();
+
+        // The link to choose a new password lives one hour (and works once: the new password changes the security stamp).
+        services.Configure<DataProtectionTokenProviderOptions>(options => options.TokenLifespan = PasswordResetLinkLifetime);
 
         services.AddAuthentication(IdentityConstants.ApplicationScheme).AddIdentityCookies();
         services.ConfigureApplicationCookie(cookie =>
@@ -104,9 +116,9 @@ internal static class IdentityServerSetup
                 // 05 §8.1: the access tokens are signed JWTs without encryption (an internal consumer validates them locally).
                 server.DisableAccessTokenEncryption();
 
-                if (configuration[IssuerKey] is { Length: > 0 } issuer)
+                if (issuer is not null)
                 {
-                    server.SetIssuer(new Uri(issuer, UriKind.Absolute));
+                    server.SetIssuer(issuer);
                 }
 
                 OidcCredentials.Add(server, configuration, environment);
@@ -120,5 +132,21 @@ internal static class IdentityServerSetup
 
         services.AddHostedService<OidcTokenPruning>();
         return services;
+    }
+
+    // Outside Development the origin of a request is whatever Host the client sent: the issuer of the tokens and the origin of the mailed links come from
+    // the configuration, or the host does not start.
+    private static Uri? Issuer(IConfiguration configuration, IHostEnvironment environment)
+    {
+        if (configuration[IssuerKey] is not { Length: > 0 } value)
+        {
+            return environment.IsDevelopment()
+                ? null
+                : throw new InvalidOperationException($"Outside Development the identity host needs its public origin in {IssuerKey}: the issuer of its tokens and the origin of the links it mails.");
+        }
+
+        return Uri.TryCreate(value, UriKind.Absolute, out var issuer) && issuer.Scheme == Uri.UriSchemeHttps
+            ? issuer
+            : throw new InvalidOperationException($"{IssuerKey} must be an absolute HTTPS URI.");
     }
 }
