@@ -1,8 +1,7 @@
 using System.ComponentModel.DataAnnotations;
-using System.Security.Claims;
 using Jornada.Identity.Oidc;
+using Jornada.Identity.Security;
 using Jornada.Infrastructure.Identity;
-using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -13,14 +12,17 @@ namespace Jornada.Identity.Pages.Account;
 /// <summary>
 /// Sign-in with e-mail and password (UX-130, staff with access to data of others). One generic message for every failure (wrong password, unknown account,
 /// locked or inactive account: SEC-027, no enumeration), and an unknown account costs the same password verification as a known one (no enumeration by
-/// timing). An account with a second factor goes on to <see cref="LoginWith2faModel"/>; the session is opened only after it.
+/// timing). An account with a second factor goes on to <see cref="LoginWith2faModel"/>, and one that must have a factor and has none to
+/// <see cref="EnrollAuthenticatorModel"/> (SEC-024); the session is opened only after them.
 /// </summary>
 [EnableRateLimiting(SessionPagesSetup.SignInAttemptsPolicy)]
 internal sealed class LoginModel(
     UserManager<JornadaUser> users,
     SignInManager<JornadaUser> signInManager,
     SessionSignIn session,
-    IPasswordHasher<JornadaUser> hasher) : PageModel
+    IPasswordHasher<JornadaUser> hasher,
+    IMfaPolicy mfa,
+    PendingSignIn pending) : PageModel
 {
     /// <summary>The message for any failed attempt.</summary>
     public const string FailedMessage =
@@ -46,10 +48,13 @@ internal sealed class LoginModel(
             return Page();
         }
 
-        // Every failed attempt costs exactly one password verification, whatever the account: an unknown or locked account would otherwise answer faster
-        // than a known one (SignInManager refuses a locked account before hashing) and tell by timing that it exists.
+        // Every failed attempt costs exactly one password verification, whatever the account: an unknown, locked or passwordless account (invited, not
+        // activated yet) would otherwise answer faster than a known one (Identity refuses those before hashing) and tell by timing that it exists. The
+        // write of the failed attempt of an existing account remains a smaller difference.
         var user = await users.FindByEmailAsync(Input.Email).ConfigureAwait(false);
-        if (user is null || await users.IsLockedOutAsync(user).ConfigureAwait(false))
+        if (user is null
+            || await users.IsLockedOutAsync(user).ConfigureAwait(false)
+            || !await users.HasPasswordAsync(user).ConfigureAwait(false))
         {
             hasher.VerifyHashedPassword(new JornadaUser(), UnknownAccountHash.Value, Input.Password);
             return Failed();
@@ -64,11 +69,18 @@ internal sealed class LoginModel(
         var returnUrl = SessionUrls.LocalOrHome(Url, ReturnUrl);
         if (await users.GetTwoFactorEnabledAsync(user).ConfigureAwait(false))
         {
-            // The password is right; the second factor completes the sign-in (Identity's short-lived cookie of the pending second factor).
-            var pending = new ClaimsIdentity(IdentityConstants.TwoFactorUserIdScheme);
-            pending.AddClaim(new Claim(ClaimTypes.Name, user.Id.ToString()));
-            await HttpContext.SignInAsync(IdentityConstants.TwoFactorUserIdScheme, new ClaimsPrincipal(pending)).ConfigureAwait(false);
+            // The password is right; the second factor completes the sign-in.
+            await pending.SignInAsync(HttpContext, user).ConfigureAwait(false);
             return RedirectToPage("./LoginWith2fa", new { ReturnUrl = returnUrl });
+        }
+
+        if (await mfa.IsRequiredAsync(user, HttpContext.RequestAborted).ConfigureAwait(false))
+        {
+            // SEC-024: no second factor yet and one is required: the person enrols it before getting a session. A new key for every enrolment: a key
+            // shown to an earlier sign-in (perhaps with a leaked password) never becomes the factor that the person enrols later.
+            await users.ResetAuthenticatorKeyAsync(user).ConfigureAwait(false);
+            await pending.SignInAsync(HttpContext, user).ConfigureAwait(false);
+            return RedirectToPage("./EnrollAuthenticator", new { ReturnUrl = returnUrl });
         }
 
         await session.SignInAsync(user, "pwd").ConfigureAwait(false);

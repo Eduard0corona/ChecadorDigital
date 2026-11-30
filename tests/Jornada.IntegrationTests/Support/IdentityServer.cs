@@ -22,7 +22,7 @@ namespace Jornada.IntegrationTests.Support;
 /// <summary>
 /// The real <c>Jornada.Identity</c> host over a fresh database (identity schema migrated, permissions applied, both clients registered as the migrator
 /// does), connected as a SQL login that only has <c>jornada_identity_role</c>: what the host does here, it can do with the permissions of 05 §4.4. The
-/// sign-in pages arrive in part 2 of BLK-F0-006; until then a test-only endpoint opens the session through <see cref="SessionSignIn"/>, as they will.
+/// tests of the protocol open the session with a test-only endpoint through <see cref="SessionSignIn"/>, as the sign-in pages do; the pages have their own tests.
 /// </summary>
 internal sealed class IdentityServer : IAsyncDisposable
 {
@@ -114,6 +114,9 @@ internal sealed class IdentityServer : IAsyncDisposable
         return await users.GetLockoutEndDateAsync((await users.FindByIdAsync(userId.ToString())).ShouldNotBeNull());
     }
 
+    /// <summary>The policy of the second factor for accounts that need none (a role without access to data of others, SEC-024).</summary>
+    public static void WithoutRequiredMfa(IServiceCollection services) => services.AddSingleton<Identity::Jornada.Identity.Security.IMfaPolicy, MfaNotRequired>();
+
     /// <summary>The code an authenticator app shows for <paramref name="base32Key"/> now (RFC 6238: HMAC-SHA1, 30-second steps, 6 digits).</summary>
     public static string Totp(string base32Key, long stepOffset = 0)
     {
@@ -200,9 +203,10 @@ internal sealed class IdentityServer : IAsyncDisposable
         (await users.UpdateSecurityStampAsync((await users.FindByIdAsync(userId.ToString())).ShouldNotBeNull())).Succeeded.ShouldBeTrue();
     }
 
-    public static async Task SignInAsync(HttpClient browser, Guid userId)
+    /// <summary>Opens a session as the sign-in pages do, by default after a second factor (<c>amr</c> = <c>pwd</c>, <c>otp</c>, <c>mfa</c>).</summary>
+    public static async Task SignInAsync(HttpClient browser, Guid userId, string methods = "pwd,otp,mfa")
     {
-        using var response = await browser.PostAsync(SignInPath + "?user=" + userId, content: null, TestContext.Current.CancellationToken);
+        using var response = await browser.PostAsync(SignInPath + "?user=" + userId + "&methods=" + methods, content: null, TestContext.Current.CancellationToken);
         response.StatusCode.ShouldBe(HttpStatusCode.NoContent);
     }
 
@@ -340,12 +344,17 @@ internal sealed class IdentityServer : IAsyncDisposable
             {
                 var users = context.RequestServices.GetRequiredService<UserManager<JornadaUser>>();
                 var user = await users.FindByIdAsync(context.Request.Query["user"].ToString()) ?? throw new InvalidOperationException("Unknown test user.");
-                await context.RequestServices.GetRequiredService<SessionSignIn>().SignInAsync(user, "pwd");
+                await context.RequestServices.GetRequiredService<SessionSignIn>().SignInAsync(user, context.Request.Query["methods"].ToString().Split(','));
                 context.Response.StatusCode = StatusCodes.Status204NoContent;
             }));
             next(app);
         };
     }
+}
+
+internal sealed class MfaNotRequired : Identity::Jornada.Identity.Security.IMfaPolicy
+{
+    public Task<bool> IsRequiredAsync(JornadaUser user, CancellationToken cancellationToken) => Task.FromResult(false);
 }
 
 /// <summary>A client of the flow with its PKCE pair.</summary>

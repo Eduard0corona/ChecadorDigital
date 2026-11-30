@@ -44,6 +44,7 @@ internal static class IdentityServerSetup
             })
             .AddSignInManager()
             .AddEntityFrameworkStores<JornadaIdentityDbContext>()
+            .AddUserStore<JornadaUserStore>()
             .AddDefaultTokenProviders();
 
         services.AddAuthentication(IdentityConstants.ApplicationScheme).AddIdentityCookies();
@@ -73,6 +74,7 @@ internal static class IdentityServerSetup
 
         services.AddScoped<TenantMemberships>();
         services.AddScoped<AuthenticatorCodes>();
+        services.AddSingleton<IMfaPolicy, EveryAccountRequiresMfa>();
         services.AddScoped<SessionSignIn>();
 
         services.AddOpenIddict()

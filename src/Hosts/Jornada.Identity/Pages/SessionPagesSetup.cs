@@ -48,11 +48,18 @@ internal static class SessionPagesSetup
             cookie.Cookie.HttpOnly = true;
             cookie.Cookie.SecurePolicy = CookieSecurePolicy.Always;
             cookie.Cookie.SameSite = SameSiteMode.Strict;
+
+            // Long enough to install an authenticator app and enrol it (SEC-024); the password must be typed again after it.
+            cookie.ExpireTimeSpan = TimeSpan.FromMinutes(15);
         });
 
         services.AddSingleton<IBreachedPasswords>(provider => LocalBreachedPasswords.FromConfiguration(provider.GetRequiredService<IConfiguration>(), environment));
+
+        // Loaded when the host starts: a wrong path or file fails the deployment, not the first password change.
+        services.AddHostedService<BreachedPasswordsWarmUp>();
         services.AddScoped<IPasswordValidator<JornadaUser>, BreachedPasswordValidator>();
         services.AddScoped<IUserValidator<JornadaUser>, UniqueEmailValidator>();
+        services.AddScoped<PendingSignIn>();
         services.AddSingleton<ITenantDirectory, UnnamedTenantDirectory>();
 
         services.AddRateLimiter(options =>

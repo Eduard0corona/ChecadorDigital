@@ -16,7 +16,7 @@ namespace Jornada.Identity.Pages.Account;
 /// session is opened with <c>amr</c> = <c>pwd</c>, <c>otp</c>, <c>mfa</c> (RFC 8176). The codes are checked by <see cref="AuthenticatorCodes"/>.
 /// </summary>
 [EnableRateLimiting(SessionPagesSetup.SignInAttemptsPolicy)]
-internal sealed class LoginWith2faModel(UserManager<JornadaUser> users, SignInManager<JornadaUser> signInManager, SessionSignIn session, AuthenticatorCodes codes)
+internal sealed class LoginWith2faModel(UserManager<JornadaUser> users, PendingSignIn pending, SessionSignIn session, AuthenticatorCodes codes)
     : PageModel
 {
     /// <summary>The message for any failed attempt.</summary>
@@ -34,13 +34,13 @@ internal sealed class LoginWith2faModel(UserManager<JornadaUser> users, SignInMa
     public bool HasCodeError => ModelState.TryGetValue(nameof(Input) + "." + nameof(CodeInput.Code), out var entry) && entry.Errors.Count > 0;
 
     public async Task<IActionResult> OnGetAsync() =>
-        await signInManager.GetTwoFactorAuthenticationUserAsync().ConfigureAwait(false) is null
+        await pending.UserAsync(HttpContext).ConfigureAwait(false) is null
             ? RedirectToPage("./Login", new { ReturnUrl })
             : Page();
 
     public async Task<IActionResult> OnPostAsync()
     {
-        var user = await signInManager.GetTwoFactorAuthenticationUserAsync().ConfigureAwait(false);
+        var user = await pending.UserAsync(HttpContext).ConfigureAwait(false);
         if (user is null)
         {
             return RedirectToPage("./Login", new { ReturnUrl });
@@ -51,7 +51,10 @@ internal sealed class LoginWith2faModel(UserManager<JornadaUser> users, SignInMa
             return Page();
         }
 
-        if (await users.IsLockedOutAsync(user).ConfigureAwait(false) || user.Status != UserStatus.Active)
+        // An account still enrolling has a key but not the factor: it finishes the enrolment (recovery codes, new stamp), never signs in here.
+        if (await users.IsLockedOutAsync(user).ConfigureAwait(false)
+            || user.Status != UserStatus.Active
+            || !await users.GetTwoFactorEnabledAsync(user).ConfigureAwait(false))
         {
             return Failed();
         }

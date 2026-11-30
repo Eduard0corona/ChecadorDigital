@@ -69,7 +69,7 @@ public sealed class IdentityServerTests(SqlServerFixture sql)
         identity.Subject.ShouldBe(user.ToString());
         identity.GetClaim("tenant_id").Value.ShouldBe(TenantA.ToString());
         identity.TryGetClaim("auth_time", out _).ShouldBeTrue("05 §8.3: the reauthentication reads auth_time");
-        identity.GetClaim("amr").Value.ShouldBe("pwd");
+        identity.Claims.Where(static claim => claim.Type == "amr").Select(static claim => claim.Value).ShouldBe(["pwd", "otp", "mfa"], ignoreOrder: true);
         identity.GetClaim("nonce").Value.ShouldBe("nonce-123");
         identity.Claims.Select(static claim => claim.Type).ShouldNotContain("jornada_stamp");
 
@@ -192,7 +192,7 @@ public sealed class IdentityServerTests(SqlServerFixture sql)
         var identity = IdentityServer.Read(tokens.IdentityToken.ShouldNotBeNull());
         long.Parse(identity.GetClaim("auth_time").Value, System.Globalization.CultureInfo.InvariantCulture)
             .ShouldBe(signedInAt, "the time of the sign-in, not the time the stamp was checked");
-        identity.GetClaim("amr").Value.ShouldBe("pwd");
+        identity.Claims.Where(static claim => claim.Type == "amr").Select(static claim => claim.Value).ShouldBe(["pwd", "otp", "mfa"], ignoreOrder: true);
     }
 
     [Fact]

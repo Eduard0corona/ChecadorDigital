@@ -17,3 +17,4 @@
     <span asp-validation-for="Input.Code" class="error" id="code-error"></span>
     <button type="submit">Verificar</button>
 </form>
+<p><a asp-page="./LoginWithRecoveryCode" asp-route-ReturnUrl="@Model.ReturnUrl">¿Perdiste tu teléfono? Usa un código de recuperación</a></p>
