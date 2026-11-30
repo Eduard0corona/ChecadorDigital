@@ -83,7 +83,7 @@ public sealed partial class MfaEnrollmentTests(SqlServerFixture sql)
     {
         await using var server = await IdentityServer.StartAsync(sql);
         var user = await server.CreateUserAsync(email: "rh@example.test", password: Password);
-        await server.EnableAuthenticatorAsync(user);
+        var key = await server.EnableAuthenticatorAsync(user);
         using var browser = server.CreateBrowser();
         using var signIn = await IdentityServer.SubmitAsync(browser, SessionPaths.Login, Credentials("rh@example.test", Password));
 
@@ -91,6 +91,34 @@ public sealed partial class MfaEnrollmentTests(SqlServerFixture sql)
 
         enrolment.StatusCode.ShouldBe(HttpStatusCode.Redirect);
         enrolment.Headers.Location.ShouldNotBeNull().OriginalString.ShouldStartWith(SessionPaths.LoginWith2fa, Case.Sensitive);
+
+        // A post never reaches the key either: whoever knows only the password would take the seed of the second factor.
+        var (_, signInPage, token) = await IdentityServer.GetPageAsync(browser, SessionPaths.LoginWith2fa);
+        signInPage.ShouldNotContain(key, Case.Insensitive);
+        using var content = new FormUrlEncodedContent(new Dictionary<string, string> { ["Input.Code"] = "000000", ["__RequestVerificationToken"] = token! });
+        using var posted = await browser.PostAsync(SessionPaths.EnrollAuthenticator, content, TestContext.Current.CancellationToken);
+        posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        posted.Headers.Location.ShouldNotBeNull().OriginalString.ShouldStartWith(SessionPaths.LoginWith2fa, Case.Sensitive);
+        var body = await posted.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        body.ShouldNotContain("otpauth://", Case.Sensitive);
+        body.ShouldNotContain(key, Case.Insensitive);
+    }
+
+    [Fact]
+    public async Task An_account_still_enrolling_cannot_sign_in_through_the_second_step_with_its_new_key()
+    {
+        await using var server = await IdentityServer.StartAsync(sql);
+        var user = await server.CreateUserAsync(email: "rh@example.test", password: Password);
+        await server.AddMembershipAsync(user, Tenant);
+        using var browser = server.CreateBrowser();
+        using var signIn = await IdentityServer.SubmitAsync(browser, SessionPaths.Login, Credentials("rh@example.test", Password));
+        var (_, page, _) = await IdentityServer.GetPageAsync(browser, signIn.Headers.Location.ShouldNotBeNull().OriginalString);
+
+        using var shortcut = await IdentityServer.SubmitAsync(browser, SessionPaths.LoginWith2fa, Code(IdentityServer.Totp(KeyOf(page))));
+
+        shortcut.StatusCode.ShouldBe(HttpStatusCode.OK, "the enrolment is finished on its page (factor on, recovery codes, new stamp)");
+        using var authorize = await browser.GetAsync(IdentityServer.AuthorizeUrl(server.Bff()), TestContext.Current.CancellationToken);
+        authorize.Headers.Location.ShouldNotBeNull().AbsolutePath.ShouldBe(SessionPaths.Login, "no session");
     }
 
     [Fact]
@@ -108,13 +136,19 @@ public sealed partial class MfaEnrollmentTests(SqlServerFixture sql)
             codes.ShouldAllBe(code => !stored!.Contains(code, StringComparison.OrdinalIgnoreCase), "a recovery code is a second factor: never stored in clear");
         }
 
-        foreach (var expected in new[] { HttpStatusCode.Redirect, HttpStatusCode.OK })
+        foreach (var (code, expected, because) in new[]
+        {
+            (codes[0], HttpStatusCode.Redirect, "the first use opens the session"),
+            (codes[0], HttpStatusCode.OK, "a recovery code works once"),
+            (codes[1], HttpStatusCode.Redirect, "the other codes still work after one was used"),
+            (codes[9], HttpStatusCode.Redirect, "and so does the last one"),
+        })
         {
             using var browser = server.CreateBrowser();
             using var signIn = await IdentityServer.SubmitAsync(browser, SessionPaths.Login, Credentials("rh@example.test", Password));
             signIn.Headers.Location.ShouldNotBeNull().OriginalString.ShouldStartWith(SessionPaths.LoginWith2fa, Case.Sensitive);
-            using var recovered = await IdentityServer.SubmitAsync(browser, SessionPaths.LoginWithRecoveryCode, Code(codes[0]));
-            recovered.StatusCode.ShouldBe(expected, expected == HttpStatusCode.OK ? "a recovery code works once" : "control: the first use opens the session");
+            using var recovered = await IdentityServer.SubmitAsync(browser, SessionPaths.LoginWithRecoveryCode, Code(code));
+            recovered.StatusCode.ShouldBe(expected, because);
         }
     }
 

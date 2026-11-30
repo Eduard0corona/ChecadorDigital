@@ -15,16 +15,30 @@ internal sealed class JornadaUserStore(JornadaIdentityDbContext context, Identit
     : UserOnlyStore<JornadaUser, JornadaIdentityDbContext, Guid, IdentityUserClaim<Guid>, IdentityUserLogin<Guid>, IdentityUserToken<Guid>, IdentityUserPasskey<Guid>>(
         context, describer)
 {
+    // Where Identity's store keeps the recovery codes (UserStoreBase: login provider and token name).
+    private const string InternalLoginProvider = "[AspNetUserStore]";
+    private const string RecoveryCodeTokenName = "RecoveryCodes";
+
     public override Task ReplaceCodesAsync(JornadaUser user, IEnumerable<string> recoveryCodes, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(recoveryCodes);
         return base.ReplaceCodesAsync(user, [.. recoveryCodes.Select(Hash)], cancellationToken);
     }
 
-    public override Task<bool> RedeemCodeAsync(JornadaUser user, string code, CancellationToken cancellationToken)
+    // Not delegated to the base: it saves the codes left through ReplaceCodesAsync, which would hash the stored hashes again and break every other code.
+    public override async Task<bool> RedeemCodeAsync(JornadaUser user, string code, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(user);
         ArgumentNullException.ThrowIfNull(code);
-        return base.RedeemCodeAsync(user, Hash(code), cancellationToken);
+        var stored = await GetTokenAsync(user, InternalLoginProvider, RecoveryCodeTokenName, cancellationToken).ConfigureAwait(false) ?? string.Empty;
+        var codes = stored.Split(';', StringSplitOptions.RemoveEmptyEntries).ToList();
+        if (!codes.Remove(Hash(code)))
+        {
+            return false;
+        }
+
+        await base.ReplaceCodesAsync(user, codes, cancellationToken).ConfigureAwait(false);
+        return true;
     }
 
     // Case and separators do not matter to whoever types the code.

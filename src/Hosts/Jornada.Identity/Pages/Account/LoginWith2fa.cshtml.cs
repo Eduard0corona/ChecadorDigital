@@ -51,7 +51,10 @@ internal sealed class LoginWith2faModel(UserManager<JornadaUser> users, SignInMa
             return Page();
         }
 
-        if (await users.IsLockedOutAsync(user).ConfigureAwait(false) || user.Status != UserStatus.Active)
+        // An account still enrolling has a key but not the factor: it finishes the enrolment (recovery codes, new stamp), never signs in here.
+        if (await users.IsLockedOutAsync(user).ConfigureAwait(false)
+            || user.Status != UserStatus.Active
+            || !await users.GetTwoFactorEnabledAsync(user).ConfigureAwait(false))
         {
             return Failed();
         }
