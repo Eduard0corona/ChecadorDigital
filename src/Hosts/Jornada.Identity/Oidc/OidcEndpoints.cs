@@ -18,11 +18,17 @@ namespace Jornada.Identity.Oidc;
 /// </summary>
 /// <remarks>
 /// The tokens carry the subject and ONE tenant (05 §8.1, TST-053), never roles (05 §8.5: loaded per request) nor personal data (no name, e-mail or phone):
-/// the API reads <c>sub</c> and <c>tenant_id</c> from the access token; the identity token adds <c>auth_time</c> and <c>amr</c> for the reauthentication of
-/// 05 §8.3.
+/// the API reads <c>sub</c> and <c>tenant_id</c> from the access token, and <c>auth_time</c> and <c>amr</c> for the reauthentication of 05 §8.3 (both
+/// tokens carry them).
 /// </remarks>
 internal static class OidcEndpoints
 {
+    /// <summary>
+    /// A private claim (no destination: only in the encrypted codes and refresh tokens) with the hash of the security stamp of the account when it signed
+    /// in. A new password or second factor changes the stamp, and every family of refresh tokens issued before stops at its next use (SEC-026).
+    /// </summary>
+    internal const string SecurityStampClaim = "jornada_stamp";
+
     public static IEndpointRouteBuilder MapJornadaOidcEndpoints(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapMethods("/" + OidcPaths.Authorize, [HttpMethods.Get, HttpMethods.Post], AuthorizeAsync);
@@ -107,6 +113,7 @@ internal static class OidcEndpoints
         identity.SetClaim(Claims.Subject, user.Id.ToString());
         identity.SetClaim(JornadaOidc.TenantIdClaim, tenant.ToString());
         CopySessionClaims(session.Principal, identity);
+        identity.SetClaim(SecurityStampClaim, StampOf(await users.GetSecurityStampAsync(user).ConfigureAwait(false)));
         identity.SetScopes(request.GetScopes());
         if (request.HasScope(JornadaOidc.ApiScope))
         {
@@ -119,7 +126,8 @@ internal static class OidcEndpoints
 
     /// <summary>
     /// The token endpoint, for the two grants of the server (authorization code, refresh token): OpenIddict already validated the code or refresh token,
-    /// its PKCE and its family; a token is issued again only while the account is active and its membership in the tenant of the token too.
+    /// its PKCE and its family; a token is issued again only while the account is active, its membership in the tenant of the token too, and its security
+    /// stamp is still the one of the sign-in.
     /// </summary>
     internal static async Task<IResult> ExchangeAsync(HttpContext context, UserManager<JornadaUser> users, TenantMemberships memberships)
     {
@@ -140,7 +148,8 @@ internal static class OidcEndpoints
         if (user is null
             || user.Status != UserStatus.Active
             || await users.IsLockedOutAsync(user).ConfigureAwait(false)
-            || !await memberships.IsActiveAsync(userId, tenantId, context.RequestAborted).ConfigureAwait(false))
+            || !await memberships.IsActiveAsync(userId, tenantId, context.RequestAborted).ConfigureAwait(false)
+            || principal.GetClaim(SecurityStampClaim) != StampOf(await users.GetSecurityStampAsync(user).ConfigureAwait(false)))
         {
             return Forbid(Errors.InvalidGrant, "The token is no longer valid.");
         }
@@ -156,6 +165,10 @@ internal static class OidcEndpoints
         await signInManager.SignOutAsync().ConfigureAwait(false);
         return Results.SignOut(new AuthenticationProperties { RedirectUri = "/" }, [OpenIddictServerAspNetCoreDefaults.AuthenticationScheme]);
     }
+
+    // The stamp never leaves the server, not even inside an encrypted token: only its hash.
+    private static string StampOf(string? stamp) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(stamp ?? string.Empty)));
 
     private static void CopySessionClaims(ClaimsPrincipal session, ClaimsIdentity identity)
     {
@@ -173,7 +186,10 @@ internal static class OidcEndpoints
     private static IEnumerable<string> Destinations(Claim claim) => claim.Type switch
     {
         Claims.Subject or JornadaOidc.TenantIdClaim => [OpenIddictConstants.Destinations.AccessToken, OpenIddictConstants.Destinations.IdentityToken],
-        Claims.AuthenticationTime or Claims.AuthenticationMethodReference => [OpenIddictConstants.Destinations.IdentityToken],
+        // In the access token too: the API asks for a recent authentication itself (05 §8.3, RFC 9470 step-up), with Bearer as well as with the BFF.
+        Claims.AuthenticationTime or Claims.AuthenticationMethodReference => [OpenIddictConstants.Destinations.AccessToken, OpenIddictConstants.Destinations.IdentityToken],
+
+        // Everything else, the stamp of the account included, stays in the encrypted codes and refresh tokens only.
         _ => [],
     };
 

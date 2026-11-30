@@ -61,6 +61,7 @@ public sealed class IdentityServerTests(SqlServerFixture sql)
         (access.ValidTo - access.IssuedAt).ShouldBe(TimeSpan.FromMinutes(15));
         access.Claims.Select(static claim => claim.Type).ShouldNotContain(type => type == "email" || type == "name" || type == "phone_number" || type == "role",
             "no personal data and no roles in the token (05 §8.5)");
+        access.Claims.Select(static claim => claim.Type).ShouldNotContain("jornada_stamp", "the stamp of the account never leaves the server");
 
         var identity = IdentityServer.Read(tokens.IdentityToken.ShouldNotBeNull());
         identity.Subject.ShouldBe(user.ToString());
@@ -68,6 +69,13 @@ public sealed class IdentityServerTests(SqlServerFixture sql)
         identity.TryGetClaim("auth_time", out _).ShouldBeTrue("05 §8.3: the reauthentication reads auth_time");
         identity.Claims.Where(static claim => claim.Type == "amr").Select(static claim => claim.Value).ShouldBe(["pwd", "otp", "mfa"], ignoreOrder: true);
         identity.GetClaim("nonce").Value.ShouldBe("nonce-123");
+        identity.Claims.Select(static claim => claim.Type).ShouldNotContain("jornada_stamp");
+
+        // 05 §8.3, RFC 9470: the API asks for a recent authentication from the access token itself (Bearer clients have no identity token to show).
+        access.GetClaim("auth_time").Value.ShouldBe(identity.GetClaim("auth_time").Value);
+        access.Claims.Where(static claim => claim.Type == "amr").Select(static claim => claim.Value)
+            .ShouldBe([.. identity.Claims.Where(static claim => claim.Type == "amr").Select(static claim => claim.Value)], ignoreOrder: true);
+        access.Claims.Where(static claim => claim.Type == "amr").ShouldNotBeEmpty();
     }
 
     [Fact]
@@ -303,6 +311,24 @@ public sealed class IdentityServerTests(SqlServerFixture sql)
 
         var other = await IdentityServer.RefreshAsync(otherDevice, server.Bff(), otherSession.RefreshToken!);
         other.Error.ShouldBeNull("the family of another sign-in is not revoked");
+    }
+
+    [Fact]
+    public async Task SEC_026_a_new_password_or_second_factor_stops_every_refresh_token_issued_before()
+    {
+        await using var server = await IdentityServer.StartAsync(sql);
+        var user = await server.CreateUserAsync();
+        await server.AddMembershipAsync(user, TenantA);
+        using var browser = server.CreateBrowser();
+        var client = server.Bff();
+        var tokens = await IdentityServer.SignInAndGetTokensAsync(browser, client, user);
+        var rotated = await IdentityServer.RefreshAsync(browser, client, tokens.RefreshToken!);
+        rotated.Error.ShouldBeNull("control: the family works while the stamp is the one of the sign-in");
+
+        await server.UpdateSecurityStampAsync(user);
+
+        (await IdentityServer.RefreshAsync(browser, client, rotated.RefreshToken!)).Error
+            .ShouldBe("invalid_grant", "a stolen refresh token stops when the person changes the password or the second factor");
     }
 
     [Fact]
