@@ -6,14 +6,16 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Jornada.Identity.Pages.Account;
 
 /// <summary>
 /// The second factor after the password (SEC-024, UX-130): a code of the authenticator app. A wrong code counts as a failed attempt of the account (locked
 /// after five, SEC-027) and gets the same generic message; a code already used is refused while it is still valid (no replay of an observed code). The
-/// session is opened with <c>amr</c> = <c>pwd</c>, <c>otp</c>, <c>mfa</c> (RFC 8176).
+/// session is opened with <c>amr</c> = <c>pwd</c>, <c>otp</c>, <c>mfa</c> (RFC 8176). The codes are checked by <see cref="AuthenticatorCodes"/>.
 /// </summary>
+[EnableRateLimiting(SessionPagesSetup.SignInAttemptsPolicy)]
 internal sealed class LoginWith2faModel(UserManager<JornadaUser> users, SignInManager<JornadaUser> signInManager, SessionSignIn session, AuthenticatorCodes codes)
     : PageModel
 {

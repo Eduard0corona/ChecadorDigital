@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Jornada.Identity.Pages.Account;
 
@@ -15,6 +16,7 @@ namespace Jornada.Identity.Pages.Account;
 /// second factor and has none. A valid code turns the factor on, shows ten recovery codes once and opens the session with <c>amr</c> = <c>pwd</c>,
 /// <c>otp</c>, <c>mfa</c>. An account that already has a factor is sent to the second step instead: the enrolment never replaces a factor.
 /// </summary>
+[EnableRateLimiting(SessionPagesSetup.SignInAttemptsPolicy)]
 internal sealed class EnrollAuthenticatorModel(
     UserManager<JornadaUser> users,
     SignInManager<JornadaUser> signInManager,

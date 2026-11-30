@@ -21,6 +21,9 @@ internal static class SessionPagesSetup
     /// </summary>
     public const int AttemptsPerIpAndMinute = 20;
 
+    /// <summary>The rate limiting policy of the forms that test a credential (sign-in, second factor).</summary>
+    public const string SignInAttemptsPolicy = "sign-in-attempts";
+
     /// <summary>SEC-027: failures (password or code) before the account is locked.</summary>
     public const int FailedAttemptsBeforeLockout = 5;
 
@@ -58,10 +61,13 @@ internal static class SessionPagesSetup
         services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-            // One partition per form and IP: 20 failed codes after a right password get the 429 of SEC-027, whatever the sign-in attempts were.
-            options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context => IsAttempt(context.Request)
+
+            // The policy hangs from the page endpoint (EnableRateLimiting on its model), never from the path: "/Account/Login/", "/ACCOUNT/LOGIN" and any
+            // other spelling that routes to the page count as the same form. One partition per form and IP: 20 failed codes after a right password get the
+            // 429 of SEC-027, whatever the sign-in attempts were. Only the posts are attempts; showing the form is free.
+            options.AddPolicy(SignInAttemptsPolicy, static context => HttpMethods.IsPost(context.Request.Method)
                 ? RateLimitPartition.GetFixedWindowLimiter(
-                    context.Request.Path.Value!.ToUpperInvariant() + "|" + (context.Connection.RemoteIpAddress?.ToString() ?? "unknown"),
+                    (context.GetEndpoint()?.DisplayName ?? "form") + "|" + (context.Connection.RemoteIpAddress?.ToString() ?? "unknown"),
                     static _ => new FixedWindowRateLimiterOptions { PermitLimit = AttemptsPerIpAndMinute, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 })
                 : RateLimitPartition.GetNoLimiter(string.Empty));
         });
@@ -103,14 +109,6 @@ internal static class SessionPagesSetup
         app.MapRazorPages();
         return app;
     }
-
-    // The attempts that test a credential: the sign-in and second-factor forms.
-    private static bool IsAttempt(HttpRequest request) =>
-        HttpMethods.IsPost(request.Method)
-        && (request.Path.Equals(SessionPaths.Login, StringComparison.OrdinalIgnoreCase)
-            || request.Path.Equals(SessionPaths.LoginWith2fa, StringComparison.OrdinalIgnoreCase)
-            || request.Path.Equals(SessionPaths.LoginWithRecoveryCode, StringComparison.OrdinalIgnoreCase)
-            || request.Path.Equals(SessionPaths.EnrollAuthenticator, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>The tenant chosen on the selection page, back on the authorization request (<c>tenant_hint</c>).</summary>
     public static string WithTenantHint(string authorizationRequest, Guid tenant) =>

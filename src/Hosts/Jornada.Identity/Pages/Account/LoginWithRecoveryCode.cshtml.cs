@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Jornada.Identity.Pages.Account;
 
@@ -12,6 +13,7 @@ namespace Jornada.Identity.Pages.Account;
 /// A recovery code instead of the authenticator app (lost phone): consumed on use, a wrong one counts as a failed attempt of the account (SEC-027). The
 /// session opens with <c>amr</c> = <c>pwd</c>, <c>otp</c>, <c>mfa</c>: a recovery code is a one-time password of the account.
 /// </summary>
+[EnableRateLimiting(SessionPagesSetup.SignInAttemptsPolicy)]
 internal sealed class LoginWithRecoveryCodeModel(UserManager<JornadaUser> users, SignInManager<JornadaUser> signInManager, SessionSignIn session) : PageModel
 {
     public const string FailedMessage =

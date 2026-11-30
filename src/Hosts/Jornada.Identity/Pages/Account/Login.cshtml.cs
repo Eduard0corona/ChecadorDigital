@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Jornada.Identity.Pages.Account;
 
@@ -16,6 +17,7 @@ namespace Jornada.Identity.Pages.Account;
 /// timing). An account with a second factor goes on to <see cref="LoginWith2faModel"/>, and one that must have a factor and has none to
 /// <see cref="EnrollAuthenticatorModel"/> (SEC-024); the session is opened only after them.
 /// </summary>
+[EnableRateLimiting(SessionPagesSetup.SignInAttemptsPolicy)]
 internal sealed class LoginModel(
     UserManager<JornadaUser> users,
     SignInManager<JornadaUser> signInManager,
@@ -47,8 +49,10 @@ internal sealed class LoginModel(
             return Page();
         }
 
+        // Every failed attempt costs exactly one password verification, whatever the account: an unknown or locked account would otherwise answer faster
+        // than a known one (SignInManager refuses a locked account before hashing) and tell by timing that it exists.
         var user = await users.FindByEmailAsync(Input.Email).ConfigureAwait(false);
-        if (user is null)
+        if (user is null || await users.IsLockedOutAsync(user).ConfigureAwait(false))
         {
             hasher.VerifyHashedPassword(new JornadaUser(), UnknownAccountHash.Value, Input.Password);
             return Failed();

@@ -30,6 +30,9 @@ internal sealed class IdentityServer : IAsyncDisposable
     public static readonly Uri BffPostLogoutRedirectUri = new("https://bff.test/bff/signout-callback");
     public static readonly Uri MobileRedirectUri = new("https://app.test/auth/callback");
 
+    /// <summary>The client address a test request comes from (test-only header).</summary>
+    public const string ClientIpHeader = "X-Test-Client-Ip";
+
     private const string SignInPath = "/test/sign-in";
 
     private IdentityServer(TestDatabase database, WebApplicationFactory<Identity::Program> factory, string bffSecret)
@@ -327,6 +330,16 @@ internal sealed class IdentityServer : IAsyncDisposable
     {
         public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
         {
+            // TestServer gives every request the same (empty) client address: a test chooses one with this header to tell per-IP limits from global ones.
+            app.Use(static (context, nextMiddleware) =>
+            {
+                if (context.Request.Headers.TryGetValue(ClientIpHeader, out var ip) && IPAddress.TryParse(ip.ToString(), out var address))
+                {
+                    context.Connection.RemoteIpAddress = address;
+                }
+
+                return nextMiddleware(context);
+            });
             app.Map(SignInPath, branch => branch.Run(async context =>
             {
                 var users = context.RequestServices.GetRequiredService<UserManager<JornadaUser>>();
