@@ -12,10 +12,10 @@
 |---|---|---|
 | `JornadaUser` | `Jornada.Infrastructure/Identity` | La persona que inicia sesión (06 §3.2, `ENT-User`), global: puede pertenecer a varios tenants. ASP.NET Core Identity con passkeys (`IdentitySchemaVersions.Version3`), mapeado a `identity.User`, `UserClaim`, `UserLogin`, `UserToken` y `UserPasskey`. Sin `Role`/`UserRole`: los roles viven en `org.RoleAssignment` (05 §8.5). |
 | `TenantMembership` | ídem | `(UserId, TenantId)`, `EmployeeId` opcional y único por tenant, `Status` (`Invited`, `Active`, `Suspended`, `Revoked`). Solo IDs. |
-| `JornadaIdentityDbContext` + migración `InitialIdentity` | ídem | El esquema con los almacenes EF de OpenIddict (`OpenIddictApplications`, `Authorizations`, `Scopes`, `Tokens`). Instantes en `datetime2(3)`. Historial en `identity.__EFMigrationsHistory`. |
+| `JornadaIdentityDbContext` + migración `InitialIdentity` | ídem | El esquema con los almacenes EF de OpenIddict (`OpenIddictApplications`, `Authorizations`, `Scopes`, `Tokens`). Instantes en `datetime2(3)` UTC, también el `LockoutEnd` de Identity (convertidor desde `DateTimeOffset`). `CHECK` de dominio en los dos `Status` (06 §1.1), con intercalación binaria: la de la base ignora mayúsculas y EF no podría leer `'active'`. Historial en `identity.__EFMigrationsHistory`. |
 | `AddJornadaIdentityStore` | `IdentityServiceCollectionExtensions` | Registra el contexto y fija la versión de esquema de Identity: Identity la lee del proveedor de servicios, y sin ella el modelo no tendría passkeys y no coincidiría con la migración. Lo prueba `IdentityModelTests`. |
 | `IdentitySchemaMigration` | `Jornada.DbMigrator` | Orden 20 de 06 §9.1: después de `plat`, antes de los módulos. |
-| `db/security/050_identity.sql` | raíz | `jornada_identity_role`: DML en el esquema. `jornada_app_role`: solo `SELECT` de `TenantMembership` (`GET /me/tenants`; `SUPUESTO:` 05 §4.4 no lo lista). |
+| `db/security/050_identity.sql` | raíz | `jornada_identity_role`: DML en el esquema (`SUPUESTO:` excepción a 06 §5.1, tablas de biblioteca como `hangfire`), con `DENY` sobre `__EFMigrationsHistory`, que es del migrador. `jornada_app_role`: solo `SELECT` de `TenantMembership` (`GET /me/tenants`; `SUPUESTO:` 05 §4.4 no lo lista). |
 
 El esquema está exento de RLS y de la clasificación de `table-classes.json` (06 §4.2); `RlsCoverageReader` ya lo tenía en la lista.
 
@@ -71,7 +71,7 @@ En local: `dotnet run --project src/Hosts/Jornada.Identity --launch-profile http
 
 | ID | Prueba(s) |
 |---|---|
-| 06 §3.2, §4.2; SEC-004 | `IdentitySchemaTests` (3), `IdentityModelTests` (2) |
+| 06 §1, §1.1, §3.2, §4.2; SEC-004 | `IdentitySchemaTests` (4), `IdentityModelTests` (2) |
 | 05 §8.2 (Code + PKCE, sin *implicit* ni *password*) | `The_discovery_document_offers_only_the_code_flow_with_pkce_s256_and_refresh_tokens`, `An_authorization_request_without_pkce_or_with_plain_pkce_is_refused`, `A_code_is_not_exchanged_without_its_verifier_nor_twice`, `The_bff_must_authenticate_with_its_secret`, `The_mobile_app_is_a_public_client_with_pkce_and_refresh_tokens` |
 | SEC-026 (access 15 min; rotación; reutilización revoca la familia y alerta) | `A_session_and_its_code_with_the_verifier_get_a_15_minute_access_token_…`, `SEC_026_a_refresh_token_rotates_and_its_reuse_revokes_the_whole_family_…`, `The_pruning_keeps_a_redeemed_refresh_token_while_it_could_be_replayed_…` |
 | 05 §8.1, TST-053 (parte servidor: un solo `tenant_id`) | `TST_053_a_member_of_two_tenants_chooses_one_…`, `A_tenant_hint_outside_the_active_memberships_is_refused_instead_of_replaced`, `A_person_without_an_active_membership_or_with_a_disabled_account_gets_no_code`, `A_refresh_token_stops_working_once_the_membership_is_revoked_or_the_account_disabled` |
