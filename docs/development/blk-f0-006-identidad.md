@@ -6,8 +6,9 @@
 > 3. **2a** — Páginas Razor es-MX: inicio de sesión, segundo factor TOTP, selección de tenant, límites de tasa y contraseñas filtradas (§3).
 > 4. **2b** — Segundo factor obligatorio: enrolamiento de la app autenticadora y códigos de recuperación (§4).
 > 5. **2c** — Recuperación de contraseña y confirmación de cierre de sesión (§5).
-> 6. **2d** — Código por correo o SMS para trabajadores (`ISmsSender` falso) y passkeys.
-> 7. **3** — BFF en `Jornada.Api` (cookie `__Host-jornada`, `X-CSRF`, `/bff/*`, `/me/session`), resolución del tenant desde el token (TST-053) y E2E con Playwright.
+> 6. **2d** — Inicio de sesión con código por correo o SMS para trabajadores (`ISmsSender` falso) y celular único en E.164 (§6).
+> 7. **2e** — Passkeys (WebAuthn) como segundo factor.
+> 8. **3** — BFF en `Jornada.Api` (cookie `__Host-jornada`, `X-CSRF`, `/bff/*`, `/me/session`), resolución del tenant desde el token (TST-053) y E2E con Playwright.
 
 ## 1. Esquema `identity` (parte 1a)
 
@@ -133,7 +134,34 @@ En local: `dotnet run --project src/Hosts/Jornada.Identity --launch-profile http
 - **El origen de los enlaces sale de la configuración, no de la solicitud**: con un `Host` falsificado, el correo llevaría a la persona un enlace válido a otro sitio, y el token a quien lo controla. Por eso `Identity:Issuer` es obligatorio fuera de Development (también fija el emisor de los tokens); el filtrado de `Host` del ingreso, cuando llegue la infraestructura, es una segunda barrera.
 - **El `id_token_hint` no prueba quién tiene el navegador**: OpenIddict valida su firma y su emisor (y acepta uno vencido), así que el de cualquier cuenta pasaría. Solo cierra sin preguntar el *hint* de la cuenta de la sesión.
 
-## 6. Trazabilidad
+## 6. Inicio de sesión con código (parte 2d)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| `LoginWithCode` | `Jornada.Identity/Pages/Account` | "Correo o celular" (UX-130, trabajadores). Cualquier identificador válido lleva a la misma página siguiente (SEC-027). Solo se envía código si el identificador es de una cuenta que puede usarlo. |
+| `EnterCode` | ídem | Los 6 dígitos (se puede pegar, con espacio o guion) y "Reenviar código" al minuto. Un mensaje genérico para cualquier fallo; un código equivocado cuenta como fallo de la cuenta (bloqueo tras 5). Un código correcto abre la sesión con `amr` = `sms` o `email`. |
+| `SignInCodes` | `Jornada.Identity/Security` | El código: 6 dígitos aleatorios, vence en 5 min, admite 5 intentos (SEC-027) y se gasta al usarlo. Uno por cuenta a la vez, en `identity.UserToken` como *hash*, con canal, hora e intentos; uno nuevo reemplaza al anterior. Cada cuenta recibe como máximo uno por minuto, aunque lo pidan varios navegadores. |
+| `PendingCodeSignIn` | `Jornada.Identity/Pages` | Cookie protegida `__Host-jornada-code` (15 min, `SameSite=Strict`) con lo que la persona escribió y la hora de su último código. Existe haya cuenta o no, así que "Reenviar código" responde igual en los dos casos. El correo o el celular nunca viajan en una URL. |
+| `PhoneNumbers`, `UniquePhoneNumberValidator` | `Jornada.Identity/Security` | Celulares siempre en E.164 (`+525512345678`) y uno por cuenta. Respaldo en la base: índice único filtrado `PhoneNumberIndex` y `CK_User_PhoneNumber` (migración `UniquePhoneNumber`). |
+| `ISmsSender`, `IIdentityEmailSender.SendSignInCodeAsync` | `Jornada.Identity/Security` | Envío del código. El SMS lleva solo el código y el nombre del producto (05 §10.1, D26). |
+
+### Decisiones
+
+- **Solo para cuentas sin segundo factor.** Una cuenta que tiene segundo factor o lo debe tener (personal con acceso a datos de terceros: SEC-024, UX-130) entra con contraseña y segundo factor; a esas cuentas nunca se les envía código, y la página lo explica con un texto fijo para todos. Con la política actual (`EveryAccountRequiresMfa`, hasta que BLK-F0-007 traiga los roles), ninguna cuenta recibe código en producción.
+- **`SUPUESTO:` el proveedor de SMS** no está elegido (05 §10.1, "por definir"; entra al inventario de subencargados, PRV-030). Mientras tanto `UnsentSmsSender` no envía nada ni registra el código, que es una credencial. El correo sigue el mismo `SUPUESTO` de la parte 2c.
+- **`SUPUESTO:` diez dígitos sin clave de país son un celular de México** (+52), y el `1` después de +52 (eliminado en 2019, pero aún se escribe) se descarta. Un número de otro país empieza con `+`.
+- **`SUPUESTO:` `amr` = `email`** para el código por correo: RFC 8176 no tiene un valor para ese caso, y permite valores no registrados (quien no los conoce los ignora). El código por SMS usa `sms`.
+- **El *hash* del código no es una barrera**: con un millón de códigos posibles, quien lea la tabla lo prueba todo. Las barreras son la vida de 5 min y los 5 intentos. El *hash* solo evita que el código quede a la vista.
+- **El tiempo de espera de "Reenviar código" se cuenta desde la cookie, no desde la cuenta.** Contarlo desde la cuenta diría si existe. Aparte, cada cuenta recibe como máximo un código por minuto, sin avisar (costo de SMS y *spam*).
+- **Diferencia de tiempo:** a un identificador de una cuenta que puede usar código se le escribe y se le envía; a uno desconocido, no. Es la misma diferencia que aceptamos en "¿Olvidaste tu contraseña?" (parte 2c). El límite por IP (20/min por formulario) acota la enumeración por tiempo.
+- **`CK_User_PhoneNumber` usa intercalación binaria**: con una intercalación de Windows (`Latin1_General_100_CI_AS`), `'²'` coincide con `[0-9]` en `LIKE`. La intercalación SQL del servidor lo rechaza de todos modos, pero el CHECK no debe depender de la intercalación de la base.
+- **`SUPUESTO:`** la página de inicio de sesión ofrece las dos entradas (contraseña y código). Qué página abre primero según el cliente (por ejemplo, la app móvil va directo al código) se decide con la app (BLK-F0-011).
+
+Incluye los 2 MINOR de la revisión de Eduard0corona/ChecadorDigital#60:
+- un `userId` que no es GUID en el enlace de recuperación responde "El enlace no es válido", no 500;
+- pruebas de que la contraseña nueva no abre sesión ni levanta un bloqueo.
+
+## 7. Trazabilidad
 
 | ID | Prueba(s) |
 |---|---|
@@ -147,7 +175,8 @@ En local: `dotnet run --project src/Hosts/Jornada.Identity --launch-profile http
 | Registro de clientes | `OidcClientRegistrationTests` (4), `The_end_session_endpoint_closes_the_session_after_a_confirmation_and_returns_to_the_registered_uri_only` |
 | UX-130, SEC-023, SEC-024 (segundo factor), SEC-027, TST-053 (selección) | `SessionPagesTests` (15) |
 | SEC-024 (obligatoria; CA: enrolar antes de acceder), códigos de recuperación, sin redirección abierta en el segundo paso | `MfaEnrollmentTests` (8) |
-| UX-130 (recuperación), SEC-023, SEC-026, SEC-027; cierre de sesión desde un enlace | `PasswordRecoveryTests` (4), `A_link_with_an_id_token_hint_closes_the_session_without_asking_only_when_the_hint_names_its_account` |
+| UX-130 (recuperación), SEC-023, SEC-026, SEC-027; cierre de sesión desde un enlace | `PasswordRecoveryTests` (5), `A_link_with_an_id_token_hint_closes_the_session_without_asking_only_when_the_hint_names_its_account` |
+| UX-130 (código para trabajadores), SEC-023 (OTP), SEC-027 (5 min, ≤ 5 intentos, mensajes genéricos, bloqueo, 429), celular único en E.164 | `CodeSignInTests` (9), `A_mobile_number_is_stored_in_e164_and_belongs_to_one_account` |
 
 Las pruebas del servidor corren el *host* real contra SQL Server 2022 conectado con un *login* que solo tiene `jornada_identity_role`: lo que hace el *host* cabe en los permisos de 05 §4.4.
 

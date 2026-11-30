@@ -105,8 +105,15 @@ namespace Jornada.Infrastructure.Identity.Migrations
                         .HasDatabaseName("UserNameIndex")
                         .HasFilter("[NormalizedUserName] IS NOT NULL");
 
+                    b.HasIndex("PhoneNumber")
+                        .IsUnique()
+                        .HasDatabaseName("PhoneNumberIndex")
+                        .HasFilter("[PhoneNumber] IS NOT NULL");
+
                     b.ToTable("User", "identity", t =>
                         {
+                            t.HasCheckConstraint("CK_User_PhoneNumber", "[PhoneNumber] IS NULL OR (LEN([PhoneNumber]) BETWEEN 9 AND 16 AND [PhoneNumber] COLLATE Latin1_General_100_BIN2 LIKE '+[1-9]%' AND SUBSTRING([PhoneNumber], 2, 15) COLLATE Latin1_General_100_BIN2 NOT LIKE '%[^0-9]%')");
+
                             t.HasCheckConstraint("CK_User_Status", "[Status] COLLATE Latin1_General_100_BIN2 IN ('Active', 'Locked', 'Disabled', 'Deleted')");
                         });
                 });

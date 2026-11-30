@@ -85,12 +85,20 @@ internal sealed class IdentityServer : IAsyncDisposable
         HandleCookies = true,
     });
 
-    public async Task<Guid> CreateUserAsync(UserStatus status = UserStatus.Active, string? email = null, string? password = null)
+    public async Task<Guid> CreateUserAsync(UserStatus status = UserStatus.Active, string? email = null, string? password = null, string? phoneNumber = null)
     {
         await using var scope = Factory.Services.CreateAsyncScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<JornadaUser>>();
         var id = Guid.CreateVersion7();
-        var user = new JornadaUser { Id = id, UserName = "u" + id.ToString("N"), Email = email, DisplayName = "Persona de prueba", Status = status };
+        var user = new JornadaUser
+        {
+            Id = id,
+            UserName = "u" + id.ToString("N"),
+            Email = email,
+            PhoneNumber = phoneNumber,
+            DisplayName = "Persona de prueba",
+            Status = status,
+        };
         var result = password is null ? await users.CreateAsync(user) : await users.CreateAsync(user, password);
         result.Succeeded.ShouldBeTrue(string.Join("; ", result.Errors.Select(static error => error.Code)));
         return id;
@@ -355,6 +363,14 @@ internal sealed class IdentityServer : IAsyncDisposable
 internal sealed class MfaNotRequired : Identity::Jornada.Identity.Security.IMfaPolicy
 {
     public Task<bool> IsRequiredAsync(JornadaUser user, CancellationToken cancellationToken) => Task.FromResult(false);
+}
+
+/// <summary>The policy of the second factor with staff and workers: only the accounts added to <see cref="Staff"/> must have one.</summary>
+internal sealed class MfaRequiredForStaff : Identity::Jornada.Identity.Security.IMfaPolicy
+{
+    public System.Collections.Concurrent.ConcurrentDictionary<Guid, bool> Staff { get; } = new();
+
+    public Task<bool> IsRequiredAsync(JornadaUser user, CancellationToken cancellationToken) => Task.FromResult(Staff.ContainsKey(user.Id));
 }
 
 /// <summary>A client of the flow with its PKCE pair.</summary>

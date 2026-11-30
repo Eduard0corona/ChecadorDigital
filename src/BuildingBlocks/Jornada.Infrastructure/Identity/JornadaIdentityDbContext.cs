@@ -59,7 +59,18 @@ public sealed class JornadaIdentityDbContext(DbContextOptions<JornadaIdentityDbC
             // ignores case, and 'active' would pass a plain IN while EF could not read it back as the enumeration.
             user.ToTable(
                 "User",
-                table => table.HasCheckConstraint("CK_User_Status", "[Status] COLLATE Latin1_General_100_BIN2 IN ('Active', 'Locked', 'Disabled', 'Deleted')"));
+                table =>
+                {
+                    table.HasCheckConstraint("CK_User_Status", "[Status] COLLATE Latin1_General_100_BIN2 IN ('Active', 'Locked', 'Disabled', 'Deleted')");
+
+                    // E.164 (a plus, then 8 to 15 digits, the first not zero): the sign-in with a code looks the account up by its exact number. Binary
+                    // collation: under a Windows collation (Latin1_General_100_CI_AS) the ranges of LIKE are linguistic and '²' passes as a digit; the
+                    // SQL collation of the server refuses it, but the CHECK must not depend on the collation of the database.
+                    table.HasCheckConstraint(
+                        "CK_User_PhoneNumber",
+                        "[PhoneNumber] IS NULL OR (LEN([PhoneNumber]) BETWEEN 9 AND 16 AND [PhoneNumber] COLLATE Latin1_General_100_BIN2 LIKE '+[1-9]%' "
+                        + "AND SUBSTRING([PhoneNumber], 2, 15) COLLATE Latin1_General_100_BIN2 NOT LIKE '%[^0-9]%')");
+                });
             user.Property(u => u.DisplayName).HasMaxLength(200);
             user.Property(u => u.Email).HasMaxLength(254);
             user.Property(u => u.NormalizedEmail).HasMaxLength(254);
@@ -67,6 +78,9 @@ public sealed class JornadaIdentityDbContext(DbContextOptions<JornadaIdentityDbC
             // One account per e-mail (the sign-in looks the account up by it); workers without e-mail are many, hence filtered.
             user.HasIndex(u => u.NormalizedEmail).HasDatabaseName("EmailIndex").IsUnique().HasFilter("[NormalizedEmail] IS NOT NULL");
             user.Property(u => u.PhoneNumber).HasMaxLength(16).IsUnicode(false);
+
+            // One account per mobile number, like the e-mail: the sign-in with a code looks the account up by it (05 §8.4).
+            user.HasIndex(u => u.PhoneNumber).HasDatabaseName("PhoneNumberIndex").IsUnique().HasFilter("[PhoneNumber] IS NOT NULL");
             user.Property(u => u.Status).HasConversion<string>().HasMaxLength(16).IsUnicode(false);
 
             // 06 §1: the end of a lockout is an instant, datetime2(3) UTC like the rest; Identity models it as DateTimeOffset (always written in UTC).

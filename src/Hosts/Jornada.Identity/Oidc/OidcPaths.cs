@@ -15,6 +15,12 @@ internal static class SessionPaths
     /// <summary>Sign-in: the authorization endpoint sends here whoever has no session (or must authenticate again).</summary>
     public const string Login = "/Account/Login";
 
+    /// <summary>Sign-in with a code by e-mail or SMS, first step: "Correo o celular" (UX-130, workers).</summary>
+    public const string LoginWithCode = "/Account/LoginWithCode";
+
+    /// <summary>Sign-in with a code, second step: the 6 digits.</summary>
+    public const string EnterCode = "/Account/EnterCode";
+
     /// <summary>The second factor, after the password.</summary>
     public const string LoginWith2fa = "/Account/LoginWith2fa";
 
