@@ -87,17 +87,19 @@ internal sealed class EnrollAuthenticatorModel(
             return Page();
         }
 
-        // The factor is on and the codes exist, or no session opens: a session with mfa over an account whose factor is still off would make the person
-        // enrol again (with another key) at the next sign-in, and a page promising codes it never shows would leave the account without recovery.
-        var enabled = await users.SetTwoFactorEnabledAsync(user, enabled: true).ConfigureAwait(false);
-        var recoveryCodes = enabled.Succeeded ? await users.GenerateNewTwoFactorRecoveryCodesAsync(user, RecoveryCodeCount).ConfigureAwait(false) : null;
-        if (recoveryCodes is null || !recoveryCodes.Any())
+        // The codes first, then the factor: if either save fails the factor stays off, the next sign-in enrols again and no session opens (a session with
+        // mfa over a factor still off, or a factor on without the codes the page promised, would leave the account without recovery). Codes saved before
+        // a failed factor were never shown and are useless: a recovery code needs the factor on, and the next enrolment replaces them.
+        var recoveryCodes = await users.GenerateNewTwoFactorRecoveryCodesAsync(user, RecoveryCodeCount).ConfigureAwait(false) is { } generated
+            ? generated.ToList()
+            : [];
+        if (recoveryCodes.Count == 0 || !(await users.SetTwoFactorEnabledAsync(user, enabled: true).ConfigureAwait(false)).Succeeded)
         {
             Error = NotSavedMessage;
             return Page();
         }
 
-        RecoveryCodes = [.. recoveryCodes];
+        RecoveryCodes = recoveryCodes;
         await users.ResetAccessFailedCountAsync(user).ConfigureAwait(false);
         await HttpContext.SignOutAsync(IdentityConstants.TwoFactorUserIdScheme).ConfigureAwait(false);
         await session.SignInAsync(user, "pwd", "otp", "mfa").ConfigureAwait(false);

@@ -15,7 +15,7 @@ namespace Jornada.Identity.Pages.Account;
 /// new one; the link lives one hour and works once (the new password changes the security stamp).
 /// </summary>
 [EnableRateLimiting(SessionPagesSetup.SignInAttemptsPolicy)]
-internal sealed class ForgotPasswordModel(UserManager<JornadaUser> users, IIdentityEmailSender sender) : PageModel
+internal sealed class ForgotPasswordModel(UserManager<JornadaUser> users, IIdentityEmailSender sender, PublicOrigin origin) : PageModel
 {
     [BindProperty]
     public EmailInput Input { get; set; } = new();
@@ -33,12 +33,12 @@ internal sealed class ForgotPasswordModel(UserManager<JornadaUser> users, IIdent
         if (user is { Status: UserStatus.Active } && await users.HasPasswordAsync(user).ConfigureAwait(false))
         {
             var token = await users.GeneratePasswordResetTokenAsync(user).ConfigureAwait(false);
-            var link = Url.Page(
+            // The path from the routes, the origin from the configuration: never the Host of the request (PublicOrigin).
+            var path = Url.Page(
                 "/Account/ResetPassword",
                 pageHandler: null,
-                values: new { userId = user.Id, code = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token)) },
-                protocol: Request.Scheme)!;
-            await sender.SendPasswordResetAsync(Input.Email, new Uri(link), HttpContext.RequestAborted).ConfigureAwait(false);
+                values: new { userId = user.Id, code = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token)) })!;
+            await sender.SendPasswordResetAsync(Input.Email, new Uri(origin.Of(Request), path), HttpContext.RequestAborted).ConfigureAwait(false);
         }
 
         Sent = true;

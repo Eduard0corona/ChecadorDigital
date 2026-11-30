@@ -6,6 +6,7 @@ using Identity::Jornada.Identity;
 using Identity::Jornada.Identity.Oidc;
 using Jornada.Infrastructure.Identity;
 using Jornada.IntegrationTests.Support;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -409,6 +410,52 @@ public sealed class IdentityServerTests(SqlServerFixture sql)
         using var after = await browser.GetAsync(IdentityServer.AuthorizeUrl(server.Bff()), TestContext.Current.CancellationToken);
         after.Headers.Location.ShouldNotBeNull().AbsolutePath.ShouldBe(SessionPaths.Login, "the session is closed");
     }
+
+    [Fact]
+    public async Task A_link_with_an_id_token_hint_closes_the_session_without_asking_only_when_the_hint_names_its_account()
+    {
+        await using var server = await IdentityServer.StartAsync(sql);
+        var person = await server.CreateUserAsync();
+        var other = await server.CreateUserAsync();
+        await server.AddMembershipAsync(person, TenantA);
+        await server.AddMembershipAsync(other, TenantA);
+        using var otherBrowser = server.CreateBrowser();
+        var foreignHint = (await IdentityServer.SignInAndGetTokensAsync(otherBrowser, server.Bff(), other)).IdentityToken.ShouldNotBeNull();
+        using var browser = server.CreateBrowser();
+        var ownHint = (await IdentityServer.SignInAndGetTokensAsync(browser, server.Bff(), person)).IdentityToken.ShouldNotBeNull();
+
+        // OpenIddict accepts any id_token it issued: the one of another account, planted in a link, proves nothing about who holds this browser.
+        using (var planted = await browser.GetAsync(LogoutUrl(foreignHint), TestContext.Current.CancellationToken))
+        {
+            planted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+            planted.Headers.Location.ShouldNotBeNull().OriginalString.ShouldStartWith(SessionPaths.Logout + "?", Case.Sensitive, "the person confirms first");
+        }
+
+        (await IdentityServer.AuthorizeAsync(browser, server.Bff())).ShouldContainKey("code", "the planted link closes nothing");
+
+        using (var own = await browser.GetAsync(LogoutUrl(ownHint), TestContext.Current.CancellationToken))
+        {
+            own.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+            own.Headers.Location.ShouldNotBeNull().GetLeftPart(UriPartial.Path).ShouldBe(IdentityServer.BffPostLogoutRedirectUri.ToString(), "the client that signed this account in");
+        }
+
+        using (var after = await browser.GetAsync(IdentityServer.AuthorizeUrl(server.Bff()), TestContext.Current.CancellationToken))
+        {
+            after.Headers.Location.ShouldNotBeNull().AbsolutePath.ShouldBe(SessionPaths.Login, "the session is closed");
+        }
+
+        // Without a session (it ended before the one of the client) there is nothing to close: straight back to the client.
+        using var again = await browser.GetAsync(LogoutUrl(foreignHint), TestContext.Current.CancellationToken);
+        again.Headers.Location.ShouldNotBeNull().GetLeftPart(UriPartial.Path).ShouldBe(IdentityServer.BffPostLogoutRedirectUri.ToString());
+        (await IdentityServer.AuthorizeAsync(otherBrowser, server.Bff())).ShouldContainKey("code", "the session of the other account, in its own browser, is untouched");
+    }
+
+    private static string LogoutUrl(string idTokenHint) => QueryHelpers.AddQueryString("/connect/logout", new Dictionary<string, string?>
+    {
+        ["client_id"] = JornadaOidc.BffClientId,
+        ["post_logout_redirect_uri"] = IdentityServer.BffPostLogoutRedirectUri.ToString(),
+        ["id_token_hint"] = idTokenHint,
+    });
 
     private static Dictionary<string, string> HiddenFields(string page) =>
         System.Text.RegularExpressions.Regex.Matches(page, "<input type=\"hidden\" name=\"([^\"]+)\" value=\"([^\"]*)\" />")

@@ -45,6 +45,7 @@ public sealed class PasswordRecoveryTests(SqlServerFixture sql)
         }
 
         answers.Distinct().Count().ShouldBe(1, "the page never tells whether the account exists");
+        answers[0].ShouldStartWith("Si hay una cuenta con ese correo, te enviamos un enlace", Case.Sensitive, "and that answer is the confirmation, not an empty page");
         mail.Sent.Select(static message => message.Email).ShouldBe(["ana@example.test"], "only an active account with a password gets a link");
         var link = mail.Sent.Single().Link;
         link.AbsolutePath.ShouldBe(SessionPaths.ResetPassword);
@@ -78,7 +79,7 @@ public sealed class PasswordRecoveryTests(SqlServerFixture sql)
         })
         {
             using var refused = await IdentityServer.SubmitAsync(page, reset, Passwords(password, confirmation));
-            System.Net.WebUtility.HtmlDecode(await refused.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain(expected, Case.Insensitive, password);
+            Feedback(await refused.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain(expected, Case.Insensitive, password);
             (await PasswordOfAsync(server, user, Password)).ShouldBeTrue("nothing changed yet");
         }
 
@@ -102,6 +103,31 @@ public sealed class PasswordRecoveryTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task The_link_starts_with_the_configured_origin_never_with_the_host_the_request_names()
+    {
+        var mail = new CapturingEmailSender();
+        await using var server = await IdentityServer.StartAsync(
+            sql,
+            services => services.AddSingleton<IIdentityEmailSender>(mail),
+            new Dictionary<string, string?> { [IdentityServerSetup.IssuerKey] = "https://id.jornada.test/" });
+        await server.CreateUserAsync(email: "ana@example.test", password: Password);
+
+        // The request names another host (a forged Host header): a link to it would hand the token to whoever runs that site.
+        using var forged = server.Factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://atacante.example"),
+            AllowAutoRedirect = false,
+            HandleCookies = true,
+        });
+        using var response = await IdentityServer.SubmitAsync(forged, SessionPaths.ForgotPassword, new Dictionary<string, string> { ["Input.Email"] = "ana@example.test" });
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var link = mail.Sent.Single().Link;
+        link.GetLeftPart(UriPartial.Authority).ShouldBe("https://id.jornada.test");
+        link.AbsolutePath.ShouldBe(SessionPaths.ResetPassword);
+    }
+
+    [Fact]
     public async Task The_sign_in_page_links_to_the_recovery()
     {
         await using var server = await IdentityServer.StartAsync(sql);
@@ -115,6 +141,11 @@ public sealed class PasswordRecoveryTests(SqlServerFixture sql)
 
     private static Dictionary<string, string> Passwords(string password, string confirmation) =>
         new() { ["Input.Password"] = password, ["Input.Confirmation"] = confirmation };
+
+    // What the page says about the form (the alert and the messages of the fields), not the hints it always shows.
+    private static string Feedback(string page) => System.Net.WebUtility.HtmlDecode(string.Concat(
+        System.Text.RegularExpressions.Regex.Matches(page, "<div class=\"alert\" role=\"alert\">(.*?)</div>|<span class=\"[^\"]*field-validation-error[^\"]*\"[^>]*>(.*?)</span>", System.Text.RegularExpressions.RegexOptions.Singleline)
+            .Select(static match => match.Groups[1].Value + match.Groups[2].Value)));
 
     private static string Status(string page) =>
         System.Text.RegularExpressions.Regex.Match(page, "<p role=\"status\">(.*?)</p>", System.Text.RegularExpressions.RegexOptions.Singleline).Groups[1].Value;

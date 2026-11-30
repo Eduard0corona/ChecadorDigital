@@ -62,7 +62,7 @@ En `/connect/token`, cada canje (código o refresh) vuelve a exigir que la cuent
 | Clave | Quién | Valor |
 |---|---|---|
 | `ConnectionStrings:Sql` | Identity, DbMigrator | Como los demás *hosts*. En Azure, la identidad administrada de `jornada_identity`. |
-| `Identity:Issuer` | Identity | Origen público del proveedor (p. ej. `https://id.jornada.mx/`). Sin él, el de cada solicitud. |
+| `Identity:Issuer` | Identity | Origen público del proveedor (p. ej. `https://id.jornada.mx/`), HTTPS: emisor de los tokens y origen de los enlaces que manda por correo. Obligatorio fuera de Development (el *host* no arranca sin él); en Development, sin él, el de cada solicitud. |
 | `Identity:Credentials:SigningCertificates:N`, `Identity:Credentials:EncryptionCertificates:N` | Identity | PFX en base64 desde Key Vault (BLK-F0-008). Varios por sección para la rotación de 90 días con traslape. Solo Development arranca sin ellos. |
 | `Identity:Clients:Bff:Secret`, `:RedirectUris:N`, `:PostLogoutRedirectUris:N` | DbMigrator | El secreto viene de Key Vault en el *pipeline*; nunca en el repositorio. |
 | `Identity:Clients:Mobile:RedirectUris:N`, `:PostLogoutRedirectUris:N` | DbMigrator | Los App Links / Universal Links verificados. |
@@ -110,7 +110,7 @@ En local: `dotnet run --project src/Hosts/Jornada.Identity --launch-profile http
 ### Decisiones
 
 - **`SUPUESTO:` toda cuenta que inicia sesión en el proveedor debe tener segundo factor** mientras no existan los roles. SEC-024 lo exige para los roles con acceso a datos de terceros, que viven en `org.RoleAssignment` (BLK-F0-007, que depende de este bloque). Es la lectura conservadora: hoy solo el personal entra con contraseña (UX-130), y los trabajadores tendrán sus métodos con la activación (BLK-F1-009), cuando la política lea los roles.
-- **Una clave nueva en cada enrolamiento, y el paso pendiente atado al *security stamp*:** el inicio de sesión que manda a enrolar genera la clave de la app (`ResetAuthenticatorKeyAsync`, que cambia el *stamp*), y la cookie del paso pendiente (`PendingSignIn`) lleva el *hash* del *stamp* de ese momento. Así, la clave se mantiene dentro de ese paso pendiente (se puede recargar la página), pero cualquier paso pendiente anterior de la cuenta, quizá abierto con una contraseña filtrada, deja de valer: nunca ve ni enrola la clave que otra persona está enrolando. Lo mismo vale para el segundo paso y el código de recuperación (un cambio de contraseña entre los dos pasos también los cierra). Si activar el factor o generar los códigos falla (por ejemplo, por concurrencia en la fila de la cuenta), la página lo dice y no abre la sesión.
+- **Una clave nueva en cada enrolamiento, y el paso pendiente atado al *security stamp*:** el inicio de sesión que manda a enrolar genera la clave de la app (`ResetAuthenticatorKeyAsync`, que cambia el *stamp*), y la cookie del paso pendiente (`PendingSignIn`) lleva el *hash* del *stamp* de ese momento. Así, la clave se mantiene dentro de ese paso pendiente (se puede recargar la página), pero cualquier paso pendiente anterior de la cuenta, quizá abierto con una contraseña filtrada, deja de valer: nunca ve ni enrola la clave que otra persona está enrolando. Lo mismo vale para el segundo paso y el código de recuperación (un cambio de contraseña entre los dos pasos también los cierra). Primero se guardan los códigos de recuperación y después se activa el factor: si cualquiera de los dos falla (por ejemplo, por concurrencia en la fila de la cuenta), el factor queda apagado, la página lo dice, no abre la sesión y el siguiente inicio de sesión vuelve a enrolar. Los códigos guardados antes de un factor que no se activó nunca se mostraron y no sirven: un código de recuperación exige el factor activo, y el siguiente enrolamiento los reemplaza.
 - **El enrolamiento usa la cookie corta de Identity del segundo paso pendiente** (`__Host-jornada-2fa`), ahora de 15 min para dar tiempo a instalar la app. Quien conoce la contraseña de una cuenta que aún no tiene factor puede enrolar el suyo: es el primer uso de cualquier segundo factor; la contraseña sigue siendo la barrera.
 - **Clave de la app en texto y enlace `otpauth://`**, sin código QR: un QR necesita una dependencia nueva o un generador propio. `SUPUESTO:` se agrega con la UI final si hace falta.
 - **La clave TOTP queda como la guarda Identity** (en `identity.UserToken`): la verificación necesita recuperarla. La protege el cifrado en reposo de Azure SQL.
@@ -119,17 +119,19 @@ En local: `dotnet run --project src/Hosts/Jornada.Identity --launch-profile http
 
 | Pieza | Dónde | Qué hace |
 |---|---|---|
-| `ForgotPassword` | `Jornada.Identity/Pages/Account` | "¿Olvidaste tu contraseña?" (UX-130). La misma respuesta para cualquier correo (SEC-027). Una cuenta activa con contraseña recibe un enlace que vence en una hora (`DataProtectionTokenProviderOptions.TokenLifespan`). |
+| `ForgotPassword` | `Jornada.Identity/Pages/Account` | "¿Olvidaste tu contraseña?" (UX-130). La misma respuesta para cualquier correo (SEC-027). Una cuenta activa con contraseña recibe un enlace que vence en una hora (`DataProtectionTokenProviderOptions.TokenLifespan`). El enlace empieza con el origen de `Identity:Issuer` (`PublicOrigin`), nunca con el `Host` de la solicitud. |
 | `ResetPassword` | ídem | La contraseña nueva, revisada como cualquier otra (longitud, filtradas: SEC-023). Cambia el *security stamp*: cierra todas las sesiones y familias de refresh de la cuenta (SEC-026) y el enlace deja de servir. No abre sesión: se vuelve a entrar, con segundo factor. |
 | `IIdentityEmailSender` | `Jornada.Identity/Security` | Los correos del proveedor, con contenido genérico (D26, D22): solo para qué es y el enlace, sin nombres. |
 | `SpanishIdentityErrorDescriber` | ídem | Los mensajes de Identity que ve una persona, en es-MX. |
-| `Logout` + `OidcEndpoints.EndSessionAsync` | `Jornada.Identity/Pages/Account`, `Oidc` | Un GET a `/connect/logout` sin `id_token_hint` pide confirmación: la cookie `Lax` de la sesión viaja en una navegación entre sitios, así que un enlace en otro sitio podría cerrarla. La confirmación hace un POST al mismo endpoint (un POST entre sitios no lleva la cookie `Lax`). |
+| `Logout` + `OidcEndpoints.EndSessionAsync` | `Jornada.Identity/Pages/Account`, `Oidc` | Un GET a `/connect/logout` cierra la sesión sin preguntar solo si su `id_token_hint` es de la cuenta de esa sesión (mismo `sub`); cualquier otro GET, con o sin *hint*, pide confirmación: la cookie `Lax` de la sesión viaja en una navegación entre sitios, así que un enlace en otro sitio podría cerrarla. La confirmación hace un POST al mismo endpoint (un POST entre sitios no lleva la cookie `Lax`). Sin sesión no hay nada que cerrar: vuelve directo al cliente. |
 
 ### Decisiones
 
 - **`SUPUESTO:` el proveedor de correo** (Azure Communication Services, D42) llega con el módulo de notificaciones. Mientras tanto el proveedor de identidad no envía nada (`UnsentIdentityEmailSender`) ni registra el enlace, que es una credencial. Las páginas se comportan igual.
 - **Enlace de una hora y de un solo uso**: el uso lo cierra el cambio de *stamp* de la contraseña nueva.
 - **La contraseña nueva no abre sesión ni levanta un bloqueo**: la persona vuelve a iniciar sesión con su segundo factor.
+- **El origen de los enlaces sale de la configuración, no de la solicitud**: con un `Host` falsificado, el correo llevaría a la persona un enlace válido a otro sitio, y el token a quien lo controla. Por eso `Identity:Issuer` es obligatorio fuera de Development (también fija el emisor de los tokens); el filtrado de `Host` del ingreso, cuando llegue la infraestructura, es una segunda barrera.
+- **El `id_token_hint` no prueba quién tiene el navegador**: OpenIddict valida su firma y su emisor (y acepta uno vencido), así que el de cualquier cuenta pasaría. Solo cierra sin preguntar el *hint* de la cuenta de la sesión.
 
 ## 6. Trazabilidad
 
@@ -141,11 +143,11 @@ En local: `dotnet run --project src/Hosts/Jornada.Identity --launch-profile http
 | 05 §8.1, TST-053 (parte servidor: un solo `tenant_id`) | `TST_053_a_member_of_two_tenants_chooses_one_…`, `A_tenant_hint_outside_the_active_memberships_is_refused_instead_of_replaced`, `A_person_without_an_active_membership_or_with_a_disabled_account_gets_no_code`, `A_refresh_token_stops_working_once_the_membership_is_revoked_or_the_account_disabled` |
 | 05 §8.3 (`prompt=login`, `max_age`, `auth_time`, `amr`) | `Prompt_login_and_max_age_ask_for_a_fresh_sign_in_and_come_back_without_them`, `Without_a_session_the_authorization_endpoint_sends_the_person_to_sign_in_…`, `The_periodic_check_of_the_security_stamp_keeps_the_time_and_methods_of_the_sign_in` |
 | Sesión del proveedor (*security stamp*) | `A_changed_security_stamp_closes_the_session_within_the_check_interval` |
-| 05 §8.1 (certificados desde Key Vault) | `OidcCredentialsTests` (3) |
-| Registro de clientes | `OidcClientRegistrationTests` (4), `The_end_session_endpoint_closes_the_session_and_returns_to_the_registered_uri_only` |
+| 05 §8.1 (certificados desde Key Vault; origen público obligatorio fuera de Development) | `OidcCredentialsTests` (4) |
+| Registro de clientes | `OidcClientRegistrationTests` (4), `The_end_session_endpoint_closes_the_session_after_a_confirmation_and_returns_to_the_registered_uri_only` |
 | UX-130, SEC-023, SEC-024 (segundo factor), SEC-027, TST-053 (selección) | `SessionPagesTests` (15) |
 | SEC-024 (obligatoria; CA: enrolar antes de acceder), códigos de recuperación, sin redirección abierta en el segundo paso | `MfaEnrollmentTests` (8) |
-| UX-130 (recuperación), SEC-023, SEC-026, SEC-027 | `PasswordRecoveryTests` (3), `The_end_session_endpoint_closes_the_session_after_a_confirmation_…` |
+| UX-130 (recuperación), SEC-023, SEC-026, SEC-027; cierre de sesión desde un enlace | `PasswordRecoveryTests` (4), `A_link_with_an_id_token_hint_closes_the_session_without_asking_only_when_the_hint_names_its_account` |
 
 Las pruebas del servidor corren el *host* real contra SQL Server 2022 conectado con un *login* que solo tiene `jornada_identity_role`: lo que hace el *host* cabe en los permisos de 05 §4.4.
 

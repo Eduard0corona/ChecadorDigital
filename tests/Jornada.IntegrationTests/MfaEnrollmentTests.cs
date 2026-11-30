@@ -190,10 +190,12 @@ public sealed partial class MfaEnrollmentTests(SqlServerFixture sql)
         }
     }
 
-    [Fact]
-    public async Task When_the_factor_cannot_be_saved_the_enrolment_says_so_and_opens_no_session()
+    [Theory]
+    [InlineData(typeof(RefuseSavingTheRecoveryCodes))]
+    [InlineData(typeof(RefuseTurningTheFactorOn))]
+    public async Task When_the_codes_or_the_factor_cannot_be_saved_the_factor_stays_off_and_no_session_opens(Type refusal)
     {
-        await using var server = await IdentityServer.StartAsync(sql, services => services.AddScoped<IUserValidator<JornadaUser>, RefuseTurningTheFactorOn>());
+        await using var server = await IdentityServer.StartAsync(sql, services => services.AddScoped(typeof(IUserValidator<JornadaUser>), refusal));
         var user = await server.CreateUserAsync(email: "rh@example.test", password: Password);
         await server.AddMembershipAsync(user, Tenant);
         using var browser = server.CreateBrowser();
@@ -206,8 +208,21 @@ public sealed partial class MfaEnrollmentTests(SqlServerFixture sql)
         var body = System.Net.WebUtility.HtmlDecode(await failed.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         body.ShouldContain(EnrollAuthenticatorModel.NotSavedMessage);
         RecoveryCodesOf(body).ShouldBeEmpty("no page that promises codes without them");
-        using var authorize = await browser.GetAsync(IdentityServer.AuthorizeUrl(server.Bff()), TestContext.Current.CancellationToken);
-        authorize.Headers.Location.ShouldNotBeNull().AbsolutePath.ShouldBe(SessionPaths.Login, "no session over a factor that is still off");
+        using (var authorize = await browser.GetAsync(IdentityServer.AuthorizeUrl(server.Bff()), TestContext.Current.CancellationToken))
+        {
+            authorize.Headers.Location.ShouldNotBeNull().AbsolutePath.ShouldBe(SessionPaths.Login, "no session over a factor that is still off");
+        }
+
+        await using (var connection = await server.Database.OpenAsync())
+        {
+            (await ScalarAsync(connection, $"SELECT CONVERT(nvarchar(1), TwoFactorEnabled) FROM [identity].[User] WHERE Id = '{user}';"))
+                .ShouldBe("0", "a factor without its recovery codes, or codes without their factor, never reaches the database as an enrolment");
+        }
+
+        // The message tells the person to sign in again: that sign-in enrols again (a factor left on would ask for a code instead).
+        using var retry = server.CreateBrowser();
+        using var again = await IdentityServer.SubmitAsync(retry, SessionPaths.Login, Credentials("rh@example.test", Password));
+        again.Headers.Location.ShouldNotBeNull().OriginalString.ShouldStartWith(SessionPaths.EnrollAuthenticator, Case.Sensitive);
     }
 
     [Fact]
@@ -299,6 +314,15 @@ public sealed partial class MfaEnrollmentTests(SqlServerFixture sql)
     {
         public Task<IdentityResult> ValidateAsync(UserManager<JornadaUser> manager, JornadaUser user) =>
             Task.FromResult(user.TwoFactorEnabled ? IdentityResult.Failed(manager.ErrorDescriber.ConcurrencyFailure()) : IdentityResult.Success);
+    }
+
+    // Fails the save of new recovery codes (pending in the context of the store, factor still off), the same way.
+    private sealed class RefuseSavingTheRecoveryCodes : IUserValidator<JornadaUser>
+    {
+        public async Task<IdentityResult> ValidateAsync(UserManager<JornadaUser> manager, JornadaUser user) =>
+            !user.TwoFactorEnabled && await manager.CountRecoveryCodesAsync(user) > 0
+                ? IdentityResult.Failed(manager.ErrorDescriber.ConcurrencyFailure())
+                : IdentityResult.Success;
     }
 
     [GeneratedRegex("<code id=\"key\">([a-z0-9 ]+)</code>")]
