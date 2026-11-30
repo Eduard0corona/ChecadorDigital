@@ -77,7 +77,9 @@ internal sealed class LoginModel(
 
         if (await mfa.IsRequiredAsync(user, HttpContext.RequestAborted).ConfigureAwait(false))
         {
-            // SEC-024: no second factor yet and one is required: the person enrols it before getting a session.
+            // SEC-024: no second factor yet and one is required: the person enrols it before getting a session. A new key for every enrolment: a key
+            // shown to an earlier sign-in (perhaps with a leaked password) never becomes the factor that the person enrols later.
+            await users.ResetAuthenticatorKeyAsync(user).ConfigureAwait(false);
             await SignInPendingAsync(user).ConfigureAwait(false);
             return RedirectToPage("./EnrollAuthenticator", new { ReturnUrl = returnUrl });
         }

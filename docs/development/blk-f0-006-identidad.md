@@ -108,6 +108,7 @@ En local: `dotnet run --project src/Hosts/Jornada.Identity --launch-profile http
 ### Decisiones
 
 - **`SUPUESTO:` toda cuenta que inicia sesión en el proveedor debe tener segundo factor** mientras no existan los roles. SEC-024 lo exige para los roles con acceso a datos de terceros, que viven en `org.RoleAssignment` (BLK-F0-007, que depende de este bloque). Es la lectura conservadora: hoy solo el personal entra con contraseña (UX-130), y los trabajadores tendrán sus métodos con la activación (BLK-F1-009), cuando la política lea los roles.
+- **Una clave nueva en cada enrolamiento:** el inicio de sesión que manda a enrolar genera la clave de la app (`ResetAuthenticatorKeyAsync`), y dentro de ese paso pendiente se mantiene (se puede recargar la página). Una clave que vio otro inicio de sesión antes, quizá con una contraseña filtrada, nunca se vuelve el factor que la persona enrola después.
 - **El enrolamiento usa la cookie corta de Identity del segundo paso pendiente** (`__Host-jornada-2fa`), ahora de 15 min para dar tiempo a instalar la app. Quien conoce la contraseña de una cuenta que aún no tiene factor puede enrolar el suyo: es el primer uso de cualquier segundo factor; la contraseña sigue siendo la barrera.
 - **Clave de la app en texto y enlace `otpauth://`**, sin código QR: un QR necesita una dependencia nueva o un generador propio. `SUPUESTO:` se agrega con la UI final si hace falta.
 - **La clave TOTP queda como la guarda Identity** (en `identity.UserToken`): la verificación necesita recuperarla. La protege el cifrado en reposo de Azure SQL.
@@ -125,7 +126,7 @@ En local: `dotnet run --project src/Hosts/Jornada.Identity --launch-profile http
 | 05 §8.1 (certificados desde Key Vault) | `OidcCredentialsTests` (3) |
 | Registro de clientes | `OidcClientRegistrationTests` (4), `The_end_session_endpoint_closes_the_session_and_returns_to_the_registered_uri_only` |
 | UX-130, SEC-023, SEC-024 (segundo factor), SEC-027, TST-053 (selección) | `SessionPagesTests` (15) |
-| SEC-024 (obligatoria; CA: enrolar antes de acceder), códigos de recuperación | `MfaEnrollmentTests` (5) |
+| SEC-024 (obligatoria; CA: enrolar antes de acceder), códigos de recuperación, sin redirección abierta en el segundo paso | `MfaEnrollmentTests` (7) |
 
 Las pruebas del servidor corren el *host* real contra SQL Server 2022 conectado con un *login* que solo tiene `jornada_identity_role`: lo que hace el *host* cabe en los permisos de 05 §4.4.
 

@@ -6,6 +6,7 @@ using Identity::Jornada.Identity.Oidc;
 using Identity::Jornada.Identity.Pages.Account;
 using Jornada.IntegrationTests.Support;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 
 namespace Jornada.IntegrationTests;
@@ -105,6 +106,72 @@ public sealed partial class MfaEnrollmentTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task Every_enrolment_shows_a_new_key_so_a_key_seen_before_never_becomes_the_factor()
+    {
+        await using var server = await IdentityServer.StartAsync(sql);
+        var user = await server.CreateUserAsync(email: "rh@example.test", password: Password);
+        await server.AddMembershipAsync(user, Tenant);
+
+        // Someone with the password looks at the key and leaves.
+        using var intruder = server.CreateBrowser();
+        using var intruderSignIn = await IdentityServer.SubmitAsync(intruder, SessionPaths.Login, Credentials("rh@example.test", Password));
+        var seen = KeyOf((await IdentityServer.GetPageAsync(intruder, intruderSignIn.Headers.Location.ShouldNotBeNull().OriginalString)).Body);
+
+        // The person enrols later.
+        using var browser = server.CreateBrowser();
+        using var signIn = await IdentityServer.SubmitAsync(browser, SessionPaths.Login, Credentials("rh@example.test", Password));
+        var enrolment = signIn.Headers.Location.ShouldNotBeNull().OriginalString;
+        var key = KeyOf((await IdentityServer.GetPageAsync(browser, enrolment)).Body);
+        key.ShouldNotBe(seen, "a new key for every enrolment");
+        KeyOf((await IdentityServer.GetPageAsync(browser, enrolment)).Body).ShouldBe(key, "the same key while the pending sign-in lasts (the page can be reloaded)");
+
+        using (var withSeenKey = await IdentityServer.SubmitAsync(browser, enrolment, Code(IdentityServer.Totp(seen))))
+        {
+            System.Net.WebUtility.HtmlDecode(await withSeenKey.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))
+                .ShouldContain(EnrollAuthenticatorModel.FailedMessage, Case.Sensitive, "the key seen before is no longer the account's");
+        }
+
+        using var enrolled = await IdentityServer.SubmitAsync(browser, enrolment, Code(IdentityServer.Totp(key)));
+        RecoveryCodesOf(await enrolled.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).Count.ShouldBe(10);
+    }
+
+    [Fact]
+    public async Task The_second_step_pages_never_send_the_browser_outside_the_identity_provider()
+    {
+        await using var server = await IdentityServer.StartAsync(sql);
+        await server.CreateUserAsync(email: "nueva@example.test", password: Password);
+        var withFactor = await server.CreateUserAsync(email: "rh@example.test", password: Password);
+        var key = await server.EnableAuthenticatorAsync(withFactor);
+        var evil = "?ReturnUrl=" + Uri.EscapeDataString("https://evil.test/robar");
+
+        using (var browser = server.CreateBrowser())
+        {
+            using var signIn = await IdentityServer.SubmitAsync(browser, SessionPaths.Login, Credentials("nueva@example.test", Password));
+            signIn.Headers.Location.ShouldNotBeNull().OriginalString.ShouldStartWith(SessionPaths.EnrollAuthenticator, Case.Sensitive);
+            var (_, page, _) = await IdentityServer.GetPageAsync(browser, SessionPaths.EnrollAuthenticator + evil);
+            using var enrolled = await IdentityServer.SubmitAsync(browser, SessionPaths.EnrollAuthenticator + evil, Code(IdentityServer.Totp(KeyOf(page))));
+            var shown = await enrolled.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+            RecoveryCodesOf(shown).Count.ShouldBe(10);
+            shown.ShouldContain("<a class=\"button\" href=\"/\">", Case.Sensitive, "the link after the recovery codes stays in the identity provider");
+            shown.ShouldNotContain("evil.test", Case.Insensitive);
+        }
+
+        var recoveryCodes = await NewRecoveryCodesAsync(server, "rh@example.test");
+        foreach (var (path, fields) in new[]
+        {
+            (SessionPaths.LoginWith2fa, Code(IdentityServer.Totp(key, stepOffset: -1))),
+            (SessionPaths.LoginWithRecoveryCode, Code(recoveryCodes[0])),
+        })
+        {
+            using var browser = server.CreateBrowser();
+            using var signIn = await IdentityServer.SubmitAsync(browser, SessionPaths.Login, Credentials("rh@example.test", Password));
+            using var response = await IdentityServer.SubmitAsync(browser, path + evil, fields);
+            response.StatusCode.ShouldBe(HttpStatusCode.Redirect, path);
+            response.Headers.Location.ShouldNotBeNull().OriginalString.ShouldBe("/", "no open redirect from " + path);
+        }
+    }
+
+    [Fact]
     public async Task An_account_still_enrolling_cannot_sign_in_through_the_second_step_with_its_new_key()
     {
         await using var server = await IdentityServer.StartAsync(sql);
@@ -150,6 +217,15 @@ public sealed partial class MfaEnrollmentTests(SqlServerFixture sql)
             using var recovered = await IdentityServer.SubmitAsync(browser, SessionPaths.LoginWithRecoveryCode, Code(code));
             recovered.StatusCode.ShouldBe(expected, because);
         }
+    }
+
+    // New recovery codes of an account that already has a factor (as the person would get them on its management page).
+    private static async Task<List<string>> NewRecoveryCodesAsync(IdentityServer server, string email)
+    {
+        await using var scope = server.Factory.Services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Identity.UserManager<Jornada.Infrastructure.Identity.JornadaUser>>();
+        var user = (await users.FindByEmailAsync(email)).ShouldNotBeNull();
+        return [.. (await users.GenerateNewTwoFactorRecoveryCodesAsync(user, 10)).ShouldNotBeNull()];
     }
 
     // Enrols the account through the pages and returns its recovery codes.

@@ -96,7 +96,7 @@ internal sealed class EnrollAuthenticatorModel(
     private async Task<JornadaUser?> PendingUserAsync() =>
         await signInManager.GetTwoFactorAuthenticationUserAsync().ConfigureAwait(false) is { Status: UserStatus.Active } user ? user : null;
 
-    // The key of the app: created on the first visit, kept until the factor is on (the person may scan it and come back).
+    // The key of the app: a new one for every sign-in that leads here (Login), kept while that pending sign-in lasts (the person may scan it and reload).
     private async Task LoadKeyAsync(JornadaUser user)
     {
         var key = await users.GetAuthenticatorKeyAsync(user).ConfigureAwait(false);
