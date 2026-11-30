@@ -1,0 +1,183 @@
+using System.Security.Claims;
+using Jornada.Infrastructure.Identity;
+using Microsoft.AspNetCore;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Primitives;
+using Microsoft.IdentityModel.Tokens;
+using OpenIddict.Abstractions;
+using OpenIddict.Server.AspNetCore;
+using static OpenIddict.Abstractions.OpenIddictConstants;
+
+namespace Jornada.Identity.Oidc;
+
+/// <summary>
+/// The passthrough endpoints of the OpenIddict server: OpenIddict validates the protocol (client, redirect URI, PKCE, scopes, tokens) before they run, and
+/// they decide who gets a token and with which claims.
+/// </summary>
+/// <remarks>
+/// The tokens carry the subject and ONE tenant (05 §8.1, TST-053), never roles (05 §8.5: loaded per request) nor personal data (no name, e-mail or phone):
+/// the API reads <c>sub</c> and <c>tenant_id</c> from the access token; the identity token adds <c>auth_time</c> and <c>amr</c> for the reauthentication of
+/// 05 §8.3.
+/// </remarks>
+internal static class OidcEndpoints
+{
+    public static IEndpointRouteBuilder MapJornadaOidcEndpoints(this IEndpointRouteBuilder endpoints)
+    {
+        endpoints.MapMethods("/" + OidcPaths.Authorize, [HttpMethods.Get, HttpMethods.Post], AuthorizeAsync);
+        endpoints.MapPost("/" + OidcPaths.Token, ExchangeAsync);
+        endpoints.MapMethods("/" + OidcPaths.EndSession, [HttpMethods.Get, HttpMethods.Post], EndSessionAsync);
+        return endpoints;
+    }
+
+    /// <summary>
+    /// The authorization endpoint: requires a session of the identity provider (a fresh one for <c>prompt=login</c> or <c>max_age</c>) and resolves the one
+    /// tenant of the token: the <c>tenant_hint</c> of the client if the person is an active member, else the only active membership; several and no hint
+    /// send the person to choose.
+    /// </summary>
+    internal static async Task<IResult> AuthorizeAsync(HttpContext context, UserManager<JornadaUser> users, TenantMemberships memberships)
+    {
+        var request = context.GetOpenIddictServerRequest() ?? throw new InvalidOperationException("The OpenID Connect request cannot be retrieved.");
+        var session = await context.AuthenticateAsync(IdentityConstants.ApplicationScheme).ConfigureAwait(false);
+
+        // SUPUESTO: any max_age asks for a fresh authentication (05 §8.3 only uses max_age=0); it never under-authenticates. Both parameters are removed from
+        // the request the browser comes back with, so the fresh session satisfies it instead of looping.
+        if (!session.Succeeded || request.HasPromptValue(PromptValues.Login) || request.MaxAge is not null)
+        {
+            if (request.HasPromptValue(PromptValues.None))
+            {
+                return Forbid(Errors.LoginRequired, "The user must sign in.");
+            }
+
+            return Results.Challenge(
+                new AuthenticationProperties { RedirectUri = ReturnUrl(context.Request, removeFreshAuthentication: true) },
+                [IdentityConstants.ApplicationScheme]);
+        }
+
+        var user = await users.GetUserAsync(session.Principal).ConfigureAwait(false);
+        if (user is null || user.Status != UserStatus.Active)
+        {
+            return Forbid(Errors.AccessDenied, "The account cannot sign in.");
+        }
+
+        var tenants = await memberships.ActiveTenantsAsync(user.Id, context.RequestAborted).ConfigureAwait(false);
+        Guid tenant;
+        if (request.GetParameter(JornadaOidc.TenantHintParameter) is { } hintParameter)
+        {
+            // A hint that is not an active membership is refused, never replaced by another tenant: the client asked for that one.
+            if (!Guid.TryParse((string?)hintParameter, out tenant) || !tenants.Contains(tenant))
+            {
+                return Forbid(Errors.AccessDenied, "The account has no access to the requested tenant.");
+            }
+        }
+        else if (tenants.Count == 1)
+        {
+            tenant = tenants[0];
+        }
+        else if (tenants.Count == 0)
+        {
+            return Forbid(Errors.AccessDenied, "The account has no active membership.");
+        }
+        else if (request.HasPromptValue(PromptValues.None))
+        {
+            return Forbid(Errors.AccountSelectionRequired, "The user must choose a tenant.");
+        }
+        else
+        {
+            return Results.Redirect(SessionPaths.SelectTenant + QueryString.Create("ReturnUrl", ReturnUrl(context.Request, removeFreshAuthentication: false)));
+        }
+
+        var identity = new ClaimsIdentity(TokenValidationParameters.DefaultAuthenticationType, Claims.Name, Claims.Role);
+        identity.SetClaim(Claims.Subject, user.Id.ToString());
+        identity.SetClaim(JornadaOidc.TenantIdClaim, tenant.ToString());
+        CopySessionClaims(session.Principal, identity);
+        identity.SetScopes(request.GetScopes());
+        if (request.HasScope(JornadaOidc.ApiScope))
+        {
+            identity.SetResources(JornadaOidc.ApiAudience);
+        }
+
+        identity.SetDestinations(Destinations);
+        return Results.SignIn(new ClaimsPrincipal(identity), properties: null, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
+    }
+
+    /// <summary>
+    /// The token endpoint, for the two grants of the server (authorization code, refresh token): OpenIddict already validated the code or refresh token,
+    /// its PKCE and its family; a token is issued again only while the account is active and its membership in the tenant of the token too.
+    /// </summary>
+    internal static async Task<IResult> ExchangeAsync(HttpContext context, UserManager<JornadaUser> users, TenantMemberships memberships)
+    {
+        var request = context.GetOpenIddictServerRequest() ?? throw new InvalidOperationException("The OpenID Connect request cannot be retrieved.");
+        if (!request.IsAuthorizationCodeGrantType() && !request.IsRefreshTokenGrantType())
+        {
+            throw new InvalidOperationException("The grant type is not supported.");
+        }
+
+        var result = await context.AuthenticateAsync(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme).ConfigureAwait(false);
+        var principal = result.Principal ?? throw new InvalidOperationException("The validated principal of the token cannot be retrieved.");
+        if (!Guid.TryParse(principal.GetClaim(Claims.Subject), out var userId) || !Guid.TryParse(principal.GetClaim(JornadaOidc.TenantIdClaim), out var tenantId))
+        {
+            return Forbid(Errors.InvalidGrant, "The token is no longer valid.");
+        }
+
+        var user = await users.FindByIdAsync(userId.ToString()).ConfigureAwait(false);
+        if (user is null
+            || user.Status != UserStatus.Active
+            || await users.IsLockedOutAsync(user).ConfigureAwait(false)
+            || !await memberships.IsActiveAsync(userId, tenantId, context.RequestAborted).ConfigureAwait(false))
+        {
+            return Forbid(Errors.InvalidGrant, "The token is no longer valid.");
+        }
+
+        var identity = new ClaimsIdentity(principal.Claims, TokenValidationParameters.DefaultAuthenticationType, Claims.Name, Claims.Role);
+        identity.SetDestinations(Destinations);
+        return Results.SignIn(new ClaimsPrincipal(identity), properties: null, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
+    }
+
+    /// <summary>The end session endpoint: closes the session of the identity provider; OpenIddict validates the post-logout redirect URI.</summary>
+    internal static async Task<IResult> EndSessionAsync(HttpContext context, SignInManager<JornadaUser> signInManager)
+    {
+        await signInManager.SignOutAsync().ConfigureAwait(false);
+        return Results.SignOut(new AuthenticationProperties { RedirectUri = "/" }, [OpenIddictServerAspNetCoreDefaults.AuthenticationScheme]);
+    }
+
+    private static void CopySessionClaims(ClaimsPrincipal session, ClaimsIdentity identity)
+    {
+        if (session.FindFirst(Claims.AuthenticationTime) is { } authenticationTime)
+        {
+            identity.AddClaim(new Claim(Claims.AuthenticationTime, authenticationTime.Value, ClaimValueTypes.Integer64));
+        }
+
+        foreach (var method in session.FindAll(Claims.AuthenticationMethodReference))
+        {
+            identity.AddClaim(new Claim(Claims.AuthenticationMethodReference, method.Value));
+        }
+    }
+
+    private static IEnumerable<string> Destinations(Claim claim) => claim.Type switch
+    {
+        Claims.Subject or JornadaOidc.TenantIdClaim => [OpenIddictConstants.Destinations.AccessToken, OpenIddictConstants.Destinations.IdentityToken],
+        Claims.AuthenticationTime or Claims.AuthenticationMethodReference => [OpenIddictConstants.Destinations.IdentityToken],
+        _ => [],
+    };
+
+    // The authorization request again (query or form), for the browser to come back with once it has a session or a tenant.
+    private static string ReturnUrl(HttpRequest request, bool removeFreshAuthentication)
+    {
+        var parameters = (request.HasFormContentType ? request.Form.AsEnumerable() : request.Query.AsEnumerable())
+            .Where(parameter => !removeFreshAuthentication || parameter.Key != Parameters.MaxAge)
+            .Select(parameter => removeFreshAuthentication && parameter.Key == Parameters.Prompt
+                ? new KeyValuePair<string, StringValues>(parameter.Key, string.Join(' ', parameter.Value.ToString().Split(' ').Where(static value => value != PromptValues.Login)))
+                : parameter)
+            .Where(static parameter => !StringValues.IsNullOrEmpty(parameter.Value) && parameter.Value.ToString().Length > 0);
+        return request.PathBase + request.Path + QueryString.Create(parameters);
+    }
+
+    private static IResult Forbid(string error, string description) => Results.Forbid(
+        new AuthenticationProperties(new Dictionary<string, string?>
+        {
+            [OpenIddictServerAspNetCoreConstants.Properties.Error] = error,
+            [OpenIddictServerAspNetCoreConstants.Properties.ErrorDescription] = description,
+        }),
+        [OpenIddictServerAspNetCoreDefaults.AuthenticationScheme]);
+}

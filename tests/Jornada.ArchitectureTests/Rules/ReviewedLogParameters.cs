@@ -54,5 +54,10 @@ internal static class ReviewedLogParameters
             "Jornada.ServiceDefaults.RedactingHealthCheck.CheckThrew",
             "healthCheckName",
             "The registration name of a health check, chosen in code by the host."),
+        new(
+            "Jornada.Identity",
+            "Jornada.Identity.Oidc.RefreshTokenReuseAlert.LogReuse",
+            "clientId",
+            "One of the client ids of JornadaOidc (constants: jornada-bff, jornada-mobile) or \"other\"; never text of the request."),
     ];
 }

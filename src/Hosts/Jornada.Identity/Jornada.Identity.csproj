@@ -1,9 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <!--
-    Host de identidad (05 §3.3, ADR-008). BLK-F0-003 solo entrega el esqueleto: arranca con los defaults compartidos
-    (OpenTelemetry, health checks, redacción) y expone /health y /alive. OpenIddict, BFF y MFA llegan en BLK-F0-006 (los códigos
-    de activación, en BLK-F1-009); el esquema SQL "identity" y su DbContext, en BLK-F0-006 (sobre la base de persistencia de BLK-F0-004).
+    Host de identidad (05 §3.3, §8, ADR-008): ASP.NET Core Identity + servidor OpenIddict 7 sobre el esquema identity (BLK-F0-006). Las páginas Razor de
+    inicio de sesión, MFA y selección de tenant llegan en la parte 2 del bloque; los códigos de activación, en BLK-F1-009.
   -->
   <PropertyGroup>
     <IsPackable>false</IsPackable>
@@ -12,6 +11,15 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Jornada.ServiceDefaults\Jornada.ServiceDefaults.csproj" />
+    <ProjectReference Include="..\..\BuildingBlocks\Jornada.Infrastructure\Jornada.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="OpenIddict.Server.AspNetCore" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Jornada.IntegrationTests" />
   </ItemGroup>
 
 </Project>

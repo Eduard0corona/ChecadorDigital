@@ -134,10 +134,17 @@
     <PackageVersion Include="Newtonsoft.Json" Version="13.0.4" />
     <!--
       Identidad (BLK-F0-006, 05 §8.1, D16): ASP.NET Core Identity con almacenes EF Core (MIT) y los almacenes EF Core de OpenIddict 7 (Apache-2.0, fila
-      «Permitidas» de 05 §3.4.1) en el esquema identity (06 §3.2). El servidor OIDC (OpenIddict.AspNetCore) llega con Jornada.Identity.
+      «Permitidas» de 05 §3.4.1) en el esquema identity (06 §3.2). OpenIddict.Server.AspNetCore: el servidor OIDC de Jornada.Identity, sin el metapaquete
+      OpenIddict.AspNetCore (que arrastra el cliente OIDC y sus integraciones web, que no se usan).
     -->
     <PackageVersion Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.15" />
+    <PackageVersion Include="OpenIddict.Server.AspNetCore" Version="7.10.0" />
     <PackageVersion Include="OpenIddict.EntityFrameworkCore" Version="7.10.0" />
+    <!-- Pins transitivos (CentralPackageTransitivePinningEnabled): OpenIddict.Server sube Microsoft.IdentityModel.Tokens/JsonWebTokens a 8.23.0, y
+         Microsoft.Data.SqlClient pide Protocols.OpenIdConnect y System.IdentityModel.Tokens.Jwt 7.7.1, que quedarían compilados contra Tokens 7.x.
+         Microsoft solo admite la familia IdentityModel en una misma versión; se alinean en 8.23.0. MIT. -->
+    <PackageVersion Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" Version="8.23.0" />
+    <PackageVersion Include="System.IdentityModel.Tokens.Jwt" Version="8.23.0" />
     <!--
       Los fixtures de arquitectura (tests/ArchitectureFixtures) violan las reglas 2, 3 y 5 a propósito con EF Core: solo necesitan el núcleo relacional
       (DbContext, ToTable con esquema, FromSqlRaw/ExecuteSqlRaw/SqlQueryRaw), no el proveedor de SQL Server; así no arrastran SqlClient ni sus

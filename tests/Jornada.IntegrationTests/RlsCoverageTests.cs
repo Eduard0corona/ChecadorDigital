@@ -214,9 +214,25 @@ public sealed class RlsCoverageTests(SqlServerFixture sql)
         return result;
     }
 
+    // The build output of the migrator itself (what the pipeline runs), not its copy next to this test assembly: this project carries the ASP.NET Core shared
+    // framework (it hosts Jornada.Identity), so the copy lacks the Microsoft.Extensions.Hosting assemblies the migrator brings as packages.
+    private static string MigratorAssembly()
+    {
+        var output = new DirectoryInfo(Path.GetDirectoryName(typeof(MigratorHost).Assembly.Location)!); // tests/Jornada.IntegrationTests/bin/<Configuration>/<tfm>
+        var root = output;
+        while (root is not null && !File.Exists(Path.Combine(root.FullName, "Jornada.slnx")))
+        {
+            root = root.Parent;
+        }
+
+        var path = Path.Combine(root.ShouldNotBeNull().FullName, "src", "Hosts", "Jornada.DbMigrator", "bin", output.Parent!.Name, output.Name, "Jornada.DbMigrator.dll");
+        File.Exists(path).ShouldBeTrue(path);
+        return path;
+    }
+
     private static async Task<(int ExitCode, string Output)> RunMigratorAsync(string connectionString)
     {
-        var start = new ProcessStartInfo("dotnet", [typeof(MigratorHost).Assembly.Location])
+        var start = new ProcessStartInfo("dotnet", [MigratorAssembly()])
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,

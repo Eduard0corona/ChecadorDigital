@@ -12,7 +12,7 @@ namespace Microsoft.Extensions.DependencyInjection;
 public static class PersistenceServiceCollectionExtensions
 {
     /// <summary>The configuration key of the connection string of the application database.</summary>
-    public const string ConnectionStringName = "Sql";
+    public const string ConnectionStringName = SqlConnectionStringSource.ConnectionStringName;
 
     /// <summary>
     /// Registers the tenant context (the current <see cref="TenantScope"/>), the two interceptors, one <see cref="UnitOfWorkConnection"/> per scope, the
@@ -32,10 +32,7 @@ public static class PersistenceServiceCollectionExtensions
         services.TryAddSingleton<ITenantContext, AmbientTenantContext>();
         services.TryAddSingleton<TenantSessionContextInterceptor>();
         services.TryAddSingleton<TenantStampingInterceptor>();
-        services.TryAddSingleton(new SqlConnectionStringSource(() =>
-            configuration.GetConnectionString(ConnectionStringName) is { Length: > 0 } connectionString
-                ? connectionString
-                : throw new InvalidOperationException($"The connection string 'ConnectionStrings:{ConnectionStringName}' is not configured.")));
+        services.TryAddSingleton(SqlConnectionStringSource.FromConfiguration(configuration));
         services.TryAddScoped(provider => new UnitOfWorkConnection(provider.GetRequiredService<SqlConnectionStringSource>().Get));
         services.TryAddScoped<SqlUnitOfWork>();
         services.Replace(ServiceDescriptor.Scoped<IUnitOfWork>(static provider => provider.GetRequiredService<SqlUnitOfWork>()));
