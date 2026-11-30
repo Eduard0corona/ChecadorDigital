@@ -409,18 +409,21 @@ public sealed class IdentityServerTests(SqlServerFixture sql)
         var first = await IdentityServer.SignInAndGetTokensAsync(browser, client, user);
         (await IdentityServer.RefreshAsync(browser, client, first.RefreshToken!)).Error.ShouldBeNull();
         var pruning = server.Factory.Services.GetServices<IHostedService>().OfType<OidcTokenPruning>().Single();
+
+        // Its hourly timer runs on the same clock: stopped, so the only prunes are the calls of the test (two prunes at once deadlock each other in SQL).
+        await pruning.StopAsync(TestContext.Current.CancellationToken);
         var refreshTokenLifetime = server.Factory.Services.GetRequiredService<IOptions<OpenIddictServerOptions>>().Value.RefreshTokenLifetime.ShouldNotBeNull();
         OidcTokenPruning.MinimumAge.ShouldBeGreaterThanOrEqualTo(refreshTokenLifetime, "a redeemed refresh token stays as long as it could be replayed");
 
-        // Just before the window ends (the hourly timer of the host ticks on the same clock too).
+        // Just before the window ends.
         clock.Advance(OidcTokenPruning.MinimumAge - TimeSpan.FromHours(1));
         (await pruning.PruneOnceAsync(TestContext.Current.CancellationToken)).Tokens.ShouldBe(0, "the redeemed refresh token is not old enough yet");
         (await IdentityServer.RefreshAsync(browser, client, first.RefreshToken!)).Error.ShouldBe("invalid_grant", "the redeemed token is still known");
         (await CountAsync(server, "[identity].OpenIddictTokens WHERE Status = N'revoked'")).ShouldBeGreaterThan(0, "so its reuse revoked the family");
 
-        // Past the window: the stores are pruned by the timer of the host, by the explicit call, or by both.
+        // Past the window.
         clock.Advance(TimeSpan.FromDays(1));
-        await pruning.PruneOnceAsync(TestContext.Current.CancellationToken);
+        (await pruning.PruneOnceAsync(TestContext.Current.CancellationToken)).Tokens.ShouldBeGreaterThan(0);
         (await CountAsync(server, "[identity].OpenIddictTokens")).ShouldBe(0, "the redeemed and revoked tokens are old enough");
         (await CountAsync(server, "[identity].OpenIddictAuthorizations")).ShouldBe(0, "and so is their revoked authorization");
     }
