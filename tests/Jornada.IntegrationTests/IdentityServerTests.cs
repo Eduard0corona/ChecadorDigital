@@ -10,7 +10,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
+using OpenIddict.Server;
 using Shouldly;
 
 namespace Jornada.IntegrationTests;
@@ -407,13 +409,17 @@ public sealed class IdentityServerTests(SqlServerFixture sql)
         var first = await IdentityServer.SignInAndGetTokensAsync(browser, client, user);
         (await IdentityServer.RefreshAsync(browser, client, first.RefreshToken!)).Error.ShouldBeNull();
         var pruning = server.Factory.Services.GetServices<IHostedService>().OfType<OidcTokenPruning>().Single();
+        var refreshTokenLifetime = server.Factory.Services.GetRequiredService<IOptions<OpenIddictServerOptions>>().Value.RefreshTokenLifetime.ShouldNotBeNull();
+        OidcTokenPruning.MinimumAge.ShouldBeGreaterThanOrEqualTo(refreshTokenLifetime, "a redeemed refresh token stays as long as it could be replayed");
 
-        (await pruning.PruneOnceAsync(TestContext.Current.CancellationToken)).Tokens.ShouldBe(0, "nothing is 14 days old yet");
+        // Just before the window ends (the hourly timer of the host ticks on the same clock too).
+        clock.Advance(OidcTokenPruning.MinimumAge - TimeSpan.FromHours(1));
+        (await pruning.PruneOnceAsync(TestContext.Current.CancellationToken)).Tokens.ShouldBe(0, "the redeemed refresh token is not old enough yet");
         (await IdentityServer.RefreshAsync(browser, client, first.RefreshToken!)).Error.ShouldBe("invalid_grant", "the redeemed token is still known");
         (await CountAsync(server, "[identity].OpenIddictTokens WHERE Status = N'revoked'")).ShouldBeGreaterThan(0, "so its reuse revoked the family");
 
-        // The hourly timer of the host ticks on the same clock: the stores are pruned by it, by the explicit call, or by both.
-        clock.Advance(OidcTokenPruning.MinimumAge + TimeSpan.FromDays(1));
+        // Past the window: the stores are pruned by the timer of the host, by the explicit call, or by both.
+        clock.Advance(TimeSpan.FromDays(1));
         await pruning.PruneOnceAsync(TestContext.Current.CancellationToken);
         (await CountAsync(server, "[identity].OpenIddictTokens")).ShouldBe(0, "the redeemed and revoked tokens are old enough");
         (await CountAsync(server, "[identity].OpenIddictAuthorizations")).ShouldBe(0, "and so is their revoked authorization");
