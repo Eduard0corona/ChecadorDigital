@@ -29,17 +29,33 @@ describe('ConfirmWithReasonDialog (09 §2.4)', () => {
   function Harness({ onConfirm }: { onConfirm: (reason: string) => void | Promise<void> }) {
     const [open, setOpen] = useState(true);
     return (
-      <ConfirmWithReasonDialog
-        confirmLabel="Rechazar"
-        minChars={10}
-        onConfirm={onConfirm}
-        onOpenChange={setOpen}
-        open={open}
-        title="Rechazar la corrección"
-        warningText="El trabajador verá el motivo."
-      />
+      <>
+        <button
+          onClick={() => {
+            setOpen(true);
+          }}
+          type="button"
+        >
+          Abrir
+        </button>
+        <ConfirmWithReasonDialog
+          confirmLabel="Rechazar"
+          minChars={10}
+          onConfirm={onConfirm}
+          onOpenChange={setOpen}
+          open={open}
+          title="Rechazar la corrección"
+          warningText="El trabajador verá el motivo."
+        />
+      </>
     );
   }
+
+  /** What Chromium does on a second Escape in a row: it closes the dialog without "cancel". */
+  const closeByTheBrowser = (dialog: HTMLElement) => {
+    dialog.removeAttribute('open');
+    fireEvent(dialog, new Event('close'));
+  };
 
   it('confirms only with a reason long enough, counting the characters, and closes', async () => {
     const user = userEvent.setup();
@@ -96,6 +112,32 @@ describe('ConfirmWithReasonDialog (09 §2.4)', () => {
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('hears a close of the browser without "cancel", so it can open again, empty', async () => {
+    const user = userEvent.setup();
+    renderWithI18n(<Harness onConfirm={vi.fn()} />);
+    await user.type(within(screen.getByRole('dialog')).getByLabelText(/Motivo/), 'Algo escrito');
+
+    closeByTheBrowser(screen.getByRole('dialog'));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Abrir' }));
+
+    expect(within(screen.getByRole('dialog')).getByLabelText(/Motivo/)).toHaveValue('');
+  });
+
+  it('opens again with the reason when the browser closes it while the action is under way', async () => {
+    const user = userEvent.setup();
+    const confirm = vi.fn(() => new Promise<void>(() => undefined));
+    renderWithI18n(<Harness onConfirm={confirm} />);
+    const dialog = screen.getByRole('dialog');
+    await user.type(within(dialog).getByLabelText(/Motivo/), 'Un motivo suficiente');
+    await user.click(within(dialog).getByRole('button', { name: 'Rechazar' }));
+
+    closeByTheBrowser(dialog);
+
+    expect(dialog).toHaveAttribute('open');
+    expect(within(dialog).getByLabelText(/Motivo/)).toHaveValue('Un motivo suficiente');
   });
 
   it('cannot be closed while the action is under way, so the reason is never lost', async () => {
