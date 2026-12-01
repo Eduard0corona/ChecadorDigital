@@ -8,7 +8,9 @@
 > 5. **2c** — Recuperación de contraseña y confirmación de cierre de sesión (§5).
 > 6. **2d** — Inicio de sesión con código por correo o SMS para trabajadores (`ISmsSender` falso) y celular único en E.164 (§6).
 > 7. **2e** — Passkeys (WebAuthn) como segundo factor (§7).
-> 8. **3** — BFF en `Jornada.Api` (cookie `__Host-jornada`, `X-CSRF`, `/bff/*`, `/me/session`), resolución del tenant desde el token (TST-053) y E2E con Playwright.
+> 8. **3a** — `Jornada.Api` valida los access tokens (Bearer), toma el tenant solo del token (TST-053) y expone `/me/session` y `/me/tenants` (§8).
+> 9. **3b** — BFF en `Jornada.Api` (cookie `__Host-jornada`, `X-CSRF`, `/bff/*`).
+> 10. **3c** — E2E con Playwright (inicio de sesión web con MFA) y axe.
 
 ## 1. Esquema `identity` (parte 1a)
 
@@ -186,7 +188,31 @@ Incluye los 2 MINOR de la revisión de Eduard0corona/ChecadorDigital#60:
 
 Incluye el MINOR de la revisión de Eduard0corona/ChecadorDigital#61: la prueba de bloqueo y 429 del código usa los números de SEC-027 (5 y 20), no las constantes del código, y comprueba que no hay bloqueo antes del quinto fallo.
 
-## 8. Trazabilidad
+## 8. API: access tokens y tenant de cada solicitud (parte 3a)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| `AddJornadaApiAuthentication` | `Jornada.Api/Auth` | Valida localmente los access tokens de Jornada.Identity con OpenIddict.Validation (05 §8.1): firma con las llaves que publica el proveedor, emisor, audiencia `jornada-api` y vigencia. Solo los tokens emitidos para esta API: el token de identidad, el de refresh o un access token sin el scope `api` dan `401 Unauthenticated`. |
+| `IdentityProviderConfigurationRetriever` | ídem | El documento de descubrimiento y el JWKS del proveedor, que lee el `OpenIdConnectConfigurationRetriever` de Microsoft.IdentityModel, solo por HTTPS. El `ConfigurationManager` los guarda en caché y los refresca, y publica varias llaves durante una rotación con traslape. |
+| `UseJornadaApiAuthentication` | ídem | Autenticación, luego el `TenantScope` de la solicitud (TST-053) **solo** a partir del `tenant_id` del token, y luego autorización. Una cabecera, la ruta, la consulta o el cuerpo nunca eligen el tenant. |
+| `GET /api/v1/me/session` | `Jornada.Api/Session` | La persona (`sub`), su tenant, cuándo y cómo se autenticó (`auth_time`, `amr`) y hasta cuándo esa autenticación cuenta como reciente (05 §8.3: 10 min). Política `member`: autenticada y con un solo tenant en el token. |
+| `GET /api/v1/me/tenants` | ídem | Las membresías activas de la persona, con la del token marcada, en la envoltura de lista de 07 §1.5. Lee `identity.TenantMembership` con el `SELECT` que ya tiene `jornada_app_role`. |
+| `AuthenticationOperationTransformer` | `Jornada.Api/OpenApi` | Las operaciones que piden autorización declaran `bearerAuth` y el `401` (Problem Details de 07 §1.3) en `openapi/v1.json`. |
+
+### Configuración
+
+| Clave | Host | Qué es |
+|---|---|---|
+| `Identity:Authority` | Api | Emisor de Jornada.Identity (p. ej. `https://id.jornada.mx/`), HTTPS. Obligatorio fuera de Development (el *host* no arranca sin él); en Development, sin él, el *host* de identidad de `launchSettings.json` (`https://localhost:7280/`). |
+
+### Decisiones
+
+- **Sin `OpenIddict.Validation.SystemNetHttp`.** Arrastra `Microsoft.Extensions.Http.Polly`, que 05 §3.4 regla 4 no permite (solo como dependencia de `Microsoft.Extensions.Http.Resilience`). La validación sigue siendo de OpenIddict (05 §8.1); el documento de descubrimiento lo lee el `OpenIdConnectConfigurationRetriever` de Microsoft.IdentityModel (ya fijado en 8.23.0), con un cliente de `IHttpClientFactory` por solicitud.
+- **`SUPUESTO:` roles y permisos vacíos** en `/me/session` hasta BLK-F0-007, que los carga por solicitud desde SQL (05 §8.5).
+- **`SUPUESTO:` `/me/tenants` sin nombre del tenant**: todavía no hay catálogo de tenants con nombre (el directorio de la parte 2a tampoco lo tiene).
+- **Un token autenticado sin `tenant_id` no abre ningún `TenantScope`**, y la política `member` lo rechaza. Los tokens de este proveedor siempre llevan uno.
+
+## 9. Trazabilidad
 
 | ID | Prueba(s) |
 |---|---|
@@ -203,6 +229,7 @@ Incluye el MINOR de la revisión de Eduard0corona/ChecadorDigital#61: la prueba 
 | UX-130 (recuperación), SEC-023, SEC-026, SEC-027; cierre de sesión desde un enlace | `PasswordRecoveryTests` (5), `A_link_with_an_id_token_hint_closes_the_session_without_asking_only_when_the_hint_names_its_account` |
 | UX-130 (código para trabajadores), SEC-023 (OTP), SEC-027 (5 min, ≤ 5 intentos, mensajes genéricos, bloqueo, 429), canal confirmado, celular único en E.164 | `CodeSignInTests` (10), `A_mobile_number_is_stored_in_e164_and_belongs_to_one_account` |
 | SEC-024 (passkeys como segundo factor), 05 §8.3 (`amr`), SEC-027 (bloqueo) | `PasskeyTests` (10) |
+| 05 §8.1–§8.3 (validación local, `auth_time`/`amr`, reautenticación reciente), TST-053 (tenant solo del token), 07 §3 (`/me/session`, `/me/tenants`) | `ApiSessionTests` (5), `IdentityAuthorityTests` (2) |
 
 Las pruebas del servidor corren el *host* real contra SQL Server 2022 conectado con un *login* que solo tiene `jornada_identity_role`: lo que hace el *host* cabe en los permisos de 05 §4.4.
 

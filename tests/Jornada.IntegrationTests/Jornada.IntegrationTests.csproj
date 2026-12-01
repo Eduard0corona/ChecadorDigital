@@ -34,6 +34,7 @@
     <ProjectReference Include="..\..\src\Hosts\Jornada.DbMigrator\Jornada.DbMigrator.csproj" />
     <!-- Alias: el Program del host está en el espacio global (como el del DbMigrator). -->
     <ProjectReference Include="..\..\src\Hosts\Jornada.Identity\Jornada.Identity.csproj" Aliases="Identity" />
+    <ProjectReference Include="..\..\src\Hosts\Jornada.Api\Jornada.Api.csproj" Aliases="Api" />
   </ItemGroup>
 
   <ItemGroup>

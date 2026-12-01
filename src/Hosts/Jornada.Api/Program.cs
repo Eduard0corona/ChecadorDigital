@@ -1,7 +1,9 @@
 using Jornada.Api;
+using Jornada.Api.Auth;
 using Jornada.Api.Idempotency;
 using Jornada.Api.OpenApi;
 using Jornada.Api.Problems;
+using Jornada.Api.Session;
 using Jornada.ServiceDefaults;
 
 // The OpenAPI tool of the build (GetDocument.Insider) builds this host without running it and no environment is configured there,
@@ -27,6 +29,10 @@ builder.Services.AddJornadaApplication();
 // The multi-tenant persistence (05 §4.3): tenant context, interceptors, one shared connection per scope and the transactional unit of work of the commands.
 builder.Services.AddJornadaPersistence(builder.Configuration);
 builder.Services.AddJornadaIdempotency();
+
+// The access tokens of Jornada.Identity (05 §8.1) and the session endpoints of the person (07 §3).
+builder.Services.AddJornadaApiAuthentication(builder.Configuration, builder.Environment);
+builder.Services.AddJornadaSessionEndpoints(builder.Configuration);
 builder.Services.AddJornadaModules();
 
 var app = builder.Build();
@@ -34,7 +40,10 @@ var app = builder.Build();
 // First in the pipeline: request id, unhandled exceptions and status code pages, all as Problem Details (05 §14.5).
 app.UseJornadaProblemDetails();
 
-// Idempotency-Key on the POSTs that declare it (07 §1.4). TenantResolutionMiddleware (BLK-F0-006) goes before it.
+// Who calls and in which tenant (from the token only, TST-053), before anything that touches data of a tenant.
+app.UseJornadaApiAuthentication();
+
+// Idempotency-Key on the POSTs that declare it (07 §1.4).
 app.UseJornadaIdempotency();
 
 if (app.Environment.IsDevelopment())
@@ -44,6 +53,7 @@ if (app.Environment.IsDevelopment())
 }
 
 app.MapDefaultEndpoints();
+app.MapJornadaSessionEndpoints();
 app.MapJornadaModules();
 
 app.Run();
