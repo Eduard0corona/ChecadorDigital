@@ -1,0 +1,191 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { createI18n } from '@jornada/i18n';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import { createMemoryRouter } from 'react-router';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { App, createQueryClient, routes } from './App';
+import { browser } from './browser';
+import { menu, menuFor } from './menu';
+
+interface Answer {
+  status: number;
+  body?: unknown;
+}
+
+const session = (permissions: string[]) => ({
+  status: 200,
+  body: {
+    userId: 'u',
+    tenantId: 't',
+    authenticatedAt: null,
+    methods: ['pwd', 'mfa'],
+    reauthValidUntil: null,
+    roles: ['HrGeneralist'],
+    permissions,
+  },
+});
+
+/** The app at a path, with the answers of the API by "METHOD path"; returns the requests it made. */
+function renderApp(path: string, answers: Record<string, Answer>) {
+  const requests: { method: string; url: string; headers: Headers }[] = [];
+  vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+    const method = init.method ?? 'GET';
+    requests.push({ method, url, headers: new Headers(init.headers) });
+    const answer = answers[`${method} ${url}`] ?? {
+      status: 404,
+      body: { status: 404, code: 'NotFound' },
+    };
+    const json = answer.body === undefined ? null : JSON.stringify(answer.body);
+    return Promise.resolve(
+      new Response(json, {
+        status: answer.status,
+        headers:
+          json === null
+            ? {}
+            : {
+                'content-type':
+                  answer.status < 400 ? 'application/json' : 'application/problem+json',
+              },
+      }),
+    );
+  });
+  const router = createMemoryRouter(routes, { initialEntries: [path] });
+  render(<App i18n={createI18n()} queryClient={createQueryClient()} router={router} />);
+  return { requests, router };
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('the menu (09 §3.5)', () => {
+  it('shows only the sections whose permission the session holds', async () => {
+    renderApp('/', { 'GET /api/v1/bff/session': session(['Report.View', 'PunchReview.View']) });
+
+    const nav = await screen.findByRole('navigation', { name: 'Menú principal' });
+    expect(
+      within(nav)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['Inicio', 'Asistencia', 'Reportes']);
+  });
+
+  it('names only permissions of the matrix (PermissionMatrix)', () => {
+    // vitest runs from apps/web (in the DOM of the tests import.meta.url is not a file: URL).
+    const permissions = readFileSync(
+      resolve(
+        process.cwd(),
+        '../../src/BuildingBlocks/Jornada.SharedKernel/Authorization/Permissions.cs',
+      ),
+      'utf8',
+    );
+    const codes = new Set(
+      [...permissions.matchAll(/new\("([A-Za-z.]+)"\)/g)].map((match) => match[1]),
+    );
+    expect(codes.size).toBeGreaterThan(40);
+    for (const item of menu.filter((entry) => entry.permission !== undefined)) {
+      expect(codes, item.path).toContain(item.permission);
+    }
+  });
+
+  it('gives the start page to every session', () => {
+    expect(menuFor(new Set()).map((item) => item.path)).toEqual(['/']);
+  });
+});
+
+describe('the session of the BFF', () => {
+  it('starts the sign-in when there is none and comes back to the same route', async () => {
+    const assign = vi.spyOn(browser, 'assign').mockImplementation(() => undefined);
+    renderApp('/reportes?periodo=2026-11', { 'GET /api/v1/bff/session': { status: 401 } });
+
+    await waitFor(() => {
+      expect(assign).toHaveBeenCalledWith(
+        '/api/v1/bff/login?returnUrl=%2Freportes%3Fperiodo%3D2026-11',
+      );
+    });
+    expect(screen.getByRole('status')).toHaveTextContent('Cargando tu sesión…');
+  });
+
+  it('shows the error with its support code when the session cannot be read, and retries', async () => {
+    const { requests } = renderApp('/', {
+      'GET /api/v1/bff/session': {
+        status: 503,
+        body: {
+          status: 503,
+          code: 'ServiceUnavailable',
+          traceId: '4bf92f3577b34da6a3ce929d0e0e4736',
+        },
+      },
+    });
+
+    expect(await screen.findByRole('alert', {}, { timeout: 5000 })).toHaveTextContent(
+      'Código: 4BF9-2F35',
+    );
+    const before = requests.length;
+    screen.getByRole('button', { name: 'Reintentar' }).click();
+    await waitFor(() => {
+      expect(requests.length).toBeGreaterThan(before);
+    });
+  });
+
+  it('signs out with X-CSRF and goes to the end of the session of the provider', async () => {
+    const assign = vi.spyOn(browser, 'assign').mockImplementation(() => undefined);
+    const { requests } = renderApp('/', {
+      'GET /api/v1/bff/session': session([]),
+      'POST /api/v1/bff/logout': {
+        status: 200,
+        body: { endSessionUrl: 'https://id.jornada.test/connect/endsession?id_token_hint=x' },
+      },
+    });
+
+    (await screen.findByRole('button', { name: 'Cerrar sesión' })).click();
+
+    await waitFor(() => {
+      expect(assign).toHaveBeenCalledWith(
+        'https://id.jornada.test/connect/endsession?id_token_hint=x',
+      );
+    });
+    expect(requests.find((request) => request.method === 'POST')?.headers.get('X-CSRF')).toBe('1');
+  });
+});
+
+describe('the routes', () => {
+  it('opens a section the session may see', async () => {
+    renderApp('/reportes', { 'GET /api/v1/bff/session': session(['Report.View']) });
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Reportes' })).toBeInTheDocument();
+  });
+
+  it('answers the informative page of 09 §2.5 to a section opened by a link without its permission', async () => {
+    renderApp('/configuracion', { 'GET /api/v1/bff/session': session(['Report.View']) });
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Sin acceso' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('No tienes acceso a esta sección. Si crees que es un error, habla con RH.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Configuración' })).not.toBeInTheDocument();
+  });
+
+  it('answers its own 404 to a route that does not exist, with the way back', async () => {
+    renderApp('/no-existe', { 'GET /api/v1/bff/session': session([]) });
+
+    expect(
+      await screen.findByRole('heading', { name: 'No encontramos esta página' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Ir al inicio' })).toHaveAttribute('href', '/');
+  });
+
+  it('lets the keyboard skip to the content', async () => {
+    renderApp('/', { 'GET /api/v1/bff/session': session([]) });
+
+    expect(await screen.findByRole('link', { name: 'Saltar al contenido' })).toHaveAttribute(
+      'href',
+      '#content',
+    );
+    expect(document.getElementById('content')?.tagName).toBe('MAIN');
+  });
+});

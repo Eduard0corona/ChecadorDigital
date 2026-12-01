@@ -1,0 +1,23 @@
+{
+  "name": "@jornada/eslint-plugin",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Lint rules of the workspace: no visible text without i18n in the UI (RNF-015, 05 §15.1). BLK-F0-010.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings 0",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

@@ -54,6 +54,10 @@ internal sealed class ApiServer : IAsyncDisposable
                     Api::Jornada.Api.Auth.BffAuthentication.OidcScheme,
                     options => options.BackchannelHttpHandler = identity.Factory.Server.CreateHandler());
                 services.AddTransient<IStartupFilter, TenantProbe>();
+
+                // An empty folder for the files of the web app: whether apps/web was built on this machine never changes what the API answers here.
+                var webRoot = Directory.CreateTempSubdirectory("jornada-webroot-").FullName;
+                services.Configure<Api::Jornada.Api.Web.WebAppOptions>(options => options.FileProvider = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(webRoot));
                 services.AddTransient<IStartupFilter, PermissionProbe>();
                 configure?.Invoke(services);
             });
@@ -161,12 +165,22 @@ internal sealed class ApiServer : IAsyncDisposable
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
     }
 
+    /// <summary>
+    /// An anonymous endpoint under <see cref="TenantProbePath"/>, any method and any rest of the path, that answers the tenant scope the pipeline opened
+    /// (from the token only) for the request: an endpoint and not a branch at the end of the pipeline, so the fallback of the web app never takes it.
+    /// Out of the document: a probe of these tests, not an operation of the contract (TST-050 would require a fixture).
+    /// </summary>
     private sealed class TenantProbe : IStartupFilter
     {
+        private const string EndpointRouteBuilderKey = "__EndpointRouteBuilder";
+
         public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
         {
             next(app);
-            app.Map(TenantProbePath, static branch => branch.Run(static context => context.Response.WriteAsync(TenantScope.Current?.ToString() ?? "none")));
+            var routes = app.Properties[EndpointRouteBuilderKey] as IEndpointRouteBuilder ?? throw new InvalidOperationException("No route builder.");
+            routes.MapMethods(TenantProbePath + "/{**rest}", ["GET", "POST"], static () => TenantScope.Current?.ToString() ?? "none")
+                .AllowAnonymous()
+                .ExcludeFromDescription();
         };
     }
 }

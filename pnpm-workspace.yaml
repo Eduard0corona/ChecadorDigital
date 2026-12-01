@@ -19,10 +19,10 @@ packages:
 #   peer eslint <=9, and eslint-plugin-react-native-a11y 3.5.1 (TST-111) <=8. jsx-a11y and react were run on ESLint
 #   10.14 and work, so when they are added they need peerDependencyRules.allowedVersions here, justified in that PR.
 # - @types/node ^24.19.2: must match the Node line of the project (24 LTS), not the newest one (26.x).
-# - vite ^7.3.8: a mandatory peer of vitest 5 (accepts ^6.4 || ^7 || ^8); the web app (BLK-F0-010) will use it too.
-#   Vite 8 is deliberately not used: it has a hard dependency on lightningcss, which is MPL-2.0, and that license is
-#   MPL-2.0 is only allowed with conditions in 05 section 3.4.1 (AGENTS.md rule 4), so it needs an owner decision. Vite 7 (all MIT) depends on esbuild,
-#   whose install script is ignored on purpose (see below). Revisit when BLK-F0-010 picks the Vite major.
+# - vite ^7.3.8: a mandatory peer of vitest 5 (accepts ^6.4 || ^7 || ^8); the web app (BLK-F0-010) uses it too. Vite 8 is not
+#   needed (Vite 7 is enough for the app). Its hard dependency on lightningcss (MPL-2.0) was the reason it was kept out; Tailwind 4
+#   brings lightningcss anyway (BLK-F0-010), as a transitive build tool used unmodified, which 05 §3.4.1 allows "con condición".
+#   Vite 7 (all MIT) depends on esbuild, whose install script is ignored on purpose (see below).
 # - prettier ^3.9.1 and the other ranges resolve to the newest release that is at least minimumReleaseAge old
 #   (see below), which can be older than the current "latest" (for example Prettier 3.10.x was only 2 days old).
 # - i18next ^27.2.10 (MIT; BLK-F0-010): the i18n engine of 05 §15.2 for web, mobile and kiosk (packages/i18n).
@@ -30,15 +30,42 @@ packages:
 # - react ^19.2.0 and @types/react ^19.2.0 (MIT), @tanstack/react-query ^5.90.0 (MIT), zod ^4.1.0 (MIT): the web stack of
 #   05 §15.2; in packages/api-client react and react-query are peers (the app provides them) and dev dependencies for the
 #   typecheck of the generated hooks.
+# - The web app (BLK-F0-010, 05 §15.1-§15.2, 09 §2.1), all MIT unless said: react-dom ^19.2.0, react-router ^7.9.0 (React Router 7
+#   of 05 §15.1, not 8), @vitejs/plugin-react ^5.1.0 (the 6.x line requires Vite 8), tailwindcss and @tailwindcss/vite ^4.1.0,
+#   react-i18next ^18.0.0, class-variance-authority ^0.7.1 (Apache-2.0), clsx ^2.1.1, tailwind-merge ^3.3.0, lucide-react ^1.0.0
+#   (ISC), @radix-ui/react-slot ^1.2.0, @fontsource-variable/inter ^5.2.0 (OFL-1.1: the font of 09 §2.3, self-hosted, allowed for
+#   fonts by 05 §3.4.1). Tailwind 4 brings lightningcss (MPL-2.0, transitive, build only, unmodified: "con condición" in 05 §3.4.1).
+# - Tests of the UI: jsdom, @testing-library/react, @testing-library/dom, @testing-library/jest-dom, @testing-library/user-event.
+# - Lint of the UI: eslint-plugin-react-hooks ^7.0.0 and eslint-plugin-jsx-a11y ^6.10.2 (09 §8; see peerDependencyRules below).
 catalog:
   '@eslint/js': ^10.0.1
+  '@fontsource-variable/inter': ^5.2.0
+  '@radix-ui/react-slot': ^1.2.0
+  '@tailwindcss/vite': ^4.1.0
   '@tanstack/react-query': ^5.90.0
+  '@testing-library/dom': ^10.4.0
+  '@testing-library/jest-dom': ^6.6.0
+  '@testing-library/react': ^16.3.0
+  '@testing-library/user-event': ^14.6.0
   '@types/node': ^24.19.2
   '@types/react': ^19.2.0
+  '@types/react-dom': ^19.2.0
+  '@vitejs/plugin-react': ^5.1.0
+  class-variance-authority: ^0.7.1
+  clsx: ^2.1.1
   eslint: ^10.14.0
+  eslint-plugin-jsx-a11y: ^6.10.2
+  eslint-plugin-react-hooks: ^7.0.0
   i18next: ^27.2.10
+  jsdom: ^27.0.0
+  lucide-react: ^1.0.0
   orval: ^8.50.0
   react: ^19.2.0
+  react-dom: ^19.2.0
+  react-i18next: ^18.0.0
+  react-router: ^7.9.0
+  tailwind-merge: ^3.3.0
+  tailwindcss: ^4.1.0
   zod: ^4.1.0
   prettier: ^3.9.1
   typescript: ~6.0.3
@@ -69,3 +96,8 @@ minimumReleaseAge: 4320
 # typical sign of a hijacked maintainer account). Only applies when resolving (add/update), not to a frozen install.
 # If a legitimate package trips it, allow it by name and version with trustPolicyExclude, justified in the PR.
 trustPolicy: no-downgrade
+
+# eslint-plugin-jsx-a11y 6.10.2 declares the peer "eslint <=9"; it was run on ESLint 10.14 and works (see the catalog notes).
+peerDependencyRules:
+  allowedVersions:
+    eslint-plugin-jsx-a11y>eslint: '10'
