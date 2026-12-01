@@ -63,6 +63,7 @@ internal static class SessionPagesSetup
         services.AddScoped<PendingSignIn>();
         services.AddSingleton<PendingCodeSignIn>();
         services.AddScoped<SignInCodes>();
+        services.AddScoped<PasskeyCeremonies>();
         services.AddSingleton<IIdentityEmailSender, UnsentIdentityEmailSender>();
         services.AddSingleton<ISmsSender, UnsentSmsSender>();
         services.AddSingleton<ITenantDirectory, UnnamedTenantDirectory>();

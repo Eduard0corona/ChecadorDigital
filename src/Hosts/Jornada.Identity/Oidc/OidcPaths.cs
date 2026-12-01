@@ -24,6 +24,12 @@ internal static class SessionPaths
     /// <summary>The second factor, after the password.</summary>
     public const string LoginWith2fa = "/Account/LoginWith2fa";
 
+    /// <summary>The second factor with a passkey, after the password.</summary>
+    public const string LoginWithPasskey = "/Account/LoginWithPasskey";
+
+    /// <summary>Enrolment of a passkey as the second factor (SEC-024), the alternative to the authenticator app.</summary>
+    public const string EnrollPasskey = "/Account/EnrollPasskey";
+
     /// <summary>A recovery code instead of the second factor.</summary>
     public const string LoginWithRecoveryCode = "/Account/LoginWithRecoveryCode";
 

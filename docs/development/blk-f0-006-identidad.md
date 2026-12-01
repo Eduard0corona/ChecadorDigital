@@ -7,7 +7,7 @@
 > 4. **2b** — Segundo factor obligatorio: enrolamiento de la app autenticadora y códigos de recuperación (§4).
 > 5. **2c** — Recuperación de contraseña y confirmación de cierre de sesión (§5).
 > 6. **2d** — Inicio de sesión con código por correo o SMS para trabajadores (`ISmsSender` falso) y celular único en E.164 (§6).
-> 7. **2e** — Passkeys (WebAuthn) como segundo factor.
+> 7. **2e** — Passkeys (WebAuthn) como segundo factor (§7).
 > 8. **3** — BFF en `Jornada.Api` (cookie `__Host-jornada`, `X-CSRF`, `/bff/*`, `/me/session`), resolución del tenant desde el token (TST-053) y E2E con Playwright.
 
 ## 1. Esquema `identity` (parte 1a)
@@ -163,7 +163,28 @@ Incluye los 2 MINOR de la revisión de Eduard0corona/ChecadorDigital#60:
 - un `userId` que no es GUID en el enlace de recuperación responde "El enlace no es válido", no 500;
 - pruebas de que la contraseña nueva no abre sesión ni levanta un bloqueo.
 
-## 7. Trazabilidad
+## 7. Passkeys como segundo factor (parte 2e)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| `EnrollPasskey` | `Jornada.Identity/Pages/Account` | La alternativa a la app autenticadora para una cuenta que debe tener segundo factor (SEC-024: "TOTP o passkeys"). Una passkey nueva y válida activa el factor, muestra 10 códigos de recuperación una sola vez y abre la sesión con `amr` = `pwd`, `pop`, `mfa`. No reemplaza un factor existente. |
+| `LoginWithPasskey` | ídem | El segundo paso con la passkey después de la contraseña. `Login` manda aquí a una cuenta con passkey, y a `LoginWith2fa` a una que solo tiene la app; cada página enlaza a la otra cuando la cuenta tiene las dos. Una respuesta fallida cuenta como fallo de la cuenta (bloqueo a los 5, SEC-027). El contador de firmas se guarda antes de abrir la sesión. |
+| `PasskeyCeremonies` | `Jornada.Identity/Security` | Las dos ceremonias WebAuthn sobre `IPasskeyHandler` de Identity, que hace las verificaciones (reto, origen, RP ID, firma, verificación del usuario). El estado entre las opciones y la respuesta vive en una cookie protegida propia (`__Host-jornada-passkey`, 5 min, `Strict`), atada a la cuenta y a la ceremonia, y se gasta con la primera respuesta. |
+| `wwwroot/js/passkey.js` | `Jornada.Identity` | Pide las opciones a la página (POST con el token antifalsificación), corre `navigator.credentials.create()`/`.get()` y envía la respuesta en el formulario. Sin script en línea: la CSP solo permite scripts de este origen. |
+
+### Decisiones
+
+- **No se usa la API de passkeys de `SignInManager`.** Guarda el estado en la cookie del paso pendiente y la reemplaza, así que terminaría el paso pendiente atado al *stamp* (`PendingSignIn`). Además, su inicio de sesión con passkey se salta el segundo factor y registra `amr` = `pwd`. Por eso se usa directamente `IPasskeyHandler`, con estado propio.
+- **Solo como segundo factor, después de la contraseña** (UX-130: "correo + contraseña + segundo factor (app autenticadora o llave de acceso/passkey)"). El inicio de sesión sin contraseña queda fuera de este bloque.
+- **`amr` = `pop`** (RFC 8176, prueba de posesión de una llave): una passkey sincronizada no siempre vive en hardware, así que `hwk` diría más de lo que se sabe.
+- **El RP ID es el host de `Identity:Issuer`, y una respuesta solo cuenta desde el origen público** (`PublicOrigin`: el del emisor, o el de la solicitud solo en Development). No cuenta el `Origin` ni el `Host` que traiga la solicitud. Es la misma regla de los enlaces por correo (parte 2c).
+- **La verificación del usuario es obligatoria** (huella, rostro o PIN), y está escrita en la configuración en lugar de dejarla al valor por defecto. **`SUPUESTO:`** no se pide atestación ni se limita la lista de autenticadores.
+- **Una respuesta por ceremonia:** después de una respuesta fallida, aun la correcta para las mismas opciones encuentra el estado gastado y hay que volver a pedirlas.
+- **Defensa en profundidad:** la cuenta se revisa en el estado y en el resultado de Identity. Por las páginas, esas revisiones no pueden fallar solas, porque Identity ya revisa lo mismo.
+
+Incluye el MINOR de la revisión de Eduard0corona/ChecadorDigital#61: la prueba de bloqueo y 429 del código usa los números de SEC-027 (5 y 20), no las constantes del código, y comprueba que no hay bloqueo antes del quinto fallo.
+
+## 8. Trazabilidad
 
 | ID | Prueba(s) |
 |---|---|
@@ -179,6 +200,7 @@ Incluye los 2 MINOR de la revisión de Eduard0corona/ChecadorDigital#60:
 | SEC-024 (obligatoria; CA: enrolar antes de acceder), códigos de recuperación, sin redirección abierta en el segundo paso | `MfaEnrollmentTests` (8) |
 | UX-130 (recuperación), SEC-023, SEC-026, SEC-027; cierre de sesión desde un enlace | `PasswordRecoveryTests` (5), `A_link_with_an_id_token_hint_closes_the_session_without_asking_only_when_the_hint_names_its_account` |
 | UX-130 (código para trabajadores), SEC-023 (OTP), SEC-027 (5 min, ≤ 5 intentos, mensajes genéricos, bloqueo, 429), canal confirmado, celular único en E.164 | `CodeSignInTests` (10), `A_mobile_number_is_stored_in_e164_and_belongs_to_one_account` |
+| SEC-024 (passkeys como segundo factor), 05 §8.3 (`amr`), SEC-027 (bloqueo) | `PasskeyTests` (6) |
 
 Las pruebas del servidor corren el *host* real contra SQL Server 2022 conectado con un *login* que solo tiene `jornada_identity_role`: lo que hace el *host* cabe en los permisos de 05 §4.4.
 

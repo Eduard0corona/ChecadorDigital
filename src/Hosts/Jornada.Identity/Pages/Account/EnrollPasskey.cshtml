@@ -1,0 +1,36 @@
+@page
+@model Jornada.Identity.Pages.Account.EnrollPasskeyModel
+@{
+    ViewData["Title"] = "Configura una llave de acceso";
+}
+@if (Model.RecoveryCodes is { } recoveryCodes)
+{
+    <h1>Guarda tus códigos de recuperación</h1>
+    <p>Úsalos si pierdes el dispositivo con tu llave de acceso. Cada código sirve una sola vez y no los volveremos a mostrar.</p>
+    <ul class="codes">
+        @foreach (var code in recoveryCodes)
+        {
+            <li><code>@code</code></li>
+        }
+    </ul>
+    <p><a class="button" href="@Model.ContinueUrl">Ya los guardé, continuar</a></p>
+}
+else
+{
+    <h1>Configura una llave de acceso</h1>
+    <p>Tu cuenta da acceso a datos de otras personas: necesita un segundo paso al iniciar sesión. Una llave de acceso (passkey) usa tu huella, tu rostro o el PIN de tu teléfono o computadora.</p>
+    @if (Model.Error is not null)
+    {
+        <p class="alert" role="alert">@Model.Error</p>
+    }
+    <form method="post" data-passkey="create" data-options-url="@Model.OptionsUrl" novalidate>
+        <input type="hidden" asp-for="ReturnUrl" />
+        <input type="hidden" asp-for="Credential" value="" />
+        <p class="hint" id="passkey-status" role="status" aria-live="polite"></p>
+        <button type="button" data-passkey-start>Crear mi llave de acceso</button>
+    </form>
+    <p><a asp-page="./EnrollAuthenticator" asp-route-ReturnUrl="@Model.ReturnUrl">Prefiero una app autenticadora</a></p>
+}
+@section Scripts {
+    <script src="@Url.Content("~/js/passkey.js")"></script>
+}

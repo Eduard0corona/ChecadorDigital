@@ -33,10 +33,19 @@ internal sealed class LoginWith2faModel(UserManager<JornadaUser> users, PendingS
 
     public bool HasCodeError => ModelState.TryGetValue(nameof(Input) + "." + nameof(CodeInput.Code), out var entry) && entry.Errors.Count > 0;
 
-    public async Task<IActionResult> OnGetAsync() =>
-        await pending.UserAsync(HttpContext).ConfigureAwait(false) is null
-            ? RedirectToPage("./Login", new { ReturnUrl })
-            : Page();
+    /// <summary>Whether the account also has a passkey, for the link to it.</summary>
+    public bool HasPasskey { get; private set; }
+
+    public async Task<IActionResult> OnGetAsync()
+    {
+        if (await pending.UserAsync(HttpContext).ConfigureAwait(false) is not { } user)
+        {
+            return RedirectToPage("./Login", new { ReturnUrl });
+        }
+
+        HasPasskey = (await users.GetPasskeysAsync(user).ConfigureAwait(false)).Count > 0;
+        return Page();
+    }
 
     public async Task<IActionResult> OnPostAsync()
     {

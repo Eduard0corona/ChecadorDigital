@@ -55,7 +55,7 @@ internal sealed class EnrollAuthenticatorModel(
 
         if (await users.GetTwoFactorEnabledAsync(user).ConfigureAwait(false))
         {
-            return RedirectToPage("./LoginWith2fa", new { ReturnUrl });
+            return RedirectToPage(await SecondStep.PageForAsync(users, user).ConfigureAwait(false), new { ReturnUrl });
         }
 
         await LoadKeyAsync(user).ConfigureAwait(false);
@@ -71,7 +71,7 @@ internal sealed class EnrollAuthenticatorModel(
 
         if (await users.GetTwoFactorEnabledAsync(user).ConfigureAwait(false))
         {
-            return RedirectToPage("./LoginWith2fa", new { ReturnUrl });
+            return RedirectToPage(await SecondStep.PageForAsync(users, user).ConfigureAwait(false), new { ReturnUrl });
         }
 
         await LoadKeyAsync(user).ConfigureAwait(false);
