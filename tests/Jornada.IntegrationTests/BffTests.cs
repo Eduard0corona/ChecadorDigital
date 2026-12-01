@@ -324,25 +324,10 @@ public sealed class BffTests(SqlServerFixture sql)
         (await SessionStatusAsync(busy)).ShouldBe(HttpStatusCode.Unauthorized, "05 §8.2: 12 hours at most");
     }
 
-    // The browser between the two hosts: the challenge of the BFF, the authorization at the identity host (where the person has a session) and the callback.
-    private static async Task<HttpResponseMessage> SignInOnTheWebAsync(HttpClient web, HttpClient idp, Guid user, string login)
-    {
-        await IdentityServer.SignInAsync(idp, user);
-        using var challenge = await web.GetAsync(login, TestContext.Current.CancellationToken);
-        challenge.StatusCode.ShouldBe(HttpStatusCode.Redirect, await challenge.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
-        return await FollowAsync(web, idp, challenge.Headers.Location.ShouldNotBeNull());
-    }
+    private static Task<HttpResponseMessage> SignInOnTheWebAsync(HttpClient web, HttpClient idp, Guid user, string login) =>
+        ApiServer.SignInOnTheWebAsync(web, idp, user, login);
 
-    private static async Task<HttpResponseMessage> FollowAsync(HttpClient web, HttpClient idp, Uri authorize)
-    {
-        using var code = await idp.GetAsync(authorize.PathAndQuery, TestContext.Current.CancellationToken);
-        code.StatusCode.ShouldBe(HttpStatusCode.Redirect, await code.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
-        var callback = code.Headers.Location.ShouldNotBeNull();
-        callback.GetLeftPart(UriPartial.Path).ShouldBe(IdentityServer.BffRedirectUri.ToString());
-        var response = await web.GetAsync(callback.PathAndQuery, TestContext.Current.CancellationToken);
-        response.StatusCode.ShouldBe(HttpStatusCode.Redirect, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
-        return response;
-    }
+    private static Task<HttpResponseMessage> FollowAsync(HttpClient web, HttpClient idp, Uri authorize) => ApiServer.FollowAsync(web, idp, authorize);
 
     private static async Task<HttpStatusCode> SessionStatusAsync(HttpClient web)
     {

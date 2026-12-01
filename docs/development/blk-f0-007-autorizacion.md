@@ -1,11 +1,13 @@
 # BLK-F0-007 — Autorización por permiso y alcance
 
-> **Estado (1-dic-2026):** el bloque va en PR apilados:
+> **Estado (1-dic-2026):** el bloque se cierra con la parte 7e. Fue en PR apilados:
 > 1. **7a** — `PermissionMatrix`: los roles de 02 §5.2 (más `ExecutiveViewer`, D40) y la matriz de 07 §2.3 como permisos con alcance, en código y con sus invariantes probadas (§1).
 > 2. **7b** — La base: `plat.Role` y `plat.RolePermission` sincronizadas desde la matriz, `org.RoleAssignment` con RLS y la carga de los roles de una persona por solicitud con `HybridCache` (60 s) (§2).
-> 3. **7c** — La aplicación en la API: `RequirePermission` con denegación por defecto (`FallbackPolicy`), `x-permission` y `x-roles` en el contrato (cada operación anónima, de sesión o con permiso) y roles y permisos efectivos en `/me/session`.
+> 3. **7c** — La aplicación en la API: `RequirePermission` con denegación por defecto (`FallbackPolicy`), `x-permission` y `x-roles` en el contrato (cada operación anónima, de sesión o con permiso) y roles y permisos efectivos en `/me/session` (§3).
 > 4. **7d** — El alcance por trabajador: `EmployeeScope`, `IScopeResolver` (desde la matriz y `org.RoleAssignment`), `.WhereInScope` sobre `IEmployeeScopeFilter` (interfaz y dobles de prueba; las tablas de cierre llegan con BLK-F1-002) y `ScopeAuthorizationHandler` para un trabajador (§4).
-> 5. **7e** — Las suites generadas de TST-050 desde `openapi/v1.json`: matriz (SEC-029) y aislamiento (SEC-003) sobre endpoints de ejemplo, y el cierre del bloque.
+> 5. **7e** — Las suites de TST-050 generadas desde el documento OpenAPI que sirve el *host*: cobertura, matriz (SEC-029) y aislamiento (SEC-003), sobre las operaciones reales y tres endpoints de ejemplo (§5).
+>
+> Queda para BLK-F1-002: la estructura de la organización (`IEmployeeScopeFilter` sobre `org.ManagerClosure`, `org.DepartmentClosure` y las adscripciones) y los roles derivados (jefe directo y delegado), que hoy no tienen asignación con la que probarse.
 
 ## 1. La matriz (parte 7a)
 
@@ -112,7 +114,31 @@ RLS acota el tenant; el alcance acota la organización dentro de él (05 §4.6, 
 - **Ni los agregados, ni la plataforma, ni el acceso asistido alcanzan a un trabajador por rol.** `ExecutiveViewer` solo recibe agregados (D40). El realm de plataforma no tiene datos de trabajadores (05 §8.5). El acceso asistido llega con su propia concesión (RF-PLT-007).
 - **`.WhereInScope` recibe la estructura y el selector del trabajador.** Es la forma explícita de `.WhereInScope(scope)` de 05 §4.6: el alcance es solo datos, y cada módulo pasa su `IEmployeeScopeFilter` y la columna del trabajador de su consulta.
 
-## 5. Trazabilidad
+## 5. Suites generadas de TST-050 (parte 7e)
+
+Las suites leen el documento que sirve el *host* en `/openapi/v1.json`: las operaciones reales (las mismas de `openapi/v1.json`) más los endpoints de ejemplo de las pruebas. Corren con tokens reales de Jornada.Identity, sesiones reales del BFF, roles de `org.RoleAssignment` y RLS en SQL Server (`tests/Jornada.IntegrationTests/Tst050`).
+
+| Pieza | Qué hace |
+|---|---|
+| `ApiOperation` | Lee cada operación del documento: método, ruta, `operationId`, credenciales (`bearerAuth`, `bffCookie`), `X-CSRF`, `x-permission`, `x-roles` y los IDs que toma en la ruta, la *query* o el cuerpo a cualquier profundidad (07 §2.4): un UUID (`format: uuid`), o un escalar llamado `id` o `…Id`, o los elementos de una lista `…Ids` (así publica el contrato un ID fuertemente tipado o un tenant). En el cuerpo los nombra por su ruta (`target.employeeId`, `entries[].punchId`, `workSiteIds[]`), a través de `$ref`, `allOf`, `oneOf` y `anyOf`. |
+| `OperationFixtures` | Cómo llamar cada operación: su cuerpo, qué nombran sus IDs (los crea en un tenant, estén en la ruta, la *query* o el cuerpo) y si cierra la sesión. **Toda operación necesita uno**: un endpoint nuevo sin *fixture* rompe CI. |
+| `ExampleEndpoints` | Tres endpoints de ejemplo bajo `/api/v1/examples`, declarados como los de un módulo: un registro por ID (`Punch.View`), los registros de un trabajador con la autorización por recurso de §4 (`Timesheet.View`) y una lista sin IDs (`Role.Manage`, solo el administrador). Leen `sample.SampleRecord` con EF Core bajo RLS. |
+| `TST_050_every_operation_of_the_document_has_a_fixture_and_the_real_ones_are_those_of_openapi_v1_json` | Cobertura: cada operación tiene `operationId` y *fixture*; cada operación con IDs (ruta, *query* o cuerpo) sabe crearlos; no hay *fixtures* de operaciones que ya no existen; las operaciones reales son exactamente las de `openapi/v1.json`; cada operación con permiso publica los roles de la matriz y las demás los de sesión. |
+| `SEC_029_each_role_is_refused_by_every_operation_outside_its_x_roles_and_let_through_by_the_rest` | Matriz: sin credencial, toda operación no anónima responde 401. Luego, para cada rol de tenant, una persona con ese rol llama cada operación **con cada credencial que el contrato acepta** (token y sesión del BFF con `X-CSRF`): fuera de `x-roles` debe recibir 403, y dentro, ni 401, ni 403, ni un error del servidor (≥ 500). |
+| `SEC_003_an_operation_with_ids_answers_404_to_the_ids_of_another_tenant` | Aislamiento (07 §2.4): para cada operación con IDs en la ruta, la *query* o el cuerpo, una persona con el mismo rol en los tenants A y B, con cada credencial de A, recibe 2xx con los IDs de A (la *fixture* es válida) y 404 con los de B. Si la operación lleva IDs en el cuerpo, la prueba verifica que el cuerpo de la *fixture* los lleve. |
+
+### Decisiones
+
+- **El documento es el del *host* en ejecución, no el archivo versionado.** Así entran los endpoints de ejemplo, y la prueba de cobertura exige que las operaciones reales sean exactamente las de `openapi/v1.json`.
+- **Los endpoints de ejemplo se mapean directamente en el enrutador, no en un grupo.** Un grupo mapeado tan tarde (en un `IStartupFilter`) recibe su propia fuente de endpoints: el enrutamiento la atiende, pero el documento (ApiExplorer) no la ve. La convención de permisos es la misma que el *host* aplica a su grupo.
+- **Un endpoint con solo un permiso ya no es anónimo en el contrato.** `AuthenticationOperationTransformer` le pone `bearerAuth` o `bffCookie`, `X-CSRF` en métodos no seguros y las respuestas 401 y 403. Antes solo lo hacía con una política explícita, y un endpoint de módulo (solo `RequiredPermissionMetadata`) habría salido anónimo.
+- **Un ID es lo que el contrato publica como UUID, o un escalar (cadena o entero) llamado `id` o `…Id`, o un elemento de una lista `…Ids`.** Se busca en la ruta, la *query* y el cuerpo a cualquier profundidad. Así entra `tenantId` del cuerpo de `switch-tenant`, que el contrato publica como cadena. `ApiOperationTests` lo prueba con un documento sintético que trae todas las formas: `id` a secas, listas de IDs, IDs anidados en objetos y en listas, `$ref`, `allOf`, un ID numérico y un esquema que se refiere a sí mismo.
+- **Cuando los IDs nombran tenants de la persona y no datos de un tenant** (`switch-tenant`), una persona de A y de B puede usar B legítimamente. Por eso la *fixture* lo declara (`NamesTenantsOfThePerson`) y el aislamiento llama como persona solo de A: con el ID de B debe recibir 404.
+- **Se prueban los roles que una persona puede tener por asignación** en un tenant: EMP, HR, ADM, PAY, AUD, DEV y EXE. El jefe directo y el delegado se derivan (BLK-F1-002), el kiosco es un dispositivo y la plataforma tiene su propio *realm*. Cuando exista su asignación, la suite los incluye sola (filtra `Roles.All`).
+- **En un endpoint con solo un permiso se evalúan dos requisitos**, y los dos deben cumplirse: el que agrega `RequireDeclaredPermissions` y la política de respaldo, que también lee `RequiredPermissionMetadata` (sin `IAuthorizeData`, ASP.NET Core combina la política de respaldo con los requisitos del endpoint). Las mutaciones lo muestran: si se abre uno solo, el endpoint sigue cerrado; si se abre `HoldsAsync`, que alimenta a ambos, la suite de la matriz lo detecta.
+- **La denegación por permiso es 403.** TST-050 admite 404 o 403 sin revelar existencia. El permiso se evalúa antes que el recurso, así que 403 no revela nada. El alcance por recurso (§4) y el acceso entre tenants responden 404.
+
+## 6. Trazabilidad
 
 | ID | Prueba(s) |
 |---|---|
@@ -127,7 +153,10 @@ RLS acota el tenant; el alcance acota la organización dentro de él (05 §4.6, 
 | TST-053 (los roles de otro tenant no cuentan) | `TST_053_a_role_in_another_tenant_never_counts_in_this_one` |
 | 07 §1 (`x-permission`), 07 §2.3 (`x-roles` desde la matriz), SEC-029 (cada operación clasificada) | `PermissionContractTests` (2), `Every_operation_declares_its_rf_sec_and_roles_and_the_session_is_not_for_the_kiosk` |
 | 05 §4.6 (`EmployeeScope`, `.WhereInScope`) | `EmployeeScopeTests` (8) |
-| 05 §4.6 (`IScopeResolver`: unión acotada por la asignación), SEC-024 (sin segundo factor no hay alcance de RH), D40 (agregados) | `The_scope_of_a_permission_is_the_union_of_its_grants_each_bounded_by_its_assignment`, `Without_a_second_factor_a_role_of_HR_reaches_nobody_and_neither_do_a_condition_aggregates_or_a_missing_tenant` |
+| 05 §4.6 (`IScopeResolver`: unión acotada por la asignación; `T` del jefe y del delegado, D38), SEC-024 (sin segundo factor no hay alcance de RH), D40 (agregados), RF-PLT-007 (el soporte no alcanza por rol) | `The_scope_of_a_permission_is_the_union_of_its_grants_each_bounded_by_its_assignment`, `Without_a_second_factor_a_role_of_HR_reaches_nobody_and_neither_do_a_condition_aggregates_or_a_missing_tenant` |
 | 05 §4.6 (`ScopeAuthorizationHandler`, políticas con nombre de permiso), SEC-028 (alcance por recurso; 404 fuera del alcance) | `SEC_028_a_permission_about_one_employee_needs_the_employee_in_its_scope_not_only_the_permission`, `A_policy_is_named_after_each_permission_of_the_matrix_and_any_other_name_is_the_one_the_host_registered`, `The_host_uses_the_permission_policies_and_its_structure_of_the_organization_fails_closed_until_it_has_one`, `SEC_028_one_employee_is_reached_only_inside_the_scope_of_the_assignment_and_otherwise_does_not_exist` |
 
-SEC-003, SEC-028 y SEC-029 entran a `tools/gates/implemented-sec.txt` al cerrar el bloque (parte 7e), con la denegación por defecto (7c), el alcance (7d) y las suites generadas (7e).
+| TST-050, 07 §2.4, SEC-003 (aislamiento por endpoint con IDs en ruta, *query* o cuerpo), SEC-029 (matriz × OpenAPI; un endpoint nuevo sin cobertura rompe CI) | `TST_050_the_generator_finds_every_id_of_the_path_the_query_and_the_body_at_any_depth`, `ApiOperationTests` (3), `TST_050_every_operation_of_the_document_has_a_fixture_and_the_real_ones_are_those_of_openapi_v1_json`, `SEC_029_each_role_is_refused_by_every_operation_outside_its_x_roles_and_let_through_by_the_rest`, `SEC_003_an_operation_with_ids_answers_404_to_the_ids_of_another_tenant` |
+| 07 §7 (una operación con permiso exige credencial; 401 y 403) | `An_operation_with_only_a_permission_requires_a_caller_and_answers_401_and_403` |
+
+SEC-003, SEC-028 y SEC-029 están registrados en `tools/gates/implemented-sec.txt` (TST-093).

@@ -96,6 +96,32 @@ public sealed class PermissionContractTests
         Value(operation, "x-roles").ShouldBe("[\"EMP\",\"MGR\",\"HR\",\"ADM\",\"PAY\",\"AUD\",\"DEV\",\"EXE\",\"PLA\",\"SUP\"]");
     }
 
+    [Fact]
+    public async Task An_operation_with_only_a_permission_requires_a_caller_and_answers_401_and_403()
+    {
+        // The way a module declares an endpoint: a permission and no policy of its own (05 §8.5). It is not anonymous: Bearer or the cookie, X-CSRF with
+        // the cookie on an unsafe method, and the Problem Details of 401 and 403.
+        var operation = new Microsoft.OpenApi.OpenApiOperation();
+        var context = new Microsoft.AspNetCore.OpenApi.OpenApiOperationTransformerContext
+        {
+            DocumentName = "v1",
+            Document = new Microsoft.OpenApi.OpenApiDocument(),
+            Description = new Microsoft.AspNetCore.Mvc.ApiExplorer.ApiDescription
+            {
+                HttpMethod = "POST",
+                ActionDescriptor = new Microsoft.AspNetCore.Mvc.Abstractions.ActionDescriptor { EndpointMetadata = [new RequiredPermissionMetadata(Permissions.TimesheetManage)] },
+            },
+            ApplicationServices = new ServiceCollection().BuildServiceProvider(),
+        };
+
+        await new Jornada.Api.OpenApi.AuthenticationOperationTransformer().TransformAsync(operation, context, TestContext.Current.CancellationToken);
+
+        operation.Security.ShouldNotBeNull().SelectMany(static requirement => requirement.Keys).Select(static scheme => scheme.Reference.Id)
+            .ShouldBe(["bearerAuth", "bffCookie"]);
+        operation.Responses.ShouldNotBeNull().Keys.ShouldBe(["401", "403"], ignoreOrder: true);
+        operation.Parameters.ShouldNotBeNull().ShouldHaveSingleItem().ShouldBeOfType<Microsoft.OpenApi.OpenApiParameterReference>().Reference.Id.ShouldBe("Csrf");
+    }
+
     private static async Task<Microsoft.OpenApi.OpenApiOperation> TransformAsync(params object[] metadata)
     {
         var operation = new Microsoft.OpenApi.OpenApiOperation();
