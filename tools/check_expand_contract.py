@@ -67,6 +67,20 @@ DROPS = ("DropColumn", "DropTable", "DropSchema", "DropSequence")
 RENAMES = ("RenameColumn", "RenameTable", "RenameSequence")
 CHECKED_CALLS = frozenset(DROPS + RENAMES + ("AlterColumn", "AddColumn", "Sql"))
 
+# La posición de name, table y schema en la firma de cada operación de MigrationBuilder (EF Core 10), para los argumentos
+# que se pasan sin nombre. Las que no tienen tabla no la llevan.
+TARGET_POSITIONS = {
+    "DropColumn": {"name": 0, "table": 1, "schema": 2},
+    "RenameColumn": {"name": 0, "table": 1, "schema": 3},
+    "AlterColumn": {"name": 0, "table": 1, "schema": 6},
+    "AddColumn": {"name": 0, "table": 1, "schema": 6},
+    "DropTable": {"name": 0, "schema": 1},
+    "RenameTable": {"name": 0, "schema": 1},
+    "DropSchema": {"name": 0},
+    "DropSequence": {"name": 0, "schema": 1},
+    "RenameSequence": {"name": 0, "schema": 1},
+}
+
 # Los pares (nuevo, anterior) de AlterColumn que definen el tipo de la columna. La intercalación y el comentario no.
 TYPE_PAIRS = (
     ("type", "oldType"),
@@ -403,6 +417,7 @@ class Operation:
     table: str | None = None
     name: str | None = None  # la columna, la tabla, el esquema o la secuencia
     new_type: str | None = None
+    unreadable: bool = False  # el nombre, la tabla o el esquema se pasó, pero no como literal (constante, nameof, variable)
 
 
 def _shown(value: str | None) -> str:
@@ -452,11 +467,10 @@ def operations(source: str) -> tuple[list[Operation], str | None]:
     found: list[Operation] = []
     for call in calls_in(body, receiver):
         line = line_of(source, call.pos)
-        target = {
-            "schema": _string(call.named.get("schema")),
-            "table": _string(_arg(call, "table", 1)),
-            "name": _string(_arg(call, "name", 0)),
-        }
+        positions = TARGET_POSITIONS.get(call.method, {})
+        arguments = {key: _arg(call, key, positions.get(key)) for key in ("schema", "table", "name")}
+        target: dict = {key: _string(value) for key, value in arguments.items()}
+        target["unreadable"] = any(value is not None and target[key] is None for key, value in arguments.items())
         if call.method in DROPS:
             kind = {"DropColumn": "column", "DropTable": "table", "DropSchema": "schema", "DropSequence": "sequence"}[call.method]
             found.append(Operation(line, call.method, "el código N-1 todavía usa lo que se borra", kind, **target))
@@ -497,11 +511,11 @@ def operations(source: str) -> tuple[list[Operation], str | None]:
     return found, marker
 
 
-def _arg(call: Call, name: str, position: int) -> list[Token] | None:
-    """Un argumento por su nombre o, si se pasó sin nombre, por su posición."""
+def _arg(call: Call, name: str, position: int | None) -> list[Token] | None:
+    """Un argumento por su nombre o, si se pasó sin nombre, por su posición en la firma de EF (None: no tiene)."""
     if name in call.named:
         return call.named[name]
-    return call.positional[position] if len(call.positional) > position else None
+    return call.positional[position] if position is not None and len(call.positional) > position else None
 
 
 # --------------------------------------------------------------------------------------------
@@ -556,13 +570,13 @@ def _call_strings(tokens: list[Token], open_index: int) -> list[str | None]:
     return [_string(arg) for arg in _split_args(tokens[open_index + 1:close])]
 
 
-def _columns(tokens: list[Token]) -> dict[str, MappedColumn]:
-    """Las columnas de `.Property<T>("Nombre")` y su cadena (`HasColumnName`, `HasColumnType`, `IsRequired`)."""
+def _columns(tokens: list[Token], receiver: str) -> dict[str, MappedColumn]:
+    """Las columnas de `<receiver>.Property<T>("Nombre")` y su cadena (`HasColumnName`, `HasColumnType`, `IsRequired`)."""
     columns: dict[str, MappedColumn] = {}
-    index = 0
+    index = 2
     while index < len(tokens) - 3:
         if not (tokens[index].kind == "id" and tokens[index].value == "Property" and tokens[index - 1].text == "."
-                and tokens[index + 1].text == "<"):
+                and tokens[index - 2].value == receiver and tokens[index + 1].text == "<"):
             index += 1
             continue
         end = _generic_end(tokens, index + 1)
@@ -601,15 +615,62 @@ def _columns(tokens: list[Token]) -> dict[str, MappedColumn]:
     return columns
 
 
+@dataclass
+class _Block:
+    """Un bloque de configuración de una entidad (o de un tipo *owned* anidado): su propio `ToTable`, su base y sus columnas."""
+    table: tuple[str, str] | None
+    base_type: str | None
+    columns: dict[str, MappedColumn]
+    owned: list["_Block"]
+
+
+def _lambda(tokens: list[Token]) -> tuple[str, list[Token]] | None:
+    """El parámetro y el cuerpo de la primera lambda de nivel superior (`b => { ... }`) de una lista de argumentos."""
+    depth = 0
+    for index, token in enumerate(tokens):
+        text = token.text if token.kind == "punct" else ""
+        if text in OPENERS:
+            depth += 1
+        elif text in CLOSERS:
+            depth -= 1
+        elif (depth == 0 and text == "=" and index + 1 < len(tokens) and tokens[index + 1].text == ">" and index > 0
+              and tokens[index - 1].kind == "id"):
+            return tokens[index - 1].value, tokens[index + 2:]
+    return None
+
+
+def _block(tokens: list[Token], receiver: str, default_schema: str) -> _Block:
+    """Lee las llamadas sobre `receiver`; un `OwnsOne`/`OwnsMany` es un bloque anidado con su propio receptor."""
+    block = _Block(None, None, _columns(tokens, receiver), [])
+    for index in range(2, len(tokens) - 1):
+        token = tokens[index]
+        if not (token.kind == "id" and tokens[index + 1].text == "(" and tokens[index - 1].text == "."
+                and tokens[index - 2].value == receiver):
+            continue
+        if token.value == "ToTable" and block.table is None:
+            strings = _call_strings(tokens, index + 1)
+            if strings and strings[0]:
+                schema = strings[1] if len(strings) > 1 and strings[1] else default_schema
+                block.table = (schema.lower(), strings[0].lower())
+        elif token.value == "HasBaseType" and block.base_type is None:
+            block.base_type = (_call_strings(tokens, index + 1) or [None])[0]
+        elif token.value in ("OwnsOne", "OwnsMany"):
+            inner = _lambda(tokens[index + 2:_matching(tokens, index + 1)])
+            if inner is not None:
+                block.owned.append(_block(inner[1], inner[0], default_schema))
+    return block
+
+
 def read_model(source: str) -> Model:
-    """El modelo de un `ModelSnapshot`: cada `modelBuilder.Entity("...", b => ...)` con su `ToTable` (o el de su `HasBaseType`)."""
+    """El modelo de un `ModelSnapshot`: cada `modelBuilder.Entity("...", b => ...)` con su propio `ToTable` (o el de su
+    `HasBaseType`, o el del primer bloque de la misma entidad que lo tenga), y cada tipo *owned* con el suyo o el de su dueño."""
     tokens, _ = lex(source)
     model = Model(literals={token.value.lower() for token in tokens if token.kind == "str"})
     for index in range(len(tokens) - 2):
         if tokens[index].kind == "id" and tokens[index].value == "HasDefaultSchema" and tokens[index + 1].text == "(":
             model.default_schema = (_call_strings(tokens, index + 1) or ["dbo"])[0] or "dbo"
             break
-    blocks: list[tuple[str | None, tuple[str, str] | None, str | None, dict[str, MappedColumn]]] = []
+    blocks: list[tuple[str | None, _Block]] = []
     index = 0
     while index < len(tokens) - 2:
         if not (tokens[index].kind == "id" and tokens[index].value == "Entity" and tokens[index - 1].text == "."
@@ -619,22 +680,14 @@ def read_model(source: str) -> Model:
         close = _matching(tokens, index + 1)
         args = tokens[index + 2:close]
         entity = args[0].value if args and args[0].kind == "str" else None
-        table: tuple[str, str] | None = None
-        base_type: str | None = None
-        for position in range(len(args) - 1):
-            if args[position].kind != "id" or args[position + 1].text != "(":
-                continue
-            if args[position].value == "ToTable" and table is None:
-                strings = _call_strings(args, position + 1)
-                if strings and strings[0]:
-                    schema = strings[1] if len(strings) > 1 and strings[1] else model.default_schema
-                    table = (schema.lower(), strings[0].lower())
-            elif args[position].value == "HasBaseType" and base_type is None:
-                base_type = (_call_strings(args, position + 1) or [None])[0]
-        blocks.append((entity, table, base_type, _columns(args)))
+        inner = _lambda(args)
+        blocks.append((entity, _block(inner[1], inner[0], model.default_schema) if inner else _Block(None, None, {}, [])))
         index = close + 1
-    tables: dict[str, tuple[str, str]] = {entity: table for entity, table, _, _ in blocks if entity and table}
-    bases = {entity: base for entity, _, base, _ in blocks if entity and base}
+    tables: dict[str, tuple[str, str]] = {}
+    for entity, block in blocks:
+        if entity and block.table:
+            tables.setdefault(entity, block.table)
+    bases = {entity: block.base_type for entity, block in blocks if entity and block.base_type}
     changed = True
     while changed:
         changed = False
@@ -642,12 +695,18 @@ def read_model(source: str) -> Model:
             if entity not in tables and base in tables:
                 tables[entity] = tables[base]
                 changed = True
-    for entity, table, _, columns in blocks:
-        resolved = table or (tables.get(entity) if entity else None)
-        if resolved is None:
-            model.loose.update(columns)
+
+    def place(block: _Block, owner_table: tuple[str, str] | None) -> None:
+        table = block.table or owner_table
+        if table is None:
+            model.loose.update(block.columns)
         else:
-            model.tables.setdefault(resolved, {}).update(columns)
+            model.tables.setdefault(table, {}).update(block.columns)
+        for owned in block.owned:
+            place(owned, table)
+
+    for entity, block in blocks:
+        place(block, block.table or (tables.get(entity) if entity else None))
     return model
 
 
@@ -659,7 +718,10 @@ def contract_gap(operation: Operation, model: Model | None) -> str | None:
         return operation.why
     if model is None:
         return "no hay un ModelSnapshot en esta carpeta de la base para comprobar qué mapea el código N-1"
-    name = operation.name or ""
+    needs_table = operation.kind in ("column", "alter_type", "alter_not_null", "add_not_null")
+    if operation.unreadable or operation.name is None or (needs_table and operation.table is None):
+        return "NO VERIFICABLE: el nombre, la tabla o el esquema no es un literal de cadena; escríbelo en línea"
+    name = operation.name
     where = f"{operation.schema or model.default_schema}.{operation.table}.{name}"
     if operation.kind in ("table", "add_not_null"):
         table = name if operation.kind == "table" else operation.table or ""

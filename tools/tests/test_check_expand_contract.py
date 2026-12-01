@@ -390,6 +390,39 @@ class ModelTests(unittest.TestCase):
         self.assertIsNotNone(model.column("sample", "Thing", "Address_Street"))
         self.assertEqual(model.loose, {})
 
+    def test_an_owned_table_never_becomes_the_table_of_its_owner_or_of_a_derived_type(self):
+        """The second review of Eduard0corona/ChecadorDigital#83: a nested `b1.ToTable` is the table of the owned type only."""
+        derived = """
+        modelBuilder.Entity("Jornada.Modules.Sample.SpecialThing", b =>
+            {
+                b.HasBaseType("Jornada.Modules.Sample.Thing");
+
+                b.Property<int>("Level")
+                    .HasColumnType("int");
+            });
+        """
+        owned_many = """
+        modelBuilder.Entity("Jornada.Modules.Sample.Thing", b =>
+            {
+                b.OwnsMany("Jornada.Modules.Sample.Item", "Items", b1 =>
+                    {
+                        b1.Property<int>("Quantity")
+                            .HasColumnType("int");
+
+                        b1.ToTable("ThingItems", "sample");
+                    });
+            });
+        """
+        for order in ((THING, derived, owned_many), (owned_many, derived, THING)):
+            with self.subTest(first=order[0][:60]):
+                model = tool.read_model(snapshot(*order))
+                self.assertIsNotNone(model.column("sample", "Thing", "Level"))
+                self.assertIsNotNone(model.column("sample", "ThingItems", "Quantity"))
+                self.assertIsNone(model.column("sample", "Thing", "Quantity"))
+                self.assertIsNone(model.column("sample", "ThingItems", "Level"))
+                self.assertIsNone(model.column("sample", "ThingItems", "Name"))
+                self.assertTrue(model.has_table("sample", "ThingItems"))
+
     def test_an_entity_without_a_table_counts_everywhere(self):
         orphan = """
         modelBuilder.Entity("Jornada.Modules.Sample.Unknown", b =>
@@ -567,6 +600,20 @@ class GitCliTests(TempRepoTestCase):
             ('migrationBuilder.DropSchema(name: "sample");', 1, "todavía nombra «sample»"),
             ('migrationBuilder.DropSequence(name: "ThingNumbers", schema: "sample");', 0, ""),
             ('migrationBuilder.Sql("DROP VIEW [sample].[ThingView]");', 1, "no puede comprobar SQL en bruto"),
+            # A name the gate cannot read never passes as covered (the second review of Eduard0corona/ChecadorDigital#83).
+            ('migrationBuilder.DropColumn(name: LegacyColumn, schema: "sample", table: "Thing");', 1, "NO VERIFICABLE: el nombre"),
+            ('migrationBuilder.DropColumn(name: nameof(Thing.Legacy), table: "Thing");', 1, "NO VERIFICABLE: el nombre"),
+            ('migrationBuilder.DropColumn(name: "Legacy", schema: "sample", table: ThingTable);', 1, "NO VERIFICABLE: el nombre"),
+            ('migrationBuilder.DropColumn(name: "Legacy", schema: Schemas.Sample, table: "Thing");', 1, "NO VERIFICABLE: el nombre"),
+            ('migrationBuilder.DropTable(name: ThingTable, schema: "sample");', 1, "NO VERIFICABLE: el nombre"),
+            ('migrationBuilder.DropTable(schema: "sample");', 1, "NO VERIFICABLE: el nombre"),
+            ('migrationBuilder.DropColumn(name: "Note", schema: "sample");', 1, "NO VERIFICABLE: el nombre"),
+            # Without names, the arguments are read by their position in the signature of each operation of EF.
+            ('migrationBuilder.DropColumn("Legacy", "Thing", "sample");', 0, ""),
+            ('migrationBuilder.DropColumn("Note", "Thing", "sample");', 1, "la columna sample.Thing.Note"),
+            ('migrationBuilder.DropColumn("Note", "Thing", "other");', 0, ""),
+            ('migrationBuilder.DropTable("Thing", "sample");', 1, "la tabla sample.Thing"),
+            ('migrationBuilder.DropTable("Thing", "other");', 0, ""),
         ]
         for up, code, expected in cases:
             with self.subTest(up=up):
