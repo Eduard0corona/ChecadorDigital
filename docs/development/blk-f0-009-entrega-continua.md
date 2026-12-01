@@ -32,7 +32,11 @@ El bloque depende de BLK-F0-008 (IaC y entornos), que necesita la suscripción d
   - un `Sql(...)` que no se puede leer.
 
   Además, una migración ya fusionada no se edita, no se borra y no se renombra. Detalle completo en [`tools/README.md`](../../tools/README.md#check_expand_contractpy).
-- **PR contract**: la migración que borra declara `// expand-contract: contract after <MigrationId>: <motivo>`. `<MigrationId>` es una migración anterior de la misma carpeta que ya está en `main`, así que el contract va forzosamente en un PR separado y posterior.
+- **PR contract**: la migración que borra declara `// expand-contract: contract after <MigrationId>: <motivo>`, donde `<MigrationId>` es una migración anterior de la misma carpeta que ya está en `main`.
+  - La declaración sola no basta. El gate lee el `ModelSnapshot` de esa carpeta en la base, que es lo que mapea el código N-1, y cada operación del contract debe quedar fuera de él. Por ejemplo, la columna que se borra ya no se mapea, y la que se vuelve `NOT NULL` ya se mapea como obligatoria.
+  - Así, el PR que quita la propiedad del modelo y el que borra la columna no pueden ser el mismo.
+  - Un `Sql(...)` destructivo nunca pasa como contract: se usa la operación de EF, que sí se puede comprobar.
+  - Era el MAJOR de la revisión de Eduard0corona/ChecadorDigital#83: antes bastaba citar cualquier migración fusionada.
 - **En CI**: es un paso del job `conventions` de `CI Guards`. Ese job ya es un *check* requerido de `main` y ya trae el historial completo (`fetch-depth: 0`), así que el *gate* bloquea sin cambiar la protección de la rama.
 - **Lee el C#, no lo compila**: un *lexer* mínimo separa comentarios, cadenas (normales, *verbatim*, crudas e interpoladas) y código. Por eso una operación dentro de un comentario o de una cadena no cuenta, y `Down()` nunca se revisa.
 
@@ -49,8 +53,8 @@ El bloque depende de BLK-F0-008 (IaC y entornos), que necesita la suscripción d
 
 | Comando | Resultado |
 |---|---|
-| `python3 -m unittest discover -s tools/tests -p "test_check_expand_contract.py"` | 38 pruebas. Entre ellas, `test_a_migration_with_drop_column_is_flagged_and_blocks`, que es el "Terminado cuando" |
-| Pruebas de mutación del *gate* (20 mutantes: cada regla, el *lexer*, el receptor de `Up`, las condiciones del contract y la edición de migraciones fusionadas) | Las pruebas matan los 20 |
+| `python3 -m unittest discover -s tools/tests -p "test_check_expand_contract.py"` | 47 pruebas. Entre ellas, `test_a_migration_with_drop_column_is_flagged_and_blocks`, que es el "Terminado cuando", y `test_a_contract_in_the_same_pr_that_stops_using_the_column_fails`, el caso de la revisión |
+| Pruebas de mutación del *gate* (38 mutantes: cada regla, el *lexer*, el receptor de `Up`, las condiciones del contract, el modelo de la base y la edición de migraciones fusionadas) | Las pruebas matan los 38 |
 | `python3 -m unittest discover -s tools/tests -p "test_*.py"` | Todas las autopruebas de `tools/` pasan |
 
 ## 3. Lo que falta y quién lo desbloquea

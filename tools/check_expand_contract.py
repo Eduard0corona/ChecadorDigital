@@ -15,7 +15,7 @@ revisa el método Up() de cada migración que el PR agrega (nunca Down(), que de
     el INSERT del código N-1 no conoce la columna y falla;
   - Sql(...) con DDL destructivo (DROP de tabla, columna, esquema, secuencia, vista, función, procedimiento, tipo o
     sinónimo; ALTER COLUMN; sp_rename). Para redefinir una vista o una función se usa CREATE OR ALTER. Un Sql(...) cuyo
-    argumento no es un literal no se puede revisar y también se marca.
+    argumento no es un literal (o es una cadena interpolada con huecos `{...}`) no se puede revisar y también se marca.
 Además, una migración que ya está en la base no se edita, no se borra y no se renombra: el esquema se corrige hacia
 adelante (06 §9.1, sin *rollback* de esquema). Esto aplica a su `.cs` y a su `.Designer.cs`; el *snapshot* del modelo
 cambia con cada migración y no se revisa.
@@ -23,10 +23,18 @@ cambia con cada migración y no se revisa.
 PR "contract" (11 §5.5): un borrado legítimo va en un PR separado y posterior al que dejó de usar lo que se borra. La
 migración lo declara con una línea de comentario:
     // expand-contract: contract after <MigrationId>: <motivo>
-<MigrationId> (p. ej. 20261201171012_InitialRoleAssignment) es una migración de la misma carpeta Migrations que ya está
-en la base y es anterior a la que declara el contract. Por lo general es la migración en la que la columna o la tabla
-dejaron de usarse. El motivo es obligatorio. Las operaciones de una migración contract válida se informan como AVISO y
-no fallan. Una declaración inválida sí falla.
+<MigrationId> (p. ej. 20261201171012_StopUsingLegacy) es la migración de la misma carpeta Migrations, ya en la base y
+anterior, en la que la columna o la tabla dejaron de usarse. El motivo es obligatorio. La declaración sola no basta: el
+gate lee el ModelSnapshot de esa carpeta en la base (lo que mapea el código N-1, que sigue en línea hasta el swap) y
+cada operación debe estar fuera de él:
+  - un borrado o un renombre de columna o de tabla: el modelo de la base ya no la mapea;
+  - un esquema o una secuencia: el modelo de la base ya no la nombra;
+  - un cambio de tipo: el modelo de la base ya mapea la columna con el tipo nuevo (o ya no la mapea);
+  - un NOT NULL: el modelo de la base ya la mapea como obligatoria (o ya no la mapea);
+  - un AddColumn NOT NULL sin valor por defecto: el modelo de la base no mapea esa tabla;
+  - un Sql(...) destructivo nunca: el contract usa la operación de EF equivalente, que sí se puede comprobar.
+Así, el PR que quita la propiedad del modelo y el que borra la columna no pueden ser el mismo. Lo que el contract
+cubre sale como AVISO; lo que no, falla. Una declaración inválida también falla.
 
 Uso:
   python3 tools/check_expand_contract.py --base <sha> --head <sha> [--root DIR]
@@ -330,7 +338,7 @@ def _string(tokens: list[Token] | None) -> str | None:
     parts: list[str] = []
     expect_string = True
     for token in tokens:
-        if expect_string and token.kind == "str":
+        if expect_string and token.kind == "str" and not _has_holes(token):
             parts.append(token.value)
         elif not expect_string and token.text == "+":
             pass
@@ -338,6 +346,16 @@ def _string(tokens: list[Token] | None) -> str | None:
             return None
         expect_string = not expect_string
     return "".join(parts) if not expect_string else None
+
+
+def _has_holes(token: Token) -> bool:
+    """Si una cadena interpolada (`$"..."`) tiene huecos `{...}`: lo que va dentro no se puede leer. `{{` es una llave literal."""
+    prefix = token.text[: len(token.text) - len(token.text.lstrip("$@"))]
+    if "$" not in prefix:
+        return False
+    if prefix.count("$") > 1:
+        return "{" in token.value
+    return "{" in token.value.replace("{{", "")
 
 
 def _bool(tokens: list[Token] | None, default: bool) -> bool:
@@ -380,14 +398,19 @@ class Operation:
     line: int
     what: str  # la operación, p. ej. "DropColumn" o "AlterColumn (cambio de tipo)"
     why: str  # por qué rompe el código N-1
+    kind: str = "unverifiable"  # lo que el contract comprueba contra el modelo de la base (ver contract_gap)
+    schema: str | None = None
+    table: str | None = None
+    name: str | None = None  # la columna, la tabla, el esquema o la secuencia
+    new_type: str | None = None
 
 
 def _shown(value: str | None) -> str:
     return "(sin definir)" if value is None else value
 
 
-def _alter_column(call: Call) -> list[str]:
-    reasons: list[str] = []
+def _alter_column(call: Call) -> list[tuple[str, str]]:
+    reasons: list[tuple[str, str]] = []
     changed: list[str] = []
     if _clr(call.generic) != _clr(_text(call.named.get("oldClrType"))):
         changed.append(f"tipo CLR {_shown(_clr(_text(call.named.get('oldClrType'))))} → {_shown(_clr(call.generic))}")
@@ -407,9 +430,9 @@ def _alter_column(call: Call) -> list[str]:
         else:
             widening = False
     if changed and not (widening and not any(item.startswith("tipo CLR") for item in changed)):
-        reasons.append("cambio de tipo (" + "; ".join(changed) + ")")
+        reasons.append(("alter_type", "cambio de tipo (" + "; ".join(changed) + ")"))
     if _bool(call.named.get("oldNullable"), False) and not _bool(call.named.get("nullable"), False):
-        reasons.append("vuelve NOT NULL una columna que admitía nulos")
+        reasons.append(("alter_not_null", "vuelve NOT NULL una columna que admitía nulos"))
     return reasons
 
 
@@ -429,13 +452,23 @@ def operations(source: str) -> tuple[list[Operation], str | None]:
     found: list[Operation] = []
     for call in calls_in(body, receiver):
         line = line_of(source, call.pos)
+        target = {
+            "schema": _string(call.named.get("schema")),
+            "table": _string(_arg(call, "table", 1)),
+            "name": _string(_arg(call, "name", 0)),
+        }
         if call.method in DROPS:
-            found.append(Operation(line, call.method, "el código N-1 todavía usa lo que se borra"))
+            kind = {"DropColumn": "column", "DropTable": "table", "DropSchema": "schema", "DropSequence": "sequence"}[call.method]
+            found.append(Operation(line, call.method, "el código N-1 todavía usa lo que se borra", kind, **target))
         elif call.method in RENAMES:
-            found.append(Operation(line, call.method, "el código N-1 usa el nombre anterior"))
+            kind = {"RenameColumn": "column", "RenameTable": "table", "RenameSequence": "sequence"}[call.method]
+            found.append(Operation(line, call.method, "el código N-1 usa el nombre anterior", kind, **target))
         elif call.method == "AlterColumn":
-            for reason in _alter_column(call):
-                found.append(Operation(line, f"AlterColumn ({reason})", "el código N-1 escribe con el esquema anterior"))
+            for kind, reason in _alter_column(call):
+                found.append(Operation(
+                    line, f"AlterColumn ({reason})", "el código N-1 escribe con el esquema anterior", kind,
+                    new_type=_string(call.named.get("type")), **target,
+                ))
         elif call.method == "AddColumn":
             nullable = _bool(call.named.get("nullable"), False)
             default = call.named.get("defaultValue")
@@ -447,7 +480,9 @@ def operations(source: str) -> tuple[list[Operation], str | None]:
                 or _has_identity(call)
             )
             if not nullable and not has_default:
-                found.append(Operation(line, "AddColumn NOT NULL sin valor por defecto", "el INSERT del código N-1 no conoce la columna"))
+                found.append(Operation(
+                    line, "AddColumn NOT NULL sin valor por defecto", "el INSERT del código N-1 no conoce la columna", "add_not_null", **target,
+                ))
         elif call.method == "Sql":
             argument = call.named.get("sql") or (call.positional[0] if call.positional else None)
             sql = _string(argument)
@@ -456,8 +491,195 @@ def operations(source: str) -> tuple[list[Operation], str | None]:
                 continue
             for pattern, label in DESTRUCTIVE_SQL:
                 if pattern.search(sql):
-                    found.append(Operation(line, f"Sql(...) con {label}", "DDL destructivo; para redefinir una vista o una función usa CREATE OR ALTER"))
+                    found.append(Operation(
+                        line, f"Sql(...) con {label}", "DDL destructivo; para redefinir una vista o una función usa CREATE OR ALTER", "sql",
+                    ))
     return found, marker
+
+
+def _arg(call: Call, name: str, position: int) -> list[Token] | None:
+    """Un argumento por su nombre o, si se pasó sin nombre, por su posición."""
+    if name in call.named:
+        return call.named[name]
+    return call.positional[position] if len(call.positional) > position else None
+
+
+# --------------------------------------------------------------------------------------------
+# Modelo de EF de la base (el *snapshot*): lo que el código N-1 mapea
+# --------------------------------------------------------------------------------------------
+
+NULLABLE_CLR = frozenset({"string", "byte[]", "object"})
+
+
+@dataclass(frozen=True)
+class MappedColumn:
+    clr: str
+    column_type: str | None
+    required: bool
+
+
+@dataclass
+class Model:
+    """Las tablas y columnas que mapea un `ModelSnapshot` de EF Core, con claves en minúsculas (SQL Server no distingue)."""
+    default_schema: str = "dbo"
+    tables: dict[tuple[str, str], dict[str, MappedColumn]] = field(default_factory=dict)
+    # Columnas de una entidad cuya tabla no se pudo resolver: pueden estar en cualquier tabla.
+    loose: dict[str, MappedColumn] = field(default_factory=dict)
+    literals: set[str] = field(default_factory=set)
+
+    def merge(self, other: "Model") -> None:
+        for key, columns in other.tables.items():
+            self.tables.setdefault(key, {}).update(columns)
+        self.loose.update(other.loose)
+        self.literals |= other.literals
+
+    def has_table(self, schema: str | None, table: str) -> bool:
+        return (self._schema(schema), table.lower()) in self.tables or bool(self.loose)
+
+    def column(self, schema: str | None, table: str, column: str) -> MappedColumn | None:
+        """La columna mapeada, o None. Un nombre `Nav_Prop` (tipo *owned* en la misma tabla) cuenta como `Prop`."""
+        wanted = column.lower()
+        for columns in (self.tables.get((self._schema(schema), table.lower()), {}), self.loose):
+            if wanted in columns:
+                return columns[wanted]
+            if "_" in wanted and wanted.rsplit("_", 1)[1] in columns:
+                return columns[wanted.rsplit("_", 1)[1]]
+        return None
+
+    def _schema(self, schema: str | None) -> str:
+        return (schema or self.default_schema).lower()
+
+
+def _call_strings(tokens: list[Token], open_index: int) -> list[str | None]:
+    """Los argumentos de la llamada cuyo paréntesis abre en `open_index`, como cadenas (None si un argumento no lo es)."""
+    close = _matching(tokens, open_index)
+    return [_string(arg) for arg in _split_args(tokens[open_index + 1:close])]
+
+
+def _columns(tokens: list[Token]) -> dict[str, MappedColumn]:
+    """Las columnas de `.Property<T>("Nombre")` y su cadena (`HasColumnName`, `HasColumnType`, `IsRequired`)."""
+    columns: dict[str, MappedColumn] = {}
+    index = 0
+    while index < len(tokens) - 3:
+        if not (tokens[index].kind == "id" and tokens[index].value == "Property" and tokens[index - 1].text == "."
+                and tokens[index + 1].text == "<"):
+            index += 1
+            continue
+        end = _generic_end(tokens, index + 1)
+        clr = "".join(token.text for token in tokens[index + 2:end])
+        if end + 1 >= len(tokens) or tokens[end + 1].text != "(":
+            index += 1
+            continue
+        names = _call_strings(tokens, end + 1)
+        cursor = _matching(tokens, end + 1) + 1
+        column_name, column_type, required = (names[0] if names else None), None, None
+        depth = 0
+        while cursor < len(tokens):
+            text = tokens[cursor].text if tokens[cursor].kind == "punct" else ""
+            if text in OPENERS:
+                depth += 1
+            elif text in CLOSERS:
+                depth -= 1
+                if depth < 0:
+                    break
+            elif text == ";" and depth == 0:
+                break
+            token = tokens[cursor]
+            if depth == 0 and token.kind == "id" and cursor + 1 < len(tokens) and tokens[cursor + 1].text == "(":
+                if token.value == "HasColumnName":
+                    column_name = (_call_strings(tokens, cursor + 1) or [None])[0] or column_name
+                elif token.value == "HasColumnType":
+                    column_type = (_call_strings(tokens, cursor + 1) or [None])[0]
+                elif token.value == "IsRequired":
+                    required = _text(tokens[cursor + 2:_matching(tokens, cursor + 1)]) != "false"
+            cursor += 1
+        if column_name:
+            if required is None:
+                required = not clr.endswith("?") and _clr(clr) not in NULLABLE_CLR
+            columns.setdefault(column_name.lower(), MappedColumn(clr, column_type, required))
+        index = end + 1
+    return columns
+
+
+def read_model(source: str) -> Model:
+    """El modelo de un `ModelSnapshot`: cada `modelBuilder.Entity("...", b => ...)` con su `ToTable` (o el de su `HasBaseType`)."""
+    tokens, _ = lex(source)
+    model = Model(literals={token.value.lower() for token in tokens if token.kind == "str"})
+    for index in range(len(tokens) - 2):
+        if tokens[index].kind == "id" and tokens[index].value == "HasDefaultSchema" and tokens[index + 1].text == "(":
+            model.default_schema = (_call_strings(tokens, index + 1) or ["dbo"])[0] or "dbo"
+            break
+    blocks: list[tuple[str | None, tuple[str, str] | None, str | None, dict[str, MappedColumn]]] = []
+    index = 0
+    while index < len(tokens) - 2:
+        if not (tokens[index].kind == "id" and tokens[index].value == "Entity" and tokens[index - 1].text == "."
+                and tokens[index + 1].text == "("):
+            index += 1
+            continue
+        close = _matching(tokens, index + 1)
+        args = tokens[index + 2:close]
+        entity = args[0].value if args and args[0].kind == "str" else None
+        table: tuple[str, str] | None = None
+        base_type: str | None = None
+        for position in range(len(args) - 1):
+            if args[position].kind != "id" or args[position + 1].text != "(":
+                continue
+            if args[position].value == "ToTable" and table is None:
+                strings = _call_strings(args, position + 1)
+                if strings and strings[0]:
+                    schema = strings[1] if len(strings) > 1 and strings[1] else model.default_schema
+                    table = (schema.lower(), strings[0].lower())
+            elif args[position].value == "HasBaseType" and base_type is None:
+                base_type = (_call_strings(args, position + 1) or [None])[0]
+        blocks.append((entity, table, base_type, _columns(args)))
+        index = close + 1
+    tables: dict[str, tuple[str, str]] = {entity: table for entity, table, _, _ in blocks if entity and table}
+    bases = {entity: base for entity, _, base, _ in blocks if entity and base}
+    changed = True
+    while changed:
+        changed = False
+        for entity, base in bases.items():
+            if entity not in tables and base in tables:
+                tables[entity] = tables[base]
+                changed = True
+    for entity, table, _, columns in blocks:
+        resolved = table or (tables.get(entity) if entity else None)
+        if resolved is None:
+            model.loose.update(columns)
+        else:
+            model.tables.setdefault(resolved, {}).update(columns)
+    return model
+
+
+def contract_gap(operation: Operation, model: Model | None) -> str | None:
+    """Por qué el contract no cubre la operación (el código N-1 todavía mapea lo que toca), o None si la cubre."""
+    if operation.kind == "sql":
+        return "un contract no puede comprobar SQL en bruto: usa la operación de EF equivalente (DropColumn, DropTable…)"
+    if operation.kind == "unverifiable":
+        return operation.why
+    if model is None:
+        return "no hay un ModelSnapshot en esta carpeta de la base para comprobar qué mapea el código N-1"
+    name = operation.name or ""
+    where = f"{operation.schema or model.default_schema}.{operation.table}.{name}"
+    if operation.kind in ("table", "add_not_null"):
+        table = name if operation.kind == "table" else operation.table or ""
+        if model.has_table(operation.schema, table):
+            return f"el modelo de la base todavía mapea la tabla {operation.schema or model.default_schema}.{table}: el código N-1 la usa"
+        return None
+    if operation.kind in ("schema", "sequence"):
+        if name.lower() in model.literals or (operation.kind == "schema" and name.lower() == model.default_schema.lower()):
+            return f"el modelo de la base todavía nombra «{name}»: el código N-1 lo usa"
+        return None
+    column = model.column(operation.schema, operation.table or "", name)
+    if column is None:
+        return None
+    if operation.kind == "column":
+        return f"el modelo de la base todavía mapea la columna {where}: el código N-1 la usa"
+    if operation.kind == "alter_type" and (column.column_type or "").lower() != (operation.new_type or "").lower():
+        return f"el modelo de la base mapea {where} como {_shown(column.column_type)}, no como {_shown(operation.new_type)}"
+    if operation.kind == "alter_not_null" and not column.required:
+        return f"el modelo de la base todavía admite nulos en {where}"
+    return None
 
 
 # --------------------------------------------------------------------------------------------
@@ -504,6 +726,21 @@ def show(root: Path, ref: str, path: str) -> str:
 
 def exists(root: Path, ref: str, path: str) -> bool:
     return git(root, "cat-file", "-e", f"{ref}:{path}", check=False).returncode == 0
+
+
+def base_model(root: Path, ref: str, directory: str) -> Model | None:
+    """El modelo que mapea el código N-1: el (o los) `*ModelSnapshot.cs` de la carpeta en la base, o None si no hay."""
+    listed = git(root, "ls-tree", "--name-only", "-z", ref, f"{directory}/").stdout.decode("utf-8", errors="replace")
+    snapshots = [path for path in listed.split("\0") if path.endswith("ModelSnapshot.cs")]
+    if not snapshots:
+        return None
+    model = Model()
+    for index, path in enumerate(snapshots):
+        read = read_model(show(root, ref, path))
+        if index == 0:
+            model.default_schema = read.default_schema
+        model.merge(read)
+    return model
 
 
 # --------------------------------------------------------------------------------------------
@@ -566,13 +803,15 @@ def main(argv: list[str] | None = None) -> int:
                     problems += 1
                     print(f"{path}: contract inválido: {reason}.")
                     continue
+                model = base_model(root, base, match.group("dir")) if found else None
                 for operation in found:
-                    if operation.why.startswith("NO VERIFICABLE"):
+                    gap = contract_gap(operation, model)
+                    if gap:
                         problems += 1
-                        print(f"{path}:{operation.line}: {operation.what} en Up(): {operation.why}.")
+                        print(f"{path}:{operation.line}: {operation.what} en Up(): el contract no lo cubre: {gap}.")
                     else:
                         notices += 1
-                        print(f"AVISO: {path}:{operation.line}: {operation.what} en Up(), declarado como contract.")
+                        print(f"AVISO: {path}:{operation.line}: {operation.what} en Up(), declarado como contract y el código N-1 ya no lo mapea.")
                 continue
             for operation in found:
                 problems += 1

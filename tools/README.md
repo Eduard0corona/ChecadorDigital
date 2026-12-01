@@ -130,7 +130,7 @@ Revisa las migraciones de EF Core que cambiaron entre la base común y `--head` 
 | `AlterColumn` que vuelve `NOT NULL` una columna que admitía nulos, **aunque tenga valor por defecto** | EF escribe todas las columnas que mapea, así que manda `NULL` explícito y el valor por defecto no aplica. |
 | `AddColumn` `NOT NULL` sin `defaultValue`, `defaultValueSql`, `computedColumnSql`, `rowVersion` ni identidad | Su `INSERT` no conoce la columna. |
 | `Sql(...)` con `DROP` (de tabla, columna, esquema, secuencia, vista, función, procedimiento, tipo o sinónimo), `ALTER COLUMN` o `sp_rename` | DDL destructivo. Para redefinir una vista o una función se usa `CREATE OR ALTER`. |
-| `Sql(...)` cuyo argumento no es un literal (ni una concatenación de literales) | **No verificable**: el SQL va escrito en línea. |
+| `Sql(...)` cuyo argumento no es un literal (ni una concatenación de literales), o es una cadena interpolada con huecos `{...}` | **No verificable**: el SQL va escrito en línea. |
 | Una migración que ya está en la base se edita, se borra o se renombra (su `.cs` o su `.Designer.cs`) | El esquema se corrige hacia adelante, con una migración nueva. El *snapshot* del modelo no se revisa. |
 
 **PR "contract".** Un borrado legítimo va en un PR separado y **posterior** al que dejó de usar lo que se borra (11 §5.5). Con EF, el patrón es:
@@ -146,7 +146,21 @@ Revisa las migraciones de EF Core que cambiaron entre la base común y `--head` 
 - estar **en la base** (fusionada antes que el PR);
 - ser **anterior** a la que declara el contract.
 
-El motivo es obligatorio. Las operaciones de una migración contract válida salen como `AVISO` y no fallan. Una declaración inválida falla, y un contract nunca disculpa lo que no se puede verificar.
+El motivo es obligatorio.
+
+**La declaración sola no basta: el gate comprueba contra el modelo de la base.** Lee el `*ModelSnapshot.cs` de esa carpeta en la base, que es lo que mapea el código N-1 y sigue en línea hasta el *swap*. Cada operación del contract debe quedar fuera de lo que ese modelo usa:
+
+| Operación del contract | Pasa si el modelo de la base… |
+|---|---|
+| `DropColumn`, `RenameColumn` | ya no mapea la columna (también como `Nav_Prop` de un tipo *owned*) |
+| `DropTable`, `RenameTable` | ya no mapea la tabla |
+| `DropSchema`, `DropSequence`, `RenameSequence` | ya no nombra el esquema o la secuencia |
+| `AlterColumn` con cambio de tipo | ya mapea la columna con el tipo nuevo (o ya no la mapea) |
+| `AlterColumn` a `NOT NULL` | ya la mapea como obligatoria (o ya no la mapea) |
+| `AddColumn` `NOT NULL` sin valor por defecto | no mapea la tabla |
+| `Sql(...)` destructivo | nunca: el contract usa la operación de EF equivalente, que sí se puede comprobar |
+
+Por eso el PR que quita la propiedad del modelo y el que borra la columna no pueden ser el mismo. Lo que el contract cubre sale como `AVISO`, y lo que no cubre falla. Una declaración inválida también falla, igual que una carpeta sin *snapshot* en la base, y un contract nunca disculpa lo que no se puede verificar.
 
 ## Supuestos y límites
 
