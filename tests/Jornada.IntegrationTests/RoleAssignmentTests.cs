@@ -105,11 +105,12 @@ public sealed class RoleAssignmentTests(SqlServerFixture sql)
             "not before it starts nor after it ends, and never another person's");
         (await RolesAsync(services, TestDatabase.TenantB, user)).ShouldBe([$"Payroll Employer {Employer}"], "each tenant its own (row-level security)");
 
-        // 23:59 of the 15th in Mexico City is already the 16th in UTC: the day of the role is the day of Mexico City.
-        clock.SetUtcNow(new DateTimeOffset(2026, 6, 16, 5, 59, 0, TimeSpan.Zero));
+        // 23:59:30 of the 15th in Mexico City is already the 16th in UTC: the day of the role is the day of Mexico City. The rows are read again here (more
+        // than 60 seconds since the first read) and stay cached for the next call.
+        clock.SetUtcNow(new DateTimeOffset(2026, 6, 16, 5, 59, 30, TimeSpan.Zero));
         (await RolesAsync(services, TestDatabase.TenantA, user)).ShouldContain("TenantAdmin Tenant");
 
-        // Midnight in Mexico City: the cache keeps the rows, the day is checked on every call.
+        // Midnight in Mexico City, 30 seconds later: the rows come from the cache, and the day is checked on every call.
         clock.SetUtcNow(new DateTimeOffset(2026, 6, 16, 6, 0, 0, TimeSpan.Zero));
         (await RolesAsync(services, TestDatabase.TenantA, user)).ShouldBe(
             ["Employee Self", $"HrGeneralist Employer {Employer}", $"Auditor Employer {Employer}"],
@@ -135,6 +136,44 @@ public sealed class RoleAssignmentTests(SqlServerFixture sql)
         (await RolesAsync(services, TestDatabase.TenantA, user)).ShouldBe(["Employee Self"], "still within the minute");
         clock.Advance(TimeSpan.FromSeconds(2));
         (await RolesAsync(services, TestDatabase.TenantA, user)).ShouldBe(["Employee Self", $"HrGeneralist Employer {Employer}"], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task A_caller_that_joins_the_load_of_another_gets_the_roles_even_when_the_first_is_cancelled_and_its_scope_ends()
+    {
+        await using var database = await TestDatabase.CreateAsync(sql, withRoles: true);
+        var user = Guid.CreateVersion7();
+        await using (var connection = await database.OpenAsync(TestDatabase.TenantA))
+        {
+            await InsertAsync(connection, user, "Employee", "Self", null, "2026-01-01", null);
+        }
+
+        await using var services = Services(database, new FakeTimeProvider(new DateTimeOffset(2026, 6, 15, 18, 0, 0, TimeSpan.Zero)));
+
+        // A schema lock held by another connection blocks the load (also under read committed snapshot) until it is released.
+        await using var blocker = await database.OpenAsync();
+        await using var transaction = (SqlTransaction)await blocker.BeginTransactionAsync(TestContext.Current.CancellationToken);
+        await using (var command = blocker.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = "ALTER TABLE org.RoleAssignment ADD BlockerProbe int NULL;";
+            await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        }
+
+        using var tenantScope = TenantScope.Begin(TestDatabase.TenantA);
+        using var cancelFirst = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var firstScope = services.CreateAsyncScope();
+        var first = firstScope.ServiceProvider.GetRequiredService<IAssignedRoles>().GetAsync(UserId.From(user), cancelFirst.Token).AsTask();
+        await using var secondScope = services.CreateAsyncScope();
+        var second = secondScope.ServiceProvider.GetRequiredService<IAssignedRoles>().GetAsync(UserId.From(user), TestContext.Current.CancellationToken).AsTask();
+
+        // The first caller leaves and its scope (its context, its connection) ends while the load is still waiting.
+        await cancelFirst.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(() => first);
+        await firstScope.DisposeAsync();
+        await transaction.RollbackAsync(TestContext.Current.CancellationToken);
+
+        (await second).Select(static role => $"{role.Role.Code} {role.Scope}").ShouldBe(["Employee Self"], "the load does not belong to the first request");
     }
 
     [Fact]

@@ -60,6 +60,7 @@ Las invariantes atrapan un permiso que rompe una regla. La transcripción atrapa
 - **Códigos exactos**: `Role` y `ScopeType` usan la intercalación binaria, así que `'auditor'` no es `'Auditor'`, igual que en el código.
 - **`SUPUESTO:` la vigencia se lee en la zona de la Ciudad de México** hasta que el tenant tenga la suya (BLK-F1-002, la zona de sus centros). Un día de rol empieza y termina ahí.
 - **La caché guarda las filas y no el resultado**: la fecha se revisa en cada llamada.
+- **La fábrica de la caché abre su propio alcance de DI** (contexto y conexión propios). Con la protección contra estampida de `HybridCache`, otras solicitudes se suman a la fábrica que arrancó la primera. Si esa primera se cancelara y su alcance se desechara, las demás perderían la consulta en curso.
 - **La fábrica de `HybridCache` vuelve a abrir el alcance del tenant.** `HybridCache` corre la fábrica sin el contexto de ejecución del llamador, así que el `TenantScope` ambiental (un `AsyncLocal`) no le llega. Sin él, el filtro de EF y la RLS no devolverían nada: falla cerrado, pero ninguna persona tendría roles. Las pruebas lo detectaron.
 - **Los contextos de los módulos tienen su fábrica de diseño dentro del módulo**, porque son internos. `MigrationsModelTests` construye cada contexto con su fábrica y exige que el modelo sea el de sus migraciones: un cambio del modelo sin su migración, como una `CHECK` que sale del código, falla ahí.
 - **Los roles derivados** (jefe y delegado) llegan con BLK-F1-002 (`org.ManagerAssignment`) y con las delegaciones de `Requests`. Hoy `IAssignedRoles` solo da los asignados.
@@ -83,4 +84,4 @@ Incluye los cinco MINOR de la revisión de Eduard0corona/ChecadorDigital#72:
 | 05 §8.5 (`HybridCache` 60 s), 05 §4.5 (llave con tenant) | `A_change_of_the_roles_is_effective_within_60_seconds` |
 | ADR-016 (migraciones al día con el modelo) | `MigrationsModelTests` |
 
-SEC-003, SEC-028 y SEC-029 entran a `tools/gates/implemented-sec.txt` al cerrar el bloque (parte 7c), con la denegación por defecto y las suites generadas.
+SEC-003, SEC-028 y SEC-029 entran a `tools/gates/implemented-sec.txt` al cerrar el bloque (parte 7d), con la denegación por defecto (7c) y las suites generadas (7d).
