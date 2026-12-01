@@ -67,18 +67,7 @@
           "SEC-024",
           "SEC-044"
         ],
-        "x-roles": [
-          "EMP",
-          "MGR",
-          "HR",
-          "ADM",
-          "PAY",
-          "AUD",
-          "DEV",
-          "EXE",
-          "PLA",
-          "SUP"
-        ]
+        "x-roles": [ ]
       }
     },
     "/api/v1/bff/logout": {

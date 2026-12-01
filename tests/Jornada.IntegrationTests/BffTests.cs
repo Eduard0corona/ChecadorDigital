@@ -47,11 +47,12 @@ public sealed class BffTests(SqlServerFixture sql)
         callback.StatusCode.ShouldBe(HttpStatusCode.Redirect);
         callback.Headers.Location.ShouldNotBeNull().OriginalString.ShouldBe("/app");
         var cookie = callback.Headers.GetValues("Set-Cookie").First(static header => header.StartsWith("__Host-jornada", StringComparison.Ordinal)).ToLowerInvariant();
-        cookie.ShouldContain("httponly");
-        cookie.ShouldContain("secure");
-        cookie.ShouldContain("samesite=strict");
-        cookie.ShouldContain("path=/");
-        cookie.ShouldNotContain("domain=", Case.Sensitive, "a __Host- cookie has no Domain");
+        var attributes = cookie.Split(';').Skip(1).Select(static attribute => attribute.Trim()).ToList();
+        attributes.ShouldContain("httponly");
+        attributes.ShouldContain("secure");
+        attributes.ShouldContain("samesite=strict");
+        attributes.ShouldContain("path=/", "a __Host- cookie has exactly Path=/ (a browser refuses it with any other path)");
+        attributes.ShouldNotContain(static attribute => attribute.StartsWith("domain=", StringComparison.Ordinal), "a __Host- cookie has no Domain");
 
         using var session = await web.GetAsync("/api/v1/bff/session", TestContext.Current.CancellationToken);
         session.StatusCode.ShouldBe(HttpStatusCode.OK);
