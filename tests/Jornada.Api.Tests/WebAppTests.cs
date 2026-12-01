@@ -63,6 +63,20 @@ public sealed class WebAppTests(WebAppApiFactory factory) : IClassFixture<WebApp
         response.Content.Headers.ContentType?.MediaType.ShouldBe("application/problem+json");
     }
 
+    [Theory]
+    [InlineData("POST", "/alive", HttpStatusCode.MethodNotAllowed)]
+    [InlineData("POST", "/health", HttpStatusCode.MethodNotAllowed)]
+    [InlineData("GET", "/openapi/nothing", HttpStatusCode.NotFound)]
+    public async Task The_probes_and_the_document_are_never_the_page_of_the_app(string method, string path, HttpStatusCode expected)
+    {
+        using var client = factory.CreateClient();
+
+        using var response = await client.SendAsync(new HttpRequestMessage(new HttpMethod(method), path), TestContext.Current.CancellationToken);
+
+        response.StatusCode.ShouldBe(expected, "a 200 with the page would be a false probe of availability (05 §16)");
+        (await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldNotContain(WebAppApiFactory.Marker);
+    }
+
     [Fact]
     public async Task SEC_044_every_answer_carries_a_strict_content_security_policy_and_is_never_framed()
     {

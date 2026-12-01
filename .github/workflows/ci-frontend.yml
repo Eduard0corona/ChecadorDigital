@@ -80,8 +80,6 @@ jobs:
       - name: Build web (Vite)
         run: pnpm --filter @jornada/web build
 
-      # TODO(BLK-F0-010, parte 10d): axe y E2E de la SPA sobre la página de referencia (el axe de las páginas de identidad ya corre en
-      #   el job `e2e`). No se simulan pasos hasta que exista la página.
 
   # E2E web (BLK-F0-006, 11 §2 y §6, TST-111): el inicio de sesión web con MFA de punta a punta, con Jornada.Identity y
   # Jornada.Api reales sobre SQL Server 2022, y axe en cada página de identidad. Todo es efímero y de esta corrida: la
@@ -151,6 +149,11 @@ jobs:
       - name: Instalar dependencias
         run: pnpm install --frozen-lockfile
 
+      # La web con su página de referencia (BLK-F0-010): Jornada.Api la sirve desde wwwroot y el E2E la recorre con axe. Solo los builds de CI
+      # traen la página; el de producción no (VITE_REFERENCE_PAGE).
+      - name: Build de la web (con la página de referencia)
+        run: VITE_REFERENCE_PAGE=true pnpm --filter @jornada/web build
+
       - name: Build de los hosts y de la siembra
         run: |
           dotnet restore Jornada.slnx --locked-mode
@@ -210,6 +213,16 @@ jobs:
         env:
           CI: 'true'
         run: pnpm --filter @jornada/e2e e2e
+
+      # Las capturas de la página de referencia (10 BLK-F0-010: claro y oscuro, 360 px y 1280 px), para el PR. Datos de ejemplo, sin personas.
+      - name: Capturas de la web
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: capturas-web
+          path: tests/e2e/test-results/screenshots/
+          if-no-files-found: warn
+          retention-days: 30
 
       # Los logs de los hosts no llevan datos personales (R8, SEC-047); la cuenta es de prueba (example.test).
       - name: Logs de los hosts (si falla)

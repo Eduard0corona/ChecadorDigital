@@ -1,7 +1,8 @@
 /**
  * RNF-015 (05 §15.1): every visible string of the UI comes from i18n, never written in the code. Reports JSX text with letters and string literals
- * with letters in the attributes a person reads or hears (`aria-label`, `title`, `placeholder`, `alt`, `label`…). Text without letters (a number, a
- * dot, "·", "—") is not language and passes. It applies to the UI code only, never to tests (the root eslint.config.mjs scopes it).
+ * with letters in the attributes and props a person reads or hears (`aria-label`, `title`, `placeholder`, `alt`, `label`, `body`, and any prop named
+ * `…Text`, `…Label`, `…Title`, `…Message`…). Text without letters (a number, a dot, "·", "—") is not language, and a key of @jornada/i18n
+ * (`punch.status.valid`) is not a text: both pass. It applies to the UI code only, never to tests (the root eslint.config.mjs scopes it).
  */
 
 /** The attributes whose value a person reads or a screen reader says. */
@@ -12,15 +13,42 @@ export const SPOKEN_ATTRIBUTES = new Set([
   'aria-placeholder',
   'aria-roledescription',
   'aria-valuetext',
+  'body',
+  'caption',
+  'content',
+  'description',
+  'heading',
+  'hint',
   'label',
+  'message',
   'placeholder',
+  'subtitle',
+  'summary',
+  'text',
   'title',
+  'tooltip',
 ]);
+
+/**
+ * The convention of the props of visible text of the compounds (packages/ui-web): a name that ends like these (`warningText`, `confirmLabel`,
+ * `emptyTitle`…) carries text a person reads, so it is checked like the attributes above.
+ */
+const SPOKEN_SUFFIX =
+  /(?:Text|Label|Title|Message|Description|Body|Caption|Hint|Tooltip|Placeholder)$/;
+
+/** A key of @jornada/i18n (`correction.status.accepted`): a prop that takes a key, not a text. */
+const I18N_KEY = /^[a-z][A-Za-z0-9]*(?:\.[A-Za-z0-9_]+)+$/;
+
+/** @param {string} name */
+const isSpoken = (name) => SPOKEN_ATTRIBUTES.has(name) || SPOKEN_SUFFIX.test(name);
 
 const LETTER = /\p{L}/u;
 
 /** @param {string} text */
 const hasLetters = (text) => LETTER.test(text);
+
+/** @param {string} text */
+const isText = (text) => hasLetters(text) && !I18N_KEY.test(text.trim());
 
 /** @type {import('eslint').Rule.RuleModule} */
 export const noLiteralUiText = {
@@ -46,7 +74,7 @@ export const noLiteralUiText = {
       /** @param {any} node */
       JSXAttribute(node) {
         const name = node.name?.type === 'JSXIdentifier' ? String(node.name.name) : null;
-        if (name === null || !SPOKEN_ATTRIBUTES.has(name)) {
+        if (name === null || !isSpoken(name)) {
           return;
         }
 
@@ -90,7 +118,7 @@ export const noLiteralUiText = {
 function textsIn(expression) {
   switch (expression?.type) {
     case 'Literal':
-      return typeof expression.value === 'string' && hasLetters(expression.value)
+      return typeof expression.value === 'string' && isText(expression.value)
         ? [{ node: expression, text: expression.value }]
         : [];
     case 'TemplateLiteral': {
@@ -98,7 +126,7 @@ function textsIn(expression) {
         expression.expressions.length === 0
           ? expression.quasis.map((/** @type {any} */ quasi) => String(quasi.value.cooked)).join('')
           : '';
-      return hasLetters(text) ? [{ node: expression, text }] : [];
+      return isText(text) ? [{ node: expression, text }] : [];
     }
     case 'ConditionalExpression':
       return [...textsIn(expression.consequent), ...textsIn(expression.alternate)];

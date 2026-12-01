@@ -86,6 +86,26 @@ export const esMX = {
   time: {
     referenceZone: '{{time}} hora base',
   },
+  dialog: {
+    cancel: 'Cancelar',
+    reason: {
+      label: 'Motivo',
+      count: '{{count}} de al menos {{min}} caracteres',
+    },
+  },
+  period: {
+    previous: 'Periodo anterior',
+    next: 'Periodo siguiente',
+    label: 'Periodo',
+  },
+  filters: {
+    all: 'Todos',
+    label: 'Filtros',
+  },
+  validation: {
+    summary: 'Revisa {{count}} campo:',
+    summary_other: 'Revisa {{count}} campos:',
+  },
   app: {
     name: 'Jornada',
     skipToContent: 'Saltar al contenido',
@@ -126,6 +146,52 @@ export const esMX = {
       title: 'No encontramos esta página',
       body: 'Revisa la dirección o vuelve al inicio.',
       action: 'Ir al inicio',
+    },
+  },
+  reference: {
+    title: 'Página de referencia',
+    intro:
+      'Los patrones que copia cada pantalla: lista, detalle, formulario y estados estándar, con datos de ejemplo.',
+    list: {
+      title: 'Registros de la semana',
+      caption: 'Registros de la semana con su hora y su estado',
+      folio: 'Folio',
+      worker: 'Trabajador',
+      time: 'Hora',
+      status: 'Estado',
+    },
+    filters: {
+      employer: 'Razón social',
+      site: 'Centro de trabajo',
+    },
+    state: {
+      legend: 'Estado de la lista',
+      data: 'Con datos',
+      loading: 'Cargando',
+      empty: 'Vacía',
+      error: 'Con error',
+    },
+    empty: {
+      title: 'No hay registros en este periodo',
+      body: 'Cambia el periodo o los filtros para ver otros registros.',
+    },
+    detail: {
+      title: 'Detalle del registro',
+      none: 'Elige un registro de la lista para ver su detalle.',
+      reject: 'Rechazar',
+      rejectTitle: 'Rechazar el registro {{folio}}',
+      rejectWarning: 'El trabajador verá el motivo, y el registro original se conserva.',
+      rejected: 'Registro {{folio}} rechazado. Folio de la acción: {{action}}.',
+    },
+    form: {
+      title: 'Aviso de retardo',
+      minutes: 'Minutos de retardo',
+      minutesHelp: 'Entre 1 y 240.',
+      reason: 'Motivo',
+      submit: 'Enviar aviso',
+      sent: 'Aviso enviado. Folio: {{folio}}.',
+      minutesError: 'Escribe un número de minutos entre 1 y 240.',
+      reasonError: 'Escribe al menos 10 caracteres.',
     },
   },
 } as const;
