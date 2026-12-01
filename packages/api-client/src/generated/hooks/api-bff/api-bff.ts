@@ -34,6 +34,7 @@ import type {
 } from '../../model';
 
 import { webFetch } from '../../../mutator/web';
+import type { ErrorType , BodyType } from '../../../mutator/web';
 
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
@@ -115,7 +116,7 @@ export const getBffLoginQueryKey = (params?: BffLoginParams,) => {
     }
 
 
-export const getBffLoginQueryOptions = <TData = Awaited<ReturnType<typeof bffLogin>>, TError = void | ProblemDetails>(params?: BffLoginParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof bffLogin>>, TError, TData>>, request?: SecondParameter<typeof webFetch>}
+export const getBffLoginQueryOptions = <TData = Awaited<ReturnType<typeof bffLogin>>, TError = ErrorType<void | ProblemDetails>>(params?: BffLoginParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof bffLogin>>, TError, TData>>, request?: SecondParameter<typeof webFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -134,11 +135,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type BffLoginQueryResult = NonNullable<Awaited<ReturnType<typeof bffLogin>>>
-export type BffLoginQueryError = void | ProblemDetails
+export type BffLoginQueryError = ErrorType<void | ProblemDetails>
 
 
 /** @summary Inicia el inicio de sesión web (OIDC, Code + PKCE) y vuelve a una ruta local */
-export function useBffLogin<TData = Awaited<ReturnType<typeof bffLogin>>, TError = void | ProblemDetails>(
+export function useBffLogin<TData = Awaited<ReturnType<typeof bffLogin>>, TError = ErrorType<void | ProblemDetails>>(
  params: undefined |  BffLoginParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof bffLogin>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof bffLogin>>,
@@ -149,7 +150,7 @@ export function useBffLogin<TData = Awaited<ReturnType<typeof bffLogin>>, TError
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Inicia el inicio de sesión web (OIDC, Code + PKCE) y vuelve a una ruta local */
-export function useBffLogin<TData = Awaited<ReturnType<typeof bffLogin>>, TError = void | ProblemDetails>(
+export function useBffLogin<TData = Awaited<ReturnType<typeof bffLogin>>, TError = ErrorType<void | ProblemDetails>>(
  params?: BffLoginParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof bffLogin>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof bffLogin>>,
@@ -160,12 +161,12 @@ export function useBffLogin<TData = Awaited<ReturnType<typeof bffLogin>>, TError
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Inicia el inicio de sesión web (OIDC, Code + PKCE) y vuelve a una ruta local */
-export function useBffLogin<TData = Awaited<ReturnType<typeof bffLogin>>, TError = void | ProblemDetails>(
+export function useBffLogin<TData = Awaited<ReturnType<typeof bffLogin>>, TError = ErrorType<void | ProblemDetails>>(
  params?: BffLoginParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof bffLogin>>, TError, TData>>, request?: SecondParameter<typeof webFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Inicia el inicio de sesión web (OIDC, Code + PKCE) y vuelve a una ruta local */
-export function useBffLogin<TData = Awaited<ReturnType<typeof bffLogin>>, TError = void | ProblemDetails>(
+export function useBffLogin<TData = Awaited<ReturnType<typeof bffLogin>>, TError = ErrorType<void | ProblemDetails>>(
  params?: BffLoginParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof bffLogin>>, TError, TData>>, request?: SecondParameter<typeof webFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -210,7 +211,7 @@ export const bffLogout = async ( options?: Parameters<typeof webFetch>[1]): Prom
 
 export const getBffLogoutMutationKey = () => ['bffLogout'] as const;
 
-export const getBffLogoutMutationOptions = <TError = ProblemDetails,
+export const getBffLogoutMutationOptions = <TError = ErrorType<ProblemDetails>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof bffLogout>>, TError,void, TContext>, request?: SecondParameter<typeof webFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof bffLogout>>, TError,void, TContext> => {
 
@@ -239,11 +240,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type BffLogoutMutationResult = NonNullable<Awaited<ReturnType<typeof bffLogout>>>
 
-    export type BffLogoutMutationError = ProblemDetails
+    export type BffLogoutMutationError = ErrorType<ProblemDetails>
 
 
     /** @summary Cierra la sesión web y revoca su refresh token */
-export const useBffLogout = <TError = ProblemDetails,
+export const useBffLogout = <TError = ErrorType<ProblemDetails>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof bffLogout>>, TError,void, TContext>, request?: SecondParameter<typeof webFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof bffLogout>>,
@@ -286,7 +287,7 @@ export const getBffGetSessionQueryKey = () => {
     }
 
 
-export const getBffGetSessionQueryOptions = <TData = Awaited<ReturnType<typeof bffGetSession>>, TError = ProblemDetails>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof bffGetSession>>, TError, TData>>, request?: SecondParameter<typeof webFetch>}
+export const getBffGetSessionQueryOptions = <TData = Awaited<ReturnType<typeof bffGetSession>>, TError = ErrorType<ProblemDetails>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof bffGetSession>>, TError, TData>>, request?: SecondParameter<typeof webFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -305,11 +306,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type BffGetSessionQueryResult = NonNullable<Awaited<ReturnType<typeof bffGetSession>>>
-export type BffGetSessionQueryError = ProblemDetails
+export type BffGetSessionQueryError = ErrorType<ProblemDetails>
 
 
 /** @summary La sesión web: persona, tenant, autenticación y reautenticación reciente */
-export function useBffGetSession<TData = Awaited<ReturnType<typeof bffGetSession>>, TError = ProblemDetails>(
+export function useBffGetSession<TData = Awaited<ReturnType<typeof bffGetSession>>, TError = ErrorType<ProblemDetails>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof bffGetSession>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof bffGetSession>>,
@@ -320,7 +321,7 @@ export function useBffGetSession<TData = Awaited<ReturnType<typeof bffGetSession
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary La sesión web: persona, tenant, autenticación y reautenticación reciente */
-export function useBffGetSession<TData = Awaited<ReturnType<typeof bffGetSession>>, TError = ProblemDetails>(
+export function useBffGetSession<TData = Awaited<ReturnType<typeof bffGetSession>>, TError = ErrorType<ProblemDetails>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof bffGetSession>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof bffGetSession>>,
@@ -331,12 +332,12 @@ export function useBffGetSession<TData = Awaited<ReturnType<typeof bffGetSession
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary La sesión web: persona, tenant, autenticación y reautenticación reciente */
-export function useBffGetSession<TData = Awaited<ReturnType<typeof bffGetSession>>, TError = ProblemDetails>(
+export function useBffGetSession<TData = Awaited<ReturnType<typeof bffGetSession>>, TError = ErrorType<ProblemDetails>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof bffGetSession>>, TError, TData>>, request?: SecondParameter<typeof webFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary La sesión web: persona, tenant, autenticación y reautenticación reciente */
-export function useBffGetSession<TData = Awaited<ReturnType<typeof bffGetSession>>, TError = ProblemDetails>(
+export function useBffGetSession<TData = Awaited<ReturnType<typeof bffGetSession>>, TError = ErrorType<ProblemDetails>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof bffGetSession>>, TError, TData>>, request?: SecondParameter<typeof webFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -381,7 +382,7 @@ export const bffSwitchTenant = async (switchTenantRequest: SwitchTenantRequest, 
 
 export const getBffSwitchTenantMutationKey = () => ['bffSwitchTenant'] as const;
 
-export const getBffSwitchTenantMutationOptions = <TError = ProblemDetails,
+export const getBffSwitchTenantMutationOptions = <TError = ErrorType<ProblemDetails>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof bffSwitchTenant>>, TError,BffSwitchTenantMutationVariables, TContext>, request?: SecondParameter<typeof webFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof bffSwitchTenant>>, TError,BffSwitchTenantMutationVariables, TContext> => {
 
@@ -409,12 +410,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type BffSwitchTenantMutationResult = NonNullable<Awaited<ReturnType<typeof bffSwitchTenant>>>
-    export type BffSwitchTenantMutationBody = SwitchTenantRequest
-    export type BffSwitchTenantMutationError = ProblemDetails
-    export type BffSwitchTenantMutationVariables = {data: SwitchTenantRequest}
+    export type BffSwitchTenantMutationBody = BodyType<SwitchTenantRequest>
+    export type BffSwitchTenantMutationError = ErrorType<ProblemDetails>
+    export type BffSwitchTenantMutationVariables = {data: BodyType<SwitchTenantRequest>}
 
     /** @summary Cambia de tenant: un inicio de sesión nuevo con tenant_hint */
-export const useBffSwitchTenant = <TError = ProblemDetails,
+export const useBffSwitchTenant = <TError = ErrorType<ProblemDetails>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof bffSwitchTenant>>, TError,BffSwitchTenantMutationVariables, TContext>, request?: SecondParameter<typeof webFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof bffSwitchTenant>>,

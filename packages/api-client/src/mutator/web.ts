@@ -70,6 +70,16 @@ export class ApiProblem extends Error {
   }
 }
 
+/**
+ * The error type of the generated hooks (Orval reads this export): what the mutator throws is an `ApiProblem`, whatever error body the contract
+ * declares, so `mutation.error.problem.errors` and `error.supportCode` type-check and `error.errors` does not.
+ */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- the parameter is the declared error body, which Orval passes and the type ignores.
+export type ErrorType<Error> = ApiProblem;
+
+/** The body type of a request (Orval reads this export): the body itself, serialized by the generated function. */
+export type BodyType<Body> = Body;
+
 /** The fetch of the web for the generated client: the body of a 2xx answer (undefined when empty), or an `ApiProblem`. */
 export async function webFetch<T>(url: string, options: RequestInit = {}): Promise<T> {
   const method = (options.method ?? 'GET').toUpperCase();

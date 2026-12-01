@@ -1,6 +1,11 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { ApiProblem, webFetch } from './web';
-import { bffSwitchTenant, meGetSession } from '../index';
+import {
+  bffSwitchTenant,
+  meGetSession,
+  type BffSwitchTenantMutationError,
+  type MeGetSessionQueryError,
+} from '../index';
 
 interface Call {
   url: string;
@@ -126,6 +131,13 @@ describe('the mutator of the web', () => {
 });
 
 describe('the generated client', () => {
+  it('types its errors as what the mutator throws (tsc checks it with the test files)', () => {
+    expectTypeOf<MeGetSessionQueryError>().toEqualTypeOf<ApiProblem>();
+    expectTypeOf<BffSwitchTenantMutationError>().toEqualTypeOf<ApiProblem>();
+    expectTypeOf<MeGetSessionQueryError>().toHaveProperty('supportCode');
+    expectTypeOf<MeGetSessionQueryError>().not.toHaveProperty('errors');
+  });
+
   it('calls the paths of the contract through the mutator', async () => {
     const calls = stubFetch(json({ tenantId: 't' }));
 

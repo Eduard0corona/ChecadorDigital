@@ -52,6 +52,7 @@
 ### Decisiones
 
 - **Las funciones devuelven el cuerpo y lanzan `ApiProblem`** (`includeHttpResponseReturnType: false`). Así React Query ve un estado de error con su código, en lugar de una unión de respuestas por estado que cada pantalla tendría que revisar.
+- **El tipo del error de los *hooks* es `ApiProblem`, lo que de verdad se lanza.** El *mutator* exporta `ErrorType` y `BodyType`, que Orval lee. Así `error.problem.errors` y `error.supportCode` compilan, y `error.errors` no. Una prueba de tipos (`expectTypeOf`, que revisa `tsc`) lo fija (MAJOR de la revisión de Eduard0corona/ChecadorDigital#78).
 - **`react` y `@tanstack/react-query` son *peers***: los da la app. En el paquete son dependencias de desarrollo, para revisar los tipos de los *hooks* generados.
 - **Orval no formatea su salida** (sin `prettier: true`): la salida queda igual en cualquier máquina, y por eso se excluye de Prettier.
 - **El *mutator* del móvil (Bearer, `X-App-Version`, manejo de 426) llega con BLK-F0-011.** Los *hooks* y los esquemas son TypeScript neutro y los comparten.
@@ -65,4 +66,4 @@
 | 09 §2.3 (escalas, objetivos táctiles, movimiento) | `the scales of 09 §2.3 › …` |
 | RNF-015 (es-MX, dd/mm/aaaa, 24 h y 12 h con a. m./p. m.), 09 §2.5 (etiquetas, duraciones), 05 §2.4 (instantes con zona) | `packages/i18n/src/i18n.test.ts` (11) |
 | 09 §2.3 (radios iguales en web y móvil) | `the radii of 09 §2.3 › …` |
-| D7, ADR-017 (cliente generado del contrato), SEC-044 (`X-CSRF`), 07 §1.3 (Problem Details), 09 §2.5 (código de soporte) | `packages/api-client/src/mutator/web.test.ts` (12) y el paso de CI "Cliente de API al día (Orval)" |
+| D7, ADR-017 (cliente generado del contrato), SEC-044 (`X-CSRF`), 07 §1.3 (Problem Details), 09 §2.5 (código de soporte) | `packages/api-client/src/mutator/web.test.ts` (13, con la prueba de tipos del error) y el paso de CI "Cliente de API al día (Orval)" |
