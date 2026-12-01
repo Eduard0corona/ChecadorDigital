@@ -42,6 +42,9 @@ internal sealed class ExampleEndpoints : IStartupFilter
         // A record by its id, with a permission of O and A (07 §2.3, API-Punches: consultar de otros).
         Declare(routes.MapGet(Prefix + "/records/{recordId:guid}", GetRecordAsync), "GetRecord", Permissions.PunchView);
 
+        // Two records at once, one in the path and one in the query: the mixed ids of the isolation suite (one of this tenant, one of another).
+        Declare(routes.MapGet(Prefix + "/records/{recordId:guid}/compare", CompareRecordsAsync), "CompareRecords", Permissions.PunchView);
+
         // The records of one employee (the id of a record stands for the employee): the permission, then the employee in its scope (05 §4.6).
         Declare(routes.MapGet(Prefix + "/employees/{employeeId:guid}/records", GetEmployeeRecordsAsync), "GetEmployeeRecords", Permissions.TimesheetView);
 
@@ -57,6 +60,15 @@ internal sealed class ExampleEndpoints : IStartupFilter
     {
         var record = await context.Records.AsNoTracking().FirstOrDefaultAsync(record => record.Id == recordId, cancellationToken);
         return record is null ? TypedResults.NotFound() : TypedResults.Ok(new ExampleRecord(record.Id, record.Note));
+    }
+
+    private static async Task<Results<Ok<ExampleRecord[]>, NotFound>> CompareRecordsAsync(
+        Guid recordId, Guid otherRecordId, SampleDbContext context, CancellationToken cancellationToken)
+    {
+        // Both through RLS: a record of another tenant does not exist here, whichever of the two it is.
+        var records = await context.Records.AsNoTracking().Where(record => record.Id == recordId || record.Id == otherRecordId)
+            .Select(static record => new ExampleRecord(record.Id, record.Note)).ToArrayAsync(cancellationToken);
+        return records.Length == (recordId == otherRecordId ? 1 : 2) ? TypedResults.Ok(records) : TypedResults.NotFound();
     }
 
     private static async Task<Results<Ok<ExampleRecord[]>, NotFound>> GetEmployeeRecordsAsync(

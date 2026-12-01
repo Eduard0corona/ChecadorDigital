@@ -49,18 +49,19 @@ internal static class OperationFixtures
         // The endpoints of example (ExampleEndpoints).
         ["Examples_GetRecord"] = new() { Seed = static (database, tenant) => RecordAsync(database, tenant, "recordId") },
         ["Examples_GetEmployeeRecords"] = new() { Seed = static (database, tenant) => RecordAsync(database, tenant, "employeeId") },
+        ["Examples_CompareRecords"] = new() { Seed = static (database, tenant) => RecordAsync(database, tenant, "recordId", "otherRecordId") },
         ["Examples_ListRoles"] = new(),
     };
 
-    /// <summary>A record of the sample table in the tenant, through EF Core and RLS.</summary>
-    private static async Task<IReadOnlyDictionary<string, string>> RecordAsync(TestDatabase database, TenantId tenant, string parameter)
+    /// <summary>One record of the sample table in the tenant per parameter, through EF Core and RLS.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> RecordAsync(TestDatabase database, TenantId tenant, params string[] parameters)
     {
         using var tenantScope = TenantScope.Begin(tenant);
         await using var scope = database.Services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<SampleDbContext>();
-        var record = new SampleRecord { Note = "tst-050" };
-        context.Records.Add(record);
+        var records = parameters.ToDictionary(static parameter => parameter, static _ => new SampleRecord { Note = "tst-050" }, StringComparer.Ordinal);
+        context.Records.AddRange(records.Values);
         await context.SaveChangesAsync(TestContext.Current.CancellationToken);
-        return new Dictionary<string, string>(StringComparer.Ordinal) { [parameter] = record.Id.ToString() };
+        return records.ToDictionary(static pair => pair.Key, static pair => pair.Value.Id.ToString(), StringComparer.Ordinal);
     }
 }
