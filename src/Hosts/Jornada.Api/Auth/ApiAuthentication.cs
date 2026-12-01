@@ -11,7 +11,8 @@ namespace Jornada.Api.Auth;
 
 /// <summary>
 /// Authentication of the API (05 §8.1–§8.2): the access tokens of Jornada.Identity (Bearer, mobile app), validated locally by OpenIddict.Validation with the
-/// keys of the provider; and the tenant of each request taken from the token only (TST-053). The cookie of the BFF arrives in part 3b of BLK-F0-006.
+/// keys of the provider, or the cookie of the BFF (web, <see cref="BffAuthentication"/>); and the tenant of each request taken from the token or session
+/// only (TST-053).
 /// </summary>
 internal static class ApiAuthentication
 {
@@ -42,7 +43,8 @@ internal static class ApiAuthentication
                 new IdentityProviderConfigurationRetriever(),
                 documents));
 
-        services.AddAuthentication(OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme);
+        // Bearer for the mobile app, the cookie of the BFF for the web (05 §8.2): a policy scheme chooses per request.
+        services.AddAuthentication(BffAuthentication.PolicyScheme).AddJornadaBff(configuration, environment, authority);
         services.AddAuthorization();
         return services;
     }
@@ -52,6 +54,7 @@ internal static class ApiAuthentication
     /// </summary>
     public static IApplicationBuilder UseJornadaApiAuthentication(this IApplicationBuilder app)
     {
+        app.UseJornadaCsrfProtection();
         app.UseAuthentication();
         app.Use(static async (context, next) =>
         {

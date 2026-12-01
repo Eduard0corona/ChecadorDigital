@@ -21,7 +21,7 @@ public sealed class OidcClientsOptions
     public MobileClientOptions? Mobile { get; set; }
 }
 
-/// <summary>The BFF of <c>Jornada.Api</c>: <c>/bff/signin-oidc</c> and <c>/bff/signout-callback</c> of each origin of the web app.</summary>
+/// <summary>The BFF of <c>Jornada.Api</c>: <c>/api/v1/bff/signin-oidc</c> and <c>/api/v1/bff/signout-callback</c> of each origin of the web app.</summary>
 public sealed class BffClientOptions
 {
     /// <summary>The client secret (Key Vault). Stored hashed by OpenIddict.</summary>

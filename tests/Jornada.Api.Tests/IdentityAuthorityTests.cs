@@ -5,8 +5,9 @@ using Shouldly;
 namespace Jornada.Api.Tests;
 
 /// <summary>
-/// The issuer of Jornada.Identity whose access tokens the API accepts (05 §8.1; BLK-F0-006 part 3a): outside Development it comes from the configuration, as
-/// an absolute HTTPS URI, or the host does not start; in Development, without it, the identity host of launchSettings.
+/// The issuer of Jornada.Identity whose access tokens the API accepts and the secret of the BFF client (05 §8.1–§8.2; BLK-F0-006 parts 3a and 3b): outside
+/// Development both come from the configuration (the issuer as an absolute HTTPS URI), or the host does not start; in Development, without them, the
+/// identity host of launchSettings and no web sign-in.
 /// </summary>
 public sealed class IdentityAuthorityTests
 {
@@ -20,6 +21,16 @@ public sealed class IdentityAuthorityTests
         using var factory = new ProductionApiFactory().WithWebHostBuilder(host => host.UseSetting("Identity:Authority", authority));
 
         Should.Throw<Exception>(() => factory.CreateClient()).ToString().ShouldContain("Identity:Authority");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public void Outside_development_the_api_refuses_to_start_without_the_secret_of_its_bff_client(string? secret)
+    {
+        using var factory = new ProductionApiFactory().WithWebHostBuilder(host => host.UseSetting("Identity:Bff:ClientSecret", secret));
+
+        Should.Throw<Exception>(() => factory.CreateClient()).ToString().ShouldContain("Identity:Bff:ClientSecret");
     }
 
     [Fact]

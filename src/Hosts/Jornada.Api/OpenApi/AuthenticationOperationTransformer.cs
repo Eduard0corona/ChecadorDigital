@@ -1,4 +1,5 @@
 using Jornada.Api.Problems;
+using Jornada.Api.Session;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
@@ -6,25 +7,34 @@ using Microsoft.OpenApi;
 namespace Jornada.Api.OpenApi;
 
 /// <summary>
-/// The operations that require a caller declare it in the contract (07 §2, fragment of 07): the <c>bearerAuth</c> scheme (access token of Jornada.Identity)
-/// and the <c>401</c> answer with the Problem Details of 07 §1.3 (<c>Unauthenticated</c>). The cookie of the BFF joins in part 3b of BLK-F0-006.
+/// The operations that require a caller declare how in the contract (fragment of 07): <c>bearerAuth</c> (access token of Jornada.Identity, mobile app)
+/// and/or <c>bffCookie</c> (session of the BFF, web), the header <c>X-CSRF</c> on the methods that change something with the cookie, and the <c>401</c>
+/// with the Problem Details of 07 §1.3 (<c>Unauthenticated</c>).
 /// </summary>
 internal sealed class AuthenticationOperationTransformer : IOpenApiOperationTransformer
 {
-    /// <summary>The name of the scheme in the contract.</summary>
+    /// <summary>The name of the Bearer scheme in the contract.</summary>
     public const string BearerSchemeName = "bearerAuth";
+
+    /// <summary>The name of the cookie scheme in the contract.</summary>
+    public const string CookieSchemeName = "bffCookie";
+
+    /// <summary>The name of the X-CSRF parameter in the contract.</summary>
+    public const string CsrfParameterName = "Csrf";
 
     public Task TransformAsync(OpenApiOperation operation, OpenApiOperationTransformerContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(operation);
         ArgumentNullException.ThrowIfNull(context);
         var metadata = context.Description.ActionDescriptor.EndpointMetadata;
-        if (!metadata.OfType<IAuthorizeData>().Any() || metadata.OfType<IAllowAnonymous>().Any())
+        var authorize = metadata.OfType<IAuthorizeData>().ToList();
+        if (authorize.Count == 0 || metadata.OfType<IAllowAnonymous>().Any())
         {
             return Task.CompletedTask;
         }
 
         var document = context.Document ?? throw new InvalidOperationException("The operation is transformed without its document.");
+        var webOnly = authorize.Exists(static data => data.Policy == BffEndpoints.WebSessionPolicy);
         document.Components ??= new OpenApiComponents();
         document.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>(StringComparer.Ordinal);
         document.Components.SecuritySchemes[BearerSchemeName] = new OpenApiSecurityScheme
@@ -34,8 +44,37 @@ internal sealed class AuthenticationOperationTransformer : IOpenApiOperationTran
             BearerFormat = "JWT",
             Description = "Access token de Jornada.Identity (15 min), con un solo tenant_id (05 §8.1).",
         };
+        document.Components.SecuritySchemes[CookieSchemeName] = new OpenApiSecurityScheme
+        {
+            Type = SecuritySchemeType.ApiKey,
+            In = ParameterLocation.Cookie,
+            Name = "__Host-jornada",
+            Description = "Web por BFF; los métodos no seguros exigen además la cabecera X-CSRF.",
+        };
+        document.Components.Parameters ??= new Dictionary<string, IOpenApiParameter>(StringComparer.Ordinal);
+        document.Components.Parameters[CsrfParameterName] = new OpenApiParameter
+        {
+            Name = "X-CSRF",
+            In = ParameterLocation.Header,
+            Required = false,
+            Description = "Obligatoria con la cookie BFF en métodos no seguros.",
+            Schema = new OpenApiSchema { Type = JsonSchemaType.String, Const = "1" },
+        };
+
+        // Alternatives (OR): Bearer or the cookie for the endpoints of the person; the cookie only for those of the web session.
         operation.Security ??= [];
-        operation.Security.Add(new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference(BearerSchemeName, document)] = [] });
+        if (!webOnly)
+        {
+            operation.Security.Add(new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference(BearerSchemeName, document)] = [] });
+        }
+
+        operation.Security.Add(new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference(CookieSchemeName, document)] = [] });
+        if (context.Description.HttpMethod is { } method && !HttpMethods.IsGet(method) && !HttpMethods.IsHead(method))
+        {
+            operation.Parameters ??= [];
+            operation.Parameters.Add(new OpenApiParameterReference(CsrfParameterName, document));
+        }
+
         operation.Responses ??= [];
         operation.Responses["401"] = new OpenApiResponse
         {

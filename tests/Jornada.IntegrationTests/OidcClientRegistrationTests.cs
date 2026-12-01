@@ -20,7 +20,7 @@ public sealed class OidcClientRegistrationTests(SqlServerFixture sql)
     public async Task The_migrator_registers_the_clients_of_the_deployment_and_updates_them_on_the_next_one()
     {
         await using var database = await TestDatabase.CreateAsync(sql, withIdentity: true);
-        var first = Configuration(secret: "first-secret", redirect: "https://web.test/bff/signin-oidc");
+        var first = Configuration(secret: "first-secret", redirect: "https://web.test/api/v1/bff/signin-oidc");
 
         await new OidcClientsMigration(first).ApplyAsync(database.ConnectionString, TestContext.Current.CancellationToken);
         await using (var scope = Applications(database))
@@ -44,7 +44,7 @@ public sealed class OidcClientRegistrationTests(SqlServerFixture sql)
             (await applications.GetRequirementsAsync(mobile, TestContext.Current.CancellationToken)).ShouldBe([Requirements.Features.ProofKeyForCodeExchange]);
         }
 
-        var next = Configuration(secret: "rotated-secret", redirect: "https://web2.test/bff/signin-oidc");
+        var next = Configuration(secret: "rotated-secret", redirect: "https://web2.test/api/v1/bff/signin-oidc");
         await new OidcClientsMigration(next).ApplyAsync(database.ConnectionString, TestContext.Current.CancellationToken);
         await using (var scope = Applications(database))
         {
@@ -59,7 +59,7 @@ public sealed class OidcClientRegistrationTests(SqlServerFixture sql)
             var bff = (await applications.FindByClientIdAsync(JornadaOidc.BffClientId, TestContext.Current.CancellationToken)).ShouldNotBeNull();
             (await applications.ValidateClientSecretAsync(bff, "rotated-secret", TestContext.Current.CancellationToken)).ShouldBeTrue();
             (await applications.ValidateClientSecretAsync(bff, "first-secret", TestContext.Current.CancellationToken)).ShouldBeFalse("the rotated secret replaces the old one");
-            (await applications.GetRedirectUrisAsync(bff, TestContext.Current.CancellationToken)).ShouldBe(["https://web2.test/bff/signin-oidc"]);
+            (await applications.GetRedirectUrisAsync(bff, TestContext.Current.CancellationToken)).ShouldBe(["https://web2.test/api/v1/bff/signin-oidc"]);
         }
     }
 
@@ -78,7 +78,7 @@ public sealed class OidcClientRegistrationTests(SqlServerFixture sql)
     public void A_confidential_client_without_secret_or_a_client_without_redirect_uri_is_refused()
     {
         var withoutSecret = new OidcClientsOptions { Bff = new BffClientOptions() };
-        withoutSecret.Bff.RedirectUris.Add(new Uri("https://web.test/bff/signin-oidc"));
+        withoutSecret.Bff.RedirectUris.Add(new Uri("https://web.test/api/v1/bff/signin-oidc"));
         Should.Throw<InvalidOperationException>(() => OidcClientRegistration.Describe(withoutSecret)).Message.ShouldContain("Secret");
 
         var withoutRedirect = new OidcClientsOptions { Mobile = new MobileClientOptions() };
@@ -101,7 +101,7 @@ public sealed class OidcClientRegistrationTests(SqlServerFixture sql)
     {
         ["Identity:Clients:Bff:Secret"] = secret,
         ["Identity:Clients:Bff:RedirectUris:0"] = redirect,
-        ["Identity:Clients:Bff:PostLogoutRedirectUris:0"] = "https://web.test/bff/signout-callback",
+        ["Identity:Clients:Bff:PostLogoutRedirectUris:0"] = "https://web.test/api/v1/bff/signout-callback",
         ["Identity:Clients:Mobile:RedirectUris:0"] = "https://app.test/auth/callback",
     }).Build();
 

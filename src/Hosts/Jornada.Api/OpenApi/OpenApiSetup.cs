@@ -19,6 +19,7 @@ public static class OpenApiSetup
             options.AddDocumentTransformer<JornadaOpenApiTransformer>();
             options.AddOperationTransformer<IdempotencyKeyOperationTransformer>();
             options.AddOperationTransformer<AuthenticationOperationTransformer>();
+            options.AddOperationTransformer<ContractExtensionsOperationTransformer>();
         });
         return services;
     }

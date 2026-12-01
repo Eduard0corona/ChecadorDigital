@@ -144,6 +144,9 @@
          que el servidor. Sin OpenIddict.Validation.SystemNetHttp: arrastra Microsoft.Extensions.Http.Polly, que 05 §3.4 regla 4 no permite; el documento
          de descubrimiento lo obtiene el OpenIdConnectConfigurationRetriever de Microsoft.IdentityModel (ya fijado en 8.23.0). -->
     <PackageVersion Include="OpenIddict.Validation.AspNetCore" Version="7.10.0" />
+    <!-- El BFF de Jornada.Api es cliente confidencial OIDC de Jornada.Identity (05 §8.2: Code + PKCE, cookie __Host-jornada). El manejador de Microsoft
+         (MIT, misma versión que el runtime): el cliente de OpenIddict necesitaría su integración System.Net.Http, que arrastra Polly (05 §3.4 regla 4). -->
+    <PackageVersion Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.15" />
     <!-- Pins transitivos (CentralPackageTransitivePinningEnabled): OpenIddict sube Microsoft.IdentityModel.Tokens/Logging a 8.23.0, y
          Microsoft.Data.SqlClient pide JsonWebTokens, Protocols.OpenIdConnect y System.IdentityModel.Tokens.Jwt 7.7.1, que quedarían compilados contra
          Tokens 7.x. Microsoft solo admite la familia IdentityModel en una misma versión; se alinean en 8.23.0. MIT. -->

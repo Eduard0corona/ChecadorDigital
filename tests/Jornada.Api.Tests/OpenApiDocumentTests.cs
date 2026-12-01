@@ -24,6 +24,30 @@ public sealed class OpenApiDocumentTests(ApiFactory factory) : IClassFixture<Api
     }
 
     [Fact]
+    public async Task Every_operation_declares_its_rf_sec_and_roles_and_the_session_is_not_for_the_kiosk()
+    {
+        // 07 §7 (note A-10): x-rf, x-sec and x-roles on every operation (the Spectral ruleset and the generator of TST-050 read them).
+        string[] roles = ["EMP", "MGR", "HR", "ADM", "PAY", "AUD", "DEV", "EXE", "KSK", "PLA", "SUP"];
+        var document = JsonNode.Parse(await File.ReadAllTextAsync(VersionedPath, TestContext.Current.CancellationToken))!.AsObject();
+        var operations = document["paths"]!.AsObject().SelectMany(static path => path.Value!.AsObject().Select(operation => (Path: path.Key, Operation: operation.Value!.AsObject()))).ToList();
+        operations.ShouldNotBeEmpty();
+
+        foreach (var (path, operation) in operations)
+        {
+            var name = (string?)operation["operationId"] ?? path;
+            operation["x-rf"].ShouldBeOfType<JsonArray>(name);
+            operation["x-sec"].ShouldBeOfType<JsonArray>(name).Select(static sec => (string?)sec).ShouldAllBe(static sec => sec!.StartsWith("SEC-", StringComparison.Ordinal), name);
+            var allowed = operation["x-roles"].ShouldBeOfType<JsonArray>(name).Select(static role => (string?)role).ToList();
+            allowed.ShouldNotBeEmpty(name);
+            allowed.ShouldAllBe(role => roles.Contains(role), name);
+            if (path.StartsWith("/api/v1/me/", StringComparison.Ordinal) || path.StartsWith("/api/v1/bff/", StringComparison.Ordinal))
+            {
+                allowed.ShouldNotContain("KSK", name + ": 07 §2.3, the kiosk only has time in API-Session");
+            }
+        }
+    }
+
+    [Fact]
     public async Task The_document_is_OpenAPI_3_1_with_title_and_version()
     {
         var document = JsonNode.Parse(await File.ReadAllTextAsync(VersionedPath, TestContext.Current.CancellationToken))!;

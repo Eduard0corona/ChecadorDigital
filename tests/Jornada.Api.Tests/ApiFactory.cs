@@ -54,10 +54,12 @@ public class ApiFactory : WebApplicationFactory<Program>
             }));
         }
 
-        // Outside Development the host needs the issuer of Jornada.Identity; nothing here calls it (its documents are read at the first token).
+        // Outside Development the host needs the issuer of Jornada.Identity and the secret of its BFF client; nothing here calls the provider (its
+        // documents are read at the first token or sign-in). The secret is a random value of this run, never a real one.
         if (_environment != "Development")
         {
             builder.UseSetting("Identity:Authority", "https://id.jornada.test/");
+            builder.UseSetting("Identity:Bff:ClientSecret", Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)));
         }
 
         if (_withTestEndpoints)
