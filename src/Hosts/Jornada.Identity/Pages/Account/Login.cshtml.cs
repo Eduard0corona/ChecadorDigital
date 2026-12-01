@@ -69,9 +69,9 @@ internal sealed class LoginModel(
         var returnUrl = SessionUrls.LocalOrHome(Url, ReturnUrl);
         if (await users.GetTwoFactorEnabledAsync(user).ConfigureAwait(false))
         {
-            // The password is right; the second factor completes the sign-in.
+            // The password is right; the second factor completes the sign-in (its passkey when it has one, else its app).
             await pending.SignInAsync(HttpContext, user).ConfigureAwait(false);
-            return RedirectToPage("./LoginWith2fa", new { ReturnUrl = returnUrl });
+            return RedirectToPage(await SecondStep.PageForAsync(users, user).ConfigureAwait(false), new { ReturnUrl = returnUrl });
         }
 
         if (await mfa.IsRequiredAsync(user, HttpContext.RequestAborted).ConfigureAwait(false))
@@ -79,6 +79,7 @@ internal sealed class LoginModel(
             // SEC-024: no second factor yet and one is required: the person enrols it before getting a session. A new key for every enrolment: a key
             // shown to an earlier sign-in (perhaps with a leaked password) never becomes the factor that the person enrols later.
             await users.ResetAuthenticatorKeyAsync(user).ConfigureAwait(false);
+            await EnrolmentPasskeys.RemoveAllExceptAsync(users, user).ConfigureAwait(false);
             await pending.SignInAsync(HttpContext, user).ConfigureAwait(false);
             return RedirectToPage("./EnrollAuthenticator", new { ReturnUrl = returnUrl });
         }

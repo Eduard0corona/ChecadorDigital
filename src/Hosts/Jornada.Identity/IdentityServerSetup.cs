@@ -56,6 +56,19 @@ internal static class IdentityServerSetup
             .AddErrorDescriber<SpanishIdentityErrorDescriber>()
             .AddDefaultTokenProviders();
 
+        // Passkeys (SEC-024): the relying party is the host of the issuer and an answer counts only from the public origin (PublicOrigin: the issuer; the
+        // origin of the request only in Development), not from whatever Origin or Host the request carries. User verification (biometrics or PIN) is
+        // required, written here rather than left to the default; attestation is not requested (SUPUESTO: no list of allowed authenticators).
+        var passkeyOrigin = new PublicOrigin(issuer);
+        services.Configure<IdentityPasskeyOptions>(options =>
+        {
+            options.ServerDomain = issuer?.Host;
+            options.UserVerificationRequirement = "required";
+            options.ValidateOrigin = context => ValueTask.FromResult(
+                !context.CrossOrigin
+                && string.Equals(context.Origin, passkeyOrigin.Of(context.HttpContext.Request).GetLeftPart(UriPartial.Authority), StringComparison.Ordinal));
+        });
+
         // The link to choose a new password lives one hour (and works once: the new password changes the security stamp).
         services.Configure<DataProtectionTokenProviderOptions>(options => options.TokenLifespan = PasswordResetLinkLifetime);
 

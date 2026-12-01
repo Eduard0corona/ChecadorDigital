@@ -246,13 +246,20 @@ public sealed class CodeSignInTests(SqlServerFixture sql)
         {
         }
 
+        // SEC-027 in its own numbers, not in the constants of the code: 5 failures lock the account, 20 attempts a minute get 429.
+        const int beforeLockout = 5;
+        const int perMinute = 20;
         var code = mail.Codes.Single().Code;
         var wrong = code == "000000" ? "111111" : "000000";
-        for (var attempt = 0; attempt < SessionPagesSetup.AttemptsPerIpAndMinute; attempt++)
+        for (var attempt = 1; attempt <= perMinute; attempt++)
         {
             using var failed = await IdentityServer.SubmitAsync(browser, SessionPaths.EnterCode, Code(wrong));
             failed.StatusCode.ShouldBe(HttpStatusCode.OK, "attempt " + attempt);
-            if (attempt == SessionPagesSetup.FailedAttemptsBeforeLockout - 1)
+            if (attempt < beforeLockout)
+            {
+                (await server.LockoutEndAsync(user)).ShouldBeNull("no lockout before the fifth failure: attempt " + attempt);
+            }
+            else if (attempt == beforeLockout)
             {
                 (await server.LockoutEndAsync(user)).ShouldNotBeNull("SEC-027: five failed codes lock the account");
             }

@@ -35,4 +35,5 @@ else
         <span asp-validation-for="Input.Code" class="error" id="code-error"></span>
         <button type="submit">Activar</button>
     </form>
+    <p><a asp-page="./EnrollPasskey" asp-route-ReturnUrl="@Model.ReturnUrl">Prefiero una llave de acceso (passkey)</a></p>
 }
