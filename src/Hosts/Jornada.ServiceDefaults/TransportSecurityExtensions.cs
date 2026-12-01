@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
@@ -24,15 +25,39 @@ public static class TransportSecurityExtensions
             options.MaxAge = HstsMaxAge;
         });
 
-    /// <summary>Sends the HSTS header on every HTTPS answer outside Development (first in the pipeline, so errors carry it too).</summary>
+    /// <summary>
+    /// Sends the HSTS header on every HTTPS answer outside Development, errors included. The HSTS middleware writes the header before the rest of the
+    /// pipeline runs, and the exception handler clears the answer (headers too) before it writes a 500: the header goes back on when the answer starts.
+    /// </summary>
     public static WebApplication UseJornadaTransportSecurity(this WebApplication app)
     {
         ArgumentNullException.ThrowIfNull(app);
-        if (!app.Environment.IsDevelopment())
+        if (app.Environment.IsDevelopment())
         {
-            app.UseHsts();
+            return app;
         }
 
+        app.UseHsts();
+        app.Use(static (context, next) =>
+        {
+            // The value the HSTS middleware chose for this request (none for plain HTTP or an excluded host such as localhost).
+            var hsts = context.Response.Headers.StrictTransportSecurity.ToString();
+            if (hsts.Length > 0)
+            {
+                context.Response.OnStarting(static state =>
+                {
+                    var (response, value) = ((HttpResponse Response, string Value))state;
+                    if (!response.Headers.ContainsKey("Strict-Transport-Security"))
+                    {
+                        response.Headers.StrictTransportSecurity = value;
+                    }
+
+                    return Task.CompletedTask;
+                }, (context.Response, hsts));
+            }
+
+            return next(context);
+        });
         return app;
     }
 }
