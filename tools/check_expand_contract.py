@@ -3,7 +3,8 @@
 
 Las migraciones corren antes del *swap* (05 §18.4): mientras se aplican y hasta el *swap*, el código N-1 sigue en línea
 contra el esquema N. Por eso toda migración nueva es aditiva, y los borrados van en una versión posterior. Este gate
-revisa el método Up() de cada migración que el PR agrega (nunca Down(), que deshace) y marca:
+revisa cada método con un MigrationBuilder de cada migración que el PR agrega (Up, otro Up o un auxiliar; nunca Down(), que
+deshace) y marca:
   - DropColumn, DropTable, DropSchema y DropSequence: el código N-1 todavía lee o escribe lo borrado;
   - RenameColumn, RenameTable y RenameSequence: el código N-1 usa el nombre anterior;
   - AlterColumn que cambia el tipo (CLR, tipo de columna, longitud, precisión, escala, unicode, longitud fija o
@@ -17,8 +18,9 @@ revisa el método Up() de cada migración que el PR agrega (nunca Down(), que de
     sinónimo; ALTER COLUMN; sp_rename). Para redefinir una vista o una función se usa CREATE OR ALTER. Un Sql(...) cuyo
     argumento no es un literal (o es una cadena interpolada con huecos `{...}`) no se puede revisar y también se marca.
 EF descubre las migraciones por su atributo [Migration], no por el nombre del archivo: un .cs dentro de una carpeta
-Migrations (a cualquier profundidad) que no tiene esa forma ni es el ModelSnapshot, o un .cs nuevo o editado en otra
-parte que declara una migración, no se puede verificar y se marca.
+Migrations (a cualquier profundidad) que no tiene esa forma ni es el ModelSnapshot, un .cs nuevo o editado en otra
+parte que declara una migración, o uno que se llama como un ModelSnapshot pero declara una migración o trae su código,
+no se puede verificar y se marca.
 Un uso del MigrationBuilder que no sea `migrationBuilder.Método(...)` (un alias, `?.` o pasarlo como argumento) esconde
 las operaciones, así que no se puede verificar y se marca.
 Además, una migración que ya está en la base no se edita, no se borra y no se renombra: el esquema se corrige hacia
@@ -301,20 +303,31 @@ def _split_args(tokens: list[Token]) -> list[list[Token]]:
     return args
 
 
-def find_up(tokens: list[Token]) -> tuple[str, list[Token]] | None:
-    """El nombre del parámetro y el cuerpo de `void Up(MigrationBuilder <nombre>) { ... }`, o None."""
+def builder_methods(tokens: list[Token]) -> list[tuple[str, str, list[Token]]]:
+    """Cada método `void Nombre(MigrationBuilder <receptor>)` del archivo: su nombre, su receptor y su cuerpo (entre llaves
+    o después de `=>`). Todos menos `Down` hacen cambios al desplegar: `Up`, un segundo `Up` o un auxiliar."""
+    methods: list[tuple[str, str, list[Token]]] = []
     for index in range(1, len(tokens) - 2):
-        if (tokens[index].text == "Up" and tokens[index].kind == "id" and tokens[index - 1].text == "void"
-                and tokens[index + 1].text == "("):
-            close = _matching(tokens, index + 1)
-            params = [token for token in tokens[index + 2:close] if token.kind == "id"]
-            if len(params) != 2 or params[0].value != "MigrationBuilder":
-                continue
-            if close + 1 >= len(tokens) or tokens[close + 1].text != "{":
-                return None
-            end = _matching(tokens, close + 1)
-            return params[1].value, tokens[close + 2:end]
-    return None
+        if not (tokens[index].kind == "id" and tokens[index - 1].text == "void" and tokens[index + 1].text == "("):
+            continue
+        close = _matching(tokens, index + 1)
+        params = [token for token in tokens[index + 2:close] if token.kind == "id"]
+        if len(params) != 2 or params[0].value != "MigrationBuilder":
+            continue
+        if close + 1 < len(tokens) and tokens[close + 1].text == "{":
+            body = tokens[close + 2:_matching(tokens, close + 1)]
+        elif close + 2 < len(tokens) and tokens[close + 1].text == "=" and tokens[close + 2].text == ">":
+            end = close + 3
+            depth = 0
+            while end < len(tokens) and not (depth == 0 and tokens[end].text == ";"):
+                text = tokens[end].text if tokens[end].kind == "punct" else ""
+                depth += 1 if text in OPENERS else -1 if text in CLOSERS else 0
+                end += 1
+            body = tokens[close + 3:end]
+        else:
+            continue
+        methods.append((tokens[index].value, params[1].value, body))
+    return methods
 
 
 def calls_in(body: list[Token], receiver: str) -> list[Call]:
@@ -470,11 +483,17 @@ def operations(source: str) -> tuple[list[Operation], str | None]:
     """Las operaciones de Up() que rompen el código N-1 y, si existe, el comentario `// expand-contract: ...`."""
     tokens, comments = lex(source)
     marker = next((text for _, text in comments if CONTRACT_PREFIX_RE.match(text)), None)
-    up = find_up(tokens)
-    if up is None:
-        return [Operation(1, "Up(MigrationBuilder)", "NO VERIFICABLE: no se encontró el método Up con un cuerpo entre llaves")], marker
-    receiver, body = up
+    methods = [(name, receiver, body) for name, receiver, body in builder_methods(tokens) if name != "Down"]
+    if not any(name == "Up" for name, _, _ in methods):
+        return [Operation(1, "Up(MigrationBuilder)", "NO VERIFICABLE: no se encontró el método Up(MigrationBuilder)")], marker
     found: list[Operation] = []
+    for _, receiver, body in methods:
+        _scan(source, receiver, body, found)
+    return found, marker
+
+
+def _scan(source: str, receiver: str, body: list[Token], found: list[Operation]) -> None:
+    """Las operaciones de un método con `MigrationBuilder` que rompen el código N-1."""
     for position, token in enumerate(body):
         if token.kind == "id" and token.value == receiver and not _is_call_on(body, position):
             found.append(Operation(
@@ -524,7 +543,6 @@ def operations(source: str) -> tuple[list[Operation], str | None]:
                     found.append(Operation(
                         line, f"Sql(...) con {label}", "DDL destructivo; para redefinir una vista o una función usa CREATE OR ALTER", "sql",
                     ))
-    return found, marker
 
 
 def _given(call: Call, name: str) -> bool:
@@ -921,16 +939,21 @@ def declares_migration(source: str) -> bool:
     return any(_migration_declarations(source))
 
 
-def designer_has_migration_code(source: str) -> bool:
-    """Si un `.Designer.cs` trae código de migración: un `Up(MigrationBuilder ...)` o una clase que hereda de `Migration`.
-    El que genera EF solo lleva `[Migration]` y `BuildTargetModel`, y no se revisa."""
-    return find_up(lex(source)[0]) is not None or _migration_declarations(source)[1]
+def has_migration_code(source: str) -> bool:
+    """Si el C# trae código de migración: un método con `MigrationBuilder` (salvo `Down`) o una clase que hereda de
+    `Migration`. El `.Designer.cs` que genera EF solo lleva `[Migration]` y `BuildTargetModel`, y el *snapshot*, `BuildModel`."""
+    return any(name != "Down" for name, _, _ in builder_methods(lex(source)[0])) or _migration_declarations(source)[1]
 
 
 def misplaced_migration(root: Path, head: str, status: str, path: str) -> str | None:
     """Por qué un archivo que no tiene la forma de una migración podría serlo: un .cs dentro de una carpeta Migrations
     (a cualquier profundidad) que no es el ModelSnapshot, o un .cs nuevo o editado en otra parte que declara una."""
-    if not path.endswith(".cs") or path.endswith("ModelSnapshot.cs"):
+    if not path.endswith(".cs"):
+        return None
+    if path.endswith("ModelSnapshot.cs"):
+        # El nombre solo exime al snapshot de verdad: uno que declara una migración o trae su código se marca.
+        if status in ("A", "M") and (declares_migration(source := show(root, head, path)) or has_migration_code(source)):
+            return "el archivo se llama como un ModelSnapshot pero declara una migración o trae su código"
         return None
     if MIGRATIONS_SEGMENT_RE.search(path):
         return "un archivo de C# en una carpeta Migrations que no tiene la forma de una migración ni es el ModelSnapshot"
@@ -984,7 +1007,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"{path}: la migración ya está en la base y {verb}: el esquema se corrige hacia adelante con una migración nueva (06 §9.1).")
                 continue
             source = show(root, head, path)
-            if match.group("designer") and not designer_has_migration_code(source):
+            if match.group("designer") and not has_migration_code(source):
                 continue
             reviewed += 1
             try:

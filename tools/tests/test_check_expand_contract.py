@@ -278,6 +278,27 @@ class OperationTests(unittest.TestCase):
                 found, _ = tool.operations(migration(up))
                 self.assertTrue(any("NO VERIFICABLE: el MigrationBuilder" in operation.why for operation in found), found)
 
+    def test_every_method_with_the_builder_but_down_is_reviewed(self):
+        """The sixth review of Eduard0corona/ChecadorDigital#83: a first `Up` that does nothing must not hide the real one."""
+        noop_first = (
+            "internal static class Noop\n{\n    public static void Up(MigrationBuilder b) { }\n}\n\n"
+            + migration(DROP_COLUMN)
+        )
+        helper = migration(ADDITIVE).replace(
+            "        protected override void Down(",
+            '        private static void Cleanup(MigrationBuilder b)\n        {\n            b.DropTable(name: "Thing");\n        }\n\n'
+            "        protected override void Down(",
+        )
+        expression = migration("").replace(
+            "        protected override void Up(MigrationBuilder migrationBuilder)\n        {\n\n        }",
+            '        protected override void Up(MigrationBuilder migrationBuilder) => migrationBuilder.DropTable(name: "Thing");',
+        )
+        self.assertIn("=> migrationBuilder.DropTable", expression)
+        for name, source, expected in (("noop", noop_first, "DropColumn"), ("helper", helper, "DropTable"), ("=>", expression, "DropTable")):
+            with self.subTest(name=name):
+                found, _ = tool.operations(source)
+                self.assertEqual([operation.what for operation in found], [expected])
+
     def test_a_file_without_up_cannot_be_verified(self):
         found, _ = tool.operations("public partial class Nothing : Migration { }")
         [operation] = found
@@ -598,6 +619,24 @@ class GitCliTests(TempRepoTestCase):
         proc = self.gate()
         self.assertExit(proc, 0)
         self.assertIn("Migraciones nuevas revisadas: 1;", self.out(proc))
+
+    def test_a_file_named_like_a_snapshot_that_holds_a_migration_cannot_be_verified(self):
+        """The sixth review of Eduard0corona/ChecadorDigital#83: the name exempts only a real snapshot."""
+        fake = migration('migrationBuilder.DropTable(name: "Thing");', name="DropLegacy")
+        attribute_only = '[DbContext(typeof(SampleDbContext))]\n[Migration("20261202000000_DropLegacy")]\npartial class DropLegacy\n{\n}\n'
+        for path, content in (
+            (f"{MIGRATIONS}/LegacyCleanupModelSnapshot.cs", fake),
+            ("src/Modules/Sample/Jornada.Modules.Sample/Persistence/XModelSnapshot.cs", fake),
+            ("src/Modules/Sample/Jornada.Modules.Sample/Persistence/YModelSnapshot.cs", attribute_only),
+        ):
+            with self.subTest(path=path):
+                write(self.root, path, content)
+                proc = self.gate()
+                self.assertExit(proc, 1)
+                self.assertIn(f"{path}: NO VERIFICABLE: el archivo se llama como un ModelSnapshot", self.out(proc))
+                (self.root / path).unlink()
+        write(self.root, f"{MIGRATIONS}/SampleDbContextModelSnapshot.cs", snapshot(THING_WITH_LEGACY))
+        self.assertExit(self.gate(), 0)
 
     def test_code_that_only_uses_migrations_is_not_a_migration(self):
         uses = (

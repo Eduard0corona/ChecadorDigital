@@ -120,7 +120,7 @@ Ejemplo correcto: `feat(BLK-F0-001): add root build props`. Cada error imprime e
 python3 tools/check_expand_contract.py --base <sha> --head <sha>
 ```
 
-Revisa las migraciones de EF Core que cambiaron entre la base común y `--head` (`git diff base...head`, sin detección de renombres). Las migraciones corren antes del *swap* (05 §18.4), así que el código N-1 sigue en línea contra el esquema nuevo: toda migración nueva es aditiva (ADR-016 punto 5, 06 §9.1, 11 §5.5). Lee el C# del método `Up()` sin compilarlo: los comentarios y las cadenas no cuentan, y `Down()` no se revisa.
+Revisa las migraciones de EF Core que cambiaron entre la base común y `--head` (`git diff base...head`, sin detección de renombres). Las migraciones corren antes del *swap* (05 §18.4), así que el código N-1 sigue en línea contra el esquema nuevo: toda migración nueva es aditiva (ADR-016 punto 5, 06 §9.1, 11 §5.5). Lee el C# sin compilarlo, en todo método de la migración que recibe un `MigrationBuilder`: `Up()`, un segundo `Up()` o un auxiliar, con cuerpo entre llaves o con `=>`. Los comentarios y las cadenas no cuentan, y `Down()` no se revisa.
 
 | Hallazgo | Por qué rompe el código N-1 |
 |---|---|
@@ -133,7 +133,7 @@ Revisa las migraciones de EF Core que cambiaron entre la base común y `--head` 
 | `Sql(...)` cuyo argumento no es un literal (ni una concatenación de literales), o es una cadena interpolada con huecos `{...}` | **No verificable**: el SQL va escrito en línea. |
 | El `MigrationBuilder` usado de otra forma que `migrationBuilder.Método(...)` (un alias, `?.` o pasado como argumento) | **No verificable**: esconde las operaciones. |
 | Un `.Designer.cs` nuevo con código de migración (un `Up()` o una clase que hereda de `Migration`) | Se revisa como la migración. El que genera EF (solo `[Migration]` y `BuildTargetModel`) no se revisa. |
-| Un `.cs` dentro de una carpeta `Migrations` (a cualquier profundidad) que no tiene la forma `<14 dígitos>_<Nombre>.cs` ni es el *snapshot*, o un `.cs` nuevo o editado en otra parte que declara una migración (`[Migration(...)]` o una clase que hereda de `Migration`) | **No verificable**: EF descubre las migraciones por el atributo, no por el nombre del archivo. |
+| Un `.cs` dentro de una carpeta `Migrations` (a cualquier profundidad) que no tiene la forma `<14 dígitos>_<Nombre>.cs` ni es el *snapshot*, un `.cs` nuevo o editado en otra parte que declara una migración (`[Migration(...)]` o una clase que hereda de `Migration`), o uno que se llama `*ModelSnapshot.cs` pero declara una migración o trae su código | **No verificable**: EF descubre las migraciones por el atributo, no por el nombre del archivo. |
 | Una migración que ya está en la base se edita, se borra o se renombra (su `.cs` o su `.Designer.cs`) | El esquema se corrige hacia adelante, con una migración nueva. El *snapshot* del modelo no se revisa. |
 
 **PR "contract".** Un borrado legítimo va en un PR separado y **posterior** al que dejó de usar lo que se borra (11 §5.5). Con EF, el patrón es:
