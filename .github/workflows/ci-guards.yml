@@ -1,6 +1,6 @@
 # CI Guards (BLK-F0-001; 05 §3.4 regla 4, TST-090, TST-093, AGENTS.md regla 8). Gates del repositorio escritos en
-# Python (solo biblioteca estándar) bajo tools/: paquetes prohibidos, gates RF/SEC, convención de commits y sus
-# autopruebas.
+# Python (solo biblioteca estándar) bajo tools/: paquetes prohibidos, gates RF/SEC, convención de commits, expand/contract
+# de las migraciones y sus autopruebas.
 #
 # Sin filtro `paths:` a propósito: los cuatro jobs son checks requeridos de `main`; un workflow omitido nunca reporta
 # sus checks y bloquearía el PR.
@@ -100,6 +100,17 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: python3 tools/check_conventional_commits.py --base "$BASE_SHA" --head "$HEAD_SHA" --pr-title "$PR_TITLE"
+
+      # Expand/contract (BLK-F0-009; ADR-016 punto 5, 11 §5.5): las migraciones nuevas son aditivas, porque corren antes del
+      # swap y el código N-1 sigue en línea. Va en este job porque ya es un check requerido de `main` y ya tiene el
+      # historial completo: una migración con DropColumn bloquea el PR sin tocar la protección de la rama. `!cancelled()`:
+      # corre aunque la convención haya fallado, para mostrar ambos resultados en el mismo intento.
+      - name: Migraciones expand/contract
+        if: ${{ !cancelled() }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 tools/check_expand_contract.py --base "$BASE_SHA" --head "$HEAD_SHA"
 
   # Autopruebas de las herramientas anteriores: sin red ni escritura en el repositorio.
   tools-selftest:
