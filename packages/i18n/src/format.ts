@@ -43,10 +43,20 @@ export function formatDuration(minutes: number): string {
     : `${String(hours)} h ${String(rest).padStart(2, '0')} min`;
 }
 
+/**
+ * An instant as text: RFC 3339 with `Z` or an offset. A date alone ("2026-11-12", a `LocalDate`) would be read as midnight UTC (a day early in
+ * Mexico), and a time without a zone in the zone of the device: neither is an instant, so both are refused.
+ */
+const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/i;
+
 function partsOf(
   instant: Date | string,
   zone: string,
 ): Record<'day' | 'month' | 'year' | 'hour' | 'minute', string> {
+  if (typeof instant === 'string' && !INSTANT.test(instant)) {
+    throw new RangeError(`"${instant}" is not an instant: RFC 3339 with Z or an offset.`);
+  }
+
   const date = typeof instant === 'string' ? new Date(instant) : instant;
   if (Number.isNaN(date.getTime())) {
     throw new RangeError('The instant is not a valid date.');

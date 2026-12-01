@@ -6,8 +6,8 @@ import { defineConfig, globalIgnores } from 'eslint/config';
 import tseslint from 'typescript-eslint';
 
 export default defineConfig(
-  // Build output, generated code and tool caches are never linted. Add generated folders here when they appear
-  // (for example the Orval output of packages/api-client, BLK-F0-0xx).
+  // Build output, generated code and tool caches are never linted. The Orval output of packages/api-client is generated
+  // from openapi/v1.json (BLK-F0-010): CI regenerates it and fails if it differs, and tsc still type-checks it.
   globalIgnores([
     '**/node_modules/**',
     '**/dist/**',
@@ -15,7 +15,7 @@ export default defineConfig(
     '**/coverage/**',
     '**/.expo/**',
     '**/.turbo/**',
-    // 'packages/api-client/src/generated/**',
+    'packages/api-client/src/generated/**',
   ]),
 
   js.configs.recommended,

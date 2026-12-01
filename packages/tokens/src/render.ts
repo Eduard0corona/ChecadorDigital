@@ -198,7 +198,9 @@ export function renderPaperTheme(tokens: Tokens): string {
     '',
     `export const statusIcons = ${literal(icons)} as const;`,
     '',
-    `export const roundness = ${String(tokens.radius.field)};`,
+    `export const roundness = ${String(paperRoundness(tokens))};`,
+    '',
+    `export const radii = ${literal(tokens.radius)} as const;`,
     '',
     `export const lineHeight = ${String(tokens.typography.lineHeight)};`,
     '',
@@ -207,6 +209,23 @@ export function renderPaperTheme(tokens: Tokens): string {
     `export const punchButtonHeights = ${literal(tokens.size.punchButton)} as const;`,
     '',
   ].join('\n');
+}
+
+/**
+ * How many times React Native Paper (MD3) multiplies `theme.roundness` for a card. Paper does not use it as is: a `Card` takes 3 times it and a
+ * `Button` 5 times, so the roundness is the card radius of 09 §2.3 divided by 3 (4, the default of MD3). The other radii go explicit in `radii`.
+ */
+export const PAPER_CARD_ROUNDNESS_FACTOR = 3;
+
+/** The `roundness` of the Paper theme that gives a `Card` the card radius of 09 §2.3. */
+export function paperRoundness(tokens: Tokens): number {
+  if (tokens.radius.card % PAPER_CARD_ROUNDNESS_FACTOR !== 0) {
+    throw new RangeError(
+      `The card radius must be a multiple of ${String(PAPER_CARD_ROUNDNESS_FACTOR)} so a Paper Card can have it.`,
+    );
+  }
+
+  return tokens.radius.card / PAPER_CARD_ROUNDNESS_FACTOR;
 }
 
 /** The colors with the names of shadcn/ui: 09 §2.2 says what each one is (fields have `border`; separators, `divider`). */

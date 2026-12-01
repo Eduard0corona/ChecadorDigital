@@ -22,4 +22,5 @@
 **/coverage
 **/.expo
 **/.turbo
-# packages/api-client/src/generated (Orval output; add it when the package is created)
+# The Orval output (BLK-F0-010): generated from openapi/v1.json and checked by CI, not formatted.
+/packages/api-client/src/generated
