@@ -26,8 +26,8 @@ namespace Jornada.IntegrationTests.Support;
 /// </summary>
 internal sealed class IdentityServer : IAsyncDisposable
 {
-    public static readonly Uri BffRedirectUri = new("https://bff.test/bff/signin-oidc");
-    public static readonly Uri BffPostLogoutRedirectUri = new("https://bff.test/bff/signout-callback");
+    public static readonly Uri BffRedirectUri = new("https://bff.test/api/v1/bff/signin-oidc");
+    public static readonly Uri BffPostLogoutRedirectUri = new("https://bff.test/api/v1/bff/signout-callback");
     public static readonly Uri MobileRedirectUri = new("https://app.test/auth/callback");
 
     /// <summary>The client address a test request comes from (test-only header).</summary>

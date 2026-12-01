@@ -32,12 +32,17 @@ internal sealed class ApiServer : IAsyncDisposable
         {
             host.UseSetting("ConnectionStrings:Sql", connectionString);
 
-            // The issuer of the identity host in the tests (Development without Identity:Issuer: the origin of its requests).
+            // The issuer of the identity host in the tests (Development without Identity:Issuer: the origin of its requests), and the secret of the BFF
+            // client it registered.
             host.UseSetting("Identity:Authority", "https://localhost/");
+            host.UseSetting(Api::Jornada.Api.Auth.BffAuthentication.ClientSecretKey, identity.BffSecret);
             host.ConfigureServices(services =>
             {
                 services.AddHttpClient(Api::Jornada.Api.Auth.IdentityProviderDocumentRetriever.ClientName)
                     .ConfigurePrimaryHttpMessageHandler(() => identity.Factory.Server.CreateHandler());
+                services.Configure<Microsoft.AspNetCore.Authentication.OpenIdConnect.OpenIdConnectOptions>(
+                    Api::Jornada.Api.Auth.BffAuthentication.OidcScheme,
+                    options => options.BackchannelHttpHandler = identity.Factory.Server.CreateHandler());
                 services.AddTransient<IStartupFilter, TenantProbe>();
                 configure?.Invoke(services);
             });
@@ -56,6 +61,14 @@ internal sealed class ApiServer : IAsyncDisposable
 
         return client;
     }
+
+    /// <summary>A browser on the origin of the BFF registered at the identity host (<c>https://bff.test</c>): cookies kept, redirects not followed.</summary>
+    public HttpClient CreateBrowser() => Factory.CreateClient(new WebApplicationFactoryClientOptions
+    {
+        BaseAddress = new Uri("https://bff.test"),
+        AllowAutoRedirect = false,
+        HandleCookies = true,
+    });
 
     public ValueTask DisposeAsync() => Factory.DisposeAsync();
 

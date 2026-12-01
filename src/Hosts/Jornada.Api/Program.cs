@@ -30,9 +30,10 @@ builder.Services.AddJornadaApplication();
 builder.Services.AddJornadaPersistence(builder.Configuration);
 builder.Services.AddJornadaIdempotency();
 
-// The access tokens of Jornada.Identity (05 §8.1) and the session endpoints of the person (07 §3).
+// The access tokens of Jornada.Identity and the BFF of the web (05 §8.1–§8.2), and the session endpoints of the person (07 §3).
 builder.Services.AddJornadaApiAuthentication(builder.Configuration, builder.Environment);
 builder.Services.AddJornadaSessionEndpoints(builder.Configuration);
+builder.Services.AddJornadaBffEndpoints();
 builder.Services.AddJornadaModules();
 
 var app = builder.Build();
@@ -54,6 +55,7 @@ if (app.Environment.IsDevelopment())
 
 app.MapDefaultEndpoints();
 app.MapJornadaSessionEndpoints();
+app.MapJornadaBffEndpoints();
 app.MapJornadaModules();
 
 app.Run();

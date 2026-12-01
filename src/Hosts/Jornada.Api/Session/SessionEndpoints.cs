@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Security.Claims;
+using Jornada.Api.OpenApi;
 using Jornada.Infrastructure.Identity;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
@@ -36,8 +37,10 @@ internal static class SessionEndpoints
     public static IEndpointRouteBuilder MapJornadaSessionEndpoints(this IEndpointRouteBuilder endpoints)
     {
         var me = endpoints.MapGroup("/api/v1/me").RequireAuthorization(MemberPolicy).WithTags("API-Session");
-        me.MapGet("/session", GetSession).WithName("Me_GetSession").WithSummary("La sesión: persona, tenant, autenticación y reautenticación reciente");
-        me.MapGet("/tenants", GetTenantsAsync).WithName("Me_GetTenants").WithSummary("Los tenants a los que pertenece la persona");
+        me.MapGet("/session", GetSession).WithName("Me_GetSession").WithSummary("La sesión: persona, tenant, autenticación y reautenticación reciente")
+            .WithMetadata(new ContractExtensions([], ["SEC-024", "SEC-026"], ContractExtensions.SessionRoles));
+        me.MapGet("/tenants", GetTenantsAsync).WithName("Me_GetTenants").WithSummary("Los tenants a los que pertenece la persona")
+            .WithMetadata(new ContractExtensions([], ["SEC-026"], ContractExtensions.SessionRoles));
         return endpoints;
     }
 

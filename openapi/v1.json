@@ -6,6 +6,281 @@
     "version": "1.0.0"
   },
   "paths": {
+    "/api/v1/bff/login": {
+      "get": {
+        "tags": [
+          "API-BFF"
+        ],
+        "summary": "Inicia el inicio de sesión web (OIDC, Code + PKCE) y vuelve a una ruta local",
+        "operationId": "Bff_Login",
+        "parameters": [
+          {
+            "name": "returnUrl",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tenantHint",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "reauthenticate",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Found"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "x-rf": [ ],
+        "x-sec": [
+          "SEC-023",
+          "SEC-024",
+          "SEC-044"
+        ],
+        "x-roles": [
+          "EMP",
+          "MGR",
+          "HR",
+          "ADM",
+          "PAY",
+          "AUD",
+          "DEV",
+          "EXE",
+          "PLA",
+          "SUP"
+        ]
+      }
+    },
+    "/api/v1/bff/logout": {
+      "post": {
+        "tags": [
+          "API-BFF"
+        ],
+        "summary": "Cierra la sesión web y revoca su refresh token",
+        "operationId": "Bff_Logout",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogoutResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [ ],
+        "x-sec": [
+          "SEC-026",
+          "SEC-044"
+        ],
+        "x-roles": [
+          "EMP",
+          "MGR",
+          "HR",
+          "ADM",
+          "PAY",
+          "AUD",
+          "DEV",
+          "EXE",
+          "PLA",
+          "SUP"
+        ]
+      }
+    },
+    "/api/v1/bff/session": {
+      "get": {
+        "tags": [
+          "API-BFF"
+        ],
+        "summary": "La sesión web: persona, tenant, autenticación y reautenticación reciente",
+        "operationId": "Bff_GetSession",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [ ],
+        "x-sec": [
+          "SEC-024",
+          "SEC-026",
+          "SEC-044"
+        ],
+        "x-roles": [
+          "EMP",
+          "MGR",
+          "HR",
+          "ADM",
+          "PAY",
+          "AUD",
+          "DEV",
+          "EXE",
+          "PLA",
+          "SUP"
+        ]
+      }
+    },
+    "/api/v1/bff/switch-tenant": {
+      "post": {
+        "tags": [
+          "API-BFF"
+        ],
+        "summary": "Cambia de tenant: un inicio de sesión nuevo con tenant_hint",
+        "operationId": "Bff_SwitchTenant",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwitchTenantRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SwitchTenantResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [ ],
+        "x-sec": [
+          "SEC-026",
+          "SEC-044"
+        ],
+        "x-roles": [
+          "EMP",
+          "MGR",
+          "HR",
+          "ADM",
+          "PAY",
+          "AUD",
+          "DEV",
+          "EXE",
+          "PLA",
+          "SUP"
+        ]
+      }
+    },
     "/api/v1/me/session": {
       "get": {
         "tags": [
@@ -38,7 +313,27 @@
         "security": [
           {
             "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
           }
+        ],
+        "x-rf": [ ],
+        "x-sec": [
+          "SEC-024",
+          "SEC-026"
+        ],
+        "x-roles": [
+          "EMP",
+          "MGR",
+          "HR",
+          "ADM",
+          "PAY",
+          "AUD",
+          "DEV",
+          "EXE",
+          "PLA",
+          "SUP"
         ]
       }
     },
@@ -74,13 +369,50 @@
         "security": [
           {
             "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
           }
+        ],
+        "x-rf": [ ],
+        "x-sec": [
+          "SEC-026"
+        ],
+        "x-roles": [
+          "EMP",
+          "MGR",
+          "HR",
+          "ADM",
+          "PAY",
+          "AUD",
+          "DEV",
+          "EXE",
+          "PLA",
+          "SUP"
         ]
       }
     }
   },
   "components": {
     "schemas": {
+      "LogoutResponse": {
+        "required": [
+          "endSessionUrl",
+          "refreshRevoked"
+        ],
+        "type": "object",
+        "properties": {
+          "endSessionUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "refreshRevoked": {
+            "type": "boolean"
+          }
+        }
+      },
       "ProblemDetails": {
         "required": [
           "type",
@@ -193,6 +525,38 @@
           }
         }
       },
+      "SwitchTenantRequest": {
+        "required": [
+          "tenantId",
+          "returnUrl"
+        ],
+        "type": "object",
+        "properties": {
+          "tenantId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "returnUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "SwitchTenantResponse": {
+        "required": [
+          "loginUrl"
+        ],
+        "type": "object",
+        "properties": {
+          "loginUrl": {
+            "type": "string"
+          }
+        }
+      },
       "TenantResponse": {
         "required": [
           "tenantId",
@@ -230,16 +594,36 @@
         }
       }
     },
+    "parameters": {
+      "Csrf": {
+        "name": "X-CSRF",
+        "in": "header",
+        "description": "Obligatoria con la cookie BFF en métodos no seguros.",
+        "schema": {
+          "const": "1",
+          "type": "string"
+        }
+      }
+    },
     "securitySchemes": {
       "bearerAuth": {
         "type": "http",
         "description": "Access token de Jornada.Identity (15 min), con un solo tenant_id (05 §8.1).",
         "scheme": "bearer",
         "bearerFormat": "JWT"
+      },
+      "bffCookie": {
+        "type": "apiKey",
+        "description": "Web por BFF; los métodos no seguros exigen además la cabecera X-CSRF.",
+        "name": "__Host-jornada",
+        "in": "cookie"
       }
     }
   },
   "tags": [
+    {
+      "name": "API-BFF"
+    },
     {
       "name": "API-Session"
     }
