@@ -10,7 +10,10 @@ import {
   ScopeFilterBar,
   StatusBadge,
   TimeWithZone,
+  addDays,
   controlClasses,
+  localDateOf,
+  startOfWeek,
   zodResolver,
 } from '@jornada/ui-web';
 import type { ColumnDef } from '@tanstack/react-table';
@@ -57,17 +60,23 @@ function RecordsSection() {
   const [state, setState] = useState<ListState>('data');
   const [selected, setSelected] = useState<SampleRecord | null>(null);
   const [rejecting, setRejecting] = useState(false);
-  const [done, setDone] = useState<string | null>(null);
+  // The result of the action belongs to its record: choosing another row never shows it (it would look like the wrong record was rejected).
+  const [done, setDone] = useState<{ id: string; message: string } | null>(null);
 
-  const records = useMemo(
-    () =>
-      sampleRecords.filter(
-        (record) =>
-          (!filters.employer || record.employer === filters.employer) &&
-          (!filters.site || record.site === filters.site),
-      ),
-    [filters],
-  );
+  // The records of the week of the period, by the day of work where each one happened (its zone), and of the filters.
+  const records = useMemo(() => {
+    const first = startOfWeek(period, sampleWeekStartDay);
+    const last = addDays(first, 6);
+    return sampleRecords.filter((record) => {
+      const day = localDateOf(record.instantUtc, record.captureZone);
+      return (
+        day >= first &&
+        day <= last &&
+        (!filters.employer || record.employer === filters.employer) &&
+        (!filters.site || record.site === filters.site)
+      );
+    });
+  }, [period, filters]);
   const columns = useMemo<ColumnDef<SampleRecord>[]>(
     () => [
       {
@@ -136,7 +145,14 @@ function RecordsSection() {
           supportCode="7F3K-2QXA"
         />
       )}
-      {state === 'data' && (
+      {state === 'data' && records.length === 0 && (
+        <EmptyState
+          body={t('reference.empty.body')}
+          icon={CalendarSearch}
+          title={t('reference.empty.title')}
+        />
+      )}
+      {state === 'data' && records.length > 0 && (
         <DataTable
           caption={t('reference.list.caption')}
           columns={columns}
@@ -181,7 +197,7 @@ function RecordsSection() {
                 {t('reference.detail.reject')}
               </Button>
             </div>
-            {done && <p role="status">{done}</p>}
+            {done?.id === selected.id && <p role="status">{done.message}</p>}
           </div>
         )}
       </section>
@@ -190,9 +206,13 @@ function RecordsSection() {
           confirmLabel={t('reference.detail.reject')}
           minChars={20}
           onConfirm={() => {
-            setDone(
-              t('reference.detail.rejected', { folio: selected.folio, action: 'A-2026-000042' }),
-            );
+            setDone({
+              id: selected.id,
+              message: t('reference.detail.rejected', {
+                folio: selected.folio,
+                action: 'A-2026-000042',
+              }),
+            });
           }}
           onOpenChange={setRejecting}
           open={rejecting}

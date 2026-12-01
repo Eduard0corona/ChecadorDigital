@@ -67,3 +67,16 @@ export function formatMonth(date: string): string {
     year: 'numeric',
   }).format(toUtc(date));
 }
+
+/** The day (YYYY-MM-DD) of an instant in an IANA zone: the day of work where it happened, never the one of the device. */
+export function localDateOf(instantUtc: string, zone: string): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: zone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date(instantUtc));
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((item) => item.type === type)?.value ?? '';
+  return `${part('year')}-${part('month')}-${part('day')}`;
+}

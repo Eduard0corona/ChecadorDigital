@@ -14,7 +14,11 @@ export interface ConfirmWithReasonDialogProps {
   confirmLabel: string;
   /** The least characters of the reason (09 §2.4: `minChars`). */
   minChars: number;
-  onConfirm: (reason: string) => void;
+  /**
+   * Does the action (usually a mutation of the API). The dialog waits for it with the button busy and closes only when it succeeds: if it fails, the
+   * dialog stays open with the reason the person wrote, and the caller shows the error.
+   */
+  onConfirm: (reason: string) => void | Promise<void>;
 }
 
 /**
@@ -32,6 +36,7 @@ export function ConfirmWithReasonDialog({
 }: ConfirmWithReasonDialogProps) {
   const { t } = useTranslation();
   const [reason, setReason] = useState('');
+  const [pending, setPending] = useState(false);
   const fieldId = useId();
   const countId = useId();
   const length = reason.trim().length;
@@ -48,19 +53,34 @@ export function ConfirmWithReasonDialog({
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 bg-foreground/40" />
         <Dialog.Content
-          aria-describedby={undefined}
+          {...(warningText ? {} : { 'aria-describedby': undefined })}
           className="fixed top-1/2 left-1/2 w-[min(32rem,calc(100%-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-card border border-border bg-background p-6"
         >
           <Dialog.Title className="text-title font-semibold">{title}</Dialog.Title>
-          {warningText && <p className="mt-2 text-body text-muted-foreground">{warningText}</p>}
+          {warningText && (
+            <Dialog.Description className="mt-2 text-body text-muted-foreground">
+              {warningText}
+            </Dialog.Description>
+          )}
           <form
             className="mt-4 flex flex-col gap-2"
             onSubmit={(event) => {
               event.preventDefault();
-              if (length >= minChars) {
-                onConfirm(reason.trim());
-                change(false);
+              if (length < minChars || pending) {
+                return;
               }
+
+              setPending(true);
+              void (async () => {
+                try {
+                  await onConfirm(reason.trim());
+                  change(false);
+                } catch {
+                  // The dialog stays open with the reason; the caller shows why it failed.
+                } finally {
+                  setPending(false);
+                }
+              })();
             }}
           >
             <label className="text-label font-medium" htmlFor={fieldId}>
@@ -87,7 +107,12 @@ export function ConfirmWithReasonDialog({
               <Dialog.Close asChild>
                 <Button variant="outline">{t('dialog.cancel')}</Button>
               </Dialog.Close>
-              <Button disabled={length < minChars} type="submit" variant="destructive">
+              <Button
+                aria-busy={pending}
+                disabled={length < minChars || pending}
+                type="submit"
+                variant="destructive"
+              >
                 {confirmLabel}
               </Button>
             </div>

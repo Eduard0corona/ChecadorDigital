@@ -90,9 +90,46 @@ describe('the reference page (BLK-F0-010)', () => {
     );
     await user.click(within(dialog).getByRole('button', { name: 'Rechazar' }));
 
-    expect(screen.getByRole('status')).toHaveTextContent(
+    expect(await screen.findByRole('status')).toHaveTextContent(
       'Registro J-2026-100000 rechazado. Folio de la acción: A-2026-000042.',
     );
+  });
+
+  it('lists only the records of the week of the period: another week has none and says so', async () => {
+    const user = userEvent.setup();
+    renderReference();
+    await screen.findByRole('table');
+
+    await user.click(screen.getByRole('button', { name: 'Periodo siguiente' }));
+
+    expect(screen.getByRole('group', { name: 'Periodo' })).toHaveTextContent('16/11 – 22/11/2026');
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'No hay registros en este periodo' }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Periodo anterior' }));
+    expect(screen.getByRole('table')).toHaveAttribute('aria-rowcount', '241');
+  });
+
+  it('never shows the result of an action on another record', async () => {
+    const user = userEvent.setup();
+    renderReference();
+
+    await user.click(await screen.findByText('J-2026-100000'));
+    await user.click(screen.getByRole('button', { name: 'Rechazar' }));
+    const dialog = screen.getByRole('dialog');
+    await user.type(
+      within(dialog).getByLabelText(/Motivo/),
+      'La hora no coincide con la entrada real.',
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Rechazar' }));
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Registro J-2026-100000 rechazado.',
+    );
+
+    await user.click(screen.getByText('J-2026-100037'));
+
+    expect(screen.queryByText(/Registro J-2026-100000 rechazado/)).not.toBeInTheDocument();
   });
 
   it('validates the form on submit with the errors under each field and summarized, and sends it when valid', async () => {

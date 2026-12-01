@@ -88,19 +88,19 @@
 
 | Pieza | Dónde | Qué hace |
 |---|---|---|
-| `ConfirmWithReasonDialog` | `packages/ui-web/src/compounds` | Rechazos, resoluciones sin acuerdo e invalidaciones (09 §2.4): Radix Dialog (foco atrapado, Escape, ARIA), motivo obligatorio con contador y botón deshabilitado hasta `minChars`. |
+| `ConfirmWithReasonDialog` | `packages/ui-web/src/compounds` | Rechazos, resoluciones sin acuerdo e invalidaciones (09 §2.4): Radix Dialog (foco atrapado, Escape, ARIA), la advertencia como descripción del diálogo, motivo obligatorio con contador y botón deshabilitado hasta `minChars`. `onConfirm` puede ser asíncrono: el diálogo espera con el botón ocupado, se cierra solo si la acción sale bien y, si falla, conserva el motivo. |
 | `DataTable` | ídem | Tabla virtualizada (TanStack Table + `@tanstack/react-virtual`; 05 §15.2): encabezado fijo, solo las filas visibles en el DOM, `caption`, `aria-rowcount` y `aria-rowindex`, selección con el puntero, Enter o Espacio, y la fila elegida con `aria-current`. |
-| `FormField`, `FormErrorSummary`, `zodResolver` | ídem | El patrón de formulario de 09 §2.5 con React Hook Form + Zod. El *resolver* de Zod es propio (unas líneas, con valores de entrada y de salida), en lugar de `@hookform/resolvers` y sus *peers*. |
+| `FormField`, `FormErrorSummary`, `zodResolver` | ídem | El patrón de formulario de 09 §2.5 con React Hook Form + Zod. El *resolver* de Zod es propio (unas líneas, con valores de entrada y de salida), en lugar de `@hookform/resolvers` y sus *peers*. Anida los errores como los lee React Hook Form (`errors.workday.start`, `errors.breaks[1].start`) y pone el error de todo el formulario en `errors.root`. |
 | `PeriodPicker` | ídem | Día, semana o mes con ‹ ›. La semana empieza en `weekStartDay`, que viene del tenant (`week_start_day` del catálogo normativo) y nunca es una constante. Las fechas sin hora se calculan en UTC (`localDate.ts`). |
 | `ScopeFilterBar` | ídem | Un `select` por dimensión, solo con las opciones del alcance que da la API (RF-REP-011). |
-| Página de referencia | `apps/web/src/pages/reference`, `apps/web/REFERENCE.md` | Lista virtualizada con periodo y filtros, los estados `E-std` a demanda, el detalle con rechazo y motivo, y el formulario. Solo en desarrollo y en los *builds* de CI (`VITE_REFERENCE_PAGE`). |
+| Página de referencia | `apps/web/src/pages/reference`, `apps/web/REFERENCE.md` | Lista virtualizada con periodo y filtros (solo los registros de la semana del periodo, por el día de trabajo en su zona), los estados `E-std` a demanda, el detalle con rechazo y motivo (el resultado se muestra solo con su registro) y el formulario. Solo en desarrollo y en los *builds* de CI (`VITE_REFERENCE_PAGE`). |
 | Paso 6 del E2E | `tests/e2e/specs/web-sign-in.spec.ts`, `.github/workflows/ci-frontend.yml` | Con la sesión real del BFF, la página de referencia en claro y oscuro, a 360 px y 1280 px: axe sin violaciones graves ni críticas y una captura de cada caso. CI compila la web con la página y sube las capturas (artefacto `capturas-web`). |
 
 ### Decisiones
 
 - **La página de referencia no llega a producción.** La ruta existe con `import.meta.env.DEV` o con `VITE_REFERENCE_PAGE=true`; en otro caso, `/referencia` es el 404 de la app.
 - **La fila elegida se marca con `aria-current`, no con `aria-selected`.** Una tabla no es un *grid*, y `aria-selected` es del *grid*.
-- **La regla de lint revisa también las *props* de texto de los compuestos**: `body`, `title`, `label`… y toda *prop* `…Text`, `…Label`, `…Title`, `…Message`, `…Description`. Deja pasar una clave de i18n (`punch.status.valid`) y los valores técnicos (`variant="outline"`, una zona IANA), que no están en esa lista (MINOR de Eduard0corona/ChecadorDigital#80).
+- **La regla de lint revisa también las *props* de texto de los compuestos**: `body`, `title`, `label`… y toda *prop* `…Text`, `…Label`, `…Title`, `…Message`, `…Description`. Deja pasar los valores técnicos (`variant="outline"`, una zona IANA), que no están en esa lista. Una clave de i18n (`punch.status.valid`) pasa solo como *prop* de un componente, que la traduce; en un elemento del DOM o como hijo llegaría sin traducir y se reporta (MINOR de Eduard0corona/ChecadorDigital#80 y de Eduard0corona/ChecadorDigital#81).
 - **Las exclusiones del *fallback* tienen prueba**: `POST /alive` y `POST /health` responden 405 y `GET /openapi/nothing` responde 404, nunca la página de la app (MINOR de Eduard0corona/ChecadorDigital#80).
 - **Antes de subir, la página se revisó en local** con `vite preview`, la sesión simulada, Playwright y axe: cero violaciones y sin desplazamiento horizontal a 360 px.
 
@@ -118,6 +118,6 @@
 | 09 §3.5 (menú por permiso sobre otros), 09 §2.5 (sin permiso, error, 404), 05 §8.2 (inicio y cierre de sesión del BFF) | `apps/web/src/app/App.test.tsx` (12), `theme.test.ts` (2), `The_permissions_over_others_are_those_a_role_of_the_session_holds_beyond_the_person_themselves`, `SEC_024_a_role_that_needs_a_second_factor_counts_only_after_it_and_the_session_says_which_count` |
 | 09 §2.2, §2.4, §2.5 (compuestos) | `packages/ui-web/src/compounds/compounds.test.tsx` (17) |
 | RNF-015 (ninguna cadena fija: lint) | `packages/eslint-plugin/src/no-literal-ui-text.test.js` (26) |
-| 09 §2.4, §2.5 (compuestos restantes), 05 §15.2 (tabla virtualizada, RHF + Zod) | `packages/ui-web/src/compounds/more-compounds.test.tsx` (12) |
-| 10 BLK-F0-010 ("página de referencia"; E2E de inicio de sesión; axe sin violaciones graves ni críticas; capturas en claro y oscuro a 360 px y 1280 px), RNF-013, TST-111 | `apps/web/src/pages/reference/ReferencePage.test.tsx` (4), paso 6 de `web-sign-in.spec.ts` y el artefacto `capturas-web` |
+| 09 §2.4, §2.5 (compuestos restantes), 05 §15.2 (tabla virtualizada, RHF + Zod) | `packages/ui-web/src/compounds/more-compounds.test.tsx` (16) |
+| 10 BLK-F0-010 ("página de referencia"; E2E de inicio de sesión; axe sin violaciones graves ni críticas; capturas en claro y oscuro a 360 px y 1280 px), RNF-013, TST-111 | `apps/web/src/pages/reference/ReferencePage.test.tsx` (6), paso 6 de `web-sign-in.spec.ts` y el artefacto `capturas-web` |
 | 05 §16 (sondas y documento nunca son la página de la app) | `The_probes_and_the_document_are_never_the_page_of_the_app` (3 casos) |

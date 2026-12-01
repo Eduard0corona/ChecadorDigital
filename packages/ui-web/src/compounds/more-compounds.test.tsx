@@ -60,6 +60,32 @@ describe('ConfirmWithReasonDialog (09 §2.4)', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  it('waits for the action and stays open with the reason when it fails, so nothing written is lost', async () => {
+    const user = userEvent.setup();
+    let fail = true;
+    const confirm = vi.fn(() => (fail ? Promise.reject(new Error('409')) : Promise.resolve()));
+    renderWithI18n(<Harness onConfirm={confirm} />);
+    const dialog = screen.getByRole('dialog');
+    await user.type(within(dialog).getByLabelText(/Motivo/), 'Un motivo suficiente');
+
+    await user.click(within(dialog).getByRole('button', { name: 'Rechazar' }));
+
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(within(screen.getByRole('dialog')).getByLabelText(/Motivo/)).toHaveValue(
+      'Un motivo suficiente',
+    );
+    fail = false;
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Rechazar' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('describes the dialog with its warning, so a screen reader says the consequences', () => {
+    renderWithI18n(<Harness onConfirm={vi.fn()} />);
+
+    expect(screen.getByRole('dialog')).toHaveAccessibleDescription('El trabajador verá el motivo.');
+  });
+
   it('says the reason is required and closes with Escape without confirming', async () => {
     const user = userEvent.setup();
     const confirm = vi.fn();
@@ -169,6 +195,43 @@ describe('the form pattern (09 §2.5, 05 §15.2)', () => {
       'href',
       '#motivo',
     );
+  });
+
+  it('nests the errors the way React Hook Form reads them: objects, arrays and the whole form', async () => {
+    const schema = z
+      .object({
+        workday: z.object({ start: z.string().min(1, 'Falta la entrada.') }),
+        breaks: z.array(z.object({ start: z.string().min(1, 'Falta el inicio.') })),
+      })
+      .refine(() => false, 'El horario no cuadra.');
+    const resolver = zodResolver(schema);
+    const options = { fields: {}, shouldUseNativeValidation: false } as Parameters<
+      typeof resolver
+    >[2];
+
+    const result = await resolver(
+      { workday: { start: '' }, breaks: [{ start: '08:00' }, { start: '' }] },
+      undefined,
+      options,
+    );
+    const errors = result.errors as { workday?: unknown; breaks?: unknown[]; root?: unknown };
+
+    expect(errors.workday).toMatchObject({ start: { message: 'Falta la entrada.' } });
+    expect(errors.breaks?.[1]).toMatchObject({ start: { message: 'Falta el inicio.' } });
+    expect(errors.breaks?.[0]).toBeUndefined();
+  });
+
+  it('puts an error of the whole form in root', async () => {
+    const resolver = zodResolver(
+      z.object({ a: z.string() }).refine(() => false, 'El horario no cuadra.'),
+    );
+    const options = { fields: {}, shouldUseNativeValidation: false } as Parameters<
+      typeof resolver
+    >[2];
+
+    expect((await resolver({ a: 'x' }, undefined, options)).errors).toMatchObject({
+      root: { message: 'El horario no cuadra.' },
+    });
   });
 
   it('resolves with Zod: the values when they are valid, the first message of each field when not', async () => {

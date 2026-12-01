@@ -42,6 +42,7 @@ export {
   formatLocalDate,
   formatMonth,
   isoWeekday,
+  localDateOf,
   startOfWeek,
 } from './lib/localDate';
 export { zodResolver } from './lib/zodResolver';

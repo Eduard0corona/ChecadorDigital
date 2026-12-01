@@ -25,6 +25,7 @@ tester.run('no-literal-ui-text', noLiteralUiText, {
     'const a = <p>{`${count}`}</p>;',
     "const a = <div className={ok ? 'flex' : 'hidden'} />;",
     'const a = <StatusBadge label="correction.status.employerResolved" status="dispute" />;',
+    'const a = <Ui.Badge label="punch.status.valid" />;',
     'const a = <Button variant="outline" size="sm" />;',
     'const a = <TimeWithZone captureZone="America/Mexico_City" clock="12h" />;',
     "const a = <EmptyState body={t('page.home.emptyBody')} title={t('page.home.emptyTitle')} />;",
@@ -59,6 +60,12 @@ tester.run('no-literal-ui-text', noLiteralUiText, {
       errors: [{ messageId: 'text' }, { messageId: 'text' }],
     },
     { code: 'const a = <EmptyState body="Llega pronto" />;', errors: [{ messageId: 'attribute' }] },
+    {
+      code: 'const a = <button aria-label="period.previous" />;',
+      errors: [{ messageId: 'attribute' }],
+    },
+    { code: 'const a = <a title="ejemplo.mx" href="/" />;', errors: [{ messageId: 'attribute' }] },
+    { code: "const a = <p>{'punch.status.valid'}</p>;", errors: [{ messageId: 'text' }] },
     {
       code: 'const a = <ErrorState body={`No se pudo guardar`} />;',
       errors: [{ messageId: 'attribute' }],
