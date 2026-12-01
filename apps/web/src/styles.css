@@ -1,0 +1,40 @@
+/* The styles of the web: Tailwind 4, the tokens of 09 §2.2-§2.3 (@jornada/tokens) and Inter self-hosted (09 §2.3, OFL-1.1). */
+@import 'tailwindcss';
+@import '@jornada/tokens/tailwind.css';
+@import '@fontsource-variable/inter';
+
+/* The components of the workspace are source: Tailwind finds their classes there. */
+@source '../../../packages/ui-web/src';
+
+/* Dark mode by the class .dark on <html> (09 §2.3: follows the system by default, with a switch in the user menu). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --font-sans: 'Inter Variable', Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+@layer base {
+  html {
+    @apply bg-background text-foreground font-sans;
+    line-height: 1.4;
+  }
+
+  body {
+    @apply min-h-screen text-body;
+  }
+
+  /* 09 §2.2: a visible focus ring of 2 px with 2 px of offset on everything that takes focus. */
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-ring;
+  }
+
+  /* 09 §2.3: movement only when the person did not ask to reduce it. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}

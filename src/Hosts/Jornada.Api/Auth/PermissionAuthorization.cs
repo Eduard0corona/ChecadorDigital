@@ -190,6 +190,21 @@ internal sealed class EffectivePermissions(IServiceProvider services) : IScopeRe
         return [.. PermissionMatrix.Definitions.Select(static definition => definition.Permission).Where(held.Contains)];
     }
 
+    /// <summary>
+    /// The effective permissions that a role of this session holds with a reach beyond the person themselves (<c>T</c>, <c>O</c>, <c>A</c>, a site,
+    /// aggregates, an assisted access), in the order of the matrix: what the web of the people who manage others shows (09 §3.4, §3.5).
+    /// </summary>
+    public async ValueTask<IReadOnlyList<PermissionCode>> PermissionsOverOthersAsync(ClaimsPrincipal user, CancellationToken cancellationToken)
+    {
+        var roles = (await RolesAsync(user, cancellationToken).ConfigureAwait(false)).ToHashSet();
+        return
+        [
+            .. PermissionMatrix.Definitions
+                .Where(definition => definition.Grants.Any(grant => grant.Scope != PermissionScope.Self && roles.Contains(grant.Role)))
+                .Select(static definition => definition.Permission),
+        ];
+    }
+
     public async ValueTask<bool> HoldsAsync(ClaimsPrincipal user, PermissionCode permission, CancellationToken cancellationToken) =>
         PermissionMatrix.Find(permission) is not null && (await PermissionsAsync(user, cancellationToken).ConfigureAwait(false)).Contains(permission);
 

@@ -134,3 +134,6 @@ CLAUDE.local.md
 *.log
 *.tmp
 *.bak
+
+# The build of apps/web (BLK-F0-010): Jornada.Api serves it, it is never versioned.
+src/Hosts/Jornada.Api/wwwroot/

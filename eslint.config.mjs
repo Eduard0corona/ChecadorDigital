@@ -2,7 +2,10 @@
 // package runs `eslint .` from its own directory and ESLint finds this file by walking up. Formatting is Prettier's
 // job, so no stylistic-formatting rules live here.
 import js from '@eslint/js';
+import jornada from '@jornada/eslint-plugin';
 import { defineConfig, globalIgnores } from 'eslint/config';
+import jsxA11y from 'eslint-plugin-jsx-a11y';
+import reactHooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
 
 export default defineConfig(
@@ -58,8 +61,18 @@ export default defineConfig(
     extends: [tseslint.configs.disableTypeChecked],
   },
 
-  // EXTENSION POINT (BLK-F0-010, RNF-015): the lint rule that forbids user-visible string literals without i18n goes
-  // here, scoped to the UI code only, e.g.:
-  //   { files: ['apps/web/src/**/*.{ts,tsx}', 'apps/mobile/**/*.{ts,tsx}', 'apps/kiosk/**/*.{ts,tsx}'], rules: { ... } }
-  // It must not apply to packages/shared or to test files. The rule is NOT implemented in BLK-F0-001.
+  // React in the web (BLK-F0-010): the rules of hooks, and accessibility (09 §8, RNF-013: WCAG 2.2 AA) in every JSX file.
+  {
+    files: ['apps/web/**/*.tsx', 'packages/ui-web/**/*.tsx'],
+    extends: [reactHooks.configs.flat['recommended-latest'], jsxA11y.flatConfigs.recommended],
+  },
+
+  // RNF-015 (05 §15.1): no visible text without i18n, in the UI code only; tests and packages/shared write what they need.
+  // The mobile and kiosk apps join this list when they arrive (BLK-F0-011 and later).
+  {
+    files: ['apps/web/src/**/*.tsx', 'packages/ui-web/src/**/*.tsx'],
+    ignores: ['**/*.test.tsx'],
+    plugins: { jornada },
+    rules: { 'jornada/no-literal-ui-text': 'error' },
+  },
 );

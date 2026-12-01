@@ -472,7 +472,8 @@
           "methods",
           "reauthValidUntil",
           "roles",
-          "permissions"
+          "permissions",
+          "permissionsOverOthers"
         ],
         "type": "object",
         "properties": {
@@ -507,6 +508,12 @@
             }
           },
           "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "permissionsOverOthers": {
             "type": "array",
             "items": {
               "type": "string"

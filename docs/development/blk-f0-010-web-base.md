@@ -58,7 +58,33 @@
 - **Orval no formatea su salida** (sin `prettier: true`): la salida queda igual en cualquier máquina, y por eso se excluye de Prettier.
 - **El *mutator* del móvil (Bearer, `X-App-Version`, manejo de 426) llega con BLK-F0-011.** Los *hooks* y los esquemas son TypeScript neutro y los comparten.
 
-## 4. Trazabilidad
+## 4. La web y su host (parte 10c)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| `UseJornadaSecurityHeaders` | `src/Hosts/Jornada.Api/Web/WebAppHosting.cs` | SEC-044 (05 §15.2) en **toda** respuesta del *host*, errores incluidos (se escriben al empezar la respuesta, porque el manejador de excepciones la limpia): CSP estricta sin `unsafe-inline` ni `unsafe-eval` (`default-src 'self'`, `frame-ancestors 'none'`, `base-uri 'none'`, `object-src 'none'`, `form-action 'self'`), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` y `Referrer-Policy: no-referrer`. |
+| `UseJornadaWebApp`, `MapJornadaWebApp` | ídem | Sirven el *build* de `apps/web` desde `wwwroot`, en el mismo origen que la API y el BFF (05 §15.1). `/assets/*` lleva caché `immutable` (sus nombres traen el *hash*); `index.html` lleva `no-cache`. Cualquier ruta sin extensión que no sea de la API (`api/`, `openapi/`, sondas) responde `index.html`, de forma anónima y fuera del contrato. Una ruta de la API que no existe sigue siendo un 404 en Problem Details. |
+| `apps/web` | `apps/web` | React 19, Vite 7, React Router 7, Tailwind 4 con los tokens y TanStack Query. El *build* (`pnpm --filter @jornada/web build`) escribe `src/Hosts/Jornada.Api/wwwroot`, que no se versiona; en desarrollo, Vite pasa `/api` al *host*. |
+| `Shell` | `apps/web/src/app/Shell.tsx` | El marco de toda página. Si no hay sesión del BFF (401), inicia el inicio de sesión y regresa a la misma ruta. Si la sesión no se puede leer, muestra `ErrorState` con el código de soporte. Arma el menú por permiso (09 §3.5), cambia el tema (sigue al sistema hasta que la persona elige) y cierra la sesión (POST con `X-CSRF`, luego al fin de sesión del proveedor). Tiene enlace para saltar al contenido. |
+| `menu`, `RequirePermission` | `apps/web/src/app/menu.ts`, `src/pages/pages.tsx` | Las secciones de 09 §3.5 con su permiso de la matriz, que debe tenerse **sobre otros** (`permissionsOverOthers` de la sesión): Asistencia (`PunchReview.View`), Personas (`Organization.View`), Periodos y nómina (`PayPeriod.View`), Reportes (`Report.View`), Autoridad (`Export.Authority`) y Configuración (`Organization.Manage`). Una sección abierta por enlace sin su permiso muestra la página informativa de 09 §2.5. |
+| `packages/ui-web` | `packages/ui-web` | `Button` (de shadcn/ui, con el anillo de foco y el objetivo táctil de 48 px de los tokens), `StatusBadge` (ícono + texto con el contraste de 09 §2.2; el ícono es el que nombra `tokens.json`), `TimeWithZone` (la hora en la zona donde ocurrió, "· 09:58 hora base" si difiere), `EmptyState` y `ErrorState` (texto estándar de 09 §2.5 con código de soporte y reintento). |
+| `jornada/no-literal-ui-text` | `packages/eslint-plugin` | RNF-015: reporta el texto JSX con letras y los atributos que una persona lee o escucha (`aria-label`, `title`, `placeholder`, `alt`…) escritos a mano. Aplica en `apps/web/src` y `packages/ui-web/src`, nunca en las pruebas. Junto a ella corren `react-hooks` y `jsx-a11y` (09 §8, RNF-013). |
+| Paso "Build web (Vite)" | `.github/workflows/ci-frontend.yml` | Compila la web en cada PR. |
+
+### Decisiones
+
+- **La CSP no lleva `unsafe-inline` y la web funciona así.** React pone los estilos por el DOM (`element.style`), que CSP no controla. El *build* de Vite no deja scripts ni estilos en línea (`assetsInlineLimit: 0`). El tema se aplica en `main.tsx`, no en un script dentro de `index.html`.
+- **El *fallback* solo toma rutas sin extensión** (`nonfile`) **y fuera de la API.** El enrutamiento elige el endpoint antes que los archivos estáticos, y estos no sirven nada si ya hay endpoint. Así un archivo que falta es un 404 y no la página de la app. La raíz (`/`) la sirve `UseDefaultFiles`.
+- **Las fábricas de prueba tienen su propio `wwwroot` vacío.** Así, haber compilado la web en la máquina no cambia lo que responde la API en las pruebas. La sonda `/test/tenant-scope` de las pruebas de integración ahora es un endpoint: antes era un middleware al final del pipeline, y el *fallback* la habría tomado.
+- **React Router 7** (05 §15.1), no la línea 8. **`@vitejs/plugin-react` 5**, porque la línea 6 exige Vite 8.
+- **Tailwind 4 trae `lightningcss` (MPL-2.0).** Es transitiva, solo de compilación, y se usa sin modificar, que es la condición de 05 §3.4.1. Quedó planteada al dueño en Eduard0corona/ChecadorDigital#77.
+- **Inter autoalojada** (`@fontsource-variable/inter`, OFL-1.1: 05 §3.4.1 la permite para fuentes).
+- **Las secciones del menú muestran "Esta sección todavía no está lista"** hasta que llegue su bloque. El menú nunca es la barrera: la API niega los datos igual (05 §8.5).
+- **Los permisos del menú se prueban contra la matriz**: una prueba lee `Permissions.cs` y exige que cada permiso del menú exista.
+- **Una sección de la web de RH pide su permiso sobre otros, no solo el código.** La sesión (`/me/session`, `/bff/session`) agrega `permissionsOverOthers`: los permisos que un rol de la sesión tiene con alcance más allá de la persona (equipo, organización, tenant, centro, agregados). Un trabajador tiene `Report.View` y `Export.Authority` solo para sí mismo (`S`), así que no ve Reportes ni Autoridad de la web de RH. El jefe, con `T`, sí ve lo de su equipo, como pide 09 §3.4 (MAJOR de la revisión de Eduard0corona/ChecadorDigital#80).
+- **La regla de lint revisa todo lo que se renderiza**: el texto JSX, los literales y las plantillas sin expresiones, y las dos ramas de un ternario o de `&&`, `||` y `??`, tanto en los hijos como en los atributos hablados (MINOR de la revisión de Eduard0corona/ChecadorDigital#80).
+
+## 5. Trazabilidad
 
 | ID | Prueba(s) |
 |---|---|
@@ -68,3 +94,7 @@
 | RNF-015 (es-MX, dd/mm/aaaa, 24 h y 12 h con a. m./p. m.), 09 §2.5 (etiquetas, duraciones), 05 §2.4 (instantes con zona) | `packages/i18n/src/i18n.test.ts` (11) |
 | 09 §2.3 (radios iguales en web y móvil) | `the radii of 09 §2.3 › …` |
 | D7, ADR-017 (cliente generado del contrato), SEC-044 (`X-CSRF`), 07 §1.3 (Problem Details), 09 §2.5 (código de soporte) | `packages/api-client/src/mutator/web.test.ts` (17, con la prueba de tipos del error y los fallos de red) y el paso de CI "Cliente de API al día (Orval)" |
+| SEC-044 (CSP estricta, sin marcos, cabeceras en toda respuesta), 05 §15.1 (mismo origen), 05 §15.2 | `WebAppTests` (6 casos, incluido `SEC_044_every_answer_carries_a_strict_content_security_policy_and_is_never_framed`), `SEC_044_an_answer_of_500_carries_the_content_security_policy_too` |
+| 09 §3.5 (menú por permiso sobre otros), 09 §2.5 (sin permiso, error, 404), 05 §8.2 (inicio y cierre de sesión del BFF) | `apps/web/src/app/App.test.tsx` (12), `theme.test.ts` (2), `The_permissions_over_others_are_those_a_role_of_the_session_holds_beyond_the_person_themselves`, `SEC_024_a_role_that_needs_a_second_factor_counts_only_after_it_and_the_session_says_which_count` |
+| 09 §2.2, §2.4, §2.5 (compuestos) | `packages/ui-web/src/compounds/compounds.test.tsx` (17) |
+| RNF-015 (ninguna cadena fija: lint) | `packages/eslint-plugin/src/no-literal-ui-text.test.js` (26) |

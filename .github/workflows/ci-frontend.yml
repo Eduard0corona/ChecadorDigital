@@ -75,8 +75,13 @@ jobs:
           git diff --exit-code -- packages/api-client/src/generated
           test -z "$(git status --porcelain -- packages/api-client/src/generated)"
 
-      # TODO(BLK-F0-010, partes 10c y 10d): build web (Vite), axe de la SPA (el de las páginas de identidad ya corre en el job
-      #   `e2e`) y lint de i18n (RNF-015). No se simulan pasos hasta que exista apps/web.
+      # La web (BLK-F0-010): el build de Vite que Jornada.Api sirve desde wwwroot (05 §15.1). El lint de cadenas sin i18n (RNF-015)
+      # ya corre en "Lint" (regla jornada/no-literal-ui-text).
+      - name: Build web (Vite)
+        run: pnpm --filter @jornada/web build
+
+      # TODO(BLK-F0-010, parte 10d): axe y E2E de la SPA sobre la página de referencia (el axe de las páginas de identidad ya corre en
+      #   el job `e2e`). No se simulan pasos hasta que exista la página.
 
   # E2E web (BLK-F0-006, 11 §2 y §6, TST-111): el inicio de sesión web con MFA de punta a punta, con Jornada.Identity y
   # Jornada.Api reales sobre SQL Server 2022, y axe en cada página de identidad. Todo es efímero y de esta corrida: la

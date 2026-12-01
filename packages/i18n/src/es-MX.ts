@@ -83,6 +83,51 @@ export const esMX = {
   form: {
     required: '(obligatorio)',
   },
+  time: {
+    referenceZone: '{{time}} hora base',
+  },
+  app: {
+    name: 'Jornada',
+    skipToContent: 'Saltar al contenido',
+    mainMenu: 'Menú principal',
+    userMenu: 'Tu cuenta',
+    loadingSession: 'Cargando tu sesión…',
+    signIn: 'Iniciar sesión',
+    signOut: 'Cerrar sesión',
+    theme: {
+      label: 'Tema',
+      light: 'Claro',
+      dark: 'Oscuro',
+    },
+  },
+  nav: {
+    home: 'Inicio',
+    attendance: 'Asistencia',
+    people: 'Personas',
+    payPeriods: 'Periodos y nómina',
+    reports: 'Reportes',
+    authority: 'Autoridad',
+    settings: 'Configuración',
+  },
+  page: {
+    home: {
+      title: 'Inicio',
+      emptyTitle: 'Todavía no hay nada que mostrar',
+      emptyBody: 'Aquí verás el resumen de tu empresa cuando empiece a registrarse la jornada.',
+    },
+    section: {
+      comingTitle: 'Esta sección todavía no está lista',
+      comingBody: 'Llega con los siguientes pasos del producto.',
+    },
+    forbidden: {
+      title: 'Sin acceso',
+    },
+    notFound: {
+      title: 'No encontramos esta página',
+      body: 'Revisa la dirección o vuelve al inicio.',
+      action: 'Ir al inicio',
+    },
+  },
 } as const;
 
 /** The shape of the resources: the reference for every other locale (en-US is Futuro, RNF-015). */

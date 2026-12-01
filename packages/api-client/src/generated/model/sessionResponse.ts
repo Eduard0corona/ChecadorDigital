@@ -16,4 +16,5 @@ export interface SessionResponse {
   reauthValidUntil: string | null;
   roles: string[];
   permissions: string[];
+  permissionsOverOthers: string[];
 }

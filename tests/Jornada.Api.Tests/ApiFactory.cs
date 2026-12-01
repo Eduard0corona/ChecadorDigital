@@ -35,6 +35,11 @@ public class ApiFactory : WebApplicationFactory<Program>
         _pseudonymizationKey = pseudonymizationKey;
     }
 
+    /// <summary>Puts files in the web root of the host before it starts (none by default).</summary>
+    protected virtual void PrepareWebRoot(string webRoot)
+    {
+    }
+
     /// <summary>Everything the logging pipeline of the host handed to a provider.</summary>
     internal CapturingLoggerProvider Logs { get; } = new();
 
@@ -44,6 +49,13 @@ public class ApiFactory : WebApplicationFactory<Program>
 
         builder.UseEnvironment(_environment);
         builder.ConfigureLogging(logging => logging.AddProvider(Logs));
+
+        // The files of the web app (the build of apps/web in wwwroot) are output, not code: each factory has its own folder, empty unless it puts files
+        // there, so whether the web was built on this machine never changes what the host answers in these tests.
+        var webRoot = Directory.CreateTempSubdirectory("jornada-webroot-").FullName;
+        PrepareWebRoot(webRoot);
+        builder.ConfigureServices(services =>
+            services.Configure<Jornada.Api.Web.WebAppOptions>(options => options.FileProvider = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(webRoot)));
 
         if (_pseudonymizationKey is not null)
         {

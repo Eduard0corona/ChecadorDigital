@@ -1,0 +1,62 @@
+import { ApiProblem } from '@jornada/api-client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { i18n } from 'i18next';
+import { I18nextProvider } from 'react-i18next';
+import { RouterProvider, type RouteObject, type createBrowserRouter } from 'react-router';
+import { NotFoundPage, HomePage, RequirePermission, SectionPage } from '../pages/pages';
+import { menu } from './menu';
+import { Shell } from './Shell';
+
+/** The routes of the web: the shell with its session, the start page, one route per section of the menu, and the 404 of the app. */
+export const routes: RouteObject[] = [
+  {
+    element: <Shell />,
+    children: [
+      { index: true, element: <HomePage /> },
+      ...menu
+        .filter((item) => item.path !== '/')
+        .map((item) => ({
+          path: item.path.slice(1),
+          element: (
+            <RequirePermission permission={item.permission}>
+              <SectionPage label={item.label} />
+            </RequirePermission>
+          ),
+        })),
+      { path: '*', element: <NotFoundPage /> },
+    ],
+  },
+];
+
+/**
+ * The cache of the server state (05 §15.2): a query is retried only when it may succeed later (the network, or an error of the server), never on a
+ * 4xx (no session, no permission, not found).
+ */
+export function createQueryClient(): QueryClient {
+  return new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: (failures, error) =>
+          failures < 2 &&
+          (!(error instanceof ApiProblem) || error.isNetworkError || error.status >= 500),
+        refetchOnWindowFocus: false,
+      },
+    },
+  });
+}
+
+export interface AppProps {
+  i18n: i18n;
+  router: ReturnType<typeof createBrowserRouter>;
+  queryClient: QueryClient;
+}
+
+export function App({ i18n, router, queryClient }: AppProps) {
+  return (
+    <I18nextProvider i18n={i18n}>
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    </I18nextProvider>
+  );
+}

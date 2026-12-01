@@ -4,6 +4,7 @@ using Jornada.Api.Idempotency;
 using Jornada.Api.OpenApi;
 using Jornada.Api.Problems;
 using Jornada.Api.Session;
+using Jornada.Api.Web;
 using Jornada.ServiceDefaults;
 
 // The OpenAPI tool of the build (GetDocument.Insider) builds this host without running it and no environment is configured there,
@@ -39,14 +40,20 @@ builder.Services.AddJornadaPermissions();
 builder.Services.AddJornadaSessionEndpoints(builder.Configuration);
 builder.Services.AddJornadaBffEndpoints();
 builder.Services.AddJornadaModules();
+builder.Services.AddJornadaWebApp();
 
 var app = builder.Build();
 
-// SEC-031: HSTS outside Development, before anything that answers, so the errors carry it too.
+// SEC-031: HSTS outside Development, before anything that answers, so the errors carry it too. SEC-044: the strict CSP and the other security
+// headers on every answer, errors included.
 app.UseJornadaTransportSecurity();
+app.UseJornadaSecurityHeaders();
 
 // Then the request id, unhandled exceptions and status code pages, all as Problem Details (05 §14.5).
 app.UseJornadaProblemDetails();
+
+// The files of the web app (apps/web, wwwroot), public and before authentication (05 §15.1: same origin as the API and the BFF).
+app.UseJornadaWebApp();
 
 // Who calls and in which tenant (from the token only, TST-053), before anything that touches data of a tenant.
 app.UseJornadaApiAuthentication();
@@ -67,6 +74,9 @@ var api = app.MapGroup(string.Empty).RequireDeclaredPermissions();
 api.MapJornadaSessionEndpoints();
 api.MapJornadaBffEndpoints();
 api.MapJornadaModules();
+
+// Any other path outside the API answers the page of the web app, so its routes open directly (React Router decides).
+app.MapJornadaWebApp();
 
 app.Run();
 
