@@ -532,6 +532,44 @@ class GitCliTests(TempRepoTestCase):
         self.assertExit(proc, 1)
         self.assertIn("20261201090000_Initial.cs: la migración ya está en la base y se borró", self.out(proc))
 
+    def test_a_migration_whose_file_does_not_have_the_shape_of_one_cannot_be_verified(self):
+        """The fourth review of Eduard0corona/ChecadorDigital#83: EF finds migrations by their attribute, not by the name of the file."""
+        declared = (
+            "using Microsoft.EntityFrameworkCore.Infrastructure;\nusing Microsoft.EntityFrameworkCore.Migrations;\n\n"
+            "namespace Jornada.Modules.Sample;\n\n[DbContext(typeof(SampleDbContext))]\n[Migration(\"20261202000000_DropLegacy\")]\n"
+            "public partial class DropLegacy : Migration\n{\n"
+            "    protected override void Up(MigrationBuilder migrationBuilder) => migrationBuilder.DropColumn(name: \"Legacy\", table: \"Thing\");\n}\n"
+        )
+        cases = [
+            (f"{MIGRATIONS}/DropLegacy.cs", migration(DROP_COLUMN, name="DropLegacy")),
+            (f"{MIGRATIONS}/20261202_DropLegacy.cs", migration(DROP_COLUMN, name="DropLegacy")),
+            (f"{MIGRATIONS}/Contract/20261202000000_DropLegacy.cs", migration(DROP_COLUMN, name="DropLegacy")),
+            ("src/Modules/Sample/Jornada.Modules.Sample/Persistence/Cleanup.cs", declared),
+            ("src/Modules/Sample/Jornada.Modules.Sample/Persistence/Base.cs",
+             "namespace X;\n\npublic class DropLegacy : Microsoft.EntityFrameworkCore.Migrations.Migration\n{\n}\n"),
+            # Only the attribute (the other part of a partial class), and a helper in Migrations that declares no migration.
+            ("src/Modules/Sample/Jornada.Modules.Sample/Persistence/DropLegacy.Designer.cs",
+             '[DbContext(typeof(SampleDbContext))]\n[Migration("20261202000000_DropLegacy")]\npartial class DropLegacy\n{\n}\n'),
+            (f"{MIGRATIONS}/Scripts.cs", 'internal static class Scripts\n{\n    public const string Cleanup = "DROP TABLE [sample].[Legacy]";\n}\n'),
+        ]
+        for path, content in cases:
+            with self.subTest(path=path):
+                write(self.root, path, content)
+                proc = self.gate()
+                self.assertExit(proc, 1)
+                self.assertIn(f"{path}: NO VERIFICABLE:", self.out(proc))
+                (self.root / path).unlink()
+
+    def test_code_that_only_uses_migrations_is_not_a_migration(self):
+        uses = (
+            "namespace Jornada.DbMigrator;\n\n// A Migration of each module runs in order.\ninternal sealed class Runner\n{\n"
+            "    private readonly IMigrator migrator;\n    public string Migration { get; } = \"[Migration]\";\n"
+            "    public void Run(Migration migration) { }\n}\n"
+        )
+        write(self.root, "src/Hosts/Jornada.DbMigrator/Runner.cs", uses)
+        write(self.root, f"{MIGRATIONS}/OtherDbContextModelSnapshot.cs", "// snapshot\n")
+        self.assertExit(self.gate(), 0)
+
     def test_the_snapshot_and_files_outside_migrations_are_not_checked(self):
         write(self.root, f"{MIGRATIONS}/SampleDbContextModelSnapshot.cs", "// snapshot nuevo\n")
         write(self.root, "src/Other/DropColumn.cs", "class DropColumn { }\n")

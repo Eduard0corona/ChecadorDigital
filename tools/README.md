@@ -132,6 +132,7 @@ Revisa las migraciones de EF Core que cambiaron entre la base común y `--head` 
 | `Sql(...)` con `DROP` (de tabla, columna, esquema, secuencia, vista, función, procedimiento, tipo o sinónimo), `ALTER COLUMN` o `sp_rename` | DDL destructivo. Para redefinir una vista o una función se usa `CREATE OR ALTER`. |
 | `Sql(...)` cuyo argumento no es un literal (ni una concatenación de literales), o es una cadena interpolada con huecos `{...}` | **No verificable**: el SQL va escrito en línea. |
 | El `MigrationBuilder` usado de otra forma que `migrationBuilder.Método(...)` (un alias, `?.` o pasado como argumento) | **No verificable**: esconde las operaciones. |
+| Un `.cs` dentro de una carpeta `Migrations` (a cualquier profundidad) que no tiene la forma `<14 dígitos>_<Nombre>.cs` ni es el *snapshot*, o un `.cs` nuevo o editado en otra parte que declara una migración (`[Migration(...)]` o una clase que hereda de `Migration`) | **No verificable**: EF descubre las migraciones por el atributo, no por el nombre del archivo. |
 | Una migración que ya está en la base se edita, se borra o se renombra (su `.cs` o su `.Designer.cs`) | El esquema se corrige hacia adelante, con una migración nueva. El *snapshot* del modelo no se revisa. |
 
 **PR "contract".** Un borrado legítimo va en un PR separado y **posterior** al que dejó de usar lo que se borra (11 §5.5). Con EF, el patrón es:

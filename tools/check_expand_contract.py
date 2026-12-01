@@ -16,6 +16,9 @@ revisa el método Up() de cada migración que el PR agrega (nunca Down(), que de
   - Sql(...) con DDL destructivo (DROP de tabla, columna, esquema, secuencia, vista, función, procedimiento, tipo o
     sinónimo; ALTER COLUMN; sp_rename). Para redefinir una vista o una función se usa CREATE OR ALTER. Un Sql(...) cuyo
     argumento no es un literal (o es una cadena interpolada con huecos `{...}`) no se puede revisar y también se marca.
+EF descubre las migraciones por su atributo [Migration], no por el nombre del archivo: un .cs dentro de una carpeta
+Migrations (a cualquier profundidad) que no tiene esa forma ni es el ModelSnapshot, o un .cs nuevo o editado en otra
+parte que declara una migración, no se puede verificar y se marca.
 Un uso del MigrationBuilder que no sea `migrationBuilder.Método(...)` (un alias, `?.` o pasarlo como argumento) esconde
 las operaciones, así que no se puede verificar y se marca.
 Además, una migración que ya está en la base no se edita, no se borra y no se renombra: el esquema se corrige hacia
@@ -889,6 +892,40 @@ def base_model(root: Path, ref: str, directory: str) -> Model | None:
 # Gate
 # --------------------------------------------------------------------------------------------
 
+MIGRATIONS_SEGMENT_RE = re.compile(r"(?:^|/)Migrations/")
+
+
+def declares_migration(source: str) -> bool:
+    """Si el C# declara una migración de EF: `[Migration("...")]` o una clase que hereda de `Migration`. EF las descubre por
+    el atributo, no por el nombre del archivo."""
+    tokens, _ = lex(source)
+    for index in range(1, len(tokens) - 1):
+        token = tokens[index]
+        if token.kind != "id" or token.value != "Migration":
+            continue
+        if tokens[index - 1].text == "[" and tokens[index + 1].text in ("(", "]"):
+            return True
+        # `class X : Migration` o `: Microsoft.EntityFrameworkCore.Migrations.Migration`.
+        cursor = index - 1
+        while cursor >= 1 and tokens[cursor].text == "." and tokens[cursor - 1].kind == "id":
+            cursor -= 2
+        if tokens[cursor].text == ":" and tokens[index + 1].text in ("{", ",", "where"):
+            return True
+    return False
+
+
+def misplaced_migration(root: Path, head: str, status: str, path: str) -> str | None:
+    """Por qué un archivo que no tiene la forma de una migración podría serlo: un .cs dentro de una carpeta Migrations
+    (a cualquier profundidad) que no es el ModelSnapshot, o un .cs nuevo o editado en otra parte que declara una."""
+    if not path.endswith(".cs") or path.endswith("ModelSnapshot.cs"):
+        return None
+    if MIGRATIONS_SEGMENT_RE.search(path):
+        return "un archivo de C# en una carpeta Migrations que no tiene la forma de una migración ni es el ModelSnapshot"
+    if status in ("A", "M") and declares_migration(show(root, head, path)):
+        return "el archivo declara una migración de EF ([Migration] o una clase que hereda de Migration) fuera de su lugar"
+    return None
+
+
 def contract_problem(marker: str, directory: str, migration_id: str, root: Path, base: str) -> str | None:
     """Por qué la declaración de contract no vale, o None si vale."""
     match = CONTRACT_RE.match(marker)
@@ -923,6 +960,10 @@ def main(argv: list[str] | None = None) -> int:
         for status, path in changed_paths(root, base, head):
             match = MIGRATION_PATH_RE.match(path)
             if not match:
+                shape = misplaced_migration(root, head, status, path)
+                if shape:
+                    problems += 1
+                    print(f"{path}: NO VERIFICABLE: {shape}; una migración va en <carpeta>/Migrations/<14 dígitos>_<Nombre>.cs.")
                 continue
             if status != "A":
                 verb = {"M": "se editó", "D": "se borró", "T": "cambió de tipo"}.get(status, f"cambió ({status})")
