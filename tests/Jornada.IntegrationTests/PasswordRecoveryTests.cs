@@ -1,6 +1,5 @@
 extern alias Identity;
 
-using System.Collections.Concurrent;
 using System.Net;
 using Identity::Jornada.Identity;
 using Identity::Jornada.Identity.Oidc;
@@ -90,6 +89,11 @@ public sealed class PasswordRecoveryTests(SqlServerFixture sql)
 
         (await PasswordOfAsync(server, user, NewPassword)).ShouldBeTrue();
         (await PasswordOfAsync(server, user, Password)).ShouldBeFalse();
+        using (var authorize = await page.GetAsync(IdentityServer.AuthorizeUrl(server.Bff()), TestContext.Current.CancellationToken))
+        {
+            authorize.Headers.Location.ShouldNotBeNull().AbsolutePath.ShouldBe(SessionPaths.Login, "the link opens no session: the person signs in again, second factor included");
+        }
+
         (await IdentityServer.RefreshAsync(device, server.Bff(), tokens.RefreshToken!)).Error.ShouldBe("invalid_grant", "a refresh token issued before the new password stops");
 
         using (var again = await IdentityServer.SubmitAsync(page, reset, Passwords(NewPassword + "-otra", NewPassword + "-otra")))
@@ -98,8 +102,39 @@ public sealed class PasswordRecoveryTests(SqlServerFixture sql)
                 .ShouldContain("El enlace no es válido o ya venció", Case.Sensitive, "the link works once");
         }
 
-        using var forged = await IdentityServer.SubmitAsync(page, SessionPaths.ResetPassword + "?userId=" + user + "&code=no-es-un-codigo", Passwords(NewPassword, NewPassword));
-        System.Net.WebUtility.HtmlDecode(await forged.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain("El enlace no es válido o ya venció");
+        using (var forged = await IdentityServer.SubmitAsync(page, SessionPaths.ResetPassword + "?userId=" + user + "&code=no-es-un-codigo", Passwords(NewPassword, NewPassword)))
+        {
+            System.Net.WebUtility.HtmlDecode(await forged.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain("El enlace no es válido o ya venció");
+        }
+
+        // An identifier mangled by a mail client is an invalid link, never a server error.
+        using var mangled = await IdentityServer.SubmitAsync(page, SessionPaths.ResetPassword + "?userId=abc&code=" + reset.Split("code=")[1], Passwords(NewPassword, NewPassword));
+        mangled.StatusCode.ShouldBe(HttpStatusCode.OK);
+        System.Net.WebUtility.HtmlDecode(await mangled.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain("El enlace no es válido o ya venció");
+    }
+
+    [Fact]
+    public async Task A_new_password_does_not_lift_a_lockout()
+    {
+        var mail = new CapturingEmailSender();
+        await using var server = await IdentityServer.StartAsync(sql, services => services.AddSingleton<IIdentityEmailSender>(mail));
+        var user = await server.CreateUserAsync(email: "ana@example.test", password: Password);
+        await using (var scope = server.Factory.Services.CreateAsyncScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<JornadaUser>>();
+            var account = (await users.FindByIdAsync(user.ToString())).ShouldNotBeNull();
+            (await users.SetLockoutEndDateAsync(account, TimeProvider.System.GetUtcNow().AddMinutes(5))).Succeeded.ShouldBeTrue();
+        }
+
+        using var browser = server.CreateBrowser();
+        using (await IdentityServer.SubmitAsync(browser, SessionPaths.ForgotPassword, new Dictionary<string, string> { ["Input.Email"] = "ana@example.test" }))
+        {
+        }
+
+        using var saved = await IdentityServer.SubmitAsync(browser, mail.Sent.Single().Link.PathAndQuery, Passwords(NewPassword, NewPassword));
+
+        System.Net.WebUtility.HtmlDecode(await saved.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain("ya puedes entrar con tu contraseña nueva");
+        (await server.LockoutEndAsync(user)).ShouldNotBeNull().ShouldBeGreaterThan(TimeProvider.System.GetUtcNow(), "SEC-027: the lockout runs its course");
     }
 
     [Fact]
@@ -155,18 +190,5 @@ public sealed class PasswordRecoveryTests(SqlServerFixture sql)
         await using var scope = server.Factory.Services.CreateAsyncScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<JornadaUser>>();
         return await users.CheckPasswordAsync((await users.FindByIdAsync(userId.ToString())).ShouldNotBeNull(), password);
-    }
-
-    private sealed class CapturingEmailSender : IIdentityEmailSender
-    {
-        private readonly ConcurrentQueue<(string Email, Uri Link)> _sent = new();
-
-        public IReadOnlyList<(string Email, Uri Link)> Sent => [.. _sent];
-
-        public Task SendPasswordResetAsync(string email, Uri link, CancellationToken cancellationToken)
-        {
-            _sent.Enqueue((email, link));
-            return Task.CompletedTask;
-        }
     }
 }

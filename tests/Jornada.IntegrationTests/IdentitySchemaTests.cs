@@ -83,6 +83,41 @@ public sealed class IdentitySchemaTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task A_mobile_number_is_stored_in_e164_and_belongs_to_one_account()
+    {
+        await using var database = await TestDatabase.CreateAsync(sql, withIdentity: true);
+        await using var connection = await database.OpenAsync();
+        const string insertUser = """
+            INSERT INTO [identity].[User] (Id, DisplayName, Status, PhoneNumber, EmailConfirmed, PhoneNumberConfirmed, TwoFactorEnabled, LockoutEnabled, AccessFailedCount)
+            VALUES (NEWID(), N'Persona', 'Active', {0}, 0, 0, 0, 1, 0);
+            """;
+
+        (await AppendOnlyTests.ExecuteAsync(connection, string.Format(CultureInfo.InvariantCulture, insertUser, "'+525512345678'"))).ShouldBe(1, "control");
+        (await AppendOnlyTests.ExecuteAsync(connection, string.Format(CultureInfo.InvariantCulture, insertUser, "NULL"))).ShouldBe(1, "workers without a mobile");
+        (await AppendOnlyTests.ExecuteAsync(connection, string.Format(CultureInfo.InvariantCulture, insertUser, "NULL"))).ShouldBe(1, "many of them");
+        (await AppendOnlyTests.ExecuteAsync(connection, string.Format(CultureInfo.InvariantCulture, insertUser, "'+14155550100'"))).ShouldBe(1, "another country");
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, string.Format(CultureInfo.InvariantCulture, insertUser, "'+525512345678'"))))
+            .Number.ShouldBe(2601, "PhoneNumberIndex: one account per number");
+
+        foreach (var invalid in new[] { "'5512345678'", "'+05512345678'", "'+52 5512345678'", "'+5255123456²8'", "'+1234567'", "'+525599999999 '" })
+        {
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, string.Format(CultureInfo.InvariantCulture, insertUser, invalid))))
+                .Number.ShouldBe(547, "CK_User_PhoneNumber: " + invalid);
+        }
+
+        // Under a Windows collation (Latin1_General_100_CI_AS) '²' matches [0-9]; the server of the tests has a SQL collation that refuses it anyway, so the
+        // binary collation of both patterns is checked in the definition.
+        string definition;
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "SELECT definition FROM sys.check_constraints WHERE name = N'CK_User_PhoneNumber';";
+            definition = (string)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+        }
+
+        System.Text.RegularExpressions.Regex.Count(definition, @"collate Latin1_General_100_BIN2 like", System.Text.RegularExpressions.RegexOptions.IgnoreCase).ShouldBe(2, definition);
+    }
+
+    [Fact]
     public async Task SEC_004_only_the_identity_role_writes_the_schema_and_the_api_reads_just_the_memberships()
     {
         await using var database = await TestDatabase.CreateAsync(sql, withIdentity: true);

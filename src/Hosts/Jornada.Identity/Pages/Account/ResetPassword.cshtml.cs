@@ -37,7 +37,8 @@ internal sealed class ResetPasswordModel(UserManager<JornadaUser> users, Identit
             return Page();
         }
 
-        var user = UserId is { Length: > 0 } ? await users.FindByIdAsync(UserId).ConfigureAwait(false) : null;
+        // The link is typed or mangled by mail clients too: an identifier that is not a GUID is an invalid link, never a 500 (the store would throw).
+        var user = Guid.TryParse(UserId, out var userId) ? await users.FindByIdAsync(userId.ToString()).ConfigureAwait(false) : null;
         var token = Decode(Code);
         if (user is not { Status: UserStatus.Active } || token is null)
         {
