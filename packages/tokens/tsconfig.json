@@ -1,0 +1,11 @@
+{
+  // The tokens are data (tokens.json); src/ only reads and renders them, and scripts/generate.ts runs on Node (type
+  // stripping, so it imports src/ with the .ts extension). The generated files are consumed by the apps as source.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "resolveJsonModule": true,
+    "allowImportingTsExtensions": true
+  },
+  "include": ["src", "scripts", "generated"]
+}
