@@ -5,7 +5,80 @@
     "description": "API REST de Jornada, registro electrónico de jornada. Versionada por ruta (/api/v1); los errores usan Problem Details (RFC 9457) con códigos estables.",
     "version": "1.0.0"
   },
-  "paths": { },
+  "paths": {
+    "/api/v1/me/session": {
+      "get": {
+        "tags": [
+          "API-Session"
+        ],
+        "summary": "La sesión: persona, tenant, autenticación y reautenticación reciente",
+        "operationId": "Me_GetSession",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/me/tenants": {
+      "get": {
+        "tags": [
+          "API-Session"
+        ],
+        "summary": "Los tenants a los que pertenece la persona",
+        "operationId": "Me_GetTenants",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          }
+        ]
+      }
+    }
+  },
   "components": {
     "schemas": {
       "ProblemDetails": {
@@ -69,7 +142,106 @@
           }
         },
         "description": "Error RFC 9457. El campo code es el contrato estable: los clientes deciden por code, nunca por el texto."
+      },
+      "SessionResponse": {
+        "required": [
+          "userId",
+          "tenantId",
+          "authenticatedAt",
+          "methods",
+          "reauthValidUntil",
+          "roles",
+          "permissions"
+        ],
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string"
+          },
+          "tenantId": {
+            "type": "string"
+          },
+          "authenticatedAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "methods": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reauthValidUntil": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "TenantResponse": {
+        "required": [
+          "tenantId",
+          "current"
+        ],
+        "type": "object",
+        "properties": {
+          "tenantId": {
+            "type": "string"
+          },
+          "current": {
+            "type": "boolean"
+          }
+        }
+      },
+      "TenantsResponse": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TenantResponse"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "description": "Access token de Jornada.Identity (15 min), con un solo tenant_id (05 §8.1).",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
       }
     }
-  }
+  },
+  "tags": [
+    {
+      "name": "API-Session"
+    }
+  ]
 }

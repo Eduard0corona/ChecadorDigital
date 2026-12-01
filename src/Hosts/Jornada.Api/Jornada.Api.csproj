@@ -32,10 +32,14 @@
   <ItemGroup>
     <!-- La prueba del registro de módulos lee ModuleRegistration (internal). -->
     <InternalsVisibleTo Include="Jornada.Api.Tests" />
+    <!-- Las pruebas de integración levantan el host junto a Jornada.Identity y le dan el cliente HTTP del proveedor en memoria (BLK-F0-006). -->
+    <InternalsVisibleTo Include="Jornada.IntegrationTests" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="OpenIddict.Validation.AspNetCore" />
+    <PackageReference Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" />
     <PackageReference Include="Microsoft.Extensions.ApiDescription.Server" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
   </ItemGroup>
 

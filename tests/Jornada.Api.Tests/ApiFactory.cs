@@ -54,6 +54,12 @@ public class ApiFactory : WebApplicationFactory<Program>
             }));
         }
 
+        // Outside Development the host needs the issuer of Jornada.Identity; nothing here calls it (its documents are read at the first token).
+        if (_environment != "Development")
+        {
+            builder.UseSetting("Identity:Authority", "https://id.jornada.test/");
+        }
+
         if (_withTestEndpoints)
         {
             builder.ConfigureServices(services => services.AddSingleton<IStartupFilter, TestEndpoints.StartupFilter>());

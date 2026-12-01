@@ -406,6 +406,11 @@
           "Microsoft.IdentityModel.Logging": "8.23.0"
         }
       },
+      "Microsoft.OpenApi": {
+        "type": "Transitive",
+        "resolved": "2.13.0",
+        "contentHash": "wavlgBYnn7uU/ZGhFHNl0UlDOlwz+6KRduKkqdCCbfxxANaQ1rmBpETVGdwXanAM6twQOxsvI3CBEGF4OScbeQ=="
+      },
       "Microsoft.SqlServer.Server": {
         "type": "Transitive",
         "resolved": "1.0.0",
@@ -486,6 +491,16 @@
         "contentHash": "n1KdxtFn+fnB6hwso8TP8At8UKa9bheGwFuK/1ZbHUXkYhw075lTQM5X3wFi6qmfUdowqc+BZ8Rf1kJwyLUtAQ==",
         "dependencies": {
           "Microsoft.IdentityModel.JsonWebTokens": "8.23.0",
+          "OpenIddict.Abstractions": "7.10.0"
+        }
+      },
+      "OpenIddict.Validation": {
+        "type": "Transitive",
+        "resolved": "7.10.0",
+        "contentHash": "Wc5SQWUqSAQqvAIJB/kR2qhAvSkerk49dQPnbsn6w90fZeYOFuuCWi84/yf6WozXGfKjgShnDrHAT6s0tgJ7Uw==",
+        "dependencies": {
+          "Microsoft.IdentityModel.JsonWebTokens": "8.23.0",
+          "Microsoft.IdentityModel.Protocols": "8.23.0",
           "OpenIddict.Abstractions": "7.10.0"
         }
       },
@@ -728,6 +743,28 @@
           "xunit.v3.runner.common": "[4.0.2]"
         }
       },
+      "jornada.api": {
+        "type": "Project",
+        "dependencies": {
+          "Jornada.Application": "[1.0.0, )",
+          "Jornada.Infrastructure": "[1.0.0, )",
+          "Jornada.Modules.Attendance": "[1.0.0, )",
+          "Jornada.Modules.Compliance": "[1.0.0, )",
+          "Jornada.Modules.Integrity": "[1.0.0, )",
+          "Jornada.Modules.Notifications": "[1.0.0, )",
+          "Jornada.Modules.Organization": "[1.0.0, )",
+          "Jornada.Modules.Platform": "[1.0.0, )",
+          "Jornada.Modules.Reporting": "[1.0.0, )",
+          "Jornada.Modules.Requests": "[1.0.0, )",
+          "Jornada.Modules.Scheduling": "[1.0.0, )",
+          "Jornada.Modules.TimeTracking": "[1.0.0, )",
+          "Jornada.ServiceDefaults": "[1.0.0, )",
+          "Jornada.SharedKernel": "[1.0.0, )",
+          "Microsoft.AspNetCore.OpenApi": "[10.0.15, )",
+          "Microsoft.IdentityModel.Protocols.OpenIdConnect": "[8.23.0, )",
+          "OpenIddict.Validation.AspNetCore": "[7.10.0, )"
+        }
+      },
       "jornada.application": {
         "type": "Project",
         "dependencies": {
@@ -761,6 +798,115 @@
           "Microsoft.EntityFrameworkCore.SqlServer": "[10.0.15, )",
           "OpenIddict.EntityFrameworkCore": "[7.10.0, )"
         }
+      },
+      "jornada.modules.attendance": {
+        "type": "Project",
+        "dependencies": {
+          "Jornada.Application": "[1.0.0, )",
+          "Jornada.Modules.Attendance.Contracts": "[1.0.0, )",
+          "Jornada.SharedKernel": "[1.0.0, )"
+        }
+      },
+      "jornada.modules.attendance.contracts": {
+        "type": "Project"
+      },
+      "jornada.modules.compliance": {
+        "type": "Project",
+        "dependencies": {
+          "Jornada.Application": "[1.0.0, )",
+          "Jornada.Modules.Compliance.Contracts": "[1.0.0, )",
+          "Jornada.SharedKernel": "[1.0.0, )"
+        }
+      },
+      "jornada.modules.compliance.contracts": {
+        "type": "Project"
+      },
+      "jornada.modules.integrity": {
+        "type": "Project",
+        "dependencies": {
+          "Jornada.Modules.Integrity.Contracts": "[1.0.0, )",
+          "Jornada.SharedKernel": "[1.0.0, )"
+        }
+      },
+      "jornada.modules.integrity.contracts": {
+        "type": "Project"
+      },
+      "jornada.modules.notifications": {
+        "type": "Project",
+        "dependencies": {
+          "Jornada.Application": "[1.0.0, )",
+          "Jornada.Modules.Notifications.Contracts": "[1.0.0, )",
+          "Jornada.SharedKernel": "[1.0.0, )"
+        }
+      },
+      "jornada.modules.notifications.contracts": {
+        "type": "Project"
+      },
+      "jornada.modules.organization": {
+        "type": "Project",
+        "dependencies": {
+          "Jornada.Application": "[1.0.0, )",
+          "Jornada.Modules.Organization.Contracts": "[1.0.0, )",
+          "Jornada.SharedKernel": "[1.0.0, )"
+        }
+      },
+      "jornada.modules.organization.contracts": {
+        "type": "Project"
+      },
+      "jornada.modules.platform": {
+        "type": "Project",
+        "dependencies": {
+          "Jornada.Application": "[1.0.0, )",
+          "Jornada.Modules.Platform.Contracts": "[1.0.0, )",
+          "Jornada.SharedKernel": "[1.0.0, )"
+        }
+      },
+      "jornada.modules.platform.contracts": {
+        "type": "Project"
+      },
+      "jornada.modules.reporting": {
+        "type": "Project",
+        "dependencies": {
+          "Jornada.Application": "[1.0.0, )",
+          "Jornada.Modules.Reporting.Contracts": "[1.0.0, )",
+          "Jornada.SharedKernel": "[1.0.0, )"
+        }
+      },
+      "jornada.modules.reporting.contracts": {
+        "type": "Project"
+      },
+      "jornada.modules.requests": {
+        "type": "Project",
+        "dependencies": {
+          "Jornada.Application": "[1.0.0, )",
+          "Jornada.Modules.Requests.Contracts": "[1.0.0, )",
+          "Jornada.SharedKernel": "[1.0.0, )"
+        }
+      },
+      "jornada.modules.requests.contracts": {
+        "type": "Project"
+      },
+      "jornada.modules.scheduling": {
+        "type": "Project",
+        "dependencies": {
+          "Jornada.Application": "[1.0.0, )",
+          "Jornada.Modules.Scheduling.Contracts": "[1.0.0, )",
+          "Jornada.SharedKernel": "[1.0.0, )"
+        }
+      },
+      "jornada.modules.scheduling.contracts": {
+        "type": "Project"
+      },
+      "jornada.modules.timetracking": {
+        "type": "Project",
+        "dependencies": {
+          "Jornada.Application": "[1.0.0, )",
+          "Jornada.Modules.TimeTracking.Contracts": "[1.0.0, )",
+          "Jornada.SharedKernel": "[1.0.0, )"
+        }
+      },
+      "jornada.modules.timetracking.contracts": {
+        "type": "Project"
       },
       "jornada.servicedefaults": {
         "type": "Project",
@@ -846,6 +992,15 @@
         "contentHash": "vazYMsviWu/+efWfWiD95ZHZZ/SUf10MAfWeJ8ADK8oa5SjLO41NE7ii0eVQhHqWBBXh4s0zMQor2F8J25Oh5g==",
         "dependencies": {
           "Microsoft.EntityFrameworkCore.Relational": "10.0.15"
+        }
+      },
+      "Microsoft.AspNetCore.OpenApi": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.15, )",
+        "resolved": "10.0.15",
+        "contentHash": "pptFDPMWyPDDtt68s/HsvLYeHJ0WQtntjyve6ztp/5MrLOEzdZvafYIyWSeErtexIGaB8XGYCnnUK8T/Vn4MwQ==",
+        "dependencies": {
+          "Microsoft.OpenApi": "[2.13.0, 3.0.0)"
         }
       },
       "Microsoft.EntityFrameworkCore.Relational": {
@@ -962,6 +1117,15 @@
         "contentHash": "qcZNsB3z536YpTxL4b2UgH7QTkhMpkBn2LvxsAaLjzRYEQ1cMAWSvlTvWWT/eOBXLfRaiiTUh7BeTwbatTIlWg==",
         "dependencies": {
           "OpenIddict.Server": "7.10.0"
+        }
+      },
+      "OpenIddict.Validation.AspNetCore": {
+        "type": "CentralTransitive",
+        "requested": "[7.10.0, )",
+        "resolved": "7.10.0",
+        "contentHash": "IHuih1vG3edYOQ2O7ya7lfKXhQzX6SNFyUi2gBUSWb/DXr2xVV4fs12L85a8qioa6zaG938QFqAyYkGKNr9PkA==",
+        "dependencies": {
+          "OpenIddict.Validation": "7.10.0"
         }
       },
       "OpenTelemetry.Exporter.OpenTelemetryProtocol": {

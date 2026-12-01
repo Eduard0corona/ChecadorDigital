@@ -18,6 +18,7 @@ public static class OpenApiSetup
             options.OpenApiVersion = OpenApiSpecVersion.OpenApi3_1;
             options.AddDocumentTransformer<JornadaOpenApiTransformer>();
             options.AddOperationTransformer<IdempotencyKeyOperationTransformer>();
+            options.AddOperationTransformer<AuthenticationOperationTransformer>();
         });
         return services;
     }
