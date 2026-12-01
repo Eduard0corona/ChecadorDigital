@@ -30,9 +30,17 @@ export class ApiProblem extends Error {
     this.problem = problem;
   }
 
-  /** The stable code of the error (07 §1.3), or `HttpError` when the answer was not Problem Details. */
+  /**
+   * The stable code of the error (07 §1.3); `HttpError` when the answer was not Problem Details, and `NetworkError` when there was no usable answer
+   * (no connection, a proxy that cut it, a 2xx whose JSON is broken).
+   */
   get code(): string {
     return this.problem.code ?? 'HttpError';
+  }
+
+  /** Whether no usable answer arrived (status 0): the screen says "sin conexión" and offers to retry (09 §2.5). */
+  get isNetworkError(): boolean {
+    return this.status === 0;
   }
 
   /** Whether the session is missing or ended (401): the SPA starts the sign-in again, keeping the draft (09 §2.5). */
@@ -68,11 +76,26 @@ export class ApiProblem extends Error {
 
     return new ApiProblem(response.status, problem);
   }
+
+  /** The error when no usable answer arrived: status 0, code `NetworkError`, the original error as its cause. */
+  static network(cause: unknown): ApiProblem {
+    const problem = new ApiProblem(0, { status: 0, code: 'NetworkError', title: 'Sin conexión' });
+    (problem as { cause?: unknown }).cause = cause;
+    return problem;
+  }
+}
+
+/** Whether an error is the cancellation of the request (its `signal`), which React Query uses and must get as it is. */
+function isAbort(error: unknown): boolean {
+  return error instanceof DOMException
+    ? error.name === 'AbortError'
+    : (error as { name?: unknown } | null)?.name === 'AbortError';
 }
 
 /**
- * The error type of the generated hooks (Orval reads this export): what the mutator throws is an `ApiProblem`, whatever error body the contract
- * declares, so `mutation.error.problem.errors` and `error.supportCode` type-check and `error.errors` does not.
+ * The error type of the generated hooks (Orval reads this export): what the mutator throws is always an `ApiProblem` (from an answer that is not 2xx,
+ * or from the network: status 0), whatever error body the contract declares, so `mutation.error.problem.errors` and `error.supportCode` type-check
+ * and `error.errors` does not. Only a cancellation goes through as it is, and React Query never shows it as an error.
  */
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the parameter is the declared error body, which Orval passes and the type ignores.
 export type ErrorType<Error> = ApiProblem;
@@ -89,7 +112,18 @@ export async function webFetch<T>(url: string, options: RequestInit = {}): Promi
     headers.set('X-CSRF', '1');
   }
 
-  const response = await fetch(url, { ...options, method, headers, credentials: 'same-origin' });
+  let response: Response;
+  try {
+    response = await fetch(url, { ...options, method, headers, credentials: 'same-origin' });
+  } catch (error) {
+    // A cancellation goes through as it is (React Query cancels with the signal); anything else is the network.
+    if (isAbort(error)) {
+      throw error;
+    }
+
+    throw ApiProblem.network(error);
+  }
+
   if (!response.ok) {
     throw await ApiProblem.from(response);
   }
@@ -99,7 +133,16 @@ export async function webFetch<T>(url: string, options: RequestInit = {}): Promi
   }
 
   const type = response.headers.get('content-type') ?? '';
-  return (type.includes('json') ? await response.json() : await response.text()) as T;
+  try {
+    return (type.includes('json') ? await response.json() : await response.text()) as T;
+  } catch (error) {
+    if (isAbort(error)) {
+      throw error;
+    }
+
+    // A 2xx whose body is broken or was cut: nothing usable arrived.
+    throw ApiProblem.network(error);
+  }
 }
 
 export default webFetch;

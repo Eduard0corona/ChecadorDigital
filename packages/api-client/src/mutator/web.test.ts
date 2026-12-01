@@ -130,6 +130,49 @@ describe('the mutator of the web', () => {
   });
 });
 
+describe('the network', () => {
+  it('turns a failed connection into an ApiProblem of status 0 with its cause', async () => {
+    const cause = new TypeError('Failed to fetch');
+    vi.stubGlobal('fetch', () => Promise.reject(cause));
+
+    const problem = (await webFetch('/api/v1/me/session').catch(
+      (error: unknown) => error,
+    )) as ApiProblem;
+
+    expect(problem).toBeInstanceOf(ApiProblem);
+    expect(problem.status).toBe(0);
+    expect(problem.code).toBe('NetworkError');
+    expect(problem.isNetworkError).toBe(true);
+    expect(problem.isUnauthenticated).toBe(false);
+    expect(problem.problem.errors).toBeUndefined();
+    expect(problem.cause).toBe(cause);
+  });
+
+  it('turns a 2xx with broken JSON into an ApiProblem of status 0', async () => {
+    stubFetch(
+      new Response('{"cut', { status: 200, headers: { 'content-type': 'application/json' } }),
+    );
+
+    const problem = (await webFetch('/api/v1/me/session').catch(
+      (error: unknown) => error,
+    )) as ApiProblem;
+
+    expect(problem).toBeInstanceOf(ApiProblem);
+    expect(problem.isNetworkError).toBe(true);
+  });
+
+  it('lets a cancellation through as it is, for React Query', async () => {
+    const abort = new DOMException('The operation was aborted.', 'AbortError');
+    vi.stubGlobal('fetch', () => Promise.reject(abort));
+
+    await expect(webFetch('/api/v1/me/session')).rejects.toBe(abort);
+  });
+
+  it('is never an answer of the server', () => {
+    expect(new ApiProblem(404, {}).isNetworkError).toBe(false);
+  });
+});
+
 describe('the generated client', () => {
   it('types its errors as what the mutator throws (tsc checks it with the test files)', () => {
     expectTypeOf<MeGetSessionQueryError>().toEqualTypeOf<ApiProblem>();
