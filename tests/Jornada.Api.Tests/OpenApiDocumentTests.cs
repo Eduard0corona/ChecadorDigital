@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Jornada.SharedKernel.Authorization;
 using Shouldly;
 
 namespace Jornada.Api.Tests;
@@ -40,15 +41,23 @@ public sealed class OpenApiDocumentTests(ApiFactory factory) : IClassFixture<Api
             var allowed = operation["x-roles"].ShouldBeOfType<JsonArray>(name).Select(static role => (string?)role).ToList();
             allowed.ShouldAllBe(role => roles.Contains(role), name);
 
-            // An anonymous operation (07 §3, "Anónimo") has no security and no role; any other declares how to authenticate and who may call it.
+            // SEC-029: every operation is of one of three kinds. Anonymous (07 §3, "Anónimo"): no security and no role. With a permission (x-permission of
+            // PermissionMatrix): the roles the matrix gives it. Of any session (API-System, API-Session): every role of a tenant but the kiosk.
             var anonymous = operation["security"] is not JsonArray { Count: > 0 };
+            var permission = (string?)operation["x-permission"];
             if (anonymous)
             {
+                permission.ShouldBeNull(name + ": an anonymous operation requires no permission");
                 allowed.ShouldBeEmpty(name + ": an anonymous operation declares no role, so TST-050 expects no 401 nor 403 from it");
+            }
+            else if (permission is not null)
+            {
+                var definition = PermissionMatrix.Find(new PermissionCode(permission)).ShouldNotBeNull(name + ": a permission of the matrix");
+                allowed.ShouldBe([.. PermissionMatrix.RolesWith(definition.Permission).Select(static role => role.Abbreviation).Distinct()], name + ": the roles of the matrix");
             }
             else
             {
-                allowed.ShouldNotBeEmpty(name);
+                allowed.ShouldBe(["EMP", "MGR", "HR", "ADM", "PAY", "AUD", "DEV", "EXE", "PLA", "SUP"], name + ": an operation of any session (07 §2.3, API-Session)");
             }
 
             if (path.StartsWith("/api/v1/me/", StringComparison.Ordinal) || path.StartsWith("/api/v1/bff/", StringComparison.Ordinal))

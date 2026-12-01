@@ -295,9 +295,10 @@ internal sealed class IdentityServer : IAsyncDisposable
         await RequestTokenAsync(browser, client, new Dictionary<string, string> { ["grant_type"] = "refresh_token", ["refresh_token"] = refreshToken });
 
     /// <summary>A session and a full Code + PKCE flow: the tokens of <paramref name="userId"/>.</summary>
-    public static async Task<TokenResponse> SignInAndGetTokensAsync(HttpClient browser, AuthorizationRequest client, Guid userId, IDictionary<string, string?>? extra = null)
+    public static async Task<TokenResponse> SignInAndGetTokensAsync(
+        HttpClient browser, AuthorizationRequest client, Guid userId, IDictionary<string, string?>? extra = null, string methods = "pwd,otp,mfa")
     {
-        await SignInAsync(browser, userId);
+        await SignInAsync(browser, userId, methods);
         var callback = await AuthorizeAsync(browser, client, extra);
         callback.ShouldContainKey("code", string.Join("; ", callback.Select(static pair => pair.Key + "=" + pair.Value)));
         callback["state"].ShouldBe("state-123");

@@ -72,7 +72,25 @@ Incluye los cinco MINOR de la revisión de Eduard0corona/ChecadorDigital#72:
 - **La evidencia se separa en `Punch.ViewLocation` y `Punch.ViewSelfie`**, como `GET /punches/{punchId}/location` ("EMP (propio)") y `GET /punches/{punchId}/selfie` ("HR, ADM, AUD (grant)") de 07 §3. El trabajador ve sus coordenadas y no su selfie. `PREGUNTA ABIERTA:` PRV-017 habla de que el trabajador accede a sus "selfies vigentes"; si es así, `Punch.ViewSelfie` debe dar `S` al trabajador y 07 §3 debe decirlo.
 - **Un `PermissionCode` sin construir** (`default`) se niega como cualquier permiso fuera de la matriz, en lugar de lanzar una excepción.
 
-## 3. Trazabilidad
+## 3. Autorización por permiso en la API (parte 7c)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| `RequiredPermissionMetadata` | `Jornada.SharedKernel/Authorization` | El permiso que exige un endpoint, como metadato: `.WithMetadata(new RequiredPermissionMetadata(Permissions.PunchRecord))`. Es un *record* simple, así que un módulo lo declara sin depender de ASP.NET Core. |
+| `RequireDeclaredPermissions` | `Jornada.Api/Auth/PermissionAuthorization.cs` | Convención `Finally` del grupo donde el *host* mapea todos sus endpoints (sesión, BFF y módulos). El permiso declarado se agrega como requisito de la política del endpoint (`IAuthorizationRequirementData`), así que se exige aunque el endpoint tenga otra política. El *host* no arranca si un permiso no está en la matriz o si el endpoint es además anónimo. |
+| `FallbackPolicy` (`DeclaredPermissionRequirement`) | ídem | Denegación por defecto (05 §8.5, SEC-028): un endpoint sin permiso, sin política y sin `AllowAnonymous` se niega a todos. Solo pasan una solicitud sin endpoint (una ruta que no existe, que termina en 404) y los endpoints de rechazo que crea el enrutamiento (405, 415), porque no corren código de la API. |
+| `EffectivePermissions` | ídem | Los roles de la persona en el tenant de la solicitud (`IAssignedRoles`) y los permisos que les da la matriz. Un rol con `RequiresMfa` cuenta solo si la sesión pasó un segundo factor (`amr` = `mfa`, SEC-024). |
+| `/me/session`, `/bff/session` | `Jornada.Api/Session/SessionEndpoints.cs` | Devuelven los roles que cuentan para la sesión y sus permisos efectivos (07 §3: "roles, permisos efectivos"). |
+| `x-permission`, `x-roles` | `Jornada.Api/OpenApi/ContractExtensions.cs` | Una operación con permiso publica `x-permission` (07 §1) y, en `x-roles`, los roles que la matriz le da, con las columnas de 07 §2.3. Las demás publican lo que declaran. |
+
+### Decisiones
+
+- **El segundo factor por rol se exige en la API, no solo en Identity.** `EveryAccountRequiresMfa` obliga hoy a toda cuenta con contraseña, pero los trabajadores entran con código (BLK-F1-009) y una persona puede tener varios roles. Por eso la API cuenta un rol de RH, de administración, etc. solo con `mfa` en `amr`. Sin segundo factor, la misma persona actúa solo como trabajador.
+- **Cada operación del contrato es de una de tres clases**, y la prueba del contrato lo exige: anónima (sin `security` y con `x-roles` vacío), con permiso (`x-permission` de la matriz y sus roles) o de sesión (API-System, API-Session: todos los roles de tenant menos el kiosco).
+- **`IAssignedRoles` se resuelve solo al evaluar un permiso.** La política de respaldo corre en toda solicitud, incluidas las sondas y las rutas que no existen, que no deben tocar la base.
+- **Los permisos de un endpoint aún no tienen alcance.** `Self`, `Team`, `Organization` y `Tenant` se evalúan contra el recurso en la parte 7d (`ScopeAuthorizationHandler`, `.WhereInScope`). Hoy un permiso se tiene o no se tiene, y todavía ningún endpoint del producto lo usa.
+
+## 4. Trazabilidad
 
 | ID | Prueba(s) |
 |---|---|
@@ -82,5 +100,9 @@ Incluye los cinco MINOR de la revisión de Eduard0corona/ChecadorDigital#72:
 | 05 §4.6 (roles con alcance y vigencia), SEC-002 (cada tenant los suyos) | `The_roles_of_a_person_are_those_of_the_tenant_of_the_scope_valid_today_in_the_zone_of_mexico_city`, `Outside_a_tenant_the_roles_of_a_person_are_never_read` |
 | 05 §8.5 (`HybridCache` 60 s), 05 §4.5 (llave con tenant) | `A_change_of_the_roles_is_effective_within_60_seconds` |
 | ADR-016 (migraciones al día con el modelo) | `MigrationsModelTests` |
+| 05 §8.5 (`RequirePermission`, `FallbackPolicy`), SEC-028 (denegación por defecto; solo los roles de la matriz) | `SEC_028_an_endpoint_answers_only_to_the_roles_that_the_matrix_gives_its_permission`, `PermissionConventionTests` (3) |
+| SEC-024 (un rol que exige segundo factor cuenta solo con él) | `SEC_024_a_role_that_needs_a_second_factor_counts_only_after_it_and_the_session_says_which_count` |
+| TST-053 (los roles de otro tenant no cuentan) | `TST_053_a_role_in_another_tenant_never_counts_in_this_one` |
+| 07 §1 (`x-permission`), 07 §2.3 (`x-roles` desde la matriz), SEC-029 (cada operación clasificada) | `PermissionContractTests` (2), `Every_operation_declares_its_rf_sec_and_roles_and_the_session_is_not_for_the_kiosk` |
 
 SEC-003, SEC-028 y SEC-029 entran a `tools/gates/implemented-sec.txt` al cerrar el bloque (parte 7c), con la denegación por defecto y las suites generadas.

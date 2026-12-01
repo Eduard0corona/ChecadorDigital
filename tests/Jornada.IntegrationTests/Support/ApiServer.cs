@@ -3,6 +3,9 @@ extern alias Api;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using Jornada.Infrastructure.Tenancy;
+using Microsoft.AspNetCore.Routing;
+using Jornada.SharedKernel.Authorization;
+using Jornada.DbMigrator;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -27,6 +30,9 @@ internal sealed class ApiServer : IAsyncDisposable
 
     public static async Task<ApiServer> StartAsync(IdentityServer identity, Action<IServiceCollection>? configure = null)
     {
+        // The roles of the people (plat and org, BLK-F0-007) in the database of the identity host, which the API shares in the tests.
+        await new DatabaseMigrator([new PlatformSchemaMigration(), new OrganizationSchemaMigration()], TestDatabase.Classification)
+            .MigrateAsync(identity.Database.ConnectionString, TestContext.Current.CancellationToken);
         var connectionString = await CreateAppLoginAsync(identity.Database);
         var factory = new WebApplicationFactory<Api::Program>().WithWebHostBuilder(host =>
         {
@@ -44,6 +50,7 @@ internal sealed class ApiServer : IAsyncDisposable
                     Api::Jornada.Api.Auth.BffAuthentication.OidcScheme,
                     options => options.BackchannelHttpHandler = identity.Factory.Server.CreateHandler());
                 services.AddTransient<IStartupFilter, TenantProbe>();
+                services.AddTransient<IStartupFilter, PermissionProbe>();
                 configure?.Invoke(services);
             });
         });
@@ -83,6 +90,46 @@ internal sealed class ApiServer : IAsyncDisposable
 
     // After the whole pipeline of the host: a request no endpoint matched falls through to it, still inside the authentication and the tenant scope the
     // pipeline opened, and it answers that scope.
+    /// <summary>The prefix of the endpoints of <see cref="PermissionProbe"/>.</summary>
+    public const string PermissionProbePath = "/__probe/permissions";
+
+    /// <summary>
+    /// Endpoints that declare a permission, mapped the way the host maps its own (a group with RequireDeclaredPermissions): <c>/punch-view</c> needs
+    /// Punch.View, <c>/me-view</c> needs Me.View, <c>/roles</c> needs Role.Manage next to the policy of the session, and <c>/undeclared</c> declares nothing.
+    /// </summary>
+    private sealed class PermissionProbe : IStartupFilter
+    {
+        private const string EndpointRouteBuilderKey = "__EndpointRouteBuilder";
+
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            next(app);
+            var routes = app.Properties[EndpointRouteBuilderKey] as IEndpointRouteBuilder ?? throw new InvalidOperationException("No route builder.");
+            var group = Api::Jornada.Api.Auth.PermissionAuthorization.RequireDeclaredPermissions(routes.MapGroup(PermissionProbePath));
+            group.MapGet("/punch-view", static () => "ok").WithMetadata(new RequiredPermissionMetadata(Permissions.PunchView));
+            group.MapGet("/me-view", static () => "ok").WithMetadata(new RequiredPermissionMetadata(Permissions.MeView));
+            group.MapGet("/roles", static () => "ok").RequireAuthorization(Api::Jornada.Api.Session.SessionEndpoints.MemberPolicy).WithMetadata(new RequiredPermissionMetadata(Permissions.RoleManage));
+            group.MapGet("/undeclared", static () => "ok");
+        };
+    }
+
+    /// <summary>Assigns a role to a person in a tenant (<c>org.RoleAssignment</c>, valid from 2000-01-01 and without end unless it is the auditor).</summary>
+    public static async Task GrantAsync(TestDatabase database, Guid tenant, Guid user, string role, string scope = "Tenant", Guid? scopeId = null)
+    {
+        await using var connection = await database.OpenAsync(Jornada.SharedKernel.TenantId.From(tenant));
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO org.RoleAssignment (Id, TenantId, UserId, Role, ScopeType, ScopeId, ValidFrom, ValidTo, GrantedByUserId, CreatedAtUtc)
+            VALUES (NEWID(), @tenant, @user, @role, @scope, @scopeId, '2000-01-01', CASE WHEN @role = 'Auditor' THEN '2999-12-31' END, @user, SYSUTCDATETIME());
+            """;
+        command.Parameters.AddWithValue("@tenant", tenant);
+        command.Parameters.AddWithValue("@user", user);
+        command.Parameters.AddWithValue("@role", role);
+        command.Parameters.AddWithValue("@scope", scope);
+        command.Parameters.AddWithValue("@scopeId", (object?)scopeId ?? DBNull.Value);
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+    }
+
     private sealed class TenantProbe : IStartupFilter
     {
         public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
