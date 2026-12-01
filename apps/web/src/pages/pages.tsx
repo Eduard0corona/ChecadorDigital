@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import type { NavKey } from '../app/menu';
-import { useHolds } from '../app/session';
+import { useHoldsOverOthers } from '../app/session';
 
 /** The start page (09 §3.5, UX-070 arrives with its block): for now, the empty state of 09 §2.5. */
 export function HomePage() {
@@ -33,8 +33,8 @@ export function SectionPage({ label }: { label: NavKey }) {
 }
 
 /**
- * A section opened by a link without its permission: the informative page of 09 §2.5 ("Sin permiso"). The menu never shows it, and the API refuses
- * its data anyway.
+ * A section opened by a link without its permission over others: the informative page of 09 §2.5 ("Sin permiso"). The menu never shows it, and the
+ * API refuses its data anyway.
  */
 export function RequirePermission({
   permission,
@@ -44,7 +44,7 @@ export function RequirePermission({
   children: ReactNode;
 }) {
   const { t } = useTranslation();
-  if (useHolds(permission)) {
+  if (useHoldsOverOthers(permission)) {
     return children;
   }
 

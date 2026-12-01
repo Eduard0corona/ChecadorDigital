@@ -13,7 +13,8 @@ export function useSession(): SessionResponse {
   return session;
 }
 
-export function useHolds(permission: string | undefined): boolean {
+/** Whether the session holds the permission over others (the sections of the web of HR, 09 §3.5); always for a page without one. */
+export function useHoldsOverOthers(permission: string | undefined): boolean {
   const session = useSession();
-  return permission === undefined || session.permissions.includes(permission);
+  return permission === undefined || session.permissionsOverOthers.includes(permission);
 }

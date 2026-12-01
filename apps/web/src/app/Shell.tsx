@@ -44,7 +44,7 @@ export function Shell() {
     );
   }
 
-  const items = menuFor(new Set(session.data.permissions));
+  const items = menuFor(new Set(session.data.permissionsOverOthers));
   return (
     <SessionContext value={session.data}>
       <a

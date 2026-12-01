@@ -65,7 +65,9 @@ public sealed class PermissionAuthorizationTests(SqlServerFixture sql)
         var withoutFactor = await SessionAsync(code);
         withoutFactor.Roles.ShouldBe(["Employee"]);
         withoutFactor.Permissions.ShouldContain("Me.View");
+        withoutFactor.Permissions.ShouldContain("Report.View", "the reports of the worker themselves");
         withoutFactor.Permissions.ShouldNotContain("Punch.View");
+        withoutFactor.PermissionsOverOthers.ShouldBeEmpty("09 §3.5: nothing over others, so no section of the web of HR");
 
         using var factor = api.CreateClient(await TokenAsync(identity, user, methods: "pwd,otp,mfa"));
         (await StatusAsync(factor, "/punch-view")).ShouldBe(HttpStatusCode.OK);
@@ -73,6 +75,9 @@ public sealed class PermissionAuthorizationTests(SqlServerFixture sql)
         withFactor.Roles.ShouldBe(["Employee", "HrGeneralist"], ignoreOrder: true);
         withFactor.Permissions.ShouldContain("Punch.View");
         withFactor.Permissions.ShouldContain("Me.View");
+        withFactor.PermissionsOverOthers.ShouldContain("Punch.View");
+        withFactor.PermissionsOverOthers.ShouldContain("Report.View");
+        withFactor.PermissionsOverOthers.ShouldNotContain("Me.View");
     }
 
     [Fact]
@@ -182,11 +187,12 @@ public sealed class PermissionAuthorizationTests(SqlServerFixture sql)
         return response.StatusCode;
     }
 
-    private static async Task<(List<string> Roles, List<string> Permissions)> SessionAsync(HttpClient client)
+    private static async Task<(List<string> Roles, List<string> Permissions, List<string> PermissionsOverOthers)> SessionAsync(HttpClient client)
     {
         using var response = await client.GetAsync("/api/v1/me/session", TestContext.Current.CancellationToken);
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         var session = JsonNode.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))!.AsObject();
-        return ([.. session["roles"]!.AsArray().Select(static role => (string)role!)], [.. session["permissions"]!.AsArray().Select(static permission => (string)permission!)]);
+        static List<string> Strings(JsonNode? node) => [.. node!.AsArray().Select(static item => (string)item!)];
+        return (Strings(session["roles"]), Strings(session["permissions"]), Strings(session["permissionsOverOthers"]));
     }
 }

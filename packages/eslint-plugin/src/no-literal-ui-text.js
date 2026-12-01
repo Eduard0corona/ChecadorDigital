@@ -50,20 +50,31 @@ export const noLiteralUiText = {
           return;
         }
 
-        const literal = literalOf(node.value);
-        if (literal !== null && hasLetters(literal)) {
-          context.report({ node, messageId: 'attribute', data: { name, text: literal } });
+        const candidates =
+          node.value?.type === 'JSXExpressionContainer'
+            ? textsIn(node.value.expression)
+            : textsIn(node.value);
+        for (const candidate of candidates) {
+          context.report({
+            node: candidate.node,
+            messageId: 'attribute',
+            data: { name, text: candidate.text },
+          });
         }
       },
       /** @param {any} node */
-      'JSXExpressionContainer > Literal'(node) {
-        // {"Texto"} as a child of an element (an attribute is reported above).
-        if (
-          node.parent?.parent?.type !== 'JSXAttribute' &&
-          typeof node.value === 'string' &&
-          hasLetters(node.value)
-        ) {
-          context.report({ node, messageId: 'text', data: { text: node.value } });
+      JSXExpressionContainer(node) {
+        // A child of an element: {"Texto"}, {`Texto`}, {ok ? 'Sí' : 'No'}, {error && 'Algo falló'}. An attribute is reported above.
+        if (node.parent?.type === 'JSXAttribute') {
+          return;
+        }
+
+        for (const candidate of textsIn(node.expression)) {
+          context.report({
+            node: candidate.node,
+            messageId: 'text',
+            data: { text: candidate.text },
+          });
         }
       },
     };
@@ -71,23 +82,29 @@ export const noLiteralUiText = {
 };
 
 /**
- * The text of a JSX attribute value when it is fixed: "x", {"x"} or {`x`} without expressions.
- * @param {any} value
- * @returns {string | null}
+ * The fixed texts with letters an expression renders: a string, a template without expressions, and both branches of a conditional or a logical
+ * expression (`ok ? 'Sí' : 'No'`, `error && 'Algo falló'`, `name ?? 'Sin nombre'`).
+ * @param {any} expression
+ * @returns {{ node: any, text: string }[]}
  */
-function literalOf(value) {
-  if (value?.type === 'Literal' && typeof value.value === 'string') {
-    return value.value;
+function textsIn(expression) {
+  switch (expression?.type) {
+    case 'Literal':
+      return typeof expression.value === 'string' && hasLetters(expression.value)
+        ? [{ node: expression, text: expression.value }]
+        : [];
+    case 'TemplateLiteral': {
+      const text =
+        expression.expressions.length === 0
+          ? expression.quasis.map((/** @type {any} */ quasi) => String(quasi.value.cooked)).join('')
+          : '';
+      return hasLetters(text) ? [{ node: expression, text }] : [];
+    }
+    case 'ConditionalExpression':
+      return [...textsIn(expression.consequent), ...textsIn(expression.alternate)];
+    case 'LogicalExpression':
+      return [...textsIn(expression.left), ...textsIn(expression.right)];
+    default:
+      return [];
   }
-
-  const expression = value?.type === 'JSXExpressionContainer' ? value.expression : null;
-  if (expression?.type === 'Literal' && typeof expression.value === 'string') {
-    return expression.value;
-  }
-
-  if (expression?.type === 'TemplateLiteral' && expression.expressions.length === 0) {
-    return expression.quasis.map((/** @type {any} */ quasi) => String(quasi.value.cooked)).join('');
-  }
-
-  return null;
 }

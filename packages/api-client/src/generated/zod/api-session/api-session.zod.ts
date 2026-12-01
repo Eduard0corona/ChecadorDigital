@@ -18,7 +18,8 @@ export const MeGetSessionResponse = zod.object({
   "methods": zod.array(zod.string()),
   "reauthValidUntil": zod.string().nullable(),
   "roles": zod.array(zod.string()),
-  "permissions": zod.array(zod.string())
+  "permissions": zod.array(zod.string()),
+  "permissionsOverOthers": zod.array(zod.string())
 })
 
 /**

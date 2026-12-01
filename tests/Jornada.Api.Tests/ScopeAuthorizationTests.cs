@@ -107,6 +107,22 @@ public sealed class ScopeAuthorizationTests(ApiFactory factory) : IClassFixture<
     }
 
     [Fact]
+    public async Task The_permissions_over_others_are_those_a_role_of_the_session_holds_beyond_the_person_themselves()
+    {
+        (await OverOthersAsync(multiFactor: true, Assigned(Roles.Employee, AssignmentScope.Self)))
+            .ShouldBeEmpty("a worker holds Report.View and Export.Authority for themselves only (09 §3.5: the web of HR is not theirs)");
+
+        var hr = await OverOthersAsync(multiFactor: true, Assigned(Roles.Employee, AssignmentScope.Self), Assigned(Roles.HrGeneralist, AssignmentScope.Employer, EmployerX));
+        hr.ShouldContain(Permissions.ReportView);
+        hr.ShouldContain(Permissions.PunchView);
+        hr.ShouldNotContain(Permissions.MeView, "S of every role");
+        hr.ShouldBe([.. PermissionMatrix.Definitions.Select(static definition => definition.Permission).Where(hr.Contains)], "in the order of the matrix");
+
+        (await OverOthersAsync(multiFactor: false, Assigned(Roles.HrGeneralist, AssignmentScope.Tenant))).ShouldBeEmpty("SEC-024: HR counts only after a second factor");
+        (await OverOthersAsync(multiFactor: true, Assigned(Roles.ExecutiveViewer, AssignmentScope.Tenant))).ShouldContain(Permissions.ReportView, "aggregates are over others");
+    }
+
+    [Fact]
     public async Task SEC_028_a_permission_about_one_employee_needs_the_employee_in_its_scope_not_only_the_permission()
     {
         var hr = await AuthorizerAsync(Assigned(Roles.HrGeneralist, AssignmentScope.Employer, EmployerX));
@@ -167,6 +183,14 @@ public sealed class ScopeAuthorizationTests(ApiFactory factory) : IClassFixture<
     }
 
     private static AssignedRole Assigned(Role role, AssignmentScope scope, Guid? scopeId = null) => new(role, scope, scopeId);
+
+    private static async Task<IReadOnlyList<PermissionCode>> OverOthersAsync(bool multiFactor, params AssignedRole[] assigned)
+    {
+        await using var provider = Services(assigned);
+        using var tenantScope = TenantScope.Begin(Tenant);
+        await using var scope = provider.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<EffectivePermissions>().PermissionsOverOthersAsync(User(multiFactor), TestContext.Current.CancellationToken);
+    }
 
     private static Task<EmployeeScope> ResolveAsync(PermissionCode permission, params AssignedRole[] assigned) => ResolveAsync(permission, multiFactor: true, assigned);
 

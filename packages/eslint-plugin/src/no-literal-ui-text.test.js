@@ -20,6 +20,10 @@ tester.run('no-literal-ui-text', noLiteralUiText, {
     'const a = <img alt="" src="/logo.svg" />;',
     'const a = <input type="email" autoComplete="email" />;',
     'const a = <a href="/api/v1/bff/login">{t("app.signIn")}</a>;',
+    "const a = <p>{ok ? t('state.loading') : count}</p>;",
+    "const a = <p>{error && t('state.error.title')}</p>;",
+    'const a = <p>{`${count}`}</p>;',
+    "const a = <div className={ok ? 'flex' : 'hidden'} />;",
   ],
   invalid: [
     { code: 'const a = <p>Cerrar sesión</p>;', errors: [{ messageId: 'text' }] },
@@ -35,5 +39,20 @@ tester.run('no-literal-ui-text', noLiteralUiText, {
       errors: [{ messageId: 'attribute' }, { messageId: 'text' }],
     },
     { code: 'const a = <p>Años: {n}</p>;', errors: [{ messageId: 'text' }] },
+    { code: 'const a = <p>{`Cerrar sesión`}</p>;', errors: [{ messageId: 'text' }] },
+    {
+      code: "const a = <p>{activo ? 'Sí' : 'No'}</p>;",
+      errors: [{ messageId: 'text' }, { messageId: 'text' }],
+    },
+    { code: "const a = <p>{error && 'Algo falló'}</p>;", errors: [{ messageId: 'text' }] },
+    { code: "const a = <p>{name ?? 'Sin nombre'}</p>;", errors: [{ messageId: 'text' }] },
+    {
+      code: "const a = <button aria-label={abierto ? 'Cerrar' : t('app.open')} />;",
+      errors: [{ messageId: 'attribute' }],
+    },
+    {
+      code: "const a = <p>{ok ? (listo ? 'Guardado' : 'Guardando') : null}</p>;",
+      errors: [{ messageId: 'text' }, { messageId: 'text' }],
+    },
   ],
 });

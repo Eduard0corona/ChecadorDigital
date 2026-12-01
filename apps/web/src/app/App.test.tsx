@@ -13,7 +13,12 @@ interface Answer {
   body?: unknown;
 }
 
-const session = (permissions: string[]) => ({
+/** A session whose permissions are all held over others (a role of HR), unless the ones over others are given apart. */
+const session = (
+  permissions: string[],
+  permissionsOverOthers = permissions,
+  roles = ['HrGeneralist'],
+) => ({
   status: 200,
   body: {
     userId: 'u',
@@ -21,8 +26,9 @@ const session = (permissions: string[]) => ({
     authenticatedAt: null,
     methods: ['pwd', 'mfa'],
     reauthValidUntil: null,
-    roles: ['HrGeneralist'],
+    roles,
     permissions,
+    permissionsOverOthers,
   },
 });
 
@@ -70,6 +76,23 @@ describe('the menu (09 §3.5)', () => {
         .getAllByRole('link')
         .map((link) => link.textContent),
     ).toEqual(['Inicio', 'Asistencia', 'Reportes']);
+  });
+
+  it('never opens a section of HR with a permission the person holds only for themselves (a worker and their own reports)', async () => {
+    renderApp('/', {
+      'GET /api/v1/bff/session': session(
+        ['Me.View', 'Report.View', 'Export.Authority'],
+        [],
+        ['Employee'],
+      ),
+    });
+
+    const nav = await screen.findByRole('navigation', { name: 'Menú principal' });
+    expect(
+      within(nav)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['Inicio']);
   });
 
   it('names only permissions of the matrix (PermissionMatrix)', () => {
@@ -156,6 +179,16 @@ describe('the routes', () => {
     renderApp('/reportes', { 'GET /api/v1/bff/session': session(['Report.View']) });
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Reportes' })).toBeInTheDocument();
+  });
+
+  it('answers the informative page to a worker who opens a section of HR with a permission held only for themselves', async () => {
+    renderApp('/autoridad', {
+      'GET /api/v1/bff/session': session(['Export.Authority'], [], ['Employee']),
+    });
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Sin acceso' }),
+    ).toBeInTheDocument();
   });
 
   it('answers the informative page of 09 §2.5 to a section opened by a link without its permission', async () => {

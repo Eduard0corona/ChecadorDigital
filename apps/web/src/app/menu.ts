@@ -28,7 +28,11 @@ export interface MenuItem {
   permission?: string;
 }
 
-/** 09 §3.5: "el menú se arma por permiso". The API refuses the data of a section anyway (05 §8.5): the menu is never the barrier. */
+/**
+ * 09 §3.5: "el menú se arma por permiso". A section is for the people who manage others, so it counts only a permission held over others
+ * (`permissionsOverOthers` of the session): a worker holds Report.View for their own reports, and that never opens the reports of HR. The API refuses
+ * the data of a section anyway (05 §8.5): the menu is never the barrier.
+ */
 export const menu: readonly MenuItem[] = [
   { path: '/', label: 'nav.home', icon: House },
   {
@@ -49,7 +53,9 @@ export const menu: readonly MenuItem[] = [
   },
 ];
 
-/** The sections a session sees: those without a permission and those whose permission it holds. */
-export function menuFor(permissions: ReadonlySet<string>): MenuItem[] {
-  return menu.filter((item) => item.permission === undefined || permissions.has(item.permission));
+/** The sections a session sees: those without a permission and those whose permission it holds over others. */
+export function menuFor(permissionsOverOthers: ReadonlySet<string>): MenuItem[] {
+  return menu.filter(
+    (item) => item.permission === undefined || permissionsOverOthers.has(item.permission),
+  );
 }
