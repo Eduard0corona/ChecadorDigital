@@ -204,6 +204,8 @@ function RecordsSection() {
       {selected && (
         <ConfirmWithReasonDialog
           confirmLabel={t('reference.detail.reject')}
+          // One dialog per record: the reason written for one never appears on another.
+          key={selected.id}
           minChars={20}
           onConfirm={() => {
             setDone({

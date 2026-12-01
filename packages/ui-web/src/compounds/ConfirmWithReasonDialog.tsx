@@ -68,6 +68,19 @@ export function ConfirmWithReasonDialog({
       aria-describedby={warningText ? descriptionId : undefined}
       aria-labelledby={titleId}
       className="m-auto w-[min(32rem,calc(100%-2rem))] rounded-card border border-border bg-background p-6 text-foreground backdrop:bg-foreground/40"
+      onClose={() => {
+        // The browser can close it without "cancel" (Chromium: a second Escape in a row, CloseWatcher). Under way, it opens again with the reason;
+        // otherwise the parent hears it, so its state and the dialog never drift apart (a dialog the parent thinks open could never open again).
+        if (!open) {
+          return;
+        }
+
+        if (pending) {
+          dialog.current?.showModal();
+        } else {
+          close();
+        }
+      }}
       onCancel={(event) => {
         // Escape: the browser would close it at once; it closes here, and never while the action is under way (the reason would be lost).
         event.preventDefault();
