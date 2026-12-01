@@ -1,5 +1,6 @@
 using Jornada.Api.Problems;
 using Jornada.Api.Session;
+using Jornada.SharedKernel.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
@@ -9,7 +10,7 @@ namespace Jornada.Api.OpenApi;
 /// <summary>
 /// The operations that require a caller declare how in the contract (fragment of 07): <c>bearerAuth</c> (access token of Jornada.Identity, mobile app)
 /// and/or <c>bffCookie</c> (session of the BFF, web), the header <c>X-CSRF</c> on the methods that change something with the cookie, and the <c>401</c>
-/// with the Problem Details of 07 §1.3 (<c>Unauthenticated</c>).
+/// with the Problem Details of 07 §1.3 (<c>Unauthenticated</c>); with a permission (<c>x-permission</c>), also the <c>403</c> (<c>Forbidden</c>).
 /// </summary>
 internal sealed class AuthenticationOperationTransformer : IOpenApiOperationTransformer
 {
@@ -28,7 +29,10 @@ internal sealed class AuthenticationOperationTransformer : IOpenApiOperationTran
         ArgumentNullException.ThrowIfNull(context);
         var metadata = context.Description.ActionDescriptor.EndpointMetadata;
         var authorize = metadata.OfType<IAuthorizeData>().ToList();
-        if (authorize.Count == 0 || metadata.OfType<IAllowAnonymous>().Any())
+
+        // A permission (05 §8.5) also requires a caller: an endpoint of a module declares only RequiredPermissionMetadata, with no policy of its own.
+        var permission = metadata.OfType<RequiredPermissionMetadata>().Any();
+        if ((authorize.Count == 0 && !permission) || metadata.OfType<IAllowAnonymous>().Any())
         {
             return Task.CompletedTask;
         }
@@ -76,14 +80,21 @@ internal sealed class AuthenticationOperationTransformer : IOpenApiOperationTran
         }
 
         operation.Responses ??= [];
-        operation.Responses["401"] = new OpenApiResponse
+        operation.Responses["401"] = Problem(document, "Sin sesión o token inválido (code " + ProblemCodes.Unauthenticated + ").");
+        if (permission)
         {
-            Description = "Sin sesión o token inválido (code " + ProblemCodes.Unauthenticated + ").",
-            Content = new Dictionary<string, OpenApiMediaType>(StringComparer.Ordinal)
-            {
-                ["application/problem+json"] = new() { Schema = new OpenApiSchemaReference(JornadaOpenApiTransformer.ProblemDetailsSchemaName, document) },
-            },
-        };
+            operation.Responses["403"] = Problem(document, "Sin el permiso que exige la operación (code " + ProblemCodes.Forbidden + ").");
+        }
+
         return Task.CompletedTask;
     }
+
+    private static OpenApiResponse Problem(OpenApiDocument document, string description) => new()
+    {
+        Description = description,
+        Content = new Dictionary<string, OpenApiMediaType>(StringComparer.Ordinal)
+        {
+            ["application/problem+json"] = new() { Schema = new OpenApiSchemaReference(JornadaOpenApiTransformer.ProblemDetailsSchemaName, document) },
+        },
+    };
 }

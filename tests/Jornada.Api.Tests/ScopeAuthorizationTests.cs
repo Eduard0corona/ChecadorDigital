@@ -55,6 +55,20 @@ public sealed class ScopeAuthorizationTests(ApiFactory factory) : IClassFixture<
         bounded.Units.ShouldBeEmpty();
         bounded.IsWholeTenant.ShouldBeFalse();
 
+        // The direct manager and the delegate are derived (D38, BLK-F1-002), not assigned: whatever the source gives as their scope, T is their team.
+        foreach (var manager in new[] { Roles.Manager, Roles.Delegate })
+        {
+            var team = await ResolveAsync(Permissions.TimesheetView, Assigned(manager, AssignmentScope.Team, EmployerX));
+            team.IncludesTeam.ShouldBeTrue(manager.Code);
+            team.Person.ShouldBe(Person, manager.Code);
+            team.IsWholeTenant.ShouldBeFalse(manager.Code);
+            team.IncludesOwnRecords.ShouldBeFalse(manager.Code);
+            team.Units.ShouldBeEmpty(manager.Code);
+        }
+
+        (await ResolveAsync(Permissions.TimesheetView, Assigned(Roles.PlatformSupport, AssignmentScope.Tenant))).IsNothing
+            .ShouldBeTrue("RF-PLT-007: support reaches a tenant through its own grant, never through a role");
+
         var own = await ResolveAsync(Permissions.MeView, Assigned(Roles.HrGeneralist, AssignmentScope.Employer, EmployerX));
         own.IncludesOwnRecords.ShouldBeTrue("S of every role (API-Me), whatever the scope of the assignment");
         own.Units.ShouldBeEmpty();

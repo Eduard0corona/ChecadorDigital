@@ -1,4 +1,5 @@
 extern alias Api;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Security.Cryptography;
@@ -14,6 +15,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.DependencyInjection;
+using Shouldly;
 
 namespace Jornada.IntegrationTests.Support;
 
@@ -76,6 +78,27 @@ internal sealed class ApiServer : IAsyncDisposable
     public HttpClient CreateBrowser() => Factory.CreateDefaultClient(new Uri("https://bff.test"), BrowserCookies.Create());
 
     public ValueTask DisposeAsync() => Factory.DisposeAsync();
+
+    /// <summary>The browser between the two hosts: the challenge of the BFF, the authorization at the identity host (where the person signs in) and the callback.</summary>
+    public static async Task<HttpResponseMessage> SignInOnTheWebAsync(HttpClient web, HttpClient idp, Guid user, string login = "/api/v1/bff/login")
+    {
+        await IdentityServer.SignInAsync(idp, user);
+        using var challenge = await web.GetAsync(login, TestContext.Current.CancellationToken);
+        challenge.StatusCode.ShouldBe(HttpStatusCode.Redirect, await challenge.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        return await FollowAsync(web, idp, challenge.Headers.Location.ShouldNotBeNull());
+    }
+
+    /// <summary>Follows an authorization of the BFF at the identity host, where the person has a session, back to the callback of the BFF.</summary>
+    public static async Task<HttpResponseMessage> FollowAsync(HttpClient web, HttpClient idp, Uri authorize)
+    {
+        using var code = await idp.GetAsync(authorize.PathAndQuery, TestContext.Current.CancellationToken);
+        code.StatusCode.ShouldBe(HttpStatusCode.Redirect, await code.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        var callback = code.Headers.Location.ShouldNotBeNull();
+        callback.GetLeftPart(UriPartial.Path).ShouldBe(IdentityServer.BffRedirectUri.ToString());
+        var response = await web.GetAsync(callback.PathAndQuery, TestContext.Current.CancellationToken);
+        response.StatusCode.ShouldBe(HttpStatusCode.Redirect, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        return response;
+    }
 
     private static async Task<string> CreateAppLoginAsync(TestDatabase database)
     {

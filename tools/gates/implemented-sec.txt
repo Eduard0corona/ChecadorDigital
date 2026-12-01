@@ -30,3 +30,9 @@ SEC-024 BLK-F0-006
 SEC-026 BLK-F0-006
 SEC-027 BLK-F0-006
 SEC-031 BLK-F0-006
+
+# BLK-F0-007 (autorización por permiso y alcance): denegación por defecto y alcance por recurso (SEC-028), y las suites de TST-050 generadas desde el
+# OpenAPI que sirve el host: aislamiento entre tenants por endpoint con IDs (SEC-003) y matriz de permisos por rol (SEC-029).
+SEC-003 BLK-F0-007
+SEC-028 BLK-F0-007
+SEC-029 BLK-F0-007
