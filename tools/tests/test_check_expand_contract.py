@@ -1,0 +1,427 @@
+"""Autopruebas de tools/check_expand_contract.py (expand/contract de migraciones, BLK-F0-009, 11 §5.5)."""
+import os
+import subprocess
+import textwrap
+import unittest
+
+from _support import REPO_ROOT, TempRepoTestCase, load_tool, run_tool, write
+
+tool = load_tool("check_expand_contract.py")
+
+GIT_ENV = {
+    **os.environ,
+    "GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.invalid",
+    "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@example.invalid",
+    "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+}
+
+
+def migration(up: str, down: str = "", name: str = "Change", header: str = "") -> str:
+    """Una migración de EF Core como las que genera `dotnet ef migrations add`, con el cuerpo de Up y Down dados."""
+    indent = " " * 12
+    return (
+        "﻿using System;\nusing Microsoft.EntityFrameworkCore.Migrations;\n\n#nullable disable\n\n"
+        "namespace Jornada.Modules.Sample.Persistence.Migrations\n{\n"
+        f"{header}"
+        f"    public partial class {name} : Migration\n    {{\n"
+        "        protected override void Up(MigrationBuilder migrationBuilder)\n        {\n"
+        f"{textwrap.indent(textwrap.dedent(up).strip(), indent)}\n"
+        "        }\n\n"
+        "        protected override void Down(MigrationBuilder migrationBuilder)\n        {\n"
+        f"{textwrap.indent(textwrap.dedent(down).strip(), indent)}\n"
+        "        }\n    }\n}\n"
+    )
+
+
+def ops(up: str, down: str = "") -> list[str]:
+    found, _ = tool.operations(migration(up, down))
+    return [operation.what for operation in found]
+
+
+DROP_COLUMN = """
+migrationBuilder.DropColumn(
+    name: "Legacy",
+    schema: "sample",
+    table: "Thing");
+"""
+
+ADDITIVE = """
+migrationBuilder.EnsureSchema(name: "sample");
+
+migrationBuilder.CreateTable(
+    name: "Thing",
+    schema: "sample",
+    columns: table => new
+    {
+        Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+        Name = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false)
+    },
+    constraints: table =>
+    {
+        table.PrimaryKey("PK_Thing", x => x.Id);
+    });
+
+migrationBuilder.AddColumn<string>(
+    name: "Note",
+    schema: "sample",
+    table: "Other",
+    type: "nvarchar(max)",
+    nullable: true);
+
+migrationBuilder.CreateIndex(
+    name: "IX_Thing_Name",
+    schema: "sample",
+    table: "Thing",
+    column: "Name");
+
+migrationBuilder.DropIndex(name: "IX_Old", schema: "sample", table: "Other");
+migrationBuilder.DropForeignKey(name: "FK_Old", schema: "sample", table: "Other");
+"""
+
+
+class OperationTests(unittest.TestCase):
+    def test_drops_and_renames_in_up_are_flagged(self):
+        for call in ("DropColumn", "DropTable", "DropSchema", "DropSequence", "RenameColumn", "RenameTable", "RenameSequence"):
+            with self.subTest(call=call):
+                self.assertEqual(ops(f'migrationBuilder.{call}(name: "X", schema: "sample");'), [call])
+
+    def test_the_line_of_the_operation_is_reported(self):
+        found, _ = tool.operations(migration(DROP_COLUMN))
+        source = migration(DROP_COLUMN).splitlines()
+        self.assertIn("migrationBuilder.DropColumn(", source[found[0].line - 1])
+
+    def test_down_is_never_checked(self):
+        self.assertEqual(ops(ADDITIVE, down='migrationBuilder.DropTable(name: "Thing", schema: "sample");' + DROP_COLUMN), [])
+
+    def test_additive_operations_pass(self):
+        self.assertEqual(ops(ADDITIVE), [])
+
+    def test_text_in_comments_and_strings_is_not_an_operation(self):
+        up = """
+        // migrationBuilder.DropColumn(name: "Legacy", table: "Thing");
+        /* migrationBuilder.DropTable(name: "Thing"); */
+        migrationBuilder.InsertData(table: "Note", column: "Text", value: "migrationBuilder.DropTable(\\"Thing\\")");
+        migrationBuilder.InsertData(table: "Note", column: "Text", value: @"migrationBuilder.DropTable(""Thing"")");
+        """
+        self.assertEqual(ops(up), [])
+
+    def test_another_receiver_is_not_the_migration_builder(self):
+        self.assertEqual(ops('helper.DropColumn(name: "Legacy");'), [])
+
+    def test_the_parameter_name_of_up_is_the_receiver(self):
+        source = migration(DROP_COLUMN).replace("migrationBuilder", "mb")
+        found, _ = tool.operations(source)
+        self.assertEqual([operation.what for operation in found], ["DropColumn"])
+
+    def test_a_type_change_is_flagged(self):
+        up = """
+        migrationBuilder.AlterColumn<DateTime>(
+            name: "AvailableAtUtc", schema: "outbox", table: "OutboxMessage",
+            type: "datetime2(3)", precision: 3, nullable: false,
+            oldClrType: typeof(DateTime), oldType: "datetime2");
+        """
+        [what] = ops(up)
+        self.assertIn("cambio de tipo", what)
+        self.assertIn("datetime2 → datetime2(3)", what)
+
+    def test_a_change_of_clr_type_is_flagged(self):
+        up = """
+        migrationBuilder.AlterColumn<long>(
+            name: "Count", table: "Thing", type: "bigint", nullable: false,
+            oldClrType: typeof(int), oldType: "int");
+        """
+        [what] = ops(up)
+        self.assertIn("tipo CLR int → long", what)
+
+    def test_widening_a_variable_length_column_passes(self):
+        cases = [
+            ('type: "nvarchar(200)", maxLength: 200', 'oldType: "nvarchar(100)", oldMaxLength: 100'),
+            ('type: "nvarchar(max)"', 'oldType: "nvarchar(100)", oldMaxLength: 100'),
+            ('type: "varbinary(64)", maxLength: 64', 'oldType: "varbinary(32)", oldMaxLength: 32'),
+            ("maxLength: 300", "oldMaxLength: 200"),
+        ]
+        for new, old in cases:
+            with self.subTest(new=new):
+                up = f'migrationBuilder.AlterColumn<string>(name: "Name", table: "Thing", {new}, nullable: false, oldClrType: typeof(string), {old});'
+                self.assertEqual(ops(up), [])
+
+    def test_narrowing_or_changing_the_kind_of_text_is_flagged(self):
+        cases = [
+            ('type: "nvarchar(50)", maxLength: 50', 'oldType: "nvarchar(100)", oldMaxLength: 100'),
+            ('type: "nvarchar(50)"', 'oldType: "nvarchar(100)"'),
+            ('type: "nvarchar(200)", maxLength: 200', 'oldType: "varchar(100)", oldMaxLength: 100'),
+            ('type: "nchar(20)", maxLength: 20', 'oldType: "nchar(10)", oldMaxLength: 10'),
+            ('type: "nvarchar(100)", maxLength: 100', 'oldType: "nvarchar(max)"'),
+            ("maxLength: 100", "oldMaxLength: 200"),
+            ('type: "nvarchar(200)", maxLength: 200, unicode: false', 'oldType: "nvarchar(100)", oldMaxLength: 100'),
+        ]
+        for new, old in cases:
+            with self.subTest(new=new, old=old):
+                up = f'migrationBuilder.AlterColumn<string>(name: "Name", table: "Thing", {new}, nullable: false, oldClrType: typeof(string), {old});'
+                [what] = ops(up)
+                self.assertIn("cambio de tipo", what)
+
+    def test_clr_aliases_and_nullable_markers_are_the_same_type(self):
+        up = """
+        migrationBuilder.AlterColumn<String>(
+            name: "Name", table: "Thing", type: "nvarchar(200)", nullable: true,
+            oldClrType: typeof(System.String), oldType: "nvarchar(200)", oldNullable: true, comment: "texto nuevo");
+
+        migrationBuilder.AlterColumn<int?>(
+            name: "Count", table: "Thing", type: "int", nullable: true,
+            oldClrType: typeof(System.Int32), oldType: "int", oldNullable: true);
+        """
+        self.assertEqual(ops(up), [])
+
+    def test_making_a_column_not_null_is_flagged_even_with_a_default(self):
+        up = """
+        migrationBuilder.AlterColumn<string>(
+            name: "Name", table: "Thing", type: "nvarchar(200)", nullable: false, defaultValue: "",
+            oldClrType: typeof(string), oldType: "nvarchar(200)", oldNullable: true);
+        """
+        [what] = ops(up)
+        self.assertIn("NOT NULL", what)
+
+    def test_making_a_column_nullable_passes(self):
+        up = """
+        migrationBuilder.AlterColumn<string>(
+            name: "Name", table: "Thing", type: "nvarchar(200)", nullable: true,
+            oldClrType: typeof(string), oldType: "nvarchar(200)");
+        """
+        self.assertEqual(ops(up), [])
+
+    def test_a_not_null_column_without_a_default_is_flagged(self):
+        for nullable in ("nullable: false, ", ""):
+            with self.subTest(nullable=nullable):
+                up = f'migrationBuilder.AddColumn<int>(name: "Count", table: "Thing", type: "int", {nullable}comment: "x");'
+                self.assertEqual(ops(up), ["AddColumn NOT NULL sin valor por defecto"])
+        up = 'migrationBuilder.AddColumn<string>(name: "Code", table: "Thing", type: "nvarchar(10)", nullable: false, defaultValue: null);'
+        self.assertEqual(ops(up), ["AddColumn NOT NULL sin valor por defecto"])
+
+    def test_a_not_null_column_with_a_default_passes(self):
+        for extra in (
+            'defaultValue: 0',
+            'defaultValue: ""',
+            'defaultValueSql: "SYSUTCDATETIME()"',
+            'computedColumnSql: "[A] + [B]"',
+            'rowVersion: true',
+        ):
+            with self.subTest(extra=extra):
+                up = f'migrationBuilder.AddColumn<int>(name: "Count", table: "Thing", type: "int", nullable: false, {extra});'
+                self.assertEqual(ops(up), [])
+        identity = """
+        migrationBuilder.AddColumn<long>(name: "Seq", table: "Thing", type: "bigint", nullable: false)
+            .Annotation("SqlServer:Identity", "1, 1");
+        """
+        self.assertEqual(ops(identity), [])
+
+    def test_destructive_sql_is_flagged(self):
+        cases = [
+            'migrationBuilder.Sql("DROP TABLE [sample].[Thing]");',
+            'migrationBuilder.Sql("ALTER TABLE [sample].[Thing] DROP COLUMN [Legacy]");',
+            'migrationBuilder.Sql("ALTER TABLE [sample].[Thing] ALTER COLUMN [Name] nvarchar(10) NOT NULL");',
+            'migrationBuilder.Sql("EXEC sp_rename \'sample.Thing.Old\', \'New\', \'COLUMN\'");',
+            'migrationBuilder.Sql(@"drop view [sample].[ThingView]");',
+            'migrationBuilder.Sql(@"EXEC sp_executesql N""DROP TABLE [sample].[Thing]""");',
+            'migrationBuilder.Sql("""\n    DROP FUNCTION [sample].[Fn];\n    """);',
+            'migrationBuilder.Sql(sql: "DROP SCHEMA [old]");',
+            'migrationBuilder.Sql("SELECT 1; " + "DROP SEQUENCE [sample].[Seq]");',
+        ]
+        for case in cases:
+            with self.subTest(case=case):
+                [what] = ops(case)
+                self.assertTrue(what.startswith("Sql(...) con "), what)
+
+    def test_additive_sql_passes(self):
+        cases = [
+            'migrationBuilder.Sql("CREATE OR ALTER VIEW [sample].[ThingView] AS SELECT 1 AS One");',
+            'migrationBuilder.Sql("UPDATE [sample].[Thing] SET [Note] = N\'\' WHERE [Note] IS NULL");',
+            'migrationBuilder.Sql("DROP INDEX [IX_Old] ON [sample].[Thing]");',
+        ]
+        for case in cases:
+            with self.subTest(case=case):
+                self.assertEqual(ops(case), [])
+
+    def test_sql_that_is_not_a_literal_cannot_be_verified(self):
+        for case in ("migrationBuilder.Sql(Scripts.Cleanup);", 'migrationBuilder.Sql("DROP " + kind);'):
+            with self.subTest(case=case):
+                found, _ = tool.operations(migration(case))
+                [operation] = found
+                self.assertIn("NO VERIFICABLE", operation.why)
+
+    def test_an_interpolated_literal_is_read_by_its_fixed_text(self):
+        self.assertEqual(ops('migrationBuilder.Sql($"DROP TABLE [sample].[{name}]");'), ["Sql(...) con DROP"])
+
+    def test_a_file_without_up_cannot_be_verified(self):
+        found, _ = tool.operations("public partial class Nothing : Migration { }")
+        [operation] = found
+        self.assertIn("NO VERIFICABLE", operation.why)
+
+    def test_the_contract_declaration_is_read_from_a_line_comment(self):
+        header = "    // expand-contract: contract after 20261201171012_StopUsingLegacy: Legacy dejó de leerse en la versión anterior\n"
+        _, marker = tool.operations(migration(DROP_COLUMN, header=header))
+        match = tool.CONTRACT_RE.match(marker)
+        self.assertEqual(match.group("id"), "20261201171012_StopUsingLegacy")
+        _, none = tool.operations(migration(DROP_COLUMN))
+        self.assertIsNone(none)
+
+    def test_the_real_migrations_of_the_repository(self):
+        """The migrations merged before this gate: all additive except OutboxInstantPrecision (datetime2 → datetime2(3))."""
+        migrations = sorted(
+            path for path in REPO_ROOT.glob("src/**/Migrations/*.cs")
+            if tool.MIGRATION_PATH_RE.match(path.relative_to(REPO_ROOT).as_posix()) and not path.name.endswith(".Designer.cs")
+        )
+        self.assertGreaterEqual(len(migrations), 8)
+        flagged = {}
+        for path in migrations:
+            found, _ = tool.operations(path.read_text(encoding="utf-8-sig"))
+            if found:
+                flagged[path.name] = found
+        self.assertEqual(sorted(flagged), ["20261129220929_OutboxInstantPrecision.cs"])
+        self.assertTrue(all("cambio de tipo" in operation.what for operation in flagged["20261129220929_OutboxInstantPrecision.cs"]))
+
+
+MIGRATIONS = "src/Modules/Sample/Jornada.Modules.Sample/Persistence/Migrations"
+OTHER_MIGRATIONS = "src/Modules/Other/Jornada.Modules.Other/Persistence/Migrations"
+EXPAND_ID = "20261201100000_StopUsingLegacy"
+CONTRACT = f"    // expand-contract: contract after {EXPAND_ID}: Legacy dejó de usarse en la versión anterior\n"
+
+
+class GitCliTests(TempRepoTestCase):
+    def git(self, *args: str) -> str:
+        completed = subprocess.run(["git", "-C", str(self.root), *args], capture_output=True, text=True,
+                                   encoding="utf-8", env=GIT_ENV, check=True)
+        return completed.stdout.strip()
+
+    def commit(self, message: str = "change") -> str:
+        self.git("add", "-A")
+        self.git("commit", "-q", "--allow-empty", "-m", message)
+        return self.git("rev-parse", "HEAD")
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.git("init", "-q", "-b", "main")
+        write(self.root, f"{MIGRATIONS}/20261201090000_Initial.cs", migration(ADDITIVE, name="Initial"))
+        write(self.root, f"{MIGRATIONS}/20261201090000_Initial.Designer.cs", "// designer\n")
+        write(self.root, f"{MIGRATIONS}/{EXPAND_ID}.cs", migration("", name="StopUsingLegacy"))
+        write(self.root, f"{MIGRATIONS}/SampleDbContextModelSnapshot.cs", "// snapshot\n")
+        write(self.root, f"{OTHER_MIGRATIONS}/20261201080000_OtherInitial.cs", migration(ADDITIVE, name="OtherInitial"))
+        self.base = self.commit("base")
+        self.git("checkout", "-q", "-b", "feature")
+
+    def gate(self, head: str | None = None):
+        return run_tool("check_expand_contract.py", "--base", self.base, "--head", head or self.commit(), "--root", str(self.root))
+
+    def add(self, name: str, up: str, header: str = "", directory: str = MIGRATIONS) -> None:
+        write(self.root, f"{directory}/{name}.cs", migration(up, name=name.split("_", 1)[1], header=header))
+        write(self.root, f"{directory}/{name}.Designer.cs", "// designer\n")
+        write(self.root, f"{directory}/SampleDbContextModelSnapshot.cs", f"// snapshot after {name}\n")
+
+    def test_a_migration_with_drop_column_is_flagged_and_blocks(self):
+        """Terminado cuando de BLK-F0-009 (10 §3.1): una migración con DropColumn es marcada y bloqueada."""
+        self.add("20261202090000_DropLegacy", DROP_COLUMN)
+        proc = self.gate()
+        self.assertExit(proc, 1)
+        out = self.out(proc)
+        self.assertRegex(out, rf"{MIGRATIONS}/20261202090000_DropLegacy\.cs:\d+: DropColumn en Up\(\)")
+        self.assertIn("expand-contract: contract after", out)
+
+    def test_an_additive_migration_passes(self):
+        self.add("20261202090000_AddNote", 'migrationBuilder.AddColumn<string>(name: "Note2", table: "Thing", nullable: true);')
+        proc = self.gate()
+        self.assertExit(proc, 0)
+        self.assertIn("Migraciones nuevas revisadas: 1; hallazgos: 0", self.out(proc))
+
+    def test_no_migrations_pass(self):
+        write(self.root, "README.md", "otra cosa\n")
+        proc = self.gate()
+        self.assertExit(proc, 0)
+        self.assertIn("Migraciones nuevas revisadas: 0", self.out(proc))
+
+    def test_editing_a_merged_migration_fails(self):
+        write(self.root, f"{MIGRATIONS}/20261201090000_Initial.cs", migration(ADDITIVE + "\n// retoque", name="Initial"))
+        proc = self.gate()
+        self.assertExit(proc, 1)
+        self.assertIn("20261201090000_Initial.cs: la migración ya está en la base y se editó", self.out(proc))
+
+    def test_editing_the_designer_of_a_merged_migration_fails(self):
+        write(self.root, f"{MIGRATIONS}/20261201090000_Initial.Designer.cs", "// designer retocado\n")
+        proc = self.gate()
+        self.assertExit(proc, 1)
+        self.assertIn("20261201090000_Initial.Designer.cs: la migración ya está en la base y se editó", self.out(proc))
+
+    def test_deleting_or_renaming_a_merged_migration_fails(self):
+        self.git("mv", f"{MIGRATIONS}/20261201090000_Initial.cs", f"{MIGRATIONS}/20261201090000_Renamed.cs")
+        proc = self.gate()
+        self.assertExit(proc, 1)
+        self.assertIn("20261201090000_Initial.cs: la migración ya está en la base y se borró", self.out(proc))
+
+    def test_the_snapshot_and_files_outside_migrations_are_not_checked(self):
+        write(self.root, f"{MIGRATIONS}/SampleDbContextModelSnapshot.cs", "// snapshot nuevo\n")
+        write(self.root, "src/Other/DropColumn.cs", "class DropColumn { }\n")
+        self.assertExit(self.gate(), 0)
+
+    def test_a_valid_contract_is_reported_and_passes(self):
+        self.add("20261202090000_DropLegacy", DROP_COLUMN, header=CONTRACT)
+        proc = self.gate()
+        self.assertExit(proc, 0)
+        out = self.out(proc)
+        self.assertRegex(out, r"AVISO: .*20261202090000_DropLegacy\.cs:\d+: DropColumn en Up\(\), declarado como contract")
+        self.assertIn("avisos de contract: 1", out)
+
+    def test_a_contract_after_a_migration_of_the_same_pr_fails(self):
+        self.add("20261202080000_StopUsingOther", "")
+        header = "    // expand-contract: contract after 20261202080000_StopUsingOther: Legacy dejó de usarse en este mismo PR\n"
+        self.add("20261202090000_DropLegacy", DROP_COLUMN, header=header)
+        proc = self.gate()
+        self.assertExit(proc, 1)
+        self.assertIn("contract inválido: 20261202080000_StopUsingOther no está en", self.out(proc))
+
+    def test_a_contract_after_a_migration_of_another_folder_fails(self):
+        header = "    // expand-contract: contract after 20261201080000_OtherInitial: Legacy dejó de usarse en el otro módulo\n"
+        self.add("20261202090000_DropLegacy", DROP_COLUMN, header=header)
+        proc = self.gate()
+        self.assertExit(proc, 1)
+        self.assertIn("contract inválido: 20261201080000_OtherInitial no está en", self.out(proc))
+
+    def test_a_contract_after_a_later_migration_fails(self):
+        header = f"    // expand-contract: contract after {EXPAND_ID}: Legacy dejó de usarse en la versión anterior\n"
+        self.add("20261201095000_DropLegacy", DROP_COLUMN, header=header)
+        proc = self.gate()
+        self.assertExit(proc, 1)
+        self.assertIn("no es anterior a esta migración", self.out(proc))
+
+    def test_a_contract_without_a_reason_or_malformed_fails(self):
+        cases = [
+            (f"    // expand-contract: contract after {EXPAND_ID}:\n", "falta el motivo"),
+            ("    // expand-contract: contract\n", "la declaración debe ser"),
+            ("    // expand-contract: contract after Legacy: el nombre no es de una migración\n", "no es el identificador"),
+        ]
+        for header, expected in cases:
+            with self.subTest(header=header):
+                self.add("20261202090000_DropLegacy", DROP_COLUMN, header=header)
+                proc = self.gate()
+                self.assertExit(proc, 1)
+                self.assertIn(expected, self.out(proc))
+
+    def test_a_contract_never_excuses_what_cannot_be_verified(self):
+        self.add("20261202090000_Cleanup", "migrationBuilder.Sql(Scripts.Cleanup);", header=CONTRACT)
+        proc = self.gate()
+        self.assertExit(proc, 1)
+        self.assertIn("NO VERIFICABLE", self.out(proc))
+
+    def test_an_unreachable_base_fails_with_the_fetch_depth_hint(self):
+        proc = run_tool("check_expand_contract.py", "--base", "0" * 40, "--head", self.commit(), "--root", str(self.root))
+        self.assertExit(proc, 1)
+        self.assertIn("fetch-depth: 0", self.out(proc))
+
+    def test_option_like_refs_are_rejected(self):
+        proc = run_tool("check_expand_contract.py", "--base", "--output=x", "--head", "HEAD", "--root", str(self.root))
+        self.assertNotEqual(proc.returncode, 0)
+        proc = run_tool("check_expand_contract.py", "--base", "main..HEAD", "--head", "HEAD", "--root", str(self.root))
+        self.assertExit(proc, 1)
+        self.assertIn("Valor inválido para --base", self.out(proc))
+
+
+if __name__ == "__main__":
+    unittest.main()

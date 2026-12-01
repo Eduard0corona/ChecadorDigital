@@ -22,6 +22,7 @@ Todas aceptan `--root DIR` (por defecto, la raíz del repositorio, es decir, la 
 | `check_rf_tests.py` | Una prueba `RF_XXX_NNN_CAn_...` por cada CA de cada RF declarado implementado | TST-090 | `CI Guards` → `rf-sec-gates` |
 | `check_sec_tests.py` | Prueba `SEC_###_...`/`PRV_###_...` o evidencia fechada por cada SEC/PRV declarado implementado | TST-093 | `CI Guards` → `rf-sec-gates` |
 | `check_conventional_commits.py` | Conventional Commits con ID de bloque y título de PR `[BLK-F#-###] Título` | AGENTS.md regla 8 | `CI Guards` → `conventions` |
+| `check_expand_contract.py` | Las migraciones nuevas son aditivas (expand/contract); un borrado va en un PR contract posterior | ADR-016, 11 §5.5 | `CI Guards` → `conventions` |
 | `tests/test_*.py` | Autopruebas de todo lo anterior | — | `CI Guards` → `tools-selftest` |
 
 Autopruebas (sin red ni escritura en el repositorio; cada prueba usa un directorio temporal):
@@ -113,9 +114,44 @@ Valida `git log --no-merges base..head` (los commits de fusión se ignoran) y el
 
 Ejemplo correcto: `feat(BLK-F0-001): add root build props`. Cada error imprime el formato y un ejemplo.
 
+## `check_expand_contract.py`
+
+```bash
+python3 tools/check_expand_contract.py --base <sha> --head <sha>
+```
+
+Revisa las migraciones de EF Core que cambiaron entre la base común y `--head` (`git diff base...head`, sin detección de renombres). Las migraciones corren antes del *swap* (05 §18.4), así que el código N-1 sigue en línea contra el esquema nuevo: toda migración nueva es aditiva (ADR-016 punto 5, 06 §9.1, 11 §5.5). Lee el C# del método `Up()` sin compilarlo: los comentarios y las cadenas no cuentan, y `Down()` no se revisa.
+
+| Hallazgo | Por qué rompe el código N-1 |
+|---|---|
+| `DropColumn`, `DropTable`, `DropSchema`, `DropSequence` | Todavía usa lo que se borra. |
+| `RenameColumn`, `RenameTable`, `RenameSequence` | Usa el nombre anterior. |
+| `AlterColumn` que cambia el tipo: CLR, tipo de columna, longitud, precisión, escala, `unicode`, longitud fija o `rowVersion` | Escribe con el tipo anterior. Solo pasa **ensanchar** `varchar`, `nvarchar` o `varbinary` (`nvarchar(100)` → `nvarchar(200)` o `(max)`). |
+| `AlterColumn` que vuelve `NOT NULL` una columna que admitía nulos, **aunque tenga valor por defecto** | EF escribe todas las columnas que mapea, así que manda `NULL` explícito y el valor por defecto no aplica. |
+| `AddColumn` `NOT NULL` sin `defaultValue`, `defaultValueSql`, `computedColumnSql`, `rowVersion` ni identidad | Su `INSERT` no conoce la columna. |
+| `Sql(...)` con `DROP` (de tabla, columna, esquema, secuencia, vista, función, procedimiento, tipo o sinónimo), `ALTER COLUMN` o `sp_rename` | DDL destructivo. Para redefinir una vista o una función se usa `CREATE OR ALTER`. |
+| `Sql(...)` cuyo argumento no es un literal (ni una concatenación de literales) | **No verificable**: el SQL va escrito en línea. |
+| Una migración que ya está en la base se edita, se borra o se renombra (su `.cs` o su `.Designer.cs`) | El esquema se corrige hacia adelante, con una migración nueva. El *snapshot* del modelo no se revisa. |
+
+**PR "contract".** Un borrado legítimo va en un PR separado y **posterior** al que dejó de usar lo que se borra (11 §5.5). Con EF, el patrón es:
+1. En el PR de *expand*, se quita la propiedad del modelo y se vacía el `Up()` generado. El *snapshot* queda sin la columna, pero la columna sigue en la base.
+2. En un PR posterior, una migración escrita a mano la borra y lo declara con una línea de comentario:
+
+```csharp
+// expand-contract: contract after 20261201171012_StopUsingLegacy: Legacy dejó de leerse y escribirse en la versión anterior
+```
+
+`<MigrationId>` debe cumplir tres condiciones:
+- ser una migración de la **misma carpeta** `Migrations`;
+- estar **en la base** (fusionada antes que el PR);
+- ser **anterior** a la que declara el contract.
+
+El motivo es obligatorio. Las operaciones de una migración contract válida salen como `AVISO` y no fallan. Una declaración inválida falla, y un contract nunca disculpa lo que no se puede verificar.
+
 ## Supuestos y límites
 
 - `SUPUESTO:` `check_conventional_commits.py` deja pasar sin ID de bloque los commits y títulos de `docs`, `ci` y `chore` (ámbito libre o ninguno) y `fix(ci)`: es lo que `main` ya usa (de 46 commits reales, 33 se habrían rechazado con la regla estricta) y AGENTS.md regla 8 solo fija el formato para los commits de bloque. El dueño puede endurecerlo en `tools/check_conventional_commits.py` si prefiere un ámbito cerrado.
 - `SUPUESTO:` `MediatR.*`, `Microsoft.Extensions.Http.Polly` (predecesor obsoleto de `Microsoft.Extensions.Http.Resilience`) se tratan según lo descrito arriba; el dueño puede ajustarlo en `check_banned_packages.py`.
 - Las pruebas de aceptación se detectan en `.cs`, `.ts` y `.tsx`; flujos Maestro (`.yaml`), pruebas de IaC con PSRule o del verificador Python no se reconocen todavía: para SEC/PRV se cubren con evidencia fechada, y para RF habría que extender `tools/_gate_common.py`.
+- `SUPUESTO:` el gate de expand/contract supone que cada versión fusionada en `main` se despliega en orden en cada entorno, así que la migración que una contract cita ya corrió con la versión anterior. `cd-backend.yml` (BLK-F0-009, pendiente de la suscripción de Azure) debe sostenerlo: nunca promover a un entorno una versión con contract sin haber desplegado antes la que la precede.
 - La detección es textual (no compila): un nombre correcto dentro de una prueba que nunca se ejecuta (por ejemplo, un archivo fuera de cualquier proyecto de pruebas) no se detecta; el gate comprueba nombres, y que las pruebas pasen lo comprueban `dotnet test` y `pnpm -r test`.
