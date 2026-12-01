@@ -33,6 +33,9 @@ builder.Services.AddJornadaIdempotency();
 
 // The access tokens of Jornada.Identity and the BFF of the web (05 §8.1–§8.2), and the session endpoints of the person (07 §3).
 builder.Services.AddJornadaApiAuthentication(builder.Configuration, builder.Environment);
+
+// Authorization by permission (05 §8.5): the roles from SQL with a cache of 60 seconds, the matrix, and the denial of whatever declares nothing.
+builder.Services.AddJornadaPermissions();
 builder.Services.AddJornadaSessionEndpoints(builder.Configuration);
 builder.Services.AddJornadaBffEndpoints();
 builder.Services.AddJornadaModules();
@@ -54,13 +57,16 @@ app.UseJornadaIdempotency();
 if (app.Environment.IsDevelopment())
 {
     // The document is also written at build time to openapi/v1.json; serving it live is a development convenience only.
-    app.MapOpenApi();
+    app.MapOpenApi().AllowAnonymous();
 }
 
 app.MapDefaultEndpoints();
-app.MapJornadaSessionEndpoints();
-app.MapJornadaBffEndpoints();
-app.MapJornadaModules();
+
+// Every endpoint of the API in one group, so the permission each one declares joins its policy (RequireDeclaredPermissions).
+var api = app.MapGroup(string.Empty).RequireDeclaredPermissions();
+api.MapJornadaSessionEndpoints();
+api.MapJornadaBffEndpoints();
+api.MapJornadaModules();
 
 app.Run();
 

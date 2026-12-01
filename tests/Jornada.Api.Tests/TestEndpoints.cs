@@ -24,7 +24,8 @@ internal static class TestEndpoints
 
     internal static void Map(IEndpointRouteBuilder routes)
     {
-        var group = routes.MapGroup(Prefix);
+        // Anonymous on purpose: they test the pipeline (Problem Details, idempotency, headers), not the authorization, which denies what declares nothing.
+        var group = routes.MapGroup(Prefix).AllowAnonymous();
 
         // The query string carries a "personal" value on purpose: Problem Details must not echo it, not even in instance.
         group.MapGet("/error/{type}", (string type, string? code) => ErrorFor(Enum.Parse<ErrorType>(type), code).ToProblem());

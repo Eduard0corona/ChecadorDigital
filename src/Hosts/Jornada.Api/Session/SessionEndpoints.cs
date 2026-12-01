@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Security.Claims;
+using Jornada.Api.Auth;
 using Jornada.Api.OpenApi;
 using Jornada.Infrastructure.Identity;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -44,22 +45,26 @@ internal static class SessionEndpoints
         return endpoints;
     }
 
-    internal static Ok<SessionResponse> GetSession(ClaimsPrincipal user)
+    internal static async Task<Ok<SessionResponse>> GetSession(ClaimsPrincipal user, EffectivePermissions permissions, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(user);
+        ArgumentNullException.ThrowIfNull(permissions);
         Instant? authenticatedAt = long.TryParse(user.FindFirst(Claims.AuthenticationTime)?.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var seconds)
             ? Instant.FromUnixTimeSeconds(seconds)
             : null;
 
-        // SUPUESTO: the roles and effective permissions arrive with BLK-F0-007 (05 §8.5, loaded per request); until then both lists are empty.
+        // 05 §8.5: the roles and permissions of the person in this tenant, loaded per request (never from the token); a role that needs a second factor
+        // counts only when the session passed one (EffectivePermissions).
+        var roles = await permissions.RolesAsync(user, cancellationToken).ConfigureAwait(false);
+        var effective = await permissions.PermissionsAsync(user, cancellationToken).ConfigureAwait(false);
         return TypedResults.Ok(new SessionResponse(
             UserId: user.FindFirst(Claims.Subject)!.Value,
             TenantId: user.FindFirst(JornadaOidc.TenantIdClaim)!.Value,
             AuthenticatedAt: authenticatedAt is { } at ? Rfc3339.Format(at) : null,
             Methods: [.. user.FindAll(Claims.AuthenticationMethodReference).Select(static claim => claim.Value)],
             ReauthValidUntil: authenticatedAt is { } since ? Rfc3339.Format(since + ReauthenticationWindow) : null,
-            Roles: [],
-            Permissions: []));
+            Roles: [.. roles.Select(static role => role.Code)],
+            Permissions: [.. effective.Select(static permission => permission.Value)]));
     }
 
     internal static async Task<Ok<TenantsResponse>> GetTenantsAsync(ClaimsPrincipal user, JornadaIdentityDbContext db, CancellationToken cancellationToken)
@@ -87,8 +92,8 @@ internal static class SessionEndpoints
 /// <param name="AuthenticatedAt">When the person authenticated (<c>auth_time</c>), RFC 3339 UTC.</param>
 /// <param name="Methods">How (<c>amr</c>, RFC 8176): <c>pwd</c>, <c>otp</c>, <c>pop</c>, <c>sms</c>, <c>email</c>, <c>mfa</c>.</param>
 /// <param name="ReauthValidUntil">Until when the authentication counts as recent (05 §8.3: 10 minutes); the name of 07 §3 (<c>reauthValidUntil</c>).</param>
-/// <param name="Roles">The roles in the tenant (BLK-F0-007).</param>
-/// <param name="Permissions">The effective permissions (BLK-F0-007).</param>
+/// <param name="Roles">The roles in the tenant that count for this session (06 ENT-Role codes; one that needs a second factor only after it).</param>
+/// <param name="Permissions">The effective permissions of those roles (<c>PermissionMatrix</c>, 05 §8.5).</param>
 internal sealed record SessionResponse(
     string UserId,
     string TenantId,

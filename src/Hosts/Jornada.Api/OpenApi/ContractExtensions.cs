@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Jornada.SharedKernel.Authorization;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
 
@@ -39,7 +40,19 @@ internal sealed class ContractExtensionsOperationTransformer : IOpenApiOperation
         operation.Extensions ??= new Dictionary<string, IOpenApiExtension>(StringComparer.Ordinal);
         operation.Extensions["x-rf"] = Array(extensions.Rf);
         operation.Extensions["x-sec"] = Array(extensions.Sec);
-        operation.Extensions["x-roles"] = Array(extensions.Roles);
+
+        // An operation with a permission (07 §1: x-permission) publishes the roles the matrix gives it, in the columns of 07 §2.3; the others (anonymous,
+        // any session) publish what they declare.
+        if (context.Description.ActionDescriptor.EndpointMetadata.OfType<RequiredPermissionMetadata>().LastOrDefault() is { } required)
+        {
+            operation.Extensions["x-permission"] = new JsonNodeExtension(JsonValue.Create(required.Permission.Value));
+            operation.Extensions["x-roles"] = Array([.. PermissionMatrix.RolesWith(required.Permission).Select(static role => role.Abbreviation).Distinct()]);
+        }
+        else
+        {
+            operation.Extensions["x-roles"] = Array(extensions.Roles);
+        }
+
         return Task.CompletedTask;
     }
 
