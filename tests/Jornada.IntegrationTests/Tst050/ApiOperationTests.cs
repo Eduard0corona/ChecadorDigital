@@ -5,8 +5,9 @@ namespace Jornada.IntegrationTests.Tst050;
 
 /// <summary>
 /// How the generator of TST-050 reads the ids of an operation (07 §2.4: "IDs en ruta o cuerpo"), over a synthetic document with every shape the contract
-/// may use: an id named <c>id</c>, a UUID, a list of ids in the query and in the body, ids nested in objects and in lists, behind <c>$ref</c> and
-/// <c>allOf</c>, a numeric id and a schema that refers to itself. No host and no database.
+/// may use: an id named <c>id</c>, a UUID, a list of ids in the query and in the body, a parameter declared by <c>$ref</c> with its schema by
+/// <c>$ref</c>, ids nested in objects and in lists, behind <c>$ref</c> and <c>allOf</c>, a numeric id and a schema that refers to itself. No host
+/// and no database.
 /// </summary>
 public sealed class ApiOperationTests
 {
@@ -22,6 +23,7 @@ public sealed class ApiOperationTests
                   { "name": "employeeIds", "in": "query", "schema": { "type": "array", "items": { "type": "string" } } },
                   { "name": "page", "in": "query", "schema": { "type": "integer" } },
                   { "name": "reason", "in": "query", "schema": { "type": "string" } },
+                  { "$ref": "#/components/parameters/PunchId" },
                   { "$ref": "#/components/parameters/Csrf" }
                 ],
                 "requestBody": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Body" } } } }
@@ -29,7 +31,12 @@ public sealed class ApiOperationTests
             }
           },
           "components": {
+            "parameters": {
+              "PunchId": { "name": "punchId", "in": "query", "schema": { "$ref": "#/components/schemas/Uuid" } },
+              "Csrf": { "name": "X-CSRF", "in": "header", "schema": { "type": "string", "const": "1" } }
+            },
             "schemas": {
+              "Uuid": { "type": "string", "format": "uuid" },
               "Body": {
                 "allOf": [
                   { "$ref": "#/components/schemas/Base" },
@@ -64,6 +71,7 @@ public sealed class ApiOperationTests
                 new ApiId(ApiIdLocation.Path, "id"),
                 new ApiId(ApiIdLocation.Path, "itemId"),
                 new ApiId(ApiIdLocation.Query, "employeeIds"),
+                new ApiId(ApiIdLocation.Query, "punchId"),
                 new ApiId(ApiIdLocation.Body, "tenantId"),
                 new ApiId(ApiIdLocation.Body, "workSiteIds[]"),
                 new ApiId(ApiIdLocation.Body, "entries[].punchId"),
@@ -77,9 +85,9 @@ public sealed class ApiOperationTests
     [Fact]
     public void The_path_and_the_query_carry_the_values_of_their_ids()
     {
-        var values = new Dictionary<string, string>(StringComparer.Ordinal) { ["id"] = "a b", ["itemId"] = "c", ["employeeIds"] = "d" };
+        var values = new Dictionary<string, string>(StringComparer.Ordinal) { ["id"] = "a b", ["itemId"] = "c", ["employeeIds"] = "d", ["punchId"] = "e" };
 
-        Operation.PathWith(values).ShouldBe("/api/v1/things/a%20b/items/c?employeeIds=d");
+        Operation.PathWith(values).ShouldBe("/api/v1/things/a%20b/items/c?employeeIds=d&punchId=e");
         Should.Throw<InvalidOperationException>(() => Operation.PathWith(new Dictionary<string, string>(StringComparer.Ordinal) { ["id"] = "a" }));
     }
 

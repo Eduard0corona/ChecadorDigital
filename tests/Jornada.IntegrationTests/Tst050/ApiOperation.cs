@@ -79,10 +79,22 @@ internal sealed partial record ApiOperation(
         _ => [],
     };
 
-    private static JsonNode? Resolve(JsonObject document, JsonNode? schema, out string? reference)
+    /// <summary>Follows a local <c>$ref</c> (<c>#/components/schemas/…</c>, <c>#/components/parameters/…</c>); a node without one is itself.</summary>
+    private static JsonNode? Resolve(JsonObject document, JsonNode? node, out string? reference)
     {
-        reference = (string?)schema?["$ref"];
-        return reference is null ? schema : document["components"]?["schemas"]?[reference[(reference.LastIndexOf('/') + 1)..]];
+        reference = (string?)node?["$ref"];
+        if (reference is null)
+        {
+            return node;
+        }
+
+        JsonNode? target = document;
+        foreach (var segment in reference.TrimStart('#').Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            target = target?[segment.Replace("~1", "/", StringComparison.Ordinal).Replace("~0", "~", StringComparison.Ordinal)];
+        }
+
+        return target;
     }
 
     private static IEnumerable<string> ValuesAt(JsonNode? node, IEnumerable<string> segments)
@@ -109,7 +121,8 @@ internal sealed partial record ApiOperation(
     {
         var security = operation["security"] as JsonArray ?? [];
         var schemes = security.OfType<JsonObject>().SelectMany(static requirement => requirement.Select(static scheme => scheme.Key)).ToHashSet(StringComparer.Ordinal);
-        var parameters = (operation["parameters"] as JsonArray ?? []).OfType<JsonObject>().ToList();
+        var declared = (operation["parameters"] as JsonArray ?? []).OfType<JsonObject>().ToList();
+        var parameters = declared.Select(parameter => Resolve(document, parameter, out _)).OfType<JsonObject>().ToList();
         return new ApiOperation(
             (string?)operation["operationId"] ?? string.Empty,
             method.ToUpperInvariant(),
@@ -117,21 +130,25 @@ internal sealed partial record ApiOperation(
             Anonymous: security.Count == 0,
             Bearer: schemes.Contains("bearerAuth"),
             Cookie: schemes.Contains("bffCookie"),
-            Csrf: parameters.Exists(static parameter => ((string?)parameter["$ref"])?.EndsWith("/Csrf", StringComparison.Ordinal) == true),
+            Csrf: declared.Exists(static parameter => ((string?)parameter["$ref"])?.EndsWith("/Csrf", StringComparison.Ordinal) == true)
+                || parameters.Exists(static parameter => (string?)parameter["in"] == "header" && string.Equals((string?)parameter["name"], "X-CSRF", StringComparison.OrdinalIgnoreCase)),
             Permission: (string?)operation["x-permission"],
             Roles: [.. (operation["x-roles"] as JsonArray ?? []).Select(static role => (string)role!)],
-            Ids: [.. ParameterIds(parameters), .. BodyIds(document, operation)]);
+            Ids: [.. ParameterIds(document, parameters), .. BodyIds(document, operation)]);
     }
 
-    /// <summary>The ids of the path and the query: one id, or a list of them in the query (<c>employeeIds</c>).</summary>
-    private static IEnumerable<ApiId> ParameterIds(List<JsonObject> parameters) =>
+    /// <summary>
+    /// The ids of the path and the query (declared inline or by <c>$ref</c>, with their schema inline or by <c>$ref</c>): one id, or a list of them in
+    /// the query (<c>employeeIds</c>).
+    /// </summary>
+    private static IEnumerable<ApiId> ParameterIds(JsonObject document, List<JsonObject> parameters) =>
         parameters
             .Where(static parameter => (string?)parameter["in"] is "path" or "query")
-            .Where(static parameter =>
+            .Where(parameter =>
             {
                 var name = (string)parameter["name"]!;
-                var schema = parameter["schema"];
-                return IsScalarId(name, schema, namedAsId: false) || IsScalarId(name, schema?["items"], namedAsId: IdsName().IsMatch(name));
+                var schema = Resolve(document, parameter["schema"], out _);
+                return IsScalarId(name, schema, namedAsId: false) || IsScalarId(name, Resolve(document, schema?["items"], out _), namedAsId: IdsName().IsMatch(name));
             })
             .Select(static parameter => new ApiId((string?)parameter["in"] == "path" ? ApiIdLocation.Path : ApiIdLocation.Query, (string)parameter["name"]!));
 

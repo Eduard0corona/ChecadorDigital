@@ -16,7 +16,8 @@ namespace Jornada.IntegrationTests.Tst050;
 /// TST-050, generated from the OpenAPI document that the host serves (the real operations of openapi/v1.json plus those of <see cref="ExampleEndpoints"/>):
 /// every operation has a fixture (a new endpoint without one breaks CI), every role outside the <c>x-roles</c> of an operation gets 403 and every role in
 /// them gets through (SEC-029), and every operation with ids (in its path, query or body, 07 §2.4) answers 404 to the ids of another tenant, called with
-/// the credentials of this one by a person who holds the same role in both (SEC-003). Each call is made with every credential the contract accepts (the
+/// the credentials of this one by a person who holds the same role in both, and with several ids, to each one of another tenant among the others
+/// (SEC-003). Each call is made with every credential the contract accepts (the
 /// access token and the session of the BFF). Real tokens of Jornada.Identity, roles of <c>org.RoleAssignment</c> and RLS in SQL Server.
 /// </summary>
 public sealed class Tst050Tests(SqlServerFixture sql)
@@ -51,7 +52,7 @@ public sealed class Tst050Tests(SqlServerFixture sql)
         var versioned = ApiOperation.Parse(JsonNode.Parse(await File.ReadAllTextAsync(VersionedDocument(), TestContext.Current.CancellationToken))!.AsObject());
         operations.Where(static operation => !operation.Id.StartsWith(ExampleEndpoints.OperationPrefix, StringComparison.Ordinal)).Select(static operation => operation.Id)
             .ShouldBe(versioned.Select(static operation => operation.Id), "the suites run over the real document and the examples only");
-        operations.Count(static operation => operation.Id.StartsWith(ExampleEndpoints.OperationPrefix, StringComparison.Ordinal)).ShouldBe(3);
+        operations.Count(static operation => operation.Id.StartsWith(ExampleEndpoints.OperationPrefix, StringComparison.Ordinal)).ShouldBe(4);
 
         foreach (var operation in operations.Where(static operation => !operation.Anonymous))
         {
@@ -126,7 +127,7 @@ public sealed class Tst050Tests(SqlServerFixture sql)
         await using var api = await StartAsync(identity);
         using var client = api.CreateClient();
         var operations = (await ApiOperation.ReadAsync(client)).Where(static operation => operation.Ids.Count > 0).ToList();
-        operations.Select(static operation => operation.Id).ShouldBe(["Bff_SwitchTenant", "Examples_GetEmployeeRecords", "Examples_GetRecord"], ignoreOrder: true);
+        operations.Select(static operation => operation.Id).ShouldBe(["Bff_SwitchTenant", "Examples_CompareRecords", "Examples_GetEmployeeRecords", "Examples_GetRecord"], ignoreOrder: true);
 
         List<string> failures = [];
         foreach (var operation in operations)
@@ -157,6 +158,18 @@ public sealed class Tst050Tests(SqlServerFixture sql)
                 if (foreign != HttpStatusCode.NotFound)
                 {
                     failures.Add($"{operation.Id} with the {credential}: the ids of another tenant answer {(int)foreign}");
+                }
+
+                // With several ids, each one of another tenant among those of this one (the usual BOLA: the resource of the path is ours, the id of the
+                // body or the query is not, and a plain foreign key does not go through RLS).
+                foreach (var id in operation.Ids.Count > 1 ? operation.Ids : [])
+                {
+                    var mixed = new Dictionary<string, string>(ownIds, StringComparer.Ordinal) { [id.Name] = foreignIds[id.Name] };
+                    var status = await SendAsync(credentialClient, operation, mixed, TenantA);
+                    if (status != HttpStatusCode.NotFound)
+                    {
+                        failures.Add($"{operation.Id} with the {credential}: only the {id.Name} of another tenant answers {(int)status}");
+                    }
                 }
             }
         }
