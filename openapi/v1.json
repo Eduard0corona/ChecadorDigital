@@ -149,7 +149,7 @@
           "tenantId",
           "authenticatedAt",
           "methods",
-          "reauthenticationValidUntil",
+          "reauthValidUntil",
           "roles",
           "permissions"
         ],
@@ -173,7 +173,7 @@
               "type": "string"
             }
           },
-          "reauthenticationValidUntil": {
+          "reauthValidUntil": {
             "type": [
               "null",
               "string"

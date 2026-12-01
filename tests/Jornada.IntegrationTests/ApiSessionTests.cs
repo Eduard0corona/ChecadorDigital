@@ -43,7 +43,7 @@ public sealed class ApiSessionTests(SqlServerFixture sql)
         var authTime = IdentityServer.Read(tokens.AccessToken!).GetClaim("auth_time").Value;
         authenticatedAt.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture).ShouldBe(authTime, "the time of the token, not of the request");
         ((string)session["authenticatedAt"]!).ShouldMatch(@"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$", "07 §1: RFC 3339 UTC with milliseconds");
-        DateTimeOffset.Parse((string)session["reauthenticationValidUntil"]!, System.Globalization.CultureInfo.InvariantCulture)
+        DateTimeOffset.Parse((string)session["reauthValidUntil"]!, System.Globalization.CultureInfo.InvariantCulture)
             .ShouldBe(authenticatedAt.AddMinutes(10), "05 §8.3: recent for 10 minutes");
         session["roles"]!.AsArray().ShouldBeEmpty();
         session["permissions"]!.AsArray().ShouldBeEmpty();
@@ -117,23 +117,33 @@ public sealed class ApiSessionTests(SqlServerFixture sql)
             browser, IdentityServer.Mobile(), user, new Dictionary<string, string?> { [JornadaOidc.TenantHintParameter] = TenantA.ToString() });
         using var client = api.CreateClient(tokens.AccessToken);
 
-        // A header, the query and the body name the other tenant of the person: none of them chooses it.
-        using var request = new HttpRequestMessage(HttpMethod.Post, ApiServer.TenantProbePath + "?tenantId=" + TenantB + "&tenant_id=" + TenantB)
+        // The route, a header, the query and the body name the other tenant of the person: none of them chooses it.
+        using (var probe = await client.SendAsync(ProbeNaming(TenantB), TestContext.Current.CancellationToken))
         {
-            Content = new StringContent($$"""{"tenantId":"{{TenantB}}"}""", System.Text.Encoding.UTF8, "application/json"),
-        };
-        request.Headers.Add("X-Tenant-Id", TenantB.ToString());
-        using var probe = await client.SendAsync(request, TestContext.Current.CancellationToken);
-        (await probe.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldBe(TenantA.ToString());
+            (await probe.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldBe(TenantA.ToString());
+        }
 
+        // Without a token they choose nothing either: no tenant at all.
         using (var anonymous = api.CreateClient())
-        using (var none = await anonymous.GetAsync(ApiServer.TenantProbePath, TestContext.Current.CancellationToken))
+        using (var none = await anonymous.SendAsync(ProbeNaming(TenantB), TestContext.Current.CancellationToken))
         {
             (await none.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldBe("none", "no token, no tenant");
         }
 
         using var session = await client.GetAsync("/api/v1/me/session", TestContext.Current.CancellationToken);
         ((string?)JsonNode.Parse(await session.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))!["tenantId"]).ShouldBe(TenantA.ToString());
+    }
+
+    // A request that names a tenant everywhere a client could: in the route, the query, a header and the body.
+    private static HttpRequestMessage ProbeNaming(Guid tenant)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, $"{ApiServer.TenantProbePath}/tenants/{tenant}?tenantId={tenant}&tenant_id={tenant}")
+        {
+            Content = new StringContent($$"""{"tenantId":"{{tenant}}","tenant_id":"{{tenant}}"}""", System.Text.Encoding.UTF8, "application/json"),
+        };
+        request.Headers.Add("X-Tenant-Id", tenant.ToString());
+        request.Headers.Add("tenant_id", tenant.ToString());
+        return request;
     }
 
     [Fact]

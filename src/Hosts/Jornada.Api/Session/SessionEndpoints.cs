@@ -54,7 +54,7 @@ internal static class SessionEndpoints
             TenantId: user.FindFirst(JornadaOidc.TenantIdClaim)!.Value,
             AuthenticatedAt: authenticatedAt is { } at ? Rfc3339.Format(at) : null,
             Methods: [.. user.FindAll(Claims.AuthenticationMethodReference).Select(static claim => claim.Value)],
-            ReauthenticationValidUntil: authenticatedAt is { } since ? Rfc3339.Format(since + ReauthenticationWindow) : null,
+            ReauthValidUntil: authenticatedAt is { } since ? Rfc3339.Format(since + ReauthenticationWindow) : null,
             Roles: [],
             Permissions: []));
     }
@@ -83,7 +83,7 @@ internal static class SessionEndpoints
 /// <param name="TenantId">The one tenant of the token (TST-053).</param>
 /// <param name="AuthenticatedAt">When the person authenticated (<c>auth_time</c>), RFC 3339 UTC.</param>
 /// <param name="Methods">How (<c>amr</c>, RFC 8176): <c>pwd</c>, <c>otp</c>, <c>pop</c>, <c>sms</c>, <c>email</c>, <c>mfa</c>.</param>
-/// <param name="ReauthenticationValidUntil">Until when the authentication counts as recent (05 §8.3: 10 minutes).</param>
+/// <param name="ReauthValidUntil">Until when the authentication counts as recent (05 §8.3: 10 minutes); the name of 07 §3 (<c>reauthValidUntil</c>).</param>
 /// <param name="Roles">The roles in the tenant (BLK-F0-007).</param>
 /// <param name="Permissions">The effective permissions (BLK-F0-007).</param>
 internal sealed record SessionResponse(
@@ -91,7 +91,7 @@ internal sealed record SessionResponse(
     string TenantId,
     string? AuthenticatedAt,
     IReadOnlyList<string> Methods,
-    string? ReauthenticationValidUntil,
+    string? ReauthValidUntil,
     IReadOnlyList<string> Roles,
     IReadOnlyList<string> Permissions);
 
