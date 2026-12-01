@@ -21,7 +21,8 @@ public static class OrganizationModule
 
     /// <summary>
     /// Registers the module in the container: the context of the <c>org</c> schema, the roles of a person with their cache (<see cref="IAssignedRoles"/>,
-    /// 05 §8.5) and the command and query handlers and validators of this assembly (none yet). The host provides the persistence
+    /// 05 §8.5), the structure of the organization for the scope of a permission (<see cref="IEmployeeScopeFilter"/>, 05 §4.6) and the command and query
+    /// handlers and validators of this assembly (none yet). The host provides the persistence
     /// (<c>AddJornadaPersistence</c>) and the clock (<c>AddJornadaTime</c>).
     /// </summary>
     public static IServiceCollection AddOrganizationModule(this IServiceCollection services)
@@ -31,6 +32,7 @@ public static class OrganizationModule
         services.AddTenantDbContext<OrganizationDbContext>(Schema);
         services.AddHybridCache();
         services.AddScoped<IAssignedRoles, AssignedRolesReader>();
+        services.AddScoped<IEmployeeScopeFilter, OrganizationScopeFilter>();
         return services.AddJornadaApplication(typeof(OrganizationModule).Assembly);
     }
 

@@ -1,9 +1,12 @@
 extern alias Api;
 using System.Net.Http.Headers;
+using System.Security.Claims;
 using System.Security.Cryptography;
 using Jornada.DbMigrator;
 using Jornada.Infrastructure.Tenancy;
+using Jornada.SharedKernel;
 using Jornada.SharedKernel.Authorization;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -94,7 +97,8 @@ internal sealed class ApiServer : IAsyncDisposable
 
     /// <summary>
     /// Endpoints that declare a permission, mapped the way the host maps its own (a group with RequireDeclaredPermissions): <c>/punch-view</c> needs
-    /// Punch.View, <c>/me-view</c> needs Me.View, <c>/roles</c> needs Role.Manage next to the policy of the session, and <c>/undeclared</c> declares nothing.
+    /// Punch.View, <c>/me-view</c> needs Me.View, <c>/roles</c> needs Role.Manage next to the policy of the session, <c>/undeclared</c> declares nothing, and
+    /// <c>/employees/{id}</c> needs Timesheet.View and then the employee in its scope (05 §4.6), answering 404 outside it.
     /// </summary>
     private sealed class PermissionProbe : IStartupFilter
     {
@@ -109,6 +113,11 @@ internal sealed class ApiServer : IAsyncDisposable
             group.MapGet("/me-view", static () => "ok").WithMetadata(new RequiredPermissionMetadata(Permissions.MeView));
             group.MapGet("/roles", static () => "ok").RequireAuthorization(Api::Jornada.Api.Session.SessionEndpoints.MemberPolicy).WithMetadata(new RequiredPermissionMetadata(Permissions.RoleManage));
             group.MapGet("/undeclared", static () => "ok");
+            group.MapGet(
+                "/employees/{employeeId:guid}",
+                static async (Guid employeeId, ClaimsPrincipal user, IAuthorizationService authorization) =>
+                    (await authorization.AuthorizeAsync(user, EmployeeId.From(employeeId), Permissions.TimesheetView.Value)).Succeeded ? Results.Ok() : Results.NotFound())
+                .WithMetadata(new RequiredPermissionMetadata(Permissions.TimesheetView));
         };
     }
 
