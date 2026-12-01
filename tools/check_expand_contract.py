@@ -7,15 +7,16 @@ revisa cada método con un MigrationBuilder de cada migración que el PR agrega 
 deshace) y marca:
   - DropColumn, DropTable, DropSchema y DropSequence: el código N-1 todavía lee o escribe lo borrado;
   - RenameColumn, RenameTable y RenameSequence: el código N-1 usa el nombre anterior;
-  - AlterColumn que cambia el tipo (CLR, tipo de columna, longitud, precisión, escala, unicode, longitud fija o
-    rowversion). Solo pasa ensanchar varchar, nvarchar o varbinary (nvarchar(100) → nvarchar(200) o (max)), porque lo que
-    escribe el código N-1 sigue cabiendo;
+  - AlterColumn que cambia el tipo (CLR, tipo de columna, longitud, precisión, escala, unicode, longitud fija,
+    rowversion, o volverla calculada o al revés). Solo pasa ensanchar varchar, nvarchar o varbinary (nvarchar(100) →
+    nvarchar(200) o (max)), porque lo que escribe el código N-1 sigue cabiendo; un tipo o una longitud que no es un
+    literal (una constante) nunca cuenta como ensanchar;
   - AlterColumn que vuelve NOT NULL una columna que admitía nulos, con o sin valor por defecto: EF escribe todas las
     columnas que mapea, así que el código N-1 manda NULL explícito y el valor por defecto no aplica;
   - AddColumn NOT NULL sin valor por defecto (defaultValue, defaultValueSql, computedColumnSql, rowVersion o identidad):
     el INSERT del código N-1 no conoce la columna y falla;
   - Sql(...) con DDL destructivo (DROP de tabla, columna, esquema, secuencia, vista, función, procedimiento, tipo o
-    sinónimo; ALTER COLUMN; sp_rename). Para redefinir una vista o una función se usa CREATE OR ALTER. Un Sql(...) cuyo
+    sinónimo; ALTER TABLE … DROP … COLUMN; ALTER COLUMN; sp_rename; ALTER SCHEMA … TRANSFER). Para redefinir una vista o una función se usa CREATE OR ALTER. Un Sql(...) cuyo
     argumento no es un literal (o es una cadena interpolada con huecos `{...}`) no se puede revisar y también se marca.
 EF descubre las migraciones por su atributo [Migration], no por el nombre del archivo: un .cs dentro de una carpeta
 Migrations (a cualquier profundidad) que no tiene esa forma ni es el ModelSnapshot, un .cs nuevo o editado en otra
@@ -33,8 +34,9 @@ migración lo declara con una línea de comentario:
     // expand-contract: contract after <MigrationId>: <motivo>
 <MigrationId> (p. ej. 20261201171012_StopUsingLegacy) es la migración de la misma carpeta Migrations, ya en la base y
 anterior, en la que la columna o la tabla dejaron de usarse. El motivo es obligatorio. La declaración sola no basta: el
-gate lee el ModelSnapshot de esa carpeta en la base (lo que mapea el código N-1, que sigue en línea hasta el swap) y
-cada operación debe estar fuera de él:
+gate lee el ModelSnapshot de esa carpeta en la base (lo que mapea el código N-1, que sigue en línea hasta el swap:
+Property, PrimitiveCollection, ToJson, tipos owned y complejos; una tabla configurada con cualquier otra llamada no se
+puede comprobar) y cada operación debe estar fuera de él:
   - un borrado o un renombre de columna o de tabla: el modelo de la base ya no la mapea;
   - un esquema o una secuencia: el modelo de la base ya no la nombra;
   - un cambio de tipo: el modelo de la base ya mapea la columna con el tipo nuevo (o ya no la mapea);
@@ -102,6 +104,9 @@ TYPE_PAIRS = (
     ("unicode", "oldUnicode"),
     ("fixedLength", "oldFixedLength"),
     ("rowVersion", "oldRowVersion"),
+    # Volver calculada una columna, o al revés, EF lo hace con DROP COLUMN + ADD: el código N-1 ya no puede escribirla.
+    ("computedColumnSql", "oldComputedColumnSql"),
+    ("stored", "oldStored"),
 )
 WIDENABLE_TYPE_RE = re.compile(r"^(?P<base>n?varchar|varbinary)\((?P<length>\d+|max)\)$", re.IGNORECASE)
 
@@ -109,6 +114,9 @@ DESTRUCTIVE_SQL = (
     (re.compile(r"\bDROP\s+(?:TABLE|COLUMN|SCHEMA|SEQUENCE|VIEW|FUNCTION|PROCEDURE|PROC|TYPE|SYNONYM)\b", re.IGNORECASE), "DROP"),
     (re.compile(r"\bALTER\s+COLUMN\b", re.IGNORECASE), "ALTER COLUMN"),
     (re.compile(r"\bsp_rename\b", re.IGNORECASE), "sp_rename"),
+    # `ALTER TABLE t DROP CONSTRAINT ck, COLUMN c`: varias cosas en un solo DROP.
+    (re.compile(r"\bALTER\s+TABLE\b[^;]*?\bDROP\b[^;]*?\bCOLUMN\b", re.IGNORECASE), "ALTER TABLE … DROP … COLUMN"),
+    (re.compile(r"\bALTER\s+SCHEMA\b[^;]*?\bTRANSFER\b", re.IGNORECASE), "ALTER SCHEMA … TRANSFER"),
 )
 
 CLR_ALIASES = {
@@ -455,16 +463,19 @@ def _alter_column(call: Call) -> list[tuple[str, str]]:
     widening = True
     for new_name, old_name in TYPE_PAIRS:
         new, old = _text(call.named.get(new_name)), _text(call.named.get(old_name))
-        if new_name == "type":
-            new, old = _string(call.named.get(new_name)), _string(call.named.get(old_name))
         if new == old:
             continue
-        changed.append(f"{new_name} {_shown(old)} → {_shown(new)}")
         if new_name == "type":
-            widening = widening and _widens(new, old)
-        elif new_name == "maxLength":
-            new_length, old_length = _length(new) or float("inf"), _length(old)
-            widening = widening and old_length is not None and new_length >= old_length
+            # Un tipo que no es un literal (una constante) no se puede leer: nunca cuenta como ensanchar.
+            new_type, old_type = _string(call.named.get(new_name)), _string(call.named.get(old_name))
+            changed.append(f"{new_name} {_shown(old_type if old is None or old_type else old)} → {_shown(new_type if new is None or new_type else new)}")
+            widening = widening and _widens(new_type, old_type)
+            continue
+        changed.append(f"{new_name} {_shown(old)} → {_shown(new)}")
+        if new_name == "maxLength":
+            # Sin maxLength es (max); uno que no es un literal entero (una constante) no se puede leer y no ensancha.
+            new_length, old_length = (float("inf") if new is None else _length(new)), _length(old)
+            widening = widening and new_length is not None and old_length is not None and new_length >= old_length
         else:
             widening = False
     if changed and not (widening and not any(item.startswith("tipo CLR") for item in changed)):
@@ -543,6 +554,7 @@ def _scan(source: str, receiver: str, body: list[Token], found: list[Operation])
                     found.append(Operation(
                         line, f"Sql(...) con {label}", "DDL destructivo; para redefinir una vista o una función usa CREATE OR ALTER", "sql",
                     ))
+                    break
 
 
 def _given(call: Call, name: str) -> bool:
@@ -592,10 +604,14 @@ class Model:
     # Columnas de una entidad cuya tabla no se pudo resolver: pueden estar en cualquier tabla.
     loose: dict[str, MappedColumn] = field(default_factory=dict)
     literals: set[str] = field(default_factory=set)
+    # Las tablas que el snapshot configura con llamadas que el gate no lee (o "*" si no se sabe cuál), con esas llamadas.
+    unread: dict[tuple[str, str] | str, set[str]] = field(default_factory=dict)
 
     def merge(self, other: "Model") -> None:
         for key, columns in other.tables.items():
             self.tables.setdefault(key, {}).update(columns)
+        for key, calls in other.unread.items():
+            self.unread.setdefault(key, set()).update(calls)
         self.loose.update(other.loose)
         self.literals |= other.literals
 
@@ -612,6 +628,10 @@ class Model:
                 return columns[wanted.rsplit("_", 1)[1]]
         return None
 
+    def unread_calls(self, schema: str | None, table: str) -> set[str]:
+        """Las llamadas que el gate no lee con las que el snapshot configura esa tabla (o una tabla sin resolver)."""
+        return self.unread.get((self._schema(schema), table.lower()), set()) | self.unread.get("*", set())
+
     def _schema(self, schema: str | None) -> str:
         return (schema or self.default_schema).lower()
 
@@ -627,8 +647,8 @@ def _columns(tokens: list[Token], receiver: str) -> dict[str, MappedColumn]:
     columns: dict[str, MappedColumn] = {}
     index = 2
     while index < len(tokens) - 3:
-        if not (tokens[index].kind == "id" and tokens[index].value == "Property" and tokens[index - 1].text == "."
-                and tokens[index - 2].value == receiver and tokens[index + 1].text == "<"):
+        if not (tokens[index].kind == "id" and tokens[index].value in ("Property", "PrimitiveCollection")
+                and tokens[index - 1].text == "." and tokens[index - 2].value == receiver and tokens[index + 1].text == "<"):
             index += 1
             continue
         end = _generic_end(tokens, index + 1)
@@ -674,6 +694,16 @@ class _Block:
     base_type: str | None
     columns: dict[str, MappedColumn]
     owned: list["_Block"]
+    unread: set[str] = field(default_factory=set)
+
+
+# Las llamadas sobre el receptor de un bloque del snapshot que el gate entiende. Cualquier otra (SplitToTable, ToView,
+# HasData…) puede mapear columnas que el gate no ve: los contracts sobre esa tabla salen NO VERIFICABLE.
+SNAPSHOT_CALLS = frozenset({
+    "Property", "PrimitiveCollection", "ComplexProperty", "ComplexCollection", "OwnsOne", "OwnsMany", "ToTable", "ToJson",
+    "HasBaseType", "HasKey", "HasIndex", "HasAlternateKey", "HasNoKey", "HasOne", "HasMany", "WithOwner", "Navigation",
+    "HasDiscriminator", "HasAnnotation", "HasComment", "UseTphMappingStrategy", "UseTptMappingStrategy", "UseTpcMappingStrategy",
+})
 
 
 def _lambda(tokens: list[Token]) -> tuple[str, list[Token]] | None:
@@ -691,25 +721,47 @@ def _lambda(tokens: list[Token]) -> tuple[str, list[Token]] | None:
     return None
 
 
-def _block(tokens: list[Token], receiver: str, default_schema: str) -> _Block:
-    """Lee las llamadas sobre `receiver`; un `OwnsOne`/`OwnsMany` es un bloque anidado con su propio receptor."""
+def _block(tokens: list[Token], receiver: str, default_schema: str, names: tuple[str, ...] = ()) -> _Block:
+    """Lee las llamadas sobre `receiver`. Un `OwnsOne`/`OwnsMany`/`ComplexProperty`/`ComplexCollection` es un bloque
+    anidado con su propio receptor; `names` son las cadenas de esa llamada (el tipo y la navegación), que pueden nombrar
+    una columna (la de JSON de un `ToJson()` sin nombre, o el prefijo de las columnas de un tipo complejo)."""
     block = _Block(None, None, _columns(tokens, receiver), [])
     for index in range(2, len(tokens) - 1):
         token = tokens[index]
-        if not (token.kind == "id" and tokens[index + 1].text == "(" and tokens[index - 1].text == "."
-                and tokens[index - 2].value == receiver):
+        if not (token.kind == "id" and tokens[index - 1].text == "." and tokens[index - 2].value == receiver):
+            continue
+        # `receptor.Método(` o `receptor.Método<T>(`: la llamada abre en `opening`.
+        opening = index + 1
+        if tokens[opening].text == "<":
+            opening = _generic_end(tokens, opening) + 1
+        if opening >= len(tokens) or tokens[opening].text != "(":
+            block.unread.add(token.value)
             continue
         if token.value == "ToTable" and block.table is None:
-            strings = _call_strings(tokens, index + 1)
+            strings = _call_strings(tokens, opening)
             if strings and strings[0]:
                 schema = strings[1] if len(strings) > 1 and strings[1] else default_schema
                 block.table = (schema.lower(), strings[0].lower())
         elif token.value == "HasBaseType" and block.base_type is None:
-            block.base_type = (_call_strings(tokens, index + 1) or [None])[0]
-        elif token.value in ("OwnsOne", "OwnsMany"):
-            inner = _lambda(tokens[index + 2:_matching(tokens, index + 1)])
-            if inner is not None:
-                block.owned.append(_block(inner[1], inner[0], default_schema))
+            block.base_type = (_call_strings(tokens, opening) or [None])[0]
+        elif token.value == "ToJson":
+            # Un tipo owned o complejo guardado como JSON en una columna de la tabla: la nombra o, sin nombre, su navegación.
+            for name in [name for name in _call_strings(tokens, opening) if name] or [name for name in names if name]:
+                block.columns.setdefault(name.lower(), MappedColumn("json", None, False))
+        elif token.value in ("OwnsOne", "OwnsMany", "ComplexProperty", "ComplexCollection"):
+            arguments = tokens[opening + 1:_matching(tokens, opening)]
+            inner = _lambda(arguments)
+            strings = tuple(name for name in (_string(arg) for arg in _split_args(arguments)) if name)
+            if token.value.startswith("Complex"):
+                # Sus columnas están en la tabla del dueño, con el prefijo de la propiedad: la propiedad cuenta como columna.
+                for name in strings:
+                    block.columns.setdefault(name.lower(), MappedColumn("complex", None, False))
+            if inner is None:
+                block.unread.add(token.value)
+            else:
+                block.owned.append(_block(inner[1], inner[0], default_schema, strings))
+        elif token.value not in SNAPSHOT_CALLS:
+            block.unread.add(token.value)
     return block
 
 
@@ -754,6 +806,8 @@ def read_model(source: str) -> Model:
             model.loose.update(block.columns)
         else:
             model.tables.setdefault(table, {}).update(block.columns)
+        if block.unread:
+            model.unread.setdefault(table or "*", set()).update(block.unread)
         for owned in block.owned:
             place(owned, table)
 
@@ -794,6 +848,14 @@ def _model_gap(operation: Operation, model: Model | None) -> str | None:
         return "NO VERIFICABLE: el nombre, la tabla o el esquema no es un literal de cadena; escríbelo en línea"
     name = operation.name
     where = f"{operation.schema or model.default_schema}.{operation.table}.{name}"
+    table_of_operation = name if operation.kind == "table" else operation.table
+    if table_of_operation and operation.kind not in ("schema", "sequence"):
+        unread = model.unread_calls(operation.schema, table_of_operation)
+        if unread:
+            return (
+                f"NO VERIFICABLE: el snapshot de la base configura {operation.schema or model.default_schema}.{table_of_operation} "
+                f"con llamadas que el gate no lee ({', '.join(sorted(unread))})"
+            )
     if operation.kind in ("table", "add_not_null"):
         table = name if operation.kind == "table" else operation.table or ""
         if model.has_table(operation.schema, table):

@@ -126,10 +126,10 @@ Revisa las migraciones de EF Core que cambiaron entre la base común y `--head` 
 |---|---|
 | `DropColumn`, `DropTable`, `DropSchema`, `DropSequence` | Todavía usa lo que se borra. |
 | `RenameColumn`, `RenameTable`, `RenameSequence` | Usa el nombre anterior. |
-| `AlterColumn` que cambia el tipo: CLR, tipo de columna, longitud, precisión, escala, `unicode`, longitud fija o `rowVersion` | Escribe con el tipo anterior. Solo pasa **ensanchar** `varchar`, `nvarchar` o `varbinary` (`nvarchar(100)` → `nvarchar(200)` o `(max)`). |
+| `AlterColumn` que cambia el tipo: CLR, tipo de columna, longitud, precisión, escala, `unicode`, longitud fija, `rowVersion`, o volverla calculada (`computedColumnSql`, `stored`) o al revés | Escribe con el tipo anterior (una columna calculada EF la rehace con `DROP` + `ADD`). Solo pasa **ensanchar** `varchar`, `nvarchar` o `varbinary` (`nvarchar(100)` → `nvarchar(200)` o `(max)`); un tipo o una longitud que no es un literal (una constante) nunca cuenta como ensanchar. |
 | `AlterColumn` que vuelve `NOT NULL` una columna que admitía nulos, **aunque tenga valor por defecto** | EF escribe todas las columnas que mapea, así que manda `NULL` explícito y el valor por defecto no aplica. |
 | `AddColumn` `NOT NULL` sin `defaultValue`, `defaultValueSql`, `computedColumnSql`, `rowVersion` ni identidad | Su `INSERT` no conoce la columna. |
-| `Sql(...)` con `DROP` (de tabla, columna, esquema, secuencia, vista, función, procedimiento, tipo o sinónimo), `ALTER COLUMN` o `sp_rename` | DDL destructivo. Para redefinir una vista o una función se usa `CREATE OR ALTER`. |
+| `Sql(...)` con `DROP` (de tabla, columna, esquema, secuencia, vista, función, procedimiento, tipo o sinónimo), `ALTER TABLE … DROP … COLUMN`, `ALTER COLUMN`, `sp_rename` o `ALTER SCHEMA … TRANSFER` | DDL destructivo. Para redefinir una vista o una función se usa `CREATE OR ALTER`. |
 | `Sql(...)` cuyo argumento no es un literal (ni una concatenación de literales), o es una cadena interpolada con huecos `{...}` | **No verificable**: el SQL va escrito en línea. |
 | El `MigrationBuilder` usado de otra forma que `migrationBuilder.Método(...)` (un alias, `?.` o pasado como argumento) | **No verificable**: esconde las operaciones. |
 | Un `.Designer.cs` nuevo con código de migración (un `Up()` o una clase que hereda de `Migration`) | Se revisa como la migración. El que genera EF (solo `[Migration]` y `BuildTargetModel`) no se revisa. |
@@ -151,7 +151,7 @@ Revisa las migraciones de EF Core que cambiaron entre la base común y `--head` 
 
 El motivo es obligatorio.
 
-**La declaración sola no basta: el gate comprueba contra el modelo de la base.** Lee el `*ModelSnapshot.cs` de esa carpeta en la base, que es lo que mapea el código N-1 y sigue en línea hasta el *swap*. Cada operación del contract debe quedar fuera de lo que ese modelo usa:
+**La declaración sola no basta: el gate comprueba contra el modelo de la base.** Lee el `*ModelSnapshot.cs` de esa carpeta en la base, que es lo que mapea el código N-1 y sigue en línea hasta el *swap*. El gate lee las columnas de `Property`, `PrimitiveCollection` y `ToJson`, y las de los tipos *owned* y complejos (`OwnsOne`, `OwnsMany`, `ComplexProperty`, `ComplexCollection`). Si el *snapshot* configura una tabla con cualquier otra llamada (`SplitToTable`, `ToView`, `HasData`…), los contracts sobre esa tabla salen **no verificables**. Cada operación del contract debe quedar fuera de lo que ese modelo usa:
 
 | Operación del contract | Pasa si el modelo de la base… |
 |---|---|

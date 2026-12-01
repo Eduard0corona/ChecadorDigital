@@ -161,6 +161,34 @@ class OperationTests(unittest.TestCase):
                 [what] = ops(up)
                 self.assertIn("cambio de tipo", what)
 
+    def test_making_a_column_computed_or_stored_or_the_opposite_is_a_type_change(self):
+        """The seventh review of Eduard0corona/ChecadorDigital#83: EF does it with DROP COLUMN + ADD."""
+        for new, old in (
+            ('computedColumnSql: "[A] + [B]"', ""),
+            ("", 'oldComputedColumnSql: "[A] + [B]"'),
+            ('computedColumnSql: "[A] + [B]", stored: true', 'oldComputedColumnSql: "[A] + [B]"'),
+        ):
+            with self.subTest(new=new, old=old):
+                extra_new = f"{new}, " if new else ""
+                extra_old = f", {old}" if old else ""
+                up = f'migrationBuilder.AlterColumn<int>(name: "Total", table: "Thing", type: "int", {extra_new}nullable: false, oldClrType: typeof(int), oldType: "int"{extra_old});'
+                [what] = ops(up)
+                self.assertIn("cambio de tipo", what)
+
+    def test_an_unreadable_length_or_type_is_never_widening(self):
+        """The seventh review of Eduard0corona/ChecadorDigital#83: a constant could narrow the column."""
+        for new, old in (
+            ("maxLength: Limits.Short", "oldMaxLength: 200"),
+            ('type: Types.Short, maxLength: 300', 'oldType: "nvarchar(200)", oldMaxLength: 200'),
+            ("type: Types.Short", "oldType: Types.Long"),
+        ):
+            with self.subTest(new=new):
+                up = f'migrationBuilder.AlterColumn<string>(name: "Name", table: "Thing", {new}, nullable: false, oldClrType: typeof(string), {old});'
+                [what] = ops(up)
+                self.assertIn("cambio de tipo", what)
+        same = 'migrationBuilder.AlterColumn<string>(name: "Name", table: "Thing", type: Types.Short, nullable: true, oldClrType: typeof(string), oldType: Types.Short, oldNullable: false);'
+        self.assertEqual(ops(same), [])
+
     def test_clr_aliases_and_nullable_markers_are_the_same_type(self):
         up = """
         migrationBuilder.AlterColumn<String>(
@@ -228,6 +256,9 @@ class OperationTests(unittest.TestCase):
             'migrationBuilder.Sql("""\n    DROP FUNCTION [sample].[Fn];\n    """);',
             'migrationBuilder.Sql(sql: "DROP SCHEMA [old]");',
             'migrationBuilder.Sql("SELECT 1; " + "DROP SEQUENCE [sample].[Seq]");',
+            # The seventh review of Eduard0corona/ChecadorDigital#83.
+            'migrationBuilder.Sql("ALTER TABLE [sample].[Thing] DROP CONSTRAINT [CK_Thing], COLUMN [Legacy]");',
+            'migrationBuilder.Sql("ALTER SCHEMA [archive] TRANSFER [sample].[Thing]");',
         ]
         for case in cases:
             with self.subTest(case=case):
@@ -239,6 +270,7 @@ class OperationTests(unittest.TestCase):
             'migrationBuilder.Sql("CREATE OR ALTER VIEW [sample].[ThingView] AS SELECT 1 AS One");',
             'migrationBuilder.Sql("UPDATE [sample].[Thing] SET [Note] = N\'\' WHERE [Note] IS NULL");',
             'migrationBuilder.Sql("DROP INDEX [IX_Old] ON [sample].[Thing]");',
+            "migrationBuilder.Sql(\"ALTER TABLE [sample].[Thing] DROP CONSTRAINT [CK_Thing]; EXEC sp_addextendedproperty 'MS_Description', 'Nota', 'SCHEMA', 'sample', 'TABLE', 'Thing', 'COLUMN', 'Name'\");",
         ]
         for case in cases:
             with self.subTest(case=case):
@@ -456,6 +488,41 @@ class ModelTests(unittest.TestCase):
                 self.assertIsNone(model.column("sample", "ThingItems", "Level"))
                 self.assertIsNone(model.column("sample", "ThingItems", "Name"))
                 self.assertTrue(model.has_table("sample", "ThingItems"))
+
+    def test_json_primitive_and_complex_columns_are_mapped(self):
+        """The seventh review of Eduard0corona/ChecadorDigital#83: columns that do not come from Property<T>()."""
+        identity = (REPO_ROOT / "src/BuildingBlocks/Jornada.Infrastructure/Identity/Migrations/JornadaIdentityDbContextModelSnapshot.cs").read_text(encoding="utf-8-sig")
+        model = tool.read_model(identity)
+        self.assertIsNotNone(model.column("identity", "UserPasskey", "Data"), "ToJson(\"Data\")")
+        self.assertIsNotNone(model.column("identity", "UserPasskey", "Transports"), "PrimitiveCollection<T>")
+        self.assertEqual(model.unread, {})
+        complex_and_json = """
+        modelBuilder.Entity("Jornada.Modules.Sample.Thing", b =>
+            {
+                b.ComplexProperty<Dictionary<string, object>>("Address", "Jornada.Modules.Sample.Thing.Address#Address", b1 =>
+                    {
+                        b1.Property<string>("Street")
+                            .HasColumnType("nvarchar(100)");
+                    });
+
+                b.OwnsOne("Jornada.Modules.Sample.Settings", "Settings", b1 =>
+                    {
+                        b1.Property<bool>("Dark");
+
+                        b1.ToJson();
+                    });
+
+                b.ToTable("Thing", "sample");
+            });
+        """
+        model = tool.read_model(snapshot(complex_and_json))
+        for column in ("Address", "Address_Street", "Settings"):
+            self.assertIsNotNone(model.column("sample", "Thing", column), column)
+
+    def test_every_real_snapshot_is_read_without_unknown_calls(self):
+        for path in sorted(REPO_ROOT.glob("src/**/Migrations/*ModelSnapshot.cs")):
+            with self.subTest(path=path.name):
+                self.assertEqual(tool.read_model(path.read_text(encoding="utf-8-sig")).unread, {})
 
     def test_an_entity_without_a_table_counts_everywhere(self):
         orphan = """
@@ -795,6 +862,21 @@ class GitCliTests(TempRepoTestCase):
         self.add("20261215090000_DropLegacy", 'migrationBuilder.DropColumn(name: "LegacyCode", schema: "sample", table: "Thing");', header=CONTRACT)
         proc = self.gate()
         self.assertExit(proc, 0)
+
+    def test_a_table_the_snapshot_configures_with_unknown_calls_cannot_be_checked(self):
+        split = THING.replace('        b.ToTable("Thing", "sample");', '        b.ToTable("Thing", "sample");\n\n        b.SplitToTable("ThingDetails", "sample", s => { s.Property("Note"); });')
+        self.base_with(snapshot(split))
+        cases = [
+            ('migrationBuilder.DropColumn(name: "Legacy", schema: "sample", table: "Thing");', 1, "con llamadas que el gate no lee (SplitToTable)"),
+            ('migrationBuilder.DropTable(name: "Thing", schema: "sample");', 1, "con llamadas que el gate no lee"),
+            ('migrationBuilder.DropColumn(name: "Legacy", schema: "sample", table: "Other");', 0, ""),
+        ]
+        for up, code, expected in cases:
+            with self.subTest(up=up):
+                self.add("20261215090000_Contract", up, header=CONTRACT)
+                proc = self.gate()
+                self.assertExit(proc, code)
+                self.assertIn(expected, self.out(proc))
 
     def test_a_contract_without_a_snapshot_in_the_base_cannot_be_checked(self):
         header = "    // expand-contract: contract after 20261201080000_OtherInitial: Legacy dejó de usarse en el otro módulo\n"
