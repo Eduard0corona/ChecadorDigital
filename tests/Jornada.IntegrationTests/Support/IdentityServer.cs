@@ -49,7 +49,7 @@ internal sealed class IdentityServer : IAsyncDisposable
     public string BffSecret { get; }
 
     public static async Task<IdentityServer> StartAsync(
-        SqlServerFixture sql, Action<IServiceCollection>? configure = null, IDictionary<string, string?>? configuration = null)
+        SqlServerFixture sql, Action<IServiceCollection>? configure = null, IDictionary<string, string?>? configuration = null, string? environment = null)
     {
         var database = await TestDatabase.CreateAsync(sql, withIdentity: true);
         var bffSecret = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
@@ -63,6 +63,11 @@ internal sealed class IdentityServer : IAsyncDisposable
         var factory = new WebApplicationFactory<Identity::Program>().WithWebHostBuilder(host =>
         {
             host.UseSetting("ConnectionStrings:Sql", hostConnectionString);
+            if (environment is not null)
+            {
+                host.UseEnvironment(environment);
+            }
+
             foreach (var (key, value) in configuration ?? new Dictionary<string, string?>())
             {
                 host.UseSetting(key, value);
@@ -77,10 +82,23 @@ internal sealed class IdentityServer : IAsyncDisposable
         return new IdentityServer(database, factory, bffSecret);
     }
 
-    /// <summary>A browser: HTTPS (OpenIddict refuses plain HTTP), cookies kept, redirects not followed.</summary>
-    public HttpClient CreateBrowser() => Factory.CreateClient(new WebApplicationFactoryClientOptions
+    /// <summary>
+    /// What the host needs outside Development (Production, Staging): its public origin, its signing and encryption certificates and the key of the
+    /// pseudonymization of its telemetry; all of this run, never real ones.
+    /// </summary>
+    public static Dictionary<string, string?> OutsideDevelopmentSettings() => new()
     {
-        BaseAddress = new Uri("https://localhost"),
+        [Identity::Jornada.Identity.IdentityServerSetup.IssuerKey] = "https://id.jornada.test/",
+        [OidcCredentials.SigningSection + ":0"] = TestCertificates.CreatePfx("CN=signing", System.Security.Cryptography.X509Certificates.X509KeyUsageFlags.DigitalSignature),
+        [OidcCredentials.EncryptionSection + ":0"] = TestCertificates.CreatePfx("CN=encryption", System.Security.Cryptography.X509Certificates.X509KeyUsageFlags.KeyEncipherment),
+        ["Telemetry:Pseudonymization:Key"] = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)),
+        ["Telemetry:Pseudonymization:KeyId"] = "1",
+    };
+
+    /// <summary>A browser: HTTPS (OpenIddict refuses plain HTTP), cookies kept, redirects not followed; on localhost unless another origin is given.</summary>
+    public HttpClient CreateBrowser(Uri? origin = null) => Factory.CreateClient(new WebApplicationFactoryClientOptions
+    {
+        BaseAddress = origin ?? new Uri("https://localhost"),
         AllowAutoRedirect = false,
         HandleCookies = true,
     });

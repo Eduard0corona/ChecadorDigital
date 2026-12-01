@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Identity::Jornada.Identity;
 using Identity::Jornada.Identity.Oidc;
+using Jornada.IntegrationTests.Support;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -49,7 +50,7 @@ public sealed class OidcCredentialsTests
     [Fact]
     public void Half_of_the_certificates_is_refused_even_in_development()
     {
-        var settings = new Dictionary<string, string?> { [OidcCredentials.SigningSection + ":0"] = CreatePfx("CN=signing", X509KeyUsageFlags.DigitalSignature) };
+        var settings = new Dictionary<string, string?> { [OidcCredentials.SigningSection + ":0"] = TestCertificates.CreatePfx("CN=signing", X509KeyUsageFlags.DigitalSignature) };
 
         Should.Throw<InvalidOperationException>(() => Compose(Environments.Development, settings)).Message.ShouldContain(OidcCredentials.EncryptionSection);
     }
@@ -58,7 +59,7 @@ public sealed class OidcCredentialsTests
     public void The_configured_certificates_sign_and_encrypt_the_tokens_and_every_signing_one_is_published_for_the_rotation()
     {
         var settings = Certificates();
-        settings[OidcCredentials.SigningSection + ":1"] = CreatePfx("CN=signing-next", X509KeyUsageFlags.DigitalSignature);
+        settings[OidcCredentials.SigningSection + ":1"] = TestCertificates.CreatePfx("CN=signing-next", X509KeyUsageFlags.DigitalSignature);
         settings[IdentityServerSetup.IssuerKey] = Issuer;
 
         using var provider = Compose(Environments.Production, settings);
@@ -75,8 +76,8 @@ public sealed class OidcCredentialsTests
 
     private static Dictionary<string, string?> Certificates() => new()
     {
-        [OidcCredentials.SigningSection + ":0"] = CreatePfx("CN=signing-current", X509KeyUsageFlags.DigitalSignature),
-        [OidcCredentials.EncryptionSection + ":0"] = CreatePfx("CN=encryption", X509KeyUsageFlags.KeyEncipherment),
+        [OidcCredentials.SigningSection + ":0"] = TestCertificates.CreatePfx("CN=signing-current", X509KeyUsageFlags.DigitalSignature),
+        [OidcCredentials.EncryptionSection + ":0"] = TestCertificates.CreatePfx("CN=encryption", X509KeyUsageFlags.KeyEncipherment),
     };
 
     private static ServiceProvider Compose(string environment, Dictionary<string, string?> settings)
@@ -86,15 +87,5 @@ public sealed class OidcCredentialsTests
         services.AddLogging();
         services.AddJornadaIdentityServer(configuration, new HostingEnvironment { EnvironmentName = environment });
         return services.BuildServiceProvider();
-    }
-
-    private static string CreatePfx(string subject, X509KeyUsageFlags usage)
-    {
-        using var key = RSA.Create(2048);
-        var request = new CertificateRequest(subject, key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-        request.CertificateExtensions.Add(new X509KeyUsageExtension(usage, critical: true));
-        var now = TimeProvider.System.GetUtcNow();
-        using var certificate = request.CreateSelfSigned(now.AddDays(-1), now.AddDays(90));
-        return Convert.ToBase64String(certificate.Export(X509ContentType.Pfx));
     }
 }
