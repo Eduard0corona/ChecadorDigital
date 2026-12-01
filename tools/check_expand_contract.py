@@ -16,6 +16,8 @@ revisa el método Up() de cada migración que el PR agrega (nunca Down(), que de
   - Sql(...) con DDL destructivo (DROP de tabla, columna, esquema, secuencia, vista, función, procedimiento, tipo o
     sinónimo; ALTER COLUMN; sp_rename). Para redefinir una vista o una función se usa CREATE OR ALTER. Un Sql(...) cuyo
     argumento no es un literal (o es una cadena interpolada con huecos `{...}`) no se puede revisar y también se marca.
+Un uso del MigrationBuilder que no sea `migrationBuilder.Método(...)` (un alias, `?.` o pasarlo como argumento) esconde
+las operaciones, así que no se puede verificar y se marca.
 Además, una migración que ya está en la base no se edita, no se borra y no se renombra: el esquema se corrige hacia
 adelante (06 §9.1, sin *rollback* de esquema). Esto aplica a su `.cs` y a su `.Designer.cs`; el *snapshot* del modelo
 cambia con cada migración y no se revisa.
@@ -33,6 +35,9 @@ cada operación debe estar fuera de él:
   - un NOT NULL: el modelo de la base ya la mapea como obligatoria (o ya no la mapea);
   - un AddColumn NOT NULL sin valor por defecto: el modelo de la base no mapea esa tabla;
   - un Sql(...) destructivo nunca: el contract usa la operación de EF equivalente, que sí se puede comprobar.
+Además, el SQL escrito a mano de la base no debe nombrarlo: los literales de cadena del C# de src/ fuera de las
+migraciones (las clases *Reader, 05 §3.4 regla 5) y los scripts .sql de db/. Para una columna, cuenta el archivo que
+nombra la columna y su tabla. Y una operación cuyo nombre, tabla o esquema no es un literal no se puede comprobar.
 Así, el PR que quita la propiedad del modelo y el que borra la columna no pueden ser el mismo. Lo que el contract
 cubre sale como AVISO; lo que no, falla. Una declaración inválida también falla.
 
@@ -50,6 +55,7 @@ import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -465,6 +471,13 @@ def operations(source: str) -> tuple[list[Operation], str | None]:
         return [Operation(1, "Up(MigrationBuilder)", "NO VERIFICABLE: no se encontró el método Up con un cuerpo entre llaves")], marker
     receiver, body = up
     found: list[Operation] = []
+    for position, token in enumerate(body):
+        if token.kind == "id" and token.value == receiver and not _is_call_on(body, position):
+            found.append(Operation(
+                line_of(source, token.pos), f"{receiver} fuera de una llamada",
+                "NO VERIFICABLE: el MigrationBuilder se usa de una forma que el gate no sigue (un alias, `?.` o como argumento); "
+                "llama a sus métodos directamente",
+            ))
     for call in calls_in(body, receiver):
         line = line_of(source, call.pos)
         positions = TARGET_POSITIONS.get(call.method, {})
@@ -485,11 +498,10 @@ def operations(source: str) -> tuple[list[Operation], str | None]:
                 ))
         elif call.method == "AddColumn":
             nullable = _bool(call.named.get("nullable"), False)
-            default = call.named.get("defaultValue")
             has_default = (
-                (default is not None and _text(default) != "null")
-                or call.named.get("defaultValueSql") is not None
-                or call.named.get("computedColumnSql") is not None
+                _given(call, "defaultValue")
+                or _given(call, "defaultValueSql")
+                or _given(call, "computedColumnSql")
                 or _bool(call.named.get("rowVersion"), False)
                 or _has_identity(call)
             )
@@ -509,6 +521,24 @@ def operations(source: str) -> tuple[list[Operation], str | None]:
                         line, f"Sql(...) con {label}", "DDL destructivo; para redefinir una vista o una función usa CREATE OR ALTER", "sql",
                     ))
     return found, marker
+
+
+def _given(call: Call, name: str) -> bool:
+    """Si el argumento se pasó con un valor (un `null` explícito es como no pasarlo)."""
+    return call.named.get(name) is not None and _text(call.named.get(name)) != "null"
+
+
+def _is_call_on(tokens: list[Token], index: int) -> bool:
+    """Si el receptor en `index` abre una llamada `receptor.Método(` o `receptor.Método<T>(`."""
+    if index + 2 >= len(tokens) or tokens[index + 1].text != "." or tokens[index + 2].kind != "id":
+        return False
+    cursor = index + 3
+    if cursor < len(tokens) and tokens[cursor].text == "<":
+        try:
+            cursor = _generic_end(tokens, cursor) + 1
+        except ToolError:
+            return False
+    return cursor < len(tokens) and tokens[cursor].text == "("
 
 
 def _arg(call: Call, name: str, position: int | None) -> list[Token] | None:
@@ -710,8 +740,27 @@ def read_model(source: str) -> Model:
     return model
 
 
-def contract_gap(operation: Operation, model: Model | None) -> str | None:
-    """Por qué el contract no cubre la operación (el código N-1 todavía mapea lo que toca), o None si la cubre."""
+HandWrittenUses = Callable[[str, "str | None"], list[str]]
+
+
+def contract_gap(operation: Operation, model: Model | None, uses: HandWrittenUses = lambda name, table: []) -> str | None:
+    """Por qué el contract no cubre la operación (el código N-1 todavía mapea o nombra lo que toca), o None si la cubre.
+    `uses(nombre, tabla)` son los archivos de la base con SQL escrito a mano que lo nombran (ver hand_written_uses)."""
+    gap = _model_gap(operation, model)
+    if gap is not None:
+        return gap
+    if operation.kind in ("table", "schema", "sequence"):
+        found = uses(operation.name or "", None)
+    elif operation.kind == "add_not_null":
+        found = uses(operation.table or "", None)
+    else:
+        found = uses(operation.name or "", operation.table)
+    if found:
+        return f"el SQL escrito a mano de la base todavía nombra «{operation.name}» ({', '.join(found[:3])}): el código N-1 lo usa"
+    return None
+
+
+def _model_gap(operation: Operation, model: Model | None) -> str | None:
     if operation.kind == "sql":
         return "un contract no puede comprobar SQL en bruto: usa la operación de EF equivalente (DropColumn, DropTable…)"
     if operation.kind == "unverifiable":
@@ -788,6 +837,37 @@ def show(root: Path, ref: str, path: str) -> str:
 
 def exists(root: Path, ref: str, path: str) -> bool:
     return git(root, "cat-file", "-e", f"{ref}:{path}", check=False).returncode == 0
+
+
+def _word(name: str) -> re.Pattern[str]:
+    return re.compile(rf"(?<![\w@$#]){re.escape(name)}(?![\w])", re.IGNORECASE)
+
+
+def hand_written_uses(root: Path, ref: str, name: str, table: str | None) -> list[str]:
+    """Los archivos de la base con SQL escrito a mano que nombran `name` (y, para una columna, también su tabla): los
+    literales de cadena del C# de src/ fuera de las migraciones (las clases *Reader, 05 §3.4 regla 5, y FromSql) y los
+    scripts .sql de db/ (corren en cada despliegue, después de las migraciones). Una palabra entera, sin distinguir
+    mayúsculas: `[LastError]`, `LastError =` y `outbox.OutboxMessage` cuentan."""
+    if not name:
+        return []
+    listed = git(
+        root, "grep", "-l", "-i", "-w", "-F", "-e", name, ref, "--", "src", "db", ":(exclude,glob)**/Migrations/**",
+        check=False,
+    )
+    if listed.returncode not in (0, 1):
+        raise ToolError(f"`git grep` falló al buscar «{name}» en la base")
+    found: list[str] = []
+    for line in listed.stdout.decode("utf-8", errors="replace").splitlines():
+        path = line.split(":", 1)[1] if line.startswith(f"{ref}:") else line
+        if not path.endswith((".cs", ".sql")):
+            continue
+        text = show(root, ref, path)
+        texts = [token.value for token in lex(text)[0] if token.kind == "str"] if path.endswith(".cs") else [text]
+        if any(_word(name).search(item) for item in texts) and (
+            table is None or any(_word(table).search(item) for item in texts)
+        ):
+            found.append(path)
+    return found
 
 
 def base_model(root: Path, ref: str, directory: str) -> Model | None:
@@ -867,13 +947,13 @@ def main(argv: list[str] | None = None) -> int:
                     continue
                 model = base_model(root, base, match.group("dir")) if found else None
                 for operation in found:
-                    gap = contract_gap(operation, model)
+                    gap = contract_gap(operation, model, lambda name, table: hand_written_uses(root, base, name, table))
                     if gap:
                         problems += 1
                         print(f"{path}:{operation.line}: {operation.what} en Up(): el contract no lo cubre: {gap}.")
                     else:
                         notices += 1
-                        print(f"AVISO: {path}:{operation.line}: {operation.what} en Up(), declarado como contract y el código N-1 ya no lo mapea.")
+                        print(f"AVISO: {path}:{operation.line}: {operation.what} en Up(), declarado como contract y el código N-1 ya no lo usa.")
                 continue
             for operation in found:
                 problems += 1

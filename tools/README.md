@@ -131,6 +131,7 @@ Revisa las migraciones de EF Core que cambiaron entre la base común y `--head` 
 | `AddColumn` `NOT NULL` sin `defaultValue`, `defaultValueSql`, `computedColumnSql`, `rowVersion` ni identidad | Su `INSERT` no conoce la columna. |
 | `Sql(...)` con `DROP` (de tabla, columna, esquema, secuencia, vista, función, procedimiento, tipo o sinónimo), `ALTER COLUMN` o `sp_rename` | DDL destructivo. Para redefinir una vista o una función se usa `CREATE OR ALTER`. |
 | `Sql(...)` cuyo argumento no es un literal (ni una concatenación de literales), o es una cadena interpolada con huecos `{...}` | **No verificable**: el SQL va escrito en línea. |
+| El `MigrationBuilder` usado de otra forma que `migrationBuilder.Método(...)` (un alias, `?.` o pasado como argumento) | **No verificable**: esconde las operaciones. |
 | Una migración que ya está en la base se edita, se borra o se renombra (su `.cs` o su `.Designer.cs`) | El esquema se corrige hacia adelante, con una migración nueva. El *snapshot* del modelo no se revisa. |
 
 **PR "contract".** Un borrado legítimo va en un PR separado y **posterior** al que dejó de usar lo que se borra (11 §5.5). Con EF, el patrón es:
@@ -159,6 +160,12 @@ El motivo es obligatorio.
 | `AlterColumn` a `NOT NULL` | ya la mapea como obligatoria (o ya no la mapea) |
 | `AddColumn` `NOT NULL` sin valor por defecto | no mapea la tabla |
 | `Sql(...)` destructivo | nunca: el contract usa la operación de EF equivalente, que sí se puede comprobar |
+
+**Tampoco debe nombrarlo el SQL escrito a mano de la base.** El código N-1 usa columnas también desde el SQL de sus clases `*Reader` (05 §3.4 regla 5), y los scripts de `db/` corren en cada despliegue. Por eso un contract falla si, en la base, lo nombran:
+- los literales de cadena del C# de `src/` fuera de las carpetas `Migrations`;
+- o los `.sql` de `db/`.
+
+La búsqueda es por palabra entera y sin distinguir mayúsculas. `[LastError]` y `outbox.OutboxMessage` cuentan, pero `@LastError` o `IX_X_LastError` no. Para una columna, solo cuenta un archivo que también nombre su tabla. Por último, una operación cuyo nombre, tabla o esquema no es un literal no se puede comprobar.
 
 Por eso el PR que quita la propiedad del modelo y el que borra la columna no pueden ser el mismo. Lo que el contract cubre sale como `AVISO`, y lo que no cubre falla. Una declaración inválida también falla, igual que una carpeta sin *snapshot* en la base, y un contract nunca disculpa lo que no se puede verificar.
 

@@ -34,6 +34,7 @@ El bloque depende de BLK-F0-008 (IaC y entornos), que necesita la suscripción d
   Además, una migración ya fusionada no se edita, no se borra y no se renombra. Detalle completo en [`tools/README.md`](../../tools/README.md#check_expand_contractpy).
 - **PR contract**: la migración que borra declara `// expand-contract: contract after <MigrationId>: <motivo>`, donde `<MigrationId>` es una migración anterior de la misma carpeta que ya está en `main`.
   - La declaración sola no basta. El gate lee el `ModelSnapshot` de esa carpeta en la base, que es lo que mapea el código N-1, y cada operación del contract debe quedar fuera de él. Por ejemplo, la columna que se borra ya no se mapea, y la que se vuelve `NOT NULL` ya se mapea como obligatoria.
+  - Tampoco debe nombrarlo el SQL escrito a mano de la base: los literales de cadena del C# de `src/` fuera de las migraciones (las clases `*Reader`, 05 §3.4 regla 5) y los `.sql` de `db/`. Por ejemplo, `OutboxReader` escribe `LastError` sin pasar por EF.
   - Así, el PR que quita la propiedad del modelo y el que borra la columna no pueden ser el mismo.
   - Un `Sql(...)` destructivo nunca pasa como contract: se usa la operación de EF, que sí se puede comprobar.
   - Era el MAJOR de la revisión de Eduard0corona/ChecadorDigital#83: antes bastaba citar cualquier migración fusionada.
@@ -53,8 +54,8 @@ El bloque depende de BLK-F0-008 (IaC y entornos), que necesita la suscripción d
 
 | Comando | Resultado |
 |---|---|
-| `python3 -m unittest discover -s tools/tests -p "test_check_expand_contract.py"` | 47 pruebas. Entre ellas, `test_a_migration_with_drop_column_is_flagged_and_blocks`, que es el "Terminado cuando", y `test_a_contract_in_the_same_pr_that_stops_using_the_column_fails`, el caso de la revisión |
-| Pruebas de mutación del *gate* (38 mutantes: cada regla, el *lexer*, el receptor de `Up`, las condiciones del contract, el modelo de la base y la edición de migraciones fusionadas) | Las pruebas matan los 38 |
+| `python3 -m unittest discover -s tools/tests -p "test_check_expand_contract.py"` | 51 pruebas. Entre ellas, `test_a_migration_with_drop_column_is_flagged_and_blocks`, que es el "Terminado cuando", y `test_a_contract_in_the_same_pr_that_stops_using_the_column_fails`, el caso de la revisión |
+| Pruebas de mutación del *gate* (61 mutantes: cada regla, el *lexer*, el receptor de `Up`, las condiciones del contract, el modelo de la base, el SQL escrito a mano y la edición de migraciones fusionadas) | Las pruebas matan 59; los otros 2 son equivalentes (con un solo `ToTable` por entidad, da igual qué bloque gane) |
 | `python3 -m unittest discover -s tools/tests -p "test_*.py"` | Todas las autopruebas de `tools/` pasan |
 
 ## 3. Lo que falta y quién lo desbloquea

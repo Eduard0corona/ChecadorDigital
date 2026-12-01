@@ -195,8 +195,10 @@ class OperationTests(unittest.TestCase):
             with self.subTest(nullable=nullable):
                 up = f'migrationBuilder.AddColumn<int>(name: "Count", table: "Thing", type: "int", {nullable}comment: "x");'
                 self.assertEqual(ops(up), ["AddColumn NOT NULL sin valor por defecto"])
-        up = 'migrationBuilder.AddColumn<string>(name: "Code", table: "Thing", type: "nvarchar(10)", nullable: false, defaultValue: null);'
-        self.assertEqual(ops(up), ["AddColumn NOT NULL sin valor por defecto"])
+        for empty in ("defaultValue: null", "defaultValueSql: null", "computedColumnSql: null"):
+            with self.subTest(empty=empty):
+                up = f'migrationBuilder.AddColumn<string>(name: "Code", table: "Thing", type: "nvarchar(10)", nullable: false, {empty});'
+                self.assertEqual(ops(up), ["AddColumn NOT NULL sin valor por defecto"])
 
     def test_a_not_null_column_with_a_default_passes(self):
         for extra in (
@@ -264,6 +266,17 @@ class OperationTests(unittest.TestCase):
     def test_an_interpolated_literal_without_holes_is_a_literal(self):
         self.assertEqual(ops("migrationBuilder.Sql($\"SELECT '{{literal}}' AS Text\");"), [])
         self.assertEqual(ops('migrationBuilder.Sql($"DROP TABLE [sample].[Legacy]");'), ["Sql(...) con DROP"])
+
+    def test_a_use_of_the_builder_the_gate_cannot_follow_cannot_be_verified(self):
+        """The third review of Eduard0corona/ChecadorDigital#83: an alias, `?.` or the builder as an argument hide the operations."""
+        for up in (
+            'var mb = migrationBuilder;\nmb.DropColumn(name: "Legacy", table: "Thing");',
+            'migrationBuilder?.DropColumn(name: "Legacy", table: "Thing");',
+            "Cleanup(migrationBuilder);",
+        ):
+            with self.subTest(up=up):
+                found, _ = tool.operations(migration(up))
+                self.assertTrue(any("NO VERIFICABLE: el MigrationBuilder" in operation.why for operation in found), found)
 
     def test_a_file_without_up_cannot_be_verified(self):
         found, _ = tool.operations("public partial class Nothing : Migration { }")
@@ -621,6 +634,51 @@ class GitCliTests(TempRepoTestCase):
                 proc = self.gate()
                 self.assertExit(proc, code)
                 self.assertIn(expected, self.out(proc))
+
+    def test_a_contract_fails_while_hand_written_sql_of_the_base_still_names_it(self):
+        """The third review of Eduard0corona/ChecadorDigital#83: the code N-1 also uses columns from the SQL of its *Reader classes."""
+        reader = (
+            "namespace Jornada.Modules.Sample;\n\ninternal sealed class ThingReader\n{\n"
+            '    private const string MarkSql = "UPDATE sample.Thing SET [LegacyCode] = @Code WHERE Id = @Id";\n'
+            '    private const string FreshSql = """\n        INSERT INTO sample.Fresh (Id) VALUES (@Id)\n        """;\n}\n'
+        )
+        write(self.root, "src/Modules/Sample/Jornada.Modules.Sample/ThingReader.cs", reader)
+        write(self.root, "db/security/090_sample.sql", "GRANT SELECT ON sample.Old TO jornada_app;\n")
+        self.base_with(snapshot(THING))
+        cases = [
+            ('migrationBuilder.DropColumn(name: "LegacyCode", schema: "sample", table: "Thing");', 1,
+             "el SQL escrito a mano de la base todavía nombra «LegacyCode» (src/Modules/Sample/Jornada.Modules.Sample/ThingReader.cs)"),
+            ('migrationBuilder.DropTable(name: "Old", schema: "sample");', 1, "todavía nombra «Old» (db/security/090_sample.sql)"),
+            ('migrationBuilder.AddColumn<int>(name: "Count", schema: "sample", table: "Fresh", type: "int", nullable: false);', 1,
+             "todavía nombra «Count» (src/Modules/Sample/Jornada.Modules.Sample/ThingReader.cs)"),
+            ('migrationBuilder.DropTable(name: "Older", schema: "sample");', 0, ""),
+        ]
+        for up, code, expected in cases:
+            with self.subTest(up=up):
+                self.add("20261215090000_Contract", up, header=CONTRACT)
+                proc = self.gate()
+                self.assertExit(proc, code)
+                self.assertIn(expected, self.out(proc))
+
+    def test_a_name_outside_hand_written_sql_does_not_block_a_contract(self):
+        # The column in hand-written SQL of another table; the table with the name only inside another word, a parameter
+        # or a comment; and the column in SQL of the migrations, which is not code N-1.
+        other = (
+            "namespace Jornada.Modules.Sample;\n\ninternal sealed class OtherReader\n{\n"
+            '    private const string Sql = "SELECT LegacyCode FROM sample.Other";\n}\n'
+        )
+        thing = (
+            "namespace Jornada.Modules.Sample;\n\n// LegacyCode was the old code of a Thing.\ninternal sealed class ThingReader\n{\n"
+            "    private static int LegacyCode => 1;\n"
+            '    private const string Sql = "SELECT @LegacyCode, IX_Thing_LegacyCode, LegacyCodeOld FROM sample.Thing";\n}\n'
+        )
+        write(self.root, "src/Modules/Sample/Jornada.Modules.Sample/OtherReader.cs", other)
+        write(self.root, "src/Modules/Sample/Jornada.Modules.Sample/ThingReader.cs", thing)
+        write(self.root, f"{MIGRATIONS}/20261201095000_Note.cs", migration('migrationBuilder.Sql("UPDATE sample.Thing SET LegacyCode = 0");', name="Note"))
+        self.base_with(snapshot(THING))
+        self.add("20261215090000_DropLegacy", 'migrationBuilder.DropColumn(name: "LegacyCode", schema: "sample", table: "Thing");', header=CONTRACT)
+        proc = self.gate()
+        self.assertExit(proc, 0)
 
     def test_a_contract_without_a_snapshot_in_the_base_cannot_be_checked(self):
         header = "    // expand-contract: contract after 20261201080000_OtherInitial: Legacy dejó de usarse en el otro módulo\n"
