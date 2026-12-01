@@ -1,0 +1,29 @@
+{
+  "name": "@jornada/tokens",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Design tokens (09 §2.2-§2.3): tokens.json is the single source; generated/ holds the Tailwind CSS (web) and the Paper theme (mobile, kiosk). BLK-F0-010.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "sideEffects": [
+    "*.css"
+  ],
+  "exports": {
+    ".": "./src/index.ts",
+    "./tailwind.css": "./generated/tailwind.css",
+    "./paperTheme": "./generated/paperTheme.ts"
+  },
+  "scripts": {
+    "generate": "node scripts/generate.ts",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings 0",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

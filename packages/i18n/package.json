@@ -1,0 +1,27 @@
+{
+  "name": "@jornada/i18n",
+  "version": "0.0.0",
+  "private": true,
+  "description": "es-MX resources (i18next) and the formatters of dates, times and durations of RNF-015 (05 §15.1, 09 §2.5). BLK-F0-010.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings 0",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "i18next": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}
