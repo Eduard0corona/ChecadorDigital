@@ -17,7 +17,6 @@
   "dependencies": {
     "@jornada/i18n": "workspace:*",
     "@jornada/tokens": "workspace:*",
-    "@radix-ui/react-dialog": "catalog:",
     "@radix-ui/react-slot": "catalog:",
     "@tanstack/react-table": "catalog:",
     "@tanstack/react-virtual": "catalog:",

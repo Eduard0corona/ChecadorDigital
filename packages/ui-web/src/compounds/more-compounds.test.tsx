@@ -1,6 +1,6 @@
 import { createI18n } from '@jornada/i18n';
 import type { ColumnDef } from '@tanstack/react-table';
-import { render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState, type ReactNode } from 'react';
 import { I18nextProvider } from 'react-i18next';
@@ -26,7 +26,7 @@ const renderWithI18n = (node: ReactNode) =>
   render(<I18nextProvider i18n={i18n}>{node}</I18nextProvider>);
 
 describe('ConfirmWithReasonDialog (09 §2.4)', () => {
-  function Harness({ onConfirm }: { onConfirm: (reason: string) => void }) {
+  function Harness({ onConfirm }: { onConfirm: (reason: string) => void | Promise<void> }) {
     const [open, setOpen] = useState(true);
     return (
       <ConfirmWithReasonDialog
@@ -86,16 +86,46 @@ describe('ConfirmWithReasonDialog (09 §2.4)', () => {
     expect(screen.getByRole('dialog')).toHaveAccessibleDescription('El trabajador verá el motivo.');
   });
 
-  it('says the reason is required and closes with Escape without confirming', async () => {
-    const user = userEvent.setup();
+  it('says the reason is required and closes with Escape without confirming', () => {
     const confirm = vi.fn();
     renderWithI18n(<Harness onConfirm={confirm} />);
 
     expect(screen.getByLabelText('Motivo (obligatorio)')).toBeRequired();
-    await user.keyboard('{Escape}');
+    // Escape on a modal <dialog>: the browser fires "cancel" on it.
+    fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('cannot be closed while the action is under way, so the reason is never lost', async () => {
+    const user = userEvent.setup();
+    let finish = () => undefined as unknown;
+    const confirm = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    renderWithI18n(<Harness onConfirm={confirm} />);
+    const dialog = screen.getByRole('dialog');
+    await user.type(within(dialog).getByLabelText(/Motivo/), 'Un motivo suficiente');
+
+    await user.click(within(dialog).getByRole('button', { name: 'Rechazar' }));
+    expect(within(dialog).getByRole('button', { name: 'Cancelar' })).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: 'Rechazar' })).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
+    fireEvent(dialog, new Event('cancel', { cancelable: true }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/Motivo/)).toHaveValue('Un motivo suficiente');
+
+    await act(async () => {
+      finish();
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
 

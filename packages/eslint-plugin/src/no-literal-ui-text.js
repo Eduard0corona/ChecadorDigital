@@ -42,6 +42,14 @@ const I18N_KEY = /^[a-z][A-Za-z0-9]*(?:\.[A-Za-z0-9_]+)+$/;
 /** @param {string} name */
 const isSpoken = (name) => SPOKEN_ATTRIBUTES.has(name) || SPOKEN_SUFFIX.test(name);
 
+/**
+ * The attributes that always reach the DOM, even on a component (`<Button aria-label>` spreads them on its `<button>`): a key there would be read
+ * untranslated, so it never passes.
+ * @param {string} name
+ */
+const reachesTheDom = (name) =>
+  name.startsWith('aria-') || name === 'alt' || name === 'placeholder' || name === 'title';
+
 const LETTER = /\p{L}/u;
 
 /** @param {string} text */
@@ -96,7 +104,7 @@ export const noLiteralUiText = {
           return;
         }
 
-        const keysAllowed = ofComponent(node);
+        const keysAllowed = ofComponent(node) && !reachesTheDom(name);
         const candidates =
           node.value?.type === 'JSXExpressionContainer'
             ? textsIn(node.value.expression, keysAllowed)

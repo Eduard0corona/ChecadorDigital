@@ -64,6 +64,14 @@ tester.run('no-literal-ui-text', noLiteralUiText, {
       code: 'const a = <button aria-label="period.previous" />;',
       errors: [{ messageId: 'attribute' }],
     },
+    {
+      code: 'const a = <Button aria-label="period.previous" />;',
+      errors: [{ messageId: 'attribute' }],
+    },
+    {
+      code: 'const a = <Input placeholder="form.search" title="form.searchTitle" />;',
+      errors: [{ messageId: 'attribute' }, { messageId: 'attribute' }],
+    },
     { code: 'const a = <a title="ejemplo.mx" href="/" />;', errors: [{ messageId: 'attribute' }] },
     { code: "const a = <p>{'punch.status.valid'}</p>;", errors: [{ messageId: 'text' }] },
     {

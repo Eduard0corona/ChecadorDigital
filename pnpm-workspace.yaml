@@ -35,15 +35,14 @@ packages:
 #   react-i18next ^18.0.0, class-variance-authority ^0.7.1 (Apache-2.0), clsx ^2.1.1, tailwind-merge ^3.3.0, lucide-react ^1.0.0
 #   (ISC), @radix-ui/react-slot ^1.2.0, @fontsource-variable/inter ^5.2.0 (OFL-1.1: the font of 09 §2.3, self-hosted, allowed for
 #   fonts by 05 §3.4.1). Tailwind 4 brings lightningcss (MPL-2.0, transitive, build only, unmodified: "con condición" in 05 §3.4.1).
-# - The compounds of 09 §2.4 (BLK-F0-010, part 10d), all MIT: @radix-ui/react-dialog ^1.1.0 (ConfirmWithReasonDialog: focus, keyboard,
-#   ARIA), @tanstack/react-table ^8.21.0 and @tanstack/react-virtual ^3.13.0 (the virtualized table of 09 §2.1; the 9.x line of the
-#   table is a new major), react-hook-form ^7.60.0 (09 §2.1; the resolver for Zod is ours, so no @hookform/resolvers and its peers).
+# - The compounds of 09 §2.4 (BLK-F0-010, part 10d), all MIT: @tanstack/react-table ^8.21.0 and @tanstack/react-virtual ^3.13.0 (the virtualized table of 09 §2.1; the 9.x line of the
+#   table is a new major), react-hook-form ^7.60.0 (09 §2.1; the resolver for Zod is ours, so no @hookform/resolvers and its peers). The dialog with a reason is a native
+#   <dialog>: the modal of Radix injects an inline <style> to lock the scroll, which the CSP of the host forbids (SEC-044).
 # - Tests of the UI: jsdom, @testing-library/react, @testing-library/dom, @testing-library/jest-dom, @testing-library/user-event.
 # - Lint of the UI: eslint-plugin-react-hooks ^7.0.0 and eslint-plugin-jsx-a11y ^6.10.2 (09 §8; see peerDependencyRules below).
 catalog:
   '@eslint/js': ^10.0.1
   '@fontsource-variable/inter': ^5.2.0
-  '@radix-ui/react-dialog': ^1.1.0
   '@radix-ui/react-slot': ^1.2.0
   '@tailwindcss/vite': ^4.1.0
   '@tanstack/react-query': ^5.90.0

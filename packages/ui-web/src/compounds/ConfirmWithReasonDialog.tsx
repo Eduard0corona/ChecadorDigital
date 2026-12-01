@@ -1,5 +1,4 @@
-import * as Dialog from '@radix-ui/react-dialog';
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../components/button';
 
@@ -8,22 +7,24 @@ export interface ConfirmWithReasonDialogProps {
   onOpenChange: (open: boolean) => void;
   /** What is being confirmed ("Rechazar la corrección"). */
   title: string;
-  /** What happens, when it matters (it cannot be undone, the worker is told…). */
+  /** What happens, when it matters (the worker is told, the original stays…): the description of the dialog. */
   warningText?: string;
   /** The verb of the action ("Rechazar"), never "Aceptar" (09 §2.5). */
   confirmLabel: string;
   /** The least characters of the reason (09 §2.4: `minChars`). */
   minChars: number;
   /**
-   * Does the action (usually a mutation of the API). The dialog waits for it with the button busy and closes only when it succeeds: if it fails, the
-   * dialog stays open with the reason the person wrote, and the caller shows the error.
+   * Does the action (usually a mutation of the API). The dialog waits for it with the button busy, cannot be closed meanwhile, and closes only when
+   * it succeeds: if it fails, the dialog stays open with the reason the person wrote, and the caller shows the error.
    */
   onConfirm: (reason: string) => void | Promise<void>;
 }
 
 /**
- * A rejection, a resolution without agreement or an invalidation: the reason is required, with a counter of characters (09 §2.4). Radix gives the focus
- * trap, Escape and the ARIA of a modal dialog; the confirm button stays disabled until the reason is long enough.
+ * A rejection, a resolution without agreement or an invalidation: the reason is required, with a counter of characters (09 §2.4). A native modal
+ * `<dialog>` (`showModal`): the browser makes the rest of the page inert, moves the focus inside, closes with Escape and gives the focus back, and no
+ * inline style is injected, which the CSP of the host forbids (SEC-044). The page behind does not scroll while it is open (a rule of the stylesheet of
+ * the app, `html:has(dialog[open])`).
  */
 export function ConfirmWithReasonDialog({
   open,
@@ -35,32 +36,56 @@ export function ConfirmWithReasonDialog({
   onConfirm,
 }: ConfirmWithReasonDialogProps) {
   const { t } = useTranslation();
+  const dialog = useRef<HTMLDialogElement>(null);
   const [reason, setReason] = useState('');
   const [pending, setPending] = useState(false);
+  const titleId = useId();
+  const descriptionId = useId();
   const fieldId = useId();
   const countId = useId();
   const length = reason.trim().length;
-  const change = (next: boolean) => {
-    if (!next) {
-      setReason('');
+
+  useEffect(() => {
+    const element = dialog.current;
+    if (element === null) {
+      return;
     }
 
-    onOpenChange(next);
+    if (open && !element.open) {
+      element.showModal();
+    } else if (!open && element.open) {
+      element.close();
+    }
+  }, [open]);
+
+  const close = () => {
+    setReason('');
+    onOpenChange(false);
   };
 
   return (
-    <Dialog.Root onOpenChange={change} open={open}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 bg-foreground/40" />
-        <Dialog.Content
-          {...(warningText ? {} : { 'aria-describedby': undefined })}
-          className="fixed top-1/2 left-1/2 w-[min(32rem,calc(100%-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-card border border-border bg-background p-6"
-        >
-          <Dialog.Title className="text-title font-semibold">{title}</Dialog.Title>
+    <dialog
+      aria-describedby={warningText ? descriptionId : undefined}
+      aria-labelledby={titleId}
+      className="m-auto w-[min(32rem,calc(100%-2rem))] rounded-card border border-border bg-background p-6 text-foreground backdrop:bg-foreground/40"
+      onCancel={(event) => {
+        // Escape: the browser would close it at once; it closes here, and never while the action is under way (the reason would be lost).
+        event.preventDefault();
+        if (!pending) {
+          close();
+        }
+      }}
+      ref={dialog}
+    >
+      {open && (
+        <>
+          <h2 className="text-title font-semibold" id={titleId}>
+            {title}
+          </h2>
           {warningText && (
-            <Dialog.Description className="mt-2 text-body text-muted-foreground">
+            <p className="mt-2 text-body text-muted-foreground" id={descriptionId}>
               {warningText}
-            </Dialog.Description>
+            </p>
           )}
           <form
             className="mt-4 flex flex-col gap-2"
@@ -74,7 +99,7 @@ export function ConfirmWithReasonDialog({
               void (async () => {
                 try {
                   await onConfirm(reason.trim());
-                  change(false);
+                  close();
                 } catch {
                   // The dialog stays open with the reason; the caller shows why it failed.
                 } finally {
@@ -104,9 +129,9 @@ export function ConfirmWithReasonDialog({
               {t('dialog.reason.count', { count: length, min: minChars })}
             </p>
             <div className="mt-2 flex justify-end gap-2">
-              <Dialog.Close asChild>
-                <Button variant="outline">{t('dialog.cancel')}</Button>
-              </Dialog.Close>
+              <Button disabled={pending} onClick={close} variant="outline">
+                {t('dialog.cancel')}
+              </Button>
               <Button
                 aria-busy={pending}
                 disabled={length < minChars || pending}
@@ -117,8 +142,8 @@ export function ConfirmWithReasonDialog({
               </Button>
             </div>
           </form>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+        </>
+      )}
+    </dialog>
   );
 }
