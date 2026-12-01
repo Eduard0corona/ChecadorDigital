@@ -22,10 +22,14 @@ public sealed class TransportSecurityTests(ProductionApiFactory production, ApiF
         using var unauthenticated = await client.GetAsync("/api/v1/me/session", TestContext.Current.CancellationToken);
         using var missing = await client.GetAsync("/api/v1/no-such-route", TestContext.Current.CancellationToken);
 
+        // The exception handler clears the answer (headers included) before it writes the 500.
+        using var thrown = await client.GetAsync($"{TestEndpoints.Prefix}/throw", TestContext.Current.CancellationToken);
+
         alive.StatusCode.ShouldBe(HttpStatusCode.OK);
         unauthenticated.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
         missing.StatusCode.ShouldBe(HttpStatusCode.NotFound);
-        foreach (var response in new[] { alive, unauthenticated, missing })
+        thrown.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
+        foreach (var response in new[] { alive, unauthenticated, missing, thrown })
         {
             response.Headers.GetValues("Strict-Transport-Security").ShouldBe(["max-age=31536000; includeSubDomains; preload"], response.RequestMessage?.RequestUri?.AbsolutePath);
         }
