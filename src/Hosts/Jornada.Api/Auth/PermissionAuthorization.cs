@@ -4,6 +4,7 @@ using Jornada.Infrastructure.Tenancy;
 using Jornada.SharedKernel;
 using Jornada.SharedKernel.Authorization;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.Options;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
 namespace Jornada.Api.Auth;
@@ -18,12 +19,19 @@ internal static class PermissionAuthorization
     /// <summary>The value of <c>amr</c> that says the session passed a second factor (RFC 8176).</summary>
     public const string MultiFactor = "mfa";
 
-    /// <summary>Registers the handler, the effective permissions and the fallback policy that denies what declares nothing.</summary>
+    /// <summary>
+    /// Registers the handlers, the effective permissions and their scope (<see cref="IScopeResolver"/>), a policy named after each permission of the matrix
+    /// (<see cref="PermissionPolicyProvider"/>) and the fallback policy that denies what declares nothing.
+    /// </summary>
     public static IServiceCollection AddJornadaPermissions(this IServiceCollection services)
     {
+        services.AddHttpContextAccessor();
         services.AddScoped<EffectivePermissions>();
+        services.AddScoped<IScopeResolver>(static provider => provider.GetRequiredService<EffectivePermissions>());
         services.AddScoped<IAuthorizationHandler, PermissionAuthorizationHandler>();
+        services.AddScoped<IAuthorizationHandler, ScopeAuthorizationHandler>();
         services.AddAuthorizationBuilder().SetFallbackPolicy(new AuthorizationPolicyBuilder().AddRequirements(DeclaredPermissionRequirement.Instance).Build());
+        services.AddSingleton<IAuthorizationPolicyProvider, PermissionPolicyProvider>();
         return services;
     }
 
@@ -86,7 +94,11 @@ internal sealed class DeclaredPermissionRequirement : IAuthorizationRequirement
     }
 }
 
-/// <summary>Checks <see cref="PermissionRequirement"/> and <see cref="DeclaredPermissionRequirement"/> against the effective permissions of the caller.</summary>
+/// <summary>
+/// Checks <see cref="PermissionRequirement"/> and <see cref="DeclaredPermissionRequirement"/> against the effective permissions of the caller. A permission
+/// asked about one employee (an <see cref="EmployeeId"/> as the resource) is not decided here: holding it is not enough, the employee must be in its scope
+/// (<see cref="ScopeAuthorizationHandler"/>).
+/// </summary>
 internal sealed class PermissionAuthorizationHandler(EffectivePermissions permissions) : IAuthorizationHandler
 {
     /// <summary>
@@ -105,7 +117,8 @@ internal sealed class PermissionAuthorizationHandler(EffectivePermissions permis
         {
             switch (requirement)
             {
-                case PermissionRequirement declared when await permissions.HoldsAsync(context.User, declared.Permission, cancellationToken).ConfigureAwait(false):
+                case PermissionRequirement declared when context.Resource is not EmployeeId
+                    && await permissions.HoldsAsync(context.User, declared.Permission, cancellationToken).ConfigureAwait(false):
                     context.Succeed(requirement);
                     break;
                 case DeclaredPermissionRequirement when http is not null && IsNothingToProtect(http.GetEndpoint()):
@@ -122,14 +135,110 @@ internal sealed class PermissionAuthorizationHandler(EffectivePermissions permis
 }
 
 /// <summary>
-/// The roles and permissions of the caller in the tenant of the request. A role that needs a second factor (06 ENT-Role <c>RequiresMfa</c>; SEC-024) counts
-/// only when the session passed one (<c>amr</c> = <c>mfa</c>): a worker who signed in with a code and also holds a role of HR does not act as HR until they
-/// sign in with their second factor.
+/// The authorization of a permission about one employee (05 §4.6: <c>IAuthorizationService.AuthorizeAsync(user, employeeId, Permissions.ViewTimesheet)</c>,
+/// with the code of the permission as the name of the policy): the employee must be in the scope of the caller for that permission. Inside the tenant only:
+/// RLS keeps the employees of another tenant out of every query, and an endpoint answers 404 when this fails (07 §2.3), so it never tells whether the
+/// employee exists.
 /// </summary>
-internal sealed class EffectivePermissions(IServiceProvider services)
+internal sealed class ScopeAuthorizationHandler(IServiceProvider services, IHttpContextAccessor http) : AuthorizationHandler<PermissionRequirement, EmployeeId>
+{
+    protected override async Task HandleRequirementAsync(AuthorizationHandlerContext context, PermissionRequirement requirement, EmployeeId resource)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(requirement);
+        var cancellationToken = http.HttpContext?.RequestAborted ?? CancellationToken.None;
+
+        // Resolved only here, like the roles: every request builds the handlers for the fallback policy, and the structure of the organization needs the database.
+        var scope = await services.GetRequiredService<IScopeResolver>().ResolveAsync(context.User, requirement.Permission, cancellationToken).ConfigureAwait(false);
+        if (await scope.IncludesAsync(resource, services.GetRequiredService<IEmployeeScopeFilter>(), cancellationToken).ConfigureAwait(false))
+        {
+            context.Succeed(requirement);
+        }
+    }
+}
+
+/// <summary>
+/// A policy named after each permission of the matrix (<c>Timesheet.View</c>): an authenticated caller who holds it, or, about one employee, who reaches
+/// them. Any other name is the default provider's (the policies the host registers by name).
+/// </summary>
+internal sealed class PermissionPolicyProvider(IOptions<AuthorizationOptions> options) : DefaultAuthorizationPolicyProvider(options)
+{
+    private static readonly Dictionary<string, AuthorizationPolicy> Policies = PermissionMatrix.Definitions.ToDictionary(
+        static definition => definition.Permission.Value,
+        static definition => new AuthorizationPolicyBuilder().RequireAuthenticatedUser().AddRequirements(new PermissionRequirement(definition.Permission)).Build(),
+        StringComparer.Ordinal);
+
+    public override async Task<AuthorizationPolicy?> GetPolicyAsync(string policyName) =>
+        await base.GetPolicyAsync(policyName).ConfigureAwait(false) ?? Policies.GetValueOrDefault(policyName);
+}
+
+/// <summary>
+/// The roles, permissions and scopes of the caller in the tenant of the request. A role that needs a second factor (06 ENT-Role <c>RequiresMfa</c>;
+/// SEC-024) counts only when the session passed one (<c>amr</c> = <c>mfa</c>): a worker who signed in with a code and also holds a role of HR does not act
+/// as HR, nor reach the employees of HR, until they sign in with their second factor.
+/// </summary>
+internal sealed class EffectivePermissions(IServiceProvider services) : IScopeResolver
 {
     /// <summary>The roles that count for this session (empty without a person or a tenant).</summary>
-    public async ValueTask<IReadOnlyList<Role>> RolesAsync(ClaimsPrincipal user, CancellationToken cancellationToken)
+    public async ValueTask<IReadOnlyList<Role>> RolesAsync(ClaimsPrincipal user, CancellationToken cancellationToken) =>
+        [.. (await AssignmentsAsync(user, cancellationToken).ConfigureAwait(false)).Select(static assignment => assignment.Role).Distinct()];
+
+    /// <summary>The effective permissions of this session, in the order of the matrix.</summary>
+    public async ValueTask<IReadOnlyList<PermissionCode>> PermissionsAsync(ClaimsPrincipal user, CancellationToken cancellationToken)
+    {
+        var held = PermissionMatrix.PermissionsOf(await RolesAsync(user, cancellationToken).ConfigureAwait(false));
+        return [.. PermissionMatrix.Definitions.Select(static definition => definition.Permission).Where(held.Contains)];
+    }
+
+    public async ValueTask<bool> HoldsAsync(ClaimsPrincipal user, PermissionCode permission, CancellationToken cancellationToken) =>
+        PermissionMatrix.Find(permission) is not null && (await PermissionsAsync(user, cancellationToken).ConfigureAwait(false)).Contains(permission);
+
+    /// <summary>
+    /// The union of the reach of each grant of the permission to a role that counts, bounded by the scope of its assignment. A grant with a condition
+    /// (a grant of sensitive data, an explicit grant, a policy of the company, only the entries about devices) reaches nobody until the block that stores
+    /// the condition evaluates it: it fails closed.
+    /// </summary>
+    public async ValueTask<EmployeeScope> ResolveAsync(ClaimsPrincipal user, PermissionCode permission, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        if (PermissionMatrix.Find(permission) is not { } definition || !UserId.TryParse(user.FindFirst(Claims.Subject)?.Value, out var person))
+        {
+            return EmployeeScope.Nothing;
+        }
+
+        var scope = EmployeeScope.Nothing;
+        foreach (var assignment in await AssignmentsAsync(user, cancellationToken).ConfigureAwait(false))
+        {
+            foreach (var grant in definition.Grants.Where(grant => grant.Role == assignment.Role && grant.Condition == PermissionCondition.None))
+            {
+                scope = scope.Union(Reach(grant.Scope, assignment, person));
+            }
+        }
+
+        return scope;
+    }
+
+    /// <summary>
+    /// What one grant reaches (07 §2.3, 05 §4.6). <c>S</c> and <c>T</c> are of the person. <c>O</c>, the site of a kiosk and even <c>A</c> are bounded by the
+    /// scope of the assignment: the narrower of the two, so an assignment to one employer never reaches the whole tenant. Aggregates (D40: never one
+    /// employee), the platform (no data of the workers) and an assisted access (its own grant, RF-PLT-007) reach no employee through a role.
+    /// </summary>
+    private static EmployeeScope Reach(PermissionScope reach, AssignedRole assignment, UserId person) => reach switch
+    {
+        PermissionScope.Self => EmployeeScope.OwnRecordsOf(person),
+        PermissionScope.Team => EmployeeScope.TeamOf(person),
+        PermissionScope.Tenant or PermissionScope.Organization or PermissionScope.Site => assignment.Scope switch
+        {
+            AssignmentScope.Tenant => EmployeeScope.WholeTenant,
+            AssignmentScope.Self => EmployeeScope.OwnRecordsOf(person),
+            _ when assignment.ScopeId is { } unit && unit != Guid.Empty => EmployeeScope.Within(new OrganizationUnit(assignment.Scope, unit)),
+            _ => EmployeeScope.Nothing,
+        },
+        _ => EmployeeScope.Nothing,
+    };
+
+    /// <summary>The valid assignments of the person in the tenant of the request whose role counts for this session.</summary>
+    private async ValueTask<IReadOnlyList<AssignedRole>> AssignmentsAsync(ClaimsPrincipal user, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(user);
         if (user.Identity?.IsAuthenticated != true
@@ -143,16 +252,6 @@ internal sealed class EffectivePermissions(IServiceProvider services)
         var assignedRoles = services.GetRequiredService<IAssignedRoles>();
         var multiFactor = user.FindAll(Claims.AuthenticationMethodReference).Any(static claim => claim.Value == PermissionAuthorization.MultiFactor);
         var assigned = await assignedRoles.GetAsync(person, cancellationToken).ConfigureAwait(false);
-        return [.. assigned.Select(static assignment => assignment.Role).Where(role => multiFactor || !role.RequiresMfa).Distinct()];
+        return [.. assigned.Where(assignment => multiFactor || !assignment.Role.RequiresMfa)];
     }
-
-    /// <summary>The effective permissions of this session, in the order of the matrix.</summary>
-    public async ValueTask<IReadOnlyList<PermissionCode>> PermissionsAsync(ClaimsPrincipal user, CancellationToken cancellationToken)
-    {
-        var held = PermissionMatrix.PermissionsOf(await RolesAsync(user, cancellationToken).ConfigureAwait(false));
-        return [.. PermissionMatrix.Definitions.Select(static definition => definition.Permission).Where(held.Contains)];
-    }
-
-    public async ValueTask<bool> HoldsAsync(ClaimsPrincipal user, PermissionCode permission, CancellationToken cancellationToken) =>
-        PermissionMatrix.Find(permission) is not null && (await PermissionsAsync(user, cancellationToken).ConfigureAwait(false)).Contains(permission);
 }

@@ -1,6 +1,10 @@
+using System.Linq.Expressions;
 using System.Net;
 using System.Text.Json.Nodes;
+using Jornada.Application.Authorization;
 using Jornada.IntegrationTests.Support;
+using Jornada.SharedKernel;
+using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 
 namespace Jornada.IntegrationTests;
@@ -88,6 +92,65 @@ public sealed class PermissionAuthorizationTests(SqlServerFixture sql)
         using var inB = api.CreateClient(await TokenAsync(identity, user, TenantB));
         (await StatusAsync(inB, "/punch-view")).ShouldBe(HttpStatusCode.OK);
         (await SessionAsync(inB)).Roles.ShouldBe(["HrGeneralist"]);
+    }
+
+    [Fact]
+    public async Task SEC_028_one_employee_is_reached_only_inside_the_scope_of_the_assignment_and_otherwise_does_not_exist()
+    {
+        var inX = Guid.CreateVersion7();
+        var inY = Guid.CreateVersion7();
+        var employerX = Guid.CreateVersion7();
+        await using var identity = await IdentityServer.StartAsync(sql);
+
+        // The structure of the organization as a double (BLK-F1-002 brings the real one): inX works for employer X, inY elsewhere.
+        await using var api = await ApiServer.StartAsync(identity, services => services.AddScoped<IEmployeeScopeFilter>(_ => new OneEmployer(employerX, inX)));
+        var hr = await MemberAsync(identity, api, employerX, ("HrGeneralist", "Employer"));
+        var admin = await MemberAsync(identity, api, employerX, ("TenantAdmin", "Tenant"));
+        var worker = await MemberAsync(identity, api, employerX, ("Employee", "Self"));
+
+        using var hrClient = api.CreateClient(await TokenAsync(identity, hr));
+        (await StatusAsync(hrClient, "/employees/" + inX)).ShouldBe(HttpStatusCode.OK);
+        (await StatusAsync(hrClient, "/employees/" + inY)).ShouldBe(HttpStatusCode.NotFound, "outside its employer: as if the employee did not exist (07 §2.3)");
+        using var adminClient = api.CreateClient(await TokenAsync(identity, admin));
+        (await StatusAsync(adminClient, "/employees/" + inX)).ShouldBe(HttpStatusCode.OK);
+        (await StatusAsync(adminClient, "/employees/" + inY)).ShouldBe(HttpStatusCode.OK, "the whole tenant");
+        using var workerClient = api.CreateClient(await TokenAsync(identity, worker));
+        (await StatusAsync(workerClient, "/employees/" + inX)).ShouldBe(HttpStatusCode.NotFound, "the worker reaches only their own records");
+
+        // The host as it is today: no structure yet, so only the whole tenant reaches anyone.
+        await using var real = await ApiServer.StartAsync(identity);
+        using var hrToday = real.CreateClient(await TokenAsync(identity, hr));
+        (await StatusAsync(hrToday, "/employees/" + inX)).ShouldBe(HttpStatusCode.NotFound, "fails closed until BLK-F1-002");
+        using var adminToday = real.CreateClient(await TokenAsync(identity, admin));
+        (await StatusAsync(adminToday, "/employees/" + inX)).ShouldBe(HttpStatusCode.OK);
+    }
+
+    private static async Task<Guid> MemberAsync(IdentityServer identity, ApiServer api, Guid unit, params (string Role, string Scope)[] roles)
+    {
+        _ = api;
+        var user = await identity.CreateUserAsync();
+        await identity.AddMembershipAsync(user, TenantA);
+        foreach (var (role, scope) in roles)
+        {
+            await ApiServer.GrantAsync(identity.Database, TenantA, user, role, scope, scope is "Tenant" or "Self" ? null : unit);
+        }
+
+        return user;
+    }
+
+    /// <summary>A double of the structure of the organization: the only employee of a unit is <paramref name="employee"/>, of employer <paramref name="employer"/>.</summary>
+    private sealed class OneEmployer(Guid employer, Guid employee) : IEmployeeScopeFilter
+    {
+        public Expression<Func<EmployeeId, bool>> InScope(EmployeeScope scope)
+        {
+            var reached = Reaches(scope) ? EmployeeId.From(employee) : (EmployeeId?)null;
+            return candidate => candidate == reached;
+        }
+
+        public ValueTask<bool> ContainsAsync(EmployeeScope scope, EmployeeId candidate, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(Reaches(scope) && candidate.Value == employee);
+
+        private bool Reaches(EmployeeScope scope) => scope.Units.Any(unit => unit.Type == AssignmentScope.Employer && unit.Id == employer);
     }
 
     private static async Task<Guid> MemberAsync(IdentityServer identity, ApiServer api, params (string Role, string Scope)[] roles)

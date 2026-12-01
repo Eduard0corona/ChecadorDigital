@@ -4,7 +4,8 @@
 > 1. **7a** — `PermissionMatrix`: los roles de 02 §5.2 (más `ExecutiveViewer`, D40) y la matriz de 07 §2.3 como permisos con alcance, en código y con sus invariantes probadas (§1).
 > 2. **7b** — La base: `plat.Role` y `plat.RolePermission` sincronizadas desde la matriz, `org.RoleAssignment` con RLS y la carga de los roles de una persona por solicitud con `HybridCache` (60 s) (§2).
 > 3. **7c** — La aplicación en la API: `RequirePermission` con denegación por defecto (`FallbackPolicy`), `x-permission` y `x-roles` en el contrato (cada operación anónima, de sesión o con permiso) y roles y permisos efectivos en `/me/session`.
-> 4. **7d** — El alcance y las suites generadas: `IScopeResolver`, `EmployeeScope` y `.WhereInScope` (interfaces y dobles de prueba; las tablas de cierre llegan con BLK-F1-002), `ScopeAuthorizationHandler`, y el generador de TST-050 desde `openapi/v1.json`: matriz (SEC-029) y aislamiento (SEC-003) sobre endpoints de ejemplo.
+> 4. **7d** — El alcance por trabajador: `EmployeeScope`, `IScopeResolver` (desde la matriz y `org.RoleAssignment`), `.WhereInScope` sobre `IEmployeeScopeFilter` (interfaz y dobles de prueba; las tablas de cierre llegan con BLK-F1-002) y `ScopeAuthorizationHandler` para un trabajador (§4).
+> 5. **7e** — Las suites generadas de TST-050 desde `openapi/v1.json`: matriz (SEC-029) y aislamiento (SEC-003) sobre endpoints de ejemplo, y el cierre del bloque.
 
 ## 1. La matriz (parte 7a)
 
@@ -89,9 +90,29 @@ Incluye los cinco MINOR de la revisión de Eduard0corona/ChecadorDigital#72:
 - **El segundo factor por rol se exige en la API, no solo en Identity.** `EveryAccountRequiresMfa` obliga hoy a toda cuenta con contraseña, pero los trabajadores entran con código (BLK-F1-009) y una persona puede tener varios roles. Por eso la API cuenta un rol de RH, de administración, etc. solo con `mfa` en `amr`. Sin segundo factor, la misma persona actúa solo como trabajador.
 - **Cada operación del contrato es de una de tres clases**, y la prueba del contrato lo exige: anónima (sin `security` y con `x-roles` vacío), con permiso (`x-permission` de la matriz y sus roles) o de sesión (API-System, API-Session: todos los roles de tenant menos el kiosco).
 - **`IAssignedRoles` se resuelve solo al evaluar un permiso.** La política de respaldo corre en toda solicitud, incluidas las sondas y las rutas que no existen, que no deben tocar la base.
-- **Los permisos de un endpoint aún no tienen alcance.** `Self`, `Team`, `Organization` y `Tenant` se evalúan contra el recurso en la parte 7d (`ScopeAuthorizationHandler`, `.WhereInScope`). Hoy un permiso se tiene o no se tiene, y todavía ningún endpoint del producto lo usa.
+- **El permiso de un endpoint no tiene alcance.** El endpoint solo pregunta si la persona tiene el permiso. `Self`, `Team`, `Organization` y `Tenant` se evalúan contra el recurso o la consulta (§4: `ScopeAuthorizationHandler`, `.WhereInScope`). Todavía ningún endpoint del producto declara un permiso.
 
-## 4. Trazabilidad
+## 4. Alcance por trabajador (parte 7d)
+
+RLS acota el tenant; el alcance acota la organización dentro de él (05 §4.6, ADR-002 punto 8).
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| `EmployeeScope`, `OrganizationUnit` | `Jornada.Application/Authorization` | El conjunto de predicados de 05 §4.6: todo el tenant, los registros propios de la persona (`S`), su equipo como jefe directo o delegado (`T`, D38) y las unidades de sus asignaciones (`O`: razón social, centro, departamento o equipo). `Nothing` no alcanza a nadie. La unión de "todo el tenant" con cualquier otro alcance es todo el tenant. |
+| `IScopeResolver` | ídem; la implementación es `EffectivePermissions` (`Jornada.Api/Auth`) | `Resolve(user, permission)`: une, sobre los roles que cuentan para la sesión (el segundo factor de SEC-024 incluido), el alcance que la matriz da a cada concesión del permiso, acotado por el alcance de la asignación del rol. |
+| `IEmployeeScopeFilter` | `Jornada.Application/Authorization`; la implementación es `OrganizationScopeFilter` (módulo Organization) | La parte que depende de la estructura: quién es el trabajador de una persona, quién depende de ella y quién está adscrito a una unidad. Da un predicado sobre el `EmployeeId` (un árbol de expresiones que el proveedor traduce a `EXISTS`) y la respuesta para un trabajador. |
+| `.WhereInScope(scope, filter, x => x.EmployeeId)` | `EmployeeScopeQueries` | Todo el tenant: la consulta sin predicado (RLS ya acota). `Nothing`: ninguna fila. Lo demás: el predicado de la estructura sobre el trabajador de cada fila, compuesto en un solo árbol sin `Invoke`. |
+| `ScopeAuthorizationHandler`, `PermissionPolicyProvider` | `Jornada.Api/Auth/PermissionAuthorization.cs` | La autorización por recurso de 05 §4.6: `IAuthorizationService.AuthorizeAsync(user, employeeId, Permissions.TimesheetView.Value)`. Cada permiso de la matriz es también una política con su nombre. Con un `EmployeeId` como recurso, tener el permiso no basta: el trabajador debe estar en su alcance. El endpoint responde 404 si falla (07 §2.3), así no revela si el trabajador existe. |
+
+### Decisiones
+
+- **El resolvedor ya es el real.** Solo necesita la matriz y `org.RoleAssignment`, y las dos existen. Lo que llega con BLK-F1-002 es la estructura: `OrganizationScopeFilter` responde "no" mientras no haya trabajadores, adscripciones ni tablas de cierre (sin trabajadores, nadie está en una unidad, en un equipo ni es el registro de una persona). Falla cerrado: hoy solo "todo el tenant" alcanza a alguien. En BLK-F1-002 esa clase se vuelve el `EXISTS` sobre `org.ManagerClosure`, `org.DepartmentClosure` y las adscripciones vigentes.
+- **Se aplica el más estrecho de los dos alcances.** `O`, el centro del kiosco y también `A` quedan acotados por la asignación. Un `TenantAdmin` asignado a una razón social no alcanza todo el tenant. `S` y `T` son siempre de la persona.
+- **Una concesión con condición no alcanza a nadie todavía.** `+ grant`, "si se otorga", "si política" y "dispositivos" piden datos que guardan bloques posteriores (`org.SensitiveDataGrant`, etc.). Hasta entonces el permiso se tiene en el endpoint, pero no da ningún trabajador.
+- **Ni los agregados, ni la plataforma, ni el acceso asistido alcanzan a un trabajador por rol.** `ExecutiveViewer` solo recibe agregados (D40). El realm de plataforma no tiene datos de trabajadores (05 §8.5). El acceso asistido llega con su propia concesión (RF-PLT-007).
+- **`.WhereInScope` recibe la estructura y el selector del trabajador.** Es la forma explícita de `.WhereInScope(scope)` de 05 §4.6: el alcance es solo datos, y cada módulo pasa su `IEmployeeScopeFilter` y la columna del trabajador de su consulta.
+
+## 5. Trazabilidad
 
 | ID | Prueba(s) |
 |---|---|
@@ -105,5 +126,8 @@ Incluye los cinco MINOR de la revisión de Eduard0corona/ChecadorDigital#72:
 | SEC-024 (un rol que exige segundo factor cuenta solo con él) | `SEC_024_a_role_that_needs_a_second_factor_counts_only_after_it_and_the_session_says_which_count` |
 | TST-053 (los roles de otro tenant no cuentan) | `TST_053_a_role_in_another_tenant_never_counts_in_this_one` |
 | 07 §1 (`x-permission`), 07 §2.3 (`x-roles` desde la matriz), SEC-029 (cada operación clasificada) | `PermissionContractTests` (2), `Every_operation_declares_its_rf_sec_and_roles_and_the_session_is_not_for_the_kiosk` |
+| 05 §4.6 (`EmployeeScope`, `.WhereInScope`) | `EmployeeScopeTests` (8) |
+| 05 §4.6 (`IScopeResolver`: unión acotada por la asignación), SEC-024 (sin segundo factor no hay alcance de RH), D40 (agregados) | `The_scope_of_a_permission_is_the_union_of_its_grants_each_bounded_by_its_assignment`, `Without_a_second_factor_a_role_of_HR_reaches_nobody_and_neither_do_a_condition_aggregates_or_a_missing_tenant` |
+| 05 §4.6 (`ScopeAuthorizationHandler`, políticas con nombre de permiso), SEC-028 (alcance por recurso; 404 fuera del alcance) | `SEC_028_a_permission_about_one_employee_needs_the_employee_in_its_scope_not_only_the_permission`, `A_policy_is_named_after_each_permission_of_the_matrix_and_any_other_name_is_the_one_the_host_registered`, `The_host_uses_the_permission_policies_and_its_structure_of_the_organization_fails_closed_until_it_has_one`, `SEC_028_one_employee_is_reached_only_inside_the_scope_of_the_assignment_and_otherwise_does_not_exist` |
 
-SEC-003, SEC-028 y SEC-029 entran a `tools/gates/implemented-sec.txt` al cerrar el bloque (parte 7d), con la denegación por defecto (7c) y las suites generadas (7d).
+SEC-003, SEC-028 y SEC-029 entran a `tools/gates/implemented-sec.txt` al cerrar el bloque (parte 7e), con la denegación por defecto (7c), el alcance (7d) y las suites generadas (7e).
