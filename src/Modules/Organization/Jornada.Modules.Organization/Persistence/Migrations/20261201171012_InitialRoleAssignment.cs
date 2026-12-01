@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Jornada.Modules.Organization.Persistence.Migrations
 {
     /// <inheritdoc />
-    public partial class InitialRoleAssignment : Migration
+    internal partial class InitialRoleAssignment : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)

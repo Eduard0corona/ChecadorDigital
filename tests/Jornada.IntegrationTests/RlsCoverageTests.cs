@@ -141,7 +141,7 @@ public sealed class RlsCoverageTests(SqlServerFixture sql)
     public async Task SEC_002_the_migrator_process_exits_with_zero_on_a_covered_database_and_non_zero_when_a_gate_fails()
     {
         // The deployment runs the migrator as a process and stops on a non-zero exit code (ADR-016). The process uses the classification embedded in the
-        // product, which lists no table yet: the database starts with no business table.
+        // product, which lists the business tables the blocks created (db/security/table-classes.json).
         var connectionString = await sql.CreateDatabaseAsync();
         (await RunMigratorAsync(connectionString)).ExitCode.ShouldBe(0);
 
@@ -159,7 +159,7 @@ public sealed class RlsCoverageTests(SqlServerFixture sql)
         unlisted.ExitCode.ShouldNotBe(0);
         unlisted.Output.ShouldContain("outbox.Unlisted");
 
-        await ExecuteAsync(connection, "DROP TABLE outbox.Unlisted; EXEC (N'CREATE SCHEMA org');");
+        await ExecuteAsync(connection, "DROP TABLE outbox.Unlisted; IF SCHEMA_ID(N'org') IS NULL EXEC (N'CREATE SCHEMA org');");
         await ExecuteAsync(connection, "CREATE TABLE org.Unclassified (Id uniqueidentifier NOT NULL PRIMARY KEY, TenantId uniqueidentifier NOT NULL);");
         var unclassified = await RunMigratorAsync(connectionString);
         unclassified.ExitCode.ShouldNotBe(0, "a business table that table-classes.json does not classify fails the deployment (06 §5.1)");

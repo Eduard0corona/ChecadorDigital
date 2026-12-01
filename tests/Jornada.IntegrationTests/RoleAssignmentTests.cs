@@ -7,8 +7,8 @@ using Jornada.SharedKernel;
 using Jornada.SharedKernel.Authorization;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.Internal;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Internal;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 

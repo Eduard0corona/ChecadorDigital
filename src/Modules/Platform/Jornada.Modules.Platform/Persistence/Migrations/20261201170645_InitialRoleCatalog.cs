@@ -5,7 +5,7 @@
 namespace Jornada.Modules.Platform.Persistence.Migrations
 {
     /// <inheritdoc />
-    public partial class InitialRoleCatalog : Migration
+    internal partial class InitialRoleCatalog : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
