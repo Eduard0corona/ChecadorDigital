@@ -1,6 +1,7 @@
 extern alias Api;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Jornada.IntegrationTests.Support;
 using Jornada.SharedKernel;
@@ -14,8 +15,9 @@ namespace Jornada.IntegrationTests.Tst050;
 /// <summary>
 /// TST-050, generated from the OpenAPI document that the host serves (the real operations of openapi/v1.json plus those of <see cref="ExampleEndpoints"/>):
 /// every operation has a fixture (a new endpoint without one breaks CI), every role outside the <c>x-roles</c> of an operation gets 403 and every role in
-/// them gets through (SEC-029), and every operation with ids in its path answers 404 to the ids of another tenant, called with a token of this one by a
-/// person who holds the same role in both (SEC-003). Real tokens of Jornada.Identity, roles of <c>org.RoleAssignment</c> and RLS in SQL Server.
+/// them gets through (SEC-029), and every operation with ids (in its path, query or body, 07 §2.4) answers 404 to the ids of another tenant, called with
+/// the credentials of this one by a person who holds the same role in both (SEC-003). Each call is made with every credential the contract accepts (the
+/// access token and the session of the BFF). Real tokens of Jornada.Identity, roles of <c>org.RoleAssignment</c> and RLS in SQL Server.
 /// </summary>
 public sealed class Tst050Tests(SqlServerFixture sql)
 {
@@ -41,8 +43,10 @@ public sealed class Tst050Tests(SqlServerFixture sql)
         operations.Select(static operation => operation.Id).Where(static id => !OperationFixtures.All.ContainsKey(id))
             .ShouldBeEmpty("a new operation needs its fixture in OperationFixtures: how to call it and what the ids of its path name");
         OperationFixtures.All.Keys.Where(id => !operations.Any(operation => operation.Id == id)).ShouldBeEmpty("a fixture of an operation that is gone");
-        operations.Where(static operation => operation.PathIds.Count > 0 && OperationFixtures.All[operation.Id].Seed is null).Select(static operation => operation.Id)
-            .ShouldBeEmpty("an operation with ids in its path enters the isolation suite (SEC-003): its fixture creates what they name");
+        operations.Where(static operation => operation.Ids.Count > 0 && OperationFixtures.All[operation.Id].Seed is null).Select(static operation => operation.Id)
+            .ShouldBeEmpty("an operation with ids (path, query or body) enters the isolation suite (SEC-003): its fixture creates what they name");
+        operations.Single(static operation => operation.Id == "Bff_SwitchTenant").Ids.ShouldBe([new ApiId(ApiIdLocation.Body, "tenantId")], "an id in the body");
+        operations.Single(static operation => operation.Id == "Examples_GetRecord").Ids.ShouldBe([new ApiId(ApiIdLocation.Path, "recordId")]);
 
         var versioned = ApiOperation.Parse(JsonNode.Parse(await File.ReadAllTextAsync(VersionedDocument(), TestContext.Current.CancellationToken))!.AsObject());
         operations.Where(static operation => !operation.Id.StartsWith(ExampleEndpoints.OperationPrefix, StringComparison.Ordinal)).Select(static operation => operation.Id)
@@ -95,29 +99,34 @@ public sealed class Tst050Tests(SqlServerFixture sql)
             using var caller = await CallerAsync(identity, api, role, TenantA);
             foreach (var operation in operations.Where(static operation => !operation.Anonymous).OrderBy(static operation => OperationFixtures.All[operation.Id].EndsSession))
             {
-                var status = await SendAsync(operation.Bearer ? caller.Bearer : caller.Browser, operation, paths[operation.Id], TenantA);
-                var allowed = operation.Roles.Contains(role.Abbreviation);
-                if (allowed ? status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden : status != HttpStatusCode.Forbidden)
+                foreach (var (credential, client) in caller.For(operation))
                 {
-                    failures.Add($"{role.Abbreviation} → {operation.Id} ({(allowed ? "in" : "outside")} x-roles): {(int)status}");
-                }
+                    var status = await SendAsync(client, operation, paths[operation.Id], TenantA);
+                    var allowed = operation.Roles.Contains(role.Abbreviation);
 
-                called++;
+                    // In x-roles: through the authorization, and without an error of the server (an exception in a handler is not "let through").
+                    if (allowed ? status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden || (int)status >= 500 : status != HttpStatusCode.Forbidden)
+                    {
+                        failures.Add($"{role.Abbreviation} → {operation.Id} with the {credential} ({(allowed ? "in" : "outside")} x-roles): {(int)status}");
+                    }
+
+                    called++;
+                }
             }
         }
 
         failures.ShouldBeEmpty();
-        called.ShouldBe(TenantRoles.Count * operations.Count(static operation => !operation.Anonymous));
+        called.ShouldBe(TenantRoles.Count * operations.Where(static operation => !operation.Anonymous).Sum(static operation => (operation.Bearer ? 1 : 0) + (operation.Cookie ? 1 : 0)));
     }
 
     [Fact]
-    public async Task SEC_003_an_operation_with_ids_in_its_path_answers_404_to_the_ids_of_another_tenant()
+    public async Task SEC_003_an_operation_with_ids_answers_404_to_the_ids_of_another_tenant()
     {
         await using var identity = await IdentityServer.StartAsync(sql);
         await using var api = await StartAsync(identity);
         using var client = api.CreateClient();
-        var operations = (await ApiOperation.ReadAsync(client)).Where(static operation => operation.PathIds.Count > 0).ToList();
-        operations.ShouldNotBeEmpty("the endpoints of example have ids in their paths");
+        var operations = (await ApiOperation.ReadAsync(client)).Where(static operation => operation.Ids.Count > 0).ToList();
+        operations.Select(static operation => operation.Id).ShouldBe(["Bff_SwitchTenant", "Examples_GetEmployeeRecords", "Examples_GetRecord"], ignoreOrder: true);
 
         List<string> failures = [];
         foreach (var operation in operations)
@@ -130,22 +139,38 @@ public sealed class Tst050Tests(SqlServerFixture sql)
                 continue;
             }
 
-            using var caller = await CallerAsync(identity, api, role, TenantA, TenantB);
-            var seed = OperationFixtures.All[operation.Id].Seed!;
-            var own = await SendAsync(caller.Bearer, operation, await seed(identity.Database, TestDatabase.TenantA), TenantA);
-            var foreign = await SendAsync(caller.Bearer, operation, await seed(identity.Database, TestDatabase.TenantB), TenantA);
-            if (own != HttpStatusCode.OK)
+            var fixture = OperationFixtures.All[operation.Id];
+            using var caller = fixture.NamesTenantsOfThePerson ? await CallerAsync(identity, api, role, TenantA) : await CallerAsync(identity, api, role, TenantA, TenantB);
+            var ownIds = await fixture.Seed!(identity.Database, TestDatabase.TenantA);
+            var foreignIds = await fixture.Seed!(identity.Database, TestDatabase.TenantB);
+            failures.AddRange(operation.Ids.Where(id => !ownIds.ContainsKey(id.Name)).Select(id => $"{operation.Id}: its fixture creates no {id.Name}"));
+            failures.AddRange(BodyIdsMissing(operation, fixture, foreignIds).Select(name => $"{operation.Id}: its body does not carry the {name} it was given"));
+            foreach (var (credential, credentialClient) in caller.For(operation))
             {
-                failures.Add($"{operation.Id}: the ids of its own tenant answer {(int)own}, so a 404 would prove nothing");
-            }
+                var own = await SendAsync(credentialClient, operation, ownIds, TenantA);
+                var foreign = await SendAsync(credentialClient, operation, foreignIds, TenantA);
+                if ((int)own is < 200 or >= 300)
+                {
+                    failures.Add($"{operation.Id} with the {credential}: the ids of its own tenant answer {(int)own}, so a 404 would prove nothing");
+                }
 
-            if (foreign != HttpStatusCode.NotFound)
-            {
-                failures.Add($"{operation.Id}: the ids of another tenant answer {(int)foreign}");
+                if (foreign != HttpStatusCode.NotFound)
+                {
+                    failures.Add($"{operation.Id} with the {credential}: the ids of another tenant answer {(int)foreign}");
+                }
             }
         }
 
         failures.ShouldBeEmpty();
+    }
+
+    /// <summary>The ids of the body that the body of the fixture does not carry with the values it was given (it would test nothing).</summary>
+    private static IEnumerable<string> BodyIdsMissing(ApiOperation operation, OperationFixture fixture, IReadOnlyDictionary<string, string> ids)
+    {
+        var body = fixture.Body?.Invoke(TenantA, ids) is { } value ? JsonSerializer.SerializeToNode(value)?.AsObject() : null;
+        return operation.Ids.Where(static id => id.Location == ApiIdLocation.Body)
+            .Where(id => (string?)body?[id.Name] != ids.GetValueOrDefault(id.Name))
+            .Select(static id => id.Name);
     }
 
     private static Task<ApiServer> StartAsync(IdentityServer identity) => ApiServer.StartAsync(identity, static services =>
@@ -162,7 +187,7 @@ public sealed class Tst050Tests(SqlServerFixture sql)
             request.Headers.Add("X-CSRF", "1");
         }
 
-        if (OperationFixtures.All[operation.Id].Body?.Invoke(tenant) is { } body)
+        if (OperationFixtures.All[operation.Id].Body?.Invoke(tenant, path) is { } body)
         {
             request.Content = JsonContent.Create(body);
         }
@@ -203,6 +228,20 @@ public sealed class Tst050Tests(SqlServerFixture sql)
     /// <summary>The two credentials of a person: the access token (mobile) and the session of the BFF (web).</summary>
     private sealed record Caller(HttpClient Bearer, HttpClient Browser) : IDisposable
     {
+        /// <summary>Each credential the contract of the operation accepts.</summary>
+        public IEnumerable<(string Credential, HttpClient Client)> For(ApiOperation operation)
+        {
+            if (operation.Bearer)
+            {
+                yield return ("access token", Bearer);
+            }
+
+            if (operation.Cookie)
+            {
+                yield return ("session of the BFF", Browser);
+            }
+        }
+
         public void Dispose()
         {
             Bearer.Dispose();
