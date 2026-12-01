@@ -28,6 +28,12 @@
     @apply outline-2 outline-offset-2 outline-ring;
   }
 
+  /* A modal dialog open (ConfirmWithReasonDialog, a native <dialog>): the page behind does not scroll. A rule of the stylesheet and not an inline
+     style, which the CSP of the host forbids (SEC-044). */
+  html:has(dialog[open]) {
+    overflow: hidden;
+  }
+
   /* 09 §2.3: movement only when the person did not ask to reduce it. */
   @media (prefers-reduced-motion: reduce) {
     *,

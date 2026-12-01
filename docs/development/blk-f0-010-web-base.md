@@ -1,10 +1,10 @@
 # BLK-F0-010 — Web base: SPA, sistema de diseño y cliente de API
 
-> **Estado (1-dic-2026):** el bloque va en PR por partes:
+> **Estado (1-dic-2026):** el bloque se cierra con la parte 10d. Fue en PR por partes:
 > 1. **10a** — `packages/tokens` (la fuente única de los tokens de 09 §2.2 y §2.3, con su CSS de Tailwind y su tema de Paper generados) y `packages/i18n` (recursos es-MX y formatos de RNF-015) (§1, §2).
-> 2. **10b** — `packages/api-client`: el cliente generado con Orval desde `openapi/v1.json`, el *mutator* web (cookie del BFF y `X-CSRF`), y CI que lo regenera y falla si difiere.
-> 3. **10c** — `apps/web` (React 19, Vite, React Router 7, Tailwind con los tokens, shadcn/ui) servida por `Jornada.Api` con CSP estricta; `packages/ui-web` con los compuestos de 09 §2.4 que el núcleo necesita; inicio y cierre de sesión del BFF; menú por permiso; regla de lint contra cadenas fijas.
-> 4. **10d** — La página de referencia (lista, detalle, formulario y estados `E-std`) con `apps/web/REFERENCE.md`, E2E con Playwright y axe, y las capturas en claro y oscuro a 360 px y 1280 px.
+> 2. **10b** — `packages/api-client`: el cliente generado con Orval desde `openapi/v1.json`, el *mutator* web (cookie del BFF y `X-CSRF`), y CI que lo regenera y falla si difiere (§3).
+> 3. **10c** — `apps/web` (React 19, Vite, React Router 7, Tailwind con los tokens) servida por `Jornada.Api` con CSP estricta; los primeros compuestos de `packages/ui-web`; inicio y cierre de sesión del BFF; menú por permiso sobre otros; regla de lint contra cadenas fijas (§4).
+> 4. **10d** — Los compuestos restantes de 09 §2.4 que el núcleo necesita, la página de referencia con `apps/web/REFERENCE.md`, el E2E con axe y las capturas en claro y oscuro a 360 px y 1280 px (§5).
 
 ## 1. Tokens de diseño (parte 10a)
 
@@ -84,7 +84,28 @@
 - **Una sección de la web de RH pide su permiso sobre otros, no solo el código.** La sesión (`/me/session`, `/bff/session`) agrega `permissionsOverOthers`: los permisos que un rol de la sesión tiene con alcance más allá de la persona (equipo, organización, tenant, centro, agregados). Un trabajador tiene `Report.View` y `Export.Authority` solo para sí mismo (`S`), así que no ve Reportes ni Autoridad de la web de RH. El jefe, con `T`, sí ve lo de su equipo, como pide 09 §3.4 (MAJOR de la revisión de Eduard0corona/ChecadorDigital#80).
 - **La regla de lint revisa todo lo que se renderiza**: el texto JSX, los literales y las plantillas sin expresiones, y las dos ramas de un ternario o de `&&`, `||` y `??`, tanto en los hijos como en los atributos hablados (MINOR de la revisión de Eduard0corona/ChecadorDigital#80).
 
-## 5. Trazabilidad
+## 5. Compuestos, página de referencia y E2E (parte 10d)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| `ConfirmWithReasonDialog` | `packages/ui-web/src/compounds` | Rechazos, resoluciones sin acuerdo e invalidaciones (09 §2.4): un `<dialog>` nativo modal (`showModal`), con la advertencia como descripción, motivo obligatorio con contador y botón deshabilitado hasta `minChars`. El navegador deja inerte el resto de la página, lleva el foco adentro, cierra con Escape y devuelve el foco. `onConfirm` puede ser asíncrono: el diálogo espera con el botón ocupado, no se puede cerrar mientras tanto y, si la acción falla, conserva el motivo. |
+| `DataTable` | ídem | Tabla virtualizada (TanStack Table + `@tanstack/react-virtual`; 05 §15.2): encabezado fijo, solo las filas visibles en el DOM, `caption`, `aria-rowcount` y `aria-rowindex`, selección con el puntero, Enter o Espacio, y la fila elegida con `aria-current`. |
+| `FormField`, `FormErrorSummary`, `zodResolver` | ídem | El patrón de formulario de 09 §2.5 con React Hook Form + Zod. El *resolver* de Zod es propio (unas líneas, con valores de entrada y de salida), en lugar de `@hookform/resolvers` y sus *peers*. Anida los errores como los lee React Hook Form (`errors.workday.start`, `errors.breaks[1].start`) y pone el error de todo el formulario en `errors.root`. |
+| `PeriodPicker` | ídem | Día, semana o mes con ‹ ›. La semana empieza en `weekStartDay`, que viene del tenant (`week_start_day` del catálogo normativo) y nunca es una constante. Las fechas sin hora se calculan en UTC (`localDate.ts`). |
+| `ScopeFilterBar` | ídem | Un `select` por dimensión, solo con las opciones del alcance que da la API (RF-REP-011). |
+| Página de referencia | `apps/web/src/pages/reference`, `apps/web/REFERENCE.md` | Lista virtualizada con periodo y filtros (solo los registros de la semana del periodo, por el día de trabajo en su zona), los estados `E-std` a demanda, el detalle con rechazo y motivo (el resultado se muestra solo con su registro) y el formulario. Solo en desarrollo y en los *builds* de CI (`VITE_REFERENCE_PAGE`). |
+| Paso 6 del E2E | `tests/e2e/specs/web-sign-in.spec.ts`, `.github/workflows/ci-frontend.yml` | Con la sesión real del BFF, la página de referencia en claro y oscuro, a 360 px y 1280 px: axe sin violaciones graves ni críticas y una captura de cada caso. Después abre el diálogo con motivo (foco adentro, axe, Escape) y falla si la CSP rechazó algo en línea. CI compila la web con la página y sube las capturas (artefacto `capturas-web`). |
+
+### Decisiones
+
+- **La página de referencia no llega a producción.** La ruta existe con `import.meta.env.DEV` o con `VITE_REFERENCE_PAGE=true`; en otro caso, `/referencia` es el 404 de la app.
+- **El diálogo es un `<dialog>` nativo y no el de Radix.** El modal de Radix (`react-remove-scroll`) inyecta un `<style>` para bloquear el desplazamiento, y la CSP del *host* (sin `unsafe-inline`, SEC-044) lo rechaza. El `<dialog>` nativo da la modalidad, el foco y Escape sin estilos en línea. El fondo deja de desplazarse con una regla de la hoja de estilos de la app (`html:has(dialog[open])`). El E2E abre el diálogo y falla si la CSP rechaza algo (MAJOR de la revisión de Eduard0corona/ChecadorDigital#81).
+- **La fila elegida se marca con `aria-current`, no con `aria-selected`.** Una tabla no es un *grid*, y `aria-selected` es del *grid*.
+- **La regla de lint revisa también las *props* de texto de los compuestos**: `body`, `title`, `label`… y toda *prop* `…Text`, `…Label`, `…Title`, `…Message`, `…Description`. Deja pasar los valores técnicos (`variant="outline"`, una zona IANA), que no están en esa lista. Una clave de i18n (`punch.status.valid`) pasa solo como *prop* de un componente, que la traduce, y nunca en `aria-*`, `alt`, `placeholder` ni `title`, que siempre llegan al DOM; en un elemento del DOM o como hijo llegaría sin traducir y se reporta (MINOR de Eduard0corona/ChecadorDigital#80 y de Eduard0corona/ChecadorDigital#81).
+- **Las exclusiones del *fallback* tienen prueba**: `POST /alive` y `POST /health` responden 405 y `GET /openapi/nothing` responde 404, nunca la página de la app (MINOR de Eduard0corona/ChecadorDigital#80).
+- **Antes de subir, la página se revisó en local** con `vite preview`, la sesión simulada, Playwright y axe: cero violaciones y sin desplazamiento horizontal a 360 px.
+
+## 6. Trazabilidad
 
 | ID | Prueba(s) |
 |---|---|
@@ -98,3 +119,6 @@
 | 09 §3.5 (menú por permiso sobre otros), 09 §2.5 (sin permiso, error, 404), 05 §8.2 (inicio y cierre de sesión del BFF) | `apps/web/src/app/App.test.tsx` (12), `theme.test.ts` (2), `The_permissions_over_others_are_those_a_role_of_the_session_holds_beyond_the_person_themselves`, `SEC_024_a_role_that_needs_a_second_factor_counts_only_after_it_and_the_session_says_which_count` |
 | 09 §2.2, §2.4, §2.5 (compuestos) | `packages/ui-web/src/compounds/compounds.test.tsx` (17) |
 | RNF-015 (ninguna cadena fija: lint) | `packages/eslint-plugin/src/no-literal-ui-text.test.js` (26) |
+| 09 §2.4, §2.5 (compuestos restantes), 05 §15.2 (tabla virtualizada, RHF + Zod) | `packages/ui-web/src/compounds/more-compounds.test.tsx` (16) |
+| 10 BLK-F0-010 ("página de referencia"; E2E de inicio de sesión; axe sin violaciones graves ni críticas; capturas en claro y oscuro a 360 px y 1280 px), RNF-013, TST-111 | `apps/web/src/pages/reference/ReferencePage.test.tsx` (6), paso 6 de `web-sign-in.spec.ts` y el artefacto `capturas-web` |
+| 05 §16 (sondas y documento nunca son la página de la app) | `The_probes_and_the_document_are_never_the_page_of_the_app` (3 casos) |

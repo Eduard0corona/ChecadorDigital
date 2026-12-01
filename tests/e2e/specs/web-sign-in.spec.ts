@@ -9,7 +9,8 @@ import { apiUrl, identityUrl } from '../support/urls';
  * (05 §8.2) to the pages of Jornada.Identity: password, enrolment of the authenticator app (SEC-024: every account that
  * signs in with a password needs a second factor), the recovery codes, and back to the API with the session cookie.
  * Then the sign-out (SEC-026: revokes the refresh token; SEC-044: needs X-CSRF) and a second sign-in with the code of
- * the app. Every page of the identity provider passes axe (TST-111).
+ * the app. Every page of the identity provider passes axe (TST-111). Then the web app with that session (BLK-F0-010): its reference page passes axe
+ * in light and dark, at 360 px and 1280 px, and leaves its captures for the PR.
  */
 const email = required('E2E_EMAIL');
 const password = required('E2E_PASSWORD');
@@ -109,6 +110,52 @@ test('inicio de sesión web con MFA: alta del autenticador, códigos de recupera
   const second = await session(page);
   expect(second.userId).toBe(first.userId);
   expect(second.methods).toEqual(expect.arrayContaining(['pwd', 'otp', 'mfa']));
+
+  // 6. The web (BLK-F0-010) with that session: the reference page in light and dark, at 360 px and 1280 px, passes axe, and its captures go to
+  // the PR (CI uploads test-results/screenshots). The build of CI has the page (VITE_REFERENCE_PAGE); production does not.
+  // SEC-044: under the CSP of the host nothing inline is refused, on any page of the app (Chromium logs each refusal to the console).
+  const refused: string[] = [];
+  page.on('console', (message) => {
+    if (message.text().includes('Content Security Policy')) {
+      refused.push(message.text());
+    }
+  });
+  for (const theme of ['light', 'dark'] as const) {
+    await page.goto('/referencia');
+    // The theme the person picks is remembered in the browser (09 §2.3); the specs have no DOM types, so the script goes as text.
+    await page.evaluate(`window.localStorage.setItem('jornada.theme', '${theme}')`);
+    for (const width of [360, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.reload();
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'Página de referencia' }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole('table', { name: 'Registros de la semana con su hora y su estado' }),
+      ).toBeVisible();
+      if (theme === 'dark') {
+        await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+      } else {
+        await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
+      }
+      await expectAccessible(page);
+      await page.screenshot({
+        path: `test-results/screenshots/referencia-${theme}-${String(width)}.png`,
+        fullPage: true,
+      });
+    }
+  }
+
+  // The dialog with a reason (a native modal <dialog>): it opens with the focus inside, passes axe open, and closes with Escape.
+  await page.getByText('J-2026-100000').click();
+  await page.getByRole('button', { name: 'Rechazar' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Rechazar el registro J-2026-100000' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel('Motivo (obligatorio)')).toBeFocused();
+  await expectAccessible(page);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(refused, 'SEC-044: la CSP no rechazó nada en línea').toEqual([]);
 });
 
 async function signInWithPassword(page: Page): Promise<void> {
