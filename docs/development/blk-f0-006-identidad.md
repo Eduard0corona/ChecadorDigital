@@ -1,6 +1,6 @@
 # BLK-F0-006 — Identidad: OpenIddict, BFF y MFA
 
-> **Estado (30-nov-2026):** el bloque va en PR apilados:
+> **Estado (1-dic-2026):** el bloque va en PR apilados; con la parte 3c queda completo:
 > 1. **1a** — El esquema `identity`: cuentas, membresías y almacenes de OpenIddict (§1).
 > 2. **1b** — El servidor OpenIddict en `Jornada.Identity` y el registro de clientes (§2).
 > 3. **2a** — Páginas Razor es-MX: inicio de sesión, segundo factor TOTP, selección de tenant, límites de tasa y contraseñas filtradas (§3).
@@ -10,7 +10,7 @@
 > 7. **2e** — Passkeys (WebAuthn) como segundo factor (§7).
 > 8. **3a** — `Jornada.Api` valida los access tokens (Bearer), toma el tenant solo del token (TST-053) y expone `/me/session` y `/me/tenants` (§8).
 > 9. **3b** — BFF en `Jornada.Api`: cookie `__Host-jornada`, `X-CSRF`, `/api/v1/bff/*` y revalidación de la sesión (§9).
-> 10. **3c** — E2E con Playwright (inicio de sesión web con MFA) y axe.
+> 10. **3c** — E2E con Playwright (inicio de sesión web con MFA) y axe, HSTS en los dos *hosts* y el registro de SEC-023, SEC-024, SEC-026, SEC-027 y SEC-031 (§10).
 
 ## 1. Esquema `identity` (parte 1a)
 
@@ -245,7 +245,31 @@ En Jornada.Identity, el cliente `jornada-bff` registra como URI de redirección 
 
 Incluye el MINOR de la revisión de Eduard0corona/ChecadorDigital#68: las extensiones `x-rf`, `x-sec` y `x-roles` en cada operación.
 
-## 10. Trazabilidad
+## 10. E2E web y cierre del bloque (parte 3c)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| `@jornada/e2e` | `tests/e2e` | Playwright + `@axe-core/playwright` (11 §2). El navegador pasa por el BFF hasta Jornada.Identity y vuelve: contraseña, alta de la app autenticadora con el código TOTP que mostraría el teléfono (RFC 6238, calculado en la prueba), los diez códigos de recuperación, la sesión con `amr` `pwd`/`otp`/`mfa` y la cookie `__Host-jornada` estricta; luego un cambio sin `X-CSRF` (`400`), el cierre de sesión con la revocación confirmada (`refreshRevoked`), la confirmación de Identity y un segundo inicio con el código de la app. axe corre en cada página de identidad: inicio de sesión, alta, códigos, cierre y segundo paso (TST-111). Cómo correrlas en local: [`tests/e2e/README.md`](../../tests/e2e/README.md). |
+| `Jornada.E2E.Seed` | `tests/Jornada.E2E.Seed` | Borra y crea la cuenta de la prueba con el `UserManager` de Identity (mismo *hash* y validaciones que el proveedor), con contraseña, una membresía activa y sin segundo factor. Solo corre en Development y nunca se despliega: los *hosts* siguen sin endpoints de prueba. |
+| Job `e2e` | `.github/workflows/ci-frontend.yml` | SQL Server 2022 (la misma actualización acumulada que las pruebas de integración), migraciones con el cliente BFF registrado, siembra, los dos *hosts* con su perfil `https` y el certificado de desarrollo, Chromium y las pruebas. La contraseña de `sa`, el secreto del cliente y la contraseña de la cuenta se generan en cada corrida y se enmascaran en el log. |
+| `TransportSecurityExtensions` | `Jornada.ServiceDefaults` | SEC-031 en los dos *hosts* que atienden navegadores: HSTS de un año con `includeSubDomains` y `preload`, solo fuera de Development y primero en el *pipeline*, así que también lo llevan los errores. Jornada.Identity ya lo tenía; Jornada.Api no. |
+
+### Decisiones
+
+- **Playwright en Node ahora, en `tests/e2e`** (decisión del dueño). `apps/web` llega con BLK-F0-010; su E2E de inicio de sesión podrá usar este mismo paquete o mudarlo.
+- **El código TOTP se calcula en la prueba**, como lo haría la app del teléfono: los *hosts* no tienen ningún endpoint ni atajo de prueba.
+- **Solo Chromium y solo el flujo que toca el bloque**, como pide 11 §6 para el PR ("humo de flujos tocados"). El recorrido completo en todos los navegadores es del nocturno contra `staging`, que no existe todavía (BLK-F0-008).
+- **`ignoreHTTPSErrors` solo cubre el certificado de desarrollo de `localhost`**: las pruebas nunca apuntan a un *host* real.
+- **El job `e2e` no es un check requerido de `main`** hasta que el dueño lo marque así en la protección de la rama (pregunta abierta del PR).
+- **`SUPUESTO:` `includeSubDomains` en el dominio de la API**: todo subdominio de ese dominio atiende solo HTTPS, igual que el de Identity. Es requisito de la lista de *preload*.
+
+Incluye los tres MINOR de la revisión de Eduard0corona/ChecadorDigital#69:
+
+- **`/bff/login` es anónimo en el contrato** (07 §3, "Anónimo"): `x-roles` vacío y sin `security`. La prueba del contrato exige esa forma: una operación sin `security` no declara roles, y una con `security` declara al menos uno. Así, la suite de TST-050 no esperará un `401` ni un `403` que el endpoint nunca da.
+- **Las 64 franjas de candados de `BffTokens` se usan todas**: el índice sale del primer byte del *hash* y no de un carácter hexadecimal, que solo alcanzaba 16. Un refresh lento ya no detiene a 1/16 de todas las sesiones.
+- **La prueba de la cookie exige `Path=/` exacto**: `path=/api` también contenía `path=/`.
+
+## 11. Trazabilidad
 
 | ID | Prueba(s) |
 |---|---|
@@ -263,10 +287,12 @@ Incluye el MINOR de la revisión de Eduard0corona/ChecadorDigital#68: las extens
 | UX-130 (código para trabajadores), SEC-023 (OTP), SEC-027 (5 min, ≤ 5 intentos, mensajes genéricos, bloqueo, 429), canal confirmado, celular único en E.164 | `CodeSignInTests` (10), `A_mobile_number_is_stored_in_e164_and_belongs_to_one_account` |
 | SEC-024 (passkeys como segundo factor), 05 §8.3 (`amr`), SEC-027 (bloqueo) | `PasskeyTests` (10) |
 | 05 §8.1–§8.3 (validación local, `auth_time`/`amr`, reautenticación reciente), TST-053 (tenant solo del token), 07 §3 (`/me/session`, `/me/tenants`) | `ApiSessionTests` (5), `IdentityAuthorityTests` (3) |
-| 05 §8.2 (BFF: Code + PKCE, cookie, 30 min / 12 h), SEC-026 (revalidación y revocación al salir), SEC-044 (`X-CSRF`, cookie `__Host-` estricta), TST-053 (cambio de tenant), 07 §7 (extensiones) | `BffTests` (10), `Every_operation_declares_its_rf_sec_and_roles_and_the_session_is_not_for_the_kiosk` |
+| 05 §8.2 (BFF: Code + PKCE, cookie, 30 min / 12 h), SEC-026 (revalidación y revocación al salir), SEC-044 (`X-CSRF`, cookie `__Host-` estricta), TST-053 (cambio de tenant), 07 §7 (extensiones; operación anónima sin roles) | `BffTests` (10), `BffTokensTests` (1), `Every_operation_declares_its_rf_sec_and_roles_and_the_session_is_not_for_the_kiosk` |
+| 10 §BLK-F0-006 ("E2E Playwright de inicio de sesión web con MFA"), SEC-024, SEC-026, SEC-044, TST-111 (axe en las páginas de identidad) | `tests/e2e/specs/web-sign-in.spec.ts`, `tests/e2e/specs/totp.spec.ts` (vectores del RFC 6238) |
+| SEC-031 (HSTS con *preload* en los *hosts*) | `SEC_031_Outside_development_every_https_answer_carries_hsts_with_preload_errors_included`, `SEC_031_In_development_there_is_no_hsts_…` (API); `SEC_031_Outside_development_the_pages_and_the_protocol_endpoints_carry_hsts_with_preload`, `SEC_031_In_development_there_is_no_hsts_…` (Identity) |
 
 Las pruebas del servidor corren el *host* real contra SQL Server 2022 conectado con un *login* que solo tiene `jornada_identity_role`: lo que hace el *host* cabe en los permisos de 05 §4.4.
 
-SEC-026 entra a `tools/gates/implemented-sec.txt` al cerrar el bloque: le falta la inactividad web de 30 min (BFF, parte 3).
+SEC-023, SEC-024, SEC-026, SEC-027 y SEC-031 quedan en `tools/gates/implemented-sec.txt` con la parte 3c. De SEC-031, el bloque cubre lo que está en el *host* (HSTS, cookies `Secure`); TLS ≥ 1.2, solo HTTPS y `Encrypt=True` de SQL son configuración de la plataforma (BLK-F0-008).
 
 **Mutaciones (1b), todas detectadas:** margen de reutilización por defecto; PKCE `plain` admitido; refresh sin revisar la membresía; `tenant_hint` sustituido por la única membresía; sin el manejador de la alerta; `tenant_id` solo en el token de identidad; `max_age` ignorado; cuenta deshabilitada autorizada; *security stamp* con el intervalo por defecto; sin pasar `auth_time`/`amr` al principal regenerado; `auth_time`/`amr` solo en el token de identidad; refresh sin revisar el *security stamp*; el *stamp* en el access token. Equivalente: quitar `RequireProofKeyForCodeExchange()` del servidor, porque cada cliente también exige PKCE por su requisito `ft:pkce`.
