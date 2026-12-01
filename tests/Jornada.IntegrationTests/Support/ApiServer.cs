@@ -63,12 +63,8 @@ internal sealed class ApiServer : IAsyncDisposable
     }
 
     /// <summary>A browser on the origin of the BFF registered at the identity host (<c>https://bff.test</c>): cookies kept, redirects not followed.</summary>
-    public HttpClient CreateBrowser() => Factory.CreateClient(new WebApplicationFactoryClientOptions
-    {
-        BaseAddress = new Uri("https://bff.test"),
-        AllowAutoRedirect = false,
-        HandleCookies = true,
-    });
+    /// <summary>A browser of the web: HTTPS, redirects not followed, and the cookies of each answer applied at once (<see cref="BrowserCookies"/>).</summary>
+    public HttpClient CreateBrowser() => Factory.CreateDefaultClient(new Uri("https://bff.test"), BrowserCookies.Create());
 
     public ValueTask DisposeAsync() => Factory.DisposeAsync();
 
