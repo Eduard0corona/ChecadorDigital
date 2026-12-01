@@ -138,15 +138,17 @@ En local: `dotnet run --project src/Hosts/Jornada.Identity --launch-profile http
 
 | Pieza | Dónde | Qué hace |
 |---|---|---|
-| `LoginWithCode` | `Jornada.Identity/Pages/Account` | "Correo o celular" (UX-130, trabajadores). Cualquier identificador válido lleva a la misma página siguiente (SEC-027). Solo se envía código si el identificador es de una cuenta que puede usarlo. |
+| `LoginWithCode` | `Jornada.Identity/Pages/Account` | "Correo o celular" (UX-130, trabajadores). Cualquier identificador válido lleva a la misma página siguiente (SEC-027). Solo se envía código si el identificador es de una cuenta que puede usarlo: activa, sin bloqueo, con ese canal **confirmado** y sin segundo factor. |
 | `EnterCode` | ídem | Los 6 dígitos (se puede pegar, con espacio o guion) y "Reenviar código" al minuto. Un mensaje genérico para cualquier fallo; un código equivocado cuenta como fallo de la cuenta (bloqueo tras 5). Un código correcto abre la sesión con `amr` = `sms` o `email`. |
-| `SignInCodes` | `Jornada.Identity/Security` | El código: 6 dígitos aleatorios, vence en 5 min, admite 5 intentos (SEC-027) y se gasta al usarlo. Uno por cuenta a la vez, en `identity.UserToken` como *hash*, con canal, hora e intentos; uno nuevo reemplaza al anterior. Cada cuenta recibe como máximo uno por minuto, aunque lo pidan varios navegadores. |
+| `SignInCodes` | `Jornada.Identity/Security` | El código: 6 dígitos aleatorios, vence en 5 min, admite 5 intentos (SEC-027) y se gasta al usarlo. Uno por cuenta a la vez, en `identity.UserToken` como *hash*, con canal, hora e intentos; uno nuevo reemplaza al anterior. Cada cuenta recibe como máximo uno por minuto, aunque lo pidan varios navegadores. Cada intento se guarda **antes** de comparar, con el *concurrency stamp* de la cuenta: de varias solicitudes simultáneas solo compara la que guardó su intento. |
 | `PendingCodeSignIn` | `Jornada.Identity/Pages` | Cookie protegida `__Host-jornada-code` (15 min, `SameSite=Strict`) con lo que la persona escribió y la hora de su último código. Existe haya cuenta o no, así que "Reenviar código" responde igual en los dos casos. El correo o el celular nunca viajan en una URL. |
 | `PhoneNumbers`, `UniquePhoneNumberValidator` | `Jornada.Identity/Security` | Celulares siempre en E.164 (`+525512345678`) y uno por cuenta. Respaldo en la base: índice único filtrado `PhoneNumberIndex` y `CK_User_PhoneNumber` (migración `UniquePhoneNumber`). |
 | `ISmsSender`, `IIdentityEmailSender.SendSignInCodeAsync` | `Jornada.Identity/Security` | Envío del código. El SMS lleva solo el código y el nombre del producto (05 §10.1, D26). |
 
 ### Decisiones
 
+- **Solo con un canal confirmado.** Un correo o un celular que capturó RH y nadie comprobó entregaría la cuenta a quien lo tenga (por ejemplo, un dígito mal escrito del celular). El canal cuenta solo con `EmailConfirmed` o `PhoneNumberConfirmed`, que confirmará la activación con su código (05 §8.4, BLK-F1-009). Hasta entonces, ninguna cuenta importada recibe código.
+- **El intento se guarda antes de comparar.** Así, una ráfaga de solicitudes en paralelo no compara más códigos que los intentos guardados. Incluso antes de este cambio, una adivinanza solo ganaba si su escritura llegaba primero (la que gasta el código usa el mismo *stamp*), pero así el límite de 5 comparaciones vale literalmente.
 - **Solo para cuentas sin segundo factor.** Una cuenta que tiene segundo factor o lo debe tener (personal con acceso a datos de terceros: SEC-024, UX-130) entra con contraseña y segundo factor; a esas cuentas nunca se les envía código, y la página lo explica con un texto fijo para todos. Con la política actual (`EveryAccountRequiresMfa`, hasta que BLK-F0-007 traiga los roles), ninguna cuenta recibe código en producción.
 - **`SUPUESTO:` el proveedor de SMS** no está elegido (05 §10.1, "por definir"; entra al inventario de subencargados, PRV-030). Mientras tanto `UnsentSmsSender` no envía nada ni registra el código, que es una credencial. El correo sigue el mismo `SUPUESTO` de la parte 2c.
 - **`SUPUESTO:` diez dígitos sin clave de país son un celular de México** (+52), y el `1` después de +52 (eliminado en 2019, pero aún se escribe) se descarta. Un número de otro país empieza con `+`.
@@ -176,7 +178,7 @@ Incluye los 2 MINOR de la revisión de Eduard0corona/ChecadorDigital#60:
 | UX-130, SEC-023, SEC-024 (segundo factor), SEC-027, TST-053 (selección) | `SessionPagesTests` (15) |
 | SEC-024 (obligatoria; CA: enrolar antes de acceder), códigos de recuperación, sin redirección abierta en el segundo paso | `MfaEnrollmentTests` (8) |
 | UX-130 (recuperación), SEC-023, SEC-026, SEC-027; cierre de sesión desde un enlace | `PasswordRecoveryTests` (5), `A_link_with_an_id_token_hint_closes_the_session_without_asking_only_when_the_hint_names_its_account` |
-| UX-130 (código para trabajadores), SEC-023 (OTP), SEC-027 (5 min, ≤ 5 intentos, mensajes genéricos, bloqueo, 429), celular único en E.164 | `CodeSignInTests` (9), `A_mobile_number_is_stored_in_e164_and_belongs_to_one_account` |
+| UX-130 (código para trabajadores), SEC-023 (OTP), SEC-027 (5 min, ≤ 5 intentos, mensajes genéricos, bloqueo, 429), canal confirmado, celular único en E.164 | `CodeSignInTests` (10), `A_mobile_number_is_stored_in_e164_and_belongs_to_one_account` |
 
 Las pruebas del servidor corren el *host* real contra SQL Server 2022 conectado con un *login* que solo tiene `jornada_identity_role`: lo que hace el *host* cabe en los permisos de 05 §4.4.
 

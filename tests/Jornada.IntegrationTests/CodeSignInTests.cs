@@ -29,20 +29,23 @@ public sealed class CodeSignInTests(SqlServerFixture sql)
     {
         var (mail, sms, mfa) = (new CapturingEmailSender(), new CapturingSmsSender(), new MfaRequiredForStaff());
         await using var server = await StartAsync(mail, sms, mfa);
-        await server.CreateUserAsync(email: "lupita@example.test");
-        await server.CreateUserAsync(phoneNumber: "+525512345678");
-        await server.CreateUserAsync(UserStatus.Disabled, email: "baja@example.test");
-        var withFactor = await server.CreateUserAsync(email: "factor@example.test", password: Password);
+        await server.CreateUserAsync(email: "lupita@example.test", confirmed: true);
+        await server.CreateUserAsync(phoneNumber: "+525512345678", confirmed: true);
+        await server.CreateUserAsync(UserStatus.Disabled, email: "baja@example.test", confirmed: true);
+        var withFactor = await server.CreateUserAsync(email: "factor@example.test", password: Password, confirmed: true);
         await server.EnableAuthenticatorAsync(withFactor);
-        mfa.Staff[await server.CreateUserAsync(email: "rh@example.test", password: Password)] = true;
-        var locked = await server.CreateUserAsync(email: "bloqueada@example.test");
+        mfa.Staff[await server.CreateUserAsync(email: "rh@example.test", password: Password, confirmed: true)] = true;
+        var locked = await server.CreateUserAsync(email: "bloqueada@example.test", confirmed: true);
         await LockAsync(server, locked);
+
+        // Typed by HR and never proven (a wrong digit would hand the account to the owner of that number): no code until the activation confirms it.
+        await server.CreateUserAsync(email: "sinconfirmar@example.test", phoneNumber: "+525511112222");
 
         var pages = new List<string>();
         foreach (var identifier in new[]
         {
             "lupita@example.test", "LUPITA@EXAMPLE.TEST", "55 1234 5678", "nadie@example.test", "55 8765 4321", "baja@example.test", "factor@example.test",
-            "rh@example.test", "bloqueada@example.test",
+            "rh@example.test", "bloqueada@example.test", "sinconfirmar@example.test", "55 1111 2222",
         })
         {
             using var browser = server.CreateBrowser();
@@ -67,7 +70,7 @@ public sealed class CodeSignInTests(SqlServerFixture sql)
     {
         var (mail, sms) = (new CapturingEmailSender(), new CapturingSmsSender());
         await using var server = await StartAsync(mail, sms, new MfaRequiredForStaff());
-        var user = await server.CreateUserAsync(email: "lupita@example.test", phoneNumber: "+525512345678");
+        var user = await server.CreateUserAsync(email: "lupita@example.test", phoneNumber: "+525512345678", confirmed: true);
         await server.AddMembershipAsync(user, Tenant);
         var client = IdentityServer.Mobile();
         using var browser = server.CreateBrowser();
@@ -111,53 +114,125 @@ public sealed class CodeSignInTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task SEC_027_a_code_dies_after_five_minutes_and_after_five_wrong_attempts()
+    public async Task SEC_027_a_code_works_for_five_minutes_and_five_attempts_and_not_beyond()
     {
-        var clock = new FakeTimeProvider(TimeProvider.System.GetUtcNow());
+        // A whole second: the time of a code is kept in seconds, so the edge of the 5 minutes falls exactly where the test puts it.
+        var clock = new FakeTimeProvider(DateTimeOffset.FromUnixTimeSeconds(TimeProvider.System.GetUtcNow().ToUnixTimeSeconds()));
         var mail = new CapturingEmailSender();
         await using var server = await StartAsync(mail, new CapturingSmsSender(), new MfaRequiredForStaff(), services =>
         {
             services.AddSingleton<TimeProvider>(clock);
 
-            // The lockout of the account would stop the attempts first: this test is about the limit of each code.
+            // The lockout of the account would stop the attempts first: this test is about the limits of each code.
             services.Configure<IdentityOptions>(static options => options.Lockout.MaxFailedAccessAttempts = 100);
         });
-        await server.CreateUserAsync(email: "lupita@example.test");
-        using var browser = server.CreateBrowser();
+        await server.CreateUserAsync(email: "lupita@example.test", confirmed: true);
+
+        // SEC-027 in its own numbers, not in the constants of the code: a code lives 5 minutes and allows 5 attempts.
+        var lifetime = TimeSpan.FromMinutes(5);
+        const int attempts = 5;
+
+        // Still good two seconds before the end of its 5 minutes (an SMS that arrives late still works).
+        using (var browser = server.CreateBrowser())
+        {
+            await AskAsync(browser);
+            clock.Advance(lifetime - TimeSpan.FromSeconds(2));
+            using var late = await IdentityServer.SubmitAsync(browser, SessionPaths.EnterCode, Code(mail.Codes[^1].Code));
+            late.StatusCode.ShouldBe(HttpStatusCode.Redirect, "a code lives 5 minutes");
+        }
+
+        // The fifth attempt is still an attempt: four wrong codes and then the right one.
+        using (var browser = server.CreateBrowser())
+        {
+            await AskAsync(browser);
+            var code = mail.Codes[^1].Code;
+            for (var attempt = 1; attempt < attempts; attempt++)
+            {
+                await FailAsync(browser, WrongFor(code));
+            }
+
+            using var fifth = await IdentityServer.SubmitAsync(browser, SessionPaths.EnterCode, Code(code));
+            fifth.StatusCode.ShouldBe(HttpStatusCode.Redirect, "5 attempts per code");
+        }
+
+        // Exactly at the end of the 5 minutes it is void, and after five wrong attempts the right one is void too.
+        using (var browser = server.CreateBrowser())
+        {
+            await AskAsync(browser);
+            clock.Advance(lifetime);
+            await FailAsync(browser, mail.Codes[^1].Code);
+
+            using (var resent = await IdentityServer.SubmitAsync(browser, SessionPaths.EnterCode + "?handler=Resend", new Dictionary<string, string>()))
+            {
+                Body(await resent.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain(EnterCodeModel.ResentMessage);
+            }
+
+            var code = mail.Codes[^1].Code;
+            for (var attempt = 0; attempt < attempts; attempt++)
+            {
+                await FailAsync(browser, WrongFor(code));
+            }
+
+            await FailAsync(browser, code);
+
+            // The pending sign-in itself ends: the person starts again from "Correo o celular".
+            clock.Advance(PendingCodeSignIn.Lifetime);
+            using var ended = await browser.GetAsync(SessionPaths.EnterCode, TestContext.Current.CancellationToken);
+            ended.Headers.Location.ShouldNotBeNull().OriginalString.ShouldStartWith(SessionPaths.LoginWithCode, Case.Sensitive);
+        }
+
+        mail.Codes.Count.ShouldBe(4);
+
+        static async Task AskAsync(HttpClient browser)
+        {
+            using var asked = await IdentityServer.SubmitAsync(browser, SessionPaths.LoginWithCode, Identifier("lupita@example.test"));
+            asked.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        }
+
+        static async Task FailAsync(HttpClient browser, string code)
+        {
+            using var failed = await IdentityServer.SubmitAsync(browser, SessionPaths.EnterCode, Code(code));
+            failed.StatusCode.ShouldBe(HttpStatusCode.OK);
+            Body(await failed.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain(EnterCodeModel.FailedMessage);
+        }
+
+        static string WrongFor(string code) =>
+            ((int.Parse(code, System.Globalization.CultureInfo.InvariantCulture) + 1) % 1_000_000).ToString("D6", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    [Fact]
+    public async Task Of_two_requests_that_read_the_code_at_once_only_the_first_counts_and_the_second_is_refused_even_with_the_right_code()
+    {
+        var mail = new CapturingEmailSender();
+        await using var server = await StartAsync(mail, new CapturingSmsSender(), new MfaRequiredForStaff());
+        var userId = await server.CreateUserAsync(email: "lupita@example.test", confirmed: true);
+        using (var browser = server.CreateBrowser())
         using (await IdentityServer.SubmitAsync(browser, SessionPaths.LoginWithCode, Identifier("lupita@example.test")))
         {
         }
 
-        clock.Advance(SignInCodes.Lifetime);
-        using (var expired = await IdentityServer.SubmitAsync(browser, SessionPaths.EnterCode, Code(mail.Codes[^1].Code)))
-        {
-            Body(await expired.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain(EnterCodeModel.FailedMessage, Case.Sensitive, "5 minutes");
-        }
+        var code = mail.Codes.Single().Code;
 
-        using (var resent = await IdentityServer.SubmitAsync(browser, SessionPaths.EnterCode + "?handler=Resend", new Dictionary<string, string>()))
-        {
-            Body(await resent.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain(EnterCodeModel.ResentMessage);
-        }
+        // Two requests read the account at once; the first saves its attempt, and the second, even with the right code, is refused: only a request whose
+        // attempt was saved can succeed, so a burst of parallel guesses gets no more chances than the attempts it saved.
+        await using var first = server.Factory.Services.CreateAsyncScope();
+        await using var second = server.Factory.Services.CreateAsyncScope();
+        var firstUsers = first.ServiceProvider.GetRequiredService<UserManager<JornadaUser>>();
+        var secondUsers = second.ServiceProvider.GetRequiredService<UserManager<JornadaUser>>();
+        var asFirst = (await firstUsers.FindByIdAsync(userId.ToString())).ShouldNotBeNull();
+        var asSecond = (await secondUsers.FindByIdAsync(userId.ToString())).ShouldNotBeNull();
+        var firstCodes = first.ServiceProvider.GetRequiredService<SignInCodes>();
+        var secondCodes = second.ServiceProvider.GetRequiredService<SignInCodes>();
+        await firstCodes.CurrentAsync(asFirst);
+        await secondCodes.CurrentAsync(asSecond);
 
-        mail.Codes.Count.ShouldBe(2);
-        var code = mail.Codes[^1].Code;
-        var wrong = ((int.Parse(code, System.Globalization.CultureInfo.InvariantCulture) + 1) % 1_000_000).ToString("D6", System.Globalization.CultureInfo.InvariantCulture);
-        for (var attempt = 0; attempt < SignInCodes.MaxAttempts; attempt++)
-        {
-            using var failed = await IdentityServer.SubmitAsync(browser, SessionPaths.EnterCode, Code(wrong));
-            Body(await failed.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain(EnterCodeModel.FailedMessage);
-        }
+        (await firstCodes.VerifyAsync(asFirst, code == "000000" ? "111111" : "000000")).ShouldBeNull();
+        (await secondCodes.VerifyAsync(asSecond, code)).ShouldBeNull("its attempt could not be saved: another request got ahead");
 
-        using (var right = await IdentityServer.SubmitAsync(browser, SessionPaths.EnterCode, Code(code)))
-        {
-            right.StatusCode.ShouldBe(HttpStatusCode.OK, "after 5 wrong attempts the right code is void too");
-            Body(await right.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain(EnterCodeModel.FailedMessage);
-        }
-
-        // The pending sign-in itself ends: the person starts again from "Correo o celular".
-        clock.Advance(PendingCodeSignIn.Lifetime);
-        using var ended = await browser.GetAsync(SessionPaths.EnterCode, TestContext.Current.CancellationToken);
-        ended.Headers.Location.ShouldNotBeNull().OriginalString.ShouldStartWith(SessionPaths.LoginWithCode, Case.Sensitive);
+        await using var fresh = server.Factory.Services.CreateAsyncScope();
+        var account = (await fresh.ServiceProvider.GetRequiredService<UserManager<JornadaUser>>().FindByIdAsync(userId.ToString())).ShouldNotBeNull();
+        (await fresh.ServiceProvider.GetRequiredService<SignInCodes>().CurrentAsync(account)).ShouldNotBeNull().Attempts
+            .ShouldBe(1, "one attempt saved; the refused request left no trace and the code is still alive");
     }
 
     [Fact]
@@ -165,7 +240,7 @@ public sealed class CodeSignInTests(SqlServerFixture sql)
     {
         var mail = new CapturingEmailSender();
         await using var server = await StartAsync(mail, new CapturingSmsSender(), new MfaRequiredForStaff());
-        var user = await server.CreateUserAsync(email: "lupita@example.test");
+        var user = await server.CreateUserAsync(email: "lupita@example.test", confirmed: true);
         using var browser = server.CreateBrowser();
         using (await IdentityServer.SubmitAsync(browser, SessionPaths.LoginWithCode, Identifier("lupita@example.test")))
         {
@@ -193,7 +268,7 @@ public sealed class CodeSignInTests(SqlServerFixture sql)
         var clock = new FakeTimeProvider(TimeProvider.System.GetUtcNow());
         var sms = new CapturingSmsSender();
         await using var server = await StartAsync(new CapturingEmailSender(), sms, new MfaRequiredForStaff(), services => services.AddSingleton<TimeProvider>(clock));
-        var user = await server.CreateUserAsync(phoneNumber: "+525512345678");
+        var user = await server.CreateUserAsync(phoneNumber: "+525512345678", confirmed: true);
         await server.AddMembershipAsync(user, Tenant);
         using var browser = server.CreateBrowser();
         using (await IdentityServer.SubmitAsync(browser, SessionPaths.LoginWithCode, Identifier("+52 1 55 1234 5678")))

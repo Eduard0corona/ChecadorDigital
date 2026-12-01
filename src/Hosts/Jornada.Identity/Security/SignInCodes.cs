@@ -57,8 +57,9 @@ internal sealed record SignInIdentifier(string Value, CodeChannel Channel)
 /// </summary>
 /// <remarks>
 /// The hash keeps the code out of plain view; with a million possible codes it is no barrier for whoever reads the table, but the code dies in five minutes
-/// and after five wrong attempts. A right code is spent by removing it with the concurrency stamp of the account: of two requests with the same code at once
-/// only one is accepted.
+/// and after five attempts. Every attempt is saved before its code is compared, with the concurrency stamp of the account: of requests that read the same
+/// state at once only one gets to compare, so no burst of parallel requests compares more than <see cref="MaxAttempts"/> codes against one code. A right code
+/// is spent by removing it the same way: of two requests with the same code at once only one is accepted.
 /// </remarks>
 internal sealed class SignInCodes(UserManager<JornadaUser> users, IMfaPolicy mfa, IIdentityEmailSender mail, ISmsSender sms, TimeProvider timeProvider)
 {
@@ -75,9 +76,14 @@ internal sealed class SignInCodes(UserManager<JornadaUser> users, IMfaPolicy mfa
     private const string Name = "SignInCode";
 
     /// <summary>
-    /// The account the identifier names when it may sign in with a code: active, not locked, without a second factor and not required to have one (staff
-    /// with access to data of others signs in with password and second factor: UX-130, SEC-024). Null otherwise, and the pages answer the same.
+    /// The account the identifier names when it may sign in with a code: active, not locked, with that channel confirmed, without a second factor and not
+    /// required to have one (staff with access to data of others signs in with password and second factor: UX-130, SEC-024). Null otherwise, and the pages
+    /// answer the same.
     /// </summary>
+    /// <remarks>
+    /// An address or number typed by HR and never proven would hand the account to whoever owns it (a wrong digit of a mobile number): the channel counts
+    /// only once confirmed, as the activation does with its code (05 §8.4, BLK-F1-009).
+    /// </remarks>
     public async Task<JornadaUser?> AccountAsync(SignInIdentifier identifier, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(identifier);
@@ -86,6 +92,9 @@ internal sealed class SignInCodes(UserManager<JornadaUser> users, IMfaPolicy mfa
             : await users.Users.SingleOrDefaultAsync(account => account.PhoneNumber == identifier.Value, cancellationToken).ConfigureAwait(false);
         if (user is not { Status: UserStatus.Active }
             || await users.IsLockedOutAsync(user).ConfigureAwait(false)
+            || !(identifier.Channel == CodeChannel.Sms
+                ? await users.IsPhoneNumberConfirmedAsync(user).ConfigureAwait(false)
+                : await users.IsEmailConfirmedAsync(user).ConfigureAwait(false))
             || await users.GetTwoFactorEnabledAsync(user).ConfigureAwait(false)
             || await mfa.IsRequiredAsync(user, cancellationToken).ConfigureAwait(false))
         {
@@ -129,7 +138,8 @@ internal sealed class SignInCodes(UserManager<JornadaUser> users, IMfaPolicy mfa
     }
 
     /// <summary>
-    /// The channel of the code when the typed one is right, alive and has attempts left, which spends it; null otherwise (a wrong code uses one attempt).
+    /// The channel of the code when the typed one is right, alive and has attempts left, which spends it; null otherwise. Every attempt, right or wrong, uses
+    /// one of the <see cref="MaxAttempts"/>, and an attempt that cannot be saved (another request saved first) is refused without comparing.
     /// </summary>
     public async Task<CodeChannel?> VerifyAsync(JornadaUser user, string typed)
     {
@@ -142,10 +152,10 @@ internal sealed class SignInCodes(UserManager<JornadaUser> users, IMfaPolicy mfa
             return null;
         }
 
+        var counted = await users.SetAuthenticationTokenAsync(user, Provider, Name, (issued with { Attempts = issued.Attempts + 1 }).Format()).ConfigureAwait(false);
         var code = new string([.. typed.Where(char.IsAsciiDigit)]);
-        if (!CryptographicOperations.FixedTimeEquals(Hash(user, code), issued.Hash))
+        if (!counted.Succeeded || !CryptographicOperations.FixedTimeEquals(Hash(user, code), issued.Hash))
         {
-            await users.SetAuthenticationTokenAsync(user, Provider, Name, (issued with { Attempts = issued.Attempts + 1 }).Format()).ConfigureAwait(false);
             return null;
         }
 
@@ -153,13 +163,15 @@ internal sealed class SignInCodes(UserManager<JornadaUser> users, IMfaPolicy mfa
         return spent.Succeeded ? issued.Channel : null;
     }
 
-    private async Task<IssuedCode?> CurrentAsync(JornadaUser user) =>
+    /// <summary>The code of the account now, if any (its channel, time and attempts; never the code).</summary>
+    internal async Task<IssuedCode?> CurrentAsync(JornadaUser user) =>
         IssuedCode.Parse(await users.GetAuthenticationTokenAsync(user, Provider, Name).ConfigureAwait(false));
 
     private static byte[] Hash(JornadaUser user, string code) =>
         SHA256.HashData(Encoding.UTF8.GetBytes("jornada-sign-in-code/v1|" + user.Id.ToString("D", CultureInfo.InvariantCulture) + "|" + code));
 
-    private sealed record IssuedCode(CodeChannel Channel, byte[] Hash, DateTimeOffset IssuedAt, int Attempts)
+    /// <summary>A code as kept: its channel, the hash, when it was sent and its attempts.</summary>
+    internal sealed record IssuedCode(CodeChannel Channel, byte[] Hash, DateTimeOffset IssuedAt, int Attempts)
     {
         public string Format() => string.Join(
             '|',
