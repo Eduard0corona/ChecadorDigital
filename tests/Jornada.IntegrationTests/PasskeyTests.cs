@@ -230,36 +230,85 @@ public sealed partial class PasskeyTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task The_enrolment_of_the_app_offers_a_passkey_and_an_account_with_a_passkey_and_an_app_can_use_either()
+    public async Task SEC_024_a_key_of_the_app_shown_before_choosing_a_passkey_never_becomes_a_factor()
     {
         await using var server = await IdentityServer.StartAsync(sql);
         var user = await server.CreateUserAsync(email: "rh@example.test", password: Password);
         using var authenticator = new SoftwareAuthenticator();
+        string shownKey;
         using (var browser = server.CreateBrowser())
         {
+            // The sign-in prepares a key of the app and the enrolment of the app shows it; the person chooses a passkey instead.
             using var signIn = await IdentityServer.SubmitAsync(browser, SessionPaths.Login, Credentials("rh@example.test"));
             var (_, page, _) = await IdentityServer.GetPageAsync(browser, signIn.Headers.Location.ShouldNotBeNull().OriginalString);
             page.ShouldContain($"href=\"{SessionPaths.EnrollPasskey}");
+            shownKey = KeyPattern().Match(page).Groups[1].Value.Replace(" ", string.Empty, StringComparison.Ordinal).ToUpperInvariant();
+            shownKey.ShouldNotBeEmpty();
             await EnrollAsync(browser, authenticator, "rh@example.test", alreadySignedIn: true);
         }
 
         await using (var scope = server.Factory.Services.CreateAsyncScope())
         {
             var users = scope.ServiceProvider.GetRequiredService<UserManager<JornadaUser>>();
-            (await users.ResetAuthenticatorKeyAsync((await users.FindByIdAsync(user.ToString())).ShouldNotBeNull())).Succeeded.ShouldBeTrue();
+            (await users.GetAuthenticatorKeyAsync((await users.FindByIdAsync(user.ToString())).ShouldNotBeNull())).ShouldBeNull("only the passkey is the factor");
         }
 
         using var second = await SecondStepAsync(server, "rh@example.test");
         var (_, passkeyPage, _) = await IdentityServer.GetPageAsync(second, SessionPaths.LoginWithPasskey);
-        passkeyPage.ShouldContain($"href=\"{SessionPaths.LoginWith2fa}");
-        var (_, appPage, _) = await IdentityServer.GetPageAsync(second, SessionPaths.LoginWith2fa);
-        appPage.ShouldContain($"href=\"{SessionPaths.LoginWithPasskey}");
+        passkeyPage.ShouldNotContain($"href=\"{SessionPaths.LoginWith2fa}", Case.Sensitive, "no app to offer");
+        using var code = await IdentityServer.SubmitAsync(second, SessionPaths.LoginWith2fa, new Dictionary<string, string> { ["Input.Code"] = IdentityServer.Totp(shownKey) });
+        Body(await code.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain(LoginWith2faModel.FailedMessage, Case.Sensitive, "the key shown before is worth nothing");
+        using var authorize = await second.GetAsync(IdentityServer.AuthorizeUrl(server.Bff()), TestContext.Current.CancellationToken);
+        authorize.Headers.Location.ShouldNotBeNull().AbsolutePath.ShouldBe(SessionPaths.Login, "no session");
+    }
 
-        // The ceremony runs in a script of this origin (the Content-Security-Policy allows no inline script).
-        passkeyPage.ShouldContain("<script src=\"/js/passkey.js\"></script>");
-        using var script = await second.GetAsync("/js/passkey.js", TestContext.Current.CancellationToken);
-        script.StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await script.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain("navigator.credentials.get");
+    [Fact]
+    public async Task An_account_with_a_passkey_and_an_app_can_sign_in_with_either_and_each_page_links_to_the_other()
+    {
+        await using var server = await IdentityServer.StartAsync(sql);
+        var user = await server.CreateUserAsync(email: "rh@example.test", password: Password);
+        await server.AddMembershipAsync(user, Tenant);
+        using var authenticator = new SoftwareAuthenticator();
+        using (var browser = server.CreateBrowser())
+        {
+            await EnrollAsync(browser, authenticator, "rh@example.test");
+        }
+
+        // SUPUESTO: there is no page yet to add a second factor to an account that has one (it arrives with the settings of the account); the app is
+        // added here the way that page will, with a key the person then uses.
+        string key;
+        await using (var scope = server.Factory.Services.CreateAsyncScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<JornadaUser>>();
+            var account = (await users.FindByIdAsync(user.ToString())).ShouldNotBeNull();
+            (await users.ResetAuthenticatorKeyAsync(account)).Succeeded.ShouldBeTrue();
+            key = (await users.GetAuthenticatorKeyAsync(account)).ShouldNotBeNull();
+        }
+
+        using (var browser = await SecondStepAsync(server, "rh@example.test"))
+        {
+            var (_, passkeyPage, _) = await IdentityServer.GetPageAsync(browser, SessionPaths.LoginWithPasskey);
+            passkeyPage.ShouldContain($"href=\"{SessionPaths.LoginWith2fa}");
+            var (_, appPage, _) = await IdentityServer.GetPageAsync(browser, SessionPaths.LoginWith2fa);
+            appPage.ShouldContain($"href=\"{SessionPaths.LoginWithPasskey}");
+
+            using var code = await IdentityServer.SubmitAsync(browser, SessionPaths.LoginWith2fa, new Dictionary<string, string> { ["Input.Code"] = IdentityServer.Totp(key) });
+            code.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+            await ShouldGetTokensWithAsync(browser, server, "pwd", "otp", "mfa");
+
+            // The ceremony runs in a script of this origin (the Content-Security-Policy allows no inline script).
+            passkeyPage.ShouldContain("<script src=\"/js/passkey.js\"></script>");
+            using var script = await browser.GetAsync("/js/passkey.js", TestContext.Current.CancellationToken);
+            script.StatusCode.ShouldBe(HttpStatusCode.OK);
+            (await script.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain("navigator.credentials.get");
+        }
+
+        using (var browser = await SecondStepAsync(server, "rh@example.test"))
+        {
+            using var answered = await AnswerAsync(browser, authenticator.Get(await OptionsAsync(browser, SessionPaths.LoginWithPasskey)));
+            answered.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+            await ShouldGetTokensWithAsync(browser, server, "pwd", "pop", "mfa");
+        }
     }
 
     private static async Task<string> EnrollAsync(HttpClient browser, SoftwareAuthenticator authenticator, string email, bool alreadySignedIn = false)
@@ -338,4 +387,7 @@ public sealed partial class PasskeyTests(SqlServerFixture sql)
 
     [GeneratedRegex("<li><code>([A-Za-z0-9-]+)</code></li>")]
     private static partial Regex RecoveryCodePattern();
+
+    [GeneratedRegex("<code id=\"key\">([a-z0-9 ]+)</code>")]
+    private static partial Regex KeyPattern();
 }
