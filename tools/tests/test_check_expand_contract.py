@@ -560,6 +560,45 @@ class GitCliTests(TempRepoTestCase):
                 self.assertIn(f"{path}: NO VERIFICABLE:", self.out(proc))
                 (self.root / path).unlink()
 
+    def test_a_designer_with_migration_code_is_reviewed_like_the_migration(self):
+        """The fifth review of Eduard0corona/ChecadorDigital#83: a whole migration written in the .Designer.cs."""
+        whole = (
+            "using Microsoft.EntityFrameworkCore.Infrastructure;\nusing Microsoft.EntityFrameworkCore.Migrations;\n\n"
+            "namespace Jornada.Modules.Sample.Persistence.Migrations\n{\n"
+            '    [DbContext(typeof(SampleDbContext))]\n    [Migration("20261202000000_DropLegacy")]\n'
+            "    public partial class DropLegacy : Migration\n    {\n"
+            "        protected override void Up(MigrationBuilder migrationBuilder)\n        {\n"
+            '            migrationBuilder.DropColumn(name: "Legacy", table: "Thing");\n        }\n    }\n}\n'
+        )
+        inherits_only = whole.replace(
+            '        protected override void Up(MigrationBuilder migrationBuilder)\n        {\n'
+            '            migrationBuilder.DropColumn(name: "Legacy", table: "Thing");\n        }\n', ""
+        )
+        up_only = whole.replace("public partial class DropLegacy : Migration", "partial class DropLegacy")
+        path = f"{MIGRATIONS}/20261202000000_DropLegacy.Designer.cs"
+        for content, expected in ((whole, "DropColumn en Up()"), (up_only, "DropColumn en Up()"), (inherits_only, "NO VERIFICABLE")):
+            with self.subTest(expected=expected, inherits="Migration\n" in content):
+                write(self.root, path, content)
+                proc = self.gate()
+                self.assertExit(proc, 1)
+                self.assertIn(f"{path}:", self.out(proc))
+                self.assertIn(expected, self.out(proc))
+
+    def test_the_designer_ef_generates_is_not_reviewed(self):
+        designer = (
+            "using Microsoft.EntityFrameworkCore.Infrastructure;\nusing Microsoft.EntityFrameworkCore.Migrations;\n\n"
+            "namespace Jornada.Modules.Sample.Persistence.Migrations\n{\n"
+            '    [DbContext(typeof(SampleDbContext))]\n    [Migration("20261202000000_AddNote")]\n    partial class AddNote\n    {\n'
+            "        protected override void BuildTargetModel(ModelBuilder modelBuilder)\n        {\n"
+            '            modelBuilder.Entity("Jornada.Modules.Sample.Thing", b => { b.ToTable("Thing", "sample"); });\n'
+            "        }\n    }\n}\n"
+        )
+        write(self.root, f"{MIGRATIONS}/20261202000000_AddNote.cs", migration('migrationBuilder.AddColumn<string>(name: "Note2", table: "Thing", nullable: true);', name="AddNote"))
+        write(self.root, f"{MIGRATIONS}/20261202000000_AddNote.Designer.cs", designer)
+        proc = self.gate()
+        self.assertExit(proc, 0)
+        self.assertIn("Migraciones nuevas revisadas: 1;", self.out(proc))
+
     def test_code_that_only_uses_migrations_is_not_a_migration(self):
         uses = (
             "namespace Jornada.DbMigrator;\n\n// A Migration of each module runs in order.\ninternal sealed class Runner\n{\n"

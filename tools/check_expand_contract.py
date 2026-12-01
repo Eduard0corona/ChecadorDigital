@@ -23,7 +23,8 @@ Un uso del MigrationBuilder que no sea `migrationBuilder.Método(...)` (un alias
 las operaciones, así que no se puede verificar y se marca.
 Además, una migración que ya está en la base no se edita, no se borra y no se renombra: el esquema se corrige hacia
 adelante (06 §9.1, sin *rollback* de esquema). Esto aplica a su `.cs` y a su `.Designer.cs`; el *snapshot* del modelo
-cambia con cada migración y no se revisa.
+cambia con cada migración y no se revisa. Un `.Designer.cs` nuevo con código de migración (un `Up()` o una clase que
+hereda de `Migration`) se revisa como la migración; el que genera EF (solo `[Migration]` y `BuildTargetModel`), no.
 
 PR "contract" (11 §5.5): un borrado legítimo va en un PR separado y posterior al que dejó de usar lo que se borra. La
 migración lo declara con una línea de comentario:
@@ -895,23 +896,35 @@ def base_model(root: Path, ref: str, directory: str) -> Model | None:
 MIGRATIONS_SEGMENT_RE = re.compile(r"(?:^|/)Migrations/")
 
 
-def declares_migration(source: str) -> bool:
-    """Si el C# declara una migración de EF: `[Migration("...")]` o una clase que hereda de `Migration`. EF las descubre por
-    el atributo, no por el nombre del archivo."""
+def _migration_declarations(source: str) -> tuple[bool, bool]:
+    """Si el C# lleva el atributo `[Migration("...")]` y si declara una clase que hereda de `Migration` (también con el
+    nombre completo). EF descubre las migraciones por el atributo, no por el nombre del archivo."""
     tokens, _ = lex(source)
+    attribute = inherits = False
     for index in range(1, len(tokens) - 1):
         token = tokens[index]
         if token.kind != "id" or token.value != "Migration":
             continue
         if tokens[index - 1].text == "[" and tokens[index + 1].text in ("(", "]"):
-            return True
+            attribute = True
         # `class X : Migration` o `: Microsoft.EntityFrameworkCore.Migrations.Migration`.
         cursor = index - 1
         while cursor >= 1 and tokens[cursor].text == "." and tokens[cursor - 1].kind == "id":
             cursor -= 2
         if tokens[cursor].text == ":" and tokens[index + 1].text in ("{", ",", "where"):
-            return True
-    return False
+            inherits = True
+    return attribute, inherits
+
+
+def declares_migration(source: str) -> bool:
+    """Si el C# declara una migración de EF: `[Migration("...")]` o una clase que hereda de `Migration`."""
+    return any(_migration_declarations(source))
+
+
+def designer_has_migration_code(source: str) -> bool:
+    """Si un `.Designer.cs` trae código de migración: un `Up(MigrationBuilder ...)` o una clase que hereda de `Migration`.
+    El que genera EF solo lleva `[Migration]` y `BuildTargetModel`, y no se revisa."""
+    return find_up(lex(source)[0]) is not None or _migration_declarations(source)[1]
 
 
 def misplaced_migration(root: Path, head: str, status: str, path: str) -> str | None:
@@ -970,10 +983,10 @@ def main(argv: list[str] | None = None) -> int:
                 problems += 1
                 print(f"{path}: la migración ya está en la base y {verb}: el esquema se corrige hacia adelante con una migración nueva (06 §9.1).")
                 continue
-            if match.group("designer"):
+            source = show(root, head, path)
+            if match.group("designer") and not designer_has_migration_code(source):
                 continue
             reviewed += 1
-            source = show(root, head, path)
             try:
                 found, marker = operations(source)
             except ToolError as exc:
