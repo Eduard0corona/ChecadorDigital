@@ -3,6 +3,7 @@ using System.Threading.RateLimiting;
 using Jornada.Identity.Oidc;
 using Jornada.Identity.Security;
 using Jornada.Infrastructure.Identity;
+using Jornada.ServiceDefaults;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Identity;
 
@@ -83,22 +84,13 @@ internal static class SessionPagesSetup
         });
 
         // SEC-031: HSTS with preload (only outside Development; the platform answers HTTPS only).
-        services.AddHsts(options =>
-        {
-            options.Preload = true;
-            options.IncludeSubDomains = true;
-            options.MaxAge = TimeSpan.FromDays(365);
-        });
+        services.AddJornadaTransportSecurity();
         return services;
     }
 
     public static WebApplication UseJornadaSessionPages(this WebApplication app)
     {
-        if (!app.Environment.IsDevelopment())
-        {
-            app.UseHsts();
-        }
-
+        app.UseJornadaTransportSecurity();
         app.Use(static (context, next) =>
         {
             // A page that takes credentials is never framed (clickjacking) and never leaks the authorization request in a Referer.

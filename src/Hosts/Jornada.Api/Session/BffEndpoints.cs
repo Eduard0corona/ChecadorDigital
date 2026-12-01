@@ -46,7 +46,7 @@ internal static class BffEndpoints
             .Produces(StatusCodes.Status302Found)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .WithMetadata(new ContractExtensions([], ["SEC-023", "SEC-024", "SEC-044"], ContractExtensions.SessionRoles));
+            .WithMetadata(new ContractExtensions([], ["SEC-023", "SEC-024", "SEC-044"], ContractExtensions.Anonymous));
         bff.MapPost("/logout", LogoutAsync).RequireAuthorization(WebSessionPolicy).WithName("Bff_Logout")
             .WithSummary("Cierra la sesión web y revoca su refresh token")
             .WithMetadata(new ContractExtensions([], ["SEC-026", "SEC-044"], ContractExtensions.SessionRoles));

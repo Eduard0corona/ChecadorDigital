@@ -77,17 +77,19 @@ internal sealed record RefreshedTokens(string AccessToken, string RefreshToken, 
 /// </remarks>
 internal sealed class BffTokens(IOptionsMonitor<OpenIdConnectOptions> oidc, TimeProvider timeProvider)
 {
+    private const int Stripes = 64;
+
     private static readonly TimeSpan Remembered = TimeSpan.FromMinutes(1);
 
     // Striped locks: the refreshes of a session take the lock of its refresh token, and the number of locks never grows.
-    private readonly SemaphoreSlim[] _locks = [.. Enumerable.Range(0, 64).Select(static _ => new SemaphoreSlim(1, 1))];
+    private readonly SemaphoreSlim[] _locks = [.. Enumerable.Range(0, Stripes).Select(static _ => new SemaphoreSlim(1, 1))];
     private readonly Dictionary<string, (RefreshedTokens Tokens, DateTimeOffset Until)> _recent = new(StringComparer.Ordinal);
 
     /// <summary>The new tokens, or null when Jornada.Identity refuses the refresh token or cannot be reached.</summary>
     public async Task<RefreshedTokens?> RefreshAsync(string refreshToken, CancellationToken cancellationToken)
     {
-        var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(refreshToken)));
-        var gate = _locks[key[0] % _locks.Length];
+        var (key, stripe) = Identify(refreshToken);
+        var gate = _locks[stripe];
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -120,6 +122,16 @@ internal sealed class BffTokens(IOptionsMonitor<OpenIdConnectOptions> oidc, Time
         {
             gate.Release();
         }
+    }
+
+    /// <summary>
+    /// The key of a refresh token in the remembered answers (its SHA-256, never the token) and its lock. The lock comes from the first byte of the hash, so
+    /// every one of the stripes is used: a hexadecimal character would only reach 16 of them, and a slow refresh would hold up a sixteenth of all sessions.
+    /// </summary>
+    internal static (string Key, int Stripe) Identify(string refreshToken)
+    {
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(refreshToken));
+        return (Convert.ToHexString(hash), hash[0] % Stripes);
     }
 
     /// <summary>Revokes the refresh token, and with it its family (07 §3: the sign-out revokes the refresh). Whether Jornada.Identity confirmed it.</summary>

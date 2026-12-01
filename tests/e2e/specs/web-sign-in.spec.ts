@@ -1,0 +1,157 @@
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expectAccessible } from '../support/axe';
+import { stepOf, totp } from '../support/totp';
+import { apiUrl, identityUrl } from '../support/urls';
+
+/**
+ * BLK-F0-006, "terminado cuando": the web sign-in with MFA, end to end. The browser goes through the BFF of Jornada.Api
+ * (05 §8.2) to the pages of Jornada.Identity: password, enrolment of the authenticator app (SEC-024: every account that
+ * signs in with a password needs a second factor), the recovery codes, and back to the API with the session cookie.
+ * Then the sign-out (SEC-026: revokes the refresh token; SEC-044: needs X-CSRF) and a second sign-in with the code of
+ * the app. Every page of the identity provider passes axe (TST-111).
+ */
+const email = required('E2E_EMAIL');
+const password = required('E2E_PASSWORD');
+const tenant = required('E2E_TENANT');
+const sessionPath = '/api/v1/bff/session';
+const loginPath = `/api/v1/bff/login?returnUrl=${encodeURIComponent(sessionPath)}`;
+
+interface Session {
+  userId: string;
+  tenantId: string;
+  methods: string[];
+}
+
+test('inicio de sesión web con MFA: alta del autenticador, códigos de recuperación, sesión, cierre y segundo inicio con el código @SEC-024 @SEC-026 @SEC-044 @TST-111', async ({
+  page,
+}) => {
+  await page.goto(sessionPath);
+  expect((await call(page, 'GET', sessionPath)).status, 'sin sesión: 401').toBe(401);
+
+  // 1. The BFF sends the browser to Jornada.Identity (Code + PKCE), which asks for the password.
+  await page.goto(loginPath);
+  await expect(page).toHaveURL(new RegExp(`^${escape(identityUrl)}/Account/Login`));
+  await expectAccessible(page);
+  await signInWithPassword(page);
+
+  // 2. No second factor yet: the enrolment of the app comes before any session (SEC-024).
+  await expect(
+    page.getByRole('heading', { name: 'Configura la verificación en dos pasos' }),
+  ).toBeVisible();
+  await expectAccessible(page);
+  const key = (await page.locator('#key').textContent()) ?? '';
+  expect(key, 'la clave del autenticador').toMatch(/^[a-z2-7 ]{16,}$/);
+  const enrolmentStep = stepOf(Date.now());
+  const enrolmentCode = totp(key, enrolmentStep);
+  await page.getByLabel('Código de verificación').fill(enrolmentCode);
+  await page.getByRole('button', { name: 'Activar' }).click();
+
+  // 3. The recovery codes, shown once.
+  await expect(
+    page.getByRole('heading', { name: 'Guarda tus códigos de recuperación' }),
+  ).toBeVisible();
+  await expect(page.locator('ul.codes li')).toHaveCount(10);
+  await expectAccessible(page);
+  await page.getByRole('link', { name: 'Ya los guardé, continuar' }).click();
+
+  // 4. Back at the API with the session in the cookie: one tenant, and the second factor in its methods.
+  await expect(page).toHaveURL(new RegExp(`${escape(sessionPath)}$`));
+  const first = await session(page);
+  expect(first.tenantId).toBe(tenant);
+  expect(first.methods).toEqual(expect.arrayContaining(['pwd', 'otp', 'mfa']));
+  // The cookie of the BFF by its exact name: on localhost both hosts share the cookie jar (cookies do not tell ports
+  // apart), so the cookies of Jornada.Identity (__Host-jornada-id, -2fa, ...) are there too.
+  const cookie = (await page.context().cookies()).find(
+    (candidate) => candidate.name === '__Host-jornada',
+  );
+  expect(cookie, 'SEC-044: la cookie __Host- estricta').toMatchObject({
+    httpOnly: true,
+    secure: true,
+    sameSite: 'Strict',
+    path: '/',
+  });
+  expect(cookie?.domain, 'una cookie __Host- es del host exacto').toBe(
+    new URL(page.url()).hostname,
+  );
+
+  // 5. SEC-044: a change with the cookie and without X-CSRF is refused, and the session goes on.
+  expect((await call(page, 'POST', '/api/v1/bff/logout')).status, 'sin X-CSRF: 400').toBe(400);
+  expect((await call(page, 'GET', sessionPath)).status).toBe(200);
+
+  // 6. SEC-026: the sign-out revokes the refresh token and ends the cookie; then the provider's sign-out.
+  const logout = await call(page, 'POST', '/api/v1/bff/logout', { 'X-CSRF': '1' });
+  expect(logout.status).toBe(200);
+  const ended = JSON.parse(logout.body) as {
+    endSessionUrl: string | null;
+    refreshRevoked: boolean;
+  };
+  expect(ended.refreshRevoked, 'SEC-026: Jornada.Identity confirmó la revocación').toBe(true);
+  expect((await call(page, 'GET', sessionPath)).status, 'la cookie terminó').toBe(401);
+  expect(ended.endSessionUrl).toMatch(new RegExp(`^${escape(identityUrl)}/`));
+  await page.goto(ended.endSessionUrl ?? '');
+  await expect(page.getByRole('heading', { name: '¿Cerrar sesión?' })).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole('button', { name: 'Cerrar sesión' }).click();
+  await page.waitForURL((url) => url.origin === new URL(apiUrl).origin);
+
+  // 7. A second sign-in: the password and then the code of the app (never the code already used, SEC-027).
+  await page.goto(loginPath);
+  await expect(page).toHaveURL(new RegExp(`^${escape(identityUrl)}/Account/Login`));
+  await signInWithPassword(page);
+  await expect(page.getByRole('heading', { name: 'Verificación en dos pasos' })).toBeVisible();
+  await expectAccessible(page);
+  const now = stepOf(Date.now());
+  const code = totp(key, now) === enrolmentCode ? totp(key, now + 1) : totp(key, now);
+  await page.getByLabel('Código de verificación').fill(code);
+  await page.getByRole('button', { name: 'Verificar' }).click();
+  await expect(page).toHaveURL(new RegExp(`${escape(sessionPath)}$`));
+  const second = await session(page);
+  expect(second.userId).toBe(first.userId);
+  expect(second.methods).toEqual(expect.arrayContaining(['pwd', 'otp', 'mfa']));
+});
+
+async function signInWithPassword(page: Page): Promise<void> {
+  await page.getByLabel('Correo electrónico').fill(email);
+  await page.getByLabel('Contraseña').fill(password);
+  await page.getByRole('button', { name: 'Entrar' }).click();
+}
+
+async function session(page: Page): Promise<Session> {
+  const response = await call(page, 'GET', sessionPath);
+  expect(response.status).toBe(200);
+  return JSON.parse(response.body) as Session;
+}
+
+/** A request of the page itself, as the SPA makes it: same origin, with the cookie (SameSite=Strict). */
+async function call(
+  page: Page,
+  method: 'GET' | 'POST',
+  path: string,
+  headers: Record<string, string> = {},
+): Promise<{ status: number; body: string }> {
+  return page.evaluate(
+    async (request) => {
+      const response = await fetch(request.path, {
+        method: request.method,
+        headers: request.headers,
+        credentials: 'same-origin',
+      });
+      return { status: response.status, body: await response.text() };
+    },
+    { method, path, headers },
+  );
+}
+
+function escape(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function required(name: string): string {
+  const value = process.env[name];
+  if (value === undefined || value === '') {
+    throw new Error(`${name} is required (see tests/e2e/README.md).`);
+  }
+
+  return value;
+}

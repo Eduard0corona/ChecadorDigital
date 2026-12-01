@@ -1,5 +1,5 @@
 # CI Frontend (BLK-F0-001; 05 §18.4, §15.1, SEC-050). pnpm 10 + Node 24: install, typecheck, lint, pruebas, build y
-# formato.
+# formato. El job `e2e` (BLK-F0-006) corre Playwright + axe contra los hosts reales (11 §6: humo de flujos tocados).
 #
 # Sin filtro `paths:` a propósito: el job `frontend` es un check requerido de `main`; un workflow omitido nunca reporta
 # su check y bloquearía el PR. Un PR vacío debe terminar en <= 8 min (plan 10, BLK-F0-001).
@@ -67,6 +67,141 @@ jobs:
       - name: Formato
         run: pnpm run format:check
 
-      # TODO(BLK-F0-010): build web (Vite), axe (WCAG 2.2 AA con @axe-core/playwright), lint de i18n (RNF-015) y
-      #   regeneración de `packages/api-client` desde openapi/v1.json (falla si difiere del versionado).
+      # TODO(BLK-F0-010): build web (Vite), axe de la SPA (el de las páginas de identidad ya corre en el job `e2e`),
+      #   lint de i18n (RNF-015) y regeneración de `packages/api-client` desde openapi/v1.json (falla si difiere).
       #   No se simulan pasos hasta que exista apps/web.
+
+  # E2E web (BLK-F0-006, 11 §2 y §6, TST-111): el inicio de sesión web con MFA de punta a punta, con Jornada.Identity y
+  # Jornada.Api reales sobre SQL Server 2022, y axe en cada página de identidad. Todo es efímero y de esta corrida: la
+  # contraseña de sa, el secreto del cliente BFF y la contraseña de la cuenta se generan aquí y se enmascaran en el log
+  # (ningún secreto del repositorio ni de Key Vault).
+  e2e:
+    name: E2E web (Playwright + axe)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      DOTNET_NOLOGO: 'true'
+      DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+      DOTNET_SKIP_FIRST_TIME_EXPERIENCE: 'true'
+      E2E_EMAIL: persona.e2e@example.test
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Secretos efímeros de la corrida
+        run: |
+          sa="Sa-$(openssl rand -hex 16)-Z9"
+          bff="$(openssl rand -hex 32)"
+          password="E2e-$(openssl rand -hex 16)-Zx9!"
+          echo "::add-mask::$sa"
+          echo "::add-mask::$bff"
+          echo "::add-mask::$password"
+          {
+            echo "SA_PASSWORD=$sa"
+            echo "BFF_SECRET=$bff"
+            echo "E2E_PASSWORD=$password"
+            echo "E2E_TENANT=$(cat /proc/sys/kernel/random/uuid)"
+            echo "ConnectionStrings__Sql=Server=127.0.0.1,1433;Database=jornada;User Id=sa;Password=$sa;TrustServerCertificate=True"
+          } >> "$GITHUB_ENV"
+
+      # Con `docker run` y no como `services:`: la contraseña de sa se genera en el paso anterior. La misma actualización
+      # acumulada que compose.yaml y las pruebas de integración (SqlServerFixture), fijada por digest.
+      - name: SQL Server 2022
+        run: |
+          docker run -d --name sqlserver -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD="$SA_PASSWORD" \
+            -p 127.0.0.1:1433:1433 \
+            mcr.microsoft.com/mssql/server:2022-CU28-ubuntu-22.04@sha256:4525e3efac9f3e241cb003bb2ff2a82818b502f37e12049d788b1a9fa7e13b7f
+
+      - name: .NET SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Caché de NuGet
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/packages.lock.json', '**/Directory.Packages.props', '**/Directory.Build.*', 'global.json', 'nuget.config') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
+
+      - name: pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Instalar dependencias
+        run: pnpm install --frozen-lockfile
+
+      - name: Build de los hosts y de la siembra
+        run: |
+          dotnet restore Jornada.slnx --locked-mode
+          for project in src/Hosts/Jornada.DbMigrator src/Hosts/Jornada.Identity src/Hosts/Jornada.Api tests/Jornada.E2E.Seed; do
+            dotnet build "$project" -c Release --no-restore -warnaserror
+          done
+
+      # El certificado de desarrollo de localhost. Exit 4 = confiado para OpenSSL (el backchannel de Jornada.Api hacia
+      # Jornada.Identity), no para los navegadores, que no hacen falta: Playwright omite el error de este certificado.
+      - name: Certificado HTTPS de desarrollo
+        run: |
+          dotnet dev-certs https --trust || [ $? -eq 4 ]
+          ls "$HOME"/.aspnet/dev-certs/trust/*.pem
+          echo "SSL_CERT_DIR=$HOME/.aspnet/dev-certs/trust:/usr/lib/ssl/certs" >> "$GITHUB_ENV"
+
+      - name: Base de datos
+        run: |
+          for attempt in $(seq 1 40); do
+            if docker exec sqlserver /opt/mssql-tools18/bin/sqlcmd -C -U sa -P "$SA_PASSWORD" -b \
+              -Q "IF DB_ID(N'jornada') IS NULL CREATE DATABASE jornada;" > /dev/null 2>&1; then
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "::error::SQL Server no respondió" && exit 1
+
+      - name: Migraciones y cliente BFF
+        env:
+          DOTNET_ENVIRONMENT: Development
+          Identity__Clients__Bff__RedirectUris__0: https://localhost:7180/api/v1/bff/signin-oidc
+          Identity__Clients__Bff__PostLogoutRedirectUris__0: https://localhost:7180/api/v1/bff/signout-callback
+        run: Identity__Clients__Bff__Secret="$BFF_SECRET" dotnet run --project src/Hosts/Jornada.DbMigrator -c Release --no-build
+
+      - name: Cuenta de la prueba
+        env:
+          DOTNET_ENVIRONMENT: Development
+        run: E2E__Email="$E2E_EMAIL" E2E__Password="$E2E_PASSWORD" E2E__Tenant="$E2E_TENANT" dotnet run --project tests/Jornada.E2E.Seed -c Release --no-build
+
+      - name: Jornada.Identity y Jornada.Api
+        run: |
+          nohup dotnet run --project src/Hosts/Jornada.Identity -c Release --no-build --launch-profile https > "$RUNNER_TEMP/identity.log" 2>&1 &
+          Identity__Authority=https://localhost:7280/ Identity__Bff__ClientSecret="$BFF_SECRET" \
+            nohup dotnet run --project src/Hosts/Jornada.Api -c Release --no-build --launch-profile https > "$RUNNER_TEMP/api.log" 2>&1 &
+          for attempt in $(seq 1 60); do
+            if curl -fsk -o /dev/null https://localhost:7280/.well-known/openid-configuration \
+              && curl -fsk -o /dev/null https://localhost:7180/alive; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::Los hosts no respondieron" && exit 1
+
+      - name: Chromium de Playwright
+        run: pnpm --filter @jornada/e2e exec playwright install --with-deps chromium
+
+      - name: E2E
+        env:
+          CI: 'true'
+        run: pnpm --filter @jornada/e2e e2e
+
+      # Los logs de los hosts no llevan datos personales (R8, SEC-047); la cuenta es de prueba (example.test).
+      - name: Logs de los hosts (si falla)
+        if: failure()
+        run: |
+          tail -n 200 "$RUNNER_TEMP/identity.log" || true
+          tail -n 200 "$RUNNER_TEMP/api.log" || true

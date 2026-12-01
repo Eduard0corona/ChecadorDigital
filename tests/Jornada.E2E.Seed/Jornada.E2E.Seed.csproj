@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Siembra de las pruebas E2E (BLK-F0-006, parte 3c): crea, o recrea, la cuenta con la que Playwright inicia sesión en una base de desarrollo, con el
+    UserManager de ASP.NET Core Identity (el mismo hash y las mismas validaciones del almacén que el proveedor). Solo corre en Development y nunca se
+    despliega: los hosts no tienen ningún endpoint de prueba (NoTestEndpointsInRealHostTests).
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Jornada.E2E.Seed</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\BuildingBlocks\Jornada.SharedKernel\Jornada.SharedKernel.csproj" />
+    <ProjectReference Include="..\..\src\BuildingBlocks\Jornada.Infrastructure\Jornada.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -16,6 +16,12 @@ internal sealed record ContractExtensions(string[] Rf, string[] Sec, string[] Ro
 {
     /// <summary>07 §2.3, row API-System, API-Session: every role but the kiosk (which only has <c>time</c>).</summary>
     public static readonly string[] SessionRoles = ["EMP", "MGR", "HR", "ADM", "PAY", "AUD", "DEV", "EXE", "PLA", "SUP"];
+
+    /// <summary>
+    /// An anonymous operation (07 §3, "Anónimo"): no role, and no <c>security</c> in the contract. An empty <c>x-roles</c> says that anybody may call it,
+    /// so the suite of TST-050 expects no <c>401</c> nor <c>403</c> from it, instead of a role list that the endpoint never checks.
+    /// </summary>
+    public static readonly string[] Anonymous = [];
 }
 
 /// <summary>Writes the <see cref="ContractExtensions"/> of each endpoint into its operation.</summary>

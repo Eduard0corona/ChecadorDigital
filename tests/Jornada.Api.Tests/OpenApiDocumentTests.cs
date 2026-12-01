@@ -38,8 +38,19 @@ public sealed class OpenApiDocumentTests(ApiFactory factory) : IClassFixture<Api
             operation["x-rf"].ShouldBeOfType<JsonArray>(name);
             operation["x-sec"].ShouldBeOfType<JsonArray>(name).Select(static sec => (string?)sec).ShouldAllBe(static sec => sec!.StartsWith("SEC-", StringComparison.Ordinal), name);
             var allowed = operation["x-roles"].ShouldBeOfType<JsonArray>(name).Select(static role => (string?)role).ToList();
-            allowed.ShouldNotBeEmpty(name);
             allowed.ShouldAllBe(role => roles.Contains(role), name);
+
+            // An anonymous operation (07 §3, "Anónimo") has no security and no role; any other declares how to authenticate and who may call it.
+            var anonymous = operation["security"] is not JsonArray { Count: > 0 };
+            if (anonymous)
+            {
+                allowed.ShouldBeEmpty(name + ": an anonymous operation declares no role, so TST-050 expects no 401 nor 403 from it");
+            }
+            else
+            {
+                allowed.ShouldNotBeEmpty(name);
+            }
+
             if (path.StartsWith("/api/v1/me/", StringComparison.Ordinal) || path.StartsWith("/api/v1/bff/", StringComparison.Ordinal))
             {
                 allowed.ShouldNotContain("KSK", name + ": 07 §2.3, the kiosk only has time in API-Session");

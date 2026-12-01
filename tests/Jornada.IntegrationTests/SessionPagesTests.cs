@@ -48,6 +48,35 @@ public sealed class SessionPagesTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task SEC_031_Outside_development_the_pages_and_the_protocol_endpoints_carry_hsts_with_preload()
+    {
+        await using var server = await IdentityServer.StartAsync(sql, configuration: IdentityServer.OutsideDevelopmentSettings(), environment: "Production");
+        using var browser = server.CreateBrowser(new Uri("https://id.jornada.test"));
+
+        using var login = await browser.GetAsync(SessionPaths.Login, TestContext.Current.CancellationToken);
+        using var discovery = await browser.GetAsync("/.well-known/openid-configuration", TestContext.Current.CancellationToken);
+
+        login.StatusCode.ShouldBe(HttpStatusCode.OK);
+        discovery.StatusCode.ShouldBe(HttpStatusCode.OK);
+        foreach (var response in new[] { login, discovery })
+        {
+            response.Headers.GetValues("Strict-Transport-Security").ShouldBe(["max-age=31536000; includeSubDomains; preload"], response.RequestMessage?.RequestUri?.AbsolutePath);
+        }
+    }
+
+    [Fact]
+    public async Task SEC_031_In_development_there_is_no_hsts_so_the_certificate_of_localhost_is_never_pinned()
+    {
+        await using var server = await IdentityServer.StartAsync(sql);
+        using var browser = server.CreateBrowser(new Uri("https://id.jornada.test"));
+
+        using var login = await browser.GetAsync(SessionPaths.Login, TestContext.Current.CancellationToken);
+
+        login.StatusCode.ShouldBe(HttpStatusCode.OK);
+        login.Headers.Contains("Strict-Transport-Security").ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task A_right_password_opens_the_session_and_the_browser_goes_back_to_the_authorization_request()
     {
         await using var server = await IdentityServer.StartAsync(sql, IdentityServer.WithoutRequiredMfa);

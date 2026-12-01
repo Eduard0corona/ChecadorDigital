@@ -19,6 +19,7 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 builder.WebHost.ConfigureKestrel(kestrel => kestrel.AddServerHeader = false);
 
 builder.AddServiceDefaults();
+builder.Services.AddJornadaTransportSecurity();
 builder.Services.AddJornadaTime();
 builder.Services.AddJornadaProblemDetails();
 builder.Services.AddJornadaOpenApi();
@@ -38,7 +39,10 @@ builder.Services.AddJornadaModules();
 
 var app = builder.Build();
 
-// First in the pipeline: request id, unhandled exceptions and status code pages, all as Problem Details (05 §14.5).
+// SEC-031: HSTS outside Development, before anything that answers, so the errors carry it too.
+app.UseJornadaTransportSecurity();
+
+// Then the request id, unhandled exceptions and status code pages, all as Problem Details (05 §14.5).
 app.UseJornadaProblemDetails();
 
 // Who calls and in which tenant (from the token only, TST-053), before anything that touches data of a tenant.

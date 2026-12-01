@@ -21,3 +21,12 @@ SEC-002 BLK-F0-004
 # BLK-F0-004 (parte 2): roles de las identidades de la aplicación sin DDL ni ALTER ANY SECURITY POLICY, y tablas append-only con DENY, trigger y auditoría SQL.
 SEC-004 BLK-F0-004
 SEC-005 BLK-F0-004
+
+# BLK-F0-006 (identidad: OpenIddict, BFF y MFA): contraseñas filtradas, MFA obligatorio, sesiones y revocación (refresh con rotación y familia,
+# revalidación de la sesión web), protecciones de la cuenta (mensaje genérico, bloqueo, límites) y HSTS con preload en los hosts de Jornada.Api y
+# Jornada.Identity (TLS ≥ 1.2, solo HTTPS y Encrypt=True de SQL son configuración de la plataforma, BLK-F0-008).
+SEC-023 BLK-F0-006
+SEC-024 BLK-F0-006
+SEC-026 BLK-F0-006
+SEC-027 BLK-F0-006
+SEC-031 BLK-F0-006

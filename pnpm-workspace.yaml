@@ -3,6 +3,8 @@
 packages:
   - apps/*
   - packages/*
+  # The E2E web tests (BLK-F0-006): typecheck and lint with the rest; they run only in the `e2e` job, never in `pnpm -r test`.
+  - tests/e2e
 
 # Shared tool versions (the equivalent of Directory.Packages.props on the .NET side): package.json files use
 # "catalog:" instead of repeating the number, so a version changes in exactly one place.
