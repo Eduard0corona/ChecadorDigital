@@ -6,6 +6,7 @@ using Jornada.Modules.Organization.Persistence;
 using Jornada.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Hybrid;
+using Microsoft.Extensions.DependencyInjection;
 using NodaTime;
 
 namespace Jornada.Modules.Organization.Authorization;
@@ -16,7 +17,7 @@ namespace Jornada.Modules.Organization.Authorization;
 /// every call, so a role that ends at midnight does not outlive its last day by the cache. A code outside the assignable catalogue is ignored (the check
 /// constraint of the table already refuses it): a role never comes from a row that the code does not know.
 /// </summary>
-internal sealed class AssignedRolesReader(OrganizationDbContext db, ITenantContext tenantContext, HybridCache cache, IClock clock) : IAssignedRoles
+internal sealed class AssignedRolesReader(IServiceScopeFactory scopes, ITenantContext tenantContext, HybridCache cache, IClock clock) : IAssignedRoles
 {
     /// <summary>05 §8.5: roles are loaded per request from SQL with a cache of 60 seconds; a change is effective within a minute.</summary>
     public static readonly TimeSpan CacheDuration = TimeSpan.FromSeconds(60);
@@ -37,14 +38,19 @@ internal sealed class AssignedRolesReader(OrganizationDbContext db, ITenantConte
         var tenant = tenantContext.TenantId ?? throw new InvalidOperationException("The roles of a person are read inside the scope of a tenant.");
         var rows = await cache.GetOrCreateAsync(
             CacheKey(tenant, user),
-            (Db: db, User: user, Tenant: tenant),
+            (Scopes: scopes, User: user, Tenant: tenant),
             static async (state, token) =>
             {
                 // HybridCache runs the factory without the execution context of the caller, so the ambient scope of the tenant does not reach it: without
                 // it the tenant filter and row-level security would return nothing. The scope of the same tenant is opened again for its query.
                 using var tenantScope = TenantScope.Begin(state.Tenant);
+
+                // Its own scope of DI, so its own context and connection: the callers that join this factory (protection against a stampede) must not
+                // depend on the request that started it, which may end or be cancelled first.
+                await using var services = state.Scopes.CreateAsyncScope();
+                var db = services.ServiceProvider.GetRequiredService<OrganizationDbContext>();
                 return new CachedAssignments(
-                    await state.Db.RoleAssignments
+                    await db.RoleAssignments
                         .AsNoTracking()
                         .Where(assignment => assignment.UserId == state.User)
                         .Select(static assignment => new CachedAssignment(assignment.Role, assignment.ScopeType, assignment.ScopeId, assignment.ValidFrom, assignment.ValidTo))
