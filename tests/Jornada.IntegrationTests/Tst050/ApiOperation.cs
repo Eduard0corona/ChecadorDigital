@@ -17,7 +17,7 @@ namespace Jornada.IntegrationTests.Tst050;
 /// <param name="Csrf">Whether it declares the header <c>X-CSRF</c>.</param>
 /// <param name="Permission">The <c>x-permission</c>, if any.</param>
 /// <param name="Roles">The <c>x-roles</c>: the abbreviations of 07 §2.3 that may call it.</param>
-/// <param name="Ids">The ids it takes, in its path, its query or its body (07 §2.4: "IDs en ruta o cuerpo").</param>
+/// <param name="Ids">The ids it takes, in its path, its query or its body at any depth (07 §2.4: "IDs en ruta o cuerpo").</param>
 internal sealed partial record ApiOperation(
     string Id, string Method, string Path, bool Anonymous, bool Bearer, bool Cookie, bool Csrf, string? Permission, IReadOnlyList<string> Roles, IReadOnlyList<ApiId> Ids)
 {
@@ -44,11 +44,33 @@ internal sealed partial record ApiOperation(
     }
 
     /// <summary>
-    /// Whether a parameter or a property is an id: a UUID (<c>format: uuid</c>, a <c>Guid</c>) or a string named <c>…Id</c> (a strongly typed id or a
-    /// tenant, which the contract publishes as a plain string).
+    /// The ids of the body that <paramref name="body"/> does not carry with the values of <paramref name="ids"/>: every value at the path of each id (all
+    /// the elements of a list) must be the one given, and there must be at least one.
     /// </summary>
-    private static bool IsId(string name, JsonNode? schema) =>
-        (string?)schema?["format"] == "uuid" || (IdName().IsMatch(name) && Types(schema).Contains("string"));
+    public IEnumerable<string> MissingBodyIds(JsonNode? body, IReadOnlyDictionary<string, string> ids) =>
+        Ids.Where(static id => id.Location == ApiIdLocation.Body)
+            .Where(id =>
+            {
+                var values = ValuesAt(body, id.Name.Split('.')).ToList();
+                return values.Count == 0 || !ids.TryGetValue(id.Name, out var expected) || values.Exists(value => value != expected);
+            })
+            .Select(static id => id.Name);
+
+    /// <summary>
+    /// Whether a value named <paramref name="name"/> with <paramref name="schema"/> is one id: a UUID (<c>format: uuid</c>), or a scalar whose name says
+    /// it is one (<c>id</c>, <c>…Id</c>, or an element of a list <c>…Ids</c>), which is how the contract publishes a strongly typed id or a tenant.
+    /// </summary>
+    private static bool IsScalarId(string? name, JsonNode? schema, bool namedAsId)
+    {
+        if ((string?)schema?["format"] == "uuid")
+        {
+            return true;
+        }
+
+        var types = Types(schema).Where(static type => type != "null").ToList();
+        var scalar = types.Count == 0 ? schema?["properties"] is null && schema?["items"] is null : types.TrueForAll(static type => type is "string" or "integer");
+        return scalar && (namedAsId || (name is not null && (name == "id" || IdName().IsMatch(name))));
+    }
 
     private static IEnumerable<string> Types(JsonNode? schema) => schema?["type"] switch
     {
@@ -56,6 +78,29 @@ internal sealed partial record ApiOperation(
         JsonArray many => many.Select(static type => (string)type!),
         _ => [],
     };
+
+    private static JsonNode? Resolve(JsonObject document, JsonNode? schema, out string? reference)
+    {
+        reference = (string?)schema?["$ref"];
+        return reference is null ? schema : document["components"]?["schemas"]?[reference[(reference.LastIndexOf('/') + 1)..]];
+    }
+
+    private static IEnumerable<string> ValuesAt(JsonNode? node, IEnumerable<string> segments)
+    {
+        IEnumerable<JsonNode?> current = [node];
+        foreach (var segment in segments)
+        {
+            var list = segment.EndsWith("[]", StringComparison.Ordinal);
+            var name = list ? segment[..^2] : segment;
+            current = current.Select(item => item?[name]);
+            if (list)
+            {
+                current = current.SelectMany(static item => item as JsonArray ?? []);
+            }
+        }
+
+        return current.OfType<JsonValue>().Select(static value => value.ToString());
+    }
 
     private string Value(IReadOnlyDictionary<string, string> values, string name) =>
         values.TryGetValue(name, out var value) ? value : throw new InvalidOperationException($"{Id}: no value for the id {name}.");
@@ -78,23 +123,71 @@ internal sealed partial record ApiOperation(
             Ids: [.. ParameterIds(parameters), .. BodyIds(document, operation)]);
     }
 
+    /// <summary>The ids of the path and the query: one id, or a list of them in the query (<c>employeeIds</c>).</summary>
     private static IEnumerable<ApiId> ParameterIds(List<JsonObject> parameters) =>
         parameters
-            .Where(static parameter => (string?)parameter["in"] is "path" or "query" && IsId((string)parameter["name"]!, parameter["schema"]))
+            .Where(static parameter => (string?)parameter["in"] is "path" or "query")
+            .Where(static parameter =>
+            {
+                var name = (string)parameter["name"]!;
+                var schema = parameter["schema"];
+                return IsScalarId(name, schema, namedAsId: false) || IsScalarId(name, schema?["items"], namedAsId: IdsName().IsMatch(name));
+            })
             .Select(static parameter => new ApiId((string?)parameter["in"] == "path" ? ApiIdLocation.Path : ApiIdLocation.Query, (string)parameter["name"]!));
 
-    /// <summary>The ids among the properties of the JSON body (the first level: what a request names).</summary>
-    private static IEnumerable<ApiId> BodyIds(JsonObject document, JsonObject operation)
+    /// <summary>
+    /// The ids of the JSON body at any depth, named by their path (<c>employeeId</c>, <c>target.employeeId</c>, <c>entries[].punchId</c>,
+    /// <c>workSiteIds[]</c>), through <c>$ref</c>, <c>allOf</c>, <c>oneOf</c> and <c>anyOf</c>; a schema that refers to itself is walked once.
+    /// </summary>
+    private static IEnumerable<ApiId> BodyIds(JsonObject document, JsonObject operation) =>
+        Walk(document, operation["requestBody"]?["content"]?["application/json"]?["schema"], path: string.Empty, name: null, namedAsId: false, [])
+            .Distinct(StringComparer.Ordinal)
+            .Select(static path => new ApiId(ApiIdLocation.Body, path));
+
+    private static IEnumerable<string> Walk(JsonObject document, JsonNode? schema, string path, string? name, bool namedAsId, HashSet<string> visiting)
     {
-        var schema = operation["requestBody"]?["content"]?["application/json"]?["schema"];
-        if ((string?)schema?["$ref"] is { } reference)
+        schema = Resolve(document, schema, out var reference);
+        if (schema is null || (reference is not null && !visiting.Add(reference)))
         {
-            schema = document["components"]!["schemas"]![reference[(reference.LastIndexOf('/') + 1)..]];
+            yield break;
         }
 
-        return (schema?["properties"] as JsonObject ?? [])
-            .Where(static property => IsId(property.Key, property.Value))
-            .Select(static property => new ApiId(ApiIdLocation.Body, property.Key));
+        foreach (var composition in new[] { "allOf", "oneOf", "anyOf" })
+        {
+            foreach (var part in schema[composition] as JsonArray ?? [])
+            {
+                foreach (var found in Walk(document, part, path, name, namedAsId, visiting))
+                {
+                    yield return found;
+                }
+            }
+        }
+
+        if (path.Length > 0 && IsScalarId(name, schema, namedAsId))
+        {
+            yield return path;
+        }
+
+        if (schema["items"] is { } items)
+        {
+            foreach (var found in Walk(document, items, path + "[]", name, namedAsId: name is not null && IdsName().IsMatch(name), visiting))
+            {
+                yield return found;
+            }
+        }
+
+        foreach (var property in schema["properties"] as JsonObject ?? [])
+        {
+            foreach (var found in Walk(document, property.Value, path.Length == 0 ? property.Key : path + "." + property.Key, property.Key, namedAsId: false, visiting))
+            {
+                yield return found;
+            }
+        }
+
+        if (reference is not null)
+        {
+            visiting.Remove(reference);
+        }
     }
 
     [GeneratedRegex(@"\{([A-Za-z0-9_]+)\}", RegexOptions.CultureInvariant)]
@@ -102,6 +195,9 @@ internal sealed partial record ApiOperation(
 
     [GeneratedRegex("[a-z]Id$", RegexOptions.CultureInvariant)]
     private static partial Regex IdName();
+
+    [GeneratedRegex("^ids$|[a-z]Ids$", RegexOptions.CultureInvariant)]
+    private static partial Regex IdsName();
 }
 
 /// <summary>Where an operation takes an id.</summary>

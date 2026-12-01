@@ -56,14 +56,18 @@ public sealed class ScopeAuthorizationTests(ApiFactory factory) : IClassFixture<
         bounded.IsWholeTenant.ShouldBeFalse();
 
         // The direct manager and the delegate are derived (D38, BLK-F1-002), not assigned: whatever the source gives as their scope, T is their team.
-        foreach (var manager in new[] { Roles.Manager, Roles.Delegate })
+        foreach (var assignment in new[] { Roles.Manager, Roles.Delegate }.SelectMany(static manager => new[]
         {
-            var team = await ResolveAsync(Permissions.TimesheetView, Assigned(manager, AssignmentScope.Team, EmployerX));
-            team.IncludesTeam.ShouldBeTrue(manager.Code);
-            team.Person.ShouldBe(Person, manager.Code);
-            team.IsWholeTenant.ShouldBeFalse(manager.Code);
-            team.IncludesOwnRecords.ShouldBeFalse(manager.Code);
-            team.Units.ShouldBeEmpty(manager.Code);
+            Assigned(manager, AssignmentScope.Team, EmployerX), Assigned(manager, AssignmentScope.Tenant), Assigned(manager, AssignmentScope.Employer, EmployerX),
+        }))
+        {
+            var because = $"{assignment.Role.Code} assigned to {assignment.Scope}";
+            var team = await ResolveAsync(Permissions.TimesheetView, assignment);
+            team.IncludesTeam.ShouldBeTrue(because);
+            team.Person.ShouldBe(Person, because);
+            team.IsWholeTenant.ShouldBeFalse(because);
+            team.IncludesOwnRecords.ShouldBeFalse(because);
+            team.Units.ShouldBeEmpty(because);
         }
 
         (await ResolveAsync(Permissions.TimesheetView, Assigned(Roles.PlatformSupport, AssignmentScope.Tenant))).IsNothing

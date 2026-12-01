@@ -165,13 +165,8 @@ public sealed class Tst050Tests(SqlServerFixture sql)
     }
 
     /// <summary>The ids of the body that the body of the fixture does not carry with the values it was given (it would test nothing).</summary>
-    private static IEnumerable<string> BodyIdsMissing(ApiOperation operation, OperationFixture fixture, IReadOnlyDictionary<string, string> ids)
-    {
-        var body = fixture.Body?.Invoke(TenantA, ids) is { } value ? JsonSerializer.SerializeToNode(value)?.AsObject() : null;
-        return operation.Ids.Where(static id => id.Location == ApiIdLocation.Body)
-            .Where(id => (string?)body?[id.Name] != ids.GetValueOrDefault(id.Name))
-            .Select(static id => id.Name);
-    }
+    private static IEnumerable<string> BodyIdsMissing(ApiOperation operation, OperationFixture fixture, IReadOnlyDictionary<string, string> ids) =>
+        operation.MissingBodyIds(fixture.Body?.Invoke(TenantA, ids) is { } body ? JsonSerializer.SerializeToNode(body) : null, ids);
 
     private static Task<ApiServer> StartAsync(IdentityServer identity) => ApiServer.StartAsync(identity, static services =>
     {
