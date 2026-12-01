@@ -79,6 +79,15 @@ describe('the formats of RNF-015', () => {
   it('refuse an unknown zone and an invalid instant', () => {
     expect(() => formatDate(instant, 'Mexico/Nowhere')).toThrow(RangeError);
     expect(() => formatTime('not a date', 'UTC')).toThrow(RangeError);
+    expect(() => formatTime('2026-13-45T25:00:00Z', 'UTC')).toThrow(RangeError);
+  });
+
+  it('take text only as an instant with Z or an offset, never a date alone nor a time in the zone of the device', () => {
+    expect(formatTime('2026-11-12T09:58:00-06:00', 'America/Mexico_City')).toBe('09:58');
+    expect(formatTime('2026-11-12T15:58:00.123Z', 'America/Mexico_City')).toBe('09:58');
+    expect(formatTime('2026-11-12T15:58Z', 'America/Mexico_City')).toBe('09:58');
+    expect(() => formatDate('2026-11-12', 'America/Mexico_City')).toThrow(RangeError);
+    expect(() => formatTime('2026-11-12T09:00:00', 'America/Mexico_City')).toThrow(RangeError);
   });
 
   it('write durations like "2 h 05 min" (09 §2.5)', () => {

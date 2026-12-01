@@ -133,7 +133,13 @@ export const statusIcons = {
   danger: 'close-circle',
 } as const;
 
-export const roundness = 8;
+export const roundness = 4;
+
+export const radii = {
+  field: 8,
+  card: 12,
+  punchButton: 16,
+} as const;
 
 export const lineHeight = 1.4;
 

@@ -2,7 +2,12 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { STATUS_NAMES, contrast, statusMinContrast, tokens, type Hex } from './index';
-import { renderPaperTheme, renderTailwindCss } from './render';
+import {
+  PAPER_CARD_ROUNDNESS_FACTOR,
+  paperRoundness,
+  renderPaperTheme,
+  renderTailwindCss,
+} from './render';
 
 const generated = (name: string) =>
   readFileSync(fileURLToPath(new URL(`../generated/${name}`, import.meta.url)), 'utf8');
@@ -111,6 +116,19 @@ describe('the colors of 09 §2.2', () => {
       expect(Math.round(statusMinContrast(status) * 10) / 10).toBe(status.minContrast);
     },
   );
+});
+
+describe('the radii of 09 §2.3', () => {
+  it('are the same on the web and on mobile: a Paper Card (3 × roundness) measures the card radius, and the rest go explicit', () => {
+    expect(paperRoundness(tokens) * PAPER_CARD_ROUNDNESS_FACTOR).toBe(tokens.radius.card);
+    expect(paperRoundness(tokens)).toBe(4);
+    expect(generated('paperTheme.ts')).toContain('export const roundness = 4;');
+    expect(generated('paperTheme.ts')).toContain('export const radii = {');
+    expect(generated('tailwind.css')).toContain(`--radius-card: ${String(tokens.radius.card)}px;`);
+    expect(() => paperRoundness({ ...tokens, radius: { ...tokens.radius, card: 10 } })).toThrow(
+      RangeError,
+    );
+  });
 });
 
 describe('the scales of 09 §2.3', () => {
