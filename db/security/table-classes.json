@@ -3,6 +3,9 @@
   "tables": {
     "api.IdempotencyRecord": {
       "class": "Mutable"
+    },
+    "org.RoleAssignment": {
+      "class": "Mutable"
     }
   }
 }

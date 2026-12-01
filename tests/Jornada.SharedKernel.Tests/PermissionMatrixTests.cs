@@ -141,16 +141,53 @@ public sealed class PermissionMatrixTests
     }
 
     [Fact]
-    public void SEC_028_the_evidence_of_others_needs_a_sensitive_data_grant()
+    public void SEC_028_the_evidence_of_others_needs_a_sensitive_data_grant_and_the_worker_only_sees_their_own_coordinates()
     {
-        // 07 §2.3 (evidencia: selfie y coordenadas): "O + grant", "A + grant", "O R + grant"; the worker sees their own coordinates (PRV-017).
-        var evidence = PermissionMatrix.Find(Permissions.PunchViewEvidence).ShouldNotBeNull();
+        // 07 §2.3 (evidencia): "S (sus coordenadas en historial, PRV-017)" for the worker; "O + grant", "A + grant", "O R + grant" for the others.
+        // 07 §3: GET /punches/{punchId}/location "EMP (propio)"; GET /punches/{punchId}/selfie "HR, ADM, AUD (grant)", without the worker.
+        foreach (var permission in new[] { Permissions.PunchViewLocation, Permissions.PunchViewSelfie })
+        {
+            PermissionMatrix.Find(permission).ShouldNotBeNull().Grants.Where(static grant => grant.Scope != PermissionScope.Self)
+                .ShouldAllBe(static grant => grant.Condition == PermissionCondition.SensitiveDataGrant, permission.Value);
+        }
 
-        evidence.Grants.Where(static grant => grant.Scope != PermissionScope.Self).ShouldAllBe(static grant => grant.Condition == PermissionCondition.SensitiveDataGrant);
-        evidence.Grants.Where(static grant => grant.Scope == PermissionScope.Self).Select(static grant => grant.Role).ShouldBe([Roles.Employee]);
-        PermissionMatrix.Definitions.Where(static definition => definition.Permission != Permissions.PunchViewEvidence)
-            .SelectMany(static definition => definition.Grants)
-            .ShouldAllBe(static grant => grant.Condition != PermissionCondition.SensitiveDataGrant, "only the evidence is sensitive data in 07 §2.3");
+        PermissionMatrix.Find(Permissions.PunchViewLocation)!.Grants.Where(static grant => grant.Scope == PermissionScope.Self).Select(static grant => grant.Role)
+            .ShouldBe([Roles.Employee]);
+        PermissionMatrix.Find(Permissions.PunchViewSelfie)!.Grants.ShouldNotContain(static grant => grant.Scope == PermissionScope.Self, "07 §3 gives no worker the selfie");
+    }
+
+    [Fact]
+    public void SEC_028_every_condition_of_a_cell_is_where_07_puts_it_and_nowhere_else()
+    {
+        // 07 §2.3: "+ grant" (evidencia), "T (proponer si política)" (correcciones), "O (si se otorga)" (exportación para la autoridad, auditor),
+        // "O R (dispositivos)" (bitácora, administrador de dispositivos).
+        var conditioned = PermissionMatrix.Definitions
+            .SelectMany(static definition => definition.Grants.Where(static grant => grant.Condition != PermissionCondition.None)
+                .Select(grant => $"{definition.Permission} {grant.Role.Code} {grant.Condition}"))
+            .ToList();
+
+        conditioned.ShouldBe(
+        [
+            "Punch.ViewLocation HrGeneralist SensitiveDataGrant",
+            "Punch.ViewLocation TenantAdmin SensitiveDataGrant",
+            "Punch.ViewLocation Auditor SensitiveDataGrant",
+            "Punch.ViewSelfie HrGeneralist SensitiveDataGrant",
+            "Punch.ViewSelfie TenantAdmin SensitiveDataGrant",
+            "Punch.ViewSelfie Auditor SensitiveDataGrant",
+            "Correction.Propose Manager CompanyPolicy",
+            "Correction.Propose Delegate CompanyPolicy",
+            "Audit.View DeviceAdmin DeviceEntriesOnly",
+            "Export.Authority Auditor ExplicitGrant",
+        ], ignoreOrder: true);
+    }
+
+    [Fact]
+    public void A_permission_never_built_with_its_code_is_denied_like_one_outside_the_matrix()
+    {
+        // default(PermissionCode) has no code: it must be denied by default, never fail (SEC-028).
+        PermissionMatrix.Find(default).ShouldBeNull();
+        PermissionMatrix.RolesWith(default).ShouldBeEmpty();
+        PermissionMatrix.GrantsOf(default, Roles.All).ShouldBeEmpty();
     }
 
     [Fact]
@@ -197,14 +234,14 @@ public sealed class PermissionMatrixTests
     [Fact]
     public void A_read_only_cell_holds_no_permission_that_changes_the_data_of_others()
     {
-        // 07 §2.3 cells marked R for roles that otherwise act: MGR in API-Punches (consultar) and API-Timesheets, PAY in corrections, notices, requests.
+        // 07 §2.3 cells marked R for roles that otherwise act: MGR in API-Timesheets, PAY in corrections, notices and requests, HR in API-Kiosks.
         foreach (var (permission, role) in new[]
         {
             (Permissions.TimesheetManage, Roles.Manager),
             (Permissions.CorrectionResolve, Roles.Payroll),
             (Permissions.NoticeAcknowledge, Roles.Payroll),
             (Permissions.RequestManage, Roles.Payroll),
-            (Permissions.KioskManageCredentials, Roles.Auditor),
+            (Permissions.KioskManage, Roles.HrGeneralist),
         })
         {
             PermissionMatrix.RolesWith(permission).ShouldNotContain(role, $"{role.Code} reads {permission} only");

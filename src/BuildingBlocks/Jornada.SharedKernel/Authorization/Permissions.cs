@@ -18,8 +18,11 @@ public static class Permissions
     /// <summary>API-Punches (consultar de otros).</summary>
     public static readonly PermissionCode PunchView = new("Punch.View");
 
-    /// <summary>API-Punches (evidencia): selfie and coordinates, web only.</summary>
-    public static readonly PermissionCode PunchViewEvidence = new("Punch.ViewEvidence");
+    /// <summary>API-Punches (evidencia): the coordinates of a punch, web only (07 §3: <c>GET /punches/{punchId}/location</c>).</summary>
+    public static readonly PermissionCode PunchViewLocation = new("Punch.ViewLocation");
+
+    /// <summary>API-Punches (evidencia): the selfie of a punch, web only (07 §3: <c>GET /punches/{punchId}/selfie</c>).</summary>
+    public static readonly PermissionCode PunchViewSelfie = new("Punch.ViewSelfie");
 
     /// <summary>API-Me: profile, context and own preferences.</summary>
     public static readonly PermissionCode MeView = new("Me.View");

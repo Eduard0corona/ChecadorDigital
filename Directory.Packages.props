@@ -46,6 +46,8 @@
     <PackageVersion Include="Microsoft.Extensions.Compliance.Redaction" Version="10.11.0" />
     <!-- Logging extendido con redacción (EnableRedaction) y generador de LoggerMessage con clasificación. MIT. -->
     <PackageVersion Include="Microsoft.Extensions.Telemetry" Version="10.11.0" />
+    <!-- Caché de roles y alcances por solicitud, 60 s (05 §8.5, BLK-F0-007): memoria local, sin L2 en el MVP. MIT. -->
+    <PackageVersion Include="Microsoft.Extensions.Caching.Hybrid" Version="10.11.0" />
     <!-- Resiliencia por omisión para HttpClient (AddStandardResilienceHandler); Polly entra solo como transitivo (05 §3.4 regla 4). MIT. -->
     <PackageVersion Include="Microsoft.Extensions.Http.Resilience" Version="10.11.0" />
     <!-- Solo pruebas: exportadores en memoria para comprobar qué sale por la tubería real de OpenTelemetry (TST-076). Apache-2.0. -->

@@ -30,7 +30,7 @@ public sealed class PermissionMatrixTranscriptionTests
         { "API-Punches (consultar de otros)", [PunchView], "— T O A O O — — — — R" },
 
         // 07: S · — · O + grant · A + grant · — · O R + grant (a row that only reads).
-        { "API-Punches (evidencia)", [PunchViewEvidence], "S — O A — O — — — — —" },
+        { "API-Punches (evidencia)", [PunchViewLocation, PunchViewSelfie], "S — O A — O — — — — —" },
         { "API-Devices", [DeviceManageOwn], "S S S S S — — — — — —" },
         { "API-PunchReviews", [PunchReviewView, PunchReviewResolve], "— T O A — O·R — — — — R" },
         { "API-Corrections", [CorrectionView, CorrectionRespondOwn, CorrectionPropose, CorrectionResolve], "S T O A O·R O·R — — — — R" },
@@ -81,6 +81,60 @@ public sealed class PermissionMatrixTranscriptionTests
 
         string.Join(' ', cells).ShouldBe(expected, row);
     }
+
+    /// <summary>
+    /// The rows whose cells 07 §2.3 narrows with words (which action of the row a column holds): a cell is per row above, so here each permission of those
+    /// rows names its roles, in the order of 02 §5.2.
+    /// </summary>
+    public static TheoryData<PermissionCode, string> NarrowedCells => new()
+    {
+        // API-Punches (evidencia): the worker, only their coordinates; 07 §3 gives the selfie to HR, ADM and AUD (grant).
+        { PunchViewLocation, "Employee HrGeneralist TenantAdmin Auditor" },
+        { PunchViewSelfie, "HrGeneralist TenantAdmin Auditor" },
+
+        // API-Corrections: S (aceptar, rechazar, solicitar) · T (proponer si política) · O (proponer, resolver) · A.
+        { CorrectionRespondOwn, "Employee" },
+        { CorrectionPropose, "Manager Delegate HrGeneralist TenantAdmin" },
+        { CorrectionResolve, "HrGeneralist TenantAdmin" },
+
+        // API-Timesheets: T R for the manager; O and A handle the objections.
+        { TimesheetRespondOwn, "Employee" },
+        { TimesheetManage, "HrGeneralist TenantAdmin" },
+
+        // API-Notices: T (enterado, clasificar) · O · A.
+        { NoticeSubmitOwn, "Employee" },
+        { NoticeAcknowledge, "Manager Delegate HrGeneralist TenantAdmin" },
+
+        // API-Requests: the worker asks; T · O · A act.
+        { RequestSubmitOwn, "Employee" },
+        { RequestManage, "Manager Delegate HrGeneralist TenantAdmin" },
+
+        // API-Approvals: T · O (reasignar) · A.
+        { ApprovalDecide, "Manager Delegate HrGeneralist TenantAdmin" },
+        { ApprovalReassign, "HrGeneralist TenantAdmin" },
+
+        // API-Kiosks: HR "O R (credenciales: O)" · ADM A · DEV O · SUP R.
+        { KioskView, "HrGeneralist TenantAdmin DeviceAdmin PlatformSupport" },
+        { KioskManage, "TenantAdmin DeviceAdmin" },
+        { KioskManageCredentials, "HrGeneralist TenantAdmin DeviceAdmin" },
+
+        // API-Admin-Policies (convenio y aviso) · API-Agreement: S (aceptar) · S · O R · A.
+        { AgreementAcceptOwn, "Employee Manager Delegate" },
+        { AgreementManage, "TenantAdmin" },
+
+        // API-Privacy-Admin (ARCO): S (crear y consultar propias) · O · A · O R.
+        { ArcoSubmitOwn, "Employee" },
+        { ArcoResolve, "HrGeneralist TenantAdmin" },
+
+        // API-SupportAccess: the tenant approves; the support asks.
+        { SupportAccessApprove, "TenantAdmin" },
+        { SupportAccessRequest, "PlatformSupport" },
+    };
+
+    [Theory]
+    [MemberData(nameof(NarrowedCells))]
+    public void Each_action_of_a_narrowed_row_is_held_by_the_roles_07_names(PermissionCode permission, string roles) =>
+        string.Join(' ', PermissionMatrix.RolesWith(permission).Select(static role => role.Code)).ShouldBe(roles, permission.Value);
 
     [Fact]
     public void Every_permission_of_the_matrix_is_in_one_row_of_the_transcription()

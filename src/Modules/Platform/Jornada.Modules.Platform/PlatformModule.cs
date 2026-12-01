@@ -1,3 +1,4 @@
+using Jornada.Modules.Platform.Persistence;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -21,6 +22,18 @@ public static class PlatformModule
         ArgumentNullException.ThrowIfNull(services);
 
         return services.AddJornadaApplication(typeof(PlatformModule).Assembly);
+    }
+
+    /// <summary>
+    /// Applies the migrations of the <c>plat</c> schema and makes the catalogue of roles (<c>plat.Role</c>, <c>plat.RolePermission</c>) equal to
+    /// <c>PermissionMatrix</c> (06 ENT-Role). Called by the DbMigrator, first in the order of 06 §9.1.
+    /// </summary>
+    /// <param name="connectionString">The connection string of the migrator.</param>
+    /// <param name="cancellationToken">Cancels the migration.</param>
+    public static Task MigrateAsync(string connectionString, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
+        return PlatformDatabase.MigrateAsync(connectionString, cancellationToken);
     }
 
     /// <summary>

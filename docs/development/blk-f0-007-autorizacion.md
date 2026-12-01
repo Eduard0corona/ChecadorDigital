@@ -2,8 +2,9 @@
 
 > **Estado (1-dic-2026):** el bloque va en PR apilados:
 > 1. **7a** — `PermissionMatrix`: los roles de 02 §5.2 (más `ExecutiveViewer`, D40) y la matriz de 07 §2.3 como permisos con alcance, en código y con sus invariantes probadas (§1).
-> 2. **7b** — La base y la aplicación: `plat.Role` y `plat.RolePermission` sincronizadas desde la matriz, `org.RoleAssignment` con RLS, carga de roles por solicitud con `HybridCache` (60 s), `RequirePermission` con denegación por defecto (`FallbackPolicy`), `x-permission` y `x-roles` en el contrato, y roles y permisos efectivos en `/me/session`.
-> 3. **7c** — El alcance y las suites generadas: `IScopeResolver`, `EmployeeScope` y `.WhereInScope` (interfaces y dobles de prueba; las tablas de cierre llegan con BLK-F1-002), `ScopeAuthorizationHandler`, y el generador de TST-050 desde `openapi/v1.json`: matriz (SEC-029) y aislamiento (SEC-003) sobre endpoints de ejemplo.
+> 2. **7b** — La base: `plat.Role` y `plat.RolePermission` sincronizadas desde la matriz, `org.RoleAssignment` con RLS y la carga de los roles de una persona por solicitud con `HybridCache` (60 s) (§2).
+> 3. **7c** — La aplicación en la API: `RequirePermission` con denegación por defecto (`FallbackPolicy`), `x-permission` y `x-roles` en el contrato (cada operación anónima, de sesión o con permiso) y roles y permisos efectivos en `/me/session`.
+> 4. **7d** — El alcance y las suites generadas: `IScopeResolver`, `EmployeeScope` y `.WhereInScope` (interfaces y dobles de prueba; las tablas de cierre llegan con BLK-F1-002), `ScopeAuthorizationHandler`, y el generador de TST-050 desde `openapi/v1.json`: matriz (SEC-029) y aislamiento (SEC-003) sobre endpoints de ejemplo.
 
 ## 1. La matriz (parte 7a)
 
@@ -42,10 +43,44 @@
 
 Las invariantes atrapan un permiso que rompe una regla. La transcripción atrapa una celda mal copiada que no rompe ninguna; por ejemplo, Nómina con la exportación para la autoridad. La transcripción normaliza dos cosas, explicadas en la prueba: en una fila que solo lee, la `R` no se compara (07 escribe "T R" en "consultar de otros" y "O + grant" en la evidencia, y las dos son lecturas); y las condiciones se prueban aparte.
 
-## 2. Trazabilidad
+## 2. Roles en la base (parte 7b)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| `PlatformDbContext` + migración `InitialRoleCatalog` | `Jornada.Modules.Platform/Persistence` | `plat.Role` y `plat.RolePermission` (06 ENT-Role), sin tenant: el esquema `plat` está exento de RLS (06 §4.2). |
+| `PlatformModule.MigrateAsync` | ídem | Aplica las migraciones y deja las dos tablas iguales a `Roles` y `PermissionMatrix`, en una transacción: agrega, actualiza y quita filas. La fuente de verdad es el código; las tablas sirven a las consultas SQL de auditoría (06). |
+| `OrganizationDbContext` + migración `InitialRoleAssignment` | `Jornada.Modules.Organization/Persistence` | `org.RoleAssignment` (06 ENT-RoleAssignment) con las columnas `[C]`, la RLS del tenant (la genera `db/security/010_rls.sql`), la clase `Mutable` y el índice `(TenantId, UserId) INCLUDE (Role, ScopeType, ScopeId, ValidFrom, ValidTo)`. Restricciones `CHECK`: el rol es del catálogo asignable, el alcance es de 06, el de tenant y el propio no llevan `ScopeId` y los demás sí, el fin no es anterior al inicio y el auditor siempre tiene fin. |
+| `IAssignedRoles` | `Jornada.Application/Authorization` | El puerto: los roles de una persona en el tenant del alcance, vigentes hoy. |
+| `AssignedRolesReader` | `Jornada.Modules.Organization/Authorization` | La implementación: lee `org.RoleAssignment` con `HybridCache` por 60 s (05 §8.5), con el tenant en la llave (05 §4.5, punto 5), y filtra por la fecha de hoy en cada llamada, así un rol que termina a medianoche no dura un minuto más por la caché. Fuera de un tenant, lanza excepción. |
+| `PlatformSchemaMigration`, `OrganizationSchemaMigration` | `Jornada.DbMigrator` | En el orden de 06 §9.1: `plat` (10), `identity` (20), `org` (30). |
+
+### Decisiones
+
+- **`SUPUESTO:` un tenant solo asigna roles de tenant.** 06 pide en la `CHECK` "el catálogo de `plat.Role` sin `Manager`/`Delegate`". También quedan fuera `PlatformAdmin` y `PlatformSupport`: un administrador de tenant que pudiera asignarlos escalaría fuera del tenant. Queda fuera `KioskDevice`, porque un kiosco es un dispositivo con credenciales de cliente, no una persona. El lector, además, ignora cualquier código que no sea asignable.
+- **Códigos exactos**: `Role` y `ScopeType` usan la intercalación binaria, así que `'auditor'` no es `'Auditor'`, igual que en el código.
+- **`SUPUESTO:` la vigencia se lee en la zona de la Ciudad de México** hasta que el tenant tenga la suya (BLK-F1-002, la zona de sus centros). Un día de rol empieza y termina ahí.
+- **La caché guarda las filas y no el resultado**: la fecha se revisa en cada llamada.
+- **La fábrica de `HybridCache` vuelve a abrir el alcance del tenant.** `HybridCache` corre la fábrica sin el contexto de ejecución del llamador, así que el `TenantScope` ambiental (un `AsyncLocal`) no le llega. Sin él, el filtro de EF y la RLS no devolverían nada: falla cerrado, pero ninguna persona tendría roles. Las pruebas lo detectaron.
+- **Los contextos de los módulos tienen su fábrica de diseño dentro del módulo**, porque son internos. `MigrationsModelTests` construye cada contexto con su fábrica y exige que el modelo sea el de sus migraciones: un cambio del modelo sin su migración, como una `CHECK` que sale del código, falla ahí.
+- **Los roles derivados** (jefe y delegado) llegan con BLK-F1-002 (`org.ManagerAssignment`) y con las delegaciones de `Requests`. Hoy `IAssignedRoles` solo da los asignados.
+
+Incluye los cinco MINOR de la revisión de Eduard0corona/ChecadorDigital#72:
+
+- **Las condiciones de cada celda se prueban** con el conjunto exacto `(permiso, rol, condición)`.
+- **Las filas con paréntesis de 07 §2.3** (correcciones, avisos, solicitudes, aprobaciones, kioscos, convenio, ARCO y acceso asistido) se comprueban permiso por permiso, además de la celda por fila.
+- **La celda `R` de RH en API-Kiosks** ("O R (credenciales: O)") es la que se prueba, en lugar de una tupla que no probaba nada.
+- **La evidencia se separa en `Punch.ViewLocation` y `Punch.ViewSelfie`**, como `GET /punches/{punchId}/location` ("EMP (propio)") y `GET /punches/{punchId}/selfie` ("HR, ADM, AUD (grant)") de 07 §3. El trabajador ve sus coordenadas y no su selfie. `PREGUNTA ABIERTA:` PRV-017 habla de que el trabajador accede a sus "selfies vigentes"; si es así, `Punch.ViewSelfie` debe dar `S` al trabajador y 07 §3 debe decirlo.
+- **Un `PermissionCode` sin construir** (`default`) se niega como cualquier permiso fuera de la matriz, en lugar de lanzar una excepción.
+
+## 3. Trazabilidad
 
 | ID | Prueba(s) |
 |---|---|
-| 05 §8.5 (`PermissionMatrix` estática y versionada), 02 §5.2, 06 ENT-Role, 07 §2.3, D40 (rol), SEC-028 (reglas de la matriz) | `PermissionMatrixTests` (15), `PermissionMatrixTranscriptionTests` (3, con las 29 filas) |
+| 05 §8.5 (`PermissionMatrix` estática y versionada), 02 §5.2, 06 ENT-Role, 07 §2.3, D40 (rol), SEC-028 (reglas de la matriz) | `PermissionMatrixTests` (17), `PermissionMatrixTranscriptionTests` (4, con las 29 filas y las 22 acciones de las filas con paréntesis) |
+| 06 ENT-Role (`plat.Role`, `plat.RolePermission` sincronizadas desde el código) | `The_catalogue_of_roles_in_plat_is_the_matrix_and_every_migration_restores_it` |
+| 06 ENT-RoleAssignment (restricciones), SEC-028 (solo roles de tenant) | `The_constraints_of_role_assignment_refuse_what_06_and_the_catalogue_forbid` |
+| 05 §4.6 (roles con alcance y vigencia), SEC-002 (cada tenant los suyos) | `The_roles_of_a_person_are_those_of_the_tenant_of_the_scope_valid_today_in_the_zone_of_mexico_city`, `Outside_a_tenant_the_roles_of_a_person_are_never_read` |
+| 05 §8.5 (`HybridCache` 60 s), 05 §4.5 (llave con tenant) | `A_change_of_the_roles_is_effective_within_60_seconds` |
+| ADR-016 (migraciones al día con el modelo) | `MigrationsModelTests` |
 
 SEC-003, SEC-028 y SEC-029 entran a `tools/gates/implemented-sec.txt` al cerrar el bloque (parte 7c), con la denegación por defecto y las suites generadas.
