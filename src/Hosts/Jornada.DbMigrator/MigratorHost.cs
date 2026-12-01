@@ -16,8 +16,10 @@ public static class MigratorHost
     public static HostApplicationBuilder CreateBuilder(string[] args)
     {
         var builder = Host.CreateApplicationBuilder(args);
+        builder.Services.AddSingleton<ISchemaMigration, PlatformSchemaMigration>();
         builder.Services.AddSingleton<ISchemaMigration, IdentitySchemaMigration>();
         builder.Services.AddSingleton<ISchemaMigration, OidcClientsMigration>();
+        builder.Services.AddSingleton<ISchemaMigration, OrganizationSchemaMigration>();
         builder.Services.AddSingleton<ISchemaMigration, ApiSchemaMigration>();
         builder.Services.AddSingleton<ISchemaMigration, OutboxSchemaMigration>();
         builder.Services.AddSingleton<ISchemaMigration, HangfireSchemaMigration>();

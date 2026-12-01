@@ -1,3 +1,7 @@
+using Jornada.Application.Authorization;
+using Jornada.Infrastructure;
+using Jornada.Modules.Organization.Authorization;
+using Jornada.Modules.Organization.Persistence;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -15,12 +19,28 @@ public static class OrganizationModule
     /// </summary>
     internal const string Schema = "org";
 
-    /// <summary>Registers the module in the container: the command and query handlers and validators of this assembly (none yet).</summary>
+    /// <summary>
+    /// Registers the module in the container: the context of the <c>org</c> schema, the roles of a person with their cache (<see cref="IAssignedRoles"/>,
+    /// 05 §8.5) and the command and query handlers and validators of this assembly (none yet). The host provides the persistence
+    /// (<c>AddJornadaPersistence</c>) and the clock (<c>AddJornadaTime</c>).
+    /// </summary>
     public static IServiceCollection AddOrganizationModule(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
 
+        services.AddTenantDbContext<OrganizationDbContext>(Schema);
+        services.AddHybridCache();
+        services.AddScoped<IAssignedRoles, AssignedRolesReader>();
         return services.AddJornadaApplication(typeof(OrganizationModule).Assembly);
+    }
+
+    /// <summary>Applies the migrations of the <c>org</c> schema (06 §9.1: after <c>plat</c> and <c>identity</c>). Called by the DbMigrator.</summary>
+    /// <param name="connectionString">The connection string of the migrator.</param>
+    /// <param name="cancellationToken">Cancels the migration.</param>
+    public static Task MigrateAsync(string connectionString, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
+        return OrganizationDatabase.MigrateAsync(connectionString, cancellationToken);
     }
 
     /// <summary>

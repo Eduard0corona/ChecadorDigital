@@ -93,8 +93,17 @@ public sealed class OidcClientRegistrationTests(SqlServerFixture sql)
 
         var migrations = host.Services.GetServices<ISchemaMigration>().OrderBy(static migration => migration.Order).ToList();
 
-        migrations[0].ShouldBeOfType<IdentitySchemaMigration>();
-        migrations[1].ShouldBeOfType<OidcClientsMigration>();
+        // 06 §9.1: plat → identity (and its clients right after) → org → … → api/outbox, and Hangfire with them.
+        migrations.Select(static migration => migration.GetType()).ShouldBe(
+        [
+            typeof(PlatformSchemaMigration),
+            typeof(IdentitySchemaMigration),
+            typeof(OidcClientsMigration),
+            typeof(OrganizationSchemaMigration),
+            typeof(OutboxSchemaMigration),
+            typeof(ApiSchemaMigration),
+            typeof(HangfireSchemaMigration),
+        ]);
     }
 
     private static IConfiguration Configuration(string secret, string redirect) => new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>

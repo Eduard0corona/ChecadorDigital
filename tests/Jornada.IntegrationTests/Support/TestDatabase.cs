@@ -38,6 +38,7 @@ public sealed class TestDatabase : IAsyncDisposable
         new TableRule("sample.Setting", TableClass.Mutable),
         new TableRule("sample.FilterOnly", TableClass.Mutable),
         new TableRule("api.IdempotencyRecord", TableClass.Mutable),
+        new TableRule("org.RoleAssignment", TableClass.Mutable),
     ]);
 
     public string ConnectionString { get; }
@@ -47,7 +48,7 @@ public sealed class TestDatabase : IAsyncDisposable
     /// <summary>Creates the database, the sample table and runs the migrator (security scripts and gate), unless <paramref name="withRowLevelSecurity"/> is false.</summary>
     public static async Task<TestDatabase> CreateAsync(
         SqlServerFixture sql, string? connectionStringSuffix = null, bool withRowLevelSecurity = true, bool withOutbox = false, Action<IServiceCollection>? configure = null,
-        bool withJobs = false, bool withApi = false, bool withIdentity = false)
+        bool withJobs = false, bool withApi = false, bool withIdentity = false, bool withRoles = false)
     {
         var connectionString = await sql.CreateDatabaseAsync();
         if (connectionStringSuffix is not null)
@@ -66,6 +67,12 @@ public sealed class TestDatabase : IAsyncDisposable
         if (withRowLevelSecurity)
         {
             var migrations = new List<ISchemaMigration>();
+            if (withRoles)
+            {
+                migrations.Add(new PlatformSchemaMigration());
+                migrations.Add(new OrganizationSchemaMigration());
+            }
+
             if (withIdentity)
             {
                 migrations.Add(new IdentitySchemaMigration());

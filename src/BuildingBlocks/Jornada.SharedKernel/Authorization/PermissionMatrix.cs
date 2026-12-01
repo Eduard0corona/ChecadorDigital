@@ -23,8 +23,11 @@ public static class PermissionMatrix
     private static readonly FrozenDictionary<string, PermissionDefinition> ByCode =
         Definitions.ToFrozenDictionary(static definition => definition.Permission.Value, StringComparer.Ordinal);
 
-    /// <summary>The definition of a permission, or null when the matrix does not have it.</summary>
-    public static PermissionDefinition? Find(PermissionCode permission) => ByCode.GetValueOrDefault(permission.Value);
+    /// <summary>
+    /// The definition of a permission, or null when the matrix does not have it; also for a <c>default</c> permission (never built with its code), which is
+    /// denied like any permission outside the matrix instead of failing.
+    /// </summary>
+    public static PermissionDefinition? Find(PermissionCode permission) => permission.Value is { } code ? ByCode.GetValueOrDefault(code) : null;
 
     /// <summary>The roles that hold a permission, in the order of 02 §5.2 (empty when the matrix does not have it).</summary>
     public static IReadOnlyList<Role> RolesWith(PermissionCode permission) =>
@@ -56,11 +59,18 @@ public static class PermissionMatrix
         // API-Punches (consultar de otros): T R · O R · A R · O R · O R · R (support).
         Reads(PunchView, "API-Punches", Mgr(Team), O(HrGeneralist), A(TenantAdmin), O(Payroll), O(Auditor), Support()),
 
-        // API-Punches (evidencia): the worker sees their own coordinates (PRV-017); others only with a sensitive data grant.
+        // API-Punches (evidencia): the worker sees their own coordinates (07 §2.3 "S (sus coordenadas en historial)"; 07 §3: location "EMP (propio)");
+        // the selfie only with a sensitive data grant (07 §3: selfie "HR, ADM, AUD (grant)"), the worker's own included.
         Reads(
-            PunchViewEvidence,
+            PunchViewLocation,
             "API-Punches",
             S(Employee),
+            G(HrGeneralist, Organization, SensitiveDataGrant),
+            G(TenantAdmin, Tenant, SensitiveDataGrant),
+            G(Auditor, Organization, SensitiveDataGrant)),
+        Reads(
+            PunchViewSelfie,
+            "API-Punches",
             G(HrGeneralist, Organization, SensitiveDataGrant),
             G(TenantAdmin, Tenant, SensitiveDataGrant),
             G(Auditor, Organization, SensitiveDataGrant)),
