@@ -397,7 +397,8 @@
     "schemas": {
       "LogoutResponse": {
         "required": [
-          "endSessionUrl"
+          "endSessionUrl",
+          "refreshRevoked"
         ],
         "type": "object",
         "properties": {
@@ -406,6 +407,9 @@
               "null",
               "string"
             ]
+          },
+          "refreshRevoked": {
+            "type": "boolean"
           }
         }
       },

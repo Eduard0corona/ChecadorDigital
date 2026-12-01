@@ -218,10 +218,10 @@ Incluye el MINOR de la revisión de Eduard0corona/ChecadorDigital#61: la prueba 
 |---|---|---|
 | `AddJornadaBff` | `Jornada.Api/Auth` | Cliente confidencial OIDC de Jornada.Identity (`jornada-bff`; 05 §8.2) con el manejador de Microsoft: Code + PKCE (S256), `response_mode=query`, scopes `openid offline_access api`. Al volver, la sesión queda en la cookie `__Host-jornada` (`HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`, sin `Domain`), con 30 min de inactividad deslizante y 12 h como máximo. Un esquema de política elige Bearer si la solicitud trae `Authorization: Bearer`, y si no, la cookie. |
 | `BffSession`, `BffTokens` | ídem | Cada vez que vence el access token (cada 15 min de uso), la sesión se confirma con Jornada.Identity mediante el refresh, que solo procede mientras la cuenta y la membresía sigan activas y el *stamp* no cambie (SEC-026). Si no se confirma, termina. Los refresh de una sesión se serializan y la respuesta se recuerda un minuto, así que las solicitudes simultáneas no reutilizan el refresh gastado (lo que revocaría la familia). |
-| `CsrfProtection` | ídem | Una solicitud con la cookie que cambia algo (todo método salvo GET, HEAD, OPTIONS y TRACE) exige `X-CSRF: 1`; si no, `400 ValidationFailed` (07 §2, SEC-044). Bearer no la necesita. |
-| `GET /api/v1/bff/login` | `Jornada.Api/Session` | El desafío OIDC. Solo sigue un `returnUrl` local; `tenantHint` pide ese tenant (`tenant_hint`) y `reauthenticate=true` pide `max_age=0` (05 §8.3). |
-| `POST /api/v1/bff/logout` | ídem | Revoca el refresh token (y su familia), termina la cookie y responde la URL de cierre de sesión de Jornada.Identity. |
-| `GET /api/v1/bff/session` | ídem | La misma forma que `/me/session`, solo con la cookie (política `web-session`). |
+| `CsrfProtection` | ídem | Una solicitud con la cookie que cambia algo (todo método salvo GET, HEAD, OPTIONS y TRACE) exige `X-CSRF: 1`; si no, `400 ValidationFailed` (07 §2, SEC-044). Vale siempre que viaje la cookie, haya o no una cabecera `Authorization`; la app móvil (Bearer, sin cookie) nunca la necesita. |
+| `GET /api/v1/bff/login` | `Jornada.Api/Session` | El desafío OIDC. Solo sigue un `returnUrl` local, sin ningún carácter de control (el navegador quita TAB, CR y LF, y `/\t/evil.test` se volvería `//evil.test`), con las mismas reglas de `Url.IsLocalUrl`. `tenantHint` pide ese tenant (`tenant_hint`) y `reauthenticate=true` pide `max_age=0` (05 §8.3). |
+| `POST /api/v1/bff/logout` | ídem | Revoca el refresh token (y su familia) y termina la cookie siempre, aunque Jornada.Identity no responda. La respuesta dice si la revocación se confirmó (`refreshRevoked`) y da la URL de cierre de sesión del proveedor; si la revocación no se confirma, queda un aviso en el log (sin datos personales, evento 4202). |
+| `GET /api/v1/bff/session` | ídem | La misma forma que `/me/session`, solo con la cookie (política `web-session`). Una solicitud que además trae `Authorization` se rechaza (`403`), para que el tenant salga del mismo principal que recibe el endpoint. |
 | `POST /api/v1/bff/switch-tenant` | ídem | Otro tenant de la persona (si no es una membresía activa, `404`): revoca el refresh actual y responde el `loginUrl` del inicio de sesión nuevo con `tenantHint`. |
 | `ContractExtensions` | `Jornada.Api/OpenApi` | `x-rf`, `x-sec` y `x-roles` en cada operación (07 §7, nota A-10), con los roles de la fila API-Session de 07 §2.3 (sin KSK). |
 
@@ -240,7 +240,7 @@ En Jornada.Identity, el cliente `jornada-bff` registra como URI de redirección 
 - **Los tokens viven cifrados en la cookie** (Data Protection, en trozos si hace falta) y solo los usa el BFF: para revalidar la sesión y para revocarla al salir. La SPA nunca ve un token.
 - **`SUPUESTO:` el cierre de sesión no lleva `id_token_hint`**, para que el token no llegue a la SPA. Jornada.Identity pide confirmar (parte 2c).
 - **`SUPUESTO:` una instancia de la API, o afinidad de la sesión a su instancia** (ARR affinity). Dos instancias que refresquen la misma sesión al mismo tiempo reutilizarían el refresh, lo que revoca la familia: la sesión termina (falla cerrado) y la persona vuelve a entrar.
-- **Una sesión que no se puede confirmar termina** (falla cerrado), también si Jornada.Identity no responde.
+- **Una sesión que no se puede confirmar termina con `401`, nunca con un `500`** (falla cerrado), también si Jornada.Identity no responde: tiempo agotado del backchannel, sin metadatos, inalcanzable o una respuesta que no es JSON. El `401` es lo que lleva a la SPA a iniciar sesión de nuevo (07 §8, *mutator* web).
 - **`x-sec` por operación**: `/bff/login` SEC-023/024/044; `/bff/logout` y `/bff/switch-tenant` SEC-026/044; `/bff/session` SEC-024/026/044; `/me/session` SEC-024/026; `/me/tenants` SEC-026. `x-rf` vacío: no implementan RF.
 
 Incluye el MINOR de la revisión de Eduard0corona/ChecadorDigital#68: las extensiones `x-rf`, `x-sec` y `x-roles` en cada operación.
@@ -263,7 +263,7 @@ Incluye el MINOR de la revisión de Eduard0corona/ChecadorDigital#68: las extens
 | UX-130 (código para trabajadores), SEC-023 (OTP), SEC-027 (5 min, ≤ 5 intentos, mensajes genéricos, bloqueo, 429), canal confirmado, celular único en E.164 | `CodeSignInTests` (10), `A_mobile_number_is_stored_in_e164_and_belongs_to_one_account` |
 | SEC-024 (passkeys como segundo factor), 05 §8.3 (`amr`), SEC-027 (bloqueo) | `PasskeyTests` (10) |
 | 05 §8.1–§8.3 (validación local, `auth_time`/`amr`, reautenticación reciente), TST-053 (tenant solo del token), 07 §3 (`/me/session`, `/me/tenants`) | `ApiSessionTests` (5), `IdentityAuthorityTests` (3) |
-| 05 §8.2 (BFF: Code + PKCE, cookie, 30 min / 12 h), SEC-026 (revalidación y revocación al salir), SEC-044 (`X-CSRF`, cookie `__Host-` estricta), TST-053 (cambio de tenant), 07 §7 (extensiones) | `BffTests` (7), `Every_operation_declares_its_rf_sec_and_roles_and_the_session_is_not_for_the_kiosk` |
+| 05 §8.2 (BFF: Code + PKCE, cookie, 30 min / 12 h), SEC-026 (revalidación y revocación al salir), SEC-044 (`X-CSRF`, cookie `__Host-` estricta), TST-053 (cambio de tenant), 07 §7 (extensiones) | `BffTests` (10), `Every_operation_declares_its_rf_sec_and_roles_and_the_session_is_not_for_the_kiosk` |
 
 Las pruebas del servidor corren el *host* real contra SQL Server 2022 conectado con un *login* que solo tiene `jornada_identity_role`: lo que hace el *host* cabe en los permisos de 05 §4.4.
 

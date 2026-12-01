@@ -141,7 +141,7 @@ internal sealed class BffTokens(IOptionsMonitor<OpenIdConnectOptions> oidc, Time
             using var response = await options.Backchannel.SendAsync(request, cancellationToken).ConfigureAwait(false);
             return response.IsSuccessStatusCode;
         }
-        catch (HttpRequestException)
+        catch (Exception exception) when (IsProviderFailure(exception, cancellationToken))
         {
             return false;
         }
@@ -176,11 +176,22 @@ internal sealed class BffTokens(IOptionsMonitor<OpenIdConnectOptions> oidc, Time
                 ? new RefreshedTokens(accessToken, newRefreshToken, now.AddSeconds(seconds))
                 : null;
         }
-        catch (HttpRequestException)
+        catch (Exception exception) when (IsProviderFailure(exception, cancellationToken))
         {
             return null;
         }
     }
+
+    /// <summary>
+    /// A failure of Jornada.Identity, not of this request: unreachable, a timeout of the backchannel, no metadata yet, or an answer that is not JSON. The
+    /// session is then treated as not confirmed (it ends with 401, never a 500), and a sign-out still ends its cookie.
+    /// </summary>
+    public static bool IsProviderFailure(Exception exception, CancellationToken cancellationToken) => exception switch
+    {
+        HttpRequestException or InvalidOperationException or JsonException => true,
+        TaskCanceledException => !cancellationToken.IsCancellationRequested,
+        _ => false,
+    };
 
     private static FormUrlEncodedContent Form(OpenIdConnectOptions options, Dictionary<string, string> fields)
     {

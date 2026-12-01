@@ -114,6 +114,9 @@ public sealed class BffTests(SqlServerFixture sql)
     [InlineData("https://evil.test/")]
     [InlineData("//evil.test/")]
     [InlineData("/\\evil.test/")]
+    [InlineData("/\t/evil.test/")]
+    [InlineData("/\r/evil.test/")]
+    [InlineData("/\n/evil.test/")]
     public async Task A_return_url_outside_the_site_is_never_followed(string returnUrl)
     {
         await using var identity = await IdentityServer.StartAsync(sql);
@@ -158,6 +161,84 @@ public sealed class BffTests(SqlServerFixture sql)
         using var callback = await SignInOnTheWebAsync(web, idp, user, login);
         callback.Headers.Location.ShouldNotBeNull().OriginalString.ShouldBe("/tablero");
         (await SessionTenantAsync(web)).ShouldBe(TenantB.ToString(), "one tenant per session: the new sign-in carries the other one");
+        (await ValidRefreshTokensAsync(identity, user)).ShouldBe(1, "SEC-026: the switch revoked the refresh token of the session in tenant A");
+    }
+
+    [Fact]
+    public async Task With_the_cookie_x_csrf_is_required_even_next_to_an_authorization_header_and_the_web_session_takes_the_cookie_alone()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity);
+        var user = await identity.CreateUserAsync();
+        await identity.AddMembershipAsync(user, TenantA);
+        using var web = api.CreateBrowser();
+        using var idp = identity.CreateBrowser();
+        await SignInOnTheWebAsync(web, idp, user, "/api/v1/bff/login");
+
+        using (var logout = new HttpRequestMessage(HttpMethod.Post, "/api/v1/bff/logout"))
+        {
+            logout.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", "cualquier-cosa");
+            using var refused = await web.SendAsync(logout, TestContext.Current.CancellationToken);
+            refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest, "07 §2: the cookie travels, so X-CSRF is required whatever else comes");
+        }
+
+        using (var session = new HttpRequestMessage(HttpMethod.Get, "/api/v1/bff/session"))
+        {
+            session.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", "cualquier-cosa");
+            using var mixed = await web.SendAsync(session, TestContext.Current.CancellationToken);
+            mixed.StatusCode.ShouldBe(HttpStatusCode.Forbidden, "the web session takes the cookie alone, so the tenant is resolved from the same principal");
+        }
+
+        (await SessionStatusAsync(web)).ShouldBe(HttpStatusCode.OK, "nothing was closed");
+    }
+
+    [Fact]
+    public async Task When_the_provider_does_not_answer_the_sign_out_still_ends_the_cookie_and_says_the_refresh_was_not_revoked()
+    {
+        var provider = new ProviderOutage();
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => provider.Use(services, identity));
+        var user = await identity.CreateUserAsync();
+        await identity.AddMembershipAsync(user, TenantA);
+        using var web = api.CreateBrowser();
+        using var idp = identity.CreateBrowser();
+        await SignInOnTheWebAsync(web, idp, user, "/api/v1/bff/login");
+
+        provider.Mode = ProviderOutage.Failure.Timeout;
+        using var logout = new HttpRequestMessage(HttpMethod.Post, "/api/v1/bff/logout");
+        logout.Headers.Add("X-CSRF", "1");
+        using var signedOut = await web.SendAsync(logout, TestContext.Current.CancellationToken);
+
+        signedOut.StatusCode.ShouldBe(HttpStatusCode.OK, "never a 500 that keeps the cookie");
+        ((bool)JsonNode.Parse(await signedOut.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))!["refreshRevoked"]!).ShouldBeFalse();
+        (await SessionStatusAsync(web)).ShouldBe(HttpStatusCode.Unauthorized, "the cookie is gone anyway");
+        (await ValidRefreshTokensAsync(identity, user)).ShouldBe(1, "control: the provider did not revoke it, and the answer said so");
+    }
+
+    [Theory]
+    [InlineData(ProviderOutage.Failure.Timeout)]
+    [InlineData(ProviderOutage.Failure.NotJson)]
+    [InlineData(ProviderOutage.Failure.Unreachable)]
+    public async Task A_session_that_the_provider_cannot_confirm_ends_with_401_never_a_500(ProviderOutage.Failure failure)
+    {
+        var clock = new FakeTimeProvider(TimeProvider.System.GetUtcNow());
+        var provider = new ProviderOutage();
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services =>
+        {
+            services.AddSingleton<TimeProvider>(clock);
+            provider.Use(services, identity);
+        });
+        var user = await identity.CreateUserAsync();
+        await identity.AddMembershipAsync(user, TenantA);
+        using var web = api.CreateBrowser();
+        using var idp = identity.CreateBrowser();
+        await SignInOnTheWebAsync(web, idp, user, "/api/v1/bff/login");
+
+        provider.Mode = failure;
+        clock.Advance(TimeSpan.FromMinutes(16));
+
+        (await SessionStatusAsync(web)).ShouldBe(HttpStatusCode.Unauthorized, "the SPA gets the 401 that sends it to sign in again");
     }
 
     [Fact]
@@ -284,6 +365,39 @@ public sealed class BffTests(SqlServerFixture sql)
 
     private static StringContent Json(object body) =>
         new(System.Text.Json.JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
+
+    /// <summary>The backchannel of the BFF to Jornada.Identity, with failures on demand (after the sign-in, which always goes through).</summary>
+    public sealed class ProviderOutage
+    {
+        public enum Failure
+        {
+            None,
+            Timeout,
+            NotJson,
+            Unreachable,
+        }
+
+        public Failure Mode { get; set; }
+
+        internal void Use(IServiceCollection services, IdentityServer identity) =>
+            services.Configure<Microsoft.AspNetCore.Authentication.OpenIdConnect.OpenIdConnectOptions>(
+                Api::Jornada.Api.Auth.BffAuthentication.OidcScheme,
+                options => options.BackchannelHttpHandler = new Handler(this, identity.Factory.Server.CreateHandler()));
+
+        private sealed class Handler(ProviderOutage outage, HttpMessageHandler inner) : DelegatingHandler(inner)
+        {
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => outage.Mode switch
+            {
+                Failure.Timeout => throw new TaskCanceledException("The backchannel timed out (test)."),
+                Failure.Unreachable => throw new HttpRequestException("The provider is unreachable (test)."),
+                Failure.NotJson => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("<html>proxy</html>", Encoding.UTF8, "text/html"),
+                }),
+                _ => base.SendAsync(request, cancellationToken),
+            };
+        }
+    }
 
     private static async Task<int> ValidRefreshTokensAsync(IdentityServer identity, Guid user)
     {
