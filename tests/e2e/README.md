@@ -1,0 +1,76 @@
+# Pruebas E2E web (`@jornada/e2e`)
+
+Playwright + `@axe-core/playwright` (11 §2, TST-111) contra `Jornada.Identity` y `Jornada.Api` reales. Hoy cubren el
+inicio de sesión web con MFA de BLK-F0-006: contraseña, alta de la app autenticadora, códigos de recuperación, sesión
+del BFF, `X-CSRF`, cierre de sesión con revocación y un segundo inicio con el código. axe corre en cada página de
+identidad (sin violaciones _serious_ ni _critical_).
+
+`pnpm -r typecheck` y `pnpm -r lint` las revisan junto con el resto del _workspace_. `pnpm -r test` no las corre,
+porque necesitan los _hosts_: en CI corren en el job `e2e` de `ci-frontend.yml`.
+
+## Correrlas en local
+
+Desde la raíz, con SQL Server de `compose.yaml` levantado y la base `jornada` creada (README raíz, "Desarrollo
+local"). Los valores de ejemplo son de prueba; el secreto del cliente BFF es cualquier valor aleatorio, el mismo en el
+migrador y en la API.
+
+1. Variables de la sesión de terminal:
+
+   ```bash
+   export ConnectionStrings__Sql="Server=127.0.0.1,14330;Database=jornada;User Id=sa;Password=$JORNADA_SQL_SA_PASSWORD;TrustServerCertificate=True"
+   export BFF_SECRET="$(openssl rand -hex 32)"
+   export E2E_EMAIL=persona.e2e@example.test
+   export E2E_PASSWORD="E2e-$(openssl rand -hex 16)-Zx9!"
+   export E2E_TENANT="$(cat /proc/sys/kernel/random/uuid)"
+   ```
+
+2. Migraciones con el cliente BFF registrado para el origen local de la API:
+
+   ```bash
+   DOTNET_ENVIRONMENT=Development Identity__Clients__Bff__Secret="$BFF_SECRET" \
+     Identity__Clients__Bff__RedirectUris__0=https://localhost:7180/api/v1/bff/signin-oidc \
+     Identity__Clients__Bff__PostLogoutRedirectUris__0=https://localhost:7180/api/v1/bff/signout-callback \
+     dotnet run --project src/Hosts/Jornada.DbMigrator
+   ```
+
+3. La cuenta de la prueba. `tests/Jornada.E2E.Seed` la borra si existe y la vuelve a crear sin segundo factor, así que
+   se corre antes de cada ejecución. Solo corre en Development:
+
+   ```bash
+   DOTNET_ENVIRONMENT=Development E2E__Email="$E2E_EMAIL" E2E__Password="$E2E_PASSWORD" E2E__Tenant="$E2E_TENANT" \
+     dotnet run --project tests/Jornada.E2E.Seed
+   ```
+
+4. El certificado HTTPS de desarrollo. En Linux, `--trust` termina con código 4 porque no puede confiarlo en los
+   navegadores, pero sí en OpenSSL, que es lo que necesita la API para hablar con Identity. Playwright omite el error
+   del certificado de `localhost`.
+
+   ```bash
+   dotnet dev-certs https --trust
+   export SSL_CERT_DIR="$HOME/.aspnet/dev-certs/trust:/usr/lib/ssl/certs"
+   ```
+
+5. Los dos _hosts_, cada uno en su terminal (perfil `https`: Identity en `https://localhost:7280`, la API en
+   `https://localhost:7180`):
+
+   ```bash
+   dotnet run --project src/Hosts/Jornada.Identity --launch-profile https
+   ```
+
+   ```bash
+   Identity__Authority=https://localhost:7280/ Identity__Bff__ClientSecret="$BFF_SECRET" \
+     dotnet run --project src/Hosts/Jornada.Api --launch-profile https
+   ```
+
+6. Las pruebas (la primera vez, `pnpm --filter @jornada/e2e exec playwright install chromium`):
+
+   ```bash
+   pnpm --filter @jornada/e2e e2e
+   ```
+
+`E2E_API_URL` y `E2E_IDENTITY_URL` cambian los orígenes. `E2E_CHROMIUM_PATH` usa un Chromium ya instalado en lugar
+del que descarga Playwright.
+
+En `localhost` los dos _hosts_ comparten las cookies, porque los navegadores no separan las cookies por puerto. Por
+eso las pruebas buscan cada cookie por su nombre exacto (`__Host-jornada` es la del BFF; `__Host-jornada-id`, `-2fa`,
+etc. son de Identity).

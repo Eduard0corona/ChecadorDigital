@@ -1,4 +1,4 @@
-# Prettier formats the frontend only (apps/ and packages/) plus the root configuration files that belong to the
+# Prettier formats the frontend only (apps/, packages/ and the E2E tests in tests/e2e) plus the root configuration files that belong to the
 # Node workspace. Everything else in the repository (the normative docs, which are protected by checksums, .NET, SQL,
 # workflows, Python, infrastructure, generated OpenAPI) has its own format and must NOT be touched by Prettier.
 # This is an allow list (ignore everything, then re-include what applies) so that a new top-level directory can never
@@ -6,6 +6,9 @@
 /*
 !/apps
 !/packages
+!/tests
+/tests/*
+!/tests/e2e
 !/package.json
 !/pnpm-workspace.yaml
 !/tsconfig.base.json
