@@ -76,15 +76,16 @@ internal sealed class EnrollPasskeyModel(UserManager<JornadaUser> users, Pending
         }
 
         // The passkey and the codes first, then the factor (as with the app): if any save fails the factor stays off, the next sign-in enrols again and no
-        // session opens. A passkey saved before a failed factor is the person's own (created in this pending sign-in, bound to the stamp) and serves only
-        // once a factor is on. The key of the app that the sign-in prepared and nobody confirmed is removed before the factor turns on: otherwise anyone
-        // who saw it (and knows the password) would pass the second step with its codes, without the passkey.
+        // session opens. A passkey saved before a failed save never becomes a factor: the next sign-in that leads to an enrolment removes it, and so does
+        // every enrolment right before the factor turns on (EnrolmentPasskeys), keeping only the one of this request. The key of the app that the sign-in
+        // prepared and nobody confirmed is removed too: otherwise anyone who saw it (and knows the password) would pass the second step with its codes.
         var saved = await users.AddOrUpdatePasskeyAsync(user, passkey).ConfigureAwait(false);
         var recoveryCodes = saved.Succeeded && await users.GenerateNewTwoFactorRecoveryCodesAsync(user, RecoveryCodeCount).ConfigureAwait(false) is { } generated
             ? generated.ToList()
             : [];
         if (recoveryCodes.Count == 0
             || !(await users.RemoveAuthenticationTokenAsync(user, AuthenticatorKeyProvider, AuthenticatorKeyName).ConfigureAwait(false)).Succeeded
+            || !(await EnrolmentPasskeys.RemoveAllExceptAsync(users, user, keep: passkey).ConfigureAwait(false)).Succeeded
             || !(await users.SetTwoFactorEnabledAsync(user, enabled: true).ConfigureAwait(false)).Succeeded)
         {
             Error = EnrollAuthenticatorModel.NotSavedMessage;

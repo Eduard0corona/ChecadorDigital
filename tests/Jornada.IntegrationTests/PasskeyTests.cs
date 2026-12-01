@@ -10,6 +10,7 @@ using Jornada.Infrastructure.Identity;
 using Jornada.IntegrationTests.Support;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 
@@ -311,6 +312,119 @@ public sealed partial class PasskeyTests(SqlServerFixture sql)
         }
     }
 
+    [Fact]
+    public async Task SEC_024_a_passkey_left_by_a_failed_enrolment_never_becomes_a_factor()
+    {
+        var refusal = new RefuseRecoveryCodesWhileArmed();
+        await using var server = await IdentityServer.StartAsync(sql, services => services.AddSingleton<IUserValidator<JornadaUser>>(refusal));
+        var user = await server.CreateUserAsync(email: "rh@example.test", password: Password);
+        using var intruderKey = new SoftwareAuthenticator();
+
+        // Someone who knows the password enrols a passkey, and a later save of that enrolment fails (as a concurrent sign-in would make it fail).
+        using (var intruder = server.CreateBrowser())
+        {
+            using (await IdentityServer.SubmitAsync(intruder, SessionPaths.Login, Credentials("rh@example.test")))
+            {
+            }
+
+            refusal.Armed = true;
+            using var failed = await AnswerAsync(intruder, intruderKey.Create(await OptionsAsync(intruder, SessionPaths.EnrollPasskey)), SessionPaths.EnrollPasskey);
+            Body(await failed.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain(EnrollAuthenticatorModel.NotSavedMessage);
+            refusal.Armed = false;
+        }
+
+        (await PasskeysOfAsync(server, user)).ShouldBe(1, "control: the failed enrolment left its passkey");
+
+        // The person signs in to enrol: the passkey left behind goes, and the app becomes the only factor.
+        using (var person = server.CreateBrowser())
+        {
+            using var signIn = await IdentityServer.SubmitAsync(person, SessionPaths.Login, Credentials("rh@example.test"));
+            (await PasskeysOfAsync(server, user)).ShouldBe(0, "the sign-in that leads to an enrolment removes the passkeys of an account without a factor");
+            await EnrollAppAsync(person, signIn.Headers.Location.ShouldNotBeNull().OriginalString);
+        }
+
+        using var next = server.CreateBrowser();
+        using var again = await IdentityServer.SubmitAsync(next, SessionPaths.Login, Credentials("rh@example.test"));
+        again.Headers.Location.ShouldNotBeNull().OriginalString.ShouldStartWith(SessionPaths.LoginWith2fa, Case.Sensitive, "no passkey to answer with");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SEC_024_when_the_factor_turns_on_only_the_passkey_of_that_enrolment_remains(bool withPasskey)
+    {
+        await using var server = await IdentityServer.StartAsync(sql);
+        var user = await server.CreateUserAsync(email: "rh@example.test", password: Password);
+        using var authenticator = new SoftwareAuthenticator();
+        using var person = server.CreateBrowser();
+        using var signIn = await IdentityServer.SubmitAsync(person, SessionPaths.Login, Credentials("rh@example.test"));
+
+        // A passkey saved while the person enrols (a request of someone else that passed its checks before the sign-in renewed the stamp).
+        await using (var scope = server.Factory.Services.CreateAsyncScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<JornadaUser>>();
+            var account = (await users.FindByIdAsync(user.ToString())).ShouldNotBeNull();
+            var stray = new UserPasskeyInfo(
+                System.Security.Cryptography.RandomNumberGenerator.GetBytes(32), [1, 2, 3], TimeProvider.System.GetUtcNow(), 0, ["internal"], true, false, false, [4], [5]);
+            (await users.AddOrUpdatePasskeyAsync(account, stray)).Succeeded.ShouldBeTrue();
+        }
+
+        if (withPasskey)
+        {
+            await EnrollAsync(person, authenticator, "rh@example.test", alreadySignedIn: true);
+        }
+        else
+        {
+            await EnrollAppAsync(person, signIn.Headers.Location.ShouldNotBeNull().OriginalString);
+        }
+
+        await using var check = server.Factory.Services.CreateAsyncScope();
+        var checkUsers = check.ServiceProvider.GetRequiredService<UserManager<JornadaUser>>();
+        var passkeys = await checkUsers.GetPasskeysAsync((await checkUsers.FindByIdAsync(user.ToString())).ShouldNotBeNull());
+        passkeys.Select(static passkey => WebEncoders.Base64UrlEncode(passkey.CredentialId))
+            .ShouldBe(withPasskey ? authenticator.CredentialIds : [], "the stray passkey is gone; only the one enrolled by this request remains");
+    }
+
+    [Fact]
+    public async Task A_wrong_code_of_the_app_still_offers_the_passkey()
+    {
+        await using var server = await IdentityServer.StartAsync(sql);
+        var user = await server.CreateUserAsync(email: "rh@example.test", password: Password);
+        using var authenticator = new SoftwareAuthenticator();
+        using (var browser = server.CreateBrowser())
+        {
+            await EnrollAsync(browser, authenticator, "rh@example.test");
+        }
+
+        await using (var scope = server.Factory.Services.CreateAsyncScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<JornadaUser>>();
+            (await users.ResetAuthenticatorKeyAsync((await users.FindByIdAsync(user.ToString())).ShouldNotBeNull())).Succeeded.ShouldBeTrue();
+        }
+
+        using var second = await SecondStepAsync(server, "rh@example.test");
+        using var wrong = await IdentityServer.SubmitAsync(second, SessionPaths.LoginWith2fa, new Dictionary<string, string> { ["Input.Code"] = "000000" });
+
+        var page = Body(await wrong.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        page.ShouldContain(LoginWith2faModel.FailedMessage);
+        page.ShouldContain($"href=\"{SessionPaths.LoginWithPasskey}", Case.Sensitive, "the link to the passkey survives a wrong code");
+    }
+
+    private static async Task EnrollAppAsync(HttpClient browser, string enrolment)
+    {
+        var (_, page, _) = await IdentityServer.GetPageAsync(browser, enrolment);
+        var key = KeyPattern().Match(page).Groups[1].Value.Replace(" ", string.Empty, StringComparison.Ordinal).ToUpperInvariant();
+        using var enrolled = await IdentityServer.SubmitAsync(browser, enrolment, new Dictionary<string, string> { ["Input.Code"] = IdentityServer.Totp(key) });
+        RecoveryCodePattern().Count(Body(await enrolled.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))).ShouldBe(10, "the app is enrolled");
+    }
+
+    private static async Task<int> PasskeysOfAsync(IdentityServer server, Guid userId)
+    {
+        await using var scope = server.Factory.Services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<JornadaUser>>();
+        return (await users.GetPasskeysAsync((await users.FindByIdAsync(userId.ToString())).ShouldNotBeNull())).Count;
+    }
+
     private static async Task<string> EnrollAsync(HttpClient browser, SoftwareAuthenticator authenticator, string email, bool alreadySignedIn = false)
     {
         if (!alreadySignedIn)
@@ -384,6 +498,17 @@ public sealed partial class PasskeyTests(SqlServerFixture sql)
     private static Dictionary<string, string> Credentials(string email) => new() { ["Input.Email"] = email, ["Input.Password"] = Password };
 
     private static string Body(string page) => System.Net.WebUtility.HtmlDecode(page);
+
+    // Fails the save of new recovery codes while armed (codes pending in the context, factor still off), as a concurrent write to the account would.
+    private sealed class RefuseRecoveryCodesWhileArmed : IUserValidator<JornadaUser>
+    {
+        public bool Armed { get; set; }
+
+        public async Task<IdentityResult> ValidateAsync(UserManager<JornadaUser> manager, JornadaUser user) =>
+            Armed && !user.TwoFactorEnabled && await manager.CountRecoveryCodesAsync(user) > 0
+                ? IdentityResult.Failed(manager.ErrorDescriber.ConcurrencyFailure())
+                : IdentityResult.Success;
+    }
 
     [GeneratedRegex("<li><code>([A-Za-z0-9-]+)</code></li>")]
     private static partial Regex RecoveryCodePattern();

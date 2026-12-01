@@ -180,6 +180,7 @@ Incluye los 2 MINOR de la revisión de Eduard0corona/ChecadorDigital#60:
 - **El RP ID es el host de `Identity:Issuer`, y una respuesta solo cuenta desde el origen público** (`PublicOrigin`: el del emisor, o el de la solicitud solo en Development). No cuenta el `Origin` ni el `Host` que traiga la solicitud. Es la misma regla de los enlaces por correo (parte 2c).
 - **La verificación del usuario es obligatoria** (huella, rostro o PIN), y está escrita en la configuración en lugar de dejarla al valor por defecto. **`SUPUESTO:`** no se pide atestación ni se limita la lista de autenticadores.
 - **Al enrolar la passkey se borra la clave de la app que nadie confirmó.** El inicio de sesión que manda a enrolar prepara una clave de la app, y la página de la app la muestra. Si la persona elige la passkey, esa clave se borra antes de activar el factor; si no, cualquiera que la hubiera visto (y supiera la contraseña) pasaría el segundo paso sin la passkey.
+- **Al activarse el factor solo queda la passkey de ese enrolamiento** (`EnrolmentPasskeys`). Una passkey guardada por un enrolamiento que falló después (quizá de alguien que conocía la contraseña) empezaría a valer cuando la persona activara cualquier factor. Por eso el inicio de sesión que manda a enrolar borra las passkeys de una cuenta sin factor, igual que reinicia la clave de la app, y ambos enrolamientos borran cualquier otra justo antes de activar el factor.
 - **Una respuesta por ceremonia:** después de una respuesta fallida, aun la correcta para las mismas opciones encuentra el estado gastado y hay que volver a pedirlas.
 - **Defensa en profundidad:** la cuenta se revisa en el estado y en el resultado de Identity. Por las páginas, esas revisiones no pueden fallar solas, porque Identity ya revisa lo mismo.
 
@@ -201,7 +202,7 @@ Incluye el MINOR de la revisión de Eduard0corona/ChecadorDigital#61: la prueba 
 | SEC-024 (obligatoria; CA: enrolar antes de acceder), códigos de recuperación, sin redirección abierta en el segundo paso | `MfaEnrollmentTests` (8) |
 | UX-130 (recuperación), SEC-023, SEC-026, SEC-027; cierre de sesión desde un enlace | `PasswordRecoveryTests` (5), `A_link_with_an_id_token_hint_closes_the_session_without_asking_only_when_the_hint_names_its_account` |
 | UX-130 (código para trabajadores), SEC-023 (OTP), SEC-027 (5 min, ≤ 5 intentos, mensajes genéricos, bloqueo, 429), canal confirmado, celular único en E.164 | `CodeSignInTests` (10), `A_mobile_number_is_stored_in_e164_and_belongs_to_one_account` |
-| SEC-024 (passkeys como segundo factor), 05 §8.3 (`amr`), SEC-027 (bloqueo) | `PasskeyTests` (7) |
+| SEC-024 (passkeys como segundo factor), 05 §8.3 (`amr`), SEC-027 (bloqueo) | `PasskeyTests` (10) |
 
 Las pruebas del servidor corren el *host* real contra SQL Server 2022 conectado con un *login* que solo tiene `jornada_identity_role`: lo que hace el *host* cabe en los permisos de 05 §4.4.
 

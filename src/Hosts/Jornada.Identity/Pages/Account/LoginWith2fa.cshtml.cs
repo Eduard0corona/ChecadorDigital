@@ -55,6 +55,8 @@ internal sealed class LoginWith2faModel(UserManager<JornadaUser> users, PendingS
             return RedirectToPage("./Login", new { ReturnUrl });
         }
 
+        // A page shown again after a wrong code still offers the passkey: the method that resists phishing, right when the app fails.
+        HasPasskey = (await users.GetPasskeysAsync(user).ConfigureAwait(false)).Count > 0;
         if (!ModelState.IsValid)
         {
             return Page();
