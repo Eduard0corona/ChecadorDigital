@@ -331,6 +331,38 @@ class OperationTests(unittest.TestCase):
                 found, _ = tool.operations(source)
                 self.assertEqual([operation.what for operation in found], [expected])
 
+    def test_an_extension_of_the_builder_cannot_hide_operations(self):
+        """The eighth review of Eduard0corona/ChecadorDigital#83: `migrationBuilder.DropLegacy()` with `this MigrationBuilder b`."""
+        extension = (
+            "internal static class Cleanup\n{\n"
+            '    public static void DropLegacy(this MigrationBuilder b) => b.DropColumn(name: "Legacy", table: "Thing", schema: "sample");\n'
+            "}\n\n" + migration("migrationBuilder.DropLegacy();")
+        )
+        found, _ = tool.operations(extension)
+        whats = [operation.what for operation in found]
+        self.assertIn("migrationBuilder.DropLegacy(...)", whats)
+        self.assertIn("DropColumn", whats, "the extension in the same file is reviewed too")
+        for up in ('migrationBuilder.Cleanup("Thing");', 'migrationBuilder.DropLegacy<string>();'):
+            with self.subTest(up=up):
+                found, _ = tool.operations(migration(up))
+                self.assertTrue(any("no es una operación de MigrationBuilder" in operation.why for operation in found), found)
+        qualified = migration("").replace(
+            "protected override void Up(MigrationBuilder migrationBuilder)\n        {\n",
+            'protected override void Up(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder migrationBuilder)\n        {\n'
+            '            migrationBuilder.DropTable(name: "Thing");\n',
+        )
+        self.assertEqual([operation.what for operation in tool.operations(qualified)[0]], ["DropTable"])
+
+    def test_the_operations_and_the_provider_check_of_ef_pass(self):
+        up = """
+        if (migrationBuilder.IsSqlServer())
+        {
+            migrationBuilder.InsertData(table: "Thing", columns: new[] { "Id" }, values: new object[] { 1 });
+            migrationBuilder.RenameIndex(name: "IX_A", table: "Thing", newName: "IX_B");
+        }
+        """
+        self.assertEqual(ops(up), [])
+
     def test_a_file_without_up_cannot_be_verified(self):
         found, _ = tool.operations("public partial class Nothing : Migration { }")
         [operation] = found

@@ -15,6 +15,8 @@ deshace) y marca:
     columnas que mapea, así que el código N-1 manda NULL explícito y el valor por defecto no aplica;
   - AddColumn NOT NULL sin valor por defecto (defaultValue, defaultValueSql, computedColumnSql, rowVersion o identidad):
     el INSERT del código N-1 no conoce la columna y falla;
+  - una llamada sobre el MigrationBuilder que no es una de sus operaciones (un método de extensión esconde lo que hace)
+    no se puede verificar; un método de la migración con `this MigrationBuilder` se revisa como los demás;
   - Sql(...) con DDL destructivo (DROP de tabla, columna, esquema, secuencia, vista, función, procedimiento, tipo o
     sinónimo; ALTER TABLE … DROP … COLUMN; ALTER COLUMN; sp_rename; ALTER SCHEMA … TRANSFER). Para redefinir una vista o una función se usa CREATE OR ALTER. Un Sql(...) cuyo
     argumento no es un literal (o es una cadena interpolada con huecos `{...}`) no se puede revisar y también se marca.
@@ -76,6 +78,16 @@ CONTRACT_RE = re.compile(r"^//\s*expand-contract:\s*contract\s+after\s+(?P<id>[^
 CONTRACT_PREFIX_RE = re.compile(r"^//\s*expand-contract\b")
 REF_RE = re.compile(r"^[0-9A-Za-z][0-9A-Za-z._/@^~-]{0,199}$")
 MIN_REASON_CHARS = 10
+
+# Las operaciones de MigrationBuilder (EF Core 10) y la consulta del proveedor. Cualquier otra llamada sobre el receptor
+# (un método de extensión, por ejemplo) esconde lo que hace: no se puede verificar.
+BUILDER_METHODS = frozenset({
+    "AddCheckConstraint", "AddColumn", "AddForeignKey", "AddPrimaryKey", "AddUniqueConstraint", "AlterColumn", "AlterDatabase",
+    "AlterSequence", "AlterTable", "CreateIndex", "CreateSequence", "CreateTable", "DeleteData", "DropCheckConstraint",
+    "DropColumn", "DropForeignKey", "DropIndex", "DropPrimaryKey", "DropSchema", "DropSequence", "DropTable",
+    "DropUniqueConstraint", "EnsureSchema", "InsertData", "RenameColumn", "RenameIndex", "RenameSequence", "RenameTable",
+    "RestartSequence", "Sql", "UpdateData", "IsSqlServer",
+})
 
 DROPS = ("DropColumn", "DropTable", "DropSchema", "DropSequence")
 RENAMES = ("RenameColumn", "RenameTable", "RenameSequence")
@@ -319,8 +331,12 @@ def builder_methods(tokens: list[Token]) -> list[tuple[str, str, list[Token]]]:
         if not (tokens[index].kind == "id" and tokens[index - 1].text == "void" and tokens[index + 1].text == "("):
             continue
         close = _matching(tokens, index + 1)
-        params = [token for token in tokens[index + 2:close] if token.kind == "id"]
-        if len(params) != 2 or params[0].value != "MigrationBuilder":
+        # Un solo parámetro `MigrationBuilder nombre`, también `this MigrationBuilder nombre` (método de extensión) o con el
+        # nombre completo del tipo. Con más parámetros, su llamada pasa el receptor como argumento o es una extensión que
+        # BUILDER_METHODS no conoce, y eso ya sale NO VERIFICABLE donde se llama.
+        inside = tokens[index + 2:close]
+        params = [token for token in inside if token.kind == "id"]
+        if any(token.text == "," for token in inside) or len(params) < 2 or params[-2].value != "MigrationBuilder":
             continue
         if close + 1 < len(tokens) and tokens[close + 1].text == "{":
             body = tokens[close + 2:_matching(tokens, close + 1)]
@@ -334,7 +350,7 @@ def builder_methods(tokens: list[Token]) -> list[tuple[str, str, list[Token]]]:
             body = tokens[close + 3:end]
         else:
             continue
-        methods.append((tokens[index].value, params[1].value, body))
+        methods.append((tokens[index].value, params[-1].value, body))
     return methods
 
 
@@ -506,11 +522,19 @@ def operations(source: str) -> tuple[list[Operation], str | None]:
 def _scan(source: str, receiver: str, body: list[Token], found: list[Operation]) -> None:
     """Las operaciones de un método con `MigrationBuilder` que rompen el código N-1."""
     for position, token in enumerate(body):
-        if token.kind == "id" and token.value == receiver and not _is_call_on(body, position):
+        if token.kind != "id" or token.value != receiver:
+            continue
+        if not _is_call_on(body, position):
             found.append(Operation(
                 line_of(source, token.pos), f"{receiver} fuera de una llamada",
                 "NO VERIFICABLE: el MigrationBuilder se usa de una forma que el gate no sigue (un alias, `?.` o como argumento); "
                 "llama a sus métodos directamente",
+            ))
+        elif body[position + 2].value not in BUILDER_METHODS:
+            found.append(Operation(
+                line_of(source, token.pos), f"{receiver}.{body[position + 2].value}(...)",
+                "NO VERIFICABLE: no es una operación de MigrationBuilder (un método de extensión esconde lo que hace); "
+                "escribe sus operaciones en la migración",
             ))
     for call in calls_in(body, receiver):
         line = line_of(source, call.pos)

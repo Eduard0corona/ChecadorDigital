@@ -54,8 +54,8 @@ El bloque depende de BLK-F0-008 (IaC y entornos), que necesita la suscripción d
 
 | Comando | Resultado |
 |---|---|
-| `python3 -m unittest discover -s tools/tests -p "test_check_expand_contract.py"` | 62 pruebas. Entre ellas, `test_a_migration_with_drop_column_is_flagged_and_blocks`, que es el "Terminado cuando", y `test_a_contract_in_the_same_pr_that_stops_using_the_column_fails`, el caso de la revisión |
-| Pruebas de mutación del *gate* (94 mutantes: cada regla, el *lexer*, el receptor de `Up`, las condiciones del contract, el modelo de la base, el SQL escrito a mano, las migraciones fuera de su lugar y la edición de migraciones fusionadas) | Las pruebas matan 92; los otros 2 son equivalentes (con un solo `ToTable` por entidad, da igual qué bloque gane) |
+| `python3 -m unittest discover -s tools/tests -p "test_check_expand_contract.py"` | 64 pruebas. Entre ellas, `test_a_migration_with_drop_column_is_flagged_and_blocks`, que es el "Terminado cuando", y `test_a_contract_in_the_same_pr_that_stops_using_the_column_fails`, el caso de la revisión |
+| Pruebas de mutación del *gate* (98 mutantes: cada regla, el *lexer*, el receptor de `Up`, las condiciones del contract, el modelo de la base, el SQL escrito a mano, las migraciones fuera de su lugar y la edición de migraciones fusionadas) | Las pruebas matan 96; los otros 2 son equivalentes (con un solo `ToTable` por entidad, da igual qué bloque gane) |
 | `python3 -m unittest discover -s tools/tests -p "test_*.py"` | Todas las autopruebas de `tools/` pasan |
 
 ## 3. Lo que falta y quién lo desbloquea
