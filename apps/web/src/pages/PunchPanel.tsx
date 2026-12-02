@@ -31,6 +31,13 @@ const alreadyRecordedLabels = {
 const isPunchAction = (type: string): type is PunchAction => type in typeLabels;
 
 /**
+ * Whether the server may have recorded the punch although the answer says otherwise: no usable answer (the network), or a 5xx (a gateway or a balancer
+ * that cut the answer after the API saved it, 502/503/504). Then the same body goes again, never a new key. Only a 4xx is an answer of the API that
+ * recorded nothing.
+ */
+const mayHaveArrived = (error: ApiProblem) => error.isNetworkError || error.status >= 500;
+
+/**
  * RN-023: in the client, a punch of the same type within `P.Attendance.duplicate_window_seconds` after another accepted one is not created.
  * SUPUESTO: the default of 03 §12.3 (60 s) until BLK-F1-005 serves the effective policy of the person.
  */
@@ -64,11 +71,11 @@ type Outcome =
  * valid punch with `PunchButton` and the punches of today. The official time is the one of the server (RN-007); the panel shows it in the zone of capture.
  *
  * A punch is never recorded twice by the web (RN-023, RF-MAR-005):
- * - a tap mints one key (`clientPunchId`); an answer that is lost is retried with the same body, and after the retries the button of that punch sends
- *   that same body again, so the server answers the original punch if the first request had arrived;
+ * - a tap mints one key (`clientPunchId`); an answer that is lost (the network or a 5xx) is retried with the same body, and after the retries the
+ *   button of that punch sends that same body again, so the server answers the original punch if the first request had arrived;
  * - the buttons stay disabled from the tap until the state of the person is read again;
  * - a punch of the same type within the window of RN-023 after another accepted one is not sent.
- * A definitive answer of the server (a 4xx) recorded nothing, so the next tap mints a new key.
+ * A 4xx is an answer of the API that recorded nothing, so the next tap mints a new key.
  */
 export function PunchPanel({
   environment = browserEnvironment,
@@ -91,8 +98,8 @@ export function PunchPanel({
 
   const create = usePunchesCreate({
     mutation: {
-      // Only a lost answer is retried, and with the same body (the same key): the server answers the original punch (RN-023 a).
-      retry: (failures: number, error: ApiProblem) => failures < 2 && error.isNetworkError,
+      // Only an answer that may hide a recorded punch is retried, and with the same body (the same key): the server answers the original (RN-023 a).
+      retry: (failures: number, error: ApiProblem) => failures < 2 && mayHaveArrived(error),
       onSuccess: (result) => {
         const punch = result.punch;
         setOutcome({ kind: 'recorded', punch });
@@ -117,7 +124,7 @@ export function PunchPanel({
       },
       onError: (error, variables) => {
         setOutcome(
-          error.isNetworkError
+          mayHaveArrived(error)
             ? { kind: 'lost', body: variables.data }
             : { kind: 'rejected', supportCode: error.supportCode },
         );
@@ -129,8 +136,19 @@ export function PunchPanel({
   });
 
   const latest = latestQuery.data?.items[0];
-  const { state, actions } = nextActions(latest);
-  const lost = outcome?.kind === 'lost' ? outcome.body : null;
+  const { state, actions: valid } = nextActions(latest);
+  const lostBody = outcome?.kind === 'lost' ? outcome.body : null;
+
+  // The lost punch did arrive when a later read brings it (the network came back and the lists were read again): it is shown as recorded, not lost.
+  const arrived =
+    lostBody !== null && latest?.clientPunchId === lostBody.envelope.clientPunchId ? latest : null;
+  const shown: Outcome | null = arrived ? { kind: 'recorded', punch: arrived } : outcome;
+
+  // While a lost punch is not settled, its button is the only one: sending that same body again is always safe (the server answers the original if it
+  // arrived), and there is always a way out, whatever the lists say in the meantime.
+  const lost = arrived ? null : lostBody;
+  const lostType = lost !== null && isPunchAction(lost.envelope.type) ? lost.envelope.type : null;
+  const actions: PunchAction[] = lostType !== null ? [lostType] : valid;
   const busy = create.isPending || latestQuery.isFetching || today.isFetching;
 
   const press = (action: PunchAction) => {
@@ -194,9 +212,7 @@ export function PunchPanel({
             {actions.map((action, index) => (
               <PunchButton
                 action={action}
-                disabled={
-                  latestQuery.isPending || busy || (lost !== null && lost.envelope.type !== action)
-                }
+                disabled={latestQuery.isPending || busy}
                 key={action}
                 methodHint={index === 0 ? t('page.punch.methodHint') : undefined}
                 onPress={() => {
@@ -210,22 +226,22 @@ export function PunchPanel({
         </>
       )}
       <div aria-live="polite" className="text-body" role="status">
-        {outcome?.kind === 'recorded' &&
-          t('page.punch.recorded', { type: typeOf(outcome.punch), time: time(outcome.punch) })}
-        {outcome?.kind === 'duplicate' &&
-          t(alreadyRecordedLabels[outcome.action], { time: time(outcome.punch) })}
+        {shown?.kind === 'recorded' &&
+          t('page.punch.recorded', { type: typeOf(shown.punch), time: time(shown.punch) })}
+        {shown?.kind === 'duplicate' &&
+          t(alreadyRecordedLabels[shown.action], { time: time(shown.punch) })}
       </div>
-      {outcome?.kind === 'lost' && (
+      {shown?.kind === 'lost' && (
         <p className="text-body" role="alert">
           {t('page.punch.lost')}
         </p>
       )}
-      {outcome?.kind === 'rejected' && (
+      {shown?.kind === 'rejected' && (
         <div className="flex flex-col gap-1" role="alert">
           <p className="text-body">{t('page.punch.rejected')}</p>
-          {outcome.supportCode && (
+          {shown.supportCode && (
             <p className="text-note tabular-nums text-muted-foreground">
-              {t('state.error.supportCode', { code: outcome.supportCode })}
+              {t('state.error.supportCode', { code: shown.supportCode })}
             </p>
           )}
         </div>

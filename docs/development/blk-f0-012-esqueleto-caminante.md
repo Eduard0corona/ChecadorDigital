@@ -95,10 +95,11 @@ Lo que necesita Azure (E2E contra `dev` y despliegue automático) espera la susc
   La API rechaza el marcaje a quien no tiene el permiso: la página nunca es la barrera.
 - **La web nunca registra dos veces el mismo marcaje** (RN-023, RF-MAR-005):
   - `clientPunchId` es un UUIDv7 que se genera una vez por toque.
-  - Si la respuesta se pierde, se reintenta con el mismo sobre. Si todos los intentos fallan, el botón de esa acción vuelve a enviar ese mismo sobre y los de las otras acciones quedan deshabilitados. Así, si la primera solicitud había llegado, el servidor responde con el original.
+  - Si la respuesta se pierde (la red, o un 5xx de un *gateway* o un balanceador que cortó la respuesta después de que la API guardó el marcaje), se reintenta con el mismo sobre. Si todos los intentos fallan, el único botón que se muestra es el de ese marcaje, y vuelve a enviar ese mismo sobre: si la primera solicitud había llegado, el servidor responde con el original.
+  - Si una lectura posterior trae un marcaje con la clave del sobre perdido (por ejemplo, al volver la red), ese marcaje se da por registrado y se vuelven a ofrecer las acciones de la secuencia: el panel nunca se queda sin un botón habilitado.
   - Los botones quedan deshabilitados desde el toque hasta que se vuelve a leer el estado. Después de la respuesta, la caché se actualiza con el marcaje aceptado, así que nunca se ofrecen las acciones del estado anterior.
   - Un marcaje del mismo tipo dentro de la ventana de RN-023 después de otro aceptado no se envía: "Ya registraste tu entrada a las 09:02".
-  - Una respuesta definitiva del servidor (4xx) no registró nada: se avisa sin prometer reintento, con el código de soporte, y el siguiente toque genera una clave nueva.
+  - Solo un 4xx es una respuesta de la API que no registró nada: se avisa sin prometer reintento, con el código de soporte, y el siguiente toque genera una clave nueva.
 - **El sobre web** (`apps/web/src/app/punch.ts`):
   - `deviceWallClock` va en la única forma que acepta la API: milisegundos y `±HH:mm`.
   - `captureTz` es la zona IANA del navegador.
