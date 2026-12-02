@@ -270,3 +270,9 @@ module site 'br/public:avm/res/web/site:0.24.0' = [
 
 @description('Los nombres de las apps, en el orden api, id y worker.')
 output siteNames string[] = [for (app, i) in apps: site[i].outputs.name]
+
+@description('El host de App Service de Jornada.Api: el backend de Application Gateway, que lo resuelve a su private endpoint.')
+output apiHostName string = site[0].outputs.defaultHostname
+
+@description('El host de App Service de Jornada.Identity.')
+output identityHostName string = site[1].outputs.defaultHostname
