@@ -2,10 +2,11 @@
 
   <!--
     Módulo TimeTracking (05 §3.2, §3.3, BLK-F0-003): esquema SQL "time". Cubre marcajes, verificación, señales de riesgo, revisión, dispositivos, correcciones y su aceptación.
-    Un proyecto con tipos internal; lo único público es TimeTrackingModule. Esqueleto: sin endpoints ni handlers todavía.
-    Referencias permitidas (05 §3.4 regla 1): SharedKernel, Application y proyectos .Contracts (el propio; ninguno ajeno hoy).
-    Nunca el proyecto interno de otro módulo.
-    FrameworkReference de ASP.NET Core solo para IEndpointRouteBuilder (TimeTrackingModule.MapTimeTrackingEndpoints); Domain/ no lo usa (regla 2).
+    Un proyecto con tipos internal; lo único público es TimeTrackingModule. Desde BLK-F0-012 (parte 12a-1) tiene el marcaje provisional del esqueleto
+    caminante: time.Punch append-only, POST /api/v1/punches en línea y sin verificación, y GET /api/v1/me/punches. BLK-F1-006 lo reemplaza.
+    Referencias permitidas (05 §3.4 regla 1): SharedKernel, Application, Infrastructure (persistencia y adaptador HTTP) y proyectos .Contracts (el propio;
+    ninguno ajeno hoy). Nunca el proyecto interno de otro módulo.
+    FrameworkReference de ASP.NET Core para los endpoints del módulo (TimeTrackingModule.MapTimeTrackingEndpoints); Domain/ no lo usa (regla 2).
   -->
   <PropertyGroup>
     <RootNamespace>Jornada.Modules.TimeTracking</RootNamespace>
@@ -19,6 +20,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.SharedKernel\Jornada.SharedKernel.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Application\Jornada.Application.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Infrastructure\Jornada.Infrastructure.csproj" />
     <ProjectReference Include="..\Jornada.Modules.TimeTracking.Contracts\Jornada.Modules.TimeTracking.Contracts.csproj" />
   </ItemGroup>
 

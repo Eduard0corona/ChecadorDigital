@@ -34,8 +34,9 @@ internal sealed class ApiServer : IAsyncDisposable
 
     public static async Task<ApiServer> StartAsync(IdentityServer identity, Action<IServiceCollection>? configure = null)
     {
-        // The roles of the people (plat and org, BLK-F0-007) in the database of the identity host, which the API shares in the tests.
-        await new DatabaseMigrator([new PlatformSchemaMigration(), new OrganizationSchemaMigration()], TestDatabase.Classification)
+        // The roles of the people (plat and org, BLK-F0-007) and the punches (time, BLK-F0-012) in the database of the identity host, which the API shares
+        // in the tests.
+        await new DatabaseMigrator([new PlatformSchemaMigration(), new OrganizationSchemaMigration(), new TimeTrackingSchemaMigration()], TestDatabase.Classification)
             .MigrateAsync(identity.Database.ConnectionString, TestContext.Current.CancellationToken);
         var connectionString = await CreateAppLoginAsync(identity.Database);
         var factory = new WebApplicationFactory<Api::Program>().WithWebHostBuilder(host =>

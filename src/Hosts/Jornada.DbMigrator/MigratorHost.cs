@@ -20,6 +20,7 @@ public static class MigratorHost
         builder.Services.AddSingleton<ISchemaMigration, IdentitySchemaMigration>();
         builder.Services.AddSingleton<ISchemaMigration, OidcClientsMigration>();
         builder.Services.AddSingleton<ISchemaMigration, OrganizationSchemaMigration>();
+        builder.Services.AddSingleton<ISchemaMigration, TimeTrackingSchemaMigration>();
         builder.Services.AddSingleton<ISchemaMigration, ApiSchemaMigration>();
         builder.Services.AddSingleton<ISchemaMigration, OutboxSchemaMigration>();
         builder.Services.AddSingleton<ISchemaMigration, HangfireSchemaMigration>();

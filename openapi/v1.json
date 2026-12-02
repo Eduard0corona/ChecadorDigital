@@ -270,6 +270,118 @@
         ]
       }
     },
+    "/api/v1/me/punches": {
+      "get": {
+        "tags": [
+          "API-Punches"
+        ],
+        "summary": "Historial propio de marcajes, del más reciente al más antiguo",
+        "operationId": "Punches_ListMine",
+        "parameters": [
+          {
+            "name": "fromInstant",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "toInstant",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PunchPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [ ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-003",
+          "SEC-028",
+          "SEC-029"
+        ],
+        "x-permission": "Punch.ViewOwn",
+        "x-roles": [
+          "EMP",
+          "MGR",
+          "HR",
+          "ADM",
+          "PAY",
+          "AUD",
+          "DEV",
+          "EXE"
+        ]
+      }
+    },
     "/api/v1/me/session": {
       "get": {
         "tags": [
@@ -380,10 +492,148 @@
           "SUP"
         ]
       }
+    },
+    "/api/v1/punches": {
+      "post": {
+        "tags": [
+          "API-Punches"
+        ],
+        "summary": "Registrar un marcaje en línea desde la web (esqueleto caminante: sin verificación ni cadena de hashes)",
+        "description": "Idempotente por envelope.clientPunchId, único por tenant (RN-023): el mismo trabajador y el mismo sobre devuelven el marcaje original (200); cualquier diferencia responde 409 ClientPunchIdConflict sin datos del original. La hora oficial es la recepción en el servidor (RN-007).",
+        "operationId": "Punches_Create",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PunchSubmission"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PunchSubmissionResult"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PunchSubmissionResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [ ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-003",
+          "SEC-011",
+          "SEC-028",
+          "SEC-029"
+        ],
+        "x-permission": "Punch.Record",
+        "x-roles": [
+          "EMP",
+          "MGR",
+          "HR",
+          "ADM",
+          "PAY",
+          "KSK"
+        ]
+      }
     }
   },
   "components": {
     "schemas": {
+      "EnvelopeTime": {
+        "required": [
+          "deviceWallClock"
+        ],
+        "type": "object",
+        "properties": {
+          "deviceWallClock": {
+            "type": "string"
+          }
+        }
+      },
+      "LocalTimes": {
+        "required": [
+          "captureTime",
+          "captureTimeZone"
+        ],
+        "type": "object",
+        "properties": {
+          "captureTime": {
+            "type": "string"
+          },
+          "captureTimeZone": {
+            "type": "string"
+          }
+        }
+      },
       "LogoutResponse": {
         "required": [
           "endSessionUrl",
@@ -463,6 +713,161 @@
           }
         },
         "description": "Error RFC 9457. El campo code es el contrato estable: los clientes deciden por code, nunca por el texto."
+      },
+      "PunchEnvelope": {
+        "required": [
+          "v",
+          "clientPunchId",
+          "type",
+          "time",
+          "captureTz"
+        ],
+        "type": "object",
+        "properties": {
+          "v": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "clientPunchId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "type": "string"
+          },
+          "time": {
+            "$ref": "#/components/schemas/EnvelopeTime"
+          },
+          "captureTz": {
+            "type": "string"
+          },
+          "breakType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "appVersion": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "PunchPage": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PunchSummary"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "PunchSubmission": {
+        "required": [
+          "envelope",
+          "signature"
+        ],
+        "type": "object",
+        "properties": {
+          "envelope": {
+            "$ref": "#/components/schemas/PunchEnvelope"
+          },
+          "signature": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "PunchSubmissionResult": {
+        "required": [
+          "outcome",
+          "serverInstant",
+          "punch"
+        ],
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "type": "string"
+          },
+          "serverInstant": {
+            "type": "string"
+          },
+          "punch": {
+            "$ref": "#/components/schemas/PunchSummary"
+          }
+        }
+      },
+      "PunchSummary": {
+        "required": [
+          "punchId",
+          "clientPunchId",
+          "type",
+          "breakType",
+          "occurredAt",
+          "occurredAtSource",
+          "timeEvidenceStatus",
+          "isEstimated",
+          "timeBound",
+          "local"
+        ],
+        "type": "object",
+        "properties": {
+          "punchId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "clientPunchId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "type": "string"
+          },
+          "breakType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "occurredAt": {
+            "type": "string"
+          },
+          "occurredAtSource": {
+            "type": "string"
+          },
+          "timeEvidenceStatus": {
+            "type": "string"
+          },
+          "isEstimated": {
+            "type": "boolean"
+          },
+          "timeBound": {
+            "$ref": "#/components/schemas/TimeBound"
+          },
+          "local": {
+            "$ref": "#/components/schemas/LocalTimes"
+          }
+        }
       },
       "SessionResponse": {
         "required": [
@@ -588,6 +993,24 @@
             ]
           }
         }
+      },
+      "TimeBound": {
+        "required": [
+          "notBefore",
+          "notAfter"
+        ],
+        "type": "object",
+        "properties": {
+          "notBefore": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "notAfter": {
+            "type": "string"
+          }
+        }
       }
     },
     "parameters": {
@@ -619,6 +1042,9 @@
   "tags": [
     {
       "name": "API-BFF"
+    },
+    {
+      "name": "API-Punches"
     },
     {
       "name": "API-Session"

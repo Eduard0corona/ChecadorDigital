@@ -28,7 +28,10 @@ public sealed class TestDatabase : IAsyncDisposable
 
     public static readonly TenantId TenantB = TenantId.From(Guid.Parse("0199b000-0000-7000-8000-00000000000b"));
 
-    /// <summary>The classification of the tables of the tests (06 §5.1); the embedded one of the product lists no table yet.</summary>
+    /// <summary>
+    /// The classification of the tables of the tests (06 §5.1): those of the sample module, and those of the product the tests migrate, with the class of
+    /// db/security/table-classes.json (the migrator compares it with the catalog, so a table missing here fails the gate).
+    /// </summary>
     public static readonly TableClassification Classification = new([
         new TableRule("sample.SampleRecord", TableClass.Mutable),
         new TableRule("sample.SampleEvent", TableClass.AppendOnly),
@@ -39,6 +42,7 @@ public sealed class TestDatabase : IAsyncDisposable
         new TableRule("sample.FilterOnly", TableClass.Mutable),
         new TableRule("api.IdempotencyRecord", TableClass.Mutable),
         new TableRule("org.RoleAssignment", TableClass.Mutable),
+        new TableRule("time.Punch", TableClass.AppendOnly),
     ]);
 
     public string ConnectionString { get; }
@@ -48,7 +52,7 @@ public sealed class TestDatabase : IAsyncDisposable
     /// <summary>Creates the database, the sample table and runs the migrator (security scripts and gate), unless <paramref name="withRowLevelSecurity"/> is false.</summary>
     public static async Task<TestDatabase> CreateAsync(
         SqlServerFixture sql, string? connectionStringSuffix = null, bool withRowLevelSecurity = true, bool withOutbox = false, Action<IServiceCollection>? configure = null,
-        bool withJobs = false, bool withApi = false, bool withIdentity = false, bool withRoles = false)
+        bool withJobs = false, bool withApi = false, bool withIdentity = false, bool withRoles = false, bool withPunches = false)
     {
         var connectionString = await sql.CreateDatabaseAsync();
         if (connectionStringSuffix is not null)
@@ -76,6 +80,11 @@ public sealed class TestDatabase : IAsyncDisposable
             if (withIdentity)
             {
                 migrations.Add(new IdentitySchemaMigration());
+            }
+
+            if (withPunches)
+            {
+                migrations.Add(new TimeTrackingSchemaMigration());
             }
 
             if (withOutbox)
@@ -132,6 +141,32 @@ public sealed class TestDatabase : IAsyncDisposable
         context.Events.AddRange(notes.Select(note => new SampleEvent { Note = note }));
         context.Corrections.AddRange(notes.Select(note => new SampleCorrection { Note = note }));
         await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// Records a punch of the provisional <c>time.Punch</c> (BLK-F0-012) for a tenant with plain SQL, as the owner of the database through row-level
+    /// security: an online web <c>ClockIn</c> of the worker with that key, received now.
+    /// </summary>
+    public static async Task<Guid> AddPunchAsync(string connectionString, TenantId tenant, Guid employee, Guid clientPunchId)
+    {
+        var id = Guid.CreateVersion7();
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            EXEC sys.sp_set_session_context @key = N'TenantId', @value = @tenant, @read_only = 1;
+            DECLARE @now datetime2(3) = SYSUTCDATETIME();
+            INSERT INTO [time].Punch (Id, TenantId, EmployeeId, ClientPunchId, PunchType, Channel, CapturedOffline, TrustedOccurredAtUtc, TrustedTimeSource,
+                ReceivedAtUtc, DeviceWallClock, TimeEvidenceStatus, CaptureTimeZone, RecordedByUserId, RecordedAtUtc)
+            VALUES (@id, @tenant, @employee, @clientPunchId, 'ClockIn', 'Web', 0, @now, 'ServerReceipt', @now, SYSDATETIMEOFFSET(), 'ServerObserved',
+                'America/Mexico_City', @employee, @now);
+            """;
+        command.Parameters.AddWithValue("@id", id);
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@employee", employee);
+        command.Parameters.AddWithValue("@clientPunchId", clientPunchId);
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        return id;
     }
 
     /// <summary>Opens a raw connection; with a tenant, sets it in the session the way the interceptor does (read-only).</summary>
