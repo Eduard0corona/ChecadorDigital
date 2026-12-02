@@ -18,18 +18,83 @@ POLICY = {
     "properties": {"immutabilityPeriodSinceCreationInDays": "[parameters('retentionDays')]", "allowProtectedAppendWrites": False},
 }
 LOCK = {"type": "Microsoft.Authorization/locks", "properties": {"level": "CanNotDelete"}}
-ACCOUNT = {"type": "Microsoft.Resources/deployments", "properties": {"template": {"resources": [dict(POLICY)]}}}
+WORKER = "[reference('workerIdentity').principalId]"
+API = "[reference('apiIdentity').principalId]"
+WORKER_BY_NAME = (
+    "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, "
+    "parameters('environmentResourceGroupName')), 'Microsoft.ManagedIdentity/userAssignedIdentities', "
+    "format('id-jornada-worker-{0}', parameters('environmentName'))), '2023-01-31').principalId]"
+)
+
+
+def identity(name):
+    return {"type": "Microsoft.ManagedIdentity/userAssignedIdentities", "existing": True, "name": f"[format('{name}-{{0}}', parameters('environmentName'))]"}
+
+
+def role(principal, name):
+    return {"principalId": principal, "principalType": "ServicePrincipal", "roleDefinitionIdOrName": name}
+
+
+def account(*roles, nested=True):
+    containers = [{"name": "anchors", "publicAccess": "None", "roleAssignments": list(roles)}]
+    properties = {"parameters": {"containers": {"value": containers}}}
+    if nested:
+        properties["template"] = {"resources": [dict(POLICY)]}
+    return {"type": "Microsoft.Resources/deployments", "properties": properties}
+
+
+ACCOUNT = account(role(WORKER, "Storage Blob Data Contributor"), role(API, "Storage Blob Data Reader"))
 
 
 def template(*resources, symbolic=True):
-    return {"resources": {f"r{index}": resource for index, resource in enumerate(resources)}} if symbolic else {"resources": list(resources)}
+    if not symbolic:
+        return {"resources": list(resources)}
+    named = {"workerIdentity": identity("id-jornada-worker"), "apiIdentity": identity("id-jornada-api")}
+    named.update({f"r{index}": resource for index, resource in enumerate(resources)})
+    return {"resources": named}
 
 
 class AnchorTemplateTests(unittest.TestCase):
     def test_the_native_policy_and_the_lock_pass(self):
         for symbolic in (True, False):
             with self.subTest(symbolic=symbolic):
-                check.check_anchor_template(template(ACCOUNT, POLICY, LOCK, symbolic=symbolic))
+                # Sin nombres simbólicos, el principalId de la identidad del Worker se lee por su nombre.
+                module = ACCOUNT if symbolic else account(role(WORKER_BY_NAME, "Storage Blob Data Contributor"))
+                check.check_anchor_template(template(module, POLICY, LOCK, symbolic=symbolic))
+
+    def test_only_the_worker_identity_writes_in_anchors(self):
+        cases = {
+            "the worker by name, without symbolic names": (account(role(WORKER_BY_NAME, "Storage Blob Data Contributor")), False, True),
+            "no writer": (account(role(API, "Storage Blob Data Reader")), True, False),
+            "the api writes": (account(role(API, "Storage Blob Data Contributor")), True, False),
+            "a second writer": (account(role(WORKER, "Storage Blob Data Contributor"), role(API, "Storage Blob Data Contributor")), True, False),
+            "the worker as owner": (account(role(WORKER, "Storage Blob Data Owner")), True, False),
+            "a role by id": (account(role(WORKER, "ba92f5b4-2d11-453d-a403-e96b0029c9fe")), True, False),
+            "another identity by name": (account(role(WORKER_BY_NAME.replace("worker", "api"), "Storage Blob Data Contributor")), False, False),
+            "a parameter": (account(role("[parameters('writerPrincipalId')]", "Storage Blob Data Contributor")), True, False),
+            "roles that are not a list": ({"type": "Microsoft.Resources/deployments", "properties": {"parameters": {"containers": {"value": [{"name": "anchors", "roleAssignments": "[variables('roles')]"}]}}}}, True, False),
+        }
+        for name, (module, symbolic, passes) in cases.items():
+            with self.subTest(name=name):
+                document = template(module, POLICY, LOCK, symbolic=symbolic)
+                if passes:
+                    check.check_anchor_template(document)
+                else:
+                    with self.assertRaises(AssertionError):
+                        check.check_anchor_template(document)
+
+    def test_a_symbolic_reference_must_name_the_existing_worker_identity(self):
+        document = template(ACCOUNT, POLICY, LOCK)
+        document["resources"]["workerIdentity"] = identity("id-jornada-api")
+        with self.assertRaises(AssertionError):
+            check.check_anchor_template(document)
+        document["resources"]["workerIdentity"] = {**identity("id-jornada-worker"), "existing": False}
+        with self.assertRaises(AssertionError):
+            check.check_anchor_template(document)
+
+    def test_without_the_anchors_container_it_fails(self):
+        with self.assertRaises(AssertionError):
+            check.check_anchor_template(template(POLICY, LOCK))
 
     def test_a_policy_only_inside_a_module_does_not_count(self):
         with self.assertRaises(AssertionError):
@@ -43,7 +108,7 @@ class AnchorTemplateTests(unittest.TestCase):
         }
         for name, policy in cases.items():
             with self.subTest(name=name):
-                document = template(policy, LOCK)
+                document = template(ACCOUNT, policy, LOCK)
                 # Con el parámetro bien declarado, solo la regla que se prueba puede rechazarla.
                 document["parameters"] = {"immutabilityPolicyLocked": {"type": "bool", "defaultValue": False}}
                 with self.assertRaises(AssertionError):
@@ -53,7 +118,7 @@ class AnchorTemplateTests(unittest.TestCase):
         locked = {**POLICY, "condition": "[not(parameters('immutabilityPolicyLocked'))]"}
         for default, passes in ((False, True), (True, False), (None, False)):
             with self.subTest(default=default):
-                document = template(locked, LOCK)
+                document = template(ACCOUNT, locked, LOCK)
                 document["parameters"] = {} if default is None else {"immutabilityPolicyLocked": {"type": "bool", "defaultValue": default}}
                 if passes:
                     check.check_anchor_template(document)
@@ -63,13 +128,13 @@ class AnchorTemplateTests(unittest.TestCase):
 
     def test_two_policies_fail(self):
         with self.assertRaises(AssertionError):
-            check.check_anchor_template(template(POLICY, dict(POLICY), LOCK))
+            check.check_anchor_template(template(ACCOUNT, POLICY, dict(POLICY), LOCK))
 
     def test_without_the_lock_it_fails(self):
         with self.assertRaises(AssertionError):
-            check.check_anchor_template(template(POLICY))
+            check.check_anchor_template(template(ACCOUNT, POLICY))
         with self.assertRaises(AssertionError):
-            check.check_anchor_template(template(POLICY, {"type": "Microsoft.Authorization/locks", "properties": {"level": "ReadOnly"}}))
+            check.check_anchor_template(template(ACCOUNT, POLICY, {"type": "Microsoft.Authorization/locks", "properties": {"level": "ReadOnly"}}))
 
 
 class AnchorProdParamsTests(unittest.TestCase):

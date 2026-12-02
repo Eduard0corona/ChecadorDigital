@@ -1,5 +1,5 @@
 metadata name = 'Checador Digital: anclaje WORM'
-metadata description = 'La cuenta WORM de los anclajes diarios en su propio grupo rg-jornada-anchor-{env}-mxc, con lock CanNotDelete y su propio deployment stack (ADR-003, 05 §5.6, ADR-016). Se despliega después de main.bicep, del que usa la subred de private endpoints, la zona DNS de blob y el workspace.'
+metadata description = 'La cuenta WORM de los anclajes diarios en su propio grupo rg-jornada-anchor-{env}-mxc, con lock CanNotDelete y su propio deployment stack (ADR-003, 05 §5.6, ADR-016). Se despliega después de main.bicep, del que usa la subred de private endpoints, la zona DNS de blob, el workspace y las identidades del Worker y la Api.'
 
 targetScope = 'resourceGroup'
 
@@ -32,9 +32,6 @@ param retentionDays int
 @description('true cuando la política de inmutabilidad ya está bloqueada (prod, BLK-F0-008 parte 8c). Una política bloqueada no acepta otro PUT de ARM, solo la acción extend, así que la plantilla deja de declararla y la política sigue intacta. Lo fija el pipeline después de comprobar el bloqueo; ningún .bicepparam lo pone en true.')
 param immutabilityPolicyLocked bool = false
 
-@description('Identidad que escribe los anclajes (la del Worker, BLK-F0-008 parte 8b). Vacía: nadie tiene rol de escritura todavía.')
-param writerPrincipalId string = ''
-
 @description('Etiquetas comunes de los recursos.')
 param tags object = {}
 
@@ -66,6 +63,17 @@ resource workspace 'Microsoft.OperationalInsights/workspaces@2023-09-01' existin
   scope: resourceGroup(environmentResourceGroupName)
 }
 
+// Las identidades del Worker (escribe) y de la Api (lee, 05 §2), del grupo del entorno (modules/identities.bicep).
+resource workerIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' existing = {
+  name: 'id-jornada-worker-${environmentName}'
+  scope: resourceGroup(environmentResourceGroupName)
+}
+
+resource apiIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' existing = {
+  name: 'id-jornada-api-${environmentName}'
+  scope: resourceGroup(environmentResourceGroupName)
+}
+
 // El grupo entero no se puede borrar (05 §5.6). El deployment stack agrega denySettings (BLK-F0-008 parte 8c).
 resource groupLock 'Microsoft.Authorization/locks@2020-05-01' = {
   name: 'jornada-anchor-no-delete'
@@ -88,16 +96,20 @@ module account '../modules/storage.bicep' = {
       {
         name: 'anchors'
         publicAccess: 'None'
-        // Solo el Worker escribe; el DBA y los operadores no tienen rol de escritura (ADR-003).
-        roleAssignments: empty(writerPrincipalId)
-          ? []
-          : [
-              {
-                principalId: writerPrincipalId
-                principalType: 'ServicePrincipal'
-                roleDefinitionIdOrName: 'Storage Blob Data Contributor'
-              }
-            ]
+        // Solo el Worker escribe; el DBA y los operadores no tienen rol de escritura (05 §5.6, ADR-003). La Api lee los
+        // anclajes para la verificación pública.
+        roleAssignments: [
+          {
+            principalId: workerIdentity.properties.principalId
+            principalType: 'ServicePrincipal'
+            roleDefinitionIdOrName: 'Storage Blob Data Contributor'
+          }
+          {
+            principalId: apiIdentity.properties.principalId
+            principalType: 'ServicePrincipal'
+            roleDefinitionIdOrName: 'Storage Blob Data Reader'
+          }
+        ]
       }
     ]
     softDeleteDays: 7

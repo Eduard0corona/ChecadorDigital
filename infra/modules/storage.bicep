@@ -18,8 +18,8 @@ type containerRoleType = {
   @description('El tipo de la identidad: solo identidades de servicio.')
   principalType: 'ServicePrincipal'
 
-  @description('El rol, por nombre o por identificador.')
-  roleDefinitionIdOrName: string
+  @description('El rol de datos: escribir o solo leer blobs. Nunca Owner ni un rol de administración.')
+  roleDefinitionIdOrName: 'Storage Blob Data Contributor' | 'Storage Blob Data Reader'
 }
 
 @sealed()

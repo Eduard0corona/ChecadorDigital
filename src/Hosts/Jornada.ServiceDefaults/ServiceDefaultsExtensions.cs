@@ -1,3 +1,5 @@
+using Azure.Core;
+using Azure.Identity;
 using Azure.Monitor.OpenTelemetry.AspNetCore;
 using Jornada.SharedKernel.Telemetry;
 using Microsoft.AspNetCore.Builder;
@@ -33,6 +35,13 @@ public static class ServiceDefaultsExtensions
     public const string LiveTag = "live";
 
     private const string ApplicationInsightsConnectionStringKey = "APPLICATIONINSIGHTS_CONNECTION_STRING";
+
+    /// <summary>
+    /// How the exporter authenticates to Application Insights, with the convention of the Azure Monitor SDKs:
+    /// <c>Authorization=AAD</c> sends with the system-assigned managed identity, and <c>Authorization=AAD;ClientId=…</c> with a
+    /// user-assigned one. In Azure, Application Insights accepts only Entra ID (local authentication disabled, BLK-F0-008).
+    /// </summary>
+    internal const string ApplicationInsightsAuthenticationKey = "APPLICATIONINSIGHTS_AUTHENTICATION_STRING";
     private const string OtlpEndpointKey = "OTEL_EXPORTER_OTLP_ENDPOINT";
     private const string OtelServiceNameKey = "OTEL_SERVICE_NAME";
 
@@ -196,10 +205,58 @@ public static class ServiceDefaultsExtensions
             !string.IsNullOrWhiteSpace(connectionString))
         {
             // Application Insights (workspace-based, Mexico Central). Without the connection string nothing is registered and
-            // the host starts normally. The value comes from configuration (Key Vault in deployed environments).
-            openTelemetry.UseAzureMonitor(options => options.ConnectionString = connectionString);
+            // the host starts normally. In Azure both settings come from App Service (BLK-F0-008).
+            var credential = ManagedIdentityFrom(builder.Configuration[ApplicationInsightsAuthenticationKey]);
+            openTelemetry.UseAzureMonitor(options =>
+            {
+                options.ConnectionString = connectionString;
+                options.Credential = credential;
+            });
         }
 
         return builder;
     }
+
+    /// <summary>
+    /// The credential of the managed identity of <see cref="ApplicationInsightsAuthenticationKey"/>, or null without it (the connection
+    /// string alone: local development and tests). Any other value fails at start-up instead of silently losing the telemetry.
+    /// </summary>
+    internal static TokenCredential? ManagedIdentityFrom(string? authentication) =>
+        ManagedIdentityIdFrom(authentication) is { } identity ? new ManagedIdentityCredential(identity) : null;
+
+    /// <summary>
+    /// The managed identity that <see cref="ApplicationInsightsAuthenticationKey"/> names: the user-assigned one of its <c>ClientId</c> (the
+    /// only kind the apps have in Azure, BLK-F0-008) or, without it, the system-assigned one. Null without the setting.
+    /// </summary>
+    internal static ManagedIdentityId? ManagedIdentityIdFrom(string? authentication)
+    {
+        if (string.IsNullOrWhiteSpace(authentication))
+        {
+            return null;
+        }
+
+        var parts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var part in authentication.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var pair = part.Split('=', 2, StringSplitOptions.TrimEntries);
+            if (pair.Length != 2 || pair[1].Length == 0 || !parts.TryAdd(pair[0], pair[1]))
+            {
+                throw InvalidAuthentication();
+            }
+        }
+
+        var onlyKnownKeys = parts.Keys.All(key =>
+            key.Equals("Authorization", StringComparison.OrdinalIgnoreCase) || key.Equals("ClientId", StringComparison.OrdinalIgnoreCase));
+        if (!onlyKnownKeys || !parts.TryGetValue("Authorization", out var kind) || !kind.Equals("AAD", StringComparison.OrdinalIgnoreCase))
+        {
+            throw InvalidAuthentication();
+        }
+
+        return parts.TryGetValue("ClientId", out var clientId)
+            ? ManagedIdentityId.FromUserAssignedClientId(clientId)
+            : ManagedIdentityId.SystemAssigned;
+    }
+
+    private static InvalidOperationException InvalidAuthentication() =>
+        new($"{ApplicationInsightsAuthenticationKey} must be \"Authorization=AAD\" or \"Authorization=AAD;ClientId=<client id>\".");
 }

@@ -4,3 +4,15 @@ using '../main.bicep'
 param environmentName = 'dev'
 param logDailyQuotaGb = '0.5'
 param protectFromDeletion = false
+
+// Sin WAF ni zonas (05 §18.1): una instancia P0v3, SQL serverless con pausa automática y las apps con su dominio público.
+param sqlServerless = true
+param sqlZoneRedundant = false
+param appServiceSkuName = 'P0v3'
+param appServiceInstanceCount = 1
+param appServiceZoneRedundant = false
+param appsPrivateIngress = false
+
+// Del entorno de GitHub (cd-infra.yml, BLK-F0-008 parte 8c): el grupo administrador de SQL y la etiqueta desplegada.
+param sqlAdministratorGroupObjectId = readEnvironmentVariable('JORNADA_SQL_ADMIN_GROUP_OBJECT_ID')
+param imageTag = readEnvironmentVariable('JORNADA_IMAGE_TAG')
