@@ -6,18 +6,18 @@ Los entornos de Azure de Checador Digital, todos en **Mexico Central** (D12, PRV
 
 | Archivo | Qué despliega | Ámbito y grupo |
 |---|---|---|
-| `main.bicep` | La red (VNet `10.40.0.0/16` con `snet-agw`, `snet-app` y `snet-pe`, y las zonas DNS privadas), Log Analytics y Application Insights, Key Vault, la cuenta de Storage de la app y Container Registry | `rg-jornada-{env}-mxc` |
+| `main.bicep` | La red (VNet `10.40.0.0/16` con `snet-agw`, `snet-app` y `snet-pe`, un NSG por subred y las zonas DNS privadas), Log Analytics y Application Insights, Key Vault, la cuenta de Storage de la app y Container Registry | `rg-jornada-{env}-mxc` |
 | `anchor/main.bicep` | La cuenta WORM de los anclajes diarios (`stjornadaanchor{env}`, contenedor `anchors` con política de inmutabilidad) y el lock `CanNotDelete` del grupo | `rg-jornada-anchor-{env}-mxc`, después de `main.bicep` |
 | `modules/*.bicep` | Un módulo por pieza, sobre los módulos de AVM de `br/public:avm/res/...` | — |
 | `env/*.bicepparam`, `anchor/env/*.bicepparam` | Los valores de `dev`, `staging` y `prod` | — |
 | `bicepconfig.json` | Las reglas del linter que fallan (sin ubicaciones ni URLs escritas a mano, sin parámetros ni variables sin usar, sin secretos en salidas…) | — |
-| `ps-rule.yaml` | La configuración de PSRule for Azure (residencia: solo `mexicocentral`) | — |
+| `ps-rule.yaml` | La configuración de PSRule for Azure (residencia: solo `mexicocentral`) y sus exclusiones, cada una con su motivo | — |
 
 Todo lo que guarda datos queda **sin acceso público** y detrás de un private endpoint:
 - Key Vault, con RBAC, *soft delete* de 90 días y *purge protection* (SEC-036);
 - Storage ZRS, solo con Entra ID, sin claves compartidas, con TLS 1.2 y cifrado de infraestructura (SEC-032).
 
-Container Registry no guarda datos personales (ADR-009), así que no lleva private endpoint, que solo ofrece el SKU Premium. Queda sin usuario administrador ni *pull* anónimo. Cada recurso manda sus diagnósticos al workspace del entorno.
+Container Registry (Standard) no guarda datos personales (ADR-009), así que no lleva private endpoint, que solo ofrece el SKU Premium. Queda sin usuario administrador ni *pull* anónimo. Application Insights no acepta autenticación local: las apps envían telemetría con su identidad administrada. Cada recurso manda sus diagnósticos al workspace del entorno.
 
 ## Validar (sin credenciales de Azure)
 

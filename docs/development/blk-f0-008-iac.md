@@ -24,11 +24,11 @@ Todo eso necesita la suscripción `sub-jornada-nonprod` y las credenciales feder
 ### Qué se construyó
 
 - **`infra/main.bicep`** (grupo `rg-jornada-{env}-mxc`) con los módulos de `infra/modules/`, cada uno sobre Azure Verified Modules:
-  - `network`: VNet `vnet-jornada-{env}` (`10.40.0.0/16`) con `snet-agw`, `snet-app` (delegada a `Microsoft.Web/serverFarms`) y `snet-pe`, y las zonas DNS privadas de SQL, blob, Key Vault y App Service enlazadas a la VNet (05 §18.3);
-  - `monitoring`: Log Analytics `log-jornada-{env}` con retención de 90 días y límite diario de ingesta, y Application Insights *workspace-based* con las IP enmascaradas (05 §16);
+  - `network`: VNet `vnet-jornada-{env}` (`10.40.0.0/16`) con `snet-agw`, `snet-app` (delegada a `Microsoft.Web/serverFarms`) y `snet-pe`, un NSG por subred y las zonas DNS privadas de SQL, blob, Key Vault y App Service enlazadas a la VNet (05 §18.3). El NSG de `snet-agw` admite lo que Application Gateway v2 necesita (GatewayManager en 65200-65535, el balanceador de Azure, y 80 y 443 de internet). Los tres niegan la salida por SSH y RDP;
+  - `monitoring`: Log Analytics `log-jornada-{env}` con retención de 90 días y límite diario de ingesta, y Application Insights *workspace-based* con las IP enmascaradas y sin autenticación local (05 §16);
   - `keyvault`: `kv-jornada-{env}` con RBAC, *soft delete* de 90 días, *purge protection*, sin acceso público y con private endpoint (SEC-036, SEC-038); lock `CanNotDelete` en prod;
   - `storage`: `stjornada{env}` ZRS con los contenedores de 05 §13.5 (`selfies`, `attachments`, `exports`, `imports`, `tzdb`, `basemaps`). Solo admite Entra ID: sin claves compartidas ni acceso público. Usa TLS 1.2, cifrado de infraestructura, *soft delete* de 7 días, sin versionado ni *point-in-time restore*, y private endpoint de blob (SEC-032, SEC-038);
-  - `registry`: `acrjornada{env}` sin usuario administrador ni *pull* anónimo (ADR-009).
+  - `registry`: `acrjornada{env}` Standard, sin usuario administrador ni *pull* anónimo (ADR-009).
 - **`infra/anchor/main.bicep`** (grupo `rg-jornada-anchor-{env}-mxc`): la cuenta WORM `stjornadaanchor{env}`.
   - Usa el mismo módulo de Storage, con el contenedor `anchors` y su política de inmutabilidad: 10 años en prod (ADR-003), 1 día en dev y staging.
   - El grupo lleva el lock `CanNotDelete`, y solo la identidad del Worker escribe (rol en el contenedor; la identidad llega en 8b).
@@ -43,8 +43,32 @@ Todo eso necesita la suscripción `sub-jornada-nonprod` y las credenciales feder
 ### Decisiones y `SUPUESTO:`
 
 - **Versiones de los módulos de AVM publicadas hace al menos 14 días**, la misma regla que para las dependencias de npm (AGENTS.md regla 4). Bicep 0.49.2, PSRule 2.9.0 y PSRule.Rules.Azure 1.47.0 son herramientas de CI (MIT), no se despliegan.
-- **Container Registry sin private endpoint**: solo lo ofrece el SKU Premium, y las imágenes no llevan datos personales (ADR-009, 05 §19.1). SEC-038 pide private endpoints para SQL, Storage, Key Vault y Service Bus. Basic en dev y Standard en staging y prod (05 §21).
+- **Container Registry sin private endpoint**: solo lo ofrece el SKU Premium, y las imágenes no llevan datos personales (ADR-009, 05 §19.1). SEC-038 pide private endpoints para SQL, Storage, Key Vault y Service Bus. Standard en todos los entornos: Basic no pasa `Azure.ACR.MinSku` y su límite de almacenamiento no sirve para CI.
+- **Application Insights sin autenticación local** (`Azure.AppInsights.LocalAuth`): la ingesta exige Entra ID. Antes del primer despliegue de las apps (8b), `UseAzureMonitor` de `Jornada.ServiceDefaults` debe pasar la credencial de la identidad administrada (hoy pasa solo la *connection string*), y cada app necesita el rol `Monitoring Metrics Publisher`. Si no, la telemetría se pierde sin error.
+- **Exclusiones de PSRule** (`infra/ps-rule.yaml`, cada una con su motivo):
+  - `Azure.ACR.ExportPolicy` y `Azure.ACR.GeoReplica` son funciones solo del SKU Premium;
+  - `Azure.Log.Replication` guardaría una copia del workspace en otra región, y Mexico Central no tiene región pareada: rompería la residencia (D12, PRV-030);
+  - `Azure.Deployment.SecureParameter` se suprime solo en los despliegues de los módulos de AVM de Key Vault y Container Registry: es un falso positivo de sus parámetros `secrets`, `keys` y `tokens`, que no se usan. Los parámetros propios los vigila el linter de Bicep (`secure-secrets-in-params` como error).
 - **`SUPUESTO:` límites diarios de ingesta**: 0.5 GB en dev, 1 GB en staging y 4 GB en prod, el doble del volumen del piloto (05 §21: unos 2 GB al día). El dueño los ajusta en los `.bicepparam`.
 - **`SUPUESTO:` los nombres globales de 05 §18.2 están libres en Azure** (`kv-jornada-dev`, `stjornadadev`, `acrjornadadev`…). Si alguno está tomado, `nameSuffix` (hasta 4 caracteres) los distingue sin cambiar el resto.
 - **La política WORM se crea desbloqueada.** En prod la bloquea el pipeline después del despliegue (8c), porque el bloqueo es una acción de la API y no una propiedad de la plantilla.
 - **La retención de 1 año de las tablas de seguridad** de Log Analytics (05 §16) va con la configuración de tablas en 8b, junto con los diagnósticos de SQL y App Service.
+
+### Pruebas y evidencia
+
+| Comando (job `Bicep (build, lint y PSRule)` de `ci-infra.yml`) | Resultado |
+|---|---|
+| `az bicep build` y `az bicep lint` de `infra/main.bicep` e `infra/anchor/main.bicep` | Sin errores. Un dominio de la nube escrito a mano en las zonas DNS privadas se detectó y se corrigió con `environment()` |
+| `az bicep build-params` de los seis `.bicepparam` | Sin errores |
+| PSRule for Azure sobre los seis `.bicepparam` | 1,710 reglas, 0 fallas. La primera corrida tuvo 22 fallas: se resolvieron con los NSG, Standard, la ingesta con Entra ID y las exclusiones justificadas |
+
+## 3. Lo que falta y quién lo desbloquea
+
+- **8b** se puede escribir y validar igual, en CI.
+- **8c** necesita lo que solo el dueño puede crear:
+  - el grupo de administración `mg-jornada`;
+  - la suscripción `sub-jornada-nonprod`;
+  - una aplicación de Entra ID con credenciales federadas de GitHub (OIDC) para los entornos `dev` y `staging`;
+  - los entornos de GitHub con sus variables (`AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`).
+
+  Con eso, `cd-infra.yml` despliega, el *what-if* corre en cada PR y se pueden cerrar el resto de los criterios de "Terminado cuando": la prueba de Azure Policy, las salidas de residencia y las alertas de presupuesto.
