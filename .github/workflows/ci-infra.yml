@@ -1,0 +1,84 @@
+# CI Infra (BLK-F0-008; ADR-016: bicep build, PSRule y what-if en cada PR). Compila y valida el Bicep de infra/ sin
+# credenciales de Azure: `bicep build`, `bicep lint` (reglas de infra/bicepconfig.json como error), `bicep build-params`
+# de cada entorno y PSRule for Azure sobre cada .bicepparam. El what-if y el despliegue necesitan la suscripción y las
+# credenciales OIDC de cada entorno, y van en cd-infra.yml (BLK-F0-008 parte 8c).
+#
+# Con filtro `paths:`: solo corre si cambia infra/ o este flujo. No es un check requerido de `main`; si llegara a serlo,
+# hay que quitar el filtro (un flujo omitido nunca reporta su check).
+name: CI Infra
+
+on:
+  pull_request:
+    paths:
+      - infra/**
+      - .github/workflows/ci-infra.yml
+  push:
+    branches: [main]
+    paths:
+      - infra/**
+      - .github/workflows/ci-infra.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # Versiones fijas (AGENTS.md regla 4): Bicep CLI y los módulos de PowerShell de PSRule, todos MIT.
+  BICEP_VERSION: v0.49.2
+  PSRULE_VERSION: 2.9.0
+  PSRULE_AZURE_VERSION: 1.47.0
+
+jobs:
+  bicep:
+    name: Bicep (build, lint y PSRule)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Bicep CLI
+        run: |
+          az bicep install --version "$BICEP_VERSION"
+          az bicep version
+
+      # Los módulos de Azure Verified Modules (br/public:) se restauran desde mcr.microsoft.com al compilar.
+      - name: Build y lint de las plantillas
+        run: |
+          set -euo pipefail
+          for template in infra/main.bicep infra/anchor/main.bicep; do
+            echo "::group::$template"
+            az bicep build --file "$template" --stdout > /dev/null
+            az bicep lint --file "$template"
+            echo "::endgroup::"
+          done
+
+      - name: Parámetros de cada entorno
+        run: |
+          set -euo pipefail
+          for parameters in infra/env/*.bicepparam infra/anchor/env/*.bicepparam; do
+            echo "::group::$parameters"
+            az bicep build-params --file "$parameters" --stdout > /dev/null
+            echo "::endgroup::"
+          done
+
+      - name: PSRule for Azure
+        shell: pwsh
+        env:
+          PSRULE_AZURE_BICEP_USE_AZURE_CLI: 'true'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Install-Module -Name PSRule -RequiredVersion $env:PSRULE_VERSION -Repository PSGallery -Scope CurrentUser -Force
+          Install-Module -Name PSRule.Rules.Azure -RequiredVersion $env:PSRULE_AZURE_VERSION -Repository PSGallery -Scope CurrentUser -Force
+          $inputs = Get-ChildItem -Path infra/env, infra/anchor/env -Filter *.bicepparam | ForEach-Object { $_.FullName }
+          Assert-PSRule -InputPath $inputs -Module PSRule.Rules.Azure -Option infra/ps-rule.yaml -Format File -Outcome Fail, Error -Style GitHubActions

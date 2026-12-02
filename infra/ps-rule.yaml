@@ -1,0 +1,30 @@
+# PSRule for Azure sobre el Bicep de infra/ (ADR-016: bicep build, PSRule y what-if en cada PR). Lo corre el job
+# `Bicep (build, lint y PSRule)` de .github/workflows/ci-infra.yml sobre cada .bicepparam, que expande su plantilla con
+# los valores del entorno.
+requires:
+  PSRule: '@pre >=2.9.0'
+  PSRule.Rules.Azure: '>=1.47.0'
+
+include:
+  module:
+    - PSRule.Rules.Azure
+
+execution:
+  # Una regla que no aplica a ningún recurso no es un fallo.
+  ruleSuppressed: Warn
+  unprocessedObject: Ignore
+
+configuration:
+  # Expande cada .bicepparam con su plantilla; PSRule llama a `az bicep` (la versión que instala el job).
+  AZURE_BICEP_PARAMS_FILE_EXPANSION: true
+  AZURE_BICEP_FILE_EXPANSION: false
+  AZURE_BICEP_CHECK_TOOL: true
+  AZURE_BICEP_MINIMUM_VERSION: '0.49.2'
+  # Residencia (D12, PRV-030): un recurso fuera de Mexico Central falla. Las zonas DNS privadas son globales.
+  AZURE_RESOURCE_ALLOWED_LOCATIONS:
+    - mexicocentral
+  AZURE_PARAMETER_FILE_EXPANSION: false
+
+output:
+  culture:
+    - es-MX
