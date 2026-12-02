@@ -12,6 +12,9 @@ param retentionInDays int
 @description('Límite diario de ingesta en GB (05 §16, RT-11): una cadena con decimales, p. ej. "0.5".')
 param dailyQuotaGb string
 
+@description('Retención total de las tablas de seguridad en días (05 §16 y 08, D13: 1 año). Después de la retención interactiva, el resto queda en retención a largo plazo, más barata.')
+param securityRetentionInDays int
+
 @sealed()
 @description('Un rol sobre Application Insights.')
 type roleAssignmentType = {
@@ -31,6 +34,16 @@ param appInsightsRoleAssignments roleAssignmentType[]
 @description('Etiquetas de los recursos.')
 param tags object
 
+// Las tablas de seguridad (05 §16, 08 D13: IP de origen y user-agent, 1 año): los registros del WAF, la auditoría de SCM
+// de App Service, el acceso a blobs y AzureDiagnostics, donde caen la auditoría de Azure SQL (SQLSecurityAuditEvents) y la
+// de Key Vault (AuditEvent).
+var securityTables = [
+  'AGWFirewallLogs'
+  'AppServiceAuditLogs'
+  'StorageBlobLogs'
+  'AzureDiagnostics'
+]
+
 module workspace 'br/public:avm/res/operational-insights/workspace:0.16.2' = {
   name: 'log-jornada-${environmentName}'
   params: {
@@ -39,6 +52,13 @@ module workspace 'br/public:avm/res/operational-insights/workspace:0.16.2' = {
     skuName: 'PerGB2018'
     dataRetention: retentionInDays
     dailyQuotaGb: dailyQuotaGb
+    tables: [
+      for table in securityTables: {
+        name: table
+        retentionInDays: retentionInDays
+        totalRetentionInDays: securityRetentionInDays
+      }
+    ]
     tags: tags
   }
 }

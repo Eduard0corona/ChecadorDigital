@@ -41,11 +41,12 @@ jobs:
     name: Bicep (build, lint y PSRule)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    # Valores ficticios de lo que en cd-infra.yml llega del entorno de GitHub: el grupo administrador de Azure SQL y la
-    # etiqueta de las imágenes desplegadas. Aquí solo se compila, no se despliega.
+    # Valores ficticios de lo que en cd-infra.yml llega del entorno de GitHub: el grupo administrador de Azure SQL, la
+    # etiqueta de las imágenes desplegadas y el mes de inicio del presupuesto. Aquí solo se compila, no se despliega.
     env:
       JORNADA_SQL_ADMIN_GROUP_OBJECT_ID: 00000000-0000-0000-0000-000000000000
       JORNADA_IMAGE_TAG: ci
+      JORNADA_BUDGET_START_DATE: "2027-01-01"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
