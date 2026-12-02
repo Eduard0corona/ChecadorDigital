@@ -241,7 +241,12 @@ Todo eso necesita la suscripción `sub-jornada-nonprod` y las credenciales feder
 
 ### Pruebas y evidencia
 
-(Se completa con el resultado de los jobs de este PR.)
+| Comando | Resultado |
+|---|---|
+| `python3 -m unittest discover -s infra/tests` (job `Bicep (build, lint y PSRule)`) | 30 pruebas, 0 fallas, 17 de ellas de `deploy.py` sobre un `az` simulado. Se detectan 13 mutantes: el umbral de 3653 días, el estado del bloqueo, la etiqueta inválida, los *deny settings*, `detachAll`, el bloqueo fuera de prod, `bootstrap`, el token sin https, el `etag`, las variables obligatorias, la política ya bloqueada y la etiqueta que llega al stack |
+| `az bicep build`, `az bicep lint`, `az bicep build-params` y PSRule | Sin errores. 3,204 reglas, 0 fallas, con las dos asignaciones nuevas y los `.bicepparam` que leen `JORNADA_WORM_POLICY_LOCKED` y `JORNADA_DEPLOY_GATEWAY` |
+| Aserciones sobre el ARM compilado | `OK (anchor-template)`, `OK (anchor-prod-params)` (prod sigue sin darse por bloqueada sin la variable) y `OK (gateway-waf)` |
+| `cd-infra.yml` en este PR | Sus cuatro jobs se omiten: no existe `AZURE_DEPLOY_ENABLED`. `.github/scripts/check-pins.py` pasa (solo `actions/checkout`, ya fijada) |
 
 ## 7. Lo que falta y quién lo desbloquea
 
