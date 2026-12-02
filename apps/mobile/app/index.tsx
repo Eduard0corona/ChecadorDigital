@@ -1,25 +1,33 @@
-import { useTranslation } from 'react-i18next';
-import { StyleSheet, View } from 'react-native';
-import { Text } from 'react-native-paper';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSession, useSessionStatus, useUpgradeRequired } from '../src/AppProviders';
+import { HomeScreen } from '../src/screens/HomeScreen';
+import {
+  LoadingScreen,
+  NotConfiguredScreen,
+  UpdateRequiredScreen,
+} from '../src/screens/MessageScreen';
+import { SignInScreen } from '../src/screens/SignInScreen';
 
-/** The first screen of the app (BLK-F0-011): its name and what it is for; the sign-in with Code + PKCE arrives in the next part of the block. */
-export default function HomeScreen() {
-  const { t } = useTranslation();
-  return (
-    <SafeAreaView style={styles.screen}>
-      <View style={styles.content}>
-        <Text accessibilityRole="header" variant="headlineMedium">
-          {t('app.name')}
-        </Text>
-        <Text variant="bodyLarge">{t('mobile.home.body')}</Text>
-        <Text variant="bodyMedium">{t('mobile.home.signInSoon')}</Text>
-      </View>
-    </SafeAreaView>
+/** The first screen of the app (BLK-F0-011): the mandatory update, the sign-in or the start of the session, by the state of the session. */
+export default function IndexScreen() {
+  const session = useSession();
+  const status = useSessionStatus();
+  const upgradeRequired = useUpgradeRequired();
+
+  if (upgradeRequired) {
+    return <UpdateRequiredScreen />;
+  }
+
+  if (session === null) {
+    return <NotConfiguredScreen />;
+  }
+
+  if (status === 'loading') {
+    return <LoadingScreen />;
+  }
+
+  return status === 'signedIn' ? (
+    <HomeScreen session={session} />
+  ) : (
+    <SignInScreen session={session} />
   );
 }
-
-const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  content: { flex: 1, justifyContent: 'center', gap: 16, padding: 24 },
-});

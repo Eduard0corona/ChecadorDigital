@@ -39,7 +39,11 @@ export interface IntrospectedConfig {
     modResults?: {
       android?: {
         manifest?: {
-          manifest?: { 'uses-permission'?: ManifestEntry[]; application?: ManifestEntry[] };
+          manifest?: {
+            'uses-permission'?: ManifestEntry[];
+            'uses-permission-sdk-23'?: ManifestEntry[];
+            application?: ManifestEntry[];
+          };
         };
       };
       ios?: { infoPlist?: Record<string, unknown> };
@@ -59,8 +63,13 @@ export function permissionViolations(config: IntrospectedConfig): string[] {
     ];
   }
 
-  // A <uses-permission tools:node="remove"> is the removal of a blocked permission, not a declaration.
-  const declared = (manifest['uses-permission'] ?? [])
+  // Android grants both <uses-permission> and <uses-permission-sdk-23> (API 23 and later, every device of the app), and `blockedPermissions` of
+  // Expo only removes the first: both go through the same rules. A <uses-permission tools:node="remove"> is the removal of a blocked permission,
+  // not a declaration.
+  const declared = [
+    ...(manifest['uses-permission'] ?? []),
+    ...(manifest['uses-permission-sdk-23'] ?? []),
+  ]
     .filter((entry) => entry.$?.['tools:node'] !== 'remove')
     .map((entry) => entry.$?.['android:name'] ?? '');
   for (const permission of declared) {

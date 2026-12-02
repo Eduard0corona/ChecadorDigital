@@ -85,6 +85,7 @@ catalog:
 # its own React line (catalog above). Bump all of them together with `npx expo install --check`. All MIT:
 # expo, expo-router, expo-build-properties, expo-constants, expo-linking, expo-localization, expo-screen-capture,
 # expo-status-bar, @expo/vector-icons, react-native, react-native-paper, react-native-safe-area-context, react-native-screens,
+# expo-auth-session, expo-crypto (its PKCE), expo-web-browser and expo-secure-store (the sign-in of 05 §8.2 and the tokens of SEC-039),
 # jest-expo, jest, @jest/globals (the test functions imported, not global), @testing-library/react-native and test-renderer (its peer). react-dom 19.3.0 (MIT) is the one of the SDK: an optional peer
 # of expo-router (for the web, which the app does not target) that pnpm would otherwise resolve to a newer React line.
 catalogs:
@@ -93,13 +94,17 @@ catalogs:
     '@jest/globals': ^30.5.2
     '@testing-library/react-native': ~14.1.0
     expo: ~58.1.0
+    expo-auth-session: ~58.0.20
     expo-build-properties: ~58.0.12
     expo-constants: ~58.0.16
+    expo-crypto: ~58.0.9
     expo-linking: ~58.0.17
     expo-localization: ~58.0.5
     expo-router: ~58.0.33
     expo-screen-capture: ~58.0.6
+    expo-secure-store: ~58.0.3
     expo-status-bar: ~58.0.5
+    expo-web-browser: ~58.1.0
     jest: ^30.5.2
     jest-expo: ~58.0.16
     react: 19.3.0

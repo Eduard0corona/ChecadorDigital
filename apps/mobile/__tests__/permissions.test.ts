@@ -63,6 +63,23 @@ describe('TST-077: the permissions of the app (PRV-014)', () => {
     ]);
   });
 
+  it.each(['android.permission.ACCESS_BACKGROUND_LOCATION', 'android.permission.RECORD_AUDIO'])(
+    'fails when Android declares %s with <uses-permission-sdk-23> (MINOR of #95)',
+    (permission) => {
+      const resolved = config([{ name: 'android.permission.INTERNET' }]);
+      const manifest = resolved._internal?.modResults?.android?.manifest?.manifest;
+      if (manifest === undefined) {
+        throw new Error('the fixture has no manifest');
+      }
+
+      manifest['uses-permission-sdk-23'] = [{ $: { 'android:name': permission } }];
+
+      expect(permissionViolations(resolved)).toEqual([
+        `Android declares ${permission}, which PRV-014 forbids`,
+      ]);
+    },
+  );
+
   it('fails on a permission that nobody declared and justified', () => {
     expect(permissionViolations(config([{ name: 'android.permission.READ_CONTACTS' }]))[0]).toMatch(
       /not in ALLOWED_ANDROID_PERMISSIONS/,
