@@ -92,6 +92,7 @@ internal static class TestApp
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["APPLICATIONINSIGHTS_CONNECTION_STRING"] = string.Empty,
+            [ServiceDefaultsExtensions.ApplicationInsightsAuthenticationKey] = string.Empty,
             ["OTEL_EXPORTER_OTLP_ENDPOINT"] = string.Empty,
         });
         if (settings is not null)

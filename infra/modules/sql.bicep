@@ -87,7 +87,6 @@ module server 'br/public:avm/res/sql/server:0.23.1' = {
         'DATABASE_CHANGE_GROUP'
       ]
     }
-    // La auditoría del servidor llega al workspace por los diagnósticos de master (SQLSecurityAuditEvents).
     // Microsoft Defender for SQL (05 §16: Defender en SQL). Sin correos: las alertas quedan en Defender for Cloud y en el
     // workspace, no en buzones fuera de la residencia (D12).
     securityAlertPolicies: [
@@ -97,9 +96,16 @@ module server 'br/public:avm/res/sql/server:0.23.1' = {
         emailAccountAdmins: false
       }
     ]
+    // La auditoría del servidor llega al workspace por los diagnósticos de master, y solo ella: sin una lista, el módulo
+    // manda allLogs, que en master incluye Errors y Deadlocks (mensajes y texto de las sesiones, invariante 9).
     masterDatabaseDiagnosticSettings: [
       {
         workspaceResourceId: workspaceResourceId
+        logCategoriesAndGroups: [
+          {
+            category: 'SQLSecurityAuditEvents'
+          }
+        ]
       }
     ]
     databases: [
@@ -127,8 +133,9 @@ module server 'br/public:avm/res/sql/server:0.23.1' = {
         backupShortTermRetentionPolicy: {
           retentionDays: 35
         }
-        // Sin Errors, Deadlocks ni las categorías con texto de consultas: sus mensajes pueden llevar valores de las filas
-        // (p. ej. la llave duplicada de una violación de unicidad), y esos valores pueden ser datos personales.
+        // Sin Errors, Deadlocks ni Blocks: sus mensajes y el XML de sus reportes (el inputbuf, el texto del lote) pueden llevar
+        // valores de las filas, como la llave duplicada de una violación de unicidad o los literales de un script, y esos
+        // valores pueden ser datos personales (invariante 9). Las categorías que quedan llevan métricas y hashes de consultas.
         diagnosticSettings: [
           {
             workspaceResourceId: workspaceResourceId
@@ -150,9 +157,6 @@ module server 'br/public:avm/res/sql/server:0.23.1' = {
               }
               {
                 category: 'Timeouts'
-              }
-              {
-                category: 'Blocks'
               }
             ]
           }

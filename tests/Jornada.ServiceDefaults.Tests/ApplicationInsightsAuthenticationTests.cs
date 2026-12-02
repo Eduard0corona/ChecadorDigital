@@ -66,9 +66,27 @@ public sealed class ApplicationInsightsAuthenticationTests
     }
 
     [Theory]
+    [InlineData("Authorization=AAD;ClientId=11111111-1111-1111-1111-111111111111", "11111111-1111-1111-1111-111111111111")]
+    [InlineData("clientid=22222222-2222-2222-2222-222222222222; authorization=aad", "22222222-2222-2222-2222-222222222222")]
+    [InlineData("Authorization=AAD", null)]
+    [InlineData(" Authorization = AAD ; ", null)]
+    public void The_client_id_chooses_the_user_assigned_identity_and_without_it_the_system_assigned_one(string authentication, string? clientId)
+    {
+        // In Azure the apps have only user-assigned identities (infra/modules/identities.bicep): the system-assigned one would get no token
+        // and the telemetry would be lost without a trace. The representations differ, so the comparison tells the two kinds apart.
+        var expected = clientId is null ? ManagedIdentityId.SystemAssigned : ManagedIdentityId.FromUserAssignedClientId(clientId);
+        ManagedIdentityId.SystemAssigned.ToString().ShouldNotBe(ManagedIdentityId.FromUserAssignedClientId("11111111-1111-1111-1111-111111111111").ToString());
+
+        ServiceDefaultsExtensions.ManagedIdentityIdFrom(authentication).ShouldNotBeNull().ToString().ShouldBe(expected.ToString());
+    }
+
+    [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public void No_authentication_string_means_no_credential(string? authentication) =>
+    public void No_authentication_string_means_no_credential(string? authentication)
+    {
+        ServiceDefaultsExtensions.ManagedIdentityIdFrom(authentication).ShouldBeNull();
         ServiceDefaultsExtensions.ManagedIdentityFrom(authentication).ShouldBeNull();
+    }
 }

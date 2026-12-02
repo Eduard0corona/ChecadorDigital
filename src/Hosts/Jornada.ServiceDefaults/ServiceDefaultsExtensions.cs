@@ -218,10 +218,17 @@ public static class ServiceDefaultsExtensions
     }
 
     /// <summary>
-    /// The managed identity of <see cref="ApplicationInsightsAuthenticationKey"/>, or null without it (the connection string alone:
-    /// local development and tests). Any other value fails at start-up instead of silently losing the telemetry.
+    /// The credential of the managed identity of <see cref="ApplicationInsightsAuthenticationKey"/>, or null without it (the connection
+    /// string alone: local development and tests). Any other value fails at start-up instead of silently losing the telemetry.
     /// </summary>
-    internal static TokenCredential? ManagedIdentityFrom(string? authentication)
+    internal static TokenCredential? ManagedIdentityFrom(string? authentication) =>
+        ManagedIdentityIdFrom(authentication) is { } identity ? new ManagedIdentityCredential(identity) : null;
+
+    /// <summary>
+    /// The managed identity that <see cref="ApplicationInsightsAuthenticationKey"/> names: the user-assigned one of its <c>ClientId</c> (the
+    /// only kind the apps have in Azure, BLK-F0-008) or, without it, the system-assigned one. Null without the setting.
+    /// </summary>
+    internal static ManagedIdentityId? ManagedIdentityIdFrom(string? authentication)
     {
         if (string.IsNullOrWhiteSpace(authentication))
         {
@@ -246,8 +253,8 @@ public static class ServiceDefaultsExtensions
         }
 
         return parts.TryGetValue("ClientId", out var clientId)
-            ? new ManagedIdentityCredential(ManagedIdentityId.FromUserAssignedClientId(clientId))
-            : new ManagedIdentityCredential(ManagedIdentityId.SystemAssigned);
+            ? ManagedIdentityId.FromUserAssignedClientId(clientId)
+            : ManagedIdentityId.SystemAssigned;
     }
 
     private static InvalidOperationException InvalidAuthentication() =>
