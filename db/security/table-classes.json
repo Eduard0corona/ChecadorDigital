@@ -6,6 +6,9 @@
     },
     "org.RoleAssignment": {
       "class": "Mutable"
+    },
+    "time.Punch": {
+      "class": "AppendOnly"
     }
   }
 }

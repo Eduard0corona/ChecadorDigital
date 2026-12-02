@@ -8,9 +8,9 @@ Lo que necesita Azure (E2E contra `dev` y despliegue automático) espera la susc
 
 | Parte | Qué | Estado |
 |---|---|---|
-| 12a-0 | Los módulos mapean sus endpoints sin conocer el host: la traducción de `Result` a Problem Details y los metadatos del contrato pasan a `Jornada.Infrastructure.Http` | Este PR |
-| 12a-1 | `time.Punch` provisional *append-only* con RLS, `POST /api/v1/punches` en línea sin verificación, `GET /api/v1/me/punches`, la prueba de aislamiento y la siembra de desarrollo | Pendiente |
-| 12a-2 | La página web con `PunchButton` y la prueba E2E en CI | Pendiente |
+| 12a-0 | Los módulos mapean sus endpoints sin conocer el host: la traducción de `Result` a Problem Details y los metadatos del contrato pasan a `Jornada.Infrastructure.Http` | Fusionado (Eduard0corona/ChecadorDigital#91) |
+| 12a-1 | `time.Punch` provisional *append-only* con RLS, `POST /api/v1/punches` en línea sin verificación, `GET /api/v1/me/punches` y la prueba de aislamiento | Este PR |
+| 12a-2 | La siembra de desarrollo (la cuenta de E2E con el rol de trabajador), la página web con `PunchButton` y la prueba E2E en CI | Pendiente |
 | 12b | E2E contra `dev`, despliegue automático y la traza en Application Insights | Pendiente: Azure y BLK-F0-009 |
 
 ## Parte 12a-0
@@ -36,3 +36,45 @@ Lo que necesita Azure (E2E contra `dev` y despliegue automático) espera la susc
 
 - `Jornada.DbMigrator` y la siembra de E2E heredan el framework de ASP.NET Core por su referencia a Infrastructure: sus contenedores (cd-backend) usan la imagen base de ASP.NET Core, como los demás hosts.
 - `src/Modules/README.md` explica cómo un módulo declara y responde sus endpoints.
+
+## Parte 12a-1
+
+### Qué entrega
+
+- **`time.Punch` provisional** (módulo TimeTracking, migración `InitialProvisionalPunch`):
+  - Usa los nombres y el significado de 06 ENT-Punch, pero solo las columnas que el esqueleto puede llenar. La razón social, el centro, el folio, la verificación y el ledger necesitan BLK-F1-002, BLK-F1-003 y BLK-F1-005.
+  - Clave primaria no agrupada, índice agrupado único `CIX_Punch (TenantId, EmployeeId, TrustedOccurredAtUtc, Id)` y `UQ_Punch_TenantId_ClientPunchId`, ambos con `FILLFACTOR = 90`, como en 06.
+  - Las restricciones `CHECK` limitan la tabla a lo que el esqueleto registra: canal `Web`, en línea, hora `ServerReceipt` observada por el servidor (`ServerObserved`) e igual a la recepción. Ninguna fila puede presentar una hora estimada como observada (RN-007).
+  - Clase `AppendOnly` en `db/security/table-classes.json`: `DENY UPDATE, DELETE` y el trigger. La RLS la cubre el migrador por introspección (filtro y tres bloqueos).
+- **`POST /api/v1/punches`** (`Punch.Record`):
+  - El sobre web de 07 §4 ("Web": sin dispositivo ni firma, el trabajador sale de la sesión y el reloj del navegador solo se guarda).
+  - Responde 201 `Accepted`, 200 `Duplicate` con el marcaje original, 409 `ClientPunchIdConflict` sin datos del original (RN-023) y 400 con los campos inválidos.
+  - La hora oficial es la recepción en el servidor, en UTC al milisegundo (RN-007, SEC-011).
+  - Dos solicitudes simultáneas con la misma clave registran un solo marcaje: la que pierde la carrera choca con la UQ, EF vuelve a su *savepoint* y la solicitud responde con el marcaje de la otra (o 409 si es de otro trabajador).
+  - `appVersion` solo admite ASCII imprimible: la columna es `varchar(32)` (06), y un carácter fuera de su página de códigos se guardaría cambiado, así que el reintento del mismo sobre ya no coincidiría.
+- **`GET /api/v1/me/punches`** (`Punch.ViewOwn`):
+  - Los marcajes propios, del más reciente al más antiguo.
+  - Filtros `fromInstant` (incluido) y `toInstant` (excluido) sobre la hora oficial.
+  - Páginas de 1 a 200 (50 por omisión) con cursor por llave, en el orden del índice agrupado.
+  - Cada marcaje trae `local.captureTime`, la hora oficial en la zona IANA de captura (NodaTime, TZDB).
+- **Pruebas**:
+  - `PunchEndpointsTests`: el registro web con la hora del servidor, el duplicado y el conflicto por cada columna del sobre, la validación, las páginas, el aislamiento entre tenants y entre personas, y el *append-only*.
+  - La carrera, forzada en cada corrida: con *Read Committed Snapshot* (activo por omisión en Azure SQL Database, 05 §11.3; las bases de prueba lo activan con `readCommittedSnapshot`), otra transacción inserta la misma clave sin confirmar. La búsqueda del handler no la ve, su inserción espera en la UQ y choca al confirmar la otra.
+  - `TenantIsolationTests` (TST-049) incluye `time.Punch`.
+  - TST-050 cubre las dos operaciones. Para una clave que acuña el cliente (`clientPunchId`), la suite de aislamiento comprueba que la clave que otro tenant ya usó está libre en el tenant del token: un marcaje nuevo, no el del otro tenant ni un 409 que revele que existe.
+
+### Decisiones y `SUPUESTO:`
+
+- **El trabajador es la persona** (`SUPUESTO:` hasta BLK-F1-002): `EmployeeId` guarda el valor del `UserId` de quien marca. No hay `org.Employee` todavía, y `IEmployeeScopeFilter` sigue cerrado. Nadie más que la persona puede leer esos marcajes: no hay endpoint de lectura de otros.
+- **Solo el canal web.** Un sobre con `signature` responde 400: no hay dispositivos registrados con los que verificarlo (BLK-F1-011, BLK-F1-013), y 422 `PunchRejected` con `RejectedSubmission` llegan con BLK-F1-006.
+- **El sobre del esqueleto rechaza (400) cualquier miembro que no guarda**: `evidence`, `comment`, `segmentKind`, `deviceId`, `employeeId`, `deviceSeq`, el resto de `time` o cualquier otro (`JsonUnmappedMemberHandling.Disallow`). Ignorarlos aceptaría con 201 algo que luego se pierde. El esqueleto no tiene verificación (10, "sin verificación"), y el texto libre y las coordenadas van en tablas suprimibles que crea BLK-F1-006.
+- **RN-023 sin `EnvelopeSha256`.** El sobre web no tiene firma ni dispositivo, y como rechaza todo miembro que no guarda, lo que acepta son exactamente las columnas que guarda. Por eso comparar el trabajador y esas columnas (con el desplazamiento del reloj, no solo el instante) equivale a comparar el sobre. El hash del JCS llega con BLK-F1-003 y BLK-F1-006.
+- **Sin `Location`** en el 201: `GET /punches/{punchId}` no existe hasta BLK-F1-006.
+- **`x-rf` vacío**: el esqueleto todavía no cumple ningún criterio de aceptación de RF-MAR-001 ni de RF-MAR-013 (verificación, estado, comprobante, caché offline). BLK-F1-006 y BLK-F1-007 los declaran con las pruebas de sus CA (TST-090).
+- **Respuesta parcial de `PunchSummary`.** Sin `status`, `verification`, `folio`, `fingerprint`, `workSite` ni la zona de referencia de `local`: el esqueleto no puede calcularlos sin inventarlos. En particular, la huella son los primeros caracteres del `entryHash` de la cadena (BLK-F1-003).
+
+### Qué reemplaza BLK-F1-006
+
+- La tabla `time.Punch` provisional. En el esquema definitivo, varias columnas que hoy no existen son `NOT NULL`: `EmployerId`, `WorkSiteId`, `Folio`, `LedgerSeq`, entre otras. BLK-F1-006 decide entre migrar las filas o eliminar la tabla en un PR *contract* (`check_expand_contract.py`). Las filas solo pueden venir de `dev` y de las pruebas: fuera de `dev` nadie tiene el rol de trabajador hasta que BLK-F1-002 dé de alta organizaciones.
+- `RecordPunchCommand`, `RecordPunchValidator`, `RecordPunchHandler`, `ListMyPunchesQuery`, sus DTO y `PunchEndpoints`, por la tubería de 05 §7.1.
+- Los esquemas `PunchSubmission`, `PunchEnvelope`, `EnvelopeTime`, `PunchSubmissionResult`, `PunchSummary`, `TimeBound`, `LocalTimes` y `PunchPage` crecen hasta los de 07; el cliente generado (`packages/api-client`) se regenera.

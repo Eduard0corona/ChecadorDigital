@@ -26,9 +26,9 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
         // A tenant table that the seeding misses fails here, which makes the block that adds it seed it.
         var tables = await TenantTablesAsync(connectionA);
         tables.ShouldBe(
-            ["[api].[IdempotencyRecord]", "[sample].[SampleCorrection]", "[sample].[SampleEvent]", "[sample].[SampleRecord]"],
+            ["[api].[IdempotencyRecord]", "[sample].[SampleCorrection]", "[sample].[SampleEvent]", "[sample].[SampleRecord]", "[time].[Punch]"],
             ignoreOrder: true,
-            "control: the tables of the sample module and of the api schema");
+            "control: the tables of the sample module, of the api schema and the punches (BLK-F0-012)");
         foreach (var table in tables)
         {
             (await TenantsInAsync(connectionA, table)).ShouldBe([TestDatabase.TenantA.Value], $"{table} with the session of A shows its rows and none of another tenant");
@@ -75,6 +75,15 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
         (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "UPDATE api.IdempotencyRecord SET TenantId = @tenant;", TestDatabase.TenantB.Value)))
             .Number.ShouldBe(33504);
 
+        // And for the punches (BLK-F0-012): a punch of another tenant cannot be written, whoever writes it. Moving one is not tried here: the table is
+        // append-only, so its trigger refuses any UPDATE before the block predicate (AppendOnlyTests).
+        (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, """
+            INSERT INTO [time].Punch (Id, TenantId, EmployeeId, ClientPunchId, PunchType, Channel, CapturedOffline, TrustedOccurredAtUtc, TrustedTimeSource,
+                ReceivedAtUtc, TimeEvidenceStatus, CaptureTimeZone, RecordedAtUtc)
+            VALUES (NEWID(), @tenant, NEWID(), NEWID(), 'ClockIn', 'Web', 0, '2027-01-15T15:02:11.482', 'ServerReceipt', '2027-01-15T15:02:11.482',
+                'ServerObserved', 'America/Mexico_City', '2027-01-15T15:02:11.482');
+            """, TestDatabase.TenantB.Value))).Number.ShouldBe(33504);
+
         (await ExecuteAsync(connection, "INSERT INTO sample.SampleRecord (Id, TenantId, Note) VALUES (NEWID(), @tenant, N'own');", TestDatabase.TenantA.Value))
             .ShouldBe(1, "control: a row of the tenant of the session is inserted");
     }
@@ -93,13 +102,16 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
         (await TenantsInAsync(connection, "sample.SampleRecord")).ShouldBe([TestDatabase.TenantA.Value], "the session still belongs to A");
     }
 
-    // Rows of both tenants in every tenant table: the sample module through EF Core (the stamping interceptor sets the tenant of each row) and
-    // api.IdempotencyRecord through its store.
+    // Rows of both tenants in every tenant table: the sample module through EF Core (the stamping interceptor sets the tenant of each row),
+    // api.IdempotencyRecord through its store and time.Punch with plain SQL (its context is internal to the module).
     private async Task<TestDatabase> SeededAsync()
     {
-        var database = await TestDatabase.CreateAsync(sql, withApi: true, configure: services => services.AddJornadaIdempotencyStore());
+        var database = await TestDatabase.CreateAsync(sql, withApi: true, withPunches: true, configure: services => services.AddJornadaIdempotencyStore());
         await database.AddRowsInEveryTableAsync(TestDatabase.TenantA, "a1", "a2");
         await database.AddRowsInEveryTableAsync(TestDatabase.TenantB, "b1");
+        await TestDatabase.AddPunchAsync(database.ConnectionString, TestDatabase.TenantA, Guid.CreateVersion7(), Guid.CreateVersion7());
+        await TestDatabase.AddPunchAsync(database.ConnectionString, TestDatabase.TenantA, Guid.CreateVersion7(), Guid.CreateVersion7());
+        await TestDatabase.AddPunchAsync(database.ConnectionString, TestDatabase.TenantB, Guid.CreateVersion7(), Guid.CreateVersion7());
         foreach (var tenant in new[] { TestDatabase.TenantA, TestDatabase.TenantB })
         {
             using var tenantScope = TenantScope.Begin(tenant);

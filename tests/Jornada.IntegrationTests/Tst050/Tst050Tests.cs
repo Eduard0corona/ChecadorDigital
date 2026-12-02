@@ -127,7 +127,8 @@ public sealed class Tst050Tests(SqlServerFixture sql)
         await using var api = await StartAsync(identity);
         using var client = api.CreateClient();
         var operations = (await ApiOperation.ReadAsync(client)).Where(static operation => operation.Ids.Count > 0).ToList();
-        operations.Select(static operation => operation.Id).ShouldBe(["Bff_SwitchTenant", "Examples_CompareRecords", "Examples_GetEmployeeRecords", "Examples_GetRecord"], ignoreOrder: true);
+        operations.Select(static operation => operation.Id)
+            .ShouldBe(["Bff_SwitchTenant", "Examples_CompareRecords", "Examples_GetEmployeeRecords", "Examples_GetRecord", "Punches_Create"], ignoreOrder: true);
 
         List<string> failures = [];
         foreach (var operation in operations)
@@ -144,6 +145,12 @@ public sealed class Tst050Tests(SqlServerFixture sql)
             using var caller = fixture.NamesTenantsOfThePerson ? await CallerAsync(identity, api, role, TenantA) : await CallerAsync(identity, api, role, TenantA, TenantB);
             var ownIds = await fixture.Seed!(identity.Database, TestDatabase.TenantA);
             var foreignIds = await fixture.Seed!(identity.Database, TestDatabase.TenantB);
+            if (fixture.MintedIn is { } mint)
+            {
+                // Keys the client mints: the one of this tenant is fresh, the one of the other tenant already names a resource there.
+                await mint(identity.Database, TestDatabase.TenantB, foreignIds);
+            }
+
             failures.AddRange(operation.Ids.Where(id => !ownIds.ContainsKey(id.Name)).Select(id => $"{operation.Id}: its fixture creates no {id.Name}"));
             failures.AddRange(BodyIdsMissing(operation, fixture, foreignIds).Select(name => $"{operation.Id}: its body does not carry the {name} it was given"));
             foreach (var (credential, credentialClient) in caller.For(operation))
@@ -155,7 +162,9 @@ public sealed class Tst050Tests(SqlServerFixture sql)
                     failures.Add($"{operation.Id} with the {credential}: the ids of its own tenant answer {(int)own}, so a 404 would prove nothing");
                 }
 
-                if (foreign != HttpStatusCode.NotFound)
+                // A reference of another tenant does not exist here (404). A key of another tenant is free here: a new resource (201), or this one again on
+                // the second credential (200 with the resource the first one created here); a 409 would say the key exists elsewhere.
+                if (fixture.MintedIn is null ? foreign != HttpStatusCode.NotFound : foreign is not (HttpStatusCode.Created or HttpStatusCode.OK))
                 {
                     failures.Add($"{operation.Id} with the {credential}: the ids of another tenant answer {(int)foreign}");
                 }

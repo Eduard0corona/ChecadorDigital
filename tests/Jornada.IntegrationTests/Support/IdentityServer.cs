@@ -49,9 +49,10 @@ internal sealed class IdentityServer : IAsyncDisposable
     public string BffSecret { get; }
 
     public static async Task<IdentityServer> StartAsync(
-        SqlServerFixture sql, Action<IServiceCollection>? configure = null, IDictionary<string, string?>? configuration = null, string? environment = null)
+        SqlServerFixture sql, Action<IServiceCollection>? configure = null, IDictionary<string, string?>? configuration = null, string? environment = null,
+        bool readCommittedSnapshot = false)
     {
-        var database = await TestDatabase.CreateAsync(sql, withIdentity: true);
+        var database = await TestDatabase.CreateAsync(sql, withIdentity: true, readCommittedSnapshot: readCommittedSnapshot);
         var bffSecret = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         var clients = new OidcClientsOptions { Bff = new BffClientOptions { Secret = bffSecret }, Mobile = new MobileClientOptions() };
         clients.Bff.RedirectUris.Add(BffRedirectUri);

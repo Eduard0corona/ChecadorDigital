@@ -16,15 +16,19 @@ public sealed class SqlServerFixture : IAsyncLifetime
 
     private readonly MsSqlContainer _container = new MsSqlBuilder(Image).Build();
 
-    /// <summary>Creates a new empty database and returns its connection string (as the administrator of the container: row-level security applies to it too).</summary>
-    public async Task<string> CreateDatabaseAsync()
+    /// <summary>
+    /// Creates a new empty database and returns its connection string (as the administrator of the container: row-level security applies to it too). With
+    /// <paramref name="readCommittedSnapshot"/>, reads under READ COMMITTED use row versions, as in Azure SQL Database, where it is on by default (05 §11.3,
+    /// ADR-019): a read does not wait for a write that is not committed yet. SQL Server 2022 has it off by default.
+    /// </summary>
+    public async Task<string> CreateDatabaseAsync(bool readCommittedSnapshot = false)
     {
         var name = "jornada_" + Guid.NewGuid().ToString("N");
         await using (var connection = new SqlConnection(_container.GetConnectionString()))
         {
             await connection.OpenAsync(TestContext.Current.CancellationToken);
             await using var command = connection.CreateCommand();
-            command.CommandText = $"CREATE DATABASE [{name}];";
+            command.CommandText = $"CREATE DATABASE [{name}];" + (readCommittedSnapshot ? $" ALTER DATABASE [{name}] SET READ_COMMITTED_SNAPSHOT ON;" : string.Empty);
             await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
         }
 

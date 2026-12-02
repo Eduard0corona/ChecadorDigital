@@ -1,0 +1,77 @@
+using System.Security.Claims;
+using Jornada.Application;
+using Jornada.Infrastructure.Http;
+using Jornada.Infrastructure.Identity;
+using Jornada.SharedKernel;
+using Jornada.SharedKernel.Authorization;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+
+namespace Jornada.Modules.TimeTracking.Punches;
+
+/// <summary>
+/// The provisional punch endpoints of the walking skeleton (10 BLK-F0-012), under the group of the host that enforces the declared permissions: record an
+/// online web punch (<c>POST /api/v1/punches</c>, <c>Punch.Record</c>) and read the own ones (<c>GET /api/v1/me/punches</c>, <c>Punch.ViewOwn</c>).
+/// BLK-F1-006 replaces both with the contract of 07 §4.
+/// </summary>
+internal static class PunchEndpoints
+{
+    // x-rf stays empty: the skeleton fulfils no acceptance criterion of RF-MAR-001 or RF-MAR-013 yet (verification, status, receipt, offline cache);
+    // BLK-F1-006 and BLK-F1-007 declare them with the tests of their CA (TST-090).
+    private static readonly ContractExtensions RecordContract = new([], ["SEC-002", "SEC-003", "SEC-011", "SEC-028", "SEC-029"], []);
+
+    private static readonly ContractExtensions ListMineContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
+
+    public static IEndpointRouteBuilder MapPunchEndpoints(this IEndpointRouteBuilder endpoints)
+    {
+        var api = endpoints.MapGroup("/api/v1").WithTags("API-Punches");
+        api.MapPost("/punches", RecordAsync).WithName("Punches_Create")
+            .WithSummary("Registrar un marcaje en línea desde la web (esqueleto caminante: sin verificación ni cadena de hashes)")
+            .WithDescription(
+                "Idempotente por envelope.clientPunchId, único por tenant (RN-023): el mismo trabajador y el mismo sobre devuelven el marcaje original (200); " +
+                "cualquier diferencia responde 409 ClientPunchIdConflict sin datos del original. La hora oficial es la recepción en el servidor (RN-007).")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.PunchRecord), RecordContract)
+            .Produces<PunchSubmissionResult>(StatusCodes.Status201Created)
+            .Produces<PunchSubmissionResult>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+        api.MapGet("/me/punches", ListMineAsync).WithName("Punches_ListMine")
+            .WithSummary("Historial propio de marcajes, del más reciente al más antiguo")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.PunchViewOwn), ListMineContract)
+            .Produces<PunchPage>()
+            .ProducesProblem(StatusCodes.Status400BadRequest);
+        return endpoints;
+    }
+
+    private static async Task<IResult> RecordAsync(PunchSubmission submission, ClaimsPrincipal user, IDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var result = await dispatcher.Send(new RecordPunchCommand(Person(user), submission), cancellationToken).ConfigureAwait(false);
+        if (result.IsFailure)
+        {
+            return result.Error!.ToProblem();
+        }
+
+        var recorded = result.Value;
+        var body = new PunchSubmissionResult(recorded.Duplicate ? "Duplicate" : "Accepted", PunchViews.InstantText.Format(recorded.ServerInstant), PunchViews.Summary(recorded.Punch));
+
+        // SUPUESTO: no Location until GET /punches/{punchId} exists (BLK-F1-006); a header that points nowhere would mislead the client.
+        return recorded.Duplicate ? TypedResults.Ok(body) : TypedResults.Created((string?)null, body);
+    }
+
+    private static async Task<IResult> ListMineAsync(
+        ClaimsPrincipal user, IDispatcher dispatcher, string? fromInstant, string? toInstant, int? limit, string? cursor, CancellationToken cancellationToken)
+    {
+        var result = await dispatcher.Query(new ListMyPunchesQuery(Person(user), fromInstant, toInstant, limit, cursor), cancellationToken).ConfigureAwait(false);
+        return result.ToHttpResult();
+    }
+
+    /// <summary>
+    /// The authenticated person. The permission of the endpoint already required one, with a <c>sub</c> that names a user of the tenant: a request without
+    /// it never gets here.
+    /// </summary>
+    private static UserId Person(ClaimsPrincipal user) =>
+        UserId.TryParse(user.FindFirst(JornadaOidc.SubjectClaim)?.Value, provider: null, out var person)
+            ? person
+            : throw new InvalidOperationException("An endpoint with a permission ran without the subject of the caller.");
+}

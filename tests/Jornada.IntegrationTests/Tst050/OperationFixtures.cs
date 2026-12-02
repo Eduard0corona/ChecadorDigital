@@ -26,6 +26,14 @@ internal sealed record OperationFixture
     /// (switch to it), so the isolation suite calls it as a person of the tenant of the token only.
     /// </summary>
     public bool NamesTenantsOfThePerson { get; init; }
+
+    /// <summary>
+    /// For an operation whose ids are keys the client mints rather than references to something that exists (the <c>clientPunchId</c> of a punch,
+    /// RN-023): records, in a tenant, a resource under the keys it is given. <see cref="Seed"/> then returns fresh keys, and the isolation suite checks
+    /// that a key another tenant already used is free in the tenant of the token: neither the resource of the other tenant (200 with its data) nor a
+    /// conflict that would reveal it exists (409), but a new resource.
+    /// </summary>
+    public Func<TestDatabase, TenantId, IReadOnlyDictionary<string, string>, Task>? MintedIn { get; init; }
 }
 
 /// <summary>The fixtures of every operation of the document of the host of TST-050: the real ones (openapi/v1.json) and those of example.</summary>
@@ -46,11 +54,44 @@ internal static class OperationFixtures
         ["Me_GetSession"] = new(),
         ["Me_GetTenants"] = new(),
 
+        // API-Punches, the provisional punch of the walking skeleton (BLK-F0-012): the key of idempotency is minted by the client, unique per tenant.
+        ["Punches_Create"] = new()
+        {
+            Seed = static (_, _) => Task.FromResult<IReadOnlyDictionary<string, string>>(
+                new Dictionary<string, string>(StringComparer.Ordinal) { [ClientPunchId] = Guid.CreateVersion7().ToString() }),
+            Body = static (_, ids) => WebPunch(ids.TryGetValue(ClientPunchId, out var key) ? key : Guid.CreateVersion7().ToString()),
+            MintedIn = static async (database, tenant, ids) =>
+                await TestDatabase.AddPunchAsync(database.ConnectionString, tenant, Guid.CreateVersion7(), Guid.Parse(ids[ClientPunchId])),
+        },
+        ["Punches_ListMine"] = new(),
+
         // The endpoints of example (ExampleEndpoints).
         ["Examples_GetRecord"] = new() { Seed = static (database, tenant) => RecordAsync(database, tenant, "recordId") },
         ["Examples_GetEmployeeRecords"] = new() { Seed = static (database, tenant) => RecordAsync(database, tenant, "employeeId") },
         ["Examples_CompareRecords"] = new() { Seed = static (database, tenant) => RecordAsync(database, tenant, "recordId", "otherRecordId") },
         ["Examples_ListRoles"] = new(),
+    };
+
+    /// <summary>The id of the body of <c>POST /punches</c>, by its path in the body.</summary>
+    private const string ClientPunchId = "envelope.clientPunchId";
+
+    /// <summary>
+    /// The body of an online web punch with that key. Fixed but for the key, so the same key sent again by the same person is the same envelope (a duplicate,
+    /// RN-023), whichever credential sends it.
+    /// </summary>
+    internal static object WebPunch(string clientPunchId) => new
+    {
+        envelope = new
+        {
+            v = 1,
+            clientPunchId,
+            type = "ClockIn",
+            breakType = (string?)null,
+            time = new { deviceWallClock = "2027-01-15T09:02:30.000-06:00" },
+            captureTz = "America/Mexico_City",
+            appVersion = "tst-050",
+        },
+        signature = (string?)null,
     };
 
     /// <summary>One record of the sample table in the tenant per parameter, through EF Core and RLS.</summary>
