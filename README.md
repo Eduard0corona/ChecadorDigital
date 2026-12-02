@@ -15,6 +15,7 @@ SaaS B2B para que empleadores en México lleven el **registro electrónico de la
 - **Entrega continua (BLK-F0-009, en curso)**: el *gate* expand/contract de las migraciones (`tools/check_expand_contract.py`, ADR-016, 11 §5.5) y `license-watch.yml` (05 §3.4.1). `cd-backend.yml` espera la infraestructura de BLK-F0-008. Nota del bloque: [`docs/development/blk-f0-009-entrega-continua.md`](docs/development/blk-f0-009-entrega-continua.md).
 - **IaC Bicep (BLK-F0-008, en curso)**: `infra/` con la red, el monitoreo, Key Vault, Storage, Container Registry, la cuenta WORM de los anclajes, Azure SQL, App Service con las tres apps y las identidades administradas de cada una, Application Gateway WAF_v2, los presupuestos y las políticas de Azure Policy del grupo de administración (residencia con *deny*), en Mexico Central, y `cd-infra.yml`, que las despliega con OIDC cuando el dueño configura Azure ([guía](docs/operations/azure-bootstrap.md)) y con Azure Verified Modules; `ci-infra.yml` lo compila y lo valida con PSRule for Azure. El despliegue espera la suscripción de Azure. Guía: [`infra/README.md`](infra/README.md). Nota del bloque: [`docs/development/blk-f0-008-iac.md`](docs/development/blk-f0-008-iac.md).
 - **Web base (BLK-F0-010)**: `packages/tokens` (09 §2.2-§2.3: CSS de Tailwind y tema de Paper generados de `tokens.json`, con el contraste probado), `packages/i18n` (es-MX y formatos de RNF-015), `packages/api-client` (Orval desde `openapi/v1.json`, regenerado y comparado en CI), `packages/ui-web` (shadcn/ui y los compuestos de 09 §2.4) y `apps/web` (React 19, Vite, React Router 7, Tailwind 4), servida por `Jornada.Api` con CSP estricta, con menú por permiso y la regla de lint contra cadenas fijas. Patrones de pantalla: [`apps/web/REFERENCE.md`](apps/web/REFERENCE.md). Nota del bloque: [`docs/development/blk-f0-010-web-base.md`](docs/development/blk-f0-010-web-base.md).
+- **App móvil base (BLK-F0-011, en curso)**: `apps/mobile` con Expo SDK 58 (*development builds*), Expo Router, React Native Paper con el tema de `@jornada/tokens` y los textos de `@jornada/i18n`; configuración nativa endurecida (sin respaldo, R8, solo HTTPS en release, permisos bloqueados), perfiles de EAS, OTA firmada preparada y apagada, y `ci-mobile.yml` con typecheck, Jest y la verificación estática de permisos de TST-077. El inicio de sesión llega con la parte 11b; la instalación en dispositivos y Maestro esperan las cuentas de Apple, Google y EAS. Nota del bloque: [`docs/development/blk-f0-011-app-movil.md`](docs/development/blk-f0-011-app-movil.md).
 - **Pendiente del dueño** (no se puede hacer desde el repositorio): ajustes de GitHub (protección de `main`, escaneo de secretos, Dependabot) y la etiqueta git `{{DOCS_TAG}}` del paquete normativo. Pasos en [`docs/development/ajustes-del-repositorio.md`](docs/development/ajustes-del-repositorio.md). **Atención:** mientras el repositorio sea privado y de una cuenta personal, GitHub no ofrece *push protection* y no se usa CodeQL (D52); la sección 0 de ese documento plantea las salidas.
 - **Fuente normativa:** [`docs/normative/v0.4/`](docs/normative/v0.4/AI-00_README_FIRST.md), apta para iniciar F0. **No** autoriza el piloto con datos reales: faltan el dictamen laboral y de protección de datos, la firma del registro de aprobaciones y el DPA y el aviso reales (ver su `README.md` §4).
 - **Calendario tentativo** (un desarrollador + agentes de IA): MVP núcleo ~abril de 2027, piloto ~mayo, disponibilidad general ~agosto de 2027.
@@ -63,7 +64,7 @@ AGENTS.md · CLAUDE.md
                     Reglas permanentes para agentes de código y reglas de revisión
 ```
 
-Llegan con los siguientes bloques (estructura de 05 §3.3 y §15.1): `apps/mobile` y `apps/kiosk` (BLK-F0-011 y posteriores) y los demás paquetes de `packages/`.
+Llegan con los siguientes bloques (estructura de 05 §3.3 y §15.1): `apps/kiosk` y los demás paquetes de `packages/`.
 
 ## Cómo validar localmente
 
@@ -94,6 +95,12 @@ pnpm -r typecheck
 pnpm -r lint
 pnpm -r test
 pnpm run format:check
+```
+
+**App móvil (Expo)**: la verificación de permisos de TST-077 sobre la configuración nativa de release (sin dispositivo); el typecheck, el lint y Jest de la app ya corren con los comandos anteriores. Para abrir la app hace falta un *development build* (no hay Expo Go: SQLCipher y `@jornada/device-keys` son nativos); detalles en la [nota del bloque](docs/development/blk-f0-011-app-movil.md).
+
+```bash
+pnpm --filter @jornada/mobile check:permissions
 ```
 
 **E2E web (Playwright + axe)**: necesitan SQL Server y los *hosts* `Jornada.Identity` y `Jornada.Api` corriendo; los pasos están en [`tests/e2e/README.md`](tests/e2e/README.md). En CI corren en el job `e2e` de `ci-frontend.yml`.

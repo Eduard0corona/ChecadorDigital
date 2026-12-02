@@ -1,0 +1,63 @@
+# CI Mobile (BLK-F0-011; 11 §5.1 "PR móvil", 05 §15.3). La app Expo: typecheck, Jest y la verificación estática de permisos de
+# TST-077 (PRV-014, SEC-041) sobre la configuración nativa que Expo resuelve para la variante de release (`expo config --type
+# introspect`, sin generar android/ ni ios/). El typecheck, el lint y las pruebas de la app también corren con todo el workspace
+# en CI Frontend; este workflow es el check propio de la app (11 §5.1: "Bloquea merge", <= 10 min sin build). El build de EAS
+# `preview` y el humo de Maestro en emulador Android (con la etiqueta `build`) llegan cuando el dueño cree el proyecto de EAS y su
+# token (BLK-F0-011, parte con dispositivos).
+#
+# Sin filtro `paths:` a propósito, como CI Frontend: un workflow omitido nunca reporta su check.
+name: CI Mobile
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Mínimo privilegio: solo lectura, sin secretos.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  mobile:
+    name: Mobile (typecheck, Jest, permisos TST-077)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # pnpm primero: setup-node necesita `pnpm` en el PATH para ubicar el store de la caché (versión de `packageManager`).
+      - name: pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      # Solo la app y los paquetes del workspace de los que depende (`...`), con el lockfile congelado.
+      - name: Instalar dependencias
+        run: pnpm install --frozen-lockfile --filter "@jornada/mobile..."
+
+      - name: Typecheck
+        run: pnpm --filter @jornada/mobile typecheck
+
+      - name: Pruebas (Jest)
+        run: pnpm --filter @jornada/mobile test
+
+      # TST-077 (PRV-014, NRM-051, RF-VER-001 CA1) y SEC-041 (base): ningún permiso fuera de la lista de scripts/permissions.ts,
+      # sin ubicación en segundo plano ni micrófono, sin respaldo y solo HTTPS en la variante de release.
+      - name: Permisos de la app (TST-077)
+        run: pnpm --filter @jornada/mobile check:permissions

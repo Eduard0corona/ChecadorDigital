@@ -134,6 +134,13 @@ export const esMX = {
       dark: 'Oscuro',
     },
   },
+  // The mobile app of the workers (BLK-F0-011): the screen before the sign-in, which arrives in its next part.
+  mobile: {
+    home: {
+      body: 'Aquí registrarás tu entrada, tus pausas y tu salida.',
+      signInSoon: 'Pronto podrás iniciar sesión desde aquí.',
+    },
+  },
   nav: {
     home: 'Inicio',
     attendance: 'Asistencia',

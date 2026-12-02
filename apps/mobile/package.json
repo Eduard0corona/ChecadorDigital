@@ -1,0 +1,47 @@
+{
+  "name": "@jornada/mobile",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The mobile app of the workers (D6, 05 §15.3, 09 §2.1): Expo SDK 58 with development builds, Expo Router, React Native Paper with the theme of @jornada/tokens and the texts of @jornada/i18n. BLK-F0-011.",
+  "license": "UNLICENSED",
+  "main": "expo-router/entry",
+  "scripts": {
+    "start": "expo start --dev-client",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings 0",
+    "test": "jest",
+    "check:permissions": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-permissions.mts"
+  },
+  "dependencies": {
+    "@expo/vector-icons": "catalog:mobile",
+    "@jornada/i18n": "workspace:*",
+    "@jornada/tokens": "workspace:*",
+    "expo": "catalog:mobile",
+    "expo-build-properties": "catalog:mobile",
+    "expo-constants": "catalog:mobile",
+    "expo-linking": "catalog:mobile",
+    "expo-localization": "catalog:mobile",
+    "expo-router": "catalog:mobile",
+    "expo-screen-capture": "catalog:mobile",
+    "expo-status-bar": "catalog:mobile",
+    "i18next": "catalog:",
+    "react": "catalog:mobile",
+    "react-i18next": "catalog:",
+    "react-native": "catalog:mobile",
+    "react-native-paper": "catalog:mobile",
+    "react-native-safe-area-context": "catalog:mobile",
+    "react-native-screens": "catalog:mobile"
+  },
+  "devDependencies": {
+    "@jest/globals": "catalog:mobile",
+    "@testing-library/react-native": "catalog:mobile",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "eslint": "catalog:",
+    "jest": "catalog:mobile",
+    "jest-expo": "catalog:mobile",
+    "react-dom": "catalog:mobile",
+    "test-renderer": "catalog:mobile",
+    "typescript": "catalog:"
+  }
+}
