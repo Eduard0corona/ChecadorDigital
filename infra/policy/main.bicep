@@ -80,6 +80,9 @@ type assignmentType = {
   @description('El nombre que se muestra.')
   displayName: string
 
+  @description('Qué exige y por qué (la referencia normativa).')
+  description: string
+
   @description('La definición: un GUID integrado o el id completo de una propia.')
   definitionId: string
 
@@ -91,6 +94,7 @@ var assignments assignmentType[] = [
   {
     name: 'jornada-locations'
     displayName: 'Checador Digital: solo Mexico Central (PRV-030)'
+    description: 'Niega cualquier recurso fuera de Mexico Central; los recursos con location global los controla jornada-global-dns-acs (D12, PRV-030).'
     definitionId: tenantResourceId('Microsoft.Authorization/policyDefinitions', builtIn.allowedLocations)
     parameters: {
       listOfAllowedLocations: {
@@ -104,6 +108,7 @@ var assignments assignmentType[] = [
   {
     name: 'jornada-rg-locations'
     displayName: 'Checador Digital: grupos de recursos solo en Mexico Central (PRV-030)'
+    description: 'Niega grupos de recursos fuera de Mexico Central: sus metadatos también se quedan en México (D12, PRV-030).'
     definitionId: tenantResourceId('Microsoft.Authorization/policyDefinitions', builtIn.allowedLocationsForResourceGroups)
     parameters: {
       listOfAllowedLocations: {
@@ -117,12 +122,14 @@ var assignments assignmentType[] = [
   {
     name: 'jornada-global-dns-acs'
     displayName: 'Checador Digital: global solo para DNS y ACS (05 §18.1)'
+    description: 'Solo las zonas DNS, sus enlaces a VNet y Azure Communication Services pueden tener location global (05 §18.1, D12, D42).'
     definitionId: globalOnlyForDnsAndCommunication.id
     parameters: {}
   }
   {
     name: 'jornada-sql-public'
     displayName: 'Checador Digital: Azure SQL sin acceso público (SEC-038)'
+    description: 'Azure SQL solo por private endpoint, sin acceso público (SEC-038).'
     definitionId: tenantResourceId('Microsoft.Authorization/policyDefinitions', builtIn.sqlPublicNetworkAccess)
     parameters: {
       effect: {
@@ -133,6 +140,7 @@ var assignments assignmentType[] = [
   {
     name: 'jornada-sql-tls'
     displayName: 'Checador Digital: Azure SQL con TLS 1.2 o más (SEC-032)'
+    description: 'Azure SQL acepta solo TLS 1.2 o más (SEC-032).'
     definitionId: tenantResourceId('Microsoft.Authorization/policyDefinitions', builtIn.sqlMinimumTls)
     parameters: {
       effect: {
@@ -143,6 +151,7 @@ var assignments assignmentType[] = [
   {
     name: 'jornada-sql-entra'
     displayName: 'Checador Digital: Azure SQL solo con Entra ID (SEC-004)'
+    description: 'Azure SQL solo con Entra ID: sin usuarios ni contraseñas de SQL (05 §4.4, SEC-004).'
     definitionId: tenantResourceId('Microsoft.Authorization/policyDefinitions', builtIn.sqlEntraOnly)
     parameters: {
       effect: {
@@ -153,6 +162,7 @@ var assignments assignmentType[] = [
   {
     name: 'jornada-sql-audit'
     displayName: 'Checador Digital: auditoría de Azure SQL (05 §16)'
+    description: 'Reporta un servidor de Azure SQL sin auditoría (05 §16).'
     definitionId: tenantResourceId('Microsoft.Authorization/policyDefinitions', builtIn.sqlAuditing)
     parameters: {
       effect: {
@@ -163,6 +173,7 @@ var assignments assignmentType[] = [
   {
     name: 'jornada-st-public'
     displayName: 'Checador Digital: Storage sin acceso público (SEC-038)'
+    description: 'Storage solo por private endpoint, sin acceso público (SEC-038).'
     definitionId: tenantResourceId('Microsoft.Authorization/policyDefinitions', builtIn.storagePublicNetworkAccess)
     parameters: {
       effect: {
@@ -173,6 +184,7 @@ var assignments assignmentType[] = [
   {
     name: 'jornada-st-tls'
     displayName: 'Checador Digital: Storage con TLS 1.2 (SEC-032)'
+    description: 'Storage acepta solo TLS 1.2 (SEC-032).'
     definitionId: tenantResourceId('Microsoft.Authorization/policyDefinitions', builtIn.storageMinimumTls)
     parameters: {
       effect: {
@@ -186,6 +198,7 @@ var assignments assignmentType[] = [
   {
     name: 'jornada-st-sharedkey'
     displayName: 'Checador Digital: Storage solo con Entra ID (05 §13.5)'
+    description: 'Storage solo con Entra ID: sin claves compartidas ni SAS de cuenta (05 §13.5).'
     definitionId: tenantResourceId('Microsoft.Authorization/policyDefinitions', builtIn.storageSharedKey)
     parameters: {
       effect: {
@@ -196,6 +209,7 @@ var assignments assignmentType[] = [
   {
     name: 'jornada-kv-public'
     displayName: 'Checador Digital: Key Vault sin acceso público (SEC-036, SEC-038)'
+    description: 'Key Vault solo por private endpoint, sin acceso público (SEC-036, SEC-038).'
     definitionId: tenantResourceId('Microsoft.Authorization/policyDefinitions', builtIn.keyVaultPublicNetworkAccess)
     parameters: {
       effect: {
@@ -206,6 +220,7 @@ var assignments assignmentType[] = [
   {
     name: 'jornada-app-tls'
     displayName: 'Checador Digital: App Service con TLS 1.2 o más (SEC-032)'
+    description: 'Reporta una app de App Service con TLS menor que 1.2 (SEC-032).'
     definitionId: tenantResourceId('Microsoft.Authorization/policyDefinitions', builtIn.appServiceMinimumTls)
     parameters: {
       effect: {
@@ -220,6 +235,10 @@ resource assignment 'Microsoft.Authorization/policyAssignments@2025-01-01' = [
     name: item.name
     properties: {
       displayName: item.displayName
+      description: item.description
+      metadata: {
+        assignedBy: 'Checador Digital: infra/policy/main.bicep (cd-infra.yml)'
+      }
       policyDefinitionId: item.definitionId
       parameters: item.parameters
       enforcementMode: 'Default'
