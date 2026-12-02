@@ -30,13 +30,6 @@ param logDailyQuotaGb string
 @description('Retención interactiva de Log Analytics y Application Insights en días (05 §16).')
 param logRetentionInDays int = 90
 
-@description('SKU de Container Registry (05 §21).')
-@allowed([
-  'Basic'
-  'Standard'
-])
-param registrySku string
-
 @description('Si los recursos críticos llevan lock CanNotDelete (prod). El deployment stack agrega sus denySettings en cada entorno (BLK-F0-008 parte 8c).')
 param protectFromDeletion bool
 
@@ -117,7 +110,6 @@ module registry 'modules/registry.bicep' = {
   params: {
     name: 'acrjornada${environmentName}${nameSuffix}'
     location: location
-    sku: registrySku
     workspaceResourceId: monitoring.outputs.workspaceResourceId
     tags: allTags
   }

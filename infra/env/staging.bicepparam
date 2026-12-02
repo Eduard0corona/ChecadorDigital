@@ -4,5 +4,4 @@ using '../main.bicep'
 
 param environmentName = 'staging'
 param logDailyQuotaGb = '1'
-param registrySku = 'Standard'
 param protectFromDeletion = false

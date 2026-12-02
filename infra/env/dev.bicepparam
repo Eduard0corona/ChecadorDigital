@@ -3,5 +3,4 @@ using '../main.bicep'
 
 param environmentName = 'dev'
 param logDailyQuotaGb = '0.5'
-param registrySku = 'Basic'
 param protectFromDeletion = false

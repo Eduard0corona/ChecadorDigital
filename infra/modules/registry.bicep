@@ -6,13 +6,6 @@ param name string
 @description('Región del entorno.')
 param location string
 
-@description('SKU del registro: Basic en dev, Standard en staging y prod (05 §21).')
-@allowed([
-  'Basic'
-  'Standard'
-])
-param sku string
-
 @description('Workspace de Log Analytics que recibe los diagnósticos.')
 param workspaceResourceId string
 
@@ -26,7 +19,8 @@ module registry 'br/public:avm/res/container-registry/registry:0.13.2' = {
   params: {
     name: name
     location: location
-    acrSku: sku
+    // Standard en todos los entornos: Basic tiene un límite de almacenamiento y de operaciones que no sirve para CI.
+    acrSku: 'Standard'
     acrAdminUserEnabled: false
     anonymousPullEnabled: false
     publicNetworkAccess: 'Enabled'

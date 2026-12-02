@@ -27,7 +27,9 @@ module workspace 'br/public:avm/res/operational-insights/workspace:0.16.2' = {
   }
 }
 
-// Workspace-based: la telemetría se guarda en el workspace de Mexico Central. Las IP se enmascaran (PRV-002).
+// Workspace-based: la telemetría se guarda en el workspace de Mexico Central. Las IP se enmascaran (PRV-002). Sin
+// autenticación local: la ingesta exige Entra ID, así que las apps envían con su identidad administrada (BLK-F0-008
+// parte 8b: rol Monitoring Metrics Publisher y la credencial en UseAzureMonitor de Jornada.ServiceDefaults).
 module appInsights 'br/public:avm/res/insights/component:0.8.0' = {
   name: 'appi-jornada-${environmentName}'
   params: {
@@ -37,6 +39,7 @@ module appInsights 'br/public:avm/res/insights/component:0.8.0' = {
     applicationType: 'web'
     kind: 'web'
     disableIpMasking: false
+    disableLocalAuth: true
     retentionInDays: retentionInDays
     tags: tags
   }

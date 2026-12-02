@@ -24,6 +24,110 @@ var privateDnsZones = [
   'privatelink.azurewebsites.net'
 ]
 
+// Ninguna subred sale a administrar otras máquinas por SSH o RDP (movimiento lateral).
+var denyManagementOutbound = {
+  name: 'deny-management-outbound'
+  properties: {
+    priority: 4000
+    direction: 'Outbound'
+    access: 'Deny'
+    protocol: 'Tcp'
+    sourceAddressPrefix: '*'
+    sourcePortRange: '*'
+    destinationAddressPrefix: '*'
+    destinationPortRanges: [
+      '22'
+      '3389'
+    ]
+  }
+}
+
+// Application Gateway v2 necesita la administración de la plataforma (GatewayManager, 65200-65535) y recibe HTTPS de
+// internet (y HTTP para redirigir a HTTPS).
+var gatewayRules = [
+  {
+    name: 'allow-gateway-manager'
+    properties: {
+      priority: 100
+      direction: 'Inbound'
+      access: 'Allow'
+      protocol: 'Tcp'
+      sourceAddressPrefix: 'GatewayManager'
+      sourcePortRange: '*'
+      destinationAddressPrefix: '*'
+      destinationPortRange: '65200-65535'
+    }
+  }
+  {
+    name: 'allow-azure-load-balancer'
+    properties: {
+      priority: 110
+      direction: 'Inbound'
+      access: 'Allow'
+      protocol: '*'
+      sourceAddressPrefix: 'AzureLoadBalancer'
+      sourcePortRange: '*'
+      destinationAddressPrefix: '*'
+      destinationPortRange: '*'
+    }
+  }
+  {
+    name: 'allow-internet-web'
+    properties: {
+      priority: 120
+      direction: 'Inbound'
+      access: 'Allow'
+      protocol: 'Tcp'
+      sourceAddressPrefix: 'Internet'
+      sourcePortRange: '*'
+      destinationAddressPrefix: '*'
+      destinationPortRanges: [
+        '80'
+        '443'
+      ]
+    }
+  }
+  denyManagementOutbound
+]
+
+// La integración de VNet de las apps solo sale, y los private endpoints solo reciben de la VNet: bastan las reglas por
+// defecto más la de movimiento lateral.
+var securityGroups = [
+  {
+    subnet: 'snet-agw'
+    rules: gatewayRules
+  }
+  {
+    subnet: 'snet-app'
+    rules: [
+      denyManagementOutbound
+    ]
+  }
+  {
+    subnet: 'snet-pe'
+    rules: [
+      denyManagementOutbound
+    ]
+  }
+]
+
+module networkSecurityGroups 'br/public:avm/res/network/network-security-group:0.5.4' = [
+  for group in securityGroups: {
+    name: 'nsg-jornada-${environmentName}-${group.subnet}'
+    params: {
+      name: 'nsg-jornada-${environmentName}-${group.subnet}'
+      location: location
+      securityRules: group.rules
+      diagnosticSettings: [
+        {
+          workspaceResourceId: workspaceResourceId
+        }
+      ]
+      tags: tags
+    }
+  }
+]
+
 module virtualNetwork 'br/public:avm/res/network/virtual-network:0.10.2' = {
   name: 'vnet-jornada-${environmentName}'
   params: {
@@ -37,18 +141,21 @@ module virtualNetwork 'br/public:avm/res/network/virtual-network:0.10.2' = {
         // Application Gateway WAF_v2 (staging y prod, BLK-F0-008 parte 8b).
         name: 'snet-agw'
         addressPrefix: cidrSubnet(addressPrefix, 24, 0)
+        networkSecurityGroupResourceId: networkSecurityGroups[0].outputs.resourceId
       }
       {
         // Integración de VNet de salida de App Service.
         name: 'snet-app'
         addressPrefix: cidrSubnet(addressPrefix, 24, 1)
         delegation: 'Microsoft.Web/serverFarms'
+        networkSecurityGroupResourceId: networkSecurityGroups[1].outputs.resourceId
       }
       {
         // Private endpoints de SQL, Storage, Key Vault y las apps.
         name: 'snet-pe'
         addressPrefix: cidrSubnet(addressPrefix, 24, 2)
         privateEndpointNetworkPolicies: 'Disabled'
+        networkSecurityGroupResourceId: networkSecurityGroups[2].outputs.resourceId
       }
     ]
     diagnosticSettings: [

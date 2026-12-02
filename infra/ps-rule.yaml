@@ -28,3 +28,26 @@ configuration:
 output:
   culture:
     - es-MX
+
+rule:
+  exclude:
+    # Solo existen en el SKU Premium de Container Registry, que no hace falta: las imágenes no llevan datos personales
+    # (ADR-009) y el acceso es solo con Entra ID, sin usuario administrador ni pull anónimo.
+    - Azure.ACR.ExportPolicy
+    - Azure.ACR.GeoReplica
+    # La replicación del workspace guarda una copia en otra región, y Mexico Central no tiene región pareada: rompería
+    # la residencia (D12, PRV-030). La disponibilidad ante la falla de una zona la da la resiliencia de zona de Log
+    # Analytics en Mexico Central (05 §19.1).
+    - Azure.Log.Replication
+
+suppression:
+  # Falso positivo de los módulos de Azure Verified Modules: sus parámetros `secrets` y `keys` (Key Vault) y `tokens`
+  # (Container Registry) no son secureString, aunque no se usan aquí. Los parámetros propios de infra/ los vigila el
+  # linter de Bicep (secure-secrets-in-params como error, infra/bicepconfig.json).
+  Azure.Deployment.SecureParameter:
+    - kv-jornada-dev
+    - kv-jornada-staging
+    - kv-jornada-prod
+    - acrjornadadev
+    - acrjornadastaging
+    - acrjornadaprod
