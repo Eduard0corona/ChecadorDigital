@@ -20,7 +20,9 @@ param sqlAdministratorGroupObjectId = readEnvironmentVariable('JORNADA_SQL_ADMIN
 param imageTag = readEnvironmentVariable('JORNADA_IMAGE_TAG')
 
 // Application Gateway WAF_v2 con los nombres app., id. y verify. de staging (SUPUESTO: dominio jornada.mx).
-param deployGateway = true
+// JORNADA_DEPLOY_GATEWAY=false solo para el primer despliegue: el gateway necesita su certificado en el Key Vault, y el
+// Key Vault nace en ese mismo despliegue (docs/operations/azure-bootstrap.md).
+param deployGateway = bool(readEnvironmentVariable('JORNADA_DEPLOY_GATEWAY', 'true'))
 param publicDomain = 'staging.jornada.mx'
 
 // Presupuesto del grupo (RP-04) y sus avisos: la fecha de inicio y el correo (obligatorio: la API pide al menos uno)
