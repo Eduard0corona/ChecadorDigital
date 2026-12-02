@@ -152,6 +152,10 @@ function renderPanel(punches: PunchSummary[], answers: Answer[]) {
     setOffline: (value: boolean) => {
       offline = value;
     },
+    // A punch recorded through another channel (the app, the kiosk), newest first.
+    addPunch: (punch: PunchSummary) => {
+      items.unshift(punch);
+    },
     posts: () => sent.filter((request) => request.method === 'POST'),
     release: () => {
       release();
@@ -280,6 +284,29 @@ describe('PunchPanel (UX-010 in the web, BLK-F0-012)', () => {
     await enabled(/Registrar salida/);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(posts()).toHaveLength(3);
+  }, 20_000);
+
+  it('a lost punch that arrived stays recorded when a newer punch of another channel becomes the latest', async () => {
+    const { queryClient, setOffline, addPunch } = renderPanel(
+      [],
+      ['arriveAndLose', 'arriveAndLose', 'arriveAndLose'],
+    );
+    await enabled(/Registrar entrada/);
+    setOffline(true);
+    await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
+    expect(await screen.findByRole('alert', {}, { timeout: 10_000 })).toHaveTextContent(
+      'no se duplicará',
+    );
+    setOffline(false);
+    await act(() => queryClient.invalidateQueries());
+    await enabled(/Registrar salida/);
+
+    // The exit is recorded from the app, and the web reads the state again: the entry was settled, it never comes back as lost.
+    addPunch(summary('p-app', 'ClockOut', '2027-01-15T23:00:00.000Z'));
+    await act(() => queryClient.invalidateQueries());
+    expect(await screen.findByText('Fuera de jornada')).toBeInTheDocument();
+    await enabled(/Registrar entrada/);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   }, 20_000);
 
   it('a 4xx to a retry does not drop a body whose first attempt may have arrived: the next tap sends it again with its key (RN-023)', async () => {
