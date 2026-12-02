@@ -59,7 +59,7 @@ Todo eso necesita la suscripción `sub-jornada-nonprod` y las credenciales feder
 | Comando (job `Bicep (build, lint y PSRule)` de `ci-infra.yml`) | Resultado |
 |---|---|
 | `az bicep build` y `az bicep lint` de `infra/main.bicep` e `infra/anchor/main.bicep` | Sin errores. Un dominio de la nube escrito a mano en las zonas DNS privadas se detectó y se corrigió con `environment()` |
-| `az bicep build-params` de los seis `.bicepparam` | Sin errores. El build y los parámetros fallan con cualquier advertencia del compilador: una propiedad desconocida en un objeto tipado (BCP037) es solo una advertencia, y los contenedores van tipados con el `blobServiceType` del módulo de AVM |
+| `az bicep build-params` de los seis `.bicepparam` | Sin errores. El build y los parámetros fallan con cualquier advertencia del compilador: una propiedad desconocida en un objeto tipado (BCP037) es solo una advertencia, y los contenedores van con un tipo propio cerrado (`@sealed()`), así que una propiedad mal escrita es un error |
 | `infra/tests/check_compiled.py` sobre el ARM compilado (con sus pruebas en `infra/tests/`) | El contenedor `anchors` lleva `immutabilityPolicy` con el periodo de `retentionDays`, el grupo WORM tiene su lock `CanNotDelete` y prod cubre 10 años de calendario (≥ 3653 días). Es la respuesta al BLOCKER y al MAJOR de la revisión |
 | PSRule for Azure sobre los seis `.bicepparam` | 1,710 reglas, 0 fallas. La primera corrida tuvo 22 fallas: se resolvieron con los NSG, Standard, la ingesta con Entra ID y las exclusiones justificadas |
 

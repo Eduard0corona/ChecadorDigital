@@ -1,5 +1,3 @@
-import { blobServiceType } from 'br/public:avm/res/storage/storage-account:0.33.2'
-
 metadata description = 'Cuenta de Storage ZRS endurecida: solo Entra ID, sin acceso público, TLS 1.2, soft delete y private endpoint de blob (05 §13.5, SEC-032, SEC-038).'
 
 @description('Nombre de la cuenta (globalmente único, minúsculas y dígitos).')
@@ -8,10 +6,51 @@ param name string
 @description('Región del entorno.')
 param location string
 
-// El tipo de los contenedores es el del módulo de AVM: una propiedad que no existe (una política de inmutabilidad mal
-// escrita, por ejemplo) es una advertencia del compilador, y ci-infra.yml falla con cualquier advertencia.
-@description('Contenedores de blob, con el tipo del módulo de AVM.')
-param containers blobServiceType.containers
+// Tipos cerrados (@sealed): una propiedad que no existe (una política de inmutabilidad mal escrita, por ejemplo) es un
+// error de compilación, no un valor que el módulo ignora. Son un subconjunto del tipo de contenedor del módulo de AVM.
+@sealed()
+@description('Una política de inmutabilidad por tiempo, desbloqueada (el bloqueo es una acción aparte).')
+type immutabilityPolicyType = {
+  @description('Días que cada blob queda inmutable desde que se crea.')
+  @minValue(1)
+  @maxValue(146000)
+  immutabilityPeriodSinceCreationInDays: int
+
+  @description('Si se pueden agregar bloques a un append blob protegido.')
+  allowProtectedAppendWrites: bool
+}
+
+@sealed()
+@description('Un rol sobre un contenedor.')
+type containerRoleType = {
+  @description('La identidad que recibe el rol.')
+  principalId: string
+
+  @description('El tipo de la identidad: solo identidades de servicio.')
+  principalType: 'ServicePrincipal'
+
+  @description('El rol, por nombre o por identificador.')
+  roleDefinitionIdOrName: string
+}
+
+@sealed()
+@description('Un contenedor de blob, siempre sin acceso público.')
+type containerType = {
+  @description('El nombre del contenedor.')
+  name: string
+
+  @description('Sin acceso público: nunca otro valor.')
+  publicAccess: 'None'
+
+  @description('La política de inmutabilidad (solo la cuenta WORM).')
+  immutabilityPolicy: immutabilityPolicyType?
+
+  @description('Los roles sobre el contenedor.')
+  roleAssignments: containerRoleType[]?
+}
+
+@description('Contenedores de blob.')
+param containers containerType[]
 
 @description('Días de soft delete de blobs y contenedores (05 §19.3: 7).')
 param softDeleteDays int
