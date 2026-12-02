@@ -16,6 +16,7 @@ import json
 import sys
 
 TEN_YEARS_IN_DAYS = 3653  # 10 × 365 más 3 días bisiestos como máximo
+LOCKED_CONDITION = "[not(parameters('immutabilityPolicyLocked'))]"
 
 
 def _resources(template: dict) -> list[dict]:
@@ -42,8 +43,14 @@ def check_anchor_template(template: dict) -> None:
     period = policy.get("properties", {}).get("immutabilityPeriodSinceCreationInDays")
     if period != "[parameters('retentionDays')]":
         raise AssertionError(f"el periodo de la política no es retentionDays: {period!r}")
+    # La única condición admitida: dejar de declararla cuando el pipeline ya la bloqueó (un PUT sobre una política
+    # bloqueada falla), con el parámetro en false por omisión.
     if "condition" in policy:
-        raise AssertionError("la política de inmutabilidad no puede depender de una condición")
+        if policy["condition"] != LOCKED_CONDITION:
+            raise AssertionError(f"la política de inmutabilidad solo puede depender de que ya esté bloqueada: {policy['condition']!r}")
+        default = template.get("parameters", {}).get("immutabilityPolicyLocked", {}).get("defaultValue")
+        if default is not False:
+            raise AssertionError(f"immutabilityPolicyLocked debe valer false por omisión, no {default!r}")
     locks = [
         resource for resource in _resources(template)
         if resource.get("type") == "Microsoft.Authorization/locks"
@@ -54,11 +61,14 @@ def check_anchor_template(template: dict) -> None:
 
 
 def check_anchor_prod_params(compiled: dict) -> None:
-    """La política de prod cubre 10 años de calendario."""
+    """La política de prod cubre 10 años de calendario, y el archivo no la da por bloqueada."""
     parameters = json.loads(compiled["parametersJson"])["parameters"] if "parametersJson" in compiled else compiled["parameters"]
     days = parameters["retentionDays"]["value"]
     if days < TEN_YEARS_IN_DAYS:
         raise AssertionError(f"retentionDays de prod es {days}: 10 años de calendario son hasta {TEN_YEARS_IN_DAYS} días")
+    # Con true, un despliegue nuevo de prod no crearía la política: solo el pipeline lo fija, tras comprobar el bloqueo.
+    if parameters.get("immutabilityPolicyLocked", {}).get("value") is True:
+        raise AssertionError("immutabilityPolicyLocked no se fija en el .bicepparam: lo pasa el pipeline tras comprobar el bloqueo")
 
 
 CHECKS = {"anchor-template": check_anchor_template, "anchor-prod-params": check_anchor_prod_params}

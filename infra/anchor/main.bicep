@@ -29,6 +29,9 @@ param environmentResourceGroupName string = 'rg-jornada-${environmentName}-mxc'
 @maxValue(146000)
 param retentionDays int
 
+@description('true cuando la política de inmutabilidad ya está bloqueada (prod, BLK-F0-008 parte 8c). Una política bloqueada no acepta otro PUT de ARM, solo la acción extend, así que la plantilla deja de declararla y la política sigue intacta. Lo fija el pipeline después de comprobar el bloqueo; ningún .bicepparam lo pone en true.')
+param immutabilityPolicyLocked bool = false
+
 @description('Identidad que escribe los anclajes (la del Worker, BLK-F0-008 parte 8b). Vacía: nadie tiene rol de escritura todavía.')
 param writerPrincipalId string = ''
 
@@ -122,8 +125,10 @@ resource anchorsContainer 'Microsoft.Storage/storageAccounts/blobServices/contai
 // La política de inmutabilidad por tiempo del contenedor anchors, como recurso nativo: Bicep revisa sus propiedades
 // contra el esquema del proveedor, sin depender de cómo un módulo intermedio las traduzca, y ci-infra.yml afirma que
 // está en la plantilla compilada. Se crea desbloqueada: en prod la bloquea el pipeline después del despliegue
-// (BLK-F0-008 parte 8c), porque el bloqueo es una acción y no una propiedad de ARM.
-resource anchorsImmutability 'Microsoft.Storage/storageAccounts/blobServices/containers/immutabilityPolicies@2025-01-01' = {
+// (BLK-F0-008 parte 8c), porque el bloqueo es una acción y no una propiedad de ARM. Ya bloqueada, ARM no puede volver a
+// mandarla (solo se extiende), así que deja de declararse; el stack la suelta sin borrarla (action-on-unmanage
+// detach, 8c), y una política bloqueada tampoco se puede borrar.
+resource anchorsImmutability 'Microsoft.Storage/storageAccounts/blobServices/containers/immutabilityPolicies@2025-01-01' = if (!immutabilityPolicyLocked) {
   parent: anchorsContainer
   name: 'default'
   properties: {

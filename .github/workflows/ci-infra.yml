@@ -68,7 +68,7 @@ jobs:
             echo "::group::$template"
             out="$RUNNER_TEMP/arm/$(echo "$template" | tr '/' '_').json"
             az bicep build --file "$template" --outfile "$out" 2> "$RUNNER_TEMP/build.log" || { cat "$RUNNER_TEMP/build.log"; exit 1; }
-            az bicep lint --file "$template" >> "$RUNNER_TEMP/build.log" 2>&1
+            az bicep lint --file "$template" >> "$RUNNER_TEMP/build.log" 2>&1 || { cat "$RUNNER_TEMP/build.log"; exit 1; }
             cat "$RUNNER_TEMP/build.log"
             if grep -E '\) : (Warning|Error) ' "$RUNNER_TEMP/build.log"; then
               echo "::error::$template tiene advertencias o errores de Bicep"

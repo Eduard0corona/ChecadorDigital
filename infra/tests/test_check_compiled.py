@@ -39,12 +39,27 @@ class AnchorTemplateTests(unittest.TestCase):
         cases = {
             "another container": {**POLICY, "name": "[format('{0}/{1}/{2}/{3}', variables('accountName'), 'default', 'other', 'default')]"},
             "fixed period": {**POLICY, "properties": {"immutabilityPeriodSinceCreationInDays": 1}},
-            "condition": {**POLICY, "condition": "[not(empty(parameters('retentionDays')))]"},
+            "another condition": {**POLICY, "condition": "[not(empty(parameters('retentionDays')))]"},
         }
         for name, policy in cases.items():
             with self.subTest(name=name):
+                document = template(policy, LOCK)
+                # Con el parámetro bien declarado, solo la regla que se prueba puede rechazarla.
+                document["parameters"] = {"immutabilityPolicyLocked": {"type": "bool", "defaultValue": False}}
                 with self.assertRaises(AssertionError):
-                    check.check_anchor_template(template(policy, LOCK))
+                    check.check_anchor_template(document)
+
+    def test_the_locked_condition_passes_only_with_a_false_default(self):
+        locked = {**POLICY, "condition": "[not(parameters('immutabilityPolicyLocked'))]"}
+        for default, passes in ((False, True), (True, False), (None, False)):
+            with self.subTest(default=default):
+                document = template(locked, LOCK)
+                document["parameters"] = {} if default is None else {"immutabilityPolicyLocked": {"type": "bool", "defaultValue": default}}
+                if passes:
+                    check.check_anchor_template(document)
+                else:
+                    with self.assertRaises(AssertionError):
+                        check.check_anchor_template(document)
 
     def test_two_policies_fail(self):
         with self.assertRaises(AssertionError):
@@ -68,6 +83,14 @@ class AnchorProdParamsTests(unittest.TestCase):
             with self.subTest(days=days):
                 with self.assertRaises(AssertionError):
                     check.check_anchor_prod_params(compiled(days))
+
+    def test_the_file_never_marks_the_policy_as_locked(self):
+        def compiled(locked):
+            return {"parametersJson": json.dumps({"parameters": {"retentionDays": {"value": 3653}, "immutabilityPolicyLocked": {"value": locked}}})}
+
+        check.check_anchor_prod_params(compiled(False))
+        with self.assertRaises(AssertionError):
+            check.check_anchor_prod_params(compiled(True))
 
 
 if __name__ == "__main__":
