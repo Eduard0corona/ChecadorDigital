@@ -1,0 +1,272 @@
+metadata description = 'El plan de App Service Premium v3 Linux y las tres apps en contenedor (Jornada.Api, Jornada.Identity y Jornada.Worker), cada una con su slot staging, sus identidades administradas, integración de VNet de salida y, en staging y prod, entrada solo por private endpoint (05 §2, §18.1, §18.3; ADR-009).'
+
+import { identitiesType } from 'identities.bicep'
+
+@description('Entorno: dev, staging o prod.')
+param environmentName string
+
+@description('Región del entorno.')
+param location string
+
+@description('SKU del plan: P0v3 en dev; P1v3 en staging y prod (05 §18.1, §21).')
+param skuName string
+
+@description('Instancias del plan: 1 en dev; al menos 2 con redundancia de zona (05 §2).')
+param instanceCount int
+
+@description('Si el plan tiene redundancia de zona (staging y prod, ADR-009).')
+param zoneRedundant bool
+
+@description('Si Jornada.Api y Jornada.Identity reciben solo por private endpoint, detrás de Application Gateway (staging y prod, 05 §18.3). En dev no hay WAF y reciben por su dominio público de App Service.')
+param privateIngress bool
+
+@description('Subred delegada a Microsoft.Web/serverFarms para la integración de VNet de salida.')
+param appSubnetResourceId string
+
+@description('Subred de los private endpoints.')
+param privateEndpointSubnetResourceId string
+
+@description('Zona DNS privada privatelink.azurewebsites.net.')
+param privateDnsZoneResourceId string
+
+@description('El servidor de inicio de sesión de Container Registry.')
+param registryLoginServer string
+
+@description('La etiqueta de las imágenes de las tres apps (la que cd-backend desplegó). Sin valor por omisión: un despliegue de la infraestructura con otra etiqueta cambiaría la versión de las apps.')
+param imageTag string
+
+@description('Las identidades administradas de las apps (identities.bicep).')
+param identities identitiesType
+
+@description('El nombre del servidor de Azure SQL.')
+param sqlServerName string
+
+@description('El nombre de la base de datos.')
+param sqlDatabaseName string
+
+@description('El componente de Application Insights.')
+param applicationInsightsResourceId string
+
+@description('Workspace de Log Analytics que recibe los diagnósticos.')
+param workspaceResourceId string
+
+@description('Etiquetas de los recursos.')
+param tags object
+
+resource appInsights 'Microsoft.Insights/components@2020-02-02' existing = {
+  name: last(split(applicationInsightsResourceId, '/'))
+}
+
+module plan 'br/public:avm/res/web/serverfarm:0.7.1' = {
+  name: 'asp-jornada-${environmentName}'
+  params: {
+    name: 'asp-jornada-${environmentName}'
+    location: location
+    kind: 'linux'
+    skuName: skuName
+    skuCapacity: instanceCount
+    zoneRedundant: zoneRedundant
+    diagnosticSettings: [
+      {
+        workspaceResourceId: workspaceResourceId
+      }
+    ]
+    tags: tags
+  }
+}
+
+// Cada app se identifica con la identidad de su principal de SQL (05 §4.4); el Worker y la Api llevan además las de las
+// conexiones separadas que usarán (retención y lectura). Los repositorios de las imágenes los publica cd-backend
+// (BLK-F0-009) con `dotnet publish -t:PublishContainer`.
+var apps = [
+  {
+    name: 'app-jornada-api-${environmentName}'
+    repository: 'jornada-api'
+    identity: identities.api
+    additionalIdentityResourceIds: [
+      identities.reader.resourceId
+    ]
+    receivesTraffic: true
+  }
+  {
+    name: 'app-jornada-id-${environmentName}'
+    repository: 'jornada-identity'
+    identity: identities.identity
+    additionalIdentityResourceIds: []
+    receivesTraffic: true
+  }
+  {
+    // Sin entrada (05 §18.3): nunca tiene acceso público ni private endpoint.
+    name: 'app-jornada-worker-${environmentName}'
+    repository: 'jornada-worker'
+    identity: identities.worker
+    additionalIdentityResourceIds: [
+      identities.retention.resourceId
+      identities.reader.resourceId
+    ]
+    receivesTraffic: false
+  }
+]
+
+var sqlHost = '${sqlServerName}${environment().suffixes.sqlServerHostname}'
+
+// La misma configuración en la app y en su slot: las identidades son las mismas, así que nada cambia con el swap.
+var siteConfigs = [
+  for app in apps: {
+    linuxFxVersion: 'DOCKER|${registryLoginServer}/${app.repository}:${imageTag}'
+    // Descarga de las imágenes con la identidad de la app (rol AcrPull): sin usuario administrador en el registro.
+    acrUseManagedIdentityCreds: true
+    acrUserManagedIdentityID: app.identity.clientId
+    alwaysOn: true
+    http20Enabled: true
+    minTlsVersion: '1.2'
+    scmMinTlsVersion: '1.2'
+    ftpsState: 'Disabled'
+    remoteDebuggingEnabled: false
+    // App Service saca de rotación una instancia que no responde (ServiceDefaults: /alive solo con los checks `live`, para
+    // que una falla de SQL no saque todas las instancias a la vez).
+    healthCheckPath: '/alive'
+  }
+]
+
+var appSettings = [
+  for app in apps: {
+    // Nunca Development ni Test en Azure: esos entornos usan llaves efímeras y la autoridad local.
+    ASPNETCORE_ENVIRONMENT: 'Production'
+    DOTNET_ENVIRONMENT: 'Production'
+    // Las imágenes de .NET escuchan en 8080 (ASPNETCORE_HTTP_PORTS), y los contenedores no montan /home.
+    WEBSITES_PORT: '8080'
+    WEBSITES_ENABLE_APP_SERVICE_STORAGE: 'false'
+    // La identidad por omisión de los clientes de Azure (Key Vault, Blob) en la app.
+    AZURE_CLIENT_ID: app.identity.clientId
+    // Application Insights solo acepta Entra ID (sin autenticación local): ServiceDefaults pasa la identidad al exportador.
+    // La connection string se agrega en el módulo, porque se lee al desplegar.
+    APPLICATIONINSIGHTS_AUTHENTICATION_STRING: 'Authorization=AAD;ClientId=${app.identity.clientId}'
+    OTEL_RESOURCE_ATTRIBUTES: 'deployment.environment.name=${environmentName}'
+    // Solo Entra ID: la app entra a SQL con su identidad (usuario contenido de 05 §4.4), sin contraseña.
+    ConnectionStrings__Sql: 'Server=tcp:${sqlHost},1433;Database=${sqlDatabaseName};Authentication=Active Directory Managed Identity;User Id=${app.identity.clientId};Encrypt=True;TrustServerCertificate=False;Connect Timeout=30'
+  }
+]
+
+// La connection string no es un secreto: sin Entra ID no permite enviar telemetría.
+var applicationInsightsSettings = {
+  APPLICATIONINSIGHTS_CONNECTION_STRING: appInsights.properties.ConnectionString
+}
+
+// Sin credenciales básicas de FTP ni de SCM: el despliegue entra con Entra ID (05 §18.4).
+var basicPublishingCredentialsPolicies = [
+  {
+    name: 'ftp'
+    allow: false
+  }
+  {
+    name: 'scm'
+    allow: false
+  }
+]
+
+// Sin los registros HTTP ni de consola: llevan la IP del cliente y la salida de la app (invariante 9). La telemetría de
+// la app va por OpenTelemetry, ya redactada.
+var siteDiagnosticSettings = [
+  {
+    workspaceResourceId: workspaceResourceId
+    logCategoriesAndGroups: [
+      {
+        category: 'AppServicePlatformLogs'
+      }
+      {
+        category: 'AppServiceAuditLogs'
+      }
+    ]
+  }
+]
+
+module site 'br/public:avm/res/web/site:0.24.0' = [
+  for (app, i) in apps: {
+    name: app.name
+    params: {
+      name: app.name
+      location: location
+      kind: 'app,linux,container'
+      serverFarmResourceId: plan.outputs.resourceId
+      httpsOnly: true
+      clientAffinityEnabled: false
+      managedIdentities: {
+        userAssignedResourceIds: concat([app.identity.resourceId], app.additionalIdentityResourceIds)
+      }
+      keyVaultAccessIdentityResourceId: app.identity.resourceId
+      virtualNetworkSubnetResourceId: appSubnetResourceId
+      siteConfig: siteConfigs[i]
+      configs: [
+        {
+          name: 'appsettings'
+          // La plantilla es la única fuente de la configuración: un valor puesto a mano no sobrevive al despliegue.
+          retainCurrentAppSettings: false
+          properties: union(appSettings[i], applicationInsightsSettings)
+        }
+      ]
+      publicNetworkAccess: app.receivesTraffic && !privateIngress ? 'Enabled' : 'Disabled'
+      privateEndpoints: app.receivesTraffic && privateIngress
+        ? [
+            {
+              subnetResourceId: privateEndpointSubnetResourceId
+              service: 'sites'
+              privateDnsZoneGroup: {
+                privateDnsZoneGroupConfigs: [
+                  {
+                    privateDnsZoneResourceId: privateDnsZoneResourceId
+                  }
+                ]
+              }
+            }
+          ]
+        : []
+      basicPublishingCredentialsPolicies: basicPublishingCredentialsPolicies
+      diagnosticSettings: siteDiagnosticSettings
+      slots: [
+        {
+          // cd-backend despliega aquí, corre el migrador y las pruebas de humo, y hace el swap (05 §18.4).
+          name: 'staging'
+          httpsOnly: true
+          clientAffinityEnabled: false
+          managedIdentities: {
+            userAssignedResourceIds: concat([app.identity.resourceId], app.additionalIdentityResourceIds)
+          }
+          keyVaultAccessIdentityResourceId: app.identity.resourceId
+          virtualNetworkSubnetResourceId: appSubnetResourceId
+          siteConfig: siteConfigs[i]
+          configs: [
+            {
+              name: 'appsettings'
+              retainCurrentAppSettings: false
+              properties: union(appSettings[i], applicationInsightsSettings)
+            }
+          ]
+          publicNetworkAccess: app.receivesTraffic && !privateIngress ? 'Enabled' : 'Disabled'
+          privateEndpoints: app.receivesTraffic && privateIngress
+            ? [
+                {
+                  subnetResourceId: privateEndpointSubnetResourceId
+                  service: 'sites-staging'
+                  privateDnsZoneGroup: {
+                    privateDnsZoneGroupConfigs: [
+                      {
+                        privateDnsZoneResourceId: privateDnsZoneResourceId
+                      }
+                    ]
+                  }
+                }
+              ]
+            : []
+          basicPublishingCredentialsPolicies: basicPublishingCredentialsPolicies
+          diagnosticSettings: siteDiagnosticSettings
+          tags: tags
+        }
+      ]
+      tags: tags
+    }
+  }
+]
+
+@description('Los nombres de las apps, en el orden api, id y worker.')
+output siteNames string[] = [for (app, i) in apps: site[i].outputs.name]

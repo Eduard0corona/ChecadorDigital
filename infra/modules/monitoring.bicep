@@ -12,6 +12,22 @@ param retentionInDays int
 @description('Límite diario de ingesta en GB (05 §16, RT-11): una cadena con decimales, p. ej. "0.5".')
 param dailyQuotaGb string
 
+@sealed()
+@description('Un rol sobre Application Insights.')
+type roleAssignmentType = {
+  @description('La identidad que recibe el rol.')
+  principalId: string
+
+  @description('El tipo de la identidad: solo identidades de servicio.')
+  principalType: 'ServicePrincipal'
+
+  @description('El rol: solo enviar telemetría con Entra ID.')
+  roleDefinitionIdOrName: 'Monitoring Metrics Publisher'
+}
+
+@description('Los roles sobre Application Insights: las identidades de las apps que envían telemetría.')
+param appInsightsRoleAssignments roleAssignmentType[]
+
 @description('Etiquetas de los recursos.')
 param tags object
 
@@ -28,8 +44,8 @@ module workspace 'br/public:avm/res/operational-insights/workspace:0.16.2' = {
 }
 
 // Workspace-based: la telemetría se guarda en el workspace de Mexico Central. Las IP se enmascaran (PRV-002). Sin
-// autenticación local: la ingesta exige Entra ID, así que las apps envían con su identidad administrada (BLK-F0-008
-// parte 8b: rol Monitoring Metrics Publisher y la credencial en UseAzureMonitor de Jornada.ServiceDefaults).
+// autenticación local: la ingesta exige Entra ID, así que las apps envían con su identidad administrada (rol Monitoring
+// Metrics Publisher y APPLICATIONINSIGHTS_AUTHENTICATION_STRING, que Jornada.ServiceDefaults pasa a UseAzureMonitor).
 module appInsights 'br/public:avm/res/insights/component:0.8.0' = {
   name: 'appi-jornada-${environmentName}'
   params: {
@@ -40,6 +56,7 @@ module appInsights 'br/public:avm/res/insights/component:0.8.0' = {
     kind: 'web'
     disableIpMasking: false
     disableLocalAuth: true
+    roleAssignments: appInsightsRoleAssignments
     retentionInDays: retentionInDays
     tags: tags
   }

@@ -18,6 +18,22 @@ param workspaceResourceId string
 @description('Si se protege con un lock CanNotDelete (prod).')
 param protectFromDeletion bool
 
+@sealed()
+@description('Un rol de datos sobre el Key Vault.')
+type roleAssignmentType = {
+  @description('La identidad que recibe el rol.')
+  principalId: string
+
+  @description('El tipo de la identidad: solo identidades de servicio.')
+  principalType: 'ServicePrincipal'
+
+  @description('El rol: leer secretos, usar llaves sin exportarlas (08: la firma ocurre en el servicio) o leer certificados. Nunca un rol de administración.')
+  roleDefinitionIdOrName: 'Key Vault Secrets User' | 'Key Vault Crypto User' | 'Key Vault Certificate User'
+}
+
+@description('Los roles de datos sobre el Key Vault.')
+param roleAssignments roleAssignmentType[]
+
 @description('Etiquetas de los recursos.')
 param tags object
 
@@ -39,6 +55,7 @@ module vault 'br/public:avm/res/key-vault/vault:0.14.3' = {
       bypass: 'AzureServices'
       defaultAction: 'Deny'
     }
+    roleAssignments: roleAssignments
     privateEndpoints: [
       {
         subnetResourceId: privateEndpointSubnetResourceId

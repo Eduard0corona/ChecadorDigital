@@ -9,6 +9,22 @@ param location string
 @description('Workspace de Log Analytics que recibe los diagnósticos.')
 param workspaceResourceId string
 
+@sealed()
+@description('Un rol sobre el registro: solo la descarga de imágenes.')
+type roleAssignmentType = {
+  @description('La identidad que recibe el rol.')
+  principalId: string
+
+  @description('El tipo de la identidad: solo identidades de servicio.')
+  principalType: 'ServicePrincipal'
+
+  @description('El rol: solo AcrPull. La publicación la hace cd-backend con su propio principal (BLK-F0-009).')
+  roleDefinitionIdOrName: 'AcrPull'
+}
+
+@description('Los roles sobre el registro.')
+param roleAssignments roleAssignmentType[]
+
 @description('Etiquetas de los recursos.')
 param tags object
 
@@ -25,6 +41,7 @@ module registry 'br/public:avm/res/container-registry/registry:0.13.2' = {
     anonymousPullEnabled: false
     publicNetworkAccess: 'Enabled'
     zoneRedundancy: 'Disabled'
+    roleAssignments: roleAssignments
     diagnosticSettings: [
       {
         workspaceResourceId: workspaceResourceId

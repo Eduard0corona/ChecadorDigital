@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Aserciones sobre el ARM compilado de infra/ que el linter y PSRule no ven (BLK-F0-008; ADR-003, 05 §5.6).
 
-La garantía WORM de los anclajes depende de que el contenedor `anchors` lleve su política de inmutabilidad y de que el
-grupo tenga su lock. Un nombre de propiedad mal escrito en un objeto que pasa a un módulo podría perderse sin error, así
+La garantía WORM de los anclajes depende de que el contenedor `anchors` lleve su política de inmutabilidad, de que el
+grupo tenga su lock y de que solo la identidad del Worker pueda escribir en él (05 §5.6). Un nombre de propiedad mal escrito en un objeto que pasa a un módulo podría perderse sin error, así
 que esto revisa la plantilla compilada de anchor/main.bicep y los parámetros de prod.
 
 Uso:
@@ -13,10 +13,16 @@ Salida: 0 = se cumple; 1 = no se cumple (con el motivo).
 from __future__ import annotations
 
 import json
+import re
 import sys
 
 TEN_YEARS_IN_DAYS = 3653  # 10 × 365 más 3 días bisiestos como máximo
 LOCKED_CONDITION = "[not(parameters('immutabilityPolicyLocked'))]"
+WRITER_ROLE = "Storage Blob Data Contributor"
+READER_ROLE = "Storage Blob Data Reader"
+WORKER_IDENTITY_PREFIX = "id-jornada-worker-"
+IDENTITY_TYPE = "Microsoft.ManagedIdentity/userAssignedIdentities"
+SYMBOLIC_REFERENCE = re.compile(r"\[reference\('([A-Za-z_][A-Za-z0-9_]*)'\)\.principalId\]")
 
 
 def _resources(template: dict) -> list[dict]:
@@ -58,6 +64,55 @@ def check_anchor_template(template: dict) -> None:
     ]
     if not locks:
         raise AssertionError("el grupo de la cuenta WORM no tiene un lock CanNotDelete")
+    check_anchor_writer(template)
+
+
+def _anchor_container_roles(template: dict) -> list:
+    """Los roles del contenedor anchors, tal como la plantilla los pasa al módulo de la cuenta."""
+    containers = []
+    for resource in _resources(template):
+        if resource.get("type") != "Microsoft.Resources/deployments":
+            continue
+        value = resource.get("properties", {}).get("parameters", {}).get("containers", {}).get("value")
+        if isinstance(value, list):
+            containers.extend(container for container in value if isinstance(container, dict) and container.get("name") == "anchors")
+    if len(containers) != 1:
+        raise AssertionError(f"se esperaba un contenedor anchors en la plantilla; hay {len(containers)}")
+    roles = containers[0].get("roleAssignments")
+    if not isinstance(roles, list):
+        raise AssertionError(f"los roles del contenedor anchors no son una lista literal: {roles!r}")
+    return roles
+
+
+def _is_worker_identity(principal: object, template: dict) -> bool:
+    """La expresión lee el principalId de la identidad del Worker: por su nombre o, con nombres simbólicos, por el recurso
+    existing que la nombra."""
+    if not isinstance(principal, str) or not principal.endswith(".principalId]"):
+        return False
+    match = SYMBOLIC_REFERENCE.fullmatch(principal)
+    if match is None:
+        return f"'{WORKER_IDENTITY_PREFIX}" in principal
+    resources = template.get("resources", {})
+    target = resources.get(match.group(1)) if isinstance(resources, dict) else None
+    return (
+        isinstance(target, dict)
+        and target.get("type") == IDENTITY_TYPE
+        and target.get("existing") is True
+        and f"'{WORKER_IDENTITY_PREFIX}" in json.dumps(target.get("name", ""))
+    )
+
+
+def check_anchor_writer(template: dict) -> None:
+    """Solo la identidad del Worker escribe en anchors (Storage Blob Data Contributor); cualquier otro rol que no sea de
+    lectura, o un escritor distinto, falla (05 §5.6: el DBA y los operadores no tienen rol de escritura)."""
+    writers = [role for role in _anchor_container_roles(template) if not (isinstance(role, dict) and role.get("roleDefinitionIdOrName") == READER_ROLE)]
+    if len(writers) != 1:
+        raise AssertionError(f"el contenedor anchors debe tener exactamente un rol de escritura; tiene {len(writers)}: {writers!r}")
+    writer = writers[0]
+    if not isinstance(writer, dict) or writer.get("roleDefinitionIdOrName") != WRITER_ROLE:
+        raise AssertionError(f"el único rol de escritura de anchors debe ser {WRITER_ROLE}: {writer!r}")
+    if not _is_worker_identity(writer.get("principalId"), template):
+        raise AssertionError(f"el escritor de anchors no es la identidad del Worker: {writer.get('principalId')!r}")
 
 
 def check_anchor_prod_params(compiled: dict) -> None:
