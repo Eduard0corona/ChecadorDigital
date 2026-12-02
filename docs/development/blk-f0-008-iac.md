@@ -16,8 +16,8 @@ Todo eso necesita la suscripción `sub-jornada-nonprod` y las credenciales feder
 | Parte | Qué | Estado |
 |---|---|---|
 | 8a | Bicep base: red, monitoreo, Key Vault, Storage, Container Registry y la cuenta WORM; parámetros por entorno; `ci-infra.yml` con `bicep build`, `bicep lint` y PSRule for Azure | En `main` (Eduard0corona/ChecadorDigital#84) |
-| 8b-1 | Identidades administradas por principal de SQL, Azure SQL (General Purpose *serverless* en dev; ZR con respaldos ZRS en staging y prod, D23), App Service Premium v3 con las tres apps y sus *slots*, los roles de cada identidad y la telemetría con Entra ID en `Jornada.ServiceDefaults` | Este PR |
-| 8b-2 | Application Gateway WAF_v2 en staging y prod, presupuestos y alertas de costo, retención de 1 año de las tablas de seguridad de Log Analytics | Pendiente |
+| 8b-1 | Identidades administradas por principal de SQL, Azure SQL (General Purpose *serverless* en dev; ZR con respaldos ZRS en staging y prod, D23), App Service Premium v3 con las tres apps y sus *slots*, los roles de cada identidad y la telemetría con Entra ID en `Jornada.ServiceDefaults` | En `main` (Eduard0corona/ChecadorDigital#85; las sondas del Worker, Eduard0corona/ChecadorDigital#86) |
+| 8b-2 | Application Gateway WAF_v2 en staging y prod, presupuestos y alertas de costo, retención de 1 año de las tablas de seguridad de Log Analytics | Este PR |
 | 8c | Azure Policy en `mg-jornada`, `cd-infra.yml` (*what-if* comentado en el PR y *deployment stacks* por entorno con OIDC), el bloqueo de la política WORM en prod, `infra/residency/` y la guía del dueño para crear la suscripción y las credenciales | Pendiente; el despliegue necesita la suscripción |
 
 ## 2. Parte 8a
@@ -139,13 +139,46 @@ Todo eso necesita la suscripción `sub-jornada-nonprod` y las credenciales feder
 | PSRule for Azure sobre los seis `.bicepparam` | 2,903 reglas, 0 fallas. La primera corrida tuvo 23: Defender for SQL, la evaluación de vulnerabilidades, y las excepciones justificadas de arriba |
 | `dotnet test` de `Jornada.ServiceDefaults.Tests` | 443 pruebas, 0 fallas, incluidas las 14 de `ApplicationInsightsAuthenticationTests` (2 mutantes detectados) |
 
-## 4. Lo que falta y quién lo desbloquea
+## 4. Parte 8b-2
 
-- **8b-2** se puede escribir y validar igual, en CI.
+### Qué se construyó
+
+- **`modules/gateway.bicep`** (solo staging y prod, `deployGateway`): `agw-jornada-{env}` WAF_v2 en las tres zonas, con autoescalado de 2 a `gatewayMaxCapacity` instancias y una IP pública estándar zonal (`pip-jornada-agw-{env}`).
+  - **TLS**: política predefinida `AppGwSslPolicy20220101S` (TLS 1.2 como mínimo y 1.3, solo suites fuertes), HTTP/2 y el certificado `tls-jornada` del Key Vault del entorno. Se toma sin versión, así que la renovación entra sola, y se lee con la identidad propia `id-jornada-agw-{env}` (rol `Key Vault Secrets User`).
+  - **Listeners**: `app.`, `id.` y `verify.` de `publicDomain` (staging: `staging.jornada.mx`; prod: `jornada.mx`, `SUPUESTO` de 05 §18.3), con SNI. Cada nombre tiene además un listener HTTP que solo redirige a HTTPS.
+  - **Backends**: `app.` y `verify.` van a `Jornada.Api` e `id.` a `Jornada.Identity`, por HTTPS al host de App Service. Ese host resuelve al private endpoint por la zona privada enlazada a la VNet, y la sonda es `/alive`.
+  - **WAF** (`waf-jornada-{env}`) en modo **Prevención**:
+    - Default Rule Set 2.1 (incluye las reglas de OWASP CRS 3.3) y Bot Manager 1.1;
+    - inspección del cuerpo hasta 128 KB, y archivos de hasta 100 MB;
+    - una regla de **límite por IP** (`gatewayRateLimitPerMinute`, 2,000 por minuto).
+  - **Log scrubbing**: los registros del WAF borran los argumentos, el cuerpo (formulario y JSON), las cookies y la cabecera `Authorization`. La IP del cliente se queda: es un dato de seguridad con un año de retención (08, D13).
+  - **Diagnósticos**: solo `ApplicationGatewayFirewallLog`, en la tabla propia `AGWFirewallLogs`. Sin el registro de acceso, que guarda la URL completa: la cadena de consulta puede llevar el texto de una búsqueda (invariante 9).
+- **ADR-IMP-001** ([`docs/adr/`](../adr/ADR-IMP-001-gateway-host-de-app-service.md)): el gateway llama a cada app con el host de App Service, y las apps leen el nombre público de `X-Original-Host`, la IP de `X-Forwarded-For` y el esquema de `X-Forwarded-Proto`. **Solo confían en esas cabeceras desde `snet-agw`** (SEC-020), y el emisor de OpenIddict se fija en la configuración. Esa configuración de las apps llega con cd-backend.
+- **Presupuesto** (`budget-jornada-{env}`, `Microsoft.Consumption/budgets` del grupo): mensual, con avisos al 80 %, al 100 % y al 120 % del gasto real (el disparador de RP-04 es pasar el presupuesto en 20 %) y al 100 % del pronóstico.
+  - Los avisos van a los `Owner` del grupo y a los correos de `JORNADA_BUDGET_CONTACT_EMAIL`, una variable del entorno de GitHub, nunca el repositorio.
+  - La fecha de inicio es fija (`JORNADA_BUDGET_START_DATE`, el mes del primer despliegue), para que el *what-if* no cambie cada mes.
+- **Log Analytics**: las tablas de seguridad (`AGWFirewallLogs`, `AppServiceAuditLogs`, `StorageBlobLogs` y `AzureDiagnostics`, donde caen la auditoría de SQL y la de Key Vault) guardan **un año** (05 §16, 08 D13): 90 días interactivos y el resto en retención a largo plazo, más barata.
+
+### Decisiones y `SUPUESTO:`
+
+- **`SUPUESTO:` 2,000 solicitudes por minuto por IP.** Una planta entera puede salir por una sola IP en el cambio de turno (SEC-055: 1,000 marcajes por minuto de un tenant), y el rate limiter de la Api ya prioriza el marcaje por tenant, usuario y dispositivo (05 §8). Esta regla es solo la primera barrera contra un abuso grueso.
+- **`SUPUESTO:` presupuestos mensuales** (05 §21): 200 en dev, 700 en staging (encendido solo en ventanas de pruebas, RP-04) y 2,800 en prod (el tope del piloto, sin el SMS de activación). Están en la moneda de facturación de la cuenta, que se supone en USD. El dueño los ajusta en los `.bicepparam`. El grupo WORM no tiene presupuesto propio: su costo es de centavos.
+- **`SUPUESTO:` los avisos aceptan solo roles**: si la API de presupuestos exige al menos un correo, basta con definir `JORNADA_BUDGET_CONTACT_EMAIL` en el entorno de GitHub.
+- **Mínimo de 2 instancias del gateway también en staging**: es la topología de prod (zonas). Para ahorrar fuera de las ventanas de pruebas, el gateway se detiene con `az network application-gateway stop`.
+- **El certificado TLS lo crea o importa el dueño** en el Key Vault antes del primer despliegue de staging (guía de 8c). Sin él, el despliegue del gateway falla.
+
+### Pruebas y evidencia
+
+(Se completa con el resultado del job `Bicep (build, lint y PSRule)` de este PR.)
+
+## 5. Lo que falta y quién lo desbloquea
+
 - **8c** necesita lo que solo el dueño puede crear:
   - el grupo de administración `mg-jornada`;
   - la suscripción `sub-jornada-nonprod`;
   - una aplicación de Entra ID con credenciales federadas de GitHub (OIDC) para los entornos `dev` y `staging`;
-  - los entornos de GitHub con sus variables (`AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`).
+  - los entornos de GitHub con sus variables (`AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `JORNADA_SQL_ADMIN_GROUP_OBJECT_ID`, `JORNADA_BUDGET_START_DATE` y, si quiere, `JORNADA_BUDGET_CONTACT_EMAIL`);
+  - el grupo de Entra ID administrador de Azure SQL de cada entorno;
+  - el dominio, sus registros DNS (`app.`, `id.` y `verify.` hacia la IP pública del gateway) y el certificado TLS en el Key Vault de staging y prod.
 
   Con eso, `cd-infra.yml` despliega, el *what-if* corre en cada PR y se pueden cerrar el resto de los criterios de "Terminado cuando": la prueba de Azure Policy, las salidas de residencia y las alertas de presupuesto.

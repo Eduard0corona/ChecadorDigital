@@ -6,7 +6,7 @@ Los entornos de Azure de Checador Digital, todos en **Mexico Central** (D12, PRV
 
 | Archivo | Qué despliega | Ámbito y grupo |
 |---|---|---|
-| `main.bicep` | La red (VNet `10.40.0.0/16` con `snet-agw`, `snet-app` y `snet-pe`, un NSG por subred y las zonas DNS privadas), Log Analytics y Application Insights, Key Vault, la cuenta de Storage de la app, Container Registry, las identidades administradas de las apps (una por principal de SQL de 05 §4.4), Azure SQL y App Service con las tres apps y sus *slots* `staging` | `rg-jornada-{env}-mxc` |
+| `main.bicep` | La red (VNet `10.40.0.0/16` con `snet-agw`, `snet-app` y `snet-pe`, un NSG por subred y las zonas DNS privadas), Log Analytics y Application Insights, Key Vault, la cuenta de Storage de la app, Container Registry, las identidades administradas de las apps (una por principal de SQL de 05 §4.4), Azure SQL, App Service con las tres apps y sus *slots* `staging`, Application Gateway WAF_v2 (staging y prod) y el presupuesto del grupo | `rg-jornada-{env}-mxc` |
 | `anchor/main.bicep` | La cuenta WORM de los anclajes diarios (`stjornadaanchor{env}`, contenedor `anchors` y su política de inmutabilidad como recurso nativo) y el lock `CanNotDelete` del grupo | `rg-jornada-anchor-{env}-mxc`, después de `main.bicep` |
 | `modules/*.bicep` | Un módulo por pieza, sobre los módulos de AVM de `br/public:avm/res/...` | — |
 | `env/*.bicepparam`, `anchor/env/*.bicepparam` | Los valores de `dev`, `staging` y `prod` | — |
@@ -18,7 +18,7 @@ Todo lo que guarda datos queda **sin acceso público** y detrás de un private e
 - Storage ZRS, solo con Entra ID, sin claves compartidas, con TLS 1.2 y cifrado de infraestructura (SEC-032);
 - Azure SQL, solo con Entra ID (sin usuario ni contraseña de SQL), con respaldos ZRS y PITR de 35 días: *serverless* en dev y con redundancia de zona en staging y prod (D23).
 
-Las apps entran a todo con **identidades administradas asignadas por el usuario**, que comparten con su *slot* `staging`, y cada rol va sobre el recurso o el contenedor que la app usa (la tabla está en la [nota del bloque](../docs/development/blk-f0-008-iac.md)). En staging y prod, la Api e Identity reciben solo por private endpoint; el Worker nunca recibe tráfico.
+Las apps entran a todo con **identidades administradas asignadas por el usuario**, que comparten con su *slot* `staging`, y cada rol va sobre el recurso o el contenedor que la app usa (la tabla está en la [nota del bloque](../docs/development/blk-f0-008-iac.md)). En staging y prod, la única entrada de internet es **Application Gateway WAF_v2** (TLS 1.2 y 1.3, Default Rule Set 2.1 en Prevención, límite por IP y registros sin el contenido de las solicitudes), con `app.`, `id.` y `verify.` del dominio hacia los private endpoints de la Api e Identity ([ADR-IMP-001](../docs/adr/ADR-IMP-001-gateway-host-de-app-service.md)). El Worker nunca recibe tráfico. Cada grupo tiene su presupuesto mensual con avisos, y las tablas de seguridad de Log Analytics guardan un año.
 
 Container Registry (Standard) no guarda datos personales (ADR-009), así que no lleva private endpoint, que solo ofrece el SKU Premium. Queda sin usuario administrador ni *pull* anónimo. Application Insights no acepta autenticación local: las apps envían telemetría con su identidad administrada. Cada recurso manda sus diagnósticos al workspace del entorno.
 
@@ -34,10 +34,10 @@ az bicep install --version v0.49.2
 az bicep build --file infra/main.bicep --stdout > /dev/null && az bicep lint --file infra/main.bicep
 ```
 
-Los `.bicepparam` de `infra/env/` leen dos variables de entorno que en `cd-infra.yml` vendrán del entorno de GitHub: el object ID del grupo administrador de Azure SQL y la etiqueta de las imágenes desplegadas. Para compilar basta un valor ficticio:
+Los `.bicepparam` de `infra/env/` leen variables de entorno que en `cd-infra.yml` vendrán del entorno de GitHub: el object ID del grupo administrador de Azure SQL, la etiqueta de las imágenes desplegadas, el mes de inicio del presupuesto y, opcionales, los correos de sus avisos. Para compilar basta un valor ficticio:
 
 ```bash
-export JORNADA_SQL_ADMIN_GROUP_OBJECT_ID=00000000-0000-0000-0000-000000000000 JORNADA_IMAGE_TAG=ci
+export JORNADA_SQL_ADMIN_GROUP_OBJECT_ID=00000000-0000-0000-0000-000000000000 JORNADA_IMAGE_TAG=ci JORNADA_BUDGET_START_DATE=2027-01-01
 ```
 
 ```bash
