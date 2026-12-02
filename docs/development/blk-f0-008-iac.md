@@ -1,6 +1,6 @@
 # BLK-F0-008 · IaC Bicep y entornos
 
-Plan: [10 §3.1, BLK-F0-008](../normative/v0.4/specs/10-plan-de-implementacion.md). Implementa D4, D12, D22, D23, ADR-009, ADR-016 y ADR-018; 05 §18.1-§18.3 y §19.1; SEC-030, SEC-032, SEC-036, SEC-038 y SEC-059; PRV-003 y PRV-030.
+Plan: [10 §3.1, BLK-F0-008](../normative/v0.4/specs/10-plan-de-implementacion.md). Implementa D4, D12, D22, D23, ADR-009, ADR-016, ADR-018 y ADR-019; 05 §4.4, §18.1-§18.3 y §19.1; SEC-004, SEC-030, SEC-032, SEC-036, SEC-038 y SEC-059; PRV-003 y PRV-030.
 
 "Terminado cuando" (10):
 - `dev` y `staging` desplegados desde el pipeline;
@@ -15,8 +15,9 @@ Todo eso necesita la suscripción `sub-jornada-nonprod` y las credenciales feder
 
 | Parte | Qué | Estado |
 |---|---|---|
-| 8a | Bicep base: red, monitoreo, Key Vault, Storage, Container Registry y la cuenta WORM; parámetros por entorno; `ci-infra.yml` con `bicep build`, `bicep lint` y PSRule for Azure | Este PR |
-| 8b | Azure SQL (General Purpose *serverless* en dev; ZR con respaldos ZRS en staging y prod, D23), App Service Premium v3 con las tres apps, *slots* e identidades, Application Gateway WAF_v2 en staging y prod, presupuestos y alertas de costo | Pendiente |
+| 8a | Bicep base: red, monitoreo, Key Vault, Storage, Container Registry y la cuenta WORM; parámetros por entorno; `ci-infra.yml` con `bicep build`, `bicep lint` y PSRule for Azure | En `main` (Eduard0corona/ChecadorDigital#84) |
+| 8b-1 | Identidades administradas por principal de SQL, Azure SQL (General Purpose *serverless* en dev; ZR con respaldos ZRS en staging y prod, D23), App Service Premium v3 con las tres apps y sus *slots*, los roles de cada identidad y la telemetría con Entra ID en `Jornada.ServiceDefaults` | Este PR |
+| 8b-2 | Application Gateway WAF_v2 en staging y prod, presupuestos y alertas de costo, retención de 1 año de las tablas de seguridad de Log Analytics | Pendiente |
 | 8c | Azure Policy en `mg-jornada`, `cd-infra.yml` (*what-if* comentado en el PR y *deployment stacks* por entorno con OIDC), el bloqueo de la política WORM en prod, `infra/residency/` y la guía del dueño para crear la suscripción y las credenciales | Pendiente; el despliegue necesita la suscripción |
 
 ## 2. Parte 8a
@@ -31,7 +32,7 @@ Todo eso necesita la suscripción `sub-jornada-nonprod` y las credenciales feder
   - `registry`: `acrjornada{env}` Standard, sin usuario administrador ni *pull* anónimo (ADR-009).
 - **`infra/anchor/main.bicep`** (grupo `rg-jornada-anchor-{env}-mxc`): la cuenta WORM `stjornadaanchor{env}`.
   - Usa el mismo módulo de Storage para la cuenta y el contenedor `anchors`. La política de inmutabilidad es un recurso nativo (`Microsoft.Storage/storageAccounts/blobServices/containers/immutabilityPolicies`) en la misma plantilla, no una propiedad que traduce el módulo de AVM: Bicep la revisa contra el esquema del proveedor y el CI afirma que está. Periodo: 10 años en prod (3653 días, porque la política cuenta días y 10 años de calendario incluyen hasta 3 bisiestos; ADR-003), 1 día en dev y staging.
-  - El grupo lleva el lock `CanNotDelete`, y solo la identidad del Worker escribe (rol en el contenedor; la identidad llega en 8b).
+  - El grupo lleva el lock `CanNotDelete`, y solo la identidad del Worker escribe (rol en el contenedor; la identidad llegó en 8b-1, §3).
   - Toma la subred, la zona DNS y el workspace del grupo del entorno con `existing`, sin pasar salidas entre despliegues.
 - **Parámetros**: `infra/env/{dev,staging,prod}.bicepparam` y `infra/anchor/env/*.bicepparam`.
 - **CI**: `.github/workflows/ci-infra.yml`, sin credenciales de Azure, hace cuatro cosas:
@@ -44,7 +45,7 @@ Todo eso necesita la suscripción `sub-jornada-nonprod` y las credenciales feder
 
 - **Versiones de los módulos de AVM publicadas hace al menos 14 días**, la misma regla que para las dependencias de npm (AGENTS.md regla 4). Bicep 0.49.2, PSRule 2.9.0 y PSRule.Rules.Azure 1.47.0 son herramientas de CI (MIT), no se despliegan.
 - **Container Registry sin private endpoint**: solo lo ofrece el SKU Premium, y las imágenes no llevan datos personales (ADR-009, 05 §19.1). SEC-038 pide private endpoints para SQL, Storage, Key Vault y Service Bus. Standard en todos los entornos: Basic no pasa `Azure.ACR.MinSku` y su límite de almacenamiento no sirve para CI.
-- **Application Insights sin autenticación local** (`Azure.AppInsights.LocalAuth`): la ingesta exige Entra ID. Antes del primer despliegue de las apps (8b), `UseAzureMonitor` de `Jornada.ServiceDefaults` debe pasar la credencial de la identidad administrada (hoy pasa solo la *connection string*), y cada app necesita el rol `Monitoring Metrics Publisher`. Si no, la telemetría se pierde sin error.
+- **Application Insights sin autenticación local** (`Azure.AppInsights.LocalAuth`): la ingesta exige Entra ID. Antes del primer despliegue de las apps (8b), `UseAzureMonitor` de `Jornada.ServiceDefaults` debe pasar la credencial de la identidad administrada (hoy pasa solo la *connection string*), y cada app necesita el rol `Monitoring Metrics Publisher`. Si no, la telemetría se pierde sin error. Resuelto en 8b-1 (§3).
 - **Exclusiones de PSRule** (`infra/ps-rule.yaml`, cada una con su motivo):
   - `Azure.ACR.ExportPolicy` y `Azure.ACR.GeoReplica` son funciones solo del SKU Premium;
   - `Azure.Log.Replication` guardaría una copia del workspace en otra región, y Mexico Central no tiene región pareada: rompería la residencia (D12, PRV-030);
@@ -54,7 +55,7 @@ Todo eso necesita la suscripción `sub-jornada-nonprod` y las credenciales feder
 - **La política WORM es un recurso nativo** (revisión de Eduard0corona/ChecadorDigital#84): así no depende de cómo el módulo de AVM traduzca una propiedad del contenedor, Bicep la valida contra el esquema del proveedor y la aserción la busca en el nivel superior de la plantilla compilada.
 - **`immutabilityPolicyLocked` (false por omisión)** deja de declarar la política cuando ya está bloqueada: un PUT de ARM sobre una política bloqueada falla, y solo admite `extend` (revisión de Eduard0corona/ChecadorDigital#84). Para 8c quedan tres requisitos: el pipeline lo pone en `true` en prod solo después de comprobar el bloqueo; el stack de la cuenta WORM usa `action-on-unmanage` *detach*, para soltar la política sin intentar borrarla; y ningún `.bicepparam` lo fija (la aserción de prod lo vigila).
 - **La política WORM se crea desbloqueada.** En prod la bloquea el pipeline después del despliegue (8c), porque el bloqueo es una acción de la API y no una propiedad de la plantilla.
-- **La retención de 1 año de las tablas de seguridad** de Log Analytics (05 §16) va con la configuración de tablas en 8b, junto con los diagnósticos de SQL y App Service.
+- **La retención de 1 año de las tablas de seguridad** de Log Analytics (05 §16) va con la configuración de tablas en 8b-2. Los diagnósticos de SQL y App Service llegaron en 8b-1.
 
 ### Pruebas y evidencia
 
@@ -65,9 +66,70 @@ Todo eso necesita la suscripción `sub-jornada-nonprod` y las credenciales feder
 | `infra/tests/check_compiled.py` sobre el ARM compilado (con sus pruebas en `infra/tests/`) | La plantilla de la cuenta WORM declara en su nivel superior (con la única condición `!immutabilityPolicyLocked`, false por omisión) el recurso nativo `.../containers/immutabilityPolicies` del contenedor `anchors` con el periodo de `retentionDays`, el grupo tiene su lock `CanNotDelete` y prod cubre 10 años de calendario (≥ 3653 días) sin dar la política por bloqueada |
 | PSRule for Azure sobre los seis `.bicepparam` | 1,710 reglas, 0 fallas. La primera corrida tuvo 22 fallas: se resolvieron con los NSG, Standard, la ingesta con Entra ID y las exclusiones justificadas |
 
-## 3. Lo que falta y quién lo desbloquea
+## 3. Parte 8b-1
 
-- **8b** se puede escribir y validar igual, en CI.
+### Qué se construyó
+
+- **`modules/identities.bicep`**: una identidad administrada **asignada por el usuario** por principal de base de datos de 05 §4.4: `id-jornada-{api|identity|worker|retention|reader}-{env}`.
+  - La Api lleva `api` y `reader`; Identity, `identity`; el Worker, `worker`, `retention` y `reader`.
+  - Cada app y su *slot* `staging` comparten las mismas identidades: una identidad asignada por el sistema no viaja con el *swap*, y el *slot* necesitaría sus propios roles y su propio usuario de SQL.
+  - `main.bicep` publica el object ID de cada una (`databasePrincipalObjectIds`) para el script de 8c que crea los usuarios contenidos de `db/security/020_roles.sql` con `CREATE USER [jornada_api] FROM EXTERNAL PROVIDER WITH OBJECT_ID = '…'` y los agrega a sus roles.
+- **`modules/sql.bicep`**: `sql-jornada-{env}-mxc` con `sqldb-jornada`.
+  - **dev**: General Purpose *serverless* (`GP_S_Gen5`, 2 vCores, mínimo 0.5, pausa a los 60 minutos), sin redundancia de zona.
+  - **staging y prod**: General Purpose `GP_Gen5` de 2 vCores con redundancia de zona (D23, ADR-019; 05 §21).
+  - Solo Entra ID: el administrador es un grupo (`azureADOnlyAuthentication`), sin usuario ni contraseña de SQL. Sin acceso público, TLS 1.2 y private endpoint a la zona `privatelink.database.windows.net`.
+  - Respaldos ZRS con PITR de 35 días (05 §19.3), y lock `CanNotDelete` en prod.
+  - Auditoría hacia el workspace sin `BATCH_COMPLETED_GROUP`, que guardaría el texto de cada consulta: accesos y cambios de permisos, principales, roles y objetos (incluidas las políticas de RLS).
+  - Los diagnósticos de la base excluyen `Errors`, `Deadlocks` y las categorías con texto de consultas: un mensaje de error puede llevar valores de las filas (la llave duplicada de una violación de unicidad, por ejemplo), y esos valores pueden ser datos personales.
+- **`modules/appservice.bicep`**: el plan `asp-jornada-{env}` (Premium v3 Linux) y las apps en contenedor `app-jornada-{api|id|worker}-{env}`, cada una con su *slot* `staging`.
+  - **dev**: una instancia P0v3, sin zonas, y la Api e Identity con su dominio público de App Service (no hay WAF, 05 §18.1).
+  - **staging y prod**: 2 × P1v3 con redundancia de zona (05 §21), y la Api e Identity **solo por private endpoint** (el de la app y el de su *slot*), detrás de Application Gateway (8b-2).
+  - El Worker nunca tiene acceso público ni private endpoint (05 §18.3).
+  - Integración de VNet de salida en `snet-app`, solo para el tráfico privado: la salida a internet usa las IP de App Service (05 §18.3).
+  - Las imágenes `{registro}/jornada-{api|identity|worker}:{imageTag}` se descargan con la identidad de la app (rol `AcrPull`). `imageTag` no tiene valor por omisión: llega de `JORNADA_IMAGE_TAG`, para que un despliegue de la infraestructura no cambie la versión de las apps (8c pasa la que desplegó cd-backend).
+  - Sin credenciales básicas de FTP ni SCM, FTPS deshabilitado, HTTP/2, TLS 1.2, *Always On*, sin afinidad de sesión y *health check* en `/alive` (solo los checks `live`, para que una falla de SQL no saque todas las instancias a la vez).
+  - La configuración de la app es solo la plantilla (`retainCurrentAppSettings: false`): `ASPNETCORE_ENVIRONMENT=Production`, `WEBSITES_PORT=8080`, `AZURE_CLIENT_ID`, Application Insights con `APPLICATIONINSIGHTS_AUTHENTICATION_STRING` y `ConnectionStrings__Sql` con `Authentication=Active Directory Managed Identity` y el client ID de la identidad.
+  - Diagnósticos: solo `AppServicePlatformLogs` y `AppServiceAuditLogs`. Los registros HTTP y de consola llevan la IP del cliente y la salida de la app (invariante 9); la telemetría de la app va por OpenTelemetry, ya redactada.
+- **Roles**, tipados en cada módulo con los nombres permitidos (un nombre mal escrito no compila) y asignados en `main.bicep`:
+
+  | Recurso | Rol | Identidades |
+  |---|---|---|
+  | Container Registry | `AcrPull` | api, identity, worker |
+  | Key Vault | `Key Vault Secrets User` | api, identity, worker |
+  | Key Vault | `Key Vault Crypto User` (KEK por tenant y firma de exportaciones sin exportar la llave, 08) | api, worker |
+  | Key Vault | `Key Vault Certificate User` (certificados de OpenIddict) | identity |
+  | Application Insights | `Monitoring Metrics Publisher` | api, identity, worker |
+  | `selfies`, `attachments`, `exports`, `imports` | `Storage Blob Data Contributor` | api, worker |
+  | `tzdb` | `Storage Blob Data Contributor` / `Reader` | worker / api, identity |
+  | `basemaps` | `Storage Blob Data Reader` | api |
+  | `anchors` (cuenta WORM) | `Storage Blob Data Contributor` / `Reader` | worker / api |
+
+- **La cuenta WORM** toma las identidades del Worker y de la Api del grupo del entorno con `existing`; desaparece el parámetro `writerPrincipalId`. Una aserción nueva sobre el ARM compilado exige que el contenedor `anchors` tenga **exactamente un rol de escritura**, `Storage Blob Data Contributor`, y que sea de la identidad del Worker (05 §5.6).
+- **`Jornada.ServiceDefaults`**: `UseAzureMonitor` envía con la identidad administrada que nombra `APPLICATIONINSIGHTS_AUTHENTICATION_STRING` (`Authorization=AAD;ClientId=…`, la convención de los SDK de Azure Monitor). Sin la variable usa solo la *connection string* (desarrollo y pruebas). Un valor mal formado falla al iniciar, en lugar de perder la telemetría en silencio.
+
+### Decisiones y `SUPUESTO:`
+
+- **Identidades asignadas por el usuario, no por el sistema.** 05 §4.4 define cinco principales de SQL como "usuario contenido de Entra = identidad administrada", y `020_roles.sql` deja su creación a la IaC. Con identidades asignadas por el sistema, cada *slot* tendría otra identidad y el *swap* no las intercambia.
+- **`SUPUESTO:` staging usa el mismo SKU que prod (2 × P1v3 ZR)** y no uno menor: así valida en staging lo que prod necesita (RT-01, SEC-059), incluida la redundancia de zona de Pv3 en Mexico Central.
+- **`SUPUESTO:` `ASPNETCORE_ENVIRONMENT=Production` en los tres entornos de Azure.** `Development` y `Test` usan llaves efímeras y la autoridad local; el entorno se distingue en la telemetría con `OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name={env}`.
+- **El grupo administrador de SQL** (`grp-jornada-sql-admins-{env}`) lo crea el dueño, y su object ID llega de `JORNADA_SQL_ADMIN_GROUP_OBJECT_ID`. Miembros: el principal del pipeline (crea los usuarios y corre el migrador como `jornada_migrator`) y break-glass con PIM (SEC-030). El CI compila con un valor ficticio.
+- **La connection string de Application Insights es una configuración de App Service, no un secreto de Key Vault**: sin Entra ID no permite enviar telemetría.
+
+### Pendiente para desplegar las apps (fuera de este PR)
+
+- **El Worker necesita un puerto HTTP.** Es un *Generic Host* sin servidor web, y App Service reinicia un contenedor que no responde a su *ping* HTTP. Debe exponer `/alive` y `/health` (los de `MapDefaultEndpoints`) en el puerto 8080. Va en un PR propio antes de cd-backend.
+- **La configuración propia de las apps** que no es infraestructura: la autoridad de Identity para la Api (`Identity:Authority`), los clientes de OIDC, la llave de seudonimización (`Telemetry:Pseudonymization`, desde Key Vault) y el anillo de llaves de Data Protection compartido entre instancias (cookies del BFF y antiforgery). Llega con cd-backend (BLK-F0-009) y la guía del dueño (8c).
+- **El *slot* `staging` del Worker** corre el mismo código que producción mientras dura el despliegue: cd-backend debe impedir que sus jobs y el despachador de outbox corran a la vez (por ejemplo, con una configuración fija al *slot* que los desactive).
+- **Las pruebas de humo contra un *slot* privado** (staging y prod) necesitan entrar por la VNet o por Application Gateway: se resuelve con cd-backend.
+- **La auditoría de UPDATE o DELETE sobre las tablas probatorias** (05 §5.7) y su alerta llegan con las alertas.
+
+### Pruebas y evidencia
+
+(Se completa con el resultado del job `Bicep (build, lint y PSRule)` de este PR.)
+
+## 4. Lo que falta y quién lo desbloquea
+
+- **8b-2** se puede escribir y validar igual, en CI.
 - **8c** necesita lo que solo el dueño puede crear:
   - el grupo de administración `mg-jornada`;
   - la suscripción `sub-jornada-nonprod`;

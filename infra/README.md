@@ -6,7 +6,7 @@ Los entornos de Azure de Checador Digital, todos en **Mexico Central** (D12, PRV
 
 | Archivo | Qué despliega | Ámbito y grupo |
 |---|---|---|
-| `main.bicep` | La red (VNet `10.40.0.0/16` con `snet-agw`, `snet-app` y `snet-pe`, un NSG por subred y las zonas DNS privadas), Log Analytics y Application Insights, Key Vault, la cuenta de Storage de la app y Container Registry | `rg-jornada-{env}-mxc` |
+| `main.bicep` | La red (VNet `10.40.0.0/16` con `snet-agw`, `snet-app` y `snet-pe`, un NSG por subred y las zonas DNS privadas), Log Analytics y Application Insights, Key Vault, la cuenta de Storage de la app, Container Registry, las identidades administradas de las apps (una por principal de SQL de 05 §4.4), Azure SQL y App Service con las tres apps y sus *slots* `staging` | `rg-jornada-{env}-mxc` |
 | `anchor/main.bicep` | La cuenta WORM de los anclajes diarios (`stjornadaanchor{env}`, contenedor `anchors` y su política de inmutabilidad como recurso nativo) y el lock `CanNotDelete` del grupo | `rg-jornada-anchor-{env}-mxc`, después de `main.bicep` |
 | `modules/*.bicep` | Un módulo por pieza, sobre los módulos de AVM de `br/public:avm/res/...` | — |
 | `env/*.bicepparam`, `anchor/env/*.bicepparam` | Los valores de `dev`, `staging` y `prod` | — |
@@ -15,7 +15,10 @@ Los entornos de Azure de Checador Digital, todos en **Mexico Central** (D12, PRV
 
 Todo lo que guarda datos queda **sin acceso público** y detrás de un private endpoint:
 - Key Vault, con RBAC, *soft delete* de 90 días y *purge protection* (SEC-036);
-- Storage ZRS, solo con Entra ID, sin claves compartidas, con TLS 1.2 y cifrado de infraestructura (SEC-032).
+- Storage ZRS, solo con Entra ID, sin claves compartidas, con TLS 1.2 y cifrado de infraestructura (SEC-032);
+- Azure SQL, solo con Entra ID (sin usuario ni contraseña de SQL), con respaldos ZRS y PITR de 35 días: *serverless* en dev y con redundancia de zona en staging y prod (D23).
+
+Las apps entran a todo con **identidades administradas asignadas por el usuario**, que comparten con su *slot* `staging`, y cada rol va sobre el recurso o el contenedor que la app usa (la tabla está en la [nota del bloque](../docs/development/blk-f0-008-iac.md)). En staging y prod, la Api e Identity reciben solo por private endpoint; el Worker nunca recibe tráfico.
 
 Container Registry (Standard) no guarda datos personales (ADR-009), así que no lleva private endpoint, que solo ofrece el SKU Premium. Queda sin usuario administrador ni *pull* anónimo. Application Insights no acepta autenticación local: las apps envían telemetría con su identidad administrada. Cada recurso manda sus diagnósticos al workspace del entorno.
 
@@ -31,6 +34,12 @@ az bicep install --version v0.49.2
 az bicep build --file infra/main.bicep --stdout > /dev/null && az bicep lint --file infra/main.bicep
 ```
 
+Los `.bicepparam` de `infra/env/` leen dos variables de entorno que en `cd-infra.yml` vendrán del entorno de GitHub: el object ID del grupo administrador de Azure SQL y la etiqueta de las imágenes desplegadas. Para compilar basta un valor ficticio:
+
+```bash
+export JORNADA_SQL_ADMIN_GROUP_OBJECT_ID=00000000-0000-0000-0000-000000000000 JORNADA_IMAGE_TAG=ci
+```
+
 ```bash
 az bicep build-params --file infra/env/dev.bicepparam --stdout > /dev/null
 ```
@@ -43,9 +52,10 @@ pwsh -c "Assert-PSRule -InputPath (Get-ChildItem infra/env, infra/anchor/env -Fi
 
 ## Desplegar
 
-Necesita la suscripción `sub-jornada-nonprod` y las credenciales federadas de GitHub (OIDC) por entorno. Las crea el dueño, y el despliegue lo hará `cd-infra.yml` con *what-if* en el PR y *deployment stacks* con `denySettings` (BLK-F0-008 parte 8c). El orden es:
-1. el grupo `rg-jornada-{env}-mxc` y `main.bicep`;
-2. el grupo `rg-jornada-anchor-{env}-mxc` y `anchor/main.bicep`;
-3. en prod, el bloqueo de la política de inmutabilidad, que es una acción y no una propiedad de ARM.
+Necesita la suscripción `sub-jornada-nonprod`, las credenciales federadas de GitHub (OIDC) por entorno y el grupo de Entra ID administrador de Azure SQL (`grp-jornada-sql-admins-{env}`). Los crea el dueño, y el despliegue lo hará `cd-infra.yml` con *what-if* en el PR y *deployment stacks* con `denySettings` (BLK-F0-008 parte 8c). El orden es:
+1. el grupo `rg-jornada-{env}-mxc` y `main.bicep`, con la etiqueta de imágenes que está desplegada;
+2. los usuarios contenidos de SQL (`CREATE USER … FROM EXTERNAL PROVIDER WITH OBJECT_ID`, con los object ID de la salida `databasePrincipalObjectIds`) y sus roles de `db/security/020_roles.sql`;
+3. el grupo `rg-jornada-anchor-{env}-mxc` y `anchor/main.bicep`;
+4. en prod, el bloqueo de la política de inmutabilidad, que es una acción y no una propiedad de ARM.
 
 `nameSuffix` (hasta 2 caracteres: `stjornadaanchorstaging` ya tiene 22 de los 24 que admite Storage) existe por si un nombre global de 05 §18.2 (`kv-jornada-dev`, `stjornadadev`, `acrjornadadev`…) ya está tomado en Azure.
