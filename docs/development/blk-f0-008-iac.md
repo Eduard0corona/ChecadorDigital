@@ -30,7 +30,7 @@ Todo eso necesita la suscripción `sub-jornada-nonprod` y las credenciales feder
   - `storage`: `stjornada{env}` ZRS con los contenedores de 05 §13.5 (`selfies`, `attachments`, `exports`, `imports`, `tzdb`, `basemaps`). Solo admite Entra ID: sin claves compartidas ni acceso público. Usa TLS 1.2, cifrado de infraestructura, *soft delete* de 7 días, sin versionado ni *point-in-time restore*, y private endpoint de blob (SEC-032, SEC-038);
   - `registry`: `acrjornada{env}` Standard, sin usuario administrador ni *pull* anónimo (ADR-009).
 - **`infra/anchor/main.bicep`** (grupo `rg-jornada-anchor-{env}-mxc`): la cuenta WORM `stjornadaanchor{env}`.
-  - Usa el mismo módulo de Storage, con el contenedor `anchors` y su política de inmutabilidad: 10 años en prod (ADR-003), 1 día en dev y staging.
+  - Usa el mismo módulo de Storage, con el contenedor `anchors` y su política de inmutabilidad: 10 años en prod (3653 días, porque la política cuenta días y 10 años de calendario incluyen hasta 3 bisiestos; ADR-003), 1 día en dev y staging.
   - El grupo lleva el lock `CanNotDelete`, y solo la identidad del Worker escribe (rol en el contenedor; la identidad llega en 8b).
   - Toma la subred, la zona DNS y el workspace del grupo del entorno con `existing`, sin pasar salidas entre despliegues.
 - **Parámetros**: `infra/env/{dev,staging,prod}.bicepparam` y `infra/anchor/env/*.bicepparam`.
@@ -59,7 +59,8 @@ Todo eso necesita la suscripción `sub-jornada-nonprod` y las credenciales feder
 | Comando (job `Bicep (build, lint y PSRule)` de `ci-infra.yml`) | Resultado |
 |---|---|
 | `az bicep build` y `az bicep lint` de `infra/main.bicep` e `infra/anchor/main.bicep` | Sin errores. Un dominio de la nube escrito a mano en las zonas DNS privadas se detectó y se corrigió con `environment()` |
-| `az bicep build-params` de los seis `.bicepparam` | Sin errores |
+| `az bicep build-params` de los seis `.bicepparam` | Sin errores. El build y los parámetros fallan con cualquier advertencia del compilador: una propiedad desconocida en un objeto tipado (BCP037) es solo una advertencia, y los contenedores van tipados con el `blobServiceType` del módulo de AVM |
+| `infra/tests/check_compiled.py` sobre el ARM compilado (con sus pruebas en `infra/tests/`) | El contenedor `anchors` lleva `immutabilityPolicy` con el periodo de `retentionDays`, el grupo WORM tiene su lock `CanNotDelete` y prod cubre 10 años de calendario (≥ 3653 días). Es la respuesta al BLOCKER y al MAJOR de la revisión |
 | PSRule for Azure sobre los seis `.bicepparam` | 1,710 reglas, 0 fallas. La primera corrida tuvo 22 fallas: se resolvieron con los NSG, Standard, la ingesta con Entra ID y las exclusiones justificadas |
 
 ## 3. Lo que falta y quién lo desbloquea

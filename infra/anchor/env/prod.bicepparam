@@ -1,5 +1,6 @@
-// prod: 10 años, extensible; el pipeline la bloquea después del despliegue (ADR-003, 05 §5.6).
+// prod: 10 años, extensible; el pipeline la bloquea después del despliegue (ADR-003, 05 §5.6). La política cuenta días
+// desde que se crea el blob: 10 años de calendario son hasta 3653 días (10 × 365 más 3 días bisiestos como máximo).
 using '../main.bicep'
 
 param environmentName = 'prod'
-param retentionDays = 3650
+param retentionDays = 3653

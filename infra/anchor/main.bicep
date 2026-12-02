@@ -24,7 +24,7 @@ param nameSuffix string = ''
 @description('El grupo de recursos del entorno (main.bicep).')
 param environmentResourceGroupName string = 'rg-jornada-${environmentName}-mxc'
 
-@description('Días de la política de inmutabilidad del contenedor anchors: 10 años en prod (ADR-003); 1 día en dev y staging. Azure acepta de 1 a 146,000.')
+@description('Días de la política de inmutabilidad del contenedor anchors: 10 años en prod (3653 días, ADR-003); 1 día en dev y staging. Azure acepta de 1 a 146,000.')
 @minValue(1)
 @maxValue(146000)
 param retentionDays int

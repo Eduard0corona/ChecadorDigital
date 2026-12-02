@@ -52,14 +52,23 @@ jobs:
           az bicep install --version "$BICEP_VERSION"
           az bicep version
 
-      # Los módulos de Azure Verified Modules (br/public:) se restauran desde mcr.microsoft.com al compilar.
+      # Los módulos de Azure Verified Modules (br/public:) se restauran desde mcr.microsoft.com al compilar. Cualquier
+      # advertencia del compilador o del linter falla: una propiedad desconocida en un objeto tipado (BCP037) es solo una
+      # advertencia, y podría perder en silencio, por ejemplo, la política de inmutabilidad de la cuenta WORM.
       - name: Build y lint de las plantillas
         run: |
           set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/arm"
           for template in infra/main.bicep infra/anchor/main.bicep; do
             echo "::group::$template"
-            az bicep build --file "$template" --stdout > /dev/null
-            az bicep lint --file "$template"
+            out="$RUNNER_TEMP/arm/$(echo "$template" | tr '/' '_').json"
+            az bicep build --file "$template" --outfile "$out" 2> "$RUNNER_TEMP/build.log" || { cat "$RUNNER_TEMP/build.log"; exit 1; }
+            az bicep lint --file "$template" >> "$RUNNER_TEMP/build.log" 2>&1
+            cat "$RUNNER_TEMP/build.log"
+            if grep -E '\) : (Warning|Error) ' "$RUNNER_TEMP/build.log"; then
+              echo "::error::$template tiene advertencias o errores de Bicep"
+              exit 1
+            fi
             echo "::endgroup::"
           done
 
@@ -68,9 +77,23 @@ jobs:
           set -euo pipefail
           for parameters in infra/env/*.bicepparam infra/anchor/env/*.bicepparam; do
             echo "::group::$parameters"
-            az bicep build-params --file "$parameters" --stdout > /dev/null
+            az bicep build-params --file "$parameters" --outfile "$RUNNER_TEMP/arm/$(echo "$parameters" | tr '/' '_').json" 2> "$RUNNER_TEMP/params.log" || { cat "$RUNNER_TEMP/params.log"; exit 1; }
+            cat "$RUNNER_TEMP/params.log"
+            if grep -E '\) : (Warning|Error) ' "$RUNNER_TEMP/params.log"; then
+              echo "::error::$parameters tiene advertencias o errores de Bicep"
+              exit 1
+            fi
             echo "::endgroup::"
           done
+
+      # Lo que el linter y PSRule no ven: la política de inmutabilidad del contenedor anchors, el lock del grupo WORM y
+      # los 10 años de calendario de prod (ADR-003, 05 §5.6). Las aserciones tienen sus propias pruebas.
+      - name: Aserciones sobre el ARM compilado
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s infra/tests -p "test_*.py"
+          python3 infra/tests/check_compiled.py anchor-template "$RUNNER_TEMP/arm/infra_anchor_main.bicep.json"
+          python3 infra/tests/check_compiled.py anchor-prod-params "$RUNNER_TEMP/arm/infra_anchor_env_prod.bicepparam.json"
 
       # PSRule llama al binario de Bicep que instaló `az bicep install` (la versión fija de arriba).
       - name: PSRule for Azure

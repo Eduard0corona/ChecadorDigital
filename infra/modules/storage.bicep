@@ -1,3 +1,5 @@
+import { blobServiceType } from 'br/public:avm/res/storage/storage-account:0.33.2'
+
 metadata description = 'Cuenta de Storage ZRS endurecida: solo Entra ID, sin acceso público, TLS 1.2, soft delete y private endpoint de blob (05 §13.5, SEC-032, SEC-038).'
 
 @description('Nombre de la cuenta (globalmente único, minúsculas y dígitos).')
@@ -6,8 +8,10 @@ param name string
 @description('Región del entorno.')
 param location string
 
-@description('Contenedores de blob (el tipo containerType del módulo AVM).')
-param containers array
+// El tipo de los contenedores es el del módulo de AVM: una propiedad que no existe (una política de inmutabilidad mal
+// escrita, por ejemplo) es una advertencia del compilador, y ci-infra.yml falla con cualquier advertencia.
+@description('Contenedores de blob, con el tipo del módulo de AVM.')
+param containers blobServiceType.containers
 
 @description('Días de soft delete de blobs y contenedores (05 §19.3: 7).')
 param softDeleteDays int
