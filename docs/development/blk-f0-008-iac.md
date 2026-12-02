@@ -169,7 +169,11 @@ Todo eso necesita la suscripción `sub-jornada-nonprod` y las credenciales feder
 
 ### Pruebas y evidencia
 
-(Se completa con el resultado del job `Bicep (build, lint y PSRule)` de este PR.)
+| Comando (job `Bicep (build, lint y PSRule)`) | Resultado |
+|---|---|
+| `az bicep build`, `az bicep lint` y `az bicep build-params` | Sin errores ni advertencias. La primera corrida detectó dos cosas: el linter rechazó el nombre `tlsCertificateSecretId` (parecía un secreto; es una URI y se renombró a `tlsCertificateUri`), y Bicep no admite bucles dentro de `concat()` (los listeners y las reglas pasaron a variables) |
+| `infra/tests/check_compiled.py` | `OK (anchor-template)`, `OK (anchor-prod-params)` |
+| PSRule for Azure sobre los seis `.bicepparam` | 3,169 reglas, 0 fallas, incluidas las de Application Gateway y su WAF (`Azure.AppGw.*`, `Azure.AppGwWAF.*`) |
 
 ## 5. Lo que falta y quién lo desbloquea
 
