@@ -9,8 +9,8 @@ Lo que necesita Azure (E2E contra `dev` y despliegue automático) espera la susc
 | Parte | Qué | Estado |
 |---|---|---|
 | 12a-0 | Los módulos mapean sus endpoints sin conocer el host: la traducción de `Result` a Problem Details y los metadatos del contrato pasan a `Jornada.Infrastructure.Http` | Fusionado (Eduard0corona/ChecadorDigital#91) |
-| 12a-1 | `time.Punch` provisional *append-only* con RLS, `POST /api/v1/punches` en línea sin verificación, `GET /api/v1/me/punches` y la prueba de aislamiento | Este PR |
-| 12a-2 | La siembra de desarrollo (la cuenta de E2E con el rol de trabajador), la página web con `PunchButton` y la prueba E2E en CI | Pendiente |
+| 12a-1 | `time.Punch` provisional *append-only* con RLS, `POST /api/v1/punches` en línea sin verificación, `GET /api/v1/me/punches` y la prueba de aislamiento | Fusionado (Eduard0corona/ChecadorDigital#92) |
+| 12a-2 | La siembra de desarrollo (la cuenta de E2E con el rol de trabajador), la página web con `PunchButton` y la prueba E2E en CI | Este PR |
 | 12b | E2E contra `dev`, despliegue automático y la traza en Application Insights | Pendiente: Azure y BLK-F0-009 |
 
 ## Parte 12a-0
@@ -78,3 +78,35 @@ Lo que necesita Azure (E2E contra `dev` y despliegue automático) espera la susc
 - La tabla `time.Punch` provisional. En el esquema definitivo, varias columnas que hoy no existen son `NOT NULL`: `EmployerId`, `WorkSiteId`, `Folio`, `LedgerSeq`, entre otras. BLK-F1-006 decide entre migrar las filas o eliminar la tabla en un PR *contract* (`check_expand_contract.py`). Las filas solo pueden venir de `dev` y de las pruebas: fuera de `dev` nadie tiene el rol de trabajador hasta que BLK-F1-002 dé de alta organizaciones.
 - `RecordPunchCommand`, `RecordPunchValidator`, `RecordPunchHandler`, `ListMyPunchesQuery`, sus DTO y `PunchEndpoints`, por la tubería de 05 §7.1.
 - Los esquemas `PunchSubmission`, `PunchEnvelope`, `EnvelopeTime`, `PunchSubmissionResult`, `PunchSummary`, `TimeBound`, `LocalTimes` y `PunchPage` crecen hasta los de 07; el cliente generado (`packages/api-client`) se regenera.
+
+## Parte 12a-2
+
+### Qué entrega
+
+- **`PunchButton`** (`@jornada/ui-web`), el compuesto de 09 §2.4:
+  - ancho completo, icono y verbo con los iconos de 09 §2.3 (entrada `log-in`, salida `log-out`, comida `utensils`; el fin de la comida, `coffee`);
+  - 72 px la acción principal y 56 px la secundaria (tokens `punch` y `punch-secondary`), con el radio de 16 px;
+  - deshabilitado con "Registrando…" y `aria-busy` desde el toque hasta el resultado, así que un segundo toque no envía nada (RF-MAR-005).
+- **El inicio de la web** muestra, a quien puede marcar (`Punch.Record` en `session.permissions`), el panel de UX-010 hasta donde llega el esqueleto:
+  - el estado del día ("Fuera de jornada", "Trabajando desde 09:02", "En comida desde 14:00");
+  - solo las acciones válidas de la secuencia (RF-MAR-004): la principal con `PunchButton` y, trabajando, "Iniciar comida" como secundaria;
+  - los marcajes de hoy, con la hora oficial del servidor en la zona de captura (`TimeWithZone`);
+  - el resultado en una región viva ("Listo: Entrada a las 09:02.").
+  La API rechaza el marcaje a quien no tiene el permiso: la página nunca es la barrera.
+- **El sobre web** (`apps/web/src/app/punch.ts`):
+  - `clientPunchId` es un UUIDv7 que se genera una vez por toque. Cada reintento de ese toque, automático ante un fallo de red o con "Reintentar", envía el mismo sobre, así que el servidor responde con el marcaje original (RN-023).
+  - `deviceWallClock` va en la única forma que acepta la API: milisegundos y `±HH:mm`.
+  - `captureTz` es la zona IANA del navegador.
+  - "Iniciar comida" manda `BreakStart` con `breakType: Meal`.
+- **La siembra de E2E** (`tests/Jornada.E2E.Seed`) da a la cuenta de prueba el rol `Employee` con alcance `Self` en su tenant (`org.RoleAssignment`). Al recrearla, primero borra sus roles. Sus marcajes se quedan, porque `time.Punch` es *append-only*, y la cuenta nueva no los ve porque es otro trabajador.
+- **La prueba E2E** (`web-sign-in.spec.ts`, paso 8): después del segundo inicio de sesión, la cuenta marca su entrada desde el inicio y la ve en la lista de hoy. Comprueba que `GET /me/punches` trae un solo marcaje con hora `ServerReceipt` en `America/Mexico_City`. La página pasa axe antes y después, y la captura `marcaje-web.png` queda para el PR.
+
+### Decisiones y `SUPUESTO:`
+
+- **El panel vive en el inicio, no en una sección del menú.** El menú de 09 §3.5 es de la web de quienes administran a otros (`permissionsOverOthers`), y el portal del trabajador (UX-010/UX-012 en `[WT]`) llega con BLK-F1-007.
+- **Sin pausa obligatoria ni diálogo de "terminar comida y registrar salida"** (RF-MAR-002 CA2): con la comida abierta, la única acción es terminarla. La política de pausas llega con BLK-F1-005.
+- **`appVersion` es `web`.** La versión del *build* llega con el despliegue (12b, BLK-F0-009).
+
+### Qué reemplaza BLK-F1-007
+
+`PunchPanel` y el sobre web de `punch.ts` se reemplazan cuando el portal del trabajador traiga la verificación web+IP, el estado de la jornada desde la API y el comprobante (UX-012). `PunchButton` se queda: es el compuesto de 09 §2.4.

@@ -9,8 +9,9 @@ import { apiUrl, identityUrl } from '../support/urls';
  * (05 §8.2) to the pages of Jornada.Identity: password, enrolment of the authenticator app (SEC-024: every account that
  * signs in with a password needs a second factor), the recovery codes, and back to the API with the session cookie.
  * Then the sign-out (SEC-026: revokes the refresh token; SEC-044: needs X-CSRF) and a second sign-in with the code of
- * the app. Every page of the identity provider passes axe (TST-111). Then the web app with that session (BLK-F0-010): its reference page passes axe
- * in light and dark, at 360 px and 1280 px, and leaves its captures for the PR.
+ * the app. Every page of the identity provider passes axe (TST-111). Then the walking skeleton (BLK-F0-012): the account, a worker, records its entry
+ * from the start page of the web and sees it. Then the web app with that session (BLK-F0-010): its reference page passes axe in light and dark, at
+ * 360 px and 1280 px, and leaves its captures for the PR.
  */
 const email = required('E2E_EMAIL');
 const password = required('E2E_PASSWORD');
@@ -24,7 +25,7 @@ interface Session {
   methods: string[];
 }
 
-test('inicio de sesión web con MFA: alta del autenticador, códigos de recuperación, sesión, cierre y segundo inicio con el código @SEC-024 @SEC-026 @SEC-044 @TST-111', async ({
+test('inicio de sesión web con MFA: alta del autenticador, códigos de recuperación, sesión, cierre, segundo inicio con el código y marcaje web @SEC-024 @SEC-026 @SEC-044 @TST-111', async ({
   page,
 }) => {
   await page.goto(sessionPath);
@@ -111,7 +112,47 @@ test('inicio de sesión web con MFA: alta del autenticador, códigos de recupera
   expect(second.userId).toBe(first.userId);
   expect(second.methods).toEqual(expect.arrayContaining(['pwd', 'otp', 'mfa']));
 
-  // 6. The web (BLK-F0-010) with that session: the reference page in light and dark, at 360 px and 1280 px, passes axe, and its captures go to
+  // 8. BLK-F0-012, the walking skeleton: the worker records the entry from the start page of the web (PunchButton), through the BFF, into time.Punch
+  // under row-level security, with the time of the server (RN-007), and sees it among the punches of today. The page passes axe before and after.
+  await page.goto('/');
+  const panel = page.getByRole('region', { name: 'Registrar mi jornada' });
+  await expect(panel.getByText('Fuera de jornada')).toBeVisible();
+  await expect(panel.getByText('Todavía no registras nada hoy.')).toBeVisible();
+  await expectAccessible(page);
+  const before = Date.now();
+  await panel.getByRole('button', { name: /Registrar entrada/ }).click();
+  await expect(panel.getByRole('status')).toHaveText(/^Listo: Entrada a las \d{2}:\d{2}\.$/);
+  await expect(
+    panel.getByRole('list', { name: 'Tus registros de hoy' }).getByRole('listitem'),
+  ).toHaveCount(1);
+  await expect(panel.getByText(/^Trabajando desde \d{2}:\d{2}$/)).toBeVisible();
+  await expect(panel.getByRole('button', { name: /Registrar salida/ })).toBeEnabled();
+  await expectAccessible(page);
+  await page.screenshot({ path: 'test-results/screenshots/marcaje-web.png', fullPage: true });
+  const mine = await call(page, 'GET', '/api/v1/me/punches');
+  expect(mine.status).toBe(200);
+  const punches = (
+    JSON.parse(mine.body) as {
+      items: {
+        type: string;
+        occurredAt: string;
+        occurredAtSource: string;
+        isEstimated: boolean;
+        local: { captureTimeZone: string };
+      }[];
+    }
+  ).items;
+  expect(punches).toHaveLength(1);
+  expect(punches[0]).toMatchObject({
+    type: 'ClockIn',
+    occurredAtSource: 'ServerReceipt',
+    isEstimated: false,
+    local: { captureTimeZone: 'America/Mexico_City' },
+  });
+  // The official time is the receipt by the server: within the seconds of the click, whatever the clock of the browser says.
+  expect(Math.abs(Date.parse(punches[0]?.occurredAt ?? '') - before)).toBeLessThan(60_000);
+
+  // 9. The web (BLK-F0-010) with that session: the reference page in light and dark, at 360 px and 1280 px, passes axe, and its captures go to
   // the PR (CI uploads test-results/screenshots). The build of CI has the page (VITE_REFERENCE_PAGE); production does not.
   // SEC-044: under the CSP of the host nothing inline is refused, on any page of the app (Chromium logs each refusal to the console).
   const refused: string[] = [];
