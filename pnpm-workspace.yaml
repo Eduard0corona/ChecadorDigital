@@ -79,6 +79,37 @@ catalog:
   vite: ^7.3.8
   vitest: ^5.1.0
 
+# The mobile app (BLK-F0-011, D6, 05 §15.3): its own catalog, because Expo fixes the versions of React, React Native and of
+# every Expo module that one SDK supports (expo/bundledNativeModules.json of the SDK in use). Expo SDK 58 (expo 58.1.0, checked
+# with `npm view` and its bundledNativeModules.json on 2026-12-02) brings React 19.3.0 and React Native 0.88.1; the web keeps
+# its own React line (catalog above). Bump all of them together with `npx expo install --check`. All MIT:
+# expo, expo-router, expo-build-properties, expo-constants, expo-linking, expo-localization, expo-screen-capture,
+# expo-status-bar, @expo/vector-icons, react-native, react-native-paper, react-native-safe-area-context, react-native-screens,
+# jest-expo, jest, @jest/globals (the test functions imported, not global), @testing-library/react-native and test-renderer (its peer). react-dom 19.3.0 (MIT) is the one of the SDK: an optional peer
+# of expo-router (for the web, which the app does not target) that pnpm would otherwise resolve to a newer React line.
+catalogs:
+  mobile:
+    '@expo/vector-icons': ^15.0.2
+    '@jest/globals': ^30.5.2
+    '@testing-library/react-native': ~14.1.0
+    expo: ~58.1.0
+    expo-build-properties: ~58.0.12
+    expo-constants: ~58.0.16
+    expo-linking: ~58.0.17
+    expo-localization: ~58.0.5
+    expo-router: ~58.0.33
+    expo-screen-capture: ~58.0.6
+    expo-status-bar: ~58.0.5
+    jest: ^30.5.2
+    jest-expo: ~58.0.16
+    react: 19.3.0
+    react-dom: 19.3.0
+    react-native: 0.88.1
+    react-native-paper: ^5.15.5
+    react-native-safe-area-context: ~5.11.1
+    react-native-screens: ~4.30.1
+    test-renderer: ^1.3.1
+
 # --- Install security (SEC-050; 05 §3.4) ------------------------------------------------------------------------------
 # No third-party dependency runs install scripts (postinstall, etc.). An empty list means none is allowed. If a package
 # needs to build, add it here by name and justify it in the PR (AGENTS.md rule 4).
@@ -87,7 +118,11 @@ onlyBuiltDependencies: []
 # optimization; the binary also arrives through its @esbuild/<platform> optional packages, so the script is skipped on
 # purpose (verified: esbuild transforms TypeScript without it). Listing it here records that decision, so strictDepBuilds
 # does not fail on it. Any other package with an install script still fails the install.
+# @parcel/watcher (MIT; a dependency of jest-haste-map, BLK-F0-011) is the same case: its install script only builds from source
+# with node-gyp when the prebuilt binary of the platform is missing, and that binary arrives through its
+# @parcel/watcher-<platform> optional packages. Skipped on purpose.
 ignoredBuiltDependencies:
+  - '@parcel/watcher'
   - esbuild
 # An unapproved install script fails the install instead of only warning.
 strictDepBuilds: true

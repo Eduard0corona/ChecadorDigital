@@ -67,10 +67,31 @@ export default defineConfig(
     extends: [reactHooks.configs.flat['recommended-latest'], jsxA11y.flatConfigs.recommended],
   },
 
-  // RNF-015 (05 §15.1): no visible text without i18n, in the UI code only; tests and packages/shared write what they need.
-  // The mobile and kiosk apps join this list when they arrive (BLK-F0-011 and later).
+  // React Native in the mobile app (BLK-F0-011): the rules of hooks. jsx-a11y is for the DOM; the accessibility rules of React Native
+  // (eslint-plugin-react-native-a11y, TST-111) arrive with the first screens of the worker.
   {
-    files: ['apps/web/src/**/*.tsx', 'packages/ui-web/src/**/*.tsx'],
+    files: ['apps/mobile/**/*.tsx'],
+    extends: [reactHooks.configs.flat['recommended-latest']],
+  },
+
+  // The CommonJS config files that Metro and Jest load (apps/mobile): Node's module globals.
+  {
+    files: ['apps/mobile/*.config.js'],
+    languageOptions: {
+      sourceType: 'commonjs',
+      globals: { module: 'writable', require: 'readonly', __dirname: 'readonly' },
+    },
+  },
+
+  // RNF-015 (05 §15.1): no visible text without i18n, in the UI code only; tests and packages/shared write what they need.
+  // The kiosk app joins this list when it arrives.
+  {
+    files: [
+      'apps/web/src/**/*.tsx',
+      'packages/ui-web/src/**/*.tsx',
+      'apps/mobile/app/**/*.tsx',
+      'apps/mobile/src/**/*.tsx',
+    ],
     ignores: ['**/*.test.tsx'],
     plugins: { jornada },
     rules: { 'jornada/no-literal-ui-text': 'error' },

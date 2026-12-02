@@ -83,6 +83,7 @@ Repositorio → **Settings** → **Rules** → **Rulesets** → **New ruleset** 
 | `Backend (restore, build, pruebas)` | CI Backend (`ci-backend.yml`) | restore bloqueado por lockfile, paquetes prohibidos (incluidos transitivos), build `-warnaserror` y pruebas .NET |
 | `Frontend (install, typecheck, lint, pruebas, build)` | CI Frontend (`ci-frontend.yml`) | install con lockfile congelado, typecheck, lint, pruebas y formato |
 | `E2E web (Playwright + axe)` | CI Frontend (`ci-frontend.yml`) | Inicio de sesión web con MFA de punta a punta contra los *hosts* reales y axe en las páginas de identidad (BLK-F0-006). Agregarlo al *ruleset* lo decide el dueño (pregunta abierta de la parte 3c de BLK-F0-006). |
+| `Mobile (typecheck, Jest, permisos TST-077)` | CI Mobile (`ci-mobile.yml`) | La app Expo: typecheck, Jest y la verificación estática de permisos de TST-077 sobre la configuración nativa de release (BLK-F0-011; 11 §5.1 "PR móvil": bloquea merge). Agregarlo al *ruleset* tras su primera corrida (BLK-F0-011, parte 11a). |
 | `Paquetes prohibidos` | CI Guards (`ci-guards.yml`) | Sin MediatR, MassTransit, AutoMapper, FluentAssertions ni Polly directo |
 | `rf-sec-gates` | CI Guards | Gates TST-090 y TST-093 |
 | `conventions` | CI Guards | Conventional Commits con ID de bloque y título `[BLK-F#-###] Título` |
