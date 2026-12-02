@@ -15,11 +15,11 @@ execution:
   unprocessedObject: Ignore
 
 configuration:
-  # Expande cada .bicepparam con su plantilla; PSRule llama a `az bicep` (la versión que instala el job).
+  # Expande cada .bicepparam con su plantilla, con el binario de Bicep que instala el job (PSRULE_AZURE_BICEP_PATH). La
+  # versión la fija la instalación (BICEP_VERSION del flujo): PSRule no la vuelve a comprobar.
   AZURE_BICEP_PARAMS_FILE_EXPANSION: true
   AZURE_BICEP_FILE_EXPANSION: false
-  AZURE_BICEP_CHECK_TOOL: true
-  AZURE_BICEP_MINIMUM_VERSION: '0.49.2'
+  AZURE_BICEP_CHECK_TOOL: false
   # Residencia (D12, PRV-030): un recurso fuera de Mexico Central falla. Las zonas DNS privadas son globales.
   AZURE_RESOURCE_ALLOWED_LOCATIONS:
     - mexicocentral

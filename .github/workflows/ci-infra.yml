@@ -72,12 +72,12 @@ jobs:
             echo "::endgroup::"
           done
 
+      # PSRule llama al binario de Bicep que instaló `az bicep install` (la versión fija de arriba).
       - name: PSRule for Azure
         shell: pwsh
-        env:
-          PSRULE_AZURE_BICEP_USE_AZURE_CLI: 'true'
         run: |
           $ErrorActionPreference = 'Stop'
+          $env:PSRULE_AZURE_BICEP_PATH = Join-Path $HOME '.azure/bin/bicep'
           Install-Module -Name PSRule -RequiredVersion $env:PSRULE_VERSION -Repository PSGallery -Scope CurrentUser -Force
           Install-Module -Name PSRule.Rules.Azure -RequiredVersion $env:PSRULE_AZURE_VERSION -Repository PSGallery -Scope CurrentUser -Force
           $inputs = Get-ChildItem -Path infra/env, infra/anchor/env -Filter *.bicepparam | ForEach-Object { $_.FullName }
