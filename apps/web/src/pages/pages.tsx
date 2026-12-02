@@ -4,14 +4,20 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import type { NavKey } from '../app/menu';
-import { useHoldsOverOthers } from '../app/session';
+import { useHoldsOverOthers, useSession } from '../app/session';
+import { PunchPanel } from './PunchPanel';
 
-/** The start page (09 §3.5, UX-070 arrives with its block): for now, the empty state of 09 §2.5. */
+/**
+ * The start page (09 §3.5, UX-070 arrives with its block): the punch of the person when their session may record one (`Punch.Record`, BLK-F0-012),
+ * then the empty state of 09 §2.5. The API refuses the punch anyway to whoever does not hold the permission: the page is never the barrier.
+ */
 export function HomePage() {
   const { t } = useTranslation();
+  const session = useSession();
   return (
     <>
       <h1 className="mb-6 text-title font-semibold">{t('page.home.title')}</h1>
+      {session.permissions.includes('Punch.Record') && <PunchPanel />}
       <EmptyState body={t('page.home.emptyBody')} icon={House} title={t('page.home.emptyTitle')} />
     </>
   );

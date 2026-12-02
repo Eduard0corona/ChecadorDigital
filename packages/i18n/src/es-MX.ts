@@ -14,6 +14,20 @@ export const esMX = {
       invalidated: 'Invalidado',
       pendingSync: 'Pendiente de envío',
     },
+    // The verbs of PunchButton (09 §2.4, UX-010 microcopy) and the names of each type of punch.
+    action: {
+      clockIn: 'Registrar entrada',
+      clockOut: 'Registrar salida',
+      breakStart: 'Iniciar comida',
+      breakEnd: 'Terminar comida',
+    },
+    type: {
+      clockIn: 'Entrada',
+      clockOut: 'Salida',
+      breakStart: 'Inicio de comida',
+      breakEnd: 'Fin de comida',
+    },
+    recording: 'Registrando…',
   },
   workday: {
     flag: {
@@ -134,6 +148,28 @@ export const esMX = {
       title: 'Inicio',
       emptyTitle: 'Todavía no hay nada que mostrar',
       emptyBody: 'Aquí verás el resumen de tu empresa cuando empiece a registrarse la jornada.',
+    },
+    // UX-010 in the web of the worker, as far as the walking skeleton goes (BLK-F0-012): the state of the day, the next punch and today's punches.
+    punch: {
+      title: 'Registrar mi jornada',
+      offShift: 'Fuera de jornada',
+      workingSince: 'Trabajando desde {{time}}',
+      onBreakSince: 'En comida desde {{time}}',
+      methodHint: 'Desde este navegador',
+      recorded: 'Listo: {{type}} a las {{time}}.',
+      // RN-023: the same type again within the window, not sent (UX-010: "Ya registraste tu entrada a las 08:57").
+      alreadyRecorded: {
+        clockIn: 'Ya registraste tu entrada a las {{time}}.',
+        clockOut: 'Ya registraste tu salida a las {{time}}.',
+        breakStart: 'Ya registraste el inicio de tu comida a las {{time}}.',
+        breakEnd: 'Ya registraste el fin de tu comida a las {{time}}.',
+      },
+      lost: 'No supimos si tu registro llegó. Vuelve a tocar el botón: si ya había llegado, no se duplicará.',
+      rejected: 'No se registró. Si vuelve a pasar, habla con RH.',
+      stateError: 'No pudimos cargar tu estado de hoy.',
+      todayTitle: 'Tus registros de hoy',
+      todayEmpty: 'Todavía no registras nada hoy.',
+      todayError: 'No pudimos cargar tus registros de hoy.',
     },
     section: {
       comingTitle: 'Esta sección todavía no está lista',

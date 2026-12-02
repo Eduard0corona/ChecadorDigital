@@ -3,7 +3,8 @@
 Playwright + `@axe-core/playwright` (11 §2, TST-111) contra `Jornada.Identity` y `Jornada.Api` reales. Hoy cubren el
 inicio de sesión web con MFA de BLK-F0-006: contraseña, alta de la app autenticadora, códigos de recuperación, sesión
 del BFF, `X-CSRF`, cierre de sesión con revocación y un segundo inicio con el código. axe corre en cada página de
-identidad (sin violaciones _serious_ ni _critical_).
+identidad (sin violaciones _serious_ ni _critical_). Desde BLK-F0-012 la cuenta, que la siembra deja con el rol de trabajador, marca su entrada desde
+el inicio de la web y la ve en sus registros de hoy.
 
 `pnpm -r typecheck` y `pnpm -r lint` las revisan junto con el resto del _workspace_. `pnpm -r test` no las corre,
 porque necesitan los _hosts_: en CI corren en el job `e2e` de `ci-frontend.yml`.

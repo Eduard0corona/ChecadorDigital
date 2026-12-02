@@ -1,0 +1,358 @@
+import type { PunchSubmission, PunchSummary } from '@jornada/api-client';
+import { createI18n } from '@jornada/i18n';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { I18nextProvider } from 'react-i18next';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { PunchPanel, type PunchEnvironment } from './PunchPanel';
+
+const zone = 'America/Mexico_City';
+// A fixed clock, and other random bytes on each call: two taps at the same instant still mint two keys.
+let seed = 0;
+const environment: PunchEnvironment = {
+  now: () => new Date('2027-01-15T15:02:30.000Z'),
+  monotonic: () => 0,
+  random: (bytes) => bytes.fill(++seed % 256),
+  zone: () => zone,
+};
+
+const summary = (punchId: string, type: string, occurredAt: string): PunchSummary => ({
+  punchId,
+  clientPunchId: punchId,
+  type,
+  breakType: null,
+  occurredAt,
+  occurredAtSource: 'ServerReceipt',
+  timeEvidenceStatus: 'ServerObserved',
+  isEstimated: false,
+  timeBound: { notBefore: occurredAt, notAfter: occurredAt },
+  local: { captureTime: occurredAt, captureTimeZone: zone },
+});
+
+interface Sent {
+  method: string;
+  path: string;
+  query: URLSearchParams;
+  body: PunchSubmission | null;
+  headers: Headers;
+}
+
+type Answer = 'accept' | 'lose' | 'arriveAndLose' | 'gateway' | 'conflict' | 'hold';
+
+/**
+ * The panel against a fake API that keeps the punches of the person, newest first: GET answers them (from `fromInstant`, up to `limit`), a POST
+ * answers by the next item of `answers`, idempotent by the key as the API: 'accept' records it a second after the last one (or answers the original);
+ * 'gateway' records it the same way and answers 502; 'arriveAndLose' records it and never answers; 'lose' never answers; 'conflict' answers 409;
+ * 'hold' waits for `release`.
+ */
+function renderPanel(punches: PunchSummary[], answers: Answer[]) {
+  const sent: Sent[] = [];
+  const items = [...punches];
+  const byKey = new Map<string, PunchSummary>();
+  let offline = false;
+  let release: () => void = () => undefined;
+  vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+    const method = init.method ?? 'GET';
+    const parsed = new URL(url, 'https://web.test');
+    const body = typeof init.body === 'string' ? (JSON.parse(init.body) as PunchSubmission) : null;
+    sent.push({
+      method,
+      path: parsed.pathname,
+      query: parsed.searchParams,
+      body,
+      headers: new Headers(init.headers),
+    });
+    if (method === 'GET') {
+      if (offline) {
+        return Promise.reject(new TypeError('Failed to fetch'));
+      }
+
+      const from = parsed.searchParams.get('fromInstant');
+      const limit = Number(parsed.searchParams.get('limit') ?? '50');
+      const page = items.filter((item) => from === null || item.occurredAt >= from).slice(0, limit);
+      return Promise.resolve(Response.json({ items: page, nextCursor: null }));
+    }
+
+    const answer = answers.shift();
+    // Idempotent by the key, as the API (RN-023): the same key answers the original punch (200 Duplicate) instead of recording another.
+    const accept = () => {
+      const key = body?.envelope.clientPunchId ?? '';
+      const original = byKey.get(key);
+      if (original !== undefined) {
+        return Response.json(
+          { outcome: 'Duplicate', serverInstant: original.occurredAt, punch: original },
+          { status: 200 },
+        );
+      }
+
+      const last = items[0]?.occurredAt ?? '2027-01-15T15:02:30.000Z';
+      const punch = {
+        ...summary(
+          `p${String(items.length + 1)}`,
+          body?.envelope.type ?? '',
+          new Date(Date.parse(last) + 1_000).toISOString(),
+        ),
+        clientPunchId: key,
+      };
+      items.unshift(punch);
+      byKey.set(key, punch);
+      return Response.json(
+        { outcome: 'Accepted', serverInstant: punch.occurredAt, punch },
+        { status: 201 },
+      );
+    };
+    switch (answer) {
+      case 'accept':
+        return Promise.resolve(accept());
+      case 'lose':
+        return Promise.reject(new TypeError('Failed to fetch'));
+      case 'arriveAndLose':
+        // The request arrived and the punch is saved, but the answer never comes back.
+        accept();
+        return Promise.reject(new TypeError('Failed to fetch'));
+      case 'gateway':
+        // A gateway that cut the answer after the API saved the punch: the punch exists, and the answer is a 502 without Problem Details.
+        accept();
+        return Promise.resolve(new Response('Bad Gateway', { status: 502 }));
+      case 'conflict':
+        return Promise.resolve(
+          Response.json(
+            {
+              type: 'https://errors.jornada.mx/ClientPunchIdConflict',
+              title: 'Conflicto',
+              status: 409,
+              code: 'ClientPunchIdConflict',
+              traceId: '0af7651916cd43dd8448eb211c80319c',
+            },
+            { status: 409, headers: { 'content-type': 'application/problem+json' } },
+          ),
+        );
+      case 'hold':
+        return new Promise<Response>((resolve) => {
+          release = () => {
+            resolve(accept());
+          };
+        });
+      default:
+        throw new Error('An unexpected POST.');
+    }
+  });
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <I18nextProvider i18n={createI18n()}>
+      <QueryClientProvider client={queryClient}>
+        <PunchPanel environment={environment} />
+      </QueryClientProvider>
+    </I18nextProvider>,
+  );
+  return {
+    sent,
+    queryClient,
+    setOffline: (value: boolean) => {
+      offline = value;
+    },
+    posts: () => sent.filter((request) => request.method === 'POST'),
+    release: () => {
+      release();
+    },
+  };
+}
+
+const enabled = (name: RegExp) =>
+  waitFor(() => expect(screen.getByRole('button', { name })).toBeEnabled());
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('PunchPanel (UX-010 in the web, BLK-F0-012)', () => {
+  it('records the entry with the web envelope and shows the new state at once, with the time of the server in the zone of capture', async () => {
+    const { posts } = renderPanel([], ['accept']);
+
+    expect(await screen.findByText('Todavía no registras nada hoy.')).toBeInTheDocument();
+    expect(screen.getByText('Fuera de jornada')).toBeInTheDocument();
+    await enabled(/Registrar entrada/);
+    await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
+
+    expect(await screen.findByText('Listo: Entrada a las 09:02.')).toBeInTheDocument();
+    expect(screen.getByText('Trabajando desde 09:02')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Registrar entrada/ })).not.toBeInTheDocument();
+    await enabled(/Registrar salida/);
+    const [post] = posts();
+    expect(post?.path).toBe('/api/v1/punches');
+    expect(post?.headers.get('X-CSRF')).toBe('1');
+    expect(post?.body).toMatchObject({
+      envelope: { v: 1, type: 'ClockIn', breakType: null, captureTz: zone, appVersion: 'web' },
+      signature: null,
+    });
+    expect(post?.body?.envelope.time.deviceWallClock).toMatch(/\.000[+-]\d{2}:\d{2}$/);
+    expect(post?.body?.envelope.clientPunchId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
+    const list = await screen.findByRole('list', { name: 'Tus registros de hoy' });
+    expect(within(list).getByText('Entrada')).toBeInTheDocument();
+  });
+
+  it('takes the state from the latest punch whatever the day: a night shift that began yesterday still offers its exit (RF-MAR-004)', async () => {
+    // 17:00 of the day before in Mexico City: before the local midnight of the runner, whatever its zone.
+    const { sent } = renderPanel([summary('p0', 'ClockIn', '2027-01-14T23:00:00.000Z')], []);
+
+    expect(await screen.findByText('Trabajando desde 17:00')).toBeInTheDocument();
+    await enabled(/Registrar salida/);
+    expect(screen.queryByRole('button', { name: /Registrar entrada/ })).not.toBeInTheDocument();
+    expect(await screen.findByText('Todavía no registras nada hoy.')).toBeInTheDocument();
+    expect(
+      sent.some(
+        (request) =>
+          request.method === 'GET' &&
+          request.query.get('limit') === '1' &&
+          !request.query.has('fromInstant'),
+      ),
+    ).toBe(true);
+  });
+
+  it('only offers the punches of the sequence: on a break, its end', async () => {
+    renderPanel(
+      [
+        summary('p1', 'BreakStart', '2027-01-15T20:00:00.000Z'),
+        summary('p0', 'ClockIn', '2027-01-15T15:00:00.000Z'),
+      ],
+      [],
+    );
+
+    expect(await screen.findByText('En comida desde 14:00')).toBeInTheDocument();
+    await enabled(/Terminar comida/);
+    expect(screen.queryByRole('button', { name: /Registrar salida/ })).not.toBeInTheDocument();
+  });
+
+  it('after a lost answer the button sends the same body again, so a first request that arrived is answered, never recorded twice (RN-023)', async () => {
+    const { posts } = renderPanel([], ['lose', 'lose', 'lose', 'accept']);
+    await enabled(/Registrar entrada/);
+
+    await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
+    expect(await screen.findByRole('alert', {}, { timeout: 10_000 })).toHaveTextContent(
+      'no se duplicará',
+    );
+    await enabled(/Registrar entrada/);
+    await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
+    expect(await screen.findByText('Listo: Entrada a las 09:02.')).toBeInTheDocument();
+
+    const bodies = posts().map((request) => JSON.stringify(request.body));
+    expect(bodies).toHaveLength(4);
+    expect(new Set(bodies).size).toBe(1);
+  }, 20_000);
+
+  it('a 5xx may hide a punch the API saved: the retries send the same body, and the state read again shows it recorded, never twice', async () => {
+    const { posts } = renderPanel([], ['gateway', 'gateway', 'gateway']);
+    await enabled(/Registrar entrada/);
+
+    await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
+    expect(
+      await screen.findByText('Listo: Entrada a las 09:02.', {}, { timeout: 10_000 }),
+    ).toBeInTheDocument();
+    await enabled(/Registrar salida/);
+
+    const bodies = posts().map((request) => JSON.stringify(request.body));
+    expect(bodies).toHaveLength(3);
+    expect(new Set(bodies).size).toBe(1);
+    const list = await screen.findByRole('list', { name: 'Tus registros de hoy' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(1);
+  }, 20_000);
+
+  it('while the network is down the lost punch keeps its button, and when it comes back and shows the punch arrived, the sequence goes on (no dead end)', async () => {
+    const { posts, queryClient, setOffline } = renderPanel(
+      [],
+      ['arriveAndLose', 'arriveAndLose', 'arriveAndLose'],
+    );
+    await enabled(/Registrar entrada/);
+    setOffline(true);
+
+    await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
+    expect(await screen.findByRole('alert', {}, { timeout: 10_000 })).toHaveTextContent(
+      'no se duplicará',
+    );
+    await enabled(/Registrar entrada/);
+    expect(screen.queryByRole('button', { name: /Registrar salida/ })).not.toBeInTheDocument();
+
+    // The network comes back and the lists are read again (refetchOnReconnect): the punch is there.
+    setOffline(false);
+    await act(() => queryClient.invalidateQueries());
+    expect(await screen.findByText('Listo: Entrada a las 09:02.')).toBeInTheDocument();
+    await enabled(/Registrar salida/);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(posts()).toHaveLength(3);
+  }, 20_000);
+
+  it('a 4xx to a retry does not drop a body whose first attempt may have arrived: the next tap sends it again with its key (RN-023)', async () => {
+    const { posts } = renderPanel([], ['lose', 'conflict', 'accept']);
+    await enabled(/Registrar entrada/);
+
+    await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
+    expect(await screen.findByRole('alert', {}, { timeout: 10_000 })).toHaveTextContent(
+      'no se duplicará',
+    );
+    await enabled(/Registrar entrada/);
+    await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
+    expect(await screen.findByText('Listo: Entrada a las 09:02.')).toBeInTheDocument();
+
+    const bodies = posts().map((request) => JSON.stringify(request.body));
+    expect(bodies).toHaveLength(3);
+    expect(new Set(bodies).size).toBe(1);
+  }, 20_000);
+
+  it('after an error the state is read again, so a punch that did arrive behind a 4xx to its retry is seen as recorded', async () => {
+    const { posts } = renderPanel([], ['arriveAndLose', 'conflict']);
+    await enabled(/Registrar entrada/);
+
+    await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
+    expect(
+      await screen.findByText('Listo: Entrada a las 09:02.', {}, { timeout: 10_000 }),
+    ).toBeInTheDocument();
+    await enabled(/Registrar salida/);
+    expect(posts()).toHaveLength(2);
+  }, 20_000);
+
+  it('a definitive answer of the server says so without promising a retry, and the next tap mints a new key', async () => {
+    const { posts } = renderPanel([], ['conflict', 'accept']);
+    await enabled(/Registrar entrada/);
+
+    await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('No se registró.');
+    expect(alert).toHaveTextContent('Código: 0AF7-6519');
+    expect(alert).not.toHaveTextContent('no se duplicará');
+    await enabled(/Registrar entrada/);
+    await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
+    expect(await screen.findByText('Listo: Entrada a las 09:02.')).toBeInTheDocument();
+
+    const keys = posts().map((request) => request.body?.envelope.clientPunchId);
+    expect(keys).toHaveLength(2);
+    expect(new Set(keys).size).toBe(2);
+  });
+
+  it('does not send a punch of the same type within the window of RN-023 after another accepted one', async () => {
+    const { posts } = renderPanel([], ['accept', 'accept']);
+    await enabled(/Registrar entrada/);
+    await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
+    await enabled(/Registrar salida/);
+    await userEvent.click(screen.getByRole('button', { name: /Registrar salida/ }));
+    await enabled(/Registrar entrada/);
+
+    await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
+    expect(await screen.findByText('Ya registraste tu entrada a las 09:02.')).toBeInTheDocument();
+    expect(posts()).toHaveLength(2);
+  });
+
+  it('disables the button from the tap until the answer, so a second tap sends nothing (RF-MAR-005)', async () => {
+    const { posts, release } = renderPanel([], ['hold']);
+    await enabled(/Registrar entrada/);
+
+    await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
+    const busy = await screen.findByRole('button', { name: 'Registrando…' });
+    expect(busy).toBeDisabled();
+    await userEvent.click(busy);
+    expect(posts()).toHaveLength(1);
+
+    release();
+    expect(await screen.findByText('Listo: Entrada a las 09:02.')).toBeInTheDocument();
+  });
+});

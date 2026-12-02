@@ -12,6 +12,12 @@ export {
   type StatusLabelKey,
 } from './compounds/StatusBadge';
 export { TimeWithZone, type TimeWithZoneProps } from './compounds/TimeWithZone';
+export {
+  PunchButton,
+  punchIcons,
+  type PunchAction,
+  type PunchButtonProps,
+} from './compounds/PunchButton';
 export { EmptyState, type EmptyStateProps } from './compounds/EmptyState';
 export { ErrorState, type ErrorStateProps } from './compounds/ErrorState';
 export {
