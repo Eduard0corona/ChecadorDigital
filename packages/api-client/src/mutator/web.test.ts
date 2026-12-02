@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
-import { ApiProblem, webFetch } from './web';
+import { apiFetch as webFetch } from './fetch';
+import { ApiProblem } from './problem';
 import {
   bffSwitchTenant,
   meGetSession,
@@ -28,6 +29,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+// `apiFetch` with its default transport, the one of the web.
 describe('the mutator of the web', () => {
   it('reads with the cookie of the BFF and without X-CSRF', async () => {
     const calls = stubFetch(json({ userId: 'u' }));
@@ -115,6 +117,20 @@ describe('the mutator of the web', () => {
     expect(problem.supportCode).toBeNull();
   });
 
+  it('knows the mandatory update (426, UnsupportedAppVersion, RNF-028)', async () => {
+    stubFetch(
+      json({ status: 426, code: 'UnsupportedAppVersion' }, 426, 'application/problem+json'),
+    );
+
+    const problem = (await webFetch('/api/v1/me/session').catch(
+      (error: unknown) => error,
+    )) as ApiProblem;
+
+    expect(problem.isUpgradeRequired).toBe(true);
+    expect(problem.code).toBe('UnsupportedAppVersion');
+    expect(new ApiProblem(401, {}).isUpgradeRequired).toBe(false);
+  });
+
   it('survives a body that says JSON and is not', async () => {
     stubFetch(
       new Response('<html>proxy</html>', {
@@ -163,6 +179,13 @@ describe('the network', () => {
 
   it('lets a cancellation through as it is, for React Query', async () => {
     const abort = new DOMException('The operation was aborted.', 'AbortError');
+    vi.stubGlobal('fetch', () => Promise.reject(abort));
+
+    await expect(webFetch('/api/v1/me/session')).rejects.toBe(abort);
+  });
+
+  it('knows a cancellation by its name, where there is no DOMException (React Native)', async () => {
+    const abort = Object.assign(new Error('Aborted'), { name: 'AbortError' });
     vi.stubGlobal('fetch', () => Promise.reject(abort));
 
     await expect(webFetch('/api/v1/me/session')).rejects.toBe(abort);

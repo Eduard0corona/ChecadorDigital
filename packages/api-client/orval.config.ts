@@ -5,7 +5,7 @@ import { defineConfig } from 'orval';
 const input = { target: '../../openapi/v1.json' };
 
 export default defineConfig({
-  // TanStack Query hooks (05 §15.2) over the mutator of the web; one file per tag of the contract (API-BFF, API-Session…).
+  // TanStack Query hooks (05 §15.2) over the mutator of every platform (`apiFetch`, with the transport of the web or of the phone); one file per tag of the contract (API-BFF, API-Session…).
   hooks: {
     input,
     output: {
@@ -16,7 +16,7 @@ export default defineConfig({
       httpClient: 'fetch',
       clean: true,
       override: {
-        mutator: { path: './src/mutator/web.ts', name: 'webFetch' },
+        mutator: { path: './src/mutator/fetch.ts', name: 'apiFetch' },
         // The functions answer the body, and a status that is not 2xx throws ApiProblem (React Query sees it as an error).
         fetch: { includeHttpResponseReturnType: false },
         query: { signal: true },

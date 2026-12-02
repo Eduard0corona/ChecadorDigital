@@ -47,6 +47,22 @@ function updates(): ExpoConfig['updates'] {
 const production = env('APP_VARIANT') === 'production';
 
 /**
+ * The host of the App Links / Universal Links of the sign-in (05 §8.2): the identity host returns the authorization code to
+ * `https://<host>/auth/callback`, which only this app opens once the host publishes `assetlinks.json` and `apple-app-site-association` for it.
+ * Without it, a development build uses the custom scheme (`jornada://auth/callback`) and the release variant has no redirect, so it does not sign
+ * in (src/config.ts).
+ */
+const appLinkHost = env('JORNADA_APP_LINK_HOST');
+
+function redirectUri(): string | undefined {
+  if (appLinkHost !== undefined) {
+    return `https://${appLinkHost}/auth/callback`;
+  }
+
+  return production ? undefined : 'jornada://auth/callback';
+}
+
+/**
  * The app of the workers (D6, 05 §15.3). Development builds only (EAS Build): SQLCipher and @jornada/device-keys are native, so Expo Go is not an
  * option. SUPUESTO: `mx.jornada.app` as the bundle identifier and the Android package, until the owner registers the apps in the stores.
  */
@@ -62,6 +78,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   updates: updates(),
   ios: {
     bundleIdentifier: 'mx.jornada.app',
+    ...(appLinkHost !== undefined ? { associatedDomains: [`applinks:${appLinkHost}`] } : {}),
     supportsTablet: false,
     // RNF-016: iOS 16 and later; 16.4 is also the minimum of expo-modules-core in SDK 58.
     deploymentTarget: '16.4',
@@ -80,6 +97,19 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // through the ones it lists, so a new permission is always declared and justified in its PR.
     permissions: [],
     blockedPermissions: [...BLOCKED_ANDROID_PERMISSIONS],
+    // The App Link of the sign-in, verified by Android against assetlinks.json of the host (autoVerify).
+    ...(appLinkHost !== undefined
+      ? {
+          intentFilters: [
+            {
+              action: 'VIEW',
+              autoVerify: true,
+              data: [{ scheme: 'https', host: appLinkHost, pathPrefix: '/auth/callback' }],
+              category: ['BROWSABLE', 'DEFAULT'],
+            },
+          ],
+        }
+      : {}),
   },
   plugins: [
     'expo-router',
@@ -99,4 +129,15 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     ],
   ],
   experiments: { typedRoutes: true },
+  // Read by src/config.ts (public values: origins, never a secret). JORNADA_API_URL and JORNADA_ISSUER come from the EAS profile of each
+  // environment.
+  extra: {
+    ...config.extra,
+    jornada: {
+      apiBaseUrl: env('JORNADA_API_URL'),
+      issuer: env('JORNADA_ISSUER'),
+      redirectUri: redirectUri(),
+      variant: production ? 'production' : 'development',
+    },
+  },
 });

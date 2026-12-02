@@ -46,7 +46,7 @@
 |---|---|---|
 | `orval.config.ts` | `packages/api-client` | Genera desde `openapi/v1.json` (D7, ADR-017) los *hooks* de TanStack Query (05 §15.2), los tipos y los esquemas Zod, un archivo por *tag* del contrato. `pnpm --filter @jornada/api-client generate`. |
 | `src/generated/**` | ídem | La salida de Orval, versionada. No se edita a mano: ESLint y Prettier la ignoran, `tsc` sí la revisa en modo estricto. |
-| `webFetch`, `ApiProblem` | `src/mutator/web.ts` | El `fetch` de la web: mismo origen con la cookie del BFF, `X-CSRF: 1` en los métodos que cambian algo (SEC-044), y un error `ApiProblem` con el Problem Details de 07 §1.3 cuando la respuesta no es 2xx. Da el código (`code`), si falta la sesión (`isUnauthenticated`, 401) y el código de soporte de 09 §2.5 (`supportCode`: los 8 primeros caracteres del *trace id*, en dos grupos). |
+| `webFetch`, `ApiProblem` (desde BLK-F0-011 parte 11b: `apiFetch` en `src/mutator/fetch.ts` con el transporte `webTransport` de `src/mutator/web.ts`, y `ApiProblem` en `src/mutator/problem.ts`; ver [la nota de BLK-F0-011](blk-f0-011-app-movil.md) §2) | `src/mutator/web.ts` | El `fetch` de la web: mismo origen con la cookie del BFF, `X-CSRF: 1` en los métodos que cambian algo (SEC-044), y un error `ApiProblem` con el Problem Details de 07 §1.3 cuando la respuesta no es 2xx. Da el código (`code`), si falta la sesión (`isUnauthenticated`, 401) y el código de soporte de 09 §2.5 (`supportCode`: los 8 primeros caracteres del *trace id*, en dos grupos). |
 | Paso "Cliente de API al día (Orval)" | `.github/workflows/ci-frontend.yml` | Regenera el cliente y falla si difiere de lo versionado, también por archivos nuevos o borrados. |
 
 ### Decisiones

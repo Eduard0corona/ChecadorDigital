@@ -134,12 +134,22 @@ export const esMX = {
       dark: 'Oscuro',
     },
   },
-  // The mobile app of the workers (BLK-F0-011): the screen before the sign-in, which arrives in its next part.
+  // The mobile app of the workers (BLK-F0-011).
   mobile: {
     home: {
       body: 'Aquí registrarás tu entrada, tus pausas y tu salida.',
-      signInSoon: 'Pronto podrás iniciar sesión desde aquí.',
+      signedIn: 'Tu sesión está activa.',
+      sessionError: 'No pudimos comprobar tu sesión. Revisa tu conexión e intenta de nuevo.',
     },
+    signIn: {
+      body: 'Entra con tu cuenta de la empresa para registrar tu jornada.',
+      failed: 'No pudimos iniciar tu sesión. Revisa tu conexión e intenta de nuevo.',
+    },
+    update: {
+      title: 'Actualiza la app',
+      body: 'Esta versión de Jornada ya no es compatible. Actualízala desde la tienda de tu teléfono para seguir.',
+    },
+    notConfigured: 'Esta versión de la app no tiene configurado su servidor.',
   },
   nav: {
     home: 'Inicio',

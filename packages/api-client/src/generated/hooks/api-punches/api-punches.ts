@@ -32,8 +32,8 @@ import type {
   PunchesListMineParams
 } from '../../model';
 
-import { webFetch } from '../../../mutator/web';
-import type { ErrorType , BodyType } from '../../../mutator/web';
+import { apiFetch } from '../../../mutator/fetch';
+import type { ErrorType , BodyType } from '../../../mutator/fetch';
 
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
@@ -93,9 +93,9 @@ export const getPunchesListMineUrl = (params?: PunchesListMineParams,) => {
 /**
  * @summary Historial propio de marcajes, del más reciente al más antiguo
  */
-export const punchesListMine = async (params?: PunchesListMineParams, options?: Parameters<typeof webFetch>[1]): Promise<PunchPage> => {
+export const punchesListMine = async (params?: PunchesListMineParams, options?: Parameters<typeof apiFetch>[1]): Promise<PunchPage> => {
 
-  return webFetch<PunchPage>(getPunchesListMineUrl(params),
+  return apiFetch<PunchPage>(getPunchesListMineUrl(params),
   {
     ...options,
     method: 'GET'
@@ -115,7 +115,7 @@ export const getPunchesListMineQueryKey = (params?: PunchesListMineParams,) => {
     }
 
 
-export const getPunchesListMineQueryOptions = <TData = Awaited<ReturnType<typeof punchesListMine>>, TError = ErrorType<ProblemDetails>>(params?: PunchesListMineParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof punchesListMine>>, TError, TData>>, request?: SecondParameter<typeof webFetch>}
+export const getPunchesListMineQueryOptions = <TData = Awaited<ReturnType<typeof punchesListMine>>, TError = ErrorType<ProblemDetails>>(params?: PunchesListMineParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof punchesListMine>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -145,7 +145,7 @@ export function usePunchesListMine<TData = Awaited<ReturnType<typeof punchesList
           TError,
           Awaited<ReturnType<typeof punchesListMine>>
         > , 'initialData'
-      >, request?: SecondParameter<typeof webFetch>}
+      >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Historial propio de marcajes, del más reciente al más antiguo */
@@ -156,17 +156,17 @@ export function usePunchesListMine<TData = Awaited<ReturnType<typeof punchesList
           TError,
           Awaited<ReturnType<typeof punchesListMine>>
         > , 'initialData'
-      >, request?: SecondParameter<typeof webFetch>}
+      >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Historial propio de marcajes, del más reciente al más antiguo */
 export function usePunchesListMine<TData = Awaited<ReturnType<typeof punchesListMine>>, TError = ErrorType<ProblemDetails>>(
- params?: PunchesListMineParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof punchesListMine>>, TError, TData>>, request?: SecondParameter<typeof webFetch>}
+ params?: PunchesListMineParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof punchesListMine>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Historial propio de marcajes, del más reciente al más antiguo */
 export function usePunchesListMine<TData = Awaited<ReturnType<typeof punchesListMine>>, TError = ErrorType<ProblemDetails>>(
- params?: PunchesListMineParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof punchesListMine>>, TError, TData>>, request?: SecondParameter<typeof webFetch>}
+ params?: PunchesListMineParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof punchesListMine>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
@@ -194,9 +194,9 @@ export const getPunchesCreateUrl = () => {
  * Idempotente por envelope.clientPunchId, único por tenant (RN-023): el mismo trabajador y el mismo sobre devuelven el marcaje original (200); cualquier diferencia responde 409 ClientPunchIdConflict sin datos del original. La hora oficial es la recepción en el servidor (RN-007).
  * @summary Registrar un marcaje en línea desde la web (esqueleto caminante: sin verificación ni cadena de hashes)
  */
-export const punchesCreate = async (punchSubmission: PunchSubmission, options?: Parameters<typeof webFetch>[1]): Promise<PunchSubmissionResult> => {
+export const punchesCreate = async (punchSubmission: PunchSubmission, options?: Parameters<typeof apiFetch>[1]): Promise<PunchSubmissionResult> => {
 
-  return webFetch<PunchSubmissionResult>(getPunchesCreateUrl(),
+  return apiFetch<PunchSubmissionResult>(getPunchesCreateUrl(),
   {
     ...options,
     method: 'POST',
@@ -212,7 +212,7 @@ export const punchesCreate = async (punchSubmission: PunchSubmission, options?: 
 export const getPunchesCreateMutationKey = () => ['punchesCreate'] as const;
 
 export const getPunchesCreateMutationOptions = <TError = ErrorType<ProblemDetails>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof punchesCreate>>, TError,PunchesCreateMutationVariables, TContext>, request?: SecondParameter<typeof webFetch>}
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof punchesCreate>>, TError,PunchesCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof punchesCreate>>, TError,PunchesCreateMutationVariables, TContext> => {
 
 const mutationKey = getPunchesCreateMutationKey();
@@ -248,7 +248,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * @summary Registrar un marcaje en línea desde la web (esqueleto caminante: sin verificación ni cadena de hashes)
  */
 export const usePunchesCreate = <TError = ErrorType<ProblemDetails>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof punchesCreate>>, TError,PunchesCreateMutationVariables, TContext>, request?: SecondParameter<typeof webFetch>}
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof punchesCreate>>, TError,PunchesCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof punchesCreate>>,
         TError,

@@ -26,8 +26,8 @@ import type {
   TenantsResponse
 } from '../../model';
 
-import { webFetch } from '../../../mutator/web';
-import type { ErrorType } from '../../../mutator/web';
+import { apiFetch } from '../../../mutator/fetch';
+import type { ErrorType } from '../../../mutator/fetch';
 
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
@@ -60,9 +60,9 @@ export const getMeGetSessionUrl = () => {
 /**
  * @summary La sesión: persona, tenant, autenticación y reautenticación reciente
  */
-export const meGetSession = async ( options?: Parameters<typeof webFetch>[1]): Promise<SessionResponse> => {
+export const meGetSession = async ( options?: Parameters<typeof apiFetch>[1]): Promise<SessionResponse> => {
 
-  return webFetch<SessionResponse>(getMeGetSessionUrl(),
+  return apiFetch<SessionResponse>(getMeGetSessionUrl(),
   {
     ...options,
     method: 'GET'
@@ -82,7 +82,7 @@ export const getMeGetSessionQueryKey = () => {
     }
 
 
-export const getMeGetSessionQueryOptions = <TData = Awaited<ReturnType<typeof meGetSession>>, TError = ErrorType<ProblemDetails>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof meGetSession>>, TError, TData>>, request?: SecondParameter<typeof webFetch>}
+export const getMeGetSessionQueryOptions = <TData = Awaited<ReturnType<typeof meGetSession>>, TError = ErrorType<ProblemDetails>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof meGetSession>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -112,7 +112,7 @@ export function useMeGetSession<TData = Awaited<ReturnType<typeof meGetSession>>
           TError,
           Awaited<ReturnType<typeof meGetSession>>
         > , 'initialData'
-      >, request?: SecondParameter<typeof webFetch>}
+      >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary La sesión: persona, tenant, autenticación y reautenticación reciente */
@@ -123,17 +123,17 @@ export function useMeGetSession<TData = Awaited<ReturnType<typeof meGetSession>>
           TError,
           Awaited<ReturnType<typeof meGetSession>>
         > , 'initialData'
-      >, request?: SecondParameter<typeof webFetch>}
+      >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary La sesión: persona, tenant, autenticación y reautenticación reciente */
 export function useMeGetSession<TData = Awaited<ReturnType<typeof meGetSession>>, TError = ErrorType<ProblemDetails>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof meGetSession>>, TError, TData>>, request?: SecondParameter<typeof webFetch>}
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof meGetSession>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary La sesión: persona, tenant, autenticación y reautenticación reciente */
 export function useMeGetSession<TData = Awaited<ReturnType<typeof meGetSession>>, TError = ErrorType<ProblemDetails>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof meGetSession>>, TError, TData>>, request?: SecondParameter<typeof webFetch>}
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof meGetSession>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
@@ -160,9 +160,9 @@ export const getMeGetTenantsUrl = () => {
 /**
  * @summary Los tenants a los que pertenece la persona
  */
-export const meGetTenants = async ( options?: Parameters<typeof webFetch>[1]): Promise<TenantsResponse> => {
+export const meGetTenants = async ( options?: Parameters<typeof apiFetch>[1]): Promise<TenantsResponse> => {
 
-  return webFetch<TenantsResponse>(getMeGetTenantsUrl(),
+  return apiFetch<TenantsResponse>(getMeGetTenantsUrl(),
   {
     ...options,
     method: 'GET'
@@ -182,7 +182,7 @@ export const getMeGetTenantsQueryKey = () => {
     }
 
 
-export const getMeGetTenantsQueryOptions = <TData = Awaited<ReturnType<typeof meGetTenants>>, TError = ErrorType<ProblemDetails>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof meGetTenants>>, TError, TData>>, request?: SecondParameter<typeof webFetch>}
+export const getMeGetTenantsQueryOptions = <TData = Awaited<ReturnType<typeof meGetTenants>>, TError = ErrorType<ProblemDetails>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof meGetTenants>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -212,7 +212,7 @@ export function useMeGetTenants<TData = Awaited<ReturnType<typeof meGetTenants>>
           TError,
           Awaited<ReturnType<typeof meGetTenants>>
         > , 'initialData'
-      >, request?: SecondParameter<typeof webFetch>}
+      >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Los tenants a los que pertenece la persona */
@@ -223,17 +223,17 @@ export function useMeGetTenants<TData = Awaited<ReturnType<typeof meGetTenants>>
           TError,
           Awaited<ReturnType<typeof meGetTenants>>
         > , 'initialData'
-      >, request?: SecondParameter<typeof webFetch>}
+      >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Los tenants a los que pertenece la persona */
 export function useMeGetTenants<TData = Awaited<ReturnType<typeof meGetTenants>>, TError = ErrorType<ProblemDetails>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof meGetTenants>>, TError, TData>>, request?: SecondParameter<typeof webFetch>}
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof meGetTenants>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Los tenants a los que pertenece la persona */
 export function useMeGetTenants<TData = Awaited<ReturnType<typeof meGetTenants>>, TError = ErrorType<ProblemDetails>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof meGetTenants>>, TError, TData>>, request?: SecondParameter<typeof webFetch>}
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof meGetTenants>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 

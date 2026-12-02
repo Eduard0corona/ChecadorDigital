@@ -74,9 +74,9 @@ export default defineConfig(
     extends: [reactHooks.configs.flat['recommended-latest']],
   },
 
-  // The CommonJS config files that Metro and Jest load (apps/mobile): Node's module globals.
+  // The CommonJS files at the root of apps/mobile that Metro and Jest load (their configs and singletons.js): Node's module globals.
   {
-    files: ['apps/mobile/*.config.js'],
+    files: ['apps/mobile/*.js'],
     languageOptions: {
       sourceType: 'commonjs',
       globals: { module: 'writable', require: 'readonly', __dirname: 'readonly' },
