@@ -18,3 +18,15 @@ param appsPrivateIngress = true
 // Del entorno de GitHub (cd-infra.yml, BLK-F0-008 parte 8c): el grupo administrador de SQL y la etiqueta desplegada.
 param sqlAdministratorGroupObjectId = readEnvironmentVariable('JORNADA_SQL_ADMIN_GROUP_OBJECT_ID')
 param imageTag = readEnvironmentVariable('JORNADA_IMAGE_TAG')
+
+// Application Gateway WAF_v2 con los nombres app., id. y verify. de staging (SUPUESTO: dominio jornada.mx).
+param deployGateway = true
+param publicDomain = 'staging.jornada.mx'
+
+// Presupuesto del grupo (RP-04) y sus avisos: la fecha de inicio y el correo (obligatorio: la API pide al menos uno)
+// llegan del entorno de GitHub (cd-infra.yml, BLK-F0-008 parte 8c); los correos nunca van en el repositorio.
+param monthlyBudget = 700
+param budgetStartDate = readEnvironmentVariable('JORNADA_BUDGET_START_DATE')
+param budgetContactEmails = [
+  readEnvironmentVariable('JORNADA_BUDGET_CONTACT_EMAIL')
+]

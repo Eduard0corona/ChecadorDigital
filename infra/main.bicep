@@ -1,5 +1,5 @@
 metadata name = 'Checador Digital: entorno'
-metadata description = 'Los recursos de un entorno en su grupo rg-jornada-{env}-mxc (05 §18.1-§18.3, ADR-016). La cuenta WORM va aparte, en anchor/main.bicep. BLK-F0-008 partes 8a y 8b-1: red, monitoreo, Key Vault, Storage, Container Registry, identidades, Azure SQL y App Service; Application Gateway y los presupuestos llegan en la parte 8b-2.'
+metadata description = 'Los recursos de un entorno en su grupo rg-jornada-{env}-mxc (05 §18.1-§18.3, ADR-016). La cuenta WORM va aparte, en anchor/main.bicep. BLK-F0-008 partes 8a, 8b-1 y 8b-2: red, monitoreo, Key Vault, Storage, Container Registry, identidades, Azure SQL, App Service, Application Gateway WAF_v2 (staging y prod) y el presupuesto del grupo.'
 
 targetScope = 'resourceGroup'
 
@@ -65,6 +65,37 @@ param appsPrivateIngress bool
 @description('Etiqueta de las imágenes de las tres apps: la que cd-backend desplegó (BLK-F0-009). Sin valor por omisión, para que un despliegue de la infraestructura no cambie la versión de las apps; llega por la variable de entorno JORNADA_IMAGE_TAG.')
 param imageTag string
 
+@description('Retención total de las tablas de seguridad de Log Analytics en días (05 §16 y 08, D13: 1 año).')
+param logSecurityRetentionInDays int = 365
+
+@description('Si el entorno tiene Application Gateway WAF_v2 como entrada (staging y prod; dev no tiene WAF, 05 §18.1).')
+param deployGateway bool
+
+@description('El dominio público del entorno, para los listeners app., id. y verify. (05 §18.3, SUPUESTO: jornada.mx). Solo con Application Gateway.')
+param publicDomain string = ''
+
+@description('El nombre del certificado TLS en el Key Vault del entorno (un certificado con app., id. y verify. del dominio). Lo crea o importa el dueño antes del despliegue (BLK-F0-008 parte 8c).')
+param tlsCertificateName string = 'tls-jornada'
+
+@description('Solicitudes por minuto por IP antes de que el WAF bloquee (SEC-027, SEC-055).')
+param gatewayRateLimitPerMinute int = 2000
+
+@description('Instancias máximas del autoescalado de Application Gateway (mínimo 2, con redundancia de zona).')
+param gatewayMaxCapacity int = 10
+
+@description('El presupuesto mensual del grupo, en la moneda de facturación (05 §21, RP-04).')
+@minValue(1)
+param monthlyBudget int
+
+@description('El primer día del mes desde el que cuenta el presupuesto (AAAA-MM-01, el mes del primer despliegue). Fijo, para que el what-if no cambie cada mes; llega por la variable de entorno JORNADA_BUDGET_START_DATE.')
+@minLength(10)
+@maxLength(10)
+param budgetStartDate string
+
+@description('Correos que reciben los avisos del presupuesto, además de los Owner del grupo: la API exige al menos uno por aviso en un grupo de recursos (los roles solos no bastan). Llegan por la variable de entorno JORNADA_BUDGET_CONTACT_EMAIL, nunca en el repositorio.')
+@minLength(1)
+param budgetContactEmails string[]
+
 @description('Etiquetas comunes de los recursos.')
 param tags object = {}
 
@@ -93,6 +124,7 @@ module monitoring 'modules/monitoring.bicep' = {
     environmentName: environmentName
     location: location
     retentionInDays: logRetentionInDays
+    securityRetentionInDays: logSecurityRetentionInDays
     dailyQuotaGb: logDailyQuotaGb
     appInsightsRoleAssignments: [
       {
@@ -126,6 +158,16 @@ module network 'modules/network.bicep' = {
   }
 }
 
+// La identidad con la que Application Gateway lee su certificado TLS de Key Vault.
+module gatewayIdentity 'br/public:avm/res/managed-identity/user-assigned-identity:0.6.0' = if (deployGateway) {
+  name: 'id-jornada-agw-${environmentName}'
+  params: {
+    name: 'id-jornada-agw-${environmentName}'
+    location: location
+    tags: allTags
+  }
+}
+
 module keyVault 'modules/keyvault.bicep' = {
   name: 'keyvault-${environmentName}'
   params: {
@@ -136,8 +178,9 @@ module keyVault 'modules/keyvault.bicep' = {
     workspaceResourceId: monitoring.outputs.workspaceResourceId
     protectFromDeletion: protectFromDeletion
     // Las tres apps leen secretos (referencias de configuración); Api y Worker usan las KEK por tenant y la llave de firma
-    // de exportaciones sin exportarlas (08); Identity lee sus certificados de OpenIddict.
-    roleAssignments: [
+    // de exportaciones sin exportarlas (08); Identity lee sus certificados de OpenIddict; Application Gateway lee el
+    // certificado TLS.
+    roleAssignments: concat([
       {
         principalId: ids.api.principalId
         principalType: 'ServicePrincipal'
@@ -168,7 +211,15 @@ module keyVault 'modules/keyvault.bicep' = {
         principalType: 'ServicePrincipal'
         roleDefinitionIdOrName: 'Key Vault Crypto User'
       }
-    ]
+    ], deployGateway
+      ? [
+          {
+            principalId: gatewayIdentity!.outputs.principalId
+            principalType: 'ServicePrincipal'
+            roleDefinitionIdOrName: 'Key Vault Secrets User'
+          }
+        ]
+      : [])
     tags: allTags
   }
 }
@@ -326,6 +377,75 @@ module appService 'modules/appservice.bicep' = {
   }
 }
 
+// La única entrada de internet en staging y prod (05 §18.3, ADR-009, ADR-IMP-001). Depende del rol de Key Vault de su
+// identidad, que llega con el módulo de Key Vault.
+module gateway 'modules/gateway.bicep' = if (deployGateway) {
+  name: 'gateway-${environmentName}'
+  params: {
+    environmentName: environmentName
+    location: location
+    subnetResourceId: network.outputs.gatewaySubnetResourceId
+    publicDomain: publicDomain
+    tlsCertificateUri: '${keyVault.outputs.uri}secrets/${tlsCertificateName}'
+    identityResourceId: gatewayIdentity!.outputs.resourceId
+    apiBackendHost: appService.outputs.apiHostName
+    identityBackendHost: appService.outputs.identityHostName
+    rateLimitPerMinute: gatewayRateLimitPerMinute
+    minCapacity: 2
+    maxCapacity: gatewayMaxCapacity
+    workspaceResourceId: monitoring.outputs.workspaceResourceId
+    tags: allTags
+  }
+}
+
+// El presupuesto del grupo (RP-04): avisos al 80 %, al 100 % y al 120 % del gasto real (el disparador de RP-04 es pasar
+// el presupuesto en 20 %) y al 100 % del pronóstico. Los reciben los correos de la variable de entorno (al menos uno) y
+// los Owner del grupo.
+var budgetNotifications = {
+  actual80: {
+    threshold: 80
+    thresholdType: 'Actual'
+  }
+  actual100: {
+    threshold: 100
+    thresholdType: 'Actual'
+  }
+  actual120: {
+    threshold: 120
+    thresholdType: 'Actual'
+  }
+  forecast100: {
+    threshold: 100
+    thresholdType: 'Forecasted'
+  }
+}
+
+resource budget 'Microsoft.Consumption/budgets@2023-11-01' = {
+  name: 'budget-jornada-${environmentName}'
+  properties: {
+    category: 'Cost'
+    amount: monthlyBudget
+    timeGrain: 'Monthly'
+    timePeriod: {
+      startDate: '${budgetStartDate}T00:00:00Z'
+    }
+    notifications: toObject(
+      items(budgetNotifications),
+      entry => entry.key,
+      entry => {
+        enabled: true
+        operator: 'GreaterThanOrEqualTo'
+        threshold: entry.value.threshold
+        thresholdType: entry.value.thresholdType
+        contactRoles: [
+          'Owner'
+        ]
+        contactEmails: budgetContactEmails
+      }
+    )
+  }
+}
+
 @description('El workspace de Log Analytics.')
 output workspaceResourceId string = monitoring.outputs.workspaceResourceId
 
@@ -346,6 +466,9 @@ output sqlServerResourceId string = sql.outputs.serverResourceId
 
 @description('Las apps de App Service (api, id y worker).')
 output siteNames string[] = appService.outputs.siteNames
+
+@description('La IP pública de Application Gateway, para los registros DNS de app., id. y verify. (vacía sin gateway).')
+output gatewayPublicIpAddress string = deployGateway ? gateway!.outputs.publicIpAddress : ''
 
 // Para el script que crea los usuarios contenidos de SQL con CREATE USER … FROM EXTERNAL PROVIDER WITH OBJECT_ID (05 §4.4,
 // BLK-F0-008 parte 8c). Son identificadores, no secretos.
