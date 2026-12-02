@@ -203,7 +203,11 @@ Todo eso necesita la suscripción `sub-jornada-nonprod` y las credenciales feder
 
 ### Pruebas y evidencia
 
-(Se completa con el resultado del job `Bicep (build, lint y PSRule)` de este PR.)
+| Comando (job `Bicep (build, lint y PSRule)`) | Resultado |
+|---|---|
+| `az bicep build`, `az bicep lint` y `az bicep build-params` de `infra/policy/` | Sin errores ni advertencias |
+| PSRule for Azure, ahora también sobre `infra/policy/mg-jornada.bicepparam` | 3,200 reglas, 0 fallas. La primera corrida tuvo 24, todas de forma: cada asignación necesitaba `description` y `metadata.assignedBy` (`Azure.Policy.AssignmentDescriptors` y `Azure.Policy.AssignmentAssignedBy`) |
+| Las aserciones de las partes anteriores | `OK (anchor-template)`, `OK (anchor-prod-params)` y `OK (gateway-waf)` |
 
 ## 6. Lo que falta y quién lo desbloquea
 
