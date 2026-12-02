@@ -1,0 +1,282 @@
+# CD Infra (BLK-F0-008 parte 8c; ADR-016, 05 §18.2 y §18.4): what-if comentado en cada PR que toca infra/ y, al fusionar
+# en main, las políticas de mg-jornada y los deployment stacks de dev y después de staging. Todo lo hace
+# infra/scripts/deploy.py (con sus pruebas en infra/tests/), que inicia sesión con el token OIDC del job: sin secretos de
+# Azure en GitHub y sin actions de terceros.
+#
+# No corre hasta que el dueño configura Azure (guía: docs/operations/azure-bootstrap.md) y crea la variable de repositorio
+# AZURE_DEPLOY_ENABLED = true. Cada job usa un entorno de GitHub con sus propias credenciales federadas:
+#   plan-governance, plan-dev, plan-staging
+#                           el what-if del PR, con la identidad de despliegue de su ámbito (ARM pide para el what-if los
+#                           mismos permisos que para desplegar) y siempre con la aprobación del dueño. Con pull_request,
+#                           GitHub corre el workflow y deploy.py de la rama del PR: aprobar un entorno plan-* equivale a
+#                           aprobar un despliegue con el código del PR. Antes de aprobar, revisa el diff, sobre todo
+#                           .github/workflows/ e infra/scripts/;
+#   governance              asigna políticas en mg-jornada;
+#   dev, staging            despliega su grupo de recursos (staging con aprobación del dueño en el entorno).
+# prod se agrega con BLK-F1-034 (y con --lock-worm, que bloquea la política WORM).
+name: CD Infra
+
+on:
+  pull_request:
+    paths:
+      - infra/**
+      - .github/workflows/cd-infra.yml
+  push:
+    branches: [main]
+    paths:
+      - infra/**
+      - .github/workflows/cd-infra.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Un despliegue nunca se cancela a medias; el what-if de un PR sí, si llega otro push. `jornada-azure-deploy` es el
+# grupo que comparte con cd-backend (BLK-F0-009): un despliegue de infraestructura y uno de las apps nunca corren a la vez,
+# así que el stack no pisa la imagen que cd-backend está probando en el slot staging.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('cd-infra-{0}', github.ref) || 'jornada-azure-deploy' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # La misma versión fija que ci-infra.yml.
+  BICEP_VERSION: v0.49.2
+
+jobs:
+  what-if:
+    name: What-if (${{ matrix.environment }})
+    # Solo en PR de ramas de este repositorio: un fork no recibe credenciales.
+    if: >-
+      github.event_name == 'pull_request' && vars.AZURE_DEPLOY_ENABLED == 'true'
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: [dev, staging]
+    environment: plan-${{ matrix.environment }}
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    env:
+      ENVIRONMENT: ${{ matrix.environment }}
+      AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      JORNADA_SQL_ADMIN_GROUP_OBJECT_ID: ${{ vars.JORNADA_SQL_ADMIN_GROUP_OBJECT_ID }}
+      JORNADA_BUDGET_START_DATE: ${{ vars.JORNADA_BUDGET_START_DATE }}
+      JORNADA_BUDGET_CONTACT_EMAIL: ${{ vars.JORNADA_BUDGET_CONTACT_EMAIL }}
+      # false solo en el primer despliegue de staging, hasta que el certificado TLS esté en el Key Vault.
+      JORNADA_DEPLOY_GATEWAY: ${{ vars.JORNADA_DEPLOY_GATEWAY || 'true' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Bicep CLI
+        run: |
+          set -euo pipefail
+          az config set bicep.use_binary_from_path=false
+          az bicep install --version "$BICEP_VERSION"
+
+      - name: Azure (OIDC)
+        run: python3 infra/scripts/deploy.py login
+
+      - name: What-if
+        run: python3 infra/scripts/deploy.py what-if --environment "$ENVIRONMENT" > "$RUNNER_TEMP/what-if.txt"
+
+      # Un comentario por ámbito, que se actualiza en cada push (lo marca un comentario HTML oculto).
+      - name: Comentario en el PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          marker="<!-- cd-infra-what-if:$ENVIRONMENT -->"
+          {
+            echo "$marker"
+            echo "**What-if de \`$ENVIRONMENT\`** (commit ${GITHUB_SHA::7}, \`infra/scripts/deploy.py what-if\`)"
+            echo
+            echo '```text'
+            head -c 60000 "$RUNNER_TEMP/what-if.txt"
+            echo
+            echo '```'
+          } > "$RUNNER_TEMP/comment.md"
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" --paginate \
+            --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -n 1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null
+          fi
+
+  what-if-policy:
+    name: What-if (mg-jornada)
+    if: >-
+      github.event_name == 'pull_request' && vars.AZURE_DEPLOY_ENABLED == 'true'
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: plan-governance
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    env:
+      ENVIRONMENT: mg-jornada
+      AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Bicep CLI
+        run: |
+          set -euo pipefail
+          az config set bicep.use_binary_from_path=false
+          az bicep install --version "$BICEP_VERSION"
+
+      - name: Azure (OIDC)
+        run: python3 infra/scripts/deploy.py login
+
+      - name: What-if
+        run: python3 infra/scripts/deploy.py policy --what-if > "$RUNNER_TEMP/what-if.txt"
+
+      - name: Comentario en el PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          marker="<!-- cd-infra-what-if:$ENVIRONMENT -->"
+          {
+            echo "$marker"
+            echo "**What-if de \`$ENVIRONMENT\`** (commit ${GITHUB_SHA::7}, \`infra/scripts/deploy.py policy --what-if\`)"
+            echo
+            echo '```text'
+            head -c 60000 "$RUNNER_TEMP/what-if.txt"
+            echo
+            echo '```'
+          } > "$RUNNER_TEMP/comment.md"
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" --paginate \
+            --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -n 1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null
+          fi
+
+  policy:
+    name: Políticas de mg-jornada
+    # Solo desde main, también con workflow_dispatch: este job y los despliegues, que dependen de él, nunca corren con el
+    # código de otra rama. El what-if de un PR (plan-*) sí corre con la rama del PR: ahí la barrera es la aprobación.
+    if: >-
+      github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      && vars.AZURE_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: governance
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Bicep CLI
+        run: |
+          set -euo pipefail
+          az config set bicep.use_binary_from_path=false
+          az bicep install --version "$BICEP_VERSION"
+
+      - name: Azure (OIDC)
+        run: python3 infra/scripts/deploy.py login
+
+      - name: Desplegar
+        run: python3 infra/scripts/deploy.py policy | tee -a "$GITHUB_STEP_SUMMARY"
+
+  deploy-dev:
+    name: Desplegar dev
+    needs: policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: dev
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      JORNADA_SQL_ADMIN_GROUP_OBJECT_ID: ${{ vars.JORNADA_SQL_ADMIN_GROUP_OBJECT_ID }}
+      JORNADA_BUDGET_START_DATE: ${{ vars.JORNADA_BUDGET_START_DATE }}
+      JORNADA_BUDGET_CONTACT_EMAIL: ${{ vars.JORNADA_BUDGET_CONTACT_EMAIL }}
+      # false solo en el primer despliegue de staging, hasta que el certificado TLS esté en el Key Vault.
+      JORNADA_DEPLOY_GATEWAY: ${{ vars.JORNADA_DEPLOY_GATEWAY || 'true' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Bicep CLI
+        run: |
+          set -euo pipefail
+          az config set bicep.use_binary_from_path=false
+          az bicep install --version "$BICEP_VERSION"
+
+      - name: Azure (OIDC)
+        run: python3 infra/scripts/deploy.py login
+
+      - name: Desplegar
+        run: python3 infra/scripts/deploy.py deploy --environment dev | tee -a "$GITHUB_STEP_SUMMARY"
+
+  deploy-staging:
+    name: Desplegar staging
+    needs: deploy-dev
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    environment: staging
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      JORNADA_SQL_ADMIN_GROUP_OBJECT_ID: ${{ vars.JORNADA_SQL_ADMIN_GROUP_OBJECT_ID }}
+      JORNADA_BUDGET_START_DATE: ${{ vars.JORNADA_BUDGET_START_DATE }}
+      JORNADA_BUDGET_CONTACT_EMAIL: ${{ vars.JORNADA_BUDGET_CONTACT_EMAIL }}
+      # false solo en el primer despliegue de staging, hasta que el certificado TLS esté en el Key Vault.
+      JORNADA_DEPLOY_GATEWAY: ${{ vars.JORNADA_DEPLOY_GATEWAY || 'true' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Bicep CLI
+        run: |
+          set -euo pipefail
+          az config set bicep.use_binary_from_path=false
+          az bicep install --version "$BICEP_VERSION"
+
+      - name: Azure (OIDC)
+        run: python3 infra/scripts/deploy.py login
+
+      - name: Desplegar
+        run: python3 infra/scripts/deploy.py deploy --environment staging | tee -a "$GITHUB_STEP_SUMMARY"

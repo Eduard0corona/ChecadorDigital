@@ -18,8 +18,9 @@ Todo eso necesita la suscripción `sub-jornada-nonprod` y las credenciales feder
 | 8a | Bicep base: red, monitoreo, Key Vault, Storage, Container Registry y la cuenta WORM; parámetros por entorno; `ci-infra.yml` con `bicep build`, `bicep lint` y PSRule for Azure | En `main` (Eduard0corona/ChecadorDigital#84) |
 | 8b-1 | Identidades administradas por principal de SQL, Azure SQL (General Purpose *serverless* en dev; ZR con respaldos ZRS en staging y prod, D23), App Service Premium v3 con las tres apps y sus *slots*, los roles de cada identidad y la telemetría con Entra ID en `Jornada.ServiceDefaults` | En `main` (Eduard0corona/ChecadorDigital#85; las sondas del Worker, Eduard0corona/ChecadorDigital#86) |
 | 8b-2 | Application Gateway WAF_v2 en staging y prod, presupuestos y alertas de costo, retención de 1 año de las tablas de seguridad de Log Analytics | En `main` (Eduard0corona/ChecadorDigital#87) |
-| 8c-1 | Azure Policy en `mg-jornada`: residencia con *deny* y la línea base de seguridad de 05 §18.1 | Este PR |
-| 8c-2 | `cd-infra.yml` (*what-if* comentado en el PR y *deployment stacks* por entorno con OIDC), los usuarios contenidos de SQL, el bloqueo de la política WORM en prod, `infra/residency/` y la guía del dueño para crear la suscripción y las credenciales | Pendiente; el despliegue necesita la suscripción |
+| 8c-1 | Azure Policy en `mg-jornada`: residencia con *deny* y la línea base de seguridad de 05 §18.1 (la auditoría de TDE y SSE llegó en 8c-2a; los diagnósticos obligatorios y Defender por suscripción siguen pendientes, §5) | En `main` (Eduard0corona/ChecadorDigital#88) |
+| 8c-2a | `cd-infra.yml` con `infra/scripts/deploy.py` (*what-if* comentado en el PR y *deployment stacks* por entorno con OIDC), el bloqueo de la política WORM en prod, la auditoría de TDE y SSE, y la guía del dueño (`docs/operations/azure-bootstrap.md`) | Este PR |
+| 8c-2b | El acceso del pipeline y de la operación a la red privada (usuarios contenidos de SQL, secretos, certificado y migrador) e `infra/residency/` | Pendiente: la decisión del dueño (§7) y la suscripción |
 
 ## 2. Parte 8a
 
@@ -199,7 +200,7 @@ Todo eso necesita la suscripción `sub-jornada-nonprod` y las credenciales feder
 
 - **Una definición propia para `global`.** La integrada *Allowed locations* deja pasar todo lo que tenga `location: global`, y 05 §18.1 solo admite `global` para DNS y Azure Communication Services (la excepción de correo de D12/D42). Si un recurso que la plataforma crea como `global` no está en la lista, el despliegue lo dice y se agrega con su motivo.
 - **Las políticas de seguridad niegan (`securityEffect: Deny`).** La infraestructura ya cumple cada una (PSRule lo verifica), así que el *deny* solo detiene un cambio manual o un recurso nuevo que no cumpla. `Audit` existe para una emergencia, con un PR.
-- **Fuera de esta parte**, porque necesitan identidades de la asignación (`DeployIfNotExists`) o el ámbito de suscripción: los diagnósticos obligatorios y Defender for Cloud por suscripción. Hoy los diagnósticos los fija el Bicep de cada recurso (PSRule lo revisa), y Defender for SQL está activo en el servidor (8b-1). Van con la guía del dueño de 8c-2.
+- **Fuera de esta parte**, porque necesitan identidades de la asignación (`DeployIfNotExists`) o el ámbito de suscripción: los diagnósticos obligatorios y Defender for Cloud por suscripción. Hoy los diagnósticos los fija el Bicep de cada recurso (PSRule lo revisa), y Defender for SQL está activo en el servidor (8b-1). Siguen pendientes (8c-2b).
 
 ### Pruebas y evidencia
 
@@ -209,14 +210,56 @@ Todo eso necesita la suscripción `sub-jornada-nonprod` y las credenciales feder
 | PSRule for Azure, ahora también sobre `infra/policy/mg-jornada.bicepparam` | 3,200 reglas, 0 fallas. La primera corrida tuvo 24, todas de forma: cada asignación necesitaba `description` y `metadata.assignedBy` (`Azure.Policy.AssignmentDescriptors` y `Azure.Policy.AssignmentAssignedBy`) |
 | Las aserciones de las partes anteriores | `OK (anchor-template)`, `OK (anchor-prod-params)` y `OK (gateway-waf)` |
 
-## 6. Lo que falta y quién lo desbloquea
+## 6. Parte 8c-2a
 
-- **8c-2** se puede escribir y validar en CI. **Desplegar** necesita lo que solo el dueño puede crear:
-  - el grupo de administración `mg-jornada`;
-  - la suscripción `sub-jornada-nonprod`;
-  - una aplicación de Entra ID con credenciales federadas de GitHub (OIDC) para los entornos `dev` y `staging`;
-  - los entornos de GitHub con sus variables (`AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `JORNADA_SQL_ADMIN_GROUP_OBJECT_ID`, `JORNADA_BUDGET_START_DATE` y `JORNADA_BUDGET_CONTACT_EMAIL`);
-  - el grupo de Entra ID administrador de Azure SQL de cada entorno;
-  - el dominio, sus registros DNS (`app.`, `id.` y `verify.` hacia la IP pública del gateway) y el certificado TLS en el Key Vault de staging y prod.
+### Qué se construyó
 
-  Con eso, `cd-infra.yml` despliega, el *what-if* corre en cada PR y se pueden cerrar el resto de los criterios de "Terminado cuando": la prueba de Azure Policy, las salidas de residencia y las alertas de presupuesto.
+- **`infra/scripts/deploy.py`** (solo biblioteca estándar; cada llamada a `az` va como lista de argumentos, sin shell), con sus subcomandos:
+  - `login`: inicia sesión con el **token OIDC** del job (`ACTIONS_ID_TOKEN_REQUEST_URL`, audiencia `api://AzureADTokenExchange`), sin secretos ni actions de terceros. El token va como argumento de `az` y nunca se imprime;
+  - `policy [--what-if]`: las políticas de `mg-jornada`;
+  - `what-if --environment`: la vista previa de `main.bicep` y `anchor/main.bicep` del entorno, para el comentario del PR. Dice si un grupo todavía no existe;
+  - `deploy --environment [--lock-worm]`: los **deployment stacks** del entorno y de su cuenta WORM.
+
+  `deploy` decide tres cosas por el pipeline:
+  - **la etiqueta de las imágenes de cada slot es la que ya está desplegada en él** (`linuxFxVersion` de la Api en producción y en `staging`; `bootstrap` donde no hay app o slot), así que un despliegue de infraestructura no cambia la versión de las apps. Tampoco borra la del slot `staging`, que después de un *swap* es el *rollback* (revisión de Eduard0corona/ChecadorDigital#89). Una etiqueta que no sea válida para Docker detiene el despliegue. `cd-infra.yml` y cd-backend comparten el grupo de `concurrency` `jornada-azure-deploy`, para que nunca corran a la vez;
+  - **el estado del bloqueo de la política WORM se lee de Azure** y llega a la plantilla como `JORNADA_WORM_POLICY_LOCKED`, que leen los `.bicepparam` de `infra/anchor/env/`. Una política bloqueada deja de declararse (un PUT sobre ella falla);
+  - **`--lock-worm` (solo prod)** bloquea la política solo si cubre 10 años de calendario (3653 días), sigue desbloqueada y trae su `etag` (`--if-match`). El bloqueo no tiene vuelta atrás.
+
+  Los stacks sueltan sin borrar lo que deja la plantilla (`--action-on-unmanage detachAll`). El del entorno usa *deny settings* `denyDelete`, porque cd-backend escribe la configuración de las apps; el de la cuenta WORM, `denyWriteAndDelete`.
+- **`.github/workflows/cd-infra.yml`**: no corre hasta que existe la variable de repositorio `AZURE_DEPLOY_ENABLED = true`.
+  - En cada PR que toca `infra/`, el *what-if* de las políticas (`mg-jornada`), de dev y de staging como comentario, que se actualiza en cada push. Usa los entornos `plan-governance`, `plan-dev` y `plan-staging`, con la identidad de despliegue de cada ámbito: ARM pide para el *what-if* los mismos permisos que para desplegar. Esos entornos exigen la **aprobación del dueño**, así que el código de un PR solo recibe credenciales después de que el dueño lo revisa. Los PR de forks no corren.
+  - Al fusionar en `main`, en orden: las políticas (entorno `governance`), dev y staging (con aprobación del dueño en el entorno). prod llega con BLK-F1-034.
+- **Azure Policy**: `jornada-sql-tde` (TDE de Azure SQL, `AuditIfNotExists`) y `jornada-st-infraenc` (cifrado de infraestructura de Storage, `Audit`). Era lo que faltaba de 05 §18.1 (revisión de Eduard0corona/ChecadorDigital#88). El identificador publicado de la definición de TDE no es un GUID hexadecimal (`17k78e20-…`); así está en su JSON y en Microsoft Learn.
+- **`JORNADA_DEPLOY_GATEWAY`**: staging y prod pueden desplegarse una vez sin gateway, porque el gateway necesita su certificado en un Key Vault que nace en ese mismo despliegue.
+- **[`docs/operations/azure-bootstrap.md`](../operations/azure-bootstrap.md)**: la guía del dueño. Cubre el grupo de administración, los grupos de recursos, las tres identidades con sus credenciales federadas (la de despliegue y la de su entorno `plan-*`) y sus roles mínimos, el grupo administrador de SQL, el dominio, los entornos y variables de GitHub, y el primer despliegue con la prueba de Azure Policy.
+
+### Decisiones y `SUPUESTO:`
+
+- **Python y no un script de shell**: el despliegue tiene lógica que se puede romper (etiqueta, bloqueo WORM, credenciales), y así tiene pruebas con un `az` simulado.
+- **El *what-if* del PR pide la aprobación del dueño.** ARM lo trata como un despliegue: valida la escritura de cada recurso, así que una identidad de solo lectura falla (revisión de Eduard0corona/ChecadorDigital#89). La otra opción, `pull_request_target` con el código del workflow de `main`, se descartó: una plantilla o un `.bicepparam` del PR puede leer variables y archivos del runner (`readEnvironmentVariable`, `loadTextContent`) y sacar el token en los nombres de recursos del *what-if*. Queda como pregunta para el dueño.
+- **Las identidades de despliegue tienen permisos solo sobre sus grupos de recursos**, que crea el dueño, y solo pueden asignar los roles de la plantilla (*Role Based Access Control Administrator* con condición). Dos roles propios cubren lo que los integrados no dan sin subir a *Owner* (revisión de Eduard0corona/ChecadorDigital#89):
+  - *Jornada Despliegues* (`Microsoft.Resources/deployments/*` en `mg-jornada`), para la plantilla de políticas;
+  - *Jornada Candados* (`locks/read` y `locks/write` en los grupos), para los *locks* de la cuenta WORM, Key Vault y SQL.
+- **Las políticas y los despliegues corren desde `main`**, también con `workflow_dispatch` (condición del job `policy`, de la que dependen los demás), y el entorno `governance` se limita a `main`. El *what-if* de un PR es la excepción: corre el workflow y `deploy.py` de la rama del PR con credenciales de despliegue, así que **aprobar un entorno `plan-*` equivale a aprobar un despliegue con ese código**, y la guía pide revisar antes el diff de `.github/workflows/` e `infra/scripts/` (revisión de Eduard0corona/ChecadorDigital#89).
+- **`denyDelete` y no `denyWriteAndDelete` en el stack del entorno**: 05 §18.2 pide `denyWriteAndDelete` "en recursos críticos". El crítico es la cuenta WORM, que sí lo lleva. En el entorno, cd-backend necesita escribir la imagen de cada *slot*.
+
+### Pruebas y evidencia
+
+| Comando | Resultado |
+|---|---|
+| `python3 -m unittest discover -s infra/tests` (job `Bicep (build, lint y PSRule)`) | 32 pruebas, 0 fallas, 19 de ellas de `deploy.py` sobre un `az` simulado. Se detectan 16 mutantes, entre ellos los de la etiqueta por slot: el umbral de 3653 días, el estado del bloqueo, la etiqueta inválida, los *deny settings*, `detachAll`, el bloqueo fuera de prod, `bootstrap`, el token sin https, el `etag`, las variables obligatorias, la política ya bloqueada y la etiqueta que llega al stack |
+| `az bicep build`, `az bicep lint`, `az bicep build-params` y PSRule | Sin errores. 3,204 reglas, 0 fallas, con las dos asignaciones nuevas y los `.bicepparam` que leen `JORNADA_WORM_POLICY_LOCKED` y `JORNADA_DEPLOY_GATEWAY` |
+| Aserciones sobre el ARM compilado | `OK (anchor-template)`, `OK (anchor-prod-params)` (prod sigue sin darse por bloqueada sin la variable) y `OK (gateway-waf)` |
+| `cd-infra.yml` en este PR | Sus cuatro jobs se omiten: no existe `AZURE_DEPLOY_ENABLED`. `.github/scripts/check-pins.py` pasa (solo `actions/checkout`, ya fijada) |
+
+## 7. Lo que falta y quién lo desbloquea
+
+- **El acceso a la red privada (8c-2b).** Key Vault, Azure SQL y Storage solo aceptan private endpoint, y Azure Policy niega abrirlos. Ni un runner de GitHub ni el equipo del dueño llegan a ellos para importar el certificado, guardar secretos, crear los usuarios contenidos de SQL o correr el migrador. Las opciones (jobs de ACI dentro de la VNet, VPN punto a sitio o Bastion) están en §7 de la guía del dueño y son una **decisión del dueño**. La disponibilidad de ACI con VNet en Mexico Central no está documentada: se valida con `az`.
+- **Desplegar** necesita lo que solo el dueño puede crear, paso a paso en la guía:
+  - el grupo de administración `mg-jornada` y la suscripción `sub-jornada-nonprod`;
+  - las identidades con sus credenciales federadas;
+  - el grupo administrador de SQL;
+  - los entornos y variables de GitHub;
+  - el dominio y el certificado.
+
+  Con eso se cierran los criterios de "Terminado cuando" que dependen de Azure: el despliegue de dev y staging desde el pipeline, la prueba de Azure Policy, las alertas de presupuesto activas, el *what-if* limpio en un PR sin cambios y las salidas de residencia (8c-2b).

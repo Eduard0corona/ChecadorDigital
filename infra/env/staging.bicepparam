@@ -15,12 +15,15 @@ param appServiceInstanceCount = 2
 param appServiceZoneRedundant = true
 param appsPrivateIngress = true
 
-// Del entorno de GitHub (cd-infra.yml, BLK-F0-008 parte 8c): el grupo administrador de SQL y la etiqueta desplegada.
+// El grupo administrador de SQL llega del entorno de GitHub; las etiquetas desplegadas de cada slot las lee deploy.py.
 param sqlAdministratorGroupObjectId = readEnvironmentVariable('JORNADA_SQL_ADMIN_GROUP_OBJECT_ID')
 param imageTag = readEnvironmentVariable('JORNADA_IMAGE_TAG')
+param stagingImageTag = readEnvironmentVariable('JORNADA_STAGING_IMAGE_TAG')
 
 // Application Gateway WAF_v2 con los nombres app., id. y verify. de staging (SUPUESTO: dominio jornada.mx).
-param deployGateway = true
+// JORNADA_DEPLOY_GATEWAY=false solo para el primer despliegue: el gateway necesita su certificado en el Key Vault, y el
+// Key Vault nace en ese mismo despliegue (docs/operations/azure-bootstrap.md).
+param deployGateway = bool(readEnvironmentVariable('JORNADA_DEPLOY_GATEWAY', 'true'))
 param publicDomain = 'staging.jornada.mx'
 
 // Presupuesto del grupo (RP-04) y sus avisos: la fecha de inicio y el correo (obligatorio: la API pide al menos uno)

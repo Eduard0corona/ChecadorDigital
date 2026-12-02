@@ -11,6 +11,7 @@ Los entornos de Azure de Checador Digital, todos en **Mexico Central** (D12, PRV
 | `policy/main.bicep` | Azure Policy del grupo de administración: residencia en Mexico Central con *deny* (`global` solo para DNS y Azure Communication Services) y la línea base de seguridad (sin acceso público en SQL, Storage y Key Vault, TLS 1.2, solo Entra ID en SQL y Storage, auditoría de SQL) | `mg-jornada`, antes que los entornos |
 | `modules/*.bicep` | Un módulo por pieza, sobre los módulos de AVM de `br/public:avm/res/...` | — |
 | `env/*.bicepparam`, `anchor/env/*.bicepparam` | Los valores de `dev`, `staging` y `prod` | — |
+| `scripts/deploy.py` | El despliegue que corre `cd-infra.yml`: inicio de sesión con OIDC, *what-if*, *deployment stacks*, la etiqueta de imágenes desplegada y el bloqueo de la política WORM en prod (pruebas en `tests/test_deploy.py`) | — |
 | `bicepconfig.json` | Las reglas del linter que fallan (sin ubicaciones ni URLs escritas a mano, sin parámetros ni variables sin usar, sin secretos en salidas…) | — |
 | `ps-rule.yaml` | La configuración de PSRule for Azure (residencia: solo `mexicocentral`) y sus exclusiones, cada una con su motivo | — |
 
@@ -53,11 +54,11 @@ pwsh -c "Assert-PSRule -InputPath (Get-ChildItem infra/env, infra/anchor/env -Fi
 
 ## Desplegar
 
-Necesita la suscripción `sub-jornada-nonprod`, las credenciales federadas de GitHub (OIDC) por entorno y el grupo de Entra ID administrador de Azure SQL (`grp-jornada-sql-admins-{env}`). Los crea el dueño, y el despliegue lo hará `cd-infra.yml` con *what-if* en el PR y *deployment stacks* con `denySettings` (BLK-F0-008 parte 8c). El orden es:
+Lo hace [`.github/workflows/cd-infra.yml`](../.github/workflows/cd-infra.yml) con [`infra/scripts/deploy.py`](scripts/deploy.py): *what-if* comentado en cada PR y *deployment stacks* al fusionar en `main`, con credenciales federadas de GitHub (OIDC) y sin secretos. Antes, el dueño crea la suscripción, las identidades, el grupo administrador de SQL y los entornos de GitHub, siguiendo la guía [`docs/operations/azure-bootstrap.md`](../docs/operations/azure-bootstrap.md). El orden del despliegue es:
 1. las políticas de `mg-jornada` (`policy/main.bicep`), una vez: así la residencia ya niega cuando se crean los grupos;
 2. el grupo `rg-jornada-{env}-mxc` y `main.bicep`, con la etiqueta de imágenes que está desplegada;
-3. los usuarios contenidos de SQL (`CREATE USER … FROM EXTERNAL PROVIDER WITH OBJECT_ID`, con los object ID de la salida `databasePrincipalObjectIds`) y sus roles de `db/security/020_roles.sql`;
+3. los usuarios contenidos de SQL (`CREATE USER … FROM EXTERNAL PROVIDER WITH OBJECT_ID`, con los object ID de la salida `databasePrincipalObjectIds`) y sus roles de `db/security/020_roles.sql`, que necesitan un camino a la red privada (pendiente, §7 de la guía);
 4. el grupo `rg-jornada-anchor-{env}-mxc` y `anchor/main.bicep`;
-5. en prod, el bloqueo de la política de inmutabilidad, que es una acción y no una propiedad de ARM.
+5. en prod, el bloqueo de la política de inmutabilidad, que es una acción y no una propiedad de ARM (`deploy.py deploy --environment prod --lock-worm`, BLK-F1-034).
 
 `nameSuffix` (hasta 2 caracteres: `stjornadaanchorstaging` ya tiene 22 de los 24 que admite Storage) existe por si un nombre global de 05 §18.2 (`kv-jornada-dev`, `stjornadadev`, `acrjornadadev`…) ya está tomado en Azure.

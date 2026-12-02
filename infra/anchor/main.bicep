@@ -29,7 +29,7 @@ param environmentResourceGroupName string = 'rg-jornada-${environmentName}-mxc'
 @maxValue(146000)
 param retentionDays int
 
-@description('true cuando la política de inmutabilidad ya está bloqueada (prod, BLK-F0-008 parte 8c). Una política bloqueada no acepta otro PUT de ARM, solo la acción extend, así que la plantilla deja de declararla y la política sigue intacta. Lo fija el pipeline después de comprobar el bloqueo; ningún .bicepparam lo pone en true.')
+@description('true cuando la política de inmutabilidad ya está bloqueada (prod, BLK-F0-008 parte 8c). Una política bloqueada no acepta otro PUT de ARM, solo la acción extend, así que la plantilla deja de declararla y la política sigue intacta. Lo pasa el pipeline (infra/scripts/deploy.py, variable JORNADA_WORM_POLICY_LOCKED) solo después de comprobar en Azure que está bloqueada; sin ella, false.')
 param immutabilityPolicyLocked bool = false
 
 @description('Etiquetas comunes de los recursos.')

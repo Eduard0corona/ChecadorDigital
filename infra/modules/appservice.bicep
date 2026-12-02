@@ -32,8 +32,11 @@ param privateDnsZoneResourceId string
 @description('El servidor de inicio de sesión de Container Registry.')
 param registryLoginServer string
 
-@description('La etiqueta de las imágenes de las tres apps (la que cd-backend desplegó). Sin valor por omisión: un despliegue de la infraestructura con otra etiqueta cambiaría la versión de las apps.')
+@description('La etiqueta de las imágenes de las tres apps en producción (la que cd-backend desplegó). Sin valor por omisión: un despliegue de la infraestructura con otra etiqueta cambiaría la versión de las apps.')
 param imageTag string
+
+@description('La etiqueta del slot staging, que puede ser otra: después de un swap guarda la versión anterior (el rollback, 05 §18.4), y durante un despliegue de cd-backend, la nueva.')
+param stagingImageTag string
 
 @description('Las identidades administradas de las apps (identities.bicep).')
 param identities identitiesType
@@ -110,7 +113,8 @@ var apps = [
 
 var sqlHost = '${sqlServerName}${environment().suffixes.sqlServerHostname}'
 
-// La misma configuración en la app y en su slot: las identidades son las mismas, así que nada cambia con el swap.
+// La misma configuración en la app y en su slot, salvo la imagen: las identidades son las mismas, así que nada cambia con
+// el swap, y cada slot conserva su etiqueta.
 var siteConfigs = [
   for app in apps: {
     linuxFxVersion: 'DOCKER|${registryLoginServer}/${app.repository}:${imageTag}'
@@ -127,6 +131,12 @@ var siteConfigs = [
     // que una falla de SQL no saque todas las instancias a la vez).
     healthCheckPath: '/alive'
   }
+]
+
+var slotSiteConfigs = [
+  for (app, i) in apps: union(siteConfigs[i], {
+    linuxFxVersion: 'DOCKER|${registryLoginServer}/${app.repository}:${stagingImageTag}'
+  })
 ]
 
 var appSettings = [
@@ -234,7 +244,7 @@ module site 'br/public:avm/res/web/site:0.24.0' = [
           }
           keyVaultAccessIdentityResourceId: app.identity.resourceId
           virtualNetworkSubnetResourceId: appSubnetResourceId
-          siteConfig: siteConfigs[i]
+          siteConfig: slotSiteConfigs[i]
           configs: [
             {
               name: 'appsettings'

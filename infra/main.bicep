@@ -65,6 +65,9 @@ param appsPrivateIngress bool
 @description('Etiqueta de las imágenes de las tres apps: la que cd-backend desplegó (BLK-F0-009). Sin valor por omisión, para que un despliegue de la infraestructura no cambie la versión de las apps; llega por la variable de entorno JORNADA_IMAGE_TAG.')
 param imageTag string
 
+@description('Etiqueta del slot staging de las tres apps, que puede ser otra (la versión anterior después de un swap, o la nueva durante un despliegue). Llega por la variable de entorno JORNADA_STAGING_IMAGE_TAG.')
+param stagingImageTag string
+
 @description('Retención total de las tablas de seguridad de Log Analytics en días (05 §16 y 08, D13: 1 año).')
 param logSecurityRetentionInDays int = 365
 
@@ -368,6 +371,7 @@ module appService 'modules/appservice.bicep' = {
     privateDnsZoneResourceId: network.outputs.privateDnsZoneResourceIds.sites
     registryLoginServer: registry.outputs.loginServer
     imageTag: imageTag
+    stagingImageTag: stagingImageTag
     identities: ids
     sqlServerName: sql.outputs.serverName
     sqlDatabaseName: sql.outputs.databaseName

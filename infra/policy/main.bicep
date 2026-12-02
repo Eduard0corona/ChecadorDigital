@@ -1,5 +1,5 @@
 metadata name = 'Checador Digital: Azure Policy'
-metadata description = 'Las políticas del grupo de administración mg-jornada (05 §18.1, PRV-030, SEC-032, SEC-038): residencia en Mexico Central con deny (global solo para DNS y Azure Communication Services), sin acceso público en SQL, Storage y Key Vault, TLS 1.2 como mínimo, solo Entra ID en SQL y Storage, y auditoría de SQL. Las asignaciones heredan a sub-jornada-nonprod y sub-jornada-prod.'
+metadata description = 'Las políticas del grupo de administración mg-jornada (05 §18.1, PRV-030, SEC-032, SEC-038): residencia en Mexico Central con deny (global solo para DNS y Azure Communication Services), sin acceso público en SQL, Storage y Key Vault, TLS 1.2 como mínimo, solo Entra ID en SQL y Storage, auditoría de SQL, y TDE y doble cifrado auditados. Las asignaciones heredan a sub-jornada-nonprod y sub-jornada-prod.'
 
 targetScope = 'managementGroup'
 
@@ -29,6 +29,10 @@ var builtIn = {
   storageSharedKey: '8c6a50c6-9ffd-4ae7-986f-5fa6111f9a54' // Storage/StorageAccountAllowSharedKeyAccess_Audit.json 2.1.0
   keyVaultPublicNetworkAccess: '405c5871-3e91-4644-8a63-58e19d68ff5b' // Key Vault/PublicNetworkAccess_Audit.json 1.1.0
   appServiceMinimumTls: 'f0e6e85b-9b9f-4a4b-b67b-f730d42f1b0b' // App Service/RequireLatestTls_WebApp_Audit.json 2.2.0 (AuditIfNotExists)
+  // El identificador publicado de esta definición no es un GUID hexadecimal ("k" en el primer grupo): es así en su JSON, en
+  // su campo id y en Microsoft Learn.
+  sqlTransparentDataEncryption: '17k78e20-9358-41c9-923c-fb736d382a12' // SQL/SqlDBEncryption_Audit.json 2.0.0 (AuditIfNotExists)
+  storageInfrastructureEncryption: '4733ea7b-a883-42fe-8cac-97454c2a9e4a' // Storage/StorageAccountInfrastructureEncryptionEnabled_Audit.json 1.1.0
 }
 
 // "Allowed locations" deja pasar todo lo que tenga location global. 05 §18.1 solo admite global para DNS y Azure
@@ -214,6 +218,28 @@ var assignments assignmentType[] = [
     parameters: {
       effect: {
         value: securityEffect
+      }
+    }
+  }
+  {
+    name: 'jornada-sql-tde'
+    displayName: 'Checador Digital: Azure SQL con TDE (SEC-032)'
+    description: 'Reporta una base de Azure SQL sin cifrado transparente de datos (TDE), salvo master (05 §18.1, SEC-032).'
+    definitionId: tenantResourceId('Microsoft.Authorization/policyDefinitions', builtIn.sqlTransparentDataEncryption)
+    parameters: {
+      effect: {
+        value: 'AuditIfNotExists'
+      }
+    }
+  }
+  {
+    name: 'jornada-st-infraenc'
+    displayName: 'Checador Digital: Storage con doble cifrado (SEC-032)'
+    description: 'Reporta una cuenta de Storage sin cifrado de infraestructura, la segunda capa sobre el SSE de la plataforma, que no se puede apagar (05 §18.1, SEC-032).'
+    definitionId: tenantResourceId('Microsoft.Authorization/policyDefinitions', builtIn.storageInfrastructureEncryption)
+    parameters: {
+      effect: {
+        value: 'Audit'
       }
     }
   }
