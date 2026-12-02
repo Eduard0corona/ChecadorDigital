@@ -5,8 +5,10 @@
 #
 # No corre hasta que el dueño configura Azure (guía: docs/operations/azure-bootstrap.md) y crea la variable de repositorio
 # AZURE_DEPLOY_ENABLED = true. Cada job usa un entorno de GitHub con sus propias credenciales federadas:
-#   plan-dev, plan-staging  una identidad de solo lectura más what-if, para el PR: el código de un PR nunca tiene
-#                           credenciales que despliegan;
+#   plan-governance, plan-dev, plan-staging
+#                           el what-if del PR, con la identidad de despliegue de su ámbito (ARM pide para el what-if los
+#                           mismos permisos que para desplegar) y siempre con la aprobación del dueño: el código de un PR
+#                           solo recibe esas credenciales después de que el dueño lo revisa;
 #   governance              asigna políticas en mg-jornada;
 #   dev, staging            despliega su grupo de recursos (staging con aprobación del dueño en el entorno).
 # prod se agrega con BLK-F1-034 (y con --lock-worm, que bloquea la política WORM).
@@ -86,7 +88,7 @@ jobs:
       - name: What-if
         run: python3 infra/scripts/deploy.py what-if --environment "$ENVIRONMENT" > "$RUNNER_TEMP/what-if.txt"
 
-      # Un comentario por entorno, que se actualiza en cada push (lo marca un comentario HTML oculto).
+      # Un comentario por ámbito, que se actualiza en cada push (lo marca un comentario HTML oculto).
       - name: Comentario en el PR
         env:
           GH_TOKEN: ${{ github.token }}
@@ -97,6 +99,64 @@ jobs:
           {
             echo "$marker"
             echo "**What-if de \`$ENVIRONMENT\`** (commit ${GITHUB_SHA::7}, \`infra/scripts/deploy.py what-if\`)"
+            echo
+            echo '```text'
+            head -c 60000 "$RUNNER_TEMP/what-if.txt"
+            echo
+            echo '```'
+          } > "$RUNNER_TEMP/comment.md"
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" --paginate \
+            --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -n 1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null
+          fi
+
+  what-if-policy:
+    name: What-if (mg-jornada)
+    if: >-
+      github.event_name == 'pull_request' && vars.AZURE_DEPLOY_ENABLED == 'true'
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: plan-governance
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    env:
+      ENVIRONMENT: mg-jornada
+      AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Bicep CLI
+        run: |
+          set -euo pipefail
+          az config set bicep.use_binary_from_path=false
+          az bicep install --version "$BICEP_VERSION"
+
+      - name: Azure (OIDC)
+        run: python3 infra/scripts/deploy.py login
+
+      - name: What-if
+        run: python3 infra/scripts/deploy.py policy --what-if > "$RUNNER_TEMP/what-if.txt"
+
+      - name: Comentario en el PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          marker="<!-- cd-infra-what-if:$ENVIRONMENT -->"
+          {
+            echo "$marker"
+            echo "**What-if de \`$ENVIRONMENT\`** (commit ${GITHUB_SHA::7}, \`infra/scripts/deploy.py policy --what-if\`)"
             echo
             echo '```text'
             head -c 60000 "$RUNNER_TEMP/what-if.txt"
