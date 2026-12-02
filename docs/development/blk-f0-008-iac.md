@@ -236,7 +236,10 @@ Todo eso necesita la suscripción `sub-jornada-nonprod` y las credenciales feder
 ### Decisiones y `SUPUESTO:`
 
 - **Python y no un script de shell**: el despliegue tiene lógica que se puede romper (etiqueta, bloqueo WORM, credenciales), y así tiene pruebas con un `az` simulado.
-- **Las identidades de despliegue tienen permisos solo sobre sus grupos de recursos**, que crea el dueño, y solo pueden asignar los roles de la plantilla (*Role Based Access Control Administrator* con condición).
+- **Las identidades de despliegue tienen permisos solo sobre sus grupos de recursos**, que crea el dueño, y solo pueden asignar los roles de la plantilla (*Role Based Access Control Administrator* con condición). Dos roles propios cubren lo que los integrados no dan sin subir a *Owner* (revisión de Eduard0corona/ChecadorDigital#89):
+  - *Jornada Despliegues* (`Microsoft.Resources/deployments/*` en `mg-jornada`), para la plantilla de políticas;
+  - *Jornada Candados* (`locks/read` y `locks/write` en los grupos), para los *locks* de la cuenta WORM, Key Vault y SQL.
+- **Las políticas y los despliegues solo corren desde `main`**, también con `workflow_dispatch` (condición del job `policy`, de la que dependen los demás), y el entorno `governance` se limita a `main`.
 - **`denyDelete` y no `denyWriteAndDelete` en el stack del entorno**: 05 §18.2 pide `denyWriteAndDelete` "en recursos críticos". El crítico es la cuenta WORM, que sí lo lleva. En el entorno, cd-backend necesita escribir la imagen de cada *slot*.
 
 ### Pruebas y evidencia

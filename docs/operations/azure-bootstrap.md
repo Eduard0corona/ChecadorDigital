@@ -25,9 +25,9 @@ Una identidad por trabajo. Pueden ser aplicaciones de Entra ID o identidades adm
 
 | Identidad | Sujeto de la credencial federada | Roles |
 |---|---|---|
-| `jornada-github-governance` | `repo:Eduard0corona/ChecadorDigital:environment:governance` | *Resource Policy Contributor* en `mg-jornada` |
+| `jornada-github-governance` | `repo:Eduard0corona/ChecadorDigital:environment:governance` | En `mg-jornada`: *Resource Policy Contributor* y el rol propio *Jornada Despliegues* (`Microsoft.Resources/deployments/*`), porque `az deployment mg create` es un despliegue de ARM en ese ámbito y *Resource Policy Contributor* no lo permite |
 | `jornada-github-plan` | `repo:Eduard0corona/ChecadorDigital:environment:plan-dev` y `…:environment:plan-staging` | *Reader* en los cuatro grupos y un rol propio con `Microsoft.Resources/deployments/whatIf/action` y `Microsoft.Resources/deployments/validate/action` |
-| `jornada-github-dev` | `repo:Eduard0corona/ChecadorDigital:environment:dev` | En los dos grupos de dev: *Contributor*, *Azure Deployment Stack Owner* y *Role Based Access Control Administrator*, este último con una condición que solo le permite asignar los roles de la plantilla |
+| `jornada-github-dev` | `repo:Eduard0corona/ChecadorDigital:environment:dev` | En los dos grupos de dev: *Contributor*, *Azure Deployment Stack Owner*, *Role Based Access Control Administrator* (con una condición que solo le permite asignar los roles de la plantilla) y el rol propio *Jornada Candados* (`Microsoft.Authorization/locks/read` y `/write`): la plantilla crea los *locks* `CanNotDelete` de la cuenta WORM (y de Key Vault y SQL en prod), y *Contributor* no los permite |
 | `jornada-github-staging` | `repo:Eduard0corona/ChecadorDigital:environment:staging` | Los mismos, en los dos grupos de staging |
 
 Los roles que la plantilla asigna, y que la condición debe permitir, son:
@@ -37,6 +37,13 @@ Los roles que la plantilla asigna, y que la condición debe permitir, son:
 - *Storage Blob Data Contributor* y *Storage Blob Data Reader*.
 
 Así la identidad del pipeline no puede darse a sí misma, ni a nadie, *Owner* o *User Access Administrator*.
+
+Los dos roles propios se definen una vez, con `mg-jornada` como ámbito asignable:
+
+| Rol propio | Acciones | Para qué |
+|---|---|---|
+| *Jornada Despliegues* | `Microsoft.Resources/deployments/*` | Que `jornada-github-governance` despliegue la plantilla de políticas sin ser *Contributor* del grupo de administración |
+| *Jornada Candados* | `Microsoft.Authorization/locks/read`, `Microsoft.Authorization/locks/write` | Que las identidades de despliegue creen los *locks* de la plantilla sin ser *Owner*. Sin `delete`: los stacks sueltan en lugar de borrar (`detachAll`), y quitar un lock queda para una persona |
 
 ## 3. Grupo administrador de Azure SQL
 
@@ -58,8 +65,8 @@ En **Settings → Environments** crea los entornos y, en cada uno, sus variables
 
 | Entorno | Protección | Variables |
 |---|---|---|
-| `governance` | Revisor obligatorio: el dueño | `AZURE_CLIENT_ID` (de `jornada-github-governance`), `AZURE_TENANT_ID` |
-| `plan-dev`, `plan-staging` | Solo la rama `main` y PR (sin revisor) | `AZURE_CLIENT_ID` (de `jornada-github-plan`), `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` y las tres `JORNADA_*` de su entorno |
+| `governance` | Solo la rama `main` y revisor obligatorio: el dueño | `AZURE_CLIENT_ID` (de `jornada-github-governance`), `AZURE_TENANT_ID` |
+| `plan-dev`, `plan-staging` | Sin restricción de rama ni revisor: el *what-if* corre sobre la rama de cada PR, y su identidad solo lee | `AZURE_CLIENT_ID` (de `jornada-github-plan`), `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` y las tres `JORNADA_*` de su entorno. `plan-staging` lleva además `JORNADA_DEPLOY_GATEWAY` con el mismo valor que `staging`, para que el *what-if* no muestre el gateway como nuevo en cada PR |
 | `dev` | Solo la rama `main` | `AZURE_CLIENT_ID` (de `jornada-github-dev`), `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `JORNADA_SQL_ADMIN_GROUP_OBJECT_ID`, `JORNADA_BUDGET_START_DATE` (AAAA-MM-01, el mes del primer despliegue), `JORNADA_BUDGET_CONTACT_EMAIL` |
 | `staging` | Solo la rama `main` y revisor obligatorio: el dueño | Las mismas, de staging, más `JORNADA_DEPLOY_GATEWAY = false` hasta el paso 3 de §6 |
 
@@ -72,7 +79,7 @@ Al final, en **Settings → Secrets and variables → Actions → Variables**, c
    - dev: su grupo y su cuenta WORM;
    - staging, con tu aprobación y sin gateway.
 2. Comprueba que la residencia niega: `az group create --name rg-prueba-politica --location eastus` debe fallar con `jornada-rg-locations`. Es el criterio "Azure Policy niega un recurso en otra región" de BLK-F0-008.
-3. Importa el certificado (§4 y §7), quita `JORNADA_DEPLOY_GATEWAY` del entorno `staging` y vuelve a correr el workflow: crea el gateway. Registra los DNS con la IP de `gatewayPublicIpAddress`.
+3. Importa el certificado (§4 y §7), quita `JORNADA_DEPLOY_GATEWAY` de los entornos `staging` y `plan-staging` y vuelve a correr el workflow: crea el gateway. Registra los DNS con la IP de `gatewayPublicIpAddress`.
 4. Desde entonces, cada PR que toca `infra/` recibe el *what-if* de dev y staging como comentario, y cada fusión en `main` despliega.
 
 ## 7. Pendiente: acceso a la red privada

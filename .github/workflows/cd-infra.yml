@@ -113,7 +113,11 @@ jobs:
 
   policy:
     name: Políticas de mg-jornada
-    if: github.event_name != 'pull_request' && vars.AZURE_DEPLOY_ENABLED == 'true'
+    # Solo desde main, también con workflow_dispatch: el código de políticas de otra rama nunca llega a mg-jornada. Los
+    # despliegues dependen de este job, así que heredan la condición.
+    if: >-
+      github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      && vars.AZURE_DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: governance
