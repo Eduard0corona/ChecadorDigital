@@ -1,19 +1,21 @@
-<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk.Web">
 
   <!--
     Host de segundo plano (05 §3.3): outbox dispatcher, servidor Hangfire y jobs. BLK-F0-003 solo entrega el esqueleto: registra los
     defaults compartidos, el tiempo, la capa de aplicación y los diez módulos; sin jobs ni Hangfire todavía (llegan con BLK-F0-005
-    y los bloques de cada módulo).
+    y los bloques de cada módulo). Su único HTTP son las sondas /health y /alive, que App Service necesita (BLK-F0-008).
     Los módulos son una dependencia directa del host (05 §3.4: los hosts referencian módulos y building blocks).
   -->
+  <!--
+    SDK web, como Api e Identity: el host sirve las sondas, y `dotnet publish -t:PublishContainer` (cd-backend) elige la imagen
+    base de ASP.NET Core por el SDK del proyecto.
+  -->
   <PropertyGroup>
-    <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
     <RootNamespace>Jornada.Worker</RootNamespace>
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Jornada.ServiceDefaults aporta el FrameworkReference de ASP.NET Core (host genérico, redacción, OpenTelemetry). -->
     <ProjectReference Include="..\Jornada.ServiceDefaults\Jornada.ServiceDefaults.csproj" />
     <ProjectReference Include="..\..\BuildingBlocks\Jornada.SharedKernel\Jornada.SharedKernel.csproj" />
     <ProjectReference Include="..\..\BuildingBlocks\Jornada.Application\Jornada.Application.csproj" />

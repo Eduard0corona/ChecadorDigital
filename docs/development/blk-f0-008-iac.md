@@ -124,7 +124,7 @@ Todo eso necesita la suscripción `sub-jornada-nonprod` y las credenciales feder
 
 ### Pendiente para desplegar las apps (fuera de este PR)
 
-- **El Worker necesita un puerto HTTP.** Es un *Generic Host* sin servidor web, y App Service reinicia un contenedor que no responde a su *ping* HTTP. Debe exponer `/alive` y `/health` (los de `MapDefaultEndpoints`) en el puerto 8080. Va en un PR propio antes de cd-backend.
+- **El puerto HTTP del Worker (resuelto en su propio PR).** App Service reinicia un contenedor que no responde a su *ping* HTTP, y su *health check* lee `/alive`. El host pasó a `WebApplication` con el SDK web y sirve solo las sondas `/health` y `/alive` de `ServiceDefaults`, sin encabezado `Server`.
 - **La configuración propia de las apps** que no es infraestructura: la autoridad de Identity para la Api (`Identity:Authority`), los clientes de OIDC, la llave de seudonimización (`Telemetry:Pseudonymization`, desde Key Vault) y el anillo de llaves de Data Protection compartido entre instancias (cookies del BFF y antiforgery). Llega con cd-backend (BLK-F0-009) y la guía del dueño (8c).
 - **El *slot* `staging` del Worker** corre el mismo código que producción mientras dura el despliegue: cd-backend debe impedir que sus jobs y el despachador de outbox corran a la vez (por ejemplo, con una configuración fija al *slot* que los desactive).
 - **Las pruebas de humo contra un *slot* privado** (staging y prod) necesitan entrar por la VNet o por Application Gateway: se resuelve con cd-backend.
