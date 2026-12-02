@@ -18,8 +18,8 @@ param tags object
 // Una zona por servicio con private endpoint (05 §18.3), en este orden: las salidas las toman por índice. Las zonas DNS
 // privadas son recursos globales: guardan nombres de registros, no datos.
 var privateDnsZones = [
-  'privatelink.database.windows.net'
-  'privatelink.blob.core.windows.net'
+  'privatelink${environment().suffixes.sqlServerHostname}' // privatelink.database.windows.net
+  'privatelink.blob.${environment().suffixes.storage}' // privatelink.blob.core.windows.net
   'privatelink.vaultcore.azure.net'
   'privatelink.azurewebsites.net'
 ]
