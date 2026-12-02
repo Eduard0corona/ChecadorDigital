@@ -176,6 +176,52 @@ describe('the session of the app (05 §8.2)', () => {
     expect(store.value()).toBe('refresh-0');
   });
 
+  it('writes the rotated refresh token again when the store fails once', async () => {
+    const store = memoryStore('refresh-0');
+    const write = store.write;
+    store.write = jest
+      .fn<TokenStore['write']>()
+      .mockRejectedValueOnce(new Error('errSecInteractionNotAllowed'))
+      .mockImplementation(write);
+    const session = new Session(fakeOidc({ refresh: () => Promise.resolve(pair(1)) }), store, now);
+    await session.start();
+
+    await expect(session.accessToken()).resolves.toBe('access-1');
+
+    expect(store.write).toHaveBeenCalledTimes(2);
+    expect(store.value()).toBe('refresh-1');
+  });
+
+  it('never goes back to the spent refresh token when the store keeps failing (MAJOR of #97)', async () => {
+    const store = memoryStore('refresh-0');
+    const write = store.write;
+    let locked = true;
+    store.write = jest.fn<TokenStore['write']>((token) =>
+      locked ? Promise.reject(new Error('errSecInteractionNotAllowed')) : write(token),
+    );
+    const refresh = jest
+      .fn<OidcClient['refresh']>()
+      .mockResolvedValueOnce(pair(1))
+      .mockResolvedValueOnce(pair(2));
+    const session = new Session(fakeOidc({ refresh }), store, now);
+    await session.start();
+
+    // The identity host already spent refresh-0: the session goes on with refresh-1 in memory.
+    await expect(session.accessToken()).resolves.toBe('access-1');
+    expect(session.status).toBe('signedIn');
+    expect(store.value()).toBe('refresh-0');
+
+    // The next use of the session, with the store back, writes it.
+    locked = false;
+    await expect(session.accessToken()).resolves.toBe('access-1');
+    expect(store.value()).toBe('refresh-1');
+
+    // And the next refresh sends refresh-1, never the spent one.
+    await expect(session.refresh('access-1')).resolves.toBe('access-2');
+    expect(refresh).toHaveBeenLastCalledWith('refresh-1');
+    expect(store.value()).toBe('refresh-2');
+  });
+
   it('signs out here even without network, and revokes at the identity host', async () => {
     const store = memoryStore();
     const oidc = fakeOidc({

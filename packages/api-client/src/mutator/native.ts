@@ -18,9 +18,36 @@ export interface NativeTransportOptions {
 }
 
 /**
+ * Whether a 401 says the token itself is not valid, the only case a refresh helps: the code `Unauthenticated` (07 §1.3, the Problem Details that
+ * Jornada.Api writes for the challenge of the Bearer) or the challenge `WWW-Authenticate: Bearer error="invalid_token"`. `ReauthenticationRequired` and
+ * `MfaRequired` are 401 too, and a refreshed token keeps the same `auth_time` and `amr`: refreshing would spend a rotation of the refresh token (SEC-026)
+ * for the same answer.
+ */
+async function tokenRefused(response: Response): Promise<boolean> {
+  if (/error="?invalid_token/i.test(response.headers.get('WWW-Authenticate') ?? '')) {
+    return true;
+  }
+
+  if (!(response.headers.get('content-type') ?? '').includes('json')) {
+    return false;
+  }
+
+  try {
+    const problem = (await response.clone().json()) as { code?: unknown } | null;
+    return problem?.code === 'Unauthenticated';
+  } catch {
+    return false;
+  }
+}
+
+/**
  * The transport of the phone (07 §6, mutator `native`; 05 §8.2): every request goes to the origin of the API with `Authorization: Bearer` and
- * `X-App-Version`, without cookies. A 401 to a token is answered once with a refresh and the same request again (the API refused it before doing
- * anything, so sending it again is safe); a second 401, or a refresh that ends the session, reaches the app as the `ApiProblem` of the 401.
+ * `X-App-Version`, without cookies. A 401 that refuses the token (`tokenRefused`) is answered once with a refresh and the same request again; a second
+ * 401, a refresh that ends the session, or any other 401 (`ReauthenticationRequired`, `MfaRequired`) reaches the app as the `ApiProblem` of the 401.
+ *
+ * SUPUESTO: the same request goes again whatever its method, POST, PATCH and DELETE included, although 07 §6 retries only idempotent methods: a 401 that
+ * refuses the token comes from the authentication of the API, before any endpoint runs, so the first request did nothing. Retries for the network stay
+ * with the caller (TanStack Query retries only reads).
  *
  * The token never leaves the origin of the API: a URL that resolves to another origin is refused before any request. The refresh with
  * `device_assertion`, `X-Device-Id` and the automatic `Idempotency-Key` of 07 §6 arrive with the binding of the device (BLK-F1-011, BLK-F1-012).
@@ -54,7 +81,7 @@ export function createNativeTransport(options: NativeTransportOptions): ApiTrans
 
     const token = await options.accessToken();
     const response = await request(token);
-    if (response.status !== 401 || token === null) {
+    if (response.status !== 401 || token === null || !(await tokenRefused(response))) {
       return response;
     }
 

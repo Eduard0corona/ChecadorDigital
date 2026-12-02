@@ -35,8 +35,8 @@ const EXPIRY_MARGIN_MS = 60_000;
  *
  * A refresh token is good for one use (SEC-026: OpenIddict without reuse leeway revokes the whole authorization when one comes back), so every refresh
  * goes through one promise: concurrent requests whose token expired, or that got a 401, share it, and a 401 to a token that was already replaced takes
- * the new one without refreshing again. The new refresh token is stored before its access token is used. A sign-out during a refresh wins: the refresh
- * that finishes afterwards is discarded and its refresh token revoked.
+ * the new one without refreshing again. The new refresh token is stored before its access token is used, and kept in memory when the store fails (the
+ * old one is already spent). A sign-out during a refresh wins: the refresh that finishes afterwards is discarded and its refresh token revoked.
  */
 export class Session {
   #status: SessionStatus = 'loading';
@@ -44,6 +44,10 @@ export class Session {
   #refreshToken: string | null = null;
   #refreshing: Promise<string | null> | null = null;
   #starting: Promise<void> | null = null;
+  // The writes and the removals of the store, one at a time and in order (#save, #end).
+  #storing: Promise<void> = Promise.resolve();
+  // The refresh token in memory is not in the store yet (its write failed): it is written again on the next use of the session.
+  #unsaved = false;
   // Changes on every sign-in and sign-out, so a refresh started before one of them knows its result no longer belongs to the session.
   #generation = 0;
   readonly #listeners = new Set<() => void>();
@@ -103,6 +107,10 @@ export class Session {
 
   /** The access token for the next request, refreshed if it expires within a minute; null without a session. */
   async accessToken(): Promise<string | null> {
+    if (this.#unsaved) {
+      await this.#save();
+    }
+
     if (this.#access !== null && this.#isFresh(this.#access.expiresAt)) {
       return this.#access.token;
     }
@@ -165,9 +173,9 @@ export class Session {
   }
 
   /**
-   * Keeps a new pair if it still belongs to the session of `generation`: OpenIddict rotates the refresh token on every use, and the new one is stored
-   * before anything uses the access token. A pair that arrives after a sign-out (or a new sign-in), even while it is being stored, is removed from the
-   * store and revoked.
+   * Keeps a new pair if it still belongs to the session of `generation`. OpenIddict rotates the refresh token on every use, so the old one is already
+   * spent when the new one arrives: the new one is kept in memory before anything else and stored before its access token is used, and a failed write
+   * never discards it (#save). A pair that arrives after a sign-out (or a new sign-in), even while it is being stored, is revoked.
    */
   async #accept(tokens: Tokens, generation: number): Promise<boolean> {
     const refreshToken = tokens.refreshToken ?? this.#refreshToken;
@@ -178,14 +186,13 @@ export class Session {
     }
 
     if (generation === this.#generation) {
-      await this.store.write(refreshToken);
+      this.#refreshToken = refreshToken;
+      this.#access = { token: tokens.accessToken, expiresAt: tokens.expiresAt };
+      await this.#save();
     }
 
     if (generation !== this.#generation) {
-      if (this.#refreshToken === null) {
-        await this.store.clear().catch(() => undefined);
-      }
-
+      // #end already removed it from memory and, after any write in flight, from the store.
       if (tokens.refreshToken !== undefined) {
         await this.oidc.revoke(tokens.refreshToken).catch(() => undefined);
       }
@@ -193,17 +200,45 @@ export class Session {
       return false;
     }
 
-    this.#refreshToken = refreshToken;
-    this.#access = { token: tokens.accessToken, expiresAt: tokens.expiresAt };
     return true;
+  }
+
+  /**
+   * Stores the refresh token in memory, the one current when the write runs, so a slow write never leaves an older token behind. The writes run one at a
+   * time with the removal of #end. A write that fails twice (the Keychain refuses `WHEN_UNLOCKED_THIS_DEVICE_ONLY` while the phone is locked; the Keystore
+   * fails) leaves the token in memory, never the spent one in its place, and it is written again on the next use of the session.
+   */
+  #save(): Promise<void> {
+    this.#storing = this.#storing.then(async () => {
+      const refreshToken = this.#refreshToken;
+      if (refreshToken === null) {
+        return;
+      }
+
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        try {
+          await this.store.write(refreshToken);
+          this.#unsaved = this.#refreshToken !== refreshToken;
+          return;
+        } catch {
+          // Try once more, then keep it in memory.
+        }
+      }
+
+      this.#unsaved = true;
+    });
+    return this.#storing;
   }
 
   async #end(): Promise<void> {
     this.#generation += 1;
     this.#access = null;
     this.#refreshToken = null;
+    this.#unsaved = false;
     this.#set('signedOut');
-    await this.store.clear().catch(() => undefined);
+    // After any write in flight, so the store never keeps a token of the session that ended.
+    this.#storing = this.#storing.then(() => this.store.clear().catch(() => undefined));
+    await this.#storing;
   }
 
   #isFresh(expiresAt: number): boolean {

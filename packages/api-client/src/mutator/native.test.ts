@@ -9,6 +9,9 @@ interface Call {
   init: RequestInit;
 }
 
+/** The 401 of Jornada.Api to a token it does not accept (07 §1.3). */
+const unauthenticated = () => json({ status: 401, code: 'Unauthenticated' }, 401);
+
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
     status,
@@ -81,7 +84,7 @@ describe('the transport of the phone (07 §6, mutator native)', () => {
   });
 
   it('answers a 401 with one refresh and the same request again, body included', async () => {
-    const { calls, fetch } = scriptedFetch(json({}, 401), json({ outcome: 'Recorded' }, 201));
+    const { calls, fetch } = scriptedFetch(unauthenticated(), json({ outcome: 'Recorded' }, 201));
     const refresh = vi.fn(() => Promise.resolve('token-2'));
     useNative({ fetch, refresh });
 
@@ -95,7 +98,7 @@ describe('the transport of the phone (07 §6, mutator native)', () => {
   });
 
   it('gives up after a second 401: the app sees the 401', async () => {
-    const { calls, fetch } = scriptedFetch(json({}, 401), json({}, 401));
+    const { calls, fetch } = scriptedFetch(unauthenticated(), unauthenticated());
     useNative({ fetch, refresh: () => Promise.resolve('token-2') });
 
     const problem = (await apiFetch('/api/v1/me/session').catch(
@@ -107,7 +110,7 @@ describe('the transport of the phone (07 §6, mutator native)', () => {
   });
 
   it('does not send again when the refresh ends the session', async () => {
-    const { calls, fetch } = scriptedFetch(json({}, 401));
+    const { calls, fetch } = scriptedFetch(unauthenticated());
     useNative({ fetch, refresh: () => Promise.resolve(null) });
 
     const problem = (await apiFetch('/api/v1/me/session').catch(
@@ -116,6 +119,63 @@ describe('the transport of the phone (07 §6, mutator native)', () => {
 
     expect(problem.isUnauthenticated).toBe(true);
     expect(calls).toHaveLength(1);
+  });
+
+  it.each([
+    ['ReauthenticationRequired', json({ status: 401, code: 'ReauthenticationRequired' }, 401)],
+    ['MfaRequired', json({ status: 401, code: 'MfaRequired' }, 401)],
+    ['a 401 without a code', new Response(null, { status: 401 })],
+    [
+      'the challenge of a second factor',
+      new Response(null, {
+        status: 401,
+        headers: {
+          'WWW-Authenticate': 'Bearer error="insufficient_user_authentication", max_age=600',
+        },
+      }),
+    ],
+  ])(
+    'does not refresh on %s (MINOR of #97): a refreshed token would get the same answer',
+    async (_, response) => {
+      const { calls, fetch } = scriptedFetch(response);
+      const refresh = vi.fn(() => Promise.resolve('token-2'));
+      useNative({ fetch, refresh });
+
+      const problem = (await apiFetch('/api/v1/me/session').catch(
+        (error: unknown) => error,
+      )) as ApiProblem;
+
+      expect(problem.status).toBe(401);
+      expect(refresh).not.toHaveBeenCalled();
+      expect(calls).toHaveLength(1);
+    },
+  );
+
+  it('refreshes on the challenge invalid_token even without a body', async () => {
+    const { calls, fetch } = scriptedFetch(
+      new Response(null, {
+        status: 401,
+        headers: {
+          'WWW-Authenticate': 'Bearer error="invalid_token", error_description="The token expired"',
+        },
+      }),
+      json({ tenantId: 't' }),
+    );
+    useNative({ fetch, refresh: () => Promise.resolve('token-2') });
+
+    await expect(apiFetch('/api/v1/me/session')).resolves.toEqual({ tenantId: 't' });
+    expect(calls).toHaveLength(2);
+  });
+
+  it('gives the app the Problem Details of the refused 401, its body still readable', async () => {
+    const { fetch } = scriptedFetch(unauthenticated());
+    useNative({ fetch, refresh: () => Promise.resolve(null) });
+
+    const problem = (await apiFetch('/api/v1/me/session').catch(
+      (error: unknown) => error,
+    )) as ApiProblem;
+
+    expect(problem.code).toBe('Unauthenticated');
   });
 
   it('does not refresh on any other error', async () => {
