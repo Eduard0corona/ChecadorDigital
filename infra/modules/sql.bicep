@@ -88,6 +88,15 @@ module server 'br/public:avm/res/sql/server:0.23.1' = {
       ]
     }
     // La auditoría del servidor llega al workspace por los diagnósticos de master (SQLSecurityAuditEvents).
+    // Microsoft Defender for SQL (05 §16: Defender en SQL). Sin correos: las alertas quedan en Defender for Cloud y en el
+    // workspace, no en buzones fuera de la residencia (D12).
+    securityAlertPolicies: [
+      {
+        name: 'Default'
+        state: 'Enabled'
+        emailAccountAdmins: false
+      }
+    ]
     masterDatabaseDiagnosticSettings: [
       {
         workspaceResourceId: workspaceResourceId
@@ -158,6 +167,23 @@ module server 'br/public:avm/res/sql/server:0.23.1' = {
       : null
     tags: tags
   }
+}
+
+resource sqlServer 'Microsoft.Sql/servers@2023-08-01' existing = {
+  name: 'sql-jornada-${environmentName}-mxc'
+}
+
+// La evaluación de vulnerabilidades en su configuración express (sin cuenta de Storage): necesita Defender for SQL, que
+// el módulo activa arriba.
+resource vulnerabilityAssessment 'Microsoft.Sql/servers/sqlVulnerabilityAssessments@2023-08-01' = {
+  parent: sqlServer
+  name: 'default'
+  properties: {
+    state: 'Enabled'
+  }
+  dependsOn: [
+    server
+  ]
 }
 
 @description('El servidor de Azure SQL.')
