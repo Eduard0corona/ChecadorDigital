@@ -29,7 +29,7 @@ internal sealed class ExampleEndpoints : IStartupFilter
 
     private const string EndpointRouteBuilderKey = "__EndpointRouteBuilder";
 
-    private static readonly object Contract = new Api::Jornada.Api.OpenApi.ContractExtensions([], ["SEC-003", "SEC-028", "SEC-029"], []);
+    private static readonly object Contract = new Jornada.Infrastructure.Http.ContractExtensions([], ["SEC-003", "SEC-028", "SEC-029"], []);
 
     public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
     {

@@ -3,6 +3,7 @@ using System.Security.Claims;
 using Jornada.Api.Auth;
 using Jornada.Api.OpenApi;
 using Jornada.Api.Problems;
+using Jornada.Infrastructure.Http;
 using Jornada.Infrastructure.Identity;
 using Jornada.SharedKernel;
 using Microsoft.AspNetCore.Authentication;

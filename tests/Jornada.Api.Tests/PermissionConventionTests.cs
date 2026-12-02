@@ -81,7 +81,7 @@ public sealed class PermissionContractTests
     {
         var operation = await TransformAsync(
             new RequiredPermissionMetadata(Permissions.PunchView),
-            new Jornada.Api.OpenApi.ContractExtensions([], ["SEC-028"], Jornada.Api.OpenApi.ContractExtensions.SessionRoles));
+            new Jornada.Infrastructure.Http.ContractExtensions([], ["SEC-028"], Jornada.Infrastructure.Http.ContractExtensions.SessionRoles));
 
         Value(operation, "x-permission").ShouldBe("\"Punch.View\"");
         Value(operation, "x-roles").ShouldBe("[\"MGR\",\"HR\",\"ADM\",\"PAY\",\"AUD\",\"SUP\"]", "07 §2.3 (consultar de otros), not what the endpoint declared");
@@ -90,7 +90,7 @@ public sealed class PermissionContractTests
     [Fact]
     public async Task An_operation_without_a_permission_publishes_the_roles_it_declares_and_no_permission()
     {
-        var operation = await TransformAsync(new Jornada.Api.OpenApi.ContractExtensions([], ["SEC-026"], Jornada.Api.OpenApi.ContractExtensions.SessionRoles));
+        var operation = await TransformAsync(new Jornada.Infrastructure.Http.ContractExtensions([], ["SEC-026"], Jornada.Infrastructure.Http.ContractExtensions.SessionRoles));
 
         operation.Extensions!.ContainsKey("x-permission").ShouldBeFalse();
         Value(operation, "x-roles").ShouldBe("[\"EMP\",\"MGR\",\"HR\",\"ADM\",\"PAY\",\"AUD\",\"DEV\",\"EXE\",\"PLA\",\"SUP\"]");

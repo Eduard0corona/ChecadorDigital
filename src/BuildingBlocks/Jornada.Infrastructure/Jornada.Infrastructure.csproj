@@ -18,12 +18,20 @@
       runtime bajo la excepción de versión exacta que aprobó el dueño en BLK-F0-003 (ver Directory.Packages.props).
     -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
-    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" />
     <PackageReference Include="Hangfire.Core" />
     <PackageReference Include="Hangfire.SqlServer" />
     <PackageReference Include="Hangfire.NetCore" />
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" />
     <PackageReference Include="OpenIddict.EntityFrameworkCore" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
+      ASP.NET Core para Http/: la traducción de un Result a la respuesta (ToProblem, ToHttpResult) y los metadatos del contrato de cada operación
+      (ContractExtensions), que usan los endpoints de los módulos sin conocer el host (BLK-F0-012). El host registra quién escribe el Problem
+      Details (IErrorResponseWriter). Los módulos ya llevan esta misma referencia para su Map…Endpoints.
+    -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
   <ItemGroup>
