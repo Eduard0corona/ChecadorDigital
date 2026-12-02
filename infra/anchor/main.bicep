@@ -18,7 +18,7 @@ param environmentName string
 param location string = 'mexicocentral'
 
 @description('El mismo sufijo de nombres globalmente únicos que main.bicep.')
-@maxLength(4)
+@maxLength(2)
 param nameSuffix string = ''
 
 @description('El grupo de recursos del entorno (main.bicep).')

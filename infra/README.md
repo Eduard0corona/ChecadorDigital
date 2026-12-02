@@ -48,4 +48,4 @@ Necesita la suscripción `sub-jornada-nonprod` y las credenciales federadas de G
 2. el grupo `rg-jornada-anchor-{env}-mxc` y `anchor/main.bicep`;
 3. en prod, el bloqueo de la política de inmutabilidad, que es una acción y no una propiedad de ARM.
 
-`nameSuffix` (hasta 4 caracteres) existe por si un nombre global de 05 §18.2 (`kv-jornada-dev`, `stjornadadev`, `acrjornadadev`…) ya está tomado en Azure.
+`nameSuffix` (hasta 2 caracteres: `stjornadaanchorstaging` ya tiene 22 de los 24 que admite Storage) existe por si un nombre global de 05 §18.2 (`kv-jornada-dev`, `stjornadadev`, `acrjornadadev`…) ya está tomado en Azure.

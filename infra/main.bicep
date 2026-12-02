@@ -17,8 +17,8 @@ param environmentName string
 ])
 param location string = 'mexicocentral'
 
-@description('Sufijo opcional para los nombres globalmente únicos (Key Vault, Storage, Container Registry), por si el nombre de 05 §18.2 ya está tomado en Azure.')
-@maxLength(4)
+@description('Sufijo opcional para los nombres globalmente únicos (Key Vault, Storage, Container Registry), por si el nombre de 05 §18.2 ya está tomado en Azure. Hasta 2 caracteres: stjornadaanchorstaging ya usa 22 de los 24 de Storage.')
+@maxLength(2)
 param nameSuffix string = ''
 
 @description('Espacio de direcciones de la VNet (05 §18.3).')
