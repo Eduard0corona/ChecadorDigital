@@ -24,7 +24,7 @@ class FakeAz:
     """Responde por prefijo de argumentos y guarda cada llamada con su entorno extra."""
 
     def __init__(self, groups=(), sites=(), accounts=(), image="DOCKER|acrjornadadev.azurecr.io/jornada-api:abc123",
-                 policy=None, fail=(), slots=("app-jornada-api-dev/staging",),
+                 policy=None, fail=(), slots=("app-jornada-api-dev/staging",), containers=("anchors",),
                  staging_image="DOCKER|acrjornadadev.azurecr.io/jornada-api:old999"):
         self.groups = set(groups)
         self.sites = list(sites)
@@ -33,6 +33,7 @@ class FakeAz:
         self.policy = policy
         self.fail = fail
         self.slots = list(slots)
+        self.containers = list(containers)
         self.staging_image = staging_image
         self.calls = []
 
@@ -47,6 +48,8 @@ class FakeAz:
         if args[:2] == ["resource", "list"]:
             names = self.sites if "Microsoft.Web/sites" in args else self.accounts
             return deploy.Result(0, json.dumps(names), "")
+        if args[:3] == ["storage", "container-rm", "list"]:
+            return deploy.Result(0, json.dumps(self.containers), "")
         if args[:4] == ["webapp", "deployment", "slot", "list"]:
             return deploy.Result(0, json.dumps(self.slots), "")
         if args[:3] == ["webapp", "config", "show"]:
@@ -93,11 +96,16 @@ class ImageTagTests(unittest.TestCase):
                 self.assertEqual(deploy.deployed_image_tags(az, "dev"), BOOTSTRAP)
                 self.assertEqual(fake.commands("webapp"), [])
 
-    def test_a_value_that_is_not_an_image_reference_stops(self):
-        for image in ("", "DOTNETCORE|10.0", "DOCKER|acr.azurecr.io/jornada-api", "DOCKER|acr.azurecr.io/jornada-api:bad tag",
-                      "DOCKER|acr.azurecr.io/jornada-api:-x", "DOCKER|acr:5000/jornada-api"):
+    def test_a_value_that_is_not_an_image_reference_of_the_environment_stops(self):
+        valid = "DOCKER|acrjornadadev.azurecr.io/jornada-api:ok"
+        for image in ("", "DOTNETCORE|10.0", "DOCKER|acrjornadadev.azurecr.io/jornada-api",
+                      "DOCKER|acrjornadadev.azurecr.io/jornada-api:bad tag", "DOCKER|acrjornadadev.azurecr.io/jornada-api:-x",
+                      "DOCKER|acrjornadadev.azurecr.io:5000/jornada-api",
+                      "DOCKER|acrjornadadev.azurecr.io/jornada-api@sha256:" + "a" * 64,
+                      "DOCKER|acrjornadastaging.azurecr.io/jornada-api:ok", "DOCKER|acrjornadadev.azurecr.io/jornada-worker:ok",
+                      "DOCKER|evil.example/jornada-api:ok"):
             with self.subTest(image=image):
-                for production, staging in ((image, "DOCKER|acr.azurecr.io/jornada-api:ok"), ("DOCKER|acr.azurecr.io/jornada-api:ok", image)):
+                for production, staging in ((image, valid), (valid, image)):
                     az, _ = azure(groups={"rg-jornada-dev-mxc"}, sites=["app-jornada-api-dev"], image=production, staging_image=staging)
                     with self.assertRaises(deploy.DeployError):
                         deploy.deployed_image_tags(az, "dev")
@@ -146,6 +154,20 @@ class DeployTests(unittest.TestCase):
         with self.assertRaises(deploy.DeployError):
             deploy.deploy(az, "dev", "", False, SETTINGS)
         self.assertEqual(len(fake.commands("stack", "group", "create")), 1)
+
+
+class WormPolicyTests(unittest.TestCase):
+    def test_an_account_without_the_anchors_container_has_no_policy(self):
+        # Un primer stack que creó la cuenta y falló antes del contenedor: el siguiente lo repara, sin atorarse en un 404.
+        az, fake = azure(groups={"rg-jornada-anchor-dev-mxc"}, accounts=["stjornadaanchordev"], containers=[],
+                         policy={"state": "Locked"})
+        self.assertIsNone(deploy.worm_policy(az, "dev", ""))
+        self.assertEqual(fake.commands("storage", "container", "immutability-policy"), [])
+
+    def test_with_the_container_the_policy_is_read(self):
+        az, _ = azure(groups={"rg-jornada-anchor-dev-mxc"}, accounts=["stjornadaanchordev"],
+                      policy={"state": "Unlocked", "immutabilityPeriodSinceCreationInDays": 1})
+        self.assertEqual(deploy.worm_policy(az, "dev", "")["state"], "Unlocked")
 
 
 class LockTests(unittest.TestCase):
