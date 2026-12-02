@@ -6,8 +6,10 @@ using System.Net;
 using DbMigrator::Jornada.DbMigrator;
 using Jornada.Application;
 using Worker::Jornada.Worker;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
@@ -20,7 +22,7 @@ namespace Jornada.Api.Tests;
 
 /// <summary>
 /// The other three hosts of BLK-F0-003 start and do what the block promises: Identity answers its probes, the Worker composes the
-/// ten modules into a valid container, and the DbMigrator logs and ends by itself. They live in this project because the Api tests
+/// ten modules into a valid container and serves only its probes (App Service, BLK-F0-008), and the DbMigrator logs and ends by itself. They live in this project because the Api tests
 /// already carry the host infrastructure.
 /// </summary>
 public sealed class HostsSmokeTests
@@ -65,10 +67,11 @@ public sealed class HostsSmokeTests
     {
         var builder = WorkerHost.CreateBuilder(["--environment", "Development"]);
         builder.Logging.ClearProviders();
+        builder.WebHost.UseTestServer();
 
         // Development validates scopes and the whole dependency graph when the host is built, so a module that registers something
         // it cannot resolve fails here.
-        using var host = builder.Build();
+        await using var host = WorkerHost.Build(builder);
         await host.StartAsync(TestContext.Current.CancellationToken);
 
         using var scope = host.Services.CreateScope();
@@ -77,6 +80,28 @@ public sealed class HostsSmokeTests
         scope.ServiceProvider.GetService(typeof(HealthCheckService)).ShouldNotBeNull("the service defaults (health checks)");
 
         await host.StopAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task The_worker_answers_its_probes_and_nothing_else()
+    {
+        // App Service restarts a container that does not answer its HTTP ping, and its health check reads /alive (BLK-F0-008).
+        await using var factory = new WebApplicationFactory<Worker::Program>();
+        using var client = factory.CreateClient();
+        var cancellation = TestContext.Current.CancellationToken;
+
+        using var health = await client.GetAsync("/health", cancellation);
+        using var alive = await client.GetAsync("/alive", cancellation);
+        using var post = await client.PostAsync("/alive", content: null, cancellation);
+        using var root = await client.GetAsync("/", cancellation);
+        using var api = await client.GetAsync("/api/v1/me", cancellation);
+
+        health.StatusCode.ShouldBe(HttpStatusCode.OK);
+        alive.StatusCode.ShouldBe(HttpStatusCode.OK);
+        post.StatusCode.ShouldBe(HttpStatusCode.MethodNotAllowed, "the probes take only GET and HEAD");
+        root.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        api.StatusCode.ShouldBe(HttpStatusCode.NotFound, "the worker maps no endpoint of the Api");
+        factory.Services.GetRequiredService<IOptions<KestrelServerOptions>>().Value.AddServerHeader.ShouldBeFalse();
     }
 
     [Fact]

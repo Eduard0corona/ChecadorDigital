@@ -9,8 +9,9 @@ using Jornada.Modules.Requests;
 using Jornada.Modules.Scheduling;
 using Jornada.Modules.TimeTracking;
 using Jornada.ServiceDefaults;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 
 namespace Jornada.Worker;
 
@@ -18,8 +19,9 @@ namespace Jornada.Worker;
 /// Composition root of the worker host (BLK-F0-003): the shared services and the ten modules. It lives in a method, not in the
 /// top-level statements of <c>Program</c>, so a test can build it and check the container without starting a process.
 /// Background processing: the outbox dispatcher and the Hangfire server (BLK-F0-005); the jobs themselves arrive with the module blocks.
-/// SUPUESTO: no HTTP health endpoint. The standard worker template has none (the platform watches the process), and the probes of
-/// 05 §16 are for the Api and Identity hosts. When a job host needs readiness (Hangfire), BLK-F0-005 decides how to expose it.
+/// The only HTTP endpoints are the probes of ServiceDefaults (<c>/health</c> and <c>/alive</c>): App Service runs the worker as a container
+/// and restarts one that does not answer its HTTP ping, and its health check reads <c>/alive</c> (BLK-F0-008). The app has no public access
+/// nor private endpoint (05 §18.3), so only the platform reaches them.
 /// </summary>
 public static class WorkerHost
 {
@@ -44,9 +46,12 @@ public static class WorkerHost
 
     /// <summary>Creates the host builder with the shared defaults, time, the application layer and every module registered.</summary>
     /// <param name="args">Command-line arguments (the environment can be given as <c>--environment</c>).</param>
-    public static HostApplicationBuilder CreateBuilder(string[] args)
+    public static WebApplicationBuilder CreateBuilder(string[] args)
     {
-        var builder = Host.CreateApplicationBuilder(args);
+        var builder = WebApplication.CreateBuilder(args);
+
+        // The Server response header only advertises the web server (and version) to whoever scans the host.
+        builder.WebHost.ConfigureKestrel(kestrel => kestrel.AddServerHeader = false);
 
         builder.AddServiceDefaults();
         builder.Services.AddJornadaTime();
@@ -64,5 +69,16 @@ public static class WorkerHost
         }
 
         return builder;
+    }
+
+    /// <summary>Builds the host and maps the probes, its only endpoints.</summary>
+    /// <param name="builder">The builder of <see cref="CreateBuilder"/>.</param>
+    public static WebApplication Build(WebApplicationBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+
+        var app = builder.Build();
+        app.MapDefaultEndpoints();
+        return app;
     }
 }
