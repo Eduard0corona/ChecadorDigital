@@ -70,9 +70,12 @@ internal sealed class RecordPunchValidator : IValidator<RecordPunchCommand>
             errors.Add(Invalid("envelope.captureTz", "La zona horaria debe ser un identificador IANA."));
         }
 
-        if (envelope.AppVersion is { Length: > PunchVocabulary.AppVersionMaxLength })
+        // ASCII printable only: the column is varchar (06: vc(32)), and a character outside its code page would be stored changed, so the retry of the
+        // same envelope would no longer match it (RN-023 a).
+        if (envelope.AppVersion is { } appVersion
+            && (appVersion.Length is 0 or > PunchVocabulary.AppVersionMaxLength || !appVersion.All(static c => c is >= ' ' and <= '~')))
         {
-            errors.Add(Invalid("envelope.appVersion", "La versión del cliente es demasiado larga."));
+            errors.Add(Invalid("envelope.appVersion", "La versión del cliente debe tener de 1 a 32 caracteres ASCII imprimibles."));
         }
 
         return errors;
@@ -80,18 +83,28 @@ internal sealed class RecordPunchValidator : IValidator<RecordPunchCommand>
 
     /// <summary>
     /// The wall clock of the device, to the millisecond that the column keeps (06: dto), or null when it is not RFC 3339 with an offset or falls outside
-    /// what SQL Server stores.
+    /// what a <see cref="DateTimeOffset"/> and SQL Server store. RFC 3339 admits offsets up to ±18:00 and a <see cref="DateTimeOffset"/> only ±14:00; and a
+    /// local time of the years 1 or 9999 can fall outside them in UTC (or outside the instants of NodaTime). With an offset of at most ±14:00 and a local
+    /// year from 2 to 9998, the instant always fits, so nothing here can throw.
     /// </summary>
     internal static DateTimeOffset? WallClock(string? text)
     {
-        if (text is null || OffsetDateTimePattern.Rfc3339.Parse(text) is not { Success: true } parsed || parsed.Value.Year is < 1 or > 9999)
+        if (text is null || OffsetDateTimePattern.Rfc3339.Parse(text) is not { Success: true } parsed)
         {
             return null;
         }
 
-        var value = parsed.Value.ToDateTimeOffset();
-        return value.AddTicks(-(value.Ticks % TimeSpan.TicksPerMillisecond));
+        var value = parsed.Value;
+        if (Math.Abs(value.Offset.Seconds) > MaxOffsetSeconds || value.Year is < 2 or > 9998)
+        {
+            return null;
+        }
+
+        var wallClock = value.ToDateTimeOffset();
+        return wallClock.AddTicks(-(wallClock.Ticks % TimeSpan.TicksPerMillisecond));
     }
+
+    private const int MaxOffsetSeconds = 14 * 3600;
 
     private static Error Invalid(string field, string message) => Error.InvalidField(field, ErrorCodes.ValidationFailed, message);
 }

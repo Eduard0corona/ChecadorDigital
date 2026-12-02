@@ -43,21 +43,23 @@ Lo que necesita Azure (E2E contra `dev` y despliegue automático) espera la susc
 
 - **`time.Punch` provisional** (módulo TimeTracking, migración `InitialProvisionalPunch`):
   - Usa los nombres y el significado de 06 ENT-Punch, pero solo las columnas que el esqueleto puede llenar. La razón social, el centro, el folio, la verificación y el ledger necesitan BLK-F1-002, BLK-F1-003 y BLK-F1-005.
-  - Clave primaria no agrupada, índice agrupado `CIX_Punch (TenantId, EmployeeId, TrustedOccurredAtUtc, Id)` con `FILLFACTOR = 90` y `UQ_Punch_TenantId_ClientPunchId`, como en 06.
+  - Clave primaria no agrupada, índice agrupado único `CIX_Punch (TenantId, EmployeeId, TrustedOccurredAtUtc, Id)` y `UQ_Punch_TenantId_ClientPunchId`, ambos con `FILLFACTOR = 90`, como en 06.
   - Las restricciones `CHECK` limitan la tabla a lo que el esqueleto registra: canal `Web`, en línea, hora `ServerReceipt` observada por el servidor (`ServerObserved`) e igual a la recepción. Ninguna fila puede presentar una hora estimada como observada (RN-007).
   - Clase `AppendOnly` en `db/security/table-classes.json`: `DENY UPDATE, DELETE` y el trigger. La RLS la cubre el migrador por introspección (filtro y tres bloqueos).
 - **`POST /api/v1/punches`** (`Punch.Record`):
   - El sobre web de 07 §4 ("Web": sin dispositivo ni firma, el trabajador sale de la sesión y el reloj del navegador solo se guarda).
   - Responde 201 `Accepted`, 200 `Duplicate` con el marcaje original, 409 `ClientPunchIdConflict` sin datos del original (RN-023) y 400 con los campos inválidos.
   - La hora oficial es la recepción en el servidor, en UTC al milisegundo (RN-007, SEC-011).
-  - Dos solicitudes simultáneas con la misma clave registran un solo marcaje: la que pierde la carrera choca con la UQ, EF vuelve a su *savepoint* y la solicitud responde con el marcaje de la otra.
+  - Dos solicitudes simultáneas con la misma clave registran un solo marcaje: la que pierde la carrera choca con la UQ, EF vuelve a su *savepoint* y la solicitud responde con el marcaje de la otra (o 409 si es de otro trabajador).
+  - `appVersion` solo admite ASCII imprimible: la columna es `varchar(32)` (06), y un carácter fuera de su página de códigos se guardaría cambiado, así que el reintento del mismo sobre ya no coincidiría.
 - **`GET /api/v1/me/punches`** (`Punch.ViewOwn`):
   - Los marcajes propios, del más reciente al más antiguo.
   - Filtros `fromInstant` (incluido) y `toInstant` (excluido) sobre la hora oficial.
   - Páginas de 1 a 200 (50 por omisión) con cursor por llave, en el orden del índice agrupado.
   - Cada marcaje trae `local.captureTime`, la hora oficial en la zona IANA de captura (NodaTime, TZDB).
 - **Pruebas**:
-  - `PunchEndpointsTests`: el registro web con la hora del servidor, el duplicado y el conflicto, la carrera, la validación, las páginas, el aislamiento entre tenants y entre personas, y el *append-only*.
+  - `PunchEndpointsTests`: el registro web con la hora del servidor, el duplicado y el conflicto por cada columna del sobre, la validación, las páginas, el aislamiento entre tenants y entre personas, y el *append-only*.
+  - La carrera, forzada en cada corrida: con *Read Committed Snapshot* (activo por omisión en Azure SQL Database, 05 §11.3; las bases de prueba lo activan con `readCommittedSnapshot`), otra transacción inserta la misma clave sin confirmar. La búsqueda del handler no la ve, su inserción espera en la UQ y choca al confirmar la otra.
   - `TenantIsolationTests` (TST-049) incluye `time.Punch`.
   - TST-050 cubre las dos operaciones. Para una clave que acuña el cliente (`clientPunchId`), la suite de aislamiento comprueba que la clave que otro tenant ya usó está libre en el tenant del token: un marcaje nuevo, no el del otro tenant ni un 409 que revele que existe.
 

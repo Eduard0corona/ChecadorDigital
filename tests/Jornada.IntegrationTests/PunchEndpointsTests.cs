@@ -117,6 +117,8 @@ public sealed class PunchEndpointsTests(SqlServerFixture sql)
                      (client, Punch(key, wallClock: "2027-01-15T09:02:31.000-06:00"), "another wall clock"),
                      (client, Punch(key, wallClock: "2027-01-15T10:02:30.000-05:00"), "the same instant with another offset"),
                      (client, Punch(key, zone: "America/Tijuana"), "another zone"),
+                     (client, Punch(key, appVersion: "2.0.0"), "another version of the client"),
+                     (client, Punch(key, appVersion: null), "no version of the client"),
                      (otherClient, Punch(key), "another worker"),
                  })
         {
@@ -128,6 +130,59 @@ public sealed class PunchEndpointsTests(SqlServerFixture sql)
         }
 
         (await CountAsync(identity, TestDatabase.TenantA, key)).ShouldBe(1);
+
+        // And the type of break, the one column the cases above leave alone.
+        var breakKey = Guid.CreateVersion7();
+        (await PostAsync(client, Punch(breakKey, type: "BreakStart", breakType: "Meal"))).Status.ShouldBe(HttpStatusCode.Created);
+        var otherBreak = await PostAsync(client, Punch(breakKey, type: "BreakStart", breakType: "Rest"));
+        otherBreak.Status.ShouldBe(HttpStatusCode.Conflict, "another type of break");
+        ((string?)otherBreak.Body["code"]).ShouldBe("ClientPunchIdConflict");
+        (await CountAsync(identity, TestDatabase.TenantA, breakKey)).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_request_that_loses_the_race_for_a_key_answers_the_punch_that_won_it_or_409_and_records_nothing()
+    {
+        // The lookup and the insert of the handler leave a gap, and this test puts the other request in it every time. Under READ COMMITTED SNAPSHOT
+        // (Azure SQL Database, 05 §11.3), the lookup does not wait for an insert another transaction has not committed: it finds nothing, its own insert
+        // then waits on the key of the unique index, and collides when the other commits. The handler reads the winner again in the same transaction.
+        await using var identity = await IdentityServer.StartAsync(sql, readCommittedSnapshot: true);
+        await using var api = await ApiServer.StartAsync(identity);
+        var worker = await WorkerAsync(identity, TenantA);
+        using var client = api.CreateClient(await TokenAsync(identity, worker, TenantA));
+
+        foreach (var (owner, expected, why) in new[]
+                 {
+                     (worker, HttpStatusCode.OK, "the same worker and envelope: the punch that won (RN-023 a)"),
+                     (Guid.CreateVersion7(), HttpStatusCode.Conflict, "another worker: 409 without its data (RN-023 b)"),
+                 })
+        {
+            var key = Guid.CreateVersion7();
+            await using var competitor = await identity.Database.OpenAsync(TestDatabase.TenantA);
+            var transaction = (SqlTransaction)await competitor.BeginTransactionAsync(TestContext.Current.CancellationToken);
+            await using (transaction)
+            {
+                var winner = await InsertSamePunchAsync(competitor, transaction, owner, key);
+                var post = PostAsync(client, Punch(key));
+                await WaitUntilBlockedAsync(identity, competitor, post);
+                await transaction.CommitAsync(TestContext.Current.CancellationToken);
+
+                var answer = await post;
+                answer.Status.ShouldBe(expected, why);
+                if (expected == HttpStatusCode.OK)
+                {
+                    ((string?)answer.Body["outcome"]).ShouldBe("Duplicate", why);
+                    ((string?)answer.Body["punch"]!["punchId"]).ShouldBe(winner.ToString(), why);
+                }
+                else
+                {
+                    ((string?)answer.Body["code"]).ShouldBe("ClientPunchIdConflict", why);
+                    answer.Body.ToJsonString().ShouldNotContain(winner.ToString(), customMessage: why);
+                }
+            }
+
+            (await CountAsync(identity, TestDatabase.TenantA, key)).ShouldBe(1, why);
+        }
     }
 
     [Fact]
@@ -195,8 +250,13 @@ public sealed class PunchEndpointsTests(SqlServerFixture sql)
                      (Punch(Guid.CreateVersion7(), type: "BreakStart", breakType: "Nap"), "envelope.breakType"),
                      (Punch(Guid.CreateVersion7(), wallClock: "2027-01-15T09:02:30"), "envelope.time.deviceWallClock"),
                      (Punch(Guid.CreateVersion7(), wallClock: null), "envelope.time.deviceWallClock"),
+                     (Punch(Guid.CreateVersion7(), wallClock: "2027-01-15T09:02:30.000+15:00"), "envelope.time.deviceWallClock"),
+                     (Punch(Guid.CreateVersion7(), wallClock: "0001-01-01T00:00:00.000+01:00"), "envelope.time.deviceWallClock"),
+                     (Punch(Guid.CreateVersion7(), wallClock: "9999-12-31T23:59:59.000-01:00"), "envelope.time.deviceWallClock"),
                      (Punch(Guid.CreateVersion7(), zone: "Mexico/Nowhere"), "envelope.captureTz"),
                      (Punch(Guid.CreateVersion7(), appVersion: new string('9', 33)), "envelope.appVersion"),
+                     (Punch(Guid.CreateVersion7(), appVersion: string.Empty), "envelope.appVersion"),
+                     (Punch(Guid.CreateVersion7(), appVersion: "1.6.0-β"), "envelope.appVersion"),
                  })
         {
             var answer = await PostAsync(client, body);
@@ -246,7 +306,11 @@ public sealed class PunchEndpointsTests(SqlServerFixture sql)
             [.. ids.Where((_, index) => string.CompareOrdinal(times[index], from) >= 0 && string.CompareOrdinal(times[index], to) < 0)]);
         window.Items.ShouldNotContain(ids[0], "the end is excluded");
 
-        foreach (var query in new[] { "?limit=0", "?limit=201", "?cursor=nope", "?fromInstant=2027-01-15", "?fromInstant=2027-01-15T10:00:00.000Z&toInstant=2027-01-15T09:00:00.000Z" })
+        foreach (var query in new[]
+                 {
+                     "?limit=0", "?limit=201", "?cursor=nope", "?fromInstant=2027-01-15", "?fromInstant=2027-01-15T10:00:00.000Z&toInstant=2027-01-15T09:00:00.000Z",
+                     "?fromInstant=0000-06-01T00:00:00.000Z", "?toInstant=0000-06-01T00:00:00.000Z",
+                 })
         {
             using var invalid = await client.GetAsync(MyPunches + query, TestContext.Current.CancellationToken);
             invalid.StatusCode.ShouldBe(HttpStatusCode.BadRequest, query);
@@ -304,6 +368,52 @@ public sealed class PunchEndpointsTests(SqlServerFixture sql)
         var node = System.Text.Json.JsonSerializer.SerializeToNode(punch)!;
         node["signature"] = new string('A', 96);
         return node;
+    }
+
+    /// <summary>
+    /// Inserts, in the open transaction of another connection, the punch that <see cref="Punch"/> sends with that key (the same envelope), of the
+    /// worker <paramref name="owner"/>.
+    /// </summary>
+    private static async Task<Guid> InsertSamePunchAsync(SqlConnection connection, SqlTransaction transaction, Guid owner, Guid key)
+    {
+        var id = Guid.CreateVersion7();
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            DECLARE @now datetime2(3) = SYSUTCDATETIME();
+            INSERT INTO [time].Punch (Id, TenantId, EmployeeId, ClientPunchId, PunchType, Channel, CapturedOffline, TrustedOccurredAtUtc, TrustedTimeSource,
+                ReceivedAtUtc, DeviceWallClock, TimeEvidenceStatus, CaptureTimeZone, RecordedByUserId, AppVersion, RecordedAtUtc)
+            VALUES (@id, @tenant, @owner, @key, 'ClockIn', 'Web', 0, @now, 'ServerReceipt', @now, @wallClock, 'ServerObserved', 'America/Mexico_City', @owner,
+                '1.0.0', @now);
+            """;
+        command.Parameters.AddWithValue("@id", id);
+        command.Parameters.AddWithValue("@tenant", TenantA);
+        command.Parameters.AddWithValue("@owner", owner);
+        command.Parameters.AddWithValue("@key", key);
+        command.Parameters.AddWithValue("@wallClock", new DateTimeOffset(2027, 1, 15, 9, 2, 30, TimeSpan.FromHours(-6)));
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        return id;
+    }
+
+    /// <summary>Waits until a request of the API waits on a lock of <paramref name="holder"/>: the insert of the handler, in the gap of the race.</summary>
+    private static async Task WaitUntilBlockedAsync(IdentityServer identity, SqlConnection holder, Task request)
+    {
+        await using var observer = await identity.Database.OpenAsync();
+        await using var command = observer.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM sys.dm_exec_requests WHERE blocking_session_id = @holder;";
+        command.Parameters.AddWithValue("@holder", holder.ServerProcessId);
+        for (var attempt = 0; attempt < 300; attempt++)
+        {
+            request.IsCompleted.ShouldBeFalse("the request ended before it reached the insert: it did not go through the race");
+            if ((int)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))! > 0)
+            {
+                return;
+            }
+
+            await Task.Delay(50, TestContext.Current.CancellationToken);
+        }
+
+        throw new TimeoutException("No request of the API waited on the uncommitted punch.");
     }
 
     private static async Task<Guid> WorkerAsync(IdentityServer identity, params Guid[] tenants)

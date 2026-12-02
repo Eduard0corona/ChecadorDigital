@@ -57,12 +57,20 @@ internal sealed class ListMyPunchesValidator : IValidator<ListMyPunchesQuery>
         return errors;
     }
 
+    /// <summary>
+    /// An instant of 07 (<c>Instant</c>) that the column can be compared with: NodaTime reads the years 0 and before too, which a <see cref="DateTime"/>
+    /// does not hold.
+    /// </summary>
     internal static bool TryParse(string text, out Instant? instant)
     {
         var result = PunchViews.InstantText.Parse(text);
-        instant = result.Success ? result.Value : null;
-        return result.Success;
+        instant = result.Success && result.Value >= EarliestUtc && result.Value <= LatestUtc ? result.Value : null;
+        return instant is not null;
     }
+
+    private static readonly Instant EarliestUtc = Instant.FromDateTimeUtc(DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc));
+
+    private static readonly Instant LatestUtc = Instant.FromDateTimeUtc(DateTime.SpecifyKind(DateTime.MaxValue, DateTimeKind.Utc));
 
     private static Error Invalid(string field, string message) => Error.InvalidField(field, ErrorCodes.ValidationFailed, message);
 }

@@ -42,11 +42,15 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
             entity.HasKey(static punch => punch.Id).IsClustered(false);
             entity.HasIndex(static punch => new { punch.TenantId, punch.EmployeeId, punch.TrustedOccurredAtUtc, punch.Id })
                 .HasDatabaseName("CIX_Punch")
+                .IsUnique()
                 .IsClustered()
                 .HasFillFactor(90);
 
             // RN-023: the one source of the key of idempotency.
-            entity.HasIndex(static punch => new { punch.TenantId, punch.ClientPunchId }).IsUnique().HasDatabaseName("UQ_Punch_TenantId_ClientPunchId");
+            entity.HasIndex(static punch => new { punch.TenantId, punch.ClientPunchId })
+                .HasDatabaseName("UQ_Punch_TenantId_ClientPunchId")
+                .IsUnique()
+                .HasFillFactor(90);
 
             entity.Property(static punch => punch.Id).ValueGeneratedNever();
             entity.Property(static punch => punch.PunchType).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);

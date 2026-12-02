@@ -113,7 +113,10 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("UQ_Punch_TenantId_ClientPunchId");
 
+                    SqlServerIndexBuilderExtensions.HasFillFactor(b.HasIndex("TenantId", "ClientPunchId"), 90);
+
                     b.HasIndex("TenantId", "EmployeeId", "TrustedOccurredAtUtc", "Id")
+                        .IsUnique()
                         .HasDatabaseName("CIX_Punch");
 
                     SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("TenantId", "EmployeeId", "TrustedOccurredAtUtc", "Id"));

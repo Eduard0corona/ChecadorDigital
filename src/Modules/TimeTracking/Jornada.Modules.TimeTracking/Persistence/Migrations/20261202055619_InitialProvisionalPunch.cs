@@ -54,7 +54,8 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
                 name: "CIX_Punch",
                 schema: "time",
                 table: "Punch",
-                columns: new[] { "TenantId", "EmployeeId", "TrustedOccurredAtUtc", "Id" })
+                columns: new[] { "TenantId", "EmployeeId", "TrustedOccurredAtUtc", "Id" },
+                unique: true)
                 .Annotation("SqlServer:Clustered", true)
                 .Annotation("SqlServer:FillFactor", 90);
 
@@ -63,7 +64,8 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
                 schema: "time",
                 table: "Punch",
                 columns: new[] { "TenantId", "ClientPunchId" },
-                unique: true);
+                unique: true)
+                .Annotation("SqlServer:FillFactor", 90);
         }
 
         /// <inheritdoc />
