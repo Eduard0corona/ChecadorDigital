@@ -72,7 +72,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/arm"
-          for template in infra/main.bicep infra/anchor/main.bicep; do
+          for template in infra/main.bicep infra/anchor/main.bicep infra/policy/main.bicep; do
             echo "::group::$template"
             out="$RUNNER_TEMP/arm/$(echo "$template" | tr '/' '_').json"
             az bicep build --file "$template" --outfile "$out" 2> "$RUNNER_TEMP/build.log" || { cat "$RUNNER_TEMP/build.log"; exit 1; }
@@ -88,7 +88,7 @@ jobs:
       - name: Parámetros de cada entorno
         run: |
           set -euo pipefail
-          for parameters in infra/env/*.bicepparam infra/anchor/env/*.bicepparam; do
+          for parameters in infra/env/*.bicepparam infra/anchor/env/*.bicepparam infra/policy/*.bicepparam; do
             echo "::group::$parameters"
             az bicep build-params --file "$parameters" --outfile "$RUNNER_TEMP/arm/$(echo "$parameters" | tr '/' '_').json" 2> "$RUNNER_TEMP/params.log" || { cat "$RUNNER_TEMP/params.log"; exit 1; }
             cat "$RUNNER_TEMP/params.log"
@@ -118,5 +118,5 @@ jobs:
           $env:PSRULE_AZURE_BICEP_PATH = Join-Path $HOME '.azure/bin/bicep'
           Install-Module -Name PSRule -RequiredVersion $env:PSRULE_VERSION -Repository PSGallery -Scope CurrentUser -Force
           Install-Module -Name PSRule.Rules.Azure -RequiredVersion $env:PSRULE_AZURE_VERSION -Repository PSGallery -Scope CurrentUser -Force
-          $inputs = Get-ChildItem -Path infra/env, infra/anchor/env -Filter *.bicepparam | ForEach-Object { $_.FullName }
+          $inputs = Get-ChildItem -Path infra/env, infra/anchor/env, infra/policy -Filter *.bicepparam | ForEach-Object { $_.FullName }
           Assert-PSRule -InputPath $inputs -Module PSRule.Rules.Azure -Option infra/ps-rule.yaml -Format File -Outcome Fail, Error -Style GitHubActions

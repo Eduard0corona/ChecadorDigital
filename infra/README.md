@@ -8,6 +8,7 @@ Los entornos de Azure de Checador Digital, todos en **Mexico Central** (D12, PRV
 |---|---|---|
 | `main.bicep` | La red (VNet `10.40.0.0/16` con `snet-agw`, `snet-app` y `snet-pe`, un NSG por subred y las zonas DNS privadas), Log Analytics y Application Insights, Key Vault, la cuenta de Storage de la app, Container Registry, las identidades administradas de las apps (una por principal de SQL de 05 §4.4), Azure SQL, App Service con las tres apps y sus *slots* `staging`, Application Gateway WAF_v2 (staging y prod) y el presupuesto del grupo | `rg-jornada-{env}-mxc` |
 | `anchor/main.bicep` | La cuenta WORM de los anclajes diarios (`stjornadaanchor{env}`, contenedor `anchors` y su política de inmutabilidad como recurso nativo) y el lock `CanNotDelete` del grupo | `rg-jornada-anchor-{env}-mxc`, después de `main.bicep` |
+| `policy/main.bicep` | Azure Policy del grupo de administración: residencia en Mexico Central con *deny* (`global` solo para DNS y Azure Communication Services) y la línea base de seguridad (sin acceso público en SQL, Storage y Key Vault, TLS 1.2, solo Entra ID en SQL y Storage, auditoría de SQL) | `mg-jornada`, antes que los entornos |
 | `modules/*.bicep` | Un módulo por pieza, sobre los módulos de AVM de `br/public:avm/res/...` | — |
 | `env/*.bicepparam`, `anchor/env/*.bicepparam` | Los valores de `dev`, `staging` y `prod` | — |
 | `bicepconfig.json` | Las reglas del linter que fallan (sin ubicaciones ni URLs escritas a mano, sin parámetros ni variables sin usar, sin secretos en salidas…) | — |
@@ -53,9 +54,10 @@ pwsh -c "Assert-PSRule -InputPath (Get-ChildItem infra/env, infra/anchor/env -Fi
 ## Desplegar
 
 Necesita la suscripción `sub-jornada-nonprod`, las credenciales federadas de GitHub (OIDC) por entorno y el grupo de Entra ID administrador de Azure SQL (`grp-jornada-sql-admins-{env}`). Los crea el dueño, y el despliegue lo hará `cd-infra.yml` con *what-if* en el PR y *deployment stacks* con `denySettings` (BLK-F0-008 parte 8c). El orden es:
-1. el grupo `rg-jornada-{env}-mxc` y `main.bicep`, con la etiqueta de imágenes que está desplegada;
-2. los usuarios contenidos de SQL (`CREATE USER … FROM EXTERNAL PROVIDER WITH OBJECT_ID`, con los object ID de la salida `databasePrincipalObjectIds`) y sus roles de `db/security/020_roles.sql`;
-3. el grupo `rg-jornada-anchor-{env}-mxc` y `anchor/main.bicep`;
-4. en prod, el bloqueo de la política de inmutabilidad, que es una acción y no una propiedad de ARM.
+1. las políticas de `mg-jornada` (`policy/main.bicep`), una vez: así la residencia ya niega cuando se crean los grupos;
+2. el grupo `rg-jornada-{env}-mxc` y `main.bicep`, con la etiqueta de imágenes que está desplegada;
+3. los usuarios contenidos de SQL (`CREATE USER … FROM EXTERNAL PROVIDER WITH OBJECT_ID`, con los object ID de la salida `databasePrincipalObjectIds`) y sus roles de `db/security/020_roles.sql`;
+4. el grupo `rg-jornada-anchor-{env}-mxc` y `anchor/main.bicep`;
+5. en prod, el bloqueo de la política de inmutabilidad, que es una acción y no una propiedad de ARM.
 
 `nameSuffix` (hasta 2 caracteres: `stjornadaanchorstaging` ya tiene 22 de los 24 que admite Storage) existe por si un nombre global de 05 §18.2 (`kv-jornada-dev`, `stjornadadev`, `acrjornadadev`…) ya está tomado en Azure.

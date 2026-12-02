@@ -17,8 +17,9 @@ Todo eso necesita la suscripción `sub-jornada-nonprod` y las credenciales feder
 |---|---|---|
 | 8a | Bicep base: red, monitoreo, Key Vault, Storage, Container Registry y la cuenta WORM; parámetros por entorno; `ci-infra.yml` con `bicep build`, `bicep lint` y PSRule for Azure | En `main` (Eduard0corona/ChecadorDigital#84) |
 | 8b-1 | Identidades administradas por principal de SQL, Azure SQL (General Purpose *serverless* en dev; ZR con respaldos ZRS en staging y prod, D23), App Service Premium v3 con las tres apps y sus *slots*, los roles de cada identidad y la telemetría con Entra ID en `Jornada.ServiceDefaults` | En `main` (Eduard0corona/ChecadorDigital#85; las sondas del Worker, Eduard0corona/ChecadorDigital#86) |
-| 8b-2 | Application Gateway WAF_v2 en staging y prod, presupuestos y alertas de costo, retención de 1 año de las tablas de seguridad de Log Analytics | Este PR |
-| 8c | Azure Policy en `mg-jornada`, `cd-infra.yml` (*what-if* comentado en el PR y *deployment stacks* por entorno con OIDC), el bloqueo de la política WORM en prod, `infra/residency/` y la guía del dueño para crear la suscripción y las credenciales | Pendiente; el despliegue necesita la suscripción |
+| 8b-2 | Application Gateway WAF_v2 en staging y prod, presupuestos y alertas de costo, retención de 1 año de las tablas de seguridad de Log Analytics | En `main` (Eduard0corona/ChecadorDigital#87) |
+| 8c-1 | Azure Policy en `mg-jornada`: residencia con *deny* y la línea base de seguridad de 05 §18.1 | Este PR |
+| 8c-2 | `cd-infra.yml` (*what-if* comentado en el PR y *deployment stacks* por entorno con OIDC), los usuarios contenidos de SQL, el bloqueo de la política WORM en prod, `infra/residency/` y la guía del dueño para crear la suscripción y las credenciales | Pendiente; el despliegue necesita la suscripción |
 
 ## 2. Parte 8a
 
@@ -175,9 +176,42 @@ Todo eso necesita la suscripción `sub-jornada-nonprod` y las credenciales feder
 | `infra/tests/check_compiled.py` (13 pruebas propias; 7 mutantes nuevos detectados) | `OK (anchor-template)`, `OK (anchor-prod-params)` y, nueva, `gateway-waf`: el WAF en Prevención acepta el cuerpo más grande del contrato (2 MB), no bloquea `image/jpeg` (920420) y sus registros borran argumentos, cuerpo, cookies y `Authorization` |
 | PSRule for Azure sobre los seis `.bicepparam` | 3,169 reglas, 0 fallas, incluidas las de Application Gateway y su WAF (`Azure.AppGw.*`, `Azure.AppGwWAF.*`) |
 
-## 5. Lo que falta y quién lo desbloquea
+## 5. Parte 8c-1
 
-- **8c** necesita lo que solo el dueño puede crear:
+### Qué se construyó
+
+- **`infra/policy/main.bicep`** (ámbito de grupo de administración, `mg-jornada.bicepparam`): las políticas que heredan `sub-jornada-nonprod` y `sub-jornada-prod` (05 §18.1). Cada asignación lleva una descripción con su referencia normativa y `metadata.assignedBy`.
+
+  | Asignación | Definición | Efecto |
+  |---|---|---|
+  | `jornada-locations` | *Allowed locations* (integrada), solo `mexicocentral` | Deny |
+  | `jornada-rg-locations` | *Allowed locations for resource groups* (integrada) | Deny |
+  | `jornada-global-dns-acs` | Propia: `location: global` solo para zonas DNS (públicas y privadas), sus enlaces a VNet y Azure Communication Services | Deny |
+  | `jornada-sql-public`, `jornada-sql-tls`, `jornada-sql-entra` | Azure SQL sin acceso público, con TLS 1.2 y solo con Entra ID (integradas) | Deny (`securityEffect`) |
+  | `jornada-st-public`, `jornada-st-tls`, `jornada-st-sharedkey` | Storage sin acceso público, con TLS 1.2 y sin claves compartidas (integradas) | Deny (`securityEffect`) |
+  | `jornada-kv-public` | Key Vault sin acceso público (integrada) | Deny (`securityEffect`) |
+  | `jornada-sql-audit`, `jornada-app-tls` | Auditoría de Azure SQL y TLS 1.2 de App Service (integradas) | AuditIfNotExists |
+
+- **Los GUID de las definiciones integradas se verificaron** contra su JSON en `github.com/Azure/azure-policy` (`built-in-policies/policyDefinitions`) el 2026-12-02, y cada uno lleva el archivo y la versión en un comentario.
+- **`ci-infra.yml`** compila la plantilla, construye sus parámetros y pasa PSRule sobre ella.
+
+### Decisiones y `SUPUESTO:`
+
+- **Una definición propia para `global`.** La integrada *Allowed locations* deja pasar todo lo que tenga `location: global`, y 05 §18.1 solo admite `global` para DNS y Azure Communication Services (la excepción de correo de D12/D42). Si un recurso que la plataforma crea como `global` no está en la lista, el despliegue lo dice y se agrega con su motivo.
+- **Las políticas de seguridad niegan (`securityEffect: Deny`).** La infraestructura ya cumple cada una (PSRule lo verifica), así que el *deny* solo detiene un cambio manual o un recurso nuevo que no cumpla. `Audit` existe para una emergencia, con un PR.
+- **Fuera de esta parte**, porque necesitan identidades de la asignación (`DeployIfNotExists`) o el ámbito de suscripción: los diagnósticos obligatorios y Defender for Cloud por suscripción. Hoy los diagnósticos los fija el Bicep de cada recurso (PSRule lo revisa), y Defender for SQL está activo en el servidor (8b-1). Van con la guía del dueño de 8c-2.
+
+### Pruebas y evidencia
+
+| Comando (job `Bicep (build, lint y PSRule)`) | Resultado |
+|---|---|
+| `az bicep build`, `az bicep lint` y `az bicep build-params` de `infra/policy/` | Sin errores ni advertencias |
+| PSRule for Azure, ahora también sobre `infra/policy/mg-jornada.bicepparam` | 3,200 reglas, 0 fallas. La primera corrida tuvo 24, todas de forma: cada asignación necesitaba `description` y `metadata.assignedBy` (`Azure.Policy.AssignmentDescriptors` y `Azure.Policy.AssignmentAssignedBy`) |
+| Las aserciones de las partes anteriores | `OK (anchor-template)`, `OK (anchor-prod-params)` y `OK (gateway-waf)` |
+
+## 6. Lo que falta y quién lo desbloquea
+
+- **8c-2** se puede escribir y validar en CI. **Desplegar** necesita lo que solo el dueño puede crear:
   - el grupo de administración `mg-jornada`;
   - la suscripción `sub-jornada-nonprod`;
   - una aplicación de Entra ID con credenciales federadas de GitHub (OIDC) para los entornos `dev` y `staging`;
