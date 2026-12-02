@@ -115,6 +115,13 @@ Todo eso necesita la suscripción `sub-jornada-nonprod` y las credenciales feder
 - **El grupo administrador de SQL** (`grp-jornada-sql-admins-{env}`) lo crea el dueño, y su object ID llega de `JORNADA_SQL_ADMIN_GROUP_OBJECT_ID`. Miembros: el principal del pipeline (crea los usuarios y corre el migrador como `jornada_migrator`) y break-glass con PIM (SEC-030). El CI compila con un valor ficticio.
 - **La connection string de Application Insights es una configuración de App Service, no un secreto de Key Vault**: sin Entra ID no permite enviar telemetría.
 
+- **Excepciones nuevas de PSRule** (`infra/ps-rule.yaml`, cada una con su motivo):
+  - `Azure.SQL.MaintenanceWindow`: Mexico Central no ofrece ventanas de mantenimiento de Azure SQL distintas de la del sistema (17:00 a 08:00, hora local), ni con ni sin redundancia de zona (*Feature availability by region*, 2026-10-01). Se reevalúa cuando la región las ofrezca;
+  - `Azure.Deployment.AdminUsername`: las únicas propiedades `administratorLogin` son las del módulo de AVM de Azure SQL, que no se usan (el servidor es solo Entra ID, y `Azure.SQL.AADOnly` lo verifica);
+  - `Azure.Deployment.SecureParameter` se suprime también en el módulo de Azure SQL, por su parámetro `keys` (TDE), que no se usa;
+  - `Azure.AppService.PlanInstanceCount` y `Azure.AppService.AvailabilityZone` se suprimen solo en `asp-jornada-dev`: una instancia sin zonas, como pide 05 §18.1.
+- **Defender for SQL y la evaluación de vulnerabilidades express** en los tres entornos (05 §16), sin correos de alertas: quedan en Defender for Cloud y en el workspace.
+
 ### Pendiente para desplegar las apps (fuera de este PR)
 
 - **El Worker necesita un puerto HTTP.** Es un *Generic Host* sin servidor web, y App Service reinicia un contenedor que no responde a su *ping* HTTP. Debe exponer `/alive` y `/health` (los de `MapDefaultEndpoints`) en el puerto 8080. Va en un PR propio antes de cd-backend.
@@ -125,7 +132,12 @@ Todo eso necesita la suscripción `sub-jornada-nonprod` y las credenciales feder
 
 ### Pruebas y evidencia
 
-(Se completa con el resultado del job `Bicep (build, lint y PSRule)` de este PR.)
+| Comando | Resultado |
+|---|---|
+| `az bicep build`, `az bicep lint` y `az bicep build-params` (job `Bicep (build, lint y PSRule)`) | Sin errores ni advertencias. Los bucles cuyo arreglo depende de valores que solo se conocen al desplegar se escribieron sin bucle, y la connection string de Application Insights entra a la configuración fuera de la variable con bucle |
+| `infra/tests/check_compiled.py` (11 pruebas propias; 6 mutantes detectados) | `OK (anchor-template)` con la aserción nueva: un solo escritor de `anchors`, la identidad del Worker; `OK (anchor-prod-params)` |
+| PSRule for Azure sobre los seis `.bicepparam` | 2,903 reglas, 0 fallas. La primera corrida tuvo 23: Defender for SQL, la evaluación de vulnerabilidades, y las excepciones justificadas de arriba |
+| `dotnet test` de `Jornada.ServiceDefaults.Tests` | 443 pruebas, 0 fallas, incluidas las 14 de `ApplicationInsightsAuthenticationTests` (2 mutantes detectados) |
 
 ## 4. Lo que falta y quién lo desbloquea
 
