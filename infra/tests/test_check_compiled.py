@@ -10,47 +10,51 @@ _spec = importlib.util.spec_from_file_location("check_compiled", Path(__file__).
 check = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(check)
 
-CONTAINERS = [
-    {
-        "name": "anchors",
-        "publicAccess": "None",
-        "immutabilityPolicy": {"immutabilityPeriodSinceCreationInDays": "[parameters('retentionDays')]", "allowProtectedAppendWrites": False},
-    }
-]
+POLICY_TYPE = "Microsoft.Storage/storageAccounts/blobServices/containers/immutabilityPolicies"
+POLICY = {
+    "type": POLICY_TYPE,
+    "apiVersion": "2025-01-01",
+    "name": "[format('{0}/{1}/{2}/{3}', variables('accountName'), 'default', 'anchors', 'default')]",
+    "properties": {"immutabilityPeriodSinceCreationInDays": "[parameters('retentionDays')]", "allowProtectedAppendWrites": False},
+}
 LOCK = {"type": "Microsoft.Authorization/locks", "properties": {"level": "CanNotDelete"}}
+ACCOUNT = {"type": "Microsoft.Resources/deployments", "properties": {"template": {"resources": [dict(POLICY)]}}}
 
 
-def template(containers, lock=LOCK, symbolic=True):
-    deployment = {"type": "Microsoft.Resources/deployments", "properties": {"parameters": {"containers": {"value": containers}}}}
-    resources = [deployment] + ([lock] if lock else [])
-    return {"resources": {f"r{index}": resource for index, resource in enumerate(resources)}} if symbolic else {"resources": resources}
+def template(*resources, symbolic=True):
+    return {"resources": {f"r{index}": resource for index, resource in enumerate(resources)}} if symbolic else {"resources": list(resources)}
 
 
 class AnchorTemplateTests(unittest.TestCase):
-    def test_a_container_with_its_policy_and_the_lock_pass(self):
+    def test_the_native_policy_and_the_lock_pass(self):
         for symbolic in (True, False):
             with self.subTest(symbolic=symbolic):
-                check.check_anchor_template(template(CONTAINERS, symbolic=symbolic))
+                check.check_anchor_template(template(ACCOUNT, POLICY, LOCK, symbolic=symbolic))
 
-    def test_the_policy_inside_an_arm_expression_passes(self):
-        expression = "[createArray(createObject('name', 'anchors', 'immutabilityPolicy', createObject('immutabilityPeriodSinceCreationInDays', parameters('retentionDays'))))]"
-        check.check_anchor_template(template(expression))
+    def test_a_policy_only_inside_a_module_does_not_count(self):
+        with self.assertRaises(AssertionError):
+            check.check_anchor_template(template(ACCOUNT, LOCK))
 
-    def test_a_misspelled_or_missing_policy_fails(self):
-        for containers in (
-            [{"name": "anchors", "immutabilityPolicyProperties": {"immutabilityPeriodSinceCreationInDays": "[parameters('retentionDays')]"}}],
-            [{"name": "anchors"}],
-            [{"name": "anchors", "immutabilityPolicy": {"immutabilityPeriodSinceCreationInDays": 1}}],
-        ):
-            with self.subTest(containers=json.dumps(containers)):
+    def test_a_policy_of_another_container_a_fixed_period_or_a_condition_fails(self):
+        cases = {
+            "another container": {**POLICY, "name": "[format('{0}/{1}/{2}/{3}', variables('accountName'), 'default', 'other', 'default')]"},
+            "fixed period": {**POLICY, "properties": {"immutabilityPeriodSinceCreationInDays": 1}},
+            "condition": {**POLICY, "condition": "[not(empty(parameters('retentionDays')))]"},
+        }
+        for name, policy in cases.items():
+            with self.subTest(name=name):
                 with self.assertRaises(AssertionError):
-                    check.check_anchor_template(template(containers))
+                    check.check_anchor_template(template(policy, LOCK))
+
+    def test_two_policies_fail(self):
+        with self.assertRaises(AssertionError):
+            check.check_anchor_template(template(POLICY, dict(POLICY), LOCK))
 
     def test_without_the_lock_it_fails(self):
         with self.assertRaises(AssertionError):
-            check.check_anchor_template(template(CONTAINERS, lock=None))
+            check.check_anchor_template(template(POLICY))
         with self.assertRaises(AssertionError):
-            check.check_anchor_template(template(CONTAINERS, lock={"type": "Microsoft.Authorization/locks", "properties": {"level": "ReadOnly"}}))
+            check.check_anchor_template(template(POLICY, {"type": "Microsoft.Authorization/locks", "properties": {"level": "ReadOnly"}}))
 
 
 class AnchorProdParamsTests(unittest.TestCase):

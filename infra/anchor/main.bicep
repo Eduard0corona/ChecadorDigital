@@ -72,21 +72,19 @@ resource groupLock 'Microsoft.Authorization/locks@2020-05-01' = {
   }
 }
 
-// El soft delete queda activo antes de la política (05 §5.6). La política se crea desbloqueada: en prod la bloquea el
-// pipeline después del despliegue (BLK-F0-008 parte 8c), porque el bloqueo es una acción y no una propiedad de ARM.
+var accountName = 'stjornadaanchor${environmentName}${nameSuffix}'
+
+// La cuenta y el contenedor, con el mismo módulo endurecido que la cuenta de la app. El soft delete queda activo antes
+// de la política (05 §5.6).
 module account '../modules/storage.bicep' = {
   name: 'storage-anchor-${environmentName}'
   params: {
-    name: 'stjornadaanchor${environmentName}${nameSuffix}'
+    name: accountName
     location: location
     containers: [
       {
         name: 'anchors'
         publicAccess: 'None'
-        immutabilityPolicy: {
-          immutabilityPeriodSinceCreationInDays: retentionDays
-          allowProtectedAppendWrites: false
-        }
         // Solo el Worker escribe; el DBA y los operadores no tienen rol de escritura (ADR-003).
         roleAssignments: empty(writerPrincipalId)
           ? []
@@ -105,6 +103,36 @@ module account '../modules/storage.bicep' = {
     workspaceResourceId: workspace.id
     tags: allTags
   }
+}
+
+resource storageAccount 'Microsoft.Storage/storageAccounts@2025-01-01' existing = {
+  name: accountName
+}
+
+resource blobService 'Microsoft.Storage/storageAccounts/blobServices@2025-01-01' existing = {
+  parent: storageAccount
+  name: 'default'
+}
+
+resource anchorsContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2025-01-01' existing = {
+  parent: blobService
+  name: 'anchors'
+}
+
+// La política de inmutabilidad por tiempo del contenedor anchors, como recurso nativo: Bicep revisa sus propiedades
+// contra el esquema del proveedor, sin depender de cómo un módulo intermedio las traduzca, y ci-infra.yml afirma que
+// está en la plantilla compilada. Se crea desbloqueada: en prod la bloquea el pipeline después del despliegue
+// (BLK-F0-008 parte 8c), porque el bloqueo es una acción y no una propiedad de ARM.
+resource anchorsImmutability 'Microsoft.Storage/storageAccounts/blobServices/containers/immutabilityPolicies@2025-01-01' = {
+  parent: anchorsContainer
+  name: 'default'
+  properties: {
+    immutabilityPeriodSinceCreationInDays: retentionDays
+    allowProtectedAppendWrites: false
+  }
+  dependsOn: [
+    account
+  ]
 }
 
 @description('La cuenta WORM.')

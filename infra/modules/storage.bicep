@@ -6,20 +6,9 @@ param name string
 @description('Región del entorno.')
 param location string
 
-// Tipos cerrados (@sealed): una propiedad que no existe (una política de inmutabilidad mal escrita, por ejemplo) es un
-// error de compilación, no un valor que el módulo ignora. Son un subconjunto del tipo de contenedor del módulo de AVM.
-@sealed()
-@description('Una política de inmutabilidad por tiempo, desbloqueada (el bloqueo es una acción aparte).')
-type immutabilityPolicyType = {
-  @description('Días que cada blob queda inmutable desde que se crea.')
-  @minValue(1)
-  @maxValue(146000)
-  immutabilityPeriodSinceCreationInDays: int
-
-  @description('Si se pueden agregar bloques a un append blob protegido.')
-  allowProtectedAppendWrites: bool
-}
-
+// Tipos cerrados (@sealed): una propiedad que no existe es un error de compilación, no un valor que el módulo ignora.
+// Son un subconjunto del tipo de contenedor del módulo de AVM. La política de inmutabilidad de la cuenta WORM no pasa por
+// aquí: es un recurso nativo en anchor/main.bicep.
 @sealed()
 @description('Un rol sobre un contenedor.')
 type containerRoleType = {
@@ -41,9 +30,6 @@ type containerType = {
 
   @description('Sin acceso público: nunca otro valor.')
   publicAccess: 'None'
-
-  @description('La política de inmutabilidad (solo la cuenta WORM).')
-  immutabilityPolicy: immutabilityPolicyType?
 
   @description('Los roles sobre el contenedor.')
   roleAssignments: containerRoleType[]?

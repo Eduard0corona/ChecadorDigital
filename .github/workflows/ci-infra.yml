@@ -47,10 +47,15 @@ jobs:
         with:
           persist-credentials: false
 
+      # `az bicep` usa el binario que instala `az bicep install`, no un `bicep` del PATH de la imagen del runner: así el
+      # build, el lint y PSRule corren con la misma versión fija.
       - name: Bicep CLI
         run: |
+          set -euo pipefail
+          az config set bicep.use_binary_from_path=false
           az bicep install --version "$BICEP_VERSION"
-          az bicep version
+          az bicep version | tee "$RUNNER_TEMP/bicep-version.txt"
+          grep -q "Bicep CLI version ${BICEP_VERSION#v} " "$RUNNER_TEMP/bicep-version.txt"
 
       # Los módulos de Azure Verified Modules (br/public:) se restauran desde mcr.microsoft.com al compilar. Cualquier
       # advertencia del compilador o del linter falla: una propiedad desconocida en un objeto tipado (BCP037) es solo una

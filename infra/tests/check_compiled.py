@@ -13,41 +13,40 @@ Salida: 0 = se cumple; 1 = no se cumple (con el motivo).
 from __future__ import annotations
 
 import json
-import re
 import sys
 
 TEN_YEARS_IN_DAYS = 3653  # 10 × 365 más 3 días bisiestos como máximo
 
 
-def _anchor_deployment(template: dict) -> dict:
-    deployments = [
-        resource for resource in template.get("resources", {}).values() if isinstance(resource, dict)
-        and resource.get("type") == "Microsoft.Resources/deployments" and "containers" in resource.get("properties", {}).get("parameters", {})
-    ] if isinstance(template.get("resources"), dict) else [
-        resource for resource in template.get("resources", [])
-        if resource.get("type") == "Microsoft.Resources/deployments" and "containers" in resource.get("properties", {}).get("parameters", {})
-    ]
-    if len(deployments) != 1:
-        raise AssertionError(f"se esperaba un despliegue de la cuenta WORM con el parámetro containers; hay {len(deployments)}")
-    return deployments[0]
+def _resources(template: dict) -> list[dict]:
+    """Los recursos de nivel superior: una lista o, con nombres simbólicos (languageVersion 2.0), un objeto."""
+    resources = template.get("resources", [])
+    values = resources.values() if isinstance(resources, dict) else resources
+    return [resource for resource in values if isinstance(resource, dict)]
 
 
 def check_anchor_template(template: dict) -> None:
-    """El contenedor anchors lleva immutabilityPolicy con el periodo de retentionDays, y el grupo, un lock CanNotDelete."""
-    containers = _anchor_deployment(template)["properties"]["parameters"]["containers"]["value"]
-    # Bicep compila el arreglo como JSON o, si lleva expresiones, como una sola expresión de ARM en una cadena.
-    text = containers if isinstance(containers, str) else json.dumps(containers)
-    # Cada nombre exacto, entre comillas: "immutabilityPolicyProperties" no es "immutabilityPolicy".
-    for name in ("anchors", "immutabilityPolicy", "immutabilityPeriodSinceCreationInDays"):
-        if not re.search(rf"[\"']{name}[\"']", text):
-            raise AssertionError(f"el contenedor de la cuenta WORM no tiene «{name}»: {text[:400]}")
-    if "parameters('retentionDays')" not in text:
-        raise AssertionError(f"la política del contenedor no toma retentionDays: {text[:400]}")
-    resources = template.get("resources")
-    values = resources.values() if isinstance(resources, dict) else resources
+    """La plantilla de la cuenta WORM declara, en su nivel superior, la política de inmutabilidad del contenedor anchors
+    con el periodo de retentionDays, y el lock CanNotDelete del grupo. Un recurso anidado en otro módulo no cuenta: la
+    política es un recurso nativo para no depender de cómo un módulo intermedio la traduzca."""
+    policies = [
+        resource for resource in _resources(template)
+        if resource.get("type") == "Microsoft.Storage/storageAccounts/blobServices/containers/immutabilityPolicies"
+    ]
+    if len(policies) != 1:
+        raise AssertionError(f"se esperaba una política de inmutabilidad de nivel superior; hay {len(policies)}")
+    policy = policies[0]
+    name = json.dumps(policy.get("name", ""))
+    if "anchors" not in name:
+        raise AssertionError(f"la política de inmutabilidad no es la del contenedor anchors: {name}")
+    period = policy.get("properties", {}).get("immutabilityPeriodSinceCreationInDays")
+    if period != "[parameters('retentionDays')]":
+        raise AssertionError(f"el periodo de la política no es retentionDays: {period!r}")
+    if "condition" in policy:
+        raise AssertionError("la política de inmutabilidad no puede depender de una condición")
     locks = [
-        resource for resource in values
-        if isinstance(resource, dict) and resource.get("type") == "Microsoft.Authorization/locks"
+        resource for resource in _resources(template)
+        if resource.get("type") == "Microsoft.Authorization/locks"
         and resource.get("properties", {}).get("level") == "CanNotDelete"
     ]
     if not locks:

@@ -30,7 +30,7 @@ Todo eso necesita la suscripción `sub-jornada-nonprod` y las credenciales feder
   - `storage`: `stjornada{env}` ZRS con los contenedores de 05 §13.5 (`selfies`, `attachments`, `exports`, `imports`, `tzdb`, `basemaps`). Solo admite Entra ID: sin claves compartidas ni acceso público. Usa TLS 1.2, cifrado de infraestructura, *soft delete* de 7 días, sin versionado ni *point-in-time restore*, y private endpoint de blob (SEC-032, SEC-038);
   - `registry`: `acrjornada{env}` Standard, sin usuario administrador ni *pull* anónimo (ADR-009).
 - **`infra/anchor/main.bicep`** (grupo `rg-jornada-anchor-{env}-mxc`): la cuenta WORM `stjornadaanchor{env}`.
-  - Usa el mismo módulo de Storage, con el contenedor `anchors` y su política de inmutabilidad: 10 años en prod (3653 días, porque la política cuenta días y 10 años de calendario incluyen hasta 3 bisiestos; ADR-003), 1 día en dev y staging.
+  - Usa el mismo módulo de Storage para la cuenta y el contenedor `anchors`. La política de inmutabilidad es un recurso nativo (`Microsoft.Storage/storageAccounts/blobServices/containers/immutabilityPolicies`) en la misma plantilla, no una propiedad que traduce el módulo de AVM: Bicep la revisa contra el esquema del proveedor y el CI afirma que está. Periodo: 10 años en prod (3653 días, porque la política cuenta días y 10 años de calendario incluyen hasta 3 bisiestos; ADR-003), 1 día en dev y staging.
   - El grupo lleva el lock `CanNotDelete`, y solo la identidad del Worker escribe (rol en el contenedor; la identidad llega en 8b).
   - Toma la subred, la zona DNS y el workspace del grupo del entorno con `existing`, sin pasar salidas entre despliegues.
 - **Parámetros**: `infra/env/{dev,staging,prod}.bicepparam` y `infra/anchor/env/*.bicepparam`.
@@ -51,6 +51,7 @@ Todo eso necesita la suscripción `sub-jornada-nonprod` y las credenciales feder
   - `Azure.Deployment.SecureParameter` se suprime solo en los despliegues de los módulos de AVM de Key Vault y Container Registry: es un falso positivo de sus parámetros `secrets`, `keys` y `tokens`, que no se usan. Los parámetros propios los vigila el linter de Bicep (`secure-secrets-in-params` como error).
 - **`SUPUESTO:` límites diarios de ingesta**: 0.5 GB en dev, 1 GB en staging y 4 GB en prod, el doble del volumen del piloto (05 §21: unos 2 GB al día). El dueño los ajusta en los `.bicepparam`.
 - **`SUPUESTO:` los nombres globales de 05 §18.2 están libres en Azure** (`kv-jornada-dev`, `stjornadadev`, `acrjornadadev`…). Si alguno está tomado, `nameSuffix` (hasta 4 caracteres) los distingue sin cambiar el resto.
+- **La política WORM es un recurso nativo** (revisión de Eduard0corona/ChecadorDigital#84): así no depende de cómo el módulo de AVM traduzca una propiedad del contenedor, Bicep la valida contra el esquema del proveedor y la aserción la busca en el nivel superior de la plantilla compilada.
 - **La política WORM se crea desbloqueada.** En prod la bloquea el pipeline después del despliegue (8c), porque el bloqueo es una acción de la API y no una propiedad de la plantilla.
 - **La retención de 1 año de las tablas de seguridad** de Log Analytics (05 §16) va con la configuración de tablas en 8b, junto con los diagnósticos de SQL y App Service.
 
@@ -60,7 +61,7 @@ Todo eso necesita la suscripción `sub-jornada-nonprod` y las credenciales feder
 |---|---|
 | `az bicep build` y `az bicep lint` de `infra/main.bicep` e `infra/anchor/main.bicep` | Sin errores. Un dominio de la nube escrito a mano en las zonas DNS privadas se detectó y se corrigió con `environment()` |
 | `az bicep build-params` de los seis `.bicepparam` | Sin errores. El build y los parámetros fallan con cualquier advertencia del compilador: una propiedad desconocida en un objeto tipado (BCP037) es solo una advertencia, y los contenedores van con un tipo propio cerrado (`@sealed()`), así que una propiedad mal escrita es un error |
-| `infra/tests/check_compiled.py` sobre el ARM compilado (con sus pruebas en `infra/tests/`) | El contenedor `anchors` lleva `immutabilityPolicy` con el periodo de `retentionDays`, el grupo WORM tiene su lock `CanNotDelete` y prod cubre 10 años de calendario (≥ 3653 días). Es la respuesta al BLOCKER y al MAJOR de la revisión |
+| `infra/tests/check_compiled.py` sobre el ARM compilado (con sus pruebas en `infra/tests/`) | La plantilla de la cuenta WORM declara en su nivel superior, sin condición, el recurso nativo `.../containers/immutabilityPolicies` del contenedor `anchors` con el periodo de `retentionDays`, el grupo tiene su lock `CanNotDelete` y prod cubre 10 años de calendario (≥ 3653 días) |
 | PSRule for Azure sobre los seis `.bicepparam` | 1,710 reglas, 0 fallas. La primera corrida tuvo 22 fallas: se resolvieron con los NSG, Standard, la ingesta con Entra ID y las exclusiones justificadas |
 
 ## 3. Lo que falta y quién lo desbloquea
