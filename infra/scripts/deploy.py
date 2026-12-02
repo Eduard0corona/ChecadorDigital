@@ -115,37 +115,51 @@ def check_settings(environ: dict[str, str]) -> None:
         raise DeployError(f"faltan variables del entorno de GitHub: {', '.join(missing)} (infra/README.md)")
 
 
-def _image_tag(app: str, image: str) -> str:
-    """La etiqueta de una referencia `DOCKER|registro/repositorio:etiqueta`; cualquier otra cosa detiene el despliegue."""
+def _image_tag(app: str, image: str, expected_repository: str) -> str:
+    """La etiqueta de `DOCKER|<registro del entorno>/jornada-api:<etiqueta>`; cualquier otra cosa detiene el despliegue.
+
+    Una referencia por digest (`@sha256:`) se rechaza: la plantilla arma `repositorio:etiqueta`, y con el digest armaría una
+    etiqueta que no existe en el registro. Si cd-backend despliega por digest, la plantilla tiene que recibir la referencia
+    completa. Un registro o un repositorio distintos del esperado tampoco pasan."""
     reference = image.split("|", 1)[1] if image.upper().startswith("DOCKER|") else ""
     repository, _, tag = reference.rpartition(":")
-    if not repository or "/" in tag or not IMAGE_TAG.fullmatch(tag):
-        raise DeployError(f"no se pudo leer la etiqueta desplegada de {app}: {image!r}")
+    if "@" in reference:
+        raise DeployError(f"{app} está desplegada por digest ({image!r}): la plantilla solo conserva etiquetas")
+    if repository != expected_repository or not IMAGE_TAG.fullmatch(tag):
+        raise DeployError(f"no se pudo leer la etiqueta desplegada de {app}: {image!r} (se esperaba {expected_repository}:<etiqueta>)")
     return tag
 
 
-def deployed_image_tags(azure: Azure, environment: str) -> dict[str, str]:
+def deployed_image_tags(azure: Azure, environment: str, name_suffix: str = "") -> dict[str, str]:
     """Las etiquetas que tiene desplegadas la Api del entorno, por slot: producción y staging. Cada slot conserva la suya,
     porque después de un swap staging guarda la versión anterior (el rollback) y durante un despliegue de cd-backend la
     nueva. `bootstrap` donde la app o el slot todavía no existen."""
     group = environment_group(environment)
     app = f"app-jornada-api-{environment}"
+    expected = f"acrjornada{environment}{name_suffix}.azurecr.io/jornada-api"
     tags = {"JORNADA_IMAGE_TAG": BOOTSTRAP_TAG, "JORNADA_STAGING_IMAGE_TAG": BOOTSTRAP_TAG}
     if app not in azure.resource_names(group, "Microsoft.Web/sites"):
         return tags
     show = ("webapp", "config", "show", "--name", app, "--resource-group", group, "--query", "linuxFxVersion", "--output", "tsv")
-    tags["JORNADA_IMAGE_TAG"] = _image_tag(app, azure.call(*show).strip())
+    tags["JORNADA_IMAGE_TAG"] = _image_tag(app, azure.call(*show).strip(), expected)
     slots = azure.json("webapp", "deployment", "slot", "list", "--name", app, "--resource-group", group, "--query", "[].name")
     if any(isinstance(name, str) and name.rsplit("/", 1)[-1] == "staging" for name in slots or []):
-        tags["JORNADA_STAGING_IMAGE_TAG"] = _image_tag(f"{app}/staging", azure.call(*show, "--slot", "staging").strip())
+        tags["JORNADA_STAGING_IMAGE_TAG"] = _image_tag(f"{app}/staging", azure.call(*show, "--slot", "staging").strip(), expected)
     return tags
 
 
 def worm_policy(azure: Azure, environment: str, name_suffix: str) -> dict | None:
-    """La política de inmutabilidad del contenedor anchors, o None si la cuenta WORM todavía no existe."""
+    """La política de inmutabilidad del contenedor anchors, o None si la cuenta WORM o el contenedor todavía no existen.
+
+    Sin contenedor no hay política bloqueada, así que None (desbloqueada) es seguro, y el stack siguiente crea lo que falta:
+    un primer despliegue que dejó la cuenta sin el contenedor no atora al pipeline."""
     group = anchor_group(environment)
     account = anchor_account(environment, name_suffix)
     if account not in azure.resource_names(group, "Microsoft.Storage/storageAccounts"):
+        return None
+    containers = azure.json("storage", "container-rm", "list", "--storage-account", account, "--resource-group", group,
+                            "--query", "[].name")
+    if "anchors" not in (containers or []):
         return None
     policy = azure.json(
         "storage", "container", "immutability-policy", "show",
@@ -186,7 +200,7 @@ def deploy(azure: Azure, environment: str, name_suffix: str, lock_worm: bool, en
         raise DeployError("la política WORM solo se bloquea en prod (ADR-003, 05 §5.6)")
     done: list[str] = []
 
-    tags = deployed_image_tags(azure, environment)
+    tags = deployed_image_tags(azure, environment, name_suffix)
     group = environment_group(environment)
     create_group(azure, group, environment)
     # denyDelete y no denyWriteAndDelete: cd-backend escribe la configuración de las apps (imagen de cada slot).
@@ -237,7 +251,7 @@ def what_if(azure: Azure, environment: str, name_suffix: str, environ: dict[str,
     sections = []
     group = environment_group(environment)
     if azure.group_exists(group):
-        tags = deployed_image_tags(azure, environment)
+        tags = deployed_image_tags(azure, environment, name_suffix)
         sections.append(f"### {group}\n\n" + azure.call(
             "deployment", "group", "what-if", "--resource-group", group,
             "--template-file", str(REPO / "infra/main.bicep"),

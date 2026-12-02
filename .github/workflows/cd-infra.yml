@@ -31,11 +31,13 @@ on:
 permissions:
   contents: read
 
-# Un despliegue nunca se cancela a medias; el what-if de un PR sí, si llega otro push. `jornada-azure-deploy` es el
-# grupo que comparte con cd-backend (BLK-F0-009): un despliegue de infraestructura y uno de las apps nunca corren a la vez,
-# así que el stack no pisa la imagen que cd-backend está probando en el slot staging.
+# El what-if de un PR se cancela si llega otro push. Los despliegues se ordenan por job, no por workflow: cada uno ocupa
+# el grupo de su ámbito (jornada-azure-policy, jornada-azure-deploy-dev, jornada-azure-deploy-staging), y cd-backend usa
+# los mismos grupos en sus jobs de cada entorno (BLK-F0-009). Así un despliegue de infraestructura y uno de las apps nunca
+# tocan el mismo entorno a la vez, y la espera de la aprobación de staging no detiene a dev. GitHub deja una sola corrida
+# pendiente por grupo: si una se reemplaza, se vuelve a lanzar con Run workflow desde main (docs/operations/azure-bootstrap.md).
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('cd-infra-{0}', github.ref) || 'jornada-azure-deploy' }}
+  group: ${{ github.event_name == 'pull_request' && format('cd-infra-{0}', github.ref) || format('cd-infra-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
@@ -185,6 +187,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: governance
+    concurrency:
+      group: jornada-azure-policy
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
@@ -215,6 +220,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     environment: dev
+    concurrency:
+      group: jornada-azure-deploy-dev
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
@@ -251,6 +259,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     environment: staging
+    concurrency:
+      group: jornada-azure-deploy-staging
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
