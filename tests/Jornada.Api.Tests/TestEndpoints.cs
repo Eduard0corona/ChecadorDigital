@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Jornada.Api.Idempotency;
 using Jornada.Api.Problems;
+using Jornada.Infrastructure.Http;
 using Jornada.SharedKernel;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;

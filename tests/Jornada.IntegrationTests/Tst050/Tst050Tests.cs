@@ -64,7 +64,7 @@ public sealed class Tst050Tests(SqlServerFixture sql)
             }
             else
             {
-                operation.Roles.ShouldBe(Api::Jornada.Api.OpenApi.ContractExtensions.SessionRoles, operation.Id);
+                operation.Roles.ShouldBe(Jornada.Infrastructure.Http.ContractExtensions.SessionRoles, operation.Id);
             }
         }
     }

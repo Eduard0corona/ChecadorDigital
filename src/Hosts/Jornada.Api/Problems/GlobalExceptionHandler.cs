@@ -1,4 +1,5 @@
 using Jornada.Api.Http;
+using Jornada.Infrastructure.Http;
 using Jornada.SharedKernel;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;

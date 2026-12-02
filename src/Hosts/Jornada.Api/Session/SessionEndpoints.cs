@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Claims;
 using Jornada.Api.Auth;
 using Jornada.Api.OpenApi;
+using Jornada.Infrastructure.Http;
 using Jornada.Infrastructure.Identity;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
