@@ -10,7 +10,7 @@ import {
 import { formatTime } from '@jornada/i18n';
 import { Button, PunchButton, TimeWithZone, punchIcons, type PunchAction } from '@jornada/ui-web';
 import { useQueryClient } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { nextActions, startOfLocalDay, uuidv7, webPunch } from '../app/punch';
 
@@ -43,15 +43,20 @@ const mayHaveArrived = (error: ApiProblem) => error.isNetworkError || error.stat
  */
 export const DUPLICATE_WINDOW_MS = 60_000;
 
-/** What the panel needs from the browser: the clock, the random bytes of the key and the IANA zone (a test gives fixed ones). */
+/**
+ * What the panel needs from the browser (a test gives fixed ones): the wall clock (for the envelope and the local day), a monotonic clock (for the window
+ * of RN-023, which a correction of the wall clock must not stretch), the random bytes of the key and the IANA zone.
+ */
 export interface PunchEnvironment {
   now: () => Date;
+  monotonic: () => number;
   random: (bytes: Uint8Array<ArrayBuffer>) => Uint8Array<ArrayBuffer>;
   zone: () => string;
 }
 
 export const browserEnvironment: PunchEnvironment = {
   now: () => new Date(),
+  monotonic: () => performance.now(),
   random: (bytes) => crypto.getRandomValues(bytes),
   zone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
 };
@@ -73,9 +78,11 @@ type Outcome =
  * A punch is never recorded twice by the web (RN-023, RF-MAR-005):
  * - a tap mints one key (`clientPunchId`); an answer that is lost (the network or a 5xx) is retried with the same body, and after the retries the
  *   button of that punch sends that same body again, so the server answers the original punch if the first request had arrived;
+ * - a 4xx says only that its own request recorded nothing: when an earlier attempt of the same body may have arrived, the body is still kept as lost;
+ * - after an error the lists are read again, so a lost punch that did arrive is seen as recorded;
  * - the buttons stay disabled from the tap until the state of the person is read again;
  * - a punch of the same type within the window of RN-023 after another accepted one is not sent.
- * A 4xx is an answer of the API that recorded nothing, so the next tap mints a new key.
+ * Only a 4xx to a body none of whose attempts may have arrived lets the next tap mint a new key.
  */
 export function PunchPanel({
   environment = browserEnvironment,
@@ -92,6 +99,8 @@ export function PunchPanel({
   const today = usePunchesListMine(todayParams);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [sending, setSending] = useState<PunchAction | null>(null);
+  // Whether an attempt of the body being sent may have arrived (the network or a 5xx): one mutation at a time, so one flag for the current body.
+  const uncertain = useRef(false);
   const [acceptedAt, setAcceptedAt] = useState<
     Partial<Record<PunchAction, { at: number; punch: PunchSummary }>>
   >({});
@@ -99,7 +108,13 @@ export function PunchPanel({
   const create = usePunchesCreate({
     mutation: {
       // Only an answer that may hide a recorded punch is retried, and with the same body (the same key): the server answers the original (RN-023 a).
-      retry: (failures: number, error: ApiProblem) => failures < 2 && mayHaveArrived(error),
+      retry: (failures: number, error: ApiProblem) => {
+        if (mayHaveArrived(error)) {
+          uncertain.current = true;
+        }
+
+        return failures < 2 && mayHaveArrived(error);
+      },
       onSuccess: (result) => {
         const punch = result.punch;
         setOutcome({ kind: 'recorded', punch });
@@ -107,7 +122,7 @@ export function PunchPanel({
           const type = punch.type;
           setAcceptedAt((current) => ({
             ...current,
-            [type]: { at: environment.now().getTime(), punch },
+            [type]: { at: environment.monotonic(), punch },
           }));
         }
 
@@ -124,10 +139,13 @@ export function PunchPanel({
       },
       onError: (error, variables) => {
         setOutcome(
-          mayHaveArrived(error)
+          mayHaveArrived(error) || uncertain.current
             ? { kind: 'lost', body: variables.data }
             : { kind: 'rejected', supportCode: error.supportCode },
         );
+
+        // Read the state again: a lost punch that did arrive comes back with its key, and is then seen as recorded.
+        void queryClient.invalidateQueries({ queryKey: [getPunchesListMineQueryKey()[0]] });
       },
       onSettled: () => {
         setSending(null);
@@ -154,6 +172,7 @@ export function PunchPanel({
   const press = (action: PunchAction) => {
     // The punch whose answer was lost goes again with the same key; any other waits until it is settled.
     if (lost !== null) {
+      uncertain.current = true;
       setSending(action);
       create.mutate({ data: lost });
       return;
@@ -161,12 +180,13 @@ export function PunchPanel({
 
     const now = environment.now();
     const previous = acceptedAt[action];
-    if (previous && now.getTime() - previous.at < DUPLICATE_WINDOW_MS) {
+    if (previous && environment.monotonic() - previous.at < DUPLICATE_WINDOW_MS) {
       setOutcome({ kind: 'duplicate', action, punch: previous.punch });
       return;
     }
 
     setOutcome(null);
+    uncertain.current = false;
     setSending(action);
     create.mutate({
       data: webPunch(action, uuidv7(now.getTime(), environment.random), now, environment.zone()),
@@ -186,7 +206,7 @@ export function PunchPanel({
       <h2 className="text-title font-semibold" id="punch-title">
         {t('page.punch.title')}
       </h2>
-      {latestQuery.isError ? (
+      {latestQuery.isError && latestQuery.data === undefined ? (
         <div className="flex flex-col gap-2" role="alert">
           <p className="text-body">{t('page.punch.stateError')}</p>
           <Button

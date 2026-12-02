@@ -12,6 +12,7 @@ const zone = 'America/Mexico_City';
 let seed = 0;
 const environment: PunchEnvironment = {
   now: () => new Date('2027-01-15T15:02:30.000Z'),
+  monotonic: () => 0,
   random: (bytes) => bytes.fill(++seed % 256),
   zone: () => zone,
 };
@@ -49,6 +50,7 @@ function renderPanel(punches: PunchSummary[], answers: Answer[]) {
   const sent: Sent[] = [];
   const items = [...punches];
   const byKey = new Map<string, PunchSummary>();
+  let offline = false;
   let release: () => void = () => undefined;
   vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
     const method = init.method ?? 'GET';
@@ -62,6 +64,10 @@ function renderPanel(punches: PunchSummary[], answers: Answer[]) {
       headers: new Headers(init.headers),
     });
     if (method === 'GET') {
+      if (offline) {
+        return Promise.reject(new TypeError('Failed to fetch'));
+      }
+
       const from = parsed.searchParams.get('fromInstant');
       const limit = Number(parsed.searchParams.get('limit') ?? '50');
       const page = items.filter((item) => from === null || item.occurredAt >= from).slice(0, limit);
@@ -143,6 +149,9 @@ function renderPanel(punches: PunchSummary[], answers: Answer[]) {
   return {
     sent,
     queryClient,
+    setOffline: (value: boolean) => {
+      offline = value;
+    },
     posts: () => sent.filter((request) => request.method === 'POST'),
     release: () => {
       release();
@@ -232,8 +241,49 @@ describe('PunchPanel (UX-010 in the web, BLK-F0-012)', () => {
     expect(new Set(bodies).size).toBe(1);
   }, 20_000);
 
-  it('a 5xx may hide a punch the API saved: the same body goes again, so the server answers it instead of recording a second one', async () => {
-    const { posts } = renderPanel([], ['gateway', 'gateway', 'gateway', 'accept']);
+  it('a 5xx may hide a punch the API saved: the retries send the same body, and the state read again shows it recorded, never twice', async () => {
+    const { posts } = renderPanel([], ['gateway', 'gateway', 'gateway']);
+    await enabled(/Registrar entrada/);
+
+    await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
+    expect(
+      await screen.findByText('Listo: Entrada a las 09:02.', {}, { timeout: 10_000 }),
+    ).toBeInTheDocument();
+    await enabled(/Registrar salida/);
+
+    const bodies = posts().map((request) => JSON.stringify(request.body));
+    expect(bodies).toHaveLength(3);
+    expect(new Set(bodies).size).toBe(1);
+    const list = await screen.findByRole('list', { name: 'Tus registros de hoy' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(1);
+  }, 20_000);
+
+  it('while the network is down the lost punch keeps its button, and when it comes back and shows the punch arrived, the sequence goes on (no dead end)', async () => {
+    const { posts, queryClient, setOffline } = renderPanel(
+      [],
+      ['arriveAndLose', 'arriveAndLose', 'arriveAndLose'],
+    );
+    await enabled(/Registrar entrada/);
+    setOffline(true);
+
+    await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
+    expect(await screen.findByRole('alert', {}, { timeout: 10_000 })).toHaveTextContent(
+      'no se duplicará',
+    );
+    await enabled(/Registrar entrada/);
+    expect(screen.queryByRole('button', { name: /Registrar salida/ })).not.toBeInTheDocument();
+
+    // The network comes back and the lists are read again (refetchOnReconnect): the punch is there.
+    setOffline(false);
+    await act(() => queryClient.invalidateQueries());
+    expect(await screen.findByText('Listo: Entrada a las 09:02.')).toBeInTheDocument();
+    await enabled(/Registrar salida/);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(posts()).toHaveLength(3);
+  }, 20_000);
+
+  it('a 4xx to a retry does not drop a body whose first attempt may have arrived: the next tap sends it again with its key (RN-023)', async () => {
+    const { posts } = renderPanel([], ['lose', 'conflict', 'accept']);
     await enabled(/Registrar entrada/);
 
     await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
@@ -245,33 +295,20 @@ describe('PunchPanel (UX-010 in the web, BLK-F0-012)', () => {
     expect(await screen.findByText('Listo: Entrada a las 09:02.')).toBeInTheDocument();
 
     const bodies = posts().map((request) => JSON.stringify(request.body));
-    expect(bodies).toHaveLength(4);
+    expect(bodies).toHaveLength(3);
     expect(new Set(bodies).size).toBe(1);
-    const list = await screen.findByRole('list', { name: 'Tus registros de hoy' });
-    await waitFor(() => {
-      expect(within(list).getAllByRole('listitem')).toHaveLength(1);
-    });
   }, 20_000);
 
-  it('a lost punch that a later read shows arrived is recorded, and the next punches of the sequence are offered (no dead end)', async () => {
-    const { posts, queryClient } = renderPanel(
-      [],
-      ['arriveAndLose', 'arriveAndLose', 'arriveAndLose'],
-    );
+  it('after an error the state is read again, so a punch that did arrive behind a 4xx to its retry is seen as recorded', async () => {
+    const { posts } = renderPanel([], ['arriveAndLose', 'conflict']);
     await enabled(/Registrar entrada/);
 
     await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
-    expect(await screen.findByRole('alert', {}, { timeout: 10_000 })).toHaveTextContent(
-      'no se duplicará',
-    );
-    expect(screen.queryByRole('button', { name: /Registrar salida/ })).not.toBeInTheDocument();
-
-    // The network comes back and the lists are read again (refetchOnReconnect): the punch is there.
-    await act(() => queryClient.invalidateQueries());
-    expect(await screen.findByText('Listo: Entrada a las 09:02.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Listo: Entrada a las 09:02.', {}, { timeout: 10_000 }),
+    ).toBeInTheDocument();
     await enabled(/Registrar salida/);
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(posts()).toHaveLength(3);
+    expect(posts()).toHaveLength(2);
   }, 20_000);
 
   it('a definitive answer of the server says so without promising a retry, and the next tap mints a new key', async () => {

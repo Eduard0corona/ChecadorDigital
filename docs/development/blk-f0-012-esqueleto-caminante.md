@@ -99,21 +99,22 @@ Lo que necesita Azure (E2E contra `dev` y despliegue automático) espera la susc
   - Si una lectura posterior trae un marcaje con la clave del sobre perdido (por ejemplo, al volver la red), ese marcaje se da por registrado y se vuelven a ofrecer las acciones de la secuencia: el panel nunca se queda sin un botón habilitado.
   - Los botones quedan deshabilitados desde el toque hasta que se vuelve a leer el estado. Después de la respuesta, la caché se actualiza con el marcaje aceptado, así que nunca se ofrecen las acciones del estado anterior.
   - Un marcaje del mismo tipo dentro de la ventana de RN-023 después de otro aceptado no se envía: "Ya registraste tu entrada a las 09:02".
-  - Solo un 4xx es una respuesta de la API que no registró nada: se avisa sin prometer reintento, con el código de soporte, y el siguiente toque genera una clave nueva.
+  - Un 4xx solo dice que su propia solicitud no registró nada. Si un intento anterior del mismo sobre pudo haber llegado (red o 5xx), el sobre se conserva como perdido. Solo un 4xx a un sobre que ningún intento pudo dejar en el servidor se avisa sin prometer reintento, con el código de soporte, y permite que el siguiente toque genere una clave nueva.
+  - Después de un error se vuelven a leer las listas, así que un marcaje perdido que sí llegó se ve como registrado sin otro toque.
 - **El sobre web** (`apps/web/src/app/punch.ts`):
   - `deviceWallClock` va en la única forma que acepta la API: milisegundos y `±HH:mm`.
   - `captureTz` es la zona IANA del navegador.
   - "Iniciar comida" manda `BreakStart` con `breakType: Meal`.
 - **La siembra de E2E** (`tests/Jornada.E2E.Seed`) da a la cuenta de prueba el rol `Employee` con alcance `Self` en su tenant (`org.RoleAssignment`). Al recrearla, primero borra sus roles. Sus marcajes se quedan, porque `time.Punch` es *append-only*, y la cuenta nueva no los ve porque es otro trabajador.
 - **La prueba E2E** (`web-sign-in.spec.ts`, paso 8): después del segundo inicio de sesión, la cuenta marca su entrada desde el inicio y la ve en la lista de hoy. Comprueba que `GET /me/punches` trae un solo marcaje con hora `ServerReceipt` en `America/Mexico_City`. La página pasa axe antes y después, y la captura `marcaje-web.png` queda para el PR.
-  - El reloj del navegador va tres horas atrás (`page.clock`), porque en CI el navegador, el runner y la API comparten reloj. Así, la hora oficial a segundos del clic solo puede venir de la recepción en el servidor (RN-007, D50).
+  - El reloj del navegador va tres horas atrás (`page.clock`), porque en CI el navegador, el runner y la API comparten reloj. Así, la hora oficial a segundos del clic solo puede venir de la recepción en el servidor (RN-007, D50). La página debe mostrar exactamente esa hora en `America/Mexico_City`, en el aviso y en "Trabajando desde".
 
 ### Decisiones y `SUPUESTO:`
 
 - **El panel vive en el inicio, no en una sección del menú.** El menú de 09 §3.5 es de la web de quienes administran a otros (`permissionsOverOthers`), y el portal del trabajador (UX-010/UX-012 en `[WT]`) llega con BLK-F1-007.
 - **Sin pausa obligatoria ni diálogo de "terminar comida y registrar salida"** (RF-MAR-002 CA2): con la comida abierta, la única acción es terminarla. La política de pausas llega con BLK-F1-005.
 - **`appVersion` es `web`.** La versión del *build* llega con el despliegue (12b, BLK-F0-009).
-- **La ventana de RN-023 es de 60 s** (`SUPUESTO:`, el valor por omisión de `Attendance.duplicate_window_seconds` en 03 §12.3), hasta que BLK-F1-005 sirva la política efectiva. Se mide con el reloj del navegador desde la respuesta aceptada, no contra la hora del servidor.
+- **La ventana de RN-023 es de 60 s** (`SUPUESTO:`, el valor por omisión de `Attendance.duplicate_window_seconds` en 03 §12.3), hasta que BLK-F1-005 sirva la política efectiva. Se mide con el reloj monotónico del navegador (`performance.now()`) desde la respuesta aceptada: una corrección del reloj de pared no la alarga.
 
 ### Qué reemplaza BLK-F1-007
 

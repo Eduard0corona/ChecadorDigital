@@ -159,6 +159,15 @@ test('inicio de sesión web con MFA: alta del autenticador, códigos de recupera
   expect(Math.abs(Date.parse(punches[0]?.occurredAt ?? '') - browserNow)).toBeGreaterThan(
     2 * 3_600_000,
   );
+  // And the page shows exactly that time of the server on the wall of Mexico City, never the clock of the browser (three hours behind).
+  const official = new Intl.DateTimeFormat('es-MX', {
+    timeZone: 'America/Mexico_City',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(new Date(punches[0]?.occurredAt ?? ''));
+  await expect(panel.getByRole('status')).toHaveText(`Listo: Entrada a las ${official}.`);
+  await expect(panel.getByText(`Trabajando desde ${official}`)).toBeVisible();
 
   // 9. The web (BLK-F0-010) with that session: the reference page in light and dark, at 360 px and 1280 px, passes axe, and its captures go to
   // the PR (CI uploads test-results/screenshots). The build of CI has the page (VITE_REFERENCE_PAGE); production does not.
