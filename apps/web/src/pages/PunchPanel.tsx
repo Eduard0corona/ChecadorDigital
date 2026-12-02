@@ -160,6 +160,13 @@ export function PunchPanel({
   // The lost punch did arrive when a later read brings it (the network came back and the lists were read again): it is shown as recorded, not lost.
   const arrived =
     lostBody !== null && latest?.clientPunchId === lostBody.envelope.clientPunchId ? latest : null;
+
+  // Once a read brings it, the lost punch is recorded for good: a newer punch of another channel that later becomes the latest must not bring the lost
+  // answer back. The state is adjusted while rendering (React: "storing information from previous renders"), not in an effect, and only once.
+  if (arrived !== null && outcome?.kind === 'lost') {
+    setOutcome({ kind: 'recorded', punch: arrived });
+  }
+
   const shown: Outcome | null = arrived ? { kind: 'recorded', punch: arrived } : outcome;
 
   // While a lost punch is not settled, its button is the only one: sending that same body again is always safe (the server answers the original if it
