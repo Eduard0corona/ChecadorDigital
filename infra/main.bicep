@@ -92,8 +92,9 @@ param monthlyBudget int
 @maxLength(10)
 param budgetStartDate string
 
-@description('Correos que reciben los avisos del presupuesto, además de los Owner del grupo. Llegan por la variable de entorno JORNADA_BUDGET_CONTACT_EMAIL, nunca en el repositorio.')
-param budgetContactEmails string[] = []
+@description('Correos que reciben los avisos del presupuesto, además de los Owner del grupo: la API exige al menos uno por aviso en un grupo de recursos (los roles solos no bastan). Llegan por la variable de entorno JORNADA_BUDGET_CONTACT_EMAIL, nunca en el repositorio.')
+@minLength(1)
+param budgetContactEmails string[]
 
 @description('Etiquetas comunes de los recursos.')
 param tags object = {}
@@ -398,8 +399,8 @@ module gateway 'modules/gateway.bicep' = if (deployGateway) {
 }
 
 // El presupuesto del grupo (RP-04): avisos al 80 %, al 100 % y al 120 % del gasto real (el disparador de RP-04 es pasar
-// el presupuesto en 20 %) y al 100 % del pronóstico. Los reciben los Owner del grupo y los correos de la variable de
-// entorno.
+// el presupuesto en 20 %) y al 100 % del pronóstico. Los reciben los correos de la variable de entorno (al menos uno) y
+// los Owner del grupo.
 var budgetNotifications = {
   actual80: {
     threshold: 80

@@ -34,10 +34,10 @@ az bicep install --version v0.49.2
 az bicep build --file infra/main.bicep --stdout > /dev/null && az bicep lint --file infra/main.bicep
 ```
 
-Los `.bicepparam` de `infra/env/` leen variables de entorno que en `cd-infra.yml` vendrán del entorno de GitHub: el object ID del grupo administrador de Azure SQL, la etiqueta de las imágenes desplegadas, el mes de inicio del presupuesto y, opcionales, los correos de sus avisos. Para compilar basta un valor ficticio:
+Los `.bicepparam` de `infra/env/` leen variables de entorno que en `cd-infra.yml` vendrán del entorno de GitHub: el object ID del grupo administrador de Azure SQL, la etiqueta de las imágenes desplegadas, el mes de inicio del presupuesto y el correo de sus avisos. Para compilar basta un valor ficticio:
 
 ```bash
-export JORNADA_SQL_ADMIN_GROUP_OBJECT_ID=00000000-0000-0000-0000-000000000000 JORNADA_IMAGE_TAG=ci JORNADA_BUDGET_START_DATE=2027-01-01
+export JORNADA_SQL_ADMIN_GROUP_OBJECT_ID=00000000-0000-0000-0000-000000000000 JORNADA_IMAGE_TAG=ci JORNADA_BUDGET_START_DATE=2027-01-01 JORNADA_BUDGET_CONTACT_EMAIL=presupuesto@example.invalid
 ```
 
 ```bash

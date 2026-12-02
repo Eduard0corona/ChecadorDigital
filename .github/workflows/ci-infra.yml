@@ -42,11 +42,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     # Valores ficticios de lo que en cd-infra.yml llega del entorno de GitHub: el grupo administrador de Azure SQL, la
-    # etiqueta de las imágenes desplegadas y el mes de inicio del presupuesto. Aquí solo se compila, no se despliega.
+    # etiqueta de las imágenes desplegadas, el mes de inicio del presupuesto y el correo de sus avisos (un dominio .invalid).
+    # Aquí solo se compila, no se despliega.
     env:
       JORNADA_SQL_ADMIN_GROUP_OBJECT_ID: 00000000-0000-0000-0000-000000000000
       JORNADA_IMAGE_TAG: ci
       JORNADA_BUDGET_START_DATE: "2027-01-01"
+      JORNADA_BUDGET_CONTACT_EMAIL: presupuesto@example.invalid
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -97,14 +99,16 @@ jobs:
             echo "::endgroup::"
           done
 
-      # Lo que el linter y PSRule no ven: la política de inmutabilidad del contenedor anchors, el lock del grupo WORM y
-      # los 10 años de calendario de prod (ADR-003, 05 §5.6). Las aserciones tienen sus propias pruebas.
+      # Lo que el linter y PSRule no ven: la política de inmutabilidad del contenedor anchors, el lock del grupo WORM, su
+      # único escritor y los 10 años de calendario de prod (ADR-003, 05 §5.6), y los límites y los registros del WAF
+      # (07 §1.1, invariante 9). Las aserciones tienen sus propias pruebas.
       - name: Aserciones sobre el ARM compilado
         run: |
           set -euo pipefail
           python3 -m unittest discover -s infra/tests -p "test_*.py"
           python3 infra/tests/check_compiled.py anchor-template "$RUNNER_TEMP/arm/infra_anchor_main.bicep.json"
           python3 infra/tests/check_compiled.py anchor-prod-params "$RUNNER_TEMP/arm/infra_anchor_env_prod.bicepparam.json"
+          python3 infra/tests/check_compiled.py gateway-waf "$RUNNER_TEMP/arm/infra_main.bicep.json"
 
       # PSRule llama al binario de Bicep que instaló `az bicep install` (la versión fija de arriba).
       - name: PSRule for Azure

@@ -72,9 +72,14 @@ module wafPolicy 'br/public:avm/res/network/application-gateway-web-application-
       state: 'Enabled'
       mode: 'Prevention'
       requestBodyCheck: true
+      // El tope de aceptación sigue al contrato (07 §1.1): la selfie (PUT image/jpeg, sin multipart) llega hasta 2 MB, el
+      // lote de sincronización hasta 512 KB y el JSON hasta 256 KB; cada límite propio lo aplica la Api. Con un tope menor,
+      // el WAF respondería 413 a un lote offline válido y los marcajes reales quedarían en el dispositivo (invariante 3,
+      // D18). 2 MB es el máximo de WAF_v2 con DRS. La inspección sigue en los primeros 128 KB.
       requestBodyInspectLimitInKB: 128
-      maxRequestBodySizeInKb: 128
-      fileUploadLimitInMb: 100
+      maxRequestBodySizeInKb: 2048
+      // Solo cuenta multipart/form-data con archivo: los adjuntos (10 MB, 07) van por SAS, no por el gateway.
+      fileUploadLimitInMb: 10
       // Los registros del WAF no guardan el contenido de la solicitud: argumentos, cuerpo, cookies ni el token
       // (invariante 9). La IP del cliente sí se guarda: es un dato de seguridad con 1 año de retención (08, D13).
       logScrubbing: {
@@ -114,6 +119,20 @@ module wafPolicy 'br/public:avm/res/network/application-gateway-web-application-
         {
           ruleSetType: 'Microsoft_DefaultRuleSet'
           ruleSetVersion: '2.1'
+          // 920420 bloquea los tipos de contenido fuera de su lista, que no incluye image/jpeg: la selfie del contrato
+          // (PUT /punches/{clientPunchId}/selfie) nunca llegaría y el marcaje quedaría en revisión por la infraestructura
+          // (D18). La Api valida el tipo de contenido de cada endpoint (415).
+          ruleGroupOverrides: [
+            {
+              ruleGroupName: 'PROTOCOL-ENFORCEMENT'
+              rules: [
+                {
+                  ruleId: '920420'
+                  state: 'Disabled'
+                }
+              ]
+            }
+          ]
         }
         {
           ruleSetType: 'Microsoft_BotManagerRuleSet'

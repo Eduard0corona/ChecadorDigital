@@ -149,13 +149,14 @@ Todo eso necesita la suscripción `sub-jornada-nonprod` y las credenciales feder
   - **Backends**: `app.` y `verify.` van a `Jornada.Api` e `id.` a `Jornada.Identity`, por HTTPS al host de App Service. Ese host resuelve al private endpoint por la zona privada enlazada a la VNet, y la sonda es `/alive`.
   - **WAF** (`waf-jornada-{env}`) en modo **Prevención**:
     - Default Rule Set 2.1 (incluye las reglas de OWASP CRS 3.3) y Bot Manager 1.1;
-    - inspección del cuerpo hasta 128 KB, y archivos de hasta 100 MB;
+    - **acepta cuerpos de hasta 2 MB**, el más grande del contrato (la selfie, 07 §1.1; el lote de sincronización llega a 512 KB y el JSON a 256 KB). Inspecciona los primeros 128 KB, y la Api aplica cada límite propio. Con el tope de 128 KB que tenía la primera versión, el WAF habría respondido 413 a lotes offline válidos, y los marcajes reales se habrían quedado en el dispositivo (revisión de Eduard0corona/ChecadorDigital#87, invariante 3, D18);
+    - la regla **920420** (tipos de contenido permitidos) está desactivada: su lista no incluye `image/jpeg`, y la selfie del contrato nunca llegaría. La Api valida el tipo de contenido de cada endpoint (415);
     - una regla de **límite por IP** (`gatewayRateLimitPerMinute`, 2,000 por minuto).
   - **Log scrubbing**: los registros del WAF borran los argumentos, el cuerpo (formulario y JSON), las cookies y la cabecera `Authorization`. La IP del cliente se queda: es un dato de seguridad con un año de retención (08, D13).
   - **Diagnósticos**: solo `ApplicationGatewayFirewallLog`, en la tabla propia `AGWFirewallLogs`. Sin el registro de acceso, que guarda la URL completa: la cadena de consulta puede llevar el texto de una búsqueda (invariante 9).
-- **ADR-IMP-001** ([`docs/adr/`](../adr/ADR-IMP-001-gateway-host-de-app-service.md)): el gateway llama a cada app con el host de App Service, y las apps leen el nombre público de `X-Original-Host`, la IP de `X-Forwarded-For` y el esquema de `X-Forwarded-Proto`. **Solo confían en esas cabeceras desde `snet-agw`** (SEC-020), y el emisor de OpenIddict se fija en la configuración. Esa configuración de las apps llega con cd-backend.
+- **ADR-IMP-001** ([`docs/adr/`](../adr/ADR-IMP-001-gateway-host-de-app-service.md)): el gateway llama a cada app con el host de App Service, y las apps leen el nombre público de `X-Original-Host`, la IP de `X-Forwarded-For` y el esquema de `X-Forwarded-Proto`. Entre el gateway y la app está el *front-end* de App Service, así que la app confía en esas cabeceras **solo si la entrada que agregó el *front-end* es de `snet-agw`** (SEC-020). La lectura va en un componente propio con pruebas, porque `KnownNetworks` no ve ese salto (revisión de Eduard0corona/ChecadorDigital#87). El emisor de OpenIddict se fija en la configuración. Esa configuración de las apps llega con cd-backend.
 - **Presupuesto** (`budget-jornada-{env}`, `Microsoft.Consumption/budgets` del grupo): mensual, con avisos al 80 %, al 100 % y al 120 % del gasto real (el disparador de RP-04 es pasar el presupuesto en 20 %) y al 100 % del pronóstico.
-  - Los avisos van a los `Owner` del grupo y a los correos de `JORNADA_BUDGET_CONTACT_EMAIL`, una variable del entorno de GitHub, nunca el repositorio.
+  - Los avisos van al correo de `JORNADA_BUDGET_CONTACT_EMAIL`, una variable obligatoria del entorno de GitHub (nunca el repositorio), y a los `Owner` del grupo. La API de presupuestos exige al menos un correo por aviso en un grupo de recursos: los roles solos no bastan (revisión de Eduard0corona/ChecadorDigital#87).
   - La fecha de inicio es fija (`JORNADA_BUDGET_START_DATE`, el mes del primer despliegue), para que el *what-if* no cambie cada mes.
 - **Log Analytics**: las tablas de seguridad (`AGWFirewallLogs`, `AppServiceAuditLogs`, `StorageBlobLogs` y `AzureDiagnostics`, donde caen la auditoría de SQL y la de Key Vault) guardan **un año** (05 §16, 08 D13): 90 días interactivos y el resto en retención a largo plazo, más barata.
 
@@ -163,7 +164,6 @@ Todo eso necesita la suscripción `sub-jornada-nonprod` y las credenciales feder
 
 - **`SUPUESTO:` 2,000 solicitudes por minuto por IP.** Una planta entera puede salir por una sola IP en el cambio de turno (SEC-055: 1,000 marcajes por minuto de un tenant), y el rate limiter de la Api ya prioriza el marcaje por tenant, usuario y dispositivo (05 §8). Esta regla es solo la primera barrera contra un abuso grueso.
 - **`SUPUESTO:` presupuestos mensuales** (05 §21): 200 en dev, 700 en staging (encendido solo en ventanas de pruebas, RP-04) y 2,800 en prod (el tope del piloto, sin el SMS de activación). Están en la moneda de facturación de la cuenta, que se supone en USD. El dueño los ajusta en los `.bicepparam`. El grupo WORM no tiene presupuesto propio: su costo es de centavos.
-- **`SUPUESTO:` los avisos aceptan solo roles**: si la API de presupuestos exige al menos un correo, basta con definir `JORNADA_BUDGET_CONTACT_EMAIL` en el entorno de GitHub.
 - **Mínimo de 2 instancias del gateway también en staging**: es la topología de prod (zonas). Para ahorrar fuera de las ventanas de pruebas, el gateway se detiene con `az network application-gateway stop`.
 - **El certificado TLS lo crea o importa el dueño** en el Key Vault antes del primer despliegue de staging (guía de 8c). Sin él, el despliegue del gateway falla.
 
@@ -172,7 +172,7 @@ Todo eso necesita la suscripción `sub-jornada-nonprod` y las credenciales feder
 | Comando (job `Bicep (build, lint y PSRule)`) | Resultado |
 |---|---|
 | `az bicep build`, `az bicep lint` y `az bicep build-params` | Sin errores ni advertencias. La primera corrida detectó dos cosas: el linter rechazó el nombre `tlsCertificateSecretId` (parecía un secreto; es una URI y se renombró a `tlsCertificateUri`), y Bicep no admite bucles dentro de `concat()` (los listeners y las reglas pasaron a variables) |
-| `infra/tests/check_compiled.py` | `OK (anchor-template)`, `OK (anchor-prod-params)` |
+| `infra/tests/check_compiled.py` (13 pruebas propias; 7 mutantes nuevos detectados) | `OK (anchor-template)`, `OK (anchor-prod-params)` y, nueva, `gateway-waf`: el WAF en Prevención acepta el cuerpo más grande del contrato (2 MB), no bloquea `image/jpeg` (920420) y sus registros borran argumentos, cuerpo, cookies y `Authorization` |
 | PSRule for Azure sobre los seis `.bicepparam` | 3,169 reglas, 0 fallas, incluidas las de Application Gateway y su WAF (`Azure.AppGw.*`, `Azure.AppGwWAF.*`) |
 
 ## 5. Lo que falta y quién lo desbloquea
@@ -181,7 +181,7 @@ Todo eso necesita la suscripción `sub-jornada-nonprod` y las credenciales feder
   - el grupo de administración `mg-jornada`;
   - la suscripción `sub-jornada-nonprod`;
   - una aplicación de Entra ID con credenciales federadas de GitHub (OIDC) para los entornos `dev` y `staging`;
-  - los entornos de GitHub con sus variables (`AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `JORNADA_SQL_ADMIN_GROUP_OBJECT_ID`, `JORNADA_BUDGET_START_DATE` y, si quiere, `JORNADA_BUDGET_CONTACT_EMAIL`);
+  - los entornos de GitHub con sus variables (`AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `JORNADA_SQL_ADMIN_GROUP_OBJECT_ID`, `JORNADA_BUDGET_START_DATE` y `JORNADA_BUDGET_CONTACT_EMAIL`);
   - el grupo de Entra ID administrador de Azure SQL de cada entorno;
   - el dominio, sus registros DNS (`app.`, `id.` y `verify.` hacia la IP pública del gateway) y el certificado TLS en el Key Vault de staging y prod.
 

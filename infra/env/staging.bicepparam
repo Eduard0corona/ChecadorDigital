@@ -23,10 +23,10 @@ param imageTag = readEnvironmentVariable('JORNADA_IMAGE_TAG')
 param deployGateway = true
 param publicDomain = 'staging.jornada.mx'
 
-// Presupuesto del grupo (RP-04) y sus avisos: la fecha de inicio y los correos llegan del entorno de GitHub (cd-infra.yml,
-// BLK-F0-008 parte 8c); los correos nunca van en el repositorio.
+// Presupuesto del grupo (RP-04) y sus avisos: la fecha de inicio y el correo (obligatorio: la API pide al menos uno)
+// llegan del entorno de GitHub (cd-infra.yml, BLK-F0-008 parte 8c); los correos nunca van en el repositorio.
 param monthlyBudget = 700
 param budgetStartDate = readEnvironmentVariable('JORNADA_BUDGET_START_DATE')
-param budgetContactEmails = empty(readEnvironmentVariable('JORNADA_BUDGET_CONTACT_EMAIL', ''))
-  ? []
-  : [readEnvironmentVariable('JORNADA_BUDGET_CONTACT_EMAIL', '')]
+param budgetContactEmails = [
+  readEnvironmentVariable('JORNADA_BUDGET_CONTACT_EMAIL')
+]

@@ -5,9 +5,13 @@ La garantía WORM de los anclajes depende de que el contenedor `anchors` lleve s
 grupo tenga su lock y de que solo la identidad del Worker pueda escribir en él (05 §5.6). Un nombre de propiedad mal escrito en un objeto que pasa a un módulo podría perderse sin error, así
 que esto revisa la plantilla compilada de anchor/main.bicep y los parámetros de prod.
 
+También revisa la política del WAF de Application Gateway en la plantilla del entorno: que acepte los tamaños del contrato
+(07 §1.1), que no bloquee la selfie y que sus registros no guarden el contenido de las solicitudes (invariante 9).
+
 Uso:
   python3 infra/tests/check_compiled.py anchor-template <archivo.json>   # az bicep build --file infra/anchor/main.bicep
   python3 infra/tests/check_compiled.py anchor-prod-params <archivo.json> # az bicep build-params ... prod.bicepparam
+  python3 infra/tests/check_compiled.py gateway-waf <archivo.json>       # az bicep build --file infra/main.bicep
 Salida: 0 = se cumple; 1 = no se cumple (con el motivo).
 """
 from __future__ import annotations
@@ -22,6 +26,10 @@ WRITER_ROLE = "Storage Blob Data Contributor"
 READER_ROLE = "Storage Blob Data Reader"
 WORKER_IDENTITY_PREFIX = "id-jornada-worker-"
 IDENTITY_TYPE = "Microsoft.ManagedIdentity/userAssignedIdentities"
+# 07 §1.1: la selfie (PUT image/jpeg, sin multipart) llega hasta 2 MB, y es el cuerpo más grande que pasa por el gateway.
+CONTRACT_MAX_BODY_KB = 2048
+# Lo que los registros del WAF borran de cada solicitud: argumentos, cuerpo, cookies y el token.
+SCRUBBED_EVERYTHING = {"RequestArgNames", "RequestPostArgNames", "RequestJSONArgNames", "RequestCookieNames"}
 SYMBOLIC_REFERENCE = re.compile(r"\[reference\('([A-Za-z_][A-Za-z0-9_]*)'\)\.principalId\]")
 
 
@@ -126,7 +134,70 @@ def check_anchor_prod_params(compiled: dict) -> None:
         raise AssertionError("immutabilityPolicyLocked no se fija en el .bicepparam: lo pasa el pipeline tras comprobar el bloqueo")
 
 
-CHECKS = {"anchor-template": check_anchor_template, "anchor-prod-params": check_anchor_prod_params}
+def _nested_parameters(template: dict):
+    """Los parámetros de cada despliegue anidado, a cualquier profundidad."""
+    for resource in _resources(template):
+        if resource.get("type") != "Microsoft.Resources/deployments":
+            continue
+        properties = resource.get("properties", {})
+        yield properties.get("parameters", {})
+        nested = properties.get("template")
+        if isinstance(nested, dict):
+            yield from _nested_parameters(nested)
+
+
+def check_gateway_waf(template: dict) -> None:
+    """La política del WAF: Prevención; acepta el cuerpo más grande del contrato; no bloquea image/jpeg (920420), y sus
+    registros borran argumentos, cuerpo, cookies y la cabecera Authorization."""
+    policies = [
+        parameters["policySettings"]["value"]
+        for parameters in _nested_parameters(template)
+        if isinstance(parameters.get("policySettings"), dict) and isinstance(parameters["policySettings"].get("value"), dict)
+    ]
+    if len(policies) != 1:
+        raise AssertionError(f"se esperaba una política del WAF en la plantilla; hay {len(policies)}")
+    settings = policies[0]
+    if settings.get("mode") != "Prevention" or settings.get("state") != "Enabled":
+        raise AssertionError(f"el WAF debe estar activo en Prevención: {settings.get('state')!r}, {settings.get('mode')!r}")
+    size = settings.get("maxRequestBodySizeInKb")
+    if not isinstance(size, int) or size < CONTRACT_MAX_BODY_KB:
+        raise AssertionError(f"maxRequestBodySizeInKb es {size!r}: el contrato acepta cuerpos de hasta {CONTRACT_MAX_BODY_KB} KB (07 §1.1)")
+    scrubbing = settings.get("logScrubbing", {})
+    if not isinstance(scrubbing, dict) or scrubbing.get("state") != "Enabled":
+        raise AssertionError("los registros del WAF deben borrar el contenido de las solicitudes (logScrubbing)")
+    rules = [rule for rule in scrubbing.get("scrubbingRules", []) if isinstance(rule, dict) and rule.get("state", "Enabled") == "Enabled"]
+    everything = {rule.get("matchVariable") for rule in rules if rule.get("selectorMatchOperator") == "EqualsAny"}
+    if not SCRUBBED_EVERYTHING <= everything:
+        raise AssertionError(f"logScrubbing no borra todo de: {sorted(SCRUBBED_EVERYTHING - everything)}")
+    authorization = any(
+        rule.get("matchVariable") == "RequestHeaderNames"
+        and (rule.get("selectorMatchOperator") == "EqualsAny" or str(rule.get("selector", "")).lower() == "authorization")
+        for rule in rules
+    )
+    if not authorization:
+        raise AssertionError("logScrubbing no borra la cabecera Authorization")
+    managed = [
+        parameters["managedRules"]["value"]
+        for parameters in _nested_parameters(template)
+        if isinstance(parameters.get("managedRules"), dict) and isinstance(parameters["managedRules"].get("value"), dict)
+    ]
+    disabled = {
+        str(rule.get("ruleId"))
+        for rules in managed
+        for rule_set in rules.get("managedRuleSets", [])
+        for group in rule_set.get("ruleGroupOverrides", [])
+        for rule in group.get("rules", [])
+        if rule.get("state") == "Disabled"
+    }
+    if "920420" not in disabled:
+        raise AssertionError("la regla 920420 bloquea image/jpeg: la selfie del contrato nunca llegaría (07, D18)")
+
+
+CHECKS = {
+    "anchor-template": check_anchor_template,
+    "anchor-prod-params": check_anchor_prod_params,
+    "gateway-waf": check_gateway_waf,
+}
 
 
 def main(argv: list[str]) -> int:

@@ -158,5 +158,59 @@ class AnchorProdParamsTests(unittest.TestCase):
             check.check_anchor_prod_params(compiled(True))
 
 
+SCRUBBING = {
+    "state": "Enabled",
+    "scrubbingRules": [
+        {"matchVariable": variable, "selectorMatchOperator": "EqualsAny", "state": "Enabled"}
+        for variable in ("RequestArgNames", "RequestPostArgNames", "RequestJSONArgNames", "RequestCookieNames")
+    ]
+    + [{"matchVariable": "RequestHeaderNames", "selectorMatchOperator": "Equals", "selector": "Authorization", "state": "Enabled"}],
+}
+SETTINGS = {"state": "Enabled", "mode": "Prevention", "maxRequestBodySizeInKb": 2048, "logScrubbing": SCRUBBING}
+MANAGED = {
+    "managedRuleSets": [
+        {
+            "ruleSetType": "Microsoft_DefaultRuleSet",
+            "ruleSetVersion": "2.1",
+            "ruleGroupOverrides": [{"ruleGroupName": "PROTOCOL-ENFORCEMENT", "rules": [{"ruleId": "920420", "state": "Disabled"}]}],
+        }
+    ]
+}
+
+
+def environment(settings=SETTINGS, managed=MANAGED):
+    """La plantilla del entorno: main.bicep → módulo del gateway → módulo de la política del WAF, en dos niveles."""
+    waf = {"type": "Microsoft.Resources/deployments", "properties": {"parameters": {"policySettings": {"value": settings}, "managedRules": {"value": managed}}}}
+    gateway = {"type": "Microsoft.Resources/deployments", "properties": {"parameters": {}, "template": {"resources": {"wafPolicy": waf}}}}
+    return {"resources": {"gateway": gateway}}
+
+
+class GatewayWafTests(unittest.TestCase):
+    def test_the_policy_of_the_contract_passes(self):
+        check.check_gateway_waf(environment())
+
+    def test_each_weakening_fails(self):
+        def without_scrubbing_of(variable):
+            rules = [rule for rule in SCRUBBING["scrubbingRules"] if rule["matchVariable"] != variable]
+            return {**SETTINGS, "logScrubbing": {**SCRUBBING, "scrubbingRules": rules}}
+
+        cases = {
+            "detection": environment({**SETTINGS, "mode": "Detection"}),
+            "disabled": environment({**SETTINGS, "state": "Disabled"}),
+            "the old limit of 128 KB": environment({**SETTINGS, "maxRequestBodySizeInKb": 128}),
+            "no limit": environment({key: value for key, value in SETTINGS.items() if key != "maxRequestBodySizeInKb"}),
+            "no scrubbing": environment({**SETTINGS, "logScrubbing": {"state": "Disabled", "scrubbingRules": SCRUBBING["scrubbingRules"]}}),
+            "the body kept": environment(without_scrubbing_of("RequestJSONArgNames")),
+            "the token kept": environment(without_scrubbing_of("RequestHeaderNames")),
+            "a rule turned off": environment({**SETTINGS, "logScrubbing": {**SCRUBBING, "scrubbingRules": [{**SCRUBBING["scrubbingRules"][0], "state": "Disabled"}] + SCRUBBING["scrubbingRules"][1:]}}),
+            "920420 blocks the selfie": environment(managed={"managedRuleSets": [{"ruleSetType": "Microsoft_DefaultRuleSet", "ruleSetVersion": "2.1"}]}),
+            "no policy": {"resources": {}},
+        }
+        for name, document in cases.items():
+            with self.subTest(name=name):
+                with self.assertRaises(AssertionError):
+                    check.check_gateway_waf(document)
+
+
 if __name__ == "__main__":
     unittest.main()

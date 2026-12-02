@@ -6,4 +6,4 @@ Formato: `ADR-IMP-###-titulo-kebab.md` con Contexto, Decisión, Alternativas, Co
 
 | ADR | Decisión | Estado |
 |---|---|---|
-| [ADR-IMP-001](ADR-IMP-001-gateway-host-de-app-service.md) | Application Gateway llama a App Service con su host, y las apps leen el nombre público de `X-Original-Host` (solo desde `snet-agw`) | Propuesto |
+| [ADR-IMP-001](ADR-IMP-001-gateway-host-de-app-service.md) | Application Gateway llama a App Service con su host, y las apps leen el nombre público de `X-Original-Host` (solo si el salto anterior al *front-end* de App Service es de `snet-agw`) | Propuesto |
