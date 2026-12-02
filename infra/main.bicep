@@ -385,7 +385,7 @@ module gateway 'modules/gateway.bicep' = if (deployGateway) {
     location: location
     subnetResourceId: network.outputs.gatewaySubnetResourceId
     publicDomain: publicDomain
-    tlsCertificateSecretId: '${keyVault.outputs.uri}secrets/${tlsCertificateName}'
+    tlsCertificateUri: '${keyVault.outputs.uri}secrets/${tlsCertificateName}'
     identityResourceId: gatewayIdentity!.outputs.resourceId
     apiBackendHost: appService.outputs.apiHostName
     identityBackendHost: appService.outputs.identityHostName

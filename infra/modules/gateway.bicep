@@ -13,8 +13,8 @@ param subnetResourceId string
 @minLength(1)
 param publicDomain string
 
-@description('El secreto de Key Vault (URI sin versión) con el certificado TLS de los tres nombres. Sin versión, Application Gateway toma la renovación sola.')
-param tlsCertificateSecretId string
+@description('La URI sin versión, en Key Vault, del certificado TLS de los tres nombres. Sin versión, Application Gateway toma la renovación sola.')
+param tlsCertificateUri string
 
 @description('La identidad asignada por el usuario con la que Application Gateway lee el certificado (Key Vault Secrets User).')
 param identityResourceId string
@@ -181,6 +181,91 @@ var sites = [
   }
 ]
 
+var httpsListeners = [
+  for site in sites: {
+    name: '${site.name}-https'
+    properties: {
+      frontendIPConfiguration: {
+        id: gatewayChild(gatewayName, 'frontendIPConfigurations', 'public')
+      }
+      frontendPort: {
+        id: gatewayChild(gatewayName, 'frontendPorts', 'https')
+      }
+      protocol: 'Https'
+      hostName: '${site.name}.${publicDomain}'
+      requireServerNameIndication: true
+      sslCertificate: {
+        id: gatewayChild(gatewayName, 'sslCertificates', 'tls')
+      }
+    }
+  }
+]
+
+var httpListeners = [
+  for site in sites: {
+    name: '${site.name}-http'
+    properties: {
+      frontendIPConfiguration: {
+        id: gatewayChild(gatewayName, 'frontendIPConfigurations', 'public')
+      }
+      frontendPort: {
+        id: gatewayChild(gatewayName, 'frontendPorts', 'http')
+      }
+      protocol: 'Http'
+      hostName: '${site.name}.${publicDomain}'
+    }
+  }
+]
+
+var redirects = [
+  for site in sites: {
+    name: '${site.name}-to-https'
+    properties: {
+      redirectType: 'Permanent'
+      targetListener: {
+        id: gatewayChild(gatewayName, 'httpListeners', '${site.name}-https')
+      }
+      includePath: true
+      includeQueryString: true
+    }
+  }
+]
+
+var routingRules = [
+  for (site, i) in sites: {
+    name: site.name
+    properties: {
+      ruleType: 'Basic'
+      priority: 100 + i * 10
+      httpListener: {
+        id: gatewayChild(gatewayName, 'httpListeners', '${site.name}-https')
+      }
+      backendAddressPool: {
+        id: gatewayChild(gatewayName, 'backendAddressPools', site.backend)
+      }
+      backendHttpSettings: {
+        id: gatewayChild(gatewayName, 'backendHttpSettingsCollection', 'https')
+      }
+    }
+  }
+]
+
+var redirectRules = [
+  for (site, i) in sites: {
+    name: '${site.name}-redirect'
+    properties: {
+      ruleType: 'Basic'
+      priority: 200 + i * 10
+      httpListener: {
+        id: gatewayChild(gatewayName, 'httpListeners', '${site.name}-http')
+      }
+      redirectConfiguration: {
+        id: gatewayChild(gatewayName, 'redirectConfigurations', '${site.name}-to-https')
+      }
+    }
+  }
+]
+
 module gateway 'br/public:avm/res/network/application-gateway:0.10.0' = {
   name: gatewayName
   params: {
@@ -208,7 +293,7 @@ module gateway 'br/public:avm/res/network/application-gateway:0.10.0' = {
       {
         name: 'tls'
         properties: {
-          keyVaultSecretId: tlsCertificateSecretId
+          keyVaultSecretId: tlsCertificateUri
         }
       }
     ]
@@ -306,90 +391,9 @@ module gateway 'br/public:avm/res/network/application-gateway:0.10.0' = {
       }
     ]
     // Por cada nombre, un listener HTTPS y uno HTTP que solo redirige a HTTPS (las apps además mandan HSTS).
-    httpListeners: concat(
-      [
-        for site in sites: {
-          name: '${site.name}-https'
-          properties: {
-            frontendIPConfiguration: {
-              id: gatewayChild(gatewayName, 'frontendIPConfigurations', 'public')
-            }
-            frontendPort: {
-              id: gatewayChild(gatewayName, 'frontendPorts', 'https')
-            }
-            protocol: 'Https'
-            hostName: '${site.name}.${publicDomain}'
-            requireServerNameIndication: true
-            sslCertificate: {
-              id: gatewayChild(gatewayName, 'sslCertificates', 'tls')
-            }
-          }
-        }
-      ],
-      [
-        for site in sites: {
-          name: '${site.name}-http'
-          properties: {
-            frontendIPConfiguration: {
-              id: gatewayChild(gatewayName, 'frontendIPConfigurations', 'public')
-            }
-            frontendPort: {
-              id: gatewayChild(gatewayName, 'frontendPorts', 'http')
-            }
-            protocol: 'Http'
-            hostName: '${site.name}.${publicDomain}'
-          }
-        }
-      ]
-    )
-    redirectConfigurations: [
-      for site in sites: {
-        name: '${site.name}-to-https'
-        properties: {
-          redirectType: 'Permanent'
-          targetListener: {
-            id: gatewayChild(gatewayName, 'httpListeners', '${site.name}-https')
-          }
-          includePath: true
-          includeQueryString: true
-        }
-      }
-    ]
-    requestRoutingRules: concat(
-      [
-        for (site, i) in sites: {
-          name: site.name
-          properties: {
-            ruleType: 'Basic'
-            priority: 100 + i * 10
-            httpListener: {
-              id: gatewayChild(gatewayName, 'httpListeners', '${site.name}-https')
-            }
-            backendAddressPool: {
-              id: gatewayChild(gatewayName, 'backendAddressPools', site.backend)
-            }
-            backendHttpSettings: {
-              id: gatewayChild(gatewayName, 'backendHttpSettingsCollection', 'https')
-            }
-          }
-        }
-      ],
-      [
-        for (site, i) in sites: {
-          name: '${site.name}-redirect'
-          properties: {
-            ruleType: 'Basic'
-            priority: 200 + i * 10
-            httpListener: {
-              id: gatewayChild(gatewayName, 'httpListeners', '${site.name}-http')
-            }
-            redirectConfiguration: {
-              id: gatewayChild(gatewayName, 'redirectConfigurations', '${site.name}-to-https')
-            }
-          }
-        }
-      ]
-    )
+    httpListeners: concat(httpsListeners, httpListeners)
+    redirectConfigurations: redirects
+    requestRoutingRules: concat(routingRules, redirectRules)
     // Solo los registros del WAF, con el contenido de la solicitud borrado (arriba). Sin el registro de acceso: lleva la URL
     // completa, y la cadena de consulta puede llevar el texto de una búsqueda (invariante 9).
     diagnosticSettings: [
