@@ -3,6 +3,7 @@ import {
   usePunchesCreate,
   usePunchesListMine,
   type ApiProblem,
+  type PunchPage,
   type PunchSubmission,
   type PunchSummary,
 } from '@jornada/api-client';
@@ -20,7 +21,20 @@ const typeLabels = {
   BreakEnd: 'punch.type.breakEnd',
 } as const;
 
+const alreadyRecordedLabels = {
+  ClockIn: 'page.punch.alreadyRecorded.clockIn',
+  ClockOut: 'page.punch.alreadyRecorded.clockOut',
+  BreakStart: 'page.punch.alreadyRecorded.breakStart',
+  BreakEnd: 'page.punch.alreadyRecorded.breakEnd',
+} as const;
+
 const isPunchAction = (type: string): type is PunchAction => type in typeLabels;
+
+/**
+ * RN-023: in the client, a punch of the same type within `P.Attendance.duplicate_window_seconds` after another accepted one is not created.
+ * SUPUESTO: the default of 03 §12.3 (60 s) until BLK-F1-005 serves the effective policy of the person.
+ */
+export const DUPLICATE_WINDOW_MS = 60_000;
 
 /** What the panel needs from the browser: the clock, the random bytes of the key and the IANA zone (a test gives fixed ones). */
 export interface PunchEnvironment {
@@ -35,10 +49,26 @@ export const browserEnvironment: PunchEnvironment = {
   zone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
 };
 
+/** The latest punch of the person, whatever the day: the state of a night shift does not end at midnight (RF-MAR-004). */
+const LATEST = { limit: 1 } as const;
+
+/** What the last tap left behind. */
+type Outcome =
+  | { kind: 'recorded'; punch: PunchSummary }
+  | { kind: 'duplicate'; action: PunchAction; punch: PunchSummary }
+  | { kind: 'lost'; body: PunchSubmission }
+  | { kind: 'rejected'; supportCode: string | null };
+
 /**
  * UX-010 in the web of the worker, as far as the walking skeleton goes (BLK-F0-012; BLK-F1-007 brings the portal): the state of the day, the next
  * valid punch with `PunchButton` and the punches of today. The official time is the one of the server (RN-007); the panel shows it in the zone of capture.
- * A tap mints one key (`clientPunchId`) and every retry of that tap sends the same envelope, so a lost answer never records the punch twice (RN-023).
+ *
+ * A punch is never recorded twice by the web (RN-023, RF-MAR-005):
+ * - a tap mints one key (`clientPunchId`); an answer that is lost is retried with the same body, and after the retries the button of that punch sends
+ *   that same body again, so the server answers the original punch if the first request had arrived;
+ * - the buttons stay disabled from the tap until the state of the person is read again;
+ * - a punch of the same type within the window of RN-023 after another accepted one is not sent.
+ * A definitive answer of the server (a 4xx) recorded nothing, so the next tap mints a new key.
  */
 export function PunchPanel({
   environment = browserEnvironment,
@@ -47,37 +77,88 @@ export function PunchPanel({
 }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const params = useMemo(
+  const todayParams = useMemo(
     () => ({ fromInstant: startOfLocalDay(environment.now()), limit: 50 }),
     [environment],
   );
-  const today = usePunchesListMine(params);
-  const [pendingBody, setPendingBody] = useState<PunchSubmission | null>(null);
-  const [recorded, setRecorded] = useState<PunchSummary | null>(null);
+  const latestQuery = usePunchesListMine(LATEST);
+  const today = usePunchesListMine(todayParams);
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [sending, setSending] = useState<PunchAction | null>(null);
+  const [acceptedAt, setAcceptedAt] = useState<
+    Partial<Record<PunchAction, { at: number; punch: PunchSummary }>>
+  >({});
+
   const create = usePunchesCreate({
     mutation: {
       // Only a lost answer is retried, and with the same body (the same key): the server answers the original punch (RN-023 a).
       retry: (failures: number, error: ApiProblem) => failures < 2 && error.isNetworkError,
       onSuccess: (result) => {
-        setPendingBody(null);
-        setRecorded(result.punch);
-        void queryClient.invalidateQueries({ queryKey: getPunchesListMineQueryKey(params) });
+        const punch = result.punch;
+        setOutcome({ kind: 'recorded', punch });
+        if (isPunchAction(punch.type)) {
+          const type = punch.type;
+          setAcceptedAt((current) => ({
+            ...current,
+            [type]: { at: environment.now().getTime(), punch },
+          }));
+        }
+
+        // The new state at once, before the lists are read again: the buttons of the old state are never offered after the answer.
+        queryClient.setQueryData<PunchPage>(getPunchesListMineQueryKey(LATEST), {
+          items: [punch],
+          nextCursor: null,
+        });
+        queryClient.setQueryData<PunchPage>(getPunchesListMineQueryKey(todayParams), (page) => ({
+          items: [punch, ...(page?.items ?? []).filter((item) => item.punchId !== punch.punchId)],
+          nextCursor: page?.nextCursor ?? null,
+        }));
+        void queryClient.invalidateQueries({ queryKey: [getPunchesListMineQueryKey()[0]] });
+      },
+      onError: (error, variables) => {
+        setOutcome(
+          error.isNetworkError
+            ? { kind: 'lost', body: variables.data }
+            : { kind: 'rejected', supportCode: error.supportCode },
+        );
+      },
+      onSettled: () => {
+        setSending(null);
       },
     },
   });
 
-  const items = today.data?.items ?? [];
-  const latest = items[0];
+  const latest = latestQuery.data?.items[0];
   const { state, actions } = nextActions(latest);
-  const send = (body: PunchSubmission) => {
-    setPendingBody(body);
-    setRecorded(null);
-    create.mutate({ data: body });
-  };
+  const lost = outcome?.kind === 'lost' ? outcome.body : null;
+  const busy = create.isPending || latestQuery.isFetching || today.isFetching;
+
   const press = (action: PunchAction) => {
+    // The punch whose answer was lost goes again with the same key; any other waits until it is settled.
+    if (lost !== null) {
+      setSending(action);
+      create.mutate({ data: lost });
+      return;
+    }
+
     const now = environment.now();
-    send(webPunch(action, uuidv7(now.getTime(), environment.random), now, environment.zone()));
+    const previous = acceptedAt[action];
+    if (previous && now.getTime() - previous.at < DUPLICATE_WINDOW_MS) {
+      setOutcome({ kind: 'duplicate', action, punch: previous.punch });
+      return;
+    }
+
+    setOutcome(null);
+    setSending(action);
+    create.mutate({
+      data: webPunch(action, uuidv7(now.getTime(), environment.random), now, environment.zone()),
+    });
   };
+
+  const time = (punch: PunchSummary) => formatTime(punch.occurredAt, punch.local.captureTimeZone);
+  const typeOf = (punch: PunchSummary) =>
+    isPunchAction(punch.type) ? t(typeLabels[punch.type]) : punch.type;
+  const items = (today.data?.items ?? []).filter((item) => isPunchAction(item.type));
 
   return (
     <section
@@ -87,50 +168,66 @@ export function PunchPanel({
       <h2 className="text-title font-semibold" id="punch-title">
         {t('page.punch.title')}
       </h2>
-      <p className="text-body">
-        {state === 'offShift' || latest === undefined
-          ? t('page.punch.offShift')
-          : t(state === 'working' ? 'page.punch.workingSince' : 'page.punch.onBreakSince', {
-              time: formatTime(latest.occurredAt, latest.local.captureTimeZone),
-            })}
-      </p>
-      <div className="flex flex-col gap-3">
-        {actions.map((action, index) => (
-          <PunchButton
-            action={action}
-            disabled={
-              today.isPending || (create.isPending && pendingBody?.envelope.type !== action)
-            }
-            key={action}
-            methodHint={index === 0 ? t('page.punch.methodHint') : undefined}
-            onPress={() => {
-              press(action);
-            }}
-            pending={create.isPending && pendingBody?.envelope.type === action}
-            variant={index === 0 ? 'primary' : 'secondary'}
-          />
-        ))}
-      </div>
-      <p aria-live="polite" className="text-body" role="status">
-        {recorded &&
-          isPunchAction(recorded.type) &&
-          t('page.punch.recorded', {
-            type: t(typeLabels[recorded.type]),
-            time: formatTime(recorded.occurredAt, recorded.local.captureTimeZone),
-          })}
-      </p>
-      {create.isError && pendingBody && (
+      {latestQuery.isError ? (
         <div className="flex flex-col gap-2" role="alert">
-          <p className="text-body">{t('page.punch.failed')}</p>
+          <p className="text-body">{t('page.punch.stateError')}</p>
           <Button
             className="self-start"
             onClick={() => {
-              send(pendingBody);
+              void latestQuery.refetch();
             }}
             variant="outline"
           >
-            {t('page.punch.retry')}
+            {t('state.error.retry')}
           </Button>
+        </div>
+      ) : (
+        <>
+          <p className="text-body">
+            {latest === undefined || state === 'offShift'
+              ? t('page.punch.offShift')
+              : t(state === 'working' ? 'page.punch.workingSince' : 'page.punch.onBreakSince', {
+                  time: time(latest),
+                })}
+          </p>
+          <div className="flex flex-col gap-3">
+            {actions.map((action, index) => (
+              <PunchButton
+                action={action}
+                disabled={
+                  latestQuery.isPending || busy || (lost !== null && lost.envelope.type !== action)
+                }
+                key={action}
+                methodHint={index === 0 ? t('page.punch.methodHint') : undefined}
+                onPress={() => {
+                  press(action);
+                }}
+                pending={create.isPending && sending === action}
+                variant={index === 0 ? 'primary' : 'secondary'}
+              />
+            ))}
+          </div>
+        </>
+      )}
+      <div aria-live="polite" className="text-body" role="status">
+        {outcome?.kind === 'recorded' &&
+          t('page.punch.recorded', { type: typeOf(outcome.punch), time: time(outcome.punch) })}
+        {outcome?.kind === 'duplicate' &&
+          t(alreadyRecordedLabels[outcome.action], { time: time(outcome.punch) })}
+      </div>
+      {outcome?.kind === 'lost' && (
+        <p className="text-body" role="alert">
+          {t('page.punch.lost')}
+        </p>
+      )}
+      {outcome?.kind === 'rejected' && (
+        <div className="flex flex-col gap-1" role="alert">
+          <p className="text-body">{t('page.punch.rejected')}</p>
+          {outcome.supportCode && (
+            <p className="text-note tabular-nums text-muted-foreground">
+              {t('state.error.supportCode', { code: outcome.supportCode })}
+            </p>
+          )}
         </div>
       )}
       <h3 className="text-body font-semibold">{t('page.punch.todayTitle')}</h3>
@@ -140,22 +237,19 @@ export function PunchPanel({
         <p className="text-body text-muted-foreground">{t('page.punch.todayEmpty')}</p>
       ) : (
         <ol aria-label={t('page.punch.todayTitle')} className="flex flex-col gap-2">
-          {items
-            .filter((item) => isPunchAction(item.type))
-            .map((item) => {
-              const type = item.type as PunchAction;
-              const Icon = punchIcons[type];
-              return (
-                <li className="flex items-center gap-3 text-body" key={item.punchId}>
-                  <Icon aria-hidden="true" className="size-5 text-muted-foreground" />
-                  <span>{t(typeLabels[type])}</span>
-                  <TimeWithZone
-                    captureZone={item.local.captureTimeZone}
-                    instantUtc={item.occurredAt}
-                  />
-                </li>
-              );
-            })}
+          {items.map((item) => {
+            const Icon = punchIcons[item.type as PunchAction];
+            return (
+              <li className="flex items-center gap-3 text-body" key={item.punchId}>
+                <Icon aria-hidden="true" className="size-5 text-muted-foreground" />
+                <span>{typeOf(item)}</span>
+                <TimeWithZone
+                  captureZone={item.local.captureTimeZone}
+                  instantUtc={item.occurredAt}
+                />
+              </li>
+            );
+          })}
         </ol>
       )}
     </section>

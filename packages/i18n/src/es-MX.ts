@@ -157,8 +157,16 @@ export const esMX = {
       onBreakSince: 'En comida desde {{time}}',
       methodHint: 'Desde este navegador',
       recorded: 'Listo: {{type}} a las {{time}}.',
-      failed: 'No pudimos registrar. Inténtalo de nuevo: no se duplicará.',
-      retry: 'Reintentar',
+      // RN-023: the same type again within the window, not sent (UX-010: "Ya registraste tu entrada a las 08:57").
+      alreadyRecorded: {
+        clockIn: 'Ya registraste tu entrada a las {{time}}.',
+        clockOut: 'Ya registraste tu salida a las {{time}}.',
+        breakStart: 'Ya registraste el inicio de tu comida a las {{time}}.',
+        breakEnd: 'Ya registraste el fin de tu comida a las {{time}}.',
+      },
+      lost: 'No supimos si tu registro llegó. Vuelve a tocar el botón: si ya había llegado, no se duplicará.',
+      rejected: 'No se registró. Si vuelve a pasar, habla con RH.',
+      stateError: 'No pudimos cargar tu estado de hoy.',
       todayTitle: 'Tus registros de hoy',
       todayEmpty: 'Todavía no registras nada hoy.',
       todayError: 'No pudimos cargar tus registros de hoy.',

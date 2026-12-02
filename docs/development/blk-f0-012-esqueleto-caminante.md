@@ -88,24 +88,31 @@ Lo que necesita Azure (E2E contra `dev` y despliegue automático) espera la susc
   - 72 px la acción principal y 56 px la secundaria (tokens `punch` y `punch-secondary`), con el radio de 16 px;
   - deshabilitado con "Registrando…" y `aria-busy` desde el toque hasta el resultado, así que un segundo toque no envía nada (RF-MAR-005).
 - **El inicio de la web** muestra, a quien puede marcar (`Punch.Record` en `session.permissions`), el panel de UX-010 hasta donde llega el esqueleto:
-  - el estado del día ("Fuera de jornada", "Trabajando desde 09:02", "En comida desde 14:00");
+  - el estado del día ("Fuera de jornada", "Trabajando desde 09:02", "En comida desde 14:00"), tomado del **último marcaje sin cortar en la medianoche** (`GET /me/punches?limit=1`), así que un turno nocturno sigue ofreciendo su salida;
   - solo las acciones válidas de la secuencia (RF-MAR-004): la principal con `PunchButton` y, trabajando, "Iniciar comida" como secundaria;
   - los marcajes de hoy, con la hora oficial del servidor en la zona de captura (`TimeWithZone`);
   - el resultado en una región viva ("Listo: Entrada a las 09:02.").
   La API rechaza el marcaje a quien no tiene el permiso: la página nunca es la barrera.
+- **La web nunca registra dos veces el mismo marcaje** (RN-023, RF-MAR-005):
+  - `clientPunchId` es un UUIDv7 que se genera una vez por toque.
+  - Si la respuesta se pierde, se reintenta con el mismo sobre. Si todos los intentos fallan, el botón de esa acción vuelve a enviar ese mismo sobre y los de las otras acciones quedan deshabilitados. Así, si la primera solicitud había llegado, el servidor responde con el original.
+  - Los botones quedan deshabilitados desde el toque hasta que se vuelve a leer el estado. Después de la respuesta, la caché se actualiza con el marcaje aceptado, así que nunca se ofrecen las acciones del estado anterior.
+  - Un marcaje del mismo tipo dentro de la ventana de RN-023 después de otro aceptado no se envía: "Ya registraste tu entrada a las 09:02".
+  - Una respuesta definitiva del servidor (4xx) no registró nada: se avisa sin prometer reintento, con el código de soporte, y el siguiente toque genera una clave nueva.
 - **El sobre web** (`apps/web/src/app/punch.ts`):
-  - `clientPunchId` es un UUIDv7 que se genera una vez por toque. Cada reintento de ese toque, automático ante un fallo de red o con "Reintentar", envía el mismo sobre, así que el servidor responde con el marcaje original (RN-023).
   - `deviceWallClock` va en la única forma que acepta la API: milisegundos y `±HH:mm`.
   - `captureTz` es la zona IANA del navegador.
   - "Iniciar comida" manda `BreakStart` con `breakType: Meal`.
 - **La siembra de E2E** (`tests/Jornada.E2E.Seed`) da a la cuenta de prueba el rol `Employee` con alcance `Self` en su tenant (`org.RoleAssignment`). Al recrearla, primero borra sus roles. Sus marcajes se quedan, porque `time.Punch` es *append-only*, y la cuenta nueva no los ve porque es otro trabajador.
 - **La prueba E2E** (`web-sign-in.spec.ts`, paso 8): después del segundo inicio de sesión, la cuenta marca su entrada desde el inicio y la ve en la lista de hoy. Comprueba que `GET /me/punches` trae un solo marcaje con hora `ServerReceipt` en `America/Mexico_City`. La página pasa axe antes y después, y la captura `marcaje-web.png` queda para el PR.
+  - El reloj del navegador va tres horas atrás (`page.clock`), porque en CI el navegador, el runner y la API comparten reloj. Así, la hora oficial a segundos del clic solo puede venir de la recepción en el servidor (RN-007, D50).
 
 ### Decisiones y `SUPUESTO:`
 
 - **El panel vive en el inicio, no en una sección del menú.** El menú de 09 §3.5 es de la web de quienes administran a otros (`permissionsOverOthers`), y el portal del trabajador (UX-010/UX-012 en `[WT]`) llega con BLK-F1-007.
 - **Sin pausa obligatoria ni diálogo de "terminar comida y registrar salida"** (RF-MAR-002 CA2): con la comida abierta, la única acción es terminarla. La política de pausas llega con BLK-F1-005.
 - **`appVersion` es `web`.** La versión del *build* llega con el despliegue (12b, BLK-F0-009).
+- **La ventana de RN-023 es de 60 s** (`SUPUESTO:`, el valor por omisión de `Attendance.duplicate_window_seconds` en 03 §12.3), hasta que BLK-F1-005 sirva la política efectiva. Se mide con el reloj del navegador desde la respuesta aceptada, no contra la hora del servidor.
 
 ### Qué reemplaza BLK-F1-007
 

@@ -114,6 +114,10 @@ test('inicio de sesión web con MFA: alta del autenticador, códigos de recupera
 
   // 8. BLK-F0-012, the walking skeleton: the worker records the entry from the start page of the web (PunchButton), through the BFF, into time.Punch
   // under row-level security, with the time of the server (RN-007), and sees it among the punches of today. The page passes axe before and after.
+  // The clock of the browser goes three hours behind the runner and the API, which share one: only the receipt by the server falls within seconds of
+  // the click (RN-007, D50: the wall clock of the device is kept, never the official time). Behind and not ahead, so the local "today" of the browser
+  // always begins before the punch, at any hour of the run.
+  await page.clock.setSystemTime(Date.now() - 3 * 3_600_000);
   await page.goto('/');
   const panel = page.getByRole('region', { name: 'Registrar mi jornada' });
   await expect(panel.getByText('Fuera de jornada')).toBeVisible();
@@ -149,8 +153,12 @@ test('inicio de sesión web con MFA: alta del autenticador, códigos de recupera
     isEstimated: false,
     local: { captureTimeZone: 'America/Mexico_City' },
   });
-  // The official time is the receipt by the server: within the seconds of the click, whatever the clock of the browser says.
+  // The official time is the receipt by the server: within the seconds of the click, three hours away from the clock of the browser.
   expect(Math.abs(Date.parse(punches[0]?.occurredAt ?? '') - before)).toBeLessThan(60_000);
+  const browserNow = Number(await page.evaluate('Date.now()'));
+  expect(Math.abs(Date.parse(punches[0]?.occurredAt ?? '') - browserNow)).toBeGreaterThan(
+    2 * 3_600_000,
+  );
 
   // 9. The web (BLK-F0-010) with that session: the reference page in light and dark, at 360 px and 1280 px, passes axe, and its captures go to
   // the PR (CI uploads test-results/screenshots). The build of CI has the page (VITE_REFERENCE_PAGE); production does not.

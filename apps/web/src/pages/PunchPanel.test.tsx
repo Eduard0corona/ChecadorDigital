@@ -1,5 +1,5 @@
+import type { PunchSubmission, PunchSummary } from '@jornada/api-client';
 import { createI18n } from '@jornada/i18n';
-import type { PunchSubmission } from '@jornada/api-client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -8,13 +8,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PunchPanel, type PunchEnvironment } from './PunchPanel';
 
 const zone = 'America/Mexico_City';
+// A fixed clock, and other random bytes on each call: two taps at the same instant still mint two keys.
+let seed = 0;
 const environment: PunchEnvironment = {
   now: () => new Date('2027-01-15T15:02:30.000Z'),
-  random: (bytes) => bytes.fill(0x11),
+  random: (bytes) => bytes.fill(++seed % 256),
   zone: () => zone,
 };
 
-const summary = (punchId: string, type: string, occurredAt: string) => ({
+const summary = (punchId: string, type: string, occurredAt: string): PunchSummary => ({
   punchId,
   clientPunchId: punchId,
   type,
@@ -30,39 +32,81 @@ const summary = (punchId: string, type: string, occurredAt: string) => ({
 interface Sent {
   method: string;
   path: string;
+  query: URLSearchParams;
   body: PunchSubmission | null;
   headers: Headers;
 }
 
-/** The panel against a fake API: the list of today answers `list` (it changes when a punch is recorded), the POST answers `post` in order. */
-function renderPanel(list: unknown[], post: (() => Promise<Response>)[]) {
+type Answer = 'accept' | 'lose' | 'conflict' | 'hold';
+
+/**
+ * The panel against a fake API that keeps the punches of the person, newest first: GET answers them (from `fromInstant`, up to `limit`), a POST
+ * answers by the next item of `answers` ('accept' records it a second after the last one; 'lose' never answers; 'conflict' answers 409; 'hold' waits
+ * for `release`).
+ */
+function renderPanel(punches: PunchSummary[], answers: Answer[]) {
   const sent: Sent[] = [];
-  let items = list;
+  const items = [...punches];
+  let release: () => void = () => undefined;
   vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
     const method = init.method ?? 'GET';
-    const path = new URL(url, 'https://web.test').pathname;
+    const parsed = new URL(url, 'https://web.test');
+    const body = typeof init.body === 'string' ? (JSON.parse(init.body) as PunchSubmission) : null;
     sent.push({
       method,
-      path,
-      body: typeof init.body === 'string' ? (JSON.parse(init.body) as PunchSubmission) : null,
+      path: parsed.pathname,
+      query: parsed.searchParams,
+      body,
       headers: new Headers(init.headers),
     });
     if (method === 'GET') {
-      return Promise.resolve(Response.json({ items, nextCursor: null }));
+      const from = parsed.searchParams.get('fromInstant');
+      const limit = Number(parsed.searchParams.get('limit') ?? '50');
+      const page = items.filter((item) => from === null || item.occurredAt >= from).slice(0, limit);
+      return Promise.resolve(Response.json({ items: page, nextCursor: null }));
     }
 
-    const answer = post.shift();
-    if (answer === undefined) {
-      throw new Error('An unexpected POST.');
+    const answer = answers.shift();
+    const accept = () => {
+      const last = items[0]?.occurredAt ?? '2027-01-15T15:02:30.000Z';
+      const punch = summary(
+        `p${String(items.length + 1)}`,
+        body?.envelope.type ?? '',
+        new Date(Date.parse(last) + 1_000).toISOString(),
+      );
+      items.unshift(punch);
+      return Response.json(
+        { outcome: 'Accepted', serverInstant: punch.occurredAt, punch },
+        { status: 201 },
+      );
+    };
+    switch (answer) {
+      case 'accept':
+        return Promise.resolve(accept());
+      case 'lose':
+        return Promise.reject(new TypeError('Failed to fetch'));
+      case 'conflict':
+        return Promise.resolve(
+          Response.json(
+            {
+              type: 'https://errors.jornada.mx/ClientPunchIdConflict',
+              title: 'Conflicto',
+              status: 409,
+              code: 'ClientPunchIdConflict',
+              traceId: '0af7651916cd43dd8448eb211c80319c',
+            },
+            { status: 409, headers: { 'content-type': 'application/problem+json' } },
+          ),
+        );
+      case 'hold':
+        return new Promise<Response>((resolve) => {
+          release = () => {
+            resolve(accept());
+          };
+        });
+      default:
+        throw new Error('An unexpected POST.');
     }
-
-    return answer().then((response) => {
-      if (response.ok) {
-        items = [summary('p-new', 'ClockIn', '2027-01-15T15:02:31.000Z'), ...items];
-      }
-
-      return response;
-    });
   });
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
@@ -72,52 +116,64 @@ function renderPanel(list: unknown[], post: (() => Promise<Response>)[]) {
       </QueryClientProvider>
     </I18nextProvider>,
   );
-  return sent;
+  return {
+    sent,
+    posts: () => sent.filter((request) => request.method === 'POST'),
+    release: () => {
+      release();
+    },
+  };
 }
 
-const accepted = () =>
-  Promise.resolve(
-    Response.json(
-      {
-        outcome: 'Accepted',
-        serverInstant: '2027-01-15T15:02:31.000Z',
-        punch: summary('p-new', 'ClockIn', '2027-01-15T15:02:31.000Z'),
-      },
-      { status: 201 },
-    ),
-  );
+const enabled = (name: RegExp) =>
+  waitFor(() => expect(screen.getByRole('button', { name })).toBeEnabled());
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
 describe('PunchPanel (UX-010 in the web, BLK-F0-012)', () => {
-  it('records the entry with the web envelope and shows it with the time of the server in the zone of capture', async () => {
-    const sent = renderPanel([], [accepted]);
+  it('records the entry with the web envelope and shows the new state at once, with the time of the server in the zone of capture', async () => {
+    const { posts } = renderPanel([], ['accept']);
 
     expect(await screen.findByText('Todavía no registras nada hoy.')).toBeInTheDocument();
     expect(screen.getByText('Fuera de jornada')).toBeInTheDocument();
+    await enabled(/Registrar entrada/);
     await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
 
     expect(await screen.findByText('Listo: Entrada a las 09:02.')).toBeInTheDocument();
-    const post = sent.find((request) => request.method === 'POST');
+    expect(screen.getByText('Trabajando desde 09:02')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Registrar entrada/ })).not.toBeInTheDocument();
+    await enabled(/Registrar salida/);
+    const [post] = posts();
     expect(post?.path).toBe('/api/v1/punches');
     expect(post?.headers.get('X-CSRF')).toBe('1');
     expect(post?.body).toMatchObject({
-      envelope: {
-        v: 1,
-        type: 'ClockIn',
-        breakType: null,
-        captureTz: zone,
-        appVersion: 'web',
-        time: { deviceWallClock: expect.stringMatching(/\.000[+-]\d{2}:\d{2}$/) as unknown },
-      },
+      envelope: { v: 1, type: 'ClockIn', breakType: null, captureTz: zone, appVersion: 'web' },
       signature: null,
     });
+    expect(post?.body?.envelope.time.deviceWallClock).toMatch(/\.000[+-]\d{2}:\d{2}$/);
     expect(post?.body?.envelope.clientPunchId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
     const list = await screen.findByRole('list', { name: 'Tus registros de hoy' });
     expect(within(list).getByText('Entrada')).toBeInTheDocument();
-    expect(within(list).getByText('09:02')).toBeInTheDocument();
+  });
+
+  it('takes the state from the latest punch whatever the day: a night shift that began yesterday still offers its exit (RF-MAR-004)', async () => {
+    // 17:00 of the day before in Mexico City: before the local midnight of the runner, whatever its zone.
+    const { sent } = renderPanel([summary('p0', 'ClockIn', '2027-01-14T23:00:00.000Z')], []);
+
+    expect(await screen.findByText('Trabajando desde 17:00')).toBeInTheDocument();
+    await enabled(/Registrar salida/);
+    expect(screen.queryByRole('button', { name: /Registrar entrada/ })).not.toBeInTheDocument();
+    expect(await screen.findByText('Todavía no registras nada hoy.')).toBeInTheDocument();
+    expect(
+      sent.some(
+        (request) =>
+          request.method === 'GET' &&
+          request.query.get('limit') === '1' &&
+          !request.query.has('fromInstant'),
+      ),
+    ).toBe(true);
   });
 
   it('only offers the punches of the sequence: on a break, its end', async () => {
@@ -130,59 +186,69 @@ describe('PunchPanel (UX-010 in the web, BLK-F0-012)', () => {
     );
 
     expect(await screen.findByText('En comida desde 14:00')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Terminar comida/ })).toBeEnabled();
+    await enabled(/Terminar comida/);
     expect(screen.queryByRole('button', { name: /Registrar salida/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Registrar entrada/ })).not.toBeInTheDocument();
   });
 
-  it('a lost answer is sent again with the same key, so the server answers the original punch (RN-023)', async () => {
-    const sent = renderPanel(
-      [],
-      [
-        () => Promise.reject(new TypeError('Failed to fetch')),
-        () => Promise.reject(new TypeError('Failed to fetch')),
-        () => Promise.reject(new TypeError('Failed to fetch')),
-        accepted,
-      ],
-    );
-    await screen.findByText('Todavía no registras nada hoy.');
+  it('after a lost answer the button sends the same body again, so a first request that arrived is answered, never recorded twice (RN-023)', async () => {
+    const { posts } = renderPanel([], ['lose', 'lose', 'lose', 'accept']);
+    await enabled(/Registrar entrada/);
 
     await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
     expect(await screen.findByRole('alert', {}, { timeout: 10_000 })).toHaveTextContent(
       'no se duplicará',
     );
-    await userEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    await enabled(/Registrar entrada/);
+    await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
     expect(await screen.findByText('Listo: Entrada a las 09:02.')).toBeInTheDocument();
 
-    const keys = sent
-      .filter((request) => request.method === 'POST')
-      .map((request) => request.body?.envelope.clientPunchId);
-    expect(keys).toHaveLength(4);
-    expect(new Set(keys).size).toBe(1);
+    const bodies = posts().map((request) => JSON.stringify(request.body));
+    expect(bodies).toHaveLength(4);
+    expect(new Set(bodies).size).toBe(1);
   }, 20_000);
 
+  it('a definitive answer of the server says so without promising a retry, and the next tap mints a new key', async () => {
+    const { posts } = renderPanel([], ['conflict', 'accept']);
+    await enabled(/Registrar entrada/);
+
+    await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('No se registró.');
+    expect(alert).toHaveTextContent('Código: 0AF7-6519');
+    expect(alert).not.toHaveTextContent('no se duplicará');
+    await enabled(/Registrar entrada/);
+    await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
+    expect(await screen.findByText('Listo: Entrada a las 09:02.')).toBeInTheDocument();
+
+    const keys = posts().map((request) => request.body?.envelope.clientPunchId);
+    expect(keys).toHaveLength(2);
+    expect(new Set(keys).size).toBe(2);
+  });
+
+  it('does not send a punch of the same type within the window of RN-023 after another accepted one', async () => {
+    const { posts } = renderPanel([], ['accept', 'accept']);
+    await enabled(/Registrar entrada/);
+    await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
+    await enabled(/Registrar salida/);
+    await userEvent.click(screen.getByRole('button', { name: /Registrar salida/ }));
+    await enabled(/Registrar entrada/);
+
+    await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
+    expect(await screen.findByText('Ya registraste tu entrada a las 09:02.')).toBeInTheDocument();
+    expect(posts()).toHaveLength(2);
+  });
+
   it('disables the button from the tap until the answer, so a second tap sends nothing (RF-MAR-005)', async () => {
-    let release: (response: Response) => void = () => undefined;
-    const sent = renderPanel(
-      [],
-      [
-        () =>
-          new Promise<Response>((resolve) => {
-            release = resolve;
-          }),
-      ],
-    );
-    await screen.findByText('Todavía no registras nada hoy.');
+    const { posts, release } = renderPanel([], ['hold']);
+    await enabled(/Registrar entrada/);
 
     await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
     const busy = await screen.findByRole('button', { name: 'Registrando…' });
     expect(busy).toBeDisabled();
     await userEvent.click(busy);
-    expect(sent.filter((request) => request.method === 'POST')).toHaveLength(1);
+    expect(posts()).toHaveLength(1);
 
-    release(await accepted());
-    await waitFor(() => {
-      expect(screen.getByText('Listo: Entrada a las 09:02.')).toBeInTheDocument();
-    });
+    release();
+    expect(await screen.findByText('Listo: Entrada a las 09:02.')).toBeInTheDocument();
   });
 });
