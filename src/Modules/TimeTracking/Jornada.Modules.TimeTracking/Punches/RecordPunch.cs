@@ -62,7 +62,9 @@ internal sealed class RecordPunchValidator : IValidator<RecordPunchCommand>
 
         if (WallClock(envelope.Time?.DeviceWallClock) is null)
         {
-            errors.Add(Invalid("envelope.time.deviceWallClock", "La hora del dispositivo debe ser una fecha y hora RFC 3339 con su desplazamiento."));
+            errors.Add(Invalid(
+                "envelope.time.deviceWallClock",
+                "La hora del dispositivo debe ser una fecha y hora RFC 3339 con milisegundos y su desplazamiento, como 2027-01-15T09:02:30.000-06:00."));
         }
 
         if (envelope.CaptureTz is not { Length: > 0 and <= PunchVocabulary.TimeZoneMaxLength } zone || DateTimeZoneProviders.Tzdb.GetZoneOrNull(zone) is null)
@@ -82,27 +84,25 @@ internal sealed class RecordPunchValidator : IValidator<RecordPunchCommand>
     }
 
     /// <summary>
-    /// The wall clock of the device, to the millisecond that the column keeps (06: dto), or null when it is not RFC 3339 with an offset or falls outside
-    /// what a <see cref="DateTimeOffset"/> and SQL Server store. RFC 3339 admits offsets up to ±18:00 and a <see cref="DateTimeOffset"/> only ±14:00; and a
-    /// local time of the years 1 or 9999 can fall outside them in UTC (or outside the instants of NodaTime). With an offset of at most ±14:00 and a local
-    /// year from 2 to 9998, the instant always fits, so nothing here can throw.
+    /// The wall clock of the device in the one text form the column gives back (06: dto with milliseconds), or null otherwise: exactly three digits of
+    /// fraction and the offset as <c>±HH:mm</c> (<c>2027-01-15T09:02:30.000-06:00</c>, as 07 writes it), and that parses and formats back to the same text.
+    /// So each stored value stands for exactly one text of the envelope, and comparing the column compares the envelope (RN-023): a <c>Z</c> for
+    /// <c>+00:00</c>, a <c>-00:00</c> or a fraction of another length are refused instead of stored as a value that would match a different text.
+    /// The offset goes up to ±14:00 (a <see cref="DateTimeOffset"/>; RFC 3339 admits ±18:00) and the local year from 2 to 9998, so the instant always fits
+    /// in a <see cref="DateTimeOffset"/>, in SQL Server and in NodaTime, and nothing here can throw.
     /// </summary>
     internal static DateTimeOffset? WallClock(string? text)
     {
-        if (text is null || OffsetDateTimePattern.Rfc3339.Parse(text) is not { Success: true } parsed)
+        if (text is null || WallClockText.Parse(text) is not { Success: true } parsed || WallClockText.Format(parsed.Value) != text)
         {
             return null;
         }
 
         var value = parsed.Value;
-        if (Math.Abs(value.Offset.Seconds) > MaxOffsetSeconds || value.Year is < 2 or > 9998)
-        {
-            return null;
-        }
-
-        var wallClock = value.ToDateTimeOffset();
-        return wallClock.AddTicks(-(wallClock.Ticks % TimeSpan.TicksPerMillisecond));
+        return Math.Abs(value.Offset.Seconds) > MaxOffsetSeconds || value.Year is < 2 or > 9998 ? null : value.ToDateTimeOffset();
     }
+
+    private static readonly OffsetDateTimePattern WallClockText = OffsetDateTimePattern.CreateWithInvariantCulture("uuuu'-'MM'-'dd'T'HH':'mm':'ss'.'fffo<+HH:mm>");
 
     private const int MaxOffsetSeconds = 14 * 3600;
 

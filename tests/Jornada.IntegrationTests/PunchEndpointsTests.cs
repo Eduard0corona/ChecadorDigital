@@ -251,6 +251,10 @@ public sealed class PunchEndpointsTests(SqlServerFixture sql)
                      (Punch(Guid.CreateVersion7(), wallClock: "2027-01-15T09:02:30"), "envelope.time.deviceWallClock"),
                      (Punch(Guid.CreateVersion7(), wallClock: null), "envelope.time.deviceWallClock"),
                      (Punch(Guid.CreateVersion7(), wallClock: "2027-01-15T09:02:30.000+15:00"), "envelope.time.deviceWallClock"),
+                     (Punch(Guid.CreateVersion7(), wallClock: "2027-01-15T15:02:30.000Z"), "envelope.time.deviceWallClock"),
+                     (Punch(Guid.CreateVersion7(), wallClock: "2027-01-15T15:02:30.000-00:00"), "envelope.time.deviceWallClock"),
+                     (Punch(Guid.CreateVersion7(), wallClock: "2027-01-15T09:02:30-06:00"), "envelope.time.deviceWallClock"),
+                     (Punch(Guid.CreateVersion7(), wallClock: "2027-01-15T09:02:30.0001-06:00"), "envelope.time.deviceWallClock"),
                      (Punch(Guid.CreateVersion7(), wallClock: "0001-01-01T00:00:00.000+01:00"), "envelope.time.deviceWallClock"),
                      (Punch(Guid.CreateVersion7(), wallClock: "9999-12-31T23:59:59.000-01:00"), "envelope.time.deviceWallClock"),
                      (Punch(Guid.CreateVersion7(), zone: "Mexico/Nowhere"), "envelope.captureTz"),
@@ -263,6 +267,28 @@ public sealed class PunchEndpointsTests(SqlServerFixture sql)
             answer.Status.ShouldBe(HttpStatusCode.BadRequest, field);
             ((string?)answer.Body["code"]).ShouldBe("ValidationFailed", field);
             answer.Body["errors"]!.AsObject().Select(static error => error.Key).ShouldContain(field);
+        }
+
+        // A member the skeleton does not store is refused, not ignored: a comment or an evidence that is lost after a 201 would also let the same key with
+        // another comment pass as the same envelope (RN-023 b). The body does not bind, so the problem carries no field, and never echoes the payload.
+        foreach (var (path, member, value) in new (string Path, string Member, JsonNode? Value)[]
+                 {
+                     ("envelope", "comment", JsonValue.Create("Salí por la puerta norte")),
+                     ("envelope", "evidence", new JsonObject { ["location"] = null, ["qr"] = null, ["selfieSha256"] = null, ["kioskIdentification"] = null }),
+                     ("envelope", "segmentKind", JsonValue.Create("Work")),
+                     ("envelope", "deviceId", JsonValue.Create(Guid.CreateVersion7())),
+                     ("envelope", "employeeId", JsonValue.Create(Guid.CreateVersion7())),
+                     ("envelope.time", "monotonicNs", JsonValue.Create("812345678901234")),
+                     (string.Empty, "batchId", JsonValue.Create(Guid.CreateVersion7())),
+                 })
+        {
+            var body = System.Text.Json.JsonSerializer.SerializeToNode(Punch(Guid.CreateVersion7()))!;
+            var target = path.Split('.', StringSplitOptions.RemoveEmptyEntries).Aggregate(body, static (node, segment) => node[segment]!);
+            target[member] = value;
+            var answer = await PostAsync(client, body);
+            answer.Status.ShouldBe(HttpStatusCode.BadRequest, member);
+            ((string?)answer.Body["code"]).ShouldBe("ValidationFailed", member);
+            answer.Body.ToJsonString().ShouldNotContain("puerta norte", customMessage: member);
         }
 
         (await PostAsync(client, Punch(Guid.CreateVersion7(), type: "BreakStart", breakType: "Meal"))).Status
