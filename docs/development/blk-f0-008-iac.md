@@ -221,7 +221,7 @@ Todo eso necesita la suscripción `sub-jornada-nonprod` y las credenciales feder
   - `deploy --environment [--lock-worm]`: los **deployment stacks** del entorno y de su cuenta WORM.
 
   `deploy` decide tres cosas por el pipeline:
-  - **la etiqueta de las imágenes es la que ya está desplegada** (`linuxFxVersion` de la Api; `bootstrap` sin apps), así que un despliegue de infraestructura no cambia la versión de las apps. Una etiqueta que no sea válida para Docker detiene el despliegue;
+  - **la etiqueta de las imágenes de cada slot es la que ya está desplegada en él** (`linuxFxVersion` de la Api en producción y en `staging`; `bootstrap` donde no hay app o slot), así que un despliegue de infraestructura no cambia la versión de las apps. Tampoco borra la del slot `staging`, que después de un *swap* es el *rollback* (revisión de Eduard0corona/ChecadorDigital#89). Una etiqueta que no sea válida para Docker detiene el despliegue. `cd-infra.yml` y cd-backend comparten el grupo de `concurrency` `jornada-azure-deploy`, para que nunca corran a la vez;
   - **el estado del bloqueo de la política WORM se lee de Azure** y llega a la plantilla como `JORNADA_WORM_POLICY_LOCKED`, que leen los `.bicepparam` de `infra/anchor/env/`. Una política bloqueada deja de declararse (un PUT sobre ella falla);
   - **`--lock-worm` (solo prod)** bloquea la política solo si cubre 10 años de calendario (3653 días), sigue desbloqueada y trae su `etag` (`--if-match`). El bloqueo no tiene vuelta atrás.
 
@@ -240,14 +240,14 @@ Todo eso necesita la suscripción `sub-jornada-nonprod` y las credenciales feder
 - **Las identidades de despliegue tienen permisos solo sobre sus grupos de recursos**, que crea el dueño, y solo pueden asignar los roles de la plantilla (*Role Based Access Control Administrator* con condición). Dos roles propios cubren lo que los integrados no dan sin subir a *Owner* (revisión de Eduard0corona/ChecadorDigital#89):
   - *Jornada Despliegues* (`Microsoft.Resources/deployments/*` en `mg-jornada`), para la plantilla de políticas;
   - *Jornada Candados* (`locks/read` y `locks/write` en los grupos), para los *locks* de la cuenta WORM, Key Vault y SQL.
-- **Las políticas y los despliegues solo corren desde `main`**, también con `workflow_dispatch` (condición del job `policy`, de la que dependen los demás), y el entorno `governance` se limita a `main`.
+- **Las políticas y los despliegues corren desde `main`**, también con `workflow_dispatch` (condición del job `policy`, de la que dependen los demás), y el entorno `governance` se limita a `main`. El *what-if* de un PR es la excepción: corre el workflow y `deploy.py` de la rama del PR con credenciales de despliegue, así que **aprobar un entorno `plan-*` equivale a aprobar un despliegue con ese código**, y la guía pide revisar antes el diff de `.github/workflows/` e `infra/scripts/` (revisión de Eduard0corona/ChecadorDigital#89).
 - **`denyDelete` y no `denyWriteAndDelete` en el stack del entorno**: 05 §18.2 pide `denyWriteAndDelete` "en recursos críticos". El crítico es la cuenta WORM, que sí lo lleva. En el entorno, cd-backend necesita escribir la imagen de cada *slot*.
 
 ### Pruebas y evidencia
 
 | Comando | Resultado |
 |---|---|
-| `python3 -m unittest discover -s infra/tests` (job `Bicep (build, lint y PSRule)`) | 30 pruebas, 0 fallas, 17 de ellas de `deploy.py` sobre un `az` simulado. Se detectan 13 mutantes: el umbral de 3653 días, el estado del bloqueo, la etiqueta inválida, los *deny settings*, `detachAll`, el bloqueo fuera de prod, `bootstrap`, el token sin https, el `etag`, las variables obligatorias, la política ya bloqueada y la etiqueta que llega al stack |
+| `python3 -m unittest discover -s infra/tests` (job `Bicep (build, lint y PSRule)`) | 32 pruebas, 0 fallas, 19 de ellas de `deploy.py` sobre un `az` simulado. Se detectan 16 mutantes, entre ellos los de la etiqueta por slot: el umbral de 3653 días, el estado del bloqueo, la etiqueta inválida, los *deny settings*, `detachAll`, el bloqueo fuera de prod, `bootstrap`, el token sin https, el `etag`, las variables obligatorias, la política ya bloqueada y la etiqueta que llega al stack |
 | `az bicep build`, `az bicep lint`, `az bicep build-params` y PSRule | Sin errores. 3,204 reglas, 0 fallas, con las dos asignaciones nuevas y los `.bicepparam` que leen `JORNADA_WORM_POLICY_LOCKED` y `JORNADA_DEPLOY_GATEWAY` |
 | Aserciones sobre el ARM compilado | `OK (anchor-template)`, `OK (anchor-prod-params)` (prod sigue sin darse por bloqueada sin la variable) y `OK (gateway-waf)` |
 | `cd-infra.yml` en este PR | Sus cuatro jobs se omiten: no existe `AZURE_DEPLOY_ENABLED`. `.github/scripts/check-pins.py` pasa (solo `actions/checkout`, ya fijada) |

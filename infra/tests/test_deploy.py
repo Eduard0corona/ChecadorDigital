@@ -24,13 +24,16 @@ class FakeAz:
     """Responde por prefijo de argumentos y guarda cada llamada con su entorno extra."""
 
     def __init__(self, groups=(), sites=(), accounts=(), image="DOCKER|acrjornadadev.azurecr.io/jornada-api:abc123",
-                 policy=None, fail=()):
+                 policy=None, fail=(), slots=("app-jornada-api-dev/staging",),
+                 staging_image="DOCKER|acrjornadadev.azurecr.io/jornada-api:old999"):
         self.groups = set(groups)
         self.sites = list(sites)
         self.accounts = list(accounts)
         self.image = image
         self.policy = policy
         self.fail = fail
+        self.slots = list(slots)
+        self.staging_image = staging_image
         self.calls = []
 
     def __call__(self, args, env=None):
@@ -44,8 +47,10 @@ class FakeAz:
         if args[:2] == ["resource", "list"]:
             names = self.sites if "Microsoft.Web/sites" in args else self.accounts
             return deploy.Result(0, json.dumps(names), "")
+        if args[:4] == ["webapp", "deployment", "slot", "list"]:
+            return deploy.Result(0, json.dumps(self.slots), "")
         if args[:3] == ["webapp", "config", "show"]:
-            return deploy.Result(0, self.image + "\n", "")
+            return deploy.Result(0, (self.staging_image if "--slot" in args else self.image) + "\n", "")
         if args[:4] == ["storage", "container", "immutability-policy", "show"]:
             return deploy.Result(0, json.dumps(self.policy) if self.policy is not None else "", "")
         if args[:3] == ["deployment", "group", "what-if"] or args[:3] == ["deployment", "mg", "what-if"]:
@@ -61,25 +66,41 @@ def azure(**kwargs):
     return deploy.Azure(fake), fake
 
 
+BOOTSTRAP = {"JORNADA_IMAGE_TAG": "bootstrap", "JORNADA_STAGING_IMAGE_TAG": "bootstrap"}
+
+
 class ImageTagTests(unittest.TestCase):
-    def test_the_deployed_tag_is_kept(self):
-        az, _ = azure(groups={"rg-jornada-dev-mxc"}, sites=["app-jornada-api-dev"])
-        self.assertEqual(deploy.deployed_image_tag(az, "dev"), "abc123")
+    def test_each_slot_keeps_its_deployed_tag(self):
+        # Después de un swap, staging guarda la versión anterior: es el rollback (05 §18.4).
+        az, fake = azure(groups={"rg-jornada-dev-mxc"}, sites=["app-jornada-api-dev"])
+        self.assertEqual(deploy.deployed_image_tags(az, "dev"), {"JORNADA_IMAGE_TAG": "abc123", "JORNADA_STAGING_IMAGE_TAG": "old999"})
+        staging, = [args for args, _ in fake.commands("webapp", "config", "show") if "--slot" in args]
+        self.assertEqual(staging[staging.index("--slot") + 1], "staging")
+
+    def test_a_slot_listed_by_its_short_name_counts(self):
+        az, _ = azure(groups={"rg-jornada-dev-mxc"}, sites=["app-jornada-api-dev"], slots=["staging"])
+        self.assertEqual(deploy.deployed_image_tags(az, "dev")["JORNADA_STAGING_IMAGE_TAG"], "old999")
+
+    def test_without_the_staging_slot_it_is_bootstrap(self):
+        az, fake = azure(groups={"rg-jornada-dev-mxc"}, sites=["app-jornada-api-dev"], slots=[])
+        self.assertEqual(deploy.deployed_image_tags(az, "dev"), {"JORNADA_IMAGE_TAG": "abc123", "JORNADA_STAGING_IMAGE_TAG": "bootstrap"})
+        self.assertFalse(any("--slot" in args for args, _ in fake.commands("webapp", "config", "show")))
 
     def test_without_the_group_or_the_app_it_is_bootstrap(self):
         for groups, sites in ((set(), []), ({"rg-jornada-dev-mxc"}, []), ({"rg-jornada-dev-mxc"}, ["app-jornada-id-dev"])):
             with self.subTest(groups=groups, sites=sites):
                 az, fake = azure(groups=groups, sites=sites)
-                self.assertEqual(deploy.deployed_image_tag(az, "dev"), "bootstrap")
+                self.assertEqual(deploy.deployed_image_tags(az, "dev"), BOOTSTRAP)
                 self.assertEqual(fake.commands("webapp"), [])
 
     def test_a_value_that_is_not_an_image_reference_stops(self):
         for image in ("", "DOTNETCORE|10.0", "DOCKER|acr.azurecr.io/jornada-api", "DOCKER|acr.azurecr.io/jornada-api:bad tag",
                       "DOCKER|acr.azurecr.io/jornada-api:-x", "DOCKER|acr:5000/jornada-api"):
             with self.subTest(image=image):
-                az, _ = azure(groups={"rg-jornada-dev-mxc"}, sites=["app-jornada-api-dev"], image=image)
-                with self.assertRaises(deploy.DeployError):
-                    deploy.deployed_image_tag(az, "dev")
+                for production, staging in ((image, "DOCKER|acr.azurecr.io/jornada-api:ok"), ("DOCKER|acr.azurecr.io/jornada-api:ok", image)):
+                    az, _ = azure(groups={"rg-jornada-dev-mxc"}, sites=["app-jornada-api-dev"], image=production, staging_image=staging)
+                    with self.assertRaises(deploy.DeployError):
+                        deploy.deployed_image_tags(az, "dev")
 
 
 class DeployTests(unittest.TestCase):
@@ -90,7 +111,7 @@ class DeployTests(unittest.TestCase):
         stacks = fake.commands("stack", "group", "create")
         self.assertEqual([args[args.index("--name") + 1] for args, _ in stacks], ["stack-jornada-dev", "stack-jornada-anchor-dev"])
         environment, anchor = stacks
-        self.assertEqual(environment[1], {"JORNADA_IMAGE_TAG": "abc123"})
+        self.assertEqual(environment[1], {"JORNADA_IMAGE_TAG": "abc123", "JORNADA_STAGING_IMAGE_TAG": "old999"})
         self.assertEqual(anchor[1], {"JORNADA_WORM_POLICY_LOCKED": "false"})
         self.assertEqual(environment[0][environment[0].index("--deny-settings-mode") + 1], "denyDelete")
         self.assertEqual(anchor[0][anchor[0].index("--deny-settings-mode") + 1], "denyWriteAndDelete")
@@ -164,7 +185,7 @@ class WhatIfAndPolicyTests(unittest.TestCase):
         self.assertIn("Resource changes", text)
         self.assertIn("El grupo todavía no existe", text)
         (args, env), = fake.commands("deployment", "group", "what-if")
-        self.assertEqual(env, {"JORNADA_IMAGE_TAG": "bootstrap"})
+        self.assertEqual(env, BOOTSTRAP)
         self.assertEqual(fake.commands("stack"), [])
 
     def test_policy_preview_and_deploy_target_the_management_group(self):

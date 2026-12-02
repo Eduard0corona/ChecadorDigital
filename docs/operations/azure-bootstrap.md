@@ -34,7 +34,7 @@ Una identidad por trabajo. Pueden ser aplicaciones de Entra ID o identidades adm
 - `jornada-github-dev`: `…:environment:plan-dev`;
 - `jornada-github-staging`: `…:environment:plan-staging`.
 
-Esos entornos exigen tu aprobación (§5): el código de un PR solo recibe esas credenciales después de que lo revisas y apruebas la corrida.
+Esos entornos exigen tu aprobación (§5). **Aprobar un entorno `plan-*` equivale a aprobar un despliegue con el código del PR**: con `pull_request`, GitHub corre el workflow y `deploy.py` de la rama del PR, y un PR podría cambiar el paso de *what-if* por un despliegue. Antes de aprobar, revisa el diff, sobre todo `.github/workflows/` e `infra/scripts/`.
 
 Los roles que la plantilla asigna, y que la condición debe permitir, son:
 - *AcrPull*;
@@ -86,7 +86,7 @@ Al final, en **Settings → Secrets and variables → Actions → Variables**, c
    - staging, con tu aprobación y sin gateway.
 2. Comprueba que la residencia niega: `az group create --name rg-prueba-politica --location eastus` debe fallar con `jornada-rg-locations`. Es el criterio "Azure Policy niega un recurso en otra región" de BLK-F0-008.
 3. Importa el certificado (§4 y §7), quita `JORNADA_DEPLOY_GATEWAY` de los entornos `staging` y `plan-staging` y vuelve a correr el workflow: crea el gateway. Registra los DNS con la IP de `gatewayPublicIpAddress`.
-4. Desde entonces, cada PR que toca `infra/` pide tu aprobación para su *what-if* (políticas, dev y staging). Al aprobarlo, el PR recibe un comentario por ámbito, y cada fusión en `main` despliega.
+4. Desde entonces, cada PR que toca `infra/` pide tu aprobación para su *what-if* (políticas, dev y staging). Apruébalo solo después de revisar el diff del PR (§2): con esa aprobación corre su código. El PR recibe un comentario por ámbito, y cada fusión en `main` despliega.
 
 ## 7. Pendiente: acceso a la red privada
 

@@ -8,8 +8,9 @@ Subcomandos:
   deploy --environment ENV    los deployment stacks del entorno y de la cuenta WORM; en prod, --lock-worm bloquea la política
 
 Lo que el script decide por el pipeline, para que un despliegue de infraestructura no rompa nada:
-  - la etiqueta de las imágenes es la que ya está desplegada (JORNADA_IMAGE_TAG), no una nueva: cambiar la versión de las
-    apps es trabajo de cd-backend. Sin apps todavía, `bootstrap`;
+  - la etiqueta de las imágenes de cada slot es la que ya está desplegada en él (JORNADA_IMAGE_TAG en producción,
+    JORNADA_STAGING_IMAGE_TAG en staging), no una nueva: cambiar la versión de las apps es trabajo de cd-backend, y el slot
+    staging guarda la versión del rollback. Sin apps todavía, `bootstrap`;
   - la política de inmutabilidad de la cuenta WORM se da por bloqueada (JORNADA_WORM_POLICY_LOCKED) solo si Azure dice que
     lo está: una política bloqueada no acepta otro PUT, y la plantilla deja de declararla;
   - el bloqueo en prod solo ocurre si la política cubre 10 años de calendario (3653 días) y sigue desbloqueada.
@@ -114,21 +115,30 @@ def check_settings(environ: dict[str, str]) -> None:
         raise DeployError(f"faltan variables del entorno de GitHub: {', '.join(missing)} (infra/README.md)")
 
 
-def deployed_image_tag(azure: Azure, environment: str) -> str:
-    """La etiqueta que tiene desplegada la Api del entorno; `bootstrap` si la app todavía no existe."""
-    group = environment_group(environment)
-    app = f"app-jornada-api-{environment}"
-    if app not in azure.resource_names(group, "Microsoft.Web/sites"):
-        return BOOTSTRAP_TAG
-    image = azure.call(
-        "webapp", "config", "show", "--name", app, "--resource-group", group, "--query", "linuxFxVersion", "--output", "tsv"
-    ).strip()
-    # DOCKER|acrjornadadev.azurecr.io/jornada-api:<etiqueta>
+def _image_tag(app: str, image: str) -> str:
+    """La etiqueta de una referencia `DOCKER|registro/repositorio:etiqueta`; cualquier otra cosa detiene el despliegue."""
     reference = image.split("|", 1)[1] if image.upper().startswith("DOCKER|") else ""
     repository, _, tag = reference.rpartition(":")
     if not repository or "/" in tag or not IMAGE_TAG.fullmatch(tag):
         raise DeployError(f"no se pudo leer la etiqueta desplegada de {app}: {image!r}")
     return tag
+
+
+def deployed_image_tags(azure: Azure, environment: str) -> dict[str, str]:
+    """Las etiquetas que tiene desplegadas la Api del entorno, por slot: producción y staging. Cada slot conserva la suya,
+    porque después de un swap staging guarda la versión anterior (el rollback) y durante un despliegue de cd-backend la
+    nueva. `bootstrap` donde la app o el slot todavía no existen."""
+    group = environment_group(environment)
+    app = f"app-jornada-api-{environment}"
+    tags = {"JORNADA_IMAGE_TAG": BOOTSTRAP_TAG, "JORNADA_STAGING_IMAGE_TAG": BOOTSTRAP_TAG}
+    if app not in azure.resource_names(group, "Microsoft.Web/sites"):
+        return tags
+    show = ("webapp", "config", "show", "--name", app, "--resource-group", group, "--query", "linuxFxVersion", "--output", "tsv")
+    tags["JORNADA_IMAGE_TAG"] = _image_tag(app, azure.call(*show).strip())
+    slots = azure.json("webapp", "deployment", "slot", "list", "--name", app, "--resource-group", group, "--query", "[].name")
+    if any(isinstance(name, str) and name.rsplit("/", 1)[-1] == "staging" for name in slots or []):
+        tags["JORNADA_STAGING_IMAGE_TAG"] = _image_tag(f"{app}/staging", azure.call(*show, "--slot", "staging").strip())
+    return tags
 
 
 def worm_policy(azure: Azure, environment: str, name_suffix: str) -> dict | None:
@@ -176,13 +186,14 @@ def deploy(azure: Azure, environment: str, name_suffix: str, lock_worm: bool, en
         raise DeployError("la política WORM solo se bloquea en prod (ADR-003, 05 §5.6)")
     done: list[str] = []
 
-    tag = deployed_image_tag(azure, environment)
+    tags = deployed_image_tags(azure, environment)
     group = environment_group(environment)
     create_group(azure, group, environment)
     # denyDelete y no denyWriteAndDelete: cd-backend escribe la configuración de las apps (imagen de cada slot).
     azure.call(*stack_args(f"stack-jornada-{environment}", group, "infra/main.bicep", f"infra/env/{environment}.bicepparam",
-                           "denyDelete"), env={"JORNADA_IMAGE_TAG": tag})
-    done.append(f"{group}: stack-jornada-{environment} (imágenes con la etiqueta desplegada: {tag})")
+                           "denyDelete"), env=tags)
+    done.append(f"{group}: stack-jornada-{environment} (imágenes desplegadas: {tags['JORNADA_IMAGE_TAG']} en producción, "
+                f"{tags['JORNADA_STAGING_IMAGE_TAG']} en staging)")
 
     locked = is_locked(worm_policy(azure, environment, name_suffix))
     group = anchor_group(environment)
@@ -226,12 +237,12 @@ def what_if(azure: Azure, environment: str, name_suffix: str, environ: dict[str,
     sections = []
     group = environment_group(environment)
     if azure.group_exists(group):
-        tag = deployed_image_tag(azure, environment)
+        tags = deployed_image_tags(azure, environment)
         sections.append(f"### {group}\n\n" + azure.call(
             "deployment", "group", "what-if", "--resource-group", group,
             "--template-file", str(REPO / "infra/main.bicep"),
             "--parameters", str(REPO / f"infra/env/{environment}.bicepparam"), "--no-pretty-print",
-            "--result-format", "ResourceIdOnly", env={"JORNADA_IMAGE_TAG": tag}))
+            "--result-format", "ResourceIdOnly", env=tags))
     else:
         sections.append(f"### {group}\n\nEl grupo todavía no existe: el primer despliegue crea todo.")
     group = anchor_group(environment)

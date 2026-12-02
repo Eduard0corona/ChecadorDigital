@@ -13,9 +13,10 @@ param appServiceInstanceCount = 1
 param appServiceZoneRedundant = false
 param appsPrivateIngress = false
 
-// Del entorno de GitHub (cd-infra.yml, BLK-F0-008 parte 8c): el grupo administrador de SQL y la etiqueta desplegada.
+// El grupo administrador de SQL llega del entorno de GitHub; las etiquetas desplegadas de cada slot las lee deploy.py.
 param sqlAdministratorGroupObjectId = readEnvironmentVariable('JORNADA_SQL_ADMIN_GROUP_OBJECT_ID')
 param imageTag = readEnvironmentVariable('JORNADA_IMAGE_TAG')
+param stagingImageTag = readEnvironmentVariable('JORNADA_STAGING_IMAGE_TAG')
 
 // Sin WAF (05 §18.1): las apps reciben por su dominio público de App Service.
 param deployGateway = false
