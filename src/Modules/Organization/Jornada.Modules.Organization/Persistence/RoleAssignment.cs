@@ -4,9 +4,10 @@ namespace Jornada.Modules.Organization.Persistence;
 
 /// <summary>
 /// A row of <c>org.RoleAssignment</c> (06 ENT-RoleAssignment, 05 §4.6): a role of a person in the tenant, with its organizational scope and its validity.
-/// The derived roles (manager, delegate) never have a row; nor do the roles of the platform or of the kiosk, which do not come from a tenant.
+/// The derived roles (manager, delegate) never have a row; nor do the roles of the platform or of the kiosk, which do not come from a tenant. A revoked
+/// assignment keeps its row (the review of accesses of RF-ADM-011 reads who held what and until when) and stops counting at once.
 /// </summary>
-internal sealed class RoleAssignment : ITenantOwned
+internal sealed class RoleAssignment : ITenantOwned, IAudited
 {
     public Guid Id { get; set; }
 
@@ -27,6 +28,12 @@ internal sealed class RoleAssignment : ITenantOwned
     public DateOnly? ValidTo { get; set; }
 
     public UserId GrantedByUserId { get; set; }
+
+    /// <summary>When the assignment was revoked (<c>POST /role-assignments/{id}/revoke</c>): from then on it gives nothing, whatever its dates say.</summary>
+    public DateTime? RevokedAtUtc { get; set; }
+
+    /// <summary>Who revoked it; set together with <see cref="RevokedAtUtc"/>.</summary>
+    public UserId? RevokedByUserId { get; set; }
 
     public DateTime CreatedAtUtc { get; set; }
 

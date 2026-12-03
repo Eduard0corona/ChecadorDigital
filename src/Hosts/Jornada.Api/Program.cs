@@ -63,6 +63,9 @@ app.UseJornadaWebApp();
 // Who calls and in which tenant (from the token only, TST-053), before anything that touches data of a tenant.
 app.UseJornadaApiAuthentication();
 
+// A recent authentication on the operations that declare it (05 §8.3), after the authorization and before the idempotency: its 401 is never stored.
+app.UseJornadaRecentAuthentication();
+
 // Idempotency-Key on the POSTs that declare it (07 §1.4).
 app.UseJornadaIdempotency();
 

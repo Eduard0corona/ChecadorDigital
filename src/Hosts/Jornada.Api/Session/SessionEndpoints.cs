@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Claims;
 using Jornada.Api.Auth;
 using Jornada.Api.OpenApi;
+using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Http;
 using Jornada.Infrastructure.Identity;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -29,6 +30,10 @@ internal static class SessionEndpoints
     public static IServiceCollection AddJornadaSessionEndpoints(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddJornadaIdentityStore(configuration);
+
+        // The people of a tenant for the modules (a role is assigned to one of them): added, not tried, so it replaces the default of a module that
+        // refuses everyone, whatever the order of registration.
+        services.AddScoped<ITenantMembers, TenantMembers>();
         services.AddAuthorizationBuilder().AddPolicy(MemberPolicy, static policy => policy
             .RequireAuthenticatedUser()
             .RequireAssertion(static context => Guid.TryParse(context.User.FindFirst(JornadaOidc.TenantIdClaim)?.Value, out var tenant) && tenant != Guid.Empty)

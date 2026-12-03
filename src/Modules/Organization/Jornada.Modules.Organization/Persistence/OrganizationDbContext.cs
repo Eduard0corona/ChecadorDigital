@@ -66,6 +66,7 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
                     "([ScopeType] IN ('Tenant', 'Self') AND [ScopeId] IS NULL) OR ([ScopeType] NOT IN ('Tenant', 'Self') AND [ScopeId] IS NOT NULL)");
                 table.HasCheckConstraint("CK_RoleAssignment_Validity", "[ValidTo] IS NULL OR [ValidTo] >= [ValidFrom]");
                 table.HasCheckConstraint("CK_RoleAssignment_AuditorEnds", "[Role] <> 'Auditor' OR [ValidTo] IS NOT NULL");
+                table.HasCheckConstraint("CK_RoleAssignment_Revoked", "([RevokedAtUtc] IS NULL AND [RevokedByUserId] IS NULL) OR ([RevokedAtUtc] IS NOT NULL AND [RevokedByUserId] IS NOT NULL)");
             });
             entity.HasKey(static assignment => assignment.Id);
 

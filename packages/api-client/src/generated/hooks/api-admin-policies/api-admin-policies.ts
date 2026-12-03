@@ -6,16 +6,20 @@
  * OpenAPI spec version: 1.0.0
  */
 import {
+  useMutation,
   useQuery
 } from '@tanstack/react-query';
 import type {
   DataTag,
   DefinedInitialDataOptions,
   DefinedUseQueryResult,
+  MutationFunction,
   QueryClient,
   QueryFunction,
   QueryKey,
   UndefinedInitialDataOptions,
+  UseMutationOptions,
+  UseMutationResult,
   UseQueryOptions,
   UseQueryResult
 } from '@tanstack/react-query';
@@ -23,15 +27,39 @@ import type {
 import type {
   LegalParameterPage,
   LegalParametersListParams,
-  ProblemDetails
+  ProblemDetails,
+  RoleAssignmentDraft,
+  RoleAssignmentPage,
+  RoleAssignmentView,
+  RoleAssignmentsListParams
 } from '../../model';
 
 import { apiFetch } from '../../../mutator/fetch';
-import type { ErrorType } from '../../../mutator/fetch';
+import type { ErrorType , BodyType } from '../../../mutator/fetch';
 
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
+
+const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries = source instanceof Headers
+      ? source.entries()
+      : Symbol.iterator in source
+        ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
+        : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, typeof value === 'object' ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
+};
 
 
 const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
@@ -169,3 +197,273 @@ export function useLegalParametersList<TData = Awaited<ReturnType<typeof legalPa
 
 
 
+export const getRoleAssignmentsListUrl = (params?: RoleAssignmentsListParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/role-assignments?${stringifiedParams}` : `/api/v1/role-assignments`
+}
+
+/**
+ * userId deja las de una persona (404 si nunca perteneció al tenant). Incluye las programadas, las terminadas y las revocadas, para la revisión de accesos.
+ * @summary Asignaciones de roles del tenant, con su alcance, vigencia y estado
+ */
+export const roleAssignmentsList = async (params?: RoleAssignmentsListParams, options?: Parameters<typeof apiFetch>[1]): Promise<RoleAssignmentPage> => {
+
+  return apiFetch<RoleAssignmentPage>(getRoleAssignmentsListUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getRoleAssignmentsListQueryKey = (params?: RoleAssignmentsListParams,) => {
+    return [
+    `/api/v1/role-assignments`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getRoleAssignmentsListQueryOptions = <TData = Awaited<ReturnType<typeof roleAssignmentsList>>, TError = ErrorType<ProblemDetails>>(params?: RoleAssignmentsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof roleAssignmentsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getRoleAssignmentsListQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof roleAssignmentsList>>> = ({ signal }) => roleAssignmentsList(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof roleAssignmentsList>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type RoleAssignmentsListQueryResult = NonNullable<Awaited<ReturnType<typeof roleAssignmentsList>>>
+export type RoleAssignmentsListQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * userId deja las de una persona (404 si nunca perteneció al tenant). Incluye las programadas, las terminadas y las revocadas, para la revisión de accesos.
+ * @summary Asignaciones de roles del tenant, con su alcance, vigencia y estado
+ */
+export function useRoleAssignmentsList<TData = Awaited<ReturnType<typeof roleAssignmentsList>>, TError = ErrorType<ProblemDetails>>(
+ params: undefined |  RoleAssignmentsListParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof roleAssignmentsList>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof roleAssignmentsList>>,
+          TError,
+          Awaited<ReturnType<typeof roleAssignmentsList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * userId deja las de una persona (404 si nunca perteneció al tenant). Incluye las programadas, las terminadas y las revocadas, para la revisión de accesos.
+ * @summary Asignaciones de roles del tenant, con su alcance, vigencia y estado
+ */
+export function useRoleAssignmentsList<TData = Awaited<ReturnType<typeof roleAssignmentsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: RoleAssignmentsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof roleAssignmentsList>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof roleAssignmentsList>>,
+          TError,
+          Awaited<ReturnType<typeof roleAssignmentsList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * userId deja las de una persona (404 si nunca perteneció al tenant). Incluye las programadas, las terminadas y las revocadas, para la revisión de accesos.
+ * @summary Asignaciones de roles del tenant, con su alcance, vigencia y estado
+ */
+export function useRoleAssignmentsList<TData = Awaited<ReturnType<typeof roleAssignmentsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: RoleAssignmentsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof roleAssignmentsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * userId deja las de una persona (404 si nunca perteneció al tenant). Incluye las programadas, las terminadas y las revocadas, para la revisión de accesos.
+ * @summary Asignaciones de roles del tenant, con su alcance, vigencia y estado
+ */
+export function useRoleAssignmentsList<TData = Awaited<ReturnType<typeof roleAssignmentsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: RoleAssignmentsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof roleAssignmentsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getRoleAssignmentsListQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getRoleAssignmentsCreateUrl = () => {
+
+
+
+
+  return `/api/v1/role-assignments`
+}
+
+/**
+ * El rol toma los alcances de 02 §5.2; el auditor lleva un último día. La vigencia empieza hoy o después (la historia de accesos no se reescribe) y no se encima con otra del mismo rol y alcance. Pide una autenticación reciente.
+ * @summary Asignar un rol con alcance y vigencia a una persona del tenant
+ */
+export const roleAssignmentsCreate = async (roleAssignmentDraft: RoleAssignmentDraft, options?: Parameters<typeof apiFetch>[1]): Promise<RoleAssignmentView> => {
+
+  return apiFetch<RoleAssignmentView>(getRoleAssignmentsCreateUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(roleAssignmentDraft)
+  }
+);}
+
+
+
+
+
+export const getRoleAssignmentsCreateMutationKey = () => ['roleAssignmentsCreate'] as const;
+
+export const getRoleAssignmentsCreateMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof roleAssignmentsCreate>>, TError,RoleAssignmentsCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof roleAssignmentsCreate>>, TError,RoleAssignmentsCreateMutationVariables, TContext> => {
+
+const mutationKey = getRoleAssignmentsCreateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof roleAssignmentsCreate>>, RoleAssignmentsCreateMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  roleAssignmentsCreate(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RoleAssignmentsCreateMutationResult = NonNullable<Awaited<ReturnType<typeof roleAssignmentsCreate>>>
+    export type RoleAssignmentsCreateMutationBody = BodyType<RoleAssignmentDraft>
+    export type RoleAssignmentsCreateMutationError = ErrorType<ProblemDetails>
+    export type RoleAssignmentsCreateMutationVariables = {data: BodyType<RoleAssignmentDraft>}
+
+    /**
+ * El rol toma los alcances de 02 §5.2; el auditor lleva un último día. La vigencia empieza hoy o después (la historia de accesos no se reescribe) y no se encima con otra del mismo rol y alcance. Pide una autenticación reciente.
+ * @summary Asignar un rol con alcance y vigencia a una persona del tenant
+ */
+export const useRoleAssignmentsCreate = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof roleAssignmentsCreate>>, TError,RoleAssignmentsCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof roleAssignmentsCreate>>,
+        TError,
+        RoleAssignmentsCreateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRoleAssignmentsCreateMutationOptions(options), queryClient);
+    }
+    export const getRoleAssignmentsRevokeUrl = (assignmentId: string,) => {
+
+
+
+
+  return `/api/v1/role-assignments/${assignmentId}/revoke`
+}
+
+/**
+ * Desde ese momento no da nada, digan lo que digan sus fechas; la fila se conserva para la revisión de accesos. No se revoca al último administrador vigente. Pide una autenticación reciente.
+ * @summary Revocar una asignación de rol al instante
+ */
+export const roleAssignmentsRevoke = async (assignmentId: string, options?: Parameters<typeof apiFetch>[1]): Promise<RoleAssignmentView> => {
+
+  return apiFetch<RoleAssignmentView>(getRoleAssignmentsRevokeUrl(assignmentId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getRoleAssignmentsRevokeMutationKey = () => ['roleAssignmentsRevoke'] as const;
+
+export const getRoleAssignmentsRevokeMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof roleAssignmentsRevoke>>, TError,RoleAssignmentsRevokeMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof roleAssignmentsRevoke>>, TError,RoleAssignmentsRevokeMutationVariables, TContext> => {
+
+const mutationKey = getRoleAssignmentsRevokeMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof roleAssignmentsRevoke>>, RoleAssignmentsRevokeMutationVariables> = (props) => {
+          const {assignmentId} = props ?? {};
+
+          return  roleAssignmentsRevoke(assignmentId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RoleAssignmentsRevokeMutationResult = NonNullable<Awaited<ReturnType<typeof roleAssignmentsRevoke>>>
+
+    export type RoleAssignmentsRevokeMutationError = ErrorType<ProblemDetails>
+    export type RoleAssignmentsRevokeMutationVariables = {assignmentId: string}
+
+    /**
+ * Desde ese momento no da nada, digan lo que digan sus fechas; la fila se conserva para la revisión de accesos. No se revoca al último administrador vigente. Pide una autenticación reciente.
+ * @summary Revocar una asignación de rol al instante
+ */
+export const useRoleAssignmentsRevoke = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof roleAssignmentsRevoke>>, TError,RoleAssignmentsRevokeMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof roleAssignmentsRevoke>>,
+        TError,
+        RoleAssignmentsRevokeMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRoleAssignmentsRevokeMutationOptions(options), queryClient);
+    }
