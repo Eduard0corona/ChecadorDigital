@@ -4,9 +4,11 @@ using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Jornada.Application.Authorization;
 using Jornada.IntegrationTests.Support;
+using Jornada.Modules.Platform.Contracts.Regulatory;
 using Jornada.SharedKernel;
 using Jornada.SharedKernel.Authorization;
 using Microsoft.Extensions.DependencyInjection;
+using NodaTime;
 using Shouldly;
 
 namespace Jornada.IntegrationTests;
@@ -275,6 +277,67 @@ public sealed class RegulatoryEndpointsTests(SqlServerFixture sql)
         }
     }
 
+    [Fact]
+    [Trait("TST", "TST-037")]
+    public async Task CP_37_an_instrument_of_the_STPS_published_through_the_catalogue_changes_who_must_keep_the_record_without_a_deployment()
+    {
+        // 03 CP-37 with the fictitious instrument of tests/fixtures/regulatory: micro employers (<= 10) obliged from 2028-01-01 with 60 days of grace,
+        // and the position "Vigilante nocturno" exempt with its basis. The rules are read through IRegistrationRules of the running host.
+        var platform = new PlatformPeople();
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await StartAsync(identity, platform);
+        var (_, author) = await PlatformPersonAsync(identity, api, platform, Roles.PlatformAdmin);
+        var (_, first) = await PlatformPersonAsync(identity, api, platform, Roles.PlatformAdmin);
+        var (_, second) = await PlatformPersonAsync(identity, api, platform, Roles.PlatformAdmin);
+        var rules = api.Factory.Services.GetRequiredService<IRegistrationRules>();
+        var employer = new EmployerRegistrationProfile(ActiveWorkers: 8, CapturedSizeBand: null, ScianCode: null, LaborJurisdiction.Federal);
+        var guard = new EmployeeRegistrationProfile(Guid.NewGuid(), Guid.NewGuid(), null, null, [], "Vigilante nocturno");
+        var inJanuary = new LocalDate(2028, 1, 15);
+        using (author)
+        using (first)
+        using (second)
+        {
+            // Before: the seed (01 §5.3), every employer obliged from 2027-01-01 without grace, and nobody exempt.
+            var seeded = await rules.GetObligationAsync(employer, inJanuary, Token);
+            (seeded.MandatoryFrom, seeded.Phase, seeded.StpsRulesVersion).ShouldBe((new LocalDate(2027, 1, 1), RegistrationPhase.Mandatory, (string?)null));
+            (await rules.GetSubjectionAsync(guard, [], inJanuary, Token)).Exempt.ShouldBeFalse();
+
+            // RN-241: an exemption without its legal basis never reaches an approval; the version is rejected when it is created.
+            var fixture = JsonNode.Parse(await File.ReadAllTextAsync(FixturePath(), Token))!.AsObject();
+            var unfounded = fixture.DeepClone().AsObject();
+            unfounded["code"] = "STPS-PRUEBA-SIN-FUNDAMENTO";
+            var exemptions = unfounded["parameters"]!.AsArray().Single(static row => (string?)row!["key"] == LegalParameterKeys.RegistrationExemptions)!;
+            exemptions["value"]![0]!["legalBasis"] = null;
+            var (rejected, rejectedBody) = await CreateAsync(author, Sets, unfounded);
+            rejected.ShouldBe(HttpStatusCode.BadRequest, rejectedBody.ToJsonString());
+            rejectedBody["errors"]!.AsObject().Select(static pair => pair.Key).ShouldBe(["parameters[2].value"]);
+
+            // The instrument with its two approvals (neither of its author, UX-121) and its publication, through the API: no deployment.
+            var (created, createdBody) = await CreateAsync(author, Sets, fixture);
+            created.ShouldBe(HttpStatusCode.Created, createdBody.ToJsonString());
+            var setId = (string)createdBody["set"]!["id"]!;
+            (await PostAsync(first, $"{Sets}/{setId}/approve")).Status.ShouldBe(HttpStatusCode.OK);
+            (await PostAsync(second, $"{Sets}/{setId}/approve")).Status.ShouldBe(HttpStatusCode.OK);
+            (await PostAsync(first, $"{Sets}/{setId}/publish")).Status.ShouldBe(HttpStatusCode.OK);
+
+            // RN-240 and RN-243: an employer with 8 workers is micro, obliged from 2028-01-01; its alerts are Info until the end of the grace.
+            (await rules.GetObligationAsync(employer, new LocalDate(2027, 12, 31), Token)).Phase.ShouldBe(RegistrationPhase.NotYetMandatory);
+            var inGrace = await rules.GetObligationAsync(employer, inJanuary, Token);
+            (inGrace.MandatoryFrom, inGrace.GraceEndsOn, inGrace.Phase, inGrace.SizeBand, inGrace.StpsRulesVersion)
+                .ShouldBe((new LocalDate(2028, 1, 1), (LocalDate?)new LocalDate(2028, 3, 1), RegistrationPhase.Grace, (string?)"micro", (string?)"DOF-PRUEBA-2027-10-01"));
+            inGrace.AlertsAsInfo.ShouldBeTrue();
+            var enforced = await rules.GetObligationAsync(employer, new LocalDate(2028, 3, 1), Token);
+            enforced.Phase.ShouldBe(RegistrationPhase.Mandatory);
+            enforced.AlertsAsInfo.ShouldBeFalse();
+
+            // RN-241: the exempt position is not subject, with the basis for the export; any other position is.
+            var exempt = await rules.GetSubjectionAsync(guard, [], inJanuary, Token);
+            exempt.SubjectToRegistration.ShouldBeFalse();
+            exempt.LegalBases.ShouldBe(["Disposiciones STPS de prueba, art. 7, DOF ficticio del 1-oct-2027"]);
+            (await rules.GetSubjectionAsync(guard with { Position = "Cajero" }, [], inJanuary, Token)).SubjectToRegistration.ShouldBeTrue();
+        }
+    }
+
     private static Task<ApiServer> StartAsync(IdentityServer identity, PlatformPeople platform) => ApiServer.StartAsync(identity, services =>
     {
         // Over the real loading of the roles (org.RoleAssignment, its cache): the people of the platform get their role on top.
@@ -367,6 +430,18 @@ public sealed class RegulatoryEndpointsTests(SqlServerFixture sql)
         var body = await JsonAsync(response);
         ((int?)body["year"]).ShouldBe(year);
         return [.. body["items"]!.AsArray().Select(static day => $"{day!["date"]} {day["key"]} {day["stateCode"]}".TrimEnd())];
+    }
+
+    // The fictitious instrument of CP-37, shared with the unit tests of the Platform module.
+    private static string FixturePath()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root is not null && !File.Exists(Path.Combine(root.FullName, "Jornada.slnx")))
+        {
+            root = root.Parent;
+        }
+
+        return Path.Combine(root.ShouldNotBeNull().FullName, "tests", "fixtures", "regulatory", "stps-prueba-cp37.json");
     }
 
     private static async Task<JsonObject> JsonAsync(HttpResponseMessage response)

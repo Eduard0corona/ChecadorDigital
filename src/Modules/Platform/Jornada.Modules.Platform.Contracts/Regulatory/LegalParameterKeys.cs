@@ -18,6 +18,27 @@ public static class LegalParameterKeys
     /// <summary>The rule of a week that crosses a change of version (RN-006). Level M, <c>most_favorable</c> by default.</summary>
     public const string WeekCrossingRule = "week_crossing_rule";
 
+    /// <summary>Days of vacation by year of seniority (art. 76). Level M, higher is better; a table, not a number (<c>{"1":12,…,"thereafter":{…}}</c>).</summary>
+    public const string VacationDaysBySeniority = "vacation_days_by_seniority";
+
+    /// <summary>The reference of the general provisions of the STPS (DOF, date); null while they do not exist (01 §5.3, RN-240). Level S.</summary>
+    public const string StpsRulesVersion = "stps_rules_version";
+
+    /// <summary>The date from which registration is enforceable by default (2027-01-01, SUPUESTO of 01 §5.3; RN-240). Level S.</summary>
+    public const string RegistrationMandatoryFrom = "registration_mandatory_from";
+
+    /// <summary>The size bands of the instrument and the enforceable date of each (RN-240); null while the instrument does not exist. Level S.</summary>
+    public const string RegistrationSizeBandSchedule = "registration_size_band_schedule";
+
+    /// <summary>The exemptions of the instrument, each with its legal basis (RN-241); null while it does not exist. Level S.</summary>
+    public const string RegistrationExemptions = "registration_exemptions";
+
+    /// <summary>The concepts a record must have (RN-242; <c>["start","end"]</c> by default). Level S.</summary>
+    public const string RegistrationMinFields = "registration_min_fields";
+
+    /// <summary>The days of grace after the enforceable date (RN-243); null without grace. Level S.</summary>
+    public const string RegistrationGracePeriodDays = "registration_grace_period_days";
+
     /// <summary>The prefix of the rules of the days of mandatory rest of art. 74 (<c>holiday.new_year</c>…, 01 §5.4).</summary>
     public const string HolidayPrefix = "holiday.";
 }
