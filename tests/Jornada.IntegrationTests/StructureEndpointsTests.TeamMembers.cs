@@ -32,6 +32,9 @@ public sealed partial class StructureEndpointsTests
         invalid.ShouldBe(HttpStatusCode.BadRequest);
         problem["errors"]!.AsObject().Select(static error => error.Key).ShouldBe(["employeeId", "validFrom"], ignoreOrder: true);
 
+        // A member works on the days of the membership: never before the hire (5-jan).
+        (await SendAsync(hr, HttpMethod.Post, members, Member(ana, "2026-01-04"))).Body["code"]!.GetValue<string>().ShouldBe("EffectiveDateConflict");
+
         // D38: the same worker in two teams at once.
         var (added, member, _) = await SendAsync(hr, HttpMethod.Post, members, Member(ana, "2026-10-01"));
         added.ShouldBe(HttpStatusCode.Created, member.ToJsonString());
@@ -143,7 +146,17 @@ public sealed partial class StructureEndpointsTests
 
         (await SendAsync(hr, HttpMethod.Post, $"{Employees}/{ana}/rehire", Rehire(alfa, centro, "E-101", "2027-01-10"))).Status.ShouldBe(HttpStatusCode.OK);
         (await MembershipsAsync(identity.Database, ana)).ShouldBe([(cierre, "2026-10-01", "2026-11-16")]);
+        (await SendAsync(hr, HttpMethod.Post, $"{Teams}/{inventarios}/members", Member(ana, "2026-12-01"))).Body["code"]!.GetValue<string>()
+            .ShouldBe("EffectiveDateConflict", "a day between the termination and the rehire is no day of a member");
         (await SendAsync(hr, HttpMethod.Post, $"{Teams}/{cierre}/members", Member(ana, "2027-01-10"))).Status.ShouldBe(HttpStatusCode.Created);
+
+        // A transfer to another employer is no interruption (O-1): the person kept working, so a membership starts before it.
+        var beta = await EmployerAsync(admin, "XYZ010101AAA");
+        var (sur, _) = await WorkSiteAsync(admin, "GDL-01", alfa, beta);
+        var bruno = await WorkerIdAsync(hr, Worker("E-002", alfa, sur, kioskOnly: true));
+        (await SendAsync(hr, HttpMethod.Post, $"{Employees}/{bruno}/transfer", Transfer("2026-12-01", beta, sur, "B-001", keepSeniority: true))).Status
+            .ShouldBe(HttpStatusCode.OK);
+        (await SendAsync(hr, HttpMethod.Post, $"{Teams}/{inventarios}/members", Member(bruno, "2026-06-01"))).Status.ShouldBe(HttpStatusCode.Created);
     }
 
     private static JsonObject Member(string employeeId, string validFrom) => new() { ["employeeId"] = employeeId, ["validFrom"] = validFrom };

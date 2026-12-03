@@ -78,7 +78,8 @@ internal sealed class ListTeamMembersValidator : IValidator<ListTeamMembersQuery
 
 /// <summary>
 /// Opens the membership of a worker in a team, under the lock of the worker (06 §1.4): the team exists and is active, the caller reaches the team and the
-/// worker, the worker has no termination, and the pair has no membership open nor one that ends after the new first day (history is never rewritten).
+/// worker, the worker has no termination and works without interruption since the first day, and the pair has no membership open nor one that ends
+/// after the new first day (history is never rewritten).
 /// </summary>
 internal sealed class AddTeamMemberHandler(OrganizationDbContext context, IEmployeeScopeFilter scopeFilter, TimeProvider timeProvider)
     : ICommandHandler<AddTeamMemberCommand, TeamMemberView>
@@ -104,6 +105,13 @@ internal sealed class AddTeamMemberHandler(OrganizationDbContext context, IEmplo
         {
             return Error.Conflict(
                 InvalidStateTransition, $"El trabajador está dado de baja (su último día laborado es el {EmployeeRules.Text(ended)}): no entra a equipos.");
+        }
+
+        var since = await TeamMembers.WorkingSinceAsync(context, employeeId, cancellationToken).ConfigureAwait(false);
+        if (from < since)
+        {
+            return Error.Conflict(
+                EffectiveDateConflict, $"El trabajador trabaja sin interrupción desde el {EmployeeRules.Text(since)}: la membresía empieza ese día o después.");
         }
 
         var history = await context.TeamMemberships.AsNoTracking()
@@ -323,6 +331,29 @@ internal static class TeamMembers
         return ended.TerminationDate is { } last
             ? Error.Conflict(InvalidStateTransition, $"El responsable está dado de baja (su último día laborado es el {EmployeeRules.Text(last)}).")
             : null;
+    }
+
+    /// <summary>
+    /// The first day the worker works without interruption until today: the hire date of their last relation, or of an earlier one a transfer to
+    /// another employer closed (O-1 is no interruption: the person keeps working, under another employer). A termination is one; the days before it
+    /// and the days until the rehire are no days of a member.
+    /// </summary>
+    public static async Task<DateOnly> WorkingSinceAsync(OrganizationDbContext context, Guid employeeId, CancellationToken cancellationToken)
+    {
+        var relations = await context.Employments.AsNoTracking().Where(row => row.EmployeeId == employeeId).OrderByDescending(static row => row.HireDate)
+            .Select(static row => new { row.HireDate, row.TerminationReasonCode }).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var since = relations[0].HireDate;
+        foreach (var earlier in relations.Skip(1))
+        {
+            if (earlier.TerminationReasonCode != EmployeeVocabulary.EmployerTransfer)
+            {
+                break;
+            }
+
+            since = earlier.HireDate;
+        }
+
+        return since;
     }
 
     public static async Task<TeamMemberView> ViewAsync(OrganizationDbContext context, TeamMembership membership, CancellationToken cancellationToken)
