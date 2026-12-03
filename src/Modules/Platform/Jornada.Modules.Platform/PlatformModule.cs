@@ -3,6 +3,7 @@ using Jornada.Modules.Platform.Contracts.Regulatory;
 using Jornada.Modules.Platform.Persistence;
 using Jornada.Modules.Platform.Regulatory;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using NodaTime;
@@ -30,6 +31,12 @@ public static class PlatformModule
         ArgumentNullException.ThrowIfNull(services);
 
         services.AddJornadaTime();
+
+        // The writes of the platform (the catalogue, BLK-F1-001 part 1b) join the transaction of the command, over the shared connection of the scope. The
+        // schema has no tenant: no interceptor of the tenant (06 §4.2).
+        services.AddDbContext<PlatformDbContext>(static (provider, options) => options.UseSqlServer(
+            provider.GetRequiredService<UnitOfWorkConnection>().Connection,
+            static sql => sql.MigrationsHistoryTable(TenantDbContext.MigrationsHistoryTableName, Schema)));
         services.TryAddSingleton<ICatalogSource>(static provider => new SqlCatalogSource(provider.GetRequiredService<SqlConnectionStringSource>()));
         services.TryAddSingleton(static provider => new LegalCatalog(provider.GetRequiredService<ICatalogSource>(), provider.GetRequiredService<IClock>()));
         services.TryAddSingleton<ILegalParameters>(static provider => provider.GetRequiredService<LegalCatalog>());
@@ -49,13 +56,13 @@ public static class PlatformModule
     }
 
     /// <summary>
-    /// Maps the module endpoints. There are none yet: the first functional block of the module adds them under its own
-    /// <c>MapGroup</c> (05 §3.3). Returns the same builder to allow chaining.
+    /// Maps the endpoints of the module: the regulatory catalogue of API-Platform and <c>GET /legal-parameters</c> (BLK-F1-001). Returns the same builder to
+    /// allow chaining.
     /// </summary>
     public static IEndpointRouteBuilder MapPlatformEndpoints(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        return endpoints;
+        return endpoints.MapRegulatoryEndpoints();
     }
 }

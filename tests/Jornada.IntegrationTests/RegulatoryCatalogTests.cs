@@ -117,15 +117,21 @@ public sealed class RegulatoryCatalogTests(SqlServerFixture sql)
         await using (var connection = await database.OpenAsync())
         {
             // A set waiting for its second approval and a withdrawn one, both with another value for 2027 and an instant of publication later than the
-            // seed's: without the filter by status they would win (the later set wins), so only that filter keeps them out (MAJOR of #98).
+            // seed's: without the filter by status they would win (the later set wins), so only that filter keeps them out (MAJOR of #98). The workflow
+            // trigger of 060_platform.sql no longer lets a set that is not published carry an instant; the test turns it off to prove that the reading
+            // does not depend on it (two barriers, not one).
             foreach (var (code, status) in new[] { ("LFT-2027-DRAFT", "PendingSecondApproval"), ("LFT-2027-OLD", "Withdrawn") })
             {
+                // The rows go into a draft (the triggers of 060_platform.sql), then the set takes its status.
                 await RlsCoverageTests.ExecuteAsync(connection, $"""
                     DECLARE @set uniqueidentifier = NEWID();
-                    INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, FirstApprovedByUserId, PublishedAtUtc)
-                    VALUES (@set, '{code}', N'Prueba', N'Prueba', '{status}', NEWID(), DATEADD(day, 1, SYSUTCDATETIME()));
+                    INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, CreatedByUserId) VALUES (@set, '{code}', N'Prueba', N'Prueba', 'Draft', NEWID());
                     INSERT INTO plat.RegulatoryParameter (Id, ParameterSetId, [Key], ValueJson, ValidFrom, ValidTo, [Level], ImprovementDirection, LegalBasis, SourceRef)
                     VALUES (NEWID(), @set, 'weekly_max_ordinary_hours', N'47', '2027-01-01', '2028-01-01', 'M', 'Lower', N'Prueba', N'Prueba');
+                    DISABLE TRIGGER plat.TR_RegulatoryParameterSet_Workflow ON plat.RegulatoryParameterSet;
+                    UPDATE plat.RegulatoryParameterSet SET Status = '{status}', FirstApprovedByUserId = NEWID(), PublishedAtUtc = DATEADD(day, 1, SYSUTCDATETIME())
+                    WHERE Id = @set;
+                    ENABLE TRIGGER plat.TR_RegulatoryParameterSet_Workflow ON plat.RegulatoryParameterSet;
                     """);
             }
         }
@@ -143,11 +149,10 @@ public sealed class RegulatoryCatalogTests(SqlServerFixture sql)
         {
             await RlsCoverageTests.ExecuteAsync(connection, """
                 DECLARE @set uniqueidentifier = NEWID();
-                INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, FirstApprovedByUserId, SecondApprovedByUserId, PublishedAtUtc)
-                VALUES (@set, 'LFT-2027-ELECCION', N'Prueba', N'Prueba', 'Published', NEWID(), NEWID(), DATEADD(day, 1, SYSUTCDATETIME()));
+                INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, CreatedByUserId) VALUES (@set, 'LFT-2027-ELECCION', N'Prueba', N'Prueba', 'Draft', NEWID());
                 INSERT INTO plat.StatutoryHoliday (Id, HolidayDate, [Key], Scope, StateCode, IsElection, LegalBasis, ParameterSetId)
                 VALUES (NEWID(), '2027-06-13', 'holiday.election', 'National', NULL, 1, N'LFT 74 fr. IX', @set);
-                """);
+                """ + Publish("@set", "DATEADD(day, 1, SYSUTCDATETIME())"));
         }
 
         await using var services = Catalog(database);
@@ -170,22 +175,33 @@ public sealed class RegulatoryCatalogTests(SqlServerFixture sql)
             .MigrateAsync(database.ConnectionString, Token);
 
         report.Seeds.ShouldBe(SeedScriptsReader.ScriptNames.Count);
-        SeedScriptsReader.ScriptNames.ShouldBe(["db/seed/plat/010_lft_2026_05.sql", "db/seed/plat/020_statutory_holidays.sql"]);
+        SeedScriptsReader.ScriptNames.ShouldBe(["db/seed/plat/010_lft_2026_05.sql"]);
         (await SnapshotAsync(connection)).ShouldBe(before, "a second run inserts nothing and keeps the ids of the rows (a result keeps the id of its version)");
     }
 
     [Theory]
-    // The seeds never write into a published set (MINOR of #98): if the set and its seed no longer agree (a seed edited after its publication, or a row
-    // changed by hand), the migration stops instead of changing a published version (RN-222).
+    // The seeds never write into a published set (MINORs of #98): if the set and its seed no longer agree (a seed edited after its publication, or a row
+    // changed by someone who disabled the triggers), the migration stops instead of changing a published version (RN-222). The comparison is exact: a
+    // change only of case, or only of a trailing space, counts.
     [InlineData("UPDATE plat.RegulatoryParameter SET ValueJson = N'47' WHERE [Key] = 'weekly_max_ordinary_hours' AND ValidFrom = '2027-01-01';", 50001)]
     [InlineData("DELETE FROM plat.RegulatoryParameter WHERE [Key] = 'uma_daily_mxn';", 50001)]
+    [InlineData("UPDATE plat.RegulatoryParameter SET ValueJson = N'\"Most_Favorable\"' WHERE [Key] = 'week_crossing_rule';", 50001)]
+    [InlineData("UPDATE plat.RegulatoryParameter SET LegalBasis = LegalBasis + N' ' WHERE [Key] = 'week_start_day';", 50001)]
+    [InlineData("UPDATE plat.RegulatoryParameter SET ValueJson = N'{\"rule\":\"fixed\",\"month\":1,\"day\":1}' WHERE [Key] = 'holiday.new_year';", 50001)]
     [InlineData("DELETE FROM plat.StatutoryHoliday WHERE HolidayDate = '2027-06-06';", 50002)]
     [InlineData("UPDATE plat.StatutoryHoliday SET HolidayDate = '2027-06-13' WHERE HolidayDate = '2027-06-06';", 50002)]
+    [InlineData("UPDATE plat.StatutoryHoliday SET LegalBasis = N'lft 74 fr. I' WHERE HolidayDate = '2027-01-01';", 50002)]
     public async Task A_published_set_that_no_longer_matches_its_seed_stops_the_migration(string tampering, int error)
     {
         await using var database = await TestDatabase.CreateAsync(sql, withRoles: true);
         await using var connection = await database.OpenAsync();
-        await RlsCoverageTests.ExecuteAsync(connection, tampering);
+        await RlsCoverageTests.ExecuteAsync(connection, $"""
+            DISABLE TRIGGER plat.TR_RegulatoryParameter_DraftOnly ON plat.RegulatoryParameter;
+            DISABLE TRIGGER plat.TR_StatutoryHoliday_DraftOnly ON plat.StatutoryHoliday;
+            {tampering}
+            ENABLE TRIGGER plat.TR_RegulatoryParameter_DraftOnly ON plat.RegulatoryParameter;
+            ENABLE TRIGGER plat.TR_StatutoryHoliday_DraftOnly ON plat.StatutoryHoliday;
+            """);
         var before = await SnapshotAsync(connection);
 
         var failure = await Should.ThrowAsync<SqlException>(() => new DatabaseMigrator([new PlatformSchemaMigration(), new OrganizationSchemaMigration()], TestDatabase.Classification)
@@ -208,7 +224,7 @@ public sealed class RegulatoryCatalogTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task SEC_004_the_application_only_reads_the_catalogue()
+    public async Task SEC_004_the_application_creates_drafts_and_moves_their_status_but_never_edits_or_deletes_the_catalogue()
     {
         await using var database = await TestDatabase.CreateAsync(sql, withRoles: true);
         await using var connection = await database.OpenAsync();
@@ -221,18 +237,134 @@ public sealed class RegulatoryCatalogTests(SqlServerFixture sql)
                 await RlsCoverageTests.ExecuteAsync(connection, $"SELECT COUNT(*) FROM {table};");
             }
 
-            foreach (var statement in new[]
+            // What the workflow of the two approvals needs: a draft with its rows, and the columns of its status.
+            await RlsCoverageTests.ExecuteAsync(connection, """
+                DECLARE @set uniqueidentifier = '11111111-1111-1111-1111-111111111111';
+                INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, CreatedByUserId) VALUES (@set, 'X-DRAFT', N'x', N'x', 'Draft', NEWID());
+                INSERT INTO plat.RegulatoryParameter (Id, ParameterSetId, [Key], ValueJson, ValidFrom, [Level], LegalBasis, SourceRef)
+                VALUES (NEWID(), @set, 'k', N'1', '2027-01-01', 'I', N'x', N'x');
+                INSERT INTO plat.StatutoryHoliday (Id, HolidayDate, [Key], Scope, IsElection, LegalBasis, ParameterSetId)
+                VALUES (NEWID(), '2031-01-01', 'holiday.new_year', 'National', 0, N'x', @set);
+                UPDATE plat.RegulatoryParameterSet SET Status = 'PendingSecondApproval', FirstApprovedByUserId = NEWID() WHERE Id = @set;
+                """);
+
+            // 229: no permission on the object; 230: no permission on the column (the set grants UPDATE only of its status columns).
+            foreach (var (statement, error) in new[]
             {
-                "UPDATE plat.RegulatoryParameter SET ValueJson = N'47' WHERE [Key] = 'weekly_max_ordinary_hours';",
-                "DELETE FROM plat.RegulatoryParameter;",
-                "UPDATE plat.RegulatoryParameterSet SET Status = 'Withdrawn';",
-                "INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status) VALUES (NEWID(), 'X', N'X', N'X', 'Draft');",
-                "DELETE FROM plat.StatutoryHoliday;",
+                ("UPDATE plat.RegulatoryParameter SET ValueJson = N'47' WHERE [Key] = 'weekly_max_ordinary_hours';", 229),
+                ("DELETE FROM plat.RegulatoryParameter;", 229),
+                ("UPDATE plat.RegulatoryParameterSet SET Description = N'otra' WHERE Code = 'X-DRAFT';", 230),
+                ("DELETE FROM plat.RegulatoryParameterSet WHERE Code = 'X-DRAFT';", 229),
+                ("UPDATE plat.StatutoryHoliday SET HolidayDate = '2031-01-02';", 229),
+                ("DELETE FROM plat.StatutoryHoliday;", 229),
+                ("INSERT INTO plat.AuthorityExportTemplate (Id, Code, Version, DefinitionJson, ValidFrom, Status, ParameterSetId) SELECT NEWID(), 'X', 1, N'{}', '2027-01-01', 'Draft', Id FROM plat.RegulatoryParameterSet WHERE Code = 'X-DRAFT';", 229),
             })
             {
-                (await Should.ThrowAsync<SqlException>(() => RlsCoverageTests.ExecuteAsync(connection, statement))).Number.ShouldBe(229, statement);
+                (await Should.ThrowAsync<SqlException>(() => RlsCoverageTests.ExecuteAsync(connection, statement))).Number.ShouldBe(error, statement);
             }
         }
+    }
+
+    [Theory]
+    // 060_platform.sql: a published set does not change, even for the owner of the database; its rows only change while it is a draft (RN-222).
+    [InlineData("UPDATE plat.RegulatoryParameterSet SET Description = N'otra' WHERE Code = 'LFT-2026-05';", 51001)]
+    [InlineData("UPDATE plat.RegulatoryParameterSet SET Status = 'Withdrawn' WHERE Code = 'LFT-2026-05';", 51001)]
+    [InlineData("UPDATE plat.RegulatoryParameter SET ValueJson = N'47' WHERE [Key] = 'weekly_max_ordinary_hours';", 51002)]
+    [InlineData("DELETE FROM plat.RegulatoryParameter WHERE [Key] = 'uma_daily_mxn';", 51002)]
+    [InlineData("INSERT INTO plat.RegulatoryParameter (Id, ParameterSetId, [Key], ValueJson, ValidFrom, [Level], LegalBasis, SourceRef) SELECT NEWID(), Id, 'k', N'1', '2031-01-01', 'I', N'x', N'x' FROM plat.RegulatoryParameterSet WHERE Code = 'LFT-2026-05';", 51002)]
+    [InlineData("UPDATE plat.StatutoryHoliday SET HolidayDate = '2027-06-13' WHERE HolidayDate = '2027-06-06';", 51002)]
+    [InlineData("INSERT INTO plat.StatutoryHoliday (Id, HolidayDate, [Key], Scope, IsElection, LegalBasis, ParameterSetId) SELECT NEWID(), '2031-01-01', 'holiday.new_year', 'National', 0, N'x', Id FROM plat.RegulatoryParameterSet WHERE Code = 'LFT-2026-05';", 51002)]
+    public async Task The_triggers_keep_a_published_set_as_it_was_published_even_for_the_owner(string statement, int error)
+    {
+        await using var database = await TestDatabase.CreateAsync(sql, withRoles: true);
+        await using var connection = await database.OpenAsync();
+
+        (await Should.ThrowAsync<SqlException>(() => RlsCoverageTests.ExecuteAsync(connection, statement))).Number.ShouldBe(error, statement);
+    }
+
+    [Fact]
+    public async Task A_published_set_is_never_deleted_and_an_approved_one_no_longer_takes_rows()
+    {
+        await using var database = await TestDatabase.CreateAsync(sql, withRoles: true);
+        await using var connection = await database.OpenAsync();
+        await RlsCoverageTests.ExecuteAsync(connection, """
+            INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, CreatedByUserId) VALUES ('22222222-2222-2222-2222-222222222222', 'X-EMPTY', N'x', N'x', 'Draft', NEWID());
+            """ + Publish("'22222222-2222-2222-2222-222222222222'") + """
+            INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, CreatedByUserId) VALUES ('33333333-3333-3333-3333-333333333333', 'X-APPROVED', N'x', N'x', 'Draft', NEWID());
+            UPDATE plat.RegulatoryParameterSet SET Status = 'PendingSecondApproval', FirstApprovedByUserId = NEWID() WHERE Code = 'X-APPROVED';
+            """);
+
+        (await Should.ThrowAsync<SqlException>(() => RlsCoverageTests.ExecuteAsync(connection, "DELETE FROM plat.RegulatoryParameterSet WHERE Code = 'X-EMPTY';"))).Number.ShouldBe(51001);
+        (await Should.ThrowAsync<SqlException>(() => RlsCoverageTests.ExecuteAsync(connection, """
+            INSERT INTO plat.RegulatoryParameter (Id, ParameterSetId, [Key], ValueJson, ValidFrom, [Level], LegalBasis, SourceRef)
+            VALUES (NEWID(), '33333333-3333-3333-3333-333333333333', 'k', N'1', '2031-01-01', 'I', N'x', N'x');
+            """))).Number.ShouldBe(51002, "an approved set no longer changes: the second approver approves what the first one saw");
+    }
+
+    [Fact]
+    [Trait("TST", "TST-079")]
+    public async Task RF_PLT_008_CA2_the_database_only_moves_a_set_through_the_two_approvals_even_for_the_owner()
+    {
+        // MAJOR of #99: the handlers are not the only barrier. A set is born a clean draft with its author and only moves forward: first approval, second
+        // approval by another person, publication with both; or it is withdrawn. Never back to a draft to change its rows, never another approver or author.
+        await using var database = await TestDatabase.CreateAsync(sql, withRoles: true);
+        await using var connection = await database.OpenAsync();
+        const string First = "'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'";
+        const string Second = "'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'";
+        await RlsCoverageTests.ExecuteAsync(connection, $"""
+            INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, CreatedByUserId) VALUES (NEWID(), 'X-DRAFT', N'x', N'x', 'Draft', NEWID());
+            INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, CreatedByUserId) VALUES (NEWID(), 'X-PENDING', N'x', N'x', 'Draft', NEWID());
+            UPDATE plat.RegulatoryParameterSet SET Status = 'PendingSecondApproval', FirstApprovedByUserId = {First} WHERE Code = 'X-PENDING';
+            INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, CreatedByUserId) VALUES (NEWID(), 'X-SECOND', N'x', N'x', 'Draft', NEWID());
+            UPDATE plat.RegulatoryParameterSet SET Status = 'PendingSecondApproval', FirstApprovedByUserId = {First} WHERE Code = 'X-SECOND';
+            UPDATE plat.RegulatoryParameterSet SET SecondApprovedByUserId = {Second} WHERE Code = 'X-SECOND';
+            INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, CreatedByUserId) VALUES (NEWID(), 'X-WITHDRAWN', N'x', N'x', 'Draft', NEWID());
+            UPDATE plat.RegulatoryParameterSet SET Status = 'Withdrawn' WHERE Code = 'X-WITHDRAWN';
+            """);
+
+        foreach (var (statement, why) in new (string, string)[]
+        {
+            ($"INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, FirstApprovedByUserId) VALUES (NEWID(), 'Y', N'y', N'y', 'PendingSecondApproval', {First});", "a set is born a draft"),
+            ($"INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, CreatedByUserId, FirstApprovedByUserId) VALUES (NEWID(), 'Z', N'z', N'z', 'Draft', NEWID(), {First});", "a draft is born without approvers"),
+            ("INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status) VALUES (NEWID(), 'V', N'v', N'v', 'Draft');", "a set is born with its author (UX-121)"),
+            ("UPDATE plat.RegulatoryParameterSet SET CreatedByUserId = NEWID() WHERE Code = 'X-DRAFT';", "the author never changes"),
+            ("UPDATE plat.RegulatoryParameterSet SET CreatedByUserId = NULL WHERE Code = 'X-DRAFT';", "the author is never taken away"),
+            ("INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, PublishedAtUtc) VALUES (NEWID(), 'W', N'w', N'w', 'Published', SYSUTCDATETIME());", "nothing is born published"),
+            ("UPDATE plat.RegulatoryParameterSet SET Status = 'Published', PublishedAtUtc = SYSUTCDATETIME() WHERE Code = 'X-DRAFT';", "a draft is never published without its approvals"),
+            ($"UPDATE plat.RegulatoryParameterSet SET Status = 'Published', FirstApprovedByUserId = {First}, SecondApprovedByUserId = {Second}, PublishedAtUtc = SYSUTCDATETIME() WHERE Code = 'X-DRAFT';", "the approvals are two steps before the publication"),
+            ("UPDATE plat.RegulatoryParameterSet SET Status = 'PendingSecondApproval' WHERE Code = 'X-DRAFT';", "the first approval has its approver"),
+            ($"UPDATE plat.RegulatoryParameterSet SET FirstApprovedByUserId = {First} WHERE Code = 'X-DRAFT';", "a draft has no approver"),
+            ("UPDATE plat.RegulatoryParameterSet SET Status = 'Draft', FirstApprovedByUserId = NULL WHERE Code = 'X-PENDING';", "an approved set never goes back to a draft to change its rows"),
+            ("UPDATE plat.RegulatoryParameterSet SET FirstApprovedByUserId = NEWID() WHERE Code = 'X-PENDING';", "the first approver never changes"),
+            ("UPDATE plat.RegulatoryParameterSet SET Status = 'Published', PublishedAtUtc = SYSUTCDATETIME() WHERE Code = 'X-PENDING';", "one approval does not publish"),
+            ("UPDATE plat.RegulatoryParameterSet SET PublishedAtUtc = SYSUTCDATETIME() WHERE Code = 'X-PENDING';", "a set that is not published has no instant of publication"),
+            ("UPDATE plat.RegulatoryParameterSet SET Description = N'otra' WHERE Code = 'X-PENDING';", "what was approved does not change"),
+            ("UPDATE plat.RegulatoryParameterSet SET Code = 'X-OTHER' WHERE Code = 'X-PENDING';", "the code of an approved set does not change"),
+            ("UPDATE plat.RegulatoryParameterSet SET SecondApprovedByUserId = NULL WHERE Code = 'X-SECOND';", "an approval is never taken back"),
+            ("UPDATE plat.RegulatoryParameterSet SET SecondApprovedByUserId = NEWID() WHERE Code = 'X-SECOND';", "the second approver never changes"),
+            ("UPDATE plat.RegulatoryParameterSet SET Status = 'Published', SecondApprovedByUserId = NEWID(), PublishedAtUtc = SYSUTCDATETIME() WHERE Code = 'X-SECOND';", "it is published with the approvals it had"),
+            ($"UPDATE plat.RegulatoryParameterSet SET Status = 'Withdrawn', FirstApprovedByUserId = {Second}, SecondApprovedByUserId = NULL WHERE Code = 'X-SECOND';", "a withdrawal keeps its approvers"),
+            ("UPDATE plat.RegulatoryParameterSet SET Status = 'Draft' WHERE Code = 'X-WITHDRAWN';", "a withdrawn set is withdrawn for good"),
+            ($"UPDATE plat.RegulatoryParameterSet SET Status = 'PendingSecondApproval', FirstApprovedByUserId = {First} WHERE Code = 'X-WITHDRAWN';", "a withdrawn set is never approved"),
+        })
+        {
+            (await Should.ThrowAsync<SqlException>(() => RlsCoverageTests.ExecuteAsync(connection, statement), why)).Number.ShouldBe(51003, why);
+        }
+
+        // What the workflow allows still works, and the refused statements left nothing behind.
+        await RlsCoverageTests.ExecuteAsync(connection, """
+            UPDATE plat.RegulatoryParameterSet SET Status = 'Published', PublishedAtUtc = SYSUTCDATETIME() WHERE Code = 'X-SECOND';
+            UPDATE plat.RegulatoryParameterSet SET Status = 'Withdrawn' WHERE Code = 'X-PENDING';
+            UPDATE plat.RegulatoryParameterSet SET Description = N'otra' WHERE Code = 'X-DRAFT';
+            """);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT STRING_AGG(CONCAT(Code, ':', Status, ':', IIF(FirstApprovedByUserId IS NULL, 0, 1), IIF(SecondApprovedByUserId IS NULL, 0, 1)), ',')
+                   WITHIN GROUP (ORDER BY Code)
+            FROM plat.RegulatoryParameterSet WHERE Code LIKE 'X-%';
+            """;
+        ((string?)await command.ExecuteScalarAsync(Token))
+            .ShouldBe("X-DRAFT:Draft:00,X-PENDING:Withdrawn:10,X-SECOND:Published:11,X-WITHDRAWN:Withdrawn:00");
     }
 
     [Fact]
@@ -245,6 +377,8 @@ public sealed class RegulatoryCatalogTests(SqlServerFixture sql)
         {
             ($"INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, FirstApprovedByUserId, SecondApprovedByUserId) VALUES (NEWID(), 'A', N'a', N'a', 'Draft', '{user}', '{user}');", "the second approver is another person"),
             ($"INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, SecondApprovedByUserId) VALUES (NEWID(), 'B', N'b', N'b', 'Draft', '{user}');", "never a second approval without the first"),
+            ($"INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, CreatedByUserId, FirstApprovedByUserId) VALUES (NEWID(), 'E', N'e', N'e', 'PendingSecondApproval', '{user}', '{user}');", "whoever creates a version never approves it (UX-121)"),
+            ($"INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, CreatedByUserId, FirstApprovedByUserId, SecondApprovedByUserId) VALUES (NEWID(), 'F', N'f', N'f', 'PendingSecondApproval', '{user}', NEWID(), '{user}');", "not as the second approver either"),
             ("INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status) VALUES (NEWID(), 'C', N'c', N'c', 'Published');", "a published set has its instant"),
             ("INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status) VALUES (NEWID(), 'D', N'd', N'd', 'published');", "the statuses are exact"),
             ("INSERT INTO plat.RegulatoryParameter (Id, ParameterSetId, [Key], ValueJson, ValidFrom, [Level], LegalBasis, SourceRef) SELECT NEWID(), Id, 'k', N'{', '2027-01-01', 'M', N'x', N'x' FROM plat.RegulatoryParameterSet;", "the value is JSON"),
@@ -257,6 +391,14 @@ public sealed class RegulatoryCatalogTests(SqlServerFixture sql)
             (await Should.ThrowAsync<SqlException>(() => RlsCoverageTests.ExecuteAsync(connection, statement))).Number.ShouldBe(547, why);
         }
     }
+
+    // The two approvals by different people and the publication, in the steps the workflow trigger of 060_platform.sql allows (RF-PLT-008 CA2).
+    private static string Publish(string set, string publishedAt = "SYSUTCDATETIME()") => $"""
+        UPDATE plat.RegulatoryParameterSet SET Status = 'PendingSecondApproval', FirstApprovedByUserId = NEWID() WHERE Id = {set};
+        UPDATE plat.RegulatoryParameterSet SET SecondApprovedByUserId = NEWID() WHERE Id = {set};
+        UPDATE plat.RegulatoryParameterSet SET Status = 'Published', PublishedAtUtc = {publishedAt} WHERE Id = {set};
+
+        """;
 
     // The services of a host: the persistence (with the connection string of the database) and the Platform module.
     private static ServiceProvider Catalog(TestDatabase database) =>

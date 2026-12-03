@@ -46,6 +46,9 @@ public sealed class PermissionMatrixTranscriptionTests
         { "API-Geofences", [GeofenceView, GeofenceManage], "— — O A — O·R O·R — — — R" },
         { "API-Admin-Policies (políticas, reglas, …)", [PolicyView, PolicyManage], "— — O A — O·R — — — — R" },
         { "API-Admin-Policies (roles y permisos de datos sensibles)", [RoleManage], "— — — A — — — — — — —" },
+
+        // Not a row of 07 §2.3: the table of API-Admin-Policies gives GET /legal-parameters to "HR, ADM, PAY, AUD" (read only for the tenant).
+        { "API-Admin-Policies (parámetros legales vigentes)", [LegalParameterView], "— — O A O O — — — — —" },
         { "API-Admin-Policies (convenio y aviso) · API-Agreement, API-Privacy", [AgreementAcceptOwn, AgreementView, AgreementManage], "S S O·R A — O·R — — — — R" },
         { "API-Admin-Policies (retención) · API-Privacy-Admin (legal hold)", [RetentionView, RetentionManage], "— — O·R A — O·R — — — — —" },
 

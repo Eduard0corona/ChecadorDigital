@@ -1,17 +1,105 @@
--- Permisos del catálogo normativo del esquema plat (BLK-F1-001; 06 ENT-RegulatoryParameterSet, -Parameter, -StatutoryHoliday, -AuthorityExportTemplate).
--- El esquema está exento de RLS y de la clasificación de table-classes.json (06 §4.2): no tiene tenant. Idempotente; las tablas las crea la migración de
--- PlatformDbContext antes de db/security (06 §9.1), y sin ellas no se hace nada.
---   jornada_app_role (Api; el Worker es miembro): solo SELECT. ILegalParameters lee los sets publicados; nadie de la aplicación cambia el catálogo todavía.
---   La doble aprobación de plataforma (BLK-F1-001 parte 1b) agrega aquí lo que necesite: el INSERT de un set y de sus filas, y el UPDATE de sus columnas de
---   estado. Una fila publicada nunca recibe UPDATE ni DELETE (RN-222: un resultado guarda la versión con la que se calculó).
+-- Permisos y protección del catálogo normativo del esquema plat (BLK-F1-001; 06 ENT-RegulatoryParameterSet, -Parameter, -StatutoryHoliday,
+-- -AuthorityExportTemplate). El esquema está exento de RLS y de la clasificación de table-classes.json (06 §4.2): no tiene tenant. Idempotente; las tablas
+-- las crea la migración de PlatformDbContext antes de db/security (06 §9.1), y sin ellas no se hace nada.
+--   jornada_app_role (Api; el Worker es miembro): lee el catálogo (ILegalParameters) y escribe lo que necesita la doble aprobación de plataforma (RF-PLT-008,
+--   RN-243): el alta de un set y de sus filas, y el UPDATE solo de las columnas de estado del set. Nunca UPDATE ni DELETE de una fila del catálogo.
+--   Los triggers protegen la versión publicada aun frente al dueño de la base (RN-222: un resultado guarda la versión con la que se calculó) e imponen
+--   la doble aprobación (RF-PLT-008 CA2, RN-243) en la base y no solo en el handler:
+--     * un set publicado no cambia ni se borra (51001);
+--     * un set nace como borrador limpio (con su autor, sin aprobadores ni publicación) y solo avanza por las transiciones del flujo (51003): borrador ->
+--       pendiente con su primer aprobador; pendiente -> pendiente con el segundo, distinto (CK_RegulatoryParameterSet_DistinctApprovers); pendiente con
+--       los dos -> publicado con su instante; borrador o pendiente -> retirado sin tocar a los aprobadores. Nunca hacia atrás (un pendiente no vuelve a
+--       borrador para cambiar sus filas), nunca se cambia ni se quita un aprobador ni el autor, y el código, la descripción y la fuente no cambian fuera
+--       del borrador. Ningún aprobador es el autor (UX-121; CK_RegulatoryParameterSet_AuthorIsNotApprover);
+--     * sus filas solo se agregan, cambian o quitan mientras el set es borrador ('Draft') (51002).
+--   La única excepción es la semilla del paquete normativo (db/seed/plat), que crea y publica su set sin autor ni aprobadores (su SUPUESTO): desactiva el
+--   trigger del set solo mientras lo crea y lo publica, dentro de la transacción de las semillas. Desactivarlo exige ALTER sobre la tabla, que
+--   jornada_app_role no tiene.
 IF OBJECT_ID(N'plat.RegulatoryParameterSet', N'U') IS NOT NULL
-    GRANT SELECT ON plat.RegulatoryParameterSet TO jornada_app_role;
+BEGIN
+    GRANT SELECT, INSERT ON plat.RegulatoryParameterSet TO jornada_app_role;
+    GRANT UPDATE (Status, FirstApprovedByUserId, SecondApprovedByUserId, PublishedAtUtc) ON plat.RegulatoryParameterSet TO jornada_app_role;
+    -- El nombre anterior (antes de BLK-F1-001 parte 1b, nunca en main) solo protegía el set publicado.
+    IF OBJECT_ID(N'plat.TR_RegulatoryParameterSet_Published', N'TR') IS NOT NULL
+        DROP TRIGGER plat.TR_RegulatoryParameterSet_Published;
+    EXEC (N'CREATE OR ALTER TRIGGER plat.TR_RegulatoryParameterSet_Workflow ON plat.RegulatoryParameterSet AFTER INSERT, UPDATE, DELETE AS
+BEGIN
+    SET NOCOUNT ON;
+    IF EXISTS (SELECT 1 FROM deleted WHERE Status = ''Published'')
+        THROW 51001, N''Un set publicado del catálogo no cambia ni se borra: una corrección es un set nuevo (RN-222).'', 1;
+
+    IF NOT EXISTS (SELECT 1 FROM deleted)
+    BEGIN
+        IF EXISTS (SELECT 1 FROM inserted
+                   WHERE Status <> ''Draft'' OR CreatedByUserId IS NULL
+                      OR FirstApprovedByUserId IS NOT NULL OR SecondApprovedByUserId IS NOT NULL OR PublishedAtUtc IS NOT NULL)
+            THROW 51003, N''Un set del catálogo nace como borrador con su autor, sin aprobadores ni publicación: solo la doble aprobación lo publica (RF-PLT-008, RN-243).'', 1;
+        RETURN;
+    END;
+
+    -- Una fila pasa solo si la condición es verdadera: CASE deja fuera también lo desconocido (un NULL comparado), que NOT (...) dejaría pasar.
+    IF EXISTS (SELECT 1 FROM inserted)
+       AND EXISTS (SELECT 1
+                   FROM inserted AS i
+                   LEFT JOIN deleted AS d ON d.Id = i.Id
+                   WHERE CASE WHEN d.Id IS NOT NULL
+                        -- El autor no cambia (ni de NULL, el de la semilla, a otro).
+                        AND EXISTS (SELECT i.CreatedByUserId INTERSECT SELECT d.CreatedByUserId)
+                        -- Fuera del borrador, lo que se aprobó no cambia.
+                        AND (d.Status = ''Draft''
+                             OR (HASHBYTES(''SHA2_256'', i.Code) = HASHBYTES(''SHA2_256'', d.Code)
+                                 AND HASHBYTES(''SHA2_256'', i.Description) = HASHBYTES(''SHA2_256'', d.Description)
+                                 AND HASHBYTES(''SHA2_256'', i.SourceRef) = HASHBYTES(''SHA2_256'', d.SourceRef)))
+                        AND (
+                            -- Un borrador sigue limpio.
+                            (d.Status = ''Draft'' AND i.Status = ''Draft''
+                             AND i.FirstApprovedByUserId IS NULL AND i.SecondApprovedByUserId IS NULL AND i.PublishedAtUtc IS NULL)
+                            -- Primera aprobación.
+                            OR (d.Status = ''Draft'' AND i.Status = ''PendingSecondApproval''
+                                AND i.FirstApprovedByUserId IS NOT NULL AND i.SecondApprovedByUserId IS NULL AND i.PublishedAtUtc IS NULL)
+                            -- Segunda aprobación (o nada): el primero se queda y el segundo solo se agrega.
+                            OR (d.Status = ''PendingSecondApproval'' AND i.Status = ''PendingSecondApproval'' AND i.PublishedAtUtc IS NULL
+                                AND i.FirstApprovedByUserId = d.FirstApprovedByUserId
+                                AND (d.SecondApprovedByUserId IS NULL OR i.SecondApprovedByUserId = d.SecondApprovedByUserId))
+                            -- Publicación con sus dos aprobaciones, tal como se aprobaron.
+                            OR (d.Status = ''PendingSecondApproval'' AND i.Status = ''Published'' AND i.PublishedAtUtc IS NOT NULL
+                                AND i.FirstApprovedByUserId = d.FirstApprovedByUserId AND i.SecondApprovedByUserId = d.SecondApprovedByUserId)
+                            -- Retiro (o nada, si ya estaba retirado), sin tocar a los aprobadores.
+                            OR (d.Status IN (''Draft'', ''PendingSecondApproval'', ''Withdrawn'') AND i.Status = ''Withdrawn'' AND i.PublishedAtUtc IS NULL
+                                AND EXISTS (SELECT i.FirstApprovedByUserId, i.SecondApprovedByUserId
+                                            INTERSECT SELECT d.FirstApprovedByUserId, d.SecondApprovedByUserId)))
+                        THEN 1 ELSE 0 END = 0)
+        THROW 51003, N''El set del catálogo no admite ese cambio: solo avanza por la doble aprobación (borrador, pendiente, publicado o retirado) y nunca cambia a su autor ni a un aprobador (RF-PLT-008, RN-243).'', 1;
+END;');
+END;
 
 IF OBJECT_ID(N'plat.RegulatoryParameter', N'U') IS NOT NULL
-    GRANT SELECT ON plat.RegulatoryParameter TO jornada_app_role;
+BEGIN
+    GRANT SELECT, INSERT ON plat.RegulatoryParameter TO jornada_app_role;
+    EXEC (N'CREATE OR ALTER TRIGGER plat.TR_RegulatoryParameter_DraftOnly ON plat.RegulatoryParameter AFTER INSERT, UPDATE, DELETE AS
+BEGIN
+    SET NOCOUNT ON;
+    IF EXISTS (SELECT 1
+               FROM (SELECT ParameterSetId FROM inserted UNION ALL SELECT ParameterSetId FROM deleted) AS changed
+               JOIN plat.RegulatoryParameterSet AS parameterSet ON parameterSet.Id = changed.ParameterSetId
+               WHERE parameterSet.Status <> ''Draft'')
+        THROW 51002, N''Las filas de un set solo cambian mientras es borrador: un set aprobado o publicado no cambia (RN-222).'', 1;
+END;');
+END;
 
 IF OBJECT_ID(N'plat.StatutoryHoliday', N'U') IS NOT NULL
-    GRANT SELECT ON plat.StatutoryHoliday TO jornada_app_role;
+BEGIN
+    GRANT SELECT, INSERT ON plat.StatutoryHoliday TO jornada_app_role;
+    EXEC (N'CREATE OR ALTER TRIGGER plat.TR_StatutoryHoliday_DraftOnly ON plat.StatutoryHoliday AFTER INSERT, UPDATE, DELETE AS
+BEGIN
+    SET NOCOUNT ON;
+    IF EXISTS (SELECT 1
+               FROM (SELECT ParameterSetId FROM inserted UNION ALL SELECT ParameterSetId FROM deleted) AS changed
+               JOIN plat.RegulatoryParameterSet AS parameterSet ON parameterSet.Id = changed.ParameterSetId
+               WHERE parameterSet.Status <> ''Draft'')
+        THROW 51002, N''Los días de un set solo cambian mientras es borrador: un set aprobado o publicado no cambia (RN-222).'', 1;
+END;');
+END;
 
 IF OBJECT_ID(N'plat.AuthorityExportTemplate', N'U') IS NOT NULL
     GRANT SELECT ON plat.AuthorityExportTemplate TO jornada_app_role;

@@ -1,5 +1,6 @@
 using Jornada.Api.Idempotency;
 using Jornada.Api.OpenApi;
+using Jornada.Infrastructure.Http;
 using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Mvc.ApiExplorer;
 using Microsoft.AspNetCore.OpenApi;

@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Jornada.Api.Problems;
 using Jornada.Application;
+using Jornada.Infrastructure.Http;
 using Jornada.Infrastructure.Idempotency;
 using Jornada.SharedKernel;
 using Microsoft.AspNetCore.Mvc;

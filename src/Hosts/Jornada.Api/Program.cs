@@ -5,6 +5,7 @@ using Jornada.Api.OpenApi;
 using Jornada.Api.Problems;
 using Jornada.Api.Session;
 using Jornada.Api.Web;
+using Jornada.Infrastructure.Http;
 using Jornada.ServiceDefaults;
 
 // The OpenAPI tool of the build (GetDocument.Insider) builds this host without running it and no environment is configured there,

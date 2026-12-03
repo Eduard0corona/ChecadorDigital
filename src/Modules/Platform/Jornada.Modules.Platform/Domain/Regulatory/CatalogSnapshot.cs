@@ -58,6 +58,10 @@ internal sealed class CatalogSnapshot
         return found;
     }
 
+    /// <summary>The version in force on <paramref name="date"/> of every key that has one, in the ordinal order of the keys.</summary>
+    public IReadOnlyList<ParameterVersion> InForce(LocalDate date) =>
+        [.. _byKey.Keys.Order(StringComparer.Ordinal).Select(key => Find(key, date)).OfType<ParameterVersion>()];
+
     /// <summary>The weekly value of <paramref name="key"/> for the week of <paramref name="weekStart"/> (RN-006).</summary>
     /// <exception cref="InvalidOperationException">A day of the week has no version, or a value that is not a number.</exception>
     public WeeklyLegalValue Weekly(string key, LocalDate weekStart, WeekCrossingRule rule)

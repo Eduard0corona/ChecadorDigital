@@ -131,6 +131,10 @@ public static class PermissionMatrix
         Reads(PolicyView, "API-Admin-Policies", O(HrGeneralist), A(TenantAdmin), O(Auditor), Support()),
         Writes(PolicyManage, "API-Admin-Policies", O(HrGeneralist), A(TenantAdmin)),
 
+        // API-Admin-Policies, GET /legal-parameters (07): the legal parameters in force, read only, for HR, ADM, PAY and AUD (payroll needs the caps and
+        // the premiums; the catalogue has no personal data).
+        Reads(LegalParameterView, "API-Admin-Policies", O(HrGeneralist), A(TenantAdmin), O(Payroll), O(Auditor)),
+
         // API-Admin-Policies (roles y permisos de datos sensibles): A only.
         Writes(RoleManage, "API-Admin-Policies", A(TenantAdmin)),
 

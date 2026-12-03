@@ -106,6 +106,31 @@ public sealed class LegalCatalogTests
     }
 
     [Fact]
+    public async Task A_load_in_flight_when_a_publication_commits_is_used_once_and_never_kept()
+    {
+        // MINOR of #99: the load started before the commit of the publication read the catalogue without it; after Invalidate it must not stay 5 min.
+        var time = new FakeTimeProvider(new DateTimeOffset(2027, 3, 1, 12, 0, 0, TimeSpan.Zero));
+        var source = new HeldSource();
+        using var catalog = new LegalCatalog(source, new TimeProviderClock(time));
+        var token = TestContext.Current.CancellationToken;
+
+        var inFlight = Task.Run(() => catalog.GetHolidaysAsync(2027, token), token);
+        while (source.Loads == 0)
+        {
+            await Task.Yield();
+        }
+
+        catalog.Invalidate();
+        source.Release.SetResult();
+        await inFlight;
+        await catalog.GetHolidaysAsync(2027, token);
+
+        source.Loads.ShouldBe(2, "the snapshot of the load that began before the invalidation is not fresh");
+        await catalog.GetHolidaysAsync(2027, token);
+        source.Loads.ShouldBe(2, "the load after the invalidation is kept");
+    }
+
+    [Fact]
     public async Task The_weekly_value_comes_from_the_snapshot()
     {
         var time = new FakeTimeProvider(new DateTimeOffset(2027, 12, 1, 12, 0, 0, TimeSpan.Zero));

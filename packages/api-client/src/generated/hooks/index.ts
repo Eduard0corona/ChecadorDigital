@@ -1,3 +1,5 @@
+export * from './api-admin-policies/api-admin-policies';
 export * from './api-bff/api-bff';
+export * from './api-platform/api-platform';
 export * from './api-punches/api-punches';
 export * from './api-session/api-session';

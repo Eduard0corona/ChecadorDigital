@@ -21,6 +21,12 @@ internal sealed class RegulatoryParameterSetRecord
     /// <summary><c>Draft</c>, <c>PendingSecondApproval</c>, <c>Published</c> or <c>Withdrawn</c>.</summary>
     public string Status { get; set; } = string.Empty;
 
+    /// <summary>
+    /// Who created the version, never one of its approvers (UX-121: "quien edita no puede aprobar"). Null only in the sets of the seeds of the
+    /// normative package (db/seed/plat), approved in the review of their PR; every other set has one (the workflow trigger of 060_platform.sql).
+    /// </summary>
+    public Guid? CreatedByUserId { get; set; }
+
     /// <summary>The first approver.</summary>
     public Guid? FirstApprovedByUserId { get; set; }
 

@@ -1,3 +1,4 @@
+using Jornada.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
 namespace Jornada.Modules.Platform.Persistence;
@@ -8,8 +9,17 @@ namespace Jornada.Modules.Platform.Persistence;
 /// BLK-F1-001); the tenants and plans join with their blocks. Its migrations live with it and the DbMigrator applies them first (06 §9.1). The legal
 /// catalogue is never seeded with <c>HasData</c>: it changes by validity, so <c>db/seed/plat</c> merges it (06 §9.1).
 /// </summary>
-internal sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> options) : DbContext(options)
+internal sealed class PlatformDbContext : DbContext
 {
+    /// <summary>A context of the scope: over the shared connection, it joins the transaction of the command (the writes of the platform, BLK-F1-001).</summary>
+    /// <param name="options">The options.</param>
+    /// <param name="unitOfWork">The connection and transaction of the scope, or <c>null</c> for a context used on its own (the migrator, the catalogue reader).</param>
+    public PlatformDbContext(DbContextOptions<PlatformDbContext> options, UnitOfWorkConnection? unitOfWork = null)
+        : base(options)
+    {
+        unitOfWork?.Enlist(this);
+    }
+
     internal DbSet<RoleRecord> Roles => Set<RoleRecord>();
 
     internal DbSet<RolePermissionRecord> RolePermissions => Set<RolePermissionRecord>();
@@ -61,6 +71,14 @@ internal sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> opti
                 table.HasCheckConstraint("CK_RegulatoryParameterSet_DistinctApprovers", "[SecondApprovedByUserId] IS NULL OR [SecondApprovedByUserId] <> [FirstApprovedByUserId]");
                 table.HasCheckConstraint("CK_RegulatoryParameterSet_SecondAfterFirst", "[SecondApprovedByUserId] IS NULL OR [FirstApprovedByUserId] IS NOT NULL");
                 table.HasCheckConstraint("CK_RegulatoryParameterSet_Published", "[Status] <> 'Published' OR [PublishedAtUtc] IS NOT NULL");
+                // UX-121: whoever creates a version does not approve it; two other people do.
+                table.HasCheckConstraint(
+                    "CK_RegulatoryParameterSet_AuthorIsNotApprover",
+                    "[CreatedByUserId] IS NULL OR (([FirstApprovedByUserId] IS NULL OR [FirstApprovedByUserId] <> [CreatedByUserId]) AND ([SecondApprovedByUserId] IS NULL OR [SecondApprovedByUserId] <> [CreatedByUserId]))");
+
+                // The triggers of db/security/060_platform.sql (the workflow of the two approvals; rows only into a draft). Declared so that EF saves without
+                // OUTPUT, which SQL Server refuses on a table with triggers.
+                table.HasTrigger("TR_RegulatoryParameterSet_Workflow");
             });
             entity.HasKey(static set => set.Id);
             entity.Property(static set => set.Id).ValueGeneratedNever();
@@ -83,6 +101,7 @@ internal sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> opti
                 table.HasCheckConstraint("CK_RegulatoryParameter_Level", "[Level] IN ('F', 'M', 'S', 'I')");
                 table.HasCheckConstraint("CK_RegulatoryParameter_ImprovementDirection", "[ImprovementDirection] IS NULL OR [ImprovementDirection] IN ('Lower', 'Higher', 'None')");
                 table.HasCheckConstraint("CK_RegulatoryParameter_Validity", "[ValidTo] IS NULL OR [ValidTo] > [ValidFrom]");
+                table.HasTrigger("TR_RegulatoryParameter_DraftOnly");
             });
             entity.HasKey(static parameter => parameter.Id);
             entity.Property(static parameter => parameter.Id).ValueGeneratedNever();
@@ -109,6 +128,7 @@ internal sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> opti
             {
                 table.HasCheckConstraint("CK_StatutoryHoliday_Scope", "([Scope] = 'National' AND [StateCode] IS NULL) OR ([Scope] = 'State' AND [StateCode] IS NOT NULL)");
                 table.HasCheckConstraint("CK_StatutoryHoliday_StateOnlyForElections", "[StateCode] IS NULL OR [IsElection] = 1");
+                table.HasTrigger("TR_StatutoryHoliday_DraftOnly");
             });
             entity.HasKey(static holiday => holiday.Id);
             entity.Property(static holiday => holiday.Id).ValueGeneratedNever();
@@ -117,10 +137,12 @@ internal sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> opti
             entity.Property(static holiday => holiday.StateCode).HasMaxLength(2).IsUnicode(false).IsFixedLength().UseCollation(BinaryCollation);
             entity.Property(static holiday => holiday.LegalBasis).HasMaxLength(200);
 
-            // 06: UQ (HolidayDate, Key, StateCode); NULL is one value for a unique index in SQL Server, so a national holiday is unique per date and key.
-            entity.HasIndex(static holiday => new { holiday.HolidayDate, holiday.Key, holiday.StateCode })
+            // 06 says UQ (HolidayDate, Key, StateCode). Across versions it would let a draft that is never published block its days forever (MAJOR of #99),
+            // and the version published last already wins for each year, key and state (CatalogSnapshot): unique inside a version. NULL is one value for a
+            // unique index in SQL Server, so a national holiday is unique per date and key. Proposed change to 06 in the PR of the block.
+            entity.HasIndex(static holiday => new { holiday.ParameterSetId, holiday.HolidayDate, holiday.Key, holiday.StateCode })
                 .IsUnique()
-                .HasDatabaseName("UQ_StatutoryHoliday_Date_Key_State")
+                .HasDatabaseName("UQ_StatutoryHoliday_Set_Date_Key_State")
                 .HasFilter(null);
             entity.HasOne<RegulatoryParameterSetRecord>().WithMany().HasForeignKey(static holiday => holiday.ParameterSetId).OnDelete(DeleteBehavior.Restrict);
         });
