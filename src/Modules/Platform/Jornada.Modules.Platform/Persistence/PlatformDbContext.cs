@@ -74,7 +74,7 @@ internal sealed class PlatformDbContext : DbContext
 
                 // The triggers of db/security/060_platform.sql (a published set never changes; rows only into a draft). Declared so that EF saves without
                 // OUTPUT, which SQL Server refuses on a table with triggers.
-                table.HasTrigger("TR_RegulatoryParameterSet_Published");
+                table.HasTrigger("TR_RegulatoryParameterSet_Workflow");
             });
             entity.HasKey(static set => set.Id);
             entity.Property(static set => set.Id).ValueGeneratedNever();

@@ -99,8 +99,18 @@ internal static class RegulatoryEndpoints
     private static async Task<IResult> ApproveAsync(Guid setId, ClaimsPrincipal user, IDispatcher dispatcher, CancellationToken cancellationToken) =>
         (await dispatcher.Send(new ApproveRegulatoryParameterSetCommand(Person(user), setId), cancellationToken).ConfigureAwait(false)).ToHttpResult();
 
-    private static async Task<IResult> PublishAsync(Guid setId, ClaimsPrincipal user, IDispatcher dispatcher, CancellationToken cancellationToken) =>
-        (await dispatcher.Send(new PublishRegulatoryParameterSetCommand(Person(user), setId), cancellationToken).ConfigureAwait(false)).ToHttpResult();
+    private static async Task<IResult> PublishAsync(Guid setId, ClaimsPrincipal user, IDispatcher dispatcher, LegalCatalog catalog, CancellationToken cancellationToken)
+    {
+        var result = await dispatcher.Send(new PublishRegulatoryParameterSetCommand(Person(user), setId), cancellationToken).ConfigureAwait(false);
+        if (result.IsSuccess)
+        {
+            // After the commit of the command (Send returns once its transaction ends): a reload of this instance can no longer read the catalogue without
+            // the publication, and a load in flight is not kept (its generation is older).
+            catalog.Invalidate();
+        }
+
+        return result.ToHttpResult();
+    }
 
     private static async Task<IResult> ListHolidaysAsync(int? year, IDispatcher dispatcher, CancellationToken cancellationToken) =>
         (await dispatcher.Query(new ListStatutoryHolidaysQuery(year), cancellationToken).ConfigureAwait(false)).ToHttpResult();

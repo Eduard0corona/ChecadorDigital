@@ -197,8 +197,10 @@ public sealed class RegulatoryEndpointsTests(SqlServerFixture sql)
         await using var identity = await IdentityServer.StartAsync(sql);
         await using var api = await StartAsync(identity, platform);
         var (_, support) = await PlatformPersonAsync(identity, api, platform, Roles.PlatformSupport);
+        var (_, admin) = await PlatformPersonAsync(identity, api, platform, Roles.PlatformAdmin);
         using var payroll = await TenantPersonAsync(identity, api, Roles.Payroll);
         using var worker = await TenantPersonAsync(identity, api, Roles.Employee);
+        using (admin)
         using (support)
         {
             using (var list = await support.GetAsync(Sets, Token))
@@ -206,7 +208,27 @@ public sealed class RegulatoryEndpointsTests(SqlServerFixture sql)
                 list.StatusCode.ShouldBe(HttpStatusCode.OK);
             }
 
+            // 07: PLA creates, approves and publishes; SUP only reads, neither a new version nor its days, nor an approval or publication of a draft of PLA.
             (await CreateAsync(support, Sets, Draft("LFT-SUP"))).Status.ShouldBe(HttpStatusCode.Forbidden, "07: PLA creates and approves, SUP only reads");
+            (await CreateAsync(support, Holidays, new JsonObject
+            {
+                ["code"] = "ELECCIONES-SUP",
+                ["description"] = "Días de descanso que soporte no puede crear",
+                ["sourceRef"] = "Prueba",
+                ["holidays"] = new JsonArray(Holiday("2027-06-06", "holiday.election", "15")),
+            })).Status.ShouldBe(HttpStatusCode.Forbidden);
+            var (created, createdBody) = await CreateAsync(admin, Sets, Draft("LFT-PLA"));
+            created.ShouldBe(HttpStatusCode.Created, createdBody.ToJsonString());
+            var setId = (string)createdBody["set"]!["id"]!;
+            (await PostAsync(support, $"{Sets}/{setId}/approve")).Status.ShouldBe(HttpStatusCode.Forbidden);
+            (await PostAsync(support, $"{Sets}/{setId}/publish")).Status.ShouldBe(HttpStatusCode.Forbidden);
+            using (var detail = await support.GetAsync($"{Sets}/{setId}", Token))
+            {
+                detail.StatusCode.ShouldBe(HttpStatusCode.OK);
+                var set = (await JsonAsync(detail))["set"]!;
+                ((string?)set["status"]).ShouldBe("Draft", "the refused approval left nothing");
+                ((string?)set["firstApprovedByUserId"]).ShouldBeNull();
+            }
 
             // The tenant reads the values in force, with their level and basis, never the versions and their approvals.
             using var page = await payroll.GetAsync($"{LegalParameters}?date=2026-06-15", Token);

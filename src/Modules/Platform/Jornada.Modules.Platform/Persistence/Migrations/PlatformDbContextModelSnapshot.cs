@@ -204,7 +204,7 @@ namespace Jornada.Modules.Platform.Persistence.Migrations
 
                     b.ToTable("RegulatoryParameterSet", "plat", t =>
                         {
-                            t.HasTrigger("TR_RegulatoryParameterSet_Published");
+                            t.HasTrigger("TR_RegulatoryParameterSet_Workflow");
 
                             t.HasCheckConstraint("CK_RegulatoryParameterSet_DistinctApprovers", "[SecondApprovedByUserId] IS NULL OR [SecondApprovedByUserId] <> [FirstApprovedByUserId]");
 

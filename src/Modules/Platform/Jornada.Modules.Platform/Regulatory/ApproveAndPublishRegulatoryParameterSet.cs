@@ -58,10 +58,11 @@ internal sealed class ApproveRegulatoryParameterSetHandler(PlatformDbContext con
 }
 
 /// <summary>
-/// Publishes a version approved twice. Its rows take effect on their dates: at once in this instance (the cache is dropped) and within the refresh in the
-/// others (RNF-027). The notice to the tenants needs their catalogue (<c>plat.Tenant</c>, BLK-F1-002) and arrives with it.
+/// Publishes a version approved twice. Its rows take effect on their dates: at once in this instance (the endpoint drops the cache after the commit,
+/// <see cref="RegulatoryEndpoints"/>) and within the refresh in the others (RNF-027). The notice to the tenants needs their catalogue
+/// (<c>plat.Tenant</c>, BLK-F1-002) and arrives with it.
 /// </summary>
-internal sealed class PublishRegulatoryParameterSetHandler(PlatformDbContext context, IClock clock, LegalCatalog catalog)
+internal sealed class PublishRegulatoryParameterSetHandler(PlatformDbContext context, IClock clock)
     : ICommandHandler<PublishRegulatoryParameterSetCommand, RegulatoryParameterSetSummary>
 {
     public async Task<Result<RegulatoryParameterSetSummary>> Handle(PublishRegulatoryParameterSetCommand command, CancellationToken cancellationToken)
@@ -81,13 +82,7 @@ internal sealed class PublishRegulatoryParameterSetHandler(PlatformDbContext con
         var now = clock.GetCurrentInstant().ToDateTimeUtc();
         set.Status = Published;
         set.PublishedAtUtc = new DateTime(now.Ticks - (now.Ticks % TimeSpan.TicksPerMillisecond), DateTimeKind.Utc);
-        var result = await RegulatoryErrors.SaveAsync(context, set, cancellationToken).ConfigureAwait(false);
-        if (result.IsSuccess)
-        {
-            catalog.Invalidate();
-        }
-
-        return result;
+        return await RegulatoryErrors.SaveAsync(context, set, cancellationToken).ConfigureAwait(false);
     }
 }
 

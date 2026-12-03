@@ -198,4 +198,11 @@ SELECT NEWID(), @SetId, [Key], ValueJson, ValidFrom, ValidTo, [Level], Improveme
 INSERT INTO plat.StatutoryHoliday (Id, HolidayDate, [Key], Scope, StateCode, IsElection, LegalBasis, ParameterSetId)
 SELECT NEWID(), HolidayDate, [Key], Scope, StateCode, IsElection, LegalBasis, @SetId FROM @Holidays;
 
+-- SUPUESTO de arriba: el set de la semilla se publica sin aprobadores, que el trigger del flujo de doble aprobación (060_platform.sql) no deja. Se desactiva solo
+-- para esta sentencia, dentro de la transacción de las semillas (si algo falla, el ROLLBACK lo deja activo); exige ALTER sobre la tabla, que solo tiene quien
+-- migra, nunca jornada_app_role.
+IF OBJECT_ID(N'plat.TR_RegulatoryParameterSet_Workflow', N'TR') IS NOT NULL
+    DISABLE TRIGGER plat.TR_RegulatoryParameterSet_Workflow ON plat.RegulatoryParameterSet;
 UPDATE plat.RegulatoryParameterSet SET Status = 'Published', PublishedAtUtc = SYSUTCDATETIME() WHERE Id = @SetId;
+IF OBJECT_ID(N'plat.TR_RegulatoryParameterSet_Workflow', N'TR') IS NOT NULL
+    ENABLE TRIGGER plat.TR_RegulatoryParameterSet_Workflow ON plat.RegulatoryParameterSet;

@@ -20,6 +20,10 @@ internal sealed class LegalCatalog(ICatalogSource source, IClock clock) : ILegal
     // A reference, read and written whole (Volatile): a reader never sees the snapshot of one load with the instant of another.
     private Loaded? _current;
 
+    // Raised by Invalidate: a snapshot loaded under an older generation is never fresh, even when its load ends after the invalidation (a load that
+    // started before a publication committed read the catalogue without it).
+    private long _generation;
+
     /// <inheritdoc />
     public async Task<LegalParameterValue?> GetAsync(string key, LocalDate day, CancellationToken cancellationToken)
     {
@@ -36,10 +40,14 @@ internal sealed class LegalCatalog(ICatalogSource source, IClock clock) : ILegal
     }
 
     /// <summary>
-    /// Drops the snapshot of this instance, so the next read loads the catalogue again: a publication takes effect at once where it was made, and in the
-    /// other instances within <see cref="RefreshInterval"/>.
+    /// Drops the snapshot of this instance and of any load in flight, so the next read loads the catalogue again: called after a publication commits, it
+    /// takes effect at once where it was made, and in the other instances within <see cref="RefreshInterval"/>.
     /// </summary>
-    public void Invalidate() => Volatile.Write(ref _current, null);
+    public void Invalidate()
+    {
+        Interlocked.Increment(ref _generation);
+        Volatile.Write(ref _current, null);
+    }
 
     /// <inheritdoc />
     public async Task<WeeklyLegalValue> GetWeeklyAsync(string key, LocalDate weekStart, WeekCrossingRule rule, CancellationToken cancellationToken)
@@ -74,8 +82,9 @@ internal sealed class LegalCatalog(ICatalogSource source, IClock clock) : ILegal
                 return loadedMeanwhile;
             }
 
+            var generation = Interlocked.Read(ref _generation);
             var snapshot = await source.LoadAsync(cancellationToken).ConfigureAwait(false);
-            Volatile.Write(ref _current, new Loaded(snapshot, clock.GetCurrentInstant()));
+            Volatile.Write(ref _current, new Loaded(snapshot, clock.GetCurrentInstant(), generation));
             return snapshot;
         }
         finally
@@ -85,7 +94,9 @@ internal sealed class LegalCatalog(ICatalogSource source, IClock clock) : ILegal
     }
 
     private CatalogSnapshot? Fresh(Loaded? current) =>
-        current is not null && clock.GetCurrentInstant() - current.LoadedAt < RefreshInterval ? current.Snapshot : null;
+        current is not null && current.Generation == Interlocked.Read(ref _generation) && clock.GetCurrentInstant() - current.LoadedAt < RefreshInterval
+            ? current.Snapshot
+            : null;
 
-    private sealed record Loaded(CatalogSnapshot Snapshot, Instant LoadedAt);
+    private sealed record Loaded(CatalogSnapshot Snapshot, Instant LoadedAt, long Generation);
 }
