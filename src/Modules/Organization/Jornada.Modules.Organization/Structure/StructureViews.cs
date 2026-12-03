@@ -43,4 +43,14 @@ internal static class StructureViews
         employerIds,
         site.Status,
         EntityTags.Format(site.RowVersion));
+
+    public static DepartmentView Department(Department department) => new(
+        department.Id,
+        department.Code,
+        department.Name,
+        department.ParentId,
+        department.Status,
+        EntityTags.Format(department.RowVersion));
+
+    public static TeamView Team(Team team) => new(team.Id, team.Name, team.Status, EntityTags.Format(team.RowVersion));
 }

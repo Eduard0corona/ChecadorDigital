@@ -151,7 +151,7 @@ internal sealed class ListEmployersValidator : IValidator<ListEmployersQuery>
     public IReadOnlyList<Error> Validate(ListEmployersQuery instance)
     {
         ArgumentNullException.ThrowIfNull(instance);
-        return StructureQueries.PageErrors(instance.Status, instance.Limit, instance.Cursor);
+        return StructureQueries.PageErrors(instance.Status, instance.Limit, instance.Cursor, ListEmployersHandler.Filters(instance));
     }
 }
 
@@ -283,17 +283,21 @@ internal sealed class GetEmployerHandler(OrganizationDbContext context) : IQuery
 
 internal sealed class ListEmployersHandler(OrganizationDbContext context) : IQueryHandler<ListEmployersQuery, EmployerPage>
 {
+    /// <summary>The filters of the list, as its cursor keeps them.</summary>
+    public static string Filters(ListEmployersQuery query) => StructureQueries.Filters(("status", query.Status));
+
     public async Task<Result<EmployerPage>> Handle(ListEmployersQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
         var limit = query.Limit ?? NameCursor.DefaultLimit;
+        var filters = Filters(query);
         var employers = context.Employers.AsNoTracking();
         if (query.Status is { } status)
         {
             employers = employers.Where(employer => employer.Status == status);
         }
 
-        if (NameCursor.Decode(query.Cursor) is { } after)
+        if (NameCursor.Decode(query.Cursor, filters) is { } after)
         {
             employers = employers.Where(employer => employer.LegalName.CompareTo(after.Name) > 0
                 || (employer.LegalName == after.Name && employer.Id > after.Id));
@@ -306,7 +310,7 @@ internal sealed class ListEmployersHandler(OrganizationDbContext context) : IQue
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
         var items = page.Take(limit).ToList();
-        var next = page.Count > limit ? new NameCursor(items[^1].LegalName, items[^1].Id).Encode() : null;
+        var next = page.Count > limit ? new NameCursor(items[^1].LegalName, items[^1].Id).Encode(filters) : null;
         return new EmployerPage([.. items.Select(StructureViews.Employer)], next);
     }
 }

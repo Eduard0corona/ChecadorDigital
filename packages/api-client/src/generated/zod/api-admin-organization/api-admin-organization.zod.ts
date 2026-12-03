@@ -9,6 +9,145 @@ import * as zod from 'zod';
 
 
 /**
+ * @summary Áreas de la organización, por nombre (el padre de cada una arma el árbol)
+ */
+export const departmentsListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const DepartmentsListQueryParams = zod.object({
+  "status": zod.string().optional(),
+  "limit": zod.union([zod.int(),zod.stringFormat('int32', departmentsListQueryLimitRegExpTwo)]).optional(),
+  "cursor": zod.string().optional()
+})
+
+export const DepartmentsListResponse = zod.object({
+  "items": zod.array(zod.object({
+  "id": zod.uuid(),
+  "code": zod.string(),
+  "name": zod.string(),
+  "parentId": zod.uuid().nullable(),
+  "status": zod.string(),
+  "etag": zod.string()
+})),
+  "nextCursor": zod.string().nullable()
+})
+
+/**
+ * @summary Agregar un área como raíz o debajo de un área activa
+ */
+export const DepartmentsCreateHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const DepartmentsCreateBody = zod.object({
+  "code": zod.string().nullable(),
+  "name": zod.string().nullable(),
+  "parentId": zod.uuid().nullable()
+})
+
+export const DepartmentsCreateResponse = zod.object({
+  "id": zod.uuid(),
+  "code": zod.string(),
+  "name": zod.string(),
+  "parentId": zod.uuid().nullable(),
+  "status": zod.string(),
+  "etag": zod.string()
+})
+
+/**
+ * @summary Un área
+ */
+export const DepartmentsGetParams = zod.object({
+  "departmentId": zod.uuid()
+})
+
+export const DepartmentsGetResponse = zod.object({
+  "id": zod.uuid(),
+  "code": zod.string(),
+  "name": zod.string(),
+  "parentId": zod.uuid().nullable(),
+  "status": zod.string(),
+  "etag": zod.string()
+})
+
+/**
+ * Su lugar en el árbol cambia con /move.
+ * @summary Reemplazar la clave y el nombre de un área
+ */
+export const DepartmentsUpdateParams = zod.object({
+  "departmentId": zod.uuid()
+})
+
+export const DepartmentsUpdateHeader = zod.object({
+  "If-Match": zod.string().describe('La ETag de la última lectura del recurso. Si cambió desde entonces, 412 ConcurrencyConflict: vuelve a leerlo y aplica el cambio sobre la versión nueva.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const DepartmentsUpdateBody = zod.object({
+  "code": zod.string().nullable(),
+  "name": zod.string().nullable()
+})
+
+export const DepartmentsUpdateResponse = zod.object({
+  "id": zod.uuid(),
+  "code": zod.string(),
+  "name": zod.string(),
+  "parentId": zod.uuid().nullable(),
+  "status": zod.string(),
+  "etag": zod.string()
+})
+
+/**
+ * @summary Desactivar un área sin áreas activas debajo (nunca se elimina)
+ */
+export const DepartmentsDeactivateParams = zod.object({
+  "departmentId": zod.uuid()
+})
+
+export const DepartmentsDeactivateHeader = zod.object({
+  "Idempotency-Key": zod.uuid().optional().describe('Recomendada: UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "If-Match": zod.string().describe('La ETag de la última lectura del recurso. Si cambió desde entonces, 412 ConcurrencyConflict: vuelve a leerlo y aplica el cambio sobre la versión nueva.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const DepartmentsDeactivateResponse = zod.object({
+  "id": zod.uuid(),
+  "code": zod.string(),
+  "name": zod.string(),
+  "parentId": zod.uuid().nullable(),
+  "status": zod.string(),
+  "etag": zod.string()
+})
+
+/**
+ * El movimiento aplica hoy. Un área no queda debajo de sí misma ni de las que cuelgan de ella, y el árbol admite hasta 10 niveles.
+ * @summary Mover un área, con todo lo que cuelga de ella, debajo de otra o a la raíz
+ */
+export const DepartmentsMoveParams = zod.object({
+  "departmentId": zod.uuid()
+})
+
+export const DepartmentsMoveHeader = zod.object({
+  "Idempotency-Key": zod.uuid().optional().describe('Recomendada: UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "If-Match": zod.string().describe('La ETag de la última lectura del recurso. Si cambió desde entonces, 412 ConcurrencyConflict: vuelve a leerlo y aplica el cambio sobre la versión nueva.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const DepartmentsMoveBody = zod.object({
+  "parentId": zod.uuid().nullable()
+})
+
+export const DepartmentsMoveResponse = zod.object({
+  "id": zod.uuid(),
+  "code": zod.string(),
+  "name": zod.string(),
+  "parentId": zod.uuid().nullable(),
+  "status": zod.string(),
+  "etag": zod.string()
+})
+
+/**
  * @summary Razones sociales de la organización, por nombre
  */
 export const employersListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
@@ -239,6 +378,14 @@ export const EmployerRegistrationsListParams = zod.object({
   "employerId": zod.uuid()
 })
 
+export const employerRegistrationsListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const EmployerRegistrationsListQueryParams = zod.object({
+  "limit": zod.union([zod.int(),zod.stringFormat('int32', employerRegistrationsListQueryLimitRegExpTwo)]).optional(),
+  "cursor": zod.string().optional()
+})
+
 export const EmployerRegistrationsListResponse = zod.object({
   "items": zod.array(zod.object({
   "id": zod.uuid(),
@@ -296,6 +443,85 @@ export const EmployerRegistrationsDeactivateResponse = zod.object({
   "employerId": zod.uuid(),
   "registrationNumber": zod.string(),
   "workSiteId": zod.uuid().nullable(),
+  "status": zod.string(),
+  "etag": zod.string()
+})
+
+/**
+ * @summary Equipos de la organización, por nombre
+ */
+export const teamsListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const TeamsListQueryParams = zod.object({
+  "status": zod.string().optional(),
+  "limit": zod.union([zod.int(),zod.stringFormat('int32', teamsListQueryLimitRegExpTwo)]).optional(),
+  "cursor": zod.string().optional()
+})
+
+export const TeamsListResponse = zod.object({
+  "items": zod.array(zod.object({
+  "id": zod.uuid(),
+  "name": zod.string(),
+  "status": zod.string(),
+  "etag": zod.string()
+})),
+  "nextCursor": zod.string().nullable()
+})
+
+/**
+ * Un equipo da alcance de consulta, no autoridad de aprobación: esa sale del jefe directo (D38).
+ * @summary Registrar un equipo
+ */
+export const TeamsCreateHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const TeamsCreateBody = zod.object({
+  "name": zod.string().nullable()
+})
+
+export const TeamsCreateResponse = zod.object({
+  "id": zod.uuid(),
+  "name": zod.string(),
+  "status": zod.string(),
+  "etag": zod.string()
+})
+
+/**
+ * @summary Un equipo
+ */
+export const TeamsGetParams = zod.object({
+  "teamId": zod.uuid()
+})
+
+export const TeamsGetResponse = zod.object({
+  "id": zod.uuid(),
+  "name": zod.string(),
+  "status": zod.string(),
+  "etag": zod.string()
+})
+
+/**
+ * @summary Reemplazar los datos de un equipo
+ */
+export const TeamsUpdateParams = zod.object({
+  "teamId": zod.uuid()
+})
+
+export const TeamsUpdateHeader = zod.object({
+  "If-Match": zod.string().describe('La ETag de la última lectura del recurso. Si cambió desde entonces, 412 ConcurrencyConflict: vuelve a leerlo y aplica el cambio sobre la versión nueva.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const TeamsUpdateBody = zod.object({
+  "name": zod.string().nullable()
+})
+
+export const TeamsUpdateResponse = zod.object({
+  "id": zod.uuid(),
+  "name": zod.string(),
   "status": zod.string(),
   "etag": zod.string()
 })

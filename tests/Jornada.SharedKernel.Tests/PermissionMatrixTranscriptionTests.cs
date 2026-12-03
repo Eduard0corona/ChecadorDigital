@@ -117,6 +117,10 @@ public sealed class PermissionMatrixTranscriptionTests
         { ApprovalDecide, "Manager Delegate HrGeneralist TenantAdmin" },
         { ApprovalReassign, "HrGeneralist TenantAdmin" },
 
+        // API-Admin-Organization: "ADM (HR R)" for the employers and their registrations; the work sites and the tree, "ADM, HR (O)".
+        { EmployerManage, "TenantAdmin" },
+        { OrganizationManage, "HrGeneralist TenantAdmin" },
+
         // API-Kiosks: HR "O R (credenciales: O)" · ADM A · DEV O · SUP R.
         { KioskView, "HrGeneralist TenantAdmin DeviceAdmin PlatformSupport" },
         { KioskManage, "TenantAdmin DeviceAdmin" },

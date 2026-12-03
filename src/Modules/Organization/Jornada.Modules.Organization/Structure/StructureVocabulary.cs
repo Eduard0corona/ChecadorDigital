@@ -25,8 +25,8 @@ internal static partial class StructureVocabulary
     /// <summary>The statuses of a filter of a list.</summary>
     public static IReadOnlyList<string> Statuses { get; } = [Active, Inactive];
 
-    // The codes of 409 follow DuplicateEmployeeNumber of the catalogue of 07 §1.3 (proposed for it in the note of the block); a work site out of the
-    // scope of the caller is the Forbidden of the catalogue ("permiso o alcance insuficiente sobre recurso visible").
+    // The codes of 409 follow DuplicateEmployeeNumber of the catalogue of 07 §1.3 (proposed for it in the note of the block); a work site, a department or
+    // a team out of the scope of the caller is the Forbidden of the catalogue ("permiso o alcance insuficiente sobre recurso visible").
 
     /// <summary>An employer with the same RFC already exists in the tenant (409).</summary>
     public const string DuplicateEmployerRfc = "DuplicateEmployerRfc";
@@ -37,7 +37,13 @@ internal static partial class StructureVocabulary
     /// <summary>A work site with the same code already exists in the tenant (409).</summary>
     public const string DuplicateWorkSiteCode = "DuplicateWorkSiteCode";
 
-    /// <summary>The employer or work site named by the request is inactive: nothing new hangs from it (409).</summary>
+    /// <summary>A department with the same code already exists in the tenant (409).</summary>
+    public const string DuplicateDepartmentCode = "DuplicateDepartmentCode";
+
+    /// <summary>The department to deactivate has active departments under it (409).</summary>
+    public const string DepartmentHasActiveChildren = "DepartmentHasActiveChildren";
+
+    /// <summary>The employer, work site or department named by the request is inactive: nothing new hangs from it (409).</summary>
     public const string ReferenceInactive = "ReferenceInactive";
 
     public const int LegalNameMaxLength = 254;
@@ -46,9 +52,9 @@ internal static partial class StructureVocabulary
 
     public const int TimeZoneMaxLength = 64;
 
-    /// <summary>The code of a work site: upper case, digits, hyphens and underscores, 1 to 32 (a <c>varchar(32)</c> compared exactly).</summary>
+    /// <summary>The code of a work site or a department: upper case, digits, hyphens and underscores, 1 to 32 (a <c>varchar(32)</c> compared exactly).</summary>
     [GeneratedRegex("^[A-Z0-9][A-Z0-9_-]{0,31}$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
-    public static partial Regex WorkSiteCode();
+    public static partial Regex StructureCode();
 
     /// <summary>
     /// The number of a registration with the IMSS: 11 characters, the first a letter or digit and the other ten digits. SUPUESTO: the format of the

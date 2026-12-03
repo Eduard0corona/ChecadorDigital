@@ -23,6 +23,105 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.Department", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<Guid?>("ParentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .HasDefaultValue("Active")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ParentId");
+
+                    b.HasIndex("TenantId", "Code")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_Department_TenantId_Code");
+
+                    b.ToTable("Department", "org", t =>
+                        {
+                            t.HasCheckConstraint("CK_Department_Status", "[Status] IN ('Active', 'Inactive')");
+                        });
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.DepartmentClosure", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("AncestorId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("DescendantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<short>("Depth")
+                        .HasColumnType("smallint");
+
+                    b.HasKey("TenantId", "AncestorId", "DescendantId");
+
+                    b.HasIndex("AncestorId");
+
+                    b.HasIndex("DescendantId");
+
+                    b.HasIndex("TenantId", "DescendantId");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("TenantId", "DescendantId"), new[] { "Depth" });
+
+                    b.ToTable("DepartmentClosure", "org", t =>
+                        {
+                            t.HasCheckConstraint("CK_DepartmentClosure_Depth", "[Depth] BETWEEN 0 AND 10");
+                        });
+                });
+
             modelBuilder.Entity("Jornada.Modules.Organization.Persistence.Employer", b =>
                 {
                     b.Property<Guid>("Id")
@@ -291,6 +390,59 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.Team", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .HasDefaultValue("Active")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Team", "org", t =>
+                        {
+                            t.HasCheckConstraint("CK_Team_Status", "[Status] IN ('Active', 'Inactive')");
+                        });
+                });
+
             modelBuilder.Entity("Jornada.Modules.Organization.Persistence.WorkSite", b =>
                 {
                     b.Property<Guid>("Id")
@@ -427,6 +579,32 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_WorkSiteEmployer_Validity", "[ValidTo] IS NULL OR [ValidTo] > [ValidFrom]");
                         });
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.Department", b =>
+                {
+                    b.HasOne("Jornada.Modules.Organization.Persistence.Department", null)
+                        .WithMany()
+                        .HasForeignKey("ParentId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_Department_Parent");
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.DepartmentClosure", b =>
+                {
+                    b.HasOne("Jornada.Modules.Organization.Persistence.Department", null)
+                        .WithMany()
+                        .HasForeignKey("AncestorId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_DepartmentClosure_Ancestor");
+
+                    b.HasOne("Jornada.Modules.Organization.Persistence.Department", null)
+                        .WithMany()
+                        .HasForeignKey("DescendantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_DepartmentClosure_Descendant");
                 });
 
             modelBuilder.Entity("Jornada.Modules.Organization.Persistence.EmployerRegistration", b =>

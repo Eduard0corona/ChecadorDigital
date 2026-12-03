@@ -1,8 +1,10 @@
+using System.Data.SqlTypes;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Jornada.IntegrationTests.Support;
 using Jornada.SharedKernel.Authorization;
+using NodaTime;
 using Shouldly;
 
 namespace Jornada.IntegrationTests;
@@ -11,7 +13,7 @@ namespace Jornada.IntegrationTests;
 /// The structure of the organization through the API (BLK-F1-002 part 2a; RF-ADM-002, RF-ADM-003, 07 §1.6): real tokens of Jornada.Identity, the endpoints
 /// of the Organization module in Jornada.Api, the constraints of <c>org</c> and its row-level security.
 /// </summary>
-public sealed class StructureEndpointsTests(SqlServerFixture sql)
+public sealed partial class StructureEndpointsTests(SqlServerFixture sql)
 {
     private const string Employers = "/api/v1/employers";
 
@@ -65,7 +67,15 @@ public sealed class StructureEndpointsTests(SqlServerFixture sql)
         (await SendAsync(hr, HttpMethod.Post, Employers, EmployerDraft("XYZ010101AAA", "Moral"))).Status.ShouldBe(HttpStatusCode.Forbidden);
         var (listed, list, _) = await SendAsync(hr, HttpMethod.Get, Employers);
         listed.ShouldBe(HttpStatusCode.OK);
-        list["items"]!.AsArray().Select(static item => (string?)item!["rfc"]).ShouldBe(["CPR990101AB1", "GOMR800229XY2"], ignoreOrder: true, "the same name: the id breaks the tie");
+        // The same name: the id breaks the tie, in the order of uniqueidentifier in SQL Server (SqlGuid), as the cursor compares it.
+        var tied = list["items"]!.AsArray().Select(static item => Guid.Parse((string)item!["id"]!)).ToList();
+        tied.Count.ShouldBe(2);
+        tied.ShouldBe([.. tied.OrderBy(static id => new SqlGuid(id))]);
+        var (_, firstPage, _) = await SendAsync(hr, HttpMethod.Get, $"{Employers}?limit=1");
+        firstPage["items"]!.AsArray().Select(static item => Guid.Parse((string)item!["id"]!)).ShouldBe([tied[0]]);
+        var (_, secondPage, _) = await SendAsync(hr, HttpMethod.Get, $"{Employers}?limit=1&cursor={Uri.EscapeDataString((string)firstPage["nextCursor"]!)}");
+        secondPage["items"]!.AsArray().Select(static item => Guid.Parse((string)item!["id"]!)).ShouldBe([tied[1]], "the cursor goes past the first of two equal names");
+        ((string?)secondPage["nextCursor"]).ShouldBeNull();
     }
 
     [Fact]
@@ -274,9 +284,34 @@ public sealed class StructureEndpointsTests(SqlServerFixture sql)
         one.ShouldBe(HttpStatusCode.OK, oneBody.ToJsonString());
         oneBody["employerIds"]!.AsArray().Select(static employer => (string?)employer).ShouldBe([second]);
         (await SendAsync(admin, HttpMethod.Get, $"{WorkSites}?employerId={first}")).Body["items"]!.AsArray().ShouldBeEmpty();
-        var (back, backBody, _) = await SendAsync(admin, HttpMethod.Put, $"{WorkSites}/{siteId}", WorkSiteDraft("CDMX-01", "09", [first, second]), ifMatch: oneEtag);
+        var (back, backBody, backEtag) = await SendAsync(admin, HttpMethod.Put, $"{WorkSites}/{siteId}", WorkSiteDraft("CDMX-01", "09", [first, second]), ifMatch: oneEtag);
         back.ShouldBe(HttpStatusCode.OK, backBody.ToJsonString());
         backBody["employerIds"]!.AsArray().Count.ShouldBe(2);
+
+        // The second one has operated there since January: when it stops, its row stays and closes today, in the zone of the work site; when it comes
+        // back, the same row opens again (SUPUESTO: the pair is the key, so the gap is not kept).
+        await ExecuteAsync(identity.Database, $"UPDATE org.WorkSiteEmployer SET ValidFrom = '2026-01-05' WHERE WorkSiteId = '{siteId}' AND EmployerId = '{second}';");
+        var (_, _, versionNow) = await SendAsync(admin, HttpMethod.Get, $"{WorkSites}/{siteId}");
+        versionNow.ShouldBe(backEtag, "the links are not the row of the work site");
+        var (stopped, stoppedBody, stoppedEtag) = await SendAsync(admin, HttpMethod.Put, $"{WorkSites}/{siteId}", WorkSiteDraft("CDMX-01", "09", [first]), ifMatch: backEtag);
+        stopped.ShouldBe(HttpStatusCode.OK, stoppedBody.ToJsonString());
+        var today = SystemClock.Instance.GetCurrentInstant().InZone(DateTimeZoneProviders.Tzdb["America/Mexico_City"]).Date.ToDateOnly();
+        (await LinkAsync(identity.Database, siteId, second)).ShouldBe((new DateOnly(2026, 1, 5), (DateOnly?)today));
+        var (reopened, reopenedBody, reopenedEtag) = await SendAsync(
+            admin, HttpMethod.Put, $"{WorkSites}/{siteId}", WorkSiteDraft("CDMX-01", "09", [first, second]), ifMatch: stoppedEtag);
+        reopened.ShouldBe(HttpStatusCode.OK, reopenedBody.ToJsonString());
+        (await LinkAsync(identity.Database, siteId, second)).ShouldBe((new DateOnly(2026, 1, 5), (DateOnly?)null));
+
+        // Nothing new hangs from an inactive work site: it keeps its employers, and takes no other.
+        var third = (string)(await SendAsync(admin, HttpMethod.Post, Employers, EmployerDraft("TER990101AB1", "Moral"))).Body["id"]!;
+        var (_, inactiveSite, inactiveEtag) = await SendAsync(admin, HttpMethod.Post, $"{WorkSites}/{siteId}/deactivate", ifMatch: reopenedEtag);
+        ((string?)inactiveSite["status"]).ShouldBe("Inactive");
+        var (refused, refusedBody, _) = await SendAsync(
+            admin, HttpMethod.Put, $"{WorkSites}/{siteId}", WorkSiteDraft("CDMX-01", "09", [first, second, third]), ifMatch: inactiveEtag);
+        refused.ShouldBe(HttpStatusCode.Conflict, refusedBody.ToJsonString());
+        ((string?)refusedBody["code"]).ShouldBe("ReferenceInactive");
+        (await SendAsync(admin, HttpMethod.Put, $"{WorkSites}/{siteId}", WorkSiteDraft("CDMX-01", "09", [first, second], "Centro cerrado"), ifMatch: inactiveEtag))
+            .Status.ShouldBe(HttpStatusCode.OK, "its data may still be corrected");
 
         // A work site needs at least one employer, each once.
         (await SendAsync(admin, HttpMethod.Post, WorkSites, WorkSiteDraft("EMPTY-01", "09", []))).Status.ShouldBe(HttpStatusCode.BadRequest);
@@ -308,6 +343,32 @@ public sealed class StructureEndpointsTests(SqlServerFixture sql)
         invalid.ShouldBe(HttpStatusCode.BadRequest);
         invalidBody["errors"]!.AsObject().Select(static error => error.Key).Order(StringComparer.Ordinal).ShouldBe(["cursor", "limit", "status"]);
         (await SendAsync(admin, HttpMethod.Get, $"{Employers}?status=Inactive")).Body["items"]!.AsArray().ShouldBeEmpty();
+
+        // 07 §1.5: a cursor keeps the filters it was given for; with other filters it is a 400.
+        var (_, active, _) = await SendAsync(admin, HttpMethod.Get, $"{Employers}?limit=1&status=Active");
+        var activeCursor = Uri.EscapeDataString((string)active["nextCursor"]!);
+        (await SendAsync(admin, HttpMethod.Get, $"{Employers}?limit=1&status=Active&cursor={activeCursor}")).Status.ShouldBe(HttpStatusCode.OK);
+        var (otherFilters, otherBody, _) = await SendAsync(admin, HttpMethod.Get, $"{Employers}?limit=1&status=Inactive&cursor={activeCursor}");
+        otherFilters.ShouldBe(HttpStatusCode.BadRequest);
+        otherBody["errors"]!.AsObject().Select(static error => error.Key).ShouldBe(["cursor"]);
+        (await SendAsync(admin, HttpMethod.Get, $"{Employers}?limit=1&cursor={activeCursor}")).Status.ShouldBe(HttpStatusCode.BadRequest, "dropping a filter changes it");
+
+        // The registrations of an employer come by pages of their number, and the cursor of one employer is not valid for another.
+        var alfa = (string)first["items"]![0]!["id"]!;
+        var beta = (string)first["items"]![1]!["id"]!;
+        foreach (var number in new[] { "Y0000000003", "Y0000000001", "Y0000000002" })
+        {
+            (await SendAsync(admin, HttpMethod.Post, $"{Employers}/{alfa}/registrations", new JsonObject { ["registrationNumber"] = number })).Status
+                .ShouldBe(HttpStatusCode.Created);
+        }
+
+        var (_, numbers, _) = await SendAsync(admin, HttpMethod.Get, $"{Employers}/{alfa}/registrations?limit=2");
+        numbers["items"]!.AsArray().Select(static item => (string?)item!["registrationNumber"]).ShouldBe(["Y0000000001", "Y0000000002"]);
+        var numbersCursor = Uri.EscapeDataString((string)numbers["nextCursor"]!);
+        var (_, rest, _) = await SendAsync(admin, HttpMethod.Get, $"{Employers}/{alfa}/registrations?limit=2&cursor={numbersCursor}");
+        rest["items"]!.AsArray().Select(static item => (string?)item!["registrationNumber"]).ShouldBe(["Y0000000003"]);
+        ((string?)rest["nextCursor"]).ShouldBeNull();
+        (await SendAsync(admin, HttpMethod.Get, $"{Employers}/{beta}/registrations?limit=2&cursor={numbersCursor}")).Status.ShouldBe(HttpStatusCode.BadRequest);
     }
 
     private static JsonObject EmployerDraft(string rfc, string personType, string legalName = "Comercializadora del Pacífico") => new()
@@ -338,6 +399,29 @@ public sealed class StructureEndpointsTests(SqlServerFixture sql)
         ["municipality"] = "Benito Juárez",
         ["stateCode"] = state,
     };
+
+    /// <summary>Runs a statement as the owner of the database, in tenant A (a seed the API does not offer: a link that started months ago).</summary>
+    private static async Task ExecuteAsync(TestDatabase database, string sql)
+    {
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await RlsCoverageTests.ExecuteAsync(connection, sql);
+    }
+
+    /// <summary>The validity of the row of an employer at a work site.</summary>
+    private static async Task<(DateOnly From, DateOnly? To)> LinkAsync(TestDatabase database, string workSiteId, string employerId)
+    {
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT ValidFrom, ValidTo FROM org.WorkSiteEmployer WHERE WorkSiteId = @site AND EmployerId = @employer;";
+        command.Parameters.AddWithValue("@site", Guid.Parse(workSiteId));
+        command.Parameters.AddWithValue("@employer", Guid.Parse(employerId));
+        await using var reader = await command.ExecuteReaderAsync(Token);
+        (await reader.ReadAsync(Token)).ShouldBeTrue("the row of the link is kept");
+        var from = DateOnly.FromDateTime(reader.GetDateTime(0));
+        DateOnly? to = reader.IsDBNull(1) ? null : DateOnly.FromDateTime(reader.GetDateTime(1));
+        (await reader.ReadAsync(Token)).ShouldBeFalse();
+        return (from, to);
+    }
 
     /// <summary>A person with the role in the tenant (with a scope when given), with their token.</summary>
     private static async Task<HttpClient> PersonAsync(IdentityServer identity, ApiServer api, Role role, string scope = "Tenant", Guid? scopeId = null)

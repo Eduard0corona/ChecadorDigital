@@ -1,9 +1,10 @@
 namespace Jornada.Modules.Organization.Structure;
 
-// The bodies of API-Admin-Organization for the structure of BLK-F1-002 part 2a: employers, their registrations with the IMSS and work sites (07). A PUT
-// replaces the whole editable DTO (07 §1.1), so the same draft creates and edits. The members of a request are nullable because System.Text.Json does
-// not enforce the annotations: the validator says what is missing. Every view carries its etag (07 §1.6: "<RowVersion in base64url>"), the value that a
-// PUT or a deactivation sends back in If-Match, as the item of a list needs it as much as the response of a GET.
+// The bodies of API-Admin-Organization for the structure of BLK-F1-002: employers, their registrations with the IMSS and work sites (part 2a),
+// departments and teams (part 2b, 07). A PUT replaces the whole editable DTO (07 §1.1), so the same draft creates and edits (a department moves with
+// its own body). The members of a request are nullable because System.Text.Json does not enforce the annotations: the validator says what is missing.
+// Every view carries its etag (07 §1.6: "<RowVersion in base64url>"), the value that a PUT or a deactivation sends back in If-Match, as the item of a
+// list needs it as much as the response of a GET.
 
 /// <summary>An employer as human resources capture it (RF-ADM-002).</summary>
 /// <param name="LegalName">The legal name (razón social), as the SAT has it.</param>
@@ -76,9 +77,9 @@ internal sealed record EmployerRegistrationDraft(string? RegistrationNumber, Gui
 /// <param name="Etag">Its version, for If-Match.</param>
 internal sealed record EmployerRegistrationView(Guid Id, Guid EmployerId, string RegistrationNumber, Guid? WorkSiteId, string Status, string Etag);
 
-/// <summary>The registrations of an employer, by number (an employer has a handful, so there is one page).</summary>
+/// <summary>A page of the registrations of an employer, by number (07 §1.5).</summary>
 /// <param name="Items">The registrations.</param>
-/// <param name="NextCursor">Always null: the list fits one page.</param>
+/// <param name="NextCursor">The cursor of the next page, or null on the last one.</param>
 internal sealed record EmployerRegistrationPage(IReadOnlyList<EmployerRegistrationView> Items, string? NextCursor);
 
 /// <summary>A work site as human resources capture it (RF-ADM-003).</summary>
@@ -135,3 +136,48 @@ internal sealed record WorkSiteView(
 /// <param name="Items">The work sites.</param>
 /// <param name="NextCursor">The cursor of the next page, or null on the last one.</param>
 internal sealed record WorkSitePage(IReadOnlyList<WorkSiteView> Items, string? NextCursor);
+
+/// <summary>A new department of the tree (RF-ADM-005).</summary>
+/// <param name="Code">Its code: 1 to 32 upper case letters, digits, - or _, unique in the tenant.</param>
+/// <param name="Name">Its name.</param>
+/// <param name="ParentId">The department it hangs from; null for a root.</param>
+internal sealed record DepartmentDraft(string? Code, string? Name, Guid? ParentId);
+
+/// <summary>The editable data of a department (a <c>PUT</c> replaces them; its place in the tree changes with <c>/move</c>).</summary>
+/// <param name="Code">Its code.</param>
+/// <param name="Name">Its name.</param>
+internal sealed record DepartmentEdit(string? Code, string? Name);
+
+/// <summary>Where a department moves, with all its descendants.</summary>
+/// <param name="ParentId">The new parent; null to make it a root.</param>
+internal sealed record DepartmentMove(Guid? ParentId);
+
+/// <summary>A department of the tenant.</summary>
+/// <param name="Id">Its id.</param>
+/// <param name="Code">Its code.</param>
+/// <param name="Name">Its name.</param>
+/// <param name="ParentId">The department it hangs from; null for a root.</param>
+/// <param name="Status"><c>Active</c> or <c>Inactive</c>.</param>
+/// <param name="Etag">Its version, for If-Match.</param>
+internal sealed record DepartmentView(Guid Id, string Code, string Name, Guid? ParentId, string Status, string Etag);
+
+/// <summary>A page of departments, by name (07 §1.5); the parent of each one rebuilds the tree.</summary>
+/// <param name="Items">The departments.</param>
+/// <param name="NextCursor">The cursor of the next page, or null on the last one.</param>
+internal sealed record DepartmentPage(IReadOnlyList<DepartmentView> Items, string? NextCursor);
+
+/// <summary>A team as human resources capture it (RF-ADM-005). Its leader and its members arrive with the workers.</summary>
+/// <param name="Name">Its name.</param>
+internal sealed record TeamDraft(string? Name);
+
+/// <summary>A team of the tenant.</summary>
+/// <param name="Id">Its id.</param>
+/// <param name="Name">Its name.</param>
+/// <param name="Status"><c>Active</c> or <c>Inactive</c>.</param>
+/// <param name="Etag">Its version, for If-Match.</param>
+internal sealed record TeamView(Guid Id, string Name, string Status, string Etag);
+
+/// <summary>A page of teams, by name (07 §1.5).</summary>
+/// <param name="Items">The teams.</param>
+/// <param name="NextCursor">The cursor of the next page, or null on the last one.</param>
+internal sealed record TeamPage(IReadOnlyList<TeamView> Items, string? NextCursor);
