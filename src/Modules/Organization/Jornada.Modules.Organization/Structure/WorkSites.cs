@@ -1,3 +1,4 @@
+using System.Globalization;
 using Jornada.Application;
 using Jornada.Application.Authorization;
 using Jornada.Modules.Organization.Persistence;
@@ -66,7 +67,7 @@ internal static class WorkSiteRules
         }
 
         List<Error> errors = [];
-        if (draft.Code is null || !WorkSiteCode().IsMatch(draft.Code))
+        if (draft.Code is null || !StructureCode().IsMatch(draft.Code))
         {
             errors.Add(EmployerRules.Invalid("code", "La clave lleva de 1 a 32 mayúsculas, dígitos, - o _, y empieza con letra o dígito."));
         }
@@ -212,7 +213,7 @@ internal sealed class ListWorkSitesValidator : IValidator<ListWorkSitesQuery>
     public IReadOnlyList<Error> Validate(ListWorkSitesQuery instance)
     {
         ArgumentNullException.ThrowIfNull(instance);
-        return StructureQueries.PageErrors(instance.Status, instance.Limit, instance.Cursor);
+        return StructureQueries.PageErrors(instance.Status, instance.Limit, instance.Cursor, ListWorkSitesHandler.Filters(instance));
     }
 }
 
@@ -295,6 +296,12 @@ internal sealed class UpdateWorkSiteHandler(OrganizationDbContext context, TimeP
         if (StructureWrites.Expect(site, command.IfMatch) is { } stale)
         {
             return stale;
+        }
+
+        // Nothing new hangs from an inactive work site: it keeps the employers it had, and takes no other (as a registration of the IMSS).
+        if (site.Status == Inactive && wanted.Except(current).Any())
+        {
+            return Error.Conflict(ReferenceInactive, "El centro de trabajo está inactivo: ninguna razón social empieza a operar en él.");
         }
 
         var draft = command.Draft;
@@ -415,10 +422,15 @@ internal sealed class GetWorkSiteHandler(OrganizationDbContext context) : IQuery
 
 internal sealed class ListWorkSitesHandler(OrganizationDbContext context) : IQueryHandler<ListWorkSitesQuery, WorkSitePage>
 {
+    /// <summary>The filters of the list, as its cursor keeps them.</summary>
+    public static string Filters(ListWorkSitesQuery query) =>
+        StructureQueries.Filters(("status", query.Status), ("employerId", query.EmployerId?.ToString("D", CultureInfo.InvariantCulture)));
+
     public async Task<Result<WorkSitePage>> Handle(ListWorkSitesQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
         var limit = query.Limit ?? NameCursor.DefaultLimit;
+        var filters = Filters(query);
         var sites = context.WorkSites.AsNoTracking();
         if (query.Status is { } status)
         {
@@ -435,7 +447,7 @@ internal sealed class ListWorkSitesHandler(OrganizationDbContext context) : IQue
             sites = sites.Where(site => context.WorkSiteEmployers.Any(link => link.WorkSiteId == site.Id && link.EmployerId == employerId && link.ValidTo == null));
         }
 
-        if (NameCursor.Decode(query.Cursor) is { } after)
+        if (NameCursor.Decode(query.Cursor, filters) is { } after)
         {
             sites = sites.Where(site => site.Name.CompareTo(after.Name) > 0 || (site.Name == after.Name && site.Id > after.Id));
         }
@@ -448,7 +460,7 @@ internal sealed class ListWorkSitesHandler(OrganizationDbContext context) : IQue
             .ConfigureAwait(false);
         var items = page.Take(limit).ToList();
         var employers = await WorkSiteRules.EmployersOfAsync(context, [.. items.Select(static site => site.Id)], cancellationToken).ConfigureAwait(false);
-        var next = page.Count > limit ? new NameCursor(items[^1].Name, items[^1].Id).Encode() : null;
+        var next = page.Count > limit ? new NameCursor(items[^1].Name, items[^1].Id).Encode(filters) : null;
         return new WorkSitePage([.. items.Select(site => StructureViews.WorkSite(site, employers.GetValueOrDefault(site.Id) ?? []))], next);
     }
 }

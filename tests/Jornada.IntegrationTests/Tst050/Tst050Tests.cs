@@ -133,6 +133,7 @@ public sealed class Tst050Tests(SqlServerFixture sql)
                 "RegulatoryParameterSets_Approve", "RegulatoryParameterSets_Get", "RegulatoryParameterSets_Publish",
                 "EmployerRegistrations_Create", "EmployerRegistrations_Deactivate", "EmployerRegistrations_List", "Employers_Deactivate", "Employers_Get",
                 "Employers_Update", "WorkSites_Create", "WorkSites_Deactivate", "WorkSites_Get", "WorkSites_List", "WorkSites_Update",
+                "Departments_Create", "Departments_Deactivate", "Departments_Get", "Departments_Move", "Departments_Update", "Teams_Get", "Teams_Update",
             ],
             ignoreOrder: true);
 

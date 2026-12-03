@@ -13,13 +13,14 @@ using Microsoft.AspNetCore.Routing;
 namespace Jornada.Modules.Organization.Structure;
 
 /// <summary>
-/// API-Admin-Organization, the structure of BLK-F1-002 part 2a (07: <c>/employers</c>, <c>/employers/{employerId}/registrations</c>, <c>/work-sites</c>;
-/// RF-ADM-002, RF-ADM-003). Reading is <c>Organization.View</c> for the whole tenant: the structure holds no data of workers, and human resources and
-/// auditors need it to place people (SUPUESTO, also for the registrations, which 07 lists for ADM: the employment of BLK-F1-002 names one). An employer
-/// and its registrations are changed with <c>Employer.Manage</c> (the administrator); a work site with <c>Organization.Manage</c>, bounded by the
-/// organizational scope of the caller (07 §2.3, "ADM, HR (O)").
+/// API-Admin-Organization, the structure of BLK-F1-002 (07): <c>/employers</c>, <c>/employers/{employerId}/registrations</c> and <c>/work-sites</c>
+/// (RF-ADM-002, RF-ADM-003), and <c>/departments</c> and <c>/teams</c> (RF-ADM-005, in <c>StructureEndpoints.Tree.cs</c>). Reading is
+/// <c>Organization.View</c> for the whole tenant: the structure holds no data of workers, and human resources and auditors need it to place people
+/// (SUPUESTO, also for the registrations, which 07 lists for ADM: the employment of BLK-F1-002 names one). An employer and its registrations are changed
+/// with <c>Employer.Manage</c> (the administrator); a work site, a department or a team with <c>Organization.Manage</c>, bounded by the organizational
+/// scope of the caller (07 §2.3, "ADM, HR (O)").
 /// </summary>
-internal static class StructureEndpoints
+internal static partial class StructureEndpoints
 {
     private const string Prefix = "/api/v1";
 
@@ -73,6 +74,7 @@ internal static class StructureEndpoints
             .WithSummary("Registros patronales IMSS de una razón social")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.OrganizationView), EmployerRead)
             .Produces<EmployerRegistrationPage>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound);
         group.MapPost("/employers/{employerId:guid}/registrations", CreateRegistrationAsync).WithName("EmployerRegistrations_Create")
             .WithSummary("Agregar un registro patronal IMSS a una razón social activa")
@@ -133,6 +135,7 @@ internal static class StructureEndpoints
             .Produces<WorkSiteView>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
+        MapDepartmentsAndTeams(group);
         return endpoints;
     }
 
@@ -177,8 +180,9 @@ internal static class StructureEndpoints
         return result.ToHttpResult(view => Tagged(response, view.Etag, TypedResults.Ok(view)));
     }
 
-    private static async Task<IResult> ListRegistrationsAsync(Guid employerId, IDispatcher dispatcher, CancellationToken cancellationToken) =>
-        (await dispatcher.Query(new ListEmployerRegistrationsQuery(employerId), cancellationToken).ConfigureAwait(false)).ToHttpResult();
+    private static async Task<IResult> ListRegistrationsAsync(
+        Guid employerId, int? limit, string? cursor, IDispatcher dispatcher, CancellationToken cancellationToken) =>
+        (await dispatcher.Query(new ListEmployerRegistrationsQuery(employerId, limit, cursor), cancellationToken).ConfigureAwait(false)).ToHttpResult();
 
     private static async Task<IResult> CreateRegistrationAsync(
         Guid employerId, EmployerRegistrationDraft draft, ClaimsPrincipal user, HttpResponse response, IDispatcher dispatcher, CancellationToken cancellationToken)

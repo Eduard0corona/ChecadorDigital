@@ -25,14 +25,25 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  DepartmentDraft,
+  DepartmentEdit,
+  DepartmentMove,
+  DepartmentPage,
+  DepartmentView,
+  DepartmentsListParams,
   EmployerDraft,
   EmployerPage,
   EmployerRegistrationDraft,
   EmployerRegistrationPage,
   EmployerRegistrationView,
+  EmployerRegistrationsListParams,
   EmployerView,
   EmployersListParams,
   ProblemDetails,
+  TeamDraft,
+  TeamPage,
+  TeamView,
+  TeamsListParams,
   WorkSiteDraft,
   WorkSitePage,
   WorkSiteView,
@@ -82,7 +93,508 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   return result;
 };
 
-export const getEmployersListUrl = (params?: EmployersListParams,) => {
+export const getDepartmentsListUrl = (params?: DepartmentsListParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/departments?${stringifiedParams}` : `/api/v1/departments`
+}
+
+/**
+ * @summary Áreas de la organización, por nombre (el padre de cada una arma el árbol)
+ */
+export const departmentsList = async (params?: DepartmentsListParams, options?: Parameters<typeof apiFetch>[1]): Promise<DepartmentPage> => {
+
+  return apiFetch<DepartmentPage>(getDepartmentsListUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getDepartmentsListQueryKey = (params?: DepartmentsListParams,) => {
+    return [
+    `/api/v1/departments`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getDepartmentsListQueryOptions = <TData = Awaited<ReturnType<typeof departmentsList>>, TError = ErrorType<ProblemDetails>>(params?: DepartmentsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof departmentsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getDepartmentsListQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof departmentsList>>> = ({ signal }) => departmentsList(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof departmentsList>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type DepartmentsListQueryResult = NonNullable<Awaited<ReturnType<typeof departmentsList>>>
+export type DepartmentsListQueryError = ErrorType<ProblemDetails>
+
+
+/** @summary Áreas de la organización, por nombre (el padre de cada una arma el árbol) */
+export function useDepartmentsList<TData = Awaited<ReturnType<typeof departmentsList>>, TError = ErrorType<ProblemDetails>>(
+ params: undefined |  DepartmentsListParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof departmentsList>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof departmentsList>>,
+          TError,
+          Awaited<ReturnType<typeof departmentsList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Áreas de la organización, por nombre (el padre de cada una arma el árbol) */
+export function useDepartmentsList<TData = Awaited<ReturnType<typeof departmentsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: DepartmentsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof departmentsList>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof departmentsList>>,
+          TError,
+          Awaited<ReturnType<typeof departmentsList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Áreas de la organización, por nombre (el padre de cada una arma el árbol) */
+export function useDepartmentsList<TData = Awaited<ReturnType<typeof departmentsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: DepartmentsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof departmentsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Áreas de la organización, por nombre (el padre de cada una arma el árbol) */
+export function useDepartmentsList<TData = Awaited<ReturnType<typeof departmentsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: DepartmentsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof departmentsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getDepartmentsListQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getDepartmentsCreateUrl = () => {
+
+
+
+
+  return `/api/v1/departments`
+}
+
+/**
+ * @summary Agregar un área como raíz o debajo de un área activa
+ */
+export const departmentsCreate = async (departmentDraft: DepartmentDraft, options?: Parameters<typeof apiFetch>[1]): Promise<DepartmentView> => {
+
+  return apiFetch<DepartmentView>(getDepartmentsCreateUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(departmentDraft)
+  }
+);}
+
+
+
+
+
+export const getDepartmentsCreateMutationKey = () => ['departmentsCreate'] as const;
+
+export const getDepartmentsCreateMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof departmentsCreate>>, TError,DepartmentsCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof departmentsCreate>>, TError,DepartmentsCreateMutationVariables, TContext> => {
+
+const mutationKey = getDepartmentsCreateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof departmentsCreate>>, DepartmentsCreateMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  departmentsCreate(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DepartmentsCreateMutationResult = NonNullable<Awaited<ReturnType<typeof departmentsCreate>>>
+    export type DepartmentsCreateMutationBody = BodyType<DepartmentDraft>
+    export type DepartmentsCreateMutationError = ErrorType<ProblemDetails>
+    export type DepartmentsCreateMutationVariables = {data: BodyType<DepartmentDraft>}
+
+    /** @summary Agregar un área como raíz o debajo de un área activa */
+export const useDepartmentsCreate = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof departmentsCreate>>, TError,DepartmentsCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof departmentsCreate>>,
+        TError,
+        DepartmentsCreateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDepartmentsCreateMutationOptions(options), queryClient);
+    }
+    export const getDepartmentsGetUrl = (departmentId: string,) => {
+
+
+
+
+  return `/api/v1/departments/${departmentId}`
+}
+
+/**
+ * @summary Un área
+ */
+export const departmentsGet = async (departmentId: string, options?: Parameters<typeof apiFetch>[1]): Promise<DepartmentView> => {
+
+  return apiFetch<DepartmentView>(getDepartmentsGetUrl(departmentId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getDepartmentsGetQueryKey = (departmentId: string,) => {
+    return [
+    `/api/v1/departments/${departmentId}`
+    ] as const;
+    }
+
+
+export const getDepartmentsGetQueryOptions = <TData = Awaited<ReturnType<typeof departmentsGet>>, TError = ErrorType<ProblemDetails>>(departmentId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof departmentsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getDepartmentsGetQueryKey(departmentId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof departmentsGet>>> = ({ signal }) => departmentsGet(departmentId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: departmentId !== null && departmentId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof departmentsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type DepartmentsGetQueryResult = NonNullable<Awaited<ReturnType<typeof departmentsGet>>>
+export type DepartmentsGetQueryError = ErrorType<ProblemDetails>
+
+
+/** @summary Un área */
+export function useDepartmentsGet<TData = Awaited<ReturnType<typeof departmentsGet>>, TError = ErrorType<ProblemDetails>>(
+ departmentId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof departmentsGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof departmentsGet>>,
+          TError,
+          Awaited<ReturnType<typeof departmentsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Un área */
+export function useDepartmentsGet<TData = Awaited<ReturnType<typeof departmentsGet>>, TError = ErrorType<ProblemDetails>>(
+ departmentId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof departmentsGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof departmentsGet>>,
+          TError,
+          Awaited<ReturnType<typeof departmentsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Un área */
+export function useDepartmentsGet<TData = Awaited<ReturnType<typeof departmentsGet>>, TError = ErrorType<ProblemDetails>>(
+ departmentId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof departmentsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Un área */
+export function useDepartmentsGet<TData = Awaited<ReturnType<typeof departmentsGet>>, TError = ErrorType<ProblemDetails>>(
+ departmentId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof departmentsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getDepartmentsGetQueryOptions(departmentId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getDepartmentsUpdateUrl = (departmentId: string,) => {
+
+
+
+
+  return `/api/v1/departments/${departmentId}`
+}
+
+/**
+ * Su lugar en el árbol cambia con /move.
+ * @summary Reemplazar la clave y el nombre de un área
+ */
+export const departmentsUpdate = async (departmentId: string,
+    departmentEdit: DepartmentEdit, options?: Parameters<typeof apiFetch>[1]): Promise<DepartmentView> => {
+
+  return apiFetch<DepartmentView>(getDepartmentsUpdateUrl(departmentId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(departmentEdit)
+  }
+);}
+
+
+
+
+
+export const getDepartmentsUpdateMutationKey = () => ['departmentsUpdate'] as const;
+
+export const getDepartmentsUpdateMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof departmentsUpdate>>, TError,DepartmentsUpdateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof departmentsUpdate>>, TError,DepartmentsUpdateMutationVariables, TContext> => {
+
+const mutationKey = getDepartmentsUpdateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof departmentsUpdate>>, DepartmentsUpdateMutationVariables> = (props) => {
+          const {departmentId,data} = props ?? {};
+
+          return  departmentsUpdate(departmentId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DepartmentsUpdateMutationResult = NonNullable<Awaited<ReturnType<typeof departmentsUpdate>>>
+    export type DepartmentsUpdateMutationBody = BodyType<DepartmentEdit>
+    export type DepartmentsUpdateMutationError = ErrorType<ProblemDetails>
+    export type DepartmentsUpdateMutationVariables = {departmentId: string;data: BodyType<DepartmentEdit>}
+
+    /**
+ * Su lugar en el árbol cambia con /move.
+ * @summary Reemplazar la clave y el nombre de un área
+ */
+export const useDepartmentsUpdate = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof departmentsUpdate>>, TError,DepartmentsUpdateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof departmentsUpdate>>,
+        TError,
+        DepartmentsUpdateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDepartmentsUpdateMutationOptions(options), queryClient);
+    }
+    export const getDepartmentsDeactivateUrl = (departmentId: string,) => {
+
+
+
+
+  return `/api/v1/departments/${departmentId}/deactivate`
+}
+
+/**
+ * @summary Desactivar un área sin áreas activas debajo (nunca se elimina)
+ */
+export const departmentsDeactivate = async (departmentId: string, options?: Parameters<typeof apiFetch>[1]): Promise<DepartmentView> => {
+
+  return apiFetch<DepartmentView>(getDepartmentsDeactivateUrl(departmentId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getDepartmentsDeactivateMutationKey = () => ['departmentsDeactivate'] as const;
+
+export const getDepartmentsDeactivateMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof departmentsDeactivate>>, TError,DepartmentsDeactivateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof departmentsDeactivate>>, TError,DepartmentsDeactivateMutationVariables, TContext> => {
+
+const mutationKey = getDepartmentsDeactivateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof departmentsDeactivate>>, DepartmentsDeactivateMutationVariables> = (props) => {
+          const {departmentId} = props ?? {};
+
+          return  departmentsDeactivate(departmentId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DepartmentsDeactivateMutationResult = NonNullable<Awaited<ReturnType<typeof departmentsDeactivate>>>
+
+    export type DepartmentsDeactivateMutationError = ErrorType<ProblemDetails>
+    export type DepartmentsDeactivateMutationVariables = {departmentId: string}
+
+    /** @summary Desactivar un área sin áreas activas debajo (nunca se elimina) */
+export const useDepartmentsDeactivate = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof departmentsDeactivate>>, TError,DepartmentsDeactivateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof departmentsDeactivate>>,
+        TError,
+        DepartmentsDeactivateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDepartmentsDeactivateMutationOptions(options), queryClient);
+    }
+    export const getDepartmentsMoveUrl = (departmentId: string,) => {
+
+
+
+
+  return `/api/v1/departments/${departmentId}/move`
+}
+
+/**
+ * El movimiento aplica hoy. Un área no queda debajo de sí misma ni de las que cuelgan de ella, y el árbol admite hasta 10 niveles.
+ * @summary Mover un área, con todo lo que cuelga de ella, debajo de otra o a la raíz
+ */
+export const departmentsMove = async (departmentId: string,
+    departmentMove: DepartmentMove, options?: Parameters<typeof apiFetch>[1]): Promise<DepartmentView> => {
+
+  return apiFetch<DepartmentView>(getDepartmentsMoveUrl(departmentId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(departmentMove)
+  }
+);}
+
+
+
+
+
+export const getDepartmentsMoveMutationKey = () => ['departmentsMove'] as const;
+
+export const getDepartmentsMoveMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof departmentsMove>>, TError,DepartmentsMoveMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof departmentsMove>>, TError,DepartmentsMoveMutationVariables, TContext> => {
+
+const mutationKey = getDepartmentsMoveMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof departmentsMove>>, DepartmentsMoveMutationVariables> = (props) => {
+          const {departmentId,data} = props ?? {};
+
+          return  departmentsMove(departmentId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DepartmentsMoveMutationResult = NonNullable<Awaited<ReturnType<typeof departmentsMove>>>
+    export type DepartmentsMoveMutationBody = BodyType<DepartmentMove>
+    export type DepartmentsMoveMutationError = ErrorType<ProblemDetails>
+    export type DepartmentsMoveMutationVariables = {departmentId: string;data: BodyType<DepartmentMove>}
+
+    /**
+ * El movimiento aplica hoy. Un área no queda debajo de sí misma ni de las que cuelgan de ella, y el árbol admite hasta 10 niveles.
+ * @summary Mover un área, con todo lo que cuelga de ella, debajo de otra o a la raíz
+ */
+export const useDepartmentsMove = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof departmentsMove>>, TError,DepartmentsMoveMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof departmentsMove>>,
+        TError,
+        DepartmentsMoveMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDepartmentsMoveMutationOptions(options), queryClient);
+    }
+    export const getEmployersListUrl = (params?: EmployersListParams,) => {
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {
@@ -511,20 +1023,29 @@ export const useEmployersDeactivate = <TError = ErrorType<ProblemDetails>,
       > => {
       return useMutation(getEmployersDeactivateMutationOptions(options), queryClient);
     }
-    export const getEmployerRegistrationsListUrl = (employerId: string,) => {
+    export const getEmployerRegistrationsListUrl = (employerId: string,
+    params?: EmployerRegistrationsListParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/v1/employers/${employerId}/registrations`
+  return stringifiedParams.length > 0 ? `/api/v1/employers/${employerId}/registrations?${stringifiedParams}` : `/api/v1/employers/${employerId}/registrations`
 }
 
 /**
  * @summary Registros patronales IMSS de una razón social
  */
-export const employerRegistrationsList = async (employerId: string, options?: Parameters<typeof apiFetch>[1]): Promise<EmployerRegistrationPage> => {
+export const employerRegistrationsList = async (employerId: string,
+    params?: EmployerRegistrationsListParams, options?: Parameters<typeof apiFetch>[1]): Promise<EmployerRegistrationPage> => {
 
-  return apiFetch<EmployerRegistrationPage>(getEmployerRegistrationsListUrl(employerId),
+  return apiFetch<EmployerRegistrationPage>(getEmployerRegistrationsListUrl(employerId,params),
   {
     ...options,
     method: 'GET'
@@ -537,23 +1058,25 @@ export const employerRegistrationsList = async (employerId: string, options?: Pa
 
 
 
-export const getEmployerRegistrationsListQueryKey = (employerId: string,) => {
+export const getEmployerRegistrationsListQueryKey = (employerId: string,
+    params?: EmployerRegistrationsListParams,) => {
     return [
-    `/api/v1/employers/${employerId}/registrations`
+    `/api/v1/employers/${employerId}/registrations`, ...(params ? [params] : [])
     ] as const;
     }
 
 
-export const getEmployerRegistrationsListQueryOptions = <TData = Awaited<ReturnType<typeof employerRegistrationsList>>, TError = ErrorType<ProblemDetails>>(employerId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof employerRegistrationsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+export const getEmployerRegistrationsListQueryOptions = <TData = Awaited<ReturnType<typeof employerRegistrationsList>>, TError = ErrorType<ProblemDetails>>(employerId: string,
+    params?: EmployerRegistrationsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof employerRegistrationsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getEmployerRegistrationsListQueryKey(employerId);
+  const queryKey =  queryOptions?.queryKey ?? getEmployerRegistrationsListQueryKey(employerId,params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof employerRegistrationsList>>> = ({ signal }) => employerRegistrationsList(employerId, { signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof employerRegistrationsList>>> = ({ signal }) => employerRegistrationsList(employerId,params, { signal, ...requestOptions });
 
 
 
@@ -568,7 +1091,8 @@ export type EmployerRegistrationsListQueryError = ErrorType<ProblemDetails>
 
 /** @summary Registros patronales IMSS de una razón social */
 export function useEmployerRegistrationsList<TData = Awaited<ReturnType<typeof employerRegistrationsList>>, TError = ErrorType<ProblemDetails>>(
- employerId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof employerRegistrationsList>>, TError, TData>> & Pick<
+ employerId: string,
+    params: undefined |  EmployerRegistrationsListParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof employerRegistrationsList>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof employerRegistrationsList>>,
           TError,
@@ -579,7 +1103,8 @@ export function useEmployerRegistrationsList<TData = Awaited<ReturnType<typeof e
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Registros patronales IMSS de una razón social */
 export function useEmployerRegistrationsList<TData = Awaited<ReturnType<typeof employerRegistrationsList>>, TError = ErrorType<ProblemDetails>>(
- employerId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof employerRegistrationsList>>, TError, TData>> & Pick<
+ employerId: string,
+    params?: EmployerRegistrationsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof employerRegistrationsList>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof employerRegistrationsList>>,
           TError,
@@ -590,16 +1115,18 @@ export function useEmployerRegistrationsList<TData = Awaited<ReturnType<typeof e
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Registros patronales IMSS de una razón social */
 export function useEmployerRegistrationsList<TData = Awaited<ReturnType<typeof employerRegistrationsList>>, TError = ErrorType<ProblemDetails>>(
- employerId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof employerRegistrationsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ employerId: string,
+    params?: EmployerRegistrationsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof employerRegistrationsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Registros patronales IMSS de una razón social */
 export function useEmployerRegistrationsList<TData = Awaited<ReturnType<typeof employerRegistrationsList>>, TError = ErrorType<ProblemDetails>>(
- employerId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof employerRegistrationsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ employerId: string,
+    params?: EmployerRegistrationsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof employerRegistrationsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
-  const queryOptions = getEmployerRegistrationsListQueryOptions(employerId,options)
+  const queryOptions = getEmployerRegistrationsListQueryOptions(employerId,params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
@@ -759,6 +1286,360 @@ export const useEmployerRegistrationsDeactivate = <TError = ErrorType<ProblemDet
         TContext
       > => {
       return useMutation(getEmployerRegistrationsDeactivateMutationOptions(options), queryClient);
+    }
+    export const getTeamsListUrl = (params?: TeamsListParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/teams?${stringifiedParams}` : `/api/v1/teams`
+}
+
+/**
+ * @summary Equipos de la organización, por nombre
+ */
+export const teamsList = async (params?: TeamsListParams, options?: Parameters<typeof apiFetch>[1]): Promise<TeamPage> => {
+
+  return apiFetch<TeamPage>(getTeamsListUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getTeamsListQueryKey = (params?: TeamsListParams,) => {
+    return [
+    `/api/v1/teams`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getTeamsListQueryOptions = <TData = Awaited<ReturnType<typeof teamsList>>, TError = ErrorType<ProblemDetails>>(params?: TeamsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof teamsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getTeamsListQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof teamsList>>> = ({ signal }) => teamsList(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof teamsList>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type TeamsListQueryResult = NonNullable<Awaited<ReturnType<typeof teamsList>>>
+export type TeamsListQueryError = ErrorType<ProblemDetails>
+
+
+/** @summary Equipos de la organización, por nombre */
+export function useTeamsList<TData = Awaited<ReturnType<typeof teamsList>>, TError = ErrorType<ProblemDetails>>(
+ params: undefined |  TeamsListParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof teamsList>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof teamsList>>,
+          TError,
+          Awaited<ReturnType<typeof teamsList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Equipos de la organización, por nombre */
+export function useTeamsList<TData = Awaited<ReturnType<typeof teamsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: TeamsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof teamsList>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof teamsList>>,
+          TError,
+          Awaited<ReturnType<typeof teamsList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Equipos de la organización, por nombre */
+export function useTeamsList<TData = Awaited<ReturnType<typeof teamsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: TeamsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof teamsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Equipos de la organización, por nombre */
+export function useTeamsList<TData = Awaited<ReturnType<typeof teamsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: TeamsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof teamsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getTeamsListQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getTeamsCreateUrl = () => {
+
+
+
+
+  return `/api/v1/teams`
+}
+
+/**
+ * Un equipo da alcance de consulta, no autoridad de aprobación: esa sale del jefe directo (D38).
+ * @summary Registrar un equipo
+ */
+export const teamsCreate = async (teamDraft: TeamDraft, options?: Parameters<typeof apiFetch>[1]): Promise<TeamView> => {
+
+  return apiFetch<TeamView>(getTeamsCreateUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(teamDraft)
+  }
+);}
+
+
+
+
+
+export const getTeamsCreateMutationKey = () => ['teamsCreate'] as const;
+
+export const getTeamsCreateMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof teamsCreate>>, TError,TeamsCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof teamsCreate>>, TError,TeamsCreateMutationVariables, TContext> => {
+
+const mutationKey = getTeamsCreateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof teamsCreate>>, TeamsCreateMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  teamsCreate(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type TeamsCreateMutationResult = NonNullable<Awaited<ReturnType<typeof teamsCreate>>>
+    export type TeamsCreateMutationBody = BodyType<TeamDraft>
+    export type TeamsCreateMutationError = ErrorType<ProblemDetails>
+    export type TeamsCreateMutationVariables = {data: BodyType<TeamDraft>}
+
+    /**
+ * Un equipo da alcance de consulta, no autoridad de aprobación: esa sale del jefe directo (D38).
+ * @summary Registrar un equipo
+ */
+export const useTeamsCreate = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof teamsCreate>>, TError,TeamsCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof teamsCreate>>,
+        TError,
+        TeamsCreateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getTeamsCreateMutationOptions(options), queryClient);
+    }
+    export const getTeamsGetUrl = (teamId: string,) => {
+
+
+
+
+  return `/api/v1/teams/${teamId}`
+}
+
+/**
+ * @summary Un equipo
+ */
+export const teamsGet = async (teamId: string, options?: Parameters<typeof apiFetch>[1]): Promise<TeamView> => {
+
+  return apiFetch<TeamView>(getTeamsGetUrl(teamId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getTeamsGetQueryKey = (teamId: string,) => {
+    return [
+    `/api/v1/teams/${teamId}`
+    ] as const;
+    }
+
+
+export const getTeamsGetQueryOptions = <TData = Awaited<ReturnType<typeof teamsGet>>, TError = ErrorType<ProblemDetails>>(teamId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof teamsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getTeamsGetQueryKey(teamId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof teamsGet>>> = ({ signal }) => teamsGet(teamId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: teamId !== null && teamId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof teamsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type TeamsGetQueryResult = NonNullable<Awaited<ReturnType<typeof teamsGet>>>
+export type TeamsGetQueryError = ErrorType<ProblemDetails>
+
+
+/** @summary Un equipo */
+export function useTeamsGet<TData = Awaited<ReturnType<typeof teamsGet>>, TError = ErrorType<ProblemDetails>>(
+ teamId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof teamsGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof teamsGet>>,
+          TError,
+          Awaited<ReturnType<typeof teamsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Un equipo */
+export function useTeamsGet<TData = Awaited<ReturnType<typeof teamsGet>>, TError = ErrorType<ProblemDetails>>(
+ teamId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof teamsGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof teamsGet>>,
+          TError,
+          Awaited<ReturnType<typeof teamsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Un equipo */
+export function useTeamsGet<TData = Awaited<ReturnType<typeof teamsGet>>, TError = ErrorType<ProblemDetails>>(
+ teamId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof teamsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Un equipo */
+export function useTeamsGet<TData = Awaited<ReturnType<typeof teamsGet>>, TError = ErrorType<ProblemDetails>>(
+ teamId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof teamsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getTeamsGetQueryOptions(teamId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getTeamsUpdateUrl = (teamId: string,) => {
+
+
+
+
+  return `/api/v1/teams/${teamId}`
+}
+
+/**
+ * @summary Reemplazar los datos de un equipo
+ */
+export const teamsUpdate = async (teamId: string,
+    teamDraft: TeamDraft, options?: Parameters<typeof apiFetch>[1]): Promise<TeamView> => {
+
+  return apiFetch<TeamView>(getTeamsUpdateUrl(teamId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(teamDraft)
+  }
+);}
+
+
+
+
+
+export const getTeamsUpdateMutationKey = () => ['teamsUpdate'] as const;
+
+export const getTeamsUpdateMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof teamsUpdate>>, TError,TeamsUpdateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof teamsUpdate>>, TError,TeamsUpdateMutationVariables, TContext> => {
+
+const mutationKey = getTeamsUpdateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof teamsUpdate>>, TeamsUpdateMutationVariables> = (props) => {
+          const {teamId,data} = props ?? {};
+
+          return  teamsUpdate(teamId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type TeamsUpdateMutationResult = NonNullable<Awaited<ReturnType<typeof teamsUpdate>>>
+    export type TeamsUpdateMutationBody = BodyType<TeamDraft>
+    export type TeamsUpdateMutationError = ErrorType<ProblemDetails>
+    export type TeamsUpdateMutationVariables = {teamId: string;data: BodyType<TeamDraft>}
+
+    /** @summary Reemplazar los datos de un equipo */
+export const useTeamsUpdate = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof teamsUpdate>>, TError,TeamsUpdateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof teamsUpdate>>,
+        TError,
+        TeamsUpdateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getTeamsUpdateMutationOptions(options), queryClient);
     }
     export const getWorkSitesListUrl = (params?: WorkSitesListParams,) => {
   const normalizedParams = new URLSearchParams();

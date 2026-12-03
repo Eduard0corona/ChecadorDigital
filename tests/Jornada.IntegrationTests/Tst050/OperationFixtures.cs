@@ -90,7 +90,7 @@ internal static class OperationFixtures
         // API-Admin-Policies: the legal parameters in force, read only for the tenant (BLK-F1-001).
         ["LegalParameters_List"] = new(),
 
-        // API-Admin-Organization, the structure (BLK-F1-002 part 2a). A change carries the If-Match of the row its seed created, and the body of a PUT
+        // API-Admin-Organization, the structure (BLK-F1-002 parts 2a and 2b). A change carries the If-Match of the row its seed created, and the body of a PUT
         // repeats the seeded data, so it writes nothing and every caller finds the same version; a deactivation of an inactive row answers it again
         // (RFC 9110 §13.1.1). A creation with ids carries a fresh key of idempotency and fresh unique values (an RFC, a number, a code).
         ["Employers_List"] = new(),
@@ -115,7 +115,7 @@ internal static class OperationFixtures
         ["WorkSites_Create"] = new()
         {
             Seed = static (database, tenant) => EmployerAsync(database, tenant),
-            Body = static (_, ids) => WorkSiteBody(WorkSiteCode(), ids[EmployerIds]),
+            Body = static (_, ids) => WorkSiteBody(StructureCode(), ids[EmployerIds]),
             Headers = static _ => Idempotent(),
         },
         ["WorkSites_Get"] = new() { Seed = static (database, tenant) => WorkSiteAsync(database, tenant) },
@@ -126,6 +126,38 @@ internal static class OperationFixtures
             Headers = static ids => IfMatch(ids),
         },
         ["WorkSites_Deactivate"] = new() { Seed = static (database, tenant) => WorkSiteAsync(database, tenant), Headers = static ids => IfMatch(ids) },
+
+        // The tree and the teams (BLK-F1-002 part 2b): the same rules. A move to the parent the department already has changes nothing.
+        ["Departments_List"] = new(),
+        ["Departments_Create"] = new()
+        {
+            Seed = static (database, tenant) => DepartmentAsync(database, tenant),
+            Body = static (_, ids) => new { code = StructureCode(), name = "TST-050", parentId = ids["parentId"] },
+            Headers = static _ => Idempotent(),
+        },
+        ["Departments_Get"] = new() { Seed = static (database, tenant) => DepartmentAsync(database, tenant) },
+        ["Departments_Update"] = new()
+        {
+            Seed = static (database, tenant) => DepartmentAsync(database, tenant),
+            Body = static (_, ids) => new { code = ids[SeededCode], name = "TST-050" },
+            Headers = static ids => IfMatch(ids),
+        },
+        ["Departments_Move"] = new()
+        {
+            Seed = static (database, tenant) => DepartmentAsync(database, tenant),
+            Body = static (_, ids) => new { parentId = ids["parentId"] },
+            Headers = static ids => IfMatch(ids),
+        },
+        ["Departments_Deactivate"] = new() { Seed = static (database, tenant) => DepartmentAsync(database, tenant), Headers = static ids => IfMatch(ids) },
+        ["Teams_List"] = new(),
+        ["Teams_Create"] = new() { Body = static (_, _) => new { name = "TST-050" }, Headers = static _ => Idempotent() },
+        ["Teams_Get"] = new() { Seed = static (database, tenant) => TeamAsync(database, tenant) },
+        ["Teams_Update"] = new()
+        {
+            Seed = static (database, tenant) => TeamAsync(database, tenant),
+            Body = static (_, _) => new { name = "TST-050" },
+            Headers = static ids => IfMatch(ids),
+        },
 
         // The endpoints of example (ExampleEndpoints).
         ["Examples_GetRecord"] = new() { Seed = static (database, tenant) => RecordAsync(database, tenant, "recordId") },
@@ -191,7 +223,7 @@ internal static class OperationFixtures
 
     private static string RegistrationNumber() => "Y" + Random(10, "0123456789");
 
-    private static string WorkSiteCode() => "TST-" + Random(12, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789");
+    private static string StructureCode() => "TST-" + Random(12, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789");
 
     private static string Random(int length, string alphabet) =>
         string.Create(length, alphabet, static (span, letters) => System.Random.Shared.GetItems(letters.AsSpan(), span));
@@ -227,7 +259,7 @@ internal static class OperationFixtures
     {
         var employer = await EmployerAsync(database, tenant);
         var id = Guid.CreateVersion7();
-        var code = WorkSiteCode();
+        var code = StructureCode();
         await using var connection = await database.OpenAsync(tenant);
         await using var command = connection.CreateCommand();
         command.CommandText = """
@@ -267,6 +299,53 @@ internal static class OperationFixtures
         command.Parameters.AddWithValue("@number", RegistrationNumber());
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
         return new Dictionary<string, string>(employer, StringComparer.Ordinal) { ["registrationId"] = id.ToString() };
+    }
+
+    /// <summary>
+    /// An active department of the tenant under an active root, with the closure of both and the version of the department: the parent its move repeats,
+    /// the parent a new department hangs from, and a leaf that deactivates.
+    /// </summary>
+    private static async Task<IReadOnlyDictionary<string, string>> DepartmentAsync(TestDatabase database, TenantId tenant)
+    {
+        var parent = Guid.CreateVersion7();
+        var id = Guid.CreateVersion7();
+        var code = StructureCode();
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO org.Department (Id, TenantId, ParentId, Code, Name, Status) VALUES (@parent, @tenant, NULL, @parentCode, N'TST-050', 'Active');
+            INSERT INTO org.Department (Id, TenantId, ParentId, Code, Name, Status)
+            OUTPUT inserted.RowVersion
+            VALUES (@id, @tenant, @parent, @code, N'TST-050', 'Active');
+            INSERT INTO org.DepartmentClosure (TenantId, AncestorId, DescendantId, Depth)
+            VALUES (@tenant, @parent, @parent, 0), (@tenant, @id, @id, 0), (@tenant, @parent, @id, 1);
+            """;
+        command.Parameters.AddWithValue("@parent", parent);
+        command.Parameters.AddWithValue("@id", id);
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@parentCode", StructureCode());
+        command.Parameters.AddWithValue("@code", code);
+        var version = (byte[])(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+        return new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["departmentId"] = id.ToString(),
+            ["parentId"] = parent.ToString(),
+            [SeededCode] = code,
+            [Etag] = EntityTags.Format(version),
+        };
+    }
+
+    /// <summary>An active team of the tenant, with its version.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> TeamAsync(TestDatabase database, TenantId tenant)
+    {
+        var id = Guid.CreateVersion7();
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "INSERT INTO org.Team (Id, TenantId, Name, Status) OUTPUT inserted.RowVersion VALUES (@id, @tenant, N'TST-050', 'Active');";
+        command.Parameters.AddWithValue("@id", id);
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        var version = (byte[])(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+        return new Dictionary<string, string>(StringComparer.Ordinal) { ["teamId"] = id.ToString(), [Etag] = EntityTags.Format(version) };
     }
 
     /// <summary>A draft of the catalogue (a global row of plat), named by its id.</summary>

@@ -145,6 +145,75 @@ internal sealed class WorkSiteEmployer : ITenantOwned
     public DateOnly? ValidTo { get; set; }
 }
 
+/// <summary>
+/// A row of <c>org.Department</c> (06 ENT-Department, RF-ADM-005): a node of the tree of areas. A root has no parent; <see cref="DepartmentClosure"/>
+/// keeps every ancestor of every node.
+/// </summary>
+internal sealed class Department : ITenantOwned, IAudited
+{
+    public TenantId TenantId { get; set; }
+
+    public Guid Id { get; set; }
+
+    public Guid? ParentId { get; set; }
+
+    public string Code { get; set; } = string.Empty;
+
+    public string Name { get; set; } = string.Empty;
+
+    public string Status { get; set; } = string.Empty;
+
+    public DateTime CreatedAtUtc { get; set; }
+
+    public UserId? CreatedByUserId { get; set; }
+
+    public DateTime? UpdatedAtUtc { get; set; }
+
+    public UserId? UpdatedByUserId { get; set; }
+
+    public byte[] RowVersion { get; set; } = [];
+}
+
+/// <summary>
+/// A row of <c>org.DepartmentClosure</c> (06 ENT-Department, 05 §4.6): <see cref="AncestorId"/> is <see cref="Depth"/> levels above
+/// <see cref="DescendantId"/>; every node is its own ancestor at depth 0. The scope of a department reaches its descendants through these rows.
+/// </summary>
+internal sealed class DepartmentClosure : ITenantOwned
+{
+    public TenantId TenantId { get; set; }
+
+    public Guid AncestorId { get; set; }
+
+    public Guid DescendantId { get; set; }
+
+    public short Depth { get; set; }
+}
+
+/// <summary>
+/// A row of <c>org.Team</c> (06 ENT-Team, RF-ADM-005): an operational team across the tree. It gives a scope of query, never authority of approval (D38).
+/// Its leader and its members arrive with the workers (part 2d).
+/// </summary>
+internal sealed class Team : ITenantOwned, IAudited
+{
+    public TenantId TenantId { get; set; }
+
+    public Guid Id { get; set; }
+
+    public string Name { get; set; } = string.Empty;
+
+    public string Status { get; set; } = string.Empty;
+
+    public DateTime CreatedAtUtc { get; set; }
+
+    public UserId? CreatedByUserId { get; set; }
+
+    public DateTime? UpdatedAtUtc { get; set; }
+
+    public UserId? UpdatedByUserId { get; set; }
+
+    public byte[] RowVersion { get; set; } = [];
+}
+
 /// <summary>The columns <c>[C]</c> of 06 §1.4 that the handlers fill in a change: who and when.</summary>
 internal interface IAudited
 {

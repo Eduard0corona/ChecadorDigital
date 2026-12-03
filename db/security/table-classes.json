@@ -4,6 +4,12 @@
     "api.IdempotencyRecord": {
       "class": "Mutable"
     },
+    "org.Department": {
+      "class": "Mutable"
+    },
+    "org.DepartmentClosure": {
+      "class": "Mutable"
+    },
     "org.Employer": {
       "class": "Mutable"
     },
@@ -11,6 +17,9 @@
       "class": "Mutable"
     },
     "org.RoleAssignment": {
+      "class": "Mutable"
+    },
+    "org.Team": {
       "class": "Mutable"
     },
     "org.WorkSite": {

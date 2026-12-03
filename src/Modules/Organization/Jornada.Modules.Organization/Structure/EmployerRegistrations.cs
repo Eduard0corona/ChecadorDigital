@@ -1,3 +1,4 @@
+using System.Globalization;
 using Jornada.Application;
 using Jornada.Modules.Organization.Persistence;
 using Jornada.SharedKernel;
@@ -21,9 +22,11 @@ internal sealed record CreateEmployerRegistrationCommand(UserId Author, Guid Emp
 /// <param name="RegistrationId">The registration.</param>
 internal sealed record DeactivateEmployerRegistrationCommand(UserId Author, Guid EmployerId, Guid RegistrationId) : ICommand<EmployerRegistrationView>;
 
-/// <summary>The registrations of an employer, by number.</summary>
+/// <summary>The registrations of an employer by number, by pages of a cursor.</summary>
 /// <param name="EmployerId">The employer.</param>
-internal sealed record ListEmployerRegistrationsQuery(Guid EmployerId) : IQuery<EmployerRegistrationPage>;
+/// <param name="Limit">The size of the page: 1 to 200, 50 by default.</param>
+/// <param name="Cursor">The <c>nextCursor</c> of the previous page.</param>
+internal sealed record ListEmployerRegistrationsQuery(Guid EmployerId, int? Limit, string? Cursor) : IQuery<EmployerRegistrationPage>;
 
 /// <summary>The number of a registration: 11 characters, a letter or digit and ten digits.</summary>
 internal sealed class CreateEmployerRegistrationValidator : IValidator<CreateEmployerRegistrationCommand>
@@ -150,8 +153,21 @@ internal sealed class DeactivateEmployerRegistrationHandler(OrganizationDbContex
     }
 }
 
+internal sealed class ListEmployerRegistrationsValidator : IValidator<ListEmployerRegistrationsQuery>
+{
+    public IReadOnlyList<Error> Validate(ListEmployerRegistrationsQuery instance)
+    {
+        ArgumentNullException.ThrowIfNull(instance);
+        return StructureQueries.PageErrors(status: null, instance.Limit, instance.Cursor, ListEmployerRegistrationsHandler.Filters(instance));
+    }
+}
+
 internal sealed class ListEmployerRegistrationsHandler(OrganizationDbContext context) : IQueryHandler<ListEmployerRegistrationsQuery, EmployerRegistrationPage>
 {
+    /// <summary>The filters of the list, as its cursor keeps them: the cursor of one employer is not valid for another.</summary>
+    public static string Filters(ListEmployerRegistrationsQuery query) =>
+        StructureQueries.Filters(("employerId", query.EmployerId.ToString("D", CultureInfo.InvariantCulture)));
+
     public async Task<Result<EmployerRegistrationPage>> Handle(ListEmployerRegistrationsQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
@@ -160,11 +176,23 @@ internal sealed class ListEmployerRegistrationsHandler(OrganizationDbContext con
             return EmployerRules.NotFound();
         }
 
-        var registrations = await context.EmployerRegistrations.AsNoTracking()
-            .Where(registration => registration.EmployerId == query.EmployerId)
+        var limit = query.Limit ?? NameCursor.DefaultLimit;
+        var filters = Filters(query);
+        var registrations = context.EmployerRegistrations.AsNoTracking().Where(registration => registration.EmployerId == query.EmployerId);
+        if (NameCursor.Decode(query.Cursor, filters) is { } after)
+        {
+            registrations = registrations.Where(registration =>
+                registration.RegistrationNumber.CompareTo(after.Name) > 0 || (registration.RegistrationNumber == after.Name && registration.Id > after.Id));
+        }
+
+        var page = await registrations
             .OrderBy(static registration => registration.RegistrationNumber)
+            .ThenBy(static registration => registration.Id)
+            .Take(limit + 1)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
-        return new EmployerRegistrationPage([.. registrations.Select(StructureViews.Registration)], NextCursor: null);
+        var items = page.Take(limit).ToList();
+        var next = page.Count > limit ? new NameCursor(items[^1].RegistrationNumber, items[^1].Id).Encode(filters) : null;
+        return new EmployerRegistrationPage([.. items.Select(StructureViews.Registration)], next);
     }
 }

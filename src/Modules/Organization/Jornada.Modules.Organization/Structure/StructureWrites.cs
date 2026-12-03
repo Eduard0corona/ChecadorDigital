@@ -1,5 +1,6 @@
 using System.Buffers.Text;
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Http;
@@ -80,12 +81,22 @@ internal static class StructureWrites
 }
 
 /// <summary>
-/// The cursor of a page ordered by name: the name and the id of its last row, as base64url. It says nothing the page did not already show, and a cursor
-/// that does not decode is a validation error.
+/// The cursor of a page ordered by name (or by number): the name and the id of its last row, and a fingerprint of the filters of the query, as base64url.
+/// It says nothing the page did not already show. A cursor that does not decode, or that comes from a query with other filters, is a validation error
+/// (07 §1.5: "cambiar filtros con un cursor viejo → 400").
 /// </summary>
+/// <remarks>
+/// SUPUESTO: the cursor is not signed with an HMAC of the server (07 §1.5). The API has no key of its own for it yet (Key Vault, or Data Protection with
+/// persisted keys). A cursor made by hand reaches nothing the query does not already allow: the tenant filter, row-level security and the scope apply
+/// to every page, and the name and id only say where the page starts.
+/// </remarks>
 internal sealed record NameCursor(string Name, Guid Id)
 {
     private const int MaxLength = 1024;
+
+    // The id in 32 hexadecimal digits, a dot, the fingerprint in 11 characters of base64url (8 bytes), a dot, then the name.
+    private const int IdLength = 32;
+    private const int FingerprintLength = 11;
 
     public const int MinLimit = 1;
 
@@ -93,10 +104,11 @@ internal sealed record NameCursor(string Name, Guid Id)
 
     public const int DefaultLimit = 50;
 
-    public string Encode() =>
-        Base64Url.EncodeToString(Encoding.UTF8.GetBytes(Id.ToString("N", CultureInfo.InvariantCulture) + "." + Name));
+    public string Encode(string filters) =>
+        Base64Url.EncodeToString(Encoding.UTF8.GetBytes(Id.ToString("N", CultureInfo.InvariantCulture) + "." + Fingerprint(filters) + "." + Name));
 
-    public static NameCursor? Decode(string? cursor)
+    /// <summary>The cursor, or null when it does not decode or was given by a query with other <paramref name="filters"/>.</summary>
+    public static NameCursor? Decode(string? cursor, string filters)
     {
         if (cursor is null || cursor.Length is 0 or > MaxLength || !Base64Url.IsValid(cursor))
         {
@@ -113,17 +125,29 @@ internal sealed record NameCursor(string Name, Guid Id)
             return null;
         }
 
-        var separator = text.IndexOf('.', StringComparison.Ordinal);
-        return separator == 32 && Guid.TryParseExact(text[..separator], "N", out var id) && text.Length - separator - 1 <= StructureVocabulary.LegalNameMaxLength
-            ? new NameCursor(text[(separator + 1)..], id)
+        const int nameStart = IdLength + 1 + FingerprintLength + 1;
+        return text.Length >= nameStart
+            && text[IdLength] == '.'
+            && text[nameStart - 1] == '.'
+            && Guid.TryParseExact(text[..IdLength], "N", out var id)
+            && text.AsSpan(IdLength + 1, FingerprintLength).SequenceEqual(Fingerprint(filters))
+            && text.Length - nameStart <= StructureVocabulary.LegalNameMaxLength
+            ? new NameCursor(text[nameStart..], id)
             : null;
     }
+
+    /// <summary>The first 8 bytes of the SHA-256 of the filters, in base64url: enough to tell one query from another, never to hide anything.</summary>
+    private static string Fingerprint(string filters) => Base64Url.EncodeToString(SHA256.HashData(Encoding.UTF8.GetBytes(filters)).AsSpan(0, 8));
 }
 
-/// <summary>The shape of the queries of a list of the structure (07 §1.5): a status, the size of the page and its cursor.</summary>
+/// <summary>The shape of the queries of a list of the structure (07 §1.5): a status, the size of the page, its cursor and the filters it was given for.</summary>
 internal static class StructureQueries
 {
-    public static List<Error> PageErrors(string? status, int? limit, string? cursor)
+    /// <summary>The filters of a query in one canonical text (<c>name=value</c> in the given order, the absent ones left out), as its cursor keeps them.</summary>
+    public static string Filters(params (string Name, string? Value)[] filters) =>
+        string.Join('&', filters.Where(static filter => filter.Value is not null).Select(static filter => filter.Name + "=" + filter.Value));
+
+    public static List<Error> PageErrors(string? status, int? limit, string? cursor, string filters)
     {
         List<Error> errors = [];
         if (status is not null && !StructureVocabulary.Statuses.Contains(status, StringComparer.Ordinal))
@@ -136,9 +160,9 @@ internal static class StructureQueries
             errors.Add(Error.InvalidField("limit", ErrorCodes.ValidationFailed, "El tamaño de la página debe estar entre 1 y 200."));
         }
 
-        if (cursor is not null && NameCursor.Decode(cursor) is null)
+        if (cursor is not null && NameCursor.Decode(cursor, filters) is null)
         {
-            errors.Add(Error.InvalidField("cursor", ErrorCodes.ValidationFailed, "El cursor no es válido."));
+            errors.Add(Error.InvalidField("cursor", ErrorCodes.ValidationFailed, "El cursor no es válido o es de una consulta con otros filtros."));
         }
 
         return errors;

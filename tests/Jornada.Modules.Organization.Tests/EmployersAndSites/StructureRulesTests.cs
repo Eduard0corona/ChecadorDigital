@@ -82,21 +82,57 @@ public sealed class StructureRulesTests
     [Fact]
     public void A_cursor_carries_the_name_and_the_id_of_the_last_row_and_nothing_else_decodes()
     {
+        var filters = StructureQueries.Filters(("status", "Active"));
         var cursor = new NameCursor("Comercializadora del Pacífico, S.A. de C.V.", North);
-        NameCursor.Decode(cursor.Encode()).ShouldBe(cursor);
-        NameCursor.Decode(new NameCursor(string.Empty, South).Encode()).ShouldBe(new NameCursor(string.Empty, South));
+        NameCursor.Decode(cursor.Encode(filters), filters).ShouldBe(cursor);
+        NameCursor.Decode(new NameCursor(string.Empty, South).Encode(string.Empty), string.Empty).ShouldBe(new NameCursor(string.Empty, South));
+        NameCursor.Decode(new NameCursor("A.B.C", South).Encode(filters), filters).ShouldBe(new NameCursor("A.B.C", South), "the name may have dots");
         foreach (var garbage in new[] { null, "", "no-es-un-cursor", "%%%", new string('A', 2000), System.Buffers.Text.Base64Url.EncodeToString([0xFF, 0xFE, 0x2E]) })
         {
-            NameCursor.Decode(garbage).ShouldBeNull(garbage);
+            NameCursor.Decode(garbage, filters).ShouldBeNull(garbage);
         }
+    }
+
+    [Fact]
+    public void A_cursor_of_a_query_with_other_filters_does_not_decode()
+    {
+        var active = StructureQueries.Filters(("status", "Active"), ("employerId", null));
+        active.ShouldBe("status=Active", "an absent filter is left out");
+        var cursor = new NameCursor("Planta Norte", North).Encode(active);
+
+        NameCursor.Decode(cursor, StructureQueries.Filters(("status", "Inactive"))).ShouldBeNull();
+        NameCursor.Decode(cursor, StructureQueries.Filters(("status", null))).ShouldBeNull("dropping a filter is changing it");
+        NameCursor.Decode(cursor, StructureQueries.Filters(("status", "Active"), ("employerId", South.ToString()))).ShouldBeNull("adding one too");
+        Fields(StructureQueries.PageErrors("Inactive", null, cursor, StructureQueries.Filters(("status", "Inactive")))).ShouldBe(["cursor"]);
     }
 
     [Fact]
     public void A_list_refuses_an_unknown_status_a_page_out_of_bounds_and_a_cursor_that_does_not_decode()
     {
-        Fields(StructureQueries.PageErrors("Deleted", 0, "x")).ShouldBe(["status", "limit", "cursor"]);
-        Fields(StructureQueries.PageErrors("Active", 200, null)).ShouldBeEmpty();
-        Fields(StructureQueries.PageErrors(null, 201, null)).ShouldBe(["limit"]);
+        Fields(StructureQueries.PageErrors("Deleted", 0, "x", string.Empty)).ShouldBe(["status", "limit", "cursor"]);
+        Fields(StructureQueries.PageErrors("Active", 200, null, string.Empty)).ShouldBeEmpty();
+        Fields(StructureQueries.PageErrors(null, 201, null, string.Empty)).ShouldBe(["limit"]);
+    }
+
+    [Fact]
+    public void A_department_has_a_code_and_a_name_and_a_team_a_name()
+    {
+        Fields(DepartmentRules.Errors("VEN-NTE", "Ventas Norte")).ShouldBeEmpty();
+        Fields(DepartmentRules.Errors("ven", " ")).ShouldBe(["code", "name"]);
+        Fields(DepartmentRules.Errors(null, new string('x', 201))).ShouldBe(["code", "name"]);
+        Fields(TeamRules.Errors(new TeamDraft("Cierre de mes"))).ShouldBeEmpty();
+        Fields(TeamRules.Errors(new TeamDraft(null))).ShouldBe(["name"]);
+        Fields(TeamRules.Errors(null)).ShouldBe(["body"]);
+    }
+
+    [Fact]
+    public void A_scope_reaches_a_team_through_the_whole_tenant_or_the_team_itself()
+    {
+        TeamRules.Reaches(EmployeeScope.WholeTenant, North).ShouldBeTrue();
+        TeamRules.Reaches(EmployeeScope.Within(new OrganizationUnit(AssignmentScope.Team, North)), North).ShouldBeTrue();
+        TeamRules.Reaches(EmployeeScope.Within(new OrganizationUnit(AssignmentScope.Team, South)), North).ShouldBeFalse();
+        TeamRules.Reaches(EmployeeScope.Within(new OrganizationUnit(AssignmentScope.Department, North)), North).ShouldBeFalse("an area does not reach a team");
+        TeamRules.Reaches(EmployeeScope.Nothing, North).ShouldBeFalse();
     }
 
     [Fact]

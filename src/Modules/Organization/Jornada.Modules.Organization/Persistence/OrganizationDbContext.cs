@@ -8,7 +8,8 @@ namespace Jornada.Modules.Organization.Persistence;
 
 /// <summary>
 /// The context of the <c>org</c> schema (06 §3.3), with the tenant filter and row-level security of <see cref="TenantDbContext"/>: today the roles with
-/// scope (06 ENT-RoleAssignment) and the structure of the organization of BLK-F1-002: employers, their registrations and work sites (part 2a).
+/// scope (06 ENT-RoleAssignment) and the structure of the organization of BLK-F1-002: employers, their registrations and work sites (part 2a), the tree
+/// of departments and the teams (part 2b).
 /// </summary>
 internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbContext> options, ITenantContext tenantContext, UnitOfWorkConnection? unitOfWork = null)
     : TenantDbContext(options, tenantContext, unitOfWork)
@@ -29,6 +30,12 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
     internal DbSet<WorkSite> WorkSites => Set<WorkSite>();
 
     internal DbSet<WorkSiteEmployer> WorkSiteEmployers => Set<WorkSiteEmployer>();
+
+    internal DbSet<Department> Departments => Set<Department>();
+
+    internal DbSet<DepartmentClosure> DepartmentClosures => Set<DepartmentClosure>();
+
+    internal DbSet<Team> Teams => Set<Team>();
 
     /// <inheritdoc />
     protected override void ConfigureModel(ModelBuilder modelBuilder)
@@ -159,7 +166,51 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
                 .HasConstraintName("FK_WorkSiteEmployer_Employer");
             entity.HasIndex(static link => new { link.TenantId, link.EmployerId });
         });
+
+        modelBuilder.Entity<Department>(entity =>
+        {
+            entity.ToTable("Department", static table => table.HasCheckConstraint("CK_Department_Status", "[Status] IN ('Active', 'Inactive')"));
+            entity.HasKey(static department => department.Id);
+            entity.Property(static department => department.Code).HasMaxLength(32).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static department => department.Name).HasMaxLength(200);
+            entity.Property(static department => department.Status).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation).HasDefaultValue("Active");
+            entity.Property(static department => department.CreatedAtUtc).HasColumnType("datetime2(3)").HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.Property(static department => department.UpdatedAtUtc).HasColumnType("datetime2(3)");
+            entity.Property(static department => department.RowVersion).IsRowVersion();
+            entity.HasOne<Department>().WithMany().HasForeignKey(static department => department.ParentId).OnDelete(DeleteBehavior.NoAction)
+                .HasConstraintName("FK_Department_Parent");
+            entity.HasIndex(static department => new { department.TenantId, department.Code }).IsUnique().HasDatabaseName("UQ_Department_TenantId_Code");
+        });
+
+        modelBuilder.Entity<DepartmentClosure>(entity =>
+        {
+            // 06: depth 10 at most (RF-ADM-005 recommends 6; the database keeps the hard limit).
+            entity.ToTable("DepartmentClosure", static table =>
+                table.HasCheckConstraint("CK_DepartmentClosure_Depth", $"[Depth] BETWEEN 0 AND {DepartmentTreeMaxDepth}"));
+            entity.HasKey(static row => new { row.TenantId, row.AncestorId, row.DescendantId });
+            entity.HasOne<Department>().WithMany().HasForeignKey(static row => row.AncestorId).OnDelete(DeleteBehavior.NoAction)
+                .HasConstraintName("FK_DepartmentClosure_Ancestor");
+            entity.HasOne<Department>().WithMany().HasForeignKey(static row => row.DescendantId).OnDelete(DeleteBehavior.NoAction)
+                .HasConstraintName("FK_DepartmentClosure_Descendant");
+
+            // The ancestors of a node (its scope and its path), as the primary key gives its descendants.
+            entity.HasIndex(static row => new { row.TenantId, row.DescendantId }).IncludeProperties(static row => new { row.Depth });
+        });
+
+        modelBuilder.Entity<Team>(entity =>
+        {
+            entity.ToTable("Team", static table => table.HasCheckConstraint("CK_Team_Status", "[Status] IN ('Active', 'Inactive')"));
+            entity.HasKey(static team => team.Id);
+            entity.Property(static team => team.Name).HasMaxLength(200);
+            entity.Property(static team => team.Status).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation).HasDefaultValue("Active");
+            entity.Property(static team => team.CreatedAtUtc).HasColumnType("datetime2(3)").HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.Property(static team => team.UpdatedAtUtc).HasColumnType("datetime2(3)");
+            entity.Property(static team => team.RowVersion).IsRowVersion();
+        });
     }
+
+    /// <summary>The most levels between a department and its root (06: <c>CK</c> of the depth of <c>DepartmentClosure</c>).</summary>
+    public const int DepartmentTreeMaxDepth = 10;
 
     private const string BinaryCollation = "Latin1_General_100_BIN2";
 
