@@ -1,3 +1,4 @@
+using Jornada.Application.Auditing;
 using Jornada.Modules.Attendance;
 using Jornada.Modules.Compliance;
 using Jornada.Modules.Integrity;
@@ -67,6 +68,9 @@ public static class WorkerHost
         // The envelope encryption of the personal data (ADR-004): the handlers of the workers of the Organization module encrypt and decrypt CURP, RFC
         // and NSS, so every host of the module provides it (Key Vault outside Development, Encryption:KeyVaultUri).
         builder.Services.AddJornadaEncryption(builder.Configuration, builder.Environment);
+
+        // The actor of the audit log (BLK-F1-003 part 3c-2b): no person acts in the worker, so what its jobs and reactions record names the system.
+        builder.Services.AddSingleton<IAuditActorAccessor, SystemAuditActorAccessor>();
         foreach (var module in Modules)
         {
             module.Add(builder.Services);

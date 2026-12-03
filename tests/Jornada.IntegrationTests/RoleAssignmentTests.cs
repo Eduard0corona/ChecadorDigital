@@ -201,6 +201,7 @@ public sealed class RoleAssignmentTests(SqlServerFixture sql)
 
         // The handlers of the workers of the module encrypt CURP, RFC and NSS: the encryption of the host, with the local keys of Development.
         services.AddComplianceModule();
+        services.AddAuditLogOfTheHost();
         services.AddJornadaEncryption(new ConfigurationBuilder().Build(), new HostingEnvironment { EnvironmentName = Environments.Development });
 
         // The local cache of HybridCache (a MemoryCache) reads its own clock: it follows the fake one here, so the 60 seconds pass without waiting.

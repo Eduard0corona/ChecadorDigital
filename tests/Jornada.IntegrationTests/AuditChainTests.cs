@@ -91,6 +91,67 @@ public sealed class AuditChainTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task A_kiosk_is_an_actor_with_or_without_a_person_and_its_entries_verify_against_the_head()
+    {
+        // MINOR of #119: the four kinds of 06 §2 are admitted, not only the three the first test uses. SUPUESTO (note §5): a kiosk may name a person.
+        await using var database = await TestDatabase.CreateAsync(sql, withLedger: true);
+        await using var services = Services(database);
+        var facts = new[]
+        {
+            Fact(new AuditActor(AuditActorKinds.Kiosk, null, null, null), "KioskPaired", "Kiosk", Guid.CreateVersion7().ToString()),
+            Fact(new AuditActor(AuditActorKinds.Kiosk, Guid.CreateVersion7(), "Employee", null), "PunchEditAttempted", "Punch", Guid.CreateVersion7().ToString()),
+        };
+
+        var receipts = new List<AuditReceipt>();
+        foreach (var fact in facts)
+        {
+            receipts.Add(await AppendAsync(services, TestDatabase.TenantA, fact));
+        }
+
+        receipts.Select(static receipt => receipt.Seq).ShouldBe([1L, 2L]);
+        var verification = AuditChainVerifier.Verify(
+            TestDatabase.TenantA.Value, facts.Zip(receipts, (fact, receipt) => Rebuild(TestDatabase.TenantA, fact, receipt)), await ReadHeadAsync(database, TestDatabase.TenantA));
+        verification.IsValid.ShouldBeTrue(verification.Break?.ToString());
+        verification.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task A_command_that_waited_for_the_head_seals_the_instant_it_got_the_head_at_never_an_earlier_one()
+    {
+        // MINOR of #119: the instant is read under the lock. B reads the clock before A releases the head and gets it after: an instant read before the
+        // lock would give seq 2 an occurredAt earlier than that of seq 1.
+        await using var database = await TestDatabase.CreateAsync(sql, withLedger: true);
+        var start = Instant.FromUtc(2027, 1, 15, 15, 0);
+        var clock = new SignalingClock(start + Duration.FromMinutes(1));
+        await using var services = Services(database, clock);
+        var fact = Fact(new AuditActor(AuditActorKinds.User, Admin, "TenantAdmin", null), "EmployeeUpdated", "Employee", Guid.CreateVersion7().ToString());
+
+        var first = new TaskCompletionSource<AuditReceipt>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var holder = RunAsync(services, TestDatabase.TenantA, async (chain, _, cancellationToken) =>
+        {
+            first.SetResult(await chain.AppendAsync(fact, cancellationToken));
+            await release.Task.WaitAsync(cancellationToken);
+            return 1L;
+        });
+        var one = await first.Task.WaitAsync(Cancellation);
+
+        // B reads an earlier instant (its check before the lock) and waits for the head, which A holds until it is released.
+        clock.Now = start;
+        var read = clock.SignalNextRead();
+        var waiter = AppendAsync(services, TestDatabase.TenantA, fact);
+        await read.WaitAsync(Cancellation);
+        clock.Now = start + Duration.FromMinutes(2);
+        release.SetResult();
+        (await holder).IsSuccess.ShouldBeTrue();
+        var two = await waiter;
+
+        two.Seq.ShouldBe(2);
+        one.OccurredAt.ShouldBe(start + Duration.FromMinutes(1));
+        two.OccurredAt.ShouldBe(start + Duration.FromMinutes(2), "the instant read once B got the head, not the one it read before waiting");
+    }
+
+    [Fact]
     public async Task An_audit_entry_rolls_back_with_its_command_and_the_audit_log_goes_on_from_where_it_was()
     {
         await using var database = await TestDatabase.CreateAsync(sql, withLedger: true);
@@ -315,6 +376,58 @@ public sealed class AuditChainTests(SqlServerFixture sql)
         // The query of a chain asks Organization for the scope of the caller (05 §4.6); these tests only chain, so a scope that reaches no one.
         services.AddScoped<IEmployeeScopeFilter, NoOneInScope>();
     });
+
+    /// <summary>A clock whose instant the test moves, and which says when it is read next (thread-safe: the commands run on other threads).</summary>
+    private sealed class SignalingClock(Instant now) : IClock
+    {
+        private readonly Lock gate = new();
+        private Instant now = now;
+        private TaskCompletionSource? nextRead;
+
+        public Instant Now
+        {
+            get
+            {
+                lock (gate)
+                {
+                    return now;
+                }
+            }
+
+            set
+            {
+                lock (gate)
+                {
+                    now = value;
+                }
+            }
+        }
+
+        /// <summary>A task that completes on the next read of the clock.</summary>
+        public Task SignalNextRead()
+        {
+            lock (gate)
+            {
+                nextRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                return nextRead.Task;
+            }
+        }
+
+        public Instant GetCurrentInstant()
+        {
+            TaskCompletionSource? signal;
+            Instant value;
+            lock (gate)
+            {
+                value = now;
+                signal = nextRead;
+                nextRead = null;
+            }
+
+            signal?.SetResult();
+            return value;
+        }
+    }
 
     private sealed class NoOneInScope : IEmployeeScopeFilter
     {

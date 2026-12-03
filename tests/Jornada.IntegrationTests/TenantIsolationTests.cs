@@ -27,11 +27,12 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
         var tables = await TenantTablesAsync(connectionA);
         tables.ShouldBe(
             [
-                "[api].[IdempotencyRecord]", "[integ].[AuditChainHead]", "[integ].[ChainHead]", "[integ].[LedgerEntry]", "[sample].[SampleCorrection]",
-                "[sample].[SampleEvent]", "[sample].[SampleRecord]", "[time].[Punch]",
+                "[api].[IdempotencyRecord]", "[compl].[AuditEntry]", "[compl].[AuditEntryNetwork]", "[compl].[TenantDataKey]", "[integ].[AuditChainHead]",
+                "[integ].[ChainHead]", "[integ].[LedgerEntry]", "[sample].[SampleCorrection]", "[sample].[SampleEvent]", "[sample].[SampleRecord]",
+                "[time].[Punch]",
             ],
             ignoreOrder: true,
-            "control: the tables of the sample module, of the api schema, the punches (BLK-F0-012) and the chains (BLK-F1-003)");
+            "control: the tables of the sample module, of the api schema, the data keys (BLK-F1-002), the punches (BLK-F0-012), the chains and the audit log (BLK-F1-003)");
         foreach (var table in tables)
         {
             (await TenantsInAsync(connectionA, table)).ShouldBe([TestDatabase.TenantA.Value], $"{table} with the session of A shows its rows and none of another tenant");
@@ -112,6 +113,25 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
             VALUES (@tenant, @employee, 99, 'PunchRecorded', NEWID(), NEWID(), SYSUTCDATETIME(), 0x7B7D, CRYPT_GEN_RANDOM(32), CRYPT_GEN_RANDOM(32));
             """, TestDatabase.TenantB.Value, headOfB))).Number.ShouldBe(33504, "an entry of another tenant");
 
+        // And for the audit log (BLK-F1-003 part 3c-2b): an entry of another tenant, and the network of an entry of another tenant that has none yet (its
+        // key and its foreign key hold, so only the block predicate can refuse it). Moving an entry meets its append-only trigger first.
+        (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, """
+            INSERT INTO compl.AuditEntry (TenantId, Seq, OccurredAtUtc, ActorKind, Action, EntityType, EntityId, PrevHash, EntryHash)
+            VALUES (@tenant, 99, SYSUTCDATETIME(), 'System', 'PolicyChanged', 'Policy', 'x', CRYPT_GEN_RANDOM(32), CRYPT_GEN_RANDOM(32));
+            """, TestDatabase.TenantB.Value))).Number.ShouldBe(33504, "an audit entry of another tenant");
+        long entryOfB;
+        await using (var connectionB = await database.OpenAsync(TestDatabase.TenantB))
+        await using (var read = connectionB.CreateCommand())
+        {
+            read.CommandText = "SELECT TOP (1) Id FROM compl.AuditEntry AS e WHERE NOT EXISTS (SELECT 1 FROM compl.AuditEntryNetwork AS n WHERE n.AuditEntryId = e.Id);";
+            entryOfB = (long)(await read.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+        }
+
+        (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, """
+            INSERT INTO compl.AuditEntryNetwork (TenantId, AuditEntryId, IpAddress, IpSalt, RetainUntilUtc)
+            VALUES (@tenant, @entry, 0xCB007107, CRYPT_GEN_RANDOM(32), SYSUTCDATETIME());
+            """, TestDatabase.TenantB.Value, entry: entryOfB))).Number.ShouldBe(33504, "the network of an audit entry of another tenant");
+
         (await ExecuteAsync(connection, "INSERT INTO sample.SampleRecord (Id, TenantId, Note) VALUES (NEWID(), @tenant, N'own');", TestDatabase.TenantA.Value))
             .ShouldBe(1, "control: a row of the tenant of the session is inserted");
     }
@@ -131,17 +151,23 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
     }
 
     // Rows of both tenants in every tenant table: the sample module through EF Core (the stamping interceptor sets the tenant of each row),
-    // api.IdempotencyRecord through its store, and time.Punch, the chains of integ and the heads of the audit logs with plain SQL (their contexts are
-    // internal to their modules).
+    // api.IdempotencyRecord through its store, and time.Punch, the chains of integ, the heads of the audit logs, the audit log of compl and its data keys
+    // with plain SQL (their contexts are internal to their modules).
     private async Task<TestDatabase> SeededAsync()
     {
         var database = await TestDatabase.CreateAsync(
-            sql, withApi: true, withPunches: true, withLedger: true, configure: services => services.AddJornadaIdempotencyStore());
+            sql, withApi: true, withPunches: true, withLedger: true, withDataKeys: true, configure: services => services.AddJornadaIdempotencyStore());
         await TestDatabase.AddChainAsync(database.ConnectionString, TestDatabase.TenantA, Guid.CreateVersion7(), Guid.CreateVersion7());
         await TestDatabase.AddChainAsync(database.ConnectionString, TestDatabase.TenantA, Guid.CreateVersion7(), Guid.CreateVersion7());
         await TestDatabase.AddChainAsync(database.ConnectionString, TestDatabase.TenantB, Guid.CreateVersion7(), Guid.CreateVersion7());
         await TestDatabase.AddAuditChainHeadAsync(database.ConnectionString, TestDatabase.TenantA);
         await TestDatabase.AddAuditChainHeadAsync(database.ConnectionString, TestDatabase.TenantB);
+        await TestDatabase.AddAuditEntryAsync(database.ConnectionString, TestDatabase.TenantA, seq: 1);
+        await TestDatabase.AddAuditEntryAsync(database.ConnectionString, TestDatabase.TenantA, seq: 2);
+        await TestDatabase.AddAuditEntryAsync(database.ConnectionString, TestDatabase.TenantB, seq: 1);
+        await TestDatabase.AddAuditEntryAsync(database.ConnectionString, TestDatabase.TenantB, seq: 2, withNetwork: false);
+        await TestDatabase.AddDataKeyRowAsync(database.ConnectionString, TestDatabase.TenantA, keyYear: 2027);
+        await TestDatabase.AddDataKeyRowAsync(database.ConnectionString, TestDatabase.TenantB, keyYear: 2027);
         await database.AddRowsInEveryTableAsync(TestDatabase.TenantA, "a1", "a2");
         await database.AddRowsInEveryTableAsync(TestDatabase.TenantB, "b1");
         await TestDatabase.AddPunchAsync(database.ConnectionString, TestDatabase.TenantA, Guid.CreateVersion7(), Guid.CreateVersion7());
@@ -200,7 +226,7 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
         return (int)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
     }
 
-    private static async Task<int> ExecuteAsync(SqlConnection connection, string sql, Guid tenant, Guid? employee = null)
+    private static async Task<int> ExecuteAsync(SqlConnection connection, string sql, Guid tenant, Guid? employee = null, long? entry = null)
     {
         await using var command = connection.CreateCommand();
         command.CommandText = sql;
@@ -208,6 +234,11 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
         if (employee is { } value)
         {
             command.Parameters.AddWithValue("@employee", value);
+        }
+
+        if (entry is { } id)
+        {
+            command.Parameters.AddWithValue("@entry", id);
         }
 
         return await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);

@@ -30,10 +30,9 @@ internal sealed class AuditChain(IntegrityDbContext context, ITenantContext tena
         }
 
         var ipCommitment = fact.IpCommitment.IsEmpty ? null : fact.IpCommitment.ToArray();
-        var now = LedgerV1.TruncateToMilliseconds(clock.GetCurrentInstant().ToDateTimeOffset());
 
-        // The entry first, at seq 1: an entry the canonical form refuses fails before anything is locked.
-        _ = Canonicalize(fact, tenant.Value, seq: 1, now, actor, ipCommitment);
+        // The entry first, at seq 1 and at an instant of its own that is never sealed: an entry the canonical form refuses fails before anything is locked.
+        _ = Canonicalize(fact, tenant.Value, seq: 1, Now(), actor, ipCommitment);
 
         // The head of the tenant, locked until the transaction ends. HOLDLOCK also locks the key while it does not exist, so two first entries of one
         // tenant never create two heads.
@@ -46,6 +45,10 @@ internal sealed class AuditChain(IntegrityDbContext context, ITenantContext tena
             .AsTracking()
             .SingleOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false);
+
+        // The instant of the entry, read under the lock as IntegrityLedger does: a command that waited for the head never seals an instant earlier than the
+        // entry it follows (MINOR of #119), so occurredAt and UpdatedAtUtc grow with seq.
+        var now = Now();
 
         // SUPUESTO (BLK-F1-003 note, §5): 06 §9.3 has TenantProvisioningService create the head with the tenant; until that service exists, the first
         // audited action of the tenant creates it, in its own transaction, with the genesis of jornada-audit/v1.
@@ -77,6 +80,9 @@ internal sealed class AuditChain(IntegrityDbContext context, ITenantContext tena
             context.Entry(head).State = EntityState.Detached;
         }
     }
+
+    /// <summary>The instant of the clock truncated to the millisecond, as <c>datetime2(3)</c> keeps it (<see cref="AuditEntryV1"/> refuses anything finer).</summary>
+    private DateTimeOffset Now() => LedgerV1.TruncateToMilliseconds(clock.GetCurrentInstant().ToDateTimeOffset());
 
     private static byte[] Canonicalize(AuditFact fact, Guid tenant, long seq, DateTimeOffset occurredAt, AuditActorV1 actor, byte[]? ipCommitment) =>
         AuditEntryV1.Canonicalize(
