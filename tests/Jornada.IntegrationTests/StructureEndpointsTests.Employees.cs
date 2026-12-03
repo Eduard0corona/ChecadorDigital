@@ -122,8 +122,8 @@ public sealed partial class StructureEndpointsTests
         await ExecuteAsync(
             identity.Database,
             $"UPDATE org.Employment SET TerminationDate = '2026-06-30', TerminationReasonCode = 'Resignation' WHERE EmployeeId = '{(string)worker["id"]!}';");
-        (await SendAsync(admin, HttpMethod.Post, Employees, Worker("E-001", alfa, site, kioskOnly: true))).Body["code"]!.GetValue<string>()
-            .ShouldBe("DuplicateEmployeeNumber", "hired on 5-jan, while the first relation was in force");
+        (await SendAsync(admin, HttpMethod.Post, Employees, HiredOn(Worker("E-001", alfa, site, kioskOnly: true), "2026-06-30"))).Body["code"]!
+            .GetValue<string>().ShouldBe("DuplicateEmployeeNumber", "hired on 30-jun, the last day of the first relation");
         (await SendAsync(admin, HttpMethod.Post, Employees, HiredOn(Worker("E-001", alfa, site, kioskOnly: true), "2026-07-01"))).Status
             .ShouldBe(HttpStatusCode.Created);
 

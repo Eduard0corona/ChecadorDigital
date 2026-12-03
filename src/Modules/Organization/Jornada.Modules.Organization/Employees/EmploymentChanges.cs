@@ -205,8 +205,8 @@ internal sealed class RehireEmployeeHandler(OrganizationDbContext context, IEmpl
             return EmployeeRules.NotFound();
         }
 
-        if (await EmploymentMoves.CheckAsync(context, scopeFilter, clock, command.Scope, employeeId, employerId, place, cancellationToken).ConfigureAwait(false)
-            is { } refused)
+        if (await EmploymentMoves.CheckAsync(context, scopeFilter, clock, command.Scope, employeeId, employerId, staysWith: null, place, cancellationToken)
+            .ConfigureAwait(false) is { } refused)
         {
             return refused;
         }
@@ -279,13 +279,13 @@ internal sealed class TransferEmployeeHandler(OrganizationDbContext context, IEm
             return EmployeeRules.NotFound();
         }
 
-        if (await EmploymentMoves.CheckAsync(context, scopeFilter, clock, command.Scope, employeeId, employerId, place, cancellationToken).ConfigureAwait(false)
-            is { } refused)
+        var employment = await EmploymentMoves.LastEmploymentAsync(context, employeeId, cancellationToken).ConfigureAwait(false);
+        if (await EmploymentMoves.CheckAsync(context, scopeFilter, clock, command.Scope, employeeId, employerId, employment.EmployerId, place, cancellationToken)
+            .ConfigureAwait(false) is { } refused)
         {
             return refused;
         }
 
-        var employment = await EmploymentMoves.LastEmploymentAsync(context, employeeId, cancellationToken).ConfigureAwait(false);
         if (employment.TerminationDate is not null)
         {
             return Error.Conflict(
@@ -421,7 +421,8 @@ internal static class EmploymentMoves
     /// <summary>
     /// The checks of a rehire or a transfer before its dates: the employer exists (404), the caller reaches the worker and the new units (403), the units
     /// exist and are active and the employer operates at the work site (404 or 409, <see cref="EmployeeRules.CheckUnitsAsync"/>), and the employer is
-    /// active (409). Null when they pass.
+    /// active (409) when the worker enters it: a move within the employer of <paramref name="staysWith"/> is a change of adscription, which an
+    /// inactive employer allows as <c>POST /assignments</c> does. Null when they pass.
     /// </summary>
     public static async Task<Error?> CheckAsync(
         OrganizationDbContext context,
@@ -430,6 +431,7 @@ internal static class EmploymentMoves
         EmployeeScope scope,
         Guid employeeId,
         Guid employerId,
+        Guid? staysWith,
         AssignmentDraft place,
         CancellationToken cancellationToken)
     {
@@ -452,7 +454,7 @@ internal static class EmploymentMoves
             return unusable;
         }
 
-        return employerStatus == StructureVocabulary.Active
+        return employerStatus == StructureVocabulary.Active || employerId == staysWith
             ? null
             : Error.Conflict(StructureVocabulary.ReferenceInactive, "La razón social está inactiva: nadie nuevo entra a trabajar en ella.");
     }
