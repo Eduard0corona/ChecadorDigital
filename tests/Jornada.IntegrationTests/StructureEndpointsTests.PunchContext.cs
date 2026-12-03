@@ -66,6 +66,84 @@ public sealed partial class StructureEndpointsTests
     }
 
     [Fact]
+    public async Task RF_ADM_015_CA1_the_day_after_the_termination_starts_at_midnight_in_the_zone_of_the_work_site_not_in_the_zone_the_device_sends()
+    {
+        // A work site in Tijuana (UTC−8); the envelope says America/Mexico_City (UTC−6), which the client controls and nobody reads for this.
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await StartAtAsync(identity, ScopeToday);
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+        var alfa = await EmployerAsync(admin, "CPR990101AB1");
+        var tijuana = await SiteAsync(admin, "TIJ-01", "02", alfa);
+        var ana = await WorkerIdAsync(admin, Named(Worker("E-001", alfa, tijuana, kioskOnly: true), "Ana", "Zamora"));
+        var person = await WorkerPersonAsync(identity, ana);
+        (await SendAsync(admin, HttpMethod.Post, $"{Employees}/{ana}/terminate", Termination("2026-11-15"))).Status.ShouldBe(HttpStatusCode.OK);
+
+        foreach (var (instant, recorded, why) in new[]
+                 {
+                     (Instant.FromUtc(2026, 11, 16, 7, 30), true, "23:30 of the 15th in Tijuana (already 01:30 of the 16th in Mexico City): her last day"),
+                     (Instant.FromUtc(2026, 11, 16, 8, 30), false, "00:30 of the 16th in Tijuana: the day after her last day"),
+                 })
+        {
+            await using var server = await StartAtAsync(identity, instant);
+            using var client = await ClientAsync(identity, server, person);
+            var key = Guid.CreateVersion7();
+            var (status, body, _) = await SendAsync(client, HttpMethod.Post, PunchesPath, WebPunch(key));
+            status.ShouldBe(recorded ? HttpStatusCode.Created : HttpStatusCode.Conflict, $"{why}: {body.ToJsonString()}");
+            (await PunchCountAsync(identity.Database, key)).ShouldBe(recorded ? 1 : 0, why);
+        }
+    }
+
+    [Fact]
+    public async Task Around_a_change_of_adscription_between_zones_the_punch_of_a_worker_in_force_is_recorded_under_the_work_site_that_has_it()
+    {
+        // From 1-dec, between Cancún (UTC−5) and Tijuana (UTC−8). At 05:30 UTC it is 00:30 of the 1st in Cancún and 21:30 of 30-nov in Tijuana.
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await StartAtAsync(identity, ScopeToday);
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+        var alfa = await EmployerAsync(admin, "CPR990101AB1");
+        var beta = await EmployerAsync(admin, "XYZ010101AAA");
+        var cancun = await SiteAsync(admin, "CUN-01", "23", alfa);
+        var tijuana = await SiteAsync(admin, "TIJ-01", "02", alfa);
+        var tijuanaOfBeta = await SiteAsync(admin, "TIJ-02", "02", beta);
+
+        // Ana moves west within Alfa; Bruno moves west to Beta (a transfer: his relation with Alfa ends on 30-nov); Carla moves east within Alfa.
+        var ana = await WorkerIdAsync(admin, Named(Worker("E-001", alfa, cancun, kioskOnly: true), "Ana", "Zamora"));
+        var bruno = await WorkerIdAsync(admin, Named(Worker("E-002", alfa, cancun, kioskOnly: true), "Bruno", "Arias"));
+        var carla = await WorkerIdAsync(admin, Named(Worker("E-003", alfa, tijuana, kioskOnly: true), "Carla", "Ríos"));
+        (await SendAsync(admin, HttpMethod.Post, $"{Employees}/{ana}/assignments", Assignment("2026-12-01", tijuana))).Status.ShouldBe(HttpStatusCode.Created);
+        (await SendAsync(admin, HttpMethod.Post, $"{Employees}/{bruno}/transfer", Transfer("2026-12-01", beta, tijuanaOfBeta, "B-002", keepSeniority: true))).Status
+            .ShouldBe(HttpStatusCode.OK);
+        (await SendAsync(admin, HttpMethod.Post, $"{Employees}/{carla}/assignments", Assignment("2026-12-01", cancun))).Status.ShouldBe(HttpStatusCode.Created);
+        var people = new Dictionary<string, Guid>
+        {
+            [ana] = await WorkerPersonAsync(identity, ana),
+            [bruno] = await WorkerPersonAsync(identity, bruno),
+            [carla] = await WorkerPersonAsync(identity, carla),
+        };
+
+        foreach (var (instant, expected, why) in new (Instant, (string Worker, string Employer, string WorkSite)[], string)[]
+                 {
+                     (Instant.FromUtc(2026, 12, 1, 4, 30), [(ana, alfa, cancun), (bruno, alfa, cancun), (carla, alfa, tijuana)], "before both changes"),
+
+                     // D18: the old adscription has ended in Cancún and the new one has not started in Tijuana; the old one goes on, on its last day, under
+                     // the relation of that day. Toward the east, the new one has started in Cancún while the old one is on its last day: the new one counts.
+                     (Instant.FromUtc(2026, 12, 1, 5, 30), [(ana, alfa, cancun), (bruno, alfa, cancun), (carla, alfa, cancun)], "between the two midnights"),
+                     (Instant.FromUtc(2026, 12, 1, 8, 30), [(ana, alfa, tijuana), (bruno, beta, tijuanaOfBeta), (carla, alfa, cancun)], "after both changes"),
+                 })
+        {
+            await using var server = await StartAtAsync(identity, instant);
+            foreach (var (worker, employer, site) in expected)
+            {
+                using var client = await ClientAsync(identity, server, people[worker]);
+                var key = Guid.CreateVersion7();
+                var (status, body, _) = await SendAsync(client, HttpMethod.Post, PunchesPath, WebPunch(key));
+                status.ShouldBe(HttpStatusCode.Created, $"{why}: {body.ToJsonString()}");
+                (await PunchContextAsync(identity.Database, key)).ShouldBe((worker, employer, site), why);
+            }
+        }
+    }
+
+    [Fact]
     public async Task Across_a_transfer_between_employers_each_punch_falls_under_the_employer_of_the_relation_in_force_on_its_day_and_the_worker_keeps_all()
     {
         // TST-080, the part of BLK-F1-002: "una transferencia entre razones sociales … cada periodo bajo su patrón" (the export is BLK-F1-029).
