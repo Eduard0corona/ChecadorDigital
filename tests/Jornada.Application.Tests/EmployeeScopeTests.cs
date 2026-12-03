@@ -169,6 +169,22 @@ public sealed class EmployeeScopeTests
         structure.Questions.ShouldBe(4);
     }
 
+    [Fact]
+    public async Task The_employees_of_a_scope_are_none_to_filter_for_the_whole_tenant_nobody_for_nothing_and_otherwise_those_the_structure_reaches()
+    {
+        var structure = Structure();
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        (await EmployeeScope.WholeTenant.EmployeesAsync(structure, cancellationToken)).ShouldBeNull("RLS already bounds the tenant: nothing to filter");
+        (await EmployeeScope.Nothing.EmployeesAsync(structure, cancellationToken)).ShouldNotBeNull().ShouldBeEmpty();
+        structure.Questions.ShouldBe(0);
+
+        (await EmployeeScope.Within(EmployerX).EmployeesAsync(structure, cancellationToken)).ShouldBe([InX]);
+        (await EmployeeScope.TeamOf(Person).EmployeesAsync(structure, cancellationToken)).ShouldBe([UnderPerson]);
+        (await EmployeeScope.OwnRecordsOf(Person).EmployeesAsync(structure, cancellationToken)).ShouldBe([OwnRecord]);
+        structure.Questions.ShouldBe(3);
+    }
+
     private static StructureDouble Structure() => new(
     [
         new(InX, Units: [EmployerX]),

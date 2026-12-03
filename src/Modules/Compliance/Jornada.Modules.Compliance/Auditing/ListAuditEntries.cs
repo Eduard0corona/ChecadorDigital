@@ -110,7 +110,7 @@ internal sealed partial class ListAuditEntriesValidator : IValidator<ListAuditEn
 /// The entries the caller reaches, newest first (<c>seq</c> descending: the audit chain reads the instant of an entry under the lock of the head, 05
 /// §5.2), by pages whose cursor is the <c>seq</c> of the last entry. The range of instants filters <c>OccurredAtUtc</c> itself (its index, RNF-023) and is
 /// never turned into a range of <c>seq</c>: a clock that stepped back would make that range skip entries. Whoever reaches the whole tenant sees every
-/// entry. With a narrower scope, only the entries of the workers it reaches today (<c>SUPUESTO</c>, BLK-F1-003 note §11): the entity of every action of a
+/// entry. With a narrower scope, only the entries of the workers it reaches today (<c>SUPUESTO</c>, BLK-F1-003 note §9): the entity of every action of a
 /// worker is the worker (<c>Employee</c>, part 3c-3b), and the other entries (the structure, the roles) are about the whole tenant. A grant with a
 /// condition reaches nobody yet (the entries about devices of the device administrator: <c>IScopeResolver</c> fails closed), so it sees none.
 /// </summary>

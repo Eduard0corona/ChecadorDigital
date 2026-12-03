@@ -1,6 +1,6 @@
 # BLK-F1-003 — Cadena de hashes por trabajador y bitácora encadenada
 
-> **Estado (3-dic-2026):** en curso. Las partes 3a (Eduard0corona/ChecadorDigital#115), 3b-1 (Eduard0corona/ChecadorDigital#116), 3b-2 (Eduard0corona/ChecadorDigital#117), 3c-1 (Eduard0corona/ChecadorDigital#118), 3c-2a (Eduard0corona/ChecadorDigital#119), 3c-2b (Eduard0corona/ChecadorDigital#120) y 3c-3a (Eduard0corona/ChecadorDigital#121) están en `main`; la parte 3c-3b (este PR) está lista.
+> **Estado (3-dic-2026):** en curso. Las partes 3a (Eduard0corona/ChecadorDigital#115), 3b-1 (Eduard0corona/ChecadorDigital#116), 3b-2 (Eduard0corona/ChecadorDigital#117), 3c-1 (Eduard0corona/ChecadorDigital#118), 3c-2a (Eduard0corona/ChecadorDigital#119), 3c-2b (Eduard0corona/ChecadorDigital#120) 3c-3a (Eduard0corona/ChecadorDigital#121) y 3c-3b (Eduard0corona/ChecadorDigital#122) están en `main`; la parte 3c-3c (este PR) está lista y cierra el bloque.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 y BLK-F1-002. Los bloques de F1 se integran en serie, en el orden de 10 §3.
 >
@@ -17,8 +17,8 @@
 >    - **3c-2a** (Eduard0corona/ChecadorDigital#119; §5): `integ.AuditChainHead` y el puerto `IAuditChain` de `Integrity.Contracts`, que encadena una entrada de la bitácora en la transacción del comando y devuelve los valores que guarda su fila;
 >    - **3c-2b** (Eduard0corona/ChecadorDigital#120; §6): `compl.AuditEntry` y `compl.AuditEntryNetwork`, el puerto de la bitácora en `Application` (`IAuditTrail`, ADR-IMP-004, propuesto) con el actor que da el host (actor, rol, IP y agente de usuario) y los cambios enmascarados; TST-046 de las dos tablas, y los dos MINOR de la revisión de 3c-2a;
 >    - **3c-3a** (Eduard0corona/ChecadorDigital#121; §7): el rol con que se autorizó cada acción y los comandos de la estructura y de los roles de `Organization`, auditados; los dos MINOR de la revisión de 3c-2b;
->    - **3c-3b** (este PR; §8): los comandos de los trabajadores de `Organization` (alta, datos, adscripción, baja, reingreso, traslado, jefe directo y equipos), auditados;
->    - **3c-3c**: `GET /audit-entries` (ADM, HR(R), AUD(R)) y RNF-023 (consulta de 30 días ≤ 5 s con datos sintéticos).
+>    - **3c-3b** (Eduard0corona/ChecadorDigital#122; §8): los comandos de los trabajadores de `Organization` (alta, datos, adscripción, baja, reingreso, traslado, jefe directo y equipos), auditados;
+>    - **3c-3c** (este PR; §9): `GET /audit-entries` (07 §2.3: HR, ADM, AUD y DEV, cada uno en su alcance) y RNF-023 (consulta de 30 días ≤ 5 s con datos sintéticos).
 >
 > Fuera del bloque (10 BLK-F1-003): el anclaje diario (BLK-F1-015), la CLI empaquetada `jornada-verify` (BLK-F1-031) y la pantalla de la bitácora (BLK-F1-029).
 
@@ -266,12 +266,41 @@ Los nueve comandos de los trabajadores de `Organization` escriben su entrada en 
 
 - 06 ENT-AuditEntry: las acciones de los trabajadores (las diez de arriba) junto a los ejemplos; la regla de entidad (el trabajador) y la forma de una fila de historial en `ChangesJson` (`{tipo}.{llave}` con el objeto de lo que cambió).
 
-## 9. Cambios a docs propuestos del bloque
+## 9. La consulta de la bitácora (parte 3c-3c)
+
+`GET /api/v1/audit-entries` (07 API-Admin-Policies, `AuditEntries_List`) lee la bitácora del tenant de la más reciente a la más antigua, por páginas.
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| Endpoint | `Compliance/Auditing/AuditEndpoints.cs` | Pide `Audit.View` (07 §2.3: HR, ADM, AUD y DEV). Resuelve el alcance de quien llama y despacha la consulta. Los filtros son los de 07: `actor`, `entityType`, `entityId`, `action`, `fromInstant` (inclusivo) y `toInstant` (exclusivo). La página usa `limit` (de 1 a 200, 50 por omisión) y `cursor` (07 §1.5). |
+| Consulta | `Compliance/Auditing/ListAuditEntries.cs` | Valida la forma: los nombres con la forma de sus columnas en `jornada-audit/v1` y los instantes en RFC 3339 con zona. Un cursor de otra consulta da 400. Ordena por `seq` descendente. El cursor es el `seq` de la última entrada, atado a los filtros (`NameCursor`). |
+| Vista | `AuditEntryView`, `AuditActorView` | Trae todas las llaves de la entrada canónica: `seq`, instante con milisegundos, actor, acción, entidad, `scope`, `changes`, motivo, `ipCommitment`, `prevHash` y `entryHash`. Con eso un verificador reconstruye los bytes y la cadena desde la respuesta. `assistedAccess` marca el acceso asistido (RF-ADM-017 CA2). |
+| Alcance | `IEmployeeScopeFilter.EmployeesAsync`, `EmployeeScopeQueries.EmployeesAsync`, `OrganizationScopeFilter` | Da los ids de los trabajadores que el alcance cubre hoy, para un módulo que no mapea las tablas de la estructura (05 §3.4). Es null para todo el tenant y vacío para nadie. Los ids van a SQL como un solo parámetro (`OPENJSON`), así que un alcance de miles de trabajadores no topa con el límite de 2,100 parámetros. |
+| Persona del tenant | `ITenantMembers` | Si `actor` es alguien que nunca perteneció al tenant, la respuesta es 404. El host de pruebas de la bitácora registra un doble (`NoMembers`). |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Con un alcance menor que el tenant, solo se ven las entradas de los trabajadores que cubre hoy.** La entidad de toda acción de un trabajador es el trabajador (3c-3b). Las demás entradas (la estructura y los roles) son del tenant entero y solo las ve quien lo alcanza todo. Una concesión con condición (DEV: solo las entradas de dispositivos) todavía no alcanza a nadie, porque `IScopeResolver` falla cerrado: DEV recibe una página vacía hasta que existan los dispositivos.
+- `SUPUESTO:` **404 cuando un id no tiene nada que mostrar.** Un `actor` que nunca perteneció al tenant (07 §1.7) da 404; quien se fue conserva su historia. Un `entityId` sin entradas a tu alcance da la misma respuesta, sea de otro tenant, esté fuera del alcance o nunca se haya auditado. Un `actor` del tenant sin entradas a tu alcance da 200 con la página vacía: la persona existe.
+- `SUPUESTO:` **La IP no se expone; solo su compromiso con sal (`ipCommitment`).** RF-ADM-017 CA1 pide que la bitácora muestre la IP, pero 07 define la consulta "sin valores personales en claro". La dirección vive un año en `compl.AuditEntryNetwork` (D13). `PREGUNTA ABIERTA` para el dueño: ¿debe la pantalla de auditoría (BLK-F1-029) mostrar la IP en claro mientras exista? Si sí, ¿a quién y con qué registro? Ver una IP sería un acceso a un dato personal, y ese acceso también se auditaría.
+- **El rango de instantes filtra `OccurredAtUtc`** con su índice (RNF-023). Nunca se traduce a un rango de `seq`: si el reloj retrocede, ese rango saltaría entradas.
+- `SUPUESTO:` **"Consulta de 30 días ≤ 5 s" (RNF-023) se mide por página** (hasta 200 entradas, 07 §1.5), y también al recorrer por cursor todas las entradas de una persona en 30 días. La prueba siembra 200,000 entradas de un año en el tenant A y 50,000 en el B. La primera página de 30 días responde en 47 ms al final del año, 295 ms a la mitad y 244 ms al principio. Con filtro de persona, de acción y de entidad, en 108, 147 y 32 ms. Las 822 entradas de una persona en 30 días, en 210 ms. Son tiempos locales, con SQL Server 2022 en Testcontainers. La primera petición, que compila la consulta, no se mide.
+- El cursor no está firmado (igual que el de la cadena, §3). Uno hecho a mano solo dice dónde empieza una página de lo que quien llama ya alcanza.
+- **La fixture de TST-050 escribe su entrada como la escribe la cadena** (`TestDatabase.AddAuditedActionAsync`): bajo el bloqueo de la cabeza, en el siguiente `seq` y con los hashes de `jornada-audit/v1`. Así la bitácora de la base compartida de TST-050 sigue verificando, y el siguiente comando auditado continúa sobre ella.
+
+### Cambios a docs propuestos (para un PR de documentación del dueño)
+
+- 07 API-Admin-Policies `GET /audit-entries`: la forma de la página y de la entrada (todas las llaves de `jornada-audit/v1` y `assistedAccess`), `fromInstant` inclusivo y `toInstant` exclusivo, y los 404 de arriba.
+- 07 §2.3 `Audit.View`: qué ve un alcance menor que el tenant (las entradas de los trabajadores que cubre hoy).
+- RF-ADM-017 CA1: la IP como compromiso con sal en la consulta, o lo que decida el dueño.
+- 02 RNF-023 y 10 BLK-F1-003: qué es "una consulta" (una página) y el volumen sintético de referencia.
+
+## 10. Cambios a docs propuestos del bloque
 
 - 05 §3.4: aclarar que la fila de `Integrity` ("— (solo SharedKernel)") se refiere a los contratos de otros módulos; `Integrity` usa `Jornada.Application` y `Jornada.Infrastructure` como todo módulo (regla 1 y 05 §3.5), y su proyecto interno referencia `Jornada.Verifier` (ADR-IMP-002).
-- Las de §1 a §8 (huella Crockford, truncado de `recordedAt`, anidamiento máximo, clase de las cabezas, orden de las cabezas, forma canónica de la bitácora, reglas del actor, la bitácora en la transacción del comando, forma de `ChangesJson`, IP canónica, R-IP, catálogo de acciones, FK compuesta de la red, rol del actor, acciones de los trabajadores y filas de historial).
+- Las de §1 a §9 (huella Crockford, truncado de `recordedAt`, anidamiento máximo, clase de las cabezas, orden de las cabezas, forma canónica de la bitácora, reglas del actor, la bitácora en la transacción del comando, forma de `ChangesJson`, IP canónica, R-IP, catálogo de acciones, FK compuesta de la red, rol del actor, acciones de los trabajadores, filas de historial, forma y alcance de la consulta de la bitácora, IP en la consulta y medida de RNF-023).
 
-## 10. Trazabilidad
+## 11. Trazabilidad
 
 | ID | Implementación | Prueba |
 |---|---|---|
@@ -310,3 +339,7 @@ Los nueve comandos de los trabajadores de `Organization` escriben su entrada en 
 | TST-049 / SEC-002 (la red de una entrada, del mismo tenant) | FK compuesta y UQ `(TenantId, Id)` (migración `AuditEntryNetworkOfItsTenant`) | `TenantIsolationTests` (547 a la red de A sobre una entrada de B) |
 | RF-ADM-017 / SEC-045 (las acciones de los trabajadores, auditadas) | `WorkerChanges`, `OrganizationAudit.Employee` y las filas de historial, los *handlers* de `Employees/` | `AuditedAdminActionsTests.RF_ADM_017_each_change_of_a_worker_and_of_their_history_is_recorded_as_theirs_with_their_personal_data_masked_and_chained` (por la API con tokens reales: alta, datos, adscripción, jefe, equipos, traslado, baja y reingreso; doce entradas del trabajador con la persona y el rol; la baja del jefe da una entrada a su subordinado; nada para el `PUT` repetido ni la baja repetida; CURP y NSS como el digest exacto, ningún nombre ni identificador en claro; cada fila de historial con lo que cambió; los bytes reconstruidos verifican contra la cabeza) |
 | 06 ENT-AuditEntry / 06 ENT-Employee DP y DS (identificadores y filas de historial) | `WorkerChanges.IdentifiersAsync`, `AuditedFields.Row` | `WorkerChangesTests` (4): alta con identificadores y filas; cambio solo de lo que cambió y del identificador cuyo índice ciego cambió, con el valor anterior descifrado; baja con fila cerrada, fila borrada y el subordinado en su propia entrada (y falla sin la acción de los demás); una fila con columna personal falla. `AuditedFieldsTests` (cada columna de las cinco filas nuevas tiene decisión) |
+| RF-ADM-017 / SEC-045 (la consulta de la bitácora) | `AuditEndpoints`, `ListAuditEntriesHandler`, `AuditEntryView` | `AuditLogEndpointTests.RF_ADM_017_the_audit_log_reads_newest_first_by_pages_and_filters_and_a_verifier_rebuilds_each_entry_from_the_api_up_to_the_head` (por la API con tokens reales: las entradas de los comandos, de la más reciente a la más antigua; páginas de dos; cada filtro solo y combinado; ningún valor personal en claro; `AuditChainVerifier` verifica la cadena desde los bytes de la respuesta contra la cabeza de la base), `…The_audit_log_refuses_a_filter_a_page_or_a_cursor_it_cannot_read_and_a_cursor_of_another_query` (16 consultas con 400 y su campo; cursor de otra consulta; cursores hechos a mano) |
+| 07 §2.3 (alcance de `Audit.View`) y 07 §1.7 (404) | `IEmployeeScopeFilter.EmployeesAsync`, `EmployeeScopeQueries.EmployeesAsync`, `ITenantMembers` | `AuditLogEndpointTests.A_person_who_never_belonged_or_an_entity_without_entries_in_reach_is_not_found_and_without_the_permission_the_answer_is_403` (persona y entidad de otro tenant o inventadas; quien se fue conserva su historia; nómina 403), `…With_a_scope_smaller_than_the_tenant_only_the_entries_of_the_workers_reached_today_are_visible_and_a_conditional_grant_sees_none` (RH y auditor de un centro; auditor del tenant; DEV con página vacía); `EmployeeScopeTests.The_employees_of_a_scope_are_none_to_filter_for_the_whole_tenant_nobody_for_nothing_and_otherwise_those_the_structure_reaches` |
+| RNF-023 (consulta de 30 días ≤ 5 s) | IX `(TenantId, OccurredAtUtc)` e IX `(TenantId, EntityType, EntityId)` de `compl.AuditEntry` | `AuditLogEndpointTests.RNF_023_a_query_of_thirty_days_in_a_year_of_two_hundred_thousand_entries_answers_within_five_seconds` (200,000 entradas en A y 50,000 en B; seis consultas de 30 días y el recorrido por cursor de una persona) |
+| TST-050 / SEC-003 / SEC-029 (matriz de permisos y aislamiento por operación) | `OperationFixtures` (`AuditEntries_List`), `TestDatabase.AddAuditedActionAsync` | `Tst050Tests` y `ApiOperationTests`: la operación entra al generador y a la lista de aislamiento (2xx con la persona y la entidad propias, 404 con las de otro tenant) |
