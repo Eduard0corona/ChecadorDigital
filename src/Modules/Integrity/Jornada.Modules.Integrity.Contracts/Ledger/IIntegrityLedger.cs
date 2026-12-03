@@ -1,0 +1,85 @@
+using System.Text.Json.Nodes;
+using Jornada.SharedKernel;
+using NodaTime;
+
+namespace Jornada.Modules.Integrity.Contracts.Ledger;
+
+/// <summary>
+/// The port of the hash chain per worker (05 §3.4 <c>IIntegrityLedger</c>, §5.5): the modules that record evidentiary facts (TimeTracking, Compliance,
+/// Attendance) chain each one here, in the transaction of the command that records it, so the fact and its entry commit together or not at all.
+/// </summary>
+public interface IIntegrityLedger
+{
+    /// <summary>
+    /// Chains <paramref name="fact"/> at the end of the chain of its worker (specification <c>jornada-ledger/v1</c>, 05 §5.3): it locks the head of the
+    /// chain until the transaction ends (<c>UPDLOCK, ROWLOCK, HOLDLOCK</c>), creates it with the genesis on the first fact of the worker, and writes the
+    /// entry with the next <c>seq</c> and its <c>entryHash</c>. The same fact again (<see cref="LedgerFact.Type"/> and <see cref="LedgerFact.SourceId"/>,
+    /// with the same worker, employer and body) gives the receipt of its entry and chains nothing (06 ENT-LedgerEntry: "un hecho, una entrada").
+    /// </summary>
+    /// <remarks>
+    /// The locks last until the command ends. A command that chains facts of several workers appends them in ascending order of <see cref="EmployeeId"/>, so
+    /// two such commands never wait for each other in a cycle. The first fact of a worker locks the range of keys where its head will be, which can make the
+    /// first fact of another new worker wait until the command ends: keep those commands short (BLK-F1-003 note, §2).
+    /// </remarks>
+    /// <param name="fact">The fact.</param>
+    /// <param name="cancellationToken">Cancels the append.</param>
+    /// <returns>Where the fact is in the chain.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// There is no command transaction or no tenant in progress, or the same fact was already chained with another worker, employer or body.
+    /// </exception>
+    /// <exception cref="ArgumentException">The type is not one of <see cref="LedgerEntryTypes.V1"/>, an id is empty, or the entry would not fit in 4,000 bytes.</exception>
+    /// <exception cref="FormatException">The body holds something the canonical form refuses (a number with a fraction, an unsafe integer, a non-ASCII key...).</exception>
+    Task<LedgerReceipt> AppendAsync(LedgerFact fact, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// A fact to chain (06 §5.3). The <paramref name="Body"/> holds the fields of its type and never personal data in clear: free text, coordinates and IPs go
+/// only as salted commitments (05 §5.3).
+/// </summary>
+/// <param name="Employee">The worker who owns the chain.</param>
+/// <param name="EmployerId">The employer of the labour relation in force (05 §5.4, O-1): a leaf of its daily Merkle root.</param>
+/// <param name="Type">One of <see cref="LedgerEntryTypes.V1"/>.</param>
+/// <param name="SourceId">The id of the fact (<c>Punch.Id</c>, an event...).</param>
+/// <param name="Body">The fields of the type: strings, integers, booleans, nulls, objects and arrays, without numbers with a fraction.</param>
+public sealed record LedgerFact(EmployeeId Employee, Guid EmployerId, string Type, Guid SourceId, JsonObject Body);
+
+/// <summary>Where a fact is in the chain of its worker.</summary>
+/// <param name="Seq">Its position, from 1, in the order the server recorded the facts (05 §5.5).</param>
+/// <param name="EntryHash">The SHA-256 of the previous hash and its canonical bytes (32 bytes).</param>
+/// <param name="Fingerprint">The first 8 characters of the hash in the base32 of Crockford, for the receipt (RF-MAR-012).</param>
+/// <param name="RecordedAt">The <c>recordedAt</c> of the entry, in UTC to the millisecond.</param>
+/// <param name="AlreadyChained">Whether the fact was chained before and this call chained nothing.</param>
+public sealed record LedgerReceipt(long Seq, ReadOnlyMemory<byte> EntryHash, string Fingerprint, Instant RecordedAt, bool AlreadyChained);
+
+/// <summary>The types of entry of <c>jornada-ledger/v1</c> (05 §5.2, 06 §5.3, the CHECK constraint of <c>integ.LedgerEntry</c>).</summary>
+public static class LedgerEntryTypes
+{
+    public const string PunchRecorded = "PunchRecorded";
+
+    public const string PunchAttemptRecorded = "PunchAttemptRecorded";
+
+    public const string PunchStatusChanged = "PunchStatusChanged";
+
+    public const string PunchSignalAdded = "PunchSignalAdded";
+
+    public const string PunchAnnotationAdded = "PunchAnnotationAdded";
+
+    public const string CorrectionProposed = "CorrectionProposed";
+
+    public const string CorrectionResponded = "CorrectionResponded";
+
+    public const string CorrectionResolved = "CorrectionResolved";
+
+    public const string TimesheetAcknowledged = "TimesheetAcknowledged";
+
+    public const string AgreementAccepted = "AgreementAccepted";
+
+    public const string ConsentRecorded = "ConsentRecorded";
+
+    /// <summary>The eleven types of version 1, in the order of 05 §5.2.</summary>
+    public static IReadOnlyList<string> V1 { get; } =
+    [
+        PunchRecorded, PunchAttemptRecorded, PunchStatusChanged, PunchSignalAdded, PunchAnnotationAdded, CorrectionProposed, CorrectionResponded,
+        CorrectionResolved, TimesheetAcknowledged, AgreementAccepted, ConsentRecorded,
+    ];
+}

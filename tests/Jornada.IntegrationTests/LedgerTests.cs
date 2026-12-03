@@ -1,0 +1,396 @@
+using System.Text;
+using System.Text.Json.Nodes;
+using Jornada.Application;
+using Jornada.Infrastructure.Tenancy;
+using Jornada.IntegrationTests.Support;
+using Jornada.Modules.Integrity;
+using Jornada.Modules.Integrity.Contracts.Ledger;
+using Jornada.SharedKernel;
+using Jornada.Verifier;
+using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.DependencyInjection;
+using NodaTime;
+using Shouldly;
+using LedgerEntryTypes = Jornada.Modules.Integrity.Contracts.Ledger.LedgerEntryTypes;
+
+namespace Jornada.IntegrationTests;
+
+/// <summary>
+/// The chain of each worker in <c>integ</c> (06 §10.3, 05 §5.5, BLK-F1-003) on real SQL Server 2022 with the migrator: <see cref="IIntegrityLedger"/>
+/// inside the transaction of a command, the lock of the head under concurrency (TST-047), one entry per fact, append-only (TST-046) and the verifier over
+/// what the database keeps (SEC-006).
+/// </summary>
+public sealed class LedgerTests(SqlServerFixture sql)
+{
+    private static readonly Guid Employer = Guid.Parse("0193c1c5-0e2b-7c4d-8a1f-2b3c4d5e6f70");
+
+    private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public void The_types_the_port_admits_are_those_of_the_library_and_of_the_check_constraint_in_the_same_order()
+    {
+        // Integrity.Contracts cannot reference the library (rule 1), so it repeats the list of 05 §5.2; this keeps the two and the CHECK of 06 §10.3 equal.
+        LedgerEntryTypes.V1.ShouldBe(Jornada.Verifier.LedgerEntryTypes.V1);
+        LedgerEntryTypes.V1.ShouldBe(
+        [
+            "PunchRecorded", "PunchAttemptRecorded", "PunchStatusChanged", "PunchSignalAdded", "PunchAnnotationAdded", "CorrectionProposed",
+            "CorrectionResponded", "CorrectionResolved", "TimesheetAcknowledged", "AgreementAccepted", "ConsentRecorded",
+        ]);
+    }
+
+    [Fact]
+    public async Task A_fact_is_chained_in_its_command_with_the_columns_its_bytes_say_and_the_receipt_of_its_entry()
+    {
+        await using var database = await TestDatabase.CreateAsync(sql, withLedger: true);
+        var clock = new FieldEncryptionTests.MutableClock(Instant.FromUtc(2027, 1, 15, 15, 2, 11) + Duration.FromTicks(4_829_999));
+        await using var services = Services(database, clock);
+        var employee = EmployeeId.From(Guid.CreateVersion7());
+        var source = Guid.CreateVersion7();
+
+        var first = await AppendAsync(services, Fact(employee, LedgerEntryTypes.PunchRecorded, source, new JsonObject { ["punchType"] = "ClockIn" }));
+        clock.Now += Duration.FromSeconds(1);
+        var second = await AppendAsync(services, Fact(employee, LedgerEntryTypes.PunchSignalAdded, Guid.CreateVersion7(), new JsonObject { ["punchId"] = source.ToString() }));
+
+        first.Seq.ShouldBe(1);
+        first.AlreadyChained.ShouldBeFalse();
+        first.RecordedAt.ShouldBe(Instant.FromUtc(2027, 1, 15, 15, 2, 11) + Duration.FromMilliseconds(482), "recordedAt is truncated to the millisecond, never rounded");
+        first.Fingerprint.ShouldMatch("^[0-9A-HJKMNP-TV-Z]{8}$");
+        first.Fingerprint.ShouldBe(LedgerV1.Fingerprint(first.EntryHash.Span));
+        second.Seq.ShouldBe(2);
+
+        var chain = await ReadChainAsync(database, employee.Value);
+        chain.Entries.Count.ShouldBe(2);
+        chain.Entries[0].EntryHash.ToArray().ShouldBe(first.EntryHash.ToArray());
+        chain.Entries[0].PrevHash.ToArray().ShouldBe(LedgerV1.Genesis(TestDatabase.TenantA.Value, employee.Value), "the first entry follows the genesis");
+        chain.GenesisHash.ShouldBe(LedgerV1.Genesis(TestDatabase.TenantA.Value, employee.Value));
+        ChainVerifier.Verify(TestDatabase.TenantA.Value, employee.Value, chain.Entries, chain.Head).IsValid.ShouldBeTrue();
+
+        // The columns next to the bytes repeat what the bytes say: the daily anchor and the queries read the columns, the chain proves the bytes.
+        var envelope = LedgerEntryV1.Parse(chain.Entries[0].CanonicalBytes);
+        envelope.ShouldBe(new LedgerEntryV1(
+            TestDatabase.TenantA.Value, Employer, employee.Value, 1, LedgerEntryTypes.PunchRecorded, source, "2027-01-15T15:02:11.482Z"));
+        chain.Columns[0].ShouldBe((LedgerEntryTypes.PunchRecorded, source, Employer, new DateTime(2027, 1, 15, 15, 2, 11, 482)));
+        Encoding.UTF8.GetString(chain.Entries[0].CanonicalBytes.Span).ShouldContain("""
+            "body":{"punchType":"ClockIn"}
+            """.Trim());
+    }
+
+    [Fact]
+    public async Task The_same_fact_again_gives_back_its_entry_and_the_same_fact_with_another_worker_employer_or_body_is_refused()
+    {
+        await using var database = await TestDatabase.CreateAsync(sql, withLedger: true);
+        await using var services = Services(database);
+        var employee = EmployeeId.From(Guid.CreateVersion7());
+        var source = Guid.CreateVersion7();
+        var fact = Fact(employee, LedgerEntryTypes.PunchRecorded, source, new JsonObject { ["punchType"] = "ClockIn", ["deviceSeq"] = 311 });
+
+        var original = await AppendAsync(services, fact);
+        var retry = await AppendAsync(services, fact with { Body = new JsonObject { ["deviceSeq"] = 311, ["punchType"] = "ClockIn" } });
+
+        retry.AlreadyChained.ShouldBeTrue("the same body in another order of its members is the same fact");
+        retry.Seq.ShouldBe(original.Seq);
+        retry.EntryHash.ToArray().ShouldBe(original.EntryHash.ToArray());
+        retry.Fingerprint.ShouldBe(original.Fingerprint);
+        retry.RecordedAt.ShouldBe(original.RecordedAt);
+
+        await Should.ThrowAsync<InvalidOperationException>(() => AppendAsync(services, fact with { Body = new JsonObject { ["punchType"] = "ClockOut" } }));
+        await Should.ThrowAsync<InvalidOperationException>(() => AppendAsync(services, fact with { EmployerId = Guid.CreateVersion7() }));
+        await Should.ThrowAsync<InvalidOperationException>(() => AppendAsync(services, fact with { Employee = EmployeeId.From(Guid.CreateVersion7()) }));
+
+        // Another type with the same source is another fact (a status change of the same punch).
+        (await AppendAsync(services, fact with { Type = LedgerEntryTypes.PunchStatusChanged })).Seq.ShouldBe(2);
+        (await ReadChainAsync(database, employee.Value)).Entries.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task An_entry_rolls_back_with_its_command_and_the_chain_goes_on_from_where_it_was()
+    {
+        await using var database = await TestDatabase.CreateAsync(sql, withLedger: true);
+        await using var services = Services(database);
+        var employee = EmployeeId.From(Guid.CreateVersion7());
+
+        var failed = await RunAsync(services, async (ledger, cancellationToken) =>
+        {
+            await ledger.AppendAsync(Fact(employee, LedgerEntryTypes.PunchRecorded, Guid.CreateVersion7(), []), cancellationToken);
+            return Error.Failure("TestRolledBack", "The command fails after chaining its fact.");
+        });
+        failed.IsFailure.ShouldBeTrue();
+        await using (var connection = await database.OpenAsync(TestDatabase.TenantA))
+        {
+            (await ScalarAsync(connection, "SELECT COUNT(*) FROM integ.ChainHead;")).ShouldBe(0, "the head created by the first fact rolled back with it");
+            (await ScalarAsync(connection, "SELECT COUNT(*) FROM integ.LedgerEntry;")).ShouldBe(0);
+        }
+
+        (await AppendAsync(services, Fact(employee, LedgerEntryTypes.PunchRecorded, Guid.CreateVersion7(), []))).Seq.ShouldBe(1);
+        (await AppendAsync(services, Fact(employee, LedgerEntryTypes.PunchRecorded, Guid.CreateVersion7(), []))).Seq.ShouldBe(2);
+        await Should.ThrowAsync<InvalidOperationException>(() => RunAsync(services, async (ledger, cancellationToken) =>
+        {
+            await ledger.AppendAsync(Fact(employee, LedgerEntryTypes.PunchRecorded, Guid.CreateVersion7(), []), cancellationToken);
+            throw new InvalidOperationException("The command throws after chaining its fact.");
+        }));
+        (await AppendAsync(services, Fact(employee, LedgerEntryTypes.PunchRecorded, Guid.CreateVersion7(), []))).Seq.ShouldBe(3);
+
+        var chain = await ReadChainAsync(database, employee.Value);
+        ChainVerifier.Verify(TestDatabase.TenantA.Value, employee.Value, chain.Entries, chain.Head).ShouldSatisfyAllConditions(
+            static verification => verification.IsValid.ShouldBeTrue(),
+            static verification => verification.Count.ShouldBe(3));
+    }
+
+    [Fact]
+    public async Task Outside_a_command_or_a_tenant_or_with_a_type_or_body_the_chain_does_not_admit_nothing_is_chained()
+    {
+        await using var database = await TestDatabase.CreateAsync(sql, withLedger: true);
+        await using var services = Services(database);
+        var employee = EmployeeId.From(Guid.CreateVersion7());
+
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var ledger = scope.ServiceProvider.GetRequiredService<IIntegrityLedger>();
+            await Should.ThrowAsync<InvalidOperationException>(
+                () => ledger.AppendAsync(Fact(employee, LedgerEntryTypes.PunchRecorded, Guid.CreateVersion7(), []), Cancellation));
+
+            using var tenant = TenantScope.Begin(TestDatabase.TenantA);
+            (await Should.ThrowAsync<InvalidOperationException>(
+                () => ledger.AppendAsync(Fact(employee, LedgerEntryTypes.PunchRecorded, Guid.CreateVersion7(), []), Cancellation))).Message.ShouldContain("transaction");
+        }
+
+        await Should.ThrowAsync<ArgumentException>(() => AppendAsync(services, Fact(employee, "PunchDeleted", Guid.CreateVersion7(), [])));
+        await Should.ThrowAsync<ArgumentException>(() => AppendAsync(services, Fact(employee, "punchrecorded", Guid.CreateVersion7(), [])));
+        await Should.ThrowAsync<ArgumentException>(() => AppendAsync(services, Fact(employee, LedgerEntryTypes.PunchRecorded, Guid.Empty, [])));
+        await Should.ThrowAsync<ArgumentException>(() => AppendAsync(services, Fact(employee, LedgerEntryTypes.PunchRecorded, Guid.CreateVersion7(), new JsonObject
+        {
+            ["commitment"] = new string('a', 4_000),
+        })));
+        (await Should.ThrowAsync<CanonicalJsonException>(() => AppendAsync(services, Fact(employee, LedgerEntryTypes.PunchRecorded, Guid.CreateVersion7(), new JsonObject
+        {
+            ["distanceM"] = 0.5,
+        })))).Error.ShouldBe(CanonicalJsonError.NotAnInteger);
+
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        (await ScalarAsync(connection, "SELECT COUNT(*) FROM integ.LedgerEntry;")).ShouldBe(0);
+    }
+
+    [Fact]
+    [Trait("TST", "TST-047")]
+    public async Task TST_047_two_hundred_simultaneous_facts_of_one_worker_get_a_continuous_seq_without_forks_or_deadlocks_and_the_chain_verifies()
+    {
+        // Read committed snapshot, as Azure SQL Database runs it: the lock of the head (UPDLOCK) reads the row in force, not a version.
+        await using var database = await TestDatabase.CreateAsync(sql, withLedger: true, readCommittedSnapshot: true);
+        await using var services = Services(database, clock: SystemClock.Instance);
+        var employee = EmployeeId.From(Guid.CreateVersion7());
+
+        // Two devices of the worker, 100 punches each, all at once; each one in its own scope, connection and transaction, with no retry.
+        using var start = new ManualResetEventSlim();
+        var appends = Enumerable.Range(0, 200).Select(index => Task.Run(
+            async () =>
+            {
+                start.Wait(Cancellation);
+                return await AppendAsync(services, Fact(employee, LedgerEntryTypes.PunchRecorded, Guid.CreateVersion7(), new JsonObject
+                {
+                    ["deviceId"] = index % 2 == 0 ? "device-a" : "device-b",
+                    ["deviceSeq"] = index / 2,
+                }));
+            },
+            Cancellation)).ToList();
+        start.Set();
+        var receipts = await Task.WhenAll(appends);
+
+        receipts.Select(static receipt => receipt.Seq).Order().ShouldBe(Enumerable.Range(1, 200).Select(static seq => (long)seq));
+        receipts.ShouldAllBe(static receipt => !receipt.AlreadyChained);
+        var chain = await ReadChainAsync(database, employee.Value);
+        chain.Entries.Count.ShouldBe(200);
+        chain.Head.LastSeq.ShouldBe(200);
+        var verification = ChainVerifier.Verify(TestDatabase.TenantA.Value, employee.Value, chain.Entries, chain.Head);
+        verification.IsValid.ShouldBeTrue(verification.Break?.ToString());
+        verification.Count.ShouldBe(200);
+    }
+
+    [Fact]
+    [Trait("SEC", "SEC-006")]
+    public async Task SEC_006_with_ten_thousand_entries_in_the_database_one_byte_changed_by_the_owner_breaks_the_chain_at_its_exact_seq()
+    {
+        await using var database = await TestDatabase.CreateAsync(sql, withLedger: true);
+        await using var services = Services(database, clock: SystemClock.Instance);
+        var employees = Enumerable.Range(0, 10).Select(static _ => EmployeeId.From(Guid.CreateVersion7())).ToList();
+
+        // 10 workers with 1,000 facts each, chained at the same time: per worker, 10 commands of 100 facts, like batches of an offline sync. The first fact of
+        // a worker locks the key of its head while it does not exist (HOLDLOCK), until its command ends: short commands keep the wait of the other new
+        // workers short.
+        await Task.WhenAll(employees.Select(employee => Task.Run(
+            async () =>
+            {
+                for (var batch = 0; batch < 10; batch++)
+                {
+                    var first = (batch * 100) + 1;
+                    var result = await RunAsync(services, async (ledger, cancellationToken) =>
+                    {
+                        for (var n = first; n < first + 100; n++)
+                        {
+                            await ledger.AppendAsync(Fact(employee, LedgerEntryTypes.PunchRecorded, Guid.CreateVersion7(), new JsonObject { ["n"] = n }), cancellationToken);
+                        }
+
+                        return 100;
+                    });
+                    result.IsSuccess.ShouldBeTrue();
+                }
+            },
+            Cancellation)));
+
+        await using (var connection = await database.OpenAsync(TestDatabase.TenantA))
+        {
+            (await ScalarAsync(connection, "SELECT COUNT(*) FROM integ.LedgerEntry;")).ShouldBe(10_000);
+        }
+
+        foreach (var employee in employees)
+        {
+            var chain = await ReadChainAsync(database, employee.Value);
+            ChainVerifier.Verify(TestDatabase.TenantA.Value, employee.Value, chain.Entries, chain.Head).IsValid.ShouldBeTrue();
+        }
+
+        // The owner of the database (a DBA in an emergency) disables the protection and changes one byte of the body of the entry 613 of the seventh worker:
+        // {"n":613} becomes {"n":614}. The bytes stay canonical; only the chain notices.
+        var victim = employees[6];
+        await using (var connection = await database.OpenAsync(TestDatabase.TenantA))
+        {
+            await AppendOnlyTests.ExecuteAsync(connection, """
+                DISABLE TRIGGER integ.TR_LedgerEntry_AppendOnly ON integ.LedgerEntry;
+                UPDATE integ.LedgerEntry
+                SET CanonicalBytes = CAST(REPLACE(CAST(CanonicalBytes AS varchar(4000)) COLLATE Latin1_General_100_BIN2, '"n":613}', '"n":614}') AS varbinary(4000))
+                WHERE TenantId = @tenant AND EmployeeId = @employee AND Seq = 613;
+                ENABLE TRIGGER integ.TR_LedgerEntry_AppendOnly ON integ.LedgerEntry;
+                """.Replace("@employee", $"'{victim.Value}'", StringComparison.Ordinal));
+        }
+
+        foreach (var employee in employees)
+        {
+            var chain = await ReadChainAsync(database, employee.Value);
+            var verification = ChainVerifier.Verify(TestDatabase.TenantA.Value, employee.Value, chain.Entries, chain.Head);
+            if (employee == victim)
+            {
+                verification.IsValid.ShouldBeFalse();
+                verification.BrokenAtSeq.ShouldBe(613);
+                verification.Break.ShouldBe(ChainBreak.EntryHashMismatch);
+                verification.Count.ShouldBe(612);
+            }
+            else
+            {
+                verification.IsValid.ShouldBeTrue("one worker's broken chain never touches the chain of another");
+            }
+        }
+    }
+
+    [Fact]
+    [Trait("TST", "TST-046")]
+    public async Task SEC_005_an_entry_is_append_only_and_of_the_head_only_its_position_changes_for_the_application_and_its_genesis_never_for_the_owner()
+    {
+        await using var database = await TestDatabase.CreateAsync(sql, withLedger: true);
+        await using var services = Services(database);
+        await AppendAsync(services, Fact(EmployeeId.From(Guid.CreateVersion7()), LedgerEntryTypes.PunchRecorded, Guid.CreateVersion7(), []));
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+
+        await DatabasePermissionsTests.CreateUserInRoleAsync(connection, "test_api", "jornada_app_role");
+        await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_api"))
+        {
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "UPDATE integ.LedgerEntry SET EmployerId = TenantId;"))).Number
+                .ShouldBe(229, "UPDATE of an entry is denied to the application");
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM integ.LedgerEntry;"))).Number
+                .ShouldBe(229, "DELETE of an entry is denied to the application");
+            foreach (var frozen in new[] { "GenesisHash = LastEntryHash", "EmployeeId = TenantId" })
+            {
+                (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, $"UPDATE integ.ChainHead SET {frozen};"))).Number.ShouldBe(230, frozen);
+            }
+
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM integ.ChainHead;"))).Number
+                .ShouldBe(229, "a head is never deleted (06 §7.3: it stays after the archive)");
+            (await AppendOnlyTests.ExecuteAsync(connection, "UPDATE integ.ChainHead SET LastSeq = LastSeq, UpdatedAtUtc = UpdatedAtUtc;"))
+                .ShouldBe(1, "the application moves the head (a head moved back is a HeadMismatch for the verifier and its next append hits PK_LedgerEntry)");
+        }
+
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "UPDATE integ.LedgerEntry SET EmployerId = TenantId;"))).Number
+            .ShouldBe(51000, "the trigger stops even the owner");
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM integ.LedgerEntry;"))).Number.ShouldBe(51000);
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "UPDATE integ.ChainHead SET GenesisHash = LastEntryHash;"))).Number
+            .ShouldBe(51001, "the genesis of a chain never changes, not even for the owner");
+
+        // Row-level security: another tenant sees neither the head nor the entry.
+        await using var other = await database.OpenAsync(TestDatabase.TenantB);
+        (await ScalarAsync(other, "SELECT COUNT(*) FROM integ.ChainHead;")).ShouldBe(0);
+        (await ScalarAsync(other, "SELECT COUNT(*) FROM integ.LedgerEntry;")).ShouldBe(0);
+    }
+
+    private static LedgerFact Fact(EmployeeId employee, string type, Guid source, JsonObject body) => new(employee, Employer, type, source, body);
+
+    /// <summary>Chains a fact in its own scope and command of tenant A, as a handler does.</summary>
+    private static async Task<LedgerReceipt> AppendAsync(ServiceProvider services, LedgerFact fact)
+    {
+        LedgerReceipt? receipt = null;
+        var result = await RunAsync(services, async (ledger, cancellationToken) =>
+        {
+            receipt = await ledger.AppendAsync(fact, cancellationToken);
+            return 1;
+        });
+        result.IsSuccess.ShouldBeTrue();
+        return receipt.ShouldNotBeNull();
+    }
+
+    private static async Task<Result<int>> RunAsync(ServiceProvider services, Func<IIntegrityLedger, CancellationToken, Task<Result<int>>> command)
+    {
+        using var tenant = TenantScope.Begin(TestDatabase.TenantA);
+        await using var scope = services.CreateAsyncScope();
+        var ledger = scope.ServiceProvider.GetRequiredService<IIntegrityLedger>();
+        return await scope.ServiceProvider.GetRequiredService<IUnitOfWork>()
+            .ExecuteInTransactionAsync(cancellationToken => command(ledger, cancellationToken), Cancellation);
+    }
+
+    private static ServiceProvider Services(TestDatabase database, IClock? clock = null) => TestDatabase.BuildServices(database.ConnectionString, services =>
+    {
+        services.AddLogging();
+        services.AddMetrics();
+        services.AddSingleton(clock ?? SystemClock.Instance);
+        services.AddIntegrityModule();
+    });
+
+    private sealed record StoredChain(
+        IReadOnlyList<StoredLedgerEntry> Entries,
+        IReadOnlyList<(string Type, Guid Source, Guid Employer, DateTime RecordedAt)> Columns,
+        ChainHeadDeclaration Head,
+        byte[] GenesisHash);
+
+    /// <summary>The chain of a worker as the database keeps it, read with plain SQL through row-level security, in ascending seq.</summary>
+    private static async Task<StoredChain> ReadChainAsync(TestDatabase database, Guid employee)
+    {
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        var entries = new List<StoredLedgerEntry>();
+        var columns = new List<(string, Guid, Guid, DateTime)>();
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = """
+                SELECT Seq, CanonicalBytes, PrevHash, EntryHash, EntryType, SourceId, EmployerId, RecordedAtUtc
+                FROM integ.LedgerEntry WHERE EmployeeId = @employee ORDER BY Seq;
+                """;
+            command.Parameters.AddWithValue("@employee", employee);
+            await using var reader = await command.ExecuteReaderAsync(Cancellation);
+            while (await reader.ReadAsync(Cancellation))
+            {
+                entries.Add(new StoredLedgerEntry(reader.GetInt64(0), (byte[])reader[1], (byte[])reader[2], (byte[])reader[3]));
+                columns.Add((reader.GetString(4), reader.GetGuid(5), reader.GetGuid(6), reader.GetDateTime(7)));
+            }
+        }
+
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "SELECT LastSeq, LastEntryHash, GenesisHash FROM integ.ChainHead WHERE EmployeeId = @employee;";
+            command.Parameters.AddWithValue("@employee", employee);
+            await using var reader = await command.ExecuteReaderAsync(Cancellation);
+            (await reader.ReadAsync(Cancellation)).ShouldBeTrue("the head of the chain exists");
+            return new StoredChain(entries, columns, new ChainHeadDeclaration(reader.GetInt64(0), (byte[])reader[1]), (byte[])reader[2]);
+        }
+    }
+
+    private static async Task<object?> ScalarAsync(SqlConnection connection, string sql)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        return await command.ExecuteScalarAsync(Cancellation);
+    }
+}

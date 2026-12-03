@@ -1,5 +1,10 @@
+using Jornada.Infrastructure;
+using Jornada.Modules.Integrity.Contracts.Ledger;
+using Jornada.Modules.Integrity.Ledger;
+using Jornada.Modules.Integrity.Persistence;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Jornada.Modules.Integrity;
 
@@ -15,19 +20,31 @@ public static class IntegrityModule
     /// </summary>
     internal const string Schema = "integ";
 
-    /// <summary>Registers the module services in the container. Nothing yet: see the SUPUESTO below.</summary>
+    /// <summary>
+    /// Registers the module in the container: the context of the <c>integ</c> schema and the chain of each worker (<see cref="IIntegrityLedger"/>, 05 §5.5),
+    /// which the modules that record facts call inside the transaction of their command. The host provides the persistence (<c>AddJornadaPersistence</c>)
+    /// and the clock (<c>AddJornadaTime</c>).
+    /// </summary>
     public static IServiceCollection AddIntegrityModule(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        // SUPUESTO: Integrity references only SharedKernel (05 §3.4 table), so it cannot call AddJornadaApplication and registers
-        // nothing yet. PREGUNTA ABIERTA: when its first block (IIntegrityLedger) needs Application or Infrastructure, see
-        // src/Modules/README.md before adding that reference.
-        return services;
+        services.AddTenantDbContext<IntegrityDbContext>(Schema);
+        services.TryAddScoped<IIntegrityLedger, IntegrityLedger>();
+        return services.AddJornadaApplication(typeof(IntegrityModule).Assembly);
+    }
+
+    /// <summary>Applies the migrations of the <c>integ</c> schema (06 §9.1: after the schemas of the facts it chains). Called by the DbMigrator.</summary>
+    /// <param name="connectionString">The connection string of the migrator.</param>
+    /// <param name="cancellationToken">Cancels the migration.</param>
+    public static Task MigrateAsync(string connectionString, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
+        return IntegrityDatabase.MigrateAsync(connectionString, cancellationToken);
     }
 
     /// <summary>
-    /// Maps the module endpoints. There are none yet: the first functional block of the module adds them under its own
+    /// Maps the module endpoints. There are none yet: the query of the chain of a worker (BLK-F1-003, part 3b-2) is the first, under its own
     /// <c>MapGroup</c> (05 §3.3). Returns the same builder to allow chaining.
     /// </summary>
     public static IEndpointRouteBuilder MapIntegrityEndpoints(this IEndpointRouteBuilder endpoints)

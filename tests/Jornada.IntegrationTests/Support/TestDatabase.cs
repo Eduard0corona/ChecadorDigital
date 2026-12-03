@@ -59,6 +59,8 @@ public sealed class TestDatabase : IAsyncDisposable
         new TableRule("org.ManagerAssignment", TableClass.Mutable),
         new TableRule("org.ManagerClosure", TableClass.Mutable),
         new TableRule("time.Punch", TableClass.AppendOnly),
+        new TableRule("integ.ChainHead", TableClass.ContentImmutable, MutableColumns: ["LastSeq", "LastEntryHash", "UpdatedAtUtc"]),
+        new TableRule("integ.LedgerEntry", TableClass.AppendOnly),
     ]);
 
     public string ConnectionString { get; }
@@ -69,7 +71,7 @@ public sealed class TestDatabase : IAsyncDisposable
     public static async Task<TestDatabase> CreateAsync(
         SqlServerFixture sql, string? connectionStringSuffix = null, bool withRowLevelSecurity = true, bool withOutbox = false, Action<IServiceCollection>? configure = null,
         bool withJobs = false, bool withApi = false, bool withIdentity = false, bool withRoles = false, bool withPunches = false, bool readCommittedSnapshot = false,
-        bool withDataKeys = false)
+        bool withDataKeys = false, bool withLedger = false)
     {
         var connectionString = await sql.CreateDatabaseAsync(readCommittedSnapshot);
         if (connectionStringSuffix is not null)
@@ -113,6 +115,11 @@ public sealed class TestDatabase : IAsyncDisposable
             if (withPunches)
             {
                 migrations.Add(new TimeTrackingSchemaMigration());
+            }
+
+            if (withLedger)
+            {
+                migrations.Add(new IntegritySchemaMigration());
             }
 
             if (withOutbox)

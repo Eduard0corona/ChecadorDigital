@@ -509,6 +509,7 @@
         "dependencies": {
           "Jornada.Infrastructure": "[1.0.0, )",
           "Jornada.Modules.Compliance": "[1.0.0, )",
+          "Jornada.Modules.Integrity": "[1.0.0, )",
           "Jornada.Modules.Organization": "[1.0.0, )",
           "Jornada.Modules.Platform": "[1.0.0, )",
           "Jornada.Modules.TimeTracking": "[1.0.0, )",
@@ -564,12 +565,18 @@
       "jornada.modules.integrity": {
         "type": "Project",
         "dependencies": {
+          "Jornada.Application": "[1.0.0, )",
+          "Jornada.Infrastructure": "[1.0.0, )",
           "Jornada.Modules.Integrity.Contracts": "[1.0.0, )",
-          "Jornada.SharedKernel": "[1.0.0, )"
+          "Jornada.SharedKernel": "[1.0.0, )",
+          "Jornada.Verifier": "[1.0.0, )"
         }
       },
       "jornada.modules.integrity.contracts": {
-        "type": "Project"
+        "type": "Project",
+        "dependencies": {
+          "Jornada.SharedKernel": "[1.0.0, )"
+        }
       },
       "jornada.modules.notifications": {
         "type": "Project",
@@ -682,6 +689,9 @@
           "Microsoft.Extensions.Telemetry.Abstractions": "[10.11.0, )",
           "NodaTime": "[3.3.7, )"
         }
+      },
+      "jornada.verifier": {
+        "type": "Project"
       },
       "jornada.worker": {
         "type": "Project",

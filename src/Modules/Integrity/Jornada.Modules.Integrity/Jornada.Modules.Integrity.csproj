@@ -2,10 +2,13 @@
 
   <!--
     Módulo Integrity (05 §3.2, §3.3, BLK-F0-003): esquema SQL "integ". Cubre cadena de hashes, anclaje diario WORM, verificación y firma de manifiestos.
-    Un proyecto con tipos internal; lo único público es IntegrityModule. Esqueleto: sin endpoints ni handlers todavía.
-    Referencias permitidas (05 §3.4 regla 1 y tabla): Integrity solo referencia SharedKernel y su propio .Contracts; no depende de
-    ningún módulo de negocio ni, por ahora, de Application.
-    SUPUESTO: se sigue la tabla de 05 §3.4 al pie de la letra (Integrity solo SharedKernel). Ver PREGUNTA ABIERTA en src/Modules/README.md.
+    Un proyecto con tipos internal; lo único público es IntegrityModule. Desde BLK-F1-003 (parte 3b-1) tiene la cadena por trabajador: integ.ChainHead,
+    integ.LedgerEntry e IIntegrityLedger.AppendAsync (05 §5.5), en la transacción del comando.
+    Referencias (05 §3.4 regla 1): SharedKernel, Application, Infrastructure (persistencia y conexión compartida de la unidad de trabajo, 05 §3.5) y su
+    propio .Contracts. No consume contratos de ningún otro módulo (fila de Integrity en la tabla de 05 §3.4).
+    SUPUESTO (ADR-IMP-002, propuesto): la fila "— (solo SharedKernel)" de 05 §3.4 se lee como los contratos de otros módulos que Integrity consume, no
+    como los building blocks; y Integrity reutiliza Jornada.Verifier (src/Tools), la única implementación de jornada-ledger/v1 (10 BLK-F1-003). La regla 1
+    de arquitectura admite esa referencia solo para este proyecto.
     FrameworkReference de ASP.NET Core solo para IEndpointRouteBuilder (IntegrityModule.MapIntegrityEndpoints); Domain/ no lo usa (regla 2).
   -->
   <PropertyGroup>
@@ -19,6 +22,9 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.SharedKernel\Jornada.SharedKernel.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Application\Jornada.Application.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Infrastructure\Jornada.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\..\Tools\Jornada.Verifier\Jornada.Verifier.csproj" />
     <ProjectReference Include="..\Jornada.Modules.Integrity.Contracts\Jornada.Modules.Integrity.Contracts.csproj" />
   </ItemGroup>
 
