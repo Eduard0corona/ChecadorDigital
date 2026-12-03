@@ -3,7 +3,7 @@
 
 It is the independent implementation the C# one (src/Tools/Jornada.Verifier) is checked against: the canonical form is
 Python's own json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False) under the restrictions of 05 §5.3
-(ASCII keys, integers in +-(2^53-1), no floating point), and the hashes are recomputed from the specification, not from
+(ASCII keys, integers in +-(2^53-1), no floating point, at most 64 levels of nesting), and the hashes are recomputed from the specification, not from
 the C# code. CI runs it over the golden vectors:
 
     python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/v1
@@ -20,6 +20,7 @@ from pathlib import Path
 
 SPEC = "jornada-ledger/v1"
 MAX_SAFE = 2**53 - 1
+MAX_DEPTH = 64
 CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 ENVELOPE_KEYS = sorted(["v", "tenant", "employer", "employee", "seq", "type", "source", "recordedAt", "body"])
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
@@ -67,10 +68,37 @@ def _check(value):
             _check(item)
 
 
+def _depth(text):
+    """The deepest nesting of objects and arrays of a JSON text (the outermost is 1), counted outside its strings."""
+    depth = deepest = 0
+    in_string = escaped = False
+    for character in text:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif character == "\\":
+                escaped = True
+            elif character == '"':
+                in_string = False
+        elif character == '"':
+            in_string = True
+        elif character in "[{":
+            depth += 1
+            deepest = max(deepest, depth)
+        elif character in "]}":
+            depth -= 1
+    return deepest
+
+
 def canonicalize(data):
     """The canonical UTF-8 bytes of a JSON text, or CanonicalError."""
     try:
         text = data.decode("utf-8")
+        if _depth(text) > MAX_DEPTH:
+            raise CanonicalError("InvalidJson")
+        # The whole text is JSON before any restriction is looked at, as in the C# implementation (JsonDocument.Parse, then the writer): a text
+        # with a syntax error is InvalidJson even when a fraction or a repeated key comes before the error.
+        json.loads(text, parse_constant=_refuse_constant)
         value = json.loads(text, parse_float=_refuse_float, parse_constant=_refuse_constant, object_pairs_hook=_object)
     except CanonicalError:
         raise

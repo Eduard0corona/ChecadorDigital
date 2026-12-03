@@ -17,17 +17,25 @@ namespace Jornada.Verifier;
 /// code units that RFC 8785 §3.2.3 asks for); strings escaped only where JSON requires it (<c>"</c>, <c>\</c> and the control characters, with the short
 /// forms <c>\b \t \n \f \r</c> and <c>\u00xx</c> in lowercase hex for the rest), everything else as UTF-8; integers in decimal without a sign for zero.
 /// What the restriction refuses, so that two implementations can never disagree: any number with a fraction or an exponent (even <c>1.0</c>), an
-/// integer outside the safe range, a key that is not ASCII, a key repeated in one object and a string with a lone surrogate.
+/// integer outside the safe range, a key that is not ASCII, a key repeated in one object, a string with a lone surrogate and a nesting deeper than
+/// <see cref="MaxDepth"/>.
 /// </remarks>
 public static class Jcs
 {
     /// <summary>The largest integer the canonical form admits, 2⁵³−1 (larger values, such as monotonic nanoseconds, travel as strings).</summary>
     public const long MaxSafeInteger = 9_007_199_254_740_991;
 
+    /// <summary>
+    /// The deepest nesting the canonical form admits: 64 objects or arrays one inside the other, counting the outermost (the envelope of an entry is
+    /// level 1 and its body level 2). A deeper text is refused as <see cref="CanonicalJsonError.InvalidJson"/>, as the reference verifier does.
+    /// </summary>
+    public const int MaxDepth = 64;
+
     private static readonly JsonDocumentOptions ParseOptions = new()
     {
         AllowTrailingCommas = false,
         CommentHandling = JsonCommentHandling.Disallow,
+        MaxDepth = MaxDepth,
     };
 
     /// <summary>The canonical UTF-8 bytes of a JSON text.</summary>
@@ -66,7 +74,7 @@ public static class Jcs
     /// <exception cref="CanonicalJsonException">The value holds something the restricted form refuses.</exception>
     public static byte[] Canonicalize(JsonNode? value)
     {
-        RefuseNonIntegers(value);
+        RefuseNonIntegers(value, depth: 1);
         return Canonicalize(Encoding.UTF8.GetBytes(value is null ? "null" : value.ToJsonString()));
     }
 
@@ -83,21 +91,27 @@ public static class Jcs
         }
     }
 
-    private static void RefuseNonIntegers(JsonNode? node)
+    // Also refuses a value nested deeper than MaxDepth before it is written, with the reason a parse of its text gives (InvalidJson).
+    private static void RefuseNonIntegers(JsonNode? node, int depth)
     {
+        if (node is JsonObject or JsonArray && depth > MaxDepth)
+        {
+            throw new CanonicalJsonException(CanonicalJsonError.InvalidJson, $"The value is nested deeper than {MaxDepth} levels.");
+        }
+
         switch (node)
         {
             case JsonObject members:
                 foreach (var member in members)
                 {
-                    RefuseNonIntegers(member.Value);
+                    RefuseNonIntegers(member.Value, depth + 1);
                 }
 
                 break;
             case JsonArray items:
                 foreach (var item in items)
                 {
-                    RefuseNonIntegers(item);
+                    RefuseNonIntegers(item, depth + 1);
                 }
 
                 break;

@@ -58,6 +58,7 @@ public sealed class LedgerSpecificationTests
 
         Should.Throw<ArgumentOutOfRangeException>(() => LedgerEntryV1.Canonicalize(Tenant, Employer, Employee, 0, "X", Source, recordedAt, []));
         Should.Throw<ArgumentException>(() => LedgerEntryV1.Canonicalize(Tenant, Employer, Employee, 1, "Punch-Recorded", Source, recordedAt, []));
+        Should.Throw<ArgumentException>(() => LedgerEntryV1.Canonicalize(Tenant, Employer, Employee, 1, "PunchRecorded\n", Source, recordedAt, []));
         Should.Throw<CanonicalJsonException>(() => LedgerEntryV1.Canonicalize(
             Tenant, Employer, Employee, 1, "X", Source, recordedAt, new JsonObject { ["distanceM"] = 0.5 }));
         LedgerEntryTypes.V1.Count.ShouldBe(11);
@@ -75,8 +76,35 @@ public sealed class LedgerSpecificationTests
     [InlineData("""{"body":{},"employee":"0193c1d0-3b4c-7d5e-9f60-718293a4b5c6","employer":"0193c1c5-0e2b-7c4d-8a1f-2b3c4d5e6f70","recordedAt":"2027-02-30T15:02:11.482Z","seq":1,"source":"0193f2aa-1b2c-7d3e-8f40-5a6b7c8d9e0f","tenant":"0193c1c4-5f0a-7b3e-9d2a-4c1e8f6a0b11","type":"X","v":1}""")]
     [InlineData("""{"body":[],"employee":"0193c1d0-3b4c-7d5e-9f60-718293a4b5c6","employer":"0193c1c5-0e2b-7c4d-8a1f-2b3c4d5e6f70","recordedAt":"2027-01-15T15:02:11.482Z","seq":1,"source":"0193f2aa-1b2c-7d3e-8f40-5a6b7c8d9e0f","tenant":"0193c1c4-5f0a-7b3e-9d2a-4c1e8f6a0b11","type":"X","v":1}""")]
     [InlineData("""{"body":{},"employee":"0193c1d0-3b4c-7d5e-9f60-718293a4b5c6","employer":"0193c1c5-0e2b-7c4d-8a1f-2b3c4d5e6f70","recordedAt":"2027-01-15T15:02:11.482Z","seq":"1","source":"0193f2aa-1b2c-7d3e-8f40-5a6b7c8d9e0f","tenant":"0193c1c4-5f0a-7b3e-9d2a-4c1e8f6a0b11","type":"X","v":1}""")]
+    [InlineData("""{"body":{},"employee":"0193c1d0-3b4c-7d5e-9f60-718293a4b5c6","employer":"0193c1c5-0e2b-7c4d-8a1f-2b3c4d5e6f70","recordedAt":"2027-01-15T15:02:11.482Z","seq":1,"source":"0193f2aa-1b2c-7d3e-8f40-5a6b7c8d9e0f","tenant":"0193c1c4-5f0a-7b3e-9d2a-4c1e8f6a0b11","type":"X\n","v":1}""")]
+    [InlineData("""{"body":{},"employee":"0193c1d0-3b4c-7d5e-9f60-718293a4b5c6","employer":"0193c1c5-0e2b-7c4d-8a1f-2b3c4d5e6f70","recordedAt":"2027-01-15T15:02:11.482Z","seq":1,"source":"0193f2aa-1b2c-7d3e-8f40-5a6b7c8d9e0f","tenant":"0193c1c4-5f0a-7b3e-9d2a-4c1e8f6a0b11\n","type":"X","v":1}""")]
+    [InlineData("""{"body":{},"employee":"0193c1d0-3b4c-7d5e-9f60-718293a4b5c6","employer":"0193c1c5-0e2b-7c4d-8a1f-2b3c4d5e6f70","recordedAt":"2027-01-15T15:02:11.482Z\n","seq":1,"source":"0193f2aa-1b2c-7d3e-8f40-5a6b7c8d9e0f","tenant":"0193c1c4-5f0a-7b3e-9d2a-4c1e8f6a0b11","type":"X","v":1}""")]
     public void Bytes_that_are_not_an_entry_of_version_1_are_refused(string json) =>
         Should.Throw<LedgerFormatException>(() => LedgerEntryV1.Parse(Encoding.UTF8.GetBytes(json)));
+
+    [Fact]
+    public void A_value_is_nested_at_most_64_levels_whether_it_is_read_or_built_in_memory()
+    {
+        Jcs.MaxDepth.ShouldBe(64);
+        Jcs.Canonicalize(Encoding.UTF8.GetBytes(new string('[', 64) + new string(']', 64))).Length.ShouldBe(128);
+        Should.Throw<CanonicalJsonException>(() => Jcs.Canonicalize(Encoding.UTF8.GetBytes(new string('[', 65) + new string(']', 65))))
+            .Error.ShouldBe(CanonicalJsonError.InvalidJson);
+
+        Jcs.Canonicalize(Nested(64)).Length.ShouldBe(128);
+        Should.Throw<CanonicalJsonException>(() => Jcs.Canonicalize(Nested(65))).Error.ShouldBe(CanonicalJsonError.InvalidJson);
+        Should.Throw<CanonicalJsonException>(() => Jcs.Canonicalize(Nested(1_000))).Error.ShouldBe(CanonicalJsonError.InvalidJson);
+
+        static JsonArray Nested(int levels)
+        {
+            var outer = new JsonArray();
+            for (var level = 1; level < levels; level++)
+            {
+                outer = [outer];
+            }
+
+            return outer;
+        }
+    }
 
     [Fact]
     public void The_genesis_names_the_specification_the_tenant_and_the_employee_and_each_hash_takes_the_previous_one()
