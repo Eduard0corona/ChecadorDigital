@@ -13,7 +13,7 @@ public sealed class AuditSpecificationTests
     private static readonly Guid User = Guid.Parse("0193b0a2-3d4e-7f50-9a6b-7c8d9e0f1a23");
     private static readonly Guid Grant = Guid.Parse("0193e7a0-5b6c-7d8e-9f01-a2b3c4d5e6f7");
     private static readonly AuditActorV1 Hr = new(AuditActorKinds.User, User, "HrGeneralist", null);
-    private static readonly DateTimeOffset At = new DateTimeOffset(2027, 1, 15, 8, 3, 41, 902, TimeSpan.FromHours(-6)).AddTicks(9_999);
+    private static readonly DateTimeOffset At = new(2027, 1, 15, 8, 3, 41, 902, TimeSpan.FromHours(-6));
 
     [Fact]
     public void An_entry_is_built_from_its_columns_with_lowercase_ids_its_instant_in_utc_with_milliseconds_and_read_back_from_its_bytes()
@@ -56,6 +56,13 @@ public sealed class AuditSpecificationTests
     public void The_builder_refuses_what_a_column_of_the_audit_log_could_not_hold_or_the_reader_would_refuse()
     {
         Should.Throw<ArgumentOutOfRangeException>(() => Build(seq: 0));
+
+        // The row keeps the instant in datetime2(3), which rounds: a part below the millisecond would seal an instant the row does not rebuild (.9029999
+        // sealed as .902, kept as .903). The writer truncates first.
+        Should.Throw<ArgumentException>(() => Build(occurredAt: At.AddTicks(9_999))).ParamName.ShouldBe("occurredAt");
+        Should.Throw<ArgumentException>(() => Build(occurredAt: At.AddTicks(1)));
+        Build(occurredAt: LedgerV1.TruncateToMilliseconds(At.AddTicks(9_999))).ShouldBe(Build(), "truncated first, the instant is the one of the row");
+
         Should.Throw<ArgumentException>(() => Build(actor: Hr with { Kind = "Usuario-1" }));
         Should.Throw<ArgumentException>(() => Build(actor: Hr with { Kind = new string('U', 17) }));
         Should.Throw<ArgumentException>(() => Build(actor: Hr with { Role = "Hr Generalist" }));
@@ -130,6 +137,7 @@ public sealed class AuditSpecificationTests
         JsonObject? scope = null,
         JsonArray? changes = null,
         string? reason = null,
-        byte[]? ipCommitment = null) =>
-        AuditEntryV1.Canonicalize(Tenant, seq, At, actor ?? Hr, action, entityType, entityId, scope, changes, reason, ipCommitment);
+        byte[]? ipCommitment = null,
+        DateTimeOffset? occurredAt = null) =>
+        AuditEntryV1.Canonicalize(Tenant, seq, occurredAt ?? At, actor ?? Hr, action, entityType, entityId, scope, changes, reason, ipCommitment);
 }

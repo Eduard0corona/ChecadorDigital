@@ -154,11 +154,15 @@
 - **Las entradas inválidas no bloquean nada.** Un actor fuera de las reglas, un nombre o id fuera de su forma o un compromiso de IP que no mide 32 bytes dan `ArgumentException`; un alcance o cambios que JCS rechaza dan `CanonicalJsonException` (`FormatException`). Todo antes de leer la cabeza.
 - **Sin endpoint ni escritura de la entrada en esta parte.** El puerto todavía no tiene quién lo llame en producción: `Compliance` lo usa en 3c-2b, en la misma transacción que escribe la fila de `compl.AuditEntry`.
 
+### Corrección de la revisión de 3c-1 (MINOR de Eduard0corona/ChecadorDigital#118)
+
+- **Un instante que no sobrevive a la fila se rechaza.** La bitácora no guarda copia de sus bytes: se reconstruyen desde la fila, y `OccurredAtUtc` (`datetime2(3)`) redondea lo que queda debajo del milisegundo, mientras la forma canónica lo descartaba. `.9029999` se habría sellado como `.902` y guardado como `.903`, y la entrada auténtica daría `EntryHashMismatch`. Ahora `AuditEntryV1.Canonicalize` rechaza con `ArgumentException` un `occurredAt` con ticks debajo del milisegundo; el escritor (`AuditChain`) trunca primero con `LedgerV1.TruncateToMilliseconds`. `AuditSpecificationTests` prueba el rechazo (9,999 ticks y 1 tick) y que el instante truncado da los bytes de la fila. `jornada-ledger/v1` no cambia: guarda sus bytes en `CanonicalBytes`.
+
 ### Cambios a docs propuestos (para un PR de documentación del dueño)
 
 - 06 §5.1: clasificar `integ.AuditChainHead` como `ContentImmutable` (mutables: `LastSeq`, `LastEntryHash`, `UpdatedAtUtc`).
 - 05 §5.2: el orden dentro de un comando (primero los hechos de los trabajadores, después la entrada de la bitácora) y que la entrada se encadena al final del comando, por el bloqueo por tenant.
-- 06 ENT-AuditEntry: las reglas del actor (autorización solo en las acciones de soporte; `User` y `Support` con persona; `System` sin persona).
+- 06 ENT-AuditEntry: las reglas del actor (autorización solo en las acciones de soporte; `User` y `Support` con persona; `System` sin persona) y que `OccurredAtUtc` se trunca a milisegundos antes de sellar la entrada (la columna redondea).
 
 ## 6. Cambios a docs propuestos del bloque
 
@@ -191,3 +195,4 @@
 | 05 §5.2 (bloqueo de la cabeza por tenant) | `AuditChain` (`UPDLOCK, ROWLOCK, HOLDLOCK`) | `AuditChainTests.One_hundred_simultaneous_audited_commands_of_two_tenants_get_a_continuous_seq_per_tenant_and_both_audit_logs_verify` (con RCSI) |
 | TST-046 / SEC-005 (la cabeza de la bitácora) | `table-classes.json` (`ContentImmutable`) | `AuditChainTests.SEC_005_of_the_head_of_an_audit_log_only_its_position_changes_for_the_application_and_its_tenant_never_for_the_owner` (229, 230, 51001, otro tenant no la ve); `RlsCoverageTests` (la tabla tiene el filtro y los tres predicados de bloqueo) |
 | TST-049 / SEC-002 (aislamiento de la cabeza) | RLS de `integ` | `TenantIsolationTests`: una cabeza por tenant en la siembra, filtro exacto, sin tenant no hay filas y 33504 al insertar la cabeza de otro tenant |
+| SEC-045 (los bytes sellados son los que la fila reconstruye) | `AuditEntryV1.Canonicalize` (rechaza ticks debajo del milisegundo), `AuditChain` (trunca antes) | `AuditSpecificationTests.The_builder_refuses_what_a_column_of_the_audit_log_could_not_hold_or_the_reader_would_refuse` (9,999 ticks y 1 tick rechazados; truncado da los bytes de la fila); `AuditChainTests.An_audit_entry_is_chained_in_its_command_and_the_values_of_its_receipt_rebuild_the_bytes_that_verify_against_the_head` (reloj con 0.4829999 s: el recibo trae .482 y los bytes reconstruidos verifican) |

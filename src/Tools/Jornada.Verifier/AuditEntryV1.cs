@@ -33,7 +33,9 @@ public sealed partial record AuditEntryV1(
     /// a personal field goes as <c>{"field":"Email","changed":true,"digest":"…"}</c> with an HMAC of the tenant.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="seq"/> is below 1.</exception>
-    /// <exception cref="ArgumentException">A name, the entity id or the IP commitment is not in the form <see cref="Parse"/> admits, or
+    /// <exception cref="ArgumentException"><paramref name="occurredAt"/> has a part below the millisecond (the bytes are rebuilt from the row, whose
+    /// <c>datetime2(3)</c> rounds it: truncate it first with <see cref="LedgerV1.TruncateToMilliseconds"/>), a name, the entity id or the IP commitment is
+    /// not in the form <see cref="Parse"/> admits, or
     /// <paramref name="scope"/> or <paramref name="changes"/> wraps a .NET object (<see cref="Jcs.Canonicalize(JsonNode)"/>).</exception>
     /// <exception cref="CanonicalJsonException"><paramref name="scope"/>, <paramref name="changes"/> or <paramref name="reason"/> hold something the
     /// canonical form refuses.</exception>
@@ -62,6 +64,13 @@ public sealed partial record AuditEntryV1(
         Require(LongName().IsMatch(entityType), "An entity type is a name of ASCII letters and digits of at most 64 characters.", nameof(entityType));
         Require(EntityIdText().IsMatch(entityId), "An entity id is printable ASCII without spaces, of 1 to 64 characters.", nameof(entityId));
         Require(ipCommitment is null || ipCommitment.Length == LedgerV1.HashLength, "An IP commitment has 32 bytes.", nameof(ipCommitment));
+
+        // Unlike an entry of jornada-ledger/v1, the audit log keeps no copy of its bytes: they are rebuilt from the row, and OccurredAtUtc (datetime2(3))
+        // rounds what is below the millisecond while the canonical form would drop it. An instant that does not survive the trip to the row is refused.
+        Require(
+            occurredAt.UtcTicks % TimeSpan.TicksPerMillisecond == 0,
+            "The occurredAt of an entry has nothing below the millisecond: the row rounds it and the bytes are rebuilt from the row.",
+            nameof(occurredAt));
 
         // Before the clone: cloning writes a wrapped .NET object to JSON, so what the check refuses would reach it already rewritten. Both are level 2.
         Jcs.RefuseWhatWritingWouldChange(scope, depth: 2);
