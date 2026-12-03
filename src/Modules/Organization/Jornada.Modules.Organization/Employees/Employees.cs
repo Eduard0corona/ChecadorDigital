@@ -1,8 +1,10 @@
 using System.Security.Cryptography;
 using Jornada.Application;
+using Jornada.Application.Auditing;
 using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Encryption;
 using Jornada.Infrastructure.Http;
+using Jornada.Modules.Organization.Auditing;
 using Jornada.Modules.Organization.Persistence;
 using Jornada.Modules.Organization.Structure;
 using Jornada.SharedKernel;
@@ -128,7 +130,7 @@ internal sealed class ListEmployeesValidator : IValidator<ListEmployeesQuery>
 /// is unique in the employer among the relations in force (RF-ADM-006 CA2) and the CURP in the tenant. CURP, RFC and NSS are encrypted with the id of the
 /// new row in their AAD before the insert, so no value ever reaches SQL in the clear (SEC-034).
 /// </summary>
-internal sealed class CreateEmployeeHandler(OrganizationDbContext context, IFieldEncryptor encryptor, TimeProvider timeProvider, IClock clock)
+internal sealed class CreateEmployeeHandler(OrganizationDbContext context, IFieldEncryptor encryptor, IAuditTrail audit, TimeProvider timeProvider, IClock clock)
     : ICommandHandler<CreateEmployeeCommand, EmployeeView>
 {
     public async Task<Result<EmployeeView>> Handle(CreateEmployeeCommand command, CancellationToken cancellationToken)
@@ -216,6 +218,8 @@ internal sealed class CreateEmployeeHandler(OrganizationDbContext context, IFiel
         context.Employees.Add(employee);
         context.Employments.Add(employment);
         context.EmployeeAssignments.Add(assignment);
+        var changes = new WorkerChanges();
+        await changes.ReadAsync(context, encryptor, person, cancellationToken).ConfigureAwait(false);
         try
         {
             await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -225,6 +229,7 @@ internal sealed class CreateEmployeeHandler(OrganizationDbContext context, IFiel
             return duplicate;
         }
 
+        await changes.RecordAsync(audit, employee.Id, OrganizationAudit.Actions.EmployeeCreated, othersAction: null, cancellationToken).ConfigureAwait(false);
         return EmployeeData.View(employee, person.Curp, person.Rfc, person.Nss, new EmployeeToday(employment, assignment, EmployeeActive));
     }
 }
@@ -234,7 +239,7 @@ internal sealed class CreateEmployeeHandler(OrganizationDbContext context, IFiel
 /// not change keeps its encrypted value: the same blind index means the same value, so a PUT that repeats the data writes nothing.
 /// </summary>
 internal sealed class UpdateEmployeeHandler(
-    OrganizationDbContext context, IEmployeeScopeFilter scopeFilter, IFieldEncryptor encryptor, TimeProvider timeProvider, IClock clock)
+    OrganizationDbContext context, IEmployeeScopeFilter scopeFilter, IFieldEncryptor encryptor, IAuditTrail audit, TimeProvider timeProvider, IClock clock)
     : ICommandHandler<UpdateEmployeeCommand, EmployeeView>
 {
     public async Task<Result<EmployeeView>> Handle(UpdateEmployeeCommand command, CancellationToken cancellationToken)
@@ -275,6 +280,8 @@ internal sealed class UpdateEmployeeHandler(
         }
 
         StructureWrites.Stamp(context, employee, command.Author, timeProvider);
+        var changes = new WorkerChanges();
+        await changes.ReadAsync(context, encryptor, person, cancellationToken).ConfigureAwait(false);
         try
         {
             await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -288,6 +295,7 @@ internal sealed class UpdateEmployeeHandler(
             return duplicate;
         }
 
+        await changes.RecordAsync(audit, employee.Id, OrganizationAudit.Actions.EmployeeUpdated, othersAction: null, cancellationToken).ConfigureAwait(false);
         return EmployeeData.View(employee, person.Curp, person.Rfc, person.Nss, snapshot);
     }
 }
@@ -297,7 +305,8 @@ internal sealed class UpdateEmployeeHandler(
 /// after the start of the adscription in force, which it closes, and inside the labour relation: history is never rewritten. The caller must reach the
 /// worker and the new units.
 /// </summary>
-internal sealed class ChangeAssignmentHandler(OrganizationDbContext context, IEmployeeScopeFilter scopeFilter, TimeProvider timeProvider, IClock clock)
+internal sealed class ChangeAssignmentHandler(
+    OrganizationDbContext context, IEmployeeScopeFilter scopeFilter, IAuditTrail audit, TimeProvider timeProvider, IClock clock)
     : ICommandHandler<ChangeAssignmentCommand, AssignmentView>
 {
     public async Task<Result<AssignmentView>> Handle(ChangeAssignmentCommand command, CancellationToken cancellationToken)
@@ -331,7 +340,10 @@ internal sealed class ChangeAssignmentHandler(OrganizationDbContext context, IEm
             return moved.Error!;
         }
 
+        var changes = new WorkerChanges();
+        await changes.ReadAsync(context, cancellationToken: cancellationToken).ConfigureAwait(false);
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await changes.RecordAsync(audit, employeeId, OrganizationAudit.Actions.EmployeeReassigned, othersAction: null, cancellationToken).ConfigureAwait(false);
         return EmployeeData.Assignment(moved.Value);
     }
 }

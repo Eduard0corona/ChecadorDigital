@@ -1,7 +1,9 @@
 using System.Globalization;
 using Jornada.Application;
+using Jornada.Application.Auditing;
 using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Http;
+using Jornada.Modules.Organization.Auditing;
 using Jornada.Modules.Organization.Persistence;
 using Jornada.Modules.Organization.Structure;
 using Jornada.SharedKernel;
@@ -82,7 +84,7 @@ internal sealed class ListTeamMembersValidator : IValidator<ListTeamMembersQuery
 /// worker, the worker has no termination and works without interruption since the first day, and the pair has no membership open nor one that ends
 /// after the new first day (history is never rewritten).
 /// </summary>
-internal sealed class AddTeamMemberHandler(OrganizationDbContext context, IEmployeeScopeFilter scopeFilter, TimeProvider timeProvider)
+internal sealed class AddTeamMemberHandler(OrganizationDbContext context, IEmployeeScopeFilter scopeFilter, IAuditTrail audit, TimeProvider timeProvider)
     : ICommandHandler<AddTeamMemberCommand, TeamMemberView>
 {
     public async Task<Result<TeamMemberView>> Handle(AddTeamMemberCommand command, CancellationToken cancellationToken)
@@ -141,6 +143,8 @@ internal sealed class AddTeamMemberHandler(OrganizationDbContext context, IEmplo
             CreatedByUserId = command.Author,
         };
         context.TeamMemberships.Add(membership);
+        var changes = new WorkerChanges();
+        await changes.ReadAsync(context, cancellationToken: cancellationToken).ConfigureAwait(false);
         try
         {
             await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -151,12 +155,14 @@ internal sealed class AddTeamMemberHandler(OrganizationDbContext context, IEmplo
             return Error.Conflict(InvalidStateTransition, "El trabajador ya está en el equipo.");
         }
 
+        await changes.RecordAsync(audit, employeeId, OrganizationAudit.Actions.TeamMemberAdded, othersAction: null, cancellationToken).ConfigureAwait(false);
+
         return await TeamMembers.ViewAsync(context, membership, cancellationToken).ConfigureAwait(false);
     }
 }
 
 /// <summary>Ends the open membership of a worker in a team on the first day out of it, after its first day; under the lock of the worker.</summary>
-internal sealed class EndTeamMemberHandler(OrganizationDbContext context, IEmployeeScopeFilter scopeFilter, TimeProvider timeProvider)
+internal sealed class EndTeamMemberHandler(OrganizationDbContext context, IEmployeeScopeFilter scopeFilter, IAuditTrail audit, TimeProvider timeProvider)
     : ICommandHandler<EndTeamMemberCommand, TeamMemberView>
 {
     public async Task<Result<TeamMemberView>> Handle(EndTeamMemberCommand command, CancellationToken cancellationToken)
@@ -186,7 +192,10 @@ internal sealed class EndTeamMemberHandler(OrganizationDbContext context, IEmplo
 
         open.ValidTo = to;
         StructureWrites.Stamp(context, open, command.Author, timeProvider);
+        var changes = new WorkerChanges();
+        await changes.ReadAsync(context, cancellationToken: cancellationToken).ConfigureAwait(false);
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await changes.RecordAsync(audit, command.EmployeeId, OrganizationAudit.Actions.TeamMemberEnded, othersAction: null, cancellationToken).ConfigureAwait(false);
         return await TeamMembers.ViewAsync(context, open, cancellationToken).ConfigureAwait(false);
     }
 }

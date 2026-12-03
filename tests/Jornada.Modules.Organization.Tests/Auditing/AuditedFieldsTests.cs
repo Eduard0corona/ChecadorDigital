@@ -33,6 +33,11 @@ public sealed class AuditedFieldsTests
         Check(context, OrganizationAudit.Department);
         Check(context, OrganizationAudit.Team);
         Check(context, OrganizationAudit.RoleAssignment);
+        Check(context, OrganizationAudit.Employee);
+        Check(context, OrganizationAudit.Employment);
+        Check(context, OrganizationAudit.EmployeeAssignment);
+        Check(context, OrganizationAudit.ManagerAssignment);
+        Check(context, OrganizationAudit.TeamMembership);
 
         static void Check<TEntity>(OrganizationDbContext context, AuditedFields<TEntity> fields)
             where TEntity : class

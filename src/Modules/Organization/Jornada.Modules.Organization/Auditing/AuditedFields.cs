@@ -55,20 +55,22 @@ internal sealed class AuditedFields<TEntity>
     }
 
     /// <summary>
-    /// What the command changed on the row, read from the change tracker before it saves: every field with a value for a new row (before is null); for a
-    /// changed one, only the fields whose value is not the one it was read with. Empty when nothing changed: the command then records nothing.
+    /// What the command changed on the row, read from the change tracker before it saves: every field with a value for a new row (before is null) or a
+    /// deleted one (after is null); for a changed one, only the fields whose value is not the one it was read with. Empty when nothing changed: the
+    /// command then records nothing.
     /// </summary>
     /// <param name="entry">The row, tracked and not yet saved.</param>
     public List<AuditChange> Changes(EntityEntry<TEntity> entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
         var added = entry.State == EntityState.Added;
+        var deleted = entry.State == EntityState.Deleted;
         List<AuditChange> changes = [];
         foreach (var field in fields)
         {
             var property = entry.Property(field.Property);
             var before = added ? null : property.OriginalValue;
-            var after = property.CurrentValue;
+            var after = deleted ? null : property.CurrentValue;
             if (Equals(before, after))
             {
                 continue;
@@ -80,6 +82,37 @@ internal sealed class AuditedFields<TEntity>
         }
 
         return changes;
+    }
+
+    /// <summary>
+    /// What the command changed on a row of history (an adscription, a manager, a team), as one field of the entry: an object with the columns that
+    /// changed before (null for a new row) and after (null for a deleted one). Null when nothing changed. Such a row has nothing personal: a personal
+    /// column fails here instead of reaching the audit log in clear.
+    /// </summary>
+    /// <param name="entry">The row, tracked and not yet saved.</param>
+    /// <param name="field">The name of the field: the kind of the row and its key.</param>
+    public AuditChange? Row(EntityEntry<TEntity> entry, string field)
+    {
+        var changes = Changes(entry);
+        if (changes.Count == 0)
+        {
+            return null;
+        }
+
+        var before = entry.State == EntityState.Added ? null : new JsonObject();
+        var after = entry.State == EntityState.Deleted ? null : new JsonObject();
+        foreach (var change in changes)
+        {
+            if (change is not PlainChange plain)
+            {
+                throw new InvalidOperationException($"{typeof(TEntity).Name}.{change.Field} is personal: a row of history goes as one field only without personal data.");
+            }
+
+            before?.Add(plain.Field, plain.Before);
+            after?.Add(plain.Field, plain.After);
+        }
+
+        return AuditChange.Plain(field, before, after);
     }
 
     /// <summary>

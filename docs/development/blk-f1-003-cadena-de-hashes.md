@@ -1,6 +1,6 @@
 # BLK-F1-003 — Cadena de hashes por trabajador y bitácora encadenada
 
-> **Estado (3-dic-2026):** en curso. Las partes 3a (Eduard0corona/ChecadorDigital#115), 3b-1 (Eduard0corona/ChecadorDigital#116), 3b-2 (Eduard0corona/ChecadorDigital#117), 3c-1 (Eduard0corona/ChecadorDigital#118), 3c-2a (Eduard0corona/ChecadorDigital#119) y 3c-2b (Eduard0corona/ChecadorDigital#120) están en `main`; la parte 3c-3a (este PR) está lista.
+> **Estado (3-dic-2026):** en curso. Las partes 3a (Eduard0corona/ChecadorDigital#115), 3b-1 (Eduard0corona/ChecadorDigital#116), 3b-2 (Eduard0corona/ChecadorDigital#117), 3c-1 (Eduard0corona/ChecadorDigital#118), 3c-2a (Eduard0corona/ChecadorDigital#119), 3c-2b (Eduard0corona/ChecadorDigital#120) y 3c-3a (Eduard0corona/ChecadorDigital#121) están en `main`; la parte 3c-3b (este PR) está lista.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 y BLK-F1-002. Los bloques de F1 se integran en serie, en el orden de 10 §3.
 >
@@ -16,8 +16,8 @@
 >    - **3c-1** (Eduard0corona/ChecadorDigital#118; §4): la especificación `jornada-audit/v1` en `Jornada.Verifier` (sobre, génesis por tenant, verificador), sus vectores dorados y el verificador Python (ADR-IMP-003, propuesto), y los dos MINOR de la revisión de 3b-2;
 >    - **3c-2a** (Eduard0corona/ChecadorDigital#119; §5): `integ.AuditChainHead` y el puerto `IAuditChain` de `Integrity.Contracts`, que encadena una entrada de la bitácora en la transacción del comando y devuelve los valores que guarda su fila;
 >    - **3c-2b** (Eduard0corona/ChecadorDigital#120; §6): `compl.AuditEntry` y `compl.AuditEntryNetwork`, el puerto de la bitácora en `Application` (`IAuditTrail`, ADR-IMP-004, propuesto) con el actor que da el host (actor, rol, IP y agente de usuario) y los cambios enmascarados; TST-046 de las dos tablas, y los dos MINOR de la revisión de 3c-2a;
->    - **3c-3a** (este PR; §7): el rol con que se autorizó cada acción y los comandos de la estructura y de los roles de `Organization`, auditados; los dos MINOR de la revisión de 3c-2b;
->    - **3c-3b**: los comandos de los trabajadores de `Organization` (alta, datos, adscripción, baja, reingreso, traslado, jefe directo y equipos), auditados;
+>    - **3c-3a** (Eduard0corona/ChecadorDigital#121; §7): el rol con que se autorizó cada acción y los comandos de la estructura y de los roles de `Organization`, auditados; los dos MINOR de la revisión de 3c-2b;
+>    - **3c-3b** (este PR; §8): los comandos de los trabajadores de `Organization` (alta, datos, adscripción, baja, reingreso, traslado, jefe directo y equipos), auditados;
 >    - **3c-3c**: `GET /audit-entries` (ADM, HR(R), AUD(R)) y RNF-023 (consulta de 30 días ≤ 5 s con datos sintéticos).
 >
 > Fuera del bloque (10 BLK-F1-003): el anclaje diario (BLK-F1-015), la CLI empaquetada `jornada-verify` (BLK-F1-031) y la pantalla de la bitácora (BLK-F1-029).
@@ -233,12 +233,38 @@ Los comandos de la estructura y de los roles de `Organization` escriben su entra
 - 06 ENT-AuditEntryNetwork: la FK compuesta `(TenantId, AuditEntryId) → (TenantId, Id)` y el UQ `(TenantId, Id)` de `compl.AuditEntry`.
 - 06 ENT-AuditEntry `ActorRole`: la regla para elegir el rol cuando varios tienen el permiso.
 
-## 8. Cambios a docs propuestos del bloque
+## 8. Las acciones de los trabajadores auditadas (parte 3c-3b)
+
+Los nueve comandos de los trabajadores de `Organization` escriben su entrada en la bitácora. El trabajador es la entidad de cada entrada (`Employee` y su id), así que la historia de una persona sale con una sola consulta por su id.
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| Columnas del trabajador | `OrganizationAudit.Employee` | Nombres, nombre corto, correo, teléfono, las fechas de un menor (D36) y la restricción de horas extra (DS) son personales: solo si cambiaron y su digest. `usesKioskOnly` y el estado del ciclo de datos van en claro. Las columnas cifradas de CURP, RFC y NSS quedan fuera. |
+| CURP, RFC y NSS | `WorkerChanges.IdentifiersAsync` | Su índice ciego dice si cambiaron: un valor que no cambió conserva su cifrado. Solo entonces se descifra el valor anterior, únicamente para decir que cambió. El nuevo sale de los datos que el comando recibió. Los dos llegan a la bitácora solo como `{"field":"curp","changed":true,"digest":…}`. |
+| Filas de historial | `AuditedFields.Row`, `OrganizationAudit.Employment`, `EmployeeAssignment`, `ManagerAssignment`, `TeamMembership` | Cada fila que el comando tocó va como un campo `{tipo}.{llave}` (`employment.{id}`, `assignment.{id}`, `manager.{id}`, `team.{equipo}.{aaaammdd}`). Su antes y su después son objetos con las columnas que cambiaron: el antes es null en una fila nueva y el después es null en una borrada. Estas filas no tienen datos personales; una columna personal ahí falla en lugar de llegar en claro. |
+| Lectura por trabajador | `WorkerChanges.ReadAsync`, `RecordAsync` | Se leen del *change tracker* antes de cada guardado del comando; el traslado guarda dos veces y lee dos veces. Después del último guardado se escribe una entrada por trabajador que cambió: primero el del comando y luego los demás. |
+| Acciones | `Employees/` | `EmployeeCreated`, `EmployeeUpdated`, `EmployeeReassigned`, `EmployeeTerminated`, `EmployeeRehired`, `EmployeeTransferred`, `ManagerAssigned`, `TeamMemberAdded`, `TeamMemberEnded`, y `ManagerAssignmentEnded` para cada subordinado cuyo jefe directo terminó con la baja del jefe. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **La entidad de toda acción de un trabajador es el trabajador** (`Employee`), aunque el comando escriba en la relación, la adscripción, el jefe o un equipo. 06 da `EmployeeUpdated` como ejemplo. Así, filtrar la bitácora por el id de la persona da toda su historia (3c-3c filtra por `entityType` y `entityId`). Agregar y terminar una membresía también son del trabajador, no del equipo.
+- `SUPUESTO:` **Una fila de historial es un solo campo**, con su llave en el nombre. Una baja puede cerrar varias filas del mismo tipo (dos membresías del mismo equipo, el jefe y los jefes de sus subordinados), y los nombres de campo de una entrada no se repiten. El nombre usa el id sin guiones para caber en los 64 caracteres.
+- `SUPUESTO:` **La baja de un jefe es también un cambio de cada subordinado**: el jefe directo de cada uno termina ese día. Cada subordinado recibe su propia entrada `ManagerAssignmentEnded`, en la misma transacción. Cualquier otro trabajador tocado por un comando que no lo espera hace fallar al comando, en lugar de anotarlo con la acción equivocada.
+- `SUPUESTO:` **El valor anterior de un identificador oficial se descifra** solo cuando su índice ciego cambió, para decir que cambió. Nunca se guarda: es lo que `AuditChange.Personal` pide (06 ENT-AuditEntry).
+- `SUPUESTO:` **`OvertimeRestricted` y las fechas de 16 y 18 años son personales** (06 ENT-Employee: DS y DP). Un booleano o una fecha tienen pocos valores posibles, pero el digest usa la llave del tenant, que no sale de Key Vault.
+- El estado del ciclo de datos (`DataLifecycleState`, `BlockedAtUtc`, `DissociatedAtUtc`) entra a la lista para que la retención (PRV-023/024) se audite cuando exista; hoy solo el alta lo escribe.
+- Sin entrada cuando el comando no cambió nada (un `PUT` con los mismos datos) o se rechazó (una baja repetida da 409 y su transacción se deshace).
+
+### Cambios a docs propuestos (para un PR de documentación del dueño)
+
+- 06 ENT-AuditEntry: las acciones de los trabajadores (las diez de arriba) junto a los ejemplos; la regla de entidad (el trabajador) y la forma de una fila de historial en `ChangesJson` (`{tipo}.{llave}` con el objeto de lo que cambió).
+
+## 9. Cambios a docs propuestos del bloque
 
 - 05 §3.4: aclarar que la fila de `Integrity` ("— (solo SharedKernel)") se refiere a los contratos de otros módulos; `Integrity` usa `Jornada.Application` y `Jornada.Infrastructure` como todo módulo (regla 1 y 05 §3.5), y su proyecto interno referencia `Jornada.Verifier` (ADR-IMP-002).
-- Las de §1 a §7 (huella Crockford, truncado de `recordedAt`, anidamiento máximo, clase de las cabezas, orden de las cabezas, forma canónica de la bitácora, reglas del actor, la bitácora en la transacción del comando, forma de `ChangesJson`, IP canónica, R-IP, catálogo de acciones, FK compuesta de la red, rol del actor).
+- Las de §1 a §8 (huella Crockford, truncado de `recordedAt`, anidamiento máximo, clase de las cabezas, orden de las cabezas, forma canónica de la bitácora, reglas del actor, la bitácora en la transacción del comando, forma de `ChangesJson`, IP canónica, R-IP, catálogo de acciones, FK compuesta de la red, rol del actor, acciones de los trabajadores y filas de historial).
 
-## 9. Trazabilidad
+## 10. Trazabilidad
 
 | ID | Implementación | Prueba |
 |---|---|---|
@@ -275,3 +301,5 @@ Los comandos de la estructura y de los roles de `Organization` escriben su entra
 | RF-ADM-017 / SEC-045 (las acciones de la estructura y de los roles, auditadas) | `OrganizationAudit`, `AuditedFields`, los *handlers* de `Structure/` y `Access/` | `AuditedAdminActionsTests.RF_ADM_017_each_change_of_the_structure_and_the_roles_is_recorded_once_with_its_person_and_role_masked_and_chained` (por la API con tokens reales: una entrada por cambio con la persona y el rol; nada si no cambió o se rechazó; los campos personales de un empleador persona física solo como digest, ninguno en claro; solo lo que cambió; los bytes reconstruidos verifican contra la cabeza); `AuditedFieldsTests` (cada columna mapeada tiene decisión; persona física y moral; coordenadas y empleadores; formas de los valores) |
 | 06 ENT-AuditEntry `ActorRole` (el rol de la acción) | `EffectivePermissions.AuthorizingRoleAsync`, `AuthorizingRole`, `HttpAuditActorAccessor` | `ScopeAuthorizationTests.The_role_a_permission_is_used_with_is_of_its_first_grant_the_session_holds_and_the_request_keeps_it_for_the_audit_log`; `HttpAuditActorAccessorTests.The_role_of_the_actor_is_the_one_the_permission_of_the_endpoint_was_granted_with` |
 | TST-049 / SEC-002 (la red de una entrada, del mismo tenant) | FK compuesta y UQ `(TenantId, Id)` (migración `AuditEntryNetworkOfItsTenant`) | `TenantIsolationTests` (547 a la red de A sobre una entrada de B) |
+| RF-ADM-017 / SEC-045 (las acciones de los trabajadores, auditadas) | `WorkerChanges`, `OrganizationAudit.Employee` y las filas de historial, los *handlers* de `Employees/` | `AuditedAdminActionsTests.RF_ADM_017_each_change_of_a_worker_and_of_their_history_is_recorded_as_theirs_with_their_personal_data_masked_and_chained` (por la API con tokens reales: alta, datos, adscripción, jefe, equipos, traslado, baja y reingreso; doce entradas del trabajador con la persona y el rol; la baja del jefe da una entrada a su subordinado; nada para el `PUT` repetido ni la baja repetida; CURP y NSS como el digest exacto, ningún nombre ni identificador en claro; cada fila de historial con lo que cambió; los bytes reconstruidos verifican contra la cabeza) |
+| 06 ENT-AuditEntry / 06 ENT-Employee DP y DS (identificadores y filas de historial) | `WorkerChanges.IdentifiersAsync`, `AuditedFields.Row` | `WorkerChangesTests` (4): alta con identificadores y filas; cambio solo de lo que cambió y del identificador cuyo índice ciego cambió, con el valor anterior descifrado; baja con fila cerrada, fila borrada y el subordinado en su propia entrada (y falla sin la acción de los demás); una fila con columna personal falla. `AuditedFieldsTests` (cada columna de las cinco filas nuevas tiene decisión) |

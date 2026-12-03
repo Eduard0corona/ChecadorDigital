@@ -1,5 +1,7 @@
 using Jornada.Application;
+using Jornada.Application.Auditing;
 using Jornada.Application.Authorization;
+using Jornada.Modules.Organization.Auditing;
 using Jornada.Modules.Organization.Persistence;
 using Jornada.Modules.Organization.Structure;
 using Jornada.SharedKernel;
@@ -118,7 +120,7 @@ internal sealed class TransferEmployeeValidator : IValidator<TransferEmployeeCom
 /// blocks that own them, from the relation that ended (RF-MAR-001 CA3 reads it when the worker punches).
 /// </summary>
 internal sealed class TerminateEmployeeHandler(
-    OrganizationDbContext context, IEmployeeScopeFilter scopeFilter, ITenantContext tenantContext, TimeProvider timeProvider)
+    OrganizationDbContext context, IEmployeeScopeFilter scopeFilter, ITenantContext tenantContext, IAuditTrail audit, TimeProvider timeProvider)
     : ICommandHandler<TerminateEmployeeCommand, EmploymentChangeView>
 {
     public async Task<Result<EmploymentChangeView>> Handle(TerminateEmployeeCommand command, CancellationToken cancellationToken)
@@ -169,7 +171,12 @@ internal sealed class TerminateEmployeeHandler(
         StructureWrites.Stamp(context, open, command.Author, timeProvider);
         await EndMembershipsAsync(employeeId, last, command.Author, cancellationToken).ConfigureAwait(false);
         await ManagerTree.EndAsync(context, command.Author, timeProvider, employeeId, last, cancellationToken).ConfigureAwait(false);
+        var changes = new WorkerChanges();
+        await changes.ReadAsync(context, cancellationToken: cancellationToken).ConfigureAwait(false);
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        // The reports of the worker lose their direct manager: each one is a change of that report.
+        await changes.RecordAsync(audit, employeeId, OrganizationAudit.Actions.EmployeeTerminated, othersAction: OrganizationAudit.Actions.ManagerAssignmentEnded, cancellationToken).ConfigureAwait(false);
         return new EmploymentChangeView(EmployeeData.Employment(employment), EmployeeData.Assignment(open));
     }
 
@@ -202,7 +209,8 @@ internal sealed class TerminateEmployeeHandler(
 /// (the units exist, are active and in the scope, the employer operates at the work site, the number is free in the employer). The seniority is the
 /// decision of human resources (RN-100): the new hire date unless they recognize an earlier day.
 /// </summary>
-internal sealed class RehireEmployeeHandler(OrganizationDbContext context, IEmployeeScopeFilter scopeFilter, TimeProvider timeProvider, IClock clock)
+internal sealed class RehireEmployeeHandler(
+    OrganizationDbContext context, IEmployeeScopeFilter scopeFilter, IAuditTrail audit, TimeProvider timeProvider, IClock clock)
     : ICommandHandler<RehireEmployeeCommand, EmploymentChangeView>
 {
     public async Task<Result<EmploymentChangeView>> Handle(RehireEmployeeCommand command, CancellationToken cancellationToken)
@@ -257,6 +265,8 @@ internal sealed class RehireEmployeeHandler(OrganizationDbContext context, IEmpl
         var assignment = EmploymentMoves.NewAssignment(employeeId, place, hireDate, command.Author, now);
         context.Employments.Add(employment);
         context.EmployeeAssignments.Add(assignment);
+        var changes = new WorkerChanges();
+        await changes.ReadAsync(context, cancellationToken: cancellationToken).ConfigureAwait(false);
         try
         {
             await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -266,6 +276,7 @@ internal sealed class RehireEmployeeHandler(OrganizationDbContext context, IEmpl
             return duplicate;
         }
 
+        await changes.RecordAsync(audit, employeeId, OrganizationAudit.Actions.EmployeeRehired, othersAction: null, cancellationToken).ConfigureAwait(false);
         return new EmploymentChangeView(EmployeeData.Employment(employment), EmployeeData.Assignment(assignment));
     }
 }
@@ -275,7 +286,8 @@ internal sealed class RehireEmployeeHandler(OrganizationDbContext context, IEmpl
 /// relation in force ends the day before (reason <c>EmployerTransfer</c>) and a new one starts that day (O-1), with the seniority of the old one only if
 /// human resources say so: the days before stay under the old employer and the days from then on under the new one (RF-ADM-015 CA2).
 /// </summary>
-internal sealed class TransferEmployeeHandler(OrganizationDbContext context, IEmployeeScopeFilter scopeFilter, TimeProvider timeProvider, IClock clock)
+internal sealed class TransferEmployeeHandler(
+    OrganizationDbContext context, IEmployeeScopeFilter scopeFilter, IAuditTrail audit, TimeProvider timeProvider, IClock clock)
     : ICommandHandler<TransferEmployeeCommand, EmploymentChangeView>
 {
     public async Task<Result<EmploymentChangeView>> Handle(TransferEmployeeCommand command, CancellationToken cancellationToken)
@@ -319,7 +331,10 @@ internal sealed class TransferEmployeeHandler(OrganizationDbContext context, IEm
                 return moved.Error!;
             }
 
+            var reassigned = new WorkerChanges();
+            await reassigned.ReadAsync(context, cancellationToken: cancellationToken).ConfigureAwait(false);
             await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            await reassigned.RecordAsync(audit, employeeId, OrganizationAudit.Actions.EmployeeTransferred, othersAction: null, cancellationToken).ConfigureAwait(false);
             return new EmploymentChangeView(EmployeeData.Employment(employment), EmployeeData.Assignment(moved.Value));
         }
 
@@ -351,6 +366,8 @@ internal sealed class TransferEmployeeHandler(OrganizationDbContext context, IEm
         StructureWrites.Stamp(context, employment, command.Author, timeProvider);
         open.ValidTo = effective;
         StructureWrites.Stamp(context, open, command.Author, timeProvider);
+        var changes = new WorkerChanges();
+        await changes.ReadAsync(context, cancellationToken: cancellationToken).ConfigureAwait(false);
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         var now = timeProvider.GetUtcNow();
@@ -370,6 +387,7 @@ internal sealed class TransferEmployeeHandler(OrganizationDbContext context, IEm
         var assignment = EmploymentMoves.NewAssignment(employeeId, place, effective, command.Author, now);
         context.Employments.Add(next);
         context.EmployeeAssignments.Add(assignment);
+        await changes.ReadAsync(context, cancellationToken: cancellationToken).ConfigureAwait(false);
         try
         {
             await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -379,6 +397,7 @@ internal sealed class TransferEmployeeHandler(OrganizationDbContext context, IEm
             return duplicate;
         }
 
+        await changes.RecordAsync(audit, employeeId, OrganizationAudit.Actions.EmployeeTransferred, othersAction: null, cancellationToken).ConfigureAwait(false);
         return new EmploymentChangeView(EmployeeData.Employment(next), EmployeeData.Assignment(assignment));
     }
 }

@@ -1,6 +1,8 @@
 using System.Data;
 using Jornada.Application;
+using Jornada.Application.Auditing;
 using Jornada.Application.Authorization;
+using Jornada.Modules.Organization.Auditing;
 using Jornada.Modules.Organization.Persistence;
 using Jornada.Modules.Organization.Structure;
 using Jornada.SharedKernel;
@@ -58,7 +60,7 @@ internal sealed class AssignManagerValidator : IValidator<AssignManagerCommand>
 /// rewritten); the manager is not the one in force (409) and is not the worker nor below them in the chain (422 <c>ManagerCycleDetected</c>).
 /// </summary>
 internal sealed class AssignManagerHandler(
-    OrganizationDbContext context, IEmployeeScopeFilter scopeFilter, ITenantContext tenantContext, TimeProvider timeProvider, IClock clock)
+    OrganizationDbContext context, IEmployeeScopeFilter scopeFilter, ITenantContext tenantContext, IAuditTrail audit, TimeProvider timeProvider, IClock clock)
     : ICommandHandler<AssignManagerCommand, ManagerAssignmentView>
 {
     public async Task<Result<ManagerAssignmentView>> Handle(AssignManagerCommand command, CancellationToken cancellationToken)
@@ -169,6 +171,8 @@ internal sealed class AssignManagerHandler(
         };
         context.ManagerAssignments.Add(assignment);
         await ManagerTree.AttachAsync(context, employeeId, managerId, cancellationToken).ConfigureAwait(false);
+        var changes = new WorkerChanges();
+        await changes.ReadAsync(context, cancellationToken: cancellationToken).ConfigureAwait(false);
         try
         {
             await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -178,6 +182,8 @@ internal sealed class AssignManagerHandler(
             // The locks serialize the changes of the chain; the filtered unique key of the open rows is the second barrier.
             return Error.Conflict(InvalidStateTransition, "El trabajador ya tiene un jefe directo vigente.");
         }
+
+        await changes.RecordAsync(audit, employeeId, OrganizationAudit.Actions.ManagerAssigned, othersAction: null, cancellationToken).ConfigureAwait(false);
 
         var name = await context.Employees.AsNoTracking().Where(row => row.Id == managerId).Select(static row => row.DisplayName)
             .SingleAsync(cancellationToken).ConfigureAwait(false);
