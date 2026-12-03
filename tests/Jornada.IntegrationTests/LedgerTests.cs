@@ -1,6 +1,8 @@
+using System.Linq.Expressions;
 using System.Text;
 using System.Text.Json.Nodes;
 using Jornada.Application;
+using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
 using Jornada.Modules.Integrity;
@@ -318,6 +320,106 @@ public sealed class LedgerTests(SqlServerFixture sql)
         (await ScalarAsync(other, "SELECT COUNT(*) FROM integ.LedgerEntry;")).ShouldBe(0);
     }
 
+    [Fact]
+    public async Task The_same_fact_chained_at_the_same_time_in_the_chains_of_two_workers_gets_one_entry_and_the_second_is_refused_as_a_duplicate_fact()
+    {
+        // Read committed snapshot: the second command does not see the uncommitted entry of the first, so it reaches the unique index of the fact (2601).
+        await using var database = await TestDatabase.CreateAsync(sql, withLedger: true, readCommittedSnapshot: true);
+        await using var services = Services(database, clock: SystemClock.Instance);
+        var first = EmployeeId.From(Guid.CreateVersion7());
+        var second = EmployeeId.From(Guid.CreateVersion7());
+
+        // Both workers already have a head: the lock of one head never makes the other wait, so the two commands meet only at the index of the fact.
+        await AppendAsync(services, Fact(first, LedgerEntryTypes.PunchRecorded, Guid.CreateVersion7(), []));
+        await AppendAsync(services, Fact(second, LedgerEntryTypes.PunchRecorded, Guid.CreateVersion7(), []));
+        var source = Guid.CreateVersion7();
+        var chained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var holder = Task.Run(
+            () => RunAsync(services, async (ledger, cancellationToken) =>
+            {
+                await ledger.AppendAsync(Fact(first, LedgerEntryTypes.PunchRecorded, source, []), cancellationToken);
+                chained.SetResult();
+                await release.Task.WaitAsync(cancellationToken);
+                return 1;
+            }),
+            Cancellation);
+        await chained.Task.WaitAsync(Cancellation);
+        var racer = Task.Run(
+            () => RunAsync(services, async (ledger, cancellationToken) =>
+            {
+                await ledger.AppendAsync(Fact(second, LedgerEntryTypes.PunchRecorded, source, []), cancellationToken);
+                return 1;
+            }),
+            Cancellation);
+
+        await WaitUntilBlockedAsync(database, racer);
+        release.SetResult();
+
+        (await holder).IsSuccess.ShouldBeTrue();
+        var refused = await Should.ThrowAsync<InvalidOperationException>(racer);
+        refused.Message.ShouldContain("at the same time in the chain of another worker");
+        refused.GetBaseException().ShouldBeOfType<SqlException>().Number.ShouldBe(2601, "the unique index of the fact, never a key of the chain");
+        (await ReadChainAsync(database, first.Value)).Entries.Count.ShouldBe(2);
+        var untouched = await ReadChainAsync(database, second.Value);
+        untouched.Entries.Count.ShouldBe(1, "the entry of the refused command rolled back with it");
+        untouched.Head.LastSeq.ShouldBe(1);
+    }
+
+    [Fact]
+    [Trait("SEC", "SEC-006")]
+    public async Task A_head_moved_back_outside_the_application_is_an_integrity_incident_and_not_a_duplicate_fact_and_nothing_is_chained()
+    {
+        await using var database = await TestDatabase.CreateAsync(sql, withLedger: true);
+        await using var services = Services(database);
+        var employee = EmployeeId.From(Guid.CreateVersion7());
+        await AppendAsync(services, Fact(employee, LedgerEntryTypes.PunchRecorded, Guid.CreateVersion7(), []));
+        await AppendAsync(services, Fact(employee, LedgerEntryTypes.PunchRecorded, Guid.CreateVersion7(), []));
+
+        // The owner moves the head back to its first entry (a restore of the head alone, or a tail about to be rewritten): its triggers allow the position.
+        await using (var connection = await database.OpenAsync(TestDatabase.TenantA))
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                UPDATE integ.ChainHead
+                SET LastSeq = 1, LastEntryHash = (SELECT EntryHash FROM integ.LedgerEntry WHERE EmployeeId = @employee AND Seq = 1)
+                WHERE EmployeeId = @employee;
+                """;
+            command.Parameters.AddWithValue("@employee", employee.Value);
+            (await command.ExecuteNonQueryAsync(Cancellation)).ShouldBe(1);
+        }
+
+        var incident = await Should.ThrowAsync<ChainHeadMismatchException>(() => AppendAsync(services, Fact(employee, LedgerEntryTypes.PunchRecorded, Guid.CreateVersion7(), [])));
+        incident.GetBaseException().ShouldBeOfType<SqlException>().Number.ShouldBe(2627, "the primary key of the entries: the seq 2 is taken");
+        incident.Message.ShouldNotContain(employee.Value.ToString(), Case.Insensitive);
+
+        var chain = await ReadChainAsync(database, employee.Value);
+        chain.Entries.Count.ShouldBe(2, "nothing was chained");
+        chain.Head.LastSeq.ShouldBe(1, "the head stays where the owner left it, for the investigation");
+        var verification = ChainVerifier.Verify(TestDatabase.TenantA.Value, employee.Value, chain.Entries, chain.Head);
+        verification.IsValid.ShouldBeFalse("the verifier also sees a head behind its entries");
+    }
+
+    /// <summary>Waits until a request of this database waits on a lock: the insert of the second command, in the gap of the race.</summary>
+    private static async Task WaitUntilBlockedAsync(TestDatabase database, Task racer)
+    {
+        await using var observer = await database.OpenAsync();
+        await using var command = observer.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM sys.dm_exec_requests WHERE blocking_session_id <> 0 AND database_id = DB_ID();";
+        for (var attempt = 0; attempt < 300; attempt++)
+        {
+            racer.IsCompleted.ShouldBeFalse("the second command ended before it reached the insert: it did not go through the race");
+            if ((int)(await command.ExecuteScalarAsync(Cancellation))! > 0)
+            {
+                return;
+            }
+
+            await Task.Delay(50, Cancellation);
+        }
+
+        throw new TimeoutException("The second command never waited on the uncommitted entry of the first.");
+    }
+
     private static LedgerFact Fact(EmployeeId employee, string type, Guid source, JsonObject body) => new(employee, Employer, type, source, body);
 
     /// <summary>Chains a fact in its own scope and command of tenant A, as a handler does.</summary>
@@ -348,7 +450,17 @@ public sealed class LedgerTests(SqlServerFixture sql)
         services.AddMetrics();
         services.AddSingleton(clock ?? SystemClock.Instance);
         services.AddIntegrityModule();
+
+        // The query of a chain asks Organization for the scope of the caller (05 §4.6); these tests only chain, so a scope that reaches no one.
+        services.AddScoped<IEmployeeScopeFilter, NoOneInScope>();
     });
+
+    private sealed class NoOneInScope : IEmployeeScopeFilter
+    {
+        public Expression<Func<EmployeeId, bool>> InScope(EmployeeScope scope) => static employee => false;
+
+        public ValueTask<bool> ContainsAsync(EmployeeScope scope, EmployeeId employee, CancellationToken cancellationToken) => ValueTask.FromResult(false);
+    }
 
     private sealed record StoredChain(
         IReadOnlyList<StoredLedgerEntry> Entries,

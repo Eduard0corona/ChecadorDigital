@@ -44,13 +44,13 @@ public static class IntegrityModule
     }
 
     /// <summary>
-    /// Maps the module endpoints. There are none yet: the query of the chain of a worker (BLK-F1-003, part 3b-2) is the first, under its own
-    /// <c>MapGroup</c> (05 §3.3). Returns the same builder to allow chaining.
+    /// Maps the module endpoints under their own <c>MapGroup</c> (05 §3.3): the chain of a worker (07 API-Integrity, BLK-F1-003 part 3b-2). Returns the
+    /// same builder to allow chaining.
     /// </summary>
     public static IEndpointRouteBuilder MapIntegrityEndpoints(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        return endpoints;
+        return endpoints.MapChainEndpoints();
     }
 }

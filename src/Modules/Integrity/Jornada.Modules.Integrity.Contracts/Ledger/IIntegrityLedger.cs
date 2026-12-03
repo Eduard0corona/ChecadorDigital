@@ -25,7 +25,11 @@ public interface IIntegrityLedger
     /// <param name="cancellationToken">Cancels the append.</param>
     /// <returns>Where the fact is in the chain.</returns>
     /// <exception cref="InvalidOperationException">
-    /// There is no command transaction or no tenant in progress, or the same fact was already chained with another worker, employer or body.
+    /// There is no command transaction or no tenant in progress, or the same fact was already chained (or is being chained at the same time) with another
+    /// worker, employer or body.
+    /// </exception>
+    /// <exception cref="ChainHeadMismatchException">
+    /// The head of the chain is behind its entries (moved or rewritten outside the application): an integrity incident, not a duplicate fact (SEC-006).
     /// </exception>
     /// <exception cref="ArgumentException">The type is not one of <see cref="LedgerEntryTypes.V1"/>, an id is empty, or the entry would not fit in 4,000 bytes.</exception>
     /// <exception cref="FormatException">The body holds something the canonical form refuses (a number with a fraction, an unsafe integer, a non-ASCII key...).</exception>

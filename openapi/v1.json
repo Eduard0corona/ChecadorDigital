@@ -3629,6 +3629,142 @@
         ]
       }
     },
+    "/api/v1/integrity/employees/{employeeId}/ledger": {
+      "get": {
+        "tags": [
+          "API-Integrity"
+        ],
+        "summary": "La cadena de hashes de un trabajador, en orden de seq",
+        "description": "Cada entrada trae sus bytes canónicos (base64url), prevHash y entryHash en hexadecimal: entryHash = SHA-256(prevHash ‖ bytes), con la génesis de jornada-ledger/v1 antes de la primera (NRM-012, SEC-006). La cabeza dice dónde termina la cadena al leerla, para detectar una cola borrada o reescrita. fromSeq y toSeq acotan el rango (inclusivo). Un trabajador fuera de tu alcance, o sin cadena todavía, da 404.",
+        "operationId": "IntegrityLedger_List",
+        "parameters": [
+          {
+            "name": "employeeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "fromSeq",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "toSeq",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChainPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [ ],
+        "x-sec": [
+          "SEC-006",
+          "SEC-029"
+        ],
+        "x-permission": "Integrity.View",
+        "x-roles": [
+          "HR",
+          "ADM",
+          "AUD",
+          "SUP"
+        ]
+      }
+    },
     "/api/v1/legal-parameters": {
       "get": {
         "tags": [
@@ -7258,6 +7394,114 @@
           }
         }
       },
+      "ChainEntryView": {
+        "required": [
+          "seq",
+          "entryType",
+          "sourceId",
+          "employerId",
+          "recordedAt",
+          "canonicalBytes",
+          "prevHash",
+          "entryHash",
+          "fingerprint"
+        ],
+        "type": "object",
+        "properties": {
+          "seq": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "entryType": {
+            "type": "string"
+          },
+          "sourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "employerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "recordedAt": {
+            "type": "string"
+          },
+          "canonicalBytes": {
+            "type": "string"
+          },
+          "prevHash": {
+            "type": "string"
+          },
+          "entryHash": {
+            "type": "string"
+          },
+          "fingerprint": {
+            "type": "string"
+          }
+        }
+      },
+      "ChainHeadView": {
+        "required": [
+          "lastSeq",
+          "lastEntryHash",
+          "genesisHash",
+          "updatedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "lastSeq": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "lastEntryHash": {
+            "type": "string"
+          },
+          "genesisHash": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        }
+      },
+      "ChainPage": {
+        "required": [
+          "employeeId",
+          "head",
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "employeeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "head": {
+            "$ref": "#/components/schemas/ChainHeadView"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChainEntryView"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "DepartmentDraft": {
         "required": [
           "code",
@@ -9791,6 +10035,9 @@
     },
     {
       "name": "API-BFF"
+    },
+    {
+      "name": "API-Integrity"
     },
     {
       "name": "API-Platform"

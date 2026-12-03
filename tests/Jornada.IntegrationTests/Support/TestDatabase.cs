@@ -205,6 +205,40 @@ public sealed class TestDatabase : IAsyncDisposable
     }
 
     /// <summary>
+    /// Writes the chain of one fact of a worker in <c>integ</c> (06 §10.3) with plain SQL, as the owner of the database through row-level security: its head
+    /// and its one entry of <c>jornada-ledger/v1</c>, computed with the library of the verifier, so the chain verifies. Returns the id of the fact.
+    /// </summary>
+    public static async Task<Guid> AddChainAsync(string connectionString, TenantId tenant, Guid employee, Guid employer)
+    {
+        var source = Guid.CreateVersion7();
+        var recordedAt = Jornada.Verifier.LedgerV1.TruncateToMilliseconds(DateTimeOffset.FromUnixTimeMilliseconds(1_800_000_000_000));
+        var genesis = Jornada.Verifier.LedgerV1.Genesis(tenant.Value, employee);
+        var bytes = Jornada.Verifier.LedgerEntryV1.Canonicalize(
+            tenant.Value, employer, employee, 1, "PunchRecorded", source, recordedAt, new System.Text.Json.Nodes.JsonObject { ["punchType"] = "ClockIn" });
+        var hash = Jornada.Verifier.LedgerV1.EntryHash(genesis, bytes);
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            EXEC sys.sp_set_session_context @key = N'TenantId', @value = @tenant, @read_only = 1;
+            INSERT INTO integ.ChainHead (TenantId, EmployeeId, LastSeq, LastEntryHash, GenesisHash, UpdatedAtUtc)
+            VALUES (@tenant, @employee, 1, @hash, @genesis, @recordedAt);
+            INSERT INTO integ.LedgerEntry (TenantId, EmployeeId, Seq, EntryType, SourceId, EmployerId, RecordedAtUtc, CanonicalBytes, PrevHash, EntryHash)
+            VALUES (@tenant, @employee, 1, 'PunchRecorded', @source, @employer, @recordedAt, @bytes, @genesis, @hash);
+            """;
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@employee", employee);
+        command.Parameters.AddWithValue("@employer", employer);
+        command.Parameters.AddWithValue("@source", source);
+        command.Parameters.AddWithValue("@recordedAt", recordedAt.UtcDateTime);
+        command.Parameters.AddWithValue("@bytes", bytes);
+        command.Parameters.AddWithValue("@genesis", genesis);
+        command.Parameters.AddWithValue("@hash", hash);
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        return source;
+    }
+
+    /// <summary>
     /// Adds the row of a tenant to <c>plat.Tenant</c> (06 ENT-Tenant) with plain SQL, as the owner of the database: active, in Mexico Central, with a
     /// random short code of the alphabet of Crockford and the name of its KEK. The tenants of the tests have no row unless a test adds it.
     /// </summary>

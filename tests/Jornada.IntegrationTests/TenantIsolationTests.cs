@@ -26,9 +26,12 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
         // A tenant table that the seeding misses fails here, which makes the block that adds it seed it.
         var tables = await TenantTablesAsync(connectionA);
         tables.ShouldBe(
-            ["[api].[IdempotencyRecord]", "[sample].[SampleCorrection]", "[sample].[SampleEvent]", "[sample].[SampleRecord]", "[time].[Punch]"],
+            [
+                "[api].[IdempotencyRecord]", "[integ].[ChainHead]", "[integ].[LedgerEntry]", "[sample].[SampleCorrection]", "[sample].[SampleEvent]",
+                "[sample].[SampleRecord]", "[time].[Punch]",
+            ],
             ignoreOrder: true,
-            "control: the tables of the sample module, of the api schema and the punches (BLK-F0-012)");
+            "control: the tables of the sample module, of the api schema, the punches (BLK-F0-012) and the chains (BLK-F1-003)");
         foreach (var table in tables)
         {
             (await TenantsInAsync(connectionA, table)).ShouldBe([TestDatabase.TenantA.Value], $"{table} with the session of A shows its rows and none of another tenant");
@@ -84,6 +87,26 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
                 'ServerObserved', 'America/Mexico_City', '2027-01-15T15:02:11.482');
             """, TestDatabase.TenantB.Value))).Number.ShouldBe(33504);
 
+        // And for the chains (BLK-F1-003): neither a head nor an entry of another tenant can be written, not even by the owner. Moving an entry is refused by its
+        // trigger first (append-only), and the tenant of a head never changes (its trigger, LedgerTests), so only the insert reaches the block predicate.
+        (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, """
+            INSERT INTO integ.ChainHead (TenantId, EmployeeId, LastSeq, LastEntryHash, GenesisHash, UpdatedAtUtc)
+            VALUES (@tenant, NEWID(), 0, CRYPT_GEN_RANDOM(32), CRYPT_GEN_RANDOM(32), SYSUTCDATETIME());
+            """, TestDatabase.TenantB.Value))).Number.ShouldBe(33504, "a head of another tenant");
+        // The entry names a real head of B, so its foreign key holds and only the block predicate can refuse it.
+        Guid headOfB;
+        await using (var connectionB = await database.OpenAsync(TestDatabase.TenantB))
+        await using (var read = connectionB.CreateCommand())
+        {
+            read.CommandText = "SELECT TOP (1) EmployeeId FROM integ.ChainHead;";
+            headOfB = (Guid)(await read.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+        }
+
+        (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, """
+            INSERT INTO integ.LedgerEntry (TenantId, EmployeeId, Seq, EntryType, SourceId, EmployerId, RecordedAtUtc, CanonicalBytes, PrevHash, EntryHash)
+            VALUES (@tenant, @employee, 99, 'PunchRecorded', NEWID(), NEWID(), SYSUTCDATETIME(), 0x7B7D, CRYPT_GEN_RANDOM(32), CRYPT_GEN_RANDOM(32));
+            """, TestDatabase.TenantB.Value, headOfB))).Number.ShouldBe(33504, "an entry of another tenant");
+
         (await ExecuteAsync(connection, "INSERT INTO sample.SampleRecord (Id, TenantId, Note) VALUES (NEWID(), @tenant, N'own');", TestDatabase.TenantA.Value))
             .ShouldBe(1, "control: a row of the tenant of the session is inserted");
     }
@@ -103,10 +126,14 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
     }
 
     // Rows of both tenants in every tenant table: the sample module through EF Core (the stamping interceptor sets the tenant of each row),
-    // api.IdempotencyRecord through its store and time.Punch with plain SQL (its context is internal to the module).
+    // api.IdempotencyRecord through its store, and time.Punch and the chains of integ with plain SQL (their contexts are internal to their modules).
     private async Task<TestDatabase> SeededAsync()
     {
-        var database = await TestDatabase.CreateAsync(sql, withApi: true, withPunches: true, configure: services => services.AddJornadaIdempotencyStore());
+        var database = await TestDatabase.CreateAsync(
+            sql, withApi: true, withPunches: true, withLedger: true, configure: services => services.AddJornadaIdempotencyStore());
+        await TestDatabase.AddChainAsync(database.ConnectionString, TestDatabase.TenantA, Guid.CreateVersion7(), Guid.CreateVersion7());
+        await TestDatabase.AddChainAsync(database.ConnectionString, TestDatabase.TenantA, Guid.CreateVersion7(), Guid.CreateVersion7());
+        await TestDatabase.AddChainAsync(database.ConnectionString, TestDatabase.TenantB, Guid.CreateVersion7(), Guid.CreateVersion7());
         await database.AddRowsInEveryTableAsync(TestDatabase.TenantA, "a1", "a2");
         await database.AddRowsInEveryTableAsync(TestDatabase.TenantB, "b1");
         await TestDatabase.AddPunchAsync(database.ConnectionString, TestDatabase.TenantA, Guid.CreateVersion7(), Guid.CreateVersion7());
@@ -165,11 +192,16 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
         return (int)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
     }
 
-    private static async Task<int> ExecuteAsync(SqlConnection connection, string sql, Guid tenant)
+    private static async Task<int> ExecuteAsync(SqlConnection connection, string sql, Guid tenant, Guid? employee = null)
     {
         await using var command = connection.CreateCommand();
         command.CommandText = sql;
         command.Parameters.AddWithValue("@tenant", tenant);
+        if (employee is { } value)
+        {
+            command.Parameters.AddWithValue("@employee", value);
+        }
+
         return await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
     }
 }

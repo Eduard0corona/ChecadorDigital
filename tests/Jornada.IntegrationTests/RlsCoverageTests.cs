@@ -16,10 +16,17 @@ public sealed class RlsCoverageTests(SqlServerFixture sql)
     [Trait("TST", "TST-048")]
     public async Task SEC_002_the_migrator_covers_every_tenant_table_with_one_filter_and_three_block_predicates()
     {
-        await using var database = await TestDatabase.CreateAsync(sql);
+        await using var database = await TestDatabase.CreateAsync(sql, withLedger: true);
         await using var connection = await database.OpenAsync();
 
         (await PredicatesOfAsync(connection, "sample.SampleRecord")).ShouldBe(["BLOCK AFTER INSERT", "BLOCK AFTER UPDATE", "BLOCK BEFORE UPDATE", "FILTER"], ignoreOrder: true);
+
+        // The chains of integ (BLK-F1-003) are covered by introspection like any module: no SQL lists them.
+        foreach (var table in new[] { "integ.ChainHead", "integ.LedgerEntry" })
+        {
+            (await PredicatesOfAsync(connection, table)).ShouldBe(["BLOCK AFTER INSERT", "BLOCK AFTER UPDATE", "BLOCK BEFORE UPDATE", "FILTER"], ignoreOrder: true, table);
+        }
+
         (await RlsCoverageReader.FindUncoveredAsync(connection, TestContext.Current.CancellationToken)).ShouldBeEmpty();
         (await RlsCoverageReader.FindUnlistedExemptAsync(connection, TestContext.Current.CancellationToken)).ShouldBeEmpty();
     }
