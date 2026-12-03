@@ -97,7 +97,7 @@ public sealed class Tst050Tests(SqlServerFixture sql)
         var called = 0;
         foreach (var role in TenantRoles)
         {
-            using var caller = await CallerAsync(identity, api, role, TenantA);
+            using var caller = await CallerAsync(identity, api, role, [TenantA]);
             foreach (var operation in operations.Where(static operation => !operation.Anonymous).OrderBy(static operation => OperationFixtures.All[operation.Id].EndsSession))
             {
                 foreach (var (credential, client) in caller.For(operation))
@@ -164,7 +164,7 @@ public sealed class Tst050Tests(SqlServerFixture sql)
             }
 
             var fixture = OperationFixtures.All[operation.Id];
-            using var caller = fixture.NamesTenantsOfThePerson ? await CallerAsync(identity, api, role, TenantA) : await CallerAsync(identity, api, role, TenantA, TenantB);
+            using var caller = await CallerAsync(identity, api, role, fixture.NamesTenantsOfThePerson ? [TenantA] : [TenantA, TenantB], fixture.CallerIsAWorker);
             var ownIds = await fixture.Seed!(identity.Database, TestDatabase.TenantA);
             var foreignIds = await fixture.Seed!(identity.Database, TestDatabase.TenantB);
             if (fixture.MintedIn is { } mint)
@@ -242,13 +242,18 @@ public sealed class Tst050Tests(SqlServerFixture sql)
     }
 
     /// <summary>A person with the role in each tenant (the first is the tenant of their token and web session), signed in with a second factor.</summary>
-    private static async Task<Caller> CallerAsync(IdentityServer identity, ApiServer api, Role role, params Guid[] tenants)
+    /// <summary>A person with <paramref name="role"/> in each tenant, and a worker hired there when <paramref name="worker"/> (see <see cref="OperationFixture.CallerIsAWorker"/>).</summary>
+    private static async Task<Caller> CallerAsync(IdentityServer identity, ApiServer api, Role role, Guid[] tenants, bool worker = false)
     {
         var user = await identity.CreateUserAsync();
         foreach (var tenant in tenants)
         {
             await identity.AddMembershipAsync(user, tenant);
             await ApiServer.GrantAsync(identity.Database, tenant, user, role.Code, role == Roles.Employee ? "Self" : "Tenant");
+            if (worker)
+            {
+                await ApiServer.HireAsync(identity.Database, tenant, user);
+            }
         }
 
         using var idp = identity.CreateBrowser();

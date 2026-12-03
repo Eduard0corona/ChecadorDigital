@@ -45,6 +45,13 @@ internal sealed record OperationFixture
     public Func<TestDatabase, TenantId, IReadOnlyDictionary<string, string>, Task>? MintedIn { get; init; }
 
     /// <summary>
+    /// Whether the isolation suite calls it as a worker hired in each tenant of the caller (a labour relation and an adscription in force, linked to the
+    /// membership): an operation that only a worker completes (a punch, RF-ADM-015 CA1 and RF-MAR-001 CA3) answers 409 to anyone else, and the suite
+    /// needs a success with the ids of the own tenant. The matrix of roles does not need it: a 409 already went through the authorization.
+    /// </summary>
+    public bool CallerIsAWorker { get; init; }
+
+    /// <summary>
     /// Whether its ids name data of the platform, without a tenant (the regulatory catalogue of <c>plat</c>, 06 §4.2): the isolation between tenants of
     /// SEC-003 does not apply (the same row is everybody's), and only the platform may call it (SEC-028), which the suite checks instead.
     /// </summary>
@@ -77,6 +84,7 @@ internal static class OperationFixtures
             Body = static (_, ids) => WebPunch(ids.TryGetValue(ClientPunchId, out var key) ? key : Guid.CreateVersion7().ToString()),
             MintedIn = static async (database, tenant, ids) =>
                 await TestDatabase.AddPunchAsync(database.ConnectionString, tenant, Guid.CreateVersion7(), Guid.Parse(ids[ClientPunchId])),
+            CallerIsAWorker = true,
         },
         ["Punches_ListMine"] = new(),
 

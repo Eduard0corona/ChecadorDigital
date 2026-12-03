@@ -2,6 +2,7 @@ using System.Buffers.Text;
 using System.Globalization;
 using System.Text;
 using Jornada.Application;
+using Jornada.Application.Authorization;
 using Jornada.Modules.TimeTracking.Persistence;
 using Jornada.SharedKernel;
 using Microsoft.EntityFrameworkCore;
@@ -11,9 +12,10 @@ namespace Jornada.Modules.TimeTracking.Punches;
 
 /// <summary>
 /// The punches of the person (07 §4: <c>GET /me/punches</c>), newest first, between two instants (from inclusive, to exclusive) and by pages of a cursor.
-/// Only their own: the worker of each punch is compared with the person, inside the tenant of the token (RLS).
+/// Only their own: the worker of each punch is compared with the employee record of the person, inside the tenant of the token (RLS); a person without
+/// one has none.
 /// </summary>
-/// <param name="Person">The authenticated person, who is the worker until BLK-F1-002 (see <see cref="Punch.EmployeeId"/>).</param>
+/// <param name="Person">The authenticated person; the worker is their employee record (<see cref="ITenantMembers.GetEmployeeAsync"/>).</param>
 /// <param name="FromInstant">The first instant (07 <c>Instant</c>), or null.</param>
 /// <param name="ToInstant">The instant where the range ends (excluded), or null.</param>
 /// <param name="Limit">The size of the page: 1 to 200, 50 by default (07 <c>Limit</c>).</param>
@@ -76,7 +78,7 @@ internal sealed class ListMyPunchesValidator : IValidator<ListMyPunchesQuery>
 }
 
 /// <summary>Reads one page of the own punches, newest first, in the order of the clustered index of the table (worker, time, id).</summary>
-internal sealed class ListMyPunchesHandler(TimeTrackingDbContext context) : IQueryHandler<ListMyPunchesQuery, PunchPage>
+internal sealed class ListMyPunchesHandler(TimeTrackingDbContext context, ITenantMembers members) : IQueryHandler<ListMyPunchesQuery, PunchPage>
 {
     public const int MinLimit = 1;
 
@@ -87,7 +89,11 @@ internal sealed class ListMyPunchesHandler(TimeTrackingDbContext context) : IQue
     public async Task<Result<PunchPage>> Handle(ListMyPunchesQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
-        var employee = EmployeeId.From(query.Person.Value);
+        if (await members.GetEmployeeAsync(query.Person, cancellationToken).ConfigureAwait(false) is not { } employee)
+        {
+            return new PunchPage([], NextCursor: null);
+        }
+
         var limit = query.Limit ?? DefaultLimit;
         var punches = context.Punches.AsNoTracking().Where(punch => punch.EmployeeId == employee);
         if (query.FromInstant is not null && ListMyPunchesValidator.TryParse(query.FromInstant, out var from))

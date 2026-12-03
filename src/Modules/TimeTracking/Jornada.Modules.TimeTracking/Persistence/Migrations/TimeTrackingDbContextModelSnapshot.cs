@@ -66,6 +66,9 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
                     b.Property<Guid>("EmployeeId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("EmployerId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("PunchType")
                         .IsRequired()
                         .HasMaxLength(16)
@@ -104,6 +107,9 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
                         .IsUnicode(false)
                         .HasColumnType("varchar(24)")
                         .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid?>("WorkSiteId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.HasKey("Id");
 

@@ -10,8 +10,9 @@ using Microsoft.Extensions.Logging;
 
 // The account of the E2E tests (BLK-F0-006, part 3c), in a development database: removed if it exists, then created with its password and an active
 // membership in the tenant, and without a second factor, so the test enrols one (SEC-024). It holds the role of worker in that tenant (org.RoleAssignment,
-// scope Self), so it may record a punch (BLK-F0-012). Configuration: ConnectionStrings:Sql, E2E:Email, E2E:Password and E2E:Tenant (environment variables
-// E2E__Email and so on). Nothing it receives is written to the output.
+// scope Self), so it may record a punch (BLK-F0-012), and its membership is linked to a worker of the tenant with a labour relation and an adscription in
+// force, so its punch has a context (BLK-F1-002 part 2e-4: without them it is not recorded). Configuration: ConnectionStrings:Sql, E2E:Email, E2E:Password
+// and E2E:Tenant (environment variables E2E__Email and so on). Nothing it receives is written to the output.
 var builder = Host.CreateApplicationBuilder(args);
 if (!builder.Environment.IsDevelopment())
 {
@@ -37,36 +38,72 @@ var connectionString = Required(configuration, "ConnectionStrings:Sql");
 if (await users.FindByEmailAsync(email).ConfigureAwait(false) is { } existing)
 {
     // Its roles in the tenant (org.RoleAssignment is mutable), the memberships (their key to the account is Restrict), then the account with its tokens,
-    // factor and passkeys. Its punches stay: time.Punch is append-only, and a new account never sees them (another worker).
-    await ExecuteInTenantAsync(connectionString, tenant, "DELETE FROM org.RoleAssignment WHERE UserId = @user;", existing.Id).ConfigureAwait(false);
+    // factor and passkeys. Its punches stay: time.Punch is append-only, and a new account never sees them (another worker, of another employee record:
+    // the old record and its relation stay too, the history of the structure is kept).
+    await ExecuteInTenantAsync(connectionString, tenant, "DELETE FROM org.RoleAssignment WHERE UserId = @user;", ("@user", existing.Id)).ConfigureAwait(false);
     await db.Memberships.Where(membership => membership.UserId == existing.Id).ExecuteDeleteAsync().ConfigureAwait(false);
     Check(await users.DeleteAsync(existing).ConfigureAwait(false));
 }
+
+// The worker (06 ENT-Employee, ENT-Employment, ENT-EmployeeAssignment), hired since 2000-01-01 without end at the work site of the E2E tests in Mexico City
+// under its employer, both created once per tenant: what HR registers in the product (RF-ADM-004, RF-ADM-006). Its number is new on every run. Without
+// an email or a phone of the record (encrypted, 06 §6) the record is of the kiosk only (CK_Employee_Channel); its account signs in with its own email.
+var employee = Guid.CreateVersion7();
+await ExecuteInTenantAsync(connectionString, tenant, """
+    SET XACT_ABORT ON;
+    BEGIN TRANSACTION;
+    DECLARE @employer uniqueidentifier = (SELECT Id FROM org.Employer WHERE Rfc = 'JRE000101AA1');
+    DECLARE @site uniqueidentifier = (SELECT Id FROM org.WorkSite WHERE Code = 'E2E-WEB');
+    DECLARE @now datetime2(3) = SYSUTCDATETIME();
+    IF @employer IS NULL
+    BEGIN
+        SET @employer = NEWID();
+        INSERT INTO org.Employer (Id, TenantId, LegalName, Rfc, PersonType, Jurisdiction, FiscalAddressJson, Status, CreatedAtUtc)
+        VALUES (@employer, @tenant, N'Razón social E2E', 'JRE000101AA1', 'Moral', 'Federal', N'{}', 'Active', @now);
+    END;
+    IF @site IS NULL
+    BEGIN
+        SET @site = NEWID();
+        INSERT INTO org.WorkSite (Id, TenantId, Code, Name, Kind, AddressJson, TimeZone, Status, CreatedAtUtc)
+        VALUES (@site, @tenant, 'E2E-WEB', N'Centro E2E', 'Office', N'{}', 'America/Mexico_City', 'Active', @now);
+        INSERT INTO org.WorkSiteEmployer (TenantId, WorkSiteId, EmployerId, ValidFrom) VALUES (@tenant, @site, @employer, '2000-01-01');
+    END;
+    INSERT INTO org.Employee (Id, TenantId, GivenNames, FamilyName, DisplayName, UsesKioskOnly, OvertimeRestricted, DataLifecycleState, CreatedAtUtc)
+    VALUES (@employee, @tenant, N'Persona', N'E2E', N'Persona E2E', 1, 0, 'Active', @now);
+    INSERT INTO org.Employment (Id, TenantId, EmployeeId, EmployerId, EmployeeNumber, HireDate, SeniorityDate, IsTrustedPosition, PayPeriodFrequency, CreatedAtUtc)
+    VALUES (NEWID(), @tenant, @employee, @employer, @number, '2000-01-01', '2000-01-01', 0, 'Weekly', @now);
+    INSERT INTO org.EmployeeAssignment (Id, TenantId, EmployeeId, WorkSiteId, ValidFrom, CreatedAtUtc) VALUES (NEWID(), @tenant, @employee, @site, '2000-01-01', @now);
+    COMMIT;
+    """, ("@employee", employee), ("@number", "E2E-" + employee.ToString("N")[^8..].ToUpperInvariant())).ConfigureAwait(false);
 
 var id = Guid.CreateVersion7();
 Check(await users.CreateAsync(
     new JornadaUser { Id = id, UserName = "e2e" + id.ToString("N"), Email = email, EmailConfirmed = true, DisplayName = "Persona E2E", Status = UserStatus.Active },
     password).ConfigureAwait(false));
-db.Memberships.Add(new TenantMembership { UserId = id, TenantId = tenant, Status = MembershipStatus.Active });
+db.Memberships.Add(new TenantMembership { UserId = id, TenantId = tenant, Status = MembershipStatus.Active, EmployeeId = employee });
 await db.SaveChangesAsync().ConfigureAwait(false);
 
 // The role of worker with scope Self (06 ENT-RoleAssignment), valid from 2000-01-01 without end: Punch.Record and Punch.ViewOwn (PermissionMatrix).
 await ExecuteInTenantAsync(connectionString, tenant, """
     INSERT INTO org.RoleAssignment (Id, TenantId, UserId, Role, ScopeType, ScopeId, ValidFrom, ValidTo, GrantedByUserId, CreatedAtUtc)
     VALUES (NEWID(), @tenant, @user, 'Employee', 'Self', NULL, '2000-01-01', NULL, @user, SYSUTCDATETIME());
-    """, id).ConfigureAwait(false);
+    """, ("@user", id)).ConfigureAwait(false);
 Console.WriteLine("E2E account ready.");
 return 0;
 
-// Plain SQL in the tenant (row-level security, 06 §4.1): the context of org.RoleAssignment is internal to the Organization module.
-static async Task ExecuteInTenantAsync(string connectionString, Guid tenant, string sql, Guid user)
+// Plain SQL in the tenant (row-level security, 06 §4.1): the contexts of org.RoleAssignment and of the structure are internal to the Organization module.
+static async Task ExecuteInTenantAsync(string connectionString, Guid tenant, string sql, params (string Name, object Value)[] parameters)
 {
     await using var connection = new SqlConnection(connectionString);
     await connection.OpenAsync().ConfigureAwait(false);
     await using var command = connection.CreateCommand();
     command.CommandText = "EXEC sys.sp_set_session_context @key = N'TenantId', @value = @tenant, @read_only = 1; " + sql;
     command.Parameters.AddWithValue("@tenant", tenant);
-    command.Parameters.AddWithValue("@user", user);
+    foreach (var (name, value) in parameters)
+    {
+        command.Parameters.AddWithValue(name, value);
+    }
+
     await command.ExecuteNonQueryAsync().ConfigureAwait(false);
 }
 

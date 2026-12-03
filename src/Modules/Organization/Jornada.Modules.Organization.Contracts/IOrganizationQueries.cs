@@ -1,0 +1,23 @@
+using Jornada.SharedKernel;
+using NodaTime;
+
+namespace Jornada.Modules.Organization.Contracts;
+
+/// <summary>
+/// The synchronous queries other modules make to the structure of the organization (05 §3.4): read only, in the tenant of the request, with identifiers
+/// only (never personal data).
+/// </summary>
+public interface IOrganizationQueries
+{
+    /// <summary>
+    /// The context of a punch of <paramref name="employee"/> at <paramref name="instant"/> (05 §3.4, 10 BLK-F1-002): the labour relation in force, its
+    /// employer and the work site of the adscription in force, each on the date of that instant in the zone of that work site. Null when there is none:
+    /// a worker not yet hired, one whose termination has taken effect (from the day after it, RF-ADM-015 CA1) or an id that is not a worker of the tenant.
+    /// The punch is then not recorded (RN-144, RF-MAR-001 CA3). The effective verification rule (BLK-F1-005) and the geofences in force (BLK-F1-010) join
+    /// it with their blocks.
+    /// </summary>
+    /// <param name="employee">The worker.</param>
+    /// <param name="instant">The trusted instant of the punch (RN-007).</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    ValueTask<PunchContext?> GetPunchContextAsync(EmployeeId employee, Instant instant, CancellationToken cancellationToken);
+}

@@ -3,11 +3,15 @@
   <!--
     Contratos del módulo Organization (05 §3.2, §3.3, BLK-F0-003): lo único que los demás módulos pueden referenciar de Organization (consultas
     síncronas, comandos publicados y eventos de integración versionados; solo IDs y enumeraciones, nunca datos personales).
-    Vacío a propósito: sin referencias hasta que un bloque funcional publique el primer contrato.
+    Desde BLK-F1-002 (parte 2e-4): IOrganizationQueries.GetPunchContextAsync, el contexto de un marcaje (05 §3.4).
   -->
   <PropertyGroup>
     <RootNamespace>Jornada.Modules.Organization.Contracts</RootNamespace>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.SharedKernel\Jornada.SharedKernel.csproj" />
+  </ItemGroup>
 
 </Project>
