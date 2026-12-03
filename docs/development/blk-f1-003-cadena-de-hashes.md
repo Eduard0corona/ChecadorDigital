@@ -228,7 +228,7 @@ Los comandos de la estructura y de los roles de `Organization` escriben su entra
 - **La red solo cuelga de una entrada de su mismo tenant.** La FK de `compl.AuditEntryNetwork` era de una columna (`AuditEntryId`), y SQL Server la valida sin RLS. Así, una red de A podía colgar de una entrada de B y bloquear con 547 la purga de esa entrada. La migración `AuditEntryNetworkOfItsTenant` agrega el UQ `(TenantId, Id)` a `compl.AuditEntry` y cambia la FK por la compuesta `(TenantId, AuditEntryId) → (TenantId, Id)`. Lo fija `TenantIsolationTests`: el insert `(A, entrada de B)` desde la sesión de A da 547.
 - **El nombre de un campo termina en `\z`, no en `$`.** `$` aceptaba un `\n` final, que habría entrado al mensaje del digest. `AuditTrailTests` rechaza `"Email\n"`.
 
-### Correcciones de la revisión de 3c-3a
+### Correcciones de la revisión de 3c-3a (MAJOR y MINOR de Eduard0corona/ChecadorDigital#121)
 
 - **MAJOR: el rol del actor solo puede ser uno que autorizó la acción.** Antes se elegía por el orden de la matriz: con RH de un departamento y TenantAdmin, un cambio a un centro fuera del departamento quedaba con `ActorRole = HrGeneralist`, aunque solo TenantAdmin lo cubría. `AuthorizingRoleAsync` ahora nombra al único rol que tiene el permiso, o entre varios al primero que alcanza todo el tenant, o null (arriba). Lo fija `ScopeAuthorizationTests` con roles de alcance distinto.
 - **MINOR: las diez acciones que no pasaban por su *handler* en una prueba ya pasan.** Una prueba nueva de `AuditedAdminActionsTests` recorre registros patronales, centros (con el conjunto de empleadores ordenado), departamentos (renombrado, movido y desactivado) y equipos, y afirma la acción, la entidad y solo lo que cambió.
