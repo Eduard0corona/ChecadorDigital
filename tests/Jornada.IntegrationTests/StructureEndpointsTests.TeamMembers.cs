@@ -118,9 +118,14 @@ public sealed partial class StructureEndpointsTests
         refused.ShouldBe(HttpStatusCode.Conflict);
         ((string?)refusal["code"]).ShouldBe("InvalidStateTransition");
 
-        var (cleared, unled, _) = await SendAsync(hr, HttpMethod.Put, $"{Teams}/{id}", new JsonObject { ["name"] = "Cierre de mes" }, ledEtag);
+        var (cleared, unled, clearedEtag) = await SendAsync(hr, HttpMethod.Put, $"{Teams}/{id}", new JsonObject { ["name"] = "Cierre de mes" }, ledEtag);
         cleared.ShouldBe(HttpStatusCode.OK, unled.ToJsonString());
         unled["leaderEmployeeId"].ShouldBeNull("a PUT replaces the team: without a leader, it has none");
+
+        // A PUT that names them anew is refused as the creation is (MINOR of #108: the branch of the PUT had no case of its own).
+        var (renamed, rejection, _) = await SendAsync(hr, HttpMethod.Put, $"{Teams}/{id}", LedTeam("Cierre de mes", bruno), clearedEtag);
+        renamed.ShouldBe(HttpStatusCode.Conflict);
+        ((string?)rejection["code"]).ShouldBe("InvalidStateTransition");
     }
 
     [Fact]
@@ -137,8 +142,14 @@ public sealed partial class StructureEndpointsTests
         var auditoria = await TeamIdAsync(admin, "Auditoría");
         var calidad = await TeamIdAsync(admin, "Calidad");
         var soporte = await TeamIdAsync(admin, "Soporte");
+        var nomina = await TeamIdAsync(admin, "Nómina");
+        var cobranza = await TeamIdAsync(admin, "Cobranza");
         (await SendAsync(hr, HttpMethod.Post, $"{Teams}/{cierre}/members", Member(ana, "2026-10-01"))).Status.ShouldBe(HttpStatusCode.Created);
         (await SendAsync(hr, HttpMethod.Post, $"{Teams}/{inventarios}/members", Member(ana, "2026-12-01"))).Status.ShouldBe(HttpStatusCode.Created);
+
+        // The edges of the cut (MINOR of #108): one that starts on the last day keeps that day, one that starts the day after never applied.
+        (await SendAsync(hr, HttpMethod.Post, $"{Teams}/{nomina}/members", Member(ana, "2026-11-15"))).Status.ShouldBe(HttpStatusCode.Created);
+        (await SendAsync(hr, HttpMethod.Post, $"{Teams}/{cobranza}/members", Member(ana, "2026-11-16"))).Status.ShouldBe(HttpStatusCode.Created);
         foreach (var (team, from, to) in new[] { (auditoria, "2026-09-01", "2027-03-01"), (calidad, "2026-12-01", "2027-01-01"), (soporte, "2026-02-01", "2026-03-01") })
         {
             (await SendAsync(hr, HttpMethod.Post, $"{Teams}/{team}/members", Member(ana, from))).Status.ShouldBe(HttpStatusCode.Created);
@@ -149,13 +160,13 @@ public sealed partial class StructureEndpointsTests
         // the ones that would start after it, open or with their end, never applied to a day of the relation; one that ended before stays as it was.
         (await SendAsync(hr, HttpMethod.Post, $"{Employees}/{ana}/terminate", Termination("2026-11-15"))).Status.ShouldBe(HttpStatusCode.OK);
         (await MembershipsAsync(identity.Database, ana)).ShouldBe(
-            [(soporte, "2026-02-01", "2026-03-01"), (auditoria, "2026-09-01", "2026-11-16"), (cierre, "2026-10-01", "2026-11-16")]);
+            [(soporte, "2026-02-01", "2026-03-01"), (auditoria, "2026-09-01", "2026-11-16"), (cierre, "2026-10-01", "2026-11-16"), (nomina, "2026-11-15", "2026-11-16")]);
         var (refused, refusal, _) = await SendAsync(hr, HttpMethod.Post, $"{Teams}/{inventarios}/members", Member(ana, "2026-11-01"));
         refused.ShouldBe(HttpStatusCode.Conflict);
         ((string?)refusal["code"]).ShouldBe("InvalidStateTransition");
 
         (await SendAsync(hr, HttpMethod.Post, $"{Employees}/{ana}/rehire", Rehire(alfa, centro, "E-101", "2027-01-10"))).Status.ShouldBe(HttpStatusCode.OK);
-        (await MembershipsAsync(identity.Database, ana)).Count.ShouldBe(3, "a rehire brings no team back");
+        (await MembershipsAsync(identity.Database, ana)).Count.ShouldBe(4, "a rehire brings no team back");
         (await SendAsync(hr, HttpMethod.Post, $"{Teams}/{auditoria}/members", Member(ana, "2027-01-10"))).Status
             .ShouldBe(HttpStatusCode.Created, "the programmed end of the team she left no longer reaches the new relation");
         (await SendAsync(hr, HttpMethod.Post, $"{Teams}/{inventarios}/members", Member(ana, "2026-12-01"))).Body["code"]!.GetValue<string>()

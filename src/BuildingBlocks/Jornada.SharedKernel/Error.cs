@@ -90,6 +90,9 @@ public sealed record Error
     /// <summary>The version the caller sent is not the current one of the resource (412, 07 §1.6).</summary>
     public static Error PreconditionFailed(string code, string message) => new(code, message, ErrorType.PreconditionFailed);
 
+    /// <summary>The request breaks a rule of the business that 07 §1.3 answers with 422 under <paramref name="code"/>.</summary>
+    public static Error BusinessRule(string code, string message) => new(code, message, ErrorType.BusinessRule);
+
     /// <summary>Whether <paramref name="code"/> is a stable code: ASCII letters and digits, starting with an upper-case letter.</summary>
     internal static bool IsStableCode(string code)
     {

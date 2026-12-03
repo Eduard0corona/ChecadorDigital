@@ -625,6 +625,109 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.ManagerAssignment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ManagerEmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly>("ValidFrom")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("ValidTo")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EmployeeId");
+
+                    b.HasIndex("ManagerEmployeeId");
+
+                    b.HasIndex("TenantId", "EmployeeId")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_ManagerAssignment_TenantId_EmployeeId_Open")
+                        .HasFilter("[ValidTo] IS NULL");
+
+                    b.HasIndex("TenantId", "EmployeeId", "ValidFrom")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_ManagerAssignment_TenantId_EmployeeId_ValidFrom");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("TenantId", "EmployeeId", "ValidFrom"), new[] { "ManagerEmployeeId", "ValidTo" });
+
+                    b.HasIndex("TenantId", "ManagerEmployeeId", "ValidFrom")
+                        .HasDatabaseName("IX_ManagerAssignment_TenantId_ManagerEmployeeId_ValidFrom");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("TenantId", "ManagerEmployeeId", "ValidFrom"), new[] { "EmployeeId", "ValidTo" });
+
+                    b.ToTable("ManagerAssignment", "org", t =>
+                        {
+                            t.HasCheckConstraint("CK_ManagerAssignment_NotSelf", "[EmployeeId] <> [ManagerEmployeeId]");
+
+                            t.HasCheckConstraint("CK_ManagerAssignment_Validity", "[ValidTo] IS NULL OR [ValidTo] > [ValidFrom]");
+                        });
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.ManagerClosure", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("AncestorEmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("DescendantEmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<short>("Depth")
+                        .HasColumnType("smallint");
+
+                    b.HasKey("TenantId", "AncestorEmployeeId", "DescendantEmployeeId");
+
+                    b.HasIndex("AncestorEmployeeId");
+
+                    b.HasIndex("DescendantEmployeeId");
+
+                    b.HasIndex("TenantId", "DescendantEmployeeId");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("TenantId", "DescendantEmployeeId"), new[] { "Depth" });
+
+                    b.ToTable("ManagerClosure", "org", t =>
+                        {
+                            t.HasCheckConstraint("CK_ManagerClosure_Depth", "[Depth] >= 1");
+                        });
+                });
+
             modelBuilder.Entity("Jornada.Modules.Organization.Persistence.RoleAssignment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1040,6 +1143,40 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired()
                         .HasConstraintName("FK_Employment_Employer");
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.ManagerAssignment", b =>
+                {
+                    b.HasOne("Jornada.Modules.Organization.Persistence.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_ManagerAssignment_Employee");
+
+                    b.HasOne("Jornada.Modules.Organization.Persistence.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("ManagerEmployeeId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_ManagerAssignment_Manager");
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.ManagerClosure", b =>
+                {
+                    b.HasOne("Jornada.Modules.Organization.Persistence.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("AncestorEmployeeId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_ManagerClosure_Ancestor");
+
+                    b.HasOne("Jornada.Modules.Organization.Persistence.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("DescendantEmployeeId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_ManagerClosure_Descendant");
                 });
 
             modelBuilder.Entity("Jornada.Modules.Organization.Persistence.Team", b =>

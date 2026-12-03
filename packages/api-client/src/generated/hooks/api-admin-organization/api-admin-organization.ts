@@ -46,6 +46,9 @@ import type {
   EmployerView,
   EmployersListParams,
   EmploymentChangeView,
+  ManagerAssignmentView,
+  ManagerDraft,
+  ManagerHistory,
   NewEmployeeDraft,
   PersonDraft,
   ProblemDetails,
@@ -1153,6 +1156,195 @@ export const useEmployeeAssignmentsCreate = <TError = ErrorType<ProblemDetails>,
         TContext
       > => {
       return useMutation(getEmployeeAssignmentsCreateMutationOptions(options), queryClient);
+    }
+    export const getEmployeeManagerListUrl = (employeeId: string,) => {
+
+
+
+
+  return `/api/v1/employees/${employeeId}/manager`
+}
+
+/**
+ * Un solo jefe directo vigente a la vez (D38); el nombre de un jefe fuera de tu alcance no se muestra.
+ * @summary Historial de jefes directos de un trabajador con su vigencia
+ */
+export const employeeManagerList = async (employeeId: string, options?: Parameters<typeof apiFetch>[1]): Promise<ManagerHistory> => {
+
+  return apiFetch<ManagerHistory>(getEmployeeManagerListUrl(employeeId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getEmployeeManagerListQueryKey = (employeeId: string,) => {
+    return [
+    `/api/v1/employees/${employeeId}/manager`
+    ] as const;
+    }
+
+
+export const getEmployeeManagerListQueryOptions = <TData = Awaited<ReturnType<typeof employeeManagerList>>, TError = ErrorType<ProblemDetails>>(employeeId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof employeeManagerList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getEmployeeManagerListQueryKey(employeeId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof employeeManagerList>>> = ({ signal }) => employeeManagerList(employeeId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: employeeId !== null && employeeId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof employeeManagerList>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type EmployeeManagerListQueryResult = NonNullable<Awaited<ReturnType<typeof employeeManagerList>>>
+export type EmployeeManagerListQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * Un solo jefe directo vigente a la vez (D38); el nombre de un jefe fuera de tu alcance no se muestra.
+ * @summary Historial de jefes directos de un trabajador con su vigencia
+ */
+export function useEmployeeManagerList<TData = Awaited<ReturnType<typeof employeeManagerList>>, TError = ErrorType<ProblemDetails>>(
+ employeeId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof employeeManagerList>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof employeeManagerList>>,
+          TError,
+          Awaited<ReturnType<typeof employeeManagerList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Un solo jefe directo vigente a la vez (D38); el nombre de un jefe fuera de tu alcance no se muestra.
+ * @summary Historial de jefes directos de un trabajador con su vigencia
+ */
+export function useEmployeeManagerList<TData = Awaited<ReturnType<typeof employeeManagerList>>, TError = ErrorType<ProblemDetails>>(
+ employeeId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof employeeManagerList>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof employeeManagerList>>,
+          TError,
+          Awaited<ReturnType<typeof employeeManagerList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Un solo jefe directo vigente a la vez (D38); el nombre de un jefe fuera de tu alcance no se muestra.
+ * @summary Historial de jefes directos de un trabajador con su vigencia
+ */
+export function useEmployeeManagerList<TData = Awaited<ReturnType<typeof employeeManagerList>>, TError = ErrorType<ProblemDetails>>(
+ employeeId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof employeeManagerList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Un solo jefe directo vigente a la vez (D38); el nombre de un jefe fuera de tu alcance no se muestra.
+ * @summary Historial de jefes directos de un trabajador con su vigencia
+ */
+export function useEmployeeManagerList<TData = Awaited<ReturnType<typeof employeeManagerList>>, TError = ErrorType<ProblemDetails>>(
+ employeeId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof employeeManagerList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getEmployeeManagerListQueryOptions(employeeId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getEmployeeManagerAssignUrl = (employeeId: string,) => {
+
+
+
+
+  return `/api/v1/employees/${employeeId}/manager`
+}
+
+/**
+ * Cierra la asignación vigente el día anterior a validFrom y abre otra; la fecha es hoy o antes y va después del inicio de la vigente (el historial no se reescribe). Un jefe que depende del trabajador en la cadena se rechaza con 422 ManagerCycleDetected (RF-ADM-009 CA1).
+ * @summary Asignar el jefe directo de un trabajador desde una fecha
+ */
+export const employeeManagerAssign = async (employeeId: string,
+    managerDraft: ManagerDraft, options?: Parameters<typeof apiFetch>[1]): Promise<ManagerAssignmentView> => {
+
+  return apiFetch<ManagerAssignmentView>(getEmployeeManagerAssignUrl(employeeId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(managerDraft)
+  }
+);}
+
+
+
+
+
+export const getEmployeeManagerAssignMutationKey = () => ['employeeManagerAssign'] as const;
+
+export const getEmployeeManagerAssignMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof employeeManagerAssign>>, TError,EmployeeManagerAssignMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof employeeManagerAssign>>, TError,EmployeeManagerAssignMutationVariables, TContext> => {
+
+const mutationKey = getEmployeeManagerAssignMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof employeeManagerAssign>>, EmployeeManagerAssignMutationVariables> = (props) => {
+          const {employeeId,data} = props ?? {};
+
+          return  employeeManagerAssign(employeeId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type EmployeeManagerAssignMutationResult = NonNullable<Awaited<ReturnType<typeof employeeManagerAssign>>>
+    export type EmployeeManagerAssignMutationBody = BodyType<ManagerDraft>
+    export type EmployeeManagerAssignMutationError = ErrorType<ProblemDetails>
+    export type EmployeeManagerAssignMutationVariables = {employeeId: string;data: BodyType<ManagerDraft>}
+
+    /**
+ * Cierra la asignación vigente el día anterior a validFrom y abre otra; la fecha es hoy o antes y va después del inicio de la vigente (el historial no se reescribe). Un jefe que depende del trabajador en la cadena se rechaza con 422 ManagerCycleDetected (RF-ADM-009 CA1).
+ * @summary Asignar el jefe directo de un trabajador desde una fecha
+ */
+export const useEmployeeManagerAssign = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof employeeManagerAssign>>, TError,EmployeeManagerAssignMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof employeeManagerAssign>>,
+        TError,
+        EmployeeManagerAssignMutationVariables,
+        TContext
+      > => {
+      return useMutation(getEmployeeManagerAssignMutationOptions(options), queryClient);
     }
     export const getEmployeesRehireUrl = (employeeId: string,) => {
 

@@ -63,6 +63,13 @@ public static class ProblemCodes
     /// <summary>A POST that creates a resource without <c>Idempotency-Key</c> (428, 07 §1.4).</summary>
     public const string IdempotencyKeyRequired = "IdempotencyKeyRequired";
 
+    /// <summary>
+    /// A rule of the business without a code of its own (422). SUPUESTO: every rule of 07 §1.3 that answers 422 has its code
+    /// (<c>ManagerCycleDetected</c>…), which travels in <see cref="Error.Code"/>; this one is the default of the category, as
+    /// <see cref="Conflict"/> is of 409 (proposed for the documentation PR).
+    /// </summary>
+    public const string BusinessRuleViolated = "BusinessRuleViolated";
+
     /// <summary>Unexpected failure (500). Never carries the message or stack of the exception.</summary>
     public const string InternalError = "InternalError";
 
@@ -86,6 +93,7 @@ public static class ProblemCodes
         RequestRejected,
         IdempotencyKeyReused,
         IdempotencyKeyRequired,
+        BusinessRuleViolated,
         InternalError,
         ServiceUnavailable,
     ];

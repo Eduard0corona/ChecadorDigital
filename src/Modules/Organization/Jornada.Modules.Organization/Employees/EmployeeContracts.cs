@@ -234,3 +234,20 @@ internal sealed record TeamMemberView(Guid EmployeeId, string DisplayName, strin
 /// <param name="Items">The memberships.</param>
 /// <param name="NextCursor">The cursor of the next page, or null on the last one.</param>
 internal sealed record TeamMemberPage(IReadOnlyList<TeamMemberView> Items, string? NextCursor);
+
+/// <summary>A new direct manager of a worker from a day (RF-ADM-009, O-5, D38).</summary>
+/// <param name="ManagerEmployeeId">The manager: another worker of the tenant.</param>
+/// <param name="ValidFrom">The first day under them (ISO): today or before; the manager in force until then keeps the days before it.</param>
+internal sealed record ManagerDraft(Guid? ManagerEmployeeId, string? ValidFrom);
+
+/// <summary>A direct manager of a worker, valid in <c>[validFrom, validTo)</c>.</summary>
+/// <param name="Id">The id of the assignment.</param>
+/// <param name="ManagerEmployeeId">The manager.</param>
+/// <param name="ManagerDisplayName">The name of the manager, or null when they are outside the scope of the caller.</param>
+/// <param name="ValidFrom">The first day under them.</param>
+/// <param name="ValidTo">The first day after it, or null while it lasts.</param>
+internal sealed record ManagerAssignmentView(Guid Id, Guid ManagerEmployeeId, string? ManagerDisplayName, string ValidFrom, string? ValidTo);
+
+/// <summary>The direct managers of a worker by their first day: at most the last one is open (D38).</summary>
+/// <param name="Items">The assignments.</param>
+internal sealed record ManagerHistory(IReadOnlyList<ManagerAssignmentView> Items);

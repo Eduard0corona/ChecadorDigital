@@ -112,6 +112,7 @@ internal static class TestEndpoints
             new Dictionary<string, string[]> { ["email"] = ["El correo no tiene un formato válido."] }),
         ErrorType.NotFound => Error.NotFound(code ?? ErrorCodes.NotFound, "No se encontró el empleado."),
         ErrorType.Conflict => Error.Conflict(code ?? "Conflict", "La operación entra en conflicto con el estado actual."),
+        ErrorType.BusinessRule => Error.BusinessRule(code ?? "BusinessRuleViolated", "La solicitud no cumple una regla del negocio."),
         ErrorType.Forbidden => Error.Forbidden(code ?? ErrorCodes.Forbidden, "No tienes permiso para esta acción."),
         ErrorType.Unauthorized => Error.Unauthorized(code ?? ErrorCodes.Unauthenticated, "Inicia sesión para continuar."),
         ErrorType.Failure => Error.Failure(code ?? "InternalError", "No fue posible completar la operación."),

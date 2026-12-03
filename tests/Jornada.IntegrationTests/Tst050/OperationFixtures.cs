@@ -211,6 +211,15 @@ internal static class OperationFixtures
             },
             Headers = static _ => Idempotent(),
         },
+
+        // The direct manager (BLK-F1-002 part 2e-1): a change of manager applies once, so it repeats the same key for the same ids.
+        ["EmployeeManager_List"] = new() { Seed = static (database, tenant) => ManagedEmployeeAsync(database, tenant) },
+        ["EmployeeManager_Assign"] = new()
+        {
+            Seed = static (database, tenant) => ManagedEmployeeAsync(database, tenant),
+            Body = static (_, ids) => new { managerEmployeeId = ids["managerEmployeeId"], validFrom = "2026-06-01" },
+            Headers = static ids => SameKey("EmployeeManager_Assign", ids),
+        },
         ["Employees_Terminate"] = new()
         {
             Seed = static (database, tenant) => EmployeeAsync(database, tenant),
@@ -539,6 +548,16 @@ internal static class OperationFixtures
             [Etag] = EntityTags.Format(version),
         };
     }
+
+    /// <summary>
+    /// Two seeded workers, both hired on 1-jan-2026: the worker, by the name of the path, and the manager the body gives them, by the name of the body.
+    /// </summary>
+    private static async Task<IReadOnlyDictionary<string, string>> ManagedEmployeeAsync(TestDatabase database, TenantId tenant) =>
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["employeeId"] = (await EmployeeAsync(database, tenant))["employeeId"],
+            ["managerEmployeeId"] = (await EmployeeAsync(database, tenant))["employeeId"],
+        };
 
     /// <summary>The seeded worker after a termination on 30-jun-2026: their relation and their adscription closed, so they may be rehired.</summary>
     private static async Task<IReadOnlyDictionary<string, string>> TerminatedEmployeeAsync(TestDatabase database, TenantId tenant)

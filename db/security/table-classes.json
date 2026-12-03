@@ -28,6 +28,12 @@
     "org.Employment": {
       "class": "Mutable"
     },
+    "org.ManagerAssignment": {
+      "class": "Mutable"
+    },
+    "org.ManagerClosure": {
+      "class": "Mutable"
+    },
     "org.RoleAssignment": {
       "class": "Mutable"
     },

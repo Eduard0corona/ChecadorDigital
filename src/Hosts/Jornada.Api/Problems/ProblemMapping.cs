@@ -26,8 +26,10 @@ public static class ProblemMapping
         [ErrorType.Conflict] = new(StatusCodes.Status409Conflict, ProblemCodes.Conflict, "La operación entra en conflicto con el estado actual"),
         [ErrorType.PreconditionFailed] = new(StatusCodes.Status412PreconditionFailed, ProblemCodes.ConcurrencyConflict, "El recurso cambió desde que lo consultaste"),
 
-        // SUPUESTO: a bare Failure is a 500. 07 §1.3 maps some domain failures to 422 or 409 by code, but ErrorType has no category
-        // for them yet; the first module block that needs one adds the ErrorType and its row here (and nowhere else).
+        // 07 §1.3: a rule of the business answers 422 with the code of its rule (ManagerCycleDetected…); BusinessRuleViolated only when it has none.
+        [ErrorType.BusinessRule] = new(StatusCodes.Status422UnprocessableEntity, ProblemCodes.BusinessRuleViolated, "La solicitud no cumple una regla del negocio"),
+
+        // SUPUESTO: a bare Failure is a 500. A domain failure is never one: it is a Conflict (409) or a BusinessRule (422), by its code.
         [ErrorType.Failure] = new(StatusCodes.Status500InternalServerError, ProblemCodes.InternalError, "Ocurrió un error inesperado"),
     }.ToFrozenDictionary();
 

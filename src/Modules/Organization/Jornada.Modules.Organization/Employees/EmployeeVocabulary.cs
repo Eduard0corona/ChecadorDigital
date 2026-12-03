@@ -40,6 +40,15 @@ internal static partial class EmployeeVocabulary
     /// <summary>The labour relation is not in the state the action needs (409, 07 §1.3): a termination of whom has left, a rehire of whom still works.</summary>
     public const string InvalidStateTransition = "InvalidStateTransition";
 
+    /// <summary>The direct manager would close a cycle: the worker is above them in the chain, or is them (422, RF-ADM-009 CA1, 07 §1.3).</summary>
+    public const string ManagerCycleDetected = "ManagerCycleDetected";
+
+    /// <summary>
+    /// Another change of the chain of managers of the tenant held its lock longer than the wait (409): the command touched nothing and may be sent again.
+    /// SUPUESTO: 07 §1.3 has no code for it (proposed for the documentation PR, as <c>DepartmentTreeBusy</c>).
+    /// </summary>
+    public const string ManagerTreeBusy = "ManagerTreeBusy";
+
     /// <summary>A worker with a labour relation in force today, or one that starts later (a new hire, a rehire on a future date).</summary>
     public const string EmployeeActive = "Active";
 
