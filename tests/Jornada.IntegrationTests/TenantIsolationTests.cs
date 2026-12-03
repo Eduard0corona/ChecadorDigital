@@ -27,8 +27,8 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
         var tables = await TenantTablesAsync(connectionA);
         tables.ShouldBe(
             [
-                "[api].[IdempotencyRecord]", "[integ].[ChainHead]", "[integ].[LedgerEntry]", "[sample].[SampleCorrection]", "[sample].[SampleEvent]",
-                "[sample].[SampleRecord]", "[time].[Punch]",
+                "[api].[IdempotencyRecord]", "[integ].[AuditChainHead]", "[integ].[ChainHead]", "[integ].[LedgerEntry]", "[sample].[SampleCorrection]",
+                "[sample].[SampleEvent]", "[sample].[SampleRecord]", "[time].[Punch]",
             ],
             ignoreOrder: true,
             "control: the tables of the sample module, of the api schema, the punches (BLK-F0-012) and the chains (BLK-F1-003)");
@@ -93,6 +93,11 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
             INSERT INTO integ.ChainHead (TenantId, EmployeeId, LastSeq, LastEntryHash, GenesisHash, UpdatedAtUtc)
             VALUES (@tenant, NEWID(), 0, CRYPT_GEN_RANDOM(32), CRYPT_GEN_RANDOM(32), SYSUTCDATETIME());
             """, TestDatabase.TenantB.Value))).Number.ShouldBe(33504, "a head of another tenant");
+        // The head of the audit log of a tenant that has none yet (the key of a head is its tenant, and B already has one), so only the block predicate
+        // can refuse it.
+        (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, """
+            INSERT INTO integ.AuditChainHead (TenantId, LastSeq, LastEntryHash, UpdatedAtUtc) VALUES (@tenant, 0, CRYPT_GEN_RANDOM(32), SYSUTCDATETIME());
+            """, Guid.CreateVersion7()))).Number.ShouldBe(33504, "the head of the audit log of another tenant");
         // The entry names a real head of B, so its foreign key holds and only the block predicate can refuse it.
         Guid headOfB;
         await using (var connectionB = await database.OpenAsync(TestDatabase.TenantB))
@@ -126,7 +131,8 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
     }
 
     // Rows of both tenants in every tenant table: the sample module through EF Core (the stamping interceptor sets the tenant of each row),
-    // api.IdempotencyRecord through its store, and time.Punch and the chains of integ with plain SQL (their contexts are internal to their modules).
+    // api.IdempotencyRecord through its store, and time.Punch, the chains of integ and the heads of the audit logs with plain SQL (their contexts are
+    // internal to their modules).
     private async Task<TestDatabase> SeededAsync()
     {
         var database = await TestDatabase.CreateAsync(
@@ -134,6 +140,8 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
         await TestDatabase.AddChainAsync(database.ConnectionString, TestDatabase.TenantA, Guid.CreateVersion7(), Guid.CreateVersion7());
         await TestDatabase.AddChainAsync(database.ConnectionString, TestDatabase.TenantA, Guid.CreateVersion7(), Guid.CreateVersion7());
         await TestDatabase.AddChainAsync(database.ConnectionString, TestDatabase.TenantB, Guid.CreateVersion7(), Guid.CreateVersion7());
+        await TestDatabase.AddAuditChainHeadAsync(database.ConnectionString, TestDatabase.TenantA);
+        await TestDatabase.AddAuditChainHeadAsync(database.ConnectionString, TestDatabase.TenantB);
         await database.AddRowsInEveryTableAsync(TestDatabase.TenantA, "a1", "a2");
         await database.AddRowsInEveryTableAsync(TestDatabase.TenantB, "b1");
         await TestDatabase.AddPunchAsync(database.ConnectionString, TestDatabase.TenantA, Guid.CreateVersion7(), Guid.CreateVersion7());
