@@ -3,14 +3,22 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { i18n } from 'i18next';
 import { I18nextProvider } from 'react-i18next';
 import { RouterProvider, type RouteObject, type createBrowserRouter } from 'react-router';
+import type { ReactNode } from 'react';
 import { NotFoundPage, HomePage, RequirePermission, SectionPage } from '../pages/pages';
 import { ReferencePage } from '../pages/reference/ReferencePage';
+import { NewRegulatoryVersionPage } from '../pages/regulatory/NewRegulatoryVersionPage';
+import { RegulatoryCatalogPage } from '../pages/regulatory/RegulatoryCatalogPage';
 import { menu } from './menu';
 import { Shell } from './Shell';
 
 /** The reference page of the patterns (apps/web/REFERENCE.md): in development and in the builds of CI, never in production. */
 export const referenceEnabled =
   import.meta.env.DEV || import.meta.env.VITE_REFERENCE_PAGE === 'true';
+
+/** The sections of the menu whose screens exist; the others show that they arrive with later blocks. */
+const sectionPages: Partial<Record<string, ReactNode>> = {
+  '/plataforma/catalogo-normativo': <RegulatoryCatalogPage />,
+};
 
 /** The routes of the web: the shell with its session, the start page, one route per section of the menu, and the 404 of the app. */
 export const routes: RouteObject[] = [
@@ -24,10 +32,18 @@ export const routes: RouteObject[] = [
           path: item.path.slice(1),
           element: (
             <RequirePermission permission={item.permission}>
-              <SectionPage label={item.label} />
+              {sectionPages[item.path] ?? <SectionPage label={item.label} />}
             </RequirePermission>
           ),
         })),
+      {
+        path: 'plataforma/catalogo-normativo/nueva',
+        element: (
+          <RequirePermission permission="Platform.Manage">
+            <NewRegulatoryVersionPage />
+          </RequirePermission>
+        ),
+      },
       ...(referenceEnabled ? [{ path: 'referencia', element: <ReferencePage /> }] : []),
       { path: '*', element: <NotFoundPage /> },
     ],

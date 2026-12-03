@@ -1,4 +1,5 @@
 import {
+  BookMarked,
   CalendarClock,
   ChartColumn,
   ClipboardCheck,
@@ -17,7 +18,8 @@ export type NavKey =
   | 'nav.payPeriods'
   | 'nav.reports'
   | 'nav.authority'
-  | 'nav.settings';
+  | 'nav.settings'
+  | 'nav.regulatoryCatalog';
 
 /** A section of the menu of the web of HR and administration (09 §3.5) and the permission that shows it. */
 export interface MenuItem {
@@ -50,6 +52,14 @@ export const menu: readonly MenuItem[] = [
     label: 'nav.settings',
     icon: Settings,
     permission: 'Organization.Manage',
+  },
+  // The console of the platform (09 §3.6): the regulatory catalogue, UX-121. Platform.View is held only by the roles of the platform, whose reach is
+  // the platform itself, never the workers (SEC-028).
+  {
+    path: '/plataforma/catalogo-normativo',
+    label: 'nav.regulatoryCatalog',
+    icon: BookMarked,
+    permission: 'Platform.View',
   },
 ];
 
