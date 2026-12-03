@@ -1949,6 +1949,7 @@
           "description",
           "sourceRef",
           "status",
+          "createdByUserId",
           "firstApprovedByUserId",
           "secondApprovedByUserId",
           "publishedAt",
@@ -1972,6 +1973,13 @@
           },
           "status": {
             "type": "string"
+          },
+          "createdByUserId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           },
           "firstApprovedByUserId": {
             "type": [

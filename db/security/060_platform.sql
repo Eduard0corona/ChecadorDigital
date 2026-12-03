@@ -6,13 +6,15 @@
 --   Los triggers protegen la versión publicada aun frente al dueño de la base (RN-222: un resultado guarda la versión con la que se calculó) e imponen
 --   la doble aprobación (RF-PLT-008 CA2, RN-243) en la base y no solo en el handler:
 --     * un set publicado no cambia ni se borra (51001);
---     * un set nace como borrador limpio (sin aprobadores ni publicación) y solo avanza por las transiciones del flujo (51003): borrador -> pendiente con su
---       primer aprobador; pendiente -> pendiente con el segundo, distinto (CK_RegulatoryParameterSet_DistinctApprovers); pendiente con los dos ->
---       publicado con su instante; borrador o pendiente -> retirado sin tocar a los aprobadores. Nunca hacia atrás (un pendiente no vuelve a borrador para
---       cambiar sus filas), nunca se cambia ni se quita un aprobador, y el código, la descripción y la fuente no cambian fuera del borrador;
+--     * un set nace como borrador limpio (con su autor, sin aprobadores ni publicación) y solo avanza por las transiciones del flujo (51003): borrador ->
+--       pendiente con su primer aprobador; pendiente -> pendiente con el segundo, distinto (CK_RegulatoryParameterSet_DistinctApprovers); pendiente con
+--       los dos -> publicado con su instante; borrador o pendiente -> retirado sin tocar a los aprobadores. Nunca hacia atrás (un pendiente no vuelve a
+--       borrador para cambiar sus filas), nunca se cambia ni se quita un aprobador ni el autor, y el código, la descripción y la fuente no cambian fuera
+--       del borrador. Ningún aprobador es el autor (UX-121; CK_RegulatoryParameterSet_AuthorIsNotApprover);
 --     * sus filas solo se agregan, cambian o quitan mientras el set es borrador ('Draft') (51002).
---   La única excepción es la semilla del paquete normativo (db/seed/plat), que publica su set sin aprobadores (su SUPUESTO): desactiva el trigger del set
---   solo para esa sentencia y dentro de la transacción de las semillas. Desactivarlo exige ALTER sobre la tabla, que jornada_app_role no tiene.
+--   La única excepción es la semilla del paquete normativo (db/seed/plat), que crea y publica su set sin autor ni aprobadores (su SUPUESTO): desactiva el
+--   trigger del set solo mientras lo crea y lo publica, dentro de la transacción de las semillas. Desactivarlo exige ALTER sobre la tabla, que
+--   jornada_app_role no tiene.
 IF OBJECT_ID(N'plat.RegulatoryParameterSet', N'U') IS NOT NULL
 BEGIN
     GRANT SELECT, INSERT ON plat.RegulatoryParameterSet TO jornada_app_role;
@@ -29,8 +31,9 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM deleted)
     BEGIN
         IF EXISTS (SELECT 1 FROM inserted
-                   WHERE Status <> ''Draft'' OR FirstApprovedByUserId IS NOT NULL OR SecondApprovedByUserId IS NOT NULL OR PublishedAtUtc IS NOT NULL)
-            THROW 51003, N''Un set del catálogo nace como borrador, sin aprobadores ni publicación: solo la doble aprobación lo publica (RF-PLT-008, RN-243).'', 1;
+                   WHERE Status <> ''Draft'' OR CreatedByUserId IS NULL
+                      OR FirstApprovedByUserId IS NOT NULL OR SecondApprovedByUserId IS NOT NULL OR PublishedAtUtc IS NOT NULL)
+            THROW 51003, N''Un set del catálogo nace como borrador con su autor, sin aprobadores ni publicación: solo la doble aprobación lo publica (RF-PLT-008, RN-243).'', 1;
         RETURN;
     END;
 
@@ -40,6 +43,8 @@ BEGIN
                    FROM inserted AS i
                    LEFT JOIN deleted AS d ON d.Id = i.Id
                    WHERE CASE WHEN d.Id IS NOT NULL
+                        -- El autor no cambia (ni de NULL, el de la semilla, a otro).
+                        AND EXISTS (SELECT i.CreatedByUserId INTERSECT SELECT d.CreatedByUserId)
                         -- Fuera del borrador, lo que se aprobó no cambia.
                         AND (d.Status = ''Draft''
                              OR (HASHBYTES(''SHA2_256'', i.Code) = HASHBYTES(''SHA2_256'', d.Code)
@@ -64,7 +69,7 @@ BEGIN
                                 AND EXISTS (SELECT i.FirstApprovedByUserId, i.SecondApprovedByUserId
                                             INTERSECT SELECT d.FirstApprovedByUserId, d.SecondApprovedByUserId)))
                         THEN 1 ELSE 0 END = 0)
-        THROW 51003, N''El set del catálogo no admite ese cambio: solo avanza por la doble aprobación (borrador, pendiente, publicado o retirado) y nunca cambia a un aprobador (RF-PLT-008, RN-243).'', 1;
+        THROW 51003, N''El set del catálogo no admite ese cambio: solo avanza por la doble aprobación (borrador, pendiente, publicado o retirado) y nunca cambia a su autor ni a un aprobador (RF-PLT-008, RN-243).'', 1;
 END;');
 END;
 

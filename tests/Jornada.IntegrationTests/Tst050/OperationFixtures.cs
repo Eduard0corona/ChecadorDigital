@@ -120,7 +120,7 @@ internal static class OperationFixtures
         var code = $"TST-050-{id:N}".ToUpperInvariant();
         await using var connection = await database.OpenAsync();
         await RlsCoverageTests.ExecuteAsync(
-            connection, $"INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status) VALUES ('{id}', '{code}', N'TST-050', N'TST-050', 'Draft');");
+            connection, $"INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, CreatedByUserId) VALUES ('{id}', '{code}', N'TST-050', N'TST-050', 'Draft', NEWID());");
         return new Dictionary<string, string>(StringComparer.Ordinal) { ["setId"] = id.ToString() };
     }
 

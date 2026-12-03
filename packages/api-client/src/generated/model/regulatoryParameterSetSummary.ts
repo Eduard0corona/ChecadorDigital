@@ -13,6 +13,8 @@ export interface RegulatoryParameterSetSummary {
   sourceRef: string;
   status: string;
   /** @nullable */
+  createdByUserId: string | null;
+  /** @nullable */
   firstApprovedByUserId: string | null;
   /** @nullable */
   secondApprovedByUserId: string | null;

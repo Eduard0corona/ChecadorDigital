@@ -20,7 +20,8 @@ internal sealed record PublishRegulatoryParameterSetCommand(UserId Publisher, Gu
 /// <summary>
 /// The two approvals (RF-PLT-008 CA2, 07: "PLA (dos personas distintas)"): the first moves a draft to <c>PendingSecondApproval</c> and closes its rows
 /// (the triggers refuse any change to them afterwards, so the second approver approves exactly what the first one saw); the second must be another person.
-/// A third approval, or one on a published or withdrawn version, is a transition the machine does not have.
+/// Neither is the author (UX-121: "quien edita no puede aprobar"). A third approval, or one on a published or withdrawn version, is a transition the
+/// machine does not have.
 /// </summary>
 internal sealed class ApproveRegulatoryParameterSetHandler(PlatformDbContext context)
     : ICommandHandler<ApproveRegulatoryParameterSetCommand, RegulatoryParameterSetSummary>
@@ -35,6 +36,11 @@ internal sealed class ApproveRegulatoryParameterSetHandler(PlatformDbContext con
         }
 
         var approver = command.Approver.Value;
+        if (set.CreatedByUserId == approver && set.Status is Draft or PendingSecondApproval)
+        {
+            return Error.Forbidden(ConflictOfInterest, "Quien creó esta versión del catálogo no la aprueba: la aprueban otras dos personas (UX-121).");
+        }
+
         switch (set.Status)
         {
             case Draft:

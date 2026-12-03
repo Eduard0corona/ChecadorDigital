@@ -71,8 +71,12 @@ internal sealed class PlatformDbContext : DbContext
                 table.HasCheckConstraint("CK_RegulatoryParameterSet_DistinctApprovers", "[SecondApprovedByUserId] IS NULL OR [SecondApprovedByUserId] <> [FirstApprovedByUserId]");
                 table.HasCheckConstraint("CK_RegulatoryParameterSet_SecondAfterFirst", "[SecondApprovedByUserId] IS NULL OR [FirstApprovedByUserId] IS NOT NULL");
                 table.HasCheckConstraint("CK_RegulatoryParameterSet_Published", "[Status] <> 'Published' OR [PublishedAtUtc] IS NOT NULL");
+                // UX-121: whoever creates a version does not approve it; two other people do.
+                table.HasCheckConstraint(
+                    "CK_RegulatoryParameterSet_AuthorIsNotApprover",
+                    "[CreatedByUserId] IS NULL OR (([FirstApprovedByUserId] IS NULL OR [FirstApprovedByUserId] <> [CreatedByUserId]) AND ([SecondApprovedByUserId] IS NULL OR [SecondApprovedByUserId] <> [CreatedByUserId]))");
 
-                // The triggers of db/security/060_platform.sql (a published set never changes; rows only into a draft). Declared so that EF saves without
+                // The triggers of db/security/060_platform.sql (the workflow of the two approvals; rows only into a draft). Declared so that EF saves without
                 // OUTPUT, which SQL Server refuses on a table with triggers.
                 table.HasTrigger("TR_RegulatoryParameterSet_Workflow");
             });

@@ -163,6 +163,9 @@ namespace Jornada.Modules.Platform.Persistence.Migrations
                         .HasColumnType("varchar(64)")
                         .UseCollation("Latin1_General_100_BIN2");
 
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("Description")
                         .IsRequired()
                         .HasMaxLength(400)
@@ -205,6 +208,8 @@ namespace Jornada.Modules.Platform.Persistence.Migrations
                     b.ToTable("RegulatoryParameterSet", "plat", t =>
                         {
                             t.HasTrigger("TR_RegulatoryParameterSet_Workflow");
+
+                            t.HasCheckConstraint("CK_RegulatoryParameterSet_AuthorIsNotApprover", "[CreatedByUserId] IS NULL OR (([FirstApprovedByUserId] IS NULL OR [FirstApprovedByUserId] <> [CreatedByUserId]) AND ([SecondApprovedByUserId] IS NULL OR [SecondApprovedByUserId] <> [CreatedByUserId]))");
 
                             t.HasCheckConstraint("CK_RegulatoryParameterSet_DistinctApprovers", "[SecondApprovedByUserId] IS NULL OR [SecondApprovedByUserId] <> [FirstApprovedByUserId]");
 

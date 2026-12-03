@@ -41,13 +41,14 @@ internal sealed record StatutoryHolidayDraft(string? Date, string? Key, string? 
 /// <param name="Description">What it is.</param>
 /// <param name="SourceRef">Its legal source.</param>
 /// <param name="Status"><c>Draft</c>, <c>PendingSecondApproval</c>, <c>Published</c> or <c>Withdrawn</c>.</param>
+/// <param name="CreatedByUserId">Who created it, who never approves it (UX-121); null in the sets of the seeds of the normative package.</param>
 /// <param name="FirstApprovedByUserId">The first approver.</param>
 /// <param name="SecondApprovedByUserId">The second approver, another person.</param>
 /// <param name="PublishedAt">When it was published.</param>
 /// <param name="ParameterCount">How many rows it has.</param>
 /// <param name="HolidayCount">How many days it has.</param>
 internal sealed record RegulatoryParameterSetSummary(
-    Guid Id, string Code, string Description, string SourceRef, string Status, Guid? FirstApprovedByUserId, Guid? SecondApprovedByUserId, string? PublishedAt,
+    Guid Id, string Code, string Description, string SourceRef, string Status, Guid? CreatedByUserId, Guid? FirstApprovedByUserId, Guid? SecondApprovedByUserId, string? PublishedAt,
     int ParameterCount, int HolidayCount);
 
 /// <summary>The versions of the catalogue, by code.</summary>

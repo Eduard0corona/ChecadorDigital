@@ -125,7 +125,7 @@ public sealed class RegulatoryCatalogTests(SqlServerFixture sql)
                 // The rows go into a draft (the triggers of 060_platform.sql), then the set takes its status.
                 await RlsCoverageTests.ExecuteAsync(connection, $"""
                     DECLARE @set uniqueidentifier = NEWID();
-                    INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status) VALUES (@set, '{code}', N'Prueba', N'Prueba', 'Draft');
+                    INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, CreatedByUserId) VALUES (@set, '{code}', N'Prueba', N'Prueba', 'Draft', NEWID());
                     INSERT INTO plat.RegulatoryParameter (Id, ParameterSetId, [Key], ValueJson, ValidFrom, ValidTo, [Level], ImprovementDirection, LegalBasis, SourceRef)
                     VALUES (NEWID(), @set, 'weekly_max_ordinary_hours', N'47', '2027-01-01', '2028-01-01', 'M', 'Lower', N'Prueba', N'Prueba');
                     DISABLE TRIGGER plat.TR_RegulatoryParameterSet_Workflow ON plat.RegulatoryParameterSet;
@@ -149,7 +149,7 @@ public sealed class RegulatoryCatalogTests(SqlServerFixture sql)
         {
             await RlsCoverageTests.ExecuteAsync(connection, """
                 DECLARE @set uniqueidentifier = NEWID();
-                INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status) VALUES (@set, 'LFT-2027-ELECCION', N'Prueba', N'Prueba', 'Draft');
+                INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, CreatedByUserId) VALUES (@set, 'LFT-2027-ELECCION', N'Prueba', N'Prueba', 'Draft', NEWID());
                 INSERT INTO plat.StatutoryHoliday (Id, HolidayDate, [Key], Scope, StateCode, IsElection, LegalBasis, ParameterSetId)
                 VALUES (NEWID(), '2027-06-13', 'holiday.election', 'National', NULL, 1, N'LFT 74 fr. IX', @set);
                 """ + Publish("@set", "DATEADD(day, 1, SYSUTCDATETIME())"));
@@ -240,7 +240,7 @@ public sealed class RegulatoryCatalogTests(SqlServerFixture sql)
             // What the workflow of the two approvals needs: a draft with its rows, and the columns of its status.
             await RlsCoverageTests.ExecuteAsync(connection, """
                 DECLARE @set uniqueidentifier = '11111111-1111-1111-1111-111111111111';
-                INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status) VALUES (@set, 'X-DRAFT', N'x', N'x', 'Draft');
+                INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, CreatedByUserId) VALUES (@set, 'X-DRAFT', N'x', N'x', 'Draft', NEWID());
                 INSERT INTO plat.RegulatoryParameter (Id, ParameterSetId, [Key], ValueJson, ValidFrom, [Level], LegalBasis, SourceRef)
                 VALUES (NEWID(), @set, 'k', N'1', '2027-01-01', 'I', N'x', N'x');
                 INSERT INTO plat.StatutoryHoliday (Id, HolidayDate, [Key], Scope, IsElection, LegalBasis, ParameterSetId)
@@ -288,9 +288,9 @@ public sealed class RegulatoryCatalogTests(SqlServerFixture sql)
         await using var database = await TestDatabase.CreateAsync(sql, withRoles: true);
         await using var connection = await database.OpenAsync();
         await RlsCoverageTests.ExecuteAsync(connection, """
-            INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status) VALUES ('22222222-2222-2222-2222-222222222222', 'X-EMPTY', N'x', N'x', 'Draft');
+            INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, CreatedByUserId) VALUES ('22222222-2222-2222-2222-222222222222', 'X-EMPTY', N'x', N'x', 'Draft', NEWID());
             """ + Publish("'22222222-2222-2222-2222-222222222222'") + """
-            INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status) VALUES ('33333333-3333-3333-3333-333333333333', 'X-APPROVED', N'x', N'x', 'Draft');
+            INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, CreatedByUserId) VALUES ('33333333-3333-3333-3333-333333333333', 'X-APPROVED', N'x', N'x', 'Draft', NEWID());
             UPDATE plat.RegulatoryParameterSet SET Status = 'PendingSecondApproval', FirstApprovedByUserId = NEWID() WHERE Code = 'X-APPROVED';
             """);
 
@@ -305,27 +305,30 @@ public sealed class RegulatoryCatalogTests(SqlServerFixture sql)
     [Trait("TST", "TST-079")]
     public async Task RF_PLT_008_CA2_the_database_only_moves_a_set_through_the_two_approvals_even_for_the_owner()
     {
-        // MAJOR of #99: the handlers are not the only barrier. A set is born a clean draft and only moves forward: first approval, second approval by
-        // another person, publication with both; or it is withdrawn. Never back to a draft to change its rows, never another approver.
+        // MAJOR of #99: the handlers are not the only barrier. A set is born a clean draft with its author and only moves forward: first approval, second
+        // approval by another person, publication with both; or it is withdrawn. Never back to a draft to change its rows, never another approver or author.
         await using var database = await TestDatabase.CreateAsync(sql, withRoles: true);
         await using var connection = await database.OpenAsync();
         const string First = "'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'";
         const string Second = "'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'";
         await RlsCoverageTests.ExecuteAsync(connection, $"""
-            INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status) VALUES (NEWID(), 'X-DRAFT', N'x', N'x', 'Draft');
-            INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status) VALUES (NEWID(), 'X-PENDING', N'x', N'x', 'Draft');
+            INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, CreatedByUserId) VALUES (NEWID(), 'X-DRAFT', N'x', N'x', 'Draft', NEWID());
+            INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, CreatedByUserId) VALUES (NEWID(), 'X-PENDING', N'x', N'x', 'Draft', NEWID());
             UPDATE plat.RegulatoryParameterSet SET Status = 'PendingSecondApproval', FirstApprovedByUserId = {First} WHERE Code = 'X-PENDING';
-            INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status) VALUES (NEWID(), 'X-SECOND', N'x', N'x', 'Draft');
+            INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, CreatedByUserId) VALUES (NEWID(), 'X-SECOND', N'x', N'x', 'Draft', NEWID());
             UPDATE plat.RegulatoryParameterSet SET Status = 'PendingSecondApproval', FirstApprovedByUserId = {First} WHERE Code = 'X-SECOND';
             UPDATE plat.RegulatoryParameterSet SET SecondApprovedByUserId = {Second} WHERE Code = 'X-SECOND';
-            INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status) VALUES (NEWID(), 'X-WITHDRAWN', N'x', N'x', 'Draft');
+            INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, CreatedByUserId) VALUES (NEWID(), 'X-WITHDRAWN', N'x', N'x', 'Draft', NEWID());
             UPDATE plat.RegulatoryParameterSet SET Status = 'Withdrawn' WHERE Code = 'X-WITHDRAWN';
             """);
 
         foreach (var (statement, why) in new (string, string)[]
         {
             ($"INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, FirstApprovedByUserId) VALUES (NEWID(), 'Y', N'y', N'y', 'PendingSecondApproval', {First});", "a set is born a draft"),
-            ($"INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, FirstApprovedByUserId) VALUES (NEWID(), 'Z', N'z', N'z', 'Draft', {First});", "a draft is born without approvers"),
+            ($"INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, CreatedByUserId, FirstApprovedByUserId) VALUES (NEWID(), 'Z', N'z', N'z', 'Draft', NEWID(), {First});", "a draft is born without approvers"),
+            ("INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status) VALUES (NEWID(), 'V', N'v', N'v', 'Draft');", "a set is born with its author (UX-121)"),
+            ("UPDATE plat.RegulatoryParameterSet SET CreatedByUserId = NEWID() WHERE Code = 'X-DRAFT';", "the author never changes"),
+            ("UPDATE plat.RegulatoryParameterSet SET CreatedByUserId = NULL WHERE Code = 'X-DRAFT';", "the author is never taken away"),
             ("INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, PublishedAtUtc) VALUES (NEWID(), 'W', N'w', N'w', 'Published', SYSUTCDATETIME());", "nothing is born published"),
             ("UPDATE plat.RegulatoryParameterSet SET Status = 'Published', PublishedAtUtc = SYSUTCDATETIME() WHERE Code = 'X-DRAFT';", "a draft is never published without its approvals"),
             ($"UPDATE plat.RegulatoryParameterSet SET Status = 'Published', FirstApprovedByUserId = {First}, SecondApprovedByUserId = {Second}, PublishedAtUtc = SYSUTCDATETIME() WHERE Code = 'X-DRAFT';", "the approvals are two steps before the publication"),
@@ -374,6 +377,8 @@ public sealed class RegulatoryCatalogTests(SqlServerFixture sql)
         {
             ($"INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, FirstApprovedByUserId, SecondApprovedByUserId) VALUES (NEWID(), 'A', N'a', N'a', 'Draft', '{user}', '{user}');", "the second approver is another person"),
             ($"INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, SecondApprovedByUserId) VALUES (NEWID(), 'B', N'b', N'b', 'Draft', '{user}');", "never a second approval without the first"),
+            ($"INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, CreatedByUserId, FirstApprovedByUserId) VALUES (NEWID(), 'E', N'e', N'e', 'PendingSecondApproval', '{user}', '{user}');", "whoever creates a version never approves it (UX-121)"),
+            ($"INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, CreatedByUserId, FirstApprovedByUserId, SecondApprovedByUserId) VALUES (NEWID(), 'F', N'f', N'f', 'PendingSecondApproval', '{user}', NEWID(), '{user}');", "not as the second approver either"),
             ("INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status) VALUES (NEWID(), 'C', N'c', N'c', 'Published');", "a published set has its instant"),
             ("INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status) VALUES (NEWID(), 'D', N'd', N'd', 'published');", "the statuses are exact"),
             ("INSERT INTO plat.RegulatoryParameter (Id, ParameterSetId, [Key], ValueJson, ValidFrom, [Level], LegalBasis, SourceRef) SELECT NEWID(), Id, 'k', N'{', '2027-01-01', 'M', N'x', N'x' FROM plat.RegulatoryParameterSet;", "the value is JSON"),

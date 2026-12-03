@@ -225,6 +225,7 @@ internal sealed class CreateRegulatoryParameterSetHandler(PlatformDbContext cont
             Description = draft.Description!,
             SourceRef = draft.SourceRef!,
             Status = Draft,
+            CreatedByUserId = command.Author.Value,
         };
         var parameters = (draft.Parameters ?? []).Select(parameter => new RegulatoryParameterRecord
         {

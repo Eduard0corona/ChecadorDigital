@@ -5,8 +5,8 @@
 -- finales cuentan). Si esta semilla cambia después de publicarse, el despliegue falla, porque corregir el catálogo es un set nuevo con otro código (RN-222).
 --   * Vigencia [ValidFrom, ValidTo) de RN-222: el "Hasta" inclusivo de 01 §5 se guarda como el día siguiente (48 h hasta 2026-12-31 -> ValidTo 2027-01-01).
 --   * SUPUESTO: "—" en "Desde" (vigente desde su fundamento) se guarda como 1970-01-01, antes de cualquier fecha que maneje el producto.
---   * SUPUESTO: el set se publica sin aprobadores: su aprobación es la revisión del dueño en el PR del bloque (G2) y el registro de aprobaciones del paquete
---     normativo. La doble aprobación de plataforma (RN-222, RF-PLT-008 CA2) aplica a todo set que se cree después (BLK-F1-001 parte 1b).
+--   * SUPUESTO: el set se publica sin autor ni aprobadores: su aprobación es la revisión del dueño en el PR del bloque (G2) y el registro de aprobaciones
+--     del paquete normativo. La doble aprobación de plataforma (RN-222, RF-PLT-008 CA2) aplica a todo set que se cree después (BLK-F1-001 parte 1b).
 --   * Las reglas de festivos del art. 74 (01 §5.4) son filas holiday.* con su regla en JSON (RN-048); los días salen de esas reglas (una prueba de
 --     integración lo comprueba año por año). Las jornadas electorales federales ordinarias (dom 6-jun-2027 y dom 2-jun-2030) se publican con
 --     IsElection = 1, activables por quien labore ese día, y deben verificarse con el INE; las locales y los años siguientes los publica la plataforma.
@@ -186,6 +186,12 @@ BEGIN
     RETURN;
 END;
 
+-- SUPUESTO de arriba: el set de la semilla nace sin autor y se publica sin aprobadores, que el trigger del flujo de doble aprobación (060_platform.sql) no
+-- deja. Se desactiva solo mientras se crea y se publica, dentro de la transacción de las semillas (si algo falla, el ROLLBACK lo deja activo); exige ALTER
+-- sobre la tabla, que solo tiene quien migra, nunca jornada_app_role.
+IF OBJECT_ID(N'plat.TR_RegulatoryParameterSet_Workflow', N'TR') IS NOT NULL
+    DISABLE TRIGGER plat.TR_RegulatoryParameterSet_Workflow ON plat.RegulatoryParameterSet;
+
 SET @SetId = NEWID();
 INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status)
 VALUES (@SetId, @SetCode,
@@ -198,11 +204,6 @@ SELECT NEWID(), @SetId, [Key], ValueJson, ValidFrom, ValidTo, [Level], Improveme
 INSERT INTO plat.StatutoryHoliday (Id, HolidayDate, [Key], Scope, StateCode, IsElection, LegalBasis, ParameterSetId)
 SELECT NEWID(), HolidayDate, [Key], Scope, StateCode, IsElection, LegalBasis, @SetId FROM @Holidays;
 
--- SUPUESTO de arriba: el set de la semilla se publica sin aprobadores, que el trigger del flujo de doble aprobación (060_platform.sql) no deja. Se desactiva solo
--- para esta sentencia, dentro de la transacción de las semillas (si algo falla, el ROLLBACK lo deja activo); exige ALTER sobre la tabla, que solo tiene quien
--- migra, nunca jornada_app_role.
-IF OBJECT_ID(N'plat.TR_RegulatoryParameterSet_Workflow', N'TR') IS NOT NULL
-    DISABLE TRIGGER plat.TR_RegulatoryParameterSet_Workflow ON plat.RegulatoryParameterSet;
 UPDATE plat.RegulatoryParameterSet SET Status = 'Published', PublishedAtUtc = SYSUTCDATETIME() WHERE Id = @SetId;
 IF OBJECT_ID(N'plat.TR_RegulatoryParameterSet_Workflow', N'TR') IS NOT NULL
     ENABLE TRIGGER plat.TR_RegulatoryParameterSet_Workflow ON plat.RegulatoryParameterSet;

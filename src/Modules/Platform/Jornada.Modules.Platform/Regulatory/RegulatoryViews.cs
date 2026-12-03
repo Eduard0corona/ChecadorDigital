@@ -16,6 +16,7 @@ internal static class RegulatoryViews
         set.Description,
         set.SourceRef,
         set.Status,
+        set.CreatedByUserId,
         set.FirstApprovedByUserId,
         set.SecondApprovedByUserId,
         set.PublishedAtUtc is { } published ? InstantText.Format(Instant.FromDateTimeUtc(DateTime.SpecifyKind(published, DateTimeKind.Utc))) : null,

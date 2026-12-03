@@ -37,16 +37,18 @@ public sealed class RegulatoryEndpointsTests(SqlServerFixture sql)
         var platform = new PlatformPeople();
         await using var identity = await IdentityServer.StartAsync(sql);
         await using var api = await StartAsync(identity, platform);
+        var (authorId, author) = await PlatformPersonAsync(identity, api, platform, Roles.PlatformAdmin);
         var (firstId, first) = await PlatformPersonAsync(identity, api, platform, Roles.PlatformAdmin);
         var (secondId, second) = await PlatformPersonAsync(identity, api, platform, Roles.PlatformAdmin);
         using var hr = await TenantPersonAsync(identity, api, Roles.HrGeneralist);
+        using (author)
         using (first)
         using (second)
         {
             // The seed says 46 hours for 2027 (01 §5.1, the reform in steps).
             (await LegalValueAsync(hr, "2027-03-01", WeeklyHours)).ShouldBe(("46", "LFT-2026-05"));
 
-            var (status, created) = await CreateAsync(first, Sets, Draft("LFT-2027-TEST"));
+            var (status, created) = await CreateAsync(author, Sets, Draft("LFT-2027-TEST"));
             status.ShouldBe(HttpStatusCode.Created, created.ToJsonString());
             var set = created["set"]!.AsObject();
             var setId = (string)set["id"]!;
@@ -54,6 +56,7 @@ public sealed class RegulatoryEndpointsTests(SqlServerFixture sql)
             ((string?)set["status"]).ShouldBe("Draft");
             ((int?)set["parameterCount"]).ShouldBe(1);
             ((int?)set["holidayCount"]).ShouldBe(1);
+            ((string?)set["createdByUserId"]).ShouldBe(authorId.ToString());
             ((string?)set["firstApprovedByUserId"]).ShouldBeNull();
             ((string?)set["publishedAt"]).ShouldBeNull();
             created["parameters"]!.AsArray().Select(static row => ((string?)row!["key"], row["value"]!.ToJsonString(), (string?)row["validFrom"], (string?)row["validTo"]))
@@ -62,6 +65,11 @@ public sealed class RegulatoryEndpointsTests(SqlServerFixture sql)
             // A draft, and a version approved once or twice, are not in force: only a published one is (RN-222).
             (await LegalValueAsync(hr, "2027-03-01", WeeklyHours)).ShouldBe(("46", "LFT-2026-05"));
             (await PostAsync(first, $"{Sets}/{setId}/publish")).Status.ShouldBe(HttpStatusCode.Conflict, "a draft is not published");
+
+            // UX-121: whoever wrote the version never approves it; two other people do.
+            var (byAuthor, byAuthorBody) = await PostAsync(author, $"{Sets}/{setId}/approve");
+            byAuthor.ShouldBe(HttpStatusCode.Forbidden, byAuthorBody.ToJsonString());
+            ((string?)byAuthorBody["code"]).ShouldBe("ConflictOfInterest");
 
             var (approved, once) = await PostAsync(first, $"{Sets}/{setId}/approve");
             approved.ShouldBe(HttpStatusCode.OK, once.ToJsonString());
@@ -77,6 +85,7 @@ public sealed class RegulatoryEndpointsTests(SqlServerFixture sql)
             var (again, againBody) = await PostAsync(first, $"{Sets}/{setId}/approve");
             again.ShouldBe(HttpStatusCode.Forbidden, againBody.ToJsonString());
             ((string?)againBody["code"]).ShouldBe("ConflictOfInterest");
+            (await PostAsync(author, $"{Sets}/{setId}/approve")).Status.ShouldBe(HttpStatusCode.Forbidden, "the author does not give the second approval either");
 
             var (approvedTwice, twice) = await PostAsync(second, $"{Sets}/{setId}/approve");
             approvedTwice.ShouldBe(HttpStatusCode.OK, twice.ToJsonString());
@@ -207,6 +216,9 @@ public sealed class RegulatoryEndpointsTests(SqlServerFixture sql)
             {
                 list.StatusCode.ShouldBe(HttpStatusCode.OK);
             }
+
+            // 07 §2.3: SUP reads the days of rest of the catalogue (StatutoryHolidays_List; the helper checks the 200).
+            (await HolidayKeysAsync(support, 2027)).ShouldContain("2027-01-01 holiday.new_year");
 
             // 07: PLA creates, approves and publishes; SUP only reads, neither a new version nor its days, nor an approval or publication of a draft of PLA.
             (await CreateAsync(support, Sets, Draft("LFT-SUP"))).Status.ShouldBe(HttpStatusCode.Forbidden, "07: PLA creates and approves, SUP only reads");
