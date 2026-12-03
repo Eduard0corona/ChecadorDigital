@@ -34,6 +34,7 @@ public sealed class AuditedAdminActionsTests(SqlServerFixture sql)
 
     // A CURP of RENAPO (its sample) and another with its check digit, an RFC of a natural person and an NSS.
     private const string WorkerCurp = "HEGG560427MVZRRL04";
+    private const string WorkerPhone = "+525512345678";
 
     private const string OtherCurp = "HEGG560427MVZRRL12";
 
@@ -197,7 +198,7 @@ public sealed class AuditedAdminActionsTests(SqlServerFixture sql)
             ("EmployeeTransferred", brunoId), ("EmployeeTerminated", gloriaId), ("ManagerAssignmentEnded", brunoId), ("EmployeeRehired", gloriaId),
         ]);
         rows.ShouldAllBe(row => row.ActorUserId == hrId && row.ActorRole == "HrGeneralist" && row.ActorKind == "User");
-        foreach (var clear in new[] { "Gloria", "Hern", "gloria", WorkerCurp, OtherCurp, WorkerRfc, WorkerNss })
+        foreach (var clear in new[] { "Gloria", "Hern", "García", "gloria", WorkerPhone[3..], "2040-05-01", "2042-05-01", "E-001", "E-002", WorkerCurp, OtherCurp, WorkerRfc, WorkerNss })
         {
             rows.ShouldAllBe(row => !row.ChangesJson!.Contains(clear, StringComparison.Ordinal), clear);
         }
@@ -207,7 +208,21 @@ public sealed class AuditedAdminActionsTests(SqlServerFixture sql)
         createdChanges["curp"].ToJsonString().ShouldBe($$"""{"changed":true,"digest":"{{await DigestAsync(api, $"curp|{WorkerCurp}")}}","field":"curp"}""");
         createdChanges["nss"].ToJsonString().ShouldBe($$"""{"changed":true,"digest":"{{await DigestAsync(api, $"nss|{WorkerNss}")}}","field":"nss"}""");
         createdChanges.Keys.Where(static field => field.Contains('.', StringComparison.Ordinal)).Select(static field => field[..field.IndexOf('.', StringComparison.Ordinal)])
-            .ShouldBe(["employment", "assignment"]);
+            .ShouldBe(["employment", "employment", "assignment"]); // the relation, its number apart and the adscription
+
+        // Every personal field only as whether it changed and its digest; her number (08 D01) as a field of its own, never inside the relation;
+        // the restriction of overtime (DS, a boolean) without a digest, which its frequency would give away (BLOCKERs of #122).
+        foreach (var (field, value) in new[] { ("secondFamilyName", "García"), ("phone", WorkerPhone), ("age16Date", "2040-05-01"), ("majorityDate", "2042-05-01") })
+        {
+            createdChanges[field].ToJsonString().ShouldBe($$"""{"changed":true,"digest":"{{await DigestAsync(api, $"{field}|{value}")}}","field":"{{field}}"}""", field);
+        }
+
+        createdChanges["overtimeRestricted"].ToJsonString().ShouldBe("""{"changed":true,"digest":null,"field":"overtimeRestricted"}""");
+        var number = createdChanges.Keys.Single(static field => field.EndsWith(".employeeNumber", StringComparison.Ordinal));
+        createdChanges[number].ToJsonString().ShouldBe($$"""{"changed":true,"digest":"{{await DigestAsync(api, $"{number}|E-001")}}","field":"{{number}}"}""");
+        createdChanges[number[..number.LastIndexOf('.')]]["after"]!.AsObject().ContainsKey("employeeNumber").ShouldBeFalse();
+        rows.SelectMany(static row => Changes(row).Values).Where(static change => change.ContainsKey("changed"))
+            .ShouldAllBe(static change => change.Count == 3 && change.ContainsKey("digest") && !change.ContainsKey("before") && !change.ContainsKey("after"));
         var updated = Changes(rows[2]);
         updated.Keys.ShouldBe(["email", "curp"]);
         updated["curp"].ToJsonString().ShouldBe($$"""{"changed":true,"digest":"{{await DigestAsync(api, $"curp|{OtherCurp}")}}","field":"curp"}""");
@@ -218,12 +233,13 @@ public sealed class AuditedAdminActionsTests(SqlServerFixture sql)
         reassigned.ShouldContain((null, $$"""{"position":"Supervisora","validFrom":"2026-06-01","workSiteId":"{{site}}"}"""), "the canonical form orders the members");
         Changes(rows[5]).ShouldHaveSingleItem().Key.ShouldBe($"team.{Guid.Parse(team):N}.20260301");
         Changes(rows[8]).Keys.Select(static field => field[..field.IndexOf('.', StringComparison.Ordinal)]).Order(StringComparer.Ordinal)
-            .ShouldBe(["assignment", "assignment", "employment", "employment"]); // the relation and adscription that closed and the ones that opened
+            .ShouldBe(["assignment", "assignment", "employment", "employment", "employment"]); // what closed, what opened and the number of the new relation
         var terminated = Changes(rows[9]);
         terminated.Keys.Select(static field => field[..field.IndexOf('.', StringComparison.Ordinal)]).Order(StringComparer.Ordinal)
             .ShouldBe(["assignment", "employment", "team"]);
         terminated[$"team.{Guid.Parse(team):N}.20260601"]["after"]!.ToJsonString().ShouldBe("""{"validTo":"2026-12-01"}""");
         Changes(rows[10]).ShouldHaveSingleItem().Value["after"]!.ToJsonString().ShouldBe("""{"validTo":"2026-12-01"}""", "the manager of Bruno ended with her");
+        Changes(rows[11]).Keys.Where(static field => field.EndsWith(".employeeNumber", StringComparison.Ordinal)).ShouldHaveSingleItem("the number of the new relation, masked");
 
         var verification = AuditChainVerifier.Verify(
             TenantA,
@@ -397,10 +413,14 @@ public sealed class AuditedAdminActionsTests(SqlServerFixture sql)
         ["familyName"] = "Hernández",
         ["secondFamilyName"] = "García",
         ["email"] = email,
+        ["phone"] = email is null ? null : WorkerPhone,
         ["usesKioskOnly"] = email is null,
         ["curp"] = curp,
         ["rfc"] = curp is null ? null : WorkerRfc,
         ["nss"] = curp is null ? null : WorkerNss,
+        ["age16Date"] = email is null ? null : "2040-05-01",
+        ["majorityDate"] = email is null ? null : "2042-05-01",
+        ["overtimeRestricted"] = email is not null,
     };
 
     private static JsonObject Worker(string number, string employerId, string workSiteId, string? curp, string? email) => new()

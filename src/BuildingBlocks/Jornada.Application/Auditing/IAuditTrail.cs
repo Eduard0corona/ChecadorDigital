@@ -40,7 +40,8 @@ public sealed record AuditRecord(string Action, string EntityType, string Entity
 
 /// <summary>
 /// One field of an audited change. <see cref="Plain"/> keeps the values (a radius, a status, a date); <see cref="Personal"/> keeps only whether the value
-/// changed and a digest of the new one with a key of the tenant (06 ENT-AuditEntry: <c>{"field":"Email","changed":true,"digest":"…"}</c>).
+/// changed and a digest of the new one with a key of the tenant (06 ENT-AuditEntry: <c>{"field":"Email","changed":true,"digest":"…"}</c>);
+/// <see cref="Sensitive"/> keeps only whether a sensitive value of few possible values changed, without a digest.
 /// </summary>
 public abstract record AuditChange
 {
@@ -64,6 +65,15 @@ public abstract record AuditChange
     /// <param name="before">The value before, or null. Never stored: it only says whether the value changed.</param>
     /// <param name="after">The value after, or null. Stored only as its digest.</param>
     public static AuditChange Personal(string field, string? before, string? after) => new PersonalChange(field, before, after);
+
+    /// <summary>
+    /// A field with sensitive personal data (06 §1 <b>DS</b>) of few possible values, such as the restriction of overtime (RN-086): only whether it changed.
+    /// A digest would give it away: with two values per tenant, the digest of the usual one repeats in every entry and the other one names the person.
+    /// </summary>
+    /// <param name="field">The name of the field.</param>
+    /// <param name="before">The value before, or null. Never stored: it only says whether the value changed.</param>
+    /// <param name="after">The value after, or null. Never stored, not even as a digest.</param>
+    public static AuditChange Sensitive(string field, string? before, string? after) => new SensitiveChange(field, before, after);
 }
 
 /// <summary>A field without personal data (<see cref="AuditChange.Plain"/>).</summary>
@@ -104,4 +114,27 @@ public sealed record PersonalChange : AuditChange
 
     /// <inheritdoc />
     public override string ToString() => $"PersonalChange {{ Field = {Field}, Changed = {Changed} }}";
+}
+
+/// <summary>A field with sensitive personal data of few values (<see cref="AuditChange.Sensitive"/>). Its <see cref="ToString"/> never shows the values.</summary>
+public sealed record SensitiveChange : AuditChange
+{
+    internal SensitiveChange(string field, string? before, string? after)
+        : base(field)
+    {
+        Before = before;
+        After = after;
+    }
+
+    /// <summary>The value before, or null.</summary>
+    public string? Before { get; }
+
+    /// <summary>The value after, or null.</summary>
+    public string? After { get; }
+
+    /// <summary>Whether the value changed (ordinal comparison).</summary>
+    public bool Changed => !string.Equals(Before, After, StringComparison.Ordinal);
+
+    /// <inheritdoc />
+    public override string ToString() => $"SensitiveChange {{ Field = {Field}, Changed = {Changed} }}";
 }
