@@ -1,0 +1,66 @@
+{
+  "code": "STPS-PRUEBA-2027-10",
+  "description": "Disposiciones generales de la STPS FICTICIAS para CP-37 (datos de prueba; no es el instrumento real)",
+  "sourceRef": "DOF ficticio del 1-oct-2027 (datos de prueba de 03 CP-37)",
+  "parameters": [
+    {
+      "key": "stps_rules_version",
+      "value": "DOF-PRUEBA-2027-10-01",
+      "validFrom": "2027-10-01",
+      "validTo": null,
+      "level": "S",
+      "improvementDirection": null,
+      "legalBasis": "LFT 132 fr. XXXIV; T5",
+      "sourceRef": "CP-37 (ficticio)"
+    },
+    {
+      "key": "registration_size_band_schedule",
+      "value": {
+        "sizeBands": [
+          { "band": "micro", "maxWorkers": 10 },
+          { "band": "small", "maxWorkers": 50 },
+          { "band": "medium", "maxWorkers": 250 },
+          { "band": "large", "maxWorkers": null }
+        ],
+        "schedule": [{ "sizeBands": ["micro"], "scianPrefixes": null, "jurisdiction": null, "mandatoryFrom": "2028-01-01" }]
+      },
+      "validFrom": "2027-10-01",
+      "validTo": null,
+      "level": "S",
+      "improvementDirection": null,
+      "legalBasis": "LFT 132 fr. XXXIV 2º párr.",
+      "sourceRef": "CP-37 (ficticio)"
+    },
+    {
+      "key": "registration_exemptions",
+      "value": [
+        {
+          "scope": "Position",
+          "value": "Vigilante nocturno",
+          "kind": "Total",
+          "waives": [],
+          "legalBasis": "Disposiciones STPS de prueba, art. 7, DOF ficticio del 1-oct-2027",
+          "validFrom": "2028-01-01",
+          "validTo": null
+        }
+      ],
+      "validFrom": "2027-10-01",
+      "validTo": null,
+      "level": "S",
+      "improvementDirection": null,
+      "legalBasis": "LFT 132 fr. XXXIV 2º párr.",
+      "sourceRef": "CP-37 (ficticio)"
+    },
+    {
+      "key": "registration_grace_period_days",
+      "value": 60,
+      "validFrom": "2027-10-01",
+      "validTo": null,
+      "level": "S",
+      "improvementDirection": null,
+      "legalBasis": "Disposiciones STPS de prueba, transitorio 2",
+      "sourceRef": "CP-37 (ficticio)"
+    }
+  ],
+  "holidays": []
+}

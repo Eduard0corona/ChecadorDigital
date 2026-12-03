@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Jornada.Application;
+using Jornada.Modules.Platform.Domain.Regulatory;
 using Jornada.Modules.Platform.Persistence;
 using Jornada.SharedKernel;
 using Microsoft.Data.SqlClient;
@@ -108,6 +109,12 @@ internal sealed class CreateRegulatoryParameterSetValidator : IValidator<CreateR
         if (parameter.Value.ValueKind == JsonValueKind.Undefined)
         {
             errors.Add(Invalid($"{field}.value", "Falta el valor (cualquier valor JSON; null si todavía no tiene)."));
+        }
+        else if (parameter.Key is not null && RegulatoryShapes.Problem(parameter.Key, parameter.Value) is { } shape)
+        {
+            // The values the code reads as more than a number (the instrument of the STPS, the vacation table): RN-241 rejects an exemption without
+            // its legal basis here, before any approval.
+            errors.Add(Invalid($"{field}.value", shape));
         }
 
         var from = Date(parameter.ValidFrom);

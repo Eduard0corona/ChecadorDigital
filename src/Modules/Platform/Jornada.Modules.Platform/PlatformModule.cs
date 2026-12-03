@@ -40,6 +40,8 @@ public static class PlatformModule
         services.TryAddSingleton<ICatalogSource>(static provider => new SqlCatalogSource(provider.GetRequiredService<SqlConnectionStringSource>()));
         services.TryAddSingleton(static provider => new LegalCatalog(provider.GetRequiredService<ICatalogSource>(), provider.GetRequiredService<IClock>()));
         services.TryAddSingleton<ILegalParameters>(static provider => provider.GetRequiredService<LegalCatalog>());
+        services.TryAddSingleton<ILegalImprovements>(static provider => new LegalImprovements(provider.GetRequiredService<ILegalParameters>()));
+        services.TryAddSingleton<IRegistrationRules>(static provider => new RegistrationRules(provider.GetRequiredService<ILegalParameters>()));
         return services.AddJornadaApplication(typeof(PlatformModule).Assembly);
     }
 

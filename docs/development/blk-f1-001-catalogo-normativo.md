@@ -5,8 +5,8 @@
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3). Lo que falta de F0 depende del dueño: la suscripción de Azure para `dev` y `staging`, el spike BLK-F0-002, las cuentas de Apple y Google y la etiqueta de docs. Los bloques de F1 se siguen integrando en serie, en el orden de 10 §3, y la compuerta se cierra cuando lleguen esos pendientes.
 >
 > 1. **1a** (Eduard0corona/ChecadorDigital#98): las tablas del catálogo en `plat`, la semilla literal de 01 §5 (set `LFT-2026-05`), los festivos del art. 74 de 2026–2030, las semillas en el *migrator*, `ILegalParameters` (versión vigente por fecha, semana que cruza un cambio y festivos) con caché de 5 min (§1).
-> 2. **1b** (este PR): la doble aprobación de plataforma (`/platform/regulatory-parameter-sets`, `/platform/statutory-holidays`), los triggers que protegen una versión aprobada o publicada y `/legal-parameters` para el tenant (§2).
-> 3. **1c**: la validación de mejoras de nivel M (RN-221), los cálculos de RN-240–243 con el instrumento ficticio de CP-37 (TST-037).
+> 2. **1b** (Eduard0corona/ChecadorDigital#99): la doble aprobación de plataforma (`/platform/regulatory-parameter-sets`, `/platform/statutory-holidays`), los triggers que protegen una versión aprobada o publicada y `/legal-parameters` para el tenant (§2).
+> 3. **1c** (este PR): la validación de mejoras de nivel M (RN-221) y los cálculos de RN-240–243 con el instrumento ficticio de CP-37 (TST-037) (§3).
 > 4. **1d**: UX-121 mínima (lista, nueva versión, aprobar).
 >
 > El aviso a los tenants de una versión publicada necesita su catálogo (`plat.Tenant`, BLK-F1-002) y llega con él.
@@ -66,7 +66,25 @@
 - **SUPUESTO: las pruebas dan PLA y SUP con un doble de `IAssignedRoles`.** Un tenant nunca asigna un rol de plataforma y el *realm* de RF-PLT-006 no existe todavía, así que `RegulatoryEndpointsTests` agrega el rol a personas elegidas sobre la carga real de `org.RoleAssignment`. En producción, nadie puede llamar a los *endpoints* de plataforma hasta ese bloque. Mientras tanto, la clave de idempotencia de una persona de plataforma queda en el tenant de su sesión.
 - **Quitar un día sin reemplazarlo** (una elección cancelada) sigue sin poder expresarse. Necesita una versión que retire días, y llega con su caso.
 
-## 3. Trazabilidad
+## 3. Mejoras del tenant y exigibilidad del registro (parte 1c)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| `ILegalImprovements.CheckAsync(clave, valor, día)` | `Contracts/Regulatory/ILegalImprovements.cs`, `Regulatory/RegistrationRules.cs` (`LegalImprovements`), `Domain/Regulatory/LegalImprovement.cs` | RN-221 contra la versión vigente en la fecha del valor. Un valor de nivel M solo puede igualar o mejorar el legal para el trabajador, en la dirección de su clave: `Accepted`, o `BelowLegalMinimum` con el error `LegalMinimumViolation` y un mensaje que nombra el valor legal y su artículo, nunca el valor del tenant. Las claves F, S e I responden `Locked` (`RegulatoryParameterLocked`). Una clave fuera del catálogo es política de la empresa y se acepta. |
+| Comparación de valores | `LegalImprovement`, `VacationTable` | Un número mejora en la dirección de su clave. `null` es un valor sin tope: el más alto, así que nunca mejora un máximo, y un `null` legal no pone límite. Un objeto o un arreglo compara cada número con la misma forma. La tabla de vacaciones del art. 76 se compara año por año de antigüedad (1 a 100), porque sus partes mejoran en direcciones distintas. Un número que no cabe en `decimal` (`1e400`) no se compara y se rechaza. |
+| `IRegistrationRules` | `Contracts/Regulatory/IRegistrationRules.cs`, `Regulatory/RegistrationRules.cs`, `Domain/Regulatory/RegistrationInstrument.cs` | RN-240: la banda de tamaño sale de los umbrales del instrumento o de la que capturó RH si el instrumento vigente la declara (si no la declara, por otra grafía o porque la STPS la renombró, sale de los trabajadores activos y `CapturedSizeBandIgnored` lo indica, para que RH la capture de nuevo; MAJOR de Eduard0corona/ChecadorDigital#100), y la fecha exigible de la fila del calendario que coincide con la banda, el prefijo SCIAN y la jurisdicción (sin instrumento, `registration_mandatory_from`). RN-243: la gracia y la fase del día (`NotYetMandatory`, `Grace`, `Mandatory`; `AlertsAsInfo` antes del fin de la gracia). RN-242: los conceptos mínimos siempre incluyen inicio y fin. RN-241: un trabajador está sujeto salvo que lo alcance una exención vigente con fundamento; una total gana a las parciales. Cada respuesta nombra las versiones del catálogo que usó (RN-222), leídas de una sola instantánea (`GetAllAsync`): una lectura por clave mezclaría dos publicaciones si el catálogo se recarga a la mitad (MAJOR de Eduard0corona/ChecadorDigital#100). |
+| Forma de los valores | `Domain/Regulatory/RegulatoryShapes.cs`, `CreateRegulatoryParameterSetValidator` | Las claves que el código lee como algo más que un número (`registration_*`, `stps_rules_version`, `vacation_days_by_seniority`) tienen forma fija. Una versión nueva con un valor que no cabe responde 400 en `parameters[i].value`, antes de sus aprobaciones; así, una exención sin fundamento nunca llega a publicarse (RN-241). Al leer una versión publicada, `Require` falla con un error explícito en vez de leerla mal. |
+| Instrumento ficticio de CP-37 | `tests/fixtures/regulatory/stps-prueba-cp37.json` | Micro (≤ 10) obligadas desde el 1-ene-2028, gracia de 60 días y el puesto "Vigilante nocturno" exento con fundamento; vigente desde el 1-oct-2027. Son datos de prueba, no el instrumento real (BLK-F3-012 repite TST-037 con él). |
+
+### Decisiones
+
+- **SUPUESTO: la forma de los valores del instrumento es nuestra** hasta que la STPS lo publique (01 §5.3 los deja en `null`). Si no cabe, es un cambio tipo B de 10 §6.4 en BLK-F3-012.
+- **SUPUESTO: una clave sin dirección** (`week_start_day`, `week_crossing_rule`…) no tiene orden para mejorar. Aquí solo se compara el tipo de valor; el bloque que usa la clave valida sus valores.
+- **Una clave de nivel I no cambia ningún cálculo**, así que un valor del tenant para ella no significa nada: queda bloqueada como F y S.
+- **El tipo JSON se revisa antes de leer un número.** `JsonElement.TryGetInt32` lanza una excepción con un texto (`"60"`) en vez de devolver `false`; `RegulatoryShapes.TryInt` revisa el tipo primero.
+- **Todavía nadie consume estos contratos.** Las políticas de empresa (BLK-F1-005) llaman a `ILegalImprovements` al guardar un valor. Las exenciones del tenant (`org.RegistrationExemption`) y el tablero de exigibilidad llegan con BLK-F3-005; `IRegistrationRules` ya recibe las del tenant como parámetro.
+
+## 4. Trazabilidad
 
 | ID | Dónde | Pruebas |
 |---|---|---|
@@ -78,4 +96,6 @@
 | RN-222 (una corrección es una versión nueva) | Código único, triggers de `plat`, un día único dentro de su versión | `RegulatoryEndpointsTests.RN_222_…`, `RegulatoryCatalogTests.The_triggers_keep_a_published_set_as_it_was_published_even_for_the_owner`, `…A_published_set_is_never_deleted_and_an_approved_one_no_longer_takes_rows` |
 | API-Admin-Policies `/legal-parameters`, SEC-029 | `ListLegalParametersHandler`, `LegalParameter.View` | `RegulatoryEndpointsTests.SEC_029_…`, `Tst050Tests` (matriz y aislamiento) |
 | SEC-004 (permisos por rol) | `060_platform.sql` | `RegulatoryCatalogTests.SEC_004_the_application_creates_drafts_and_moves_their_status_but_never_edits_or_deletes_the_catalogue` |
+| RN-221, TST-079 (no empeorar mínimos) | `ILegalImprovements`, `LegalImprovement`, `VacationTable` | `LegalImprovementTests` (dirección, `null`, compuestos, propiedades repetidas, tabla de vacaciones año por año, niveles bloqueados, mensaje sin el valor del tenant), `RegulatoryCatalogTests.RN_221_a_value_of_a_tenant_never_worsens_the_legal_minimum_in_force_on_its_date` (sobre la semilla: 44 h mejoran 2026 y empeoran 2030) |
+| RN-240, RN-241, RN-242, RN-243, NRM-058, CP-37 (TST-037) | `IRegistrationRules`, `RegistrationInstrument`, `RegulatoryShapes` | `RegistrationInstrumentTests` (bandas, banda capturada que el instrumento no declara, calendario, gracia en año bisiesto, exenciones, formas), `RegistrationRulesTests` (una publicación entre dos lecturas no mezcla versiones), `RegulatoryEndpointsTests.CP_37_an_instrument_of_the_STPS_published_through_the_catalogue_changes_who_must_keep_the_record_without_a_deployment` (publicado por la API con doble aprobación: micro desde 2028-01-01, alertas `Info` en la gracia, puesto exento con fundamento, exención sin fundamento → 400) |
 | AI-01 §4 invariante 7 | Ninguna constante legal en el código: valores y reglas de festivos en el catálogo | `LegalParameterKeys` solo nombra claves |

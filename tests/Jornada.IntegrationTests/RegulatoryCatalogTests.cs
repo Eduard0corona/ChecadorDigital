@@ -111,6 +111,36 @@ public sealed class RegulatoryCatalogTests(SqlServerFixture sql)
 
     [Fact]
     [Trait("TST", "TST-079")]
+    public async Task RN_221_a_value_of_a_tenant_never_worsens_the_legal_minimum_in_force_on_its_date()
+    {
+        await using var database = await TestDatabase.CreateAsync(sql, withRoles: true);
+        await using var services = Catalog(database);
+        var improvements = services.GetRequiredService<ILegalImprovements>();
+
+        async Task<LegalImprovementCheck> CheckAsync(string key, string value, int year) =>
+            await improvements.CheckAsync(key, JsonDocument.Parse(value).RootElement, new LocalDate(year, 6, 15), Token);
+
+        // 44 hours improve the 48 of 2026 and worsen the 40 of 2030 (01 §5.1, the reform in steps): the check is by the date of the value.
+        (await CheckAsync(LegalParameterKeys.WeeklyMaxOrdinaryHours, "44", 2026)).Outcome.ShouldBe(LegalImprovementOutcome.Accepted);
+        var worse = await CheckAsync(LegalParameterKeys.WeeklyMaxOrdinaryHours, "44", 2030);
+        worse.Outcome.ShouldBe(LegalImprovementOutcome.BelowLegalMinimum);
+        worse.ErrorCode.ShouldBe("LegalMinimumViolation");
+        worse.Message.ShouldBe("Supera el máximo legal (40, LFT 59; T2): la empresa solo puede mejorarlo para el trabajador (RN-221).");
+
+        // Art. 76: 12 days in the first year are the minimum; 10 are not.
+        (await CheckAsync(LegalParameterKeys.VacationDaysBySeniority, """{"1":10,"2":14,"3":16,"4":18,"5":20,"6-10":22,"11-15":24,"16-20":26,"21-25":28,"26-30":30,"31-35":32,"thereafter":{"everyYears":5,"addDays":2}}""", 2026))
+            .Outcome.ShouldBe(LegalImprovementOutcome.BelowLegalMinimum);
+
+        // The instrument of the STPS and an informative value are not the tenant's; a key outside the catalogue is a policy of the company only.
+        var locked = await CheckAsync(LegalParameterKeys.RegistrationGracePeriodDays, "30", 2026);
+        locked.Outcome.ShouldBe(LegalImprovementOutcome.Locked);
+        locked.ErrorCode.ShouldBe("RegulatoryParameterLocked");
+        (await CheckAsync("fine_registration_uma", """{"min":1,"max":2,"perAffectedWorker":true}""", 2026)).Outcome.ShouldBe(LegalImprovementOutcome.Locked);
+        (await CheckAsync("company_only_policy", "1", 2026)).Outcome.ShouldBe(LegalImprovementOutcome.Accepted);
+    }
+
+    [Fact]
+    [Trait("TST", "TST-079")]
     public async Task RF_PLT_008_a_set_that_is_not_published_never_takes_effect()
     {
         await using var database = await TestDatabase.CreateAsync(sql, withRoles: true);
