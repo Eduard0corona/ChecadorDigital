@@ -1,0 +1,10 @@
+{
+  "name": "license-watch-test",
+  "private": true,
+  "description": "PRUEBA DESECHABLE de license-watch (no fusionar): dependencias con licencia comercial para ejercitar el flujo completo.",
+  "dependencies": {
+    "ag-grid-enterprise": "31.0.0",
+    "highcharts": "11.0.0",
+    "react": "^18.2.0"
+  }
+}
