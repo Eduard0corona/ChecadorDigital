@@ -29,4 +29,10 @@ public enum ErrorType
 
     /// <summary>The caller is not authenticated, or must authenticate again (401).</summary>
     Unauthorized,
+
+    /// <summary>
+    /// The <c>If-Match</c> of the request is not the current version of the resource (412 <c>ConcurrencyConflict</c>, 07 §1.6): someone else changed it
+    /// since the caller read it, so the change would overwrite theirs.
+    /// </summary>
+    PreconditionFailed,
 }

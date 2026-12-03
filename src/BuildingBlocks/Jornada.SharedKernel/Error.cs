@@ -87,6 +87,9 @@ public sealed record Error
     /// <summary>The caller is not authenticated.</summary>
     public static Error Unauthorized(string code, string message) => new(code, message, ErrorType.Unauthorized);
 
+    /// <summary>The version the caller sent is not the current one of the resource (412, 07 §1.6).</summary>
+    public static Error PreconditionFailed(string code, string message) => new(code, message, ErrorType.PreconditionFailed);
+
     /// <summary>Whether <paramref name="code"/> is a stable code: ASCII letters and digits, starting with an upper-case letter.</summary>
     internal static bool IsStableCode(string code)
     {

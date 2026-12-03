@@ -41,7 +41,11 @@ public sealed class TestDatabase : IAsyncDisposable
         new TableRule("sample.Setting", TableClass.Mutable),
         new TableRule("sample.FilterOnly", TableClass.Mutable),
         new TableRule("api.IdempotencyRecord", TableClass.Mutable),
+        new TableRule("org.Employer", TableClass.Mutable),
+        new TableRule("org.EmployerRegistration", TableClass.Mutable),
         new TableRule("org.RoleAssignment", TableClass.Mutable),
+        new TableRule("org.WorkSite", TableClass.Mutable),
+        new TableRule("org.WorkSiteEmployer", TableClass.Mutable),
         new TableRule("time.Punch", TableClass.AppendOnly),
     ]);
 

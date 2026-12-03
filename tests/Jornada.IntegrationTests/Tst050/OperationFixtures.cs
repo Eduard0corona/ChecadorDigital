@@ -1,3 +1,4 @@
+using Jornada.Infrastructure.Http;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
 using Jornada.SharedKernel;
@@ -14,6 +15,12 @@ internal sealed record OperationFixture
 {
     /// <summary>The body for a caller in a tenant, with the ids that <see cref="Seed"/> created; none by default.</summary>
     public Func<Guid, IReadOnlyDictionary<string, string>, object?>? Body { get; init; }
+
+    /// <summary>
+    /// The headers of each call, from the ids that <see cref="Seed"/> created (and the other values it returned, such as the <c>etag</c> of a resource for
+    /// <c>If-Match</c>); none by default. Called once per request, so a key of idempotency is fresh every time.
+    /// </summary>
+    public Func<IReadOnlyDictionary<string, string>, IReadOnlyDictionary<string, string>>? Headers { get; init; }
 
     /// <summary>Creates, in a tenant, what the ids of the operation name, and returns their values by the name of the parameter or property.</summary>
     public Func<TestDatabase, TenantId, Task<IReadOnlyDictionary<string, string>>>? Seed { get; init; }
@@ -83,6 +90,43 @@ internal static class OperationFixtures
         // API-Admin-Policies: the legal parameters in force, read only for the tenant (BLK-F1-001).
         ["LegalParameters_List"] = new(),
 
+        // API-Admin-Organization, the structure (BLK-F1-002 part 2a). A change carries the If-Match of the row its seed created, and the body of a PUT
+        // repeats the seeded data, so it writes nothing and every caller finds the same version; a deactivation of an inactive row answers it again
+        // (RFC 9110 §13.1.1). A creation with ids carries a fresh key of idempotency and fresh unique values (an RFC, a number, a code).
+        ["Employers_List"] = new(),
+        ["Employers_Create"] = new() { Body = static (_, _) => EmployerBody(Rfc()), Headers = static _ => Idempotent() },
+        ["Employers_Get"] = new() { Seed = static (database, tenant) => EmployerAsync(database, tenant) },
+        ["Employers_Update"] = new()
+        {
+            Seed = static (database, tenant) => EmployerAsync(database, tenant),
+            Body = static (_, ids) => EmployerBody(ids[SeededRfc]),
+            Headers = static ids => IfMatch(ids),
+        },
+        ["Employers_Deactivate"] = new() { Seed = static (database, tenant) => EmployerAsync(database, tenant), Headers = static ids => IfMatch(ids) },
+        ["EmployerRegistrations_List"] = new() { Seed = static (database, tenant) => EmployerAsync(database, tenant) },
+        ["EmployerRegistrations_Create"] = new()
+        {
+            Seed = static (database, tenant) => WorkSiteAsync(database, tenant),
+            Body = static (_, ids) => new { registrationNumber = RegistrationNumber(), workSiteId = ids["workSiteId"] },
+            Headers = static _ => Idempotent(),
+        },
+        ["EmployerRegistrations_Deactivate"] = new() { Seed = static (database, tenant) => RegistrationAsync(database, tenant) },
+        ["WorkSites_List"] = new() { Seed = static (database, tenant) => EmployerAsync(database, tenant) },
+        ["WorkSites_Create"] = new()
+        {
+            Seed = static (database, tenant) => EmployerAsync(database, tenant),
+            Body = static (_, ids) => WorkSiteBody(WorkSiteCode(), ids[EmployerIds]),
+            Headers = static _ => Idempotent(),
+        },
+        ["WorkSites_Get"] = new() { Seed = static (database, tenant) => WorkSiteAsync(database, tenant) },
+        ["WorkSites_Update"] = new()
+        {
+            Seed = static (database, tenant) => WorkSiteAsync(database, tenant),
+            Body = static (_, ids) => WorkSiteBody(ids[SeededCode], ids[EmployerIds]),
+            Headers = static ids => IfMatch(ids),
+        },
+        ["WorkSites_Deactivate"] = new() { Seed = static (database, tenant) => WorkSiteAsync(database, tenant), Headers = static ids => IfMatch(ids) },
+
         // The endpoints of example (ExampleEndpoints).
         ["Examples_GetRecord"] = new() { Seed = static (database, tenant) => RecordAsync(database, tenant, "recordId") },
         ["Examples_GetEmployeeRecords"] = new() { Seed = static (database, tenant) => RecordAsync(database, tenant, "employeeId") },
@@ -112,7 +156,119 @@ internal static class OperationFixtures
         signature = (string?)null,
     };
 
-    /// <summary>One record of the sample table in the tenant per parameter, through EF Core and RLS.</summary>
+    /// <summary>The ids of the employers of the body of a work site, by their path in the body.</summary>
+    private const string EmployerIds = "employerIds[]";
+
+    // Values of a seed that are not ids: the version of the row for If-Match, and the unique keys a PUT repeats.
+    private const string Etag = "etag";
+    private const string SeededRfc = "rfc";
+    private const string SeededCode = "code";
+
+    /// <summary>
+    /// The address of the seeds and the bodies, exactly as <c>PostalAddress.ToJson</c> writes it (ASCII, so no character is escaped), so a PUT that repeats
+    /// it changes nothing.
+    /// </summary>
+    private const string AddressJson =
+        """{"street":"Calle Uno","exteriorNumber":"1","neighborhood":"Centro","postalCode":"06000","municipality":"Cuauhtemoc","stateCode":"09"}""";
+
+    private static object Address() =>
+        new { street = "Calle Uno", exteriorNumber = "1", neighborhood = "Centro", postalCode = "06000", municipality = "Cuauhtemoc", stateCode = "09" };
+
+    private static object EmployerBody(string rfc) =>
+        new { legalName = "TST-050", rfc, personType = "Moral", fiscalAddress = Address(), jurisdiction = "Federal" };
+
+    private static object WorkSiteBody(string code, string employerId) =>
+        new { code, name = "TST-050", kind = "Office", address = Address(), timeZone = "America/Mexico_City", employerIds = new[] { employerId } };
+
+    private static Dictionary<string, string> Idempotent() =>
+        new Dictionary<string, string>(StringComparer.Ordinal) { ["Idempotency-Key"] = Guid.NewGuid().ToString() };
+
+    private static Dictionary<string, string> IfMatch(IReadOnlyDictionary<string, string> ids) =>
+        new Dictionary<string, string>(StringComparer.Ordinal) { [EntityTags.IfMatchHeader] = ids[Etag], ["Idempotency-Key"] = Guid.NewGuid().ToString() };
+
+    /// <summary>A fresh RFC of a legal person: three random letters, a date and a random homoclave.</summary>
+    private static string Rfc() => Random(3, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") + "990101" + Random(3, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789");
+
+    private static string RegistrationNumber() => "Y" + Random(10, "0123456789");
+
+    private static string WorkSiteCode() => "TST-" + Random(12, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789");
+
+    private static string Random(int length, string alphabet) =>
+        string.Create(length, alphabet, static (span, letters) => System.Random.Shared.GetItems(letters.AsSpan(), span));
+
+    /// <summary>An active employer of the tenant (as the owner, through RLS), with its version.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> EmployerAsync(TestDatabase database, TenantId tenant)
+    {
+        var id = Guid.CreateVersion7();
+        var rfc = Rfc();
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO org.Employer (Id, TenantId, LegalName, Rfc, PersonType, FiscalAddressJson, Jurisdiction, Status)
+            OUTPUT inserted.RowVersion
+            VALUES (@id, @tenant, N'TST-050', @rfc, 'Moral', @address, 'Federal', 'Active');
+            """;
+        command.Parameters.AddWithValue("@id", id);
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@rfc", rfc);
+        command.Parameters.AddWithValue("@address", AddressJson);
+        var version = (byte[])(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+        return new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["employerId"] = id.ToString(),
+            [EmployerIds] = id.ToString(),
+            [SeededRfc] = rfc,
+            [Etag] = EntityTags.Format(version),
+        };
+    }
+
+    /// <summary>An active work site of the tenant where a new employer operates, with the version of the work site.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> WorkSiteAsync(TestDatabase database, TenantId tenant)
+    {
+        var employer = await EmployerAsync(database, tenant);
+        var id = Guid.CreateVersion7();
+        var code = WorkSiteCode();
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO org.WorkSite (Id, TenantId, Code, Name, Kind, AddressJson, TimeZone, Status)
+            OUTPUT inserted.RowVersion
+            VALUES (@id, @tenant, @code, N'TST-050', 'Office', @address, 'America/Mexico_City', 'Active');
+            INSERT INTO org.WorkSiteEmployer (TenantId, WorkSiteId, EmployerId, ValidFrom) VALUES (@tenant, @id, @employer, '2026-01-01');
+            """;
+        command.Parameters.AddWithValue("@id", id);
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@code", code);
+        command.Parameters.AddWithValue("@address", AddressJson);
+        command.Parameters.AddWithValue("@employer", Guid.Parse(employer["employerId"]));
+        var version = (byte[])(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+        return new Dictionary<string, string>(employer, StringComparer.Ordinal)
+        {
+            ["workSiteId"] = id.ToString(),
+            [SeededCode] = code,
+            [Etag] = EntityTags.Format(version),
+        };
+    }
+
+    /// <summary>An active registration of a new employer of the tenant.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> RegistrationAsync(TestDatabase database, TenantId tenant)
+    {
+        var employer = await EmployerAsync(database, tenant);
+        var id = Guid.CreateVersion7();
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO org.EmployerRegistration (Id, TenantId, EmployerId, RegistrationNumber, Status)
+            VALUES (@id, @tenant, @employer, @number, 'Active');
+            """;
+        command.Parameters.AddWithValue("@id", id);
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@employer", Guid.Parse(employer["employerId"]));
+        command.Parameters.AddWithValue("@number", RegistrationNumber());
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        return new Dictionary<string, string>(employer, StringComparer.Ordinal) { ["registrationId"] = id.ToString() };
+    }
+
     /// <summary>A draft of the catalogue (a global row of plat), named by its id.</summary>
     private static async Task<IReadOnlyDictionary<string, string>> DraftSetAsync(TestDatabase database)
     {
@@ -133,6 +289,7 @@ internal static class OperationFixtures
         parameters = new[] { new { key = "tst_050", value = 1, validFrom = "2031-01-01", level = "I", legalBasis = "TST-050", sourceRef = "TST-050" } },
     };
 
+    /// <summary>One record of the sample table in the tenant per parameter, through EF Core and RLS.</summary>
     private static async Task<IReadOnlyDictionary<string, string>> RecordAsync(TestDatabase database, TenantId tenant, params string[] parameters)
     {
         using var tenantScope = TenantScope.Begin(tenant);

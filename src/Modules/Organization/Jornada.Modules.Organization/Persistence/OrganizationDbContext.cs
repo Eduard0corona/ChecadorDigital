@@ -8,7 +8,7 @@ namespace Jornada.Modules.Organization.Persistence;
 
 /// <summary>
 /// The context of the <c>org</c> schema (06 §3.3), with the tenant filter and row-level security of <see cref="TenantDbContext"/>: today the roles with
-/// scope (06 ENT-RoleAssignment); the structure of the organization joins with BLK-F1-002.
+/// scope (06 ENT-RoleAssignment) and the structure of the organization of BLK-F1-002: employers, their registrations and work sites (part 2a).
 /// </summary>
 internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbContext> options, ITenantContext tenantContext, UnitOfWorkConnection? unitOfWork = null)
     : TenantDbContext(options, tenantContext, unitOfWork)
@@ -21,6 +21,14 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
         [.. Roles.All.Where(static role => !role.IsDerived && !role.IsPlatform && role != Roles.KioskDevice)];
 
     internal DbSet<RoleAssignment> RoleAssignments => Set<RoleAssignment>();
+
+    internal DbSet<Employer> Employers => Set<Employer>();
+
+    internal DbSet<EmployerRegistration> EmployerRegistrations => Set<EmployerRegistration>();
+
+    internal DbSet<WorkSite> WorkSites => Set<WorkSite>();
+
+    internal DbSet<WorkSiteEmployer> WorkSiteEmployers => Set<WorkSiteEmployer>();
 
     /// <inheritdoc />
     protected override void ConfigureModel(ModelBuilder modelBuilder)
@@ -47,6 +55,109 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
             entity.Property(static assignment => assignment.RowVersion).IsRowVersion();
             entity.HasIndex(static assignment => new { assignment.TenantId, assignment.UserId })
                 .IncludeProperties(static assignment => new { assignment.Role, assignment.ScopeType, assignment.ScopeId, assignment.ValidFrom, assignment.ValidTo });
+        });
+
+        ConfigureStructure(modelBuilder);
+    }
+
+    /// <summary>Employers, their registrations with the IMSS, work sites and the employers of each work site (06 §3.3 and the DDL of §10.1).</summary>
+    private static void ConfigureStructure(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Employer>(entity =>
+        {
+            entity.ToTable("Employer", static table =>
+            {
+                table.HasCheckConstraint("CK_Employer_PersonType", "[PersonType] IN ('Moral', 'Physical')");
+
+                // 06 §10.1: three letters (moral) or four (physical), the date of constitution or birth, and the homoclave. Binary collation: the letters
+                // are upper case, as the validator requires.
+                table.HasCheckConstraint(
+                    "CK_Employer_Rfc",
+                    "([PersonType] = 'Moral' AND [Rfc] LIKE '[A-ZÑ&][A-ZÑ&][A-ZÑ&][0-9][0-9][0-9][0-9][0-9][0-9][A-Z0-9][A-Z0-9][A-Z0-9]') "
+                    + "OR ([PersonType] = 'Physical' AND [Rfc] LIKE '[A-ZÑ&][A-ZÑ&][A-ZÑ&][A-ZÑ&][0-9][0-9][0-9][0-9][0-9][0-9][A-Z0-9][A-Z0-9][A-Z0-9]')");
+                table.HasCheckConstraint("CK_Employer_Jurisdiction", "[Jurisdiction] IN ('Federal', 'Local')");
+                table.HasCheckConstraint("CK_Employer_Status", "[Status] IN ('Active', 'Inactive')");
+                table.HasCheckConstraint("CK_Employer_FiscalAddressJson", "ISJSON([FiscalAddressJson]) = 1");
+            });
+            entity.HasKey(static employer => employer.Id);
+            entity.Property(static employer => employer.LegalName).HasMaxLength(254);
+            entity.Property(static employer => employer.Rfc).HasMaxLength(13).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static employer => employer.PersonType).HasMaxLength(8).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static employer => employer.TaxRegime).HasMaxLength(8).IsUnicode(false);
+            entity.Property(static employer => employer.FiscalAddressJson).IsRequired();
+            entity.Property(static employer => employer.LegalRepresentativeName).HasMaxLength(200);
+            entity.Property(static employer => employer.LogoBlobPath).HasMaxLength(200).IsUnicode(false);
+            entity.Property(static employer => employer.CompanySizeBand).HasMaxLength(16).IsUnicode(false);
+            entity.Property(static employer => employer.ScianCode).HasMaxLength(8).IsUnicode(false);
+            entity.Property(static employer => employer.Jurisdiction).HasMaxLength(8).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static employer => employer.Status).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation).HasDefaultValue("Active");
+            entity.Property(static employer => employer.CreatedAtUtc).HasColumnType("datetime2(3)").HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.Property(static employer => employer.UpdatedAtUtc).HasColumnType("datetime2(3)");
+            entity.Property(static employer => employer.RowVersion).IsRowVersion();
+            entity.HasIndex(static employer => new { employer.TenantId, employer.Rfc }).IsUnique().HasDatabaseName("UQ_Employer_TenantId_Rfc");
+        });
+
+        modelBuilder.Entity<EmployerRegistration>(entity =>
+        {
+            entity.ToTable("EmployerRegistration", static table =>
+            {
+                table.HasCheckConstraint("CK_EmployerRegistration_Status", "[Status] IN ('Active', 'Inactive')");
+                table.HasCheckConstraint("CK_EmployerRegistration_Number", "[RegistrationNumber] LIKE '[A-Z0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]'");
+            });
+            entity.HasKey(static registration => registration.Id);
+            entity.Property(static registration => registration.RegistrationNumber).HasMaxLength(11).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static registration => registration.Status).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation).HasDefaultValue("Active");
+            entity.Property(static registration => registration.CreatedAtUtc).HasColumnType("datetime2(3)").HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.Property(static registration => registration.UpdatedAtUtc).HasColumnType("datetime2(3)");
+            entity.Property(static registration => registration.RowVersion).IsRowVersion();
+            entity.HasOne<Employer>().WithMany().HasForeignKey(static registration => registration.EmployerId).OnDelete(DeleteBehavior.NoAction)
+                .HasConstraintName("FK_EmployerRegistration_Employer");
+            entity.HasOne<WorkSite>().WithMany().HasForeignKey(static registration => registration.WorkSiteId).OnDelete(DeleteBehavior.NoAction)
+                .HasConstraintName("FK_EmployerRegistration_WorkSite");
+            entity.HasIndex(static registration => new { registration.TenantId, registration.RegistrationNumber }).IsUnique()
+                .HasDatabaseName("UQ_EmployerRegistration_TenantId_RegistrationNumber");
+            entity.HasIndex(static registration => new { registration.TenantId, registration.EmployerId });
+        });
+
+        modelBuilder.Entity<WorkSite>(entity =>
+        {
+            entity.ToTable("WorkSite", static table =>
+            {
+                table.HasCheckConstraint("CK_WorkSite_Kind", "[Kind] IN ('Office', 'Plant', 'Store', 'Warehouse', 'Site', 'Other')");
+                table.HasCheckConstraint("CK_WorkSite_Status", "[Status] IN ('Active', 'Inactive')");
+
+                // 06 §10.1: the approximate territory of Mexico.
+                table.HasCheckConstraint(
+                    "CK_WorkSite_Coords",
+                    "([Latitude] IS NULL AND [Longitude] IS NULL) OR ([Latitude] BETWEEN 14.0 AND 33.0 AND [Longitude] BETWEEN -119.0 AND -86.0)");
+                table.HasCheckConstraint("CK_WorkSite_AddressJson", "ISJSON([AddressJson]) = 1");
+            });
+            entity.HasKey(static site => site.Id);
+            entity.Property(static site => site.Code).HasMaxLength(32).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static site => site.Name).HasMaxLength(200);
+            entity.Property(static site => site.Kind).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static site => site.AddressJson).IsRequired();
+            entity.Property(static site => site.MunicipalityCode).HasMaxLength(5).IsUnicode(false).IsFixedLength();
+            entity.Property(static site => site.Latitude).HasPrecision(9, 6);
+            entity.Property(static site => site.Longitude).HasPrecision(9, 6);
+            entity.Property(static site => site.TimeZone).HasMaxLength(64).IsUnicode(false);
+            entity.Property(static site => site.Status).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation).HasDefaultValue("Active");
+            entity.Property(static site => site.CreatedAtUtc).HasColumnType("datetime2(3)").HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.Property(static site => site.UpdatedAtUtc).HasColumnType("datetime2(3)");
+            entity.Property(static site => site.RowVersion).IsRowVersion();
+            entity.HasIndex(static site => new { site.TenantId, site.Code }).IsUnique().HasDatabaseName("UQ_WorkSite_TenantId_Code");
+        });
+
+        modelBuilder.Entity<WorkSiteEmployer>(entity =>
+        {
+            entity.ToTable("WorkSiteEmployer", static table =>
+                table.HasCheckConstraint("CK_WorkSiteEmployer_Validity", "[ValidTo] IS NULL OR [ValidTo] > [ValidFrom]"));
+            entity.HasKey(static link => new { link.TenantId, link.WorkSiteId, link.EmployerId });
+            entity.HasOne<WorkSite>().WithMany().HasForeignKey(static link => link.WorkSiteId).OnDelete(DeleteBehavior.NoAction)
+                .HasConstraintName("FK_WorkSiteEmployer_WorkSite");
+            entity.HasOne<Employer>().WithMany().HasForeignKey(static link => link.EmployerId).OnDelete(DeleteBehavior.NoAction)
+                .HasConstraintName("FK_WorkSiteEmployer_Employer");
+            entity.HasIndex(static link => new { link.TenantId, link.EmployerId });
         });
     }
 

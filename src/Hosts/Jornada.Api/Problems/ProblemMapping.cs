@@ -24,6 +24,7 @@ public static class ProblemMapping
         // A resource of another tenant is a NotFound too: the response never says whether it exists.
         [ErrorType.NotFound] = new(StatusCodes.Status404NotFound, ProblemCodes.NotFound, "El recurso no existe o no está disponible"),
         [ErrorType.Conflict] = new(StatusCodes.Status409Conflict, ProblemCodes.Conflict, "La operación entra en conflicto con el estado actual"),
+        [ErrorType.PreconditionFailed] = new(StatusCodes.Status412PreconditionFailed, ProblemCodes.ConcurrencyConflict, "El recurso cambió desde que lo consultaste"),
 
         // SUPUESTO: a bare Failure is a 500. 07 §1.3 maps some domain failures to 422 or 409 by code, but ErrorType has no category
         // for them yet; the first module block that needs one adds the ErrorType and its row here (and nowhere else).
@@ -38,7 +39,7 @@ public static class ProblemMapping
         [StatusCodes.Status404NotFound] = ByErrorType[ErrorType.NotFound],
         [StatusCodes.Status405MethodNotAllowed] = new(StatusCodes.Status405MethodNotAllowed, ProblemCodes.MethodNotAllowed, "El método HTTP no está permitido para este recurso"),
         [StatusCodes.Status409Conflict] = ByErrorType[ErrorType.Conflict],
-        [StatusCodes.Status412PreconditionFailed] = new(StatusCodes.Status412PreconditionFailed, ProblemCodes.ConcurrencyConflict, "El recurso cambió desde que lo consultaste"),
+        [StatusCodes.Status412PreconditionFailed] = ByErrorType[ErrorType.PreconditionFailed],
         [StatusCodes.Status413PayloadTooLarge] = new(StatusCodes.Status413PayloadTooLarge, ProblemCodes.PayloadTooLarge, "La solicitud excede el tamaño permitido"),
         [StatusCodes.Status415UnsupportedMediaType] = new(StatusCodes.Status415UnsupportedMediaType, ProblemCodes.UnsupportedMediaType, "El tipo de contenido no es compatible"),
         [StatusCodes.Status428PreconditionRequired] = new(StatusCodes.Status428PreconditionRequired, ProblemCodes.PreconditionRequired, "Falta la condición previa que exige la solicitud"),
