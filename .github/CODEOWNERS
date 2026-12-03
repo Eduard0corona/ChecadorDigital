@@ -53,5 +53,10 @@
 /AGENTS.md               @Eduard0corona
 /CLAUDE.md               @Eduard0corona
 
-# PREGUNTA ABIERTA (dueño): ¿se agregan /src/Tools/ (jornada-verify) y /tests/Jornada.Verifier.Tests/ (vectores
-# dorados)? Son parte de la verificación independiente de la cadena (RT-04 de 05 pide CODEOWNERS en Integrity).
+# Verificación independiente de la cadena (BLK-F1-003): la librería canónica de jornada-ledger/v1 (congelada con el
+# bloque; la reutilizan Integrity y la CLI jornada-verify), los vectores dorados y el verificador Python de referencia.
+# SUPUESTO (BLK-F1-003 parte 3a): resuelve la pregunta abierta de BLK-F0-001 en el sentido más protector, porque
+# cambiar estos archivos cambia lo que un perito verifica (RT-04 de 05 pide CODEOWNERS en Integrity). El dueño puede
+# quitarlos.
+/src/Tools/Jornada.Verifier/      @Eduard0corona
+/tests/Jornada.Verifier.Tests/    @Eduard0corona

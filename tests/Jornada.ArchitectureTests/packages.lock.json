@@ -1271,6 +1271,9 @@
           "NodaTime": "[3.3.7, )"
         }
       },
+      "jornada.verifier": {
+        "type": "Project"
+      },
       "jornada.worker": {
         "type": "Project",
         "dependencies": {

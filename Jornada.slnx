@@ -60,6 +60,9 @@
     <Project Path="src/Modules/Integrity/Jornada.Modules.Integrity/Jornada.Modules.Integrity.csproj" />
     <Project Path="src/Modules/Integrity/Jornada.Modules.Integrity.Contracts/Jornada.Modules.Integrity.Contracts.csproj" />
   </Folder>
+  <Folder Name="/src/Tools/">
+    <Project Path="src/Tools/Jornada.Verifier/Jornada.Verifier.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Jornada.Repo.Tests/Jornada.Repo.Tests.csproj" />
     <Project Path="tests/Jornada.E2E.Seed/Jornada.E2E.Seed.csproj" />
@@ -72,6 +75,7 @@
     <Project Path="tests/Jornada.ModuleLogging.Fixtures/Jornada.ModuleLogging.Fixtures.csproj" />
     <Project Path="tests/Jornada.Api.Tests/Jornada.Api.Tests.csproj" />
     <Project Path="tests/Jornada.ArchitectureTests/Jornada.ArchitectureTests.csproj" />
+    <Project Path="tests/Jornada.Verifier.Tests/Jornada.Verifier.Tests.csproj" />
   </Folder>
   <Folder Name="/tests/ArchitectureFixtures/">
     <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR3Tenant/Jornada.Modules.FxR3Tenant.csproj" />

@@ -94,4 +94,9 @@ jobs:
 
       # TODO(BLK-F1-xxx, primer endpoint público): `oasdiff breaking` contra main (05 §18.4), cuando exista un contrato publicado
       #   contra el cual comparar. La regeneración y comparación de `packages/api-client` llega con BLK-F0-010.
-      # TODO(F1, módulo Integrity): verificador Python contra los vectores dorados (05 §18.4) cuando existan.
+
+      # TST-044 (05 §5.3, §18.4; BLK-F1-003): el verificador Python de referencia, solo con la biblioteca estándar, recalcula los vectores
+      # dorados de jornada-ledger/v1. La implementación C# los comprueba en el paso "Pruebas" (Jornada.Verifier.Tests): dos implementaciones
+      # que no comparten código dan los mismos bytes, hashes y rupturas. -I aísla al intérprete del directorio de trabajo.
+      - name: Verificador Python de jornada-ledger/v1
+        run: python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/v1
