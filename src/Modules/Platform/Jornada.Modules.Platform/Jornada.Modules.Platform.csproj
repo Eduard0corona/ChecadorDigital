@@ -24,4 +24,11 @@
     <ProjectReference Include="..\Jornada.Modules.Platform.Contracts\Jornada.Modules.Platform.Contracts.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The unit tests of the module (05 §3.3: tests/Jornada.Modules.<X>.Tests) test its internal domain directly. -->
+    <InternalsVisibleTo Include="Jornada.Modules.Platform.Tests" />
+    <!-- The integration tests compare the seeded days of mandatory rest with the rules of the seed (RN-048). -->
+    <InternalsVisibleTo Include="Jornada.IntegrationTests" />
+  </ItemGroup>
+
 </Project>

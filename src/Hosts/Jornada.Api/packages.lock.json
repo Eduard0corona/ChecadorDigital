@@ -425,7 +425,10 @@
         }
       },
       "jornada.modules.platform.contracts": {
-        "type": "Project"
+        "type": "Project",
+        "dependencies": {
+          "Jornada.SharedKernel": "[1.0.0, )"
+        }
       },
       "jornada.modules.reporting": {
         "type": "Project",
