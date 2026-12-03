@@ -31,7 +31,10 @@ type KeysOf<T, Prefix extends string> = Exclude<
   `${string}_${string}`
 >;
 
-/** The keys of the labels of states (09 §2.5): of punches, days, corrections, requests, notices, weekly summaries and agreements. */
+/**
+ * The keys of the labels of states (09 §2.5): of punches, days, corrections, requests, notices, weekly summaries, agreements and versions of the
+ * regulatory catalogue.
+ */
 export type StatusLabelKey =
   | KeysOf<Resources['punch']['status'], 'punch.status'>
   | KeysOf<Resources['workday']['flag'], 'workday.flag'>
@@ -39,7 +42,8 @@ export type StatusLabelKey =
   | KeysOf<Resources['request']['status'], 'request.status'>
   | KeysOf<Resources['notice']['status'], 'notice.status'>
   | KeysOf<Resources['timesheet']['ack'], 'timesheet.ack'>
-  | KeysOf<Resources['agreement']['status'], 'agreement.status'>;
+  | KeysOf<Resources['agreement']['status'], 'agreement.status'>
+  | KeysOf<Resources['regulatory']['status'], 'regulatory.status'>;
 
 /** The label of each state by default (09 §2.5): the same word in the app, the web, the kiosk, the PDF and the export. */
 export const statusLabels: Record<StatusName, StatusLabelKey> = {
