@@ -5,12 +5,7 @@
       "class": "Mutable"
     },
     "compl.TenantDataKey": {
-      "class": "ContentImmutable",
-      "mutableColumns": [
-        "WrappedDek",
-        "KekKeyVersion",
-        "RetiredAtUtc"
-      ]
+      "class": "AppendOnly"
     },
     "org.Department": {
       "class": "Mutable"

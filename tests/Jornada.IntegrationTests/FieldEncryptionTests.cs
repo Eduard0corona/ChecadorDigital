@@ -3,6 +3,8 @@ using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using Azure.Core;
+using Azure.Security.KeyVault.Keys;
+using Azure.Security.KeyVault.Keys.Cryptography;
 using Jornada.Infrastructure.Encryption;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
@@ -306,6 +308,45 @@ public sealed class FieldEncryptionTests
         }
     }
 
+    [Fact]
+    public async Task Each_tenant_wraps_and_unwraps_with_its_own_KEK_of_Key_Vault_at_the_version_the_vault_names()
+    {
+        const string Version = "0123456789abcdef0123456789abcdef";
+        var vault = new Uri("https://kv-jornada-dev.vault.azure.net/");
+        var clients = new List<VaultClient>();
+        var keys = new KeyVaultKeyEncryptionKeys(vault, keyId =>
+        {
+            var client = new VaultClient(keyId, Version);
+            clients.Add(client);
+            return client;
+        });
+
+        var dataKey = RandomNumberGenerator.GetBytes(32);
+        var wrappedA = await keys.WrapAsync(TestDatabase.TenantA, dataKey, Cancellation);
+        var wrappedB = await keys.WrapAsync(TestDatabase.TenantB, dataKey, Cancellation);
+        (await keys.UnwrapAsync(TestDatabase.TenantA, wrappedA, Cancellation)).ShouldBe(dataKey);
+        (await keys.UnwrapAsync(TestDatabase.TenantB, wrappedB, Cancellation)).ShouldBe(dataKey);
+
+        // Wrapping names the key without a version (the vault wraps with the current one and names it in the result); unwrapping names that version.
+        // Each tenant its own key: destroying the KEK of one leaves the others readable (crypto-shredding, ADR-004).
+        var nameA = KeyVaultKeyEncryptionKeys.KeyName(TestDatabase.TenantA);
+        var nameB = KeyVaultKeyEncryptionKeys.KeyName(TestDatabase.TenantB);
+        nameA.ShouldNotBe(nameB);
+        clients.Select(static client => (client.Key.AbsoluteUri, client.Operation)).ShouldBe(
+        [
+            ($"https://kv-jornada-dev.vault.azure.net/keys/{nameA}", "wrap"),
+            ($"https://kv-jornada-dev.vault.azure.net/keys/{nameB}", "wrap"),
+            ($"https://kv-jornada-dev.vault.azure.net/keys/{nameA}/{Version}", "unwrap"),
+            ($"https://kv-jornada-dev.vault.azure.net/keys/{nameB}/{Version}", "unwrap"),
+        ]);
+        wrappedA.KekVersion.ShouldBe(Version, "the version comes from the kid of the result");
+        wrappedA.Key.ShouldNotBe(dataKey);
+
+        // A result that does not name a version of the key is refused: the data key could not be unwrapped later.
+        var unnamed = new KeyVaultKeyEncryptionKeys(vault, keyId => new VaultClient(keyId, version: null));
+        await Should.ThrowAsync<CryptographicException>(() => unnamed.WrapAsync(TestDatabase.TenantA, dataKey, Cancellation));
+    }
+
     private static IConfiguration Configuration(params (string Key, string Value)[] values) =>
         new ConfigurationBuilder().AddInMemoryCollection(values.Select(static value => new KeyValuePair<string, string?>(value.Key, value.Value))).Build();
 
@@ -390,6 +431,34 @@ public sealed class FieldEncryptionTests
     }
 
     /// <summary>A credential that is never asked for a token: the refusal comes before any call to the vault.</summary>
+    /// <summary>
+    /// The client of one key of the vault, without the vault: it records the key and the operation it is called for, "wraps" by XOR with a mask and names
+    /// the version of the key in the result as Key Vault does (the <c>kid</c>), or names no version.
+    /// </summary>
+    private sealed class VaultClient(Uri keyId, string? version) : CryptographyClient
+    {
+        private const byte Mask = 0x5A;
+
+        public Uri Key { get; } = keyId;
+
+        public string? Operation { get; private set; }
+
+        public override Task<WrapResult> WrapKeyAsync(KeyWrapAlgorithm algorithm, byte[] key, CancellationToken cancellationToken = default)
+        {
+            algorithm.ShouldBe(KeyWrapAlgorithm.RsaOaep256);
+            Operation = "wrap";
+            var kid = version is null ? Key.AbsoluteUri : $"{Key.AbsoluteUri}/{version}";
+            return Task.FromResult(CryptographyModelFactory.WrapResult(kid, [.. key.Select(static value => (byte)(value ^ Mask))], algorithm));
+        }
+
+        public override Task<UnwrapResult> UnwrapKeyAsync(KeyWrapAlgorithm algorithm, byte[] encryptedKey, CancellationToken cancellationToken = default)
+        {
+            algorithm.ShouldBe(KeyWrapAlgorithm.RsaOaep256);
+            Operation = "unwrap";
+            return Task.FromResult(CryptographyModelFactory.UnwrapResult(Key.AbsoluteUri, [.. encryptedKey.Select(static value => (byte)(value ^ Mask))], algorithm));
+        }
+    }
+
     private sealed class NoCredential : TokenCredential
     {
         public override AccessToken GetToken(TokenRequestContext requestContext, CancellationToken cancellationToken) =>

@@ -126,7 +126,7 @@ public sealed class TenantDataKeyStoreTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task The_app_adds_data_keys_and_only_rewraps_or_retires_them()
+    public async Task The_app_only_reads_and_adds_data_keys_and_never_changes_or_deletes_one()
     {
         await using var database = await TestDatabase.CreateAsync(sql, withDataKeys: true);
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
@@ -137,19 +137,20 @@ public sealed class TenantDataKeyStoreTests(SqlServerFixture sql)
                 INSERT INTO compl.TenantDataKey (TenantId, KeyYear, KeyVersion, WrappedDek, KekKeyVersion, Algorithm, CreatedAtUtc)
                 VALUES (@tenant, 2026, 1, 0x01, 'v1', 'A256GCM', SYSUTCDATETIME());
                 """);
-            (await AppendOnlyTests.ExecuteAsync(connection, "UPDATE compl.TenantDataKey SET WrappedDek = 0x02, KekKeyVersion = 'v2';")).ShouldBe(1, "the annual rotation of the KEK re-wraps");
-            (await AppendOnlyTests.ExecuteAsync(connection, "UPDATE compl.TenantDataKey SET RetiredAtUtc = SYSUTCDATETIME();")).ShouldBe(1, "a key is retired");
-            foreach (var frozen in new[] { "KeyYear = 2027", "KeyVersion = 2", "Algorithm = 'A128GCM'", "CreatedAtUtc = SYSUTCDATETIME()" })
+
+            // The row is the only copy of the data key: a rewrite of WrappedDek would leave unreadable whatever it encrypted once it left the cache (06
+            // ENT-TenantDataKey: "solo SELECT; inserción por IKeyRing"). Rewrapping and retiring arrive with their job and a permission of their own.
+            foreach (var change in new[] { "WrappedDek = 0x02", "KekKeyVersion = 'v2'", "RetiredAtUtc = SYSUTCDATETIME()", "KeyYear = 2027", "Algorithm = 'A128GCM'" })
             {
-                (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, $"UPDATE compl.TenantDataKey SET {frozen};"))).Number.ShouldBe(230, frozen);
+                (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, $"UPDATE compl.TenantDataKey SET {change};"))).Number.ShouldBe(229, change);
             }
 
             (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM compl.TenantDataKey;"))).Number
                 .ShouldBe(229, "a key that a value may name is never deleted");
         }
 
-        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "UPDATE compl.TenantDataKey SET KeyYear = 2027;"))).Number
-            .ShouldBe(51001, "the owner has every permission: the trigger keeps the content");
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "UPDATE compl.TenantDataKey SET WrappedDek = 0x02;"))).Number
+            .ShouldBe(51000, "the owner has every permission: the append-only trigger stops the change");
         (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, """
             INSERT INTO compl.TenantDataKey (TenantId, KeyYear, KeyVersion, WrappedDek, KekKeyVersion, Algorithm, CreatedAtUtc)
             VALUES (@tenant, 2026, 2, 0x01, 'v1', 'AES-CBC', SYSUTCDATETIME());

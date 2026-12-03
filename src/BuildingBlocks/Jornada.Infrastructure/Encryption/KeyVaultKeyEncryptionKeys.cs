@@ -19,17 +19,25 @@ internal sealed partial class KeyVaultKeyEncryptionKeys : IKeyEncryptionKeys
     public const string KeyNamePrefix = "tenant-";
 
     private readonly Uri _vault;
-    private readonly TokenCredential _credential;
+    private readonly Func<Uri, CryptographyClient> _clients;
 
     /// <summary>Uses the vault with the credential of the host.</summary>
     /// <param name="vault">The URI of the vault (<c>https://kv-….vault.azure.net/</c>).</param>
     /// <param name="credential">The managed identity of the host.</param>
     public KeyVaultKeyEncryptionKeys(Uri vault, TokenCredential credential)
+        : this(vault, Clients(credential))
+    {
+    }
+
+    /// <summary>Uses the vault through the clients that <paramref name="clients"/> gives for the id of a key (the tests see which key each call names).</summary>
+    /// <param name="vault">The URI of the vault.</param>
+    /// <param name="clients">The client of the operations on one key, by its id.</param>
+    internal KeyVaultKeyEncryptionKeys(Uri vault, Func<Uri, CryptographyClient> clients)
     {
         ArgumentNullException.ThrowIfNull(vault);
-        ArgumentNullException.ThrowIfNull(credential);
+        ArgumentNullException.ThrowIfNull(clients);
         _vault = vault;
-        _credential = credential;
+        _clients = clients;
     }
 
     /// <summary>The name of the KEK of a tenant: <c>tenant-</c> and its id in 32 hexadecimal digits (Key Vault accepts letters, digits and hyphens).</summary>
@@ -39,7 +47,7 @@ internal sealed partial class KeyVaultKeyEncryptionKeys : IKeyEncryptionKeys
     public async Task<WrappedDataKey> WrapAsync(TenantId tenant, byte[] dataKey, CancellationToken cancellationToken)
     {
         // Without a version the vault wraps with the current one of the key, and names it in the result.
-        var client = new CryptographyClient(KeyId(tenant, version: null), _credential);
+        var client = _clients(KeyId(tenant, version: null));
         var result = await client.WrapKeyAsync(KeyWrapAlgorithm.RsaOaep256, dataKey, cancellationToken).ConfigureAwait(false);
         var version = new KeyVaultKeyIdentifier(new Uri(result.KeyId)).Version;
         if (version is null || !VersionPattern().IsMatch(version))
@@ -61,9 +69,15 @@ internal sealed partial class KeyVaultKeyEncryptionKeys : IKeyEncryptionKeys
             throw new CryptographicException("The version of the KEK of the data key is not a version of Key Vault.");
         }
 
-        var client = new CryptographyClient(KeyId(tenant, wrapped.KekVersion), _credential);
+        var client = _clients(KeyId(tenant, wrapped.KekVersion));
         var result = await client.UnwrapKeyAsync(KeyWrapAlgorithm.RsaOaep256, wrapped.Key, cancellationToken).ConfigureAwait(false);
         return result.Key;
+    }
+
+    private static Func<Uri, CryptographyClient> Clients(TokenCredential credential)
+    {
+        ArgumentNullException.ThrowIfNull(credential);
+        return keyId => new CryptographyClient(keyId, credential);
     }
 
     private Uri KeyId(TenantId tenant, string? version) =>

@@ -41,7 +41,7 @@ public sealed class TestDatabase : IAsyncDisposable
         new TableRule("sample.Setting", TableClass.Mutable),
         new TableRule("sample.FilterOnly", TableClass.Mutable),
         new TableRule("api.IdempotencyRecord", TableClass.Mutable),
-        new TableRule("compl.TenantDataKey", TableClass.ContentImmutable, MutableColumns: ["WrappedDek", "KekKeyVersion", "RetiredAtUtc"]),
+        new TableRule("compl.TenantDataKey", TableClass.AppendOnly),
         new TableRule("org.Employer", TableClass.Mutable),
         new TableRule("org.EmployerRegistration", TableClass.Mutable),
         new TableRule("org.RoleAssignment", TableClass.Mutable),
