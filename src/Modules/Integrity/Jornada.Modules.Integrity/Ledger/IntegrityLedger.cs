@@ -18,7 +18,9 @@ namespace Jornada.Modules.Integrity.Ledger;
 /// </summary>
 internal sealed class IntegrityLedger(IntegrityDbContext context, ITenantContext tenantContext, IClock clock) : IIntegrityLedger
 {
-    // SQL Server errors of a duplicate key: 2601 of a unique index (UQ_LedgerEntry_TenantId_EntryType_SourceId), 2627 of a unique constraint.
+    // SQL Server errors of a duplicate key. 2601 is of a unique index, and the one of these tables is UQ_LedgerEntry_TenantId_EntryType_SourceId (one fact,
+    // one entry). 2627 is of a primary key or a unique constraint, and these tables have only PK_LedgerEntry and PK_ChainHead: a seq or a head that already
+    // exists, which the lock of the head rules out unless the head was moved outside the application.
     private const int DuplicateIndexKey = 2601;
     private const int DuplicateConstraintKey = 2627;
 
@@ -108,11 +110,18 @@ internal sealed class IntegrityLedger(IntegrityDbContext context, ITenantContext
             await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             return new LedgerReceipt(seq, hash, LedgerV1.Fingerprint(hash), Instant.FromDateTimeOffset(now), AlreadyChained: false);
         }
-        catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: DuplicateIndexKey or DuplicateConstraintKey })
+        catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: DuplicateIndexKey })
         {
-            // Only the same fact in the chain of another worker gets here: the one of this worker waited for the lock and found the entry above.
+            // The same fact in the chain of another worker at the same time: the one of this worker waited for the lock and found the entry above.
             throw new InvalidOperationException(
                 $"The fact {fact.Type} {fact.SourceId} was chained at the same time in the chain of another worker: one fact, one entry.", exception);
+        }
+        catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: DuplicateConstraintKey })
+        {
+            // The seq the head gives is taken (or its head appeared under the lock): the head is behind its entries, an integrity incident (SEC-006).
+            throw new ChainHeadMismatchException(
+                "The head of a chain is behind its entries: the next seq is already taken. The chain was moved or rewritten outside the application (SEC-006).",
+                exception);
         }
         finally
         {

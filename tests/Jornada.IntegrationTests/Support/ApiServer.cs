@@ -35,12 +35,12 @@ internal sealed class ApiServer : IAsyncDisposable
 
     public static async Task<ApiServer> StartAsync(IdentityServer identity, Action<IServiceCollection>? configure = null)
     {
-        // The roles of the people (plat and org, BLK-F0-007), the data keys of the envelope encryption (compl, BLK-F1-002), the punches (time, BLK-F0-012)
-        // and the idempotency keys (api, BLK-F0-005) in the database of the identity host, which the API shares in the tests.
+        // The roles of the people (plat and org, BLK-F0-007), the data keys of the envelope encryption (compl, BLK-F1-002), the punches (time, BLK-F0-012),
+        // the chains of hashes (integ, BLK-F1-003) and the idempotency keys (api, BLK-F0-005) in the database of the identity host, which the API shares in the tests.
         await new DatabaseMigrator(
                 [
                     new PlatformSchemaMigration(), new OrganizationSchemaMigration(), new ComplianceSchemaMigration(), new TimeTrackingSchemaMigration(),
-                    new ApiSchemaMigration(),
+                    new IntegritySchemaMigration(), new ApiSchemaMigration(),
                 ],
                 TestDatabase.Classification)
             .MigrateAsync(identity.Database.ConnectionString, TestContext.Current.CancellationToken);

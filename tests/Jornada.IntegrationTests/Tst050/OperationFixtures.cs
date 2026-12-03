@@ -227,6 +227,7 @@ internal static class OperationFixtures
             Headers = static ids => IfMatch(ids),
         },
         ["EmployeeAssignments_List"] = new() { Seed = static (database, tenant) => EmployeeAsync(database, tenant) },
+
         ["EmployeeAssignments_Create"] = new()
         {
             Seed = static (database, tenant) => EmployeeAsync(database, tenant),
@@ -292,6 +293,9 @@ internal static class OperationFixtures
         ["Examples_GetEmployeeRecords"] = new() { Seed = static (database, tenant) => RecordAsync(database, tenant, "employeeId") },
         ["Examples_CompareRecords"] = new() { Seed = static (database, tenant) => RecordAsync(database, tenant, "recordId", "otherRecordId") },
         ["Examples_ListRoles"] = new(),
+
+        // API-Integrity (BLK-F1-003 part 3b-2): the chain of a worker, which exists from their first fact.
+        ["IntegrityLedger_List"] = new() { Seed = static (database, tenant) => ChainAsync(database, tenant) },
     };
 
     /// <summary>The id of the body of <c>POST /punches</c>, by its path in the body.</summary>
@@ -575,6 +579,17 @@ internal static class OperationFixtures
             ["assignment.departmentId"] = department["departmentId"],
             [Etag] = EntityTags.Format(version),
         };
+    }
+
+    /// <summary>
+    /// A worker with a chain of one entry (integ, 05 §5.5), written as the ledger writes it: the head with the genesis and an entry whose hash the library
+    /// computes. The owner inserts them (an insert is what the append-only tables allow), so the fixture needs no command of a module.
+    /// </summary>
+    private static async Task<IReadOnlyDictionary<string, string>> ChainAsync(TestDatabase database, TenantId tenant)
+    {
+        var ids = await EmployeeAsync(database, tenant);
+        await TestDatabase.AddChainAsync(database.ConnectionString, tenant, Guid.Parse(ids["employeeId"]), Guid.Parse(ids["employment.employerId"]));
+        return ids;
     }
 
     /// <summary>A person of the tenant: an account of identity and its active membership, without any role.</summary>
