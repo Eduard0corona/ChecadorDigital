@@ -194,6 +194,8 @@ export const esMX = {
       },
       lost: 'No supimos si tu registro llegó. Vuelve a tocar el botón: si ya había llegado, no se duplicará.',
       rejected: 'No se registró. Si vuelve a pasar, habla con RH.',
+      // 09 F-02 "Cuenta no activa" (RF-MAR-001 CA3): no labour relation in force on the day (409 PunchNotRecorded).
+      notActive: 'Tu cuenta no está activa. Habla con RH.',
       stateError: 'No pudimos cargar tu estado de hoy.',
       todayTitle: 'Tus registros de hoy',
       todayEmpty: 'Todavía no registras nada hoy.',

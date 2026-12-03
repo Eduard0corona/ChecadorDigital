@@ -66,8 +66,9 @@ internal sealed class OrganizationScopeFilter(OrganizationDbContext context, ICl
 
             if (scope.IncludesTeam)
             {
-                // The closure has no row of a worker with themselves, so a manager never reaches themselves by the team at any depth.
-                var deepest = scope.TeamReach == ManagerReach.WholeChain ? int.MaxValue : 1;
+                // The closure has no row of a worker with themselves, so a manager never reaches themselves by the team at any depth. The bound has the
+                // type of the column (smallint): EF gives the parameter the type of the column it is compared with, and a wider value would overflow it.
+                var deepest = scope.TeamReach == ManagerReach.WholeChain ? short.MaxValue : (short)1;
                 parts.Add(employee => context.ManagerClosures.Any(link => link.AncestorEmployeeId == me && link.DescendantEmployeeId == employee && link.Depth <= deepest));
             }
         }

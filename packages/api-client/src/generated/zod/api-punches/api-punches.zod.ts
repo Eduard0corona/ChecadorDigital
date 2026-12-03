@@ -44,7 +44,7 @@ export const PunchesListMineResponse = zod.object({
 })
 
 /**
- * Idempotente por envelope.clientPunchId, único por tenant (RN-023): el mismo trabajador y el mismo sobre devuelven el marcaje original (200); cualquier diferencia responde 409 ClientPunchIdConflict sin datos del original. La hora oficial es la recepción en el servidor (RN-007).
+ * Idempotente por envelope.clientPunchId, único por tenant (RN-023): el mismo trabajador y el mismo sobre devuelven el marcaje original (200); cualquier diferencia responde 409 ClientPunchIdConflict sin datos del original. La hora oficial es la recepción en el servidor (RN-007). Un marcaje nuevo queda bajo la razón social y el centro vigentes a esa hora para el expediente de la persona; sin expediente vinculado o sin relación laboral vigente en esa fecha (después de su baja, RF-ADM-015 CA1) responde 409 PunchNotRecorded y no registra nada.
  * @summary Registrar un marcaje en línea desde la web (esqueleto caminante: sin verificación ni cadena de hashes)
  */
 export const PunchesCreateHeader = zod.object({
