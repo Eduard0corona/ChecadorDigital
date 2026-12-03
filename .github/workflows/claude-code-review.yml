@@ -80,12 +80,15 @@ jobs:
               entrada de usuario que termina en 500, x-rf/x-sec/x-roles); Jornada.Identity (OpenIddict, MFA,
               activación); Worker y jobs (contexto de tenant en cada job, outbox); Bicep (secretos solo en Key Vault,
               residencia de datos en México, nada que dependa de Hyperscale o réplicas de lectura, OIDC federado).
-          # Las pruebas se reparten en cuatro áreas: un bloque grande (BLK-F0-003: unas 20,000 líneas en tests/) no le cabe a
-          # un solo revisor y la revisión quedaba incompleta. Las tres primeras toman las carpetas que más crecen; "tests"
-          # se queda con el resto, incluidas las carpetas de prueba que agreguen los bloques futuros.
+          # Las pruebas se reparten en cinco áreas: un bloque grande (BLK-F0-003: unas 20,000 líneas en tests/) no le cabe a
+          # un solo revisor y la revisión quedaba incompleta. Las cuatro primeras toman las carpetas que más crecen; "tests"
+          # se queda con el resto, incluidas las carpetas de prueba que agreguen los bloques futuros. Las pruebas de
+          # arquitectura van en dos: las reglas y su soporte por un lado, las pruebas sobre fixtures (FixtureTests*.cs) por otro
+          # (con unas 6,000 líneas juntas, el revisor dejaba sin leer los FixtureTests).
           - area: tests-architecture
             title: Pruebas de arquitectura
-            paths: tests/Jornada.ArchitectureTests
+            paths: >-
+              tests/Jornada.ArchitectureTests :(exclude,glob)tests/Jornada.ArchitectureTests/FixtureTests*.cs
             focus: >-
               reglas de arquitectura (05 §3.4 y las que agregue cada bloque) que seguirían pasando con el código mal:
               una regla que no ve todos los ensamblados, proyectos o símbolos que debe (filtros por nombre demasiado
@@ -93,6 +96,15 @@ jobs:
               una lista de revisados que excusa más de lo que dice, y aserciones que pasan en vacío (sin comprobar que
               el modelo de la solución real tiene los proyectos y tipos que se esperan); que cada regla tenga su
               fixture violador y su fixture limpio en tests/ArchitectureFixtures.
+          - area: architecture-fixture-tests
+            title: Pruebas de arquitectura sobre fixtures
+            paths: >-
+              :(glob)tests/Jornada.ArchitectureTests/FixtureTests*.cs
+            focus: >-
+              pruebas de cada regla contra sus fixtures que seguirían pasando con la regla mal: ShouldNotReport de un
+              nombre que el fixture no declara (pasa en vacío), conteos exactos que no se afirman o que se ajustan sin
+              explicar el cambio, un violador sin su fixture limpio (o al revés), y controles de que la evasión es real
+              (la regla de carpeta no dice nada, el tipo está en el modelo con ese nombre) antes de afirmar el reporte.
           - area: architecture-fixtures
             title: Fixtures de arquitectura
             paths: tests/ArchitectureFixtures
@@ -416,8 +428,8 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           # Las áreas de la matriz del job review, en el mismo orden.
           REVIEW_AREAS: >-
-            backend-modules integrity-and-tools hosts-data-infra tests-architecture architecture-fixtures tests-telemetry
-            tests frontends docs-and-rest
+            backend-modules integrity-and-tools hosts-data-infra tests-architecture architecture-fixture-tests
+            architecture-fixtures tests-telemetry tests frontends docs-and-rest
         run: |
           marker='<!-- claude-code-review -->'
           results="$RUNNER_TEMP/claude-review-results"
