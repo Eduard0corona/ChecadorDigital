@@ -26,7 +26,7 @@ public sealed partial record LedgerEntryV1(Guid Tenant, Guid Employer, Guid Empl
     /// coordinates and IPs go only as salted commitments.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="seq"/> is below 1.</exception>
-    /// <exception cref="ArgumentException"><paramref name="type"/> is not a name of a type.</exception>
+    /// <exception cref="ArgumentException"><paramref name="type"/> is not a name of a type, or the body wraps a .NET object (<see cref="Jcs.Canonicalize(JsonNode)"/>).</exception>
     /// <exception cref="CanonicalJsonException">The body holds something the canonical form refuses.</exception>
     public static byte[] Canonicalize(
         Guid tenant, Guid employer, Guid employee, long seq, string type, Guid source, DateTimeOffset recordedAt, JsonObject body)
@@ -39,6 +39,8 @@ public sealed partial record LedgerEntryV1(Guid Tenant, Guid Employer, Guid Empl
             throw new ArgumentException("A type is a name of ASCII letters and digits of at most 32 characters.", nameof(type));
         }
 
+        // Before the clone: cloning writes a wrapped .NET object to JSON, so what the check refuses would reach it already rewritten. The body is level 2.
+        Jcs.RefuseWhatWritingWouldChange(body, depth: 2);
         var entry = new JsonObject
         {
             ["v"] = LedgerV1.Version,

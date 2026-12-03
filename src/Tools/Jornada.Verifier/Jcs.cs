@@ -67,11 +67,14 @@ public static class Jcs
     }
 
     /// <summary>
-    /// The canonical UTF-8 bytes of a JSON value built in memory. A number must be an integer type (<see cref="long"/>, <see cref="int"/>…):
-    /// a <see cref="double"/>, <see cref="float"/> or <see cref="decimal"/> is refused even when it is whole, because <c>1.0</c> would be written
-    /// <c>1</c> and the value would silently stop being what the caller built.
+    /// The canonical UTF-8 bytes of a JSON value built in memory with <see cref="JsonObject"/>, <see cref="JsonArray"/> and values that are a
+    /// <see cref="string"/>, a <see cref="char"/>, a <see cref="bool"/>, an integer type (<see cref="long"/>, <see cref="int"/>…) or a
+    /// <see cref="JsonElement"/>. A <see cref="double"/>, <see cref="float"/>, <see cref="decimal"/> or <see cref="Half"/> is refused even when it is
+    /// whole, because <c>1.0</c> would be written <c>1</c> and the value would silently stop being what the caller built; any other .NET object (a DTO, a
+    /// collection, a <see cref="Guid"/>…) is refused because its text would be whatever the serializer makes of it.
     /// </summary>
     /// <exception cref="CanonicalJsonException">The value holds something the restricted form refuses.</exception>
+    /// <exception cref="ArgumentException">A value wraps a .NET object that is not one of the admitted primitives.</exception>
     public static byte[] Canonicalize(JsonNode? value)
     {
         RefuseWhatWritingWouldChange(value, depth: 1);
@@ -91,11 +94,12 @@ public static class Jcs
         }
     }
 
-    // A value built in memory is written to text and the text is canonicalized, so what writing would silently change is refused before: a number of a
-    // floating-point type (1.0 would come back as 1), a string with a lone surrogate (the default encoder writes U+FFFD instead, and the entry would seal
-    // another text) and a nesting deeper than MaxDepth (the reason a parse of its text gives, InvalidJson). Values read from a JsonElement are written as
-    // they were read, and the parse of their text checks them.
-    private static void RefuseWhatWritingWouldChange(JsonNode? node, int depth)
+    // A value built in memory is written to text and the text is canonicalized, so what writing would silently change is refused before, from a closed
+    // list of what is admitted: a number of a floating-point type (1.0 would come back as 1), a string with a lone surrogate (the default encoder writes
+    // U+FFFD instead, and the entry would seal another text), any other .NET object (written however the serializer writes it) and a nesting deeper than
+    // MaxDepth (the reason a parse of its text gives, InvalidJson). Values read from a JsonElement are written as they were read, and the parse of their
+    // text checks them.
+    internal static void RefuseWhatWritingWouldChange(JsonNode? node, int depth)
     {
         if (node is JsonObject or JsonArray && depth > MaxDepth)
         {
@@ -118,22 +122,47 @@ public static class Jcs
                 }
 
                 break;
-            case JsonValue value when value.GetValueKind() == JsonValueKind.Number
-                && (value.TryGetValue<double>(out _) || value.TryGetValue<float>(out _) || value.TryGetValue<decimal>(out _))
-                && !value.TryGetValue<JsonElement>(out _):
-                throw new CanonicalJsonException(CanonicalJsonError.NotAnInteger, "A number is not of an integer type.");
-            case JsonValue value when value.GetValueKind() == JsonValueKind.String && !value.TryGetValue<JsonElement>(out _):
-                if (value.TryGetValue<string>(out var text))
-                {
-                    RefuseLoneSurrogates(text);
-                }
-                else if (value.TryGetValue<char>(out var character) && char.IsSurrogate(character))
-                {
-                    throw new CanonicalJsonException(CanonicalJsonError.LoneSurrogate, "A string holds a lone surrogate.");
-                }
-
+            case JsonValue value when !value.TryGetValue<JsonElement>(out _):
+                RefuseWhatWritingWouldChange(value);
                 break;
         }
+    }
+
+    private static void RefuseWhatWritingWouldChange(JsonValue value)
+    {
+        if (value.TryGetValue<string>(out var text))
+        {
+            RefuseLoneSurrogates(text);
+            return;
+        }
+
+        if (value.TryGetValue<char>(out var character))
+        {
+            if (char.IsSurrogate(character))
+            {
+                throw new CanonicalJsonException(CanonicalJsonError.LoneSurrogate, "A string holds a lone surrogate.");
+            }
+
+            return;
+        }
+
+        if (value.TryGetValue<bool>(out _) || value.TryGetValue<long>(out _) || value.TryGetValue<int>(out _) || value.TryGetValue<short>(out _)
+            || value.TryGetValue<sbyte>(out _) || value.TryGetValue<ulong>(out _) || value.TryGetValue<uint>(out _) || value.TryGetValue<ushort>(out _)
+            || value.TryGetValue<byte>(out _))
+        {
+            return;
+        }
+
+        if (value.GetValueKind() == JsonValueKind.Number)
+        {
+            throw new CanonicalJsonException(CanonicalJsonError.NotAnInteger, "A number is not of an integer type.");
+        }
+
+        var type = value.GetType().GenericTypeArguments.FirstOrDefault()?.Name ?? value.GetType().Name;
+        throw new ArgumentException(
+            $"A value built in memory is a JsonObject, a JsonArray, a string, a char, a bool or an integer, never a {type}: its text would be whatever the "
+            + "serializer makes of it, not what the chain seals.",
+            nameof(value));
     }
 
     private static void Write(JsonElement element, StringBuilder builder)

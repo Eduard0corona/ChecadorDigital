@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Shouldly;
 
@@ -81,6 +82,30 @@ public sealed class LedgerSpecificationTests
     [InlineData("""{"body":{},"employee":"0193c1d0-3b4c-7d5e-9f60-718293a4b5c6","employer":"0193c1c5-0e2b-7c4d-8a1f-2b3c4d5e6f70","recordedAt":"2027-01-15T15:02:11.482Z\n","seq":1,"source":"0193f2aa-1b2c-7d3e-8f40-5a6b7c8d9e0f","tenant":"0193c1c4-5f0a-7b3e-9d2a-4c1e8f6a0b11","type":"X","v":1}""")]
     public void Bytes_that_are_not_an_entry_of_version_1_are_refused(string json) =>
         Should.Throw<LedgerFormatException>(() => LedgerEntryV1.Parse(Encoding.UTF8.GetBytes(json)));
+
+    [Fact]
+    public void A_value_built_in_memory_is_a_node_or_an_admitted_primitive_and_never_a_dotnet_object_the_serializer_would_rewrite()
+    {
+        Should.Throw<CanonicalJsonException>(() => Jcs.Canonicalize(new JsonArray(JsonValue.Create((Half)300)))).Error.ShouldBe(CanonicalJsonError.NotAnInteger);
+        Should.Throw<ArgumentException>(() => Jcs.Canonicalize(new JsonObject { ["d"] = JsonValue.Create(WholeDoubles) }));
+        Should.Throw<ArgumentException>(() => Jcs.Canonicalize(new JsonObject { ["note"] = JsonValue.Create(new Note("a\ud800")) }));
+        Should.Throw<ArgumentException>(() => Jcs.Canonicalize(new JsonObject { ["map"] = JsonValue.Create(new Dictionary<string, string> { ["a"] = "b" }) }));
+        Should.Throw<ArgumentException>(() => Jcs.Canonicalize(new JsonObject { ["id"] = JsonValue.Create(Tenant) }));
+        Should.Throw<ArgumentException>(() => LedgerEntryV1.Canonicalize(
+            Tenant, Employer, Employee, 1, "X", Source, DateTimeOffset.UnixEpoch, new JsonObject { ["note"] = JsonValue.Create(new Note("a")) }));
+
+        // What is admitted: nodes, strings, chars, booleans, every integer type and values read from a JsonElement.
+        var element = JsonDocument.Parse("12").RootElement.Clone();
+        Encoding.UTF8.GetString(Jcs.Canonicalize(new JsonObject
+        {
+            ["b"] = true, ["c"] = 'c', ["i8"] = (sbyte)-8, ["u8"] = (byte)8, ["i16"] = (short)-16, ["u16"] = (ushort)16, ["i32"] = -32, ["u32"] = 32u,
+            ["i64"] = -64L, ["u64"] = 64UL, ["s"] = "s", ["e"] = JsonNode.Parse("""{"z":[1,"x"]}"""), ["p"] = JsonValue.Create(element), ["n"] = null,
+        })).ShouldBe("""{"b":true,"c":"c","e":{"z":[1,"x"]},"i16":-16,"i32":-32,"i64":-64,"i8":-8,"n":null,"p":12,"s":"s","u16":16,"u32":32,"u64":64,"u8":8}""");
+    }
+
+    private static readonly double[] WholeDoubles = [300.0];
+
+    private sealed record Note(string Text);
 
     [Fact]
     public void A_string_built_in_memory_with_a_lone_surrogate_is_refused_and_never_sealed_as_another_text()

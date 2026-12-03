@@ -44,6 +44,13 @@ def _refuse_constant(_text):
     raise CanonicalError("InvalidJson")
 
 
+def _integer(text):
+    # More digits than 2^53 - 1 is never safe; checked before int(), which refuses more than 4300 digits with a ValueError (Python 3.11+).
+    if len(text.lstrip("-")) > len(str(MAX_SAFE)):
+        raise CanonicalError("UnsafeInteger")
+    return int(text)
+
+
 def _object(pairs):
     result = {}
     for key, value in pairs:
@@ -98,8 +105,8 @@ def canonicalize(data):
             raise CanonicalError("InvalidJson")
         # The whole text is JSON before any restriction is looked at, as in the C# implementation (JsonDocument.Parse, then the writer): a text
         # with a syntax error is InvalidJson even when a fraction or a repeated key comes before the error.
-        json.loads(text, parse_constant=_refuse_constant)
-        value = json.loads(text, parse_float=_refuse_float, parse_constant=_refuse_constant, object_pairs_hook=_object)
+        json.loads(text, parse_int=len, parse_constant=_refuse_constant)
+        value = json.loads(text, parse_float=_refuse_float, parse_int=_integer, parse_constant=_refuse_constant, object_pairs_hook=_object)
     except CanonicalError:
         raise
     except ValueError as error:
