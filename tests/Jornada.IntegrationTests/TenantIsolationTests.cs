@@ -113,8 +113,10 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
             VALUES (@tenant, @employee, 99, 'PunchRecorded', NEWID(), NEWID(), SYSUTCDATETIME(), 0x7B7D, CRYPT_GEN_RANDOM(32), CRYPT_GEN_RANDOM(32));
             """, TestDatabase.TenantB.Value, headOfB))).Number.ShouldBe(33504, "an entry of another tenant");
 
-        // And for the audit log (BLK-F1-003 part 3c-2b): an entry of another tenant, and the network of an entry of another tenant that has none yet (its
-        // key and its foreign key hold, so only the block predicate can refuse it). Moving an entry meets its append-only trigger first.
+        // And for the audit log (BLK-F1-003 part 3c-2b): an entry of another tenant, and the network of an entry of another tenant that has none yet, with
+        // the tenant of that entry (its key and its foreign key hold, so only the block predicate can refuse it) and with the tenant of the session (the
+        // block predicate admits it; the foreign key, checked without row-level security, refuses it because it carries the tenant: MINOR of #120).
+        // Moving an entry meets its append-only trigger first.
         (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, """
             INSERT INTO compl.AuditEntry (TenantId, Seq, OccurredAtUtc, ActorKind, Action, EntityType, EntityId, PrevHash, EntryHash)
             VALUES (@tenant, 99, SYSUTCDATETIME(), 'System', 'PolicyChanged', 'Policy', 'x', CRYPT_GEN_RANDOM(32), CRYPT_GEN_RANDOM(32));
@@ -131,6 +133,10 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
             INSERT INTO compl.AuditEntryNetwork (TenantId, AuditEntryId, IpAddress, IpSalt, RetainUntilUtc)
             VALUES (@tenant, @entry, 0xCB007107, CRYPT_GEN_RANDOM(32), SYSUTCDATETIME());
             """, TestDatabase.TenantB.Value, entry: entryOfB))).Number.ShouldBe(33504, "the network of an audit entry of another tenant");
+        (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, """
+            INSERT INTO compl.AuditEntryNetwork (TenantId, AuditEntryId, IpAddress, IpSalt, RetainUntilUtc)
+            VALUES (@tenant, @entry, 0xCB007107, CRYPT_GEN_RANDOM(32), SYSUTCDATETIME());
+            """, TestDatabase.TenantA.Value, entry: entryOfB))).Number.ShouldBe(547, "a network of this tenant never hangs from an entry of another one");
 
         (await ExecuteAsync(connection, "INSERT INTO sample.SampleRecord (Id, TenantId, Note) VALUES (NEWID(), @tenant, N'own');", TestDatabase.TenantA.Value))
             .ShouldBe(1, "control: a row of the tenant of the session is inserted");

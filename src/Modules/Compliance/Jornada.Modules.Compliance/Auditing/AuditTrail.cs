@@ -235,7 +235,7 @@ internal sealed partial class AuditTrail(
         return char.IsHighSurrogate(value[length - 1]) ? value[..(length - 1)] : value[..length];
     }
 
-    [GeneratedRegex("^[A-Za-z][A-Za-z0-9_.]{0,63}$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^[A-Za-z][A-Za-z0-9_.]{0,63}\z", RegexOptions.CultureInvariant)]
     private static partial Regex FieldName();
 
     /// <summary>The IP of an action, its salt and the commitment that the entry keeps.</summary>

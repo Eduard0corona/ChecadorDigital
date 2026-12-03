@@ -113,6 +113,9 @@ namespace Jornada.Modules.Compliance.Persistence.Migrations
 
                     SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"));
 
+                    b.HasAlternateKey("TenantId", "Id")
+                        .HasName("UQ_AuditEntry_TenantId_Id");
+
                     b.HasIndex("TenantId", "OccurredAtUtc")
                         .HasDatabaseName("IX_AuditEntry_TenantId_OccurredAtUtc");
 
@@ -242,7 +245,8 @@ namespace Jornada.Modules.Compliance.Persistence.Migrations
                 {
                     b.HasOne("Jornada.Modules.Compliance.Persistence.AuditEntry", null)
                         .WithOne()
-                        .HasForeignKey("Jornada.Modules.Compliance.Persistence.AuditEntryNetwork", "AuditEntryId")
+                        .HasForeignKey("Jornada.Modules.Compliance.Persistence.AuditEntryNetwork", "TenantId", "AuditEntryId")
+                        .HasPrincipalKey("Jornada.Modules.Compliance.Persistence.AuditEntry", "TenantId", "Id")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired()
                         .HasConstraintName("FK_AuditEntryNetwork_AuditEntry");

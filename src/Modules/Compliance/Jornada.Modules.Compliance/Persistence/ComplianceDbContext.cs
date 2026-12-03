@@ -74,6 +74,10 @@ internal sealed class ComplianceDbContext(DbContextOptions<ComplianceDbContext> 
             // 06: the chain of the tenant has one entry per seq.
             entity.HasIndex(static entry => new { entry.TenantId, entry.Seq }).HasDatabaseName("UQ_AuditEntry_TenantId_Seq").IsUnique();
 
+            // The key its network refers to with its tenant (MINOR of #120): a foreign key is checked without row-level security, so one over the id alone
+            // would let the network of one tenant hang from an entry of another, and block the retention of that entry with a row its tenant cannot see.
+            entity.HasAlternateKey(static entry => new { entry.TenantId, entry.Id }).HasName("UQ_AuditEntry_TenantId_Id");
+
             // RNF-023: the query of 30 days; and the history of one entity.
             entity.HasIndex(static entry => new { entry.TenantId, entry.OccurredAtUtc }).HasDatabaseName("IX_AuditEntry_TenantId_OccurredAtUtc");
             entity.HasIndex(static entry => new { entry.TenantId, entry.EntityType, entry.EntityId }).HasDatabaseName("IX_AuditEntry_TenantId_EntityType_EntityId");
@@ -100,13 +104,15 @@ internal sealed class ComplianceDbContext(DbContextOptions<ComplianceDbContext> 
                 table.HasCheckConstraint("CK_AuditEntryNetwork_IpSalt", "DATALENGTH([IpSalt]) = 32");
             });
             entity.HasKey(static network => new { network.TenantId, network.AuditEntryId }).HasName("PK_AuditEntryNetwork");
+            // The network and its entry are of the same tenant: the key carries it (UQ_AuditEntry_TenantId_Id).
             entity.HasOne<AuditEntry>()
                 .WithOne()
-                .HasForeignKey<AuditEntryNetwork>(static network => network.AuditEntryId)
+                .HasForeignKey<AuditEntryNetwork>(static network => new { network.TenantId, network.AuditEntryId })
+                .HasPrincipalKey<AuditEntry>(static entry => new { entry.TenantId, entry.Id })
                 .HasConstraintName("FK_AuditEntryNetwork_AuditEntry")
                 .OnDelete(DeleteBehavior.NoAction);
 
-            // One network per entry; the index also serves the check of the key when the retention deletes an entry (R-AUD).
+            // One network per entry. The primary key serves the check of the foreign key when the retention deletes an entry (R-AUD).
             entity.HasIndex(static network => network.AuditEntryId).IsUnique().HasDatabaseName("UQ_AuditEntryNetwork_AuditEntryId");
 
             // The retention looks for the rows whose time has come.
