@@ -4,6 +4,8 @@ using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Jornada.IntegrationTests.Support;
 using Jornada.SharedKernel.Authorization;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using NodaTime;
 using Shouldly;
 
@@ -251,8 +253,14 @@ public sealed partial class StructureEndpointsTests(SqlServerFixture sql)
     [Fact]
     public async Task The_employers_of_a_work_site_start_and_stop_today_and_a_registration_belongs_to_a_work_site_where_its_employer_operates()
     {
+        // The API runs at 20:00 of today in Mexico City, which is 02:00 of tomorrow in UTC: a date taken in UTC instead of in the zone of the work site
+        // is off by one, and the test never straddles a midnight of its own.
+        var zone = DateTimeZoneProviders.Tzdb["America/Mexico_City"];
+        var today = SystemClock.Instance.GetCurrentInstant().InZone(zone).Date;
+        var evening = today.At(new LocalTime(20, 0)).InZoneStrictly(zone).ToInstant();
+        evening.InUtc().Date.ShouldBe(today.PlusDays(1));
         await using var identity = await IdentityServer.StartAsync(sql);
-        await using var api = await ApiServer.StartAsync(identity);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(new FixedClock(evening))));
         using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
         var first = (string)(await SendAsync(admin, HttpMethod.Post, Employers, EmployerDraft("PRI990101AB1", "Moral"))).Body["id"]!;
         var second = (string)(await SendAsync(admin, HttpMethod.Post, Employers, EmployerDraft("SEG990101AB1", "Moral"))).Body["id"]!;
@@ -295,8 +303,7 @@ public sealed partial class StructureEndpointsTests(SqlServerFixture sql)
         versionNow.ShouldBe(backEtag, "the links are not the row of the work site");
         var (stopped, stoppedBody, stoppedEtag) = await SendAsync(admin, HttpMethod.Put, $"{WorkSites}/{siteId}", WorkSiteDraft("CDMX-01", "09", [first]), ifMatch: backEtag);
         stopped.ShouldBe(HttpStatusCode.OK, stoppedBody.ToJsonString());
-        var today = SystemClock.Instance.GetCurrentInstant().InZone(DateTimeZoneProviders.Tzdb["America/Mexico_City"]).Date.ToDateOnly();
-        (await LinkAsync(identity.Database, siteId, second)).ShouldBe((new DateOnly(2026, 1, 5), (DateOnly?)today));
+        (await LinkAsync(identity.Database, siteId, second)).ShouldBe((new DateOnly(2026, 1, 5), (DateOnly?)today.ToDateOnly()), "today in the zone of the work site, not in UTC");
         var (reopened, reopenedBody, reopenedEtag) = await SendAsync(
             admin, HttpMethod.Put, $"{WorkSites}/{siteId}", WorkSiteDraft("CDMX-01", "09", [first, second]), ifMatch: stoppedEtag);
         reopened.ShouldBe(HttpStatusCode.OK, reopenedBody.ToJsonString());
@@ -457,5 +464,11 @@ public sealed partial class StructureEndpointsTests(SqlServerFixture sql)
         using var response = await client.SendAsync(request, Token);
         var text = await response.Content.ReadAsStringAsync(Token);
         return (response.StatusCode, text.Length == 0 ? [] : JsonNode.Parse(text)!.AsObject(), response.Headers.ETag?.ToString());
+    }
+
+    /// <summary>A clock stopped at one instant, for what the API takes as today.</summary>
+    private sealed class FixedClock(Instant now) : IClock
+    {
+        public Instant GetCurrentInstant() => now;
     }
 }

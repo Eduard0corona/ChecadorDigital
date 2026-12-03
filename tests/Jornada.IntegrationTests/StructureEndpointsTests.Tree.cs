@@ -68,6 +68,17 @@ public sealed partial class StructureEndpointsTests
         renamed.ShouldBe(HttpStatusCode.OK, renamedBody.ToJsonString());
         ((string?)renamedBody["parentId"]).ShouldBe(sales.Id);
         ((string?)renamedBody["code"]).ShouldBe("VEN-N");
+
+        // Between two branches of one tree: the rows from the ancestors they share stay, with the depth of the new place.
+        var digital = await DepartmentAsync(admin, "DIG", "Digital", direction.Id);
+        var web = await DepartmentAsync(admin, "DIG-WEB", "Web", digital.Id);
+        var east = await DepartmentAsync(admin, "ORI", "Oriente", direction.Id);
+        var eastOne = await DepartmentAsync(admin, "ORI-1", "Oriente uno", east.Id);
+        (await ClosureAsync(identity.Database, eastOne.Id)).ShouldBe([(eastOne.Id, 0), (east.Id, 1), (direction.Id, 2)]);
+        var (branch, branchBody, _) = await SendAsync(admin, HttpMethod.Post, $"{Departments}/{east.Id}/move", Move(web.Id), east.Etag);
+        branch.ShouldBe(HttpStatusCode.OK, branchBody.ToJsonString());
+        (await ClosureAsync(identity.Database, east.Id)).ShouldBe([(east.Id, 0), (web.Id, 1), (digital.Id, 2), (direction.Id, 3)]);
+        (await ClosureAsync(identity.Database, eastOne.Id)).ShouldBe([(eastOne.Id, 0), (east.Id, 1), (web.Id, 2), (digital.Id, 3), (direction.Id, 4)]);
     }
 
     [Fact]
@@ -99,6 +110,9 @@ public sealed partial class StructureEndpointsTests
         var (leaf, leafBody, _) = await SendAsync(admin, HttpMethod.Post, $"{Departments}/{chain[10].Id}/deactivate", ifMatch: chain[10].Etag);
         leaf.ShouldBe(HttpStatusCode.OK, leafBody.ToJsonString());
         ((string?)leafBody["status"]).ShouldBe("Inactive");
+        var (upper, upperBody, _) = await SendAsync(admin, HttpMethod.Post, $"{Departments}/{chain[9].Id}/deactivate", ifMatch: chain[9].Etag);
+        upper.ShouldBe(HttpStatusCode.OK, "its only child is inactive now: " + upperBody.ToJsonString());
+        ((string?)upperBody["status"]).ShouldBe("Inactive");
         (await SendAsync(admin, HttpMethod.Post, $"{Departments}/{chain[10].Id}/deactivate", ifMatch: "\"AAAAAAAAAAA\"")).Status
             .ShouldBe(HttpStatusCode.OK, "deactivating an inactive one is the same answer, whatever version (RFC 9110 §13.1.1)");
         var (_, parentNow, parentEtag) = await SendAsync(admin, HttpMethod.Get, $"{Departments}/{chain[10].Id}");
@@ -134,6 +148,33 @@ public sealed partial class StructureEndpointsTests
     }
 
     [Fact]
+    public async Task A_change_of_the_tree_that_waits_too_long_for_another_one_is_told_to_try_again()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity);
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+
+        // Another change holds the lock of the tree of the tenant past the wait of the API.
+        await using var holder = await identity.Database.OpenAsync(TestDatabase.TenantA);
+        await using var transaction = await holder.BeginTransactionAsync(Token);
+        await using (var take = holder.CreateCommand())
+        {
+            take.Transaction = (Microsoft.Data.SqlClient.SqlTransaction)transaction;
+            take.CommandText = "DECLARE @result int; EXEC @result = sp_getapplock @Resource = @resource, @LockMode = 'Exclusive', @LockOwner = 'Transaction'; SELECT @result;";
+            take.Parameters.AddWithValue("@resource", $"org.DepartmentTree/{TestDatabase.TenantA.Value:N}");
+            ((int)(await take.ExecuteScalarAsync(Token))!).ShouldBe(0);
+        }
+
+        var (busy, busyBody, _) = await SendAsync(admin, HttpMethod.Post, Departments, Department("ESPERA", "Espera"));
+        busy.ShouldBe(HttpStatusCode.Conflict, busyBody.ToJsonString());
+        ((string?)busyBody["code"]).ShouldBe("DepartmentTreeBusy");
+        await transaction.RollbackAsync(Token);
+
+        (await SendAsync(admin, HttpMethod.Post, Departments, Department("ESPERA", "Espera"))).Status
+            .ShouldBe(HttpStatusCode.Created, "the same command, once the other change ends");
+    }
+
+    [Fact]
     public async Task Human_resources_change_the_departments_and_teams_of_their_scope_only_and_read_all_of_them()
     {
         await using var identity = await IdentityServer.StartAsync(sql);
@@ -156,8 +197,21 @@ public sealed partial class StructureEndpointsTests
         (await SendAsync(hr, HttpMethod.Post, Departments, Department("RAIZ", "Raíz"))).Status.ShouldBe(HttpStatusCode.Forbidden, "a root is of the whole tenant");
         (await SendAsync(hr, HttpMethod.Put, $"{Departments}/{marketing.Id}", new JsonObject { ["code"] = "MKT", ["name"] = "Otra" }, marketing.Etag)).Status
             .ShouldBe(HttpStatusCode.Forbidden, "another area");
-        var (outside, outsideBody, _) = await SendAsync(hr, HttpMethod.Post, $"{Departments}/{(string)childBody["id"]!}/move", Move(marketing.Id), (string)childBody["etag"]!);
+        var southId = (string)childBody["id"]!;
+        var southEtag = (string)childBody["etag"]!;
+        var (outside, outsideBody, _) = await SendAsync(hr, HttpMethod.Post, $"{Departments}/{southId}/move", Move(marketing.Id), southEtag);
         outside.ShouldBe(HttpStatusCode.Forbidden, "out of their area: " + outsideBody.ToJsonString());
+        (await SendAsync(hr, HttpMethod.Post, $"{Departments}/{marketing.Id}/move", Move(sales.Id), marketing.Etag)).Status
+            .ShouldBe(HttpStatusCode.Forbidden, "the department that moves is out of their area, even into it");
+        (await SendAsync(hr, HttpMethod.Post, $"{Departments}/{southId}/move", new JsonObject { ["parentId"] = null }, southEtag)).Status
+            .ShouldBe(HttpStatusCode.Forbidden, "the root is of the whole tenant");
+        var (inside, insideBody, insideEtag) = await SendAsync(hr, HttpMethod.Post, $"{Departments}/{southId}/move", Move(direction.Id), southEtag);
+        inside.ShouldBe(HttpStatusCode.OK, "within their area: " + insideBody.ToJsonString());
+        ((string?)insideBody["parentId"]).ShouldBe(direction.Id);
+        (await SendAsync(hr, HttpMethod.Post, $"{Departments}/{marketing.Id}/deactivate", ifMatch: marketing.Etag)).Status
+            .ShouldBe(HttpStatusCode.Forbidden, "another area");
+        var (deactivated, deactivatedBody, _) = await SendAsync(hr, HttpMethod.Post, $"{Departments}/{southId}/deactivate", ifMatch: insideEtag);
+        deactivated.ShouldBe(HttpStatusCode.OK, deactivatedBody.ToJsonString());
         (await SendAsync(hr, HttpMethod.Post, Teams, new JsonObject { ["name"] = "Propio" })).Status.ShouldBe(HttpStatusCode.Forbidden, "a team crosses the tree");
         (await SendAsync(hr, HttpMethod.Put, $"{Teams}/{teamId}", new JsonObject { ["name"] = "Otro nombre" }, teamEtag)).Status.ShouldBe(HttpStatusCode.Forbidden);
 

@@ -2,6 +2,8 @@ using Jornada.Application;
 using Jornada.Application.Authorization;
 using Jornada.Modules.Organization.Persistence;
 using Jornada.SharedKernel;
+using System.Data;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using static Jornada.Modules.Organization.Structure.StructureVocabulary;
 
@@ -83,20 +85,28 @@ internal static class DepartmentRules
     /// the tree (the ancestors of the parent, the descendants of the node, the active children) and write on what they read: two at once could close a
     /// cycle (A under B and B under A), leave the closure of a node with the ancestors of a place it left, or leave an inactive parent with an active
     /// child. With the lock they run one after the other and each one reads what the previous one committed. A rename takes no lock: it does not touch
-    /// the tree.
+    /// the tree. Returns null with the lock held, or <c>DepartmentTreeBusy</c> (409) when the wait ran out: never an exception, so the client learns it may
+    /// send the command again.
     /// </summary>
-    public static async Task LockTreeAsync(OrganizationDbContext context, ITenantContext tenantContext, CancellationToken cancellationToken)
+    public static async Task<Error?> LockTreeAsync(OrganizationDbContext context, ITenantContext tenantContext, CancellationToken cancellationToken)
     {
         var tenant = tenantContext.TenantId ?? throw new InvalidOperationException("The tree of departments is of one tenant: a command runs with its tenant in scope.");
         var resource = $"org.DepartmentTree/{tenant.Value:N}";
+        var result = new SqlParameter("@lockResult", SqlDbType.Int) { Direction = ParameterDirection.Output };
         await context.Database.ExecuteSqlAsync(
-            $"""
-            DECLARE @result int;
-            EXEC @result = sp_getapplock @Resource = {resource}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 10000;
-            IF @result < 0 THROW 51010, 'The tree of departments of the tenant is locked by another change.', 1;
-            """,
+            $"EXEC {result} = sp_getapplock @Resource = {resource}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = {LockTimeoutMilliseconds};",
             cancellationToken).ConfigureAwait(false);
+
+        // 0 and 1 grant the lock; -1 is the timeout, -2 a cancellation, -3 a deadlock victim and -999 a bad call. The command fails without
+        // touching the tree, its transaction rolls back, and the client may send it again.
+        return result.Value is int granted && granted >= 0 ? null : TreeBusy();
     }
+
+    /// <summary>How long a change of the tree waits for the one before it.</summary>
+    public const int LockTimeoutMilliseconds = 10_000;
+
+    public static Error TreeBusy() =>
+        Error.Conflict(DepartmentTreeBusy, "Otro cambio del árbol de áreas de tu organización está en curso: intenta de nuevo en unos segundos.");
 
     public static Error NotFound() => Error.NotFound(ErrorCodes.NotFound, "El área no existe.");
 
@@ -162,7 +172,11 @@ internal sealed class CreateDepartmentHandler(OrganizationDbContext context, ITe
     {
         ArgumentNullException.ThrowIfNull(command);
         var draft = command.Draft;
-        await DepartmentRules.LockTreeAsync(context, tenantContext, cancellationToken).ConfigureAwait(false);
+        if (await DepartmentRules.LockTreeAsync(context, tenantContext, cancellationToken).ConfigureAwait(false) is { } busy)
+        {
+            return busy;
+        }
+
         List<DepartmentClosure> ancestors = [];
         if (draft.ParentId is { } parentId)
         {
@@ -295,7 +309,11 @@ internal sealed class MoveDepartmentHandler(OrganizationDbContext context, ITena
     public async Task<Result<DepartmentView>> Handle(MoveDepartmentCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-        await DepartmentRules.LockTreeAsync(context, tenantContext, cancellationToken).ConfigureAwait(false);
+        if (await DepartmentRules.LockTreeAsync(context, tenantContext, cancellationToken).ConfigureAwait(false) is { } busy)
+        {
+            return busy;
+        }
+
         var department = await context.Departments.SingleOrDefaultAsync(row => row.Id == command.DepartmentId, cancellationToken).ConfigureAwait(false);
         if (department is null)
         {
@@ -393,7 +411,11 @@ internal sealed class DeactivateDepartmentHandler(OrganizationDbContext context,
     public async Task<Result<DepartmentView>> Handle(DeactivateDepartmentCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-        await DepartmentRules.LockTreeAsync(context, tenantContext, cancellationToken).ConfigureAwait(false);
+        if (await DepartmentRules.LockTreeAsync(context, tenantContext, cancellationToken).ConfigureAwait(false) is { } busy)
+        {
+            return busy;
+        }
+
         var department = await context.Departments.SingleOrDefaultAsync(row => row.Id == command.DepartmentId, cancellationToken).ConfigureAwait(false);
         if (department is null)
         {
