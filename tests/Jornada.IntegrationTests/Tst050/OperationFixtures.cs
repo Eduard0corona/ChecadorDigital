@@ -97,8 +97,8 @@ internal static class OperationFixtures
         ["RoleAssignments_List"] = new() { Seed = static (database, tenant) => MemberAsync(database, tenant) },
         ["RoleAssignments_Create"] = new()
         {
-            Seed = static (database, tenant) => MemberAsync(database, tenant),
-            Body = static (_, ids) => new { userId = ids["userId"], role = "Payroll", scopeType = "Tenant" },
+            Seed = static (database, tenant) => MemberAndEmployerAsync(database, tenant),
+            Body = static (_, ids) => new { userId = ids["userId"], role = "Payroll", scopeType = "Employer", scopeId = ids["scopeId"] },
             Headers = static ids => SameKey("RoleAssignments_Create", ids),
         },
         ["RoleAssignments_Revoke"] = new()
@@ -582,6 +582,14 @@ internal static class OperationFixtures
         command.Parameters.AddWithValue("@tenant", tenant.Value);
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
         return new Dictionary<string, string>(StringComparer.Ordinal) { ["userId"] = user.ToString() };
+    }
+
+    /// <summary>A person of the tenant and an employer of the tenant, as the unit of the scope of a role.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> MemberAndEmployerAsync(TestDatabase database, TenantId tenant)
+    {
+        var member = await MemberAsync(database, tenant);
+        var employer = await EmployerAsync(database, tenant);
+        return new Dictionary<string, string>(StringComparer.Ordinal) { ["userId"] = member["userId"], ["scopeId"] = employer["employerId"] };
     }
 
     /// <summary>A role of payroll for the whole tenant, in force, of a person of the tenant.</summary>
