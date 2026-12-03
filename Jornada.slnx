@@ -64,6 +64,7 @@
     <Project Path="tests/Jornada.Repo.Tests/Jornada.Repo.Tests.csproj" />
     <Project Path="tests/Jornada.E2E.Seed/Jornada.E2E.Seed.csproj" />
     <Project Path="tests/Jornada.SharedKernel.Tests/Jornada.SharedKernel.Tests.csproj" />
+    <Project Path="tests/Jornada.Modules.Platform.Tests/Jornada.Modules.Platform.Tests.csproj" />
     <Project Path="tests/Jornada.Application.Tests/Jornada.Application.Tests.csproj" />
     <Project Path="tests/Jornada.IntegrationTests/Jornada.IntegrationTests.csproj" />
     <Project Path="tests/Jornada.ServiceDefaults.Tests/Jornada.ServiceDefaults.Tests.csproj" />

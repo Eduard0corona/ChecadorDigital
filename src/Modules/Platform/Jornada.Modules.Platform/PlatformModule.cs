@@ -1,6 +1,11 @@
+using Jornada.Infrastructure.Persistence;
+using Jornada.Modules.Platform.Contracts.Regulatory;
 using Jornada.Modules.Platform.Persistence;
+using Jornada.Modules.Platform.Regulatory;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using NodaTime;
 
 namespace Jornada.Modules.Platform;
 
@@ -16,11 +21,18 @@ public static class PlatformModule
     /// </summary>
     internal const string Schema = "plat";
 
-    /// <summary>Registers the module in the container: the command and query handlers and validators of this assembly (none yet).</summary>
+    /// <summary>
+    /// Registers the module in the container: the regulatory catalogue (<see cref="ILegalParameters"/>, one per host, read from SQL with the connection
+    /// of <c>AddJornadaPersistence</c>) and the command and query handlers and validators of this assembly.
+    /// </summary>
     public static IServiceCollection AddPlatformModule(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
 
+        services.AddJornadaTime();
+        services.TryAddSingleton<ICatalogSource>(static provider => new SqlCatalogSource(provider.GetRequiredService<SqlConnectionStringSource>()));
+        services.TryAddSingleton(static provider => new LegalCatalog(provider.GetRequiredService<ICatalogSource>(), provider.GetRequiredService<IClock>()));
+        services.TryAddSingleton<ILegalParameters>(static provider => provider.GetRequiredService<LegalCatalog>());
         return services.AddJornadaApplication(typeof(PlatformModule).Assembly);
     }
 

@@ -30,6 +30,8 @@
   <ItemGroup>
     <EmbeddedResource Include="..\..\..\db\security\*.sql" LogicalName="db/security/%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\..\..\db\security\table-classes.json" LogicalName="db/security/table-classes.json" />
+    <!-- The seeds of the global catalogues (06 §9.1, §9.2), one level per schema: db/seed/plat/010_….sql. -->
+    <EmbeddedResource Include="..\..\..\db\seed\plat\*.sql" LogicalName="db/seed/plat/%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

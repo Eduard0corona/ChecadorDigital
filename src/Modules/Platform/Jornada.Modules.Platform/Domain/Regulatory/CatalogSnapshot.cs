@@ -1,0 +1,67 @@
+using Jornada.Modules.Platform.Contracts.Regulatory;
+using NodaTime;
+
+namespace Jornada.Modules.Platform.Domain.Regulatory;
+
+/// <summary>
+/// The published catalogue at one moment (the versions of the published sets and the days of mandatory rest), resolved by date (RN-222). Immutable:
+/// the cache replaces it whole when it refreshes.
+/// </summary>
+internal sealed class CatalogSnapshot
+{
+    private readonly Dictionary<string, ParameterVersion[]> _byKey;
+    private readonly Dictionary<int, StatutoryHoliday[]> _holidaysByYear;
+
+    public CatalogSnapshot(IEnumerable<ParameterVersion> versions, IEnumerable<StatutoryHoliday> holidays)
+    {
+        ArgumentNullException.ThrowIfNull(versions);
+        ArgumentNullException.ThrowIfNull(holidays);
+        _byKey = versions
+            .GroupBy(static version => version.Key, StringComparer.Ordinal)
+            .ToDictionary(static group => group.Key, static group => group.OrderBy(static version => version.ValidFrom).ToArray(), StringComparer.Ordinal);
+        _holidaysByYear = holidays
+            .GroupBy(static holiday => holiday.Date.Year)
+            .ToDictionary(static group => group.Key, static group => group.OrderBy(static holiday => holiday.Date).ThenBy(static holiday => holiday.Key, StringComparer.Ordinal).ToArray());
+    }
+
+    /// <summary>
+    /// The version of <paramref name="key"/> in force on <paramref name="date"/>; of two published sets with a version for that day, the one published
+    /// later wins (a correction of the catalogue is a new set, never an edit). Null when none covers the day.
+    /// </summary>
+    public ParameterVersion? Find(string key, LocalDate date)
+    {
+        if (!_byKey.TryGetValue(key, out var versions))
+        {
+            return null;
+        }
+
+        ParameterVersion? found = null;
+        foreach (var version in versions)
+        {
+            if (version.Covers(date) && (found is null || version.PublishedAt > found.PublishedAt))
+            {
+                found = version;
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>The weekly value of <paramref name="key"/> for the week of <paramref name="weekStart"/> (RN-006).</summary>
+    /// <exception cref="InvalidOperationException">A day of the week has no version, or a value that is not a number.</exception>
+    public WeeklyLegalValue Weekly(string key, LocalDate weekStart, WeekCrossingRule rule)
+    {
+        var days = Enumerable.Range(0, 7)
+            .Select(offset => weekStart.PlusDays(offset))
+            .Select(date => Find(key, date) ?? throw new InvalidOperationException($"The catalogue has no version of {key} for {date:uuuu-MM-dd}."))
+            .ToList();
+        var used = days.DistinctBy(static version => version.Id).Select(static version => version.ToValue()).ToList();
+        var direction = days[0].Direction;
+        var minutes = WeekCrossing.Minutes([.. days.Select(static version => version.ToValue().AsDecimal())], rule, direction);
+        return new WeeklyLegalValue(key, weekStart, rule, minutes, used);
+    }
+
+    /// <summary>The days of mandatory rest of a year, in the order of their dates.</summary>
+    public IReadOnlyList<StatutoryHoliday> Holidays(int year) =>
+        _holidaysByYear.TryGetValue(year, out var holidays) ? holidays : [];
+}

@@ -3,15 +3,24 @@ using Microsoft.EntityFrameworkCore;
 namespace Jornada.Modules.Platform.Persistence;
 
 /// <summary>
-/// The context of the <c>plat</c> schema (06 §3.1). The schema has no tenant, so it is a plain context, exempt from row-level security (06 §4.2): today the
-/// catalogue of roles (06 ENT-Role); the tenants, plans and the regulatory catalogue join with their blocks. Its migrations live with it and the DbMigrator
-/// applies them first (06 §9.1).
+/// The context of the <c>plat</c> schema (06 §3.1). The schema has no tenant, so it is a plain context, exempt from row-level security (06 §4.2): the
+/// catalogue of roles (06 ENT-Role) and the regulatory catalogue (06 ENT-RegulatoryParameterSet, -Parameter, -StatutoryHoliday, -AuthorityExportTemplate,
+/// BLK-F1-001); the tenants and plans join with their blocks. Its migrations live with it and the DbMigrator applies them first (06 §9.1). The legal
+/// catalogue is never seeded with <c>HasData</c>: it changes by validity, so <c>db/seed/plat</c> merges it (06 §9.1).
 /// </summary>
 internal sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> options) : DbContext(options)
 {
     internal DbSet<RoleRecord> Roles => Set<RoleRecord>();
 
     internal DbSet<RolePermissionRecord> RolePermissions => Set<RolePermissionRecord>();
+
+    internal DbSet<RegulatoryParameterSetRecord> RegulatoryParameterSets => Set<RegulatoryParameterSetRecord>();
+
+    internal DbSet<RegulatoryParameterRecord> RegulatoryParameters => Set<RegulatoryParameterRecord>();
+
+    internal DbSet<StatutoryHolidayRecord> StatutoryHolidays => Set<StatutoryHolidayRecord>();
+
+    internal DbSet<AuthorityExportTemplateRecord> AuthorityExportTemplates => Set<AuthorityExportTemplateRecord>();
 
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -34,5 +43,106 @@ internal sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> opti
             entity.Property(static cell => cell.DefaultScope).HasMaxLength(16).IsUnicode(false);
             entity.HasOne<RoleRecord>().WithMany().HasForeignKey(static cell => cell.RoleCode).OnDelete(DeleteBehavior.Restrict);
         });
+        ConfigureRegulatoryCatalog(modelBuilder);
     }
+
+    // 06 ENT-RegulatoryParameterSet, -Parameter, -StatutoryHoliday and -AuthorityExportTemplate: the JSON is nvarchar(max) with ISJSON (06 §2), the
+    // codes are compared exactly (binary collation) and no foreign key cascades (a published set is never deleted).
+    private static void ConfigureRegulatoryCatalog(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<RegulatoryParameterSetRecord>(entity =>
+        {
+            entity.ToTable("RegulatoryParameterSet", static table =>
+            {
+                table.HasCheckConstraint("CK_RegulatoryParameterSet_Status", "[Status] IN ('Draft', 'PendingSecondApproval', 'Published', 'Withdrawn')");
+                // Two approvals by different people, the second never without the first (RN-222, RF-PLT-008 CA2). SUPUESTO: a published set does not
+                // require them in the table, because the seeds of the normative package (db/seed/plat) are approved in the review of their PR; every
+                // set created afterwards goes through the workflow of the two approvals (BLK-F1-001 part 1b).
+                table.HasCheckConstraint("CK_RegulatoryParameterSet_DistinctApprovers", "[SecondApprovedByUserId] IS NULL OR [SecondApprovedByUserId] <> [FirstApprovedByUserId]");
+                table.HasCheckConstraint("CK_RegulatoryParameterSet_SecondAfterFirst", "[SecondApprovedByUserId] IS NULL OR [FirstApprovedByUserId] IS NOT NULL");
+                table.HasCheckConstraint("CK_RegulatoryParameterSet_Published", "[Status] <> 'Published' OR [PublishedAtUtc] IS NOT NULL");
+            });
+            entity.HasKey(static set => set.Id);
+            entity.Property(static set => set.Id).ValueGeneratedNever();
+            entity.HasIndex(static set => set.Code).IsUnique().HasDatabaseName("UQ_RegulatoryParameterSet_Code");
+            entity.Property(static set => set.Code).HasMaxLength(64).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static set => set.Description).HasMaxLength(400);
+            entity.Property(static set => set.SourceRef).HasMaxLength(400);
+            // 06 says vc(16), too short for its own 'PendingSecondApproval' (21): vc(24). Proposed change to 06 in the PR of the block.
+            entity.Property(static set => set.Status).HasMaxLength(24).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static set => set.PublishedAtUtc).HasPrecision(3);
+            entity.Property(static set => set.RowVersion).IsRowVersion();
+        });
+
+        modelBuilder.Entity<RegulatoryParameterRecord>(entity =>
+        {
+            entity.ToTable("RegulatoryParameter", static table =>
+            {
+                // VALUE: a parameter is any JSON value, a number, null or a string too (ISJSON without it accepts only objects and arrays).
+                table.HasCheckConstraint("CK_RegulatoryParameter_ValueJson", "ISJSON([ValueJson], VALUE) = 1");
+                table.HasCheckConstraint("CK_RegulatoryParameter_Level", "[Level] IN ('F', 'M', 'S', 'I')");
+                table.HasCheckConstraint("CK_RegulatoryParameter_ImprovementDirection", "[ImprovementDirection] IS NULL OR [ImprovementDirection] IN ('Lower', 'Higher', 'None')");
+                table.HasCheckConstraint("CK_RegulatoryParameter_Validity", "[ValidTo] IS NULL OR [ValidTo] > [ValidFrom]");
+            });
+            entity.HasKey(static parameter => parameter.Id);
+            entity.Property(static parameter => parameter.Id).ValueGeneratedNever();
+            entity.Property(static parameter => parameter.Key).HasMaxLength(96).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static parameter => parameter.ValueJson);
+            entity.Property(static parameter => parameter.Level).HasMaxLength(1).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static parameter => parameter.ImprovementDirection).HasMaxLength(8).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static parameter => parameter.LegalBasis).HasMaxLength(200);
+            entity.Property(static parameter => parameter.SourceRef).HasMaxLength(400);
+
+            // 06: resolve the version in force on a date.
+            entity.HasIndex(static parameter => new { parameter.Key, parameter.ValidFrom })
+                .HasDatabaseName("IX_RegulatoryParameter_Key_ValidFrom")
+                .IncludeProperties(static parameter => new { parameter.ValidTo, parameter.ValueJson, parameter.Level });
+            entity.HasIndex(static parameter => new { parameter.ParameterSetId, parameter.Key, parameter.ValidFrom })
+                .IsUnique()
+                .HasDatabaseName("UQ_RegulatoryParameter_Set_Key_ValidFrom");
+            entity.HasOne<RegulatoryParameterSetRecord>().WithMany().HasForeignKey(static parameter => parameter.ParameterSetId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<StatutoryHolidayRecord>(entity =>
+        {
+            entity.ToTable("StatutoryHoliday", static table =>
+            {
+                table.HasCheckConstraint("CK_StatutoryHoliday_Scope", "([Scope] = 'National' AND [StateCode] IS NULL) OR ([Scope] = 'State' AND [StateCode] IS NOT NULL)");
+                table.HasCheckConstraint("CK_StatutoryHoliday_StateOnlyForElections", "[StateCode] IS NULL OR [IsElection] = 1");
+            });
+            entity.HasKey(static holiday => holiday.Id);
+            entity.Property(static holiday => holiday.Id).ValueGeneratedNever();
+            entity.Property(static holiday => holiday.Key).HasMaxLength(48).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static holiday => holiday.Scope).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static holiday => holiday.StateCode).HasMaxLength(2).IsUnicode(false).IsFixedLength().UseCollation(BinaryCollation);
+            entity.Property(static holiday => holiday.LegalBasis).HasMaxLength(200);
+
+            // 06: UQ (HolidayDate, Key, StateCode); NULL is one value for a unique index in SQL Server, so a national holiday is unique per date and key.
+            entity.HasIndex(static holiday => new { holiday.HolidayDate, holiday.Key, holiday.StateCode })
+                .IsUnique()
+                .HasDatabaseName("UQ_StatutoryHoliday_Date_Key_State")
+                .HasFilter(null);
+            entity.HasOne<RegulatoryParameterSetRecord>().WithMany().HasForeignKey(static holiday => holiday.ParameterSetId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<AuthorityExportTemplateRecord>(entity =>
+        {
+            entity.ToTable("AuthorityExportTemplate", static table =>
+            {
+                table.HasCheckConstraint("CK_AuthorityExportTemplate_DefinitionJson", "ISJSON([DefinitionJson]) = 1");
+                table.HasCheckConstraint("CK_AuthorityExportTemplate_Status", "[Status] IN ('Draft', 'Published', 'Retired')");
+                table.HasCheckConstraint("CK_AuthorityExportTemplate_Validity", "[ValidTo] IS NULL OR [ValidTo] > [ValidFrom]");
+            });
+            entity.HasKey(static template => template.Id);
+            entity.Property(static template => template.Id).ValueGeneratedNever();
+            entity.Property(static template => template.Code).HasMaxLength(64).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static template => template.DefinitionJson);
+            entity.Property(static template => template.Status).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.HasIndex(static template => new { template.Code, template.Version }).IsUnique().HasDatabaseName("UQ_AuthorityExportTemplate_Code_Version");
+            entity.HasOne<RegulatoryParameterSetRecord>().WithMany().HasForeignKey(static template => template.ParameterSetId).OnDelete(DeleteBehavior.Restrict);
+        });
+    }
+
+    // Binary collation: the codes and keys are compared exactly, as the code does.
+    private const string BinaryCollation = "Latin1_General_100_BIN2";
 }
