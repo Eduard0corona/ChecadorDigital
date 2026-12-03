@@ -309,10 +309,9 @@ public sealed partial class StructureEndpointsTests
         var (created, worker, _) = await SendAsync(hrCentro, HttpMethod.Post, Employees, Worker("E-001", employer, centro, kioskOnly: true));
         created.ShouldBe(HttpStatusCode.Created, worker.ToJsonString());
 
-        // SUPUESTO until part 2e: the scope over a worker (who is adscribed where today) arrives with the real filter of the scope; until then it fails
-        // closed, so a scope smaller than the tenant reaches no worker to read or change.
-        (await SendAsync(hrCentro, HttpMethod.Get, $"{Employees}/{(string)worker["id"]!}")).Status.ShouldBe(HttpStatusCode.Forbidden);
-        Ids((await SendAsync(hrCentro, HttpMethod.Get, Employees)).Body).ShouldBeEmpty();
+        // The worker is adscribed to its work site: human resources of the site reaches them to read and change (part 2e-3).
+        (await SendAsync(hrCentro, HttpMethod.Get, $"{Employees}/{(string)worker["id"]!}")).Status.ShouldBe(HttpStatusCode.OK);
+        Ids((await SendAsync(hrCentro, HttpMethod.Get, Employees)).Body).ShouldBe([(string)worker["id"]!]);
 
         // An employer with workers is never deleted, only deactivated (RF-ADM-002 CA2), and nobody new starts working in it.
         (await SendAsync(admin, HttpMethod.Delete, $"{Employers}/{employer}")).Status.ShouldBe(HttpStatusCode.MethodNotAllowed);

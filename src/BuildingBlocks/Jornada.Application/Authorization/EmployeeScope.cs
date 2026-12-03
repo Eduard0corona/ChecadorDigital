@@ -11,31 +11,34 @@ namespace Jornada.Application.Authorization;
 /// </summary>
 public sealed class EmployeeScope
 {
-    private EmployeeScope(bool wholeTenant, UserId? person, bool ownRecords, bool team, ImmutableArray<OrganizationUnit> units)
+    private EmployeeScope(bool wholeTenant, EmployeeId? employee, bool ownRecords, bool team, ImmutableArray<OrganizationUnit> units)
     {
         IsWholeTenant = wholeTenant;
-        Person = person;
+        Employee = employee;
         IncludesOwnRecords = ownRecords;
         IncludesTeam = team;
         Units = units;
     }
 
     /// <summary>Nobody: a person without a role that holds the permission, or a grant whose reach is not of employees (aggregates, platform).</summary>
-    public static EmployeeScope Nothing { get; } = new(wholeTenant: false, person: null, ownRecords: false, team: false, []);
+    public static EmployeeScope Nothing { get; } = new(wholeTenant: false, employee: null, ownRecords: false, team: false, []);
 
     /// <summary>Every employee of the tenant of the request (RLS still bounds the tenant).</summary>
-    public static EmployeeScope WholeTenant { get; } = new(wholeTenant: true, person: null, ownRecords: false, team: false, []);
+    public static EmployeeScope WholeTenant { get; } = new(wholeTenant: true, employee: null, ownRecords: false, team: false, []);
 
     /// <summary>Whether it reaches every employee of the tenant (and then nothing else matters).</summary>
     public bool IsWholeTenant { get; }
 
-    /// <summary>The person of <see cref="IncludesOwnRecords"/> and <see cref="IncludesTeam"/>; null when the scope includes neither.</summary>
-    public UserId? Person { get; }
+    /// <summary>
+    /// The employee record of the person of <see cref="IncludesOwnRecords"/> and <see cref="IncludesTeam"/> (the link of their membership in the tenant,
+    /// 06 ENT-TenantMembership); null when the scope includes neither. A person without an employee record has neither own records nor a team.
+    /// </summary>
+    public EmployeeId? Employee { get; }
 
-    /// <summary>Whether it reaches the employee records of <see cref="Person"/> themselves (<c>S</c> of 07 §2.3).</summary>
+    /// <summary>Whether it reaches <see cref="Employee"/>, the record of the person themselves (<c>S</c> of 07 §2.3).</summary>
     public bool IncludesOwnRecords { get; }
 
-    /// <summary>Whether it reaches the employees under <see cref="Person"/> as current direct manager or delegate (<c>T</c> of 07 §2.3, D38).</summary>
+    /// <summary>Whether it reaches the employees under <see cref="Employee"/> as current direct manager or delegate (<c>T</c> of 07 §2.3, D38).</summary>
     public bool IncludesTeam { get; }
 
     /// <summary>The units whose employees it reaches (<c>O</c> of 07 §2.3, bounded by the assignment), each once, in the order they joined.</summary>
@@ -44,21 +47,21 @@ public sealed class EmployeeScope
     /// <summary>Whether it reaches nobody.</summary>
     public bool IsNothing => !IsWholeTenant && !IncludesOwnRecords && !IncludesTeam && Units.IsEmpty;
 
-    /// <summary>The employee records of the person themselves.</summary>
-    public static EmployeeScope OwnRecordsOf(UserId person) => new(wholeTenant: false, person, ownRecords: true, team: false, []);
+    /// <summary>The records of the person themselves, whose employee record is <paramref name="employee"/>.</summary>
+    public static EmployeeScope OwnRecordsOf(EmployeeId employee) => new(wholeTenant: false, Require(employee), ownRecords: true, team: false, []);
 
-    /// <summary>The employees under the person as current direct manager or delegate.</summary>
-    public static EmployeeScope TeamOf(UserId person) => new(wholeTenant: false, person, ownRecords: false, team: true, []);
+    /// <summary>The employees under the person whose employee record is <paramref name="manager"/>, as current direct manager or delegate.</summary>
+    public static EmployeeScope TeamOf(EmployeeId manager) => new(wholeTenant: false, Require(manager), ownRecords: false, team: true, []);
 
     /// <summary>The employees of a unit.</summary>
     public static EmployeeScope Within(OrganizationUnit unit)
     {
         ArgumentNullException.ThrowIfNull(unit);
-        return new(wholeTenant: false, person: null, ownRecords: false, team: false, [unit]);
+        return new(wholeTenant: false, employee: null, ownRecords: false, team: false, [unit]);
     }
 
     /// <summary>The employees that either scope reaches: the whole tenant absorbs everything else.</summary>
-    /// <exception cref="ArgumentException">The scopes include the own records or the team of two different persons (they are always resolved for one).</exception>
+    /// <exception cref="ArgumentException">The scopes include the own records or the team of two different employees (they are always resolved for one person).</exception>
     public EmployeeScope Union(EmployeeScope other)
     {
         ArgumentNullException.ThrowIfNull(other);
@@ -67,16 +70,19 @@ public sealed class EmployeeScope
             return WholeTenant;
         }
 
-        if (Person is { } mine && other.Person is { } theirs && mine != theirs)
+        if (Employee is { } mine && other.Employee is { } theirs && mine != theirs)
         {
             throw new ArgumentException("A scope is of one person: these include the records of two.", nameof(other));
         }
 
         return new(
             wholeTenant: false,
-            Person ?? other.Person,
+            Employee ?? other.Employee,
             IncludesOwnRecords || other.IncludesOwnRecords,
             IncludesTeam || other.IncludesTeam,
             [.. Units.Union(other.Units)]);
     }
+
+    private static EmployeeId Require(EmployeeId employee) =>
+        employee == default ? throw new ArgumentException("The default id is not an employee.", nameof(employee)) : employee;
 }

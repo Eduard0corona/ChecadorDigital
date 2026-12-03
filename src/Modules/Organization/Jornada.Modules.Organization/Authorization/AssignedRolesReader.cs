@@ -4,6 +4,7 @@ using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.Modules.Organization.Persistence;
 using Jornada.SharedKernel;
+using Jornada.SharedKernel.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,12 +13,15 @@ using NodaTime;
 namespace Jornada.Modules.Organization.Authorization;
 
 /// <summary>
-/// <see cref="IAssignedRoles"/> over <c>org.RoleAssignment</c>: the assignments of the person in the tenant of the scope (row-level security and the tenant
-/// filter keep the others out), cached for <see cref="CacheDuration"/> with a key that carries the tenant (05 §4.5, point 5), and filtered by today on
-/// every call, so a role that ends at midnight does not outlive its last day by the cache. A revoked assignment is never read; its revocation removes the
-/// entry of the person from the cache of this instance (<c>RoleAssignmentEndpoints</c>), and the others see it within <see cref="CacheDuration"/>. A code
-/// outside the assignable catalogue is ignored (the check constraint of the table already refuses it): a role never comes from a row that the code does
-/// not know.
+/// <see cref="IAssignedRoles"/> over <c>org.RoleAssignment</c> and <c>org.ManagerClosure</c>: the assignments of the person in the tenant of the scope, and
+/// the derived role <see cref="DirectManager"/> while their employee record has a direct report (D38; SUPUESTO: the direct reports only, as 02 §5.2 says
+/// when no policy asks for the whole chain; the policy arrives with its block). Row-level security and the tenant filter keep the others out. Both are
+/// cached for <see cref="CacheDuration"/> with a key that carries the tenant (05 §4.5, point 5), and the assignments are filtered by today on every call,
+/// so a role that ends at midnight does not outlive its last day by the cache. A revoked assignment is never read; its revocation removes the entry of the
+/// person from the cache of this instance (<c>RoleAssignmentEndpoints</c>), and the others see it within <see cref="CacheDuration"/>. A change of manager
+/// reaches the derived role within <see cref="CacheDuration"/> too, but not the team: the scope reads the closure on every query
+/// (<see cref="OrganizationScopeFilter"/>), so a manager who loses a report stops reaching them at once. A code outside the assignable catalogue is
+/// ignored (the check constraint of the table already refuses it): a role never comes from a row that the code does not know.
 /// </summary>
 internal sealed class AssignedRolesReader(IServiceScopeFactory scopes, ITenantContext tenantContext, HybridCache cache, IClock clock) : IAssignedRoles
 {
@@ -29,6 +33,13 @@ internal sealed class AssignedRolesReader(IServiceScopeFactory scopes, ITenantCo
     /// work sites). The days of a role start and end there, one or two hours apart from the other zones of the country.
     /// </summary>
     public static readonly DateTimeZone ValidityZone = DateTimeZoneProviders.Tzdb["America/Mexico_City"];
+
+    /// <summary>
+    /// The derived role of a direct manager (02 §5.2, D38, 07 §2.2): it comes from the closure, never from an assignment. Its scope is the person: every
+    /// grant of <c>Manager</c> reaches the person themselves (<c>S</c>) or their team (<c>T</c>, the direct reports in the closure), so a grant of a wider
+    /// reach would fail closed to the own records.
+    /// </summary>
+    public static readonly AssignedRole DirectManager = new(Roles.Manager, AssignmentScope.Self, ScopeId: null);
 
     private static readonly HybridCacheEntryOptions EntryOptions = new() { Expiration = CacheDuration, LocalCacheExpiration = CacheDuration };
 
@@ -51,13 +62,17 @@ internal sealed class AssignedRolesReader(IServiceScopeFactory scopes, ITenantCo
                 // depend on the request that started it, which may end or be cancelled first.
                 await using var services = state.Scopes.CreateAsyncScope();
                 var db = services.ServiceProvider.GetRequiredService<OrganizationDbContext>();
-                return new CachedAssignments(
-                    await db.RoleAssignments
-                        .AsNoTracking()
-                        .Where(assignment => assignment.UserId == state.User && assignment.RevokedAtUtc == null)
-                        .Select(static assignment => new CachedAssignment(assignment.Role, assignment.ScopeType, assignment.ScopeId, assignment.ValidFrom, assignment.ValidTo))
-                        .ToListAsync(token)
-                        .ConfigureAwait(false));
+                var assignments = await db.RoleAssignments
+                    .AsNoTracking()
+                    .Where(assignment => assignment.UserId == state.User && assignment.RevokedAtUtc == null)
+                    .Select(static assignment => new CachedAssignment(assignment.Role, assignment.ScopeType, assignment.ScopeId, assignment.ValidFrom, assignment.ValidTo))
+                    .ToListAsync(token)
+                    .ConfigureAwait(false);
+                var employee = await services.ServiceProvider.GetRequiredService<ITenantMembers>().GetEmployeeAsync(state.User, token).ConfigureAwait(false);
+                var id = employee?.Value;
+                var leadsTeam = id is not null
+                    && await db.ManagerClosures.AsNoTracking().AnyAsync(link => link.AncestorEmployeeId == id && link.Depth == 1, token).ConfigureAwait(false);
+                return new CachedAssignments(assignments, leadsTeam);
             },
             EntryOptions,
             cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -73,12 +88,20 @@ internal sealed class AssignedRolesReader(IServiceScopeFactory scopes, ITenantCo
             }
         }
 
+        if (rows.LeadsTeam)
+        {
+            valid.Add(DirectManager);
+        }
+
         return valid;
     }
 
-    /// <summary>What the cache keeps: the rows as they are in the table, without filtering by date.</summary>
+    /// <summary>
+    /// What the cache keeps: the rows as they are in the table, without filtering by date, and whether the employee record of the person has a direct report
+    /// in <c>org.ManagerClosure</c> (which holds only the assignments in force).
+    /// </summary>
     [ImmutableObject(true)]
-    internal sealed record CachedAssignments(IReadOnlyList<CachedAssignment> Items);
+    internal sealed record CachedAssignments(IReadOnlyList<CachedAssignment> Items, bool LeadsTeam);
 
     [ImmutableObject(true)]
     internal sealed record CachedAssignment(string Role, string ScopeType, Guid? ScopeId, DateOnly ValidFrom, DateOnly? ValidTo);

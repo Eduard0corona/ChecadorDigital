@@ -564,9 +564,6 @@ internal static class OperationFixtures
         };
     }
 
-    /// <summary>
-    /// Two seeded workers, both hired on 1-jan-2026: the worker, by the name of the path, and the manager the body gives them, by the name of the body.
-    /// </summary>
     /// <summary>A person of the tenant: an account of identity and its active membership, without any role.</summary>
     private static async Task<IReadOnlyDictionary<string, string>> MemberAsync(TestDatabase database, TenantId tenant)
     {
@@ -610,6 +607,9 @@ internal static class OperationFixtures
         return new Dictionary<string, string>(StringComparer.Ordinal) { ["assignmentId"] = id.ToString() };
     }
 
+    /// <summary>
+    /// Two seeded workers, both hired on 1-jan-2026: the worker, by the name of the path, and the manager the body gives them, by the name of the body.
+    /// </summary>
     private static async Task<IReadOnlyDictionary<string, string>> ManagedEmployeeAsync(TestDatabase database, TenantId tenant) =>
         new Dictionary<string, string>(StringComparer.Ordinal)
         {

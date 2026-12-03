@@ -48,9 +48,28 @@ public static class EmployeeScopeQueries
         return !scope.IsNothing && await filter.ContainsAsync(scope, employee, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Replaces the parameter of the predicate with the employee of the row (no <c>Invoke</c>, which a query provider cannot translate).</summary>
+    /// <summary>
+    /// Replaces the parameter of the predicate with the employee of the row (no <c>Invoke</c>, which a query provider cannot translate). A row whose employee
+    /// is <c>EmployeeId.From(column)</c> gives a predicate over the <c>Value</c> of the id the column itself: <c>From(x).Value</c> is <c>x</c>, and only the
+    /// column translates to SQL.
+    /// </summary>
     private sealed class Substitution(ParameterExpression parameter, Expression replacement) : ExpressionVisitor
     {
         protected override Expression VisitParameter(ParameterExpression node) => node == parameter ? replacement : base.VisitParameter(node);
+
+        protected override Expression VisitMember(MemberExpression node)
+        {
+            var target = Visit(node.Expression);
+            return node.Member.Name == nameof(EmployeeId.Value)
+                && target is MethodCallExpression { Method: { IsStatic: true, Name: nameof(EmployeeId.From) } factory, Arguments: [var value] }
+                && factory.DeclaringType == node.Member.DeclaringType
+                && value.Type == node.Type
+                && IsStronglyTypedId(node.Member.DeclaringType)
+                    ? value
+                    : node.Update(target);
+        }
+
+        private static bool IsStronglyTypedId(Type? type) =>
+            type is not null && type.GetInterfaces().Any(contract => contract.IsGenericType && contract.GetGenericTypeDefinition() == typeof(IStronglyTypedId<>));
     }
 }

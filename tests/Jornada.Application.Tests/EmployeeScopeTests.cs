@@ -7,17 +7,22 @@ namespace Jornada.Application.Tests;
 
 /// <summary>
 /// The scope of a permission over the employees (05 §4.6): its union, and how a query and a check of one employee apply it. The structure of the
-/// organization is a double here (<see cref="StructureDouble"/>); the real one, over the closure tables, arrives with BLK-F1-002.
+/// organization is a double here (<see cref="StructureDouble"/>); the real one, over the closure tables, is in the integration tests
+/// (<c>ScopeFilterTests</c>).
 /// </summary>
 public sealed class EmployeeScopeTests
 {
-    private static readonly UserId Person = UserId.From(Guid.Parse("0199c000-0000-7000-8000-000000000001"));
-    private static readonly UserId Other = UserId.From(Guid.Parse("0199c000-0000-7000-8000-000000000002"));
     private static readonly OrganizationUnit EmployerX = new(AssignmentScope.Employer, Guid.Parse("0199c000-0000-7000-8000-0000000000e1"));
     private static readonly OrganizationUnit SiteY = new(AssignmentScope.WorkSite, Guid.Parse("0199c000-0000-7000-8000-0000000000e2"));
     private static readonly EmployeeId InX = EmployeeId.From(Guid.Parse("0199c000-0000-7000-8000-000000000011"));
     private static readonly EmployeeId InY = EmployeeId.From(Guid.Parse("0199c000-0000-7000-8000-000000000012"));
     private static readonly EmployeeId OwnRecord = EmployeeId.From(Guid.Parse("0199c000-0000-7000-8000-000000000013"));
+
+    /// <summary>The employee record of the person whose scope it is (the link of their membership): <see cref="OwnRecord"/>.</summary>
+    private static readonly EmployeeId Person = OwnRecord;
+
+    /// <summary>The employee record of another person.</summary>
+    private static readonly EmployeeId Other = EmployeeId.From(Guid.Parse("0199c000-0000-7000-8000-000000000002"));
     private static readonly EmployeeId UnderPerson = EmployeeId.From(Guid.Parse("0199c000-0000-7000-8000-000000000014"));
 
     [Fact]
@@ -43,7 +48,7 @@ public sealed class EmployeeScopeTests
         whole.ShouldBeSameAs(EmployeeScope.WholeTenant);
         EmployeeScope.WholeTenant.Union(EmployeeScope.TeamOf(Person)).ShouldBeSameAs(EmployeeScope.WholeTenant);
         whole.Units.ShouldBeEmpty();
-        whole.Person.ShouldBeNull();
+        whole.Employee.ShouldBeNull();
     }
 
     [Fact]
@@ -58,13 +63,13 @@ public sealed class EmployeeScopeTests
 
         scope.IsNothing.ShouldBeFalse();
         scope.IsWholeTenant.ShouldBeFalse();
-        scope.Person.ShouldBe(Person);
+        scope.Employee.ShouldBe(Person);
         scope.IncludesOwnRecords.ShouldBeTrue();
         scope.IncludesTeam.ShouldBeTrue();
         scope.Units.ShouldBe([EmployerX, SiteY]);
 
         var unitOnly = EmployeeScope.Within(SiteY);
-        unitOnly.Person.ShouldBeNull();
+        unitOnly.Employee.ShouldBeNull();
         unitOnly.IncludesOwnRecords.ShouldBeFalse();
         unitOnly.IncludesTeam.ShouldBeFalse();
     }
@@ -73,7 +78,9 @@ public sealed class EmployeeScopeTests
     public void A_scope_never_mixes_the_records_of_two_persons()
     {
         Should.Throw<ArgumentException>(() => EmployeeScope.OwnRecordsOf(Person).Union(EmployeeScope.TeamOf(Other)));
-        EmployeeScope.OwnRecordsOf(Person).Union(EmployeeScope.Within(EmployerX)).Union(EmployeeScope.TeamOf(Person)).Person.ShouldBe(Person);
+        EmployeeScope.OwnRecordsOf(Person).Union(EmployeeScope.Within(EmployerX)).Union(EmployeeScope.TeamOf(Person)).Employee.ShouldBe(Person);
+        Should.Throw<ArgumentException>(() => EmployeeScope.OwnRecordsOf(default), "the default id is no employee record");
+        Should.Throw<ArgumentException>(() => EmployeeScope.TeamOf(default));
     }
 
     [Fact]
@@ -117,6 +124,23 @@ public sealed class EmployeeScopeTests
     }
 
     [Fact]
+    public void A_row_whose_employee_is_a_column_wrapped_in_an_id_gives_the_predicate_the_column_itself()
+    {
+        // The structure of the organization writes its predicate over employee.Value; a row of the module has a Guid column, so its selector is
+        // EmployeeId.From(column). From(column).Value is the column: only the column translates to SQL.
+        var reached = new[] { InX.Value, OwnRecord.Value };
+        var rows = new[] { new GuidRow(InX.Value), new GuidRow(InY.Value), new GuidRow(OwnRecord.Value) }.AsQueryable();
+        var query = rows.WhereInScope(EmployeeScope.Within(EmployerX), new ValueStructure(reached), static row => EmployeeId.From(row.Id));
+
+        query.Select(static row => row.Id).ToList().ShouldBe([InX.Value, OwnRecord.Value]);
+        var lambda = ((UnaryExpression)((MethodCallExpression)query.Expression).Arguments[1]).Operand.ShouldBeAssignableTo<LambdaExpression>()!;
+        var nodes = new NodeCollector();
+        nodes.Visit(lambda.Body);
+        nodes.Methods.ShouldNotContain(nameof(EmployeeId.From), "From(row.Id).Value became row.Id");
+        nodes.Methods.ShouldContain(nameof(Enumerable.Contains));
+    }
+
+    [Fact]
     public async Task One_employee_is_in_the_whole_tenant_never_in_nothing_and_otherwise_where_the_structure_says()
     {
         var structure = Structure();
@@ -137,7 +161,7 @@ public sealed class EmployeeScopeTests
     [
         new(InX, Units: [EmployerX]),
         new(InY, Units: [SiteY]),
-        new(OwnRecord, Person: Person),
+        new(OwnRecord),
         new(UnderPerson, Manager: Person),
     ]);
 
@@ -147,11 +171,24 @@ public sealed class EmployeeScopeTests
 
     private sealed record Row(EmployeeId Employee);
 
+    private sealed record GuidRow(Guid Id);
+
+    /// <summary>A structure whose predicate is over the <c>Value</c> of the id, as the one of the module writes it.</summary>
+    private sealed class ValueStructure(Guid[] reached) : IEmployeeScopeFilter
+    {
+        public Expression<Func<EmployeeId, bool>> InScope(EmployeeScope scope) => employee => reached.Contains(employee.Value);
+
+        public ValueTask<bool> ContainsAsync(EmployeeScope scope, EmployeeId employee, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(reached.Contains(employee.Value));
+    }
+
     private sealed class NodeCollector : ExpressionVisitor
     {
         public List<ExpressionType> Types { get; } = [];
 
         public HashSet<ParameterExpression> Parameters { get; } = [];
+
+        public List<string> Methods { get; } = [];
 
         public override Expression? Visit(Expression? node)
         {
@@ -168,12 +205,17 @@ public sealed class EmployeeScopeTests
             Parameters.Add(node);
             return base.VisitParameter(node);
         }
+
+        protected override Expression VisitMethodCall(MethodCallExpression node)
+        {
+            Methods.Add(node.Method.Name);
+            return base.VisitMethodCall(node);
+        }
     }
 }
 
 /// <summary>
-/// A double of the structure of the organization: each employee with the person whose record it is, their current direct manager and the units they are
-/// adscribed to. The predicate is a membership in the set of employees the scope reaches (an <c>IN</c> for a provider); it counts the questions.
+/// A double of the structure of the organization: each employee with their current direct manager and the units they are adscribed to. The predicate is a membership in the set of employees the scope reaches (an <c>IN</c> for a provider); it counts the questions.
 /// </summary>
 internal sealed class StructureDouble(IReadOnlyList<StructureDouble.Employee> employees) : IEmployeeScopeFilter
 {
@@ -195,13 +237,13 @@ internal sealed class StructureDouble(IReadOnlyList<StructureDouble.Employee> em
     private List<EmployeeId> Reached(EmployeeScope scope) =>
     [
         .. employees
-            .Where(employee => (scope.IncludesOwnRecords && employee.Person == scope.Person)
-                || (scope.IncludesTeam && employee.Manager == scope.Person)
+            .Where(employee => (scope.IncludesOwnRecords && employee.Id == scope.Employee)
+                || (scope.IncludesTeam && employee.Manager == scope.Employee)
                 || employee.Units.Intersect(scope.Units).Any())
             .Select(static employee => employee.Id),
     ];
 
-    internal sealed record Employee(EmployeeId Id, UserId? Person = null, UserId? Manager = null, OrganizationUnit[]? Units = null)
+    internal sealed record Employee(EmployeeId Id, EmployeeId? Manager = null, OrganizationUnit[]? Units = null)
     {
         public OrganizationUnit[] Units { get; } = Units ?? [];
     }

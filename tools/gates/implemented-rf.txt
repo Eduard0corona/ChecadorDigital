@@ -13,3 +13,7 @@
 # BLK-F1-002 (parte 2d-1): alta con datos mínimos, solo kiosco sin correo ni celular (CA1) y número único por razón social (CA2). El jefe directo
 # vigente (parte 2e), la baja (parte 2d-2), la modalidad, el horario y los grupos llegan con sus bloques; sus CA ya tienen prueba.
 RF-ADM-006 BLK-F1-002
+
+# BLK-F1-002 (partes 2e-2 y 2e-3): roles con alcance y vigencia (CA1: el auditor vencido ya no entra) y el alcance real sobre los trabajadores (CA2: RH
+# de un centro recibe 403 por un trabajador de otro). La revisión periódica de accesos llega con el reporte de su bloque.
+RF-ADM-011 BLK-F1-002
