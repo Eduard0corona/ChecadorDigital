@@ -119,7 +119,9 @@ public sealed partial class StructureEndpointsTests
             .ShouldBe(HttpStatusCode.Created, "the number is unique in its employer, not in the tenant");
 
         // Unique while the relation lasts: the number of a relation that ended on 30-jun is free for one that starts after it, never for a day it covered.
-        await ExecuteAsync(identity.Database, $"UPDATE org.Employment SET TerminationDate = '2026-06-30' WHERE EmployeeId = '{(string)worker["id"]!}';");
+        await ExecuteAsync(
+            identity.Database,
+            $"UPDATE org.Employment SET TerminationDate = '2026-06-30', TerminationReasonCode = 'Resignation' WHERE EmployeeId = '{(string)worker["id"]!}';");
         (await SendAsync(admin, HttpMethod.Post, Employees, Worker("E-001", alfa, site, kioskOnly: true))).Body["code"]!.GetValue<string>()
             .ShouldBe("DuplicateEmployeeNumber", "hired on 5-jan, while the first relation was in force");
         (await SendAsync(admin, HttpMethod.Post, Employees, HiredOn(Worker("E-001", alfa, site, kioskOnly: true), "2026-07-01"))).Status

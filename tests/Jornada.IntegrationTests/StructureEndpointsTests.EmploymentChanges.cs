@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json.Nodes;
 using Jornada.IntegrationTests.Support;
 using Jornada.SharedKernel.Authorization;
+using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using NodaTime;
@@ -236,6 +237,34 @@ public sealed partial class StructureEndpointsTests
         (await SendAsync(hr, HttpMethod.Get, Employees)).Body["items"]!.AsArray()
             .Select(static item => ((string)item!["id"]!, (string?)item["status"]))
             .ShouldBe([(ids[0], "Terminated"), (ids[1], "Active")], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task RF_ADM_015_the_database_holds_that_a_closed_relation_says_why_and_an_open_one_does_not()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity);
+        using var hr = await PersonAsync(identity, api, Roles.HrGeneralist);
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+        var (alfa, centro) = await StructureAsync(admin, "CPR990101AB1", "CDMX-01");
+        var (_, worker, _) = await SendAsync(hr, HttpMethod.Post, Employees, Worker("E-001", alfa, centro, kioskOnly: true));
+        var id = (string)worker["id"]!;
+
+        // CK_Employment_TerminationReason, past the API: a last day without a reason, a reason outside the catalog, and a reason without a last day.
+        foreach (var set in new[]
+        {
+            "TerminationDate = '2026-06-30', TerminationReasonCode = NULL",
+            "TerminationDate = '2026-06-30', TerminationReasonCode = 'Fired'",
+            "TerminationDate = NULL, TerminationReasonCode = 'Resignation'",
+        })
+        {
+            var violation = await Should.ThrowAsync<SqlException>(() => ExecuteAsync(identity.Database, $"UPDATE org.Employment SET {set} WHERE EmployeeId = '{id}';"));
+            violation.Number.ShouldBe(547, set);
+            violation.Message.ShouldContain("CK_Employment_TerminationReason", customMessage: set);
+        }
+
+        await ExecuteAsync(identity.Database, $"UPDATE org.Employment SET TerminationDate = '2026-06-30', TerminationReasonCode = 'EmployerTransfer' WHERE EmployeeId = '{id}';");
+        (await EmploymentsAsync(identity.Database, id)).Single().Reason.ShouldBe("EmployerTransfer");
     }
 
     [Fact]

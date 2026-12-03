@@ -624,7 +624,7 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_Employment_Termination", "[TerminationDate] IS NULL OR [TerminationDate] >= [HireDate]");
 
-                            t.HasCheckConstraint("CK_Employment_TerminationReason", "([TerminationDate] IS NULL AND [TerminationReasonCode] IS NULL) OR ([TerminationDate] IS NOT NULL AND [TerminationReasonCode] IN ('Resignation', 'Dismissal', 'MutualAgreement', 'EndOfTerm', 'Retirement', 'Death', 'Other', 'EmployerTransfer'))");
+                            t.HasCheckConstraint("CK_Employment_TerminationReason", "([TerminationDate] IS NULL AND [TerminationReasonCode] IS NULL) OR ([TerminationDate] IS NOT NULL AND [TerminationReasonCode] IS NOT NULL AND [TerminationReasonCode] IN ('Resignation', 'Dismissal', 'MutualAgreement', 'EndOfTerm', 'Retirement', 'Death', 'Other', 'EmployerTransfer'))");
                         });
                 });
 

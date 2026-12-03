@@ -14,7 +14,7 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
                 name: "CK_Employment_TerminationReason",
                 schema: "org",
                 table: "Employment",
-                sql: "([TerminationDate] IS NULL AND [TerminationReasonCode] IS NULL) OR ([TerminationDate] IS NOT NULL AND [TerminationReasonCode] IN ('Resignation', 'Dismissal', 'MutualAgreement', 'EndOfTerm', 'Retirement', 'Death', 'Other', 'EmployerTransfer'))");
+                sql: "([TerminationDate] IS NULL AND [TerminationReasonCode] IS NULL) OR ([TerminationDate] IS NOT NULL AND [TerminationReasonCode] IS NOT NULL AND [TerminationReasonCode] IN ('Resignation', 'Dismissal', 'MutualAgreement', 'EndOfTerm', 'Retirement', 'Death', 'Other', 'EmployerTransfer'))");
         }
 
         /// <inheritdoc />
