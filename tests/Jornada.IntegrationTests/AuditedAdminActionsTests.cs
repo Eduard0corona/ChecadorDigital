@@ -24,11 +24,11 @@ public sealed class AuditedAdminActionsTests(SqlServerFixture sql)
 
     private const string Departments = "/api/v1/departments";
 
-    private const string RoleAssignments = "/api/v1/role-assignments";
-
     private const string WorkSites = "/api/v1/work-sites";
 
     private const string Teams = "/api/v1/teams";
+
+    private const string RoleAssignments = "/api/v1/role-assignments";
 
     private const string Workers = "/api/v1/employees";
 
@@ -50,7 +50,7 @@ public sealed class AuditedAdminActionsTests(SqlServerFixture sql)
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task RF_ADM_017_each_change_of_the_structure_and_the_roles_is_recorded_once_with_its_person_and_role_masked_and_chained()
+    public async Task RF_ADM_017_a_change_of_an_employer_a_department_or_a_role_is_recorded_once_with_its_person_and_role_masked_and_chained()
     {
         await using var identity = await IdentityServer.StartAsync(sql);
         await using var api = await ApiServer.StartAsync(identity);
@@ -234,6 +234,93 @@ public sealed class AuditedAdminActionsTests(SqlServerFixture sql)
         static Dictionary<string, JsonObject> Changes(AuditLogRows.AuditRow row) =>
             JsonNode.Parse(row.ChangesJson!)!.AsArray().Select(static change => change!.AsObject()).ToDictionary(static change => (string)change["field"]!, StringComparer.Ordinal);
     }
+
+    [Fact]
+    public async Task RF_ADM_017_the_registrations_work_sites_departments_and_teams_record_each_change_through_their_handlers_with_only_what_changed()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity);
+        var (admin, adminId) = await PersonAsync(identity, api, Roles.TenantAdmin);
+        var first = await CreatedIdAsync(admin, Employers, EmployerDraft("CPR990101AB1", "Moral", "601"));
+        var second = await CreatedIdAsync(admin, Employers, EmployerDraft("CPR990102AB1", "Moral", "601"));
+
+        var registration = await CreatedIdAsync(admin, $"{Employers}/{first}/registrations", new JsonObject { ["registrationNumber"] = "Y1234567890" });
+        (await SendAsync(admin, HttpMethod.Post, $"{Employers}/{first}/registrations/{registration}/deactivate")).Status.ShouldBe(HttpStatusCode.OK);
+
+        // A work site whose only change is its set of employers: the set goes in the order of the ids, and nothing else is written.
+        var (siteCreated, site, siteEtag) = await SendAsync(admin, HttpMethod.Post, WorkSites, WorkSiteDraft([first]));
+        siteCreated.ShouldBe(HttpStatusCode.Created, site.ToJsonString());
+        var siteId = (string)site["id"]!;
+        var (siteUpdated, siteBody, siteUpdatedEtag) = await SendAsync(admin, HttpMethod.Put, $"{WorkSites}/{siteId}", WorkSiteDraft([second, first]), siteEtag);
+        siteUpdated.ShouldBe(HttpStatusCode.OK, siteBody.ToJsonString());
+        (await SendAsync(admin, HttpMethod.Post, $"{WorkSites}/{siteId}/deactivate", ifMatch: siteUpdatedEtag)).Status.ShouldBe(HttpStatusCode.OK);
+
+        // A department renamed, moved under another one and deactivated.
+        var (_, direction, _) = await SendAsync(admin, HttpMethod.Post, Departments, new JsonObject { ["code"] = "DIR", ["name"] = "Dirección" });
+        var directionId = (string)direction["id"]!;
+        var (_, sales, salesEtag) = await SendAsync(admin, HttpMethod.Post, Departments, new JsonObject { ["code"] = "VEN", ["name"] = "Ventas", ["parentId"] = directionId });
+        var salesId = (string)sales["id"]!;
+        var marketingId = await CreatedIdAsync(admin, Departments, new JsonObject { ["code"] = "MKT", ["name"] = "Mercadotecnia" });
+        var (renamed, renamedBody, renamedEtag) = await SendAsync(admin, HttpMethod.Put, $"{Departments}/{salesId}", new JsonObject { ["code"] = "VEN", ["name"] = "Ventas nacionales" }, salesEtag);
+        renamed.ShouldBe(HttpStatusCode.OK, renamedBody.ToJsonString());
+        var (moved, movedBody, movedEtag) = await SendAsync(admin, HttpMethod.Post, $"{Departments}/{salesId}/move", new JsonObject { ["parentId"] = marketingId }, renamedEtag);
+        moved.ShouldBe(HttpStatusCode.OK, movedBody.ToJsonString());
+        (await SendAsync(admin, HttpMethod.Post, $"{Departments}/{salesId}/deactivate", ifMatch: movedEtag)).Status.ShouldBe(HttpStatusCode.OK);
+
+        var (teamCreated, team, teamEtag) = await SendAsync(admin, HttpMethod.Post, Teams, new JsonObject { ["name"] = "Cierre de mes" });
+        teamCreated.ShouldBe(HttpStatusCode.Created, team.ToJsonString());
+        var teamId = (string)team["id"]!;
+        (await SendAsync(admin, HttpMethod.Put, $"{Teams}/{teamId}", new JsonObject { ["name"] = "Cierre mensual" }, teamEtag)).Status.ShouldBe(HttpStatusCode.OK);
+
+        var rows = await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA);
+        rows.Select(static row => (row.Action, row.EntityType, row.EntityId)).ShouldBe(
+        [
+            ("EmployerCreated", "Employer", first),
+            ("EmployerCreated", "Employer", second),
+            ("EmployerRegistrationCreated", "EmployerRegistration", registration),
+            ("EmployerRegistrationDeactivated", "EmployerRegistration", registration),
+            ("WorkSiteCreated", "WorkSite", siteId),
+            ("WorkSiteUpdated", "WorkSite", siteId),
+            ("WorkSiteDeactivated", "WorkSite", siteId),
+            ("DepartmentCreated", "Department", directionId),
+            ("DepartmentCreated", "Department", salesId),
+            ("DepartmentCreated", "Department", marketingId),
+            ("DepartmentUpdated", "Department", salesId),
+            ("DepartmentMoved", "Department", salesId),
+            ("DepartmentDeactivated", "Department", salesId),
+            ("TeamCreated", "Team", teamId),
+            ("TeamUpdated", "Team", teamId),
+        ]);
+        rows.ShouldAllBe(row => row.ActorUserId == adminId && row.ActorRole == "TenantAdmin");
+        rows.Select(static row => row.Seq).ShouldBe([.. Enumerable.Range(1, rows.Count).Select(static seq => (long)seq)]);
+
+        var registered = JsonNode.Parse(rows[2].ChangesJson!)!.AsArray();
+        registered.Select(static change => (string)change!["field"]!).ShouldBe(["employerId", "registrationNumber", "status"]);
+        rows[3].ChangesJson.ShouldBe("""[{"after":"Inactive","before":"Active","field":"status"}]""");
+        var sorted = string.Join(',', new[] { Guid.Parse(first), Guid.Parse(second) }.Order().Select(static id => $"\"{id:D}\""));
+        JsonNode.Parse(rows[4].ChangesJson!)!.AsArray().Single(static change => (string)change!["field"]! == "employerIds")!.ToJsonString()
+            .ShouldBe($$"""{"after":["{{first}}"],"before":[],"field":"employerIds"}""");
+        rows[5].ChangesJson.ShouldBe($$"""[{"after":[{{sorted}}],"before":["{{first}}"],"field":"employerIds"}]""", "only the set of employers changed");
+        rows[6].ChangesJson.ShouldBe("""[{"after":"Inactive","before":"Active","field":"status"}]""");
+        JsonNode.Parse(rows[8].ChangesJson!)!.AsArray().Select(static change => (string)change!["field"]!).ShouldBe(["parentId", "code", "name", "status"]);
+        rows[10].ChangesJson.ShouldBe("""[{"after":"Ventas nacionales","before":"Ventas","field":"name"}]""");
+        rows[11].ChangesJson.ShouldBe($$"""[{"after":"{{marketingId}}","before":"{{directionId}}","field":"parentId"}]""");
+        rows[12].ChangesJson.ShouldBe("""[{"after":"Inactive","before":"Active","field":"status"}]""");
+        JsonNode.Parse(rows[13].ChangesJson!)!.AsArray().Select(static change => (string)change!["field"]!).ShouldBe(["name", "status"]);
+        rows[14].ChangesJson.ShouldBe("""[{"after":"Cierre mensual","before":"Cierre de mes","field":"name"}]""");
+
+        var verification = AuditChainVerifier.Verify(TenantA, rows.Select(AuditLogRows.Rebuild), await AuditLogRows.ReadHeadAsync(identity.Database, TestDatabase.TenantA));
+        verification.IsValid.ShouldBeTrue(verification.ToString());
+    }
+
+    private static JsonObject WorkSiteDraft(string[] employerIds) => new()
+    {
+        ["code"] = "CDMX-01",
+        ["name"] = "Centro CDMX-01",
+        ["kind"] = "Office",
+        ["address"] = Address(),
+        ["employerIds"] = new JsonArray([.. employerIds.Select(static id => JsonValue.Create(id))]),
+    };
 
     /// <summary>The digest a personal field of the audit log keeps: the blind index of tenant A with the keys of the API host (Development).</summary>
     private static async Task<string> DigestAsync(ApiServer api, string message)
