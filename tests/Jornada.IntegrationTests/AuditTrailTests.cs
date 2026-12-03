@@ -44,6 +44,7 @@ public sealed class AuditTrailTests(SqlServerFixture sql)
         await using var services = Services(database, actor, new FieldEncryptionTests.MutableClock(occurredAt));
         var site = Guid.CreateVersion7().ToString();
         var longAgent = "Mozilla/5.0 " + new string('x', 300);
+        var emojiAgent = new string('a', 255) + "\U0001F600" + "b";
 
         // A person from IPv4 with plain and personal changes; the system; support from an IPv4 mapped in IPv6; a person from an IPv6 with a zone.
         actor.Current = new AuditActorContext("User", Admin, "TenantAdmin", null, IPAddress.Parse("203.0.113.7"), longAgent);
@@ -64,7 +65,7 @@ public sealed class AuditTrailTests(SqlServerFixture sql)
         var grant = Guid.CreateVersion7();
         actor.Current = new AuditActorContext("Support", Guid.CreateVersion7(), null, grant, IPAddress.Parse("::ffff:198.51.100.23"), null);
         var third = await RecordAsync(services, TestDatabase.TenantA, new AuditRecord("SensitiveDataAccessed", "Employee", site));
-        actor.Current = new AuditActorContext("User", Admin, null, null, IPAddress.Parse("fe80::1%3"), "agent");
+        actor.Current = new AuditActorContext("User", Admin, null, null, IPAddress.Parse("fe80::1%3"), emojiAgent);
         var fourth = await RecordAsync(services, TestDatabase.TenantA, new AuditRecord("RoleGranted", "RoleAssignment", Guid.CreateVersion7().ToString()));
         new[] { first, second, third, fourth }.ShouldBe([1L, 2L, 3L, 4L]);
 
@@ -102,7 +103,7 @@ public sealed class AuditTrailTests(SqlServerFixture sql)
         {
             [0] = ([203, 0, 113, 7], "203.0.113.7", longAgent[..256]),
             [2] = ([198, 51, 100, 23], "198.51.100.23", null),
-            [3] = (IPAddress.Parse("fe80::1").GetAddressBytes(), "fe80::1", "agent"),
+            [3] = (IPAddress.Parse("fe80::1").GetAddressBytes(), "fe80::1", new string('a', 255)),
         };
         foreach (var (index, (address, text, agent)) in expected)
         {

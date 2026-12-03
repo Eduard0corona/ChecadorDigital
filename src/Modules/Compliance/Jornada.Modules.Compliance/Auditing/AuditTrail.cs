@@ -224,8 +224,16 @@ internal sealed partial class AuditTrail(
         return address.AddressFamily == AddressFamily.InterNetworkV6 && address.ScopeId != 0 ? new IPAddress(address.GetAddressBytes()) : address;
     }
 
-    private static string? Truncate(string? value, int length) =>
-        value is null || value.Length <= length ? value : value[..length];
+    /// <summary>At most <paramref name="length"/> characters, never half of a surrogate pair.</summary>
+    internal static string? Truncate(string? value, int length)
+    {
+        if (value is null || value.Length <= length)
+        {
+            return value;
+        }
+
+        return char.IsHighSurrogate(value[length - 1]) ? value[..(length - 1)] : value[..length];
+    }
 
     [GeneratedRegex("^[A-Za-z][A-Za-z0-9_.]{0,63}$", RegexOptions.CultureInvariant)]
     private static partial Regex FieldName();
