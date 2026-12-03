@@ -145,9 +145,9 @@ internal sealed class AssignManagerHandler(
                 EffectiveDateConflict, $"El trabajador tuvo otro jefe hasta el {EmployeeRules.Text(until.AddDays(-1))}: el nuevo empieza el {EmployeeRules.Text(until)} o después.");
         }
 
-        if (await ManagerTree.IsAboveAsync(context, employeeId, managerId, cancellationToken).ConfigureAwait(false))
+        if (await ManagerTree.ClosesCycleAsync(context, employeeId, managerId, validFrom, cancellationToken).ConfigureAwait(false))
         {
-            return ManagerTree.Cycle("El jefe propuesto depende del trabajador en la cadena de jefes: la asignación cerraría un ciclo.");
+            return ManagerTree.Cycle("El jefe propuesto depende del trabajador en la cadena de jefes desde esa fecha: la asignación cerraría un ciclo.");
         }
 
         if (current is not null)
@@ -266,9 +266,61 @@ internal static class ManagerTree
             : Error.Conflict(ManagerTreeBusy, "Otro cambio de jefes de tu organización está en curso: intenta de nuevo en unos segundos.");
     }
 
-    /// <summary>Whether <paramref name="employeeId"/> is above <paramref name="managerId"/> in the chain of the open assignments.</summary>
-    public static Task<bool> IsAboveAsync(OrganizationDbContext context, Guid employeeId, Guid managerId, CancellationToken cancellationToken) =>
-        context.ManagerClosures.AnyAsync(row => row.AncestorEmployeeId == employeeId && row.DescendantEmployeeId == managerId, cancellationToken);
+    /// <summary>
+    /// Whether making <paramref name="managerId"/> the manager of <paramref name="employeeId"/> from <paramref name="validFrom"/> closes a cycle on some
+    /// day of <c>[validFrom, ∞)</c> of the dated history (RF-ADM-009 CA1). The closure is not enough: it holds the open rows only, and a change for a past
+    /// day, or one made while a termination programmed for a later day keeps rows in force after today, meets rows that end. So it walks up from the
+    /// manager through the assignments in force on some day of the period, each path keeping the days all its assignments share, and answers whether a
+    /// path reaches the worker on a day it still has. The rows of the worker are never walked (the path stops when it reaches them), so their current
+    /// assignment, which the change cuts, does not count.
+    /// </summary>
+    public static async Task<bool> ClosesCycleAsync(
+        OrganizationDbContext context, Guid employeeId, Guid managerId, DateOnly validFrom, CancellationToken cancellationToken)
+    {
+        // A path: the worker it reached and the days [From, To) its assignments share (To null: without end).
+        List<(Guid Node, DateOnly From, DateOnly? To)> frontier = [(managerId, validFrom, null)];
+        var walked = new Dictionary<Guid, List<(DateOnly From, DateOnly? To)>>();
+        while (frontier.Count > 0)
+        {
+            var nodes = frontier.Select(static path => path.Node).Distinct().ToList();
+            var rows = await context.ManagerAssignments.AsNoTracking()
+                .Where(row => nodes.Contains(row.EmployeeId) && (row.ValidTo == null || row.ValidTo > validFrom))
+                .Select(static row => new { row.EmployeeId, row.ManagerEmployeeId, row.ValidFrom, row.ValidTo })
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
+            List<(Guid Node, DateOnly From, DateOnly? To)> next = [];
+            foreach (var path in frontier)
+            {
+                foreach (var row in rows.Where(row => row.EmployeeId == path.Node))
+                {
+                    var from = path.From > row.ValidFrom ? path.From : row.ValidFrom;
+                    var to = path.To is { } pathEnd && (row.ValidTo is null || pathEnd < row.ValidTo) ? pathEnd : row.ValidTo;
+                    if (to <= from)
+                    {
+                        continue;
+                    }
+
+                    if (row.ManagerEmployeeId == employeeId)
+                    {
+                        return true;
+                    }
+
+                    // A manager already reached on all these days adds nothing; the days only shrink along a path, so the walk ends.
+                    var reached = walked.TryGetValue(row.ManagerEmployeeId, out var days) ? days : walked[row.ManagerEmployeeId] = [];
+                    if (reached.Exists(day => day.From <= from && (day.To is null || (to is { } end && end <= day.To))))
+                    {
+                        continue;
+                    }
+
+                    reached.Add((from, to));
+                    next.Add((row.ManagerEmployeeId, from, to));
+                }
+            }
+
+            frontier = next;
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// Takes a worker, with everyone below them, out of the chain above them: the rows between the managers above the worker and the worker or someone

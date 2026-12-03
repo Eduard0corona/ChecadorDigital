@@ -207,6 +207,93 @@ public sealed partial class StructureEndpointsTests
         (await ClosureAsync(identity.Database)).ShouldBe([(dario, elena, 1), (bruno, dario, 1), (bruno, elena, 2)], ignoreOrder: true);
     }
 
+    [Fact]
+    public async Task RF_ADM_009_CA1_a_change_for_a_past_day_never_leaves_a_cycle_in_the_history()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await StartWithManagersTodayAsync(identity);
+        using var hr = await PersonAsync(identity, api, Roles.HrGeneralist);
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+        var (alfa, centro) = await StructureAsync(admin, "CPR990101AB1", "CDMX-01");
+        var ana = await WorkerIdAsync(hr, Worker("E-001", alfa, centro, kioskOnly: true));
+        var bruno = await WorkerIdAsync(hr, Worker("E-002", alfa, centro, kioskOnly: true));
+        var carla = await WorkerIdAsync(hr, Worker("E-003", alfa, centro, kioskOnly: true));
+        var dario = await WorkerIdAsync(hr, Worker("E-004", alfa, centro, kioskOnly: true));
+        foreach (var (worker, manager, from) in new[] { (ana, bruno, "2026-01-10"), (ana, carla, "2026-03-01"), (bruno, dario, "2026-01-10") })
+        {
+            (await SendAsync(hr, HttpMethod.Post, ManagerOf(worker), Manager(manager, from))).Status.ShouldBe(HttpStatusCode.Created);
+        }
+
+        // Bruno was Ana's manager until 28-feb: the closure no longer puts him above her, the history does. Ana as Bruno's manager from 1-feb would make
+        // each the manager of the other in February; from 1-mar, when Bruno no longer manages her, it closes nothing.
+        await ShouldBeCycleAsync(hr, bruno, ana, "2026-02-01");
+        await ShouldBeCycleAsync(hr, bruno, ana, "2026-02-28");
+        (await SendAsync(hr, HttpMethod.Post, ManagerOf(bruno), Manager(ana, "2026-03-01"))).Status.ShouldBe(HttpStatusCode.Created);
+        (await ClosureAsync(identity.Database)).ShouldBe([(carla, ana, 1), (ana, bruno, 1), (carla, bruno, 2)], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task RF_ADM_009_CA1_a_termination_programmed_for_a_later_day_never_lets_a_cycle_into_the_days_before_it()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await StartWithManagersTodayAsync(identity);
+        using var hr = await PersonAsync(identity, api, Roles.HrGeneralist);
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+        var (alfa, centro) = await StructureAsync(admin, "CPR990101AB1", "CDMX-01");
+        var ana = await WorkerIdAsync(hr, Worker("E-001", alfa, centro, kioskOnly: true));
+        var bruno = await WorkerIdAsync(hr, Worker("E-002", alfa, centro, kioskOnly: true));
+        var carla = await WorkerIdAsync(hr, Worker("E-003", alfa, centro, kioskOnly: true));
+        var dario = await WorkerIdAsync(hr, Worker("E-004", alfa, centro, kioskOnly: true));
+        foreach (var (worker, manager, from) in new[] { (bruno, ana, "2026-03-01"), (carla, bruno, "2026-04-01") })
+        {
+            (await SendAsync(hr, HttpMethod.Post, ManagerOf(worker), Manager(manager, from))).Status.ShouldBe(HttpStatusCode.Created);
+        }
+
+        // Bruno leaves on 20-dec: his rows stay in force until then and the closure already dropped them. Carla as Ana's manager from today would make
+        // the chain Carla → Bruno → Ana → Carla until the 20th.
+        (await SendAsync(hr, HttpMethod.Post, $"{Employees}/{bruno}/terminate", Termination("2026-12-20"))).Status.ShouldBe(HttpStatusCode.OK);
+        (await ClosureAsync(identity.Database)).ShouldBeEmpty();
+        await ShouldBeCycleAsync(hr, ana, carla, "2026-12-03");
+
+        // Once Carla reports to someone else from today, nothing closes.
+        (await SendAsync(hr, HttpMethod.Post, ManagerOf(carla), Manager(dario, "2026-12-03"))).Status.ShouldBe(HttpStatusCode.Created);
+        (await SendAsync(hr, HttpMethod.Post, ManagerOf(ana), Manager(carla, "2026-12-03"))).Status.ShouldBe(HttpStatusCode.Created);
+        (await ClosureAsync(identity.Database)).ShouldBe([(dario, carla, 1), (carla, ana, 1), (dario, ana, 2)], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task A_change_of_managers_that_waits_too_long_for_another_one_is_told_to_try_again()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await StartWithManagersTodayAsync(identity);
+        using var hr = await PersonAsync(identity, api, Roles.HrGeneralist);
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+        var (alfa, centro) = await StructureAsync(admin, "CPR990101AB1", "CDMX-01");
+        var ana = await WorkerIdAsync(hr, Worker("E-001", alfa, centro, kioskOnly: true));
+        var bruno = await WorkerIdAsync(hr, Worker("E-002", alfa, centro, kioskOnly: true));
+
+        // Another change holds the lock of the chain of managers of the tenant past the wait of the API.
+        await using var holder = await identity.Database.OpenAsync(TestDatabase.TenantA);
+        await using var transaction = await holder.BeginTransactionAsync(Token);
+        await using (var take = holder.CreateCommand())
+        {
+            take.Transaction = (SqlTransaction)transaction;
+            take.CommandText = "DECLARE @result int; EXEC @result = sp_getapplock @Resource = @resource, @LockMode = 'Exclusive', @LockOwner = 'Transaction'; SELECT @result;";
+            take.Parameters.AddWithValue("@resource", $"org.ManagerTree/{TestDatabase.TenantA.Value:N}");
+            ((int)(await take.ExecuteScalarAsync(Token))!).ShouldBe(0);
+        }
+
+        var (busy, busyBody, _) = await SendAsync(hr, HttpMethod.Post, ManagerOf(ana), Manager(bruno, "2026-03-01"));
+        busy.ShouldBe(HttpStatusCode.Conflict, busyBody.ToJsonString());
+        ((string?)busyBody["code"]).ShouldBe("ManagerTreeBusy");
+        (await AssignmentsAsync(identity.Database)).ShouldBeEmpty();
+        (await ClosureAsync(identity.Database)).ShouldBeEmpty();
+        await transaction.RollbackAsync(Token);
+
+        (await SendAsync(hr, HttpMethod.Post, ManagerOf(ana), Manager(bruno, "2026-03-01"))).Status
+            .ShouldBe(HttpStatusCode.Created, "the same command, once the other change ends");
+    }
+
     private static string ManagerOf(string employeeId) => $"{Employees}/{employeeId}/manager";
 
     private static JsonObject Manager(string managerEmployeeId, string validFrom) => new() { ["managerEmployeeId"] = managerEmployeeId, ["validFrom"] = validFrom };
