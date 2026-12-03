@@ -83,8 +83,8 @@ export function versionActions(
 
 /**
  * UX-121, minimal (10 BLK-F1-001: "lista, nueva versión, aprobar"): the versions of the regulatory catalogue with their state, the rows and days of the
- * one chosen (`?version=`), and its two approvals and its publication. The timeline of validities, the view of differences and the templates of export
- * arrive with their blocks (BLK-F1-029). A version is never edited here: a correction is a new version (RN-222).
+ * one chosen (`?version=`), and its two approvals and its publication. The timeline of validities and the view of differences are outside the minimal
+ * version, and the templates of export arrive with BLK-F1-029. A version is never edited here: a correction is a new version (RN-222).
  */
 export function RegulatoryCatalogPage() {
   const { t } = useTranslation();
