@@ -1,6 +1,6 @@
 # BLK-F1-003 — Cadena de hashes por trabajador y bitácora encadenada
 
-> **Estado (3-dic-2026):** en curso. Las partes 3a (Eduard0corona/ChecadorDigital#115), 3b-1 (Eduard0corona/ChecadorDigital#116) y 3b-2 (Eduard0corona/ChecadorDigital#117) están en `main`; la parte 3c-1 (este PR) está lista.
+> **Estado (3-dic-2026):** en curso. Las partes 3a (Eduard0corona/ChecadorDigital#115), 3b-1 (Eduard0corona/ChecadorDigital#116), 3b-2 (Eduard0corona/ChecadorDigital#117) y 3c-1 (Eduard0corona/ChecadorDigital#118) están en `main`; la parte 3c-2a (este PR) está lista.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 y BLK-F1-002. Los bloques de F1 se integran en serie, en el orden de 10 §3.
 >
@@ -13,8 +13,9 @@
 >    - **3b-1** (Eduard0corona/ChecadorDigital#116; §2): `IIntegrityLedger.AppendAsync` en `Integrity.Contracts`, dentro de la transacción de `IUnitOfWork` con el bloqueo de 05 §5.5; RLS y append-only (TST-046); TST-047 (200 hechos simultáneos de un trabajador); el CA de SEC-006 (10,000 entradas en la base; se altera un byte y el verificador da la posición exacta);
 >    - **3b-2** (Eduard0corona/ChecadorDigital#117; §3): la consulta de la cadena de un trabajador (`GET /integrity/employees/{employeeId}/ledger`, `Integrity.View`, TST-050) y los tres MINOR de la revisión de 3b-1.
 > 3. **3c**: `compl.AuditEntry` y su red (`compl.AuditEntryNetwork`), con su propia cadena por tenant (`integ.AuditChainHead`). Incluye:
->    - **3c-1** (este PR; §4): la especificación `jornada-audit/v1` en `Jornada.Verifier` (sobre, génesis por tenant, verificador), sus vectores dorados y el verificador Python (ADR-IMP-003, propuesto), y los dos MINOR de la revisión de 3b-2;
->    - **3c-2**: `integ.AuditChainHead`, `compl.AuditEntry` y `compl.AuditEntryNetwork`, el puerto que encadena una entrada en la transacción del comando y el *decorator* de auditoría de 05 §5.8 (actor, rol, alcance, IP, dispositivo, antes y después enmascarados) en lugar de `LoggingAuditSink`; TST-046 de `AuditEntry`;
+>    - **3c-1** (Eduard0corona/ChecadorDigital#118; §4): la especificación `jornada-audit/v1` en `Jornada.Verifier` (sobre, génesis por tenant, verificador), sus vectores dorados y el verificador Python (ADR-IMP-003, propuesto), y los dos MINOR de la revisión de 3b-2;
+>    - **3c-2a** (este PR; §5): `integ.AuditChainHead` y el puerto `IAuditChain` de `Integrity.Contracts`, que encadena una entrada de la bitácora en la transacción del comando y devuelve los valores que guarda su fila;
+>    - **3c-2b**: `compl.AuditEntry` y `compl.AuditEntryNetwork`, el puerto de la bitácora en `Application` y el *decorator* de auditoría de 05 §5.8 (actor, rol, alcance, IP, dispositivo, antes y después enmascarados) en lugar de `LoggingAuditSink`; TST-046 de `AuditEntry`;
 >    - **3c-3**: las acciones administrativas que ya existen, auditadas; `GET /audit-entries` (ADM, HR(R), AUD(R)) y RNF-023 (consulta de 30 días ≤ 5 s con datos sintéticos).
 >
 > Fuera del bloque (10 BLK-F1-003): el anclaje diario (BLK-F1-015), la CLI empaquetada `jornada-verify` (BLK-F1-031) y la pantalla de la bitácora (BLK-F1-029).
@@ -121,7 +122,7 @@
 - `SUPUESTO:` **La bitácora se encadena con una especificación hermana, `jornada-audit/v1`** (ADR-IMP-003, propuesto). 05 y 06 fijan el algoritmo y las columnas, pero no la forma canónica de una entrada de la bitácora ni su génesis. `jornada-ledger/v1` está congelada, y su sobre exige un trabajador. La opción conservadora usa el mismo algoritmo, un sobre con exactamente las columnas de 06 y una génesis propia que nombra la especificación. Así una entrada de una cadena nunca verifica en la otra. `PREGUNTA ABIERTA` para el dueño.
 - **Sin columna de bytes.** `compl.AuditEntry` no tiene `CanonicalBytes` en 06: el verificador recibe los bytes reconstruidos desde la fila. Para eso, `ScopeJson` y `ChangesJson` se guardan como texto canónico y se vuelven a canonizar al leer (parte 3c-2).
 - **El verificador no interpreta `scope` ni `changes`**, igual que no interpreta el `body` de una entrada de jornada. Que los campos personales vayan solo como digest (`{"field","changed","digest"}`) lo garantiza quien escribe la entrada (parte 3c-2).
-- **El tipo de actor no se valida contra una lista** (como el tipo de entrada de `jornada-ledger/v1`). Lo cierra la restricción `CHECK` de la base.
+- **El tipo de actor no se valida contra una lista** en la especificación (como el tipo de entrada de `jornada-ledger/v1`). Lo cierran el puerto que encadena la entrada (3c-2a, §5) y la restricción `CHECK` de la base.
 
 ### Correcciones de la revisión de 3b-2 (MINOR de Eduard0corona/ChecadorDigital#117)
 
@@ -134,12 +135,37 @@
 - 05 §5.2 y 06 §5.3: la especificación `jornada-audit/v1` (sobre, génesis por tenant y "los bytes se reconstruyen desde la fila"), o la alternativa que el dueño decida en ADR-IMP-003.
 - 06 ENT-AuditEntry: las formas de `ActorKind` (la lista de 06 §2), de `EntityId` (ASCII imprimible sin espacios) y de `IpCommitment` en la forma canónica (hex minúscula).
 
-## 5. Cambios a docs propuestos del bloque
+## 5. La cabeza de la bitácora (parte 3c-2a)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Puerto (05 §5.2 "su propia cadena por tenant") | `src/Modules/Integrity/Jornada.Modules.Integrity.Contracts/Ledger/IAuditChain.cs` | `IAuditChain.AppendAsync(AuditFact, ct)` → `AuditReceipt(Seq, OccurredAt, PrevHash, EntryHash, ScopeJson, ChangesJson)`. `AuditFact` lleva el actor (`AuditActor`: tipo, persona, rol y autorización de soporte), la acción, la entidad, el alcance (`JsonObject`), los cambios (`JsonArray`), el motivo y el compromiso de la IP. Está en el espacio `Ledger`, el único de `Integrity.Contracts` que `Compliance` puede usar (regla 6, `ContractWhitelist`). `AuditActorKinds` repite los cuatro tipos de 06 §2, porque los contratos no pueden referenciar la librería; `AuditChainTests.The_kinds_of_actor_the_port_admits_are_those_of_the_library_and_of_06_in_the_same_order` los compara. |
+| Tabla (06 ENT-AuditChainHead) | `Persistence/AuditChainHead.cs`, `IntegrityDbContext`, migración `AddAuditChainHead` | PK `TenantId` agrupada, `LastSeq` bigint (`CK_AuditChainHead_LastSeq` ≥ 0), `LastEntryHash` `binary(32)`, `UpdatedAtUtc` `datetime2(3)`. Sin columna de génesis, como dice 06: se recalcula del tenant (`AuditV1.Genesis`). Declara su trigger de protección (`HasTrigger`). |
+| Seguridad (06 §5.1, TST-046) | `db/security/table-classes.json` | `ContentImmutable` con `LastSeq`, `LastEntryHash` y `UpdatedAtUtc` mutables, igual que `integ.ChainHead`: la aplicación no puede cambiar `TenantId` (230) ni borrar una cabeza (229), y el trigger rechaza cambiar el tenant incluso al dueño (51001). RLS por `TenantId`. |
+| Encadenar una entrada | `Ledger/AuditChain.cs` | Dentro de la transacción del comando y con tenant: (0) valida el actor y arma la entrada con `seq` 1 para que una forma inválida falle antes de bloquear nada; (1) lee la cabeza del tenant con `UPDLOCK, ROWLOCK, HOLDLOCK`; (2) si no hay cabeza, la crea con la génesis (`SUPUESTO:` abajo); (3) arma la entrada con `seq = LastSeq + 1`, el instante del reloj truncado a milisegundos y `AuditEntryV1.Canonicalize`, y calcula su `entryHash` con `LedgerV1.EntryHash`; (4) mueve la cabeza y guarda. No escribe la entrada: el recibo trae lo que la fila de `compl.AuditEntry` guarda (3c-2b). `ScopeJson` y `ChangesJson` son el texto exacto que llevan los bytes canónicos, así que la fila reconstruye los mismos bytes. |
+| Reglas del actor (06 §2, ENT-SupportGrant) | `AuditChain.Actor` | El tipo es uno de los cuatro de 06 §2 (la forma canónica solo revisa su forma). Toda acción de soporte lleva su autorización, y solo ellas. `User` y `Support` nombran a la persona; `System` no nombra a nadie. Un id vacío se rechaza. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **La primera acción auditada del tenant crea su cabeza.** 06 §9.3 dice que `TenantProvisioningService` crea `integ.AuditChainHead` al aprovisionar el tenant, y ese servicio todavía no existe (el alta asistida de BLK-F1-002 parte 2f solo crea `plat.Tenant` y el primer `TenantAdmin`). Mientras tanto, `AppendAsync` crea la cabeza con la génesis en la transacción de la primera entrada, como hace la cadena de un trabajador. `HOLDLOCK` impide dos cabezas. Cuando exista el aprovisionamiento, creará la cabeza y este camino quedará solo como respaldo.
+- `SUPUESTO:` **`integ.AuditChainHead` es `ContentImmutable`** con `LastSeq`, `LastEntryHash` y `UpdatedAtUtc` mutables. 06 §5.1 no la clasifica; es la misma lectura que para `integ.ChainHead` (§2): una cabeza nunca se borra (la purga de R-AUD "conserva la cabeza anclada", 06 ENT-AuditEntry) y su tenant nunca cambia.
+- `SUPUESTO:` **El sistema no nombra a una persona y un quiosco puede hacerlo.** 06 no lo dice. Se elige lo conservador para el sistema (una acción de una persona tiene el tipo `User`) y no se restringe el quiosco hasta que exista (BLK-F1-019).
+- **El bloqueo es por tenant y dura hasta que termina el comando.** Los comandos auditados de un tenant se encadenan uno a la vez. Por eso el puerto pide encadenar la entrada al final del comando y, si el comando también encadena hechos de trabajadores (`IIntegrityLedger`), primero los hechos y después la entrada: así dos comandos nunca se esperan en ciclo. Las acciones auditadas son administrativas y poco frecuentes; el marcaje no se audita en la bitácora (su prueba es su propia cadena).
+- **Las entradas inválidas no bloquean nada.** Un actor fuera de las reglas, un nombre o id fuera de su forma o un compromiso de IP que no mide 32 bytes dan `ArgumentException`; un alcance o cambios que JCS rechaza dan `CanonicalJsonException` (`FormatException`). Todo antes de leer la cabeza.
+- **Sin endpoint ni escritura de la entrada en esta parte.** El puerto todavía no tiene quién lo llame en producción: `Compliance` lo usa en 3c-2b, en la misma transacción que escribe la fila de `compl.AuditEntry`.
+
+### Cambios a docs propuestos (para un PR de documentación del dueño)
+
+- 06 §5.1: clasificar `integ.AuditChainHead` como `ContentImmutable` (mutables: `LastSeq`, `LastEntryHash`, `UpdatedAtUtc`).
+- 05 §5.2: el orden dentro de un comando (primero los hechos de los trabajadores, después la entrada de la bitácora) y que la entrada se encadena al final del comando, por el bloqueo por tenant.
+- 06 ENT-AuditEntry: las reglas del actor (autorización solo en las acciones de soporte; `User` y `Support` con persona; `System` sin persona).
+
+## 6. Cambios a docs propuestos del bloque
 
 - 05 §3.4: aclarar que la fila de `Integrity` ("— (solo SharedKernel)") se refiere a los contratos de otros módulos; `Integrity` usa `Jornada.Application` y `Jornada.Infrastructure` como todo módulo (regla 1 y 05 §3.5), y su proyecto interno referencia `Jornada.Verifier` (ADR-IMP-002).
-- Las de §1, §2, §3 y §4 (huella Crockford, truncado de `recordedAt`, anidamiento máximo, clase de `integ.ChainHead`, orden de las cabezas, forma canónica de la bitácora).
+- Las de §1, §2, §3, §4 y §5 (huella Crockford, truncado de `recordedAt`, anidamiento máximo, clase de las cabezas, orden de las cabezas, forma canónica de la bitácora, reglas del actor).
 
-## 6. Trazabilidad
+## 7. Trazabilidad
 
 | ID | Implementación | Prueba |
 |---|---|---|
@@ -161,3 +187,7 @@
 | 05 §5.2 (dos cadenas separadas, mismo algoritmo) | `ChainWalk`, génesis con el nombre de la especificación | `AuditSpecificationTests.An_entry_of_one_specification_is_never_an_entry_of_the_other`, `…The_genesis_names_the_specification_and_only_the_tenant_and_is_never_the_one_of_a_chain_of_a_worker`, `…The_builder_refuses_what_a_column_of_the_audit_log_could_not_hold_or_the_reader_would_refuse`, `…An_empty_audit_log_holds_at_its_genesis_and_a_log_never_starts_before_1`; vectores `ledger_entry_spliced_at_2` y `chained_from_the_genesis_of_a_worker` |
 | TST-089 (la sección de referencias se leyó) | `ProjectAssets.ReadProjectReferences`, `HasProjectReferencesSection` | `RealSolutionTests.R1_the_one_exception_is_integrity_and_the_library_of_the_ledger_which_reaches_no_other_project_of_the_repository`, `FixtureTests.R1_reads_the_direct_project_references_of_a_restore_output_whatever_the_separators_and_target_frameworks` y la prueba con un `project.assets.json` sin la sección |
 | 07 §1.5 (cursor) y SEC-006 (la respuesta repite los bytes) | `ReadChainHandler.After` | `StructureEndpointsTests.SEC_006_the_chain_of_a_worker_reads_by_pages_up_to_its_head_and_a_verifier_recomputes_it_from_the_bytes_of_the_api` (`employerId` y `recordedAt` contra el sobre), `…The_query_of_a_chain_refuses_a_range_a_page_or_a_cursor_it_cannot_read_and_a_cursor_of_another_query` (cursor hecho a mano, `long.MaxValue` → 400) |
+| SEC-045 / 05 §5.2 (la bitácora encadenada por tenant en la base) | `IAuditChain`, `AuditChain`, `integ.AuditChainHead` | `AuditChainTests.An_audit_entry_is_chained_in_its_command_and_the_values_of_its_receipt_rebuild_the_bytes_that_verify_against_the_head` (cuatro entradas con los cuatro tipos de actor; los bytes reconstruidos desde el recibo verifican contra la cabeza de la base con `AuditChainVerifier`; no verifican en otro tenant), `…An_audit_entry_rolls_back_with_its_command_and_the_audit_log_goes_on_from_where_it_was`, `…A_command_chains_the_facts_of_its_workers_first_and_its_audit_entry_last_and_both_commit_or_roll_back_together`, `…Outside_a_command_or_a_tenant_or_with_an_actor_or_entry_the_audit_log_does_not_admit_nothing_is_chained` |
+| 05 §5.2 (bloqueo de la cabeza por tenant) | `AuditChain` (`UPDLOCK, ROWLOCK, HOLDLOCK`) | `AuditChainTests.One_hundred_simultaneous_audited_commands_of_two_tenants_get_a_continuous_seq_per_tenant_and_both_audit_logs_verify` (con RCSI) |
+| TST-046 / SEC-005 (la cabeza de la bitácora) | `table-classes.json` (`ContentImmutable`) | `AuditChainTests.SEC_005_of_the_head_of_an_audit_log_only_its_position_changes_for_the_application_and_its_tenant_never_for_the_owner` (229, 230, 51001, otro tenant no la ve); `RlsCoverageTests` (la tabla tiene el filtro y los tres predicados de bloqueo) |
+| TST-049 / SEC-002 (aislamiento de la cabeza) | RLS de `integ` | `TenantIsolationTests`: una cabeza por tenant en la siembra, filtro exacto, sin tenant no hay filas y 33504 al insertar la cabeza de otro tenant |

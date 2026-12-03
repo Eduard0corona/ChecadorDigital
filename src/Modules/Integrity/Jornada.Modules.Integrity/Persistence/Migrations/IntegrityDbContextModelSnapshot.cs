@@ -23,6 +23,39 @@ namespace Jornada.Modules.Integrity.Persistence.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("Jornada.Modules.Integrity.Persistence.AuditChainHead", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("LastEntryHash")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<long>("LastSeq")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.HasKey("TenantId")
+                        .HasName("PK_AuditChainHead");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("TenantId"));
+
+                    b.ToTable("AuditChainHead", "integ", t =>
+                        {
+                            t.HasTrigger("TR_AuditChainHead_ContentImmutable");
+
+                            t.HasCheckConstraint("CK_AuditChainHead_LastSeq", "[LastSeq] >= 0");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
             modelBuilder.Entity("Jornada.Modules.Integrity.Persistence.ChainHead", b =>
                 {
                     b.Property<Guid>("TenantId")

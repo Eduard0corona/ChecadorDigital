@@ -61,6 +61,7 @@ public sealed class TestDatabase : IAsyncDisposable
         new TableRule("time.Punch", TableClass.AppendOnly),
         new TableRule("integ.ChainHead", TableClass.ContentImmutable, MutableColumns: ["LastSeq", "LastEntryHash", "UpdatedAtUtc"]),
         new TableRule("integ.LedgerEntry", TableClass.AppendOnly),
+        new TableRule("integ.AuditChainHead", TableClass.ContentImmutable, MutableColumns: ["LastSeq", "LastEntryHash", "UpdatedAtUtc"]),
     ]);
 
     public string ConnectionString { get; }
@@ -236,6 +237,24 @@ public sealed class TestDatabase : IAsyncDisposable
         command.Parameters.AddWithValue("@hash", hash);
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
         return source;
+    }
+
+    /// <summary>
+    /// Writes the head of the audit log of a tenant in <c>integ</c> (06 ENT-AuditChainHead) with plain SQL, as the owner of the database through row-level
+    /// security: before its first entry, at the genesis of <c>jornada-audit/v1</c>.
+    /// </summary>
+    public static async Task AddAuditChainHeadAsync(string connectionString, TenantId tenant)
+    {
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            EXEC sys.sp_set_session_context @key = N'TenantId', @value = @tenant, @read_only = 1;
+            INSERT INTO integ.AuditChainHead (TenantId, LastSeq, LastEntryHash, UpdatedAtUtc) VALUES (@tenant, 0, @genesis, SYSUTCDATETIME());
+            """;
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@genesis", Jornada.Verifier.AuditV1.Genesis(tenant.Value));
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
     }
 
     /// <summary>

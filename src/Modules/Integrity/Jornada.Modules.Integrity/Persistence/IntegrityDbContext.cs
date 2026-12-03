@@ -7,8 +7,8 @@ namespace Jornada.Modules.Integrity.Persistence;
 
 /// <summary>
 /// The context of the <c>integ</c> schema (06 §10.3), with the tenant filter and row-level security of <see cref="TenantDbContext"/>: the chain of each
-/// worker (<c>integ.ChainHead</c>, <c>integ.LedgerEntry</c>). Over the shared connection of the scope it joins the transaction of the command that records
-/// the fact (05 §3.5).
+/// worker (<c>integ.ChainHead</c>, <c>integ.LedgerEntry</c>) and the head of the audit log of each tenant (<c>integ.AuditChainHead</c>). Over the shared
+/// connection of the scope it joins the transaction of the command that records the fact or does the audited action (05 §3.5).
 /// </summary>
 internal sealed class IntegrityDbContext(DbContextOptions<IntegrityDbContext> options, ITenantContext tenantContext, UnitOfWorkConnection? unitOfWork = null)
     : TenantDbContext(options, tenantContext, unitOfWork)
@@ -22,6 +22,8 @@ internal sealed class IntegrityDbContext(DbContextOptions<IntegrityDbContext> op
     internal DbSet<ChainHead> ChainHeads => Set<ChainHead>();
 
     internal DbSet<LedgerEntry> LedgerEntries => Set<LedgerEntry>();
+
+    internal DbSet<AuditChainHead> AuditChainHeads => Set<AuditChainHead>();
 
     /// <inheritdoc />
     protected override void ConfigureModel(ModelBuilder modelBuilder)
@@ -82,6 +84,20 @@ internal sealed class IntegrityDbContext(DbContextOptions<IntegrityDbContext> op
             entity.Property(static entry => entry.CanonicalBytes).HasMaxLength(MaxEntryBytes);
             entity.Property(static entry => entry.PrevHash).HasMaxLength(HashLength).IsFixedLength();
             entity.Property(static entry => entry.EntryHash).HasMaxLength(HashLength).IsFixedLength();
+        });
+
+        // 06 ENT-AuditChainHead: one row per tenant, updated in place (fixed-length columns), so the default fill factor.
+        modelBuilder.Entity<AuditChainHead>(entity =>
+        {
+            entity.ToTable("AuditChainHead", static table =>
+            {
+                table.HasCheckConstraint("CK_AuditChainHead_LastSeq", "[LastSeq] >= 0");
+
+                // The protection of a content-immutable table (db/security, 06 §5.2): EF must not use OUTPUT without INTO in its statements.
+                table.HasTrigger("TR_AuditChainHead_ContentImmutable");
+            });
+            entity.HasKey(static head => head.TenantId).HasName("PK_AuditChainHead").IsClustered();
+            entity.Property(static head => head.LastEntryHash).HasMaxLength(HashLength).IsFixedLength();
         });
     }
 
