@@ -33,6 +33,18 @@ public sealed class IdentityAuthorityTests
         Should.Throw<Exception>(() => factory.CreateClient()).ToString().ShouldContain("Identity:Bff:ClientSecret");
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("http://kv-jornada-test.vault.azure.net/")]
+    public void Outside_development_the_api_refuses_to_start_without_the_key_vault_of_the_tenant_keys(string? vault)
+    {
+        // ADR-004: outside Development the KEK of every tenant lives in Key Vault; there are no local keys to fall back on.
+        using var factory = new ProductionApiFactory().WithWebHostBuilder(host => host.UseSetting("Encryption:KeyVaultUri", vault));
+
+        Should.Throw<Exception>(() => factory.CreateClient()).ToString().ShouldContain("Encryption:KeyVaultUri");
+    }
+
     [Fact]
     public void The_production_host_starts_with_the_https_issuer()
     {

@@ -5,7 +5,8 @@
     nombre "Tenant" de EF Core 10 sobre toda entidad ITenantOwned), los interceptores que fijan el SESSION_CONTEXT de la conexión y estampan
     el TenantId al guardar, el ámbito de tenant (AsyncLocal) y la unidad de trabajo con una conexión y una transacción compartidas por comando
     (05 §3.5). A diferencia de SharedKernel y Application, no es un building block puro: lleva EF Core y el proveedor de SQL Server (la regla
-    de pureza de 05 §3.4 no lo incluye). Outbox, Hangfire, cifrado, Blob y Key Vault llegan con sus bloques (BLK-F0-005 en adelante).
+    de pureza de 05 §3.4 no lo incluye). Outbox y Hangfire llegaron con BLK-F0-005; el cifrado de sobre con sus KEK en Key Vault, con
+    BLK-F1-002 (Encryption/); Blob llega con su bloque.
   -->
   <PropertyGroup>
     <RootNamespace>Jornada.Infrastructure</RootNamespace>
@@ -23,6 +24,9 @@
     <PackageReference Include="Hangfire.NetCore" />
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" />
     <PackageReference Include="OpenIddict.EntityFrameworkCore" />
+    <!-- Cifrado de sobre (ADR-004): las KEK por tenant viven en Key Vault y la app entra con su identidad administrada. -->
+    <PackageReference Include="Azure.Security.KeyVault.Keys" />
+    <PackageReference Include="Azure.Identity" />
   </ItemGroup>
 
   <ItemGroup>

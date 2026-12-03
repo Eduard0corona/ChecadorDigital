@@ -53,6 +53,9 @@ param applicationInsightsResourceId string
 @description('Workspace de Log Analytics que recibe los diagnósticos.')
 param workspaceResourceId string
 
+@description('El URI del Key Vault que guarda la KEK de cada tenant (cifrado de sobre, ADR-004).')
+param keyVaultUri string
+
 @description('Etiquetas de los recursos.')
 param tags object
 
@@ -90,6 +93,8 @@ var apps = [
       identities.reader.resourceId
     ]
     receivesTraffic: true
+    // Cifra y descifra las columnas sensibles con la KEK de cada tenant (BLK-F1-002); el Worker la recibe con el primer job que cifre.
+    usesTenantKeys: true
   }
   {
     name: 'app-jornada-id-${environmentName}'
@@ -97,6 +102,7 @@ var apps = [
     identity: identities.identity
     additionalIdentityResourceIds: []
     receivesTraffic: true
+    usesTenantKeys: false
   }
   {
     // Sin entrada (05 §18.3): nunca tiene acceso público ni private endpoint.
@@ -108,6 +114,7 @@ var apps = [
       identities.reader.resourceId
     ]
     receivesTraffic: false
+    usesTenantKeys: false
   }
 ]
 
@@ -139,8 +146,14 @@ var slotSiteConfigs = [
   })
 ]
 
+// La KEK de cada tenant (ADR-004), con la identidad de la app (Key Vault Crypto User): sin este valor la app no arranca fuera de
+// Development.
+var tenantKeySettings = {
+  Encryption__KeyVaultUri: keyVaultUri
+}
+
 var appSettings = [
-  for app in apps: {
+  for app in apps: union({
     // Nunca Development ni Test en Azure: esos entornos usan llaves efímeras y la autoridad local.
     ASPNETCORE_ENVIRONMENT: 'Production'
     DOTNET_ENVIRONMENT: 'Production'
@@ -155,7 +168,7 @@ var appSettings = [
     OTEL_RESOURCE_ATTRIBUTES: 'deployment.environment.name=${environmentName}'
     // Solo Entra ID: la app entra a SQL con su identidad (usuario contenido de 05 §4.4), sin contraseña.
     ConnectionStrings__Sql: 'Server=tcp:${sqlHost},1433;Database=${sqlDatabaseName};Authentication=Active Directory Managed Identity;User Id=${app.identity.clientId};Encrypt=True;TrustServerCertificate=False;Connect Timeout=30'
-  }
+  }, app.usesTenantKeys ? tenantKeySettings : {})
 ]
 
 // La connection string no es un secreto: sin Entra ID no permite enviar telemetría.

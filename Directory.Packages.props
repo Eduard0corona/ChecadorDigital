@@ -24,6 +24,21 @@
     <PackageVersion Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0" />
   </ItemGroup>
 
+  <ItemGroup Label="Cifrado de sobre (BLK-F1-002 parte 2c)">
+    <!--
+      Envolver y desenvolver la DEK de cada tenant con su KEK de Key Vault (RSA-OAEP-256), sin que la llave privada salga del vault (ADR-004,
+      06 §6). Pide Azure.Core >= 1.54; el grafo ya tiene 1.60.0. MIT.
+    -->
+    <PackageVersion Include="Azure.Security.KeyVault.Keys" Version="4.10.2" />
+    <!--
+      La identidad administrada de la app frente a Key Vault (AZURE_CLIENT_ID, BLK-F0-008). Llegaba transitiva en 1.17.1 (Microsoft.Data.SqlClient),
+      que declara las credenciales que Azure.Core 1.60.0 (fijado arriba) ya trae: con las dos, ManagedIdentityCredential es ambiguo (CS0433).
+      La 1.21.0 es la fachada que reenvía esos tipos a Azure.Core, así que SqlClient, compilado contra 1.17.1, los sigue resolviendo por el
+      reenvío. Directa en Jornada.Infrastructure. MIT.
+    -->
+    <PackageVersion Include="Azure.Identity" Version="1.21.0" />
+  </ItemGroup>
+
   <ItemGroup Label="ServiceDefaults (BLK-F0-003)">
     <!-- Azure Monitor OpenTelemetry Distro: exporta trazas, métricas y logs a Application Insights (05 §16). MIT. -->
     <PackageVersion Include="Azure.Monitor.OpenTelemetry.AspNetCore" Version="1.6.0" />

@@ -4,6 +4,14 @@
     "api.IdempotencyRecord": {
       "class": "Mutable"
     },
+    "compl.TenantDataKey": {
+      "class": "ContentImmutable",
+      "mutableColumns": [
+        "WrappedDek",
+        "KekKeyVersion",
+        "RetiredAtUtc"
+      ]
+    },
     "org.Department": {
       "class": "Mutable"
     },

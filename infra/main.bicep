@@ -377,6 +377,7 @@ module appService 'modules/appservice.bicep' = {
     sqlDatabaseName: sql.outputs.databaseName
     applicationInsightsResourceId: monitoring.outputs.appInsightsResourceId
     workspaceResourceId: monitoring.outputs.workspaceResourceId
+    keyVaultUri: keyVault.outputs.uri
     tags: allTags
   }
 }
