@@ -192,6 +192,9 @@ public sealed class EmployeeScopeTests
 
         public ValueTask<bool> ContainsAsync(EmployeeScope scope, EmployeeId employee, CancellationToken cancellationToken) =>
             ValueTask.FromResult(reached.Contains(employee.Value));
+
+        public ValueTask<IReadOnlyList<EmployeeId>> EmployeesAsync(EmployeeScope scope, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<EmployeeId>>([.. reached.Select(EmployeeId.From)]);
     }
 
     private sealed class NodeCollector : ExpressionVisitor
@@ -244,6 +247,12 @@ internal sealed class StructureDouble(IReadOnlyList<StructureDouble.Employee> em
     {
         Questions++;
         return ValueTask.FromResult(Reached(scope).Contains(employee));
+    }
+
+    public ValueTask<IReadOnlyList<EmployeeId>> EmployeesAsync(EmployeeScope scope, CancellationToken cancellationToken)
+    {
+        Questions++;
+        return ValueTask.FromResult<IReadOnlyList<EmployeeId>>([.. Reached(scope)]);
     }
 
     private List<EmployeeId> Reached(EmployeeScope scope) =>

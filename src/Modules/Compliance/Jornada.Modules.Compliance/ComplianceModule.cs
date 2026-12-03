@@ -24,9 +24,10 @@ public static class ComplianceModule
     /// Registers the module in the container: the store of the data keys of the envelope encryption (<see cref="ITenantDataKeyStore"/> over
     /// <c>compl.TenantDataKey</c>, ADR-004), on a connection of its own outside the unit of work; the business audit log (<see cref="IAuditTrail"/> over
     /// <c>compl.AuditEntry</c>, BLK-F1-003 part 3c-2b), on the shared connection in the transaction of the command; and the command and query handlers and
-    /// validators of this assembly (none yet). The host provides the persistence (<c>AddJornadaPersistence</c>), the clock (<c>AddJornadaTime</c>), the
-    /// encryption (<c>AddJornadaEncryption</c>, which uses the store), the chain of the audit log (the Integrity module) and the actor of the audit log
-    /// (<see cref="IAuditActorAccessor"/>: without one, recording fails instead of naming the system).
+    /// validators of this assembly (the query of the audit log, part 3c-3c). The host provides the persistence (<c>AddJornadaPersistence</c>), the clock
+    /// (<c>AddJornadaTime</c>), the encryption (<c>AddJornadaEncryption</c>, which uses the store), the chain of the audit log (the Integrity module), the
+    /// actor of the audit log (<see cref="IAuditActorAccessor"/>: without one, recording fails instead of naming the system) and, for the query, the scope
+    /// of the caller and the members of the tenant (<c>IEmployeeScopeFilter</c> and <c>ITenantMembers</c>, from Organization and the host).
     /// </summary>
     public static IServiceCollection AddComplianceModule(this IServiceCollection services)
     {
@@ -49,13 +50,13 @@ public static class ComplianceModule
     }
 
     /// <summary>
-    /// Maps the module endpoints. There are none yet: the first functional block of the module adds them under its own
-    /// <c>MapGroup</c> (05 §3.3). Returns the same builder to allow chaining.
+    /// Maps the module endpoints under its own <c>MapGroup</c> (05 §3.3): the audit log (<c>GET /audit-entries</c>, BLK-F1-003 part 3c-3c). Returns the
+    /// same builder to allow chaining.
     /// </summary>
     public static IEndpointRouteBuilder MapComplianceEndpoints(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        return endpoints;
+        return endpoints.MapAuditEndpoints();
     }
 }

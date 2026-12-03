@@ -434,6 +434,9 @@ public sealed class AuditChainTests(SqlServerFixture sql)
         public Expression<Func<EmployeeId, bool>> InScope(EmployeeScope scope) => static employee => false;
 
         public ValueTask<bool> ContainsAsync(EmployeeScope scope, EmployeeId employee, CancellationToken cancellationToken) => ValueTask.FromResult(false);
+
+        public ValueTask<IReadOnlyList<EmployeeId>> EmployeesAsync(EmployeeScope scope, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<EmployeeId>>([]);
     }
 
     /// <summary>The head of the audit log of a tenant as the database keeps it, read with plain SQL through row-level security.</summary>

@@ -20,4 +20,10 @@ public interface IEmployeeScopeFilter
 
     /// <summary>Whether the scope reaches that employee today.</summary>
     ValueTask<bool> ContainsAsync(EmployeeScope scope, EmployeeId employee, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The employees the scope reaches today, each once: for a query of another module, whose context cannot translate <see cref="InScope"/> (its body
+    /// reads the tables of the structure through the context of their module) and whose rows only carry the id of an employee.
+    /// </summary>
+    ValueTask<IReadOnlyList<EmployeeId>> EmployeesAsync(EmployeeScope scope, CancellationToken cancellationToken);
 }

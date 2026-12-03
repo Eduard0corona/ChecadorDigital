@@ -288,6 +288,76 @@ public sealed class TestDatabase : IAsyncDisposable
     }
 
     /// <summary>
+    /// Records an action of a person of a tenant in its audit log with plain SQL, as the owner of the database through row-level security, the way the
+    /// audit chain does (05 §5.2): under the lock of the head (created at the genesis if the tenant has none), at the next <c>seq</c>, with the bytes and
+    /// hashes of <c>jornada-audit/v1</c>, so the audit log of the tenant still verifies and the next audited command follows it.
+    /// </summary>
+    /// <returns>The seq of the entry.</returns>
+    public static async Task<long> AddAuditedActionAsync(
+        string connectionString, TenantId tenant, Guid actor, string action, string entityType, string entityId, string? role = null)
+    {
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using (var context = connection.CreateCommand())
+        {
+            context.CommandText = "EXEC sys.sp_set_session_context @key = N'TenantId', @value = @tenant, @read_only = 1;";
+            context.Parameters.AddWithValue("@tenant", tenant.Value);
+            await context.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        }
+
+        await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync(TestContext.Current.CancellationToken);
+        await using var head = connection.CreateCommand();
+        head.Transaction = transaction;
+        head.CommandText = """
+            SELECT h.LastSeq, h.LastEntryHash, now.Instant
+            FROM (SELECT CAST(SYSUTCDATETIME() AS datetime2(3)) AS Instant) AS now
+            LEFT JOIN integ.AuditChainHead AS h WITH (UPDLOCK, ROWLOCK, HOLDLOCK) ON h.TenantId = @tenant;
+            """;
+        head.Parameters.AddWithValue("@tenant", tenant.Value);
+        long last;
+        byte[] previous;
+        DateTime instant;
+        await using (var reader = await head.ExecuteReaderAsync(TestContext.Current.CancellationToken))
+        {
+            await reader.ReadAsync(TestContext.Current.CancellationToken);
+            var exists = !reader.IsDBNull(0);
+            last = exists ? reader.GetInt64(0) : 0;
+            previous = exists ? (byte[])reader[1] : Jornada.Verifier.AuditV1.Genesis(tenant.Value);
+            instant = DateTime.SpecifyKind(reader.GetDateTime(2), DateTimeKind.Utc);
+        }
+
+        var seq = last + 1;
+        var bytes = Jornada.Verifier.AuditEntryV1.Canonicalize(
+            tenant.Value, seq, new DateTimeOffset(instant), new Jornada.Verifier.AuditActorV1("User", actor, role, null), action, entityType, entityId, null, null,
+            null, null);
+        var hash = Jornada.Verifier.LedgerV1.EntryHash(previous, bytes);
+        await using var append = connection.CreateCommand();
+        append.Transaction = transaction;
+        append.CommandText = """
+            IF @last = 0
+                INSERT INTO integ.AuditChainHead (TenantId, LastSeq, LastEntryHash, UpdatedAtUtc) VALUES (@tenant, @seq, @hash, @instant);
+            ELSE
+                UPDATE integ.AuditChainHead SET LastSeq = @seq, LastEntryHash = @hash, UpdatedAtUtc = @instant WHERE TenantId = @tenant;
+            INSERT INTO compl.AuditEntry (TenantId, Seq, OccurredAtUtc, ActorKind, ActorUserId, ActorRole, Action, EntityType, EntityId, PrevHash, EntryHash)
+            VALUES (@tenant, @seq, @instant, 'User', @actor, @role, @action, @entityType, @entityId, @previous, @hash);
+            """;
+        append.Parameters.AddWithValue("@tenant", tenant.Value);
+        append.Parameters.AddWithValue("@last", last);
+        append.Parameters.AddWithValue("@seq", seq);
+        append.Parameters.AddWithValue("@instant", instant);
+        append.Parameters.AddWithValue("@actor", actor);
+        append.Parameters.AddWithValue("@role", (object?)role ?? DBNull.Value);
+        append.Parameters.AddWithValue("@action", action);
+        append.Parameters.AddWithValue("@entityType", entityType);
+        append.Parameters.AddWithValue("@entityId", entityId);
+        append.Parameters.AddWithValue("@previous", previous);
+        append.Parameters.AddWithValue("@hash", hash);
+        await append.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        await transaction.CommitAsync(TestContext.Current.CancellationToken);
+        return seq;
+    }
+
+    /// <summary>
     /// Writes a wrapped data key of a tenant in <c>compl.TenantDataKey</c> (06 ENT-TenantDataKey) with plain SQL, as the owner of the database through
     /// row-level security, with random bytes (no key is unwrapped from it).
     /// </summary>

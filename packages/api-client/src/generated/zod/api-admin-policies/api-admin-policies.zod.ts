@@ -9,6 +9,51 @@ import * as zod from 'zod';
 
 
 /**
+ * Quién hizo qué, sobre qué entidad, cuándo y con qué rol (RF-ADM-017). Un campo personal solo dice que cambió y trae el digest del tenant de campo|valor, nunca el valor. actor es la persona del tenant que actuó; entityType y entityId, la entidad; action, la acción; fromInstant (inclusivo) y toInstant (exclusivo) acotan el instante, en RFC 3339. Quien alcanza todo el tenant ve todas las entradas; con un alcance menor, solo las de los trabajadores que alcanza hoy. Un actor que nunca perteneció al tenant, o una entidad sin entradas a tu alcance, da 404. prevHash y entryHash son los de la cadena de la bitácora del tenant (jornada-audit/v1).
+ * @summary La bitácora de auditoría del tenant, de la más reciente a la más antigua
+ */
+export const auditEntriesListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const AuditEntriesListQueryParams = zod.object({
+  "actor": zod.uuid().optional(),
+  "entityType": zod.string().optional(),
+  "entityId": zod.string().optional(),
+  "action": zod.string().optional(),
+  "fromInstant": zod.string().optional(),
+  "toInstant": zod.string().optional(),
+  "limit": zod.union([zod.int(),zod.stringFormat('int32', auditEntriesListQueryLimitRegExpTwo)]).optional(),
+  "cursor": zod.string().optional()
+})
+
+export const auditEntriesListResponseItemsItemSeqRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const AuditEntriesListResponse = zod.object({
+  "items": zod.array(zod.object({
+  "seq": zod.union([zod.int(),zod.stringFormat('int64', auditEntriesListResponseItemsItemSeqRegExpTwo)]),
+  "occurredAt": zod.string(),
+  "actor": zod.object({
+  "kind": zod.string(),
+  "userId": zod.uuid().nullable(),
+  "role": zod.string().nullable(),
+  "supportGrantId": zod.uuid().nullable(),
+  "assistedAccess": zod.boolean()
+}),
+  "action": zod.string(),
+  "entityType": zod.string(),
+  "entityId": zod.string(),
+  "scope": zod.union([zod.null(),zod.unknown()]),
+  "changes": zod.union([zod.null(),zod.unknown()]),
+  "reason": zod.string().nullable(),
+  "ipCommitment": zod.string().nullable(),
+  "prevHash": zod.string(),
+  "entryHash": zod.string()
+})),
+  "nextCursor": zod.string().nullable()
+})
+
+/**
  * Valores del catálogo normativo con su nivel (F fijo, M mínimo mejorable, S STPS pendiente, I informativo), su fundamento y la versión de la que vienen. Sin fecha, hoy en la zona de referencia.
  * @summary Parámetros legales vigentes en una fecha (solo lectura para el tenant)
  */

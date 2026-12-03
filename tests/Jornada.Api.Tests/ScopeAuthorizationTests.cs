@@ -396,6 +396,9 @@ public sealed class ScopeAuthorizationTests(ApiFactory factory) : IClassFixture<
         public ValueTask<bool> ContainsAsync(EmployeeScope scope, EmployeeId employee, CancellationToken cancellationToken) =>
             ValueTask.FromResult(Reached(scope).Contains(employee));
 
+        public ValueTask<IReadOnlyList<EmployeeId>> EmployeesAsync(EmployeeScope scope, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<EmployeeId>>(Reached(scope));
+
         private static List<EmployeeId> Reached(EmployeeScope scope)
         {
             List<EmployeeId> reached = [];
