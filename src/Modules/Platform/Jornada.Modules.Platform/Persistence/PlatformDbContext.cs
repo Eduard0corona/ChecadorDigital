@@ -1,3 +1,4 @@
+using Jornada.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
 namespace Jornada.Modules.Platform.Persistence;
@@ -8,8 +9,17 @@ namespace Jornada.Modules.Platform.Persistence;
 /// BLK-F1-001); the tenants and plans join with their blocks. Its migrations live with it and the DbMigrator applies them first (06 §9.1). The legal
 /// catalogue is never seeded with <c>HasData</c>: it changes by validity, so <c>db/seed/plat</c> merges it (06 §9.1).
 /// </summary>
-internal sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> options) : DbContext(options)
+internal sealed class PlatformDbContext : DbContext
 {
+    /// <summary>A context of the scope: over the shared connection, it joins the transaction of the command (the writes of the platform, BLK-F1-001).</summary>
+    /// <param name="options">The options.</param>
+    /// <param name="unitOfWork">The connection and transaction of the scope, or <c>null</c> for a context used on its own (the migrator, the catalogue reader).</param>
+    public PlatformDbContext(DbContextOptions<PlatformDbContext> options, UnitOfWorkConnection? unitOfWork = null)
+        : base(options)
+    {
+        unitOfWork?.Enlist(this);
+    }
+
     internal DbSet<RoleRecord> Roles => Set<RoleRecord>();
 
     internal DbSet<RolePermissionRecord> RolePermissions => Set<RolePermissionRecord>();

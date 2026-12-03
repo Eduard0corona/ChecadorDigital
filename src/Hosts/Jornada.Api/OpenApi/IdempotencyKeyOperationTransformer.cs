@@ -1,5 +1,6 @@
 using Jornada.Api.Idempotency;
 using Jornada.Api.Problems;
+using Jornada.Infrastructure.Http;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
 

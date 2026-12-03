@@ -3,6 +3,7 @@ using Jornada.Modules.Platform.Contracts.Regulatory;
 using Jornada.Modules.Platform.Persistence;
 using Jornada.Modules.Platform.Regulatory;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using NodaTime;
@@ -30,6 +31,12 @@ public static class PlatformModule
         ArgumentNullException.ThrowIfNull(services);
 
         services.AddJornadaTime();
+
+        // The writes of the platform (the catalogue, BLK-F1-001 part 1b) join the transaction of the command, over the shared connection of the scope. The
+        // schema has no tenant: no interceptor of the tenant (06 §4.2).
+        services.AddDbContext<PlatformDbContext>(static (provider, options) => options.UseSqlServer(
+            provider.GetRequiredService<UnitOfWorkConnection>().Connection,
+            static sql => sql.MigrationsHistoryTable(TenantDbContext.MigrationsHistoryTableName, Schema)));
         services.TryAddSingleton<ICatalogSource>(static provider => new SqlCatalogSource(provider.GetRequiredService<SqlConnectionStringSource>()));
         services.TryAddSingleton(static provider => new LegalCatalog(provider.GetRequiredService<ICatalogSource>(), provider.GetRequiredService<IClock>()));
         services.TryAddSingleton<ILegalParameters>(static provider => provider.GetRequiredService<LegalCatalog>());

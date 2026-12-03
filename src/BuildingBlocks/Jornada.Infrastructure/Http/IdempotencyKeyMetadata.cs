@@ -1,7 +1,10 @@
-namespace Jornada.Api.Idempotency;
+using Microsoft.AspNetCore.Builder;
+
+namespace Jornada.Infrastructure.Http;
 
 /// <summary>
-/// Endpoint metadata: the POST takes an <c>Idempotency-Key</c> (07 §1.4). <see cref="Required"/> for the POSTs that create resources (201/202: without the header,
+/// Endpoint metadata: the POST takes an <c>Idempotency-Key</c> (07 §1.4). Here, with the rest of the HTTP adapter, so that the endpoints of a module declare
+/// it; the middleware of <c>Jornada.Api</c> reads it. <see cref="Required"/> for the POSTs that create resources (201/202: without the header,
 /// 428 <c>IdempotencyKeyRequired</c>); recommended, not required, for the transition actions (<c>/approve</c>, <c>/accept</c>…).
 /// </summary>
 /// <param name="Required">Whether a request without the header is refused.</param>

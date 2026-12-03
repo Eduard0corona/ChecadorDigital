@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using Jornada.Api.Idempotency;
 using Jornada.Application;
+using Jornada.Infrastructure.Http;
 using Jornada.Infrastructure.Idempotency;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.SharedKernel;

@@ -1,20 +1,23 @@
--- Catálogo normativo inicial (BLK-F1-001; 01 §5, 06 ENT-RegulatoryParameterSet y ENT-RegulatoryParameter, 06 §9.2): el set LFT-2026-05 con cada fila de 01 §5
--- transcrita literalmente. Idempotente por ParameterSet.Code (06 §9.1): crea el set entero si no existe y, si existe, solo comprueba que sigue siendo lo que se
--- publicó. Nunca escribe en un set publicado: si esta semilla cambia después de publicarse, el despliegue falla, porque corregir el catálogo es un set nuevo con
--- otro código (RN-222, reproducibilidad).
+-- Catálogo normativo inicial (BLK-F1-001; 01 §5, RN-048, 06 ENT-RegulatoryParameterSet, -Parameter, -StatutoryHoliday y §9.2): el set LFT-2026-05 con cada
+-- fila de 01 §5 transcrita literalmente y los días de descanso obligatorio del art. 74 de 2026 a 2030. Idempotente por ParameterSet.Code (06 §9.1): crea el
+-- set entero si no existe (como borrador, con sus filas, y lo publica al final: los triggers de 060_platform.sql solo dejan agregar filas a un borrador) y, si
+-- existe, nunca escribe en él: solo comprueba que sigue siendo lo que se publicó, columna por columna y exacto (SHA-256 del texto: mayúsculas y espacios
+-- finales cuentan). Si esta semilla cambia después de publicarse, el despliegue falla, porque corregir el catálogo es un set nuevo con otro código (RN-222).
 --   * Vigencia [ValidFrom, ValidTo) de RN-222: el "Hasta" inclusivo de 01 §5 se guarda como el día siguiente (48 h hasta 2026-12-31 -> ValidTo 2027-01-01).
 --   * SUPUESTO: "—" en "Desde" (vigente desde su fundamento) se guarda como 1970-01-01, antes de cualquier fecha que maneje el producto.
 --   * SUPUESTO: el set se publica sin aprobadores: su aprobación es la revisión del dueño en el PR del bloque (G2) y el registro de aprobaciones del paquete
 --     normativo. La doble aprobación de plataforma (RN-222, RF-PLT-008 CA2) aplica a todo set que se cree después (BLK-F1-001 parte 1b).
---   * Las reglas de festivos del art. 74 (01 §5.4) son filas holiday.* con su regla en JSON (RN-048); las fechas, en 020_statutory_holidays.sql.
--- Generado desde la tabla de 01 §5; una prueba de integración comprueba las claves que el producto usa (TST-079) y los festivos contra sus reglas.
+--   * Las reglas de festivos del art. 74 (01 §5.4) son filas holiday.* con su regla en JSON (RN-048); los días salen de esas reglas (una prueba de
+--     integración lo comprueba año por año). Las jornadas electorales federales ordinarias (dom 6-jun-2027 y dom 2-jun-2030) se publican con
+--     IsElection = 1, activables por quien labore ese día, y deben verificarse con el INE; las locales y los años siguientes los publica la plataforma.
+-- Generado desde la tabla de 01 §5; una prueba de integración comprueba las claves que el producto usa (TST-079).
 SET XACT_ABORT ON;
 
 -- Sin el esquema del catálogo (una base sin la migración de plat) no se hace nada.
-IF OBJECT_ID(N'plat.RegulatoryParameter', N'U') IS NULL RETURN;
+IF OBJECT_ID(N'plat.StatutoryHoliday', N'U') IS NULL RETURN;
 
 DECLARE @SetCode varchar(64) = 'LFT-2026-05';
-DECLARE @Seed TABLE (
+DECLARE @Parameters TABLE (
     [Key] varchar(96) COLLATE Latin1_General_100_BIN2 NOT NULL,
     ValueJson nvarchar(max) NOT NULL,
     ValidFrom date NOT NULL,
@@ -23,8 +26,15 @@ DECLARE @Seed TABLE (
     ImprovementDirection varchar(8) COLLATE Latin1_General_100_BIN2 NULL,
     LegalBasis nvarchar(200) NOT NULL,
     SourceRef nvarchar(400) NOT NULL);
+DECLARE @Holidays TABLE (
+    HolidayDate date NOT NULL,
+    [Key] varchar(48) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    LegalBasis nvarchar(200) NOT NULL,
+    IsElection bit NOT NULL,
+    Scope varchar(16) COLLATE Latin1_General_100_BIN2 NOT NULL DEFAULT 'National',
+    StateCode char(2) COLLATE Latin1_General_100_BIN2 NULL);
 
-INSERT INTO @Seed ([Key], ValueJson, ValidFrom, ValidTo, [Level], ImprovementDirection, LegalBasis, SourceRef) VALUES
+INSERT INTO @Parameters ([Key], ValueJson, ValidFrom, ValidTo, [Level], ImprovementDirection, LegalBasis, SourceRef) VALUES
         (N'weekly_max_ordinary_hours', N'48', '2026-01-01', '2027-01-01', 'M', N'Lower', N'LFT 59; T2', N'01 §5.1'),
         (N'weekly_max_ordinary_hours', N'46', '2027-01-01', '2028-01-01', 'M', N'Lower', N'LFT 59; T2', N'01 §5.1'),
         (N'weekly_max_ordinary_hours', N'44', '2028-01-01', '2029-01-01', 'M', N'Lower', N'LFT 59; T2', N'01 §5.1'),
@@ -118,23 +128,74 @@ INSERT INTO @Seed ([Key], ValueJson, ValidFrom, ValidTo, [Level], ImprovementDir
         (N'holiday.christmas', N'{"rule":"Fixed","month":12,"day":25}', '1970-01-01', NULL, 'F', NULL, N'LFT 74 fr. VIII', N'01 §5.4'),
         (N'holiday.election', N'{"rule":"Election"}', '1970-01-01', NULL, 'F', NULL, N'LFT 74 fr. IX', N'01 §5.4');
 
+INSERT INTO @Holidays (HolidayDate, [Key], LegalBasis, IsElection) VALUES
+        ('2026-01-01', 'holiday.new_year', N'LFT 74 fr. I', 0),
+        ('2026-02-02', 'holiday.constitution', N'LFT 74 fr. II', 0),
+        ('2026-03-16', 'holiday.benito_juarez', N'LFT 74 fr. III', 0),
+        ('2026-05-01', 'holiday.labor_day', N'LFT 74 fr. IV', 0),
+        ('2026-09-16', 'holiday.independence', N'LFT 74 fr. V', 0),
+        ('2026-11-16', 'holiday.revolution', N'LFT 74 fr. VI', 0),
+        ('2026-12-25', 'holiday.christmas', N'LFT 74 fr. VIII', 0),
+        ('2027-01-01', 'holiday.new_year', N'LFT 74 fr. I', 0),
+        ('2027-02-01', 'holiday.constitution', N'LFT 74 fr. II', 0),
+        ('2027-03-15', 'holiday.benito_juarez', N'LFT 74 fr. III', 0),
+        ('2027-05-01', 'holiday.labor_day', N'LFT 74 fr. IV', 0),
+        ('2027-06-06', 'holiday.election', N'LFT 74 fr. IX; elección federal ordinaria (verificar con el INE)', 1),
+        ('2027-09-16', 'holiday.independence', N'LFT 74 fr. V', 0),
+        ('2027-11-15', 'holiday.revolution', N'LFT 74 fr. VI', 0),
+        ('2027-12-25', 'holiday.christmas', N'LFT 74 fr. VIII', 0),
+        ('2028-01-01', 'holiday.new_year', N'LFT 74 fr. I', 0),
+        ('2028-02-07', 'holiday.constitution', N'LFT 74 fr. II', 0),
+        ('2028-03-20', 'holiday.benito_juarez', N'LFT 74 fr. III', 0),
+        ('2028-05-01', 'holiday.labor_day', N'LFT 74 fr. IV', 0),
+        ('2028-09-16', 'holiday.independence', N'LFT 74 fr. V', 0),
+        ('2028-11-20', 'holiday.revolution', N'LFT 74 fr. VI', 0),
+        ('2028-12-25', 'holiday.christmas', N'LFT 74 fr. VIII', 0),
+        ('2029-01-01', 'holiday.new_year', N'LFT 74 fr. I', 0),
+        ('2029-02-05', 'holiday.constitution', N'LFT 74 fr. II', 0),
+        ('2029-03-19', 'holiday.benito_juarez', N'LFT 74 fr. III', 0),
+        ('2029-05-01', 'holiday.labor_day', N'LFT 74 fr. IV', 0),
+        ('2029-09-16', 'holiday.independence', N'LFT 74 fr. V', 0),
+        ('2029-11-19', 'holiday.revolution', N'LFT 74 fr. VI', 0),
+        ('2029-12-25', 'holiday.christmas', N'LFT 74 fr. VIII', 0),
+        ('2030-01-01', 'holiday.new_year', N'LFT 74 fr. I', 0),
+        ('2030-02-04', 'holiday.constitution', N'LFT 74 fr. II', 0),
+        ('2030-03-18', 'holiday.benito_juarez', N'LFT 74 fr. III', 0),
+        ('2030-05-01', 'holiday.labor_day', N'LFT 74 fr. IV', 0),
+        ('2030-06-02', 'holiday.election', N'LFT 74 fr. IX; elección federal ordinaria (verificar con el INE)', 1),
+        ('2030-09-16', 'holiday.independence', N'LFT 74 fr. V', 0),
+        ('2030-10-01', 'holiday.executive_transfer', N'LFT 74 fr. VII', 0),
+        ('2030-11-18', 'holiday.revolution', N'LFT 74 fr. VI', 0),
+        ('2030-12-25', 'holiday.christmas', N'LFT 74 fr. VIII', 0);
+
 DECLARE @SetId uniqueidentifier = (SELECT Id FROM plat.RegulatoryParameterSet WHERE Code = @SetCode);
 IF @SetId IS NOT NULL
 BEGIN
-    IF EXISTS (SELECT [Key], ValueJson, ValidFrom, ValidTo, [Level], ImprovementDirection, LegalBasis, SourceRef FROM @Seed
-               EXCEPT SELECT [Key], ValueJson, ValidFrom, ValidTo, [Level], ImprovementDirection, LegalBasis, SourceRef FROM plat.RegulatoryParameter WHERE ParameterSetId = @SetId)
-       OR EXISTS (SELECT [Key], ValueJson, ValidFrom, ValidTo, [Level], ImprovementDirection, LegalBasis, SourceRef FROM plat.RegulatoryParameter WHERE ParameterSetId = @SetId
-                  EXCEPT SELECT [Key], ValueJson, ValidFrom, ValidTo, [Level], ImprovementDirection, LegalBasis, SourceRef FROM @Seed)
+    IF EXISTS (SELECT HASHBYTES('SHA2_256', [Key]), HASHBYTES('SHA2_256', ValueJson), ValidFrom, ValidTo, HASHBYTES('SHA2_256', [Level]), HASHBYTES('SHA2_256', ImprovementDirection), HASHBYTES('SHA2_256', LegalBasis), HASHBYTES('SHA2_256', SourceRef) FROM @Parameters
+               EXCEPT SELECT HASHBYTES('SHA2_256', [Key]), HASHBYTES('SHA2_256', ValueJson), ValidFrom, ValidTo, HASHBYTES('SHA2_256', [Level]), HASHBYTES('SHA2_256', ImprovementDirection), HASHBYTES('SHA2_256', LegalBasis), HASHBYTES('SHA2_256', SourceRef) FROM plat.RegulatoryParameter WHERE ParameterSetId = @SetId)
+       OR EXISTS (SELECT HASHBYTES('SHA2_256', [Key]), HASHBYTES('SHA2_256', ValueJson), ValidFrom, ValidTo, HASHBYTES('SHA2_256', [Level]), HASHBYTES('SHA2_256', ImprovementDirection), HASHBYTES('SHA2_256', LegalBasis), HASHBYTES('SHA2_256', SourceRef) FROM plat.RegulatoryParameter WHERE ParameterSetId = @SetId
+                  EXCEPT SELECT HASHBYTES('SHA2_256', [Key]), HASHBYTES('SHA2_256', ValueJson), ValidFrom, ValidTo, HASHBYTES('SHA2_256', [Level]), HASHBYTES('SHA2_256', ImprovementDirection), HASHBYTES('SHA2_256', LegalBasis), HASHBYTES('SHA2_256', SourceRef) FROM @Parameters)
         THROW 50001, N'El set LFT-2026-05 ya está publicado y no coincide con su semilla: un cambio del catálogo es un set nuevo con otro código (RN-222).', 1;
+
+    IF EXISTS (SELECT HolidayDate, HASHBYTES('SHA2_256', [Key]), IsElection, HASHBYTES('SHA2_256', LegalBasis), HASHBYTES('SHA2_256', Scope), HASHBYTES('SHA2_256', StateCode) FROM @Holidays
+               EXCEPT SELECT HolidayDate, HASHBYTES('SHA2_256', [Key]), IsElection, HASHBYTES('SHA2_256', LegalBasis), HASHBYTES('SHA2_256', Scope), HASHBYTES('SHA2_256', StateCode) FROM plat.StatutoryHoliday WHERE ParameterSetId = @SetId)
+       OR EXISTS (SELECT HolidayDate, HASHBYTES('SHA2_256', [Key]), IsElection, HASHBYTES('SHA2_256', LegalBasis), HASHBYTES('SHA2_256', Scope), HASHBYTES('SHA2_256', StateCode) FROM plat.StatutoryHoliday WHERE ParameterSetId = @SetId
+                  EXCEPT SELECT HolidayDate, HASHBYTES('SHA2_256', [Key]), IsElection, HASHBYTES('SHA2_256', LegalBasis), HASHBYTES('SHA2_256', Scope), HASHBYTES('SHA2_256', StateCode) FROM @Holidays)
+        THROW 50002, N'Los días de descanso del set LFT-2026-05 ya están publicados y no coinciden con su semilla: un cambio es un set nuevo (RN-222).', 1;
 
     RETURN;
 END;
 
 SET @SetId = NEWID();
-INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, PublishedAtUtc)
+INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status)
 VALUES (@SetId, @SetCode,
         N'Catálogo inicial del paquete normativo v0.4 (01 §5): LFT con la reforma del DOF 1-may-2026, tabla de vacaciones de 2023, UMA 2026 y parámetros STPS pendientes',
-        N'docs/normative/v0.4/specs/01-marco-normativo.md §5; DOF 1-may-2026', 'Published', SYSUTCDATETIME());
+        N'docs/normative/v0.4/specs/01-marco-normativo.md §5; DOF 1-may-2026', 'Draft');
 
 INSERT INTO plat.RegulatoryParameter (Id, ParameterSetId, [Key], ValueJson, ValidFrom, ValidTo, [Level], ImprovementDirection, LegalBasis, SourceRef)
-SELECT NEWID(), @SetId, [Key], ValueJson, ValidFrom, ValidTo, [Level], ImprovementDirection, LegalBasis, SourceRef FROM @Seed;
+SELECT NEWID(), @SetId, [Key], ValueJson, ValidFrom, ValidTo, [Level], ImprovementDirection, LegalBasis, SourceRef FROM @Parameters;
+
+INSERT INTO plat.StatutoryHoliday (Id, HolidayDate, [Key], Scope, StateCode, IsElection, LegalBasis, ParameterSetId)
+SELECT NEWID(), HolidayDate, [Key], Scope, StateCode, IsElection, LegalBasis, @SetId FROM @Holidays;
+
+UPDATE plat.RegulatoryParameterSet SET Status = 'Published', PublishedAtUtc = SYSUTCDATETIME() WHERE Id = @SetId;
