@@ -1,6 +1,6 @@
 # BLK-F1-003 — Cadena de hashes por trabajador y bitácora encadenada
 
-> **Estado (3-dic-2026):** en curso. La parte 3a (este PR) está lista.
+> **Estado (3-dic-2026):** en curso. La parte 3a está en `main` (Eduard0corona/ChecadorDigital#115); la parte 3b-1 (este PR) está lista.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 y BLK-F1-002. Los bloques de F1 se integran en serie, en el orden de 10 §3.
 >
@@ -8,13 +8,10 @@
 >
 > El bloque se entrega en partes, cada una en su PR:
 >
-> 1. **3a** (este PR): la librería `Jornada.Verifier` (JCS restringido, génesis, `entryHash`, huella de 8 caracteres, sobre de la entrada v1 y verificación de una cadena), los vectores dorados de `tests/Jornada.Verifier.Tests/vectors/v1/` y el verificador Python de referencia en CI (TST-044; §1).
+> 1. **3a** (Eduard0corona/ChecadorDigital#115): la librería `Jornada.Verifier` (JCS restringido, génesis, `entryHash`, huella de 8 caracteres, sobre de la entrada v1 y verificación de una cadena), los vectores dorados de `tests/Jornada.Verifier.Tests/vectors/v1/` y el verificador Python de referencia en CI (TST-044; §1).
 > 2. **3b**: el módulo `Integrity` con `integ.ChainHead` e `integ.LedgerEntry` (06 §10.3). Incluye:
->    - `IIntegrityLedger.AppendAsync` en `Integrity.Contracts`, dentro de la transacción de `IUnitOfWork` con el bloqueo de 05 §5.5;
->    - RLS y append-only (TST-046);
->    - la consulta de la cadena de un trabajador;
->    - TST-047 (200 marcajes simultáneos de un trabajador);
->    - el CA de SEC-006 (10,000 entradas en la base; se altera un byte y el verificador da la posición exacta).
+>    - **3b-1** (este PR; §2): `IIntegrityLedger.AppendAsync` en `Integrity.Contracts`, dentro de la transacción de `IUnitOfWork` con el bloqueo de 05 §5.5; RLS y append-only (TST-046); TST-047 (200 hechos simultáneos de un trabajador); el CA de SEC-006 (10,000 entradas en la base; se altera un byte y el verificador da la posición exacta);
+>    - **3b-2**: la consulta de la cadena de un trabajador (`GET /integrity/employees/{employeeId}/ledger`, `Integrity.View`, TST-050).
 > 3. **3c**: `compl.AuditEntry` y su red (`compl.AuditEntryNetwork`), con su propia cadena por tenant (`integ.AuditChainHead`). Incluye:
 >    - el *decorator* de auditoría de 05 §5.8 (actor, rol, alcance, IP, dispositivo, antes y después enmascarados) en lugar de `LoggingAuditSink`;
 >    - `GET /audit-entries` (ADM, HR(R), AUD(R));
@@ -38,7 +35,7 @@
 ### Decisiones y `SUPUESTO:`
 
 - `SUPUESTO:` **la huella de 8 caracteres usa el base32 de Crockford.** 05 §5.5 dice "los primeros 8 caracteres base32 de `entryHash`" sin nombrar el alfabeto. Crockford es el del código corto del tenant (BLK-F1-002 §11): sin `I`, `L`, `O` ni `U`, se dicta y se teclea sin confusiones. Los 8 caracteres son los primeros 40 bits del hash. Una huella del comprobante (RF-MAR-012) no se puede reconstruir con el base32 de RFC 4648, así que el alfabeto queda congelado con `v1`.
-- **3b propondrá que `Integrity` referencie `Jornada.Application` y `Jornada.Infrastructure`, con un ADR.** Esta parte no toca el módulo. La fila de `Integrity` en 05 §3.4 dice "— (solo SharedKernel)", en la columna "Puede consumir contratos de". La regla 1 de arquitectura permite a todo módulo esas dos referencias, y 05 §3.5 pide que el `DbContext` de `Integrity` se enliste con `Database.UseTransaction` en la transacción del comando. Eso exige la conexión compartida de `Jornada.Infrastructure`. `src/Modules/README.md` registra hoy el `SUPUESTO:` conservador de no agregarlas, y su `PREGUNTA ABIERTA` prevé este momento ("si hace falta, el cambio a la fila de la tabla se propone en un PR de documentación"). No cambia ningún dato, permiso ni aislamiento: es una convención de arquitectura reversible. 3b la formaliza con un ADR propuesto en `docs/adr/` y con la propuesta de §2, y el dueño decide.
+- **Las referencias de `Integrity` las fija 3b-1** con [ADR-IMP-002](../adr/ADR-IMP-002-referencias-del-modulo-integrity.md) (propuesto; §2).
 - **El verificador nunca rechaza un `type` desconocido.** Verificar es comprobar la integridad: una entrada de un tipo que esta versión no conoce sigue encadenada y su hash se puede recalcular. La forma del `type` sí se revisa. El escritor (`IIntegrityLedger.AppendAsync`, 3b) solo acepta los tipos de `LedgerEntryTypes.V1`.
 - **`recordedAt` se trunca a milisegundos, sin redondear.** Así el instante canónico nunca queda después del registro real, y C# y Python dan el mismo texto.
 - **Las razones de error y de ruptura son nombres estables** (`CanonicalJsonError`, `ChainBreak`). Los vectores y el verificador Python usan los mismos nombres, y la CLI (BLK-F1-031) los mostrará al perito. La razón está especificada para un texto con una sola violación (ver abajo).
@@ -52,15 +49,50 @@
 - 05 §5.5: la huella del comprobante es base32 de Crockford sobre los primeros 40 bits de `entryHash`.
 - 05 §5.3: `recordedAt` se trunca a milisegundos; el verificador acepta tipos desconocidos y el escritor no; el anidamiento máximo es de 64 niveles.
 
-## 2. Cambios a docs propuestos del bloque
+## 2. La cadena en la base (parte 3b-1)
 
-- 05 §3.4: aclarar que la fila de `Integrity` ("— (solo SharedKernel)") se refiere a los contratos de otros módulos; `Integrity` usa `Jornada.Application` y `Jornada.Infrastructure` como todo módulo (regla 1 y 05 §3.5).
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Puerto (05 §3.4 `IIntegrityLedger`) | `src/Modules/Integrity/Jornada.Modules.Integrity.Contracts/Ledger/` | `IIntegrityLedger.AppendAsync(LedgerFact, ct)` → `LedgerReceipt(Seq, EntryHash, Fingerprint, RecordedAt, AlreadyChained)`. `LedgerFact` lleva trabajador, razón social (`EmployerId`, hoja de su raíz Merkle, 05 §5.4), tipo, `SourceId` y `body` (`JsonObject`). `LedgerEntryTypes.V1` repite los once tipos de 05 §5.2 (los contratos no pueden referenciar la librería) y arma el `CHECK` de la tabla; `LedgerTests.The_types_the_port_admits_are_those_of_the_library_and_of_the_check_constraint_in_the_same_order` los compara con los de la librería y con el DDL de 06 §10.3. Es lo único de `Integrity.Contracts` que `TimeTracking`, `Compliance` y `Attendance` pueden usar (regla 6). |
+| Tablas (06 ENT-LedgerEntry, ENT-ChainHead, DDL de 06 §10.3) | `Persistence/IntegrityDbContext.cs`, migración `InitialLedger` | Las columnas, claves, `CHECK`, FK e índices del DDL de 06, con sus nombres. EF no expresa la compresión de una clave ni `OPTIMIZE_FOR_SEQUENTIAL_KEY`: la migración los agrega con `ALTER INDEX` (`PK_LedgerEntry` con `DATA_COMPRESSION = PAGE`, `FILLFACTOR = 90`; `IX_LedgerEntry_TenantId_RecordedAtUtc` con la clave secuencial). `EntryType` usa intercalación binaria (`Latin1_General_100_BIN2`): `punchrecorded` no es `PunchRecorded`, como en la cadena. Las dos tablas declaran sus triggers de protección (`HasTrigger`), porque EF no puede usar `OUTPUT` sin `INTO` en una tabla con triggers. |
+| Seguridad (06 §5.1, §5.2, TST-046) | `db/security/table-classes.json` | `integ.LedgerEntry` es `AppendOnly` (06 §5.1): `DENY UPDATE, DELETE` y trigger que detiene incluso al dueño (51000). `integ.ChainHead` es `ContentImmutable` con `LastSeq`, `LastEntryHash` y `UpdatedAtUtc` mutables (`SUPUESTO:` abajo): la aplicación no puede cambiar `TenantId`, `EmployeeId` ni `GenesisHash` (230) ni borrar una cabeza (229), y el trigger rechaza cambiar la génesis incluso al dueño (51001). RLS por `TenantId` como toda tabla con tenant (la política y el filtro de EF de `TenantDbContext`). |
+| Migrador (06 §9.1) | `src/Hosts/Jornada.DbMigrator/IntegritySchemaMigration.cs` | Orden 100, después de `TimeTracking` y antes de lo que falta de `rep`/`api`, como el orden de esquemas de 06 §9.1. `OidcClientRegistrationTests` fija el orden de todas las migraciones. |
+| Encadenar un hecho (05 §5.5) | `Ledger/IntegrityLedger.cs` | Dentro de la transacción del comando (si no hay, `InvalidOperationException`) y con tenant: (0) canoniza el `body` antes de bloquear nada; (1) lee la cabeza del trabajador con `UPDLOCK, ROWLOCK, HOLDLOCK` (`FromSql` parametrizado); (2) busca el mismo hecho (`EntryType`, `SourceId`) y, si existe, devuelve su recibo; (3) si no hay cabeza, la crea con la génesis en la misma transacción (06 §10.3); (4) arma la entrada con `seq = LastSeq + 1` y `LedgerEntryV1.Canonicalize`, la rechaza si pasa de 4,000 bytes y calcula su `entryHash`; (5) inserta la entrada, mueve la cabeza y guarda. La entrada y la cabeza se desvinculan del contexto al terminar: el siguiente hecho vuelve a leer la cabeza bajo su bloqueo. |
+| Un hecho, una entrada (06 ENT-LedgerEntry) | `IntegrityLedger.Replay`, `UQ_LedgerEntry_TenantId_EntryType_SourceId` | El mismo hecho otra vez (un reintento) devuelve el recibo de su entrada con `AlreadyChained = true`, siempre que sean el mismo trabajador, la misma razón social y el mismo `body` canónico; si algo cambia, `InvalidOperationException` ("nunca dos versiones"). La búsqueda va después del bloqueo, así que el reintento de un hecho del mismo trabajador espera al primero. El mismo hecho en la cadena de otro trabajador al mismo tiempo choca con el índice único y también es `InvalidOperationException`. |
+| `recordedAt` | `IntegrityLedger`, `IClock` | El instante del servidor (NodaTime `IClock`, nunca `DateTime.Now`), truncado a milisegundos como dice la librería (§1). La misma columna `RecordedAtUtc` y los bytes coinciden; la prueba lo comprueba con 0.9999 ms de sobra. |
 
-## 3. Trazabilidad
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **`integ.ChainHead` es `ContentImmutable` con `LastSeq`, `LastEntryHash` y `UpdatedAtUtc` mutables.** 06 §5.1 no la clasifica. Por omisión sería `Mutable` (DML completo), pero una cabeza nunca se borra (06 §7.3: "`ChainHead` permanece" tras el archivo) y su identidad y su génesis nunca cambian. Esta es la clase más estricta que admite mover la cabeza en cada hecho.
+- **Una cabeza que retrocede no se impide en la base, se detecta.** Ningún `CHECK` compara el valor anterior con el nuevo. Si alguien con permiso de `UPDATE` moviera `LastSeq` hacia atrás, el verificador lo reporta (`HeadMismatch`, §1) y el siguiente `AppendAsync` choca con `PK_LedgerEntry` (la clave única hace imposible bifurcar). No se pierde ninguna entrada.
+- **El bloqueo del primer hecho de un trabajador abarca un rango de claves.** `HOLDLOCK` sobre una cabeza que todavía no existe bloquea el hueco de la clave hasta que termina la transacción. Así dos primeros hechos del mismo trabajador nunca crean dos cabezas. A cambio, el primer hecho de otro trabajador nuevo cuya clave cae en el mismo hueco espera.
+  - Con transacciones de un marcaje la espera es de milisegundos.
+  - Un lote largo de un trabajador nuevo (sincronización offline, BLK-F1-013) la alarga: la prueba de SEC-006 la encontró con lotes de 1,000 hechos y usa comandos de 100.
+  - Propuesta para BLK-F1-006: crear la cabeza al dar de alta la relación laboral, fuera de la transacción del marcaje. Así el primer marcaje bloquea solo su fila.
+- **Un comando que encadena hechos de varios trabajadores los pide en orden ascendente de `EmployeeId`.** Lo dice la documentación del puerto. Si dos comandos tomaran las cabezas en orden opuesto, se esperarían en ciclo y SQL Server cancelaría uno (1205).
+- **Las fallas de forma se detectan antes de escribir y sin bloquear nada.** Un tipo que no es v1 o un id vacío dan `ArgumentException`; un `body` que JCS rechaza da `CanonicalJsonException` (`FormatException`). Una entrada de más de 4,000 bytes se rechaza antes del `INSERT`, aunque el `CHECK` también la detendría.
+- **El ledger no tiene endpoint en esta parte.** `MapIntegrityEndpoints` no mapea nada todavía. La consulta y su permiso llegan con 3b-2.
+
+### Cambios a docs propuestos (para un PR de documentación del dueño)
+
+- 05 §3.4, regla 1 y fila de `Integrity`: la fila "— (solo `SharedKernel`)" se refiere a los contratos de otros módulos. `Integrity` usa `Application` e `Infrastructure` como todo módulo, y su proyecto interno referencia `Jornada.Verifier` (ADR-IMP-002).
+- 06 §5.1: clasificar `integ.ChainHead` como `ContentImmutable` (mutables: `LastSeq`, `LastEntryHash`, `UpdatedAtUtc`).
+- 05 §5.5: un comando con hechos de varios trabajadores toma las cabezas en orden de `EmployeeId`; la cabeza se crea al dar de alta la relación laboral (para acotar el bloqueo de rango del primer hecho).
+
+## 3. Cambios a docs propuestos del bloque
+
+- 05 §3.4: aclarar que la fila de `Integrity` ("— (solo SharedKernel)") se refiere a los contratos de otros módulos; `Integrity` usa `Jornada.Application` y `Jornada.Infrastructure` como todo módulo (regla 1 y 05 §3.5), y su proyecto interno referencia `Jornada.Verifier` (ADR-IMP-002).
+- Las de §1 y §2 (huella Crockford, truncado de `recordedAt`, anidamiento máximo, clase de `integ.ChainHead`, orden de las cabezas).
+
+## 4. Trazabilidad
 
 | ID | Implementación | Prueba |
 |---|---|---|
 | TST-044 (vectores dorados e implementación independiente) | `Jornada.Verifier`, `vectors/v1/`, `jornada_ledger_ref.py`, paso de CI | `GoldenVectorTests.TST_044_the_canonical_form_of_each_valid_text_is_the_one_of_the_vectors_and_each_invalid_text_is_refused_for_its_reason`, `…TST_044_each_entry_of_the_chain_has_the_bytes_hashes_and_fingerprint_of_the_vectors_and_the_chain_holds_up_to_its_head`, y el paso "Verificador Python de jornada-ledger/v1" |
-| SEC-006 (el verificador da la entrada y la posición exactas; parte de 3a) | `ChainVerifier.Verify` | `GoldenVectorTests.TST_044_SEC_006_each_altered_chain_of_the_vectors_breaks_at_the_entry_and_for_the_reason_the_vectors_name` (28 casos). El CA con 10,000 entradas en la base llega con 3b. |
+| SEC-006 (el verificador da la entrada y la posición exactas) | `ChainVerifier.Verify`; en la base, `integ.LedgerEntry` e `integ.ChainHead` | `GoldenVectorTests.TST_044_SEC_006_each_altered_chain_of_the_vectors_breaks_at_the_entry_and_for_the_reason_the_vectors_name` (28 casos). CA: `LedgerTests.SEC_006_with_ten_thousand_entries_in_the_database_one_byte_changed_by_the_owner_breaks_the_chain_at_its_exact_seq` (10 trabajadores × 1,000 entradas; el dueño desactiva el trigger y cambia un byte de la entrada 613: `BrokenAtSeq` 613, `EntryHashMismatch`, 612 entradas buenas). |
+| TST-046 / SEC-005 (append-only, RLS) | `table-classes.json`, `TenantDbContext` | `LedgerTests.SEC_005_an_entry_is_append_only_and_of_the_head_only_its_position_changes_for_the_application_and_its_genesis_never_for_the_owner` (229, 230, 51000, 51001 y otro tenant no ve nada); cobertura de RLS y clasificación de todas las tablas en las pruebas existentes de seguridad. |
+| TST-047 (200 hechos simultáneos de un trabajador) | `IntegrityLedger` (bloqueo de 05 §5.5) | `LedgerTests.TST_047_two_hundred_simultaneous_facts_of_one_worker_get_a_continuous_seq_without_forks_or_deadlocks_and_the_chain_verifies` (con RCSI, como Azure SQL) |
+| 05 §5.5 (bloqueo, génesis, un hecho una entrada, transacción del comando) | `IntegrityLedger`, `UQ_LedgerEntry_TenantId_EntryType_SourceId` | `LedgerTests`: columnas y recibo, reintento y hecho con otro trabajador, razón social o `body`, *rollback* con el comando, fuera de un comando o de un tenant |
+| TST-089 / 05 §3.4 (reglas 1 y 6) | `ArchitectureRules.ModuleLibraries`, `ContractWhitelist.Official` (puerto `Ledger`) | `RealSolutionTests.R1_the_one_exception_is_integrity_and_the_library_of_the_ledger_which_reaches_no_other_project_of_the_repository`, `…R6_the_modules_that_chain_facts_reach_integrity_only_through_the_ledger_port`, `FixtureTests.R1_only_the_implementation_of_integrity_may_reference_the_library_of_the_ledger_and_nothing_else_outside_the_building_blocks` |
 | 05 §5.3 (JCS restringido, génesis, `entryHash`, sobre) | `Jcs`, `LedgerV1`, `LedgerEntryV1` | `LedgerSpecificationTests` (lista cerrada de valores en memoria: números, sustitutos sueltos y objetos de .NET, orden de los miembros, sobre de ida y vuelta, 13 sobres inválidos, anidamiento de 64 contra 65 niveles, génesis y hash, huella, cadena vacía, dependencias) |
 | RT-04 (especificación congelada) | `LedgerV1.Specification`, `LedgerV1.Version` | Los vectores fijan bytes y hashes: cambiarlos rompe C# y Python |

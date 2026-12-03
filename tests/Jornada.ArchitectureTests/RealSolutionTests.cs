@@ -86,6 +86,22 @@ public class RealSolutionTests
     }
 
     [Fact]
+    public void R1_the_one_exception_is_integrity_and_the_library_of_the_ledger_which_reaches_no_other_project_of_the_repository()
+    {
+        // ADR-IMP-002 (propuesto): the exception is closed (one module, one library), and the library adds no path to another module: no project reference and no
+        // Jornada.* assembly in its metadata (LedgerSpecificationTests also checks it references only the framework).
+        ArchitectureRules.ModuleLibraries.Select(entry => $"{entry.Key} -> {string.Join(", ", entry.Value)}").ShouldBe(["Integrity -> Jornada.Verifier"]);
+
+        var project = RepoFiles.FindProject("Jornada.Verifier").ShouldNotBeNull("the library of jornada-ledger/v1 lives under src/");
+        RepoFiles.ProjectReferencesOf(project).ShouldBeEmpty();
+        var library = RealSolution.Subject.Assemblies.Single(assembly => ArchitectureSubject.NameOf(assembly) == "Jornada.Verifier");
+        library.GetReferencedAssemblies()
+            .Select(reference => reference.Name)
+            .Where(name => name is not null && name.StartsWith("Jornada.", StringComparison.OrdinalIgnoreCase))
+            .ShouldBeEmpty();
+    }
+
+    [Fact]
     public void R1_no_props_or_targets_file_lives_under_src_modules_and_no_build_props_sits_between_it_and_the_root()
     {
         // A props or targets file under src/Modules/ (or a Directory.Build.props above it, below the root) is imported by the projects of modules and can add references
@@ -183,6 +199,21 @@ public class RealSolutionTests
     {
         ArchitectureRules.CyclesOf(ContractWhitelist.Official).ShouldBeNone("Rule 6 table (05 §3.4)");
         ContractWhitelist.Official.All.Where(e => e.Consumer is "Integrity" or "Platform").ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("TST", "TST-089")]
+    public void R6_the_modules_that_chain_facts_reach_integrity_only_through_the_ledger_port()
+    {
+        // 05 §3.4 draws TimeTracking, Compliance and Attendance using IIntegrityLedger; Organization ("bitácora") and Reporting ("manifiestos") stay transversal until
+        // their contracts exist (SUPUESTO in ContractWhitelist.Official).
+        var toIntegrity = ContractWhitelist.Official.All.Where(e => e.Provider == "Integrity" && e.Consumer != "Notifications").ToList();
+        toIntegrity.Where(e => e.Edge.Kind == ContractEdgeKind.Port)
+            .Select(e => $"{e.Consumer} -> {string.Join(", ", e.Edge.PortNamespaces)}")
+            .Order(StringComparer.Ordinal)
+            .ShouldBe(["Attendance -> Ledger", "Compliance -> Ledger", "TimeTracking -> Ledger"]);
+        toIntegrity.Where(e => e.Edge.Kind == ContractEdgeKind.Transversal).Select(e => e.Consumer).Order(StringComparer.Ordinal).ShouldBe(["Organization", "Reporting"]);
+        toIntegrity.ShouldNotContain(e => e.Edge.Kind == ContractEdgeKind.Core, "Integrity is never an arrow of the acyclic graph");
     }
 
     [Fact]

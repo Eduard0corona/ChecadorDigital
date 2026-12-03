@@ -7,3 +7,4 @@ Formato: `ADR-IMP-###-titulo-kebab.md` con Contexto, Decisión, Alternativas, Co
 | ADR | Decisión | Estado |
 |---|---|---|
 | [ADR-IMP-001](ADR-IMP-001-gateway-host-de-app-service.md) | Application Gateway llama a App Service con su host, y las apps leen el nombre público de `X-Original-Host` (solo si el salto anterior al *front-end* de App Service es de `snet-agw`) | Propuesto |
+| [ADR-IMP-002](ADR-IMP-002-referencias-del-modulo-integrity.md) | `Integrity` usa `Application` e `Infrastructure` como todo módulo y su proyecto interno referencia la librería `Jornada.Verifier` (única excepción a la regla 1); `TimeTracking`, `Compliance` y `Attendance` llegan a él solo por el puerto `Ledger` | Propuesto |

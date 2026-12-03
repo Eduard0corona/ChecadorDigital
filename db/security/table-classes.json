@@ -7,6 +7,17 @@
     "compl.TenantDataKey": {
       "class": "AppendOnly"
     },
+    "integ.ChainHead": {
+      "class": "ContentImmutable",
+      "mutableColumns": [
+        "LastSeq",
+        "LastEntryHash",
+        "UpdatedAtUtc"
+      ]
+    },
+    "integ.LedgerEntry": {
+      "class": "AppendOnly"
+    },
     "org.Department": {
       "class": "Mutable"
     },

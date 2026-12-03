@@ -522,6 +522,22 @@
       "jornada.modules.compliance.contracts": {
         "type": "Project"
       },
+      "jornada.modules.integrity": {
+        "type": "Project",
+        "dependencies": {
+          "Jornada.Application": "[1.0.0, )",
+          "Jornada.Infrastructure": "[1.0.0, )",
+          "Jornada.Modules.Integrity.Contracts": "[1.0.0, )",
+          "Jornada.SharedKernel": "[1.0.0, )",
+          "Jornada.Verifier": "[1.0.0, )"
+        }
+      },
+      "jornada.modules.integrity.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Jornada.SharedKernel": "[1.0.0, )"
+        }
+      },
       "jornada.modules.organization": {
         "type": "Project",
         "dependencies": {
@@ -574,6 +590,9 @@
           "Microsoft.Extensions.Telemetry.Abstractions": "[10.11.0, )",
           "NodaTime": "[3.3.7, )"
         }
+      },
+      "jornada.verifier": {
+        "type": "Project"
       },
       "Azure.Core": {
         "type": "CentralTransitive",

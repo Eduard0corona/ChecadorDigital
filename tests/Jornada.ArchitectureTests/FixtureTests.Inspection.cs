@@ -141,6 +141,33 @@ public partial class FixtureTests
         }
     }
 
+    [Theory]
+    [InlineData("Jornada.Modules.Integrity", "Jornada.Verifier", null)]
+    [InlineData("jornada.modules.INTEGRITY", "JORNADA.VERIFIER", null)]
+    [InlineData("Jornada.Modules.Integrity.Contracts", "Jornada.Verifier", "may be referenced by a contracts project")]
+    [InlineData("Jornada.Modules.TimeTracking", "Jornada.Verifier", "may be referenced by a module")]
+    [InlineData("Jornada.Modules.Platform.Contracts", "Jornada.Verifier", "may be referenced by a contracts project")]
+    [InlineData("Jornada.Modules.Integrity", "Jornada.Verifier.Tests", "may be referenced by a module")]
+    [InlineData("Jornada.Modules.Integrity", "Jornada.ServiceDefaults", "may be referenced by a module")]
+    [InlineData("Jornada.Modules.Integrity", "Jornada.Modules.TimeTracking", "internal project of module TimeTracking")]
+    public void R1_only_the_implementation_of_integrity_may_reference_the_library_of_the_ledger_and_nothing_else_outside_the_building_blocks(string sourceName, string target, string? why)
+    {
+        // ADR-IMP-002 (propuesto): Integrity seals entries with the library that verifies them; its contracts, the other modules, and any other project stay under rule 1.
+        ModuleAssemblyName.TryParse(sourceName, out var source).ShouldBeTrue();
+
+        foreach (var reason in new[] { ArchitectureRules.ForbiddenReference(sourceName, source, target), ArchitectureRules.ForbiddenProjectReference(sourceName, source, target) })
+        {
+            if (why is null)
+            {
+                reason.ShouldBeNull();
+            }
+            else
+            {
+                reason.ShouldNotBeNull().ShouldContain(why);
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- Inspection: what the rules read is what the product is made of
 
     [Fact]

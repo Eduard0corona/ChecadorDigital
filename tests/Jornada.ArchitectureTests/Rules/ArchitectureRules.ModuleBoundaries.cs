@@ -8,8 +8,21 @@ internal static partial class ArchitectureRules
     private static readonly string[] AllowedBuildingBlocks = ["Jornada.SharedKernel", "Jornada.Application", "Jornada.Infrastructure"];
 
     /// <summary>
+    /// The projects that the implementation of one module (never its contracts) may reference besides the building blocks. Integrity seals the entries of
+    /// jornada-ledger/v1 with the library that verifies them (<c>Jornada.Verifier</c>: JCS, envelope, hashes), so the bytes it writes are, by construction, the
+    /// ones the verifier reads (05 §5.3, §5.7). SUPUESTO (ADR-IMP-002, propuesto): 05 §3.4 rule 1 lists only the building blocks; the library references nothing
+    /// but the framework (<c>LedgerSpecificationTests</c>), so the exception adds no path to another module. Every other module, and every contracts project,
+    /// still may not reference it.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<string, string[]> ModuleLibraries = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Integrity"] = ["Jornada.Verifier"],
+    };
+
+    /// <summary>
     /// Rule 1 (05 §3.4): a module references only <c>SharedKernel</c>, <c>Application</c>, <c>Infrastructure</c> (it does not exist yet, but
-    /// the name is allowed) and the <c>*.Contracts</c> projects of other modules; never the internal project of another module. It is
+    /// the name is allowed) and the <c>*.Contracts</c> projects of other modules; never the internal project of another module. The one exception is
+    /// <see cref="ModuleLibraries"/> (Integrity and the library of jornada-ledger/v1). It is
     /// checked on four levels because each one catches what the others miss: the <c>ProjectReference</c> items of the project file
     /// (an unused reference is elided by the compiler), the references MSBuild resolved (what no literal item shows), the assembly references in the metadata, and the
     /// type dependencies.
@@ -123,6 +136,11 @@ internal static partial class ArchitectureRules
     private static string? ForbiddenProject(string sourceName, ModuleAssemblyName source, string target)
     {
         if (string.Equals(target, sourceName, StringComparison.OrdinalIgnoreCase) || AllowedBuildingBlocks.Contains(target, StringComparer.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        if (!source.IsContracts && ModuleLibraries.TryGetValue(source.Module, out var libraries) && libraries.Contains(target, StringComparer.OrdinalIgnoreCase))
         {
             return null;
         }
