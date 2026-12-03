@@ -159,6 +159,35 @@ internal static class OperationFixtures
             Headers = static ids => IfMatch(ids),
         },
 
+        // The workers of BLK-F1-002 part 2d (EmployeeEndpoints).
+        ["Employees_List"] = new() { Seed = static (database, tenant) => EmployeeAsync(database, tenant) },
+        ["Employees_Create"] = new()
+        {
+            Seed = static (database, tenant) => EmployeeAsync(database, tenant),
+            Body = static (_, ids) => NewEmployee(ids),
+            Headers = static _ => Idempotent(),
+        },
+        ["Employees_Get"] = new() { Seed = static (database, tenant) => EmployeeAsync(database, tenant) },
+        ["Employees_Update"] = new()
+        {
+            Seed = static (database, tenant) => EmployeeAsync(database, tenant),
+            Body = static (_, _) => SeededPerson(),
+            Headers = static ids => IfMatch(ids),
+        },
+        ["EmployeeAssignments_List"] = new() { Seed = static (database, tenant) => EmployeeAsync(database, tenant) },
+        ["EmployeeAssignments_Create"] = new()
+        {
+            Seed = static (database, tenant) => EmployeeAsync(database, tenant),
+            Body = static (_, ids) => new
+            {
+                validFrom = NextAssignmentDay(),
+                workSiteId = ids["workSiteId"],
+                departmentId = ids["departmentId"],
+                position = "TST-050",
+            },
+            Headers = static _ => Idempotent(),
+        },
+
         // The endpoints of example (ExampleEndpoints).
         ["Examples_GetRecord"] = new() { Seed = static (database, tenant) => RecordAsync(database, tenant, "recordId") },
         ["Examples_GetEmployeeRecords"] = new() { Seed = static (database, tenant) => RecordAsync(database, tenant, "employeeId") },
@@ -346,6 +375,66 @@ internal static class OperationFixtures
         command.Parameters.AddWithValue("@tenant", tenant.Value);
         var version = (byte[])(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
         return new Dictionary<string, string>(StringComparer.Ordinal) { ["teamId"] = id.ToString(), [Etag] = EntityTags.Format(version) };
+    }
+
+    /// <summary>The first day of the next change of adscription of the fixture: each call one day later, so every change closes the one before it.</summary>
+    private static int assignmentDays;
+
+    private static string NextAssignmentDay() =>
+        new DateOnly(2026, 1, 1).AddDays(Interlocked.Increment(ref assignmentDays)).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>The personal data of the seeded worker, exactly as <see cref="EmployeeAsync"/> writes them, so a PUT that repeats them changes nothing.</summary>
+    private static object SeededPerson() => new { givenNames = "TST", familyName = "050", usesKioskOnly = true };
+
+    /// <summary>A new worker for the kiosk only, with a fresh number, at the seeded employer, work site and department.</summary>
+    private static object NewEmployee(IReadOnlyDictionary<string, string> ids) => new
+    {
+        person = SeededPerson(),
+        employment = new
+        {
+            employerId = ids["employment.employerId"],
+            employeeNumber = "TST-" + Random(12, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"),
+            hireDate = "2026-01-01",
+            payPeriodFrequency = "Weekly",
+        },
+        assignment = new { workSiteId = ids["assignment.workSiteId"], departmentId = ids["assignment.departmentId"], position = "TST-050" },
+    };
+
+    /// <summary>
+    /// A worker of the tenant for the kiosk only, hired on 1-jan-2026 by an employer that operates at an active work site where they are adscribed, and an
+    /// active department; with the version of the worker. The ids go by the names of the path, the query and the bodies that take them.
+    /// </summary>
+    private static async Task<IReadOnlyDictionary<string, string>> EmployeeAsync(TestDatabase database, TenantId tenant)
+    {
+        var site = await WorkSiteAsync(database, tenant);
+        var department = await DepartmentAsync(database, tenant);
+        var id = Guid.CreateVersion7();
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO org.Employee (Id, TenantId, GivenNames, FamilyName, DisplayName, UsesKioskOnly, OvertimeRestricted, DataLifecycleState)
+            OUTPUT inserted.RowVersion
+            VALUES (@id, @tenant, N'TST', N'050', N'TST 050', 1, 0, 'Active');
+            INSERT INTO org.Employment (Id, TenantId, EmployeeId, EmployerId, EmployeeNumber, HireDate, SeniorityDate, IsTrustedPosition, PayPeriodFrequency)
+            VALUES (NEWID(), @tenant, @id, @employer, @number, '2026-01-01', '2026-01-01', 0, 'Weekly');
+            INSERT INTO org.EmployeeAssignment (Id, TenantId, EmployeeId, WorkSiteId, ValidFrom) VALUES (NEWID(), @tenant, @id, @site, '2026-01-01');
+            """;
+        command.Parameters.AddWithValue("@id", id);
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@employer", Guid.Parse(site["employerId"]));
+        command.Parameters.AddWithValue("@number", StructureCode());
+        command.Parameters.AddWithValue("@site", Guid.Parse(site["workSiteId"]));
+        var version = (byte[])(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+        return new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["employeeId"] = id.ToString(),
+            ["workSiteId"] = site["workSiteId"],
+            ["departmentId"] = department["departmentId"],
+            ["employment.employerId"] = site["employerId"],
+            ["assignment.workSiteId"] = site["workSiteId"],
+            ["assignment.departmentId"] = department["departmentId"],
+            [Etag] = EntityTags.Format(version),
+        };
     }
 
     /// <summary>A draft of the catalogue (a global row of plat), named by its id.</summary>

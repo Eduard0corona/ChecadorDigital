@@ -120,7 +120,7 @@ public sealed class ProblemDetailsContractTests(TestEndpointsApiFactory factory)
     {
         using var client = factory.CreateClient();
 
-        using var response = await client.GetAsync("/api/v1/employees/00000000-0000-0000-0000-000000000000", TestContext.Current.CancellationToken);
+        using var response = await client.GetAsync("/api/v1/no-such-resource/00000000-0000-0000-0000-000000000000", TestContext.Current.CancellationToken);
         var problem = await ReadProblemAsync(response);
 
         response.StatusCode.ShouldBe(HttpStatusCode.NotFound);

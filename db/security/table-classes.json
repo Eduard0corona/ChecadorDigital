@@ -13,10 +13,19 @@
     "org.DepartmentClosure": {
       "class": "Mutable"
     },
+    "org.Employee": {
+      "class": "Mutable"
+    },
+    "org.EmployeeAssignment": {
+      "class": "Mutable"
+    },
     "org.Employer": {
       "class": "Mutable"
     },
     "org.EmployerRegistration": {
+      "class": "Mutable"
+    },
+    "org.Employment": {
       "class": "Mutable"
     },
     "org.RoleAssignment": {

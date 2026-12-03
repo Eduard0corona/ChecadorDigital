@@ -93,7 +93,7 @@ var apps = [
       identities.reader.resourceId
     ]
     receivesTraffic: true
-    // Cifra y descifra las columnas sensibles con la KEK de cada tenant (BLK-F1-002); el Worker la recibe con el primer job que cifre.
+    // Cifra y descifra las columnas sensibles con la KEK de cada tenant (BLK-F1-002).
     usesTenantKeys: true
   }
   {
@@ -114,7 +114,8 @@ var apps = [
       identities.reader.resourceId
     ]
     receivesTraffic: false
-    usesTenantKeys: false
+    // Registra los mismos módulos que la Api, y los de Organización cifran CURP, RFC y NSS (BLK-F1-002 parte 2d-1): sin la KEK no arranca.
+    usesTenantKeys: true
   }
 ]
 

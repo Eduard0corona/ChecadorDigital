@@ -122,6 +122,223 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.Employee", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly?>("Age16Date")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime?>("BlockedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("CurpBlindIndex")
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<byte[]>("CurpCipher")
+                        .HasMaxLength(128)
+                        .HasColumnType("varbinary(128)");
+
+                    b.Property<string>("DataLifecycleState")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .HasDefaultValue("Active")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime?>("DissociatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("Email")
+                        .HasMaxLength(254)
+                        .HasColumnType("nvarchar(254)");
+
+                    b.Property<string>("FamilyName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("GivenNames")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateOnly?>("MajorityDate")
+                        .HasColumnType("date");
+
+                    b.Property<byte[]>("NssBlindIndex")
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<byte[]>("NssCipher")
+                        .HasMaxLength(128)
+                        .HasColumnType("varbinary(128)");
+
+                    b.Property<bool>("OvertimeRestricted")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Phone")
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)");
+
+                    b.Property<byte[]>("RfcBlindIndex")
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<byte[]>("RfcCipher")
+                        .HasMaxLength(128)
+                        .HasColumnType("varbinary(128)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("SecondFamilyName")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("UsesKioskOnly")
+                        .HasColumnType("bit");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "CurpBlindIndex")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_Employee_TenantId_CurpBlindIndex")
+                        .HasFilter("[CurpBlindIndex] IS NOT NULL");
+
+                    b.HasIndex("TenantId", "FamilyName", "GivenNames");
+
+                    b.ToTable("Employee", "org", t =>
+                        {
+                            t.HasCheckConstraint("CK_Employee_Channel", "[DataLifecycleState] = 'Dissociated' OR ([UsesKioskOnly] = 1 AND [Email] IS NULL AND [Phone] IS NULL) OR ([UsesKioskOnly] = 0 AND ([Email] IS NOT NULL OR [Phone] IS NOT NULL))");
+
+                            t.HasCheckConstraint("CK_Employee_CurpPair", "([CurpCipher] IS NULL AND [CurpBlindIndex] IS NULL) OR ([CurpCipher] IS NOT NULL AND [CurpBlindIndex] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_Employee_DataLifecycleState", "[DataLifecycleState] IN ('Active', 'Blocked', 'Dissociated')");
+
+                            t.HasCheckConstraint("CK_Employee_MinorDates", "[Age16Date] IS NULL OR ([MajorityDate] IS NOT NULL AND [MajorityDate] > [Age16Date])");
+
+                            t.HasCheckConstraint("CK_Employee_NssPair", "([NssCipher] IS NULL AND [NssBlindIndex] IS NULL) OR ([NssCipher] IS NOT NULL AND [NssBlindIndex] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_Employee_RfcPair", "([RfcCipher] IS NULL AND [RfcBlindIndex] IS NULL) OR ([RfcCipher] IS NOT NULL AND [RfcBlindIndex] IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.EmployeeAssignment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("DepartmentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Position")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly>("ValidFrom")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("ValidTo")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("WorkSiteId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DepartmentId");
+
+                    b.HasIndex("EmployeeId");
+
+                    b.HasIndex("WorkSiteId");
+
+                    b.HasIndex("TenantId", "EmployeeId")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_EmployeeAssignment_TenantId_EmployeeId_Open")
+                        .HasFilter("[ValidTo] IS NULL");
+
+                    b.HasIndex("TenantId", "EmployeeId", "ValidFrom")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_EmployeeAssignment_TenantId_EmployeeId_ValidFrom");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("TenantId", "EmployeeId", "ValidFrom"), new[] { "ValidTo", "WorkSiteId", "DepartmentId" });
+
+                    b.HasIndex("TenantId", "WorkSiteId", "ValidFrom");
+
+                    b.ToTable("EmployeeAssignment", "org", t =>
+                        {
+                            t.HasCheckConstraint("CK_EmployeeAssignment_Validity", "[ValidTo] IS NULL OR [ValidTo] > [ValidFrom]");
+                        });
+                });
+
             modelBuilder.Entity("Jornada.Modules.Organization.Persistence.Employer", b =>
                 {
                     b.Property<Guid>("Id")
@@ -309,6 +526,100 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
                             t.HasCheckConstraint("CK_EmployerRegistration_Number", "[RegistrationNumber] LIKE '[A-Z0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]'");
 
                             t.HasCheckConstraint("CK_EmployerRegistration_Status", "[Status] IN ('Active', 'Inactive')");
+                        });
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.Employment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("EmployeeNumber")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid>("EmployerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly>("HireDate")
+                        .HasColumnType("date");
+
+                    b.Property<bool>("IsTrustedPosition")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("PayPeriodFrequency")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<DateOnly>("SeniorityDate")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly?>("TerminationDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("TerminationReasonCode")
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EmployeeId");
+
+                    b.HasIndex("EmployerId");
+
+                    b.HasIndex("TenantId", "EmployeeId")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_Employment_TenantId_EmployeeId_Open")
+                        .HasFilter("[TerminationDate] IS NULL");
+
+                    b.HasIndex("TenantId", "EmployeeId", "HireDate");
+
+                    b.HasIndex("TenantId", "EmployerId", "EmployeeNumber")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_Employment_TenantId_EmployerId_EmployeeNumber")
+                        .HasFilter("[TerminationDate] IS NULL");
+
+                    b.ToTable("Employment", "org", t =>
+                        {
+                            t.HasCheckConstraint("CK_Employment_PayPeriodFrequency", "[PayPeriodFrequency] IN ('Weekly', 'Biweekly14', 'Semimonthly', 'Monthly')");
+
+                            t.HasCheckConstraint("CK_Employment_Termination", "[TerminationDate] IS NULL OR [TerminationDate] >= [HireDate]");
                         });
                 });
 
@@ -607,6 +918,29 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
                         .HasConstraintName("FK_DepartmentClosure_Descendant");
                 });
 
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.EmployeeAssignment", b =>
+                {
+                    b.HasOne("Jornada.Modules.Organization.Persistence.Department", null)
+                        .WithMany()
+                        .HasForeignKey("DepartmentId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_EmployeeAssignment_Department");
+
+                    b.HasOne("Jornada.Modules.Organization.Persistence.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_EmployeeAssignment_Employee");
+
+                    b.HasOne("Jornada.Modules.Organization.Persistence.WorkSite", null)
+                        .WithMany()
+                        .HasForeignKey("WorkSiteId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_EmployeeAssignment_WorkSite");
+                });
+
             modelBuilder.Entity("Jornada.Modules.Organization.Persistence.EmployerRegistration", b =>
                 {
                     b.HasOne("Jornada.Modules.Organization.Persistence.Employer", null)
@@ -621,6 +955,23 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
                         .HasForeignKey("WorkSiteId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .HasConstraintName("FK_EmployerRegistration_WorkSite");
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.Employment", b =>
+                {
+                    b.HasOne("Jornada.Modules.Organization.Persistence.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_Employment_Employee");
+
+                    b.HasOne("Jornada.Modules.Organization.Persistence.Employer", null)
+                        .WithMany()
+                        .HasForeignKey("EmployerId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_Employment_Employer");
                 });
 
             modelBuilder.Entity("Jornada.Modules.Organization.Persistence.WorkSiteEmployer", b =>

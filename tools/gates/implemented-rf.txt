@@ -9,3 +9,7 @@
 #
 # Quién lo edita: el PR del bloque que implementa el RF, en el mismo PR que agrega sus pruebas (10 §4.2, sección 8).
 # Con el registro vacío el gate pasa con un aviso explícito. Ver tools/README.md.
+
+# BLK-F1-002 (parte 2d-1): alta con datos mínimos, solo kiosco sin correo ni celular (CA1) y número único por razón social (CA2). El jefe directo
+# vigente (parte 2e), la baja (parte 2d-2), la modalidad, el horario y los grupos llegan con sus bloques; sus CA ya tienen prueba.
+RF-ADM-006 BLK-F1-002

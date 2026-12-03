@@ -3,9 +3,10 @@ using Jornada.SharedKernel;
 namespace Jornada.Modules.Compliance.Persistence;
 
 /// <summary>
-/// A row of <c>compl.TenantDataKey</c> (06 ENT-TenantDataKey, ADR-004): a data key of the tenant for one year, wrapped by its KEK; never in the clear. Content
-/// immutable: the annual rotation of the KEK re-wraps it (<see cref="WrappedDek"/> and <see cref="KekKeyVersion"/>) and a retired key stops encrypting new
-/// values (<see cref="RetiredAtUtc"/>); year, version and algorithm never change, and a key is never deleted while a value may name it.
+/// A row of <c>compl.TenantDataKey</c> (06 ENT-TenantDataKey, ADR-004): a data key of the tenant for one year, wrapped by its KEK; never in the clear.
+/// Append-only: the app only reads it and adds it through <c>IKeyRing</c> (<c>DENY UPDATE, DELETE</c> and the trigger); no column ever changes and a key is
+/// never deleted while a value may name it. Re-wrapping a key with a new version of the KEK and retiring it (<see cref="RetiredAtUtc"/>) belong to a job
+/// with its own permission, never to an <c>UPDATE</c> of the app.
 /// </summary>
 internal sealed class TenantDataKey : ITenantOwned
 {

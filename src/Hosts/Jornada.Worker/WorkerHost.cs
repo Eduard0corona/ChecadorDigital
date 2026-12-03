@@ -63,6 +63,10 @@ public static class WorkerHost
         builder.Services.AddJornadaPersistence(builder.Configuration);
         builder.Services.AddOutboxDispatcher();
         builder.Services.AddJornadaJobServer(); // Hangfire on the queues of 05 §9.2; each job runs inside its TenantId (TenantJobFilter)
+
+        // The envelope encryption of the personal data (ADR-004): the handlers of the workers of the Organization module encrypt and decrypt CURP, RFC
+        // and NSS, so every host of the module provides it (Key Vault outside Development, Encryption:KeyVaultUri).
+        builder.Services.AddJornadaEncryption(builder.Configuration, builder.Environment);
         foreach (var module in Modules)
         {
             module.Add(builder.Services);

@@ -9,7 +9,7 @@ namespace Jornada.Modules.Organization.Persistence;
 /// <summary>
 /// The context of the <c>org</c> schema (06 §3.3), with the tenant filter and row-level security of <see cref="TenantDbContext"/>: today the roles with
 /// scope (06 ENT-RoleAssignment) and the structure of the organization of BLK-F1-002: employers, their registrations and work sites (part 2a), the tree
-/// of departments and the teams (part 2b).
+/// of departments and the teams (part 2b), and the workers with their labour relations and adscriptions (part 2d).
 /// </summary>
 internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbContext> options, ITenantContext tenantContext, UnitOfWorkConnection? unitOfWork = null)
     : TenantDbContext(options, tenantContext, unitOfWork)
@@ -36,6 +36,12 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
     internal DbSet<DepartmentClosure> DepartmentClosures => Set<DepartmentClosure>();
 
     internal DbSet<Team> Teams => Set<Team>();
+
+    internal DbSet<Employee> Employees => Set<Employee>();
+
+    internal DbSet<Employment> Employments => Set<Employment>();
+
+    internal DbSet<EmployeeAssignment> EmployeeAssignments => Set<EmployeeAssignment>();
 
     /// <inheritdoc />
     protected override void ConfigureModel(ModelBuilder modelBuilder)
@@ -65,6 +71,7 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
         });
 
         ConfigureStructure(modelBuilder);
+        ConfigureEmployees(modelBuilder);
     }
 
     /// <summary>Employers, their registrations with the IMSS, work sites and the employers of each work site (06 §3.3 and the DDL of §10.1).</summary>
@@ -208,6 +215,133 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
             entity.Property(static team => team.RowVersion).IsRowVersion();
         });
     }
+
+    /// <summary>
+    /// The workers (06 ENT-Employee), their labour relations (ENT-Employment) and their adscriptions with validity (ENT-EmployeeAssignment). The
+    /// constraints the database can hold live here; the overlap of two validities is the job of the command, under the lock of the worker (06 §1.4).
+    /// </summary>
+    private static void ConfigureEmployees(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Employee>(entity =>
+        {
+            entity.ToTable("Employee", static table =>
+            {
+                table.HasCheckConstraint("CK_Employee_DataLifecycleState", "[DataLifecycleState] IN ('Active', 'Blocked', 'Dissociated')");
+
+                // RN-051, D36: the day of 16 only for whom has not turned 16, and then the day of 18 comes after it.
+                table.HasCheckConstraint("CK_Employee_MinorDates", "[Age16Date] IS NULL OR ([MajorityDate] IS NOT NULL AND [MajorityDate] > [Age16Date])");
+
+                // RF-ADM-006 CA1: without email nor phone, the kiosk only; with either, not only the kiosk. A dissociated worker keeps neither.
+                table.HasCheckConstraint(
+                    "CK_Employee_Channel",
+                    "[DataLifecycleState] = 'Dissociated' "
+                    + "OR ([UsesKioskOnly] = 1 AND [Email] IS NULL AND [Phone] IS NULL) "
+                    + "OR ([UsesKioskOnly] = 0 AND ([Email] IS NOT NULL OR [Phone] IS NOT NULL))");
+
+                // A value and its blind index come and go together (06 §6): an index without a value would find a person whose datum no one can read.
+                foreach (var column in EncryptedIdentifiers)
+                {
+                    table.HasCheckConstraint(
+                        $"CK_Employee_{column}Pair",
+                        $"([{column}Cipher] IS NULL AND [{column}BlindIndex] IS NULL) OR ([{column}Cipher] IS NOT NULL AND [{column}BlindIndex] IS NOT NULL)");
+                }
+            });
+            entity.HasKey(static employee => employee.Id);
+            entity.Property(static employee => employee.GivenNames).HasMaxLength(PersonNameMaxLength);
+            entity.Property(static employee => employee.FamilyName).HasMaxLength(PersonNameMaxLength);
+            entity.Property(static employee => employee.SecondFamilyName).HasMaxLength(PersonNameMaxLength);
+            entity.Property(static employee => employee.DisplayName).HasMaxLength(PersonNameMaxLength);
+            entity.Property(static employee => employee.Email).HasMaxLength(254);
+            entity.Property(static employee => employee.Phone).HasMaxLength(16).IsUnicode(false);
+            entity.Property(static employee => employee.CurpCipher).HasMaxLength(CipherMaxLength);
+            entity.Property(static employee => employee.RfcCipher).HasMaxLength(CipherMaxLength);
+            entity.Property(static employee => employee.NssCipher).HasMaxLength(CipherMaxLength);
+            entity.Property(static employee => employee.CurpBlindIndex).HasMaxLength(BlindIndexLength).IsFixedLength();
+            entity.Property(static employee => employee.RfcBlindIndex).HasMaxLength(BlindIndexLength).IsFixedLength();
+            entity.Property(static employee => employee.NssBlindIndex).HasMaxLength(BlindIndexLength).IsFixedLength();
+            entity.Property(static employee => employee.DataLifecycleState).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation).HasDefaultValue("Active");
+            entity.Property(static employee => employee.BlockedAtUtc).HasColumnType("datetime2(3)");
+            entity.Property(static employee => employee.DissociatedAtUtc).HasColumnType("datetime2(3)");
+            entity.Property(static employee => employee.CreatedAtUtc).HasColumnType("datetime2(3)").HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.Property(static employee => employee.UpdatedAtUtc).HasColumnType("datetime2(3)");
+            entity.Property(static employee => employee.RowVersion).IsRowVersion();
+
+            // The search of human resources by name, and one person per CURP in the tenant (a rehire is a new relation of the same worker, RF-ADM-015).
+            entity.HasIndex(static employee => new { employee.TenantId, employee.FamilyName, employee.GivenNames });
+            entity.HasIndex(static employee => new { employee.TenantId, employee.CurpBlindIndex }).IsUnique().HasFilter("[CurpBlindIndex] IS NOT NULL")
+                .HasDatabaseName("UQ_Employee_TenantId_CurpBlindIndex");
+        });
+
+        modelBuilder.Entity<Employment>(entity =>
+        {
+            entity.ToTable("Employment", static table =>
+            {
+                table.HasCheckConstraint("CK_Employment_Termination", "[TerminationDate] IS NULL OR [TerminationDate] >= [HireDate]");
+                table.HasCheckConstraint("CK_Employment_PayPeriodFrequency", "[PayPeriodFrequency] IN ('Weekly', 'Biweekly14', 'Semimonthly', 'Monthly')");
+            });
+            entity.HasKey(static employment => employment.Id);
+            entity.Property(static employment => employment.EmployeeNumber).HasMaxLength(32).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static employment => employment.TerminationReasonCode).HasMaxLength(32).IsUnicode(false);
+            entity.Property(static employment => employment.PayPeriodFrequency).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static employment => employment.CreatedAtUtc).HasColumnType("datetime2(3)").HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.Property(static employment => employment.UpdatedAtUtc).HasColumnType("datetime2(3)");
+            entity.Property(static employment => employment.RowVersion).IsRowVersion();
+            entity.HasOne<Employee>().WithMany().HasForeignKey(static employment => employment.EmployeeId).OnDelete(DeleteBehavior.NoAction)
+                .HasConstraintName("FK_Employment_Employee");
+            entity.HasOne<Employer>().WithMany().HasForeignKey(static employment => employment.EmployerId).OnDelete(DeleteBehavior.NoAction)
+                .HasConstraintName("FK_Employment_Employer");
+
+            // RF-ADM-006 CA2: one number per employer among the relations in force; and one relation in force per worker (O-1), which the command also checks.
+            entity.HasIndex(static employment => new { employment.TenantId, employment.EmployerId, employment.EmployeeNumber }).IsUnique()
+                .HasFilter("[TerminationDate] IS NULL").HasDatabaseName("UQ_Employment_TenantId_EmployerId_EmployeeNumber");
+            entity.HasIndex(static employment => new { employment.TenantId, employment.EmployeeId }).IsUnique()
+                .HasFilter("[TerminationDate] IS NULL").HasDatabaseName("UQ_Employment_TenantId_EmployeeId_Open");
+            entity.HasIndex(static employment => new { employment.TenantId, employment.EmployeeId, employment.HireDate });
+        });
+
+        modelBuilder.Entity<EmployeeAssignment>(entity =>
+        {
+            entity.ToTable("EmployeeAssignment", static table =>
+                table.HasCheckConstraint("CK_EmployeeAssignment_Validity", "[ValidTo] IS NULL OR [ValidTo] > [ValidFrom]"));
+            entity.HasKey(static assignment => assignment.Id);
+            entity.Property(static assignment => assignment.Position).HasMaxLength(PositionMaxLength);
+            entity.Property(static assignment => assignment.CreatedAtUtc).HasColumnType("datetime2(3)").HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.Property(static assignment => assignment.UpdatedAtUtc).HasColumnType("datetime2(3)");
+            entity.Property(static assignment => assignment.RowVersion).IsRowVersion();
+            entity.HasOne<Employee>().WithMany().HasForeignKey(static assignment => assignment.EmployeeId).OnDelete(DeleteBehavior.NoAction)
+                .HasConstraintName("FK_EmployeeAssignment_Employee");
+            entity.HasOne<WorkSite>().WithMany().HasForeignKey(static assignment => assignment.WorkSiteId).OnDelete(DeleteBehavior.NoAction)
+                .HasConstraintName("FK_EmployeeAssignment_WorkSite");
+            entity.HasOne<Department>().WithMany().HasForeignKey(static assignment => assignment.DepartmentId).OnDelete(DeleteBehavior.NoAction)
+                .HasConstraintName("FK_EmployeeAssignment_Department");
+
+            // The context of a punch and the dimensions of the reports "in force at a date" (06); two rows of a worker never start the same day, and at
+            // most one is open.
+            entity.HasIndex(static assignment => new { assignment.TenantId, assignment.EmployeeId, assignment.ValidFrom }).IsUnique()
+                .IncludeProperties(static assignment => new { assignment.ValidTo, assignment.WorkSiteId, assignment.DepartmentId })
+                .HasDatabaseName("UQ_EmployeeAssignment_TenantId_EmployeeId_ValidFrom");
+            entity.HasIndex(static assignment => new { assignment.TenantId, assignment.EmployeeId }).IsUnique().HasFilter("[ValidTo] IS NULL")
+                .HasDatabaseName("UQ_EmployeeAssignment_TenantId_EmployeeId_Open");
+
+            // The export of a work site (RF-AUT-001 CA1).
+            entity.HasIndex(static assignment => new { assignment.TenantId, assignment.WorkSiteId, assignment.ValidFrom });
+        });
+    }
+
+    /// <summary>The names of a person (06 ENT-Employee: <c>nvarchar(100)</c>).</summary>
+    public const int PersonNameMaxLength = 100;
+
+    /// <summary>The position of an adscription (06 ENT-EmployeeAssignment: <c>nvarchar(120)</c>).</summary>
+    public const int PositionMaxLength = 120;
+
+    /// <summary>An encrypted value of 06 §6 (<c>varbinary(128)</c>): 5 bytes of header, 12 of nonce, the text and 16 of tag.</summary>
+    public const int CipherMaxLength = 128;
+
+    /// <summary>A blind index: an HMAC-SHA256 (<c>binary(32)</c>).</summary>
+    public const int BlindIndexLength = 32;
+
+    // The official identifiers of a worker, each in a pair of columns: {name}Cipher and {name}BlindIndex (06 §6).
+    private static readonly string[] EncryptedIdentifiers = ["Curp", "Rfc", "Nss"];
 
     /// <summary>The most levels between a department and its root (06: <c>CK</c> of the depth of <c>DepartmentClosure</c>).</summary>
     public const int DepartmentTreeMaxDepth = 10;
