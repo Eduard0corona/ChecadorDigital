@@ -8,8 +8,8 @@ public enum ErrorType
 {
     /// <summary>
     /// A failure that no other category describes. The host maps it to HTTP 500 (internal error): it is NOT a business-rule
-    /// failure and it is never a 422 or a 409 (use <see cref="Conflict"/> for state conflicts). 07 §1.3 also requires 422, 412, 428,
-    /// 429 and 503 answers, which need their own categories; they do not exist yet. The first block that needs one adds the
+    /// failure and it is never a 422 or a 409 (use <see cref="BusinessRule"/> or <see cref="Conflict"/>). 07 §1.3 also requires 428, 429
+    /// and 503 answers from a module, which need their own categories; they do not exist yet. The first block that needs one adds the
     /// <see cref="ErrorType"/> value and its mapping row in the host (and nowhere else), so a rule failure is never reported as a 5xx by
     /// returning <c>Error.Failure</c>.
     /// </summary>
@@ -35,4 +35,10 @@ public enum ErrorType
     /// since the caller read it, so the change would overwrite theirs.
     /// </summary>
     PreconditionFailed,
+
+    /// <summary>
+    /// The request is well formed and the state allows it, but it breaks a rule of the business that 07 §1.3 answers with 422 under its own code
+    /// (<c>ManagerCycleDetected</c>, <c>LegalMinimumViolation</c>…): sending it again unchanged never succeeds.
+    /// </summary>
+    BusinessRule,
 }

@@ -28,6 +28,7 @@ public sealed class ProblemCatalogTests
         "RequestRejected",
         "IdempotencyKeyReused",
         "IdempotencyKeyRequired",
+        "BusinessRuleViolated",
         "InternalError",
         "ServiceUnavailable",
     ];
@@ -83,6 +84,7 @@ public sealed class ProblemCatalogTests
     [InlineData(ErrorType.NotFound, 404, "NotFound")]
     [InlineData(ErrorType.Conflict, 409, "Conflict")]
     [InlineData(ErrorType.PreconditionFailed, 412, "ConcurrencyConflict")]
+    [InlineData(ErrorType.BusinessRule, 422, "BusinessRuleViolated")]
     [InlineData(ErrorType.Failure, 500, "InternalError")]
     public void Each_error_type_maps_to_its_status_and_default_code(ErrorType type, int status, string code)
     {
