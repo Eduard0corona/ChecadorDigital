@@ -107,7 +107,7 @@ public sealed class PermissionAuthorizationTests(SqlServerFixture sql)
         var employerX = Guid.CreateVersion7();
         await using var identity = await IdentityServer.StartAsync(sql);
 
-        // The structure of the organization as a double (BLK-F1-002 brings the real one): inX works for employer X, inY elsewhere.
+        // The structure of the organization as a double (the real one is in StructureEndpointsTests.Scope): inX works for employer X, inY elsewhere.
         await using var api = await ApiServer.StartAsync(identity, services => services.AddScoped<IEmployeeScopeFilter>(_ => new OneEmployer(employerX, inX)));
         var hr = await MemberAsync(identity, api, employerX, ("HrGeneralist", "Employer"));
         var admin = await MemberAsync(identity, api, employerX, ("TenantAdmin", "Tenant"));
@@ -122,10 +122,10 @@ public sealed class PermissionAuthorizationTests(SqlServerFixture sql)
         using var workerClient = api.CreateClient(await TokenAsync(identity, worker));
         (await StatusAsync(workerClient, "/employees/" + inX)).ShouldBe(HttpStatusCode.NotFound, "the worker reaches only their own records");
 
-        // The host as it is today: no structure yet, so only the whole tenant reaches anyone.
+        // The real structure: inX is no worker of the tenant, so only the whole tenant reaches it (as any id of a probe).
         await using var real = await ApiServer.StartAsync(identity);
         using var hrToday = real.CreateClient(await TokenAsync(identity, hr));
-        (await StatusAsync(hrToday, "/employees/" + inX)).ShouldBe(HttpStatusCode.NotFound, "fails closed until BLK-F1-002");
+        (await StatusAsync(hrToday, "/employees/" + inX)).ShouldBe(HttpStatusCode.NotFound, "no worker of the employer of HR");
         using var adminToday = real.CreateClient(await TokenAsync(identity, admin));
         (await StatusAsync(adminToday, "/employees/" + inX)).ShouldBe(HttpStatusCode.OK);
     }

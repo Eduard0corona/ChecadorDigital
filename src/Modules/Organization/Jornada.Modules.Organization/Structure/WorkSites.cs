@@ -55,7 +55,7 @@ internal static class WorkSiteRules
     private const decimal MinLatitude = 14m, MaxLatitude = 33m, MinLongitude = -119m, MaxLongitude = -86m;
 
     /// <summary>The IANA zones of Mexico in the database of NodaTime (zone1970.tab), the only ones a work site of this product may have.</summary>
-    private static readonly HashSet<string> MexicanZones = [.. (TzdbDateTimeZoneSource.Default.Zone1970Locations ?? [])
+    internal static readonly HashSet<string> MexicanZones = [.. (TzdbDateTimeZoneSource.Default.Zone1970Locations ?? [])
         .Where(static location => location.Countries.Any(static country => country.Code == "MX"))
         .Select(static location => location.ZoneId)];
 

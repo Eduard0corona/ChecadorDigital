@@ -179,6 +179,8 @@ internal sealed class PermissionPolicyProvider(IOptions<AuthorizationOptions> op
 /// </summary>
 internal sealed class EffectivePermissions(IServiceProvider services) : IScopeResolver
 {
+    private (UserId Person, EmployeeId? Employee)? employeeOf;
+
     /// <summary>The roles that count for this session (empty without a person or a tenant).</summary>
     public async ValueTask<IReadOnlyList<Role>> RolesAsync(ClaimsPrincipal user, CancellationToken cancellationToken) =>
         [.. (await AssignmentsAsync(user, cancellationToken).ConfigureAwait(false)).Select(static assignment => assignment.Role).Distinct()];
@@ -226,31 +228,53 @@ internal sealed class EffectivePermissions(IServiceProvider services) : IScopeRe
         {
             foreach (var grant in definition.Grants.Where(grant => grant.Role == assignment.Role && grant.Condition == PermissionCondition.None))
             {
-                scope = scope.Union(Reach(grant.Scope, assignment, person));
+                var employee = OfThePerson(grant.Scope, assignment) ? await EmployeeAsync(person, cancellationToken).ConfigureAwait(false) : null;
+                scope = scope.Union(Reach(grant.Scope, assignment, employee));
             }
         }
 
         return scope;
     }
 
-    /// <summary>
-    /// What one grant reaches (07 §2.3, 05 §4.6). <c>S</c> and <c>T</c> are of the person. <c>O</c>, the site of a kiosk and even <c>A</c> are bounded by the
-    /// scope of the assignment: the narrower of the two, so an assignment to one employer never reaches the whole tenant. Aggregates (D40: never one
-    /// employee), the platform (no data of the workers) and an assisted access (its own grant, RF-PLT-007) reach no employee through a role.
-    /// </summary>
-    private static EmployeeScope Reach(PermissionScope reach, AssignedRole assignment, UserId person) => reach switch
+    /// <summary>Whether what the grant reaches is of the person themselves (their records or their team), so it needs their employee record.</summary>
+    private static bool OfThePerson(PermissionScope reach, AssignedRole assignment) =>
+        reach is PermissionScope.Self or PermissionScope.Team
+        || (reach is PermissionScope.Tenant or PermissionScope.Organization or PermissionScope.Site && assignment.Scope is AssignmentScope.Self);
+
+    /// <summary>The employee record of the person in the tenant, read once per request and only when a grant needs it.</summary>
+    private async ValueTask<EmployeeId?> EmployeeAsync(UserId person, CancellationToken cancellationToken)
     {
-        PermissionScope.Self => EmployeeScope.OwnRecordsOf(person),
-        PermissionScope.Team => EmployeeScope.TeamOf(person),
+        if (employeeOf is not { } known || known.Person != person)
+        {
+            var employee = await services.GetRequiredService<ITenantMembers>().GetEmployeeAsync(person, cancellationToken).ConfigureAwait(false);
+            employeeOf = (person, employee);
+            return employee;
+        }
+
+        return known.Employee;
+    }
+
+    /// <summary>
+    /// What one grant reaches (07 §2.3, 05 §4.6). <c>S</c> and <c>T</c> are of the person, through their employee record: without one they reach nobody.
+    /// <c>O</c>, the site of a kiosk and even <c>A</c> are bounded by the scope of the assignment: the narrower of the two, so an assignment to one employer
+    /// never reaches the whole tenant. Aggregates (D40: never one employee), the platform (no data of the workers) and an assisted access (its own grant,
+    /// RF-PLT-007) reach no employee through a role.
+    /// </summary>
+    private static EmployeeScope Reach(PermissionScope reach, AssignedRole assignment, EmployeeId? employee) => reach switch
+    {
+        PermissionScope.Self => OwnRecordsOf(employee),
+        PermissionScope.Team => employee is { } manager ? EmployeeScope.TeamOf(manager) : EmployeeScope.Nothing,
         PermissionScope.Tenant or PermissionScope.Organization or PermissionScope.Site => assignment.Scope switch
         {
             AssignmentScope.Tenant => EmployeeScope.WholeTenant,
-            AssignmentScope.Self => EmployeeScope.OwnRecordsOf(person),
+            AssignmentScope.Self => OwnRecordsOf(employee),
             _ when assignment.ScopeId is { } unit && unit != Guid.Empty => EmployeeScope.Within(new OrganizationUnit(assignment.Scope, unit)),
             _ => EmployeeScope.Nothing,
         },
         _ => EmployeeScope.Nothing,
     };
+
+    private static EmployeeScope OwnRecordsOf(EmployeeId? employee) => employee is { } own ? EmployeeScope.OwnRecordsOf(own) : EmployeeScope.Nothing;
 
     /// <summary>The valid assignments of the person in the tenant of the request whose role counts for this session.</summary>
     private async ValueTask<IReadOnlyList<AssignedRole>> AssignmentsAsync(ClaimsPrincipal user, CancellationToken cancellationToken)

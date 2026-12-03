@@ -32,7 +32,7 @@ public sealed class ScopeAuthorizationTests(ApiFactory factory) : IClassFixture<
     {
         var worker = await ResolveAsync(Permissions.TimesheetView, Assigned(Roles.Employee, AssignmentScope.Self));
         worker.IncludesOwnRecords.ShouldBeTrue();
-        worker.Person.ShouldBe(Person);
+        worker.Employee.ShouldBe(OwnRecord, "the employee record of the person, the link of their membership");
         worker.Units.ShouldBeEmpty();
         worker.IncludesTeam.ShouldBeFalse();
 
@@ -64,7 +64,7 @@ public sealed class ScopeAuthorizationTests(ApiFactory factory) : IClassFixture<
             var because = $"{assignment.Role.Code} assigned to {assignment.Scope}";
             var team = await ResolveAsync(Permissions.TimesheetView, assignment);
             team.IncludesTeam.ShouldBeTrue(because);
-            team.Person.ShouldBe(Person, because);
+            team.Employee.ShouldBe(OwnRecord, because);
             team.IsWholeTenant.ShouldBeFalse(because);
             team.IncludesOwnRecords.ShouldBeFalse(because);
             team.Units.ShouldBeEmpty(because);
@@ -76,6 +76,42 @@ public sealed class ScopeAuthorizationTests(ApiFactory factory) : IClassFixture<
         var own = await ResolveAsync(Permissions.MeView, Assigned(Roles.HrGeneralist, AssignmentScope.Employer, EmployerX));
         own.IncludesOwnRecords.ShouldBeTrue("S of every role (API-Me), whatever the scope of the assignment");
         own.Units.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_person_without_an_employee_record_has_neither_own_records_nor_a_team_and_the_record_is_read_once_per_request()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var members = new Members(employee: null);
+        await using (var provider = Services([Assigned(Roles.Employee, AssignmentScope.Self), Assigned(Roles.HrGeneralist, AssignmentScope.Self)], members))
+        {
+            using var tenantScope = TenantScope.Begin(Tenant);
+            await using var scope = provider.CreateAsyncScope();
+            var resolver = scope.ServiceProvider.GetRequiredService<IScopeResolver>();
+            (await resolver.ResolveAsync(User(multiFactor: true), Permissions.TimesheetView, cancellationToken)).IsNothing
+                .ShouldBeTrue("S, and O bounded to the person, need their employee record (an administrator who is no worker)");
+        }
+
+        await using (var provider = Services([Assigned(Roles.Manager, AssignmentScope.Self)], members))
+        {
+            using var tenantScope = TenantScope.Begin(Tenant);
+            await using var scope = provider.CreateAsyncScope();
+            (await scope.ServiceProvider.GetRequiredService<IScopeResolver>().ResolveAsync(User(multiFactor: true), Permissions.TimesheetView, cancellationToken))
+                .IsNothing.ShouldBeTrue("T is the team of an employee record");
+        }
+
+        var linked = new Members(OwnRecord);
+        await using (var provider = Services([Assigned(Roles.Employee, AssignmentScope.Self), Assigned(Roles.HrGeneralist, AssignmentScope.Employer, EmployerX)], linked))
+        {
+            using var tenantScope = TenantScope.Begin(Tenant);
+            await using var scope = provider.CreateAsyncScope();
+            var resolver = scope.ServiceProvider.GetRequiredService<IScopeResolver>();
+            (await resolver.ResolveAsync(User(multiFactor: true), Permissions.TimesheetView, cancellationToken)).Employee.ShouldBe(OwnRecord);
+            (await resolver.ResolveAsync(User(multiFactor: true), Permissions.MeView, cancellationToken)).Employee.ShouldBe(OwnRecord);
+            (await resolver.ResolveAsync(User(multiFactor: true), Permissions.OrganizationManage, cancellationToken)).Employee
+                .ShouldBeNull("HR manages its employer: nothing of the person, so the record is not needed");
+            linked.Questions.ShouldBe(1, "the employee record of the person is read once per request, and only when a grant needs it");
+        }
     }
 
     [Fact]
@@ -164,22 +200,14 @@ public sealed class ScopeAuthorizationTests(ApiFactory factory) : IClassFixture<
     }
 
     [Fact]
-    public async Task The_host_uses_the_permission_policies_and_its_structure_of_the_organization_fails_closed_until_it_has_one()
+    public void The_host_uses_the_permission_policies_and_registers_the_structure_of_the_organization_and_the_members_of_the_identity()
     {
         factory.Services.GetRequiredService<IAuthorizationPolicyProvider>().ShouldBeOfType<PermissionPolicyProvider>();
-        await using var scope = factory.Services.CreateAsyncScope();
-        var structure = scope.ServiceProvider.GetRequiredService<IEmployeeScopeFilter>();
-        var cancellationToken = TestContext.Current.CancellationToken;
 
-        // BLK-F1-002 brings employees, adscriptions and closure tables; until then nobody is inside a unit, a team or the records of a person.
-        foreach (var narrow in new[] { EmployeeScope.OwnRecordsOf(Person), EmployeeScope.TeamOf(Person), EmployeeScope.Within(new OrganizationUnit(AssignmentScope.Employer, EmployerX)) })
-        {
-            (await structure.ContainsAsync(narrow, InX, cancellationToken)).ShouldBeFalse();
-            structure.InScope(narrow).Compile()(InX).ShouldBeFalse();
-            (await narrow.IncludesAsync(InX, structure, cancellationToken)).ShouldBeFalse();
-        }
-
-        (await EmployeeScope.WholeTenant.IncludesAsync(InX, structure, cancellationToken)).ShouldBeTrue();
+        // Both read SQL (the tables of org and identity.TenantMembership), which this host has not: the integration tests cover them (ScopeFilterTests).
+        var registered = factory.Services.GetRequiredService<IServiceProviderIsService>();
+        registered.IsService(typeof(IEmployeeScopeFilter)).ShouldBeTrue();
+        registered.IsService(typeof(ITenantMembers)).ShouldBeTrue();
     }
 
     private static AssignedRole Assigned(Role role, AssignmentScope scope, Guid? scopeId = null) => new(role, scope, scopeId);
@@ -223,13 +251,17 @@ public sealed class ScopeAuthorizationTests(ApiFactory factory) : IClassFixture<
         return Task.FromResult(authorize);
     }
 
-    private static ServiceProvider Services(AssignedRole[] assigned, Action<IServiceCollection>? configure = null)
+    private static ServiceProvider Services(AssignedRole[] assigned, Action<IServiceCollection>? configure = null) =>
+        Services(assigned, new Members(OwnRecord), configure);
+
+    private static ServiceProvider Services(AssignedRole[] assigned, Members members, Action<IServiceCollection>? configure = null)
     {
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddJornadaPermissions();
         services.AddScoped<IAssignedRoles>(_ => new FixedRoles(assigned));
         services.AddScoped<IEmployeeScopeFilter>(_ => new Structure());
+        services.AddSingleton<ITenantMembers>(members);
         configure?.Invoke(services);
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
     }
@@ -252,6 +284,21 @@ public sealed class ScopeAuthorizationTests(ApiFactory factory) : IClassFixture<
             ValueTask.FromResult(user == Person ? assigned : []);
     }
 
+    /// <summary>The members of the tenant: the person is an active member whose employee record is the one given (or none).</summary>
+    private sealed class Members(EmployeeId? employee) : ITenantMembers
+    {
+        public int Questions { get; private set; }
+
+        public ValueTask<TenantMemberStatus> GetStatusAsync(UserId user, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(user == Person ? TenantMemberStatus.Active : TenantMemberStatus.None);
+
+        public ValueTask<EmployeeId?> GetEmployeeAsync(UserId user, CancellationToken cancellationToken)
+        {
+            Questions++;
+            return ValueTask.FromResult(user == Person ? employee : null);
+        }
+    }
+
     /// <summary>A double of the structure: <see cref="InX"/> in employer X, <see cref="InY"/> at site Y, <see cref="OwnRecord"/> the record of the person.</summary>
     private sealed class Structure : IEmployeeScopeFilter
     {
@@ -267,7 +314,7 @@ public sealed class ScopeAuthorizationTests(ApiFactory factory) : IClassFixture<
         private static List<EmployeeId> Reached(EmployeeScope scope)
         {
             List<EmployeeId> reached = [];
-            if (scope.IncludesOwnRecords && scope.Person == Person)
+            if (scope.IncludesOwnRecords && scope.Employee == OwnRecord)
             {
                 reached.Add(OwnRecord);
             }

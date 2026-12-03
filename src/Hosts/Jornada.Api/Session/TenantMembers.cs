@@ -30,4 +30,20 @@ internal sealed class TenantMembers(JornadaIdentityDbContext db, ITenantContext 
             _ => throw new InvalidOperationException("A person has one membership per tenant (its key)."),
         };
     }
+
+    public async ValueTask<EmployeeId?> GetEmployeeAsync(UserId user, CancellationToken cancellationToken)
+    {
+        var tenant = tenantContext.TenantId ?? throw new InvalidOperationException("The members of a tenant are read inside the scope of a tenant.");
+        var employees = await db.Memberships.AsNoTracking()
+            .Where(membership => membership.TenantId == tenant.Value && membership.UserId == user.Value && membership.Status == MembershipStatus.Active)
+            .Select(static membership => membership.EmployeeId)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return employees switch
+        {
+            [] or [null] => null,
+            [{ } employee] => EmployeeId.From(employee),
+            _ => throw new InvalidOperationException("A person has one membership per tenant (its key)."),
+        };
+    }
 }
