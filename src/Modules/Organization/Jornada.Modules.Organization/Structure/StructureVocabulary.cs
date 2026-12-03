@@ -43,6 +43,9 @@ internal static partial class StructureVocabulary
     /// <summary>The department to deactivate has active departments under it (409).</summary>
     public const string DepartmentHasActiveChildren = "DepartmentHasActiveChildren";
 
+    /// <summary>Another change of the tree of departments of the tenant held its lock past the wait: the client may send the command again (409).</summary>
+    public const string DepartmentTreeBusy = "DepartmentTreeBusy";
+
     /// <summary>The employer, work site or department named by the request is inactive: nothing new hangs from it (409).</summary>
     public const string ReferenceInactive = "ReferenceInactive";
 
