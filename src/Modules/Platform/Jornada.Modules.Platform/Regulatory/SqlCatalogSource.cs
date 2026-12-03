@@ -31,7 +31,7 @@ internal sealed class SqlCatalogSource(SqlConnectionStringSource connectionStrin
                 from holiday in context.StatutoryHolidays.AsNoTracking()
                 join set in context.RegulatoryParameterSets.AsNoTracking() on holiday.ParameterSetId equals set.Id
                 where set.Status == Published
-                select holiday)
+                select new { holiday, set.Code, set.PublishedAtUtc })
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
@@ -45,11 +45,17 @@ internal sealed class SqlCatalogSource(SqlConnectionStringSource connectionStrin
             CatalogCodes.Direction(row.parameter.ImprovementDirection),
             row.parameter.LegalBasis,
             row.Code,
-            Instant.FromDateTimeUtc(DateTime.SpecifyKind(row.PublishedAtUtc ?? DateTime.UnixEpoch, DateTimeKind.Utc))));
-        var days = holidays.Select(static holiday => new StatutoryHoliday(
-            LocalDate.FromDateOnly(holiday.HolidayDate), holiday.Key, holiday.StateCode, holiday.IsElection, holiday.LegalBasis));
+            PublishedInstant(row.PublishedAtUtc)));
+        var days = holidays.Select(static row => new HolidayVersion(
+            new StatutoryHoliday(LocalDate.FromDateOnly(row.holiday.HolidayDate), row.holiday.Key, row.holiday.StateCode, row.holiday.IsElection, row.holiday.LegalBasis),
+            row.Code,
+            PublishedInstant(row.PublishedAtUtc)));
         return new CatalogSnapshot(versions, days);
     }
+
+    // A published set always has its instant (CK_RegulatoryParameterSet_Published).
+    private static Instant PublishedInstant(DateTime? publishedAtUtc) =>
+        Instant.FromDateTimeUtc(DateTime.SpecifyKind(publishedAtUtc ?? throw new InvalidOperationException("A published set without PublishedAtUtc."), DateTimeKind.Utc));
 
     // A clone: the snapshot outlives the document of each row.
     private static JsonElement Parse(string json)

@@ -12,16 +12,27 @@ internal sealed class CatalogSnapshot
     private readonly Dictionary<string, ParameterVersion[]> _byKey;
     private readonly Dictionary<int, StatutoryHoliday[]> _holidaysByYear;
 
-    public CatalogSnapshot(IEnumerable<ParameterVersion> versions, IEnumerable<StatutoryHoliday> holidays)
+    public CatalogSnapshot(IEnumerable<ParameterVersion> versions, IEnumerable<HolidayVersion> holidays)
     {
         ArgumentNullException.ThrowIfNull(versions);
         ArgumentNullException.ThrowIfNull(holidays);
         _byKey = versions
             .GroupBy(static version => version.Key, StringComparer.Ordinal)
             .ToDictionary(static group => group.Key, static group => group.OrderBy(static version => version.ValidFrom).ToArray(), StringComparer.Ordinal);
+
+        // As with the parameters, a correction is a new set: for a year, a key and a state, only the days of the set published last count, so a corrected
+        // date (the federal election of 2027, to verify with the INE) replaces the old one instead of adding a second day of rest (MAJOR of #98).
         _holidaysByYear = holidays
+            .GroupBy(static version => (version.Holiday.Date.Year, version.Holiday.Key, version.Holiday.StateCode))
+            .SelectMany(static group =>
+            {
+                var latest = group.Max(static version => version.PublishedAt);
+                return group.Where(version => version.PublishedAt == latest).Select(static version => version.Holiday);
+            })
             .GroupBy(static holiday => holiday.Date.Year)
-            .ToDictionary(static group => group.Key, static group => group.OrderBy(static holiday => holiday.Date).ThenBy(static holiday => holiday.Key, StringComparer.Ordinal).ToArray());
+            .ToDictionary(
+                static group => group.Key,
+                static group => group.OrderBy(static holiday => holiday.Date).ThenBy(static holiday => holiday.Key, StringComparer.Ordinal).ThenBy(static holiday => holiday.StateCode, StringComparer.Ordinal).ToArray());
     }
 
     /// <summary>
@@ -61,7 +72,7 @@ internal sealed class CatalogSnapshot
         return new WeeklyLegalValue(key, weekStart, rule, minutes, used);
     }
 
-    /// <summary>The days of mandatory rest of a year, in the order of their dates.</summary>
+    /// <summary>The days of mandatory rest of a year in force (of each year, key and state, the ones of the set published last), in the order of their dates.</summary>
     public IReadOnlyList<StatutoryHoliday> Holidays(int year) =>
         _holidaysByYear.TryGetValue(year, out var holidays) ? holidays : [];
 }

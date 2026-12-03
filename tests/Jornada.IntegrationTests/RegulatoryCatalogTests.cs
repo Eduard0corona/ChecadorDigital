@@ -116,13 +116,14 @@ public sealed class RegulatoryCatalogTests(SqlServerFixture sql)
         await using var database = await TestDatabase.CreateAsync(sql, withRoles: true);
         await using (var connection = await database.OpenAsync())
         {
-            // A set waiting for its second approval and a withdrawn one, both with another value for 2027.
+            // A set waiting for its second approval and a withdrawn one, both with another value for 2027 and an instant of publication later than the
+            // seed's: without the filter by status they would win (the later set wins), so only that filter keeps them out (MAJOR of #98).
             foreach (var (code, status) in new[] { ("LFT-2027-DRAFT", "PendingSecondApproval"), ("LFT-2027-OLD", "Withdrawn") })
             {
                 await RlsCoverageTests.ExecuteAsync(connection, $"""
                     DECLARE @set uniqueidentifier = NEWID();
-                    INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, FirstApprovedByUserId)
-                    VALUES (@set, '{code}', N'Prueba', N'Prueba', '{status}', NEWID());
+                    INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, FirstApprovedByUserId, PublishedAtUtc)
+                    VALUES (@set, '{code}', N'Prueba', N'Prueba', '{status}', NEWID(), DATEADD(day, 1, SYSUTCDATETIME()));
                     INSERT INTO plat.RegulatoryParameter (Id, ParameterSetId, [Key], ValueJson, ValidFrom, ValidTo, [Level], ImprovementDirection, LegalBasis, SourceRef)
                     VALUES (NEWID(), @set, 'weekly_max_ordinary_hours', N'47', '2027-01-01', '2028-01-01', 'M', 'Lower', N'Prueba', N'Prueba');
                     """);
@@ -131,6 +132,29 @@ public sealed class RegulatoryCatalogTests(SqlServerFixture sql)
 
         await using var services = Catalog(database);
         (await HoursAsync(services.GetRequiredService<ILegalParameters>(), LegalParameterKeys.WeeklyMaxOrdinaryHours, 2027, 6, 1)).ShouldBe(46);
+    }
+
+    [Fact]
+    public async Task RN_048_a_later_published_set_replaces_the_election_day_instead_of_adding_another()
+    {
+        // MAJOR of #98: the federal election of 2027 moves to 13-jun; a correction set publishes it, and 6-jun stops being a day of rest.
+        await using var database = await TestDatabase.CreateAsync(sql, withRoles: true);
+        await using (var connection = await database.OpenAsync())
+        {
+            await RlsCoverageTests.ExecuteAsync(connection, """
+                DECLARE @set uniqueidentifier = NEWID();
+                INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, FirstApprovedByUserId, SecondApprovedByUserId, PublishedAtUtc)
+                VALUES (@set, 'LFT-2027-ELECCION', N'Prueba', N'Prueba', 'Published', NEWID(), NEWID(), DATEADD(day, 1, SYSUTCDATETIME()));
+                INSERT INTO plat.StatutoryHoliday (Id, HolidayDate, [Key], Scope, StateCode, IsElection, LegalBasis, ParameterSetId)
+                VALUES (NEWID(), '2027-06-13', 'holiday.election', 'National', NULL, 1, N'LFT 74 fr. IX', @set);
+                """);
+        }
+
+        await using var services = Catalog(database);
+        var holidays = await services.GetRequiredService<ILegalParameters>().GetHolidaysAsync(2027, Token);
+
+        holidays.Where(static holiday => holiday.IsElection).Select(static holiday => holiday.Date).ShouldBe([new LocalDate(2027, 6, 13)]);
+        holidays.Count(static holiday => !holiday.IsElection).ShouldBe(7);
     }
 
     [Fact]
@@ -148,6 +172,28 @@ public sealed class RegulatoryCatalogTests(SqlServerFixture sql)
         report.Seeds.ShouldBe(SeedScriptsReader.ScriptNames.Count);
         SeedScriptsReader.ScriptNames.ShouldBe(["db/seed/plat/010_lft_2026_05.sql", "db/seed/plat/020_statutory_holidays.sql"]);
         (await SnapshotAsync(connection)).ShouldBe(before, "a second run inserts nothing and keeps the ids of the rows (a result keeps the id of its version)");
+    }
+
+    [Theory]
+    // The seeds never write into a published set (MINOR of #98): if the set and its seed no longer agree (a seed edited after its publication, or a row
+    // changed by hand), the migration stops instead of changing a published version (RN-222).
+    [InlineData("UPDATE plat.RegulatoryParameter SET ValueJson = N'47' WHERE [Key] = 'weekly_max_ordinary_hours' AND ValidFrom = '2027-01-01';", 50001)]
+    [InlineData("DELETE FROM plat.RegulatoryParameter WHERE [Key] = 'uma_daily_mxn';", 50001)]
+    [InlineData("DELETE FROM plat.StatutoryHoliday WHERE HolidayDate = '2027-06-06';", 50002)]
+    [InlineData("UPDATE plat.StatutoryHoliday SET HolidayDate = '2027-06-13' WHERE HolidayDate = '2027-06-06';", 50002)]
+    public async Task A_published_set_that_no_longer_matches_its_seed_stops_the_migration(string tampering, int error)
+    {
+        await using var database = await TestDatabase.CreateAsync(sql, withRoles: true);
+        await using var connection = await database.OpenAsync();
+        await RlsCoverageTests.ExecuteAsync(connection, tampering);
+        var before = await SnapshotAsync(connection);
+
+        var failure = await Should.ThrowAsync<SqlException>(() => new DatabaseMigrator([new PlatformSchemaMigration(), new OrganizationSchemaMigration()], TestDatabase.Classification)
+            .MigrateAsync(database.ConnectionString, Token));
+
+        failure.Number.ShouldBe(error);
+        failure.Message.ShouldContain("un set nuevo");
+        (await SnapshotAsync(connection)).ShouldBe(before, "the seed wrote nothing");
     }
 
     [Fact]

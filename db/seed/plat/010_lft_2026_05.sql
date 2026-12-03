@@ -1,6 +1,7 @@
 -- Catálogo normativo inicial (BLK-F1-001; 01 §5, 06 ENT-RegulatoryParameterSet y ENT-RegulatoryParameter, 06 §9.2): el set LFT-2026-05 con cada fila de 01 §5
--- transcrita literalmente. Idempotente por ParameterSet.Code (06 §9.1): solo inserta lo que falta y nunca edita una fila publicada; corregir el catálogo es un
--- set nuevo con otro código (RN-222, reproducibilidad).
+-- transcrita literalmente. Idempotente por ParameterSet.Code (06 §9.1): crea el set entero si no existe y, si existe, solo comprueba que sigue siendo lo que se
+-- publicó. Nunca escribe en un set publicado: si esta semilla cambia después de publicarse, el despliegue falla, porque corregir el catálogo es un set nuevo con
+-- otro código (RN-222, reproducibilidad).
 --   * Vigencia [ValidFrom, ValidTo) de RN-222: el "Hasta" inclusivo de 01 §5 se guarda como el día siguiente (48 h hasta 2026-12-31 -> ValidTo 2027-01-01).
 --   * SUPUESTO: "—" en "Desde" (vigente desde su fundamento) se guarda como 1970-01-01, antes de cualquier fecha que maneje el producto.
 --   * SUPUESTO: el set se publica sin aprobadores: su aprobación es la revisión del dueño en el PR del bloque (G2) y el registro de aprobaciones del paquete
@@ -13,20 +14,17 @@ SET XACT_ABORT ON;
 IF OBJECT_ID(N'plat.RegulatoryParameter', N'U') IS NULL RETURN;
 
 DECLARE @SetCode varchar(64) = 'LFT-2026-05';
+DECLARE @Seed TABLE (
+    [Key] varchar(96) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    ValueJson nvarchar(max) NOT NULL,
+    ValidFrom date NOT NULL,
+    ValidTo date NULL,
+    [Level] varchar(1) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    ImprovementDirection varchar(8) COLLATE Latin1_General_100_BIN2 NULL,
+    LegalBasis nvarchar(200) NOT NULL,
+    SourceRef nvarchar(400) NOT NULL);
 
-MERGE plat.RegulatoryParameterSet WITH (HOLDLOCK) AS target
-USING (VALUES (@SetCode,
-               N'Catálogo inicial del paquete normativo v0.4 (01 §5): LFT con la reforma del DOF 1-may-2026, tabla de vacaciones de 2023, UMA 2026 y parámetros STPS pendientes',
-               N'docs/normative/v0.4/specs/01-marco-normativo.md §5; DOF 1-may-2026')) AS source (Code, Description, SourceRef)
-    ON target.Code = source.Code
-WHEN NOT MATCHED BY TARGET THEN
-    INSERT (Id, Code, Description, SourceRef, Status, PublishedAtUtc)
-    VALUES (NEWID(), source.Code, source.Description, source.SourceRef, 'Published', SYSUTCDATETIME());
-
-DECLARE @SetId uniqueidentifier = (SELECT Id FROM plat.RegulatoryParameterSet WHERE Code = @SetCode);
-
-MERGE plat.RegulatoryParameter WITH (HOLDLOCK) AS target
-USING (VALUES
+INSERT INTO @Seed ([Key], ValueJson, ValidFrom, ValidTo, [Level], ImprovementDirection, LegalBasis, SourceRef) VALUES
         (N'weekly_max_ordinary_hours', N'48', '2026-01-01', '2027-01-01', 'M', N'Lower', N'LFT 59; T2', N'01 §5.1'),
         (N'weekly_max_ordinary_hours', N'46', '2027-01-01', '2028-01-01', 'M', N'Lower', N'LFT 59; T2', N'01 §5.1'),
         (N'weekly_max_ordinary_hours', N'44', '2028-01-01', '2029-01-01', 'M', N'Lower', N'LFT 59; T2', N'01 §5.1'),
@@ -118,9 +116,25 @@ USING (VALUES
         (N'holiday.revolution', N'{"rule":"NthWeekday","month":11,"weekday":"Monday","n":3}', '1970-01-01', NULL, 'F', NULL, N'LFT 74 fr. VI', N'01 §5.4'),
         (N'holiday.executive_transfer', N'{"rule":"Sexennial","month":10,"day":1,"fromYear":2024}', '2024-09-30', NULL, 'F', NULL, N'LFT 74 fr. VII', N'01 §5.4'),
         (N'holiday.christmas', N'{"rule":"Fixed","month":12,"day":25}', '1970-01-01', NULL, 'F', NULL, N'LFT 74 fr. VIII', N'01 §5.4'),
-        (N'holiday.election', N'{"rule":"Election"}', '1970-01-01', NULL, 'F', NULL, N'LFT 74 fr. IX', N'01 §5.4')
-    ) AS source ([Key], ValueJson, ValidFrom, ValidTo, [Level], ImprovementDirection, LegalBasis, SourceRef)
-    ON target.ParameterSetId = @SetId AND target.[Key] = source.[Key] AND target.ValidFrom = source.ValidFrom
-WHEN NOT MATCHED BY TARGET THEN
-    INSERT (Id, ParameterSetId, [Key], ValueJson, ValidFrom, ValidTo, [Level], ImprovementDirection, LegalBasis, SourceRef)
-    VALUES (NEWID(), @SetId, source.[Key], source.ValueJson, source.ValidFrom, source.ValidTo, source.[Level], source.ImprovementDirection, source.LegalBasis, source.SourceRef);
+        (N'holiday.election', N'{"rule":"Election"}', '1970-01-01', NULL, 'F', NULL, N'LFT 74 fr. IX', N'01 §5.4');
+
+DECLARE @SetId uniqueidentifier = (SELECT Id FROM plat.RegulatoryParameterSet WHERE Code = @SetCode);
+IF @SetId IS NOT NULL
+BEGIN
+    IF EXISTS (SELECT [Key], ValueJson, ValidFrom, ValidTo, [Level], ImprovementDirection, LegalBasis, SourceRef FROM @Seed
+               EXCEPT SELECT [Key], ValueJson, ValidFrom, ValidTo, [Level], ImprovementDirection, LegalBasis, SourceRef FROM plat.RegulatoryParameter WHERE ParameterSetId = @SetId)
+       OR EXISTS (SELECT [Key], ValueJson, ValidFrom, ValidTo, [Level], ImprovementDirection, LegalBasis, SourceRef FROM plat.RegulatoryParameter WHERE ParameterSetId = @SetId
+                  EXCEPT SELECT [Key], ValueJson, ValidFrom, ValidTo, [Level], ImprovementDirection, LegalBasis, SourceRef FROM @Seed)
+        THROW 50001, N'El set LFT-2026-05 ya está publicado y no coincide con su semilla: un cambio del catálogo es un set nuevo con otro código (RN-222).', 1;
+
+    RETURN;
+END;
+
+SET @SetId = NEWID();
+INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, PublishedAtUtc)
+VALUES (@SetId, @SetCode,
+        N'Catálogo inicial del paquete normativo v0.4 (01 §5): LFT con la reforma del DOF 1-may-2026, tabla de vacaciones de 2023, UMA 2026 y parámetros STPS pendientes',
+        N'docs/normative/v0.4/specs/01-marco-normativo.md §5; DOF 1-may-2026', 'Published', SYSUTCDATETIME());
+
+INSERT INTO plat.RegulatoryParameter (Id, ParameterSetId, [Key], ValueJson, ValidFrom, ValidTo, [Level], ImprovementDirection, LegalBasis, SourceRef)
+SELECT NEWID(), @SetId, [Key], ValueJson, ValidFrom, ValidTo, [Level], ImprovementDirection, LegalBasis, SourceRef FROM @Seed;

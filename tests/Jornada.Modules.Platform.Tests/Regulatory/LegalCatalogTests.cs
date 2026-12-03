@@ -65,15 +65,42 @@ public sealed class LegalCatalogTests
         source.Loads.ShouldBe(1);
     }
 
+    /// <summary>A source whose load waits until the test releases it, so that every reader arrives while the first load is in flight (MINOR of #98).</summary>
+    private sealed class HeldSource : ICatalogSource
+    {
+        private int _loads;
+
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public int Loads => Volatile.Read(ref _loads);
+
+        public async Task<CatalogSnapshot> LoadAsync(CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref _loads);
+            await Release.Task.WaitAsync(cancellationToken);
+            return new CatalogSnapshot(Lft202605(), []);
+        }
+    }
+
     [Fact]
     public async Task Concurrent_readers_share_one_load()
     {
         var time = new FakeTimeProvider(new DateTimeOffset(2027, 3, 1, 12, 0, 0, TimeSpan.Zero));
-        var source = new CountingSource(() => new CatalogSnapshot(Lft202605(), []));
+        var source = new HeldSource();
         using var catalog = new LegalCatalog(source, new TimeProviderClock(time));
         var token = TestContext.Current.CancellationToken;
 
-        await Task.WhenAll(Enumerable.Range(0, 20).Select(_ => catalog.GetHolidaysAsync(2027, token)));
+        // Twenty readers start while the first load is held: all of them must wait for it, none starts another.
+        var readers = Enumerable.Range(0, 20).Select(_ => Task.Run(() => catalog.GetHolidaysAsync(2027, token), token)).ToList();
+        while (source.Loads == 0)
+        {
+            await Task.Yield();
+        }
+
+        await Task.Delay(50, token);
+        readers.ShouldAllBe(static reader => !reader.IsCompleted);
+        source.Release.SetResult();
+        await Task.WhenAll(readers);
 
         source.Loads.ShouldBe(1);
     }

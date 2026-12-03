@@ -96,16 +96,41 @@ public sealed class CatalogSnapshotTests
         Should.Throw<InvalidOperationException>(() => Catalog.Weekly(LegalParameterKeys.WeeklyMaxOrdinaryHours, new LocalDate(2025, 12, 29), WeekCrossingRule.WeekStart));
     }
 
+    private static HolidayVersion Day(int year, int month, int day, string key, string? state = null, bool election = false, string set = "LFT-2026-05", Instant? published = null) =>
+        new(new StatutoryHoliday(new LocalDate(year, month, day), key, state, election, "LFT 74"), set, published ?? SeedPublished);
+
     [Fact]
     public void The_holidays_of_a_year_are_in_the_order_of_their_dates()
     {
         var catalog = new CatalogSnapshot([], [
-            new StatutoryHoliday(new LocalDate(2027, 12, 25), "holiday.christmas", null, false, "LFT 74 fr. VIII"),
-            new StatutoryHoliday(new LocalDate(2027, 1, 1), "holiday.new_year", null, false, "LFT 74 fr. I"),
-            new StatutoryHoliday(new LocalDate(2028, 1, 1), "holiday.new_year", null, false, "LFT 74 fr. I"),
+            Day(2027, 12, 25, "holiday.christmas"),
+            Day(2027, 1, 1, "holiday.new_year"),
+            Day(2028, 1, 1, "holiday.new_year"),
         ]);
 
         catalog.Holidays(2027).Select(static holiday => holiday.Key).ShouldBe(["holiday.new_year", "holiday.christmas"]);
         catalog.Holidays(2031).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_later_set_replaces_the_days_of_its_year_key_and_state_instead_of_adding_others()
+    {
+        // MAJOR of #98: the INE moves the federal election of 2027 to 13-jun; a correction set publishes the new date. Only that date is a day of rest;
+        // the other days of 2027, the elections of other states and the election of 2030 stay as they were.
+        var correction = SeedPublished.Plus(Duration.FromDays(60));
+        var catalog = new CatalogSnapshot([], [
+            Day(2027, 1, 1, "holiday.new_year"),
+            Day(2027, 6, 6, "holiday.election", election: true),
+            Day(2027, 6, 6, "holiday.election", state: "NL", election: true),
+            Day(2030, 6, 2, "holiday.election", election: true),
+            Day(2027, 6, 13, "holiday.election", election: true, set: "LFT-2027-ELECCION", published: correction),
+        ]);
+
+        catalog.Holidays(2027).Select(static holiday => (holiday.Date, holiday.StateCode)).ShouldBe([
+            (new LocalDate(2027, 1, 1), null),
+            (new LocalDate(2027, 6, 6), "NL"),
+            (new LocalDate(2027, 6, 13), null),
+        ]);
+        catalog.Holidays(2030).ShouldHaveSingleItem().Date.ShouldBe(new LocalDate(2030, 6, 2));
     }
 }
