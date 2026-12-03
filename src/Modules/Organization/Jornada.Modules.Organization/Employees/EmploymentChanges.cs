@@ -198,7 +198,7 @@ internal sealed class RehireEmployeeHandler(OrganizationDbContext context, IEmpl
             return Error.Conflict(EffectiveDateConflict, $"El reingreso va después del último día laborado ({EmployeeRules.Text(ended)}).");
         }
 
-        if (await EmploymentMoves.NumberTakenAsync(context, employerId, job.EmployeeNumber!, cancellationToken).ConfigureAwait(false))
+        if (await EmploymentMoves.NumberTakenAsync(context, employerId, job.EmployeeNumber!, hireDate, cancellationToken).ConfigureAwait(false))
         {
             return EmployeeRules.NumberTaken();
         }
@@ -302,7 +302,7 @@ internal sealed class TransferEmployeeHandler(OrganizationDbContext context, IEm
         }
 
         var number = draft.EmployeeNumber ?? employment.EmployeeNumber;
-        if (await EmploymentMoves.NumberTakenAsync(context, employerId, number, cancellationToken).ConfigureAwait(false))
+        if (await EmploymentMoves.NumberTakenAsync(context, employerId, number, effective, cancellationToken).ConfigureAwait(false))
         {
             return EmployeeRules.NumberTaken();
         }
@@ -382,9 +382,16 @@ internal static class EmploymentMoves
             .ConfigureAwait(false)
         ?? throw new InvalidOperationException("A labour relation in force without an adscription in force: a change of adscription always opens another.");
 
-    /// <summary>Whether the number is taken in the employer among the relations in force (RF-ADM-006 CA2).</summary>
-    public static Task<bool> NumberTakenAsync(OrganizationDbContext context, Guid employerId, string number, CancellationToken cancellationToken) =>
-        context.Employments.AnyAsync(row => row.EmployerId == employerId && row.EmployeeNumber == number && row.TerminationDate == null, cancellationToken);
+    /// <summary>
+    /// Whether the number is taken in the employer for a relation that starts on <paramref name="from"/> (RF-ADM-006 CA2; the kiosk identifies by it,
+    /// 07 §4.2): another relation of the employer with that number is in force on that day or after it. A relation without a last day holds it, and
+    /// so does one whose last day is on or after <paramref name="from"/>: a termination programmed for a later day, or a transfer that has not taken
+    /// effect yet, keeps the number until that day. The filtered unique key of the open relations (06) is the second barrier of the first case.
+    /// </summary>
+    public static Task<bool> NumberTakenAsync(OrganizationDbContext context, Guid employerId, string number, DateOnly from, CancellationToken cancellationToken) =>
+        context.Employments.AnyAsync(
+            row => row.EmployerId == employerId && row.EmployeeNumber == number && (row.TerminationDate == null || row.TerminationDate >= from),
+            cancellationToken);
 
     /// <summary>
     /// The checks of a rehire or a transfer before its dates: the employer exists (404), the caller reaches the worker and the new units (403), the units

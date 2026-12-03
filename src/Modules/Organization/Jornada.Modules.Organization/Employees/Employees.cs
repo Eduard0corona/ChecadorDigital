@@ -166,8 +166,8 @@ internal sealed class CreateEmployeeHandler(OrganizationDbContext context, IFiel
             return adult;
         }
 
-        if (await context.Employments.AnyAsync(
-            row => row.EmployerId == employerId && row.EmployeeNumber == job.EmployeeNumber && row.TerminationDate == null, cancellationToken).ConfigureAwait(false))
+        var hireDate = EmployeeRules.Date(job.HireDate)!.Value.ToDateOnly();
+        if (await EmploymentMoves.NumberTakenAsync(context, employerId, job.EmployeeNumber!, hireDate, cancellationToken).ConfigureAwait(false))
         {
             return EmployeeRules.NumberTaken();
         }
@@ -188,7 +188,6 @@ internal sealed class CreateEmployeeHandler(OrganizationDbContext context, IFiel
             return EmployeeRules.CurpTaken();
         }
 
-        var hireDate = EmployeeRules.Date(job.HireDate)!.Value.ToDateOnly();
         var employment = new Employment
         {
             Id = Guid.CreateVersion7(now),

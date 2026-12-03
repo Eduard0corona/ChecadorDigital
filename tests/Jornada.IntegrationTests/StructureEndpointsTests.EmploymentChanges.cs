@@ -71,6 +71,12 @@ public sealed partial class StructureEndpointsTests
         ((string?)programmed["code"]).ShouldBe("EffectiveDateConflict");
         (await SendAsync(hr, HttpMethod.Post, $"{Employees}/{leaving}/terminate", Termination("2099-02-28", "EndOfTerm"))).Status.ShouldBe(HttpStatusCode.OK);
         ((string?)(await SendAsync(hr, HttpMethod.Get, $"{Employees}/{leaving}")).Body["status"]).ShouldBe("Active");
+
+        // Until that day the number is theirs (RF-ADM-006 CA2; the kiosk identifies by it): nobody else starts with it while their relation lasts.
+        (await SendAsync(hr, HttpMethod.Post, Employees, Worker("E-002", alfa, centro, kioskOnly: true))).Body["code"]!.GetValue<string>()
+            .ShouldBe("DuplicateEmployeeNumber");
+        (await SendAsync(hr, HttpMethod.Post, Employees, HiredOn(Worker("E-002", alfa, centro, kioskOnly: true), "2099-03-01"))).Status
+            .ShouldBe(HttpStatusCode.Created);
         (await SendAsync(hr, HttpMethod.Post, $"{Employees}/{Guid.CreateVersion7()}/terminate", Termination("2026-11-15"))).Status.ShouldBe(HttpStatusCode.NotFound);
     }
 
@@ -98,8 +104,9 @@ public sealed partial class StructureEndpointsTests
             ((string?)conflict["code"]).ShouldBe("EffectiveDateConflict", day);
         }
 
-        // Its number was freed by the termination, so another worker took it: the rehire needs another one.
-        (await SendAsync(hr, HttpMethod.Post, Employees, Worker("E-001", alfa, centro, kioskOnly: true))).Status.ShouldBe(HttpStatusCode.Created);
+        // Its number is free after the last day, so another worker hired on 1-jul took it: the rehire needs another one.
+        (await SendAsync(hr, HttpMethod.Post, Employees, HiredOn(Worker("E-001", alfa, centro, kioskOnly: true), "2026-07-01"))).Status
+            .ShouldBe(HttpStatusCode.Created);
         (await SendAsync(hr, HttpMethod.Post, rehire, Rehire(alfa, centro, "E-001", "2026-09-01"))).Body["code"]!.GetValue<string>()
             .ShouldBe("DuplicateEmployeeNumber");
 
@@ -133,7 +140,7 @@ public sealed partial class StructureEndpointsTests
     }
 
     [Fact]
-    public async Task RF_ADM_015_CA2_a_transfer_to_another_employer_leaves_the_days_before_under_the_first_one()
+    public async Task RF_ADM_015_a_transfer_to_another_employer_leaves_the_days_before_under_the_first_one()
     {
         await using var identity = await IdentityServer.StartAsync(sql);
         await using var api = await ApiServer.StartAsync(identity);
@@ -170,9 +177,16 @@ public sealed partial class StructureEndpointsTests
             (beta, "2026-12-01", "2026-01-05", null, null),
         ]);
 
-        // CA2: the employer of each day is the one of the relation in force that day; November under Alfa and December under Beta.
+        // The employer of each day is the one of the relation in force that day: November under Alfa and December under Beta (the base of CA2, whose
+        // proof is the export of BLK-F1-029).
         (await EmployerOnAsync(identity.Database, id, "2026-11-30")).ShouldBe(alfa);
         (await EmployerOnAsync(identity.Database, id, "2026-12-01")).ShouldBe(beta);
+
+        // The number stays taken in Alfa while that relation lasts (RF-ADM-006 CA2): up to 30-nov, never on a day it covers.
+        (await SendAsync(hr, HttpMethod.Post, Employees, HiredOn(Worker("E-001", alfa, centro, kioskOnly: true), "2026-11-01"))).Body["code"]!
+            .GetValue<string>().ShouldBe("DuplicateEmployeeNumber");
+        (await SendAsync(hr, HttpMethod.Post, Employees, HiredOn(Worker("E-001", alfa, centro, kioskOnly: true), "2026-12-01"))).Status
+            .ShouldBe(HttpStatusCode.Created);
         (await SendAsync(hr, HttpMethod.Get, $"{Employees}/{id}/assignments")).Body["items"]!.AsArray()
             .Select(static item => ((string?)item!["validFrom"], (string?)item["validTo"]))
             .ShouldBe([("2026-01-05", "2026-12-01"), ("2026-12-01", null)]);
@@ -222,6 +236,53 @@ public sealed partial class StructureEndpointsTests
         (await SendAsync(hr, HttpMethod.Get, Employees)).Body["items"]!.AsArray()
             .Select(static item => ((string)item!["id"]!, (string?)item["status"]))
             .ShouldBe([(ids[0], "Terminated"), (ids[1], "Active")], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task RF_ADM_015_two_changes_of_the_same_worker_at_once_run_one_after_the_other()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity);
+        using var hr = await PersonAsync(identity, api, Roles.HrGeneralist);
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+        var alfa = await EmployerAsync(admin, "CPR990101AB1");
+        var beta = await EmployerAsync(admin, "XYZ010101AAA");
+        var (centro, _) = await WorkSiteAsync(admin, "CDMX-01", alfa, beta);
+
+        // Two terminations: the lock of the worker (06 §1.4) runs them one after the other, and the second one sees the first.
+        var (_, first, _) = await SendAsync(hr, HttpMethod.Post, Employees, Worker("E-001", alfa, centro, kioskOnly: true));
+        var once = (string)first["id"]!;
+        var terminations = await Task.WhenAll(
+            SendAsync(hr, HttpMethod.Post, $"{Employees}/{once}/terminate", Termination("2026-11-15")),
+            SendAsync(hr, HttpMethod.Post, $"{Employees}/{once}/terminate", Termination("2026-11-20", "Dismissal")));
+        terminations.Select(static result => result.Status).Order().ShouldBe([HttpStatusCode.OK, HttpStatusCode.Conflict]);
+        terminations.Single(static result => result.Status == HttpStatusCode.Conflict).Body["code"]!.GetValue<string>().ShouldBe("InvalidStateTransition");
+        (await EmploymentsAsync(identity.Database, once)).Single().Last.ShouldNotBeNull();
+
+        // A termination and a transfer to another employer: whichever goes second refuses, so the reason of the close is never overwritten and nobody
+        // terminated stays active under another employer.
+        var (_, second, _) = await SendAsync(hr, HttpMethod.Post, Employees, Worker("E-002", alfa, centro, kioskOnly: true));
+        var raced = (string)second["id"]!;
+        var changes = await Task.WhenAll(
+            SendAsync(hr, HttpMethod.Post, $"{Employees}/{raced}/terminate", Termination("2026-11-15")),
+            SendAsync(hr, HttpMethod.Post, $"{Employees}/{raced}/transfer", Transfer("2026-12-01", beta, centro, "B-002", keepSeniority: true)));
+        changes.Select(static result => result.Status).Order().ShouldBe([HttpStatusCode.OK, HttpStatusCode.Conflict]);
+        var relations = await EmploymentsAsync(identity.Database, raced);
+        if (changes[0].Status == HttpStatusCode.OK)
+        {
+            relations.ShouldBe([(alfa, "2026-01-05", "2026-01-05", "2026-11-15", "Resignation")]);
+        }
+        else
+        {
+            relations.ShouldBe([(alfa, "2026-01-05", "2026-01-05", "2026-11-30", "EmployerTransfer"), (beta, "2026-12-01", "2026-01-05", null, null)]);
+        }
+    }
+
+    /// <summary>The worker with another hire date (the rest of <see cref="Worker"/> as it is).</summary>
+    private static JsonObject HiredOn(JsonObject worker, string hireDate)
+    {
+        worker["employment"]!["hireDate"] = hireDate;
+        return worker;
     }
 
     private static JsonObject Termination(string lastDay, string reason = "Resignation") => new() { ["terminationDate"] = lastDay, ["reasonCode"] = reason };
