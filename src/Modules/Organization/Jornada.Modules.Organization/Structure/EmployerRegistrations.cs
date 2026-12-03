@@ -1,6 +1,8 @@
 using System.Globalization;
 using Jornada.Application;
+using Jornada.Application.Auditing;
 using Jornada.Infrastructure.Http;
+using Jornada.Modules.Organization.Auditing;
 using Jornada.Modules.Organization.Persistence;
 using Jornada.SharedKernel;
 using Microsoft.EntityFrameworkCore;
@@ -50,7 +52,7 @@ internal sealed class CreateEmployerRegistrationValidator : IValidator<CreateEmp
 /// Writes the registration under an active employer. A work site, when given, must be active and have the employer operating at it (O-3): a registration
 /// of a place where the employer does not operate would send its workers to a work site that is not theirs.
 /// </summary>
-internal sealed class CreateEmployerRegistrationHandler(OrganizationDbContext context, TimeProvider timeProvider)
+internal sealed class CreateEmployerRegistrationHandler(OrganizationDbContext context, IAuditTrail audit, TimeProvider timeProvider)
     : ICommandHandler<CreateEmployerRegistrationCommand, EmployerRegistrationView>
 {
     public async Task<Result<EmployerRegistrationView>> Handle(CreateEmployerRegistrationCommand command, CancellationToken cancellationToken)
@@ -107,6 +109,7 @@ internal sealed class CreateEmployerRegistrationHandler(OrganizationDbContext co
             CreatedByUserId = command.Author,
         };
         context.EmployerRegistrations.Add(registration);
+        var changes = OrganizationAudit.EmployerRegistration.Changes(context.Entry(registration));
         try
         {
             await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -116,6 +119,9 @@ internal sealed class CreateEmployerRegistrationHandler(OrganizationDbContext co
             return NumberTaken();
         }
 
+        await audit.RecordAsync(
+            OrganizationAudit.Actions.EmployerRegistrationCreated, OrganizationAudit.Entities.EmployerRegistration, registration.Id, changes, cancellationToken)
+            .ConfigureAwait(false);
         return StructureViews.Registration(registration);
     }
 
@@ -124,7 +130,7 @@ internal sealed class CreateEmployerRegistrationHandler(OrganizationDbContext co
 }
 
 /// <summary>Marks the registration inactive; an inactive one stays as it is (the same answer, nothing written).</summary>
-internal sealed class DeactivateEmployerRegistrationHandler(OrganizationDbContext context, TimeProvider timeProvider)
+internal sealed class DeactivateEmployerRegistrationHandler(OrganizationDbContext context, IAuditTrail audit, TimeProvider timeProvider)
     : ICommandHandler<DeactivateEmployerRegistrationCommand, EmployerRegistrationView>
 {
     public async Task<Result<EmployerRegistrationView>> Handle(DeactivateEmployerRegistrationCommand command, CancellationToken cancellationToken)
@@ -140,16 +146,21 @@ internal sealed class DeactivateEmployerRegistrationHandler(OrganizationDbContex
 
         registration.Status = Inactive;
         StructureWrites.Stamp(context, registration, command.Author, timeProvider);
+        var changes = OrganizationAudit.EmployerRegistration.Changes(context.Entry(registration));
         try
         {
             await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (DbUpdateConcurrencyException)
         {
-            // Another request changed it in between (it can only have deactivated it): the answer is the same.
+            // Another request changed it in between (it can only have deactivated it): the answer is the same, and that request recorded the change.
             await context.Entry(registration).ReloadAsync(cancellationToken).ConfigureAwait(false);
+            return StructureViews.Registration(registration);
         }
 
+        await audit.RecordAsync(
+            OrganizationAudit.Actions.EmployerRegistrationDeactivated, OrganizationAudit.Entities.EmployerRegistration, registration.Id, changes, cancellationToken)
+            .ConfigureAwait(false);
         return StructureViews.Registration(registration);
     }
 }

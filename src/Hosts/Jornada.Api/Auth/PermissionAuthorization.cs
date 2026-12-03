@@ -120,6 +120,7 @@ internal sealed class PermissionAuthorizationHandler(EffectivePermissions permis
                 case PermissionRequirement declared when context.Resource is not EmployeeId
                     && await permissions.HoldsAsync(context.User, declared.Permission, cancellationToken).ConfigureAwait(false):
                     context.Succeed(requirement);
+                    await RememberRoleAsync(http, context.User, declared.Permission, cancellationToken).ConfigureAwait(false);
                     break;
                 case DeclaredPermissionRequirement when http is not null && IsNothingToProtect(http.GetEndpoint()):
                     context.Succeed(requirement);
@@ -128,11 +129,36 @@ internal sealed class PermissionAuthorizationHandler(EffectivePermissions permis
                     && http.GetEndpoint()!.Metadata.GetMetadata<IAllowAnonymous>() is null
                     && await permissions.HoldsAsync(context.User, declared.Permission, cancellationToken).ConfigureAwait(false):
                     context.Succeed(requirement);
+                    await RememberRoleAsync(http, context.User, declared.Permission, cancellationToken).ConfigureAwait(false);
                     break;
             }
         }
     }
+
+    /// <summary>
+    /// Keeps on the request the role its permission was granted with (<see cref="AuthorizingRole"/>), for the audit log. The first permission of the
+    /// request decides it: an endpoint declares one.
+    /// </summary>
+    private async Task RememberRoleAsync(HttpContext? http, ClaimsPrincipal user, PermissionCode permission, CancellationToken cancellationToken)
+    {
+        if (http is null || http.Features.Get<AuthorizingRole>() is not null)
+        {
+            return;
+        }
+
+        if (await permissions.AuthorizingRoleAsync(user, permission, cancellationToken).ConfigureAwait(false) is { } role)
+        {
+            http.Features.Set(new AuthorizingRole(role));
+        }
+    }
 }
+
+/// <summary>
+/// The role the permission of the request was granted with (06 ENT-AuditEntry <c>ActorRole</c>): set by <see cref="PermissionAuthorizationHandler"/>
+/// when it grants the permission of the endpoint, read by <see cref="HttpAuditActorAccessor"/>.
+/// </summary>
+/// <param name="Role">The role.</param>
+internal sealed record AuthorizingRole(Role Role);
 
 /// <summary>
 /// The authorization of a permission about one employee (05 §4.6: <c>IAuthorizationService.AuthorizeAsync(user, employeeId, Permissions.ViewTimesheet)</c>,
@@ -211,6 +237,36 @@ internal sealed class EffectivePermissions(IServiceProvider services) : IScopeRe
 
     public async ValueTask<bool> HoldsAsync(ClaimsPrincipal user, PermissionCode permission, CancellationToken cancellationToken) =>
         PermissionMatrix.Find(permission) is not null && (await PermissionsAsync(user, cancellationToken).ConfigureAwait(false)).Contains(permission);
+
+    /// <summary>
+    /// The role of this session the permission is used with, for the audit log (06 ENT-AuditEntry <c>ActorRole</c>): only a role that could have
+    /// authorized whatever the request does, since the entry is append-only and a role named wrongly can never be corrected. The only role of the session
+    /// that holds the permission authorized it. When several do, the scope of the request is the union of their reaches, and which one covered the thing
+    /// it touched depends on that thing: only a role whose grant reaches the whole tenant covers anything, so <c>SUPUESTO</c> (BLK-F1-003 note, §7) the
+    /// first of those in the order of the grants of the matrix (the columns of 07 §2.3), and null when none does (a role of a department and one of an
+    /// employer: the column allows it, and naming either could be false). Null too when no role that counts holds it.
+    /// </summary>
+    public async ValueTask<Role?> AuthorizingRoleAsync(ClaimsPrincipal user, PermissionCode permission, CancellationToken cancellationToken)
+    {
+        if (PermissionMatrix.Find(permission) is not { } definition)
+        {
+            return null;
+        }
+
+        var assignments = await AssignmentsAsync(user, cancellationToken).ConfigureAwait(false);
+        var holders = definition.Grants.Select(static grant => grant.Role).Where(role => assignments.Any(assignment => assignment.Role == role)).Distinct().ToList();
+        if (holders.Count <= 1)
+        {
+            return holders.FirstOrDefault();
+        }
+
+        // The whole tenant never depends on the employee record of the person (Reach), so no lookup: a grant with a condition reaches nobody (ResolveAsync).
+        return definition.Grants
+            .Where(static grant => grant.Condition == PermissionCondition.None)
+            .FirstOrDefault(grant => assignments.Any(
+                assignment => assignment.Role == grant.Role && Reach(grant.Scope, assignment, employee: null, ManagerReach.DirectReports).IsWholeTenant))
+            ?.Role;
+    }
 
     /// <summary>
     /// The union of the reach of each grant of the permission to a role that counts, bounded by the scope of its assignment. A grant with a condition

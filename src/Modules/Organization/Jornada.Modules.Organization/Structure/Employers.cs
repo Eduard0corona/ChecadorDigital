@@ -1,5 +1,7 @@
 using Jornada.Application;
+using Jornada.Application.Auditing;
 using Jornada.Infrastructure.Http;
+using Jornada.Modules.Organization.Auditing;
 using Jornada.Modules.Organization.Persistence;
 using Jornada.SharedKernel;
 using Microsoft.EntityFrameworkCore;
@@ -157,7 +159,8 @@ internal sealed class ListEmployersValidator : IValidator<ListEmployersQuery>
 }
 
 /// <summary>Writes the employer; a taken RFC is a 409 (checked first, and again by the unique key if another request takes it in between).</summary>
-internal sealed class CreateEmployerHandler(OrganizationDbContext context, TimeProvider timeProvider) : ICommandHandler<CreateEmployerCommand, EmployerView>
+internal sealed class CreateEmployerHandler(OrganizationDbContext context, IAuditTrail audit, TimeProvider timeProvider)
+    : ICommandHandler<CreateEmployerCommand, EmployerView>
 {
     public async Task<Result<EmployerView>> Handle(CreateEmployerCommand command, CancellationToken cancellationToken)
     {
@@ -178,6 +181,7 @@ internal sealed class CreateEmployerHandler(OrganizationDbContext context, TimeP
         };
         EmployerRules.Apply(employer, draft);
         context.Employers.Add(employer);
+        var changes = OrganizationAudit.Employer.Changes(context.Entry(employer));
         try
         {
             await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -187,12 +191,14 @@ internal sealed class CreateEmployerHandler(OrganizationDbContext context, TimeP
             return EmployerRules.RfcTaken();
         }
 
+        await audit.RecordAsync(OrganizationAudit.Actions.EmployerCreated, OrganizationAudit.Entities.Employer, employer.Id, changes, cancellationToken).ConfigureAwait(false);
         return StructureViews.Employer(employer);
     }
 }
 
 /// <summary>Replaces the data of the employer on the version the client read (412 otherwise); the same data writes nothing.</summary>
-internal sealed class UpdateEmployerHandler(OrganizationDbContext context, TimeProvider timeProvider) : ICommandHandler<UpdateEmployerCommand, EmployerView>
+internal sealed class UpdateEmployerHandler(OrganizationDbContext context, IAuditTrail audit, TimeProvider timeProvider)
+    : ICommandHandler<UpdateEmployerCommand, EmployerView>
 {
     public async Task<Result<EmployerView>> Handle(UpdateEmployerCommand command, CancellationToken cancellationToken)
     {
@@ -217,6 +223,7 @@ internal sealed class UpdateEmployerHandler(OrganizationDbContext context, TimeP
 
         EmployerRules.Apply(employer, draft);
         StructureWrites.Stamp(context, employer, command.Author, timeProvider);
+        var changes = OrganizationAudit.Employer.Changes(context.Entry(employer));
         try
         {
             await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -230,12 +237,14 @@ internal sealed class UpdateEmployerHandler(OrganizationDbContext context, TimeP
             return EmployerRules.RfcTaken();
         }
 
+        await audit.RecordAsync(OrganizationAudit.Actions.EmployerUpdated, OrganizationAudit.Entities.Employer, employer.Id, changes, cancellationToken).ConfigureAwait(false);
         return StructureViews.Employer(employer);
     }
 }
 
 /// <summary>Marks the employer inactive on the version the client read; an inactive one stays as it is (the same answer, nothing written, whatever version).</summary>
-internal sealed class DeactivateEmployerHandler(OrganizationDbContext context, TimeProvider timeProvider) : ICommandHandler<DeactivateEmployerCommand, EmployerView>
+internal sealed class DeactivateEmployerHandler(OrganizationDbContext context, IAuditTrail audit, TimeProvider timeProvider)
+    : ICommandHandler<DeactivateEmployerCommand, EmployerView>
 {
     public async Task<Result<EmployerView>> Handle(DeactivateEmployerCommand command, CancellationToken cancellationToken)
     {
@@ -259,6 +268,7 @@ internal sealed class DeactivateEmployerHandler(OrganizationDbContext context, T
 
         employer.Status = Inactive;
         StructureWrites.Stamp(context, employer, command.Author, timeProvider);
+        var changes = OrganizationAudit.Employer.Changes(context.Entry(employer));
         try
         {
             await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -268,6 +278,7 @@ internal sealed class DeactivateEmployerHandler(OrganizationDbContext context, T
             return StructureWrites.Stale();
         }
 
+        await audit.RecordAsync(OrganizationAudit.Actions.EmployerDeactivated, OrganizationAudit.Entities.Employer, employer.Id, changes, cancellationToken).ConfigureAwait(false);
         return StructureViews.Employer(employer);
     }
 }

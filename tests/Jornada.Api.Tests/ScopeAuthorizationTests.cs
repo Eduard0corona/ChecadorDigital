@@ -8,6 +8,7 @@ using Jornada.SharedKernel;
 using Jornada.SharedKernel.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Infrastructure;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 
@@ -242,6 +243,57 @@ public sealed class ScopeAuthorizationTests(ApiFactory factory) : IClassFixture<
         registered.IsService(typeof(ITenantMembers)).ShouldBeTrue();
         registered.IsService(typeof(IManagerReachPolicy)).ShouldBeTrue();
         registered.IsService(typeof(IOrganizationQueries)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task The_role_a_permission_is_used_with_could_authorize_whatever_the_request_does_and_the_request_keeps_it_for_the_audit_log()
+    {
+        // Audit.View: O(HrGeneralist), A(TenantAdmin), O(Auditor), G(DeviceAdmin, Organization, DeviceEntriesOnly), in the order of the columns of 07 §2.3.
+        (await AuthorizingRoleAsync(Permissions.AuditView, multiFactor: true, Assigned(Roles.TenantAdmin, AssignmentScope.Tenant), Assigned(Roles.HrGeneralist, AssignmentScope.Tenant)))
+            .ShouldBe(Roles.HrGeneralist, "both reach the whole tenant: the first grant of the matrix, whatever the order of the assignments");
+        (await AuthorizingRoleAsync(Permissions.AuditView, multiFactor: true, Assigned(Roles.DeviceAdmin, AssignmentScope.Tenant), Assigned(Roles.Auditor, AssignmentScope.Tenant)))
+            .ShouldBe(Roles.Auditor, "a grant with a condition reaches nobody yet");
+        (await AuthorizingRoleAsync(Permissions.AuditView, multiFactor: true, Assigned(Roles.DeviceAdmin, AssignmentScope.Tenant))).ShouldBe(Roles.DeviceAdmin, "the only role that holds it");
+
+        // Organization.Manage: O(HrGeneralist) before A(TenantAdmin). With a department of HR, only the administrator covers a work site outside it, and
+        // the request could be about one: the administrator, whose reach covers anything the command did. The same with HR over the person themselves.
+        var department = Guid.CreateVersion7();
+        (await AuthorizingRoleAsync(Permissions.OrganizationManage, multiFactor: true, Assigned(Roles.HrGeneralist, AssignmentScope.Department, department), Assigned(Roles.TenantAdmin, AssignmentScope.Tenant)))
+            .ShouldBe(Roles.TenantAdmin, "the first grant of the matrix is of a role that does not reach the whole tenant");
+        (await AuthorizingRoleAsync(Permissions.OrganizationManage, multiFactor: true, Assigned(Roles.HrGeneralist, AssignmentScope.Self), Assigned(Roles.TenantAdmin, AssignmentScope.Tenant)))
+            .ShouldBe(Roles.TenantAdmin);
+        (await AuthorizingRoleAsync(Permissions.OrganizationManage, multiFactor: true, Assigned(Roles.HrGeneralist, AssignmentScope.Department, department)))
+            .ShouldBe(Roles.HrGeneralist, "the only role that holds it authorized whatever the request did");
+
+        // Audit.View again: HR of a department and an auditor of an employer. Which one covered the request depends on what it touched: neither is named.
+        (await AuthorizingRoleAsync(Permissions.AuditView, multiFactor: true, Assigned(Roles.HrGeneralist, AssignmentScope.Department, department), Assigned(Roles.Auditor, AssignmentScope.Employer, Guid.CreateVersion7())))
+            .ShouldBeNull("naming either could be false, and the entry is append-only");
+        (await AuthorizingRoleAsync(Permissions.RoleManage, multiFactor: true, Assigned(Roles.HrGeneralist, AssignmentScope.Tenant))).ShouldBeNull("no role of the session holds it");
+        (await AuthorizingRoleAsync(Permissions.RoleManage, multiFactor: false, Assigned(Roles.TenantAdmin, AssignmentScope.Tenant))).ShouldBeNull("SEC-024: not without a second factor");
+        (await AuthorizingRoleAsync(new PermissionCode("Nothing.Here"), multiFactor: true, Assigned(Roles.TenantAdmin, AssignmentScope.Tenant))).ShouldBeNull();
+
+        // The authorization of the endpoint keeps it on the request, where the actor of the audit log reads it.
+        await using var provider = Services([Assigned(Roles.Employee, AssignmentScope.Self), Assigned(Roles.TenantAdmin, AssignmentScope.Tenant)]);
+        using var tenantScope = TenantScope.Begin(Tenant);
+        await using var scope = provider.CreateAsyncScope();
+        var authorization = scope.ServiceProvider.GetRequiredService<IAuthorizationService>();
+        var request = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+        (await authorization.AuthorizeAsync(User(multiFactor: true), request, Permissions.RoleManage.Value)).Succeeded.ShouldBeTrue();
+        request.Features.Get<AuthorizingRole>().ShouldBe(new AuthorizingRole(Roles.TenantAdmin));
+        (await authorization.AuthorizeAsync(User(multiFactor: true), request, Permissions.MeView.Value)).Succeeded.ShouldBeTrue();
+        request.Features.Get<AuthorizingRole>()!.Role.ShouldBe(Roles.TenantAdmin, "the first permission of the request decides it");
+
+        var refused = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+        (await authorization.AuthorizeAsync(User(multiFactor: false), refused, Permissions.RoleManage.Value)).Succeeded.ShouldBeFalse();
+        refused.Features.Get<AuthorizingRole>().ShouldBeNull("a refused permission names no role");
+    }
+
+    private static async Task<Role?> AuthorizingRoleAsync(PermissionCode permission, bool multiFactor, params AssignedRole[] assigned)
+    {
+        await using var provider = Services(assigned);
+        using var tenantScope = TenantScope.Begin(Tenant);
+        await using var scope = provider.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<EffectivePermissions>().AuthorizingRoleAsync(User(multiFactor), permission, TestContext.Current.CancellationToken);
     }
 
     private static AssignedRole Assigned(Role role, AssignmentScope scope, Guid? scopeId = null) => new(role, scope, scopeId);

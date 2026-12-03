@@ -1,7 +1,9 @@
 using System.Globalization;
 using Jornada.Application;
+using Jornada.Application.Auditing;
 using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Http;
+using Jornada.Modules.Organization.Auditing;
 using Jornada.Modules.Organization.Persistence;
 using Jornada.SharedKernel;
 using Microsoft.EntityFrameworkCore;
@@ -216,7 +218,8 @@ internal sealed class ListWorkSitesValidator : IValidator<ListWorkSitesQuery>
 /// Writes the work site with its employers from today. The caller must reach every employer (or the whole tenant): a human resources scoped to one
 /// employer opens work sites of that employer only.
 /// </summary>
-internal sealed class CreateWorkSiteHandler(OrganizationDbContext context, TimeProvider timeProvider, IClock clock) : ICommandHandler<CreateWorkSiteCommand, WorkSiteView>
+internal sealed class CreateWorkSiteHandler(OrganizationDbContext context, IAuditTrail audit, TimeProvider timeProvider, IClock clock)
+    : ICommandHandler<CreateWorkSiteCommand, WorkSiteView>
 {
     public async Task<Result<WorkSiteView>> Handle(CreateWorkSiteCommand command, CancellationToken cancellationToken)
     {
@@ -251,6 +254,12 @@ internal sealed class CreateWorkSiteHandler(OrganizationDbContext context, TimeP
         var today = WorkSiteRules.Today(clock, site.TimeZone).ToDateOnly();
         context.WorkSites.Add(site);
         context.WorkSiteEmployers.AddRange(employerIds.Select(employer => new WorkSiteEmployer { WorkSiteId = id, EmployerId = employer, ValidFrom = today }));
+        var changes = OrganizationAudit.WorkSite.Changes(context.Entry(site));
+        if (OrganizationAudit.EmployerIds([], employerIds) is { } employers)
+        {
+            changes.Add(employers);
+        }
+
         try
         {
             await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -260,6 +269,7 @@ internal sealed class CreateWorkSiteHandler(OrganizationDbContext context, TimeP
             return WorkSiteRules.CodeTaken();
         }
 
+        await audit.RecordAsync(OrganizationAudit.Actions.WorkSiteCreated, OrganizationAudit.Entities.WorkSite, site.Id, changes, cancellationToken).ConfigureAwait(false);
         return StructureViews.WorkSite(site, [.. employerIds.Order()]);
     }
 }
@@ -268,7 +278,8 @@ internal sealed class CreateWorkSiteHandler(OrganizationDbContext context, TimeP
 /// Replaces the data of the work site on the version the client read (412 otherwise). The caller must reach the work site as it is, and every employer
 /// that starts or stops operating at it. An employer that stops today and started today never operated there: its link goes away.
 /// </summary>
-internal sealed class UpdateWorkSiteHandler(OrganizationDbContext context, TimeProvider timeProvider, IClock clock) : ICommandHandler<UpdateWorkSiteCommand, WorkSiteView>
+internal sealed class UpdateWorkSiteHandler(OrganizationDbContext context, IAuditTrail audit, TimeProvider timeProvider, IClock clock)
+    : ICommandHandler<UpdateWorkSiteCommand, WorkSiteView>
 {
     public async Task<Result<WorkSiteView>> Handle(UpdateWorkSiteCommand command, CancellationToken cancellationToken)
     {
@@ -338,6 +349,12 @@ internal sealed class UpdateWorkSiteHandler(OrganizationDbContext context, TimeP
         }
 
         StructureWrites.Stamp(context, site, command.Author, timeProvider);
+        var changes = OrganizationAudit.WorkSite.Changes(context.Entry(site));
+        if (OrganizationAudit.EmployerIds(current, wanted) is { } employers)
+        {
+            changes.Add(employers);
+        }
+
         try
         {
             await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -351,12 +368,14 @@ internal sealed class UpdateWorkSiteHandler(OrganizationDbContext context, TimeP
             return WorkSiteRules.CodeTaken();
         }
 
+        await audit.RecordAsync(OrganizationAudit.Actions.WorkSiteUpdated, OrganizationAudit.Entities.WorkSite, site.Id, changes, cancellationToken).ConfigureAwait(false);
         return StructureViews.WorkSite(site, [.. wanted.Order()]);
     }
 }
 
 /// <summary>Marks the work site inactive on the version the client read; an inactive one stays as it is (the same answer, nothing written, whatever version).</summary>
-internal sealed class DeactivateWorkSiteHandler(OrganizationDbContext context, TimeProvider timeProvider) : ICommandHandler<DeactivateWorkSiteCommand, WorkSiteView>
+internal sealed class DeactivateWorkSiteHandler(OrganizationDbContext context, IAuditTrail audit, TimeProvider timeProvider)
+    : ICommandHandler<DeactivateWorkSiteCommand, WorkSiteView>
 {
     public async Task<Result<WorkSiteView>> Handle(DeactivateWorkSiteCommand command, CancellationToken cancellationToken)
     {
@@ -386,6 +405,7 @@ internal sealed class DeactivateWorkSiteHandler(OrganizationDbContext context, T
 
         site.Status = Inactive;
         StructureWrites.Stamp(context, site, command.Author, timeProvider);
+        var changes = OrganizationAudit.WorkSite.Changes(context.Entry(site));
         try
         {
             await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -395,6 +415,7 @@ internal sealed class DeactivateWorkSiteHandler(OrganizationDbContext context, T
             return StructureWrites.Stale();
         }
 
+        await audit.RecordAsync(OrganizationAudit.Actions.WorkSiteDeactivated, OrganizationAudit.Entities.WorkSite, site.Id, changes, cancellationToken).ConfigureAwait(false);
         return StructureViews.WorkSite(site, employers);
     }
 }

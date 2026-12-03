@@ -70,9 +70,9 @@ public sealed class AuditTrailTests(SqlServerFixture sql)
         new[] { first, second, third, fourth }.ShouldBe([1L, 2L, 3L, 4L]);
 
         // The rows rebuild the bytes of jornada-audit/v1 that verify against the head of integ (06: the table keeps no copy of the bytes).
-        var rows = await ReadEntriesAsync(database, TestDatabase.TenantA);
+        var rows = await AuditLogRows.ReadEntriesAsync(database, TestDatabase.TenantA);
         rows.Count.ShouldBe(4);
-        var verification = AuditChainVerifier.Verify(TestDatabase.TenantA.Value, rows.Select(Rebuild), await ReadHeadAsync(database, TestDatabase.TenantA));
+        var verification = AuditChainVerifier.Verify(TestDatabase.TenantA.Value, rows.Select(AuditLogRows.Rebuild), await AuditLogRows.ReadHeadAsync(database, TestDatabase.TenantA));
         verification.IsValid.ShouldBeTrue(verification.Break?.ToString());
         verification.Count.ShouldBe(4);
         rows[0].OccurredAtUtc.ShouldBe(new DateTime(2028, 2, 29, 15, 2, 11, 482, DateTimeKind.Utc), "truncated to the millisecond, as the row keeps it");
@@ -170,6 +170,7 @@ public sealed class AuditTrailTests(SqlServerFixture sql)
             record with { Reason = new string('r', 401) },
             record with { Changes = [AuditChange.Plain("e-mail", null, 1)] },
             record with { Changes = [AuditChange.Plain("1field", null, 1)] },
+            record with { Changes = [AuditChange.Personal("Email\n", null, "a@example.com")] }, // `$` would admit a final new line; `\z` does not (MINOR of #120)
             record with { Changes = [AuditChange.Plain("radiusM", 1, 2), AuditChange.Personal("radiusM", "a", "b")] },
             record with { Action = "Role Granted" },
             record with { EntityId = "" },
@@ -309,60 +310,6 @@ public sealed class AuditTrailTests(SqlServerFixture sql)
             services.AddJornadaEncryption(new ConfigurationBuilder().Build(), new HostingEnvironment { EnvironmentName = Environments.Development });
         });
 
-    /// <summary>The entry as Compliance keeps it, rebuilt from its columns with the library (jornada-audit/v1).</summary>
-    private static StoredLedgerEntry Rebuild(AuditRow row)
-    {
-        var bytes = AuditEntryV1.Canonicalize(
-            row.TenantId,
-            row.Seq,
-            new DateTimeOffset(row.OccurredAtUtc, TimeSpan.Zero),
-            new AuditActorV1(row.ActorKind, row.ActorUserId, row.ActorRole, row.SupportGrantId),
-            row.Action,
-            row.EntityType,
-            row.EntityId,
-            row.ScopeJson is null ? null : JsonNode.Parse(row.ScopeJson)!.AsObject(),
-            row.ChangesJson is null ? null : JsonNode.Parse(row.ChangesJson)!.AsArray(),
-            row.Reason,
-            row.IpCommitment);
-        return new StoredLedgerEntry(row.Seq, bytes, row.PrevHash, row.EntryHash);
-    }
-
-    private static async Task<List<AuditRow>> ReadEntriesAsync(TestDatabase database, TenantId tenant)
-    {
-        await using var connection = await database.OpenAsync(tenant);
-        await using var command = connection.CreateCommand();
-        command.CommandText = """
-            SELECT Id, TenantId, Seq, OccurredAtUtc, ActorUserId, ActorKind, ActorRole, SupportGrantId, Action, EntityType, EntityId, ScopeJson, ChangesJson,
-                Reason, IpCommitment, PrevHash, EntryHash
-            FROM compl.AuditEntry ORDER BY Seq;
-            """;
-        await using var reader = await command.ExecuteReaderAsync(Cancellation);
-        var rows = new List<AuditRow>();
-        while (await reader.ReadAsync(Cancellation))
-        {
-            rows.Add(new AuditRow(
-                reader.GetInt64(0),
-                reader.GetGuid(1),
-                reader.GetInt64(2),
-                DateTime.SpecifyKind(reader.GetDateTime(3), DateTimeKind.Utc),
-                reader.IsDBNull(4) ? null : reader.GetGuid(4),
-                reader.GetString(5),
-                reader.IsDBNull(6) ? null : reader.GetString(6),
-                reader.IsDBNull(7) ? null : reader.GetGuid(7),
-                reader.GetString(8),
-                reader.GetString(9),
-                reader.GetString(10),
-                reader.IsDBNull(11) ? null : reader.GetString(11),
-                reader.IsDBNull(12) ? null : reader.GetString(12),
-                reader.IsDBNull(13) ? null : reader.GetString(13),
-                reader.IsDBNull(14) ? null : (byte[])reader[14],
-                (byte[])reader[15],
-                (byte[])reader[16]));
-        }
-
-        return rows;
-    }
-
     private static async Task<Dictionary<long, NetworkRow>> ReadNetworksAsync(TestDatabase database, TenantId tenant)
     {
         await using var connection = await database.OpenAsync(tenant);
@@ -378,17 +325,6 @@ public sealed class AuditTrailTests(SqlServerFixture sql)
         }
 
         return rows;
-    }
-
-    /// <summary>The head of the audit log of a tenant as the database keeps it, read with plain SQL through row-level security.</summary>
-    private static async Task<ChainHeadDeclaration> ReadHeadAsync(TestDatabase database, TenantId tenant)
-    {
-        await using var connection = await database.OpenAsync(tenant);
-        await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT LastSeq, LastEntryHash FROM integ.AuditChainHead;";
-        await using var reader = await command.ExecuteReaderAsync(Cancellation);
-        (await reader.ReadAsync(Cancellation)).ShouldBeTrue("the head of the audit log exists");
-        return new ChainHeadDeclaration(reader.GetInt64(0), (byte[])reader[1]);
     }
 
     /// <summary>The entries, networks and heads a tenant sees.</summary>
@@ -407,25 +343,6 @@ public sealed class AuditTrailTests(SqlServerFixture sql)
         command.CommandText = sql;
         return await command.ExecuteScalarAsync(Cancellation);
     }
-
-    private sealed record AuditRow(
-        long Id,
-        Guid TenantId,
-        long Seq,
-        DateTime OccurredAtUtc,
-        Guid? ActorUserId,
-        string ActorKind,
-        string? ActorRole,
-        Guid? SupportGrantId,
-        string Action,
-        string EntityType,
-        string EntityId,
-        string? ScopeJson,
-        string? ChangesJson,
-        string? Reason,
-        byte[]? IpCommitment,
-        byte[] PrevHash,
-        byte[] EntryHash);
 
     private sealed record NetworkRow(byte[] IpAddress, byte[] IpSalt, string? UserAgent, DateTime RetainUntilUtc);
 

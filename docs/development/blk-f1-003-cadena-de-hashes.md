@@ -1,6 +1,6 @@
 # BLK-F1-003 — Cadena de hashes por trabajador y bitácora encadenada
 
-> **Estado (3-dic-2026):** en curso. Las partes 3a (Eduard0corona/ChecadorDigital#115), 3b-1 (Eduard0corona/ChecadorDigital#116), 3b-2 (Eduard0corona/ChecadorDigital#117), 3c-1 (Eduard0corona/ChecadorDigital#118) y 3c-2a (Eduard0corona/ChecadorDigital#119) están en `main`; la parte 3c-2b (este PR) está lista.
+> **Estado (3-dic-2026):** en curso. Las partes 3a (Eduard0corona/ChecadorDigital#115), 3b-1 (Eduard0corona/ChecadorDigital#116), 3b-2 (Eduard0corona/ChecadorDigital#117), 3c-1 (Eduard0corona/ChecadorDigital#118), 3c-2a (Eduard0corona/ChecadorDigital#119) y 3c-2b (Eduard0corona/ChecadorDigital#120) están en `main`; la parte 3c-3a (este PR) está lista.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 y BLK-F1-002. Los bloques de F1 se integran en serie, en el orden de 10 §3.
 >
@@ -15,8 +15,10 @@
 > 3. **3c**: `compl.AuditEntry` y su red (`compl.AuditEntryNetwork`), con su propia cadena por tenant (`integ.AuditChainHead`). Incluye:
 >    - **3c-1** (Eduard0corona/ChecadorDigital#118; §4): la especificación `jornada-audit/v1` en `Jornada.Verifier` (sobre, génesis por tenant, verificador), sus vectores dorados y el verificador Python (ADR-IMP-003, propuesto), y los dos MINOR de la revisión de 3b-2;
 >    - **3c-2a** (Eduard0corona/ChecadorDigital#119; §5): `integ.AuditChainHead` y el puerto `IAuditChain` de `Integrity.Contracts`, que encadena una entrada de la bitácora en la transacción del comando y devuelve los valores que guarda su fila;
->    - **3c-2b** (este PR; §6): `compl.AuditEntry` y `compl.AuditEntryNetwork`, el puerto de la bitácora en `Application` (`IAuditTrail`, ADR-IMP-004, propuesto) con el actor que da el host (actor, rol, IP y agente de usuario) y los cambios enmascarados; TST-046 de las dos tablas, y los dos MINOR de la revisión de 3c-2a;
->    - **3c-3**: las acciones administrativas que ya existen, auditadas; `GET /audit-entries` (ADM, HR(R), AUD(R)) y RNF-023 (consulta de 30 días ≤ 5 s con datos sintéticos).
+>    - **3c-2b** (Eduard0corona/ChecadorDigital#120; §6): `compl.AuditEntry` y `compl.AuditEntryNetwork`, el puerto de la bitácora en `Application` (`IAuditTrail`, ADR-IMP-004, propuesto) con el actor que da el host (actor, rol, IP y agente de usuario) y los cambios enmascarados; TST-046 de las dos tablas, y los dos MINOR de la revisión de 3c-2a;
+>    - **3c-3a** (este PR; §7): el rol con que se autorizó cada acción y los comandos de la estructura y de los roles de `Organization`, auditados; los dos MINOR de la revisión de 3c-2b;
+>    - **3c-3b**: los comandos de los trabajadores de `Organization` (alta, datos, adscripción, baja, reingreso, traslado, jefe directo y equipos), auditados;
+>    - **3c-3c**: `GET /audit-entries` (ADM, HR(R), AUD(R)) y RNF-023 (consulta de 30 días ≤ 5 s con datos sintéticos).
 >
 > Fuera del bloque (10 BLK-F1-003): el anclaje diario (BLK-F1-015), la CLI empaquetada `jornada-verify` (BLK-F1-031) y la pantalla de la bitácora (BLK-F1-029).
 
@@ -181,7 +183,7 @@
 - `SUPUESTO:` **Forma canónica de la IP:** una IPv4 mapeada en IPv6 es la IPv4, una IPv6 no lleva zona, y el texto es el de .NET (decimal con puntos; RFC 5952 para IPv6). ADR-004 dice "valor canónico" sin definirlo para la IP. La fila de red guarda la dirección ya canónica (4 o 16 bytes).
 - `SUPUESTO:` **R-IP es un año calendario en UTC:** el 29 de febrero vence el 28 de febrero del año siguiente. 06 §10 dice "1 año" sin más.
 - `SUPUESTO:` **El digest incluye el nombre del campo** (`campo|valor`): el mismo valor en dos campos da dos digests. Los nombres de campo se limitan a letras ASCII, dígitos, punto y guion bajo (≤ 64), sin `|`, así que ningún par colisiona. Un campo repetido en un cambio se rechaza.
-- `SUPUESTO:` **El rol del actor es null en la API hasta 3c-3.** 06 lo permite (`ActorRole` vc(32)?). Los primeros comandos auditados (3c-3) dirán cuál de los roles de la persona autorizó la acción.
+- `SUPUESTO:` **El rol del actor es null en la API hasta 3c-3.** 06 lo permite (`ActorRole` vc(32)?). Los primeros comandos auditados (3c-3) dirán cuál de los roles de la persona autorizó la acción (resuelto en 3c-3a, §7).
 - **La IP es la de la conexión.** Detrás de Application Gateway será la del cliente cuando los *forwarded headers* confíen solo en su subred (05 §7.6, SEC-020, BLK-F1-007). Todavía no hay host desplegado detrás de él.
 - **Las filas no se leen de vuelta:** tras guardarlas, el contexto las suelta (solo esas dos; lo demás que el comando rastrea sigue igual).
 - **Pruebas que registran `Compliance` para otra cosa** (sus llaves de datos, el cifrado de `Organization`) usan `AuditLogServices.AddAuditLogOfTheHost`: los contenedores de prueba se validan al construirse.
@@ -199,12 +201,51 @@
 - 06 §10: R-IP como año calendario en UTC.
 - 10 BLK-F1-003: "*decorator* de auditoría" se lee como el actor que da el host más los cambios que da el handler.
 
-## 7. Cambios a docs propuestos del bloque
+## 7. Las acciones administrativas auditadas (parte 3c-3a)
+
+Los comandos de la estructura y de los roles de `Organization` escriben su entrada en la bitácora: dieciséis acciones sobre seis entidades.
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| Rol del actor | `PermissionAuthorizationHandler`, `EffectivePermissions.AuthorizingRoleAsync`, `HttpAuditActorAccessor` | Al conceder el permiso del *endpoint*, el handler de autorización guarda en la petición el rol con que lo concedió (`AuthorizingRole`). El actor de la bitácora lo lee: `ActorRole` deja de ser null en la API. |
+| Columnas auditadas | `Auditing/AuditedFields.cs`, `Auditing/OrganizationAudit.cs` | Cada fila declara qué columnas llegan a la bitácora y cuáles son personales (06 §1 **DP**). Una columna que la lista no nombra nunca llega. Una prueba (`AuditedFieldsTests`) exige que cada columna mapeada esté como auditada o como no auditada: una columna nueva compila, pero rompe esa prueba hasta que tenga una decisión. Los cambios se leen del *change tracker* de EF antes de guardar. Una fila nueva da cada campo con valor (antes null). Una fila cambiada da solo los campos cuyo valor cambió. |
+| Acciones | los *handlers* de `Structure/` y `Access/` | `EmployerCreated`, `EmployerUpdated`, `EmployerDeactivated`, `EmployerRegistrationCreated`, `EmployerRegistrationDeactivated`, `WorkSiteCreated`, `WorkSiteUpdated`, `WorkSiteDeactivated`, `DepartmentCreated`, `DepartmentUpdated`, `DepartmentMoved`, `DepartmentDeactivated`, `TeamCreated`, `TeamUpdated`, `RoleGranted` y `RoleRevoked`. El tipo de entidad es el nombre de la fila (`Employer`, `RoleAssignment`…) y el id es el `Guid` en formato `D`. Cada *handler* registra después de guardar, como último paso y en su transacción (ADR-IMP-004). |
+
+### Decisiones y `SUPUESTO:`
+
+- **Sin entrada cuando no cambió nada.** Un reintento ya aplicado (desactivar lo inactivo), un `PUT` que repite los datos, una petición idempotente repetida y un comando rechazado no escriben entrada. En los tres primeros el comando no cambia nada; en el último la transacción se deshace.
+- **Los nombres de campo son los de la API** (07), en *camel case* y sin el `Json` de una columna de documento: `FiscalAddressJson` es `fiscalAddress`, y en la bitácora es un objeto. Los empleadores de un centro van como `employerIds`, un conjunto ordenado de ids.
+- **Forma de los valores** (`jornada-audit/v1` solo admite texto, enteros, booleanos, objetos y arreglos): un id y una fecha van como texto, un instante en RFC 3339 con milisegundos (lo que guarda `datetime2(3)`) y un decimal (latitud, longitud) como su texto invariante, nunca como número con fracción. Un tipo sin forma definida falla en vez de llegar como su `ToString`.
+- `SUPUESTO:` **Un empleador persona física hace personales su nombre, RFC y domicilio fiscal**, antes o después del cambio. 06 ENT-Employer los marca "DP si es persona física". El nombre del representante legal es siempre personal.
+- `SUPUESTO:` **Quién otorgó y quién revocó un rol no se repite como campo**: es el actor de cada entrada. Sí se audita `revokedAtUtc`.
+- **El rol del actor es solo uno que pudo autorizar lo que hizo la petición** (corrección del MAJOR de la revisión de 3c-3a). La entrada es *append-only*: un rol mal atribuido nunca se corrige. Si un solo rol de la persona tiene el permiso, ese lo autorizó. Si varios lo tienen, el alcance del comando es la unión de lo que alcanzan, y cuál cubrió la cosa tocada depende de ella; solo un rol cuya concesión alcanza todo el tenant cubre cualquier cosa. La primera concesión de la petición decide: un *endpoint* declara un permiso.
+- `SUPUESTO:` **Entre varios roles que alcanzan todo el tenant**, el de la primera concesión del permiso en la matriz (el orden de las columnas de 07 §2.3). **Si ninguno alcanza todo el tenant** (RH de un departamento y auditor de una razón social), el rol queda null: nombrar cualquiera podría ser falso, y 06 permite `ActorRole` null. Una concesión con condición no alcanza a nadie todavía (`ResolveAsync` falla cerrado), así que nunca gana entre varios. `PREGUNTA ABIERTA` para el dueño: si el rol debe salir de la asignación que cubrió la entidad tocada, el comando tendría que decirlo (hoy solo conoce la unión de los alcances).
+- `SUPUESTO:` **El alcance (`ScopeJson`) es null** en estas acciones: cada una toca solo su entidad. Lo usarán las acciones sobre conjuntos (exportaciones, filtros).
+- **Fuera de 3c-3a:** los comandos de los trabajadores (3c-3b) y los de la plataforma (`CreateTenant` y los parámetros legales). Estos últimos no son de un tenant y la bitácora es por tenant; esperan la decisión sobre una bitácora de plataforma.
+
+### Correcciones de la revisión de 3c-2b (MINOR de Eduard0corona/ChecadorDigital#120)
+
+- **La red solo cuelga de una entrada de su mismo tenant.** La FK de `compl.AuditEntryNetwork` era de una columna (`AuditEntryId`), y SQL Server la valida sin RLS. Así, una red de A podía colgar de una entrada de B y bloquear con 547 la purga de esa entrada. La migración `AuditEntryNetworkOfItsTenant` agrega el UQ `(TenantId, Id)` a `compl.AuditEntry` y cambia la FK por la compuesta `(TenantId, AuditEntryId) → (TenantId, Id)`. Lo fija `TenantIsolationTests`: el insert `(A, entrada de B)` desde la sesión de A da 547.
+- **El nombre de un campo termina en `\z`, no en `$`.** `$` aceptaba un `\n` final, que habría entrado al mensaje del digest. `AuditTrailTests` rechaza `"Email\n"`.
+
+### Correcciones de la revisión de 3c-3a
+
+- **MAJOR: el rol del actor solo puede ser uno que autorizó la acción.** Antes se elegía por el orden de la matriz: con RH de un departamento y TenantAdmin, un cambio a un centro fuera del departamento quedaba con `ActorRole = HrGeneralist`, aunque solo TenantAdmin lo cubría. `AuthorizingRoleAsync` ahora nombra al único rol que tiene el permiso, o entre varios al primero que alcanza todo el tenant, o null (arriba). Lo fija `ScopeAuthorizationTests` con roles de alcance distinto.
+- **MINOR: las diez acciones que no pasaban por su *handler* en una prueba ya pasan.** Una prueba nueva de `AuditedAdminActionsTests` recorre registros patronales, centros (con el conjunto de empleadores ordenado), departamentos (renombrado, movido y desactivado) y equipos, y afirma la acción, la entidad y solo lo que cambió.
+- **MINOR: una columna nueva compila**; lo que la detiene es `AuditedFieldsTests` (la nota y el xmldoc de `AuditedFields` lo decían mal).
+
+### Cambios a docs propuestos (para un PR de documentación del dueño)
+
+- 06 ENT-AuditEntry: el catálogo de acciones de `Organization` (las dieciséis de arriba) junto a los ejemplos, y la forma de los valores de `ChangesJson` (ids y fechas como texto, instantes en RFC 3339 con milisegundos, decimales como texto).
+- 06 ENT-AuditEntryNetwork: la FK compuesta `(TenantId, AuditEntryId) → (TenantId, Id)` y el UQ `(TenantId, Id)` de `compl.AuditEntry`.
+- 06 ENT-AuditEntry `ActorRole`: la regla para elegir el rol cuando varios tienen el permiso (solo uno que pudo autorizar la acción; null si eso depende de la entidad tocada).
+
+## 8. Cambios a docs propuestos del bloque
 
 - 05 §3.4: aclarar que la fila de `Integrity` ("— (solo SharedKernel)") se refiere a los contratos de otros módulos; `Integrity` usa `Jornada.Application` y `Jornada.Infrastructure` como todo módulo (regla 1 y 05 §3.5), y su proyecto interno referencia `Jornada.Verifier` (ADR-IMP-002).
-- Las de §1, §2, §3, §4, §5 y §6 (huella Crockford, truncado de `recordedAt`, anidamiento máximo, clase de las cabezas, orden de las cabezas, forma canónica de la bitácora, reglas del actor, la bitácora en la transacción del comando, forma de `ChangesJson`, IP canónica, R-IP).
+- Las de §1 a §7 (huella Crockford, truncado de `recordedAt`, anidamiento máximo, clase de las cabezas, orden de las cabezas, forma canónica de la bitácora, reglas del actor, la bitácora en la transacción del comando, forma de `ChangesJson`, IP canónica, R-IP, catálogo de acciones, FK compuesta de la red, rol del actor).
 
-## 8. Trazabilidad
+## 9. Trazabilidad
 
 | ID | Implementación | Prueba |
 |---|---|---|
@@ -238,3 +279,6 @@
 | TST-046 / SEC-005 (la bitácora y su red) | `table-classes.json` (`AppendOnly` con `retentionDelete`; `Suppressible`) | `AuditTrailTests.SEC_005_an_audit_entry_is_append_only_and_its_network_is_deleted_only_by_the_retention` (229 a la aplicación en las dos tablas, 51000 al dueño, la retención borra la red y luego la entrada por su procedimiento firmado en modo `Retention`; la cabeza queda); `RlsCoverageTests` (las dos tablas de `compl`) |
 | TST-049 / SEC-002 (aislamiento de la bitácora) | RLS de `compl` | `TenantIsolationTests` (entradas, redes y llaves de datos de los dos tenants en la siembra; filtro exacto; sin tenant no hay filas; 33504 al insertar una entrada o una red de otro tenant), `AuditTrailTests.Another_tenant_never_sees_an_audit_entry_or_its_network` |
 | SEC-045 (el instante crece con el `seq`) | `AuditChain` (reloj bajo el bloqueo) | `AuditChainTests.A_command_that_waited_for_the_head_seals_the_instant_it_got_the_head_at_never_an_earlier_one`; `…A_kiosk_is_an_actor_with_or_without_a_person_and_its_entries_verify_against_the_head` |
+| RF-ADM-017 / SEC-045 (las acciones de la estructura y de los roles, auditadas) | `OrganizationAudit`, `AuditedFields`, los *handlers* de `Structure/` y `Access/` | `AuditedAdminActionsTests.RF_ADM_017_a_change_of_an_employer_a_department_or_a_role_is_recorded_once_with_its_person_and_role_masked_and_chained` (por la API con tokens reales: una entrada por cambio con la persona y el rol; nada si no cambió o se rechazó; los campos personales de un empleador persona física solo como digest, ninguno en claro; solo lo que cambió; los bytes reconstruidos verifican contra la cabeza); `AuditedAdminActionsTests.RF_ADM_017_the_registrations_work_sites_departments_and_teams_record_each_change_through_their_handlers_with_only_what_changed` (las otras diez acciones por sus *handlers*: registro patronal creado y desactivado, centro creado, actualizado solo en su conjunto ordenado de empleadores y desactivado, departamento renombrado, movido y desactivado, equipo creado y renombrado); `AuditedFieldsTests` (cada columna mapeada tiene decisión; persona física y moral; coordenadas y empleadores; formas de los valores) |
+| 06 ENT-AuditEntry `ActorRole` (el rol de la acción) | `EffectivePermissions.AuthorizingRoleAsync`, `AuthorizingRole`, `HttpAuditActorAccessor` | `ScopeAuthorizationTests.The_role_a_permission_is_used_with_could_authorize_whatever_the_request_does_and_the_request_keeps_it_for_the_audit_log` (un solo rol; varios que alcanzan todo el tenant; RH de un departamento o de sí mismo junto a TenantAdmin; dos roles acotados dan null); `HttpAuditActorAccessorTests.The_role_of_the_actor_is_the_one_the_permission_of_the_endpoint_was_granted_with` |
+| TST-049 / SEC-002 (la red de una entrada, del mismo tenant) | FK compuesta y UQ `(TenantId, Id)` (migración `AuditEntryNetworkOfItsTenant`) | `TenantIsolationTests` (547 a la red de A sobre una entrada de B) |

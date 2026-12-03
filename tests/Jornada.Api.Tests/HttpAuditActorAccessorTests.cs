@@ -9,8 +9,8 @@ using Shouldly;
 namespace Jornada.Api.Tests;
 
 /// <summary>
-/// The actor of the audit log in the API (<see cref="HttpAuditActorAccessor"/>, BLK-F1-003 part 3c-2b): the person of the token or session with the IP
-/// of the connection and the user agent, and never the system: an audited action without an authenticated person fails.
+/// The actor of the audit log in the API (<see cref="HttpAuditActorAccessor"/>, BLK-F1-003 parts 3c-2b and 3c-3a): the person of the token or session
+/// with the role of the permission, the IP of the connection and the user agent, and never the system: an audited action without an authenticated person fails.
 /// </summary>
 public sealed class HttpAuditActorAccessorTests
 {
@@ -27,6 +27,15 @@ public sealed class HttpAuditActorAccessorTests
 
         actor.ShouldBe(new AuditActorContext("User", Person, null, null, IPAddress.Parse("203.0.113.7"), "Jornada/1.0 (iOS)"));
         actor.ToString().ShouldBe("AuditActorContext { Kind = User }", "never the person or the network in a log");
+    }
+
+    [Fact]
+    public void The_role_of_the_actor_is_the_one_the_permission_of_the_endpoint_was_granted_with()
+    {
+        var context = Request(Authenticated(Person.ToString()));
+        context.Features.Set(new AuthorizingRole(Jornada.SharedKernel.Authorization.Roles.HrGeneralist));
+
+        Accessor(context).Current.Role.ShouldBe("HrGeneralist");
     }
 
     [Fact]

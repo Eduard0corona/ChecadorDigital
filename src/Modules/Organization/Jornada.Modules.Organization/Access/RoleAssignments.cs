@@ -1,8 +1,10 @@
 using System.Collections.Frozen;
 using System.Data;
 using Jornada.Application;
+using Jornada.Application.Auditing;
 using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Http;
+using Jornada.Modules.Organization.Auditing;
 using Jornada.Modules.Organization.Authorization;
 using Jornada.Modules.Organization.Employees;
 using Jornada.Modules.Organization.Persistence;
@@ -172,7 +174,7 @@ internal sealed class AssignRoleValidator : IValidator<AssignRoleCommand>
 /// same role and scope on any of those days (409).
 /// </summary>
 internal sealed class AssignRoleHandler(
-    OrganizationDbContext context, ITenantMembers members, ITenantContext tenantContext, TimeProvider timeProvider, IClock clock)
+    OrganizationDbContext context, IAuditTrail audit, ITenantMembers members, ITenantContext tenantContext, TimeProvider timeProvider, IClock clock)
     : ICommandHandler<AssignRoleCommand, RoleAssignmentView>
 {
     public async Task<Result<RoleAssignmentView>> Handle(AssignRoleCommand command, CancellationToken cancellationToken)
@@ -240,7 +242,10 @@ internal sealed class AssignRoleHandler(
             CreatedByUserId = command.Author,
         };
         context.RoleAssignments.Add(assignment);
+        var changes = OrganizationAudit.RoleAssignment.Changes(context.Entry(assignment));
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await audit.RecordAsync(OrganizationAudit.Actions.RoleGranted, OrganizationAudit.Entities.RoleAssignment, assignment.Id, changes, cancellationToken)
+            .ConfigureAwait(false);
         return RoleAssignmentRules.View(assignment, today);
     }
 
@@ -260,7 +265,7 @@ internal sealed class AssignRoleHandler(
 /// their membership is active: one who is invited, suspended or gone cannot sign in to assign anything. The revocation counts at once.
 /// </summary>
 internal sealed class RevokeRoleHandler(
-    OrganizationDbContext context, ITenantMembers members, ITenantContext tenantContext, TimeProvider timeProvider, IClock clock)
+    OrganizationDbContext context, IAuditTrail audit, ITenantMembers members, ITenantContext tenantContext, TimeProvider timeProvider, IClock clock)
     : ICommandHandler<RevokeRoleCommand, RoleAssignmentView>
 {
     public async Task<Result<RoleAssignmentView>> Handle(RevokeRoleCommand command, CancellationToken cancellationToken)
@@ -298,7 +303,10 @@ internal sealed class RevokeRoleHandler(
         assignment.RevokedAtUtc = now;
         assignment.RevokedByUserId = command.Author;
         StructureWrites.Stamp(context, assignment, command.Author, timeProvider);
+        var changes = OrganizationAudit.RoleAssignment.Changes(context.Entry(assignment));
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await audit.RecordAsync(OrganizationAudit.Actions.RoleRevoked, OrganizationAudit.Entities.RoleAssignment, assignment.Id, changes, cancellationToken)
+            .ConfigureAwait(false);
         return RoleAssignmentRules.View(assignment, today);
     }
 

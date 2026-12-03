@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { expectAccessible } from '../support/axe';
 import { stepOf, totp } from '../support/totp';
-import { apiUrl, identityUrl } from '../support/urls';
+import { identityUrl } from '../support/urls';
 
 /**
  * BLK-F0-006, "terminado cuando": the web sign-in with MFA, end to end. The browser goes through the BFF of Jornada.Api
@@ -95,7 +95,10 @@ test('inicio de sesión web con MFA: alta del autenticador, códigos de recupera
   await expect(page.getByRole('heading', { name: '¿Cerrar sesión?' })).toBeVisible();
   await expectAccessible(page);
   await page.getByRole('button', { name: 'Cerrar sesión' }).click();
-  await page.waitForURL((url) => url.origin === new URL(apiUrl).origin);
+  // The end of the session comes back to the start page of the web (/api/v1/bff/signout-callback → /), whose shell sends whoever has no session to
+  // the sign-in with returnUrl=/. Wait until that navigation lands on Jornada.Identity: the one of step 7 starting before it could be replaced by it,
+  // and the second sign-in would then come back to / instead of to the session.
+  await page.waitForURL(new RegExp(`^${escape(identityUrl)}/Account/Login`));
 
   // 7. A second sign-in: the password and then the code of the app (never the code already used, SEC-027).
   await page.goto(loginPath);
