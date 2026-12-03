@@ -1,13 +1,13 @@
 # BLK-F1-001 — Catálogo normativo versionado
 
-> **Estado (3-dic-2026):** en curso, en PR por partes.
+> **Estado (3-dic-2026):** completo con la parte 1d, salvo el aviso a los tenants, que llega con BLK-F1-002.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3). Lo que falta de F0 depende del dueño: la suscripción de Azure para `dev` y `staging`, el spike BLK-F0-002, las cuentas de Apple y Google y la etiqueta de docs. Los bloques de F1 se siguen integrando en serie, en el orden de 10 §3, y la compuerta se cierra cuando lleguen esos pendientes.
 >
 > 1. **1a** (Eduard0corona/ChecadorDigital#98): las tablas del catálogo en `plat`, la semilla literal de 01 §5 (set `LFT-2026-05`), los festivos del art. 74 de 2026–2030, las semillas en el *migrator*, `ILegalParameters` (versión vigente por fecha, semana que cruza un cambio y festivos) con caché de 5 min (§1).
 > 2. **1b** (Eduard0corona/ChecadorDigital#99): la doble aprobación de plataforma (`/platform/regulatory-parameter-sets`, `/platform/statutory-holidays`), los triggers que protegen una versión aprobada o publicada y `/legal-parameters` para el tenant (§2).
-> 3. **1c** (este PR): la validación de mejoras de nivel M (RN-221) y los cálculos de RN-240–243 con el instrumento ficticio de CP-37 (TST-037) (§3).
-> 4. **1d**: UX-121 mínima (lista, nueva versión, aprobar).
+> 3. **1c** (Eduard0corona/ChecadorDigital#100): la validación de mejoras de nivel M (RN-221) y los cálculos de RN-240–243 con el instrumento ficticio de CP-37 (TST-037) (§3).
+> 4. **1d** (este PR): UX-121 mínima en la web: la lista de versiones, una versión nueva y sus dos aprobaciones (§4).
 >
 > El aviso a los tenants de una versión publicada necesita su catálogo (`plat.Tenant`, BLK-F1-002) y llega con él.
 
@@ -84,7 +84,28 @@
 - **El tipo JSON se revisa antes de leer un número.** `JsonElement.TryGetInt32` lanza una excepción con un texto (`"60"`) en vez de devolver `false`; `RegulatoryShapes.TryInt` revisa el tipo primero.
 - **Todavía nadie consume estos contratos.** Las políticas de empresa (BLK-F1-005) llaman a `ILegalImprovements` al guardar un valor. Las exenciones del tenant (`org.RegistrationExemption`) y el tablero de exigibilidad llegan con BLK-F3-005; `IRegistrationRules` ya recibe las del tenant como parámetro.
 
-## 4. Trazabilidad
+## 4. La consola del catálogo (parte 1d)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| `/plataforma/catalogo-normativo` | `apps/web/src/pages/regulatory/RegulatoryCatalogPage.tsx` | Con `Platform.View`: la lista de versiones con su estado (Borrador, Falta la segunda aprobación, Aprobada sin publicar, Publicada, Retirada) y, al elegir una (`?version=`), sus parámetros (con el último día de su vigencia y el nivel en palabras) y sus días de descanso. Con `Platform.Manage`: aprobar y publicar. |
+| `/plataforma/catalogo-normativo/nueva` | `apps/web/src/pages/regulatory/NewRegulatoryVersionPage.tsx` | Con `Platform.Manage`: un borrador con código, descripción, fuente legal obligatoria y sus filas en JSON con el formato de 01 §5. Los errores de validación de la API se muestran bajo su campo, y los de las filas con su ruta (`parameters[2].value: …`). |
+| Menú y estados | `apps/web/src/app/menu.ts`, `packages/ui-web/src/compounds/StatusBadge.tsx`, `packages/i18n/src/es-MX.ts` | "Catálogo normativo" en el menú por permiso (09 §3.6). Las etiquetas `regulatory.status.*` usan los colores de 09 §2.2. |
+
+### Decisiones
+
+- **La página no ofrece lo que la API negaría:** aprobar a quien creó la versión (UX-121: "quien edita no puede aprobar"), aprobar dos veces a la misma persona y publicar sin las dos aprobaciones (`versionActions`). La barrera sigue siendo la API con sus triggers (05 §8.5). Si la API responde `ConflictOfInterest` o `InvalidStateTransition`, la página lo explica y vuelve a leer la versión.
+- `SUPUESTO:` **Hoy nadie llega a la consola.** El *realm* de plataforma (RF-PLT-006, UX-120) no existe todavía, así que ninguna sesión tiene `Platform.View`, igual que en la API desde 1b. Las pruebas son de Vitest contra una API falsa con estado (`RegulatoryCatalog.test.tsx`). El E2E con axe llega cuando una sesión de plataforma pueda entrar.
+- **Las filas se escriben en JSON:** la línea de tiempo de vigencias y la vista de diferencias de UX-121 quedan fuera de la versión mínima que pide 10, y no tienen bloque asignado. La forma de cada fila la valida la API (§2 y §3).
+- **Los mensajes de validación de la API se muestran tal cual,** porque 07 §1.3 los define como mensajes para mostrar en es-MX. La página decide por `code`, y los textos de esos casos salen de i18n.
+- **Las filas de una versión van en una tabla simple.** Son pocas y de alto variable, y la tabla virtualizada, de filas de alto fijo, las cortaría. La lista de versiones sí usa `DataTable`.
+- **Ningún RF del bloque se registra todavía en `tools/gates/implemented-rf.txt`:**
+  - RF-PLT-008 CA1 y RF-AUT-006 CA1 son de plantillas de exportación (BLK-F1-029).
+  - RF-TUR-012 CA1 y CA2 son del tablero y del reporte de cumplimiento.
+  - El gate TST-090 exige una prueba por CA, así que cada RF se registra con el bloque de su último CA.
+  - RF-PLT-008 CA2 ya tiene sus pruebas (1b).
+
+## 5. Trazabilidad
 
 | ID | Dónde | Pruebas |
 |---|---|---|
@@ -96,6 +117,7 @@
 | RN-222 (una corrección es una versión nueva) | Código único, triggers de `plat`, un día único dentro de su versión | `RegulatoryEndpointsTests.RN_222_…`, `RegulatoryCatalogTests.The_triggers_keep_a_published_set_as_it_was_published_even_for_the_owner`, `…A_published_set_is_never_deleted_and_an_approved_one_no_longer_takes_rows` |
 | API-Admin-Policies `/legal-parameters`, SEC-029 | `ListLegalParametersHandler`, `LegalParameter.View` | `RegulatoryEndpointsTests.SEC_029_…`, `Tst050Tests` (matriz y aislamiento) |
 | SEC-004 (permisos por rol) | `060_platform.sql` | `RegulatoryCatalogTests.SEC_004_the_application_creates_drafts_and_moves_their_status_but_never_edits_or_deletes_the_catalogue` |
+| UX-121 (lista, nueva versión, aprobar) | `RegulatoryCatalogPage`, `NewRegulatoryVersionPage`, `versionActions`, `serverErrors` | `RegulatoryCatalog.test.tsx` (menú por permiso, estados, filas con su último día, autor sin aprobar, aprobar y publicar, `ConflictOfInterest` e `InvalidStateTransition`, formulario con errores de la API por campo) |
 | RN-221, TST-079 (no empeorar mínimos) | `ILegalImprovements`, `LegalImprovement`, `VacationTable` | `LegalImprovementTests` (dirección, `null`, compuestos, propiedades repetidas, tabla de vacaciones año por año, niveles bloqueados, mensaje sin el valor del tenant), `RegulatoryCatalogTests.RN_221_a_value_of_a_tenant_never_worsens_the_legal_minimum_in_force_on_its_date` (sobre la semilla: 44 h mejoran 2026 y empeoran 2030) |
 | RN-240, RN-241, RN-242, RN-243, NRM-058, CP-37 (TST-037) | `IRegistrationRules`, `RegistrationInstrument`, `RegulatoryShapes` | `RegistrationInstrumentTests` (bandas, banda capturada que el instrumento no declara, calendario, gracia en año bisiesto, exenciones, formas), `RegistrationRulesTests` (una publicación entre dos lecturas no mezcla versiones), `RegulatoryEndpointsTests.CP_37_an_instrument_of_the_STPS_published_through_the_catalogue_changes_who_must_keep_the_record_without_a_deployment` (publicado por la API con doble aprobación: micro desde 2028-01-01, alertas `Info` en la gracia, puesto exento con fundamento, exención sin fundamento → 400) |
 | AI-01 §4 invariante 7 | Ninguna constante legal en el código: valores y reglas de festivos en el catálogo | `LegalParameterKeys` solo nombra claves |
