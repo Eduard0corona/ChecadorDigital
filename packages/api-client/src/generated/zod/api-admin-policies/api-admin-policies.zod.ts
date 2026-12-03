@@ -32,3 +32,92 @@ export const LegalParametersListResponse = zod.object({
 }))
 })
 
+/**
+ * userId deja las de una persona (404 si nunca perteneció al tenant). Incluye las programadas, las terminadas y las revocadas, para la revisión de accesos.
+ * @summary Asignaciones de roles del tenant, con su alcance, vigencia y estado
+ */
+export const roleAssignmentsListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const RoleAssignmentsListQueryParams = zod.object({
+  "userId": zod.uuid().optional(),
+  "limit": zod.union([zod.int(),zod.stringFormat('int32', roleAssignmentsListQueryLimitRegExpTwo)]).optional(),
+  "cursor": zod.string().optional()
+})
+
+export const RoleAssignmentsListResponse = zod.object({
+  "items": zod.array(zod.object({
+  "id": zod.uuid(),
+  "userId": zod.uuid(),
+  "role": zod.string(),
+  "scopeType": zod.string(),
+  "scopeId": zod.uuid().nullable(),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable(),
+  "status": zod.string(),
+  "grantedByUserId": zod.uuid(),
+  "revokedAt": zod.string().nullable(),
+  "revokedByUserId": zod.uuid().nullable()
+})),
+  "nextCursor": zod.string().nullable()
+})
+
+/**
+ * El rol toma los alcances de 02 §5.2; el auditor lleva un último día. La vigencia empieza hoy o después (la historia de accesos no se reescribe) y no se encima con otra del mismo rol y alcance. Pide una autenticación reciente.
+ * @summary Asignar un rol con alcance y vigencia a una persona del tenant
+ */
+export const RoleAssignmentsCreateHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const RoleAssignmentsCreateBody = zod.object({
+  "userId": zod.uuid().nullable(),
+  "role": zod.string().nullable(),
+  "scopeType": zod.string().nullable(),
+  "scopeId": zod.uuid().nullable(),
+  "validFrom": zod.string().nullable(),
+  "validTo": zod.string().nullable()
+})
+
+export const RoleAssignmentsCreateResponse = zod.object({
+  "id": zod.uuid(),
+  "userId": zod.uuid(),
+  "role": zod.string(),
+  "scopeType": zod.string(),
+  "scopeId": zod.uuid().nullable(),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable(),
+  "status": zod.string(),
+  "grantedByUserId": zod.uuid(),
+  "revokedAt": zod.string().nullable(),
+  "revokedByUserId": zod.uuid().nullable()
+})
+
+/**
+ * Desde ese momento no da nada, digan lo que digan sus fechas; la fila se conserva para la revisión de accesos. No se revoca al último administrador vigente. Pide una autenticación reciente.
+ * @summary Revocar una asignación de rol al instante
+ */
+export const RoleAssignmentsRevokeParams = zod.object({
+  "assignmentId": zod.uuid()
+})
+
+export const RoleAssignmentsRevokeHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const RoleAssignmentsRevokeResponse = zod.object({
+  "id": zod.uuid(),
+  "userId": zod.uuid(),
+  "role": zod.string(),
+  "scopeType": zod.string(),
+  "scopeId": zod.uuid().nullable(),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable(),
+  "status": zod.string(),
+  "grantedByUserId": zod.uuid(),
+  "revokedAt": zod.string().nullable(),
+  "revokedByUserId": zod.uuid().nullable()
+})
+

@@ -744,6 +744,13 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
                     b.Property<Guid>("GrantedByUserId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<DateTime?>("RevokedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("RevokedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("Role")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -795,6 +802,8 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
                     b.ToTable("RoleAssignment", "org", t =>
                         {
                             t.HasCheckConstraint("CK_RoleAssignment_AuditorEnds", "[Role] <> 'Auditor' OR [ValidTo] IS NOT NULL");
+
+                            t.HasCheckConstraint("CK_RoleAssignment_Revoked", "([RevokedAtUtc] IS NULL AND [RevokedByUserId] IS NULL) OR ([RevokedAtUtc] IS NOT NULL AND [RevokedByUserId] IS NOT NULL)");
 
                             t.HasCheckConstraint("CK_RoleAssignment_Role", "[Role] IN ('Employee', 'HrGeneralist', 'TenantAdmin', 'Payroll', 'Auditor', 'DeviceAdmin', 'ExecutiveViewer')");
 

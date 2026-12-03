@@ -92,6 +92,21 @@ internal static class OperationFixtures
         // API-Admin-Policies: the legal parameters in force, read only for the tenant (BLK-F1-001).
         ["LegalParameters_List"] = new(),
 
+        // API-Admin-Policies, the roles of the people (BLK-F1-002 part 2e-2): the person is a member of the tenant (identity.TenantMembership), and an
+        // assignment or a revocation applies once, so the second credential repeats the key and gets the same answer.
+        ["RoleAssignments_List"] = new() { Seed = static (database, tenant) => MemberAsync(database, tenant) },
+        ["RoleAssignments_Create"] = new()
+        {
+            Seed = static (database, tenant) => MemberAndEmployerAsync(database, tenant),
+            Body = static (_, ids) => new { userId = ids["userId"], role = "Payroll", scopeType = "Employer", scopeId = ids["scopeId"] },
+            Headers = static ids => SameKey("RoleAssignments_Create", ids),
+        },
+        ["RoleAssignments_Revoke"] = new()
+        {
+            Seed = static (database, tenant) => RoleAssignmentAsync(database, tenant),
+            Headers = static ids => SameKey("RoleAssignments_Revoke", ids),
+        },
+
         // API-Admin-Organization, the structure (BLK-F1-002 parts 2a and 2b). A change carries the If-Match of the row its seed created, and the body of a PUT
         // repeats the seeded data, so it writes nothing and every caller finds the same version; a deactivation of an inactive row answers it again
         // (RFC 9110 §13.1.1). A creation with ids carries a fresh key of idempotency and fresh unique values (an RFC, a number, a code).
@@ -552,6 +567,49 @@ internal static class OperationFixtures
     /// <summary>
     /// Two seeded workers, both hired on 1-jan-2026: the worker, by the name of the path, and the manager the body gives them, by the name of the body.
     /// </summary>
+    /// <summary>A person of the tenant: an account of identity and its active membership, without any role.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> MemberAsync(TestDatabase database, TenantId tenant)
+    {
+        var user = Guid.CreateVersion7();
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO [identity].[User] (Id, DisplayName, Status, EmailConfirmed, PhoneNumberConfirmed, TwoFactorEnabled, LockoutEnabled, AccessFailedCount)
+            VALUES (@user, N'TST 050', 'Active', 0, 0, 0, 0, 0);
+            INSERT INTO [identity].TenantMembership (UserId, TenantId, Status) VALUES (@user, @tenant, 'Active');
+            """;
+        command.Parameters.AddWithValue("@user", user);
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        return new Dictionary<string, string>(StringComparer.Ordinal) { ["userId"] = user.ToString() };
+    }
+
+    /// <summary>A person of the tenant and an employer of the tenant, as the unit of the scope of a role.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> MemberAndEmployerAsync(TestDatabase database, TenantId tenant)
+    {
+        var member = await MemberAsync(database, tenant);
+        var employer = await EmployerAsync(database, tenant);
+        return new Dictionary<string, string>(StringComparer.Ordinal) { ["userId"] = member["userId"], ["scopeId"] = employer["employerId"] };
+    }
+
+    /// <summary>A role of payroll for the whole tenant, in force, of a person of the tenant.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> RoleAssignmentAsync(TestDatabase database, TenantId tenant)
+    {
+        var user = Guid.Parse((await MemberAsync(database, tenant))["userId"]);
+        var id = Guid.CreateVersion7();
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO org.RoleAssignment (Id, TenantId, UserId, Role, ScopeType, ScopeId, ValidFrom, ValidTo, GrantedByUserId, CreatedAtUtc)
+            VALUES (@id, @tenant, @user, 'Payroll', 'Tenant', NULL, '2026-01-01', NULL, @user, SYSUTCDATETIME());
+            """;
+        command.Parameters.AddWithValue("@id", id);
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@user", user);
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        return new Dictionary<string, string>(StringComparer.Ordinal) { ["assignmentId"] = id.ToString() };
+    }
+
     private static async Task<IReadOnlyDictionary<string, string>> ManagedEmployeeAsync(TestDatabase database, TenantId tenant) =>
         new Dictionary<string, string>(StringComparer.Ordinal)
         {

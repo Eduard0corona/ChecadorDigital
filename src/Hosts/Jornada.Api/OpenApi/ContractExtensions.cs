@@ -34,6 +34,13 @@ internal sealed class ContractExtensionsOperationTransformer : IOpenApiOperation
             operation.Extensions["x-roles"] = Array(extensions.Roles);
         }
 
+        // SUPUESTO (proposed for 07 §1): x-reauth says the operation needs a recent authentication (05 §8.3), so a client knows a 401
+        // ReauthenticationRequired may come and asks for it before sending.
+        if (context.Description.ActionDescriptor.EndpointMetadata.OfType<RecentAuthenticationMetadata>().Any())
+        {
+            operation.Extensions["x-reauth"] = new JsonNodeExtension(JsonValue.Create(true));
+        }
+
         return Task.CompletedTask;
     }
 

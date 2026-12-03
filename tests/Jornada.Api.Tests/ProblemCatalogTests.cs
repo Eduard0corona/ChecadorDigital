@@ -16,6 +16,7 @@ public sealed class ProblemCatalogTests
     [
         "ValidationFailed",
         "Unauthenticated",
+        "ReauthenticationRequired",
         "Forbidden",
         "NotFound",
         "MethodNotAllowed",

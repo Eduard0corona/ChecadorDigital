@@ -24,6 +24,12 @@ public static class ProblemCodes
     /// <summary>No session or an invalid token (401).</summary>
     public const string Unauthenticated = ErrorCodes.Unauthenticated;
 
+    /// <summary>
+    /// A sensitive operation without a recent authentication (401, 07 §1.3: <c>auth_time</c> of at most 10 minutes, 05 §8.3); the response carries
+    /// <c>WWW-Authenticate: Bearer error="insufficient_user_authentication", max_age=600</c> and the web asks for the authentication again.
+    /// </summary>
+    public const string ReauthenticationRequired = "ReauthenticationRequired";
+
     /// <summary>Insufficient permission or scope on a visible resource (403).</summary>
     public const string Forbidden = ErrorCodes.Forbidden;
 
@@ -81,6 +87,7 @@ public static class ProblemCodes
     [
         ValidationFailed,
         Unauthenticated,
+        ReauthenticationRequired,
         Forbidden,
         NotFound,
         MethodNotAllowed,

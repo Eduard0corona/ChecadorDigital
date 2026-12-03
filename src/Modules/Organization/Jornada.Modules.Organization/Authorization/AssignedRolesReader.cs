@@ -14,8 +14,10 @@ namespace Jornada.Modules.Organization.Authorization;
 /// <summary>
 /// <see cref="IAssignedRoles"/> over <c>org.RoleAssignment</c>: the assignments of the person in the tenant of the scope (row-level security and the tenant
 /// filter keep the others out), cached for <see cref="CacheDuration"/> with a key that carries the tenant (05 §4.5, point 5), and filtered by today on
-/// every call, so a role that ends at midnight does not outlive its last day by the cache. A code outside the assignable catalogue is ignored (the check
-/// constraint of the table already refuses it): a role never comes from a row that the code does not know.
+/// every call, so a role that ends at midnight does not outlive its last day by the cache. A revoked assignment is never read; its revocation removes the
+/// entry of the person from the cache of this instance (<c>RoleAssignmentEndpoints</c>), and the others see it within <see cref="CacheDuration"/>. A code
+/// outside the assignable catalogue is ignored (the check constraint of the table already refuses it): a role never comes from a row that the code does
+/// not know.
 /// </summary>
 internal sealed class AssignedRolesReader(IServiceScopeFactory scopes, ITenantContext tenantContext, HybridCache cache, IClock clock) : IAssignedRoles
 {
@@ -52,7 +54,7 @@ internal sealed class AssignedRolesReader(IServiceScopeFactory scopes, ITenantCo
                 return new CachedAssignments(
                     await db.RoleAssignments
                         .AsNoTracking()
-                        .Where(assignment => assignment.UserId == state.User)
+                        .Where(assignment => assignment.UserId == state.User && assignment.RevokedAtUtc == null)
                         .Select(static assignment => new CachedAssignment(assignment.Role, assignment.ScopeType, assignment.ScopeId, assignment.ValidFrom, assignment.ValidTo))
                         .ToListAsync(token)
                         .ConfigureAwait(false));

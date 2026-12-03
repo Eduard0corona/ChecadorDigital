@@ -1,11 +1,13 @@
 using Jornada.Application.Authorization;
 using Jornada.Infrastructure;
+using Jornada.Modules.Organization.Access;
 using Jornada.Modules.Organization.Authorization;
 using Jornada.Modules.Organization.Employees;
 using Jornada.Modules.Organization.Persistence;
 using Jornada.Modules.Organization.Structure;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Jornada.Modules.Organization;
 
@@ -35,6 +37,10 @@ public static class OrganizationModule
         services.AddHybridCache();
         services.AddScoped<IAssignedRoles, AssignedRolesReader>();
         services.AddScoped<IEmployeeScopeFilter, OrganizationScopeFilter>();
+
+        // The people of the tenant come from the schema identity, which only the host that reads it provides (Jornada.Api). Elsewhere (the worker, which
+        // never assigns a role) nobody is a member: it fails closed, and the container still resolves the handlers of the module.
+        services.TryAddScoped<ITenantMembers, NoTenantMembers>();
         return services.AddJornadaApplication(typeof(OrganizationModule).Assembly);
     }
 
@@ -49,12 +55,13 @@ public static class OrganizationModule
 
     /// <summary>
     /// Maps the module endpoints under their own <c>MapGroup</c> (05 §3.3): API-Admin-Organization, today the structure (employers, their registrations
-    /// with the IMSS, work sites, departments and teams) and the workers with their adscriptions (BLK-F1-002). Returns the same builder to allow chaining.
+    /// with the IMSS, work sites, departments and teams), the workers with their adscriptions and the roles of the people (BLK-F1-002). Returns the same
+    /// builder to allow chaining.
     /// </summary>
     public static IEndpointRouteBuilder MapOrganizationEndpoints(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        return endpoints.MapStructureEndpoints().MapEmployeeEndpoints();
+        return endpoints.MapStructureEndpoints().MapEmployeeEndpoints().MapRoleAssignmentEndpoints();
     }
 }
