@@ -213,3 +213,24 @@ internal sealed record EmployeeSummary(
 /// <param name="Items">The workers.</param>
 /// <param name="NextCursor">The cursor of the next page, or null on the last one.</param>
 internal sealed record EmployeePage(IReadOnlyList<EmployeeSummary> Items, string? NextCursor);
+
+/// <summary>A worker who enters a team (RF-ADM-005, D38).</summary>
+/// <param name="EmployeeId">The worker.</param>
+/// <param name="ValidFrom">The first day in the team (ISO).</param>
+internal sealed record TeamMemberDraft(Guid? EmployeeId, string? ValidFrom);
+
+/// <summary>The end of the membership in force of a worker in a team.</summary>
+/// <param name="ValidTo">The first day out of the team (ISO): the membership covers up to the day before.</param>
+internal sealed record TeamMemberEnd(string? ValidTo);
+
+/// <summary>A membership of a worker in a team, valid in <c>[validFrom, validTo)</c>.</summary>
+/// <param name="EmployeeId">The worker.</param>
+/// <param name="DisplayName">Their name to show.</param>
+/// <param name="ValidFrom">The first day in the team.</param>
+/// <param name="ValidTo">The first day out of it, or null while it lasts.</param>
+internal sealed record TeamMemberView(Guid EmployeeId, string DisplayName, string ValidFrom, string? ValidTo);
+
+/// <summary>A page of the memberships of a team, by the name of the worker and their first day (07 §1.5).</summary>
+/// <param name="Items">The memberships.</param>
+/// <param name="NextCursor">The cursor of the next page, or null on the last one.</param>
+internal sealed record TeamMemberPage(IReadOnlyList<TeamMemberView> Items, string? NextCursor);

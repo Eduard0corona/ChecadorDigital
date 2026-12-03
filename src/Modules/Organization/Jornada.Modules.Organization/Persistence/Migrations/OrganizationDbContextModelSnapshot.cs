@@ -718,6 +718,9 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
                     b.Property<Guid?>("CreatedByUserId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("LeaderEmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -750,9 +753,72 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("LeaderEmployeeId");
+
                     b.ToTable("Team", "org", t =>
                         {
                             t.HasCheckConstraint("CK_Team_Status", "[Status] IN ('Active', 'Inactive')");
+                        });
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.TeamMembership", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TeamId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly>("ValidFrom")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly?>("ValidTo")
+                        .HasColumnType("date");
+
+                    b.HasKey("TenantId", "TeamId", "EmployeeId", "ValidFrom");
+
+                    b.HasIndex("EmployeeId");
+
+                    b.HasIndex("TeamId");
+
+                    b.HasIndex("TenantId", "EmployeeId", "ValidFrom")
+                        .HasDatabaseName("IX_TeamMembership_TenantId_EmployeeId_ValidFrom");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("TenantId", "EmployeeId", "ValidFrom"), new[] { "TeamId", "ValidTo" });
+
+                    b.HasIndex("TenantId", "TeamId", "EmployeeId")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_TeamMembership_TenantId_TeamId_EmployeeId_Open")
+                        .HasFilter("[ValidTo] IS NULL");
+
+                    b.ToTable("TeamMembership", "org", t =>
+                        {
+                            t.HasCheckConstraint("CK_TeamMembership_Validity", "[ValidTo] IS NULL OR [ValidTo] > [ValidFrom]");
                         });
                 });
 
@@ -974,6 +1040,32 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired()
                         .HasConstraintName("FK_Employment_Employer");
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.Team", b =>
+                {
+                    b.HasOne("Jornada.Modules.Organization.Persistence.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("LeaderEmployeeId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_Team_Leader");
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.TeamMembership", b =>
+                {
+                    b.HasOne("Jornada.Modules.Organization.Persistence.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_TeamMembership_Employee");
+
+                    b.HasOne("Jornada.Modules.Organization.Persistence.Team", null)
+                        .WithMany()
+                        .HasForeignKey("TeamId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_TeamMembership_Team");
                 });
 
             modelBuilder.Entity("Jornada.Modules.Organization.Persistence.WorkSiteEmployer", b =>

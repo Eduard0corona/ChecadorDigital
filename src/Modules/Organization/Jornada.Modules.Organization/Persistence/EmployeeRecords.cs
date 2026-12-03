@@ -148,3 +148,33 @@ internal sealed class EmployeeAssignment : ITenantOwned, IAudited
 
     public byte[] RowVersion { get; set; } = [];
 }
+
+/// <summary>
+/// A row of <c>org.TeamMembership</c> (06 ENT-Team, D38): a worker in a team, valid in <c>[ValidFrom, ValidTo)</c>. A worker can be in several teams at
+/// once, but two rows of the same pair never overlap (06 §1.4: the command checks it under the lock of the worker). It gives a scope of report and of
+/// query, never authority of approval: that comes from the direct manager.
+/// </summary>
+internal sealed class TeamMembership : ITenantOwned, IAudited
+{
+    public TenantId TenantId { get; set; }
+
+    public Guid TeamId { get; set; }
+
+    public Guid EmployeeId { get; set; }
+
+    /// <summary>The first day in the team (inclusive).</summary>
+    public DateOnly ValidFrom { get; set; }
+
+    /// <summary>The first day out of the team (exclusive), or null while it lasts.</summary>
+    public DateOnly? ValidTo { get; set; }
+
+    public DateTime CreatedAtUtc { get; set; }
+
+    public UserId? CreatedByUserId { get; set; }
+
+    public DateTime? UpdatedAtUtc { get; set; }
+
+    public UserId? UpdatedByUserId { get; set; }
+
+    public byte[] RowVersion { get; set; } = [];
+}

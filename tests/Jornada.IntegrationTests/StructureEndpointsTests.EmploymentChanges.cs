@@ -151,6 +151,7 @@ public sealed partial class StructureEndpointsTests
         var beta = await EmployerAsync(admin, "XYZ010101AAA");
         var (centro, _) = await WorkSiteAsync(admin, "CDMX-01", alfa, beta);
         var (norte, _) = await WorkSiteAsync(admin, "MTY-01", alfa);
+        var (sur, _) = await WorkSiteAsync(admin, "GDL-01", beta);
         var (_, worker, _) = await SendAsync(hr, HttpMethod.Post, Employees, Worker("E-001", alfa, centro, kioskOnly: true));
         var id = (string)worker["id"]!;
         var transfer = $"{Employees}/{id}/transfer";
@@ -183,11 +184,11 @@ public sealed partial class StructureEndpointsTests
         (await EmployerOnAsync(identity.Database, id, "2026-11-30")).ShouldBe(alfa);
         (await EmployerOnAsync(identity.Database, id, "2026-12-01")).ShouldBe(beta);
 
-        // The number stays taken in Alfa while that relation lasts (RF-ADM-006 CA2): up to 30-nov, never on a day it covers.
-        (await SendAsync(hr, HttpMethod.Post, Employees, HiredOn(Worker("E-001", alfa, centro, kioskOnly: true), "2026-11-01"))).Body["code"]!
+        // The number stays taken in Alfa while that relation lasts (RF-ADM-006 CA2): up to 30-nov, its last day included.
+        (await SendAsync(hr, HttpMethod.Post, Employees, HiredOn(Worker("E-001", alfa, centro, kioskOnly: true), "2026-11-30"))).Body["code"]!
             .GetValue<string>().ShouldBe("DuplicateEmployeeNumber");
-        (await SendAsync(hr, HttpMethod.Post, Employees, HiredOn(Worker("E-001", alfa, centro, kioskOnly: true), "2026-12-01"))).Status
-            .ShouldBe(HttpStatusCode.Created);
+        var (successor, successorWorker, _) = await SendAsync(hr, HttpMethod.Post, Employees, HiredOn(Worker("E-001", alfa, centro, kioskOnly: true), "2026-12-01"));
+        successor.ShouldBe(HttpStatusCode.Created, successorWorker.ToJsonString());
         (await SendAsync(hr, HttpMethod.Get, $"{Employees}/{id}/assignments")).Body["items"]!.AsArray()
             .Select(static item => ((string?)item!["validFrom"], (string?)item["validTo"]))
             .ShouldBe([("2026-01-05", "2026-12-01"), ("2026-12-01", null)]);
@@ -206,6 +207,15 @@ public sealed partial class StructureEndpointsTests
         (await EmploymentsAsync(identity.Database, id)).Count.ShouldBe(2);
         (await SendAsync(hr, HttpMethod.Post, $"{Employees}/{Guid.CreateVersion7()}/transfer", Transfer("2027-02-01", beta, centro))).Status
             .ShouldBe(HttpStatusCode.NotFound);
+
+        // An inactive employer keeps its workers: a move within it is a change of adscription, as POST /assignments allows; nobody enters it.
+        var (_, betaRead, betaEtag) = await SendAsync(admin, HttpMethod.Get, $"{Employers}/{beta}");
+        (await SendAsync(admin, HttpMethod.Post, $"{Employers}/{beta}/deactivate", ifMatch: betaEtag)).Status.ShouldBe(HttpStatusCode.OK, betaRead.ToJsonString());
+        var (within, withinChange, _) = await SendAsync(hr, HttpMethod.Post, transfer, Transfer("2027-03-01", beta, sur));
+        within.ShouldBe(HttpStatusCode.OK, withinChange.ToJsonString());
+        ((string?)withinChange["assignment"]!["workSiteId"]).ShouldBe(sur);
+        (await SendAsync(hr, HttpMethod.Post, $"{Employees}/{(string)successorWorker["id"]!}/transfer", Transfer("2027-03-01", beta, centro, "B-009", keepSeniority: true)))
+            .Body["code"]!.GetValue<string>().ShouldBe("ReferenceInactive");
     }
 
     [Fact]

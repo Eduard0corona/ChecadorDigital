@@ -9,6 +9,8 @@
 export interface TeamView {
   id: string;
   name: string;
+  /** @nullable */
+  leaderEmployeeId: string | null;
   status: string;
   etag: string;
 }

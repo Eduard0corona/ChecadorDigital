@@ -9,7 +9,10 @@ using static Jornada.Modules.Organization.Employees.EmployeeVocabulary;
 
 namespace Jornada.Modules.Organization.Employees;
 
-/// <summary>Ends the labour relation in force on its last day worked (RF-ADM-015): from the next day the worker can no longer punch (CA1).</summary>
+/// <summary>
+/// Ends the labour relation in force on its last day worked (RF-ADM-015): from the next day the worker can no longer punch (CA1); their adscription and
+/// their teams end with it.
+/// </summary>
 /// <param name="Author">Who registers it.</param>
 /// <param name="Scope">The organizational scope of the caller with <c>Organization.Manage</c>.</param>
 /// <param name="EmployeeId">The worker.</param>
@@ -155,8 +158,32 @@ internal sealed class TerminateEmployeeHandler(OrganizationDbContext context, IE
         StructureWrites.Stamp(context, employment, command.Author, timeProvider);
         open.ValidTo = last.AddDays(1);
         StructureWrites.Stamp(context, open, command.Author, timeProvider);
+        await EndMembershipsAsync(employeeId, last, command.Author, cancellationToken).ConfigureAwait(false);
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return new EmploymentChangeView(EmployeeData.Employment(employment), EmployeeData.Assignment(open));
+    }
+
+    /// <summary>
+    /// The teams of whom leaves end with their relation (D38): every membership that reaches past the last day, open or with a programmed end after it,
+    /// ends the day after the last day; one that starts after it never applied to a day of the relation, so it goes away. No membership covers a day
+    /// without relation, and a rehire does not bring the teams back.
+    /// </summary>
+    private async Task EndMembershipsAsync(Guid employeeId, DateOnly last, UserId author, CancellationToken cancellationToken)
+    {
+        var firstDayOut = last.AddDays(1);
+        var memberships = await context.TeamMemberships.Where(row => row.EmployeeId == employeeId && (row.ValidTo == null || row.ValidTo > firstDayOut))
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var membership in memberships)
+        {
+            if (membership.ValidFrom > last)
+            {
+                context.TeamMemberships.Remove(membership);
+                continue;
+            }
+
+            membership.ValidTo = firstDayOut;
+            StructureWrites.Stamp(context, membership, author, timeProvider);
+        }
     }
 }
 
@@ -180,8 +207,8 @@ internal sealed class RehireEmployeeHandler(OrganizationDbContext context, IEmpl
             return EmployeeRules.NotFound();
         }
 
-        if (await EmploymentMoves.CheckAsync(context, scopeFilter, clock, command.Scope, employeeId, employerId, place, cancellationToken).ConfigureAwait(false)
-            is { } refused)
+        if (await EmploymentMoves.CheckAsync(context, scopeFilter, clock, command.Scope, employeeId, employerId, staysWith: null, place, cancellationToken)
+            .ConfigureAwait(false) is { } refused)
         {
             return refused;
         }
@@ -254,13 +281,13 @@ internal sealed class TransferEmployeeHandler(OrganizationDbContext context, IEm
             return EmployeeRules.NotFound();
         }
 
-        if (await EmploymentMoves.CheckAsync(context, scopeFilter, clock, command.Scope, employeeId, employerId, place, cancellationToken).ConfigureAwait(false)
-            is { } refused)
+        var employment = await EmploymentMoves.LastEmploymentAsync(context, employeeId, cancellationToken).ConfigureAwait(false);
+        if (await EmploymentMoves.CheckAsync(context, scopeFilter, clock, command.Scope, employeeId, employerId, employment.EmployerId, place, cancellationToken)
+            .ConfigureAwait(false) is { } refused)
         {
             return refused;
         }
 
-        var employment = await EmploymentMoves.LastEmploymentAsync(context, employeeId, cancellationToken).ConfigureAwait(false);
         if (employment.TerminationDate is not null)
         {
             return Error.Conflict(
@@ -396,7 +423,8 @@ internal static class EmploymentMoves
     /// <summary>
     /// The checks of a rehire or a transfer before its dates: the employer exists (404), the caller reaches the worker and the new units (403), the units
     /// exist and are active and the employer operates at the work site (404 or 409, <see cref="EmployeeRules.CheckUnitsAsync"/>), and the employer is
-    /// active (409). Null when they pass.
+    /// active (409) when the worker enters it: a move within the employer of <paramref name="staysWith"/> is a change of adscription, which an
+    /// inactive employer allows as <c>POST /assignments</c> does. Null when they pass.
     /// </summary>
     public static async Task<Error?> CheckAsync(
         OrganizationDbContext context,
@@ -405,6 +433,7 @@ internal static class EmploymentMoves
         EmployeeScope scope,
         Guid employeeId,
         Guid employerId,
+        Guid? staysWith,
         AssignmentDraft place,
         CancellationToken cancellationToken)
     {
@@ -427,7 +456,7 @@ internal static class EmploymentMoves
             return unusable;
         }
 
-        return employerStatus == StructureVocabulary.Active
+        return employerStatus == StructureVocabulary.Active || employerId == staysWith
             ? null
             : Error.Conflict(StructureVocabulary.ReferenceInactive, "La razón social está inactiva: nadie nuevo entra a trabajar en ella.");
     }
