@@ -872,6 +872,7 @@ export const TeamsListResponse = zod.object({
   "items": zod.array(zod.object({
   "id": zod.uuid(),
   "name": zod.string(),
+  "leaderEmployeeId": zod.uuid().nullable(),
   "status": zod.string(),
   "etag": zod.string()
 })),
@@ -879,7 +880,7 @@ export const TeamsListResponse = zod.object({
 })
 
 /**
- * Un equipo da alcance de consulta, no autoridad de aprobación: esa sale del jefe directo (D38).
+ * Un equipo da alcance de consulta, no autoridad de aprobación: esa sale del jefe directo (D38), y su responsable no lo sustituye.
  * @summary Registrar un equipo
  */
 export const TeamsCreateHeader = zod.object({
@@ -888,12 +889,14 @@ export const TeamsCreateHeader = zod.object({
 })
 
 export const TeamsCreateBody = zod.object({
-  "name": zod.string().nullable()
+  "name": zod.string().nullable(),
+  "leaderEmployeeId": zod.uuid().nullish()
 })
 
 export const TeamsCreateResponse = zod.object({
   "id": zod.uuid(),
   "name": zod.string(),
+  "leaderEmployeeId": zod.uuid().nullable(),
   "status": zod.string(),
   "etag": zod.string()
 })
@@ -908,11 +911,13 @@ export const TeamsGetParams = zod.object({
 export const TeamsGetResponse = zod.object({
   "id": zod.uuid(),
   "name": zod.string(),
+  "leaderEmployeeId": zod.uuid().nullable(),
   "status": zod.string(),
   "etag": zod.string()
 })
 
 /**
+ * El responsable es un trabajador sin baja; no sustituye al jefe directo de los miembros (D38).
  * @summary Reemplazar los datos de un equipo
  */
 export const TeamsUpdateParams = zod.object({
@@ -925,14 +930,92 @@ export const TeamsUpdateHeader = zod.object({
 })
 
 export const TeamsUpdateBody = zod.object({
-  "name": zod.string().nullable()
+  "name": zod.string().nullable(),
+  "leaderEmployeeId": zod.uuid().nullish()
 })
 
 export const TeamsUpdateResponse = zod.object({
   "id": zod.uuid(),
   "name": zod.string(),
+  "leaderEmployeeId": zod.uuid().nullable(),
   "status": zod.string(),
   "etag": zod.string()
+})
+
+/**
+ * Incluye las membresías terminadas: el historial de cada trabajador en orden. Solo aparecen los trabajadores de tu alcance.
+ * @summary Miembros de un equipo con su vigencia, por nombre
+ */
+export const TeamMembersListParams = zod.object({
+  "teamId": zod.uuid()
+})
+
+export const teamMembersListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const TeamMembersListQueryParams = zod.object({
+  "limit": zod.union([zod.int(),zod.stringFormat('int32', teamMembersListQueryLimitRegExpTwo)]).optional(),
+  "cursor": zod.string().optional()
+})
+
+export const TeamMembersListResponse = zod.object({
+  "items": zod.array(zod.object({
+  "employeeId": zod.uuid(),
+  "displayName": zod.string(),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable()
+})),
+  "nextCursor": zod.string().nullable()
+})
+
+/**
+ * Un trabajador puede estar en varios equipos a la vez, nunca dos veces en el mismo (D38).
+ * @summary Agregar un trabajador a un equipo desde una fecha
+ */
+export const TeamMembersAddParams = zod.object({
+  "teamId": zod.uuid()
+})
+
+export const TeamMembersAddHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const TeamMembersAddBody = zod.object({
+  "employeeId": zod.uuid().nullable(),
+  "validFrom": zod.string().nullable()
+})
+
+export const TeamMembersAddResponse = zod.object({
+  "employeeId": zod.uuid(),
+  "displayName": zod.string(),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable()
+})
+
+/**
+ * validTo es el primer día fuera del equipo; la membresía queda en el historial.
+ * @summary Terminar la membresía vigente de un trabajador en un equipo
+ */
+export const TeamMembersEndParams = zod.object({
+  "teamId": zod.uuid(),
+  "employeeId": zod.uuid()
+})
+
+export const TeamMembersEndHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const TeamMembersEndBody = zod.object({
+  "validTo": zod.string().nullable()
+})
+
+export const TeamMembersEndResponse = zod.object({
+  "employeeId": zod.uuid(),
+  "displayName": zod.string(),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable()
 })
 
 /**

@@ -9,4 +9,6 @@
 export interface TeamDraft {
   /** @nullable */
   name: string | null;
+  /** @nullable */
+  leaderEmployeeId?: string | null;
 }

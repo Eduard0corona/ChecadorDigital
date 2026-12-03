@@ -1,5 +1,6 @@
 using Jornada.Application;
 using Jornada.Application.Authorization;
+using Jornada.Modules.Organization.Employees;
 using Jornada.Modules.Organization.Persistence;
 using Jornada.SharedKernel;
 using Microsoft.EntityFrameworkCore;
@@ -7,7 +8,7 @@ using static Jornada.Modules.Organization.Structure.StructureVocabulary;
 
 namespace Jornada.Modules.Organization.Structure;
 
-/// <summary>A new team, active (RF-ADM-005). Its leader and its members arrive with the workers (part 2d).</summary>
+/// <summary>A new team, active, with its leader if any (RF-ADM-005); its members enter through <c>/teams/{id}/members</c>.</summary>
 /// <param name="Author">Who creates it.</param>
 /// <param name="Scope">The organizational scope of the caller with <c>Organization.Manage</c>.</param>
 /// <param name="Draft">Its data.</param>
@@ -86,7 +87,8 @@ internal sealed class ListTeamsValidator : IValidator<ListTeamsQuery>
 }
 
 /// <summary>Writes the team. SUPUESTO: only a scope over the whole tenant creates teams; a scoped human resources changes the teams of its scope.</summary>
-internal sealed class CreateTeamHandler(OrganizationDbContext context, TimeProvider timeProvider) : ICommandHandler<CreateTeamCommand, TeamView>
+internal sealed class CreateTeamHandler(OrganizationDbContext context, IEmployeeScopeFilter scopeFilter, TimeProvider timeProvider)
+    : ICommandHandler<CreateTeamCommand, TeamView>
 {
     public async Task<Result<TeamView>> Handle(CreateTeamCommand command, CancellationToken cancellationToken)
     {
@@ -96,11 +98,18 @@ internal sealed class CreateTeamHandler(OrganizationDbContext context, TimeProvi
             return TeamRules.OutOfScope();
         }
 
+        if (command.Draft.LeaderEmployeeId is { } leader
+            && await TeamMembers.LeaderRefusalAsync(context, scopeFilter, command.Scope, leader, cancellationToken).ConfigureAwait(false) is { } refused)
+        {
+            return refused;
+        }
+
         var now = timeProvider.GetUtcNow();
         var team = new Team
         {
             Id = Guid.CreateVersion7(now),
             Name = command.Draft.Name!,
+            LeaderEmployeeId = command.Draft.LeaderEmployeeId,
             Status = Active,
             CreatedAtUtc = now.UtcDateTime,
             CreatedByUserId = command.Author,
@@ -111,8 +120,12 @@ internal sealed class CreateTeamHandler(OrganizationDbContext context, TimeProvi
     }
 }
 
-/// <summary>Replaces the data of the team on the version the client read (412 otherwise); a scope that reaches the team.</summary>
-internal sealed class UpdateTeamHandler(OrganizationDbContext context, TimeProvider timeProvider) : ICommandHandler<UpdateTeamCommand, TeamView>
+/// <summary>
+/// Replaces the data of the team on the version the client read (412 otherwise); a scope that reaches the team. A new leader passes the checks of a
+/// leader; the one it already has stays even after a termination, so a <c>PUT</c> that repeats the data never fails on it.
+/// </summary>
+internal sealed class UpdateTeamHandler(OrganizationDbContext context, IEmployeeScopeFilter scopeFilter, TimeProvider timeProvider)
+    : ICommandHandler<UpdateTeamCommand, TeamView>
 {
     public async Task<Result<TeamView>> Handle(UpdateTeamCommand command, CancellationToken cancellationToken)
     {
@@ -133,7 +146,15 @@ internal sealed class UpdateTeamHandler(OrganizationDbContext context, TimeProvi
             return stale;
         }
 
+        if (command.Draft.LeaderEmployeeId is { } leader
+            && leader != team.LeaderEmployeeId
+            && await TeamMembers.LeaderRefusalAsync(context, scopeFilter, command.Scope, leader, cancellationToken).ConfigureAwait(false) is { } refused)
+        {
+            return refused;
+        }
+
         team.Name = command.Draft.Name!;
+        team.LeaderEmployeeId = command.Draft.LeaderEmployeeId;
         StructureWrites.Stamp(context, team, command.Author, timeProvider);
         try
         {

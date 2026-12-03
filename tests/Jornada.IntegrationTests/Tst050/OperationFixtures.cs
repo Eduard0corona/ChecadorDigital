@@ -152,13 +152,35 @@ internal static class OperationFixtures
         },
         ["Departments_Deactivate"] = new() { Seed = static (database, tenant) => DepartmentAsync(database, tenant), Headers = static ids => IfMatch(ids) },
         ["Teams_List"] = new(),
-        ["Teams_Create"] = new() { Body = static (_, _) => new { name = "TST-050" }, Headers = static _ => Idempotent() },
+        ["Teams_Create"] = new()
+        {
+            Seed = static async (database, tenant) =>
+                new Dictionary<string, string>(StringComparer.Ordinal) { ["leaderEmployeeId"] = (await EmployeeAsync(database, tenant))["employeeId"] },
+            Body = static (_, ids) => new { name = "TST-050", leaderEmployeeId = ids["leaderEmployeeId"] },
+            Headers = static _ => Idempotent(),
+        },
         ["Teams_Get"] = new() { Seed = static (database, tenant) => TeamAsync(database, tenant) },
         ["Teams_Update"] = new()
         {
-            Seed = static (database, tenant) => TeamAsync(database, tenant),
-            Body = static (_, _) => new { name = "TST-050" },
+            // The PUT repeats the name and the leader the team already has: the version does not move, so the same If-Match serves every call.
+            Seed = static (database, tenant) => TeamAsync(database, tenant, led: true),
+            Body = static (_, ids) => new { name = "TST-050", leaderEmployeeId = ids["leaderEmployeeId"] },
             Headers = static ids => IfMatch(ids),
+        },
+
+        // The members of the teams (BLK-F1-002 part 2d-3): entering and leaving apply once, so both repeat the same key for the same ids.
+        ["TeamMembers_List"] = new() { Seed = static (database, tenant) => TeamMemberAsync(database, tenant, member: true) },
+        ["TeamMembers_Add"] = new()
+        {
+            Seed = static (database, tenant) => TeamMemberAsync(database, tenant, member: false),
+            Body = static (_, ids) => new { employeeId = ids["employeeId"], validFrom = "2026-10-01" },
+            Headers = static ids => SameKey("TeamMembers_Add", ids),
+        },
+        ["TeamMembers_End"] = new()
+        {
+            Seed = static (database, tenant) => TeamMemberAsync(database, tenant, member: true),
+            Body = static (_, _) => new { validTo = "2026-11-01" },
+            Headers = static ids => SameKey("TeamMembers_End", ids),
         },
 
         // The workers of BLK-F1-002 part 2d (EmployeeEndpoints).
@@ -404,17 +426,46 @@ internal static class OperationFixtures
         };
     }
 
-    /// <summary>An active team of the tenant, with its version.</summary>
-    private static async Task<IReadOnlyDictionary<string, string>> TeamAsync(TestDatabase database, TenantId tenant)
+    /// <summary>An active team of the tenant, with its version; led by a seeded worker if <paramref name="led"/>.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> TeamAsync(TestDatabase database, TenantId tenant, bool led = false)
     {
         var id = Guid.CreateVersion7();
+        Guid? leader = led ? Guid.Parse((await EmployeeAsync(database, tenant))["employeeId"]) : null;
         await using var connection = await database.OpenAsync(tenant);
         await using var command = connection.CreateCommand();
-        command.CommandText = "INSERT INTO org.Team (Id, TenantId, Name, Status) OUTPUT inserted.RowVersion VALUES (@id, @tenant, N'TST-050', 'Active');";
+        command.CommandText = """
+            INSERT INTO org.Team (Id, TenantId, Name, LeaderEmployeeId, Status) OUTPUT inserted.RowVersion VALUES (@id, @tenant, N'TST-050', @leader, 'Active');
+            """;
         command.Parameters.AddWithValue("@id", id);
         command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@leader", (object?)leader ?? DBNull.Value);
         var version = (byte[])(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
-        return new Dictionary<string, string>(StringComparer.Ordinal) { ["teamId"] = id.ToString(), [Etag] = EntityTags.Format(version) };
+        var ids = new Dictionary<string, string>(StringComparer.Ordinal) { ["teamId"] = id.ToString(), [Etag] = EntityTags.Format(version) };
+        if (leader is { } leaderId)
+        {
+            ids["leaderEmployeeId"] = leaderId.ToString();
+        }
+
+        return ids;
+    }
+
+    /// <summary>A team and a seeded worker; with the worker in the team since 1-oct-2026 if <paramref name="member"/>.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> TeamMemberAsync(TestDatabase database, TenantId tenant, bool member)
+    {
+        var employee = await EmployeeAsync(database, tenant);
+        var team = await TeamAsync(database, tenant);
+        if (member)
+        {
+            await using var connection = await database.OpenAsync(tenant);
+            await using var command = connection.CreateCommand();
+            command.CommandText = "INSERT INTO org.TeamMembership (TenantId, TeamId, EmployeeId, ValidFrom) VALUES (@tenant, @team, @employee, '2026-10-01');";
+            command.Parameters.AddWithValue("@tenant", tenant.Value);
+            command.Parameters.AddWithValue("@team", Guid.Parse(team["teamId"]));
+            command.Parameters.AddWithValue("@employee", Guid.Parse(employee["employeeId"]));
+            await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        }
+
+        return new Dictionary<string, string>(StringComparer.Ordinal) { ["teamId"] = team["teamId"], ["employeeId"] = employee["employeeId"] };
     }
 
     /// <summary>

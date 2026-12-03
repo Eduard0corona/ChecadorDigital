@@ -9,7 +9,10 @@ using static Jornada.Modules.Organization.Employees.EmployeeVocabulary;
 
 namespace Jornada.Modules.Organization.Employees;
 
-/// <summary>Ends the labour relation in force on its last day worked (RF-ADM-015): from the next day the worker can no longer punch (CA1).</summary>
+/// <summary>
+/// Ends the labour relation in force on its last day worked (RF-ADM-015): from the next day the worker can no longer punch (CA1); their adscription and
+/// their teams end with it.
+/// </summary>
 /// <param name="Author">Who registers it.</param>
 /// <param name="Scope">The organizational scope of the caller with <c>Organization.Manage</c>.</param>
 /// <param name="EmployeeId">The worker.</param>
@@ -155,8 +158,30 @@ internal sealed class TerminateEmployeeHandler(OrganizationDbContext context, IE
         StructureWrites.Stamp(context, employment, command.Author, timeProvider);
         open.ValidTo = last.AddDays(1);
         StructureWrites.Stamp(context, open, command.Author, timeProvider);
+        await EndMembershipsAsync(employeeId, last, command.Author, cancellationToken).ConfigureAwait(false);
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return new EmploymentChangeView(EmployeeData.Employment(employment), EmployeeData.Assignment(open));
+    }
+
+    /// <summary>
+    /// The teams of whom leaves end with their relation (D38): a membership in force ends the day after the last day; one that starts after it never
+    /// applied to a day of the relation, so it goes away (a rehire does not bring the teams back).
+    /// </summary>
+    private async Task EndMembershipsAsync(Guid employeeId, DateOnly last, UserId author, CancellationToken cancellationToken)
+    {
+        var memberships = await context.TeamMemberships.Where(row => row.EmployeeId == employeeId && row.ValidTo == null)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var membership in memberships)
+        {
+            if (membership.ValidFrom > last)
+            {
+                context.TeamMemberships.Remove(membership);
+                continue;
+            }
+
+            membership.ValidTo = last.AddDays(1);
+            StructureWrites.Stamp(context, membership, author, timeProvider);
+        }
     }
 }
 

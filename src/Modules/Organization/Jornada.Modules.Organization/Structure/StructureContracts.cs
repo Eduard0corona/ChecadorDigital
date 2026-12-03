@@ -166,16 +166,18 @@ internal sealed record DepartmentView(Guid Id, string Code, string Name, Guid? P
 /// <param name="NextCursor">The cursor of the next page, or null on the last one.</param>
 internal sealed record DepartmentPage(IReadOnlyList<DepartmentView> Items, string? NextCursor);
 
-/// <summary>A team as human resources capture it (RF-ADM-005). Its leader and its members arrive with the workers.</summary>
+/// <summary>A team as human resources capture it (RF-ADM-005); its members have their own validity (<c>/teams/{id}/members</c>).</summary>
 /// <param name="Name">Its name.</param>
-internal sealed record TeamDraft(string? Name);
+/// <param name="LeaderEmployeeId">The worker responsible for it, if any: a worker of the tenant without a termination. It never replaces the direct manager (D38).</param>
+internal sealed record TeamDraft(string? Name, Guid? LeaderEmployeeId = null);
 
 /// <summary>A team of the tenant.</summary>
 /// <param name="Id">Its id.</param>
 /// <param name="Name">Its name.</param>
+/// <param name="LeaderEmployeeId">The worker responsible for it, or null.</param>
 /// <param name="Status"><c>Active</c> or <c>Inactive</c>.</param>
 /// <param name="Etag">Its version, for If-Match.</param>
-internal sealed record TeamView(Guid Id, string Name, string Status, string Etag);
+internal sealed record TeamView(Guid Id, string Name, Guid? LeaderEmployeeId, string Status, string Etag);
 
 /// <summary>A page of teams, by name (07 §1.5).</summary>
 /// <param name="Items">The teams.</param>

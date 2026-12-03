@@ -44,6 +44,8 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
 
     internal DbSet<EmployeeAssignment> EmployeeAssignments => Set<EmployeeAssignment>();
 
+    internal DbSet<TeamMembership> TeamMemberships => Set<TeamMembership>();
+
     /// <inheritdoc />
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {
@@ -73,6 +75,7 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
 
         ConfigureStructure(modelBuilder);
         ConfigureEmployees(modelBuilder);
+        ConfigureTeamMembers(modelBuilder);
     }
 
     /// <summary>Employers, their registrations with the IMSS, work sites and the employers of each work site (06 §3.3 and the DDL of §10.1).</summary>
@@ -214,6 +217,37 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
             entity.Property(static team => team.CreatedAtUtc).HasColumnType("datetime2(3)").HasDefaultValueSql("SYSUTCDATETIME()");
             entity.Property(static team => team.UpdatedAtUtc).HasColumnType("datetime2(3)");
             entity.Property(static team => team.RowVersion).IsRowVersion();
+        });
+    }
+
+    /// <summary>
+    /// The members of the teams with their validity (06 ENT-Team, D38) and the leader of a team. They need the workers, so they live apart from the tree.
+    /// </summary>
+    private static void ConfigureTeamMembers(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Team>()
+            .HasOne<Employee>().WithMany().HasForeignKey(static team => team.LeaderEmployeeId).OnDelete(DeleteBehavior.NoAction).HasConstraintName("FK_Team_Leader");
+
+        modelBuilder.Entity<TeamMembership>(entity =>
+        {
+            entity.ToTable("TeamMembership", static table =>
+                table.HasCheckConstraint("CK_TeamMembership_Validity", "[ValidTo] IS NULL OR [ValidTo] > [ValidFrom]"));
+            entity.HasKey(static membership => new { membership.TenantId, membership.TeamId, membership.EmployeeId, membership.ValidFrom });
+            entity.Property(static membership => membership.CreatedAtUtc).HasColumnType("datetime2(3)").HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.Property(static membership => membership.UpdatedAtUtc).HasColumnType("datetime2(3)");
+            entity.Property(static membership => membership.RowVersion).IsRowVersion();
+            entity.HasOne<Team>().WithMany().HasForeignKey(static membership => membership.TeamId).OnDelete(DeleteBehavior.NoAction)
+                .HasConstraintName("FK_TeamMembership_Team");
+            entity.HasOne<Employee>().WithMany().HasForeignKey(static membership => membership.EmployeeId).OnDelete(DeleteBehavior.NoAction)
+                .HasConstraintName("FK_TeamMembership_Employee");
+
+            // The teams of a worker at a date (06; the bridge of the reports, 04 §2.5); and at most one open row of a pair, which the overlap check
+            // of the command relies on.
+            entity.HasIndex(static membership => new { membership.TenantId, membership.EmployeeId, membership.ValidFrom })
+                .IncludeProperties(static membership => new { membership.TeamId, membership.ValidTo })
+                .HasDatabaseName("IX_TeamMembership_TenantId_EmployeeId_ValidFrom");
+            entity.HasIndex(static membership => new { membership.TenantId, membership.TeamId, membership.EmployeeId }).IsUnique().HasFilter("[ValidTo] IS NULL")
+                .HasDatabaseName("UQ_TeamMembership_TenantId_TeamId_EmployeeId_Open");
         });
     }
 

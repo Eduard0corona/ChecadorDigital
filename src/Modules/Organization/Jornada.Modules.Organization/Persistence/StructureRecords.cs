@@ -191,7 +191,7 @@ internal sealed class DepartmentClosure : ITenantOwned
 
 /// <summary>
 /// A row of <c>org.Team</c> (06 ENT-Team, RF-ADM-005): an operational team across the tree. It gives a scope of query, never authority of approval (D38).
-/// Its leader and its members arrive with the workers (part 2d).
+/// Its members, with their validity, are the rows of <c>org.TeamMembership</c>.
 /// </summary>
 internal sealed class Team : ITenantOwned, IAudited
 {
@@ -200,6 +200,9 @@ internal sealed class Team : ITenantOwned, IAudited
     public Guid Id { get; set; }
 
     public string Name { get; set; } = string.Empty;
+
+    /// <summary>The worker responsible for the team, if any; never the direct manager of its members (D38).</summary>
+    public Guid? LeaderEmployeeId { get; set; }
 
     public string Status { get; set; } = string.Empty;
 

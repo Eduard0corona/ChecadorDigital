@@ -51,6 +51,11 @@ import type {
   ProblemDetails,
   RehireDraft,
   TeamDraft,
+  TeamMemberDraft,
+  TeamMemberEnd,
+  TeamMemberPage,
+  TeamMemberView,
+  TeamMembersListParams,
   TeamPage,
   TeamView,
   TeamsListParams,
@@ -2186,7 +2191,7 @@ export const getTeamsCreateUrl = () => {
 }
 
 /**
- * Un equipo da alcance de consulta, no autoridad de aprobación: esa sale del jefe directo (D38).
+ * Un equipo da alcance de consulta, no autoridad de aprobación: esa sale del jefe directo (D38), y su responsable no lo sustituye.
  * @summary Registrar un equipo
  */
 export const teamsCreate = async (teamDraft: TeamDraft, options?: Parameters<typeof apiFetch>[1]): Promise<TeamView> => {
@@ -2239,7 +2244,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type TeamsCreateMutationVariables = {data: BodyType<TeamDraft>}
 
     /**
- * Un equipo da alcance de consulta, no autoridad de aprobación: esa sale del jefe directo (D38).
+ * Un equipo da alcance de consulta, no autoridad de aprobación: esa sale del jefe directo (D38), y su responsable no lo sustituye.
  * @summary Registrar un equipo
  */
 export const useTeamsCreate = <TError = ErrorType<ProblemDetails>,
@@ -2361,6 +2366,7 @@ export const getTeamsUpdateUrl = (teamId: string,) => {
 }
 
 /**
+ * El responsable es un trabajador sin baja; no sustituye al jefe directo de los miembros (D38).
  * @summary Reemplazar los datos de un equipo
  */
 export const teamsUpdate = async (teamId: string,
@@ -2413,7 +2419,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type TeamsUpdateMutationError = ErrorType<ProblemDetails>
     export type TeamsUpdateMutationVariables = {teamId: string;data: BodyType<TeamDraft>}
 
-    /** @summary Reemplazar los datos de un equipo */
+    /**
+ * El responsable es un trabajador sin baja; no sustituye al jefe directo de los miembros (D38).
+ * @summary Reemplazar los datos de un equipo
+ */
 export const useTeamsUpdate = <TError = ErrorType<ProblemDetails>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof teamsUpdate>>, TError,TeamsUpdateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -2423,6 +2432,288 @@ export const useTeamsUpdate = <TError = ErrorType<ProblemDetails>,
         TContext
       > => {
       return useMutation(getTeamsUpdateMutationOptions(options), queryClient);
+    }
+    export const getTeamMembersListUrl = (teamId: string,
+    params?: TeamMembersListParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/teams/${teamId}/members?${stringifiedParams}` : `/api/v1/teams/${teamId}/members`
+}
+
+/**
+ * Incluye las membresías terminadas: el historial de cada trabajador en orden. Solo aparecen los trabajadores de tu alcance.
+ * @summary Miembros de un equipo con su vigencia, por nombre
+ */
+export const teamMembersList = async (teamId: string,
+    params?: TeamMembersListParams, options?: Parameters<typeof apiFetch>[1]): Promise<TeamMemberPage> => {
+
+  return apiFetch<TeamMemberPage>(getTeamMembersListUrl(teamId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getTeamMembersListQueryKey = (teamId: string,
+    params?: TeamMembersListParams,) => {
+    return [
+    `/api/v1/teams/${teamId}/members`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getTeamMembersListQueryOptions = <TData = Awaited<ReturnType<typeof teamMembersList>>, TError = ErrorType<ProblemDetails>>(teamId: string,
+    params?: TeamMembersListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof teamMembersList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getTeamMembersListQueryKey(teamId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof teamMembersList>>> = ({ signal }) => teamMembersList(teamId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: teamId !== null && teamId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof teamMembersList>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type TeamMembersListQueryResult = NonNullable<Awaited<ReturnType<typeof teamMembersList>>>
+export type TeamMembersListQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * Incluye las membresías terminadas: el historial de cada trabajador en orden. Solo aparecen los trabajadores de tu alcance.
+ * @summary Miembros de un equipo con su vigencia, por nombre
+ */
+export function useTeamMembersList<TData = Awaited<ReturnType<typeof teamMembersList>>, TError = ErrorType<ProblemDetails>>(
+ teamId: string,
+    params: undefined |  TeamMembersListParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof teamMembersList>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof teamMembersList>>,
+          TError,
+          Awaited<ReturnType<typeof teamMembersList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Incluye las membresías terminadas: el historial de cada trabajador en orden. Solo aparecen los trabajadores de tu alcance.
+ * @summary Miembros de un equipo con su vigencia, por nombre
+ */
+export function useTeamMembersList<TData = Awaited<ReturnType<typeof teamMembersList>>, TError = ErrorType<ProblemDetails>>(
+ teamId: string,
+    params?: TeamMembersListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof teamMembersList>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof teamMembersList>>,
+          TError,
+          Awaited<ReturnType<typeof teamMembersList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Incluye las membresías terminadas: el historial de cada trabajador en orden. Solo aparecen los trabajadores de tu alcance.
+ * @summary Miembros de un equipo con su vigencia, por nombre
+ */
+export function useTeamMembersList<TData = Awaited<ReturnType<typeof teamMembersList>>, TError = ErrorType<ProblemDetails>>(
+ teamId: string,
+    params?: TeamMembersListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof teamMembersList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Incluye las membresías terminadas: el historial de cada trabajador en orden. Solo aparecen los trabajadores de tu alcance.
+ * @summary Miembros de un equipo con su vigencia, por nombre
+ */
+export function useTeamMembersList<TData = Awaited<ReturnType<typeof teamMembersList>>, TError = ErrorType<ProblemDetails>>(
+ teamId: string,
+    params?: TeamMembersListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof teamMembersList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getTeamMembersListQueryOptions(teamId,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getTeamMembersAddUrl = (teamId: string,) => {
+
+
+
+
+  return `/api/v1/teams/${teamId}/members`
+}
+
+/**
+ * Un trabajador puede estar en varios equipos a la vez, nunca dos veces en el mismo (D38).
+ * @summary Agregar un trabajador a un equipo desde una fecha
+ */
+export const teamMembersAdd = async (teamId: string,
+    teamMemberDraft: TeamMemberDraft, options?: Parameters<typeof apiFetch>[1]): Promise<TeamMemberView> => {
+
+  return apiFetch<TeamMemberView>(getTeamMembersAddUrl(teamId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(teamMemberDraft)
+  }
+);}
+
+
+
+
+
+export const getTeamMembersAddMutationKey = () => ['teamMembersAdd'] as const;
+
+export const getTeamMembersAddMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof teamMembersAdd>>, TError,TeamMembersAddMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof teamMembersAdd>>, TError,TeamMembersAddMutationVariables, TContext> => {
+
+const mutationKey = getTeamMembersAddMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof teamMembersAdd>>, TeamMembersAddMutationVariables> = (props) => {
+          const {teamId,data} = props ?? {};
+
+          return  teamMembersAdd(teamId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type TeamMembersAddMutationResult = NonNullable<Awaited<ReturnType<typeof teamMembersAdd>>>
+    export type TeamMembersAddMutationBody = BodyType<TeamMemberDraft>
+    export type TeamMembersAddMutationError = ErrorType<ProblemDetails>
+    export type TeamMembersAddMutationVariables = {teamId: string;data: BodyType<TeamMemberDraft>}
+
+    /**
+ * Un trabajador puede estar en varios equipos a la vez, nunca dos veces en el mismo (D38).
+ * @summary Agregar un trabajador a un equipo desde una fecha
+ */
+export const useTeamMembersAdd = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof teamMembersAdd>>, TError,TeamMembersAddMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof teamMembersAdd>>,
+        TError,
+        TeamMembersAddMutationVariables,
+        TContext
+      > => {
+      return useMutation(getTeamMembersAddMutationOptions(options), queryClient);
+    }
+    export const getTeamMembersEndUrl = (teamId: string,
+    employeeId: string,) => {
+
+
+
+
+  return `/api/v1/teams/${teamId}/members/${employeeId}/end`
+}
+
+/**
+ * validTo es el primer día fuera del equipo; la membresía queda en el historial.
+ * @summary Terminar la membresía vigente de un trabajador en un equipo
+ */
+export const teamMembersEnd = async (teamId: string,
+    employeeId: string,
+    teamMemberEnd: TeamMemberEnd, options?: Parameters<typeof apiFetch>[1]): Promise<TeamMemberView> => {
+
+  return apiFetch<TeamMemberView>(getTeamMembersEndUrl(teamId,employeeId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(teamMemberEnd)
+  }
+);}
+
+
+
+
+
+export const getTeamMembersEndMutationKey = () => ['teamMembersEnd'] as const;
+
+export const getTeamMembersEndMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof teamMembersEnd>>, TError,TeamMembersEndMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof teamMembersEnd>>, TError,TeamMembersEndMutationVariables, TContext> => {
+
+const mutationKey = getTeamMembersEndMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof teamMembersEnd>>, TeamMembersEndMutationVariables> = (props) => {
+          const {teamId,employeeId,data} = props ?? {};
+
+          return  teamMembersEnd(teamId,employeeId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type TeamMembersEndMutationResult = NonNullable<Awaited<ReturnType<typeof teamMembersEnd>>>
+    export type TeamMembersEndMutationBody = BodyType<TeamMemberEnd>
+    export type TeamMembersEndMutationError = ErrorType<ProblemDetails>
+    export type TeamMembersEndMutationVariables = {teamId: string;employeeId: string;data: BodyType<TeamMemberEnd>}
+
+    /**
+ * validTo es el primer día fuera del equipo; la membresía queda en el historial.
+ * @summary Terminar la membresía vigente de un trabajador en un equipo
+ */
+export const useTeamMembersEnd = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof teamMembersEnd>>, TError,TeamMembersEndMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof teamMembersEnd>>,
+        TError,
+        TeamMembersEndMutationVariables,
+        TContext
+      > => {
+      return useMutation(getTeamMembersEndMutationOptions(options), queryClient);
     }
     export const getWorkSitesListUrl = (params?: WorkSitesListParams,) => {
   const normalizedParams = new URLSearchParams();

@@ -52,5 +52,5 @@ internal static class StructureViews
         department.Status,
         EntityTags.Format(department.RowVersion));
 
-    public static TeamView Team(Team team) => new(team.Id, team.Name, team.Status, EntityTags.Format(team.RowVersion));
+    public static TeamView Team(Team team) => new(team.Id, team.Name, team.LeaderEmployeeId, team.Status, EntityTags.Format(team.RowVersion));
 }
