@@ -15,12 +15,16 @@ internal sealed class PlatformPeople
 {
     private readonly ConcurrentDictionary<Guid, Role> _roles = new();
 
-    /// <summary>Starts Jornada.Api over the database of <paramref name="identity"/>, with the roles of the platform of these people on top of the real ones.</summary>
-    public Task<ApiServer> StartApiAsync(IdentityServer identity) => ApiServer.StartAsync(identity, services =>
+    /// <summary>
+    /// Starts Jornada.Api over the database of <paramref name="identity"/>, with the roles of the platform of these people on top of the real ones and,
+    /// when given, the services a test replaces.
+    /// </summary>
+    public Task<ApiServer> StartApiAsync(IdentityServer identity, Action<IServiceCollection>? configure = null) => ApiServer.StartAsync(identity, services =>
     {
         var real = services.Last(static descriptor => descriptor.ServiceType == typeof(IAssignedRoles)).ImplementationType
             ?? throw new InvalidOperationException("The roles are loaded by a type of the Organization module.");
         services.AddScoped<IAssignedRoles>(provider => new PlatformRoles((IAssignedRoles)ActivatorUtilities.CreateInstance(provider, real), this));
+        configure?.Invoke(services);
     });
 
     /// <summary>A new person with a role of the platform, a member of tenant A (a session always has one tenant), and a client of the API with their token.</summary>

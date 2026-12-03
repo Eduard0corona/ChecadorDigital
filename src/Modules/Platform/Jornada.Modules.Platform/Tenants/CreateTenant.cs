@@ -45,11 +45,12 @@ internal sealed class CreateTenantValidator : IValidator<CreateTenantCommand>
 /// the one of the self-service sign-up (<c>POST /signup</c>, BLK-F3-008). The KEK itself is not created here: the managed identity of the API only uses
 /// keys (<c>Key Vault Crypto User</c>, BLK-F0-008), so the runbook of the onboarding creates the key named in <c>KekKeyName</c> (BLK-F1-002 part 2f).
 /// </summary>
-internal sealed class CreateTenantHandler(PlatformDbContext context, TimeProvider timeProvider) : ICommandHandler<CreateTenantCommand, TenantView>
+internal sealed class CreateTenantHandler(PlatformDbContext context, TimeProvider timeProvider, IShortCodeSource shortCodes)
+    : ICommandHandler<CreateTenantCommand, TenantView>
 {
     // 32⁴ codes: with as many tenants as a hundredth of them, a code is free at the first try 99 times in 100, so 16 tries only fail when the space is
     // nearly full, which a test of capacity would see long before.
-    private const int MaxShortCodeTries = 16;
+    internal const int MaxShortCodeTries = 16;
 
     public async Task<Result<TenantView>> Handle(CreateTenantCommand command, CancellationToken cancellationToken)
     {
@@ -74,14 +75,15 @@ internal sealed class CreateTenantHandler(PlatformDbContext context, TimeProvide
     }
 
     /// <summary>
-    /// A random short code that no tenant has. The check holds the range of the code in <c>UQ_Tenant_ShortCode</c> until the transaction ends (UPDLOCK,
-    /// HOLDLOCK), so another onboarding that draws the same code waits for this one and then sees it taken: two tenants never race for one code.
+    /// A candidate of <see cref="IShortCodeSource"/> that no tenant has. The check holds the range of the code in <c>UQ_Tenant_ShortCode</c> until the
+    /// transaction ends (UPDLOCK, HOLDLOCK), so another onboarding that draws the same code waits for this one and then sees it taken: two tenants never
+    /// race for one code.
     /// </summary>
     private async Task<string> FreeShortCodeAsync(CancellationToken cancellationToken)
     {
         for (var attempt = 0; attempt < MaxShortCodeTries; attempt++)
         {
-            var candidate = NewShortCode();
+            var candidate = shortCodes.Next();
             var taken = await context.Database
                 .SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM plat.Tenant WITH (UPDLOCK, HOLDLOCK) WHERE ShortCode = {candidate}")
                 .SingleAsync(cancellationToken)
