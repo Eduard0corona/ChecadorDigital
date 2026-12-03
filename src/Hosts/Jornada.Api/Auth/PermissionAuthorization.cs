@@ -239,9 +239,12 @@ internal sealed class EffectivePermissions(IServiceProvider services) : IScopeRe
         PermissionMatrix.Find(permission) is not null && (await PermissionsAsync(user, cancellationToken).ConfigureAwait(false)).Contains(permission);
 
     /// <summary>
-    /// The role of this session the permission is used with, for the audit log (06 ENT-AuditEntry <c>ActorRole</c>), or null when no role that counts
-    /// holds it. <c>SUPUESTO</c> (BLK-F1-003 note, §7): when several do, the one of the first grant of the permission in the matrix (the order of the
-    /// columns of 07 §2.3), a grant without a condition before one with a condition.
+    /// The role of this session the permission is used with, for the audit log (06 ENT-AuditEntry <c>ActorRole</c>): only a role that could have
+    /// authorized whatever the request does, since the entry is append-only and a role named wrongly can never be corrected. The only role of the session
+    /// that holds the permission authorized it. When several do, the scope of the request is the union of their reaches, and which one covered the thing
+    /// it touched depends on that thing: only a role whose grant reaches the whole tenant covers anything, so <c>SUPUESTO</c> (BLK-F1-003 note, §7) the
+    /// first of those in the order of the grants of the matrix (the columns of 07 §2.3), and null when none does (a role of a department and one of an
+    /// employer: the column allows it, and naming either could be false). Null too when no role that counts holds it.
     /// </summary>
     public async ValueTask<Role?> AuthorizingRoleAsync(ClaimsPrincipal user, PermissionCode permission, CancellationToken cancellationToken)
     {
@@ -250,12 +253,19 @@ internal sealed class EffectivePermissions(IServiceProvider services) : IScopeRe
             return null;
         }
 
-        var roles = (await RolesAsync(user, cancellationToken).ConfigureAwait(false)).ToHashSet();
+        var assignments = await AssignmentsAsync(user, cancellationToken).ConfigureAwait(false);
+        var holders = definition.Grants.Select(static grant => grant.Role).Where(role => assignments.Any(assignment => assignment.Role == role)).Distinct().ToList();
+        if (holders.Count <= 1)
+        {
+            return holders.FirstOrDefault();
+        }
+
+        // The whole tenant never depends on the employee record of the person (Reach), so no lookup: a grant with a condition reaches nobody (ResolveAsync).
         return definition.Grants
-            .Where(grant => roles.Contains(grant.Role))
-            .OrderBy(static grant => grant.Condition != PermissionCondition.None)
-            .Select(static grant => grant.Role)
-            .FirstOrDefault();
+            .Where(static grant => grant.Condition == PermissionCondition.None)
+            .FirstOrDefault(grant => assignments.Any(
+                assignment => assignment.Role == grant.Role && Reach(grant.Scope, assignment, employee: null, ManagerReach.DirectReports).IsWholeTenant))
+            ?.Role;
     }
 
     /// <summary>

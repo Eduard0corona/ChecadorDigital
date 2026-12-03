@@ -10,8 +10,8 @@ namespace Jornada.Modules.Organization.Auditing;
 /// <summary>
 /// The columns of a row of <c>org</c> that its audited commands write to the audit log (06 ENT-AuditEntry, RF-ADM-017), and which of them are personal
 /// (06 §1 <b>DP</b>): a personal field goes only as whether it changed and its digest (<see cref="AuditChange.Personal"/>), never in clear. A column the
-/// list does not name never reaches the audit log; every mapped column is named here or as unaudited, which a test checks, so a new column needs a
-/// decision before it builds.
+/// list does not name never reaches the audit log; every mapped column is named here or as unaudited, which a test checks (<c>AuditedFieldsTests</c>):
+/// a new column compiles, but breaks that test until it has a decision.
 /// </summary>
 /// <typeparam name="TEntity">The row.</typeparam>
 internal sealed class AuditedFields<TEntity>
