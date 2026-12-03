@@ -2,6 +2,7 @@ using Jornada.Application.Authorization;
 using Jornada.Infrastructure;
 using Jornada.Modules.Organization.Authorization;
 using Jornada.Modules.Organization.Persistence;
+using Jornada.Modules.Organization.Structure;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -22,7 +23,7 @@ public static class OrganizationModule
     /// <summary>
     /// Registers the module in the container: the context of the <c>org</c> schema, the roles of a person with their cache (<see cref="IAssignedRoles"/>,
     /// 05 §8.5), the structure of the organization for the scope of a permission (<see cref="IEmployeeScopeFilter"/>, 05 §4.6) and the command and query
-    /// handlers and validators of this assembly (none yet). The host provides the persistence
+    /// handlers and validators of this assembly (the structure of BLK-F1-002). The host provides the persistence
     /// (<c>AddJornadaPersistence</c>) and the clock (<c>AddJornadaTime</c>).
     /// </summary>
     public static IServiceCollection AddOrganizationModule(this IServiceCollection services)
@@ -46,13 +47,13 @@ public static class OrganizationModule
     }
 
     /// <summary>
-    /// Maps the module endpoints. There are none yet: the first functional block of the module adds them under its own
-    /// <c>MapGroup</c> (05 §3.3). Returns the same builder to allow chaining.
+    /// Maps the module endpoints under their own <c>MapGroup</c> (05 §3.3): API-Admin-Organization, today employers, their registrations with the IMSS and
+    /// work sites (BLK-F1-002 part 2a). Returns the same builder to allow chaining.
     /// </summary>
     public static IEndpointRouteBuilder MapOrganizationEndpoints(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        return endpoints;
+        return endpoints.MapStructureEndpoints();
     }
 }

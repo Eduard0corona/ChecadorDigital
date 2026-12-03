@@ -4,7 +4,19 @@
     "api.IdempotencyRecord": {
       "class": "Mutable"
     },
+    "org.Employer": {
+      "class": "Mutable"
+    },
+    "org.EmployerRegistration": {
+      "class": "Mutable"
+    },
     "org.RoleAssignment": {
+      "class": "Mutable"
+    },
+    "org.WorkSite": {
+      "class": "Mutable"
+    },
+    "org.WorkSiteEmployer": {
       "class": "Mutable"
     },
     "time.Punch": {

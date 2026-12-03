@@ -4,7 +4,7 @@ namespace Jornada.Api.Problems;
 
 /// <summary>
 /// Catalogue of the stable <c>code</c> values the host itself emits in Problem Details (05 §14.5, 07 §1.3). Clients decide on the
-/// code, never on the text, so a value is never renamed or reused: it is only added to. The four codes of
+/// code, never on the text, so a value is never renamed or reused: it is only added to. The five codes of
 /// <see cref="ErrorCodes"/> are aliased, not copied, so the building blocks and the host cannot drift apart.
 /// Module-specific codes (<c>DpaNotAccepted</c>, <c>PunchOutOfWindow</c>...) travel in <see cref="Error.Code"/> and belong to the
 /// module that emits them.
@@ -40,7 +40,7 @@ public static class ProblemCodes
     public const string Conflict = "Conflict";
 
     /// <summary>The <c>If-Match</c> of the request does not match the current version of the resource (412, 07 §1.6).</summary>
-    public const string ConcurrencyConflict = "ConcurrencyConflict";
+    public const string ConcurrencyConflict = ErrorCodes.ConcurrencyConflict;
 
     /// <summary>The request body exceeds the allowed size (413).</summary>
     public const string PayloadTooLarge = "PayloadTooLarge";

@@ -131,6 +131,8 @@ public sealed class Tst050Tests(SqlServerFixture sql)
             [
                 "Bff_SwitchTenant", "Examples_CompareRecords", "Examples_GetEmployeeRecords", "Examples_GetRecord", "Punches_Create",
                 "RegulatoryParameterSets_Approve", "RegulatoryParameterSets_Get", "RegulatoryParameterSets_Publish",
+                "EmployerRegistrations_Create", "EmployerRegistrations_Deactivate", "EmployerRegistrations_List", "Employers_Deactivate", "Employers_Get",
+                "Employers_Update", "WorkSites_Create", "WorkSites_Deactivate", "WorkSites_Get", "WorkSites_List", "WorkSites_Update",
             ],
             ignoreOrder: true);
 
@@ -219,9 +221,15 @@ public sealed class Tst050Tests(SqlServerFixture sql)
             request.Headers.Add("X-CSRF", "1");
         }
 
-        if (OperationFixtures.All[operation.Id].Body?.Invoke(tenant, path) is { } body)
+        var fixture = OperationFixtures.All[operation.Id];
+        if (fixture.Body?.Invoke(tenant, path) is { } body)
         {
             request.Content = JsonContent.Create(body);
+        }
+
+        foreach (var (name, value) in fixture.Headers?.Invoke(path) ?? new Dictionary<string, string>())
+        {
+            request.Headers.TryAddWithoutValidation(name, value);
         }
 
         using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);

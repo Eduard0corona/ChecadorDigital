@@ -39,7 +39,8 @@ public sealed class PermissionMatrixTranscriptionTests
         { "API-Requests, API-Vacations, API-Overtime", [RequestView, RequestSubmitOwn, RequestManage], "S T O A O·R O·R — — — — R" },
         { "API-Approvals", [ApprovalDecide, ApprovalReassign], "— T O A — — — — — — —" },
         { "API-Team", [TeamView], "— T O A — — — — — — R" },
-        { "API-Admin-Organization", [OrganizationView, OrganizationManage], "— — O A — O·R — — — — R" },
+        // 07 §2.3 gives the group one row; the row of /employers in API-Admin-Organization keeps their changes for the administrator (ADM, HR R).
+        { "API-Admin-Organization", [OrganizationView, OrganizationManage, EmployerManage], "— — O A — O·R — — — — R" },
 
         // 07: HR "O R (credenciales: O)": it changes the credentials, so the column is not read only.
         { "API-Kiosks", [KioskView, KioskManage, KioskManageCredentials], "— — O A — — O — — — R" },

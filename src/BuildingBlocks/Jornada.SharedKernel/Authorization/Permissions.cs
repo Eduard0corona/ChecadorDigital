@@ -93,6 +93,12 @@ public static class Permissions
     /// <summary>API-Admin-Organization: change them, import and invite.</summary>
     public static readonly PermissionCode OrganizationManage = new("Organization.Manage");
 
+    /// <summary>
+    /// API-Admin-Organization: create, change and deactivate employers and their registrations with the IMSS (07: <c>/employers</c>, "ADM (HR R)"): the
+    /// administrator only, while the generalist of human resources reads them with <see cref="OrganizationView"/>.
+    /// </summary>
+    public static readonly PermissionCode EmployerManage = new("Employer.Manage");
+
     /// <summary>API-Kiosks: see kiosks.</summary>
     public static readonly PermissionCode KioskView = new("Kiosk.View");
 

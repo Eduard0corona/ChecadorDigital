@@ -1,5 +1,6 @@
 using Jornada.Api;
 using Jornada.Api.Auth;
+using Jornada.Api.Concurrency;
 using Jornada.Api.Idempotency;
 using Jornada.Api.OpenApi;
 using Jornada.Api.Problems;
@@ -61,6 +62,9 @@ app.UseJornadaApiAuthentication();
 
 // Idempotency-Key on the POSTs that declare it (07 §1.4).
 app.UseJornadaIdempotency();
+
+// If-Match on the changes of resources of configuration that declare it (07 §1.6).
+app.UseJornadaIfMatch();
 
 if (app.Environment.IsDevelopment())
 {
