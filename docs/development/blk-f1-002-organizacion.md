@@ -7,9 +7,9 @@
 > El bloque se entrega en partes, cada una en su PR:
 >
 > 1. **2a** (este PR): razones sociales, registros patronales IMSS y centros de trabajo (`/employers`, `/employers/{id}/registrations`, `/work-sites`), con la concurrencia de 07 §1.6 (`ETag` e `If-Match`) para toda la API (§1).
-> 2. **2b**: áreas (árbol con tabla de cierre y movimiento con fecha efectiva) y equipos con miembros con vigencia; un trabajador puede estar en varios equipos (D38).
+> 2. **2b**: áreas (árbol con tabla de cierre y movimiento con fecha efectiva) y equipos con su responsable. Los miembros de un equipo llegan en 2d, con los trabajadores.
 > 3. **2c**: cifrado de sobre de los datos personales (06 §6): `IFieldEncryptor`, `compl.TenantDataKey` (una DEK por tenant y año, envuelta con la KEK de Key Vault) e índices ciegos para buscar CURP, RFC y NSS.
-> 4. **2d**: `Employee`, `Employment` y `EmployeeAssignment`: alta con datos mínimos, ficha, asignaciones, traslado, baja y reingreso (RF-ADM-006 CA1/CA2, RF-ADM-015 CA1/CA2).
+> 4. **2d**: `Employee`, `Employment` y `EmployeeAssignment`: alta con datos mínimos, ficha, asignaciones, traslado, baja y reingreso (RF-ADM-006 CA1/CA2, RF-ADM-015 CA1/CA2). También los miembros de los equipos con vigencia: un trabajador puede estar en varios equipos (D38).
 > 5. **2e**: jefe directo (`ManagerAssignment` y su cierre), `/role-assignments`, el filtro de alcance real (`OrganizationScopeFilter` con `EXISTS` sobre los cierres; hoy siempre responde falso), `IOrganizationQueries.GetPunchContext`, TST-085 y la parte de traslado de TST-080.
 > 6. **2f**: `plat.Tenant`, el alta asistida del tenant y su primer administrador. Pregunta de diseño abierta: la API no escribe usuarios de identidad, y la activación de 05 §8.4 es de BLK-F1-009.
 >
@@ -73,4 +73,4 @@
 | SEC-002 (RLS en las tablas nuevas) | `010_rls.sql`, `table-classes.json` | `RlsCoverageTests` (la compuerta del *migrator* cubre las cuatro tablas) |
 | 07 §1.5 (paginación por cursor) | `NameCursor`, `StructureQueries` | `StructureRulesTests.A_cursor_…`, `StructureEndpointsTests.The_employers_come_by_pages_of_a_cursor_…` |
 
-Ningún RF se registra todavía en `tools/gates/implemented-rf.txt`. RF-ADM-002 incluye el logotipo y la prueba de CA2 con trabajadores (2d), y RF-ADM-003 CA2 necesita las geocercas (BLK-F1-003).
+Ningún RF se registra todavía en `tools/gates/implemented-rf.txt`. RF-ADM-002 incluye el logotipo y la prueba de CA2 con trabajadores (2d), y RF-ADM-003 CA2 necesita las geocercas (BLK-F1-010).
