@@ -39,7 +39,7 @@ public sealed class WorkerChangesTests
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task A_new_worker_records_their_personal_data_only_as_whether_it_changed_and_their_relation_and_adscription_as_one_field_each()
+    public async Task A_new_worker_records_their_personal_data_only_as_whether_it_changed_and_their_relation_and_adscription_as_one_field_each_but_their_number()
     {
         using var context = Context();
         var encryptor = new MemoryEncryptor();
@@ -62,21 +62,30 @@ public sealed class WorkerChangesTests
         var fields = changes.Of(Worker);
         fields.Select(static change => change.Field).ShouldBe(
         [
-            "givenNames", "familyName", "displayName", "email", "overtimeRestricted", "usesKioskOnly", "dataLifecycleState", "curp", "rfc",
-            $"employment.{employment.Id:N}", $"assignment.{assignment.Id:N}",
+            "givenNames", "familyName", "secondFamilyName", "displayName", "email", "phone", "age16Date", "majorityDate", "overtimeRestricted", "usesKioskOnly",
+            "dataLifecycleState", "curp", "rfc", $"employment.{employment.Id:N}", $"employment.{employment.Id:N}.employeeNumber", $"assignment.{assignment.Id:N}",
         ]);
-        foreach (var field in new[] { "givenNames", "familyName", "displayName", "email", "overtimeRestricted", "curp", "rfc" })
+        foreach (var field in new[] { "givenNames", "familyName", "secondFamilyName", "displayName", "email", "phone", "age16Date", "majorityDate", "curp", "rfc" })
         {
             var personal = fields.Single(change => change.Field == field).ShouldBeOfType<PersonalChange>(field);
             personal.Before.ShouldBeNull();
             personal.Changed.ShouldBeTrue();
         }
 
+        // The restriction of overtime (DS) is a boolean: only that it changed, never a digest that its frequency would give away.
+        var restriction = fields.Single(static change => change.Field == "overtimeRestricted").ShouldBeOfType<SensitiveChange>();
+        restriction.Changed.ShouldBeTrue();
+        restriction.ToString().ShouldBe("SensitiveChange { Field = overtimeRestricted, Changed = True }");
+
+        // The number of the worker (08 D01) is personal: a field of its own, never inside the object of the relation.
+        var number = fields.Single(change => change.Field == $"employment.{employment.Id:N}.employeeNumber").ShouldBeOfType<PersonalChange>();
+        (number.Before, number.After).ShouldBe((null, "A-17"));
+
         fields.Single(static change => change.Field == "curp").ShouldBeOfType<PersonalChange>().After.ShouldBe(Curp, "the digest is of the value, never of its cipher");
         var relation = fields.Single(change => change.Field == $"employment.{employment.Id:N}").ShouldBeOfType<PlainChange>();
         relation.Before.ShouldBeNull("a new row");
         relation.After!.ToJsonString().ShouldBe(
-            """{"employerId":"0193c1c6-1a2b-7c3d-9e4f-5a6b7c8d9e13","employeeNumber":"A-17","hireDate":"2026-12-01","seniorityDate":"2026-12-01","isTrustedPosition":false,"payPeriodFrequency":"Weekly"}""");
+            """{"employerId":"0193c1c6-1a2b-7c3d-9e4f-5a6b7c8d9e13","hireDate":"2026-12-01","seniorityDate":"2026-12-01","isTrustedPosition":false,"payPeriodFrequency":"Weekly"}""");
         fields.Single(change => change.Field == $"assignment.{assignment.Id:N}").ShouldBeOfType<PlainChange>().After!.ToJsonString()
             .ShouldBe("""{"workSiteId":"0193c1c6-1a2b-7c3d-9e4f-5a6b7c8d9e14","validFrom":"2026-12-01"}""");
     }
@@ -157,19 +166,40 @@ public sealed class WorkerChangesTests
     }
 
     [Fact]
-    public void A_row_of_history_with_a_personal_column_fails_instead_of_reaching_the_audit_log_in_clear()
+    public void A_personal_or_sensitive_column_of_a_row_of_history_goes_as_a_field_of_its_own_and_never_inside_the_object_of_the_row()
     {
         using var context = Context();
         var employee = new Employee { Id = Worker, GivenNames = "Rosa", FamilyName = "Gómez", DisplayName = "Rosa", DataLifecycleState = "Active" };
         context.Employees.Add(employee);
 
-        Should.Throw<InvalidOperationException>(() => OrganizationAudit.Employee.Row(context.Entry(employee), "employee"));
-        OrganizationAudit.Employee.Changes(context.Entry(employee)).OfType<PersonalChange>().Select(static change => change.Field)
-            .ShouldBe(["givenNames", "familyName", "displayName", "overtimeRestricted"]);
+        var row = OrganizationAudit.Employee.Row(context.Entry(employee), "employee");
+        var plain = row.OfType<PlainChange>().ShouldHaveSingleItem();
+        plain.Field.ShouldBe("employee");
+        plain.After!.ToJsonString().ShouldBe("""{"usesKioskOnly":false,"dataLifecycleState":"Active"}""");
+        row.OfType<PersonalChange>().Select(static change => change.Field).ShouldBe(["employee.givenNames", "employee.familyName", "employee.displayName"]);
+        row.OfType<SensitiveChange>().ShouldHaveSingleItem().Field.ShouldBe("employee.overtimeRestricted");
+        row.ShouldAllBe(static change => !change.ToString().Contains("Rosa", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_relation_whose_number_alone_changed_records_only_the_number_as_whether_it_changed()
+    {
+        using var context = Context();
+        var employment = new Employment
+        {
+            Id = Guid.CreateVersion7(), EmployeeId = Worker, EmployerId = Employer, EmployeeNumber = "A-17", HireDate = new DateOnly(2025, 1, 6),
+            SeniorityDate = new DateOnly(2025, 1, 6), PayPeriodFrequency = "Weekly", RowVersion = [1],
+        };
+        context.Attach(employment);
+        employment.EmployeeNumber = "A-18";
+
+        var number = OrganizationAudit.Employment.Row(context.Entry(employment), $"employment.{employment.Id:N}").ShouldHaveSingleItem().ShouldBeOfType<PersonalChange>();
+        number.Field.ShouldBe($"employment.{employment.Id:N}.employeeNumber");
+        (number.Before, number.After, number.Changed).ShouldBe(("A-17", "A-18", true));
     }
 
     private static PersonDraft Person(string curp, string email) =>
-        new("Rosa", "Gómez", null, "Rosa Gómez", email, null, false, curp, Rfc, null, null, null, false);
+        new("Rosa", "Gómez", "Martínez", "Rosa Gómez", email, "+525512345678", false, curp, Rfc, null, "2040-05-01", "2042-05-01", false);
 
     private static OrganizationDbContext Context() =>
         new(new DbContextOptionsBuilder<OrganizationDbContext>().UseSqlServer("Server=unused;Database=unused").Options, new NoTenant());

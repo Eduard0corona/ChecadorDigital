@@ -57,6 +57,7 @@ public sealed class AuditTrailTests(SqlServerFixture sql)
                 AuditChange.Personal("Email", "ana@example.com", "ana.nueva@example.com"),
                 AuditChange.Personal("Phone", "+525512345678", null),
                 AuditChange.Personal("Curp", "AAAA000101HDFRRN09", "AAAA000101HDFRRN09"),
+                AuditChange.Sensitive("overtimeRestricted", "False", "True"),
             ],
             Reason = "Actualización de datos de contacto",
         });
@@ -82,11 +83,12 @@ public sealed class AuditTrailTests(SqlServerFixture sql)
         rows[2].ActorKind.ShouldBe("Support");
         rows[2].SupportGrantId.ShouldBe(grant);
 
-        // No personal value in clear (06 ENT-AuditEntry): a personal field keeps whether it changed and the digest of the new value with the key of the tenant.
+        // No personal value in clear (06 ENT-AuditEntry): a personal field keeps whether it changed and the digest of the new value with the key of the tenant;
+        // a sensitive one of few values (a boolean) keeps only whether it changed, since the frequency of its digest would give the value away (BLOCKER of #122).
         var email = await DigestAsync(services, TestDatabase.TenantA, "Email|ana.nueva@example.com");
         var curp = await DigestAsync(services, TestDatabase.TenantA, "Curp|AAAA000101HDFRRN09");
         rows[0].ChangesJson.ShouldBe(
-            $$"""[{"after":200,"before":150,"field":"radiusM"},{"changed":true,"digest":"{{email}}","field":"Email"},{"changed":true,"digest":null,"field":"Phone"},{"changed":false,"digest":"{{curp}}","field":"Curp"}]""");
+            $$"""[{"after":200,"before":150,"field":"radiusM"},{"changed":true,"digest":"{{email}}","field":"Email"},{"changed":true,"digest":null,"field":"Phone"},{"changed":false,"digest":"{{curp}}","field":"Curp"},{"changed":true,"digest":null,"field":"overtimeRestricted"}]""");
         foreach (var clear in new[] { "ana@example.com", "ana.nueva@example.com", "5512345678", "AAAA000101HDFRRN09" })
         {
             rows[0].ChangesJson!.ShouldNotContain(clear, Case.Insensitive);
@@ -172,6 +174,8 @@ public sealed class AuditTrailTests(SqlServerFixture sql)
             record with { Changes = [AuditChange.Plain("1field", null, 1)] },
             record with { Changes = [AuditChange.Personal("Email\n", null, "a@example.com")] }, // `$` would admit a final new line; `\z` does not (MINOR of #120)
             record with { Changes = [AuditChange.Plain("radiusM", 1, 2), AuditChange.Personal("radiusM", "a", "b")] },
+            record with { Changes = [AuditChange.Sensitive("overtime-restricted", "False", "True")] },
+            record with { Changes = [AuditChange.Personal("overtimeRestricted", null, "a"), AuditChange.Sensitive("overtimeRestricted", "False", "True")] },
             record with { Action = "Role Granted" },
             record with { EntityId = "" },
         })

@@ -137,8 +137,9 @@ internal static class OrganizationAudit
         .Unaudited([.. Common, nameof(Persistence.RoleAssignment.GrantedByUserId), nameof(Persistence.RoleAssignment.RevokedByUserId)]);
 
     /// <summary>
-    /// A worker (06 ENT-Employee): their names, contact, the dates of a minor (D36) and the restriction of overtime (DS) are personal. CURP, RFC and NSS
-    /// are encrypted; their columns stay out and <see cref="WorkerChanges"/> records them from their values (<c>curp</c>, <c>rfc</c>, <c>nss</c>).
+    /// A worker (06 ENT-Employee): their names, contact and the dates of a minor (D36) are personal. The restriction of overtime (DS, RN-086) is
+    /// sensitive and a boolean: only whether it changed, never a digest. CURP, RFC and NSS are encrypted; their columns stay out and
+    /// <see cref="WorkerChanges"/> records them from their values (<c>curp</c>, <c>rfc</c>, <c>nss</c>).
     /// </summary>
     public static AuditedFields<Employee> Employee { get; } = new AuditedFields<Employee>()
         .Personal(nameof(Persistence.Employee.GivenNames))
@@ -149,7 +150,7 @@ internal static class OrganizationAudit
         .Personal(nameof(Persistence.Employee.Phone))
         .Personal(nameof(Persistence.Employee.Age16Date))
         .Personal(nameof(Persistence.Employee.MajorityDate))
-        .Personal(nameof(Persistence.Employee.OvertimeRestricted))
+        .Sensitive(nameof(Persistence.Employee.OvertimeRestricted))
         .Plain(nameof(Persistence.Employee.UsesKioskOnly))
         .Plain(nameof(Persistence.Employee.DataLifecycleState))
         .Plain(nameof(Persistence.Employee.BlockedAtUtc))
@@ -162,10 +163,13 @@ internal static class OrganizationAudit
             nameof(Persistence.Employee.NssCipher), nameof(Persistence.Employee.NssBlindIndex),
         ]);
 
-    /// <summary>A labour relation (06 ENT-Employment): nothing personal. The worker is the entity of the entry, so it is not repeated.</summary>
+    /// <summary>
+    /// A labour relation (06 ENT-Employment): the number of the worker is personal (08 D01: identification, as 06 marks it in the dimension of lists),
+    /// so it goes as a field of its own, outside the object of the row. The worker is the entity of the entry, so it is not repeated.
+    /// </summary>
     public static AuditedFields<Employment> Employment { get; } = new AuditedFields<Employment>()
         .Plain(nameof(Persistence.Employment.EmployerId))
-        .Plain(nameof(Persistence.Employment.EmployeeNumber))
+        .Personal(nameof(Persistence.Employment.EmployeeNumber))
         .Plain(nameof(Persistence.Employment.HireDate))
         .Plain(nameof(Persistence.Employment.SeniorityDate))
         .Plain(nameof(Persistence.Employment.TerminationDate))

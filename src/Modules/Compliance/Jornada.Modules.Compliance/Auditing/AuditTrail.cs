@@ -135,7 +135,8 @@ internal sealed partial class AuditTrail(
 
     /// <summary>
     /// The changes as the entry keeps them (06 ENT-AuditEntry): a plain field with its values, <c>{"field","before","after"}</c>; a personal field only with
-    /// whether it changed and the digest of the new value, <c>{"field","changed","digest"}</c> (the digest is null when the new value is null).
+    /// whether it changed and the digest of the new value, <c>{"field","changed","digest"}</c> (the digest is null when the new value is null); a sensitive
+    /// field of few values only with whether it changed, its digest always null.
     /// </summary>
     private async Task<JsonArray?> MaskAsync(IReadOnlyList<AuditChange> changes, CancellationToken cancellationToken)
     {
@@ -173,7 +174,8 @@ internal sealed partial class AuditTrail(
                     ["changed"] = personal.Changed,
                     ["digest"] = personal.After is null ? null : await DigestAsync(personal.Field, personal.After, cancellationToken).ConfigureAwait(false),
                 },
-                _ => throw new ArgumentException($"A change is plain or personal; {change.GetType().Name} is neither.", nameof(changes)),
+                SensitiveChange sensitive => new JsonObject { ["field"] = sensitive.Field, ["changed"] = sensitive.Changed, ["digest"] = null },
+                _ => throw new ArgumentException($"A change is plain, personal or sensitive; {change.GetType().Name} is none of them.", nameof(changes)),
             });
         }
 
