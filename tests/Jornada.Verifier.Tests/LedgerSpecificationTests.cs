@@ -83,6 +83,19 @@ public sealed class LedgerSpecificationTests
         Should.Throw<LedgerFormatException>(() => LedgerEntryV1.Parse(Encoding.UTF8.GetBytes(json)));
 
     [Fact]
+    public void A_string_built_in_memory_with_a_lone_surrogate_is_refused_and_never_sealed_as_another_text()
+    {
+        Should.Throw<CanonicalJsonException>(() => Jcs.Canonicalize(new JsonObject { ["s"] = "a\ud800" })).Error.ShouldBe(CanonicalJsonError.LoneSurrogate);
+        Should.Throw<CanonicalJsonException>(() => Jcs.Canonicalize(new JsonArray("\udc00b"))).Error.ShouldBe(CanonicalJsonError.LoneSurrogate);
+        Should.Throw<CanonicalJsonException>(() => Jcs.Canonicalize(new JsonArray(JsonValue.Create('\ud800')))).Error.ShouldBe(CanonicalJsonError.LoneSurrogate);
+        Should.Throw<CanonicalJsonException>(() => LedgerEntryV1.Canonicalize(
+            Tenant, Employer, Employee, 1, "X", Source, DateTimeOffset.UnixEpoch, new JsonObject { ["x"] = "a\ud800" })).Error.ShouldBe(CanonicalJsonError.LoneSurrogate);
+
+        // A pair is one character, written as UTF-8 like any other.
+        Encoding.UTF8.GetString(Jcs.Canonicalize(new JsonObject { ["s"] = "a\ud83d\ude00" })).ShouldBe("{\"s\":\"a\ud83d\ude00\"}");
+    }
+
+    [Fact]
     public void A_value_is_nested_at_most_64_levels_whether_it_is_read_or_built_in_memory()
     {
         Jcs.MaxDepth.ShouldBe(64);

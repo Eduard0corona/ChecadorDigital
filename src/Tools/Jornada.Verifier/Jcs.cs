@@ -74,7 +74,7 @@ public static class Jcs
     /// <exception cref="CanonicalJsonException">The value holds something the restricted form refuses.</exception>
     public static byte[] Canonicalize(JsonNode? value)
     {
-        RefuseNonIntegers(value, depth: 1);
+        RefuseWhatWritingWouldChange(value, depth: 1);
         return Canonicalize(Encoding.UTF8.GetBytes(value is null ? "null" : value.ToJsonString()));
     }
 
@@ -91,8 +91,11 @@ public static class Jcs
         }
     }
 
-    // Also refuses a value nested deeper than MaxDepth before it is written, with the reason a parse of its text gives (InvalidJson).
-    private static void RefuseNonIntegers(JsonNode? node, int depth)
+    // A value built in memory is written to text and the text is canonicalized, so what writing would silently change is refused before: a number of a
+    // floating-point type (1.0 would come back as 1), a string with a lone surrogate (the default encoder writes U+FFFD instead, and the entry would seal
+    // another text) and a nesting deeper than MaxDepth (the reason a parse of its text gives, InvalidJson). Values read from a JsonElement are written as
+    // they were read, and the parse of their text checks them.
+    private static void RefuseWhatWritingWouldChange(JsonNode? node, int depth)
     {
         if (node is JsonObject or JsonArray && depth > MaxDepth)
         {
@@ -104,14 +107,14 @@ public static class Jcs
             case JsonObject members:
                 foreach (var member in members)
                 {
-                    RefuseNonIntegers(member.Value, depth + 1);
+                    RefuseWhatWritingWouldChange(member.Value, depth + 1);
                 }
 
                 break;
             case JsonArray items:
                 foreach (var item in items)
                 {
-                    RefuseNonIntegers(item, depth + 1);
+                    RefuseWhatWritingWouldChange(item, depth + 1);
                 }
 
                 break;
@@ -119,6 +122,17 @@ public static class Jcs
                 && (value.TryGetValue<double>(out _) || value.TryGetValue<float>(out _) || value.TryGetValue<decimal>(out _))
                 && !value.TryGetValue<JsonElement>(out _):
                 throw new CanonicalJsonException(CanonicalJsonError.NotAnInteger, "A number is not of an integer type.");
+            case JsonValue value when value.GetValueKind() == JsonValueKind.String && !value.TryGetValue<JsonElement>(out _):
+                if (value.TryGetValue<string>(out var text))
+                {
+                    RefuseLoneSurrogates(text);
+                }
+                else if (value.TryGetValue<char>(out var character) && char.IsSurrogate(character))
+                {
+                    throw new CanonicalJsonException(CanonicalJsonError.LoneSurrogate, "A string holds a lone surrogate.");
+                }
+
+                break;
         }
     }
 
@@ -223,6 +237,12 @@ public static class Jcs
             throw new CanonicalJsonException(CanonicalJsonError.LoneSurrogate, "A string holds a lone surrogate.", exception);
         }
 
+        RefuseLoneSurrogates(value);
+        return value;
+    }
+
+    private static void RefuseLoneSurrogates(string value)
+    {
         for (var index = 0; index < value.Length; index++)
         {
             if (char.IsHighSurrogate(value[index]) && index + 1 < value.Length && char.IsLowSurrogate(value[index + 1]))
@@ -234,8 +254,6 @@ public static class Jcs
                 throw new CanonicalJsonException(CanonicalJsonError.LoneSurrogate, "A string holds a lone surrogate.");
             }
         }
-
-        return value;
     }
 
     private static void WriteInteger(JsonElement element, StringBuilder builder)
