@@ -32,7 +32,9 @@ public enum LaborJurisdiction
 
 /// <summary>What RN-240 needs of an employer.</summary>
 /// <param name="ActiveWorkers">Its active workers on the day: the size band derives from them with the thresholds of the instrument.</param>
-/// <param name="CapturedSizeBand">The size band HR captured with evidence, which wins over the derived one; null to derive it.</param>
+/// <param name="CapturedSizeBand">
+/// The size band HR captured with evidence, which wins over the derived one when the instrument in force declares it; null to derive it.
+/// </param>
 /// <param name="ScianCode">Its activity (SCIAN); null when unknown, which matches only the rows of the schedule for every sector.</param>
 /// <param name="Jurisdiction">Federal or local.</param>
 public sealed record EmployerRegistrationProfile(int ActiveWorkers, string? CapturedSizeBand, string? ScianCode, LaborJurisdiction Jurisdiction);
@@ -55,6 +57,10 @@ public enum RegistrationPhase
 /// <param name="GraceEndsOn">The first day after the grace (<c>MandatoryFrom + grace_period_days</c>); null without grace.</param>
 /// <param name="Phase">Where the day falls.</param>
 /// <param name="SizeBand">The size band that counted (captured or derived); null without an instrument.</param>
+/// <param name="CapturedSizeBandIgnored">
+/// Whether HR captured a band that the instrument in force does not declare (another spelling, or a band renamed by a later version): the band then
+/// derives from the active workers, and HR is asked to capture it again. Never a silent fall to the default date.
+/// </param>
 /// <param name="StpsRulesVersion">The reference of the instrument; null while it does not exist.</param>
 /// <param name="MinFields">The concepts a record must have (RN-242).</param>
 /// <param name="ParameterIds">The versions of the catalogue used (RN-222).</param>
@@ -63,6 +69,7 @@ public sealed record RegistrationObligation(
     LocalDate? GraceEndsOn,
     RegistrationPhase Phase,
     string? SizeBand,
+    bool CapturedSizeBandIgnored,
     string? StpsRulesVersion,
     IReadOnlyList<string> MinFields,
     IReadOnlyList<Guid> ParameterIds)

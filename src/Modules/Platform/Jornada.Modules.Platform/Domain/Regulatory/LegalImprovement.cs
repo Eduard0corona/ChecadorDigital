@@ -73,10 +73,14 @@ internal static class LegalImprovement
                     return false;
                 }
 
+                // The same names, each once: a repeated one ({"a":1,"a":3}, which JsonDocument keeps) is ambiguous and refused, never a
+                // KeyNotFoundException (MINOR of #100).
                 var names = legal.EnumerateObject().Select(static property => property.Name).ToHashSet(StringComparer.Ordinal);
-                return value.EnumerateObject().All(property => names.Contains(property.Name))
-                    && value.EnumerateObject().Count() == names.Count
-                    && legal.EnumerateObject().All(property => Improves(property.Value, value.GetProperty(property.Name), direction));
+                var tenantNames = value.EnumerateObject().Select(static property => property.Name).ToList();
+                return tenantNames.Count == names.Count
+                    && tenantNames.Distinct(StringComparer.Ordinal).Count() == tenantNames.Count
+                    && tenantNames.All(names.Contains)
+                    && legal.EnumerateObject().All(property => value.TryGetProperty(property.Name, out var tenantValue) && Improves(property.Value, tenantValue, direction));
             case JsonValueKind.Array:
                 return value.ValueKind == JsonValueKind.Array
                     && value.GetArrayLength() == legal.GetArrayLength()

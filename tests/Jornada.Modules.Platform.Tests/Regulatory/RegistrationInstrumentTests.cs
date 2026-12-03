@@ -54,7 +54,22 @@ public sealed class RegistrationInstrumentTests
     {
         var obligation = RegistrationInstrument.Obligation(null, Default, Schedule, null, new EmployerRegistrationProfile(8, null, null, LaborJurisdiction.Federal), Date("2026-12-31"));
 
-        obligation.ShouldBe((Default, (LocalDate?)null, RegistrationPhase.NotYetMandatory, (string?)null));
+        obligation.ShouldBe((Default, (LocalDate?)null, RegistrationPhase.NotYetMandatory, (string?)null, false));
+    }
+
+    [Theory]
+    [InlineData("Micro", 8, "micro", "2028-01-01")]
+    [InlineData("tiny", 8, "micro", "2028-01-01")]
+    [InlineData("tiny", 300, "large", "2027-01-01")]
+    public void RN_240_a_band_captured_by_HR_that_the_instrument_does_not_declare_never_falls_to_the_default_in_silence(
+        string captured, int workers, string band, string mandatoryFrom)
+    {
+        var obligation = Obligation(new EmployerRegistrationProfile(workers, captured, null, LaborJurisdiction.Federal), Date("2027-06-01"));
+
+        obligation.SizeBand.ShouldBe(band, "derived from the active workers with the thresholds of the instrument in force");
+        obligation.MandatoryFrom.ShouldBe(Date(mandatoryFrom));
+        obligation.CapturedSizeBandIgnored.ShouldBeTrue("HR is asked to capture the band again");
+        Obligation(new EmployerRegistrationProfile(workers, band, null, LaborJurisdiction.Federal), Date("2027-06-01")).CapturedSizeBandIgnored.ShouldBeFalse();
     }
 
     [Fact]
@@ -153,9 +168,9 @@ public sealed class RegistrationInstrumentTests
 
     private static RegistrationObligationParts Obligation(EmployerRegistrationProfile employer, LocalDate day)
     {
-        var (mandatoryFrom, graceEndsOn, phase, band) = RegistrationInstrument.Obligation(
+        var (mandatoryFrom, graceEndsOn, phase, band, ignored) = RegistrationInstrument.Obligation(
             Value("stps_rules_version").GetString(), Default, Schedule, Value("registration_grace_period_days").GetInt32(), employer, day);
-        return new RegistrationObligationParts(mandatoryFrom, graceEndsOn, phase, band);
+        return new RegistrationObligationParts(mandatoryFrom, graceEndsOn, phase, band, ignored);
     }
 
     private static EmployeeRegistrationProfile Employee(string position) =>
@@ -179,7 +194,7 @@ public sealed class RegistrationInstrumentTests
         return Path.Combine(root.ShouldNotBeNull().FullName, "tests", "fixtures", "regulatory", "stps-prueba-cp37.json");
     }
 
-    private sealed record RegistrationObligationParts(LocalDate MandatoryFrom, LocalDate? GraceEndsOn, RegistrationPhase Phase, string? SizeBand);
+    private sealed record RegistrationObligationParts(LocalDate MandatoryFrom, LocalDate? GraceEndsOn, RegistrationPhase Phase, string? SizeBand, bool CapturedSizeBandIgnored);
 
     private sealed class TupleListComparer : IEqualityComparer<(bool, IReadOnlyList<string>, IReadOnlyList<string>)>
     {

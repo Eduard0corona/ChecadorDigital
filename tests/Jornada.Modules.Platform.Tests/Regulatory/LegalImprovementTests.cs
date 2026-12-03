@@ -55,6 +55,8 @@ public sealed class LegalImprovementTests
     [InlineData("""{"payPct":50,"maxDays":60}""", ImprovementDirection.Higher, """{"maxDays":60,"payPct":100}""", true)]
     [InlineData("""{"payPct":50,"maxDays":60}""", ImprovementDirection.Higher, """{"payPct":100}""", false)]
     [InlineData("""{"payPct":50,"maxDays":60}""", ImprovementDirection.Higher, """{"payPct":100,"maxDays":60,"extra":1}""", false)]
+    [InlineData("""{"payPct":50,"maxDays":60}""", ImprovementDirection.Higher, """{"payPct":100,"payPct":50}""", false)]
+    [InlineData("""{"payPct":50,"maxDays":60}""", ImprovementDirection.Higher, """{"payPct":100,"maxDays":60,"maxDays":90}""", false)]
     [InlineData("\"Monday\"", ImprovementDirection.None, "\"Sunday\"", true)]
     [InlineData("\"most_favorable\"", ImprovementDirection.None, "48", false)]
     public void RN_221_a_number_improves_in_the_direction_of_its_key_and_a_composite_value_in_each_of_its_numbers(

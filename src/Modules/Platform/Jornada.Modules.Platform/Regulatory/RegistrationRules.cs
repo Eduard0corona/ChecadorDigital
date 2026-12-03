@@ -10,16 +10,22 @@ namespace Jornada.Modules.Platform.Regulatory;
 /// RN-240–243 over the catalogue in force on the day asked (<see cref="IRegistrationRules"/>): the instrument of the STPS is data, so publishing its
 /// version (with the two approvals of RF-PLT-008) changes these answers on its dates without deploying code (NRM-058 CA, CP-37).
 /// </summary>
+/// <remarks>
+/// RN-243 treats the instrument as one version (its reference, table, grace and concepts): its keys are read from one snapshot of the catalogue
+/// (<see cref="ILegalParameters.GetAllAsync"/>), never one read per key, which a refresh or a publication between two reads would mix into a combination
+/// that was never in force together (MAJOR of #100; RN-222).
+/// </remarks>
 internal sealed class RegistrationRules(ILegalParameters catalog) : IRegistrationRules
 {
     public async Task<RegistrationObligation> GetObligationAsync(EmployerRegistrationProfile employer, LocalDate day, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(employer);
-        var version = await OptionalAsync(StpsRulesVersion, day, cancellationToken).ConfigureAwait(false);
-        var mandatoryFrom = await RequiredAsync(RegistrationMandatoryFrom, day, cancellationToken).ConfigureAwait(false);
-        var schedule = await OptionalAsync(RegistrationSizeBandSchedule, day, cancellationToken).ConfigureAwait(false);
-        var grace = await OptionalAsync(RegistrationGracePeriodDays, day, cancellationToken).ConfigureAwait(false);
-        var minFields = await RequiredAsync(RegistrationMinFields, day, cancellationToken).ConfigureAwait(false);
+        var inForce = await InForceAsync(day, cancellationToken).ConfigureAwait(false);
+        var version = Optional(inForce, StpsRulesVersion);
+        var mandatoryFrom = Required(inForce, RegistrationMandatoryFrom, day);
+        var schedule = Optional(inForce, RegistrationSizeBandSchedule);
+        var grace = Optional(inForce, RegistrationGracePeriodDays);
+        var minFields = Required(inForce, RegistrationMinFields, day);
 
         var reference = version is null ? null : RegulatoryShapes.Text(version.Value);
         var obligation = RegistrationInstrument.Obligation(
@@ -34,6 +40,7 @@ internal sealed class RegistrationRules(ILegalParameters catalog) : IRegistratio
             obligation.GraceEndsOn,
             obligation.Phase,
             obligation.SizeBand,
+            obligation.CapturedSizeBandIgnored,
             reference,
             RegistrationInstrument.ParseMinFields(minFields.Value, out _)!,
             Ids(version, mandatoryFrom, schedule, grace, minFields));
@@ -44,7 +51,7 @@ internal sealed class RegistrationRules(ILegalParameters catalog) : IRegistratio
     {
         ArgumentNullException.ThrowIfNull(employee);
         ArgumentNullException.ThrowIfNull(tenantExemptions);
-        var exemptions = await OptionalAsync(RegistrationExemptions, day, cancellationToken).ConfigureAwait(false);
+        var exemptions = Optional(await InForceAsync(day, cancellationToken).ConfigureAwait(false), RegistrationExemptions);
         var instrument = exemptions is null ? [] : RegistrationInstrument.ParseExemptions(exemptions.Value, out _)!;
         var subjection = RegistrationInstrument.Subjection(employee, [.. instrument, .. tenantExemptions], day);
         return new RegistrationSubjection(subjection.Exempt, subjection.Waived, subjection.Bases, Ids(exemptions));
@@ -52,9 +59,9 @@ internal sealed class RegistrationRules(ILegalParameters catalog) : IRegistratio
 
     private static Guid[] Ids(params LegalParameterValue?[] values) => [.. values.OfType<LegalParameterValue>().Select(static value => value.ParameterId)];
 
-    private async Task<LegalParameterValue?> OptionalAsync(string key, LocalDate day, CancellationToken cancellationToken)
+    private static LegalParameterValue? Optional(IReadOnlyDictionary<string, LegalParameterValue> inForce, string key)
     {
-        var value = await catalog.GetAsync(key, day, cancellationToken).ConfigureAwait(false);
+        var value = inForce.GetValueOrDefault(key);
         if (value is not null)
         {
             RegulatoryShapes.Require(value);
@@ -63,9 +70,13 @@ internal sealed class RegistrationRules(ILegalParameters catalog) : IRegistratio
         return value;
     }
 
-    private async Task<LegalParameterValue> RequiredAsync(string key, LocalDate day, CancellationToken cancellationToken) =>
-        await OptionalAsync(key, day, cancellationToken).ConfigureAwait(false)
+    private static LegalParameterValue Required(IReadOnlyDictionary<string, LegalParameterValue> inForce, string key, LocalDate day) =>
+        Optional(inForce, key)
             ?? throw new InvalidOperationException($"The catalogue has no version of {key} in force on {day:uuuu-MM-dd}: the seed of 01 §5.3 always has one.");
+
+    /// <summary>Every key in force on the day, from one snapshot of the catalogue.</summary>
+    private async Task<IReadOnlyDictionary<string, LegalParameterValue>> InForceAsync(LocalDate day, CancellationToken cancellationToken) =>
+        (await catalog.GetAllAsync(day, cancellationToken).ConfigureAwait(false)).ToDictionary(static value => value.Key, StringComparer.Ordinal);
 }
 
 /// <summary>RN-221 over the catalogue in force on the day of the value (<see cref="ILegalImprovements"/>).</summary>

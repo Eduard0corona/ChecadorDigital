@@ -57,18 +57,24 @@ internal static partial class RegistrationInstrument
     }
 
     /// <summary>
-    /// RN-240 and RN-243: the enforceable date (the default without an instrument, or without a row that matches), the first day after the grace and
-    /// the phase of <paramref name="day"/>.
+    /// RN-240 and RN-243: the enforceable date (the default without an instrument, or without a row that matches), the first day after the grace, the
+    /// phase of <paramref name="day"/> and the band that counted. The band captured by HR wins only when the instrument in force declares it: one it does
+    /// not declare (another spelling, or a band of an earlier version that the STPS renamed) would match no row and fall to the default in silence, so
+    /// the band derives from the active workers instead and <c>CapturedSizeBandIgnored</c> says so, for HR to capture it again (MAJOR of #100).
     /// </summary>
-    public static (LocalDate MandatoryFrom, LocalDate? GraceEndsOn, RegistrationPhase Phase, string? SizeBand) Obligation(
+    public static (LocalDate MandatoryFrom, LocalDate? GraceEndsOn, RegistrationPhase Phase, string? SizeBand, bool CapturedSizeBandIgnored) Obligation(
         string? stpsRulesVersion, LocalDate defaultMandatoryFrom, Schedule? schedule, int? graceDays, EmployerRegistrationProfile employer, LocalDate day)
     {
         ArgumentNullException.ThrowIfNull(employer);
         string? band = null;
+        var ignored = false;
         var mandatoryFrom = defaultMandatoryFrom;
         if (stpsRulesVersion is not null && schedule is not null)
         {
-            band = employer.CapturedSizeBand ?? schedule.BandFor(employer.ActiveWorkers);
+            var captured = employer.CapturedSizeBand;
+            var declared = captured is not null && schedule.SizeBands.Any(sizeBand => string.Equals(sizeBand.Band, captured, StringComparison.Ordinal));
+            ignored = captured is not null && !declared;
+            band = declared ? captured! : schedule.BandFor(employer.ActiveWorkers);
             mandatoryFrom = schedule.MandatoryFrom(band, employer.ScianCode, employer.Jurisdiction) ?? defaultMandatoryFrom;
         }
 
@@ -76,7 +82,7 @@ internal static partial class RegistrationInstrument
         var phase = day < mandatoryFrom ? RegistrationPhase.NotYetMandatory
             : graceEndsOn is { } end && day < end ? RegistrationPhase.Grace
             : RegistrationPhase.Mandatory;
-        return (mandatoryFrom, graceEndsOn, phase, band);
+        return (mandatoryFrom, graceEndsOn, phase, band, ignored);
     }
 
     /// <summary>
