@@ -302,3 +302,77 @@ export const StatutoryHolidaysCreateResponse = zod.object({
 }))
 })
 
+/**
+ * @summary Tenants por nombre comercial, con su estado (sin datos de trabajadores)
+ */
+export const tenantsListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const TenantsListQueryParams = zod.object({
+  "limit": zod.union([zod.int(),zod.stringFormat('int32', tenantsListQueryLimitRegExpTwo)]).optional(),
+  "cursor": zod.string().optional()
+})
+
+export const TenantsListResponse = zod.object({
+  "items": zod.array(zod.object({
+  "id": zod.uuid(),
+  "shortCode": zod.string(),
+  "displayName": zod.string(),
+  "status": zod.string(),
+  "defaultTimeZone": zod.string(),
+  "dataRegion": zod.string(),
+  "kekKeyName": zod.string(),
+  "kekStatus": zod.string(),
+  "trialEndsAt": zod.string().nullable(),
+  "createdAt": zod.string()
+})),
+  "nextCursor": zod.string().nullable()
+})
+
+/**
+ * El superadmin crea el tenant de un cliente con contrato (RF-PLT-001): activo, sin prueba, con sus datos en Mexico Central (D12), un código corto libre y el nombre de su KEK en Key Vault, que crea el runbook del alta. Su primer TenantAdmin llega con la activación de BLK-F1-009.
+ * @summary Alta asistida de un tenant
+ */
+export const TenantsCreateHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const TenantsCreateBody = zod.object({
+  "displayName": zod.string().nullable(),
+  "defaultTimeZone": zod.string().nullable()
+})
+
+export const TenantsCreateResponse = zod.object({
+  "id": zod.uuid(),
+  "shortCode": zod.string(),
+  "displayName": zod.string(),
+  "status": zod.string(),
+  "defaultTimeZone": zod.string(),
+  "dataRegion": zod.string(),
+  "kekKeyName": zod.string(),
+  "kekStatus": zod.string(),
+  "trialEndsAt": zod.string().nullable(),
+  "createdAt": zod.string()
+})
+
+/**
+ * @summary Un tenant
+ */
+export const TenantsGetParams = zod.object({
+  "tenantId": zod.uuid()
+})
+
+export const TenantsGetResponse = zod.object({
+  "id": zod.uuid(),
+  "shortCode": zod.string(),
+  "displayName": zod.string(),
+  "status": zod.string(),
+  "defaultTimeZone": zod.string(),
+  "dataRegion": zod.string(),
+  "kekKeyName": zod.string(),
+  "kekStatus": zod.string(),
+  "trialEndsAt": zod.string().nullable(),
+  "createdAt": zod.string()
+})
+

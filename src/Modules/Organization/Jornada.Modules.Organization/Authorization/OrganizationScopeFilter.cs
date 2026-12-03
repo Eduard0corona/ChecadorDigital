@@ -1,7 +1,6 @@
 using System.Linq.Expressions;
 using Jornada.Application.Authorization;
 using Jornada.Modules.Organization.Persistence;
-using Jornada.Modules.Organization.Structure;
 using Jornada.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using NodaTime;
@@ -117,14 +116,14 @@ internal sealed class OrganizationScopeFilter(OrganizationDbContext context, ICl
     }
 
     /// <summary>
-    /// Every adscription with today at its work site. A work site has one of the zones of Mexico (<see cref="WorkSiteRules.MexicanZones"/>), whose dates at
+    /// Every adscription with today at its work site. A work site has one of the zones of Mexico (<see cref="MexicoTimeZones.All"/>), whose dates at
     /// one instant are at most three (they are two hours and a half apart): each date is a parameter and each work site takes the one of its zone, so the
     /// whole query runs in SQL. A zone outside the list, which the validation of a work site never stores, takes the earliest date.
     /// </summary>
     private IQueryable<Adscription> Adscriptions()
     {
         var now = clock.GetCurrentInstant();
-        var zones = WorkSiteRules.MexicanZones.Select(zone => (Zone: zone, Day: now.InZone(DateTimeZoneProviders.Tzdb[zone]).Date.ToDateOnly())).ToList();
+        var zones = MexicoTimeZones.All.Select(zone => (Zone: zone, Day: now.InZone(DateTimeZoneProviders.Tzdb[zone]).Date.ToDateOnly())).ToList();
         var days = zones.Select(static zone => zone.Day).Distinct().Order().ToList();
         if (days.Count is 0 or > 3)
         {

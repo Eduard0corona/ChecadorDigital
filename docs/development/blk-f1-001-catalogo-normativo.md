@@ -1,6 +1,6 @@
 # BLK-F1-001 — Catálogo normativo versionado
 
-> **Estado (3-dic-2026):** completo con la parte 1d, salvo el aviso a los tenants, que llega con BLK-F1-002.
+> **Estado (3-dic-2026):** completo con la parte 1d, salvo el aviso a los tenants. Su catálogo de tenants (`plat.Tenant`) llegó con BLK-F1-002 parte 2f, y el aviso llega con BLK-F1-021 (notificaciones núcleo).
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3). Lo que falta de F0 depende del dueño: la suscripción de Azure para `dev` y `staging`, el spike BLK-F0-002, las cuentas de Apple y Google y la etiqueta de docs. Los bloques de F1 se siguen integrando en serie, en el orden de 10 §3, y la compuerta se cierra cuando lleguen esos pendientes.
 >
@@ -9,7 +9,7 @@
 > 3. **1c** (Eduard0corona/ChecadorDigital#100): la validación de mejoras de nivel M (RN-221) y los cálculos de RN-240–243 con el instrumento ficticio de CP-37 (TST-037) (§3).
 > 4. **1d** (este PR): UX-121 mínima en la web: la lista de versiones, una versión nueva y sus dos aprobaciones (§4).
 >
-> El aviso a los tenants de una versión publicada necesita su catálogo (`plat.Tenant`, BLK-F1-002) y llega con él.
+> El aviso a los tenants de una versión publicada necesitaba su catálogo (`plat.Tenant`, BLK-F1-002 parte 2f) y un canal de avisos (`ENT-Notification`, BLK-F1-021). Llega con este último.
 
 ## 1. El catálogo y su lectura (parte 1a)
 

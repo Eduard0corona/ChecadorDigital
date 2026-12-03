@@ -342,6 +342,31 @@ public sealed class SessionPagesTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task The_choice_of_tenant_shows_the_commercial_name_of_each_tenant_and_the_start_of_the_id_of_one_without_a_row()
+    {
+        await using var server = await IdentityServer.StartAsync(sql);
+        await TestDatabase.AddTenantAsync(server.Database.ConnectionString, TenantA, "Comercializadora del Norte");
+        var user = await server.CreateUserAsync();
+        await server.AddMembershipAsync(user, TenantA);
+        await server.AddMembershipAsync(user, TenantB);
+        using var browser = server.CreateBrowser();
+        await IdentityServer.SignInAsync(browser, user);
+
+        string selection;
+        using (var authorize = await browser.GetAsync(IdentityServer.AuthorizeUrl(server.Bff()), TestContext.Current.CancellationToken))
+        {
+            selection = authorize.Headers.Location.ShouldNotBeNull().OriginalString;
+        }
+
+        // Jornada.Identity reads the name through plat.TenantName with the permissions of jornada_identity_role (05 §4.4); a tenant of the tests without a
+        // row in plat.Tenant keeps the placeholder.
+        var (status, body, _) = await IdentityServer.GetPageAsync(browser, selection);
+        status.ShouldBe(HttpStatusCode.OK);
+        body.ShouldContain($"<label for=\"tenant-{TenantA}\">Comercializadora del Norte</label>");
+        body.ShouldContain($"<label for=\"tenant-{TenantB}\">Empresa 0199B000</label>");
+    }
+
+    [Fact]
     public async Task SEC_023_a_breached_or_too_common_password_is_refused_with_a_generic_message()
     {
         var breachedFile = Path.Combine(Path.GetTempPath(), "breached-" + Guid.NewGuid().ToString("N") + ".txt");

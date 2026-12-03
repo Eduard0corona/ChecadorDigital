@@ -2,6 +2,7 @@ using Jornada.Infrastructure.Persistence;
 using Jornada.Modules.Platform.Contracts.Regulatory;
 using Jornada.Modules.Platform.Persistence;
 using Jornada.Modules.Platform.Regulatory;
+using Jornada.Modules.Platform.Tenants;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -58,13 +59,13 @@ public static class PlatformModule
     }
 
     /// <summary>
-    /// Maps the endpoints of the module: the regulatory catalogue of API-Platform and <c>GET /legal-parameters</c> (BLK-F1-001). Returns the same builder to
-    /// allow chaining.
+    /// Maps the endpoints of the module: the regulatory catalogue of API-Platform and <c>GET /legal-parameters</c> (BLK-F1-001), and the tenants of
+    /// API-Platform (BLK-F1-002 part 2f). Returns the same builder to allow chaining.
     /// </summary>
     public static IEndpointRouteBuilder MapPlatformEndpoints(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        return endpoints.MapRegulatoryEndpoints();
+        return endpoints.MapRegulatoryEndpoints().MapTenantEndpoints();
     }
 }

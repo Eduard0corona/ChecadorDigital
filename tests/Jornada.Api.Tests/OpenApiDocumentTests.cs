@@ -111,7 +111,10 @@ public sealed class OpenApiDocumentTests(ApiFactory factory) : IClassFixture<Api
         var schemaNames = document["components"]!["schemas"]!.AsObject().Select(static p => p.Key).ToArray();
         var pathNames = (document["paths"] as JsonObject)?.Select(static p => p.Key).ToArray() ?? [];
 
-        schemaNames.ShouldBe(schemaNames.Order(StringComparer.Ordinal));
+        // The paths go in ordinal order (JornadaOpenApiTransformer). The schemas go in the order ASP.NET Core gives them after the
+        // transformers, by name with the default comparer of the culture: "TenantsResponse" before "TenantView", where ordinal would
+        // put the capital first. The generator and this test run under the same culture, so the comparison is the same.
+        schemaNames.ShouldBe(schemaNames.Order(StringComparer.CurrentCulture));
         pathNames.ShouldBe(pathNames.Order(StringComparer.Ordinal));
     }
 }

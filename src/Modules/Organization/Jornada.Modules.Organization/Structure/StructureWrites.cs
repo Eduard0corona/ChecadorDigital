@@ -1,7 +1,3 @@
-using System.Buffers.Text;
-using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
 using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Http;
 using Jornada.Modules.Organization.Persistence;
@@ -78,66 +74,6 @@ internal static class StructureWrites
     /// <summary>The 403 of a work site visible to the caller but out of their scope (07 §1.3 <c>Forbidden</c>).</summary>
     public static Error OutOfScope() =>
         Error.Forbidden(ErrorCodes.Forbidden, "El centro de trabajo o la razón social está fuera de tu alcance: puedes consultarlo, no cambiarlo.");
-}
-
-/// <summary>
-/// The cursor of a page ordered by name (or by number): the name and the id of its last row, and a fingerprint of the filters of the query, as base64url.
-/// It says nothing the page did not already show. A cursor that does not decode, or that comes from a query with other filters, is a validation error
-/// (07 §1.5: "cambiar filtros con un cursor viejo → 400").
-/// </summary>
-/// <remarks>
-/// SUPUESTO: the cursor is not signed with an HMAC of the server (07 §1.5). The API has no key of its own for it yet (Key Vault, or Data Protection with
-/// persisted keys). A cursor made by hand reaches nothing the query does not already allow: the tenant filter, row-level security and the scope apply
-/// to every page, and the name and id only say where the page starts.
-/// </remarks>
-internal sealed record NameCursor(string Name, Guid Id)
-{
-    private const int MaxLength = 1024;
-
-    // The id in 32 hexadecimal digits, a dot, the fingerprint in 11 characters of base64url (8 bytes), a dot, then the name.
-    private const int IdLength = 32;
-    private const int FingerprintLength = 11;
-
-    public const int MinLimit = 1;
-
-    public const int MaxLimit = 200;
-
-    public const int DefaultLimit = 50;
-
-    public string Encode(string filters) =>
-        Base64Url.EncodeToString(Encoding.UTF8.GetBytes(Id.ToString("N", CultureInfo.InvariantCulture) + "." + Fingerprint(filters) + "." + Name));
-
-    /// <summary>The cursor, or null when it does not decode or was given by a query with other <paramref name="filters"/>.</summary>
-    public static NameCursor? Decode(string? cursor, string filters)
-    {
-        if (cursor is null || cursor.Length is 0 or > MaxLength || !Base64Url.IsValid(cursor))
-        {
-            return null;
-        }
-
-        string text;
-        try
-        {
-            text = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true).GetString(Base64Url.DecodeFromChars(cursor));
-        }
-        catch (DecoderFallbackException)
-        {
-            return null;
-        }
-
-        const int nameStart = IdLength + 1 + FingerprintLength + 1;
-        return text.Length >= nameStart
-            && text[IdLength] == '.'
-            && text[nameStart - 1] == '.'
-            && Guid.TryParseExact(text[..IdLength], "N", out var id)
-            && text.AsSpan(IdLength + 1, FingerprintLength).SequenceEqual(Fingerprint(filters))
-            && text.Length - nameStart <= StructureVocabulary.LegalNameMaxLength
-            ? new NameCursor(text[nameStart..], id)
-            : null;
-    }
-
-    /// <summary>The first 8 bytes of the SHA-256 of the filters, in base64url: enough to tell one query from another, never to hide anything.</summary>
-    private static string Fingerprint(string filters) => Base64Url.EncodeToString(SHA256.HashData(Encoding.UTF8.GetBytes(filters)).AsSpan(0, 8));
 }
 
 /// <summary>The shape of the queries of a list of the structure (07 §1.5): a status, the size of the page, its cursor and the filters it was given for.</summary>

@@ -6,7 +6,7 @@ namespace Jornada.Modules.Platform.Persistence;
 /// <summary>
 /// The context of the <c>plat</c> schema (06 §3.1). The schema has no tenant, so it is a plain context, exempt from row-level security (06 §4.2): the
 /// catalogue of roles (06 ENT-Role) and the regulatory catalogue (06 ENT-RegulatoryParameterSet, -Parameter, -StatutoryHoliday, -AuthorityExportTemplate,
-/// BLK-F1-001); the tenants and plans join with their blocks. Its migrations live with it and the DbMigrator applies them first (06 §9.1). The legal
+/// BLK-F1-001) and the tenants (06 ENT-Tenant, BLK-F1-002 part 2f); the plans join with their block. Its migrations live with it and the DbMigrator applies them first (06 §9.1). The legal
 /// catalogue is never seeded with <c>HasData</c>: it changes by validity, so <c>db/seed/plat</c> merges it (06 §9.1).
 /// </summary>
 internal sealed class PlatformDbContext : DbContext
@@ -32,6 +32,8 @@ internal sealed class PlatformDbContext : DbContext
 
     internal DbSet<AuthorityExportTemplateRecord> AuthorityExportTemplates => Set<AuthorityExportTemplateRecord>();
 
+    internal DbSet<TenantRecord> Tenants => Set<TenantRecord>();
+
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -54,7 +56,38 @@ internal sealed class PlatformDbContext : DbContext
             entity.HasOne<RoleRecord>().WithMany().HasForeignKey(static cell => cell.RoleCode).OnDelete(DeleteBehavior.Restrict);
         });
         ConfigureRegulatoryCatalog(modelBuilder);
+        ConfigureTenants(modelBuilder);
     }
+
+    // 06 ENT-Tenant and its DDL of 06 §10.1: the names of its constraints and defaults, and the closed values of its status, its KEK and its region (D12:
+    // the data of a tenant lives in Mexico Central). The values are compared exactly (binary collation), as the code writes them.
+    private static void ConfigureTenants(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<TenantRecord>(entity =>
+        {
+            entity.ToTable("Tenant", static table =>
+            {
+                table.HasCheckConstraint("CK_Tenant_Status", "[Status] IN ('Trial', 'Active', 'Grace', 'Suspended', 'Cancelled', 'Offboarding', 'Purged')");
+                table.HasCheckConstraint("CK_Tenant_KekStatus", "[KekStatus] IN ('Active', 'PendingDestruction', 'Destroyed')");
+                table.HasCheckConstraint("CK_Tenant_DataRegion", "[DataRegion] = 'mexicocentral'");
+            });
+            entity.HasKey(static tenant => tenant.Id).HasName("PK_Tenant");
+            entity.Property(static tenant => tenant.Id).ValueGeneratedNever();
+            entity.Property(static tenant => tenant.ShortCode).HasMaxLength(8).IsUnicode(false);
+            entity.HasIndex(static tenant => tenant.ShortCode).IsUnique().HasDatabaseName("UQ_Tenant_ShortCode");
+            entity.Property(static tenant => tenant.DisplayName).HasMaxLength(200);
+            entity.Property(static tenant => tenant.Status).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static tenant => tenant.DefaultTimeZone).HasMaxLength(64).IsUnicode(false).HasDefaultValue("America/Mexico_City");
+            entity.Property(static tenant => tenant.DataRegion).HasMaxLength(32).IsUnicode(false).UseCollation(BinaryCollation).HasDefaultValue("mexicocentral");
+            entity.Property(static tenant => tenant.KekKeyName).HasMaxLength(127).IsUnicode(false);
+            entity.Property(static tenant => tenant.KekStatus).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation).HasDefaultValue("Active");
+            entity.Property(static tenant => tenant.TrialEndsAtUtc).HasPrecision(3);
+            entity.Property(static tenant => tenant.OffboardingStartedAtUtc).HasPrecision(3);
+            entity.Property(static tenant => tenant.PurgedAtUtc).HasPrecision(3);
+            entity.Property(static tenant => tenant.DatabaseRef).HasMaxLength(128).IsUnicode(false);
+            entity.Property(static tenant => tenant.CreatedAtUtc).HasPrecision(3).HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.Property(static tenant => tenant.UpdatedAtUtc).HasPrecision(3);
+            entity.Property(static tenant => tenant.RowVersion).IsRowVersion();
+        });
 
     // 06 ENT-RegulatoryParameterSet, -Parameter, -StatutoryHoliday and -AuthorityExportTemplate: the JSON is nvarchar(max) with ISJSON (06 §2), the
     // codes are compared exactly (binary collation) and no foreign key cascades (a published set is never deleted).

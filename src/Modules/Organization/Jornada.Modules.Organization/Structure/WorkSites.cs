@@ -1,11 +1,11 @@
 using System.Globalization;
 using Jornada.Application;
 using Jornada.Application.Authorization;
+using Jornada.Infrastructure.Http;
 using Jornada.Modules.Organization.Persistence;
 using Jornada.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using NodaTime;
-using NodaTime.TimeZones;
 using static Jornada.Modules.Organization.Structure.StructureVocabulary;
 
 namespace Jornada.Modules.Organization.Structure;
@@ -54,11 +54,6 @@ internal static class WorkSiteRules
     /// <summary>The bounds of the territory of Mexico of 06 §10.1 (<c>CK_WorkSite_Coords</c>).</summary>
     private const decimal MinLatitude = 14m, MaxLatitude = 33m, MinLongitude = -119m, MaxLongitude = -86m;
 
-    /// <summary>The IANA zones of Mexico in the database of NodaTime (zone1970.tab), the only ones a work site of this product may have.</summary>
-    internal static readonly HashSet<string> MexicanZones = [.. (TzdbDateTimeZoneSource.Default.Zone1970Locations ?? [])
-        .Where(static location => location.Countries.Any(static country => country.Code == "MX"))
-        .Select(static location => location.ZoneId)];
-
     public static List<Error> Errors(WorkSiteDraft? draft)
     {
         if (draft is null)
@@ -102,7 +97,7 @@ internal static class WorkSiteRules
             }
         }
 
-        if (draft.TimeZone is not null && !(IsZone(draft.TimeZone) && MexicanZones.Contains(draft.TimeZone)))
+        if (draft.TimeZone is not null && !(IsZone(draft.TimeZone) && MexicoTimeZones.All.Contains(draft.TimeZone)))
         {
             errors.Add(EmployerRules.Invalid("timeZone", "La zona horaria es una zona IANA de México (por ejemplo, America/Mexico_City); sin ella se sugiere la de la entidad."));
         }

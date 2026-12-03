@@ -1,4 +1,6 @@
+using System.Security.Cryptography;
 using Jornada.DbMigrator;
+using Jornada.Infrastructure.Encryption;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.SharedKernel;
 using Microsoft.Data.SqlClient;
@@ -86,9 +88,15 @@ public sealed class TestDatabase : IAsyncDisposable
         if (withRowLevelSecurity)
         {
             var migrations = new List<ISchemaMigration>();
-            if (withRoles)
+            // The platform first (06 §9.1). Jornada.Identity reads the names of the tenants from its view plat.TenantName (05 §4.4), so a database of the
+            // identity has it too.
+            if (withRoles || withIdentity)
             {
                 migrations.Add(new PlatformSchemaMigration());
+            }
+
+            if (withRoles)
+            {
                 migrations.Add(new OrganizationSchemaMigration());
             }
 
@@ -187,6 +195,23 @@ public sealed class TestDatabase : IAsyncDisposable
         command.Parameters.AddWithValue("@clientPunchId", clientPunchId);
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
         return id;
+    }
+
+    /// <summary>
+    /// Adds the row of a tenant to <c>plat.Tenant</c> (06 ENT-Tenant) with plain SQL, as the owner of the database: active, in Mexico Central, with a
+    /// random short code of the alphabet of Crockford and the name of its KEK. The tenants of the tests have no row unless a test adds it.
+    /// </summary>
+    public static async Task AddTenantAsync(string connectionString, Guid tenant, string displayName)
+    {
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "INSERT INTO plat.Tenant (Id, ShortCode, DisplayName, Status, KekKeyName) VALUES (@id, @code, @name, 'Active', @kek);";
+        command.Parameters.AddWithValue("@id", tenant);
+        command.Parameters.AddWithValue("@code", new string(RandomNumberGenerator.GetItems<char>("0123456789ABCDEFGHJKMNPQRSTVWXYZ", 4)));
+        command.Parameters.AddWithValue("@name", displayName);
+        command.Parameters.AddWithValue("@kek", TenantKekNames.Of(TenantId.From(tenant)));
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
     }
 
     /// <summary>Opens a raw connection; with a tenant, sets it in the session the way the interceptor does (read-only).</summary>

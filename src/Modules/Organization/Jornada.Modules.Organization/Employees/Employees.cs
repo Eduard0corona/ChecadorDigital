@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using Jornada.Application;
 using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Encryption;
+using Jornada.Infrastructure.Http;
 using Jornada.Modules.Organization.Persistence;
 using Jornada.Modules.Organization.Structure;
 using Jornada.SharedKernel;
