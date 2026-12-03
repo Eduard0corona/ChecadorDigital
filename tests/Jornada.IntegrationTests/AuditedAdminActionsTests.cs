@@ -13,7 +13,7 @@ using Shouldly;
 namespace Jornada.IntegrationTests;
 
 /// <summary>
-/// The administrative actions of the organization in the audit log (BLK-F1-003 part 3c-3a; RF-ADM-017, SEC-045, 06 ENT-AuditEntry) through the real API
+/// The administrative actions of the organization in the audit log (BLK-F1-003 parts 3c-3a and 3c-3b; RF-ADM-017, SEC-045, 06 ENT-AuditEntry) through the real API
 /// and the real tokens of Jornada.Identity: each command that changes the structure or the roles records one entry, in its own transaction, with the
 /// person of the token and the role its permission was granted with; a personal field only as a digest of the tenant; nothing when the command changed
 /// nothing or failed; and the entries rebuild the bytes that verify against the head of the tenant.
@@ -29,6 +29,18 @@ public sealed class AuditedAdminActionsTests(SqlServerFixture sql)
     private const string Teams = "/api/v1/teams";
 
     private const string RoleAssignments = "/api/v1/role-assignments";
+
+    private const string Workers = "/api/v1/employees";
+
+    // A CURP of RENAPO (its sample) and another with its check digit, an RFC of a natural person and an NSS.
+    private const string WorkerCurp = "HEGG560427MVZRRL04";
+    private const string WorkerPhone = "+525512345678";
+
+    private const string OtherCurp = "HEGG560427MVZRRL12";
+
+    private const string WorkerRfc = "HEGG560427AB1";
+
+    private const string WorkerNss = "12345678901";
 
     private const string PersonRfc = "GOMR800229XY2";
 
@@ -130,6 +142,116 @@ public sealed class AuditedAdminActionsTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task RF_ADM_017_each_change_of_a_worker_and_of_their_history_is_recorded_as_theirs_with_their_personal_data_masked_and_chained()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity);
+        var (admin, _) = await PersonAsync(identity, api, Roles.TenantAdmin);
+        var (hr, hrId) = await PersonAsync(identity, api, Roles.HrGeneralist);
+        var first = await CreatedIdAsync(admin, Employers, MoralEmployer("CPR990101AB1"));
+        var second = await CreatedIdAsync(admin, Employers, MoralEmployer("SAL010101AB2"));
+        var site = await CreatedIdAsync(admin, WorkSites, new JsonObject
+        {
+            ["code"] = "CDMX-01", ["name"] = "Centro CDMX-01", ["kind"] = "Office", ["address"] = Address(),
+            ["employerIds"] = new JsonArray(JsonValue.Create(first), JsonValue.Create(second)),
+        });
+        var team = await CreatedIdAsync(hr, Teams, new JsonObject { ["name"] = "Turno A" });
+
+        // Gloria, with her official identifiers, and Bruno, for the kiosk only, whose direct manager she becomes.
+        var (created, gloria, etag) = await SendAsync(hr, HttpMethod.Post, Workers, Worker("E-001", first, site, WorkerCurp, "gloria@example.com"));
+        created.ShouldBe(HttpStatusCode.Created, gloria.ToJsonString());
+        var gloriaId = (string)gloria["id"]!;
+        var brunoId = await CreatedIdAsync(hr, Workers, Worker("E-002", first, site, curp: null, email: null));
+
+        // The same data writes nothing; a new email and CURP are the change, and the RFC that stayed is not.
+        var same = Person(WorkerCurp, "gloria@example.com");
+        var (repeated, _, repeatedEtag) = await SendAsync(hr, HttpMethod.Put, $"{Workers}/{gloriaId}", same, etag);
+        repeated.ShouldBe(HttpStatusCode.OK);
+        repeatedEtag.ShouldBe(etag, "nothing changed");
+        (await SendAsync(hr, HttpMethod.Put, $"{Workers}/{gloriaId}", Person(OtherCurp, "gloria.hernandez@example.com"), etag)).Status.ShouldBe(HttpStatusCode.OK);
+
+        await ExpectAsync(hr, $"{Workers}/{gloriaId}/assignments", new JsonObject { ["validFrom"] = "2026-06-01", ["workSiteId"] = site, ["position"] = "Supervisora" });
+        await ExpectAsync(hr, $"{Workers}/{brunoId}/manager", new JsonObject { ["managerEmployeeId"] = gloriaId, ["validFrom"] = "2026-02-01" });
+        await ExpectAsync(hr, $"{Teams}/{team}/members", new JsonObject { ["employeeId"] = gloriaId, ["validFrom"] = "2026-03-01" });
+        await ExpectAsync(hr, $"{Teams}/{team}/members/{gloriaId}/end", new JsonObject { ["validTo"] = "2026-05-01" });
+        await ExpectAsync(hr, $"{Teams}/{team}/members", new JsonObject { ["employeeId"] = gloriaId, ["validFrom"] = "2026-06-01" });
+        await ExpectAsync(hr, $"{Workers}/{brunoId}/transfer", new JsonObject
+        {
+            ["effectiveDate"] = "2026-07-01", ["employerId"] = second, ["keepSeniority"] = true, ["assignment"] = new JsonObject { ["workSiteId"] = site },
+        });
+
+        // Her termination ends her team and the direct manager of Bruno: that change is his.
+        await ExpectAsync(hr, $"{Workers}/{gloriaId}/terminate", new JsonObject { ["terminationDate"] = "2026-11-30", ["reasonCode"] = "Resignation" });
+        (await SendAsync(hr, HttpMethod.Post, $"{Workers}/{gloriaId}/terminate", new JsonObject { ["terminationDate"] = "2026-11-30", ["reasonCode"] = "Resignation" }))
+            .Status.ShouldBe(HttpStatusCode.Conflict, "a refused command records nothing");
+        await ExpectAsync(hr, $"{Workers}/{gloriaId}/rehire", new JsonObject
+        {
+            ["employment"] = new JsonObject { ["employerId"] = first, ["employeeNumber"] = "E-001", ["hireDate"] = "2026-12-02", ["payPeriodFrequency"] = "Weekly" },
+            ["assignment"] = new JsonObject { ["workSiteId"] = site },
+        });
+
+        var rows = (await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA)).Where(static row => row.EntityType == "Employee").ToList();
+        rows.Select(static row => (row.Action, row.EntityId)).ShouldBe(
+        [
+            ("EmployeeCreated", gloriaId), ("EmployeeCreated", brunoId), ("EmployeeUpdated", gloriaId), ("EmployeeReassigned", gloriaId),
+            ("ManagerAssigned", brunoId), ("TeamMemberAdded", gloriaId), ("TeamMemberEnded", gloriaId), ("TeamMemberAdded", gloriaId),
+            ("EmployeeTransferred", brunoId), ("EmployeeTerminated", gloriaId), ("ManagerAssignmentEnded", brunoId), ("EmployeeRehired", gloriaId),
+        ]);
+        rows.ShouldAllBe(row => row.ActorUserId == hrId && row.ActorRole == "HrGeneralist" && row.ActorKind == "User");
+        foreach (var clear in new[] { "Gloria", "Hern", "García", "gloria", WorkerPhone[3..], "2040-05-01", "2042-05-01", "E-001", "E-002", WorkerCurp, OtherCurp, WorkerRfc, WorkerNss })
+        {
+            rows.ShouldAllBe(row => !row.ChangesJson!.Contains(clear, StringComparison.Ordinal), clear);
+        }
+
+        // Her identifiers go as the digest of their value, the one before only as whether it changed.
+        var createdChanges = Changes(rows[0]);
+        createdChanges["curp"].ToJsonString().ShouldBe($$"""{"changed":true,"digest":"{{await DigestAsync(api, $"curp|{WorkerCurp}")}}","field":"curp"}""");
+        createdChanges["nss"].ToJsonString().ShouldBe($$"""{"changed":true,"digest":"{{await DigestAsync(api, $"nss|{WorkerNss}")}}","field":"nss"}""");
+        createdChanges.Keys.Where(static field => field.Contains('.', StringComparison.Ordinal)).Select(static field => field[..field.IndexOf('.', StringComparison.Ordinal)])
+            .ShouldBe(["employment", "employment", "assignment"]); // the relation, its number apart and the adscription
+
+        // Every personal field only as whether it changed and its digest; her number (08 D01) as a field of its own, never inside the relation;
+        // the restriction of overtime (DS, a boolean) without a digest, which its frequency would give away (BLOCKERs of #122).
+        foreach (var (field, value) in new[] { ("secondFamilyName", "García"), ("phone", WorkerPhone), ("age16Date", "2040-05-01"), ("majorityDate", "2042-05-01") })
+        {
+            createdChanges[field].ToJsonString().ShouldBe($$"""{"changed":true,"digest":"{{await DigestAsync(api, $"{field}|{value}")}}","field":"{{field}}"}""", field);
+        }
+
+        createdChanges["overtimeRestricted"].ToJsonString().ShouldBe("""{"changed":true,"digest":null,"field":"overtimeRestricted"}""");
+        var number = createdChanges.Keys.Single(static field => field.EndsWith(".employeeNumber", StringComparison.Ordinal));
+        createdChanges[number].ToJsonString().ShouldBe($$"""{"changed":true,"digest":"{{await DigestAsync(api, $"{number}|E-001")}}","field":"{{number}}"}""");
+        createdChanges[number[..number.LastIndexOf('.')]]["after"]!.AsObject().ContainsKey("employeeNumber").ShouldBeFalse();
+        rows.SelectMany(static row => Changes(row).Values).Where(static change => change.ContainsKey("changed"))
+            .ShouldAllBe(static change => change.Count == 3 && change.ContainsKey("digest") && !change.ContainsKey("before") && !change.ContainsKey("after"));
+        var updated = Changes(rows[2]);
+        updated.Keys.ShouldBe(["email", "curp"]);
+        updated["curp"].ToJsonString().ShouldBe($$"""{"changed":true,"digest":"{{await DigestAsync(api, $"curp|{OtherCurp}")}}","field":"curp"}""");
+
+        // Each row of history is one field with what changed in it: the adscription that closed and the one that opened.
+        var reassigned = Changes(rows[3]).Values.Select(static change => (change["before"]?.ToJsonString(), change["after"]!.ToJsonString())).ToList();
+        reassigned.ShouldContain(("""{"validTo":null}""", """{"validTo":"2026-06-01"}"""));
+        reassigned.ShouldContain((null, $$"""{"position":"Supervisora","validFrom":"2026-06-01","workSiteId":"{{site}}"}"""), "the canonical form orders the members");
+        Changes(rows[5]).ShouldHaveSingleItem().Key.ShouldBe($"team.{Guid.Parse(team):N}.20260301");
+        Changes(rows[8]).Keys.Select(static field => field[..field.IndexOf('.', StringComparison.Ordinal)]).Order(StringComparer.Ordinal)
+            .ShouldBe(["assignment", "assignment", "employment", "employment", "employment"]); // what closed, what opened and the number of the new relation
+        var terminated = Changes(rows[9]);
+        terminated.Keys.Select(static field => field[..field.IndexOf('.', StringComparison.Ordinal)]).Order(StringComparer.Ordinal)
+            .ShouldBe(["assignment", "employment", "team"]);
+        terminated[$"team.{Guid.Parse(team):N}.20260601"]["after"]!.ToJsonString().ShouldBe("""{"validTo":"2026-12-01"}""");
+        Changes(rows[10]).ShouldHaveSingleItem().Value["after"]!.ToJsonString().ShouldBe("""{"validTo":"2026-12-01"}""", "the manager of Bruno ended with her");
+        Changes(rows[11]).Keys.Where(static field => field.EndsWith(".employeeNumber", StringComparison.Ordinal)).ShouldHaveSingleItem("the number of the new relation, masked");
+
+        var verification = AuditChainVerifier.Verify(
+            TenantA,
+            (await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA)).Select(AuditLogRows.Rebuild),
+            await AuditLogRows.ReadHeadAsync(identity.Database, TestDatabase.TenantA));
+        verification.IsValid.ShouldBeTrue(verification.ToString());
+
+        static Dictionary<string, JsonObject> Changes(AuditLogRows.AuditRow row) =>
+            JsonNode.Parse(row.ChangesJson!)!.AsArray().Select(static change => change!.AsObject()).ToDictionary(static change => (string)change["field"]!, StringComparer.Ordinal);
+    }
+
+    [Fact]
     public async Task RF_ADM_017_the_registrations_work_sites_departments_and_teams_record_each_change_through_their_handlers_with_only_what_changed()
     {
         await using var identity = await IdentityServer.StartAsync(sql);
@@ -207,13 +329,6 @@ public sealed class AuditedAdminActionsTests(SqlServerFixture sql)
         verification.IsValid.ShouldBeTrue(verification.ToString());
     }
 
-    private static async Task<string> CreatedIdAsync(HttpClient client, string path, JsonObject body)
-    {
-        var (status, created, _) = await SendAsync(client, HttpMethod.Post, path, body);
-        status.ShouldBe(HttpStatusCode.Created, created.ToJsonString());
-        return (string)created["id"]!;
-    }
-
     private static JsonObject WorkSiteDraft(string[] employerIds) => new()
     {
         ["code"] = "CDMX-01",
@@ -268,6 +383,55 @@ public sealed class AuditedAdminActionsTests(SqlServerFixture sql)
         var parsed = text.Length == 0 ? new JsonObject() : JsonNode.Parse(text) as JsonObject ?? new JsonObject();
         return (response.StatusCode, parsed, response.Headers.ETag?.ToString());
     }
+
+    private static async Task<string> CreatedIdAsync(HttpClient client, string path, JsonObject body)
+    {
+        var (status, created, _) = await SendAsync(client, HttpMethod.Post, path, body);
+        status.ShouldBe(HttpStatusCode.Created, created.ToJsonString());
+        return (string)created["id"]!;
+    }
+
+    private static async Task ExpectAsync(HttpClient client, string path, JsonObject body)
+    {
+        var (status, answer, _) = await SendAsync(client, HttpMethod.Post, path, body);
+        ((int)status).ShouldBeInRange(200, 201, $"{path}: {answer.ToJsonString()}");
+    }
+
+    private static JsonObject MoralEmployer(string rfc) => new()
+    {
+        ["legalName"] = $"Razón social {rfc}",
+        ["rfc"] = rfc,
+        ["personType"] = "Moral",
+        ["taxRegime"] = "601",
+        ["fiscalAddress"] = Address(),
+        ["jurisdiction"] = "Federal",
+    };
+
+    private static JsonObject Person(string? curp, string? email) => new()
+    {
+        ["givenNames"] = "Gloria",
+        ["familyName"] = "Hernández",
+        ["secondFamilyName"] = "García",
+        ["email"] = email,
+        ["phone"] = email is null ? null : WorkerPhone,
+        ["usesKioskOnly"] = email is null,
+        ["curp"] = curp,
+        ["rfc"] = curp is null ? null : WorkerRfc,
+        ["nss"] = curp is null ? null : WorkerNss,
+        ["age16Date"] = email is null ? null : "2040-05-01",
+        ["majorityDate"] = email is null ? null : "2042-05-01",
+        ["overtimeRestricted"] = email is not null,
+    };
+
+    private static JsonObject Worker(string number, string employerId, string workSiteId, string? curp, string? email) => new()
+    {
+        ["person"] = Person(curp, email),
+        ["employment"] = new JsonObject
+        {
+            ["employerId"] = employerId, ["employeeNumber"] = number, ["hireDate"] = "2026-01-05", ["payPeriodFrequency"] = "Weekly",
+        },
+        ["assignment"] = new JsonObject { ["workSiteId"] = workSiteId },
+    };
 
     private static JsonObject EmployerDraft(string rfc, string personType, string taxRegime) => new()
     {

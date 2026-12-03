@@ -22,6 +22,9 @@ internal static class OrganizationAudit
         public const string Department = nameof(Persistence.Department);
         public const string Team = nameof(Persistence.Team);
         public const string RoleAssignment = nameof(Persistence.RoleAssignment);
+
+        /// <summary>A worker: every change of their personal data and of their rows of history (relation, adscription, manager, teams) is theirs.</summary>
+        public const string Employee = nameof(Persistence.Employee);
     }
 
     /// <summary>The actions (<c>Action</c>): the entity and what happened to it, in the past, as the examples of 06 (<c>RoleGranted</c>, <c>EmployeeUpdated</c>).</summary>
@@ -43,6 +46,18 @@ internal static class OrganizationAudit
         public const string TeamUpdated = nameof(TeamUpdated);
         public const string RoleGranted = nameof(RoleGranted);
         public const string RoleRevoked = nameof(RoleRevoked);
+        public const string EmployeeCreated = nameof(EmployeeCreated);
+        public const string EmployeeUpdated = nameof(EmployeeUpdated);
+        public const string EmployeeReassigned = nameof(EmployeeReassigned);
+        public const string EmployeeTerminated = nameof(EmployeeTerminated);
+        public const string EmployeeRehired = nameof(EmployeeRehired);
+        public const string EmployeeTransferred = nameof(EmployeeTransferred);
+        public const string ManagerAssigned = nameof(ManagerAssigned);
+
+        /// <summary>The direct manager of a report ended because the manager left (the termination of the manager, 06 ENT-ManagerAssignment).</summary>
+        public const string ManagerAssignmentEnded = nameof(ManagerAssignmentEnded);
+        public const string TeamMemberAdded = nameof(TeamMemberAdded);
+        public const string TeamMemberEnded = nameof(TeamMemberEnded);
     }
 
     /// <summary>The columns every audited row of <c>org</c> keeps out of the audit log: the key, the tenant, the stamps and the version (06 §1.4 <c>[C]</c>).</summary>
@@ -120,6 +135,71 @@ internal static class OrganizationAudit
         .Plain(nameof(Persistence.RoleAssignment.ValidTo))
         .Plain(nameof(Persistence.RoleAssignment.RevokedAtUtc))
         .Unaudited([.. Common, nameof(Persistence.RoleAssignment.GrantedByUserId), nameof(Persistence.RoleAssignment.RevokedByUserId)]);
+
+    /// <summary>
+    /// A worker (06 ENT-Employee): their names, contact and the dates of a minor (D36) are personal. The restriction of overtime (DS, RN-086) is
+    /// sensitive and a boolean: only whether it changed, never a digest. CURP, RFC and NSS are encrypted; their columns stay out and
+    /// <see cref="WorkerChanges"/> records them from their values (<c>curp</c>, <c>rfc</c>, <c>nss</c>).
+    /// </summary>
+    public static AuditedFields<Employee> Employee { get; } = new AuditedFields<Employee>()
+        .Personal(nameof(Persistence.Employee.GivenNames))
+        .Personal(nameof(Persistence.Employee.FamilyName))
+        .Personal(nameof(Persistence.Employee.SecondFamilyName))
+        .Personal(nameof(Persistence.Employee.DisplayName))
+        .Personal(nameof(Persistence.Employee.Email))
+        .Personal(nameof(Persistence.Employee.Phone))
+        .Personal(nameof(Persistence.Employee.Age16Date))
+        .Personal(nameof(Persistence.Employee.MajorityDate))
+        .Sensitive(nameof(Persistence.Employee.OvertimeRestricted))
+        .Plain(nameof(Persistence.Employee.UsesKioskOnly))
+        .Plain(nameof(Persistence.Employee.DataLifecycleState))
+        .Plain(nameof(Persistence.Employee.BlockedAtUtc))
+        .Plain(nameof(Persistence.Employee.DissociatedAtUtc))
+        .Unaudited(
+        [
+            .. Common,
+            nameof(Persistence.Employee.CurpCipher), nameof(Persistence.Employee.CurpBlindIndex),
+            nameof(Persistence.Employee.RfcCipher), nameof(Persistence.Employee.RfcBlindIndex),
+            nameof(Persistence.Employee.NssCipher), nameof(Persistence.Employee.NssBlindIndex),
+        ]);
+
+    /// <summary>
+    /// A labour relation (06 ENT-Employment): the number of the worker is personal (08 D01: identification, as 06 marks it in the dimension of lists),
+    /// so it goes as a field of its own, outside the object of the row. The worker is the entity of the entry, so it is not repeated.
+    /// </summary>
+    public static AuditedFields<Employment> Employment { get; } = new AuditedFields<Employment>()
+        .Plain(nameof(Persistence.Employment.EmployerId))
+        .Personal(nameof(Persistence.Employment.EmployeeNumber))
+        .Plain(nameof(Persistence.Employment.HireDate))
+        .Plain(nameof(Persistence.Employment.SeniorityDate))
+        .Plain(nameof(Persistence.Employment.TerminationDate))
+        .Plain(nameof(Persistence.Employment.TerminationReasonCode))
+        .Plain(nameof(Persistence.Employment.IsTrustedPosition))
+        .Plain(nameof(Persistence.Employment.PayPeriodFrequency))
+        .Unaudited([.. Common, nameof(Persistence.Employment.EmployeeId)]);
+
+    /// <summary>An adscription (06 ENT-EmployeeAssignment): nothing personal.</summary>
+    public static AuditedFields<EmployeeAssignment> EmployeeAssignment { get; } = new AuditedFields<EmployeeAssignment>()
+        .Plain(nameof(Persistence.EmployeeAssignment.WorkSiteId))
+        .Plain(nameof(Persistence.EmployeeAssignment.DepartmentId))
+        .Plain(nameof(Persistence.EmployeeAssignment.Position))
+        .Plain(nameof(Persistence.EmployeeAssignment.ValidFrom))
+        .Plain(nameof(Persistence.EmployeeAssignment.ValidTo))
+        .Unaudited([.. Common, nameof(Persistence.EmployeeAssignment.EmployeeId)]);
+
+    /// <summary>A direct manager (06 ENT-ManagerAssignment): the manager is the pseudonymous id of another worker.</summary>
+    public static AuditedFields<ManagerAssignment> ManagerAssignment { get; } = new AuditedFields<ManagerAssignment>()
+        .Plain(nameof(Persistence.ManagerAssignment.ManagerEmployeeId))
+        .Plain(nameof(Persistence.ManagerAssignment.ValidFrom))
+        .Plain(nameof(Persistence.ManagerAssignment.ValidTo))
+        .Unaudited([.. Common, nameof(Persistence.ManagerAssignment.EmployeeId)]);
+
+    /// <summary>A membership of a team (06 ENT-Team, D38): its key is the team, the worker and the first day; it has no id of its own.</summary>
+    public static AuditedFields<TeamMembership> TeamMembership { get; } = new AuditedFields<TeamMembership>()
+        .Plain(nameof(Persistence.TeamMembership.TeamId))
+        .Plain(nameof(Persistence.TeamMembership.ValidFrom))
+        .Plain(nameof(Persistence.TeamMembership.ValidTo))
+        .Unaudited([.. Common.Where(static column => column != "Id"), nameof(Persistence.TeamMembership.EmployeeId)]);
 
     /// <summary>The employers that operate at a work site, before and after the command (ordered, so the same set is the same value).</summary>
     public static AuditChange? EmployerIds(IEnumerable<Guid> before, IEnumerable<Guid> after)
