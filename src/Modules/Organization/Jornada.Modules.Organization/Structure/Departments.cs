@@ -1,8 +1,9 @@
+using System.Data;
 using Jornada.Application;
 using Jornada.Application.Authorization;
+using Jornada.Infrastructure.Http;
 using Jornada.Modules.Organization.Persistence;
 using Jornada.SharedKernel;
-using System.Data;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using static Jornada.Modules.Organization.Structure.StructureVocabulary;

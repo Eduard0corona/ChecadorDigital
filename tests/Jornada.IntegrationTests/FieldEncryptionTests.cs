@@ -300,7 +300,7 @@ public sealed class FieldEncryptionTests
     [Fact]
     public async Task The_KEK_of_Key_Vault_is_named_by_its_tenant_and_a_stored_version_never_names_another_path()
     {
-        KeyVaultKeyEncryptionKeys.KeyName(TestDatabase.TenantA).ShouldBe("tenant-0199a00000007000800000000000000a");
+        TenantKekNames.Of(TestDatabase.TenantA).ShouldBe("tenant-0199a00000007000800000000000000a");
         var vault = new KeyVaultKeyEncryptionKeys(new Uri("https://kv-jornada-dev.vault.azure.net/"), new NoCredential());
         foreach (var version in new[] { "../../secrets/sql", "abc/def", "abc?api-version=1", string.Empty, new string('a', 65) })
         {
@@ -329,8 +329,8 @@ public sealed class FieldEncryptionTests
 
         // Wrapping names the key without a version (the vault wraps with the current one and names it in the result); unwrapping names that version.
         // Each tenant its own key: destroying the KEK of one leaves the others readable (crypto-shredding, ADR-004).
-        var nameA = KeyVaultKeyEncryptionKeys.KeyName(TestDatabase.TenantA);
-        var nameB = KeyVaultKeyEncryptionKeys.KeyName(TestDatabase.TenantB);
+        var nameA = TenantKekNames.Of(TestDatabase.TenantA);
+        var nameB = TenantKekNames.Of(TestDatabase.TenantB);
         nameA.ShouldNotBe(nameB);
         clients.Select(static client => (client.Key.AbsoluteUri, client.Operation)).ShouldBe(
         [

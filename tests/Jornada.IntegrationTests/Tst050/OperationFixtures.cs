@@ -97,6 +97,11 @@ internal static class OperationFixtures
         ["StatutoryHolidays_List"] = new(),
         ["StatutoryHolidays_Create"] = new() { Body = static (_, _) => CatalogDraft() },
 
+        // API-Platform, the tenants (BLK-F1-002 part 2f): rows of plat.Tenant, data of the platform without a tenant of their own (PlatformData).
+        ["Tenants_List"] = new(),
+        ["Tenants_Get"] = new() { Seed = static (database, _) => TenantAsync(database), PlatformData = true },
+        ["Tenants_Create"] = new() { Body = static (_, _) => new { displayName = "TST-050" } },
+
         // API-Admin-Policies: the legal parameters in force, read only for the tenant (BLK-F1-001).
         ["LegalParameters_List"] = new(),
 
@@ -649,6 +654,14 @@ internal static class OperationFixtures
         await RlsCoverageTests.ExecuteAsync(
             connection, $"INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, CreatedByUserId) VALUES ('{id}', '{code}', N'TST-050', N'TST-050', 'Draft', NEWID());");
         return new Dictionary<string, string>(StringComparer.Ordinal) { ["setId"] = id.ToString() };
+    }
+
+    /// <summary>A row of plat.Tenant, the tenant that the operation names.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> TenantAsync(TestDatabase database)
+    {
+        var id = Guid.CreateVersion7();
+        await TestDatabase.AddTenantAsync(database.ConnectionString, id, "TST-050");
+        return new Dictionary<string, string>(StringComparer.Ordinal) { ["tenantId"] = id.ToString() };
     }
 
     /// <summary>A valid body of a version of the catalogue.</summary>

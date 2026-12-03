@@ -1,6 +1,6 @@
 # BLK-F1-002 — Estructura organizacional, trabajadores y alcance
 
-> **Estado (3-dic-2026):** en curso. Las partes 2a (Eduard0corona/ChecadorDigital#102), 2b (Eduard0corona/ChecadorDigital#103, con sus MINOR en Eduard0corona/ChecadorDigital#104) 2c (Eduard0corona/ChecadorDigital#105), 2d-1 (Eduard0corona/ChecadorDigital#106), 2d-2 (Eduard0corona/ChecadorDigital#107), 2d-3 (Eduard0corona/ChecadorDigital#108), 2e-1 (Eduard0corona/ChecadorDigital#109), 2e-2 (Eduard0corona/ChecadorDigital#110) y 2e-3 (Eduard0corona/ChecadorDigital#111) están fusionadas, y la 2e-4 (este PR) está lista; sigue 2f.
+> **Estado (3-dic-2026):** en curso. Las partes 2a (Eduard0corona/ChecadorDigital#102), 2b (Eduard0corona/ChecadorDigital#103, con sus MINOR en Eduard0corona/ChecadorDigital#104) 2c (Eduard0corona/ChecadorDigital#105), 2d-1 (Eduard0corona/ChecadorDigital#106), 2d-2 (Eduard0corona/ChecadorDigital#107), 2d-3 (Eduard0corona/ChecadorDigital#108), 2e-1 (Eduard0corona/ChecadorDigital#109), 2e-2 (Eduard0corona/ChecadorDigital#110), 2e-3 (Eduard0corona/ChecadorDigital#111) y 2e-4 (Eduard0corona/ChecadorDigital#112) están fusionadas, y la 2f (este PR) está lista. El primer `TenantAdmin` del alta asistida espera una decisión del dueño (§11).
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001. Lo que falta de F0 depende del dueño: la suscripción de Azure para `dev` y `staging`, el spike BLK-F0-002, las cuentas de Apple y Google y la etiqueta de docs. Los bloques de F1 se integran en serie, en el orden de 10 §3.
 >
@@ -17,10 +17,10 @@
 >    - **2e-1** (Eduard0corona/ChecadorDigital#109): el jefe directo con vigencia e historial (`ManagerAssignment`), su tabla de cierre (`ManagerClosure`), la detección de ciclos (RF-ADM-009 CA1, 422 `ManagerCycleDetected`) y la baja que termina los jefes del trabajador y de sus reportes (§7).
 >    - **2e-2** (Eduard0corona/ChecadorDigital#110): `/role-assignments` (RF-ADM-011, D40) para asignar, revocar y leer roles con alcance y vigencia (último día inclusivo), y la reautenticación reciente de 05 §8.3 para las operaciones que la piden (§8).
 >    - **2e-3** (Eduard0corona/ChecadorDigital#111): el filtro de alcance real (`OrganizationScopeFilter` con `EXISTS` sobre las adscripciones, las relaciones, los equipos y los cierres), el rol `Manager` derivado del cierre y el vínculo entre usuario y trabajador (§9).
->    - **2e-4** (este PR): `IOrganizationQueries.GetPunchContextAsync` y su uso en `TimeTracking` (el marcaje del trabajador real, bajo la razón social y el centro vigentes; RF-ADM-015 CA1: sin relación vigente no se marca), la parte de traslado de TST-080 y el alcance del jefe por política (§10).
-> 6. **2f**: `plat.Tenant`, el alta asistida del tenant y su primer administrador. Pregunta de diseño abierta: la API no escribe usuarios de identidad, y la activación de 05 §8.4 es de BLK-F1-009.
+>    - **2e-4** (Eduard0corona/ChecadorDigital#112): `IOrganizationQueries.GetPunchContextAsync` y su uso en `TimeTracking` (el marcaje del trabajador real, bajo la razón social y el centro vigentes; RF-ADM-015 CA1: sin relación vigente no se marca), la parte de traslado de TST-080 y el alcance del jefe por política (§10).
+> 6. **2f** (este PR): `plat.Tenant`, el alta asistida del tenant por la plataforma (`/platform/tenants`) y el nombre de cada empresa en el selector de tenant de Jornada.Identity (§11). Su primer administrador queda como pregunta abierta para el dueño: la API no escribe usuarios de identidad (05 §4.4), y la activación de 05 §8.4 es de BLK-F1-009.
 >
-> El aviso a los tenants de una versión del catálogo publicada (pendiente de BLK-F1-001) llega con `plat.Tenant` en 2f.
+> El aviso a los tenants de una versión del catálogo publicada (pendiente de BLK-F1-001) ya tiene el catálogo de tenants que esperaba. Llega con BLK-F1-021 (notificaciones núcleo, `ENT-Notification`), porque sin él no hay canal para avisar (§11).
 
 ## 1. Razones sociales, registros patronales y centros (parte 2a)
 
@@ -56,7 +56,7 @@
 - **SUPUESTO: el dígito verificador del RFC no se recalcula.** Lo verifica el SAT, y el RFC genérico `XAXX010101000` no pasaría. Sí se exige una fecha que exista, con cualquier siglo para el año de dos dígitos. Lo mismo para el registro patronal: 11 caracteres, una letra o dígito y diez dígitos, sin dígito verificador.
 - **SUPUESTO: la zona sugerida es la de la mayor parte de la entidad** (zone1970.tab). Los municipios fronterizos con horario de EE. UU. (`America/Matamoros`, `America/Ciudad_Juarez`, `America/Ojinaga`) y Bahía de Banderas (`America/Bahia_Banderas`) reciben la de su entidad hasta que llegue `plat.Municipality` con la zona de cada municipio. Es un dato geográfico, no un parámetro legal (AI-01 §4, invariante 7). RH puede elegir otra zona, pero solo una de México.
 - **SUPUESTO: una razón social que vuelve a un centro reabre su fila** (la clave de `WorkSiteEmployer` es el par, 06), y el hueco no queda. Una que se quita el mismo día en que se agregó nunca operó ahí: su fila se borra.
-- **SUPUESTO: `RegistrationMandatoryFrom` queda nulo** hasta que se publique un instrumento de la STPS. El recálculo al publicarse llega con el aviso a los tenants (2f).
+- **SUPUESTO: `RegistrationMandatoryFrom` queda nulo** hasta que se publique un instrumento de la STPS. El recálculo al publicarse llega con el aviso a los tenants (BLK-F1-021, §11).
 - **Las listas se paginan por (nombre, id)** con la intercalación de la columna, igual en el `ORDER BY` y en la comparación del cursor; 50 por página, máximo 200. Los registros de una razón social se paginan por (número, id) (MINOR de Eduard0corona/ChecadorDigital#102, corregido en 2b).
 - **El cursor guarda los filtros de su consulta** (07 §1.5): uno que se reusa con otros filtros, o sin alguno, responde 400.
   - `SUPUESTO:` no va firmado con una HMAC del servidor. La API todavía no tiene una llave propia para eso (de Key Vault, o Data Protection con llaves persistidas). Un cursor armado a mano no alcanza nada que la consulta no permita: el filtro de tenant, RLS y el alcance aplican a cada página, y el nombre y el id solo dicen dónde empieza. Cambio a docs propuesto.
@@ -402,7 +402,47 @@
 - 06 ENT-Punch: `EmployerId` y `WorkSiteId` anulables hasta BLK-F1-006; las filas del esqueleto guardan el usuario en `EmployeeId`.
 - 05 §3.4: `GetPunchContextAsync` recibe el instante de confianza y devuelve la fecha local en la zona del centro de la adscripción vigente.
 
-## 11. Trazabilidad
+## 11. Tenants de la plataforma (parte 2f)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| `plat.Tenant` | `Persistence/TenantRecord.cs`, `PlatformDbContext`, migración `AddTenant` | 06 ENT-Tenant con el DDL de 06 §10.1: nombres de la PK, de `UQ_Tenant_ShortCode` y de los `CHECK` de estado, estado de la KEK y región (`mexicocentral`, D12); los valores por omisión de la zona, la región, el estado de la KEK y `CreatedAtUtc`; `RowVersion`. Sin RLS ni clasificación, como todo `plat` (06 §4.2). Los valores cerrados usan intercalación binaria, como el resto del esquema: `'active'` no pasa el `CHECK`. |
+| Permisos y vista mínima | `db/security/060_platform.sql` | `jornada_app_role` lee e inserta, y no actualiza ni borra. `jornada_identity_role` solo lee la vista `plat.TenantName` (`Id`, `DisplayName`), la "vista mínima" de 05 §4.4. La cadena de propiedad (vista y tabla de `dbo`) le deja leerla sin permiso sobre la tabla. |
+| `POST /platform/tenants` | `Tenants/CreateTenant.cs`, `TenantEndpoints.cs` | El alta asistida (RF-PLT-001) para `Platform.Manage` (PLA), con `Idempotency-Key` obligatoria: nombre comercial de 1 a 200 caracteres y zona de México opcional (`America/Mexico_City` si falta). Crea el tenant `Active`, sin prueba y en Mexico Central. Le da un código corto libre y el nombre de su KEK (`tenant-{id}`). Responde 201 con `Location`. |
+| `GET /platform/tenants`, `GET /platform/tenants/{tenantId}` | `Tenants/TenantQueries.cs` | Para `Platform.View` (PLA y SUP, 07 §2.3): la lista por nombre comercial y luego por id, con el cursor de 07 §1.5 (`limit` de 1 a 200, 50 por omisión), y el detalle (404 si no existe). Sin datos de trabajadores (SEC-028). El plan, el uso y la salud agregada llegan con BLK-F3-007 y BLK-F3-008. |
+| Código corto | `TenantVocabulary.NewShortCode`, `CreateTenantHandler.FreeShortCodeAsync` | Cuatro caracteres al azar (fuente criptográfica) del alfabeto de Crockford. La comprobación de que está libre toma `UPDLOCK, HOLDLOCK` sobre su rango en el índice único hasta el fin de la transacción: otra alta que saque el mismo código espera y lo ve tomado. |
+| `NameCursor` compartido | `Jornada.Infrastructure/Http/NameCursor.cs` | El cursor por nombre de las listas de la estructura pasa a `Infrastructure` para que lo use también la lista de tenants. No cambia su formato ni sus límites. |
+| `MexicoTimeZones` | `Jornada.SharedKernel` | Las zonas de México de `zone1970.tab`, antes en `WorkSiteRules`. Las usan el centro de trabajo, el filtro de alcance y la zona por omisión del tenant. |
+| `TenantKekNames` | `Jornada.Infrastructure/Encryption` | El nombre de la KEK de un tenant, antes en `KeyVaultKeyEncryptionKeys`. Lo guarda el alta en `KekKeyName` y lo usa el anillo de llaves. |
+| Nombre de la empresa al elegir tenant | `Jornada.Identity/Oidc/TenantDirectory.cs` (`SqlTenantDirectory`) | El selector de tenant (UX-130) muestra el `DisplayName` de cada tenant, leído de `plat.TenantName` con un solo parámetro (`OPENJSON`). Así se resuelve el `SUPUESTO` de BLK-F0-006 ("Empresa" y el inicio del id). |
+| Pruebas | `TenantEndpointsTests`, `SessionPagesTests`, `Support/PlatformPeople.cs` | El doble de roles de plataforma que usaba `RegulatoryEndpointsTests` pasa a `Support` y lo comparten las dos clases. Una base de identidad de las pruebas aplica también la migración de `plat`, porque Jornada.Identity lee su vista. |
+
+### Decisiones
+
+- **`SUPUESTO:` el tenant del alta asistida empieza `Active` y sin prueba.** RF-PLT-001 da la prueba de 14 días al autoservicio (`POST /signup`, BLK-F3-008). El alta asistida es para el cliente grande con contrato. Las transiciones (suspender, reactivar, extender la prueba) son de la consola (BLK-F3-007), y la baja es de su job (BLK-F3-006).
+- **`SUPUESTO:` el código corto tiene 4 caracteres de Crockford.** 06 le da hasta 8 (`vc(8)`) y muestra el de un tenant dentro del código de emparejamiento de un kiosco, `T4KQ-8H2M-PX`. Su primer grupo tiene 4 caracteres y lleva un 8, que no existe en el base32 de RFC 4648. Son 32⁴ códigos, más de un millón, y es corto para dictarlo o teclearlo. El código no es secreto: identifica al tenant en el QR (ADR-006) y en el emparejamiento, donde lo secreto es el resto del código.
+- **La KEK no la crea la API.** La identidad administrada de la API solo tiene `Key Vault Crypto User` (BLK-F0-008), que usa llaves y no las crea. Darle `Crypto Officer` le permitiría también borrar o rotar la llave de cualquier tenant. `SUPUESTO:` el *runbook* del alta crea la llave RSA 3072 con el nombre de `kekKeyName` antes del primer dato cifrado del tenant, con una identidad de operación. Hasta entonces, cifrar en ese tenant falla con el 404 del vault, como dice §3, y nada crea la llave a escondidas. Pregunta abierta para el dueño.
+- **`SUPUESTO:` sin `UPDATE` ni `DELETE` para la app.** Hoy nada cambia un tenant después del alta. Cada transición llega con su bloque y con un permiso de columna, y un tenant nunca se borra: su fila se retiene hasta la purga, con su constancia (PRV-027).
+- **`SUPUESTO:` un tenant sin fila en `plat.Tenant` se muestra como "Empresa" y el inicio de su id.** Los tenants de las pruebas y de la siembra local existen sin fila. Todo tenant creado por el alta tiene la suya.
+- **El primer `TenantAdmin` queda pendiente: pregunta abierta para el dueño.** RF-PLT-001 dice "el superadmin crea el tenant y su primer `TenantAdmin`". El problema es de permisos:
+  - La cuenta y la membresía viven en `identity`, que solo escribe `jornada_identity`.
+  - El rol vive en `org.RoleAssignment`, que solo escribe `jornada_api` bajo RLS (05 §4.4).
+  - Hoy ningún código de producción crea cuentas, y la activación (05 §8.4, `identity.ActivationCode`) es de BLK-F1-009.
+  - Propuesta: el alta guarda el rol `TenantAdmin` con alcance `Tenant` para un `UserId` reservado y emite un código de activación para su correo, con el permiso específico de `INSERT` que 06 ENT-ActivationCode ya da a `jornada_api`. Al canjearlo, Jornada.Identity crea la cuenta con ese id y la membresía activa.
+  - Eso pide que `ActivationCode.EmployeeId` sea anulable (un administrador no siempre es trabajador) y un campo de rol o de destino. Es un cambio a 06 que necesita su decisión, así que el alta de 2f no crea al administrador.
+  - La alternativa de dar a la API `INSERT` sobre `identity.User` y `identity.TenantMembership` contradice 05 §4.4.
+  - Sin el primer administrador, RF-PLT-001 CA1 ("entra al wizard en < 1 min") sigue abierto, y `x-rf` del alta queda vacío.
+- **El aviso a los tenants y el recálculo de `RegistrationMandatoryFrom` al publicarse un instrumento STPS llegan con BLK-F1-021.** El catálogo de tenants que esperaban ya existe, pero el aviso necesita `ENT-Notification`. Mientras no haya un instrumento STPS publicado (nivel S de 01 §5), no hay nada que recalcular.
+
+### Cambios a docs propuestos (para un PR de documentación del dueño)
+
+- 06 ENT-Tenant: el código corto tiene 4 caracteres del alfabeto de Crockford; `plat.TenantName` (`Id`, `DisplayName`) es la vista mínima que lee `jornada_identity`.
+- 05 §4.4: `jornada_identity` lee `plat.TenantName`; `jornada_api` lee e inserta en `plat.Tenant`, sin `UPDATE` ni `DELETE` hasta las transiciones de BLK-F3-006 y BLK-F3-007.
+- 05 §5.8 o 10 BLK-F1-002: la KEK de un tenant la crea el *runbook* del alta con una identidad de operación, no la API.
+- 06 ENT-ActivationCode y 10 BLK-F1-002 / BLK-F1-009: el primer `TenantAdmin` del alta asistida, según la decisión del dueño.
+- 10 BLK-F1-001: el aviso a los tenants de una versión publicada se mueve a BLK-F1-021.
+
+## 12. Trazabilidad
 
 | ID | Dónde | Pruebas |
 |---|---|---|
@@ -458,5 +498,12 @@
 | 06 §6 (formato, AAD e índices ciegos), ADR-004 (base) | `FieldEncryptor`, `KeyRing` | `FieldEncryptionTests.A_value_carries_the_format_of_06_…` (otra fila, columna, tabla o esquema no descifra), `…Another_tenant_never_decrypts_…` (ni con la DEK envuelta copiada), `…Any_change_to_the_bytes_of_a_value_is_refused` (cada byte), `…The_new_year_takes_a_new_key_…`, `…A_blind_index_finds_the_same_value_in_one_tenant_and_one_column_only`, `…The_index_key_never_decrypts_a_value` |
 | ADR-004 (caché de 1 h, KEK en Key Vault) | `KeyRing`, `KeyVaultKeyEncryptionKeys`, `AddJornadaEncryption` | `FieldEncryptionTests.The_key_ring_unwraps_each_key_once_an_hour`, `…Two_instances_that_create_the_key_of_a_year_at_once_…`, `…Outside_Development_the_KEK_lives_in_Key_Vault_or_the_host_does_not_start`, `…The_KEK_of_Key_Vault_is_named_by_its_tenant_and_a_stored_version_never_names_another_path`, `…Each_tenant_wraps_and_unwraps_with_its_own_KEK_of_Key_Vault_at_the_version_the_vault_names` |
 | ENT-TenantDataKey (RLS, clase, rollback) | `compl.TenantDataKey`, `SqlTenantDataKeyStore` | `TenantDataKeyStoreTests.The_data_keys_live_wrapped_in_compl_and_each_tenant_sees_only_its_own`, `…A_key_created_inside_a_command_survives_its_rollback_…`, `…The_app_only_reads_and_adds_data_keys_and_never_changes_or_deletes_one` (229, 51000 y el `CHECK` del algoritmo), `MigrationsModelTests` |
+| RF-PLT-001 (alta asistida; parcial: el tenant, sin su primer administrador) | `CreateTenantHandler`, `POST /platform/tenants` | `TenantEndpointsTests.The_assisted_onboarding_creates_an_active_tenant_in_mexico_central_with_a_free_short_code_and_the_name_of_its_kek` (201 con `Location`, `Active` sin prueba, `mexicocentral`, código de Crockford, `kekKeyName`; la misma llave responde el mismo tenant y no crea otro; sin zona, Ciudad de México y otro código), `…A_tenant_needs_a_commercial_name_and_a_zone_of_mexico` (nombre vacío, con espacios o de 201 caracteres, y zonas fuera de México → 400 sin escribir nada) |
+| SEC-028 (la plataforma ve los tenants sin datos de trabajadores; solo PLA los crea) | `Platform.View`, `Platform.Manage` | `TenantEndpointsTests.SEC_028_only_the_platform_sees_the_tenants_and_only_its_administrator_creates_them` (SUP lee y no crea; el `TenantAdmin` de un tenant → 403 en las tres; id desconocido → 404) |
+| SEC-004 (permisos de `plat.Tenant`) | `060_platform.sql` | `TenantEndpointsTests.SEC_004_the_application_creates_tenants_but_never_changes_or_deletes_them_and_the_identity_only_reads_their_names` (229 en `UPDATE` y `DELETE` de la app; la identidad lee `plat.TenantName` y nada de la tabla) |
+| 06 §10.1 (DDL de `plat.Tenant`) | migración `AddTenant` | `TenantEndpointsTests.The_table_refuses_what_06_forbids` (valores por omisión, código repetido → 2601, estado, estado de la KEK y región fuera de su dominio → 547), `MigrationsModelTests` |
+| 07 §1.5 (lista de tenants por cursor) | `NameCursor`, `ListTenantsHandler` | `TenantEndpointsTests.The_list_goes_by_commercial_name_in_pages_and_refuses_a_page_out_of_bounds_or_a_cursor_that_does_not_decode` |
+| UX-130 (el nombre de cada empresa al elegir tenant) | `SqlTenantDirectory`, `plat.TenantName` | `SessionPagesTests.The_choice_of_tenant_shows_the_commercial_name_of_each_tenant_and_the_start_of_the_id_of_one_without_a_row` (con los permisos de `jornada_identity_role`) |
+| SEC-029, SEC-003 (2f) | `Tenants_List`, `Tenants_Get`, `Tenants_Create` | `Tst050Tests` (ningún rol de tenant las alcanza; `Tenants_Get` nombra un dato de la plataforma, sin tenant propio) |
 
 2d-1 registra RF-ADM-006 y SEC-034 en `tools/gates/`. RF-ADM-015 tiene ya su CA1 (2e-4) y espera su CA2 (BLK-F1-029). RF-ADM-005 CA1 tiene ya la adscripción con vigencia, pero le faltan los reportes por estructura histórica. RF-ADM-002 sigue sin registrarse porque falta el logotipo; su CA2 ya se prueba con trabajadores. RF-ADM-003 CA2 necesita las geocercas (BLK-F1-010). RF-ADM-009 no se registra todavía: su CA2 (rutas de aprobación) es del módulo de solicitudes. 2e-3 registra RF-ADM-011, con sus dos CA.

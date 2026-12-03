@@ -1,6 +1,7 @@
 using System.Globalization;
 using Jornada.Application;
 using Jornada.Application.Authorization;
+using Jornada.Infrastructure.Http;
 using Jornada.Modules.Organization.Persistence;
 using Jornada.Modules.Organization.Structure;
 using Jornada.SharedKernel;

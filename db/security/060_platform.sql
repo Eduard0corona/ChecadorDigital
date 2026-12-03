@@ -103,3 +103,18 @@ END;
 
 IF OBJECT_ID(N'plat.AuthorityExportTemplate', N'U') IS NOT NULL
     GRANT SELECT ON plat.AuthorityExportTemplate TO jornada_app_role;
+
+-- plat.Tenant (06 ENT-Tenant; BLK-F1-002 parte 2f): las organizaciones cliente, sin datos personales de trabajadores.
+--   jornada_app_role: SELECT e INSERT, lo que pide el alta asistida de POST /platform/tenants (RF-PLT-001). SUPUESTO: sin UPDATE ni DELETE mientras nada
+--   cambie un tenant después del alta. Las transiciones de estado llegan con la consola de plataforma (BLK-F3-007: suspender, reactivar, extender la
+--   prueba) y la baja con su job (BLK-F3-006: KekStatus, OffboardingStartedAtUtc, PurgedAtUtc), cada una con su permiso de columna. Un tenant nunca se
+--   borra: su fila se retiene hasta la purga, con su constancia (06, PRV-027).
+--   jornada_identity_role: solo la vista plat.TenantName (Id y DisplayName), la «vista mínima» de 05 §4.4 con la que el selector de tenant de
+--   Jornada.Identity muestra el nombre de cada empresa (UX-130). Ni la tabla, ni el estado, ni la KEK. La vista y la tabla son de dbo, así que la cadena
+--   de propiedad deja leer la vista sin permiso sobre la tabla.
+IF OBJECT_ID(N'plat.Tenant', N'U') IS NOT NULL
+BEGIN
+    GRANT SELECT, INSERT ON plat.Tenant TO jornada_app_role;
+    EXEC (N'CREATE OR ALTER VIEW plat.TenantName AS SELECT Id, DisplayName FROM plat.Tenant;');
+    GRANT SELECT ON plat.TenantName TO jornada_identity_role;
+END;

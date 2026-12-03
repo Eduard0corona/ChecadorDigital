@@ -1,5 +1,6 @@
 using System.Globalization;
 using Jornada.Application;
+using Jornada.Infrastructure.Http;
 using Jornada.Modules.Organization.Persistence;
 using Jornada.SharedKernel;
 using Microsoft.EntityFrameworkCore;

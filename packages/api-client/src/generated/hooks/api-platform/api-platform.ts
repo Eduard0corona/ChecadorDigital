@@ -31,7 +31,11 @@ import type {
   RegulatoryParameterSetPage,
   RegulatoryParameterSetSummary,
   StatutoryHolidayPage,
-  StatutoryHolidaysListParams
+  StatutoryHolidaysListParams,
+  TenantDraft,
+  TenantPage,
+  TenantView,
+  TenantsListParams
 } from '../../model';
 
 import { apiFetch } from '../../../mutator/fetch';
@@ -684,3 +688,285 @@ export const useStatutoryHolidaysCreate = <TError = ErrorType<ProblemDetails>,
       > => {
       return useMutation(getStatutoryHolidaysCreateMutationOptions(options), queryClient);
     }
+    export const getTenantsListUrl = (params?: TenantsListParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/platform/tenants?${stringifiedParams}` : `/api/v1/platform/tenants`
+}
+
+/**
+ * @summary Tenants por nombre comercial, con su estado (sin datos de trabajadores)
+ */
+export const tenantsList = async (params?: TenantsListParams, options?: Parameters<typeof apiFetch>[1]): Promise<TenantPage> => {
+
+  return apiFetch<TenantPage>(getTenantsListUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getTenantsListQueryKey = (params?: TenantsListParams,) => {
+    return [
+    `/api/v1/platform/tenants`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getTenantsListQueryOptions = <TData = Awaited<ReturnType<typeof tenantsList>>, TError = ErrorType<ProblemDetails>>(params?: TenantsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof tenantsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getTenantsListQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof tenantsList>>> = ({ signal }) => tenantsList(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof tenantsList>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type TenantsListQueryResult = NonNullable<Awaited<ReturnType<typeof tenantsList>>>
+export type TenantsListQueryError = ErrorType<ProblemDetails>
+
+
+/** @summary Tenants por nombre comercial, con su estado (sin datos de trabajadores) */
+export function useTenantsList<TData = Awaited<ReturnType<typeof tenantsList>>, TError = ErrorType<ProblemDetails>>(
+ params: undefined |  TenantsListParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof tenantsList>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof tenantsList>>,
+          TError,
+          Awaited<ReturnType<typeof tenantsList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Tenants por nombre comercial, con su estado (sin datos de trabajadores) */
+export function useTenantsList<TData = Awaited<ReturnType<typeof tenantsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: TenantsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof tenantsList>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof tenantsList>>,
+          TError,
+          Awaited<ReturnType<typeof tenantsList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Tenants por nombre comercial, con su estado (sin datos de trabajadores) */
+export function useTenantsList<TData = Awaited<ReturnType<typeof tenantsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: TenantsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof tenantsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Tenants por nombre comercial, con su estado (sin datos de trabajadores) */
+export function useTenantsList<TData = Awaited<ReturnType<typeof tenantsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: TenantsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof tenantsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getTenantsListQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getTenantsCreateUrl = () => {
+
+
+
+
+  return `/api/v1/platform/tenants`
+}
+
+/**
+ * El superadmin crea el tenant de un cliente con contrato (RF-PLT-001): activo, sin prueba, con sus datos en Mexico Central (D12), un código corto libre y el nombre de su KEK en Key Vault, que crea el runbook del alta. Su primer TenantAdmin llega con la activación de BLK-F1-009.
+ * @summary Alta asistida de un tenant
+ */
+export const tenantsCreate = async (tenantDraft: TenantDraft, options?: Parameters<typeof apiFetch>[1]): Promise<TenantView> => {
+
+  return apiFetch<TenantView>(getTenantsCreateUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(tenantDraft)
+  }
+);}
+
+
+
+
+
+export const getTenantsCreateMutationKey = () => ['tenantsCreate'] as const;
+
+export const getTenantsCreateMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof tenantsCreate>>, TError,TenantsCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof tenantsCreate>>, TError,TenantsCreateMutationVariables, TContext> => {
+
+const mutationKey = getTenantsCreateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof tenantsCreate>>, TenantsCreateMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  tenantsCreate(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type TenantsCreateMutationResult = NonNullable<Awaited<ReturnType<typeof tenantsCreate>>>
+    export type TenantsCreateMutationBody = BodyType<TenantDraft>
+    export type TenantsCreateMutationError = ErrorType<ProblemDetails>
+    export type TenantsCreateMutationVariables = {data: BodyType<TenantDraft>}
+
+    /**
+ * El superadmin crea el tenant de un cliente con contrato (RF-PLT-001): activo, sin prueba, con sus datos en Mexico Central (D12), un código corto libre y el nombre de su KEK en Key Vault, que crea el runbook del alta. Su primer TenantAdmin llega con la activación de BLK-F1-009.
+ * @summary Alta asistida de un tenant
+ */
+export const useTenantsCreate = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof tenantsCreate>>, TError,TenantsCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof tenantsCreate>>,
+        TError,
+        TenantsCreateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getTenantsCreateMutationOptions(options), queryClient);
+    }
+    export const getTenantsGetUrl = (tenantId: string,) => {
+
+
+
+
+  return `/api/v1/platform/tenants/${tenantId}`
+}
+
+/**
+ * @summary Un tenant
+ */
+export const tenantsGet = async (tenantId: string, options?: Parameters<typeof apiFetch>[1]): Promise<TenantView> => {
+
+  return apiFetch<TenantView>(getTenantsGetUrl(tenantId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getTenantsGetQueryKey = (tenantId: string,) => {
+    return [
+    `/api/v1/platform/tenants/${tenantId}`
+    ] as const;
+    }
+
+
+export const getTenantsGetQueryOptions = <TData = Awaited<ReturnType<typeof tenantsGet>>, TError = ErrorType<ProblemDetails>>(tenantId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof tenantsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getTenantsGetQueryKey(tenantId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof tenantsGet>>> = ({ signal }) => tenantsGet(tenantId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: tenantId !== null && tenantId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof tenantsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type TenantsGetQueryResult = NonNullable<Awaited<ReturnType<typeof tenantsGet>>>
+export type TenantsGetQueryError = ErrorType<ProblemDetails>
+
+
+/** @summary Un tenant */
+export function useTenantsGet<TData = Awaited<ReturnType<typeof tenantsGet>>, TError = ErrorType<ProblemDetails>>(
+ tenantId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof tenantsGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof tenantsGet>>,
+          TError,
+          Awaited<ReturnType<typeof tenantsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Un tenant */
+export function useTenantsGet<TData = Awaited<ReturnType<typeof tenantsGet>>, TError = ErrorType<ProblemDetails>>(
+ tenantId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof tenantsGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof tenantsGet>>,
+          TError,
+          Awaited<ReturnType<typeof tenantsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Un tenant */
+export function useTenantsGet<TData = Awaited<ReturnType<typeof tenantsGet>>, TError = ErrorType<ProblemDetails>>(
+ tenantId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof tenantsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Un tenant */
+export function useTenantsGet<TData = Awaited<ReturnType<typeof tenantsGet>>, TError = ErrorType<ProblemDetails>>(
+ tenantId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof tenantsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getTenantsGetQueryOptions(tenantId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+

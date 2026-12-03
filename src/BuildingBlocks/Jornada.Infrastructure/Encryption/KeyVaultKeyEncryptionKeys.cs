@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Azure.Core;
@@ -9,15 +8,12 @@ using Jornada.SharedKernel;
 namespace Jornada.Infrastructure.Encryption;
 
 /// <summary>
-/// The KEK of each tenant in Key Vault (ADR-004, 06 §6): the RSA 3072 key <c>tenant-{id}</c>, with which the app wraps a data key (RSA-OAEP-256) and asks
+/// The KEK of each tenant in Key Vault (ADR-004, 06 §6): the RSA 3072 key of <see cref="TenantKekNames"/>, with which the app wraps a data key (RSA-OAEP-256) and asks
 /// the vault to unwrap it, with the managed identity of the host (role <c>Key Vault Crypto User</c>, BLK-F0-008). The private key never leaves the vault.
 /// The key itself is created with the tenant (onboarding, BLK-F1-002 part 2f); a tenant without it fails here instead of creating one.
 /// </summary>
 internal sealed partial class KeyVaultKeyEncryptionKeys : IKeyEncryptionKeys
 {
-    /// <summary>The prefix of the name of the KEK of a tenant in the vault.</summary>
-    public const string KeyNamePrefix = "tenant-";
-
     private readonly Uri _vault;
     private readonly Func<Uri, CryptographyClient> _clients;
 
@@ -39,9 +35,6 @@ internal sealed partial class KeyVaultKeyEncryptionKeys : IKeyEncryptionKeys
         _vault = vault;
         _clients = clients;
     }
-
-    /// <summary>The name of the KEK of a tenant: <c>tenant-</c> and its id in 32 hexadecimal digits (Key Vault accepts letters, digits and hyphens).</summary>
-    public static string KeyName(TenantId tenant) => KeyNamePrefix + tenant.Value.ToString("N", CultureInfo.InvariantCulture);
 
     /// <inheritdoc />
     public async Task<WrappedDataKey> WrapAsync(TenantId tenant, byte[] dataKey, CancellationToken cancellationToken)
@@ -81,7 +74,7 @@ internal sealed partial class KeyVaultKeyEncryptionKeys : IKeyEncryptionKeys
     }
 
     private Uri KeyId(TenantId tenant, string? version) =>
-        new(_vault, version is null ? $"keys/{KeyName(tenant)}" : $"keys/{KeyName(tenant)}/{version}");
+        new(_vault, version is null ? $"keys/{TenantKekNames.Of(tenant)}" : $"keys/{TenantKekNames.Of(tenant)}/{version}");
 
     // Key Vault names a version with 32 hexadecimal digits; KekKeyVersion is vc(64).
     [GeneratedRegex("^[0-9A-Za-z]{1,64}$", RegexOptions.CultureInvariant)]

@@ -1,11 +1,8 @@
-using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
-using Jornada.Application.Authorization;
 using Jornada.IntegrationTests.Support;
 using Jornada.Modules.Platform.Contracts.Regulatory;
-using Jornada.SharedKernel;
 using Jornada.SharedKernel.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using NodaTime;
@@ -16,7 +13,7 @@ namespace Jornada.IntegrationTests;
 /// <summary>
 /// The regulatory catalogue through the API (BLK-F1-001; RF-PLT-008, RN-222, RN-243): real tokens of Jornada.Identity, the endpoints of the Platform
 /// module in Jornada.Api, the triggers of <c>plat</c> and the catalogue that every module reads. The realm of the platform (RF-PLT-006) arrives with its
-/// block: until then a tenant never assigns PLA or SUP, so these tests add those roles to chosen people with <see cref="PlatformRoles"/> over the real
+/// block: until then a tenant never assigns PLA or SUP, so these tests add those roles to chosen people with <see cref="PlatformPeople"/> over the real
 /// loading of <c>org.RoleAssignment</c>.
 /// </summary>
 public sealed class RegulatoryEndpointsTests(SqlServerFixture sql)
@@ -38,10 +35,10 @@ public sealed class RegulatoryEndpointsTests(SqlServerFixture sql)
     {
         var platform = new PlatformPeople();
         await using var identity = await IdentityServer.StartAsync(sql);
-        await using var api = await StartAsync(identity, platform);
-        var (authorId, author) = await PlatformPersonAsync(identity, api, platform, Roles.PlatformAdmin);
-        var (firstId, first) = await PlatformPersonAsync(identity, api, platform, Roles.PlatformAdmin);
-        var (secondId, second) = await PlatformPersonAsync(identity, api, platform, Roles.PlatformAdmin);
+        await using var api = await platform.StartApiAsync(identity);
+        var (authorId, author) = await platform.PersonAsync(identity, api, Roles.PlatformAdmin);
+        var (firstId, first) = await platform.PersonAsync(identity, api, Roles.PlatformAdmin);
+        var (secondId, second) = await platform.PersonAsync(identity, api, Roles.PlatformAdmin);
         using var hr = await TenantPersonAsync(identity, api, Roles.HrGeneralist);
         using (author)
         using (first)
@@ -137,10 +134,10 @@ public sealed class RegulatoryEndpointsTests(SqlServerFixture sql)
     {
         var platform = new PlatformPeople();
         await using var identity = await IdentityServer.StartAsync(sql);
-        await using var api = await StartAsync(identity, platform);
-        var (_, admin) = await PlatformPersonAsync(identity, api, platform, Roles.PlatformAdmin);
-        var (_, first) = await PlatformPersonAsync(identity, api, platform, Roles.PlatformAdmin);
-        var (_, second) = await PlatformPersonAsync(identity, api, platform, Roles.PlatformAdmin);
+        await using var api = await platform.StartApiAsync(identity);
+        var (_, admin) = await platform.PersonAsync(identity, api, Roles.PlatformAdmin);
+        var (_, first) = await platform.PersonAsync(identity, api, Roles.PlatformAdmin);
+        var (_, second) = await platform.PersonAsync(identity, api, Roles.PlatformAdmin);
         using (admin)
         using (first)
         using (second)
@@ -210,9 +207,9 @@ public sealed class RegulatoryEndpointsTests(SqlServerFixture sql)
     {
         var platform = new PlatformPeople();
         await using var identity = await IdentityServer.StartAsync(sql);
-        await using var api = await StartAsync(identity, platform);
-        var (_, support) = await PlatformPersonAsync(identity, api, platform, Roles.PlatformSupport);
-        var (_, admin) = await PlatformPersonAsync(identity, api, platform, Roles.PlatformAdmin);
+        await using var api = await platform.StartApiAsync(identity);
+        var (_, support) = await platform.PersonAsync(identity, api, Roles.PlatformSupport);
+        var (_, admin) = await platform.PersonAsync(identity, api, Roles.PlatformAdmin);
         using var payroll = await TenantPersonAsync(identity, api, Roles.Payroll);
         using var worker = await TenantPersonAsync(identity, api, Roles.Employee);
         using (admin)
@@ -285,10 +282,10 @@ public sealed class RegulatoryEndpointsTests(SqlServerFixture sql)
         // and the position "Vigilante nocturno" exempt with its basis. The rules are read through IRegistrationRules of the running host.
         var platform = new PlatformPeople();
         await using var identity = await IdentityServer.StartAsync(sql);
-        await using var api = await StartAsync(identity, platform);
-        var (_, author) = await PlatformPersonAsync(identity, api, platform, Roles.PlatformAdmin);
-        var (_, first) = await PlatformPersonAsync(identity, api, platform, Roles.PlatformAdmin);
-        var (_, second) = await PlatformPersonAsync(identity, api, platform, Roles.PlatformAdmin);
+        await using var api = await platform.StartApiAsync(identity);
+        var (_, author) = await platform.PersonAsync(identity, api, Roles.PlatformAdmin);
+        var (_, first) = await platform.PersonAsync(identity, api, Roles.PlatformAdmin);
+        var (_, second) = await platform.PersonAsync(identity, api, Roles.PlatformAdmin);
         var rules = api.Factory.Services.GetRequiredService<IRegistrationRules>();
         var employer = new EmployerRegistrationProfile(ActiveWorkers: 8, CapturedSizeBand: null, ScianCode: null, LaborJurisdiction.Federal);
         var guard = new EmployeeRegistrationProfile(Guid.NewGuid(), Guid.NewGuid(), null, null, [], "Vigilante nocturno");
@@ -338,35 +335,12 @@ public sealed class RegulatoryEndpointsTests(SqlServerFixture sql)
         }
     }
 
-    private static Task<ApiServer> StartAsync(IdentityServer identity, PlatformPeople platform) => ApiServer.StartAsync(identity, services =>
-    {
-        // Over the real loading of the roles (org.RoleAssignment, its cache): the people of the platform get their role on top.
-        var real = services.Last(static descriptor => descriptor.ServiceType == typeof(IAssignedRoles)).ImplementationType
-            ?? throw new InvalidOperationException("The roles are loaded by a type of the Organization module.");
-        services.AddScoped<IAssignedRoles>(provider => new PlatformRoles((IAssignedRoles)ActivatorUtilities.CreateInstance(provider, real), platform));
-    });
-
-    private static async Task<(Guid User, HttpClient Client)> PlatformPersonAsync(IdentityServer identity, ApiServer api, PlatformPeople platform, Role role)
-    {
-        var user = await identity.CreateUserAsync();
-        await identity.AddMembershipAsync(user, TenantA);
-        platform.Roles[user] = role;
-        return (user, api.CreateClient(await TokenAsync(identity, user)));
-    }
-
     private static async Task<HttpClient> TenantPersonAsync(IdentityServer identity, ApiServer api, Role role)
     {
         var user = await identity.CreateUserAsync();
         await identity.AddMembershipAsync(user, TenantA);
         await ApiServer.GrantAsync(identity.Database, TenantA, user, role.Code, role == Roles.Employee ? "Self" : "Tenant");
-        return api.CreateClient(await TokenAsync(identity, user));
-    }
-
-    private static async Task<string> TokenAsync(IdentityServer identity, Guid user)
-    {
-        using var browser = identity.CreateBrowser();
-        var tokens = await IdentityServer.SignInAndGetTokensAsync(browser, IdentityServer.Mobile(), user, new Dictionary<string, string?> { ["tenant_hint"] = TenantA.ToString() });
-        return tokens.AccessToken!;
+        return api.CreateClient(await PlatformPeople.TokenAsync(identity, user));
     }
 
     private static JsonObject Draft(string code) => new()
@@ -448,21 +422,5 @@ public sealed class RegulatoryEndpointsTests(SqlServerFixture sql)
     {
         var text = await response.Content.ReadAsStringAsync(Token);
         return text.Length == 0 ? [] : JsonNode.Parse(text)!.AsObject();
-    }
-
-    /// <summary>The people who hold a role of the platform in these tests (the realm of RF-PLT-006 is not built yet).</summary>
-    private sealed class PlatformPeople
-    {
-        public ConcurrentDictionary<Guid, Role> Roles { get; } = new();
-    }
-
-    /// <summary>The real roles of the person in the tenant, plus the role of the platform the test gave them.</summary>
-    private sealed class PlatformRoles(IAssignedRoles real, PlatformPeople platform) : IAssignedRoles
-    {
-        public async ValueTask<IReadOnlyList<AssignedRole>> GetAsync(UserId user, CancellationToken cancellationToken)
-        {
-            var roles = await real.GetAsync(user, cancellationToken).ConfigureAwait(false);
-            return platform.Roles.TryGetValue(user.Value, out var role) ? [.. roles, new AssignedRole(role, AssignmentScope.Tenant, null)] : roles;
-        }
     }
 }

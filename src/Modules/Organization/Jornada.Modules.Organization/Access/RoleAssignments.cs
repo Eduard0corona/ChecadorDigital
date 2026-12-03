@@ -2,6 +2,7 @@ using System.Collections.Frozen;
 using System.Data;
 using Jornada.Application;
 using Jornada.Application.Authorization;
+using Jornada.Infrastructure.Http;
 using Jornada.Modules.Organization.Authorization;
 using Jornada.Modules.Organization.Employees;
 using Jornada.Modules.Organization.Persistence;

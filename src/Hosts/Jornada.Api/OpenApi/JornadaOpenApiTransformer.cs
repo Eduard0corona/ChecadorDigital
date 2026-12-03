@@ -71,8 +71,9 @@ internal sealed class JornadaOpenApiTransformer : IOpenApiDocumentTransformer
         },
     };
 
-    // Ordinal order for paths, schemas and tags: moving a module registration or an endpoint declaration must not reshuffle the
-    // versioned file.
+    // Ordinal order for paths and tags: moving a module registration or an endpoint declaration must not reshuffle the versioned
+    // file. The schemas need nothing here: after the document transformers, ASP.NET Core sorts them by name itself with the default
+    // comparer of the culture (OpenApiDocumentService), so an order set here would not survive.
     private static void SortForStability(OpenApiDocument document)
     {
         if (document.Paths is { Count: > 0 } paths)
@@ -85,11 +86,6 @@ internal sealed class JornadaOpenApiTransformer : IOpenApiDocumentTransformer
 
             document.Paths = sorted;
         }
-
-        var schemas = document.Components!.Schemas!;
-        document.Components.Schemas = schemas
-            .OrderBy(static s => s.Key, StringComparer.Ordinal)
-            .ToDictionary(static s => s.Key, static s => s.Value, StringComparer.Ordinal);
 
         if (document.Tags is { Count: > 0 } tags)
         {
