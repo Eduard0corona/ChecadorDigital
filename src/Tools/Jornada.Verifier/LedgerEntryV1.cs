@@ -103,8 +103,7 @@ public sealed partial record LedgerEntryV1(Guid Tenant, Guid Employer, Guid Empl
             }
 
             var recordedAt = Text(root, "recordedAt");
-            if (!Instant().IsMatch(recordedAt)
-                || !DateTimeOffset.TryParseExact(recordedAt, "yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out _))
+            if (!IsInstant(recordedAt))
             {
                 throw new LedgerFormatException("The recordedAt of an entry is RFC 3339 in UTC with milliseconds.");
             }
@@ -117,6 +116,11 @@ public sealed partial record LedgerEntryV1(Guid Tenant, Guid Employer, Guid Empl
             return new LedgerEntryV1(Id(root, "tenant"), Id(root, "employer"), Id(root, "employee"), seq, type, Id(root, "source"), recordedAt);
         }
     }
+
+    /// <summary>Whether a text is an instant as the canonical form writes it (<see cref="LedgerV1.FormatInstant"/>), on a day that exists.</summary>
+    internal static bool IsInstant(string text) =>
+        Instant().IsMatch(text)
+        && DateTimeOffset.TryParseExact(text, "yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out _);
 
     private static long Integer(JsonElement root, string name)
     {
@@ -143,13 +147,13 @@ public sealed partial record LedgerEntryV1(Guid Tenant, Guid Employer, Guid Empl
     // \z and never $: in .NET, $ also matches before a final \n, so "X\n" would pass for "X" (and Guid.ParseExact trims it), while the reference
     // verifier (re.fullmatch) refuses it. Two verifiers must give the same verdict on the same bytes (TST-044).
     [GeneratedRegex(@"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z", RegexOptions.CultureInvariant)]
-    private static partial Regex LowercaseUuid();
+    internal static partial Regex LowercaseUuid();
 
     [GeneratedRegex(@"^[A-Za-z][A-Za-z0-9]{0,31}\z", RegexOptions.CultureInvariant)]
     private static partial Regex TypeName();
 
     [GeneratedRegex(@"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z\z", RegexOptions.CultureInvariant)]
-    private static partial Regex Instant();
+    internal static partial Regex Instant();
 }
 
 /// <summary>

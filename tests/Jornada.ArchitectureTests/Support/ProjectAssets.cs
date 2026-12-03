@@ -43,6 +43,44 @@ internal static class ProjectAssets
     }
 
     /// <summary>
+    /// The simple names of the direct project references, or <c>null</c> when the project has no <c>obj/project.assets.json</c> or that file has no
+    /// <c>projectReferences</c> section to read (<see cref="HasProjectReferencesSection"/>). For a project that must reference nothing, an empty list from
+    /// <see cref="ResolvedProjectReferences"/> cannot tell "read and empty" from "not found": a truncated or stale file, or a change of the format of
+    /// NuGet that moved the section, would pass for a project without references. This one says empty only after reading the section.
+    /// </summary>
+    /// <param name="projectPath">Absolute path of the project file.</param>
+    public static IReadOnlyList<string>? ReadProjectReferences(string projectPath)
+    {
+        var assetsPath = Path.Combine(Path.GetDirectoryName(projectPath) ?? string.Empty, "obj", "project.assets.json");
+        if (!File.Exists(assetsPath))
+        {
+            return null;
+        }
+
+        using var stream = File.OpenRead(assetsPath);
+        using var assets = JsonDocument.Parse(stream);
+        return HasProjectReferencesSection(assets) ? ProjectReferencesOf(assets) : null;
+    }
+
+    /// <summary>
+    /// Whether a parsed <c>project.assets.json</c> has at least one target framework under <c>project.restore.frameworks</c> and every one of them has a
+    /// <c>projectReferences</c> object, even an empty one: what the restore writes for every project, with or without references.
+    /// </summary>
+    public static bool HasProjectReferencesSection(JsonDocument assets)
+    {
+        ArgumentNullException.ThrowIfNull(assets);
+        return assets.RootElement.TryGetProperty("project", out var project)
+            && project.TryGetProperty(RestoreSection, out var restore)
+            && restore.TryGetProperty(FrameworksSection, out var frameworks)
+            && frameworks.ValueKind == JsonValueKind.Object
+            && frameworks.EnumerateObject().Any()
+            && frameworks.EnumerateObject().All(static framework =>
+                framework.Value.ValueKind == JsonValueKind.Object
+                && framework.Value.TryGetProperty(ProjectReferencesSection, out var references)
+                && references.ValueKind == JsonValueKind.Object);
+    }
+
+    /// <summary>
     /// The direct project references of a parsed <c>project.assets.json</c>: the keys of <c>project.restore.frameworks.{tfm}.projectReferences</c> (absolute
     /// paths of the referenced project files, one entry per target framework; the names are collected over all of them, sorted and distinct).
     /// </summary>

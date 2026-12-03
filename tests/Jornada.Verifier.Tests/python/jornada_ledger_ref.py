@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Reference verifier of jornada-ledger/v1 (05 §5.3, §5.7; TST-044). Python standard library only.
+"""Reference verifier of jornada-ledger/v1 (05 §5.3, §5.7; TST-044) and of jornada-audit/v1 (05 §5.2, SEC-045). Python standard library only.
 
 It is the independent implementation the C# one (src/Tools/Jornada.Verifier) is checked against: the canonical form is
 Python's own json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False) under the restrictions of 05 §5.3
 (ASCII keys, integers in +-(2^53-1), no floating point, at most 64 levels of nesting), and the hashes are recomputed from the specification, not from
-the C# code. CI runs it over the golden vectors:
+the C# code. The audit log of a tenant uses the same algorithm with its own envelope and genesis. CI runs it over the golden vectors of each one
+(the spec of chain.json says which):
 
     python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/v1
+    python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/audit-v1
 
 The names of the errors and of the breaks are those of the vectors and of the C# enums CanonicalJsonError and ChainBreak.
 """
@@ -26,6 +28,17 @@ ENVELOPE_KEYS = sorted(["v", "tenant", "employer", "employee", "seq", "type", "s
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 TYPE = re.compile(r"[A-Za-z][A-Za-z0-9]{0,31}")
 INSTANT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z")
+
+AUDIT_SPEC = "jornada-audit/v1"
+AUDIT_KEYS = sorted(["v", "tenant", "seq", "occurredAt", "actor", "action", "entity", "scope", "changes", "reason", "ipCommitment"])
+ACTOR_KEYS = sorted(["kind", "user", "role", "supportGrant"])
+ENTITY_KEYS = sorted(["type", "id"])
+# The lengths are those of the columns of 06 ENT-AuditEntry; every character admitted is ASCII, so code points and UTF-16 units count the same.
+ACTOR_KIND = re.compile(r"[A-Za-z][A-Za-z0-9]{0,15}")
+SHORT_NAME = re.compile(r"[A-Za-z][A-Za-z0-9]{0,31}")
+LONG_NAME = re.compile(r"[A-Za-z][A-Za-z0-9]{0,63}")
+ENTITY_ID = re.compile(r"[!-~]{1,64}")
+HASH = re.compile(r"[0-9a-f]{64}")
 
 
 class CanonicalError(ValueError):
@@ -128,26 +141,89 @@ def fingerprint(hash_bytes):
     return "".join(CROCKFORD[(bits >> (5 * (7 - index))) & 31] for index in range(8))
 
 
+def _matches(value, form, nullable=False):
+    return (nullable and value is None) or (isinstance(value, str) and form.fullmatch(value) is not None)
+
+
+def _instant(value):
+    if not _matches(value, INSTANT):
+        return False
+    try:
+        datetime.datetime.strptime(value, "%Y-%m-%dT%H:%M:%S.%fZ")
+    except ValueError:
+        return False
+    return True
+
+
+def _version_and_seq(entry):
+    return type(entry["v"]) is int and entry["v"] == 1 and type(entry["seq"]) is int and entry["seq"] >= 1
+
+
 def parse_entry(canonical):
-    """The envelope of an entry of version 1, or None when the bytes are not one."""
+    """The envelope of an entry of jornada-ledger/v1, or None when the bytes are not one."""
     entry = json.loads(canonical.decode("utf-8"))
     if not isinstance(entry, dict) or sorted(entry) != ENVELOPE_KEYS:
         return None
-    ids_ok = all(isinstance(entry[name], str) and UUID.fullmatch(entry[name]) for name in ("tenant", "employer", "employee", "source"))
-    integers_ok = type(entry["v"]) is int and entry["v"] == 1 and type(entry["seq"]) is int and entry["seq"] >= 1
-    type_ok = isinstance(entry["type"], str) and TYPE.fullmatch(entry["type"])
-    instant_ok = isinstance(entry["recordedAt"], str) and INSTANT.fullmatch(entry["recordedAt"])
-    if instant_ok:
-        try:
-            datetime.datetime.strptime(entry["recordedAt"], "%Y-%m-%dT%H:%M:%S.%fZ")
-        except ValueError:
-            instant_ok = False
-    if not (ids_ok and integers_ok and type_ok and instant_ok and isinstance(entry["body"], dict)):
+    ids_ok = all(_matches(entry[name], UUID) for name in ("tenant", "employer", "employee", "source"))
+    if not (ids_ok and _version_and_seq(entry) and _matches(entry["type"], TYPE) and _instant(entry["recordedAt"]) and isinstance(entry["body"], dict)):
         return None
     return entry
 
 
-def _break(tenant, employee, entry, expected_seq, previous):
+def parse_audit_entry(canonical):
+    """The envelope of an entry of jornada-audit/v1, or None when the bytes are not one."""
+    entry = json.loads(canonical.decode("utf-8"))
+    if not isinstance(entry, dict) or sorted(entry) != AUDIT_KEYS:
+        return None
+    actor, entity = entry["actor"], entry["entity"]
+    if not (isinstance(actor, dict) and sorted(actor) == ACTOR_KEYS and isinstance(entity, dict) and sorted(entity) == ENTITY_KEYS):
+        return None
+    actor_ok = (
+        _matches(actor["kind"], ACTOR_KIND)
+        and _matches(actor["user"], UUID, nullable=True)
+        and _matches(actor["role"], SHORT_NAME, nullable=True)
+        and _matches(actor["supportGrant"], UUID, nullable=True)
+    )
+    entity_ok = _matches(entity["type"], LONG_NAME) and _matches(entity["id"], ENTITY_ID)
+    rest_ok = (
+        _matches(entry["tenant"], UUID)
+        and _instant(entry["occurredAt"])
+        and _matches(entry["action"], LONG_NAME)
+        and (entry["scope"] is None or isinstance(entry["scope"], dict))
+        and (entry["changes"] is None or isinstance(entry["changes"], list))
+        and (entry["reason"] is None or isinstance(entry["reason"], str))
+        and _matches(entry["ipCommitment"], HASH, nullable=True)
+    )
+    if not (_version_and_seq(entry) and actor_ok and entity_ok and rest_ok):
+        return None
+    return entry
+
+
+def _ledger_envelope(tenant, employee):
+    def check(entry):
+        envelope = parse_entry(entry["canonical"])
+        if envelope is None:
+            return "MalformedEntry"
+        if envelope["tenant"] != tenant or envelope["employee"] != employee:
+            return "WrongChain"
+        return "SeqMismatch" if envelope["seq"] != entry["seq"] else None
+
+    return check
+
+
+def _audit_envelope(tenant):
+    def check(entry):
+        envelope = parse_audit_entry(entry["canonical"])
+        if envelope is None:
+            return "MalformedEntry"
+        if envelope["tenant"] != tenant:
+            return "WrongChain"
+        return "SeqMismatch" if envelope["seq"] != entry["seq"] else None
+
+    return check
+
+
+def _break(entry, expected_seq, previous, envelope):
     if entry["seq"] != expected_seq:
         return "SeqGap"
     if entry["prevHash"] != previous:
@@ -159,21 +235,14 @@ def _break(tenant, employee, entry, expected_seq, previous):
             return "NotCanonical"
     except CanonicalError:
         return "NotCanonical"
-    envelope = parse_entry(entry["canonical"])
-    if envelope is None:
-        return "MalformedEntry"
-    if envelope["tenant"] != tenant or envelope["employee"] != employee:
-        return "WrongChain"
-    return "SeqMismatch" if envelope["seq"] != entry["seq"] else None
+    return envelope(entry)
 
 
-def verify_chain(tenant, employee, entries, head=None, from_seq=1, previous=None):
-    """(count, brokenAtSeq, break) of a chain: entries hold seq, canonical, prevHash and entryHash as bytes."""
-    previous = genesis(tenant, employee) if previous is None else previous
+def _walk(entries, head, from_seq, previous, envelope):
     expected_seq = from_seq
     count = 0
     for entry in entries:
-        reason = _break(tenant, employee, entry, expected_seq, previous)
+        reason = _break(entry, expected_seq, previous, envelope)
         if reason is not None:
             return count, expected_seq, reason
         previous = entry["entryHash"]
@@ -187,6 +256,22 @@ def verify_chain(tenant, employee, entries, head=None, from_seq=1, previous=None
     return count, None, None
 
 
+def verify_chain(tenant, employee, entries, head=None, from_seq=1, previous=None):
+    """(count, brokenAtSeq, break) of the chain of a worker: entries hold seq, canonical, prevHash and entryHash as bytes."""
+    previous = genesis(tenant, employee) if previous is None else previous
+    return _walk(entries, head, from_seq, previous, _ledger_envelope(tenant, employee))
+
+
+def audit_genesis(tenant):
+    return hashlib.sha256(f"{AUDIT_SPEC}|genesis|{tenant}".encode("utf-8")).digest()
+
+
+def verify_audit_chain(tenant, entries, head=None, from_seq=1, previous=None):
+    """(count, brokenAtSeq, break) of the audit log of a tenant, with the same walk and breaks as verify_chain."""
+    previous = audit_genesis(tenant) if previous is None else previous
+    return _walk(entries, head, from_seq, previous, _audit_envelope(tenant))
+
+
 def _stored(entry):
     return {
         "seq": entry["seq"],
@@ -196,7 +281,53 @@ def _stored(entry):
     }
 
 
+def _head(head):
+    return None if head is None else {"lastSeq": head["lastSeq"], "lastEntryHash": bytes.fromhex(head["lastEntryHash"])}
+
+
 def check_vectors(directory):
+    spec = json.loads((directory / "chain.json").read_text(encoding="utf-8"))["spec"]
+    if spec == SPEC:
+        return _check_ledger_vectors(directory)
+    if spec == AUDIT_SPEC:
+        return _check_audit_vectors(directory)
+    return [f"unknown spec {spec}"]
+
+
+def _check_audit_vectors(directory):
+    failures = []
+    chain = json.loads((directory / "chain.json").read_text(encoding="utf-8"))
+    tenant = chain["tenant"]
+    previous = audit_genesis(tenant)
+    if previous.hex() != chain["genesis"]:
+        failures.append("audit genesis")
+    for entry in chain["entries"]:
+        canonical = canonicalize(json.dumps(entry["entry"]).encode("utf-8"))
+        stored = _stored(entry)
+        computed = entry_hash(previous, canonical)
+        if canonical != stored["canonical"] or stored["prevHash"] != previous or computed != stored["entryHash"]:
+            failures.append(f"audit entry {entry['seq']}")
+        previous = computed
+    if verify_audit_chain(tenant, [_stored(entry) for entry in chain["entries"]], _head(chain["head"])) != (len(chain["entries"]), None, None):
+        failures.append("audit verification")
+
+    broken = json.loads((directory / "broken.json").read_text(encoding="utf-8"))
+    for case in broken["cases"]:
+        start = case.get("previousEntryHash")
+        result = verify_audit_chain(
+            broken["tenant"],
+            [_stored(entry) for entry in case["entries"]],
+            _head(case.get("head")),
+            case.get("fromSeq", 1),
+            None if start is None else bytes.fromhex(start),
+        )
+        expected = case["expected"]
+        if result != (expected["count"], expected["brokenAtSeq"], expected["break"]):
+            failures.append(f"audit broken {case['name']}: {result}")
+    return failures
+
+
+def _check_ledger_vectors(directory):
     failures = []
     jcs = json.loads((directory / "jcs.json").read_text(encoding="utf-8"))
     for case in jcs["valid"]:
@@ -224,21 +355,17 @@ def check_vectors(directory):
         if fingerprint(computed) != entry["fingerprint"]:
             failures.append(f"chain fingerprint {entry['seq']}")
         previous = computed
-    head = {"lastSeq": chain["head"]["lastSeq"], "lastEntryHash": bytes.fromhex(chain["head"]["lastEntryHash"])}
-    if verify_chain(tenant, employee, [_stored(entry) for entry in chain["entries"]], head) != (len(chain["entries"]), None, None):
+    if verify_chain(tenant, employee, [_stored(entry) for entry in chain["entries"]], _head(chain["head"])) != (len(chain["entries"]), None, None):
         failures.append("chain verification")
 
     broken = json.loads((directory / "broken.json").read_text(encoding="utf-8"))
     for case in broken["cases"]:
-        head = case.get("head")
-        if head is not None:
-            head = {"lastSeq": head["lastSeq"], "lastEntryHash": bytes.fromhex(head["lastEntryHash"])}
         start = case.get("previousEntryHash")
         result = verify_chain(
             broken["tenant"],
             broken["employee"],
             [_stored(entry) for entry in case["entries"]],
-            head,
+            _head(case.get("head")),
             case.get("fromSeq", 1),
             None if start is None else bytes.fromhex(start),
         )
@@ -250,12 +377,14 @@ def check_vectors(directory):
 
 def main(arguments):
     if len(arguments) != 2 or arguments[0] != "check-vectors":
-        print("usage: jornada_ledger_ref.py check-vectors <vectors/v1>", file=sys.stderr)
+        print("usage: jornada_ledger_ref.py check-vectors <vectors/v1 | vectors/audit-v1>", file=sys.stderr)
         return 2
-    failures = check_vectors(Path(arguments[1]))
+    directory = Path(arguments[1])
+    failures = check_vectors(directory)
     for failure in failures:
         print(f"FAIL {failure}")
-    print("OK: los vectores de jornada-ledger/v1 coinciden." if not failures else f"{len(failures)} vector(es) no coinciden.")
+    spec = json.loads((directory / "chain.json").read_text(encoding="utf-8"))["spec"]
+    print(f"OK: los vectores de {spec} coinciden." if not failures else f"{len(failures)} vector(es) no coinciden.")
     return 1 if failures else 0
 
 
