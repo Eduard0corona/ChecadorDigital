@@ -87,7 +87,10 @@ Es lo mismo que ejecuta el CI de cada PR (detalle por workflow y por *gate* en [
 dotnet restore Jornada.slnx
 dotnet build Jornada.slnx -c Release --no-restore -warnaserror
 dotnet test --solution Jornada.slnx -c Release --no-build
+python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/v1
 ```
+
+La última línea es el verificador Python de referencia de `jornada-ledger/v1` (solo biblioteca estándar) sobre los vectores dorados que también comprueba `Jornada.Verifier.Tests` (TST-044, BLK-F1-003).
 
 **Frontend (pnpm)**
 

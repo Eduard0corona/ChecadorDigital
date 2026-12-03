@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Jornada.Verifier (05 §3.3, §5.3, §5.7; BLK-F1-003): la especificación ejecutable de jornada-ledger/v1. Forma canónica JCS restringida
+    (RFC 8785), génesis, entryHash, huella corta de los comprobantes y verificación de una cadena por trabajador con la primera ruptura.
+    Sin dependencias de la plataforma: solo la biblioteca base de .NET. La reutilizan el módulo Integrity (al escribir la cadena), la CLI
+    jornada-verify (BLK-F1-031) y sus pruebas, que comparan esta implementación con el verificador Python de referencia sobre los vectores
+    dorados de tests/Jornada.Verifier.Tests/vectors/v1 (TST-044). La especificación queda congelada con BLK-F1-003 (RT-04): un cambio
+    incompatible es v:2, con vectores nuevos y ADR.
+  -->
+  <PropertyGroup>
+    <RootNamespace>Jornada.Verifier</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+</Project>

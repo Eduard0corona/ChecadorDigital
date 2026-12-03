@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Pruebas de Jornada.Verifier (BLK-F1-003, TST-044): la implementación C# de jornada-ledger/v1 contra los vectores dorados de vectors/v1,
+    que el verificador Python de referencia (python/jornada_ledger_ref.py, solo biblioteca estándar) comprueba también en CI. Un cambio de
+    serialización (orden de claves, un número con decimales, otra zona en una fecha) cambia los bytes y rompe las dos.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Jornada.Verifier.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Shouldly" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Tools\Jornada.Verifier\Jornada.Verifier.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="vectors\**\*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>
