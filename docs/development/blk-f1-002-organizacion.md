@@ -1,14 +1,14 @@
 # BLK-F1-002 — Estructura organizacional, trabajadores y alcance
 
-> **Estado (3-dic-2026):** en curso. La parte 2a está fusionada (Eduard0corona/ChecadorDigital#102) y la 2b (este PR) está lista; siguen 2c–2f.
+> **Estado (3-dic-2026):** en curso. Las partes 2a (Eduard0corona/ChecadorDigital#102) y 2b (Eduard0corona/ChecadorDigital#103, con sus MINOR en Eduard0corona/ChecadorDigital#104) están fusionadas, y la 2c (este PR) está lista; siguen 2d–2f.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001. Lo que falta de F0 depende del dueño: la suscripción de Azure para `dev` y `staging`, el spike BLK-F0-002, las cuentas de Apple y Google y la etiqueta de docs. Los bloques de F1 se integran en serie, en el orden de 10 §3.
 >
 > El bloque se entrega en partes, cada una en su PR:
 >
 > 1. **2a** (Eduard0corona/ChecadorDigital#102): razones sociales, registros patronales IMSS y centros de trabajo (`/employers`, `/employers/{id}/registrations`, `/work-sites`), con la concurrencia de 07 §1.6 (`ETag` e `If-Match`) para toda la API (§1).
-> 2. **2b** (este PR): áreas (árbol con tabla de cierre, movimiento y desactivación) y equipos (§2). El responsable y los miembros de un equipo llegan en 2d, con los trabajadores.
-> 3. **2c**: cifrado de sobre de los datos personales (06 §6): `IFieldEncryptor`, `compl.TenantDataKey` (una DEK por tenant y año, envuelta con la KEK de Key Vault) e índices ciegos para buscar CURP, RFC y NSS.
+> 2. **2b** (Eduard0corona/ChecadorDigital#103): áreas (árbol con tabla de cierre, movimiento y desactivación) y equipos (§2). El responsable y los miembros de un equipo llegan en 2d, con los trabajadores.
+> 3. **2c** (este PR): cifrado de sobre de los datos personales (06 §6): `IFieldEncryptor`, `compl.TenantDataKey` (una DEK por tenant y año, envuelta con la KEK de Key Vault) e índices ciegos para buscar CURP, RFC y NSS (§3). Las columnas cifradas llegan en 2d, con los trabajadores.
 > 4. **2d**: `Employee`, `Employment` y `EmployeeAssignment`: alta con datos mínimos, ficha, asignaciones, traslado, baja y reingreso (RF-ADM-006 CA1/CA2, RF-ADM-015 CA1/CA2). También los miembros de los equipos con vigencia: un trabajador puede estar en varios equipos (D38).
 > 5. **2e**: jefe directo (`ManagerAssignment` y su cierre), `/role-assignments`, el filtro de alcance real (`OrganizationScopeFilter` con `EXISTS` sobre los cierres; hoy siempre responde falso), `IOrganizationQueries.GetPunchContext`, TST-085 y la parte de traslado de TST-080.
 > 6. **2f**: `plat.Tenant`, el alta asistida del tenant y su primer administrador. Pregunta de diseño abierta: la API no escribe usuarios de identidad, y la activación de 05 §8.4 es de BLK-F1-009.
@@ -101,7 +101,49 @@
 - 07 API-Admin-Organization `/teams`: `POST /{id}/deactivate`, como las demás piezas de la estructura.
 - 07 §1.5: el cursor guarda los filtros; su firma HMAC espera una llave propia de la API.
 
-## 3. Trazabilidad
+## 3. Cifrado de sobre (parte 2c)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| `IFieldEncryptor`, `EncryptedColumn` | `Jornada.Infrastructure/Encryption` | Llamadas explícitas, sin convertidores de EF Core (06 §6). Cifra con AES-256-GCM en el formato `0x01 ‖ keyYear(2) ‖ keyVersion(2) ‖ nonce(12) ‖ ciphertext ‖ tag(16)`, con AAD `tenantId|esquema.tabla|columna|rowId`. El índice ciego es `HMAC-SHA256(K_idx, valor normalizado)` con `K_idx = HKDF-SHA256(DEK de índice, "blind-index|esquema.tabla|columna")`. El tenant es el del ámbito, el mismo que ve RLS; sin ámbito, todo lanza. `EncryptedColumn` solo acepta identificadores simples, así que un nombre nunca trae los separadores de la AAD. |
+| `IKeyRing`, `KeyRing` | `Jornada.Infrastructure/Encryption` | 06 ENT-TenantDataKey: "inserción por `IKeyRing`". Guarda en memoria las DEK desenvueltas durante 1 h por (tenant, año, versión) (ADR-004), así que Key Vault recibe una llamada por llave, instancia y hora. La primera vez que un año necesita su llave crea una DEK aleatoria, la envuelve, comprueba que se desenvuelve igual y la confirma en el store. Si otra instancia guardó primero la del mismo año, usa esa. |
+| `KeyVaultKeyEncryptionKeys` | `Jornada.Infrastructure/Encryption` | La KEK `tenant-{id sin guiones}` de Key Vault (RSA, ADR-004). Envuelve con RSA-OAEP-256 y la versión vigente, que nombra la respuesta y se guarda en `KekKeyVersion`. Desenvuelve en el vault con esa versión, y la valida antes de armar la URL, porque viene de la base. Entra con la identidad administrada de la app (`AZURE_CLIENT_ID`, rol `Key Vault Crypto User` de BLK-F0-008). La llave privada no sale del vault. |
+| `LocalKeyEncryptionKeys` | `Jornada.Infrastructure/Encryption` | Solo Development y pruebas: la KEK de cada tenant se deriva con HKDF de una llave raíz del proceso y envuelve con AES-256-GCM. La versión es una huella de la raíz: una DEK envuelta con otra raíz falla con un error claro. |
+| `AddJornadaEncryption` | `EncryptionServiceCollectionExtensions`, `Jornada.Api/Program.cs` | Con `Encryption:KeyVaultUri` (https y sin ruta) usa Key Vault. Sin él, solo Development usa KEK locales; cualquier otro entorno no arranca. |
+| `compl.TenantDataKey` | `Jornada.Modules.Compliance`: `ComplianceDbContext`, migración `InitialTenantDataKey`, `SqlTenantDataKeyStore`; `ComplianceSchemaMigration` (orden 40 de 06 §9.1) | 06 ENT-TenantDataKey: PK `(TenantId, KeyYear, KeyVersion)`, `WrappedDek` vb(512), `KekKeyVersion` vc(64), `Algorithm` vc(16) con `CHECK` a `A256GCM`, `CreatedAtUtc` y `RetiredAtUtc`. `AppendOnly` en `table-classes.json`, como dice 06 ("solo `SELECT`; inserción por `IKeyRing`"): la app lee e inserta, y nunca actualiza ni borra. Queda bajo RLS por la introspección de `010_rls.sql`. Es la primera tabla del esquema `compl`. |
+| `StandaloneTenantDbContextOptions<T>` | `Jornada.Infrastructure/Persistence`, `AddStandaloneTenantDbContextOptions` | Un contexto de módulo con conexión propia, fuera de la unidad de trabajo, con los mismos interceptores (tenant en la sesión y estampado). Cada `SaveChanges` confirma solo. |
+| Infraestructura | `infra/modules/appservice.bicep`, `infra/main.bicep` | `Encryption__KeyVaultUri` (de `keyVault.outputs.uri`) en la app de la Api. El Worker lo recibe con el primer job que cifre. |
+| Paquetes | `Directory.Packages.props` | `Azure.Security.KeyVault.Keys` 4.10.2 (MIT). `Azure.Identity` sube de 1.17.1, transitiva por SqlClient, a 1.21.0 directa (MIT): es la fachada que reenvía las credenciales a `Azure.Core` 1.60.0, que ya estaba fijado. Con la 1.17.1, `ManagedIdentityCredential` existía en los dos ensamblados (CS0433). SqlClient, compilado contra 1.17.1, resuelve los mismos tipos por el reenvío. |
+
+### Decisiones
+
+- **La DEK se confirma en su propia conexión antes de que un valor la use.**
+  - Si se creara dentro de la transacción del comando y el comando se revirtiera, la DEK quedaría en caché sin fila. Un valor ya entregado (a otro sistema, a un log de auditoría, a una respuesta) sería ilegible para siempre.
+  - Por eso el store abre un contexto propio (`StandaloneTenantDbContextOptions`) en cada llamada, con el tenant del ámbito en la sesión.
+  - Tampoco espera a la transacción del comando, porque esta nunca toca `compl.TenantDataKey`.
+  - El store solo trabaja en el tenant de su ámbito: llamarlo con otro lanza.
+- **Una DEK nueva se comprueba antes de guardarse:** se desenvuelve y se compara con la original. Una envoltura rota perdería todo lo que cifre en cuanto saliera de la caché.
+- **Las DEK de la caché no se ponen en ceros al vencer.**
+  - Un valor que se esté cifrando en ese instante usaría una llave en ceros, y lo que escribiera se perdería.
+  - Siguen en la memoria del proceso, como toda llave en uso. Las vencidas salen de la caché a lo más cada hora.
+- **`SUPUESTO:` el año de la DEK es el año calendario en UTC.** 06 dice "nueva DEK cada año calendario" sin zona. La frontera solo decide qué llave cifra los valores nuevos: los de los dos años se siguen leyendo con su `keyYear`. El 31 de diciembre a las 18:00 de Ciudad de México ya cifra con la del año siguiente.
+- **`SUPUESTO:` la "columna" del índice ciego es el nombre calificado de la columna del índice** (`esquema.tabla|columna`, como en la AAD), así que dos tablas con una columna del mismo nombre no comparten llave de índice. HKDF-SHA256 va sin sal. Cambio a docs propuesto.
+- **La DEK de índice (`KeyYear = 0`) nunca descifra:** un valor cuyo encabezado nombra el año 0 se rechaza.
+- **2c solo crea la versión 1 de cada año, y la app no actualiza ninguna llave.** Un `UPDATE` de `WrappedDek` dejaría ilegible para siempre lo cifrado con esa DEK en cuanto saliera de la caché: la fila es la única copia de la llave. Re-envolver con la KEK nueva (rotación anual, 06 §6) y retirar una DEK llegan con su job, con un permiso propio y su decisión registrada. Si la versión 1 de un año estuviera retirada, el anillo lanza en lugar de inventar otra versión.
+- **La KEK de un tenant se crea con el tenant (2f), no aquí.**
+  - Hoy un tenant sin KEK en Key Vault falla al cifrar (404 del vault), y nada lo crea a escondidas.
+  - Pregunta de diseño para 2f: la identidad de la Api solo tiene `Key Vault Crypto User`, que no crea llaves. ¿Quién crea la KEK en el alta: un rol de plataforma con `Crypto Officer`, un paso de operación o el *runbook* del alta asistida?
+- **En Development las KEK son locales y efímeras, salvo que se configure `Encryption:LocalRootKey`** (32 bytes en base64) en los *user secrets*, para que los datos de una base local sobrevivan a un reinicio. No hay ninguna llave en el repositorio: los secretos solo viven en Key Vault (AI-01 §4, invariante 11). CI, las pruebas y el E2E usan la efímera.
+- **SEC-034 se registra en `tools/gates/implemented-sec.txt` con 2d**, cuando existan las columnas cifradas de `org.Employee`, con la prueba `SEC_034_…` del caso de 08 (un DBA con `SELECT` solo ve texto cifrado). 2c entrega el mecanismo y sus pruebas.
+
+### Cambios a docs propuestos (para un PR de documentación del dueño)
+
+- 06 §6: la columna de `K_idx` es el nombre calificado `esquema.tabla|columna` de la columna del índice, con HKDF-SHA256 sin sal; el año de la DEK es el año calendario en UTC.
+- 06 ENT-TenantDataKey y §5.1: listar `compl.TenantDataKey` como `AppendOnly` en la tabla de clases, y decir quién re-envuelve en la rotación anual (§6) y con qué permiso (un rol propio del job, no el de la app).
+- 05 §5.8 u 08 §3: las KEK locales de Development (sin Key Vault) y `Encryption:LocalRootKey`.
+- 05 o 10 BLK-F1-002: quién crea la KEK de un tenant en el alta (pregunta de 2f).
+
+## 4. Trazabilidad
 
 | ID | Dónde | Pruebas |
 |---|---|---|
@@ -118,5 +160,8 @@
 | 05 §4.6 (cierre mantenido al mover nodos) | `MoveDepartmentHandler`, `DepartmentRules.LockTreeAsync` | `StructureEndpointsTests.A_department_moves_…` (cierre en SQL tras cada movimiento, también entre dos ramas de un mismo árbol), `…Two_moves_at_once_never_close_a_cycle`, `…A_change_of_the_tree_that_waits_too_long_for_another_one_is_told_to_try_again` |
 | 07 §2.3 "ADM, HR" con alcance en áreas y equipos | `DepartmentRules.ReachesAsync`, `TeamRules.Reaches` | `StructureEndpointsTests.Human_resources_change_the_departments_and_teams_of_their_scope_only_and_read_all_of_them` (movimiento con el origen o el destino fuera de alcance, a la raíz y dentro del alcance; desactivación dentro y fuera), `StructureRulesTests.A_scope_reaches_a_team_…` |
 | SEC-028 (quién tiene cada acción de la fila) | `PermissionMatrix` | `PermissionMatrixTranscriptionTests.Each_action_of_a_narrowed_row_is_held_by_the_roles_07_names` (`Employer.Manage` solo ADM; `Organization.Manage` HR y ADM) |
+| 06 §6 (formato, AAD e índices ciegos), ADR-004 (base) | `FieldEncryptor`, `KeyRing` | `FieldEncryptionTests.A_value_carries_the_format_of_06_…` (otra fila, columna, tabla o esquema no descifra), `…Another_tenant_never_decrypts_…` (ni con la DEK envuelta copiada), `…Any_change_to_the_bytes_of_a_value_is_refused` (cada byte), `…The_new_year_takes_a_new_key_…`, `…A_blind_index_finds_the_same_value_in_one_tenant_and_one_column_only`, `…The_index_key_never_decrypts_a_value` |
+| ADR-004 (caché de 1 h, KEK en Key Vault) | `KeyRing`, `KeyVaultKeyEncryptionKeys`, `AddJornadaEncryption` | `FieldEncryptionTests.The_key_ring_unwraps_each_key_once_an_hour`, `…Two_instances_that_create_the_key_of_a_year_at_once_…`, `…Outside_Development_the_KEK_lives_in_Key_Vault_or_the_host_does_not_start`, `…The_KEK_of_Key_Vault_is_named_by_its_tenant_and_a_stored_version_never_names_another_path`, `…Each_tenant_wraps_and_unwraps_with_its_own_KEK_of_Key_Vault_at_the_version_the_vault_names` |
+| ENT-TenantDataKey (RLS, clase, rollback) | `compl.TenantDataKey`, `SqlTenantDataKeyStore` | `TenantDataKeyStoreTests.The_data_keys_live_wrapped_in_compl_and_each_tenant_sees_only_its_own`, `…A_key_created_inside_a_command_survives_its_rollback_…`, `…The_app_only_reads_and_adds_data_keys_and_never_changes_or_deletes_one` (229, 51000 y el `CHECK` del algoritmo), `MigrationsModelTests` |
 
-Ningún RF se registra todavía en `tools/gates/implemented-rf.txt`. RF-ADM-005 CA1 necesita la adscripción con vigencia (2d) y los reportes por estructura histórica. RF-ADM-002 incluye el logotipo y la prueba de CA2 con trabajadores (2d), y RF-ADM-003 CA2 necesita las geocercas (BLK-F1-010).
+Ningún RF ni SEC se registra todavía en `tools/gates/` (SEC-034 llega con las columnas de 2d). RF-ADM-005 CA1 necesita la adscripción con vigencia (2d) y los reportes por estructura histórica. RF-ADM-002 incluye el logotipo y la prueba de CA2 con trabajadores (2d), y RF-ADM-003 CA2 necesita las geocercas (BLK-F1-010).

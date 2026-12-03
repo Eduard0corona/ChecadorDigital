@@ -1,3 +1,5 @@
+using Jornada.Infrastructure.Encryption;
+using Jornada.Modules.Compliance.Persistence;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -15,12 +17,28 @@ public static class ComplianceModule
     /// </summary>
     internal const string Schema = "compl";
 
-    /// <summary>Registers the module in the container: the command and query handlers and validators of this assembly (none yet).</summary>
+    /// <summary>
+    /// Registers the module in the container: the store of the data keys of the envelope encryption (<see cref="ITenantDataKeyStore"/> over
+    /// <c>compl.TenantDataKey</c>, ADR-004), on a connection of its own outside the unit of work, and the command and query handlers and validators of this
+    /// assembly (none yet). The host provides the persistence (<c>AddJornadaPersistence</c>) and the clock (<c>AddJornadaTime</c>); the encryption itself
+    /// (<c>AddJornadaEncryption</c>) uses this store.
+    /// </summary>
     public static IServiceCollection AddComplianceModule(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
 
+        services.AddStandaloneTenantDbContextOptions<ComplianceDbContext>(Schema);
+        services.AddSingleton<ITenantDataKeyStore, SqlTenantDataKeyStore>();
         return services.AddJornadaApplication(typeof(ComplianceModule).Assembly);
+    }
+
+    /// <summary>Applies the migrations of the <c>compl</c> schema (06 §9.1: after <c>plat</c>, <c>identity</c> and <c>org</c>). Called by the DbMigrator.</summary>
+    /// <param name="connectionString">The connection string of the migrator.</param>
+    /// <param name="cancellationToken">Cancels the migration.</param>
+    public static Task MigrateAsync(string connectionString, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
+        return ComplianceDatabase.MigrateAsync(connectionString, cancellationToken);
     }
 
     /// <summary>

@@ -64,4 +64,27 @@ public static class PersistenceServiceCollectionExtensions
             .AddInterceptors(provider.GetRequiredService<TenantSessionContextInterceptor>(), provider.GetRequiredService<TenantStampingInterceptor>()));
         return services;
     }
+
+    /// <summary>
+    /// Registers the <see cref="StandaloneTenantDbContextOptions{TContext}"/> of a module context: the same provider, interceptors and history table as
+    /// <see cref="AddTenantDbContext{TContext}"/>, over a connection of its own instead of the shared one, for the writes that must not roll back with the
+    /// command in progress. The module creates its context with them and <c>unitOfWork: null</c>.
+    /// </summary>
+    /// <typeparam name="TContext">The module context.</typeparam>
+    /// <param name="services">The service collection (after <see cref="AddJornadaPersistence"/>).</param>
+    /// <param name="schema">The schema of the module.</param>
+    /// <returns>The same collection.</returns>
+    public static IServiceCollection AddStandaloneTenantDbContextOptions<TContext>(this IServiceCollection services, string schema)
+        where TContext : TenantDbContext
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentException.ThrowIfNullOrWhiteSpace(schema);
+
+        services.TryAddSingleton(provider => new StandaloneTenantDbContextOptions<TContext>(
+            provider.GetRequiredService<SqlConnectionStringSource>(),
+            schema,
+            provider.GetRequiredService<TenantSessionContextInterceptor>(),
+            provider.GetRequiredService<TenantStampingInterceptor>()));
+        return services;
+    }
 }

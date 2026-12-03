@@ -35,6 +35,7 @@ public sealed class MigrationsModelTests
         // Control: the modules that already have a schema (BLK-F0-007) are among the factories found.
         FactoryTypes().Select(static type => type.Name).ShouldContain("PlatformDesignTimeFactory");
         FactoryTypes().Select(static type => type.Name).ShouldContain("OrganizationDesignTimeFactory");
+        FactoryTypes().Select(static type => type.Name).ShouldContain("ComplianceDesignTimeFactory");
     }
 
     private static IEnumerable<Type> FactoryTypes()

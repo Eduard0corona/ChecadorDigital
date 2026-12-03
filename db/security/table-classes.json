@@ -4,6 +4,9 @@
     "api.IdempotencyRecord": {
       "class": "Mutable"
     },
+    "compl.TenantDataKey": {
+      "class": "AppendOnly"
+    },
     "org.Department": {
       "class": "Mutable"
     },
