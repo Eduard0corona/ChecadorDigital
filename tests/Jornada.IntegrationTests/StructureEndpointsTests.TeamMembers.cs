@@ -134,18 +134,30 @@ public sealed partial class StructureEndpointsTests
         var ana = await WorkerIdAsync(hr, Worker("E-001", alfa, centro, kioskOnly: true));
         var cierre = await TeamIdAsync(admin, "Cierre de mes");
         var inventarios = await TeamIdAsync(admin, "Inventarios");
+        var auditoria = await TeamIdAsync(admin, "Auditoría");
+        var calidad = await TeamIdAsync(admin, "Calidad");
+        var soporte = await TeamIdAsync(admin, "Soporte");
         (await SendAsync(hr, HttpMethod.Post, $"{Teams}/{cierre}/members", Member(ana, "2026-10-01"))).Status.ShouldBe(HttpStatusCode.Created);
         (await SendAsync(hr, HttpMethod.Post, $"{Teams}/{inventarios}/members", Member(ana, "2026-12-01"))).Status.ShouldBe(HttpStatusCode.Created);
+        foreach (var (team, from, to) in new[] { (auditoria, "2026-09-01", "2027-03-01"), (calidad, "2026-12-01", "2027-01-01"), (soporte, "2026-02-01", "2026-03-01") })
+        {
+            (await SendAsync(hr, HttpMethod.Post, $"{Teams}/{team}/members", Member(ana, from))).Status.ShouldBe(HttpStatusCode.Created);
+            (await SendAsync(hr, HttpMethod.Post, $"{Teams}/{team}/members/{ana}/end", End(to))).Status.ShouldBe(HttpStatusCode.OK);
+        }
 
-        // The membership in force ends the day after the last day; the one that would start after it never applied to a day of the relation.
+        // No membership covers a day without relation: the one in force, and the one whose programmed end comes later, end the day after the last day;
+        // the ones that would start after it, open or with their end, never applied to a day of the relation; one that ended before stays as it was.
         (await SendAsync(hr, HttpMethod.Post, $"{Employees}/{ana}/terminate", Termination("2026-11-15"))).Status.ShouldBe(HttpStatusCode.OK);
-        (await MembershipsAsync(identity.Database, ana)).ShouldBe([(cierre, "2026-10-01", "2026-11-16")]);
+        (await MembershipsAsync(identity.Database, ana)).ShouldBe(
+            [(soporte, "2026-02-01", "2026-03-01"), (auditoria, "2026-09-01", "2026-11-16"), (cierre, "2026-10-01", "2026-11-16")]);
         var (refused, refusal, _) = await SendAsync(hr, HttpMethod.Post, $"{Teams}/{inventarios}/members", Member(ana, "2026-11-01"));
         refused.ShouldBe(HttpStatusCode.Conflict);
         ((string?)refusal["code"]).ShouldBe("InvalidStateTransition");
 
         (await SendAsync(hr, HttpMethod.Post, $"{Employees}/{ana}/rehire", Rehire(alfa, centro, "E-101", "2027-01-10"))).Status.ShouldBe(HttpStatusCode.OK);
-        (await MembershipsAsync(identity.Database, ana)).ShouldBe([(cierre, "2026-10-01", "2026-11-16")]);
+        (await MembershipsAsync(identity.Database, ana)).Count.ShouldBe(3, "a rehire brings no team back");
+        (await SendAsync(hr, HttpMethod.Post, $"{Teams}/{auditoria}/members", Member(ana, "2027-01-10"))).Status
+            .ShouldBe(HttpStatusCode.Created, "the programmed end of the team she left no longer reaches the new relation");
         (await SendAsync(hr, HttpMethod.Post, $"{Teams}/{inventarios}/members", Member(ana, "2026-12-01"))).Body["code"]!.GetValue<string>()
             .ShouldBe("EffectiveDateConflict", "a day between the termination and the rehire is no day of a member");
         (await SendAsync(hr, HttpMethod.Post, $"{Teams}/{cierre}/members", Member(ana, "2027-01-10"))).Status.ShouldBe(HttpStatusCode.Created);

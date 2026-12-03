@@ -164,12 +164,14 @@ internal sealed class TerminateEmployeeHandler(OrganizationDbContext context, IE
     }
 
     /// <summary>
-    /// The teams of whom leaves end with their relation (D38): a membership in force ends the day after the last day; one that starts after it never
-    /// applied to a day of the relation, so it goes away (a rehire does not bring the teams back).
+    /// The teams of whom leaves end with their relation (D38): every membership that reaches past the last day, open or with a programmed end after it,
+    /// ends the day after the last day; one that starts after it never applied to a day of the relation, so it goes away. No membership covers a day
+    /// without relation, and a rehire does not bring the teams back.
     /// </summary>
     private async Task EndMembershipsAsync(Guid employeeId, DateOnly last, UserId author, CancellationToken cancellationToken)
     {
-        var memberships = await context.TeamMemberships.Where(row => row.EmployeeId == employeeId && row.ValidTo == null)
+        var firstDayOut = last.AddDays(1);
+        var memberships = await context.TeamMemberships.Where(row => row.EmployeeId == employeeId && (row.ValidTo == null || row.ValidTo > firstDayOut))
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         foreach (var membership in memberships)
         {
@@ -179,7 +181,7 @@ internal sealed class TerminateEmployeeHandler(OrganizationDbContext context, IE
                 continue;
             }
 
-            membership.ValidTo = last.AddDays(1);
+            membership.ValidTo = firstDayOut;
             StructureWrites.Stamp(context, membership, author, timeProvider);
         }
     }
