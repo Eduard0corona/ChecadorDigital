@@ -1,8 +1,12 @@
 namespace Jornada.Verifier;
 
-/// <summary>An entry as it is stored (06 ENT-LedgerEntry): its <c>seq</c>, the bytes that were hashed and the two hashes stored next to them.</summary>
+/// <summary>
+/// An entry as it is stored (06 ENT-LedgerEntry, or ENT-AuditEntry for the audit log): its <c>seq</c>, the bytes that were hashed and the two hashes
+/// stored next to them.
+/// </summary>
 /// <param name="Seq">The <c>Seq</c> column.</param>
-/// <param name="CanonicalBytes">The <c>CanonicalBytes</c> column: the exact UTF-8 of <c>JCS(entry)</c>.</param>
+/// <param name="CanonicalBytes">The <c>CanonicalBytes</c> column: the exact UTF-8 of <c>JCS(entry)</c>. The audit log keeps no copy of its bytes: they
+/// are rebuilt from its columns (<see cref="AuditEntryV1.Canonicalize"/>).</param>
 /// <param name="PrevHash">The <c>PrevHash</c> column.</param>
 /// <param name="EntryHash">The <c>EntryHash</c> column.</param>
 public sealed record StoredLedgerEntry(long Seq, ReadOnlyMemory<byte> CanonicalBytes, ReadOnlyMemory<byte> PrevHash, ReadOnlyMemory<byte> EntryHash);
@@ -74,7 +78,44 @@ public static class ChainVerifier
         IEnumerable<StoredLedgerEntry> entries,
         long fromSeq,
         ReadOnlyMemory<byte> previousEntryHash,
-        ChainHeadDeclaration? head = null)
+        ChainHeadDeclaration? head = null) =>
+        ChainWalk.Verify(entries, fromSeq, previousEntryHash, head, entry => Envelope(tenantId, employeeId, entry));
+
+    private static ChainBreak? Envelope(Guid tenantId, Guid employeeId, StoredLedgerEntry entry)
+    {
+        LedgerEntryV1 envelope;
+        try
+        {
+            envelope = LedgerEntryV1.Parse(entry.CanonicalBytes);
+        }
+        catch (LedgerFormatException)
+        {
+            return ChainBreak.MalformedEntry;
+        }
+
+        if (envelope.Tenant != tenantId || envelope.Employee != employeeId)
+        {
+            return ChainBreak.WrongChain;
+        }
+
+        return envelope.Seq != entry.Seq ? ChainBreak.SeqMismatch : null;
+    }
+}
+
+/// <summary>
+/// The walk both chains share (<c>jornada-ledger/v1</c> and <c>jornada-audit/v1</c>, "mismo algoritmo", 05 §5.2): <c>seq</c> continuous from the first
+/// one, each <c>PrevHash</c> the hash before it, each <c>EntryHash</c> the SHA-256 of its <c>PrevHash</c> and its bytes, the bytes canonical, and the
+/// head. What an envelope says (its version, its chain, its <c>seq</c>) is checked by the specification that walks it, in that order and only after
+/// the hashes, so that every verifier reports the same first break.
+/// </summary>
+internal static class ChainWalk
+{
+    internal static ChainVerification Verify(
+        IEnumerable<StoredLedgerEntry> entries,
+        long fromSeq,
+        ReadOnlyMemory<byte> previousEntryHash,
+        ChainHeadDeclaration? head,
+        Func<StoredLedgerEntry, ChainBreak?> envelope)
     {
         ArgumentNullException.ThrowIfNull(entries);
         ArgumentOutOfRangeException.ThrowIfLessThan(fromSeq, 1);
@@ -83,7 +124,7 @@ public static class ChainVerifier
         long count = 0;
         foreach (var entry in entries)
         {
-            var broken = Check(tenantId, employeeId, entry, expectedSeq, previous.Span);
+            var broken = Check(entry, expectedSeq, previous.Span) ?? envelope(entry);
             if (broken is not null)
             {
                 return new ChainVerification(count, expectedSeq, broken, previous);
@@ -110,7 +151,7 @@ public static class ChainVerifier
         return new ChainVerification(count, null, null, previous);
     }
 
-    private static ChainBreak? Check(Guid tenantId, Guid employeeId, StoredLedgerEntry entry, long expectedSeq, ReadOnlySpan<byte> previous)
+    private static ChainBreak? Check(StoredLedgerEntry entry, long expectedSeq, ReadOnlySpan<byte> previous)
     {
         if (entry.Seq != expectedSeq)
         {
@@ -127,22 +168,60 @@ public static class ChainVerifier
             return ChainBreak.EntryHashMismatch;
         }
 
-        if (!Jcs.IsCanonical(entry.CanonicalBytes))
-        {
-            return ChainBreak.NotCanonical;
-        }
+        return Jcs.IsCanonical(entry.CanonicalBytes) ? null : ChainBreak.NotCanonical;
+    }
+}
 
-        LedgerEntryV1 envelope;
+/// <summary>The head a chain declares (06 ENT-ChainHead, or ENT-AuditChainHead for the audit log): its last <c>seq</c> and the <c>entryHash</c> of that entry.</summary>
+/// <param name="LastSeq">The <c>LastSeq</c> column (0 for a chain without entries).</param>
+/// <param name="LastEntryHash">The <c>LastEntryHash</c> column (the genesis for a chain without entries).</param>
+public sealed record ChainHeadDeclaration(long LastSeq, ReadOnlyMemory<byte> LastEntryHash);
+
+/// <summary>
+/// Recomputes the audit log of a tenant (<c>jornada-audit/v1</c>, SEC-045) and finds its first break, with the walk and the breaks of
+/// <see cref="ChainVerifier"/>: an entry of another tenant is <see cref="ChainBreak.WrongChain"/>, an entry of <c>jornada-ledger/v1</c> spliced into it is
+/// <see cref="ChainBreak.MalformedEntry"/> (and its hash never matches, since the genesis is another one). The bytes of each entry are rebuilt from the
+/// columns of <c>compl.AuditEntry</c> with <see cref="AuditEntryV1.Canonicalize"/>.
+/// </summary>
+public static class AuditChainVerifier
+{
+    /// <summary>Verifies the whole audit log of a tenant, from its genesis.</summary>
+    /// <param name="tenantId">The tenant, owner of the chain.</param>
+    /// <param name="entries">Its entries in ascending <c>seq</c>.</param>
+    /// <param name="head">The head the chain declares (<c>AuditChainHead.LastSeq</c> and <c>LastEntryHash</c>), or null to verify without it.</param>
+    public static ChainVerification Verify(Guid tenantId, IEnumerable<StoredLedgerEntry> entries, ChainHeadDeclaration? head = null) =>
+        Verify(tenantId, entries, 1, AuditV1.Genesis(tenantId), head);
+
+    /// <summary>
+    /// Verifies a range of the audit log that starts at <paramref name="fromSeq"/>, after an entry whose hash is already trusted: the anchored head that
+    /// <c>retention.usp_PurgeAuditOlderThan</c> keeps when it deletes what is older than five years (06 ENT-AuditEntry), or the one of a daily anchor.
+    /// </summary>
+    /// <param name="tenantId">The tenant, owner of the chain.</param>
+    /// <param name="entries">The entries of the range in ascending <c>seq</c>.</param>
+    /// <param name="fromSeq">The <c>seq</c> of the first entry of the range.</param>
+    /// <param name="previousEntryHash">The <c>entryHash</c> of entry <c>fromSeq − 1</c> (the genesis when <c>fromSeq</c> is 1).</param>
+    /// <param name="head">The head the chain declares, or null to verify without it.</param>
+    public static ChainVerification Verify(
+        Guid tenantId,
+        IEnumerable<StoredLedgerEntry> entries,
+        long fromSeq,
+        ReadOnlyMemory<byte> previousEntryHash,
+        ChainHeadDeclaration? head = null) =>
+        ChainWalk.Verify(entries, fromSeq, previousEntryHash, head, entry => Envelope(tenantId, entry));
+
+    private static ChainBreak? Envelope(Guid tenantId, StoredLedgerEntry entry)
+    {
+        AuditEntryV1 envelope;
         try
         {
-            envelope = LedgerEntryV1.Parse(entry.CanonicalBytes);
+            envelope = AuditEntryV1.Parse(entry.CanonicalBytes);
         }
-        catch (LedgerFormatException)
+        catch (AuditFormatException)
         {
             return ChainBreak.MalformedEntry;
         }
 
-        if (envelope.Tenant != tenantId || envelope.Employee != employeeId)
+        if (envelope.Tenant != tenantId)
         {
             return ChainBreak.WrongChain;
         }
@@ -150,8 +229,3 @@ public static class ChainVerifier
         return envelope.Seq != entry.Seq ? ChainBreak.SeqMismatch : null;
     }
 }
-
-/// <summary>The head a chain declares (06 ENT-ChainHead): its last <c>seq</c> and the <c>entryHash</c> of that entry.</summary>
-/// <param name="LastSeq">The <c>LastSeq</c> column (0 for a chain without entries).</param>
-/// <param name="LastEntryHash">The <c>LastEntryHash</c> column (the genesis for a chain without entries).</param>
-public sealed record ChainHeadDeclaration(long LastSeq, ReadOnlyMemory<byte> LastEntryHash);

@@ -1,7 +1,9 @@
 using System.Buffers.Text;
+using System.Globalization;
 using System.Net;
 using System.Text.Json.Nodes;
 using Jornada.Application;
+using Jornada.Infrastructure.Http;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
 using Jornada.Modules.Integrity.Contracts.Ledger;
@@ -75,8 +77,9 @@ public sealed partial class StructureEndpointsTests
             entry.Type.ShouldBe(item["entryType"]!.GetValue<string>());
             entry.Source.ShouldBe(Guid.Parse(item["sourceId"]!.GetValue<string>()));
             entry.Employer.ShouldBe(Guid.Parse(employer));
+            Guid.Parse(item["employerId"]!.GetValue<string>()).ShouldBe(entry.Employer, "the employer of the response is the one of the bytes");
             item["fingerprint"]!.GetValue<string>().ShouldBe(LedgerV1.Fingerprint(Convert.FromHexString(item["entryHash"]!.GetValue<string>())));
-            item["recordedAt"]!.GetValue<string>().ShouldMatch(@"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\z");
+            item["recordedAt"]!.GetValue<string>().ShouldBe(entry.RecordedAt, "the instant of the response is the one of the bytes, truncated the same way");
         }
 
         // A range, inclusive, and a range that ends beyond the head stops at the head.
@@ -126,6 +129,17 @@ public sealed partial class StructureEndpointsTests
         (await SendAsync(admin, HttpMethod.Get, $"{IntegrityEmployees}/{ana}{Ledger}?fromSeq=1&cursor={cursor}")).Status.ShouldBe(HttpStatusCode.BadRequest);
         (await SendAsync(admin, HttpMethod.Get, $"{IntegrityEmployees}/{bruno}{Ledger}?limit=1&cursor={cursor}")).Status
             .ShouldBe(HttpStatusCode.BadRequest, "a cursor of the chain of another worker");
+
+        // The cursor is not signed (NameCursor): one made by hand starts where it says, and one at the last position a seq can hold is refused instead of
+        // wrapping around to the first entry.
+        var filters = $"employeeId={ana:D}&fromSeq=&toSeq=";
+        var (handmadeStatus, handmade, _) = await SendAsync(admin, HttpMethod.Get, $"{IntegrityEmployees}/{ana}{Ledger}?cursor={new NameCursor("2", ana).Encode(filters)}");
+        handmadeStatus.ShouldBe(HttpStatusCode.OK);
+        handmade["items"]!.AsArray().Select(static item => item!["seq"]!.GetValue<long>()).ShouldBe([3L]);
+        var last = new NameCursor(long.MaxValue.ToString(CultureInfo.InvariantCulture), ana).Encode(filters);
+        var (lastStatus, refused, _) = await SendAsync(admin, HttpMethod.Get, $"{IntegrityEmployees}/{ana}{Ledger}?cursor={last}");
+        lastStatus.ShouldBe(HttpStatusCode.BadRequest, "a cursor that names no next position");
+        refused["errors"]!.AsObject().Select(static error => error.Key).ShouldContain("cursor");
     }
 
     [Fact]

@@ -91,12 +91,13 @@ public class RealSolutionTests
         // ADR-IMP-002 (propuesto): the exception is closed (one module, one library), and the library adds no path to another module: no project reference in its
         // project file nor in what MSBuild resolved for it (a Directory.Build.props, an Import or a wildcard the text does not show, and that the metadata omits when
         // nothing uses it), and no Jornada.* assembly in its metadata (LedgerSpecificationTests also checks it references only the framework). Without the restore
-        // output the test fails closed, as rule 1 does for the modules.
+        // output, or without its projectReferences section, the test fails closed: "empty" counts only after the section was read.
         ArchitectureRules.ModuleLibraries.Select(entry => $"{entry.Key} -> {string.Join(", ", entry.Value)}").ShouldBe(["Integrity -> Jornada.Verifier"]);
 
-        var project = RepoFiles.FindProject("Jornada.Verifier").ShouldNotBeNull("the library of jornada-ledger/v1 lives under src/");
+        var project = RepoFiles.FindProject("Jornada.Verifier").ShouldNotBeNull("the library of jornada-ledger/v1 and jornada-audit/v1 lives under src/");
         RepoFiles.ProjectReferencesOf(project).ShouldBeEmpty();
-        ProjectAssets.ResolvedProjectReferences(project).ShouldNotBeNull("Jornada.Verifier has no restore output").ShouldBeEmpty();
+        ProjectAssets.ReadProjectReferences(project).ShouldNotBeNull("Jornada.Verifier has no restore output, or it has no projectReferences section to read")
+            .ShouldBeEmpty();
         var library = RealSolution.Subject.Assemblies.Single(assembly => ArchitectureSubject.NameOf(assembly) == "Jornada.Verifier");
         library.GetReferencedAssemblies()
             .Select(reference => reference.Name)

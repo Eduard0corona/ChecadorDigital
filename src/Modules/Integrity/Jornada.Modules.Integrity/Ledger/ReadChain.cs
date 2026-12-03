@@ -114,14 +114,18 @@ internal sealed class ReadChainHandler(IntegrityDbContext context, IEmployeeScop
             "fromSeq=" + query.FromSeq?.ToString(CultureInfo.InvariantCulture),
             "toSeq=" + query.ToSeq?.ToString(CultureInfo.InvariantCulture));
 
-    /// <summary>The last <c>seq</c> of the previous page, or null when the cursor does not decode, is of another query or names no position.</summary>
+    /// <summary>
+    /// The last <c>seq</c> of the previous page, or null when the cursor does not decode, is of another query or names no position. A position has a next
+    /// one: the cursor is not signed (<see cref="NameCursor"/>), and one made by hand with <see cref="long.MaxValue"/> would turn the next <c>seq</c>
+    /// into <see cref="long.MinValue"/> and start the chain again at 1.
+    /// </summary>
     internal static long? After(ReadChainQuery query) =>
         NameCursor.Decode(query.Cursor, Filters(query)) is { } cursor
         && cursor.Id == query.EmployeeId
         && cursor.Name.Length <= 19
         && cursor.Name.All(char.IsAsciiDigit)
         && long.TryParse(cursor.Name, NumberStyles.None, CultureInfo.InvariantCulture, out var seq)
-        && seq >= 1
+        && seq is >= 1 and < long.MaxValue
             ? seq
             : null;
 

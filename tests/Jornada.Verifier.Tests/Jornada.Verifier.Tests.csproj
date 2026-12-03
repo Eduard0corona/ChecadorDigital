@@ -1,9 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    Pruebas de Jornada.Verifier (BLK-F1-003, TST-044): la implementación C# de jornada-ledger/v1 contra los vectores dorados de vectors/v1,
-    que el verificador Python de referencia (python/jornada_ledger_ref.py, solo biblioteca estándar) comprueba también en CI. Un cambio de
-    serialización (orden de claves, un número con decimales, otra zona en una fecha) cambia los bytes y rompe las dos.
+    Pruebas de Jornada.Verifier (BLK-F1-003, TST-044): la implementación C# de jornada-ledger/v1 y jornada-audit/v1 contra los vectores
+    dorados de vectors/v1 y vectors/audit-v1, que el verificador Python de referencia (python/jornada_ledger_ref.py, solo biblioteca
+    estándar) comprueba también en CI. Un cambio de serialización (orden de claves, un número con decimales, otra zona en una fecha) cambia
+    los bytes y rompe las dos.
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
