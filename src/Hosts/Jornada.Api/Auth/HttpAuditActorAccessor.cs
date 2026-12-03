@@ -5,14 +5,14 @@ using OpenIddict.Abstractions;
 namespace Jornada.Api.Auth;
 
 /// <summary>
-/// The actor of the audit log in the API (BLK-F1-003 part 3c-2b): the person of the validated token or session (its <c>sub</c>, the global pseudonymous id),
-/// with the IP of the connection and the user agent of the request. An audited action without an authenticated person fails instead of naming the system:
-/// the API never acts on its own.
+/// The actor of the audit log in the API (BLK-F1-003 parts 3c-2b and 3c-3a): the person of the validated token or session (its <c>sub</c>, the global
+/// pseudonymous id), the role the permission of the endpoint was granted with (<see cref="AuthorizingRole"/>), the IP of the connection and the user agent
+/// of the request. An audited action without an authenticated person fails instead of naming the system: the API never acts on its own.
 /// </summary>
 /// <remarks>
 /// <para>
-/// <c>SUPUESTO</c> (BLK-F1-003 note, §6): the role is null until the first audited commands (part 3c-3) say which of the roles of the person authorized the
-/// action; 06 allows it (<c>ActorRole</c> vc(32)?).
+/// The role is null only when no permission of the request was granted through a role (06 allows it: <c>ActorRole</c> vc(32)?); an audited command runs
+/// behind an endpoint that declares its permission.
 /// </para>
 /// <para>
 /// The IP is that of the connection. Behind the Application Gateway it becomes the IP of the client once the forwarded headers trust only its subnet
@@ -39,7 +39,7 @@ internal sealed class HttpAuditActorAccessor(IHttpContextAccessor httpContextAcc
             return new AuditActorContext(
                 Kind: "User",
                 UserId: person,
-                Role: null,
+                Role: context.Features.Get<AuthorizingRole>()?.Role.Code,
                 SupportGrantId: null,
                 IpAddress: context.Connection.RemoteIpAddress,
                 UserAgent: userAgent.Length == 0 ? null : userAgent);

@@ -1,7 +1,9 @@
 using Jornada.Application;
+using Jornada.Application.Auditing;
 using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Http;
 using Jornada.Modules.Organization.Employees;
+using Jornada.Modules.Organization.Auditing;
 using Jornada.Modules.Organization.Persistence;
 using Jornada.SharedKernel;
 using Microsoft.EntityFrameworkCore;
@@ -88,7 +90,7 @@ internal sealed class ListTeamsValidator : IValidator<ListTeamsQuery>
 }
 
 /// <summary>Writes the team. SUPUESTO: only a scope over the whole tenant creates teams; a scoped human resources changes the teams of its scope.</summary>
-internal sealed class CreateTeamHandler(OrganizationDbContext context, IEmployeeScopeFilter scopeFilter, TimeProvider timeProvider)
+internal sealed class CreateTeamHandler(OrganizationDbContext context, IAuditTrail audit, IEmployeeScopeFilter scopeFilter, TimeProvider timeProvider)
     : ICommandHandler<CreateTeamCommand, TeamView>
 {
     public async Task<Result<TeamView>> Handle(CreateTeamCommand command, CancellationToken cancellationToken)
@@ -116,7 +118,9 @@ internal sealed class CreateTeamHandler(OrganizationDbContext context, IEmployee
             CreatedByUserId = command.Author,
         };
         context.Teams.Add(team);
+        var changes = OrganizationAudit.Team.Changes(context.Entry(team));
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await audit.RecordAsync(OrganizationAudit.Actions.TeamCreated, OrganizationAudit.Entities.Team, team.Id, changes, cancellationToken).ConfigureAwait(false);
         return StructureViews.Team(team);
     }
 }
@@ -125,7 +129,7 @@ internal sealed class CreateTeamHandler(OrganizationDbContext context, IEmployee
 /// Replaces the data of the team on the version the client read (412 otherwise); a scope that reaches the team. A new leader passes the checks of a
 /// leader; the one it already has stays even after a termination, so a <c>PUT</c> that repeats the data never fails on it.
 /// </summary>
-internal sealed class UpdateTeamHandler(OrganizationDbContext context, IEmployeeScopeFilter scopeFilter, TimeProvider timeProvider)
+internal sealed class UpdateTeamHandler(OrganizationDbContext context, IAuditTrail audit, IEmployeeScopeFilter scopeFilter, TimeProvider timeProvider)
     : ICommandHandler<UpdateTeamCommand, TeamView>
 {
     public async Task<Result<TeamView>> Handle(UpdateTeamCommand command, CancellationToken cancellationToken)
@@ -157,6 +161,7 @@ internal sealed class UpdateTeamHandler(OrganizationDbContext context, IEmployee
         team.Name = command.Draft.Name!;
         team.LeaderEmployeeId = command.Draft.LeaderEmployeeId;
         StructureWrites.Stamp(context, team, command.Author, timeProvider);
+        var changes = OrganizationAudit.Team.Changes(context.Entry(team));
         try
         {
             await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -166,6 +171,7 @@ internal sealed class UpdateTeamHandler(OrganizationDbContext context, IEmployee
             return StructureWrites.Stale();
         }
 
+        await audit.RecordAsync(OrganizationAudit.Actions.TeamUpdated, OrganizationAudit.Entities.Team, team.Id, changes, cancellationToken).ConfigureAwait(false);
         return StructureViews.Team(team);
     }
 }

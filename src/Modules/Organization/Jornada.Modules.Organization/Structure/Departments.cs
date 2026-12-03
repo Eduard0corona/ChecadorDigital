@@ -1,7 +1,9 @@
 using System.Data;
 using Jornada.Application;
+using Jornada.Application.Auditing;
 using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Http;
+using Jornada.Modules.Organization.Auditing;
 using Jornada.Modules.Organization.Persistence;
 using Jornada.SharedKernel;
 using Microsoft.Data.SqlClient;
@@ -166,7 +168,7 @@ internal sealed class ListDepartmentsValidator : IValidator<ListDepartmentsQuery
 /// Writes the department with its closure: itself at depth 0 and every ancestor of its parent one level further. A root needs the whole tenant; a child,
 /// a scope that reaches its parent.
 /// </summary>
-internal sealed class CreateDepartmentHandler(OrganizationDbContext context, ITenantContext tenantContext, TimeProvider timeProvider)
+internal sealed class CreateDepartmentHandler(OrganizationDbContext context, IAuditTrail audit, ITenantContext tenantContext, TimeProvider timeProvider)
     : ICommandHandler<CreateDepartmentCommand, DepartmentView>
 {
     public async Task<Result<DepartmentView>> Handle(CreateDepartmentCommand command, CancellationToken cancellationToken)
@@ -233,6 +235,7 @@ internal sealed class CreateDepartmentHandler(OrganizationDbContext context, ITe
             DescendantId = created.Id,
             Depth = (short)(row.Depth + 1),
         }));
+        var changes = OrganizationAudit.Department.Changes(context.Entry(created));
         try
         {
             await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -242,12 +245,14 @@ internal sealed class CreateDepartmentHandler(OrganizationDbContext context, ITe
             return DepartmentRules.CodeTaken();
         }
 
+        await audit.RecordAsync(OrganizationAudit.Actions.DepartmentCreated, OrganizationAudit.Entities.Department, created.Id, changes, cancellationToken).ConfigureAwait(false);
         return StructureViews.Department(created);
     }
 }
 
 /// <summary>Replaces the code and the name on the version the client read (412 otherwise); a scope that reaches the department.</summary>
-internal sealed class UpdateDepartmentHandler(OrganizationDbContext context, TimeProvider timeProvider) : ICommandHandler<UpdateDepartmentCommand, DepartmentView>
+internal sealed class UpdateDepartmentHandler(OrganizationDbContext context, IAuditTrail audit, TimeProvider timeProvider)
+    : ICommandHandler<UpdateDepartmentCommand, DepartmentView>
 {
     public async Task<Result<DepartmentView>> Handle(UpdateDepartmentCommand command, CancellationToken cancellationToken)
     {
@@ -278,6 +283,7 @@ internal sealed class UpdateDepartmentHandler(OrganizationDbContext context, Tim
         department.Code = edit.Code!;
         department.Name = edit.Name!;
         StructureWrites.Stamp(context, department, command.Author, timeProvider);
+        var changes = OrganizationAudit.Department.Changes(context.Entry(department));
         try
         {
             await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -291,6 +297,7 @@ internal sealed class UpdateDepartmentHandler(OrganizationDbContext context, Tim
             return DepartmentRules.CodeTaken();
         }
 
+        await audit.RecordAsync(OrganizationAudit.Actions.DepartmentUpdated, OrganizationAudit.Entities.Department, department.Id, changes, cancellationToken).ConfigureAwait(false);
         return StructureViews.Department(department);
     }
 }
@@ -304,7 +311,7 @@ internal sealed class UpdateDepartmentHandler(OrganizationDbContext context, Tim
 /// SUPUESTO: the move applies today. A move with an effective date in the past or the future needs the history of the tree that the reports keep
 /// (<c>rep.DepartmentClosure</c> with validity, 06 ENT-ReportDimension), and arrives with them.
 /// </remarks>
-internal sealed class MoveDepartmentHandler(OrganizationDbContext context, ITenantContext tenantContext, TimeProvider timeProvider)
+internal sealed class MoveDepartmentHandler(OrganizationDbContext context, IAuditTrail audit, ITenantContext tenantContext, TimeProvider timeProvider)
     : ICommandHandler<MoveDepartmentCommand, DepartmentView>
 {
     public async Task<Result<DepartmentView>> Handle(MoveDepartmentCommand command, CancellationToken cancellationToken)
@@ -389,6 +396,7 @@ internal sealed class MoveDepartmentHandler(OrganizationDbContext context, ITena
             });
         department.ParentId = parentId;
         StructureWrites.Stamp(context, department, command.Author, timeProvider);
+        var changes = OrganizationAudit.Department.Changes(context.Entry(department));
         try
         {
             await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -398,6 +406,7 @@ internal sealed class MoveDepartmentHandler(OrganizationDbContext context, ITena
             return StructureWrites.Stale();
         }
 
+        await audit.RecordAsync(OrganizationAudit.Actions.DepartmentMoved, OrganizationAudit.Entities.Department, department.Id, changes, cancellationToken).ConfigureAwait(false);
         return StructureViews.Department(department);
     }
 }
@@ -406,7 +415,7 @@ internal sealed class MoveDepartmentHandler(OrganizationDbContext context, ITena
 /// Marks the department inactive on the version the client read, once no active department hangs from it; an inactive one stays as it is (the same
 /// answer, nothing written, whatever version).
 /// </summary>
-internal sealed class DeactivateDepartmentHandler(OrganizationDbContext context, ITenantContext tenantContext, TimeProvider timeProvider)
+internal sealed class DeactivateDepartmentHandler(OrganizationDbContext context, IAuditTrail audit, ITenantContext tenantContext, TimeProvider timeProvider)
     : ICommandHandler<DeactivateDepartmentCommand, DepartmentView>
 {
     public async Task<Result<DepartmentView>> Handle(DeactivateDepartmentCommand command, CancellationToken cancellationToken)
@@ -446,6 +455,7 @@ internal sealed class DeactivateDepartmentHandler(OrganizationDbContext context,
 
         department.Status = Inactive;
         StructureWrites.Stamp(context, department, command.Author, timeProvider);
+        var changes = OrganizationAudit.Department.Changes(context.Entry(department));
         try
         {
             await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -455,6 +465,7 @@ internal sealed class DeactivateDepartmentHandler(OrganizationDbContext context,
             return StructureWrites.Stale();
         }
 
+        await audit.RecordAsync(OrganizationAudit.Actions.DepartmentDeactivated, OrganizationAudit.Entities.Department, department.Id, changes, cancellationToken).ConfigureAwait(false);
         return StructureViews.Department(department);
     }
 }

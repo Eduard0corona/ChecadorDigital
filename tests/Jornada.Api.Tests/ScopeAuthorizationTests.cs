@@ -8,6 +8,7 @@ using Jornada.SharedKernel;
 using Jornada.SharedKernel.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Infrastructure;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 
@@ -242,6 +243,43 @@ public sealed class ScopeAuthorizationTests(ApiFactory factory) : IClassFixture<
         registered.IsService(typeof(ITenantMembers)).ShouldBeTrue();
         registered.IsService(typeof(IManagerReachPolicy)).ShouldBeTrue();
         registered.IsService(typeof(IOrganizationQueries)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task The_role_a_permission_is_used_with_is_of_its_first_grant_the_session_holds_and_the_request_keeps_it_for_the_audit_log()
+    {
+        // Audit.View: O(HrGeneralist), A(TenantAdmin), O(Auditor), G(DeviceAdmin, Organization, DeviceEntriesOnly), in the order of the columns of 07 §2.3.
+        (await AuthorizingRoleAsync(Permissions.AuditView, multiFactor: true, Assigned(Roles.TenantAdmin, AssignmentScope.Tenant), Assigned(Roles.HrGeneralist, AssignmentScope.Tenant)))
+            .ShouldBe(Roles.HrGeneralist, "the first grant of the matrix, whatever the order of the assignments");
+        (await AuthorizingRoleAsync(Permissions.AuditView, multiFactor: true, Assigned(Roles.DeviceAdmin, AssignmentScope.Tenant), Assigned(Roles.Auditor, AssignmentScope.Tenant)))
+            .ShouldBe(Roles.Auditor, "a grant without a condition before one with a condition");
+        (await AuthorizingRoleAsync(Permissions.AuditView, multiFactor: true, Assigned(Roles.DeviceAdmin, AssignmentScope.Tenant))).ShouldBe(Roles.DeviceAdmin);
+        (await AuthorizingRoleAsync(Permissions.RoleManage, multiFactor: true, Assigned(Roles.HrGeneralist, AssignmentScope.Tenant))).ShouldBeNull("no role of the session holds it");
+        (await AuthorizingRoleAsync(Permissions.RoleManage, multiFactor: false, Assigned(Roles.TenantAdmin, AssignmentScope.Tenant))).ShouldBeNull("SEC-024: not without a second factor");
+        (await AuthorizingRoleAsync(new PermissionCode("Nothing.Here"), multiFactor: true, Assigned(Roles.TenantAdmin, AssignmentScope.Tenant))).ShouldBeNull();
+
+        // The authorization of the endpoint keeps it on the request, where the actor of the audit log reads it.
+        await using var provider = Services([Assigned(Roles.Employee, AssignmentScope.Self), Assigned(Roles.TenantAdmin, AssignmentScope.Tenant)]);
+        using var tenantScope = TenantScope.Begin(Tenant);
+        await using var scope = provider.CreateAsyncScope();
+        var authorization = scope.ServiceProvider.GetRequiredService<IAuthorizationService>();
+        var request = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+        (await authorization.AuthorizeAsync(User(multiFactor: true), request, Permissions.RoleManage.Value)).Succeeded.ShouldBeTrue();
+        request.Features.Get<AuthorizingRole>().ShouldBe(new AuthorizingRole(Roles.TenantAdmin));
+        (await authorization.AuthorizeAsync(User(multiFactor: true), request, Permissions.MeView.Value)).Succeeded.ShouldBeTrue();
+        request.Features.Get<AuthorizingRole>()!.Role.ShouldBe(Roles.TenantAdmin, "the first permission of the request decides it");
+
+        var refused = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+        (await authorization.AuthorizeAsync(User(multiFactor: false), refused, Permissions.RoleManage.Value)).Succeeded.ShouldBeFalse();
+        refused.Features.Get<AuthorizingRole>().ShouldBeNull("a refused permission names no role");
+    }
+
+    private static async Task<Role?> AuthorizingRoleAsync(PermissionCode permission, bool multiFactor, params AssignedRole[] assigned)
+    {
+        await using var provider = Services(assigned);
+        using var tenantScope = TenantScope.Begin(Tenant);
+        await using var scope = provider.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<EffectivePermissions>().AuthorizingRoleAsync(User(multiFactor), permission, TestContext.Current.CancellationToken);
     }
 
     private static AssignedRole Assigned(Role role, AssignmentScope scope, Guid? scopeId = null) => new(role, scope, scopeId);
