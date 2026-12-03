@@ -113,7 +113,9 @@ internal sealed class AssignManagerHandler(
             return Error.Conflict(InvalidStateTransition, $"El jefe está dado de baja (su último día laborado es el {EmployeeRules.Text(left)}).");
         }
 
-        if (await DateRefusalAsync(employeeId, managerId, validFrom, cancellationToken).ConfigureAwait(false) is { } date)
+        var place = await EmploymentMoves.OpenAssignmentAsync(context, employeeId, cancellationToken).ConfigureAwait(false);
+        var today = (await EmployeeRules.TodayAtAsync(context, clock, place.WorkSiteId, cancellationToken).ConfigureAwait(false)).ToDateOnly();
+        if (await DateRefusalAsync(employeeId, managerId, validFrom, today, cancellationToken).ConfigureAwait(false) is { } date)
         {
             return date;
         }
@@ -125,14 +127,19 @@ internal sealed class AssignManagerHandler(
             return Error.Conflict(InvalidStateTransition, $"Ya es su jefe directo desde el {EmployeeRules.Text(open.ValidFrom)}.");
         }
 
-        if (open is not null && validFrom <= open.ValidFrom)
+        // The current assignment: the open one, or the one that ends after today because the termination of its manager takes effect on a later day
+        // (ManagerTree.EndAsync). That one already left the closure, and the worker must be able to get another manager before that day: a change
+        // trims it like the open one. Every other row ended today or before (a change is never for a later day), so a date it refuses can be used.
+        var current = open ?? history.Where(row => row.ValidTo > today).MaxBy(static row => row.ValidFrom);
+        if (current is not null && validFrom <= current.ValidFrom)
         {
             return Error.Conflict(
                 EffectiveDateConflict,
-                $"El jefe vigente lo es desde el {EmployeeRules.Text(open.ValidFrom)}: el cambio va el {EmployeeRules.Text(open.ValidFrom.AddDays(1))} o después.");
+                $"El jefe vigente lo es desde el {EmployeeRules.Text(current.ValidFrom)}: el cambio va el {EmployeeRules.Text(current.ValidFrom.AddDays(1))} o después.");
         }
 
-        if (history.Where(row => row.ValidTo > validFrom).Select(static row => row.ValidTo!.Value).DefaultIfEmpty().Max() is var until && until > validFrom)
+        if (history.Where(row => row != current && row.ValidTo > validFrom).Select(static row => row.ValidTo!.Value).DefaultIfEmpty().Max() is var until
+            && until > validFrom)
         {
             return Error.Conflict(
                 EffectiveDateConflict, $"El trabajador tuvo otro jefe hasta el {EmployeeRules.Text(until.AddDays(-1))}: el nuevo empieza el {EmployeeRules.Text(until)} o después.");
@@ -143,10 +150,10 @@ internal sealed class AssignManagerHandler(
             return ManagerTree.Cycle("El jefe propuesto depende del trabajador en la cadena de jefes: la asignación cerraría un ciclo.");
         }
 
-        if (open is not null)
+        if (current is not null)
         {
-            open.ValidTo = validFrom;
-            StructureWrites.Stamp(context, open, command.Author, timeProvider);
+            current.ValidTo = validFrom;
+            StructureWrites.Stamp(context, current, command.Author, timeProvider);
             await ManagerTree.DetachAsync(context, employeeId, cancellationToken).ConfigureAwait(false);
         }
 
@@ -179,10 +186,8 @@ internal sealed class AssignManagerHandler(
 
     // The day of the change: today or before at the work site of the worker (SUPUESTO: the closure holds the open assignments, so a change for a later
     // day would give the new manager the worker before their day; a programmed change waits for a job that applies it), and a day both work.
-    private async Task<Error?> DateRefusalAsync(Guid employeeId, Guid managerId, DateOnly validFrom, CancellationToken cancellationToken)
+    private async Task<Error?> DateRefusalAsync(Guid employeeId, Guid managerId, DateOnly validFrom, DateOnly today, CancellationToken cancellationToken)
     {
-        var place = await EmploymentMoves.OpenAssignmentAsync(context, employeeId, cancellationToken).ConfigureAwait(false);
-        var today = (await EmployeeRules.TodayAtAsync(context, clock, place.WorkSiteId, cancellationToken).ConfigureAwait(false)).ToDateOnly();
         if (validFrom > today)
         {
             return Error.Conflict(
@@ -313,7 +318,8 @@ internal static class ManagerTree
     /// and those of their reports with them. Each one that reaches past the last day ends the day after it, and one that starts after it never applied
     /// to a day of the relation, so it goes away; an open one leaves the closure. The reports of whom leaves have no manager from the day after the last
     /// day (they go to human resources, RF-ADM-009), and a rehire brings none back. SUPUESTO: the closure follows the open rows, so with a last day after
-    /// today the worker leaves the chain when the termination is registered, not when it takes effect (it can only take a scope away early, never give it).
+    /// today the worker leaves the chain when the termination is registered, not when it takes effect (it can only take a scope away early, never give it);
+    /// meanwhile each report can get another manager from today, and that change trims the row that ends after today (AssignManagerHandler).
     /// </summary>
     public static async Task EndAsync(OrganizationDbContext context, UserId author, TimeProvider timeProvider, Guid employeeId, DateOnly last, CancellationToken cancellationToken)
     {

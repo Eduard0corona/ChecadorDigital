@@ -173,6 +173,40 @@ public sealed partial class StructureEndpointsTests
         (await ClosureAsync(identity.Database)).ShouldBe([(bruno, carla, 1), (bruno, ana, 1)], ignoreOrder: true);
     }
 
+    [Fact]
+    public async Task RF_ADM_009_D38_the_reports_of_a_manager_who_leaves_on_a_later_day_get_another_manager_from_today()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await StartWithManagersTodayAsync(identity);
+        using var hr = await PersonAsync(identity, api, Roles.HrGeneralist);
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+        var (alfa, centro) = await StructureAsync(admin, "CPR990101AB1", "CDMX-01");
+        var ana = await WorkerIdAsync(hr, Worker("E-001", alfa, centro, kioskOnly: true));
+        var bruno = await WorkerIdAsync(hr, Worker("E-002", alfa, centro, kioskOnly: true));
+        var dario = await WorkerIdAsync(hr, Worker("E-004", alfa, centro, kioskOnly: true));
+        var elena = await WorkerIdAsync(hr, Worker("E-005", alfa, centro, kioskOnly: true));
+        foreach (var (worker, manager, from) in new[] { (ana, bruno, "2026-03-01"), (dario, ana, "2026-04-01"), (elena, dario, "2026-06-01") })
+        {
+            (await SendAsync(hr, HttpMethod.Post, ManagerOf(worker), Manager(manager, from))).Status.ShouldBe(HttpStatusCode.Created);
+        }
+
+        // Today is 3-dec and Ana's last day is 20-dec: her rows end on the 21st, and she leaves the chain with the termination (the closure follows the
+        // open rows), so Darío and his report Elena are under nobody.
+        (await SendAsync(hr, HttpMethod.Post, $"{Employees}/{ana}/terminate", Termination("2026-12-20"))).Status.ShouldBe(HttpStatusCode.OK);
+        (await AssignmentsAsync(identity.Database)).ShouldBe(
+            [(ana, bruno, "2026-03-01", "2026-12-21"), (dario, ana, "2026-04-01", "2026-12-21"), (elena, dario, "2026-06-01", null)],
+            ignoreOrder: true);
+        (await ClosureAsync(identity.Database)).ShouldBe([(dario, elena, 1)]);
+
+        // Human resources gives Darío another manager from today: the row with Ana is cut at the change, like an open one, and never before its start.
+        await ShouldConflictAsync(hr, dario, bruno, "2026-04-01", "EffectiveDateConflict");
+        await ShouldConflictAsync(hr, dario, bruno, "2026-12-21", "EffectiveDateConflict");
+        (await SendAsync(hr, HttpMethod.Post, ManagerOf(dario), Manager(bruno, "2026-12-03"))).Status.ShouldBe(HttpStatusCode.Created);
+        Managers((await SendAsync(hr, HttpMethod.Get, ManagerOf(dario))).Body).Select(static row => (row.ManagerEmployeeId, row.ValidFrom, row.ValidTo))
+            .ShouldBe([(ana, "2026-04-01", "2026-12-03"), (bruno, "2026-12-03", null)]);
+        (await ClosureAsync(identity.Database)).ShouldBe([(dario, elena, 1), (bruno, dario, 1), (bruno, elena, 2)], ignoreOrder: true);
+    }
+
     private static string ManagerOf(string employeeId) => $"{Employees}/{employeeId}/manager";
 
     private static JsonObject Manager(string managerEmployeeId, string validFrom) => new() { ["managerEmployeeId"] = managerEmployeeId, ["validFrom"] = validFrom };
