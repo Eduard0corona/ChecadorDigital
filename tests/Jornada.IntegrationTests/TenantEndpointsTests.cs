@@ -3,9 +3,12 @@ using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Jornada.Infrastructure.Encryption;
 using Jornada.IntegrationTests.Support;
+using Jornada.Modules.Platform.Tenants;
 using Jornada.SharedKernel;
 using Jornada.SharedKernel.Authorization;
 using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Shouldly;
 
 namespace Jornada.IntegrationTests;
@@ -66,6 +69,55 @@ public sealed class TenantEndpointsTests(SqlServerFixture sql)
             (await ScalarAsync(connection, "SELECT COUNT(*) FROM plat.Tenant;")).ShouldBe(2);
             (await ScalarAsync(connection, $"SELECT COUNT(*) FROM plat.Tenant WHERE Id = '{id}' AND ShortCode = '{shortCode}' AND Status = 'Active' AND KekStatus = 'Active';"))
                 .ShouldBe(1);
+        }
+    }
+
+    [Fact]
+    public async Task A_short_code_already_taken_is_drawn_again_and_the_tenant_gets_the_first_free_one()
+    {
+        var codes = new ScriptedShortCodes("K7Q2", "K7Q2", "M4XZ");
+        var platform = new PlatformPeople();
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await platform.StartApiAsync(identity, codes.Replace);
+        var (_, admin) = await platform.PersonAsync(identity, api, Roles.PlatformAdmin);
+        using (admin)
+        {
+            var (firstStatus, _, first) = await CreateAsync(admin, new { displayName = "Comercializadora del Norte" }, Guid.NewGuid().ToString());
+            firstStatus.ShouldBe(HttpStatusCode.Created, first.ToJsonString());
+            ((string?)first["shortCode"]).ShouldBe("K7Q2");
+
+            // The second onboarding draws the code of the first one, sees it taken in plat.Tenant and draws again.
+            var (secondStatus, _, second) = await CreateAsync(admin, new { displayName = "Servicios del Sureste" }, Guid.NewGuid().ToString());
+            secondStatus.ShouldBe(HttpStatusCode.Created, second.ToJsonString());
+            ((string?)second["shortCode"]).ShouldBe("M4XZ", "the first free candidate, never the taken one");
+            codes.Draws.ShouldBe(3);
+
+            await using var connection = await identity.Database.OpenAsync();
+            (await ScalarAsync(connection, "SELECT COUNT(*) FROM plat.Tenant WHERE ShortCode IN ('K7Q2', 'M4XZ');")).ShouldBe(2);
+        }
+    }
+
+    [Fact]
+    public async Task When_every_try_draws_a_taken_short_code_the_onboarding_fails_without_writing_a_tenant()
+    {
+        var codes = new ScriptedShortCodes("K7Q2");
+        var platform = new PlatformPeople();
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await platform.StartApiAsync(identity, codes.Replace);
+        var (_, admin) = await platform.PersonAsync(identity, api, Roles.PlatformAdmin);
+        using (admin)
+        {
+            (await CreateAsync(admin, new { displayName = "Comercializadora del Norte" }, Guid.NewGuid().ToString())).Status.ShouldBe(HttpStatusCode.Created);
+
+            var (status, location, problem) = await CreateAsync(admin, new { displayName = "Servicios del Sureste" }, Guid.NewGuid().ToString());
+            status.ShouldBe(HttpStatusCode.InternalServerError, problem.ToJsonString());
+            ((string?)problem["code"]).ShouldBe("InternalError");
+            location.ShouldBeNull();
+            codes.Draws.ShouldBe(1 + CreateTenantHandler.MaxShortCodeTries, "the first onboarding drew once; the second one tried every time and stopped");
+
+            await using var connection = await identity.Database.OpenAsync();
+            (await ScalarAsync(connection, "SELECT COUNT(*) FROM plat.Tenant;")).ShouldBe(1, "the failed onboarding wrote nothing");
+            (await ScalarAsync(connection, "SELECT COUNT(*) FROM plat.Tenant WHERE DisplayName = N'Servicios del Sureste';")).ShouldBe(0);
         }
     }
 
@@ -237,6 +289,22 @@ public sealed class TenantEndpointsTests(SqlServerFixture sql)
             var statement = $"INSERT INTO plat.Tenant (Id, ShortCode, DisplayName, Status, KekKeyName, KekStatus, DataRegion) VALUES ({values});";
             (await Should.ThrowAsync<SqlException>(() => RlsCoverageTests.ExecuteAsync(connection, statement))).Number.ShouldBe(error, statement);
         }
+    }
+
+    /// <summary>
+    /// A source of short codes that gives these candidates in order and then repeats the last one, so a test chooses which ones are taken. It counts the
+    /// candidates drawn.
+    /// </summary>
+    private sealed class ScriptedShortCodes(params string[] codes) : IShortCodeSource
+    {
+        private int _draws;
+
+        public int Draws => Volatile.Read(ref _draws);
+
+        public string Next() => codes[Math.Min(Interlocked.Increment(ref _draws), codes.Length) - 1];
+
+        /// <summary>Puts this source in place of the random one of the module.</summary>
+        public void Replace(IServiceCollection services) => services.Replace(ServiceDescriptor.Singleton<IShortCodeSource>(this));
     }
 
     private static async Task<(HttpStatusCode Status, string? Location, JsonObject Body)> CreateAsync(HttpClient client, object draft, string key)

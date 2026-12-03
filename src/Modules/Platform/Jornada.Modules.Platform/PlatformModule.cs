@@ -25,7 +25,7 @@ public static class PlatformModule
 
     /// <summary>
     /// Registers the module in the container: the regulatory catalogue (<see cref="ILegalParameters"/>, one per host, read from SQL with the connection
-    /// of <c>AddJornadaPersistence</c>) and the command and query handlers and validators of this assembly.
+    /// of <c>AddJornadaPersistence</c>), the source of the short codes of new tenants and the command and query handlers and validators of this assembly.
     /// </summary>
     public static IServiceCollection AddPlatformModule(this IServiceCollection services)
     {
@@ -43,6 +43,7 @@ public static class PlatformModule
         services.TryAddSingleton<ILegalParameters>(static provider => provider.GetRequiredService<LegalCatalog>());
         services.TryAddSingleton<ILegalImprovements>(static provider => new LegalImprovements(provider.GetRequiredService<ILegalParameters>()));
         services.TryAddSingleton<IRegistrationRules>(static provider => new RegistrationRules(provider.GetRequiredService<ILegalParameters>()));
+        services.TryAddSingleton<IShortCodeSource, RandomShortCodeSource>();
         return services.AddJornadaApplication(typeof(PlatformModule).Assembly);
     }
 
