@@ -25,12 +25,18 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AssignmentChangeDraft,
+  AssignmentHistory,
+  AssignmentView,
   DepartmentDraft,
   DepartmentEdit,
   DepartmentMove,
   DepartmentPage,
   DepartmentView,
   DepartmentsListParams,
+  EmployeePage,
+  EmployeeView,
+  EmployeesListParams,
   EmployerDraft,
   EmployerPage,
   EmployerRegistrationDraft,
@@ -39,6 +45,8 @@ import type {
   EmployerRegistrationsListParams,
   EmployerView,
   EmployersListParams,
+  NewEmployeeDraft,
+  PersonDraft,
   ProblemDetails,
   TeamDraft,
   TeamPage,
@@ -593,6 +601,549 @@ export const useDepartmentsMove = <TError = ErrorType<ProblemDetails>,
         TContext
       > => {
       return useMutation(getDepartmentsMoveMutationOptions(options), queryClient);
+    }
+    export const getEmployeesListUrl = (params?: EmployeesListParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/employees?${stringifiedParams}` : `/api/v1/employees`
+}
+
+/**
+ * search busca el inicio de un nombre o apellido, o un número de empleado completo; nunca una CURP, un RFC o un NSS, que no viajan en la URL. workSiteId deja a quienes están adscritos hoy a ese centro.
+ * @summary Trabajadores de tu alcance, por apellido y nombre
+ */
+export const employeesList = async (params?: EmployeesListParams, options?: Parameters<typeof apiFetch>[1]): Promise<EmployeePage> => {
+
+  return apiFetch<EmployeePage>(getEmployeesListUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getEmployeesListQueryKey = (params?: EmployeesListParams,) => {
+    return [
+    `/api/v1/employees`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getEmployeesListQueryOptions = <TData = Awaited<ReturnType<typeof employeesList>>, TError = ErrorType<ProblemDetails>>(params?: EmployeesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof employeesList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getEmployeesListQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof employeesList>>> = ({ signal }) => employeesList(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof employeesList>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type EmployeesListQueryResult = NonNullable<Awaited<ReturnType<typeof employeesList>>>
+export type EmployeesListQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * search busca el inicio de un nombre o apellido, o un número de empleado completo; nunca una CURP, un RFC o un NSS, que no viajan en la URL. workSiteId deja a quienes están adscritos hoy a ese centro.
+ * @summary Trabajadores de tu alcance, por apellido y nombre
+ */
+export function useEmployeesList<TData = Awaited<ReturnType<typeof employeesList>>, TError = ErrorType<ProblemDetails>>(
+ params: undefined |  EmployeesListParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof employeesList>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof employeesList>>,
+          TError,
+          Awaited<ReturnType<typeof employeesList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * search busca el inicio de un nombre o apellido, o un número de empleado completo; nunca una CURP, un RFC o un NSS, que no viajan en la URL. workSiteId deja a quienes están adscritos hoy a ese centro.
+ * @summary Trabajadores de tu alcance, por apellido y nombre
+ */
+export function useEmployeesList<TData = Awaited<ReturnType<typeof employeesList>>, TError = ErrorType<ProblemDetails>>(
+ params?: EmployeesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof employeesList>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof employeesList>>,
+          TError,
+          Awaited<ReturnType<typeof employeesList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * search busca el inicio de un nombre o apellido, o un número de empleado completo; nunca una CURP, un RFC o un NSS, que no viajan en la URL. workSiteId deja a quienes están adscritos hoy a ese centro.
+ * @summary Trabajadores de tu alcance, por apellido y nombre
+ */
+export function useEmployeesList<TData = Awaited<ReturnType<typeof employeesList>>, TError = ErrorType<ProblemDetails>>(
+ params?: EmployeesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof employeesList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * search busca el inicio de un nombre o apellido, o un número de empleado completo; nunca una CURP, un RFC o un NSS, que no viajan en la URL. workSiteId deja a quienes están adscritos hoy a ese centro.
+ * @summary Trabajadores de tu alcance, por apellido y nombre
+ */
+export function useEmployeesList<TData = Awaited<ReturnType<typeof employeesList>>, TError = ErrorType<ProblemDetails>>(
+ params?: EmployeesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof employeesList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getEmployeesListQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getEmployeesCreateUrl = () => {
+
+
+
+
+  return `/api/v1/employees`
+}
+
+/**
+ * Sin correo ni celular se registra solo para kiosco, y la solicitud lo confirma con usesKioskOnly (RF-ADM-006 CA1). El número de empleado no se repite en la razón social (CA2). CURP, RFC y NSS son opcionales y se guardan cifrados.
+ * @summary Registrar un trabajador con su relación laboral y su adscripción
+ */
+export const employeesCreate = async (newEmployeeDraft: NewEmployeeDraft, options?: Parameters<typeof apiFetch>[1]): Promise<EmployeeView> => {
+
+  return apiFetch<EmployeeView>(getEmployeesCreateUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(newEmployeeDraft)
+  }
+);}
+
+
+
+
+
+export const getEmployeesCreateMutationKey = () => ['employeesCreate'] as const;
+
+export const getEmployeesCreateMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof employeesCreate>>, TError,EmployeesCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof employeesCreate>>, TError,EmployeesCreateMutationVariables, TContext> => {
+
+const mutationKey = getEmployeesCreateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof employeesCreate>>, EmployeesCreateMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  employeesCreate(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type EmployeesCreateMutationResult = NonNullable<Awaited<ReturnType<typeof employeesCreate>>>
+    export type EmployeesCreateMutationBody = BodyType<NewEmployeeDraft>
+    export type EmployeesCreateMutationError = ErrorType<ProblemDetails>
+    export type EmployeesCreateMutationVariables = {data: BodyType<NewEmployeeDraft>}
+
+    /**
+ * Sin correo ni celular se registra solo para kiosco, y la solicitud lo confirma con usesKioskOnly (RF-ADM-006 CA1). El número de empleado no se repite en la razón social (CA2). CURP, RFC y NSS son opcionales y se guardan cifrados.
+ * @summary Registrar un trabajador con su relación laboral y su adscripción
+ */
+export const useEmployeesCreate = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof employeesCreate>>, TError,EmployeesCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof employeesCreate>>,
+        TError,
+        EmployeesCreateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getEmployeesCreateMutationOptions(options), queryClient);
+    }
+    export const getEmployeesGetUrl = (employeeId: string,) => {
+
+
+
+
+  return `/api/v1/employees/${employeeId}`
+}
+
+/**
+ * @summary La ficha de un trabajador con sus datos personales
+ */
+export const employeesGet = async (employeeId: string, options?: Parameters<typeof apiFetch>[1]): Promise<EmployeeView> => {
+
+  return apiFetch<EmployeeView>(getEmployeesGetUrl(employeeId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getEmployeesGetQueryKey = (employeeId: string,) => {
+    return [
+    `/api/v1/employees/${employeeId}`
+    ] as const;
+    }
+
+
+export const getEmployeesGetQueryOptions = <TData = Awaited<ReturnType<typeof employeesGet>>, TError = ErrorType<ProblemDetails>>(employeeId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof employeesGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getEmployeesGetQueryKey(employeeId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof employeesGet>>> = ({ signal }) => employeesGet(employeeId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: employeeId !== null && employeeId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof employeesGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type EmployeesGetQueryResult = NonNullable<Awaited<ReturnType<typeof employeesGet>>>
+export type EmployeesGetQueryError = ErrorType<ProblemDetails>
+
+
+/** @summary La ficha de un trabajador con sus datos personales */
+export function useEmployeesGet<TData = Awaited<ReturnType<typeof employeesGet>>, TError = ErrorType<ProblemDetails>>(
+ employeeId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof employeesGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof employeesGet>>,
+          TError,
+          Awaited<ReturnType<typeof employeesGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary La ficha de un trabajador con sus datos personales */
+export function useEmployeesGet<TData = Awaited<ReturnType<typeof employeesGet>>, TError = ErrorType<ProblemDetails>>(
+ employeeId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof employeesGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof employeesGet>>,
+          TError,
+          Awaited<ReturnType<typeof employeesGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary La ficha de un trabajador con sus datos personales */
+export function useEmployeesGet<TData = Awaited<ReturnType<typeof employeesGet>>, TError = ErrorType<ProblemDetails>>(
+ employeeId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof employeesGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary La ficha de un trabajador con sus datos personales */
+export function useEmployeesGet<TData = Awaited<ReturnType<typeof employeesGet>>, TError = ErrorType<ProblemDetails>>(
+ employeeId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof employeesGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getEmployeesGetQueryOptions(employeeId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getEmployeesUpdateUrl = (employeeId: string,) => {
+
+
+
+
+  return `/api/v1/employees/${employeeId}`
+}
+
+/**
+ * @summary Reemplazar los datos personales de un trabajador
+ */
+export const employeesUpdate = async (employeeId: string,
+    personDraft: PersonDraft, options?: Parameters<typeof apiFetch>[1]): Promise<EmployeeView> => {
+
+  return apiFetch<EmployeeView>(getEmployeesUpdateUrl(employeeId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(personDraft)
+  }
+);}
+
+
+
+
+
+export const getEmployeesUpdateMutationKey = () => ['employeesUpdate'] as const;
+
+export const getEmployeesUpdateMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof employeesUpdate>>, TError,EmployeesUpdateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof employeesUpdate>>, TError,EmployeesUpdateMutationVariables, TContext> => {
+
+const mutationKey = getEmployeesUpdateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof employeesUpdate>>, EmployeesUpdateMutationVariables> = (props) => {
+          const {employeeId,data} = props ?? {};
+
+          return  employeesUpdate(employeeId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type EmployeesUpdateMutationResult = NonNullable<Awaited<ReturnType<typeof employeesUpdate>>>
+    export type EmployeesUpdateMutationBody = BodyType<PersonDraft>
+    export type EmployeesUpdateMutationError = ErrorType<ProblemDetails>
+    export type EmployeesUpdateMutationVariables = {employeeId: string;data: BodyType<PersonDraft>}
+
+    /** @summary Reemplazar los datos personales de un trabajador */
+export const useEmployeesUpdate = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof employeesUpdate>>, TError,EmployeesUpdateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof employeesUpdate>>,
+        TError,
+        EmployeesUpdateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getEmployeesUpdateMutationOptions(options), queryClient);
+    }
+    export const getEmployeeAssignmentsListUrl = (employeeId: string,) => {
+
+
+
+
+  return `/api/v1/employees/${employeeId}/assignments`
+}
+
+/**
+ * @summary Historial de adscripciones de un trabajador: centro, área y puesto con su vigencia
+ */
+export const employeeAssignmentsList = async (employeeId: string, options?: Parameters<typeof apiFetch>[1]): Promise<AssignmentHistory> => {
+
+  return apiFetch<AssignmentHistory>(getEmployeeAssignmentsListUrl(employeeId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getEmployeeAssignmentsListQueryKey = (employeeId: string,) => {
+    return [
+    `/api/v1/employees/${employeeId}/assignments`
+    ] as const;
+    }
+
+
+export const getEmployeeAssignmentsListQueryOptions = <TData = Awaited<ReturnType<typeof employeeAssignmentsList>>, TError = ErrorType<ProblemDetails>>(employeeId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof employeeAssignmentsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getEmployeeAssignmentsListQueryKey(employeeId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof employeeAssignmentsList>>> = ({ signal }) => employeeAssignmentsList(employeeId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: employeeId !== null && employeeId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof employeeAssignmentsList>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type EmployeeAssignmentsListQueryResult = NonNullable<Awaited<ReturnType<typeof employeeAssignmentsList>>>
+export type EmployeeAssignmentsListQueryError = ErrorType<ProblemDetails>
+
+
+/** @summary Historial de adscripciones de un trabajador: centro, área y puesto con su vigencia */
+export function useEmployeeAssignmentsList<TData = Awaited<ReturnType<typeof employeeAssignmentsList>>, TError = ErrorType<ProblemDetails>>(
+ employeeId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof employeeAssignmentsList>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof employeeAssignmentsList>>,
+          TError,
+          Awaited<ReturnType<typeof employeeAssignmentsList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Historial de adscripciones de un trabajador: centro, área y puesto con su vigencia */
+export function useEmployeeAssignmentsList<TData = Awaited<ReturnType<typeof employeeAssignmentsList>>, TError = ErrorType<ProblemDetails>>(
+ employeeId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof employeeAssignmentsList>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof employeeAssignmentsList>>,
+          TError,
+          Awaited<ReturnType<typeof employeeAssignmentsList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Historial de adscripciones de un trabajador: centro, área y puesto con su vigencia */
+export function useEmployeeAssignmentsList<TData = Awaited<ReturnType<typeof employeeAssignmentsList>>, TError = ErrorType<ProblemDetails>>(
+ employeeId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof employeeAssignmentsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Historial de adscripciones de un trabajador: centro, área y puesto con su vigencia */
+export function useEmployeeAssignmentsList<TData = Awaited<ReturnType<typeof employeeAssignmentsList>>, TError = ErrorType<ProblemDetails>>(
+ employeeId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof employeeAssignmentsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getEmployeeAssignmentsListQueryOptions(employeeId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getEmployeeAssignmentsCreateUrl = (employeeId: string,) => {
+
+
+
+
+  return `/api/v1/employees/${employeeId}/assignments`
+}
+
+/**
+ * Cierra la adscripción vigente el día anterior a validFrom y abre otra; la fecha va después del inicio de la vigente (el historial no se reescribe).
+ * @summary Cambiar el centro, el área o el puesto de un trabajador desde una fecha
+ */
+export const employeeAssignmentsCreate = async (employeeId: string,
+    assignmentChangeDraft: AssignmentChangeDraft, options?: Parameters<typeof apiFetch>[1]): Promise<AssignmentView> => {
+
+  return apiFetch<AssignmentView>(getEmployeeAssignmentsCreateUrl(employeeId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(assignmentChangeDraft)
+  }
+);}
+
+
+
+
+
+export const getEmployeeAssignmentsCreateMutationKey = () => ['employeeAssignmentsCreate'] as const;
+
+export const getEmployeeAssignmentsCreateMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof employeeAssignmentsCreate>>, TError,EmployeeAssignmentsCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof employeeAssignmentsCreate>>, TError,EmployeeAssignmentsCreateMutationVariables, TContext> => {
+
+const mutationKey = getEmployeeAssignmentsCreateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof employeeAssignmentsCreate>>, EmployeeAssignmentsCreateMutationVariables> = (props) => {
+          const {employeeId,data} = props ?? {};
+
+          return  employeeAssignmentsCreate(employeeId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type EmployeeAssignmentsCreateMutationResult = NonNullable<Awaited<ReturnType<typeof employeeAssignmentsCreate>>>
+    export type EmployeeAssignmentsCreateMutationBody = BodyType<AssignmentChangeDraft>
+    export type EmployeeAssignmentsCreateMutationError = ErrorType<ProblemDetails>
+    export type EmployeeAssignmentsCreateMutationVariables = {employeeId: string;data: BodyType<AssignmentChangeDraft>}
+
+    /**
+ * Cierra la adscripción vigente el día anterior a validFrom y abre otra; la fecha va después del inicio de la vigente (el historial no se reescribe).
+ * @summary Cambiar el centro, el área o el puesto de un trabajador desde una fecha
+ */
+export const useEmployeeAssignmentsCreate = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof employeeAssignmentsCreate>>, TError,EmployeeAssignmentsCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof employeeAssignmentsCreate>>,
+        TError,
+        EmployeeAssignmentsCreateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getEmployeeAssignmentsCreateMutationOptions(options), queryClient);
     }
     export const getEmployersListUrl = (params?: EmployersListParams,) => {
   const normalizedParams = new URLSearchParams();

@@ -148,6 +148,267 @@ export const DepartmentsMoveResponse = zod.object({
 })
 
 /**
+ * search busca el inicio de un nombre o apellido, o un número de empleado completo; nunca una CURP, un RFC o un NSS, que no viajan en la URL. workSiteId deja a quienes están adscritos hoy a ese centro.
+ * @summary Trabajadores de tu alcance, por apellido y nombre
+ */
+export const employeesListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const EmployeesListQueryParams = zod.object({
+  "search": zod.string().optional(),
+  "workSiteId": zod.uuid().optional(),
+  "limit": zod.union([zod.int(),zod.stringFormat('int32', employeesListQueryLimitRegExpTwo)]).optional(),
+  "cursor": zod.string().optional()
+})
+
+export const EmployeesListResponse = zod.object({
+  "items": zod.array(zod.object({
+  "id": zod.uuid(),
+  "displayName": zod.string(),
+  "givenNames": zod.string(),
+  "familyName": zod.string(),
+  "secondFamilyName": zod.string().nullable(),
+  "employeeNumber": zod.string().nullable(),
+  "employerId": zod.uuid().nullable(),
+  "workSiteId": zod.uuid().nullable(),
+  "departmentId": zod.uuid().nullable(),
+  "position": zod.string().nullable(),
+  "usesKioskOnly": zod.boolean()
+})),
+  "nextCursor": zod.string().nullable()
+})
+
+/**
+ * Sin correo ni celular se registra solo para kiosco, y la solicitud lo confirma con usesKioskOnly (RF-ADM-006 CA1). El número de empleado no se repite en la razón social (CA2). CURP, RFC y NSS son opcionales y se guardan cifrados.
+ * @summary Registrar un trabajador con su relación laboral y su adscripción
+ */
+export const EmployeesCreateHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const EmployeesCreateBody = zod.object({
+  "person": zod.union([zod.null(),zod.object({
+  "givenNames": zod.string().nullable(),
+  "familyName": zod.string().nullable(),
+  "secondFamilyName": zod.string().nullable(),
+  "displayName": zod.string().nullable(),
+  "email": zod.string().nullable(),
+  "phone": zod.string().nullable(),
+  "usesKioskOnly": zod.boolean().nullable(),
+  "curp": zod.string().nullable(),
+  "rfc": zod.string().nullable(),
+  "nss": zod.string().nullable(),
+  "age16Date": zod.string().nullable(),
+  "majorityDate": zod.string().nullable(),
+  "overtimeRestricted": zod.boolean().nullable()
+})]),
+  "employment": zod.union([zod.null(),zod.object({
+  "employerId": zod.uuid().nullable(),
+  "employeeNumber": zod.string().nullable(),
+  "hireDate": zod.string().nullable(),
+  "seniorityDate": zod.string().nullable(),
+  "isTrustedPosition": zod.boolean().nullable(),
+  "payPeriodFrequency": zod.string().nullable()
+})]),
+  "assignment": zod.union([zod.null(),zod.object({
+  "workSiteId": zod.uuid().nullable(),
+  "departmentId": zod.uuid().nullable(),
+  "position": zod.string().nullable()
+})])
+})
+
+export const EmployeesCreateResponse = zod.object({
+  "id": zod.uuid(),
+  "givenNames": zod.string(),
+  "familyName": zod.string(),
+  "secondFamilyName": zod.string().nullable(),
+  "displayName": zod.string(),
+  "email": zod.string().nullable(),
+  "phone": zod.string().nullable(),
+  "usesKioskOnly": zod.boolean(),
+  "curp": zod.string().nullable(),
+  "rfc": zod.string().nullable(),
+  "nss": zod.string().nullable(),
+  "age16Date": zod.string().nullable(),
+  "majorityDate": zod.string().nullable(),
+  "overtimeRestricted": zod.boolean(),
+  "employment": zod.union([zod.null(),zod.object({
+  "id": zod.uuid(),
+  "employerId": zod.uuid(),
+  "employeeNumber": zod.string(),
+  "hireDate": zod.string(),
+  "seniorityDate": zod.string(),
+  "terminationDate": zod.string().nullable(),
+  "isTrustedPosition": zod.boolean(),
+  "payPeriodFrequency": zod.string()
+})]),
+  "assignment": zod.union([zod.null(),zod.object({
+  "id": zod.uuid(),
+  "workSiteId": zod.uuid(),
+  "departmentId": zod.uuid().nullable(),
+  "position": zod.string().nullable(),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable()
+})]),
+  "etag": zod.string()
+})
+
+/**
+ * @summary La ficha de un trabajador con sus datos personales
+ */
+export const EmployeesGetParams = zod.object({
+  "employeeId": zod.uuid()
+})
+
+export const EmployeesGetResponse = zod.object({
+  "id": zod.uuid(),
+  "givenNames": zod.string(),
+  "familyName": zod.string(),
+  "secondFamilyName": zod.string().nullable(),
+  "displayName": zod.string(),
+  "email": zod.string().nullable(),
+  "phone": zod.string().nullable(),
+  "usesKioskOnly": zod.boolean(),
+  "curp": zod.string().nullable(),
+  "rfc": zod.string().nullable(),
+  "nss": zod.string().nullable(),
+  "age16Date": zod.string().nullable(),
+  "majorityDate": zod.string().nullable(),
+  "overtimeRestricted": zod.boolean(),
+  "employment": zod.union([zod.null(),zod.object({
+  "id": zod.uuid(),
+  "employerId": zod.uuid(),
+  "employeeNumber": zod.string(),
+  "hireDate": zod.string(),
+  "seniorityDate": zod.string(),
+  "terminationDate": zod.string().nullable(),
+  "isTrustedPosition": zod.boolean(),
+  "payPeriodFrequency": zod.string()
+})]),
+  "assignment": zod.union([zod.null(),zod.object({
+  "id": zod.uuid(),
+  "workSiteId": zod.uuid(),
+  "departmentId": zod.uuid().nullable(),
+  "position": zod.string().nullable(),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable()
+})]),
+  "etag": zod.string()
+})
+
+/**
+ * @summary Reemplazar los datos personales de un trabajador
+ */
+export const EmployeesUpdateParams = zod.object({
+  "employeeId": zod.uuid()
+})
+
+export const EmployeesUpdateHeader = zod.object({
+  "If-Match": zod.string().describe('La ETag de la última lectura del recurso. Si cambió desde entonces, 412 ConcurrencyConflict: vuelve a leerlo y aplica el cambio sobre la versión nueva.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const EmployeesUpdateBody = zod.object({
+  "givenNames": zod.string().nullable(),
+  "familyName": zod.string().nullable(),
+  "secondFamilyName": zod.string().nullable(),
+  "displayName": zod.string().nullable(),
+  "email": zod.string().nullable(),
+  "phone": zod.string().nullable(),
+  "usesKioskOnly": zod.boolean().nullable(),
+  "curp": zod.string().nullable(),
+  "rfc": zod.string().nullable(),
+  "nss": zod.string().nullable(),
+  "age16Date": zod.string().nullable(),
+  "majorityDate": zod.string().nullable(),
+  "overtimeRestricted": zod.boolean().nullable()
+})
+
+export const EmployeesUpdateResponse = zod.object({
+  "id": zod.uuid(),
+  "givenNames": zod.string(),
+  "familyName": zod.string(),
+  "secondFamilyName": zod.string().nullable(),
+  "displayName": zod.string(),
+  "email": zod.string().nullable(),
+  "phone": zod.string().nullable(),
+  "usesKioskOnly": zod.boolean(),
+  "curp": zod.string().nullable(),
+  "rfc": zod.string().nullable(),
+  "nss": zod.string().nullable(),
+  "age16Date": zod.string().nullable(),
+  "majorityDate": zod.string().nullable(),
+  "overtimeRestricted": zod.boolean(),
+  "employment": zod.union([zod.null(),zod.object({
+  "id": zod.uuid(),
+  "employerId": zod.uuid(),
+  "employeeNumber": zod.string(),
+  "hireDate": zod.string(),
+  "seniorityDate": zod.string(),
+  "terminationDate": zod.string().nullable(),
+  "isTrustedPosition": zod.boolean(),
+  "payPeriodFrequency": zod.string()
+})]),
+  "assignment": zod.union([zod.null(),zod.object({
+  "id": zod.uuid(),
+  "workSiteId": zod.uuid(),
+  "departmentId": zod.uuid().nullable(),
+  "position": zod.string().nullable(),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable()
+})]),
+  "etag": zod.string()
+})
+
+/**
+ * @summary Historial de adscripciones de un trabajador: centro, área y puesto con su vigencia
+ */
+export const EmployeeAssignmentsListParams = zod.object({
+  "employeeId": zod.uuid()
+})
+
+export const EmployeeAssignmentsListResponse = zod.object({
+  "items": zod.array(zod.object({
+  "id": zod.uuid(),
+  "workSiteId": zod.uuid(),
+  "departmentId": zod.uuid().nullable(),
+  "position": zod.string().nullable(),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable()
+}))
+})
+
+/**
+ * Cierra la adscripción vigente el día anterior a validFrom y abre otra; la fecha va después del inicio de la vigente (el historial no se reescribe).
+ * @summary Cambiar el centro, el área o el puesto de un trabajador desde una fecha
+ */
+export const EmployeeAssignmentsCreateParams = zod.object({
+  "employeeId": zod.uuid()
+})
+
+export const EmployeeAssignmentsCreateHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const EmployeeAssignmentsCreateBody = zod.object({
+  "validFrom": zod.string().nullable(),
+  "workSiteId": zod.uuid().nullable(),
+  "departmentId": zod.uuid().nullable(),
+  "position": zod.string().nullable()
+})
+
+export const EmployeeAssignmentsCreateResponse = zod.object({
+  "id": zod.uuid(),
+  "workSiteId": zod.uuid(),
+  "departmentId": zod.uuid().nullable(),
+  "position": zod.string().nullable(),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable()
+})
+
+/**
  * @summary Razones sociales de la organización, por nombre
  */
 export const employersListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');

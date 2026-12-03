@@ -2,12 +2,16 @@ using Jornada.Application.Authorization;
 using Jornada.DbMigrator;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
+using Jornada.Modules.Compliance;
 using Jornada.Modules.Organization;
 using Jornada.SharedKernel;
 using Jornada.SharedKernel.Authorization;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Hosting.Internal;
 using Microsoft.Extensions.Internal;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
@@ -194,6 +198,10 @@ public sealed class RoleAssignmentTests(SqlServerFixture sql)
         services.AddLogging();
         services.AddMetrics();
         services.AddOrganizationModule();
+
+        // The handlers of the workers of the module encrypt CURP, RFC and NSS: the encryption of the host, with the local keys of Development.
+        services.AddComplianceModule();
+        services.AddJornadaEncryption(new ConfigurationBuilder().Build(), new HostingEnvironment { EnvironmentName = Environments.Development });
 
         // The local cache of HybridCache (a MemoryCache) reads its own clock: it follows the fake one here, so the 60 seconds pass without waiting.
         services.Configure<MemoryCacheOptions>(options => options.Clock = new CacheClock(clock));

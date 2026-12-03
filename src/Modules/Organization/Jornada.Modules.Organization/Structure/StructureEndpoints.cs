@@ -22,7 +22,7 @@ namespace Jornada.Modules.Organization.Structure;
 /// </summary>
 internal static partial class StructureEndpoints
 {
-    private const string Prefix = "/api/v1";
+    internal const string Prefix = "/api/v1";
 
     private static readonly ContractExtensions EmployerRead = new(["RF-ADM-002"], ["SEC-029"], ["HR", "ADM", "AUD", "SUP"]);
     private static readonly ContractExtensions EmployerWrite = new(["RF-ADM-002"], ["SEC-029"], ["ADM"]);
@@ -244,13 +244,13 @@ internal static partial class StructureEndpoints
     }
 
     /// <summary>The response with the <c>ETag</c> of the resource it returns (07 §1.6).</summary>
-    private static IResult Tagged(HttpResponse response, string etag, IResult result)
+    internal static IResult Tagged(HttpResponse response, string etag, IResult result)
     {
         response.Headers.ETag = etag;
         return result;
     }
 
-    private static UserId Person(ClaimsPrincipal user) =>
+    internal static UserId Person(ClaimsPrincipal user) =>
         UserId.TryParse(user.FindFirst(JornadaOidc.SubjectClaim)?.Value, provider: null, out var person)
             ? person
             : throw new InvalidOperationException("An endpoint with a permission ran without the subject of the caller.");

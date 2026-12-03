@@ -6,6 +6,10 @@
  * OpenAPI spec version: 1.0.0
  */
 
+export * from './assignmentChangeDraft';
+export * from './assignmentDraft';
+export * from './assignmentHistory';
+export * from './assignmentView';
 export * from './bffLoginParams';
 export * from './csrfParameter';
 export * from './departmentDraft';
@@ -14,6 +18,10 @@ export * from './departmentMove';
 export * from './departmentPage';
 export * from './departmentsListParams';
 export * from './departmentView';
+export * from './employeePage';
+export * from './employeesListParams';
+export * from './employeeSummary';
+export * from './employeeView';
 export * from './employerDraft';
 export * from './employerPage';
 export * from './employerRegistrationDraft';
@@ -22,6 +30,8 @@ export * from './employerRegistrationsListParams';
 export * from './employerRegistrationView';
 export * from './employersListParams';
 export * from './employerView';
+export * from './employmentDraft';
+export * from './employmentView';
 export * from './envelopeTime';
 export * from './jsonElement';
 export * from './legalParameterPage';
@@ -29,6 +39,8 @@ export * from './legalParametersListParams';
 export * from './legalParameterView';
 export * from './localTimes';
 export * from './logoutResponse';
+export * from './newEmployeeDraft';
+export * from './personDraft';
 export * from './postalAddress';
 export * from './problemDetails';
 export * from './problemDetailsErrors';

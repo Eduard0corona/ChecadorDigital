@@ -36,3 +36,8 @@ SEC-031 BLK-F0-006
 SEC-003 BLK-F0-007
 SEC-028 BLK-F0-007
 SEC-029 BLK-F0-007
+
+# BLK-F1-002 (partes 2c y 2d-1): cifrado de sobre de CURP, RFC y NSS de org.Employee (DEK por tenant y año en compl.TenantDataKey, KEK por tenant en
+# Key Vault, índice ciego para la búsqueda exacta): un DBA con SELECT solo ve texto cifrado. Coordenadas, domicilio de teletrabajo, biometría y salud
+# usan el mismo IFieldEncryptor cuando lleguen sus columnas.
+SEC-034 BLK-F1-002

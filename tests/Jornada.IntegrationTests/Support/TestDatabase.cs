@@ -50,6 +50,9 @@ public sealed class TestDatabase : IAsyncDisposable
         new TableRule("org.Department", TableClass.Mutable),
         new TableRule("org.DepartmentClosure", TableClass.Mutable),
         new TableRule("org.Team", TableClass.Mutable),
+        new TableRule("org.Employee", TableClass.Mutable),
+        new TableRule("org.Employment", TableClass.Mutable),
+        new TableRule("org.EmployeeAssignment", TableClass.Mutable),
         new TableRule("time.Punch", TableClass.AppendOnly),
     ]);
 
