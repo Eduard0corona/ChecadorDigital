@@ -114,6 +114,9 @@ public static class Permissions
     /// <summary>API-Admin-Policies: change them.</summary>
     public static readonly PermissionCode PolicyManage = new("Policy.Manage");
 
+    /// <summary>API-Admin-Policies: the legal parameters in force, read only (<c>/legal-parameters</c>, RF-PLT-008, RN-221; 07: HR, ADM, PAY, AUD).</summary>
+    public static readonly PermissionCode LegalParameterView = new("LegalParameter.View");
+
     /// <summary>API-Admin-Policies (roles y permisos de datos sensibles): role assignments and sensitive data grants.</summary>
     public static readonly PermissionCode RoleManage = new("Role.Manage");
 

@@ -127,12 +127,27 @@ public sealed class Tst050Tests(SqlServerFixture sql)
         await using var api = await StartAsync(identity);
         using var client = api.CreateClient();
         var operations = (await ApiOperation.ReadAsync(client)).Where(static operation => operation.Ids.Count > 0).ToList();
-        operations.Select(static operation => operation.Id)
-            .ShouldBe(["Bff_SwitchTenant", "Examples_CompareRecords", "Examples_GetEmployeeRecords", "Examples_GetRecord", "Punches_Create"], ignoreOrder: true);
+        operations.Select(static operation => operation.Id).ShouldBe(
+            [
+                "Bff_SwitchTenant", "Examples_CompareRecords", "Examples_GetEmployeeRecords", "Examples_GetRecord", "Punches_Create",
+                "RegulatoryParameterSets_Approve", "RegulatoryParameterSets_Get", "RegulatoryParameterSets_Publish",
+            ],
+            ignoreOrder: true);
 
         List<string> failures = [];
         foreach (var operation in operations)
         {
+            // The data of the platform has no tenant (06 §4.2): there is no other tenant to isolate from, and only the platform reaches it (SEC-028).
+            if (OperationFixtures.All[operation.Id].PlatformData)
+            {
+                if (operation.Roles.Any(static role => role is not ("PLA" or "SUP")))
+                {
+                    failures.Add($"{operation.Id}: data of the platform that a role of a tenant may call");
+                }
+
+                continue;
+            }
+
             // The widest role that may call it (the administrator reaches the whole tenant), held in both tenants: only the tenant of the token tells them apart.
             var role = TenantRoles.OrderBy(static role => role == Roles.TenantAdmin ? 0 : 1).FirstOrDefault(role => operation.Roles.Contains(role.Abbreviation));
             if (role is null)

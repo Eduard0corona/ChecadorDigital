@@ -34,6 +34,12 @@ internal sealed record OperationFixture
     /// conflict that would reveal it exists (409), but a new resource.
     /// </summary>
     public Func<TestDatabase, TenantId, IReadOnlyDictionary<string, string>, Task>? MintedIn { get; init; }
+
+    /// <summary>
+    /// Whether its ids name data of the platform, without a tenant (the regulatory catalogue of <c>plat</c>, 06 §4.2): the isolation between tenants of
+    /// SEC-003 does not apply (the same row is everybody's), and only the platform may call it (SEC-028), which the suite checks instead.
+    /// </summary>
+    public bool PlatformData { get; init; }
 }
 
 /// <summary>The fixtures of every operation of the document of the host of TST-050: the real ones (openapi/v1.json) and those of example.</summary>
@@ -65,6 +71,18 @@ internal static class OperationFixtures
         },
         ["Punches_ListMine"] = new(),
 
+        // API-Platform, the regulatory catalogue (BLK-F1-001): global data of the platform, no tenant (PlatformData). No tenant role reaches them.
+        ["RegulatoryParameterSets_List"] = new(),
+        ["RegulatoryParameterSets_Get"] = new() { Seed = static (database, _) => DraftSetAsync(database), PlatformData = true },
+        ["RegulatoryParameterSets_Create"] = new() { Body = static (_, _) => CatalogDraft() },
+        ["RegulatoryParameterSets_Approve"] = new() { Seed = static (database, _) => DraftSetAsync(database), PlatformData = true },
+        ["RegulatoryParameterSets_Publish"] = new() { Seed = static (database, _) => DraftSetAsync(database), PlatformData = true },
+        ["StatutoryHolidays_List"] = new(),
+        ["StatutoryHolidays_Create"] = new() { Body = static (_, _) => CatalogDraft() },
+
+        // API-Admin-Policies: the legal parameters in force, read only for the tenant (BLK-F1-001).
+        ["LegalParameters_List"] = new(),
+
         // The endpoints of example (ExampleEndpoints).
         ["Examples_GetRecord"] = new() { Seed = static (database, tenant) => RecordAsync(database, tenant, "recordId") },
         ["Examples_GetEmployeeRecords"] = new() { Seed = static (database, tenant) => RecordAsync(database, tenant, "employeeId") },
@@ -95,6 +113,26 @@ internal static class OperationFixtures
     };
 
     /// <summary>One record of the sample table in the tenant per parameter, through EF Core and RLS.</summary>
+    /// <summary>A draft of the catalogue (a global row of plat), named by its id.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> DraftSetAsync(TestDatabase database)
+    {
+        var id = Guid.CreateVersion7();
+        var code = $"TST-050-{id:N}".ToUpperInvariant();
+        await using var connection = await database.OpenAsync();
+        await RlsCoverageTests.ExecuteAsync(
+            connection, $"INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status) VALUES ('{id}', '{code}', N'TST-050', N'TST-050', 'Draft');");
+        return new Dictionary<string, string>(StringComparer.Ordinal) { ["setId"] = id.ToString() };
+    }
+
+    /// <summary>A valid body of a version of the catalogue.</summary>
+    private static object CatalogDraft() => new
+    {
+        code = $"TST-050-{Guid.CreateVersion7():N}"[..40].ToUpperInvariant(),
+        description = "TST-050",
+        sourceRef = "TST-050",
+        parameters = new[] { new { key = "tst_050", value = 1, validFrom = "2031-01-01", level = "I", legalBasis = "TST-050", sourceRef = "TST-050" } },
+    };
+
     private static async Task<IReadOnlyDictionary<string, string>> RecordAsync(TestDatabase database, TenantId tenant, params string[] parameters)
     {
         using var tenantScope = TenantScope.Begin(tenant);

@@ -12,6 +12,9 @@ public interface ILegalParameters
     /// <summary>The version of <paramref name="key"/> in force on <paramref name="day"/>, or null when the catalogue has none for that day.</summary>
     Task<LegalParameterValue?> GetAsync(string key, LocalDate day, CancellationToken cancellationToken);
 
+    /// <summary>Every key with a version in force on <paramref name="day"/>, in the order of their keys (<c>GET /legal-parameters</c>).</summary>
+    Task<IReadOnlyList<LegalParameterValue>> GetAllAsync(LocalDate day, CancellationToken cancellationToken);
+
     /// <summary>
     /// A weekly parameter in hours for the week that starts on <paramref name="weekStart"/>, in minutes, with <paramref name="rule"/> when its value
     /// changes inside the week (RN-006).

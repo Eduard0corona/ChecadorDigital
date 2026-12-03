@@ -56,13 +56,13 @@ public static class PlatformModule
     }
 
     /// <summary>
-    /// Maps the module endpoints. There are none yet: the first functional block of the module adds them under its own
-    /// <c>MapGroup</c> (05 §3.3). Returns the same builder to allow chaining.
+    /// Maps the endpoints of the module: the regulatory catalogue of API-Platform and <c>GET /legal-parameters</c> (BLK-F1-001). Returns the same builder to
+    /// allow chaining.
     /// </summary>
     public static IEndpointRouteBuilder MapPlatformEndpoints(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        return endpoints;
+        return endpoints.MapRegulatoryEndpoints();
     }
 }

@@ -137,6 +137,8 @@ namespace Jornada.Modules.Platform.Persistence.Migrations
 
                     b.ToTable("RegulatoryParameter", "plat", t =>
                         {
+                            t.HasTrigger("TR_RegulatoryParameter_DraftOnly");
+
                             t.HasCheckConstraint("CK_RegulatoryParameter_ImprovementDirection", "[ImprovementDirection] IS NULL OR [ImprovementDirection] IN ('Lower', 'Higher', 'None')");
 
                             t.HasCheckConstraint("CK_RegulatoryParameter_Level", "[Level] IN ('F', 'M', 'S', 'I')");
@@ -145,6 +147,8 @@ namespace Jornada.Modules.Platform.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_RegulatoryParameter_ValueJson", "ISJSON([ValueJson], VALUE) = 1");
                         });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("Jornada.Modules.Platform.Persistence.RegulatoryParameterSetRecord", b =>
@@ -200,6 +204,8 @@ namespace Jornada.Modules.Platform.Persistence.Migrations
 
                     b.ToTable("RegulatoryParameterSet", "plat", t =>
                         {
+                            t.HasTrigger("TR_RegulatoryParameterSet_Published");
+
                             t.HasCheckConstraint("CK_RegulatoryParameterSet_DistinctApprovers", "[SecondApprovedByUserId] IS NULL OR [SecondApprovedByUserId] <> [FirstApprovedByUserId]");
 
                             t.HasCheckConstraint("CK_RegulatoryParameterSet_Published", "[Status] <> 'Published' OR [PublishedAtUtc] IS NOT NULL");
@@ -208,6 +214,8 @@ namespace Jornada.Modules.Platform.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_RegulatoryParameterSet_Status", "[Status] IN ('Draft', 'PendingSecondApproval', 'Published', 'Withdrawn')");
                         });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("Jornada.Modules.Platform.Persistence.RolePermissionRecord", b =>
@@ -309,10 +317,14 @@ namespace Jornada.Modules.Platform.Persistence.Migrations
 
                     b.ToTable("StatutoryHoliday", "plat", t =>
                         {
+                            t.HasTrigger("TR_StatutoryHoliday_DraftOnly");
+
                             t.HasCheckConstraint("CK_StatutoryHoliday_Scope", "([Scope] = 'National' AND [StateCode] IS NULL) OR ([Scope] = 'State' AND [StateCode] IS NOT NULL)");
 
                             t.HasCheckConstraint("CK_StatutoryHoliday_StateOnlyForElections", "[StateCode] IS NULL OR [IsElection] = 1");
                         });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("Jornada.Modules.Platform.Persistence.AuthorityExportTemplateRecord", b =>

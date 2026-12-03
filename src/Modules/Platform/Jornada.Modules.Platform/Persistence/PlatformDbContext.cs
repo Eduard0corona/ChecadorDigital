@@ -71,6 +71,10 @@ internal sealed class PlatformDbContext : DbContext
                 table.HasCheckConstraint("CK_RegulatoryParameterSet_DistinctApprovers", "[SecondApprovedByUserId] IS NULL OR [SecondApprovedByUserId] <> [FirstApprovedByUserId]");
                 table.HasCheckConstraint("CK_RegulatoryParameterSet_SecondAfterFirst", "[SecondApprovedByUserId] IS NULL OR [FirstApprovedByUserId] IS NOT NULL");
                 table.HasCheckConstraint("CK_RegulatoryParameterSet_Published", "[Status] <> 'Published' OR [PublishedAtUtc] IS NOT NULL");
+
+                // The triggers of db/security/060_platform.sql (a published set never changes; rows only into a draft). Declared so that EF saves without
+                // OUTPUT, which SQL Server refuses on a table with triggers.
+                table.HasTrigger("TR_RegulatoryParameterSet_Published");
             });
             entity.HasKey(static set => set.Id);
             entity.Property(static set => set.Id).ValueGeneratedNever();
@@ -93,6 +97,7 @@ internal sealed class PlatformDbContext : DbContext
                 table.HasCheckConstraint("CK_RegulatoryParameter_Level", "[Level] IN ('F', 'M', 'S', 'I')");
                 table.HasCheckConstraint("CK_RegulatoryParameter_ImprovementDirection", "[ImprovementDirection] IS NULL OR [ImprovementDirection] IN ('Lower', 'Higher', 'None')");
                 table.HasCheckConstraint("CK_RegulatoryParameter_Validity", "[ValidTo] IS NULL OR [ValidTo] > [ValidFrom]");
+                table.HasTrigger("TR_RegulatoryParameter_DraftOnly");
             });
             entity.HasKey(static parameter => parameter.Id);
             entity.Property(static parameter => parameter.Id).ValueGeneratedNever();
@@ -119,6 +124,7 @@ internal sealed class PlatformDbContext : DbContext
             {
                 table.HasCheckConstraint("CK_StatutoryHoliday_Scope", "([Scope] = 'National' AND [StateCode] IS NULL) OR ([Scope] = 'State' AND [StateCode] IS NOT NULL)");
                 table.HasCheckConstraint("CK_StatutoryHoliday_StateOnlyForElections", "[StateCode] IS NULL OR [IsElection] = 1");
+                table.HasTrigger("TR_StatutoryHoliday_DraftOnly");
             });
             entity.HasKey(static holiday => holiday.Id);
             entity.Property(static holiday => holiday.Id).ValueGeneratedNever();

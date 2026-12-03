@@ -1,0 +1,355 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using Jornada.Application.Authorization;
+using Jornada.IntegrationTests.Support;
+using Jornada.SharedKernel;
+using Jornada.SharedKernel.Authorization;
+using Microsoft.Extensions.DependencyInjection;
+using Shouldly;
+
+namespace Jornada.IntegrationTests;
+
+/// <summary>
+/// The regulatory catalogue through the API (BLK-F1-001; RF-PLT-008, RN-222, RN-243): real tokens of Jornada.Identity, the endpoints of the Platform
+/// module in Jornada.Api, the triggers of <c>plat</c> and the catalogue that every module reads. The realm of the platform (RF-PLT-006) arrives with its
+/// block: until then a tenant never assigns PLA or SUP, so these tests add those roles to chosen people with <see cref="PlatformRoles"/> over the real
+/// loading of <c>org.RoleAssignment</c>.
+/// </summary>
+public sealed class RegulatoryEndpointsTests(SqlServerFixture sql)
+{
+    private const string Sets = "/api/v1/platform/regulatory-parameter-sets";
+
+    private const string Holidays = "/api/v1/platform/statutory-holidays";
+
+    private const string LegalParameters = "/api/v1/legal-parameters";
+
+    private const string WeeklyHours = "weekly_max_ordinary_hours";
+
+    private static readonly Guid TenantA = TestDatabase.TenantA.Value;
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task RF_PLT_008_CA2_a_version_takes_effect_only_after_two_approvals_by_different_people_and_its_publication()
+    {
+        var platform = new PlatformPeople();
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await StartAsync(identity, platform);
+        var (firstId, first) = await PlatformPersonAsync(identity, api, platform, Roles.PlatformAdmin);
+        var (secondId, second) = await PlatformPersonAsync(identity, api, platform, Roles.PlatformAdmin);
+        using var hr = await TenantPersonAsync(identity, api, Roles.HrGeneralist);
+        using (first)
+        using (second)
+        {
+            // The seed says 46 hours for 2027 (01 §5.1, the reform in steps).
+            (await LegalValueAsync(hr, "2027-03-01", WeeklyHours)).ShouldBe(("46", "LFT-2026-05"));
+
+            var (status, created) = await CreateAsync(first, Sets, Draft("LFT-2027-TEST"));
+            status.ShouldBe(HttpStatusCode.Created, created.ToJsonString());
+            var set = created["set"]!.AsObject();
+            var setId = (string)set["id"]!;
+            ((string?)set["code"]).ShouldBe("LFT-2027-TEST");
+            ((string?)set["status"]).ShouldBe("Draft");
+            ((int?)set["parameterCount"]).ShouldBe(1);
+            ((int?)set["holidayCount"]).ShouldBe(1);
+            ((string?)set["firstApprovedByUserId"]).ShouldBeNull();
+            ((string?)set["publishedAt"]).ShouldBeNull();
+            created["parameters"]!.AsArray().Select(static row => ((string?)row!["key"], row["value"]!.ToJsonString(), (string?)row["validFrom"], (string?)row["validTo"]))
+                .ShouldBe([(WeeklyHours, "40", "2027-01-01", "2028-01-01")]);
+
+            // A draft, and a version approved once or twice, are not in force: only a published one is (RN-222).
+            (await LegalValueAsync(hr, "2027-03-01", WeeklyHours)).ShouldBe(("46", "LFT-2026-05"));
+            (await PostAsync(first, $"{Sets}/{setId}/publish")).Status.ShouldBe(HttpStatusCode.Conflict, "a draft is not published");
+
+            var (approved, once) = await PostAsync(first, $"{Sets}/{setId}/approve");
+            approved.ShouldBe(HttpStatusCode.OK, once.ToJsonString());
+            ((string?)once["status"]).ShouldBe("PendingSecondApproval");
+            ((string?)once["firstApprovedByUserId"]).ShouldBe(firstId.ToString());
+            ((string?)once["secondApprovedByUserId"]).ShouldBeNull();
+
+            var (publishedOnce, publishedOnceBody) = await PostAsync(first, $"{Sets}/{setId}/publish");
+            publishedOnce.ShouldBe(HttpStatusCode.Conflict, "one approval is not enough");
+            ((string?)publishedOnceBody["code"]).ShouldBe("InvalidStateTransition");
+
+            // RF-PLT-008 CA2: the same person never gives the second approval.
+            var (again, againBody) = await PostAsync(first, $"{Sets}/{setId}/approve");
+            again.ShouldBe(HttpStatusCode.Forbidden, againBody.ToJsonString());
+            ((string?)againBody["code"]).ShouldBe("ConflictOfInterest");
+
+            var (approvedTwice, twice) = await PostAsync(second, $"{Sets}/{setId}/approve");
+            approvedTwice.ShouldBe(HttpStatusCode.OK, twice.ToJsonString());
+            ((string?)twice["status"]).ShouldBe("PendingSecondApproval");
+            ((string?)twice["firstApprovedByUserId"]).ShouldBe(firstId.ToString());
+            ((string?)twice["secondApprovedByUserId"]).ShouldBe(secondId.ToString());
+            (await LegalValueAsync(hr, "2027-03-01", WeeklyHours)).ShouldBe(("46", "LFT-2026-05"), "approved twice is not yet published");
+
+            var (third, thirdBody) = await PostAsync(first, $"{Sets}/{setId}/approve");
+            third.ShouldBe(HttpStatusCode.Conflict, "there is no third approval");
+            ((string?)thirdBody["code"]).ShouldBe("InvalidStateTransition");
+
+            // The holiday of the version is not a day of rest until it is published (RF-TUR-009 CA1 reads the catalogue).
+            (await HolidayKeysAsync(first, 2027)).ShouldNotContain("2027-06-06 holiday.election 15");
+
+            var before = TimeProvider.System.GetUtcNow().AddSeconds(-1);
+            var (published, publishedBody) = await PostAsync(first, $"{Sets}/{setId}/publish");
+            published.ShouldBe(HttpStatusCode.OK, publishedBody.ToJsonString());
+            ((string?)publishedBody["status"]).ShouldBe("Published");
+            DateTimeOffset.Parse((string)publishedBody["publishedAt"]!, System.Globalization.CultureInfo.InvariantCulture).ShouldBeGreaterThan(before);
+
+            // In force at once in this instance, without deploying code (RNF-027): the version published last wins on its dates, and only on them.
+            (await LegalValueAsync(hr, "2027-03-01", WeeklyHours)).ShouldBe(("40", "LFT-2027-TEST"));
+            (await LegalValueAsync(hr, "2026-12-31", WeeklyHours)).ShouldBe(("48", "LFT-2026-05"));
+            (await LegalValueAsync(hr, "2028-03-01", WeeklyHours)).ShouldBe(("44", "LFT-2026-05"));
+            (await HolidayKeysAsync(first, 2027)).ShouldContain("2027-06-06 holiday.election 15");
+
+            (await PostAsync(second, $"{Sets}/{setId}/publish")).Status.ShouldBe(HttpStatusCode.Conflict, "a published version is published once");
+            (await PostAsync(second, $"{Sets}/{setId}/approve")).Status.ShouldBe(HttpStatusCode.Conflict);
+
+            using var list = await first.GetAsync(Sets, Token);
+            list.StatusCode.ShouldBe(HttpStatusCode.OK);
+            (await JsonAsync(list))["items"]!.AsArray().Select(static item => ((string?)item!["code"], (string?)item["status"]))
+                .ShouldBe([("LFT-2026-05", "Published"), ("LFT-2027-TEST", "Published")]);
+
+            using var detail = await first.GetAsync($"{Sets}/{setId}", Token);
+            detail.StatusCode.ShouldBe(HttpStatusCode.OK);
+            var detailBody = await JsonAsync(detail);
+            ((string?)detailBody["set"]!["status"]).ShouldBe("Published");
+            detailBody["holidays"]!.AsArray().Select(static day => $"{day!["date"]} {day["key"]} {day["stateCode"]} {day["isElection"]}")
+                .ShouldBe(["2027-06-06 holiday.election 15 true"]);
+        }
+    }
+
+    [Fact]
+    public async Task RN_222_a_published_code_is_never_reused_and_a_draft_must_say_one_thing_for_each_day()
+    {
+        var platform = new PlatformPeople();
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await StartAsync(identity, platform);
+        var (_, admin) = await PlatformPersonAsync(identity, api, platform, Roles.PlatformAdmin);
+        using (admin)
+        {
+            // A correction is a new version with another code: the code of the seed, or of any version, is taken.
+            var (taken, takenBody) = await CreateAsync(admin, Sets, Draft("LFT-2026-05"));
+            taken.ShouldBe(HttpStatusCode.Conflict, takenBody.ToJsonString());
+            ((string?)takenBody["code"]).ShouldBe("RegulatoryParameterSetCodeTaken");
+
+            var overlapping = Draft("LFT-2027-OVERLAP");
+            overlapping["parameters"]!.AsArray().Add(Parameter(WeeklyHours, 39, "2027-06-01", null));
+            overlapping["holidays"]!.AsArray().Add(Holiday("2027-06-06", "holiday.election", "15"));
+            overlapping["holidays"]!.AsArray().Add(Holiday("2027-06-07", "holiday.election", "15", isElection: false));
+            overlapping["code"] = "lft-2027";
+            var (invalid, invalidBody) = await CreateAsync(admin, Sets, overlapping);
+            invalid.ShouldBe(HttpStatusCode.BadRequest, invalidBody.ToJsonString());
+            ((string?)invalidBody["code"]).ShouldBe("ValidationFailed");
+            invalidBody["errors"]!.AsObject().Select(static pair => pair.Key).Order(StringComparer.Ordinal)
+                .ShouldBe(["code", "holidays[1]", "holidays[2].stateCode", "parameters[1].validFrom"]);
+
+            var (empty, _) = await CreateAsync(admin, Sets, new JsonObject { ["code"] = "LFT-EMPTY", ["description"] = "Vacía", ["sourceRef"] = "Ninguna" });
+            empty.ShouldBe(HttpStatusCode.BadRequest, "a version brings at least one row or day");
+
+            // The days of a local election through their own path: the same draft with the same two approvals.
+            var (holidays, holidaysBody) = await CreateAsync(admin, Holidays, new JsonObject
+            {
+                ["code"] = "ELECCIONES-2027-15",
+                ["description"] = "Jornada electoral local 2027 del Estado de México",
+                ["sourceRef"] = "Calendario del IEEM 2027",
+                ["holidays"] = new JsonArray(Holiday("2027-06-06", "holiday.election", "15")),
+            });
+            holidays.ShouldBe(HttpStatusCode.Created, holidaysBody.ToJsonString());
+            ((string?)holidaysBody["set"]!["status"]).ShouldBe("Draft");
+            ((int?)holidaysBody["set"]!["parameterCount"]).ShouldBe(0);
+
+            // A day is in one version only (06 UQ): the new year of the seed, or the day of the draft above, is taken.
+            foreach (var (day, field) in new[] { (Holiday("2027-01-01", "holiday.new_year", null, isElection: false), "holidays[1]"), (Holiday("2027-06-06", "holiday.election", "15"), "holidays[1]") })
+            {
+                var (dayTaken, dayTakenBody) = await CreateAsync(admin, Holidays, new JsonObject
+                {
+                    ["code"] = "ELECCIONES-2027-OTRA",
+                    ["description"] = "Otra versión con un día que ya está en el catálogo",
+                    ["sourceRef"] = "Prueba",
+                    ["holidays"] = new JsonArray(Holiday("2027-09-19", "holiday.election", "09"), day),
+                });
+                dayTaken.ShouldBe(HttpStatusCode.Conflict, dayTakenBody.ToJsonString());
+                ((string?)dayTakenBody["code"]).ShouldBe("StatutoryHolidayTaken");
+                ((string?)dayTakenBody["detail"]).ShouldStartWith($"El día de descanso {field} ");
+            }
+
+            (await CreateAsync(admin, Holidays, new JsonObject
+            {
+                ["code"] = "ELECCIONES-2027-OTRA",
+                ["description"] = "La versión rechazada no dejó nada: su código y su día siguen libres",
+                ["sourceRef"] = "Prueba",
+                ["holidays"] = new JsonArray(Holiday("2027-09-19", "holiday.election", "09")),
+            })).Status.ShouldBe(HttpStatusCode.Created);
+
+            using var missing = await admin.GetAsync($"{Sets}/{Guid.CreateVersion7()}", Token);
+            missing.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+            (await PostAsync(admin, $"{Sets}/{Guid.CreateVersion7()}/approve")).Status.ShouldBe(HttpStatusCode.NotFound);
+        }
+    }
+
+    [Fact]
+    public async Task SEC_029_support_reads_the_catalogue_and_never_changes_it_and_a_tenant_only_reads_the_values_in_force()
+    {
+        var platform = new PlatformPeople();
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await StartAsync(identity, platform);
+        var (_, support) = await PlatformPersonAsync(identity, api, platform, Roles.PlatformSupport);
+        using var payroll = await TenantPersonAsync(identity, api, Roles.Payroll);
+        using var worker = await TenantPersonAsync(identity, api, Roles.Employee);
+        using (support)
+        {
+            using (var list = await support.GetAsync(Sets, Token))
+            {
+                list.StatusCode.ShouldBe(HttpStatusCode.OK);
+            }
+
+            (await CreateAsync(support, Sets, Draft("LFT-SUP"))).Status.ShouldBe(HttpStatusCode.Forbidden, "07: PLA creates and approves, SUP only reads");
+
+            // The tenant reads the values in force, with their level and basis, never the versions and their approvals.
+            using var page = await payroll.GetAsync($"{LegalParameters}?date=2026-06-15", Token);
+            page.StatusCode.ShouldBe(HttpStatusCode.OK);
+            var body = await JsonAsync(page);
+            ((string?)body["date"]).ShouldBe("2026-06-15");
+            var weekly = body["items"]!.AsArray().Single(static item => (string?)item!["key"] == WeeklyHours)!;
+            weekly["value"]!.ToJsonString().ShouldBe("48");
+            ((string?)weekly["level"]).ShouldBe("M");
+            ((string?)weekly["improvementDirection"]).ShouldBe("Lower");
+            ((string?)weekly["legalBasis"]).ShouldBe("LFT 59; T2");
+            ((string?)weekly["validTo"]).ShouldBe("2027-01-01");
+            body["items"]!.AsArray().Select(static item => (string?)item!["key"]).ShouldBeUnique();
+
+            using (var sets = await payroll.GetAsync(Sets, Token))
+            {
+                sets.StatusCode.ShouldBe(HttpStatusCode.Forbidden, "the versions are of the platform");
+            }
+
+            using (var refused = await worker.GetAsync(LegalParameters, Token))
+            {
+                refused.StatusCode.ShouldBe(HttpStatusCode.Forbidden, "the matrix gives LegalParameter.View to HR, ADM, PAY and AUD");
+            }
+
+            using var invalid = await payroll.GetAsync($"{LegalParameters}?date=2026-13-01&key=Weekly", Token);
+            invalid.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+            (await JsonAsync(invalid))["errors"]!.AsObject().Select(static pair => pair.Key).Order(StringComparer.Ordinal).ShouldBe(["date", "key"]);
+        }
+    }
+
+    private static Task<ApiServer> StartAsync(IdentityServer identity, PlatformPeople platform) => ApiServer.StartAsync(identity, services =>
+    {
+        // Over the real loading of the roles (org.RoleAssignment, its cache): the people of the platform get their role on top.
+        var real = services.Last(static descriptor => descriptor.ServiceType == typeof(IAssignedRoles)).ImplementationType
+            ?? throw new InvalidOperationException("The roles are loaded by a type of the Organization module.");
+        services.AddScoped<IAssignedRoles>(provider => new PlatformRoles((IAssignedRoles)ActivatorUtilities.CreateInstance(provider, real), platform));
+    });
+
+    private static async Task<(Guid User, HttpClient Client)> PlatformPersonAsync(IdentityServer identity, ApiServer api, PlatformPeople platform, Role role)
+    {
+        var user = await identity.CreateUserAsync();
+        await identity.AddMembershipAsync(user, TenantA);
+        platform.Roles[user] = role;
+        return (user, api.CreateClient(await TokenAsync(identity, user)));
+    }
+
+    private static async Task<HttpClient> TenantPersonAsync(IdentityServer identity, ApiServer api, Role role)
+    {
+        var user = await identity.CreateUserAsync();
+        await identity.AddMembershipAsync(user, TenantA);
+        await ApiServer.GrantAsync(identity.Database, TenantA, user, role.Code, role == Roles.Employee ? "Self" : "Tenant");
+        return api.CreateClient(await TokenAsync(identity, user));
+    }
+
+    private static async Task<string> TokenAsync(IdentityServer identity, Guid user)
+    {
+        using var browser = identity.CreateBrowser();
+        var tokens = await IdentityServer.SignInAndGetTokensAsync(browser, IdentityServer.Mobile(), user, new Dictionary<string, string?> { ["tenant_hint"] = TenantA.ToString() });
+        return tokens.AccessToken!;
+    }
+
+    private static JsonObject Draft(string code) => new()
+    {
+        ["code"] = code,
+        ["description"] = "Reforma de prueba: 40 horas desde 2027",
+        ["sourceRef"] = "DOF de prueba",
+        ["parameters"] = new JsonArray(Parameter(WeeklyHours, 40, "2027-01-01", "2028-01-01")),
+        ["holidays"] = new JsonArray(Holiday("2027-06-06", "holiday.election", "15")),
+    };
+
+    private static JsonObject Parameter(string key, int value, string from, string? to) => new()
+    {
+        ["key"] = key,
+        ["value"] = value,
+        ["validFrom"] = from,
+        ["validTo"] = to,
+        ["level"] = "M",
+        ["improvementDirection"] = "Lower",
+        ["legalBasis"] = "LFT 59; T2",
+        ["sourceRef"] = "DOF de prueba",
+    };
+
+    private static JsonObject Holiday(string date, string key, string? state, bool isElection = true) => new()
+    {
+        ["date"] = date,
+        ["key"] = key,
+        ["stateCode"] = state,
+        ["isElection"] = isElection,
+        ["legalBasis"] = "LFT 74 IX",
+    };
+
+    private static async Task<(HttpStatusCode Status, JsonObject Body)> CreateAsync(HttpClient client, string path, JsonObject draft)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(draft) };
+        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        using var response = await client.SendAsync(request, Token);
+        return (response.StatusCode, await JsonAsync(response));
+    }
+
+    private static async Task<(HttpStatusCode Status, JsonObject Body)> PostAsync(HttpClient client, string path)
+    {
+        using var response = await client.PostAsync(path, content: null, Token);
+        return (response.StatusCode, await JsonAsync(response));
+    }
+
+    private static async Task<(string Value, string Set)> LegalValueAsync(HttpClient client, string date, string key)
+    {
+        using var response = await client.GetAsync($"{LegalParameters}?date={date}&key={key}", Token);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var body = await JsonAsync(response);
+        ((string?)body["date"]).ShouldBe(date);
+        var item = body["items"]!.AsArray().ShouldHaveSingleItem()!;
+        return (item["value"]!.ToJsonString(), (string)item["parameterSetCode"]!);
+    }
+
+    private static async Task<List<string>> HolidayKeysAsync(HttpClient client, int year)
+    {
+        using var response = await client.GetAsync($"{Holidays}?year={year}", Token);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var body = await JsonAsync(response);
+        ((int?)body["year"]).ShouldBe(year);
+        return [.. body["items"]!.AsArray().Select(static day => $"{day!["date"]} {day["key"]} {day["stateCode"]}".TrimEnd())];
+    }
+
+    private static async Task<JsonObject> JsonAsync(HttpResponseMessage response)
+    {
+        var text = await response.Content.ReadAsStringAsync(Token);
+        return text.Length == 0 ? [] : JsonNode.Parse(text)!.AsObject();
+    }
+
+    /// <summary>The people who hold a role of the platform in these tests (the realm of RF-PLT-006 is not built yet).</summary>
+    private sealed class PlatformPeople
+    {
+        public ConcurrentDictionary<Guid, Role> Roles { get; } = new();
+    }
+
+    /// <summary>The real roles of the person in the tenant, plus the role of the platform the test gave them.</summary>
+    private sealed class PlatformRoles(IAssignedRoles real, PlatformPeople platform) : IAssignedRoles
+    {
+        public async ValueTask<IReadOnlyList<AssignedRole>> GetAsync(UserId user, CancellationToken cancellationToken)
+        {
+            var roles = await real.GetAsync(user, cancellationToken).ConfigureAwait(false);
+            return platform.Roles.TryGetValue(user.Value, out var role) ? [.. roles, new AssignedRole(role, AssignmentScope.Tenant, null)] : roles;
+        }
+    }
+}

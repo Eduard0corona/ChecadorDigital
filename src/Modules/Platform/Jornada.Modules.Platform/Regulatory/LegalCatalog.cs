@@ -16,7 +16,9 @@ internal sealed class LegalCatalog(ICatalogSource source, IClock clock) : ILegal
     public static readonly Duration RefreshInterval = Duration.FromMinutes(5);
 
     private readonly SemaphoreSlim _refresh = new(1, 1);
-    private (CatalogSnapshot Snapshot, Instant LoadedAt)? _current;
+
+    // A reference, read and written whole (Volatile): a reader never sees the snapshot of one load with the instant of another.
+    private Loaded? _current;
 
     /// <inheritdoc />
     public async Task<LegalParameterValue?> GetAsync(string key, LocalDate day, CancellationToken cancellationToken)
@@ -25,6 +27,19 @@ internal sealed class LegalCatalog(ICatalogSource source, IClock clock) : ILegal
         var snapshot = await SnapshotAsync(cancellationToken).ConfigureAwait(false);
         return snapshot.Find(key, day)?.ToValue();
     }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<LegalParameterValue>> GetAllAsync(LocalDate day, CancellationToken cancellationToken)
+    {
+        var snapshot = await SnapshotAsync(cancellationToken).ConfigureAwait(false);
+        return [.. snapshot.InForce(day).Select(static version => version.ToValue())];
+    }
+
+    /// <summary>
+    /// Drops the snapshot of this instance, so the next read loads the catalogue again: a publication takes effect at once where it was made, and in the
+    /// other instances within <see cref="RefreshInterval"/>.
+    /// </summary>
+    public void Invalidate() => Volatile.Write(ref _current, null);
 
     /// <inheritdoc />
     public async Task<WeeklyLegalValue> GetWeeklyAsync(string key, LocalDate weekStart, WeekCrossingRule rule, CancellationToken cancellationToken)
@@ -46,7 +61,7 @@ internal sealed class LegalCatalog(ICatalogSource source, IClock clock) : ILegal
 
     private async Task<CatalogSnapshot> SnapshotAsync(CancellationToken cancellationToken)
     {
-        if (Fresh(_current) is { } fresh)
+        if (Fresh(Volatile.Read(ref _current)) is { } fresh)
         {
             return fresh;
         }
@@ -54,13 +69,13 @@ internal sealed class LegalCatalog(ICatalogSource source, IClock clock) : ILegal
         await _refresh.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (Fresh(_current) is { } loadedMeanwhile)
+            if (Fresh(Volatile.Read(ref _current)) is { } loadedMeanwhile)
             {
                 return loadedMeanwhile;
             }
 
             var snapshot = await source.LoadAsync(cancellationToken).ConfigureAwait(false);
-            _current = (snapshot, clock.GetCurrentInstant());
+            Volatile.Write(ref _current, new Loaded(snapshot, clock.GetCurrentInstant()));
             return snapshot;
         }
         finally
@@ -69,6 +84,8 @@ internal sealed class LegalCatalog(ICatalogSource source, IClock clock) : ILegal
         }
     }
 
-    private CatalogSnapshot? Fresh((CatalogSnapshot Snapshot, Instant LoadedAt)? current) =>
-        current is { } value && clock.GetCurrentInstant() - value.LoadedAt < RefreshInterval ? value.Snapshot : null;
+    private CatalogSnapshot? Fresh(Loaded? current) =>
+        current is not null && clock.GetCurrentInstant() - current.LoadedAt < RefreshInterval ? current.Snapshot : null;
+
+    private sealed record Loaded(CatalogSnapshot Snapshot, Instant LoadedAt);
 }
