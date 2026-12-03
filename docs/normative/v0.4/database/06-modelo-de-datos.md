@@ -1020,16 +1020,19 @@ AS RETURN
     SELECT 1 AS Allowed
     WHERE @TenantId = CAST(SESSION_CONTEXT(N''TenantId'') AS uniqueidentifier);');
 
--- 3) Política generada para TODA tabla con columna TenantId fuera de los esquemas exentos.
+-- 3) Política generada para TODA tabla con columna TenantId fuera de los esquemas exentos. Una tabla de historia (temporal o de
+--    ledger) lleva solo el filtro: SQL Server rechaza predicados de bloqueo sobre ella (error 33510) y no admite DML directo.
 DECLARE @body nvarchar(max), @sep nvarchar(4) = N',' + NCHAR(10);
 SELECT @body = STRING_AGG(CONVERT(nvarchar(max),
-         N'ADD FILTER PREDICATE Security.fn_TenantPredicate(TenantId) ON ' + q.Obj + N','
-       + N' ADD BLOCK PREDICATE Security.fn_TenantPredicate(TenantId) ON ' + q.Obj + N' AFTER INSERT,'
-       + N' ADD BLOCK PREDICATE Security.fn_TenantPredicate(TenantId) ON ' + q.Obj + N' AFTER UPDATE,'
-       + N' ADD BLOCK PREDICATE Security.fn_TenantPredicate(TenantId) ON ' + q.Obj + N' BEFORE UPDATE'),
+         N'ADD FILTER PREDICATE Security.fn_TenantPredicate(TenantId) ON ' + q.Obj
+       + CASE WHEN q.IsHistory = 1 THEN N'' ELSE
+           N', ADD BLOCK PREDICATE Security.fn_TenantPredicate(TenantId) ON ' + q.Obj + N' AFTER INSERT,'
+         + N' ADD BLOCK PREDICATE Security.fn_TenantPredicate(TenantId) ON ' + q.Obj + N' AFTER UPDATE,'
+         + N' ADD BLOCK PREDICATE Security.fn_TenantPredicate(TenantId) ON ' + q.Obj + N' BEFORE UPDATE' END),
        @sep)
 FROM (
-    SELECT QUOTENAME(s.name) + N'.' + QUOTENAME(t.name) AS Obj
+    SELECT QUOTENAME(s.name) + N'.' + QUOTENAME(t.name) AS Obj,
+           CASE WHEN t.temporal_type = 1 OR t.ledger_type = 1 THEN 1 ELSE 0 END AS IsHistory
     FROM sys.tables t
     JOIN sys.schemas s ON s.schema_id = t.schema_id
     JOIN sys.columns c ON c.object_id = t.object_id AND c.name = N'TenantId'
@@ -1037,9 +1040,13 @@ FROM (
       AND t.is_ms_shipped = 0
 ) AS q;
 
-DECLARE @sql nvarchar(max) = N'CREATE SECURITY POLICY Security.TenantIsolation ' + CHAR(10)
-    + @body + CHAR(10) + N'WITH (STATE = ON, SCHEMABINDING = ON);';
-EXEC sys.sp_executesql @sql;
+-- 4) CREATE SECURITY POLICY exige al menos un predicado: sin tablas que cubrir (base recién creada) no se crea la política.
+IF @body IS NOT NULL
+BEGIN
+    DECLARE @sql nvarchar(max) = N'CREATE SECURITY POLICY Security.TenantIsolation ' + NCHAR(10)
+        + @body + NCHAR(10) + N'WITH (STATE = ON, SCHEMABINDING = ON);';
+    EXEC sys.sp_executesql @sql;
+END;
 
 COMMIT TRANSACTION;
 ```
@@ -1048,21 +1055,34 @@ COMMIT TRANSACTION;
 
 ### 4.2 Cobertura y excepciones
 
-- **Todas** las tablas con `TenantId` de `org`, `compl`, `sched`, `time`, `att`, `req`, `notif`, `integ`, `rep` y `api` llevan 1 filtro + 3 bloqueos. Sin excepción de superusuario en el predicado (ADR-002): los jobs multi-tenant iteran tenants leyendo `plat.Tenant` y abren un alcance por tenant.
+- **Todas** las tablas con `TenantId` de `org`, `compl`, `sched`, `time`, `att`, `req`, `notif`, `integ`, `rep` y `api` llevan 1 filtro + 3 bloqueos. Una tabla de historia (temporal o de ledger) lleva solo el filtro: SQL Server no admite predicados de bloqueo sobre ella (error 33510) y tampoco DML directo, así que el filtro basta para su lectura. Sin excepción de superusuario en el predicado (ADR-002): los jobs multi-tenant iteran tenants leyendo `plat.Tenant` y abren un alcance por tenant.
 - **Esquemas exentos** (`plat`, `identity`, `outbox`, `hangfire`): no guardan datos personales de trabajadores (solo IDs, conteos y metadatos). Tablas exentas con `TenantId`: `plat.Subscription`, `plat.UsageDaily`, `plat.SupportAccessGrant`, `plat.PublicVerificationRecord`, `identity.TenantMembership`, `identity.ActivationCode`, `outbox.OutboxMessage`. Su acceso se limita por permisos (05 §4.4).
 - **Accesos anónimos que necesitan tenant** se resuelven antes de tocar tablas con RLS: emparejamiento de kiosco (el código incluye `Tenant.ShortCode`), canje de activación (`identity.ActivationCode` da `TenantId`), página pública `/verify` (solo `plat.PublicVerificationRecord`), alta de prueba (`plat`).
 - Restricciones adoptadas (08 §4.7): nada de vistas indexadas, CDC ni Change Tracking sobre tablas con RLS; ningún principal de aplicación con `ALTER ANY SECURITY POLICY`; sin tablas temporales del sistema para datos personales.
 
 ### 4.3 Pruebas (Testcontainers SQL Server, `Jornada.IntegrationTests`)
 
-1. **Gate de cobertura** (falla el pipeline y el DbMigrator):
+1. **Gate de cobertura** (falla el pipeline y el DbMigrator). Exige cada tipo de predicado por separado y solo en una política habilitada. Contar 4 predicados no basta: no distingue cuáles faltan y no ve una política con `STATE = OFF`. Una tabla de historia exige solo el filtro. El predicado debe ser exactamente `Security.fn_TenantPredicate(TenantId)`: se compara la definición normalizada que guarda SQL Server, sin importar cómo se escribió. Así no cuentan una función del mismo nombre en otro esquema, otra cuyo nombre empieza igual ni la función correcta sobre otra columna.
    ```sql
+   WITH Covered AS (
+       SELECT p.target_object_id,
+              SUM(CASE WHEN p.predicate_type = 0 THEN 1 ELSE 0 END) AS Filters,
+              SUM(CASE WHEN p.predicate_type = 1 AND p.operation = 1 THEN 1 ELSE 0 END) AS AfterInsert,
+              SUM(CASE WHEN p.predicate_type = 1 AND p.operation = 2 THEN 1 ELSE 0 END) AS AfterUpdate,
+              SUM(CASE WHEN p.predicate_type = 1 AND p.operation = 3 THEN 1 ELSE 0 END) AS BeforeUpdate
+       FROM sys.security_predicates p
+       JOIN sys.security_policies sp ON sp.object_id = p.object_id AND sp.is_enabled = 1
+       WHERE p.predicate_definition = N'([Security].[fn_TenantPredicate]([TenantId]))'
+       GROUP BY p.target_object_id)
    SELECT s.name AS SchemaName, t.name AS TableName
    FROM sys.tables t JOIN sys.schemas s ON s.schema_id = t.schema_id
    JOIN sys.columns c ON c.object_id = t.object_id AND c.name = N'TenantId'
+   LEFT JOIN Covered cv ON cv.target_object_id = t.object_id
    WHERE s.name NOT IN (N'plat', N'identity', N'outbox', N'hangfire', N'Security', N'retention')
-     AND (SELECT COUNT(*) FROM sys.security_predicates p
-          WHERE p.target_object_id = t.object_id) <> 4;   -- debe devolver 0 filas
+     AND t.is_ms_shipped = 0
+     AND (cv.target_object_id IS NULL OR cv.Filters < 1
+          OR (t.temporal_type <> 1 AND t.ledger_type <> 1
+              AND (cv.AfterInsert < 1 OR cv.AfterUpdate < 1 OR cv.BeforeUpdate < 1)));   -- debe devolver 0 filas
    ```
 2. **Aislamiento**: con contexto de A, `SELECT` de filas de B → 0; `INSERT` con `TenantId` de B → error 33504; `UPDATE … SET TenantId = B` → 33504; sin contexto → 0 filas en todas las tablas de negocio (prueba parametrizada por tabla).
 3. **Contexto de solo lectura**: un segundo `sp_set_session_context` en la misma conexión falla.
@@ -1081,7 +1101,7 @@ COMMIT TRANSACTION;
 
 | Clase | Tablas | Permisos de `jornada_app_role` (api + worker) |
 |---|---|---|
-| **AppendOnly** | `time.Punch`, `time.PunchAttempt`, `time.PunchAnnotation`, `time.RiskSignal`, `time.PunchStatusChange`, `time.PunchCorrectionEvent`, `att.TimesheetAcknowledgement`, `att.PayPeriodClose`, `att.AttendanceEvent`, `req.RequestEvent`, `req.VacationLedgerEntry`, `req.ApprovalEscalation`, `compl.AgreementAcceptance`, `compl.ConsentEvent`, `compl.DpaAcceptance`, `compl.AuditEntry`, `compl.ArcoRequestEvent`, `compl.PurgeLogEntry`, `integ.LedgerEntry`, `integ.DailyMerkleRoot`, `rep.DailyEmployeeFactSnapshot`, `rep.WeeklyEmployeeFactSnapshot` | `SELECT, INSERT`; `DENY UPDATE, DELETE`; trigger `INSTEAD OF UPDATE, DELETE`. Las de vida limitada (`time.RiskSignal` 1 año, `compl.AuditEntry` y `compl.PurgeLogEntry` 5 años) admiten `DELETE` solo de `jornada_retention_role` con `Jornada.PurgeMode = 'Retention'` (§5.2) |
+| **AppendOnly** | `time.Punch`, `time.PunchAttempt`, `time.PunchAnnotation`, `time.RiskSignal`, `time.PunchStatusChange`, `time.PunchCorrectionEvent`, `att.TimesheetAcknowledgement`, `att.PayPeriodClose`, `att.AttendanceEvent`, `req.RequestEvent`, `req.VacationLedgerEntry`, `req.ApprovalEscalation`, `compl.AgreementAcceptance`, `compl.ConsentEvent`, `compl.DpaAcceptance`, `compl.AuditEntry`, `compl.ArcoRequestEvent`, `compl.PurgeLogEntry`, `integ.LedgerEntry`, `integ.DailyMerkleRoot`, `rep.DailyEmployeeFactSnapshot`, `rep.WeeklyEmployeeFactSnapshot` | `SELECT, INSERT`; `DENY UPDATE, DELETE`; trigger `INSTEAD OF UPDATE, DELETE`. Las de vida limitada (`time.RiskSignal` 1 año, `compl.AuditEntry` y `compl.PurgeLogEntry` 5 años) admiten además el modo `Jornada.PurgeMode = 'Retention'` (§5.2). Todo `DELETE` llega solo desde un procedimiento firmado de `retention` (§8), llamado por `jornada_retention_role`: el rol no tiene `DELETE` directo sobre estas tablas |
 | **ContentImmutable** | `time.PunchCorrection` (mutables: `Status`, `StatusChangedAtUtc`, `ResponseDueAtUtc`, `AppliedAtUtc`, `CreatedPunchId`), `org.GeofenceVersion` (`ValidToUtc`), `sched.WorkScheduleVersion` (`ValidTo`), `compl.TimeRecordingAgreementVersion` publicada (`Status`) | `SELECT, INSERT`, `UPDATE (columnas listadas)`; sin `DELETE`; trigger `AFTER UPDATE` que rechaza cambios fuera de la lista |
 | **Suppressible** | `time.PunchLocation`, `time.PunchNetwork`, `time.PunchEvidence`, `time.PunchNote`, `att.AttendanceNote`, `req.RequestNote`, `compl.AuditEntryNetwork`, `time.EmployeePunchState` | App: `SELECT, INSERT` (+ `UPDATE` de estado de carga en `PunchEvidence`); `UPDATE/DELETE` de supresión solo `jornada_retention_role` |
 | **Projection** | `time.PunchView`, `att.*` restantes, `req.VacationBalance`, `rep.*`, `compl.EmployeeAgreementStatus` | DML completo (reconstruibles) |
@@ -1242,7 +1262,7 @@ Escrituras por marcaje en línea: `Punch`, `PunchView`, `EmployeePunchState`, `L
 
 - **Bloqueo** (PRV-024): `org.Employee.DataLifecycleState = 'Blocked'` → la API solo permite lectura a `Auditor` y a RH con permiso `BlockedData.Read`, siempre con bitácora.
 - **Legal hold** (D28): `compl.LegalHold` activo para el trabajador, centro, razón social o periodo suspende toda supresión y archivado del alcance.
-- **Procedimientos** (`retention`, propiedad de `jornada_retention_role`, `EXECUTE AS OWNER` prohibido): `usp_DissociateEmployee(@TenantId, @EmployeeId)`, `usp_ArchiveEmployeeRecords`, `usp_PurgeAuditOlderThan`, `usp_PurgeTenant`. Cada uno valida `SESSION_CONTEXT('TenantId') = @TenantId`, fija `Jornada.PurgeMode`, escribe `PurgeLogEntry` y registra `AuditEntry`.
+- **Procedimientos** (`retention`, propiedad de `jornada_retention_role`, `EXECUTE AS OWNER` prohibido): `usp_DissociateEmployee(@TenantId, @EmployeeId)`, `usp_ArchiveEmployeeRecords`, `usp_PurgeAuditOlderThan`, `usp_PurgeTenant`. Cada uno valida `SESSION_CONTEXT('TenantId') = @TenantId`, fija `Jornada.PurgeMode`, escribe `PurgeLogEntry` y registra `AuditEntry`. **Permisos por firma de módulo** (decisión del dueño, 2026-11-29): como el dueño del procedimiento (el rol) y el de las tablas (`dbo`) son distintos, la cadena de propiedad se rompe. Por eso cada procedimiento se firma con un certificado (`ADD SIGNATURE … BY CERTIFICATE`) cuyo usuario recibe solo el DML que ese procedimiento necesita. `jornada_retention_role` recibe `EXECUTE` y ningún DML directo fuera de las tablas Suppressible (§5.1). Cambiar un procedimiento invalida su firma: el despliegue vuelve a firmarlo. La clave privada vive en Key Vault o se desecha tras firmar. El trigger append-only sigue decidiendo dentro del procedimiento firmado: `IS_MEMBER` evalúa a quien llama.
 
 ---
 
@@ -1251,7 +1271,7 @@ Escrituras por marcaje en línea: `Punch`, `PunchView`, `EmployeePunchState`, `L
 ### 9.1 Herramienta y orden (ADR-016)
 
 - **EF Core Migrations** por módulo, un `DbContext` por esquema (`HasDefaultSchema`, `MigrationsHistoryTable("__EFMigrationsHistory", schema)`), más los scripts idempotentes de `db/security/` (RLS, permisos, triggers, auditoría) y `db/seed/` (catálogos globales).
-- `Jornada.DbMigrator` (pipeline, principal `jornada_migrator`): `plat` → `identity` → `org` → `compl` → `sched` → `time` → `att` → `req` → `notif` → `integ` → `rep` → `api`/`outbox` → `db/security/*` (en una transacción) → **gate de cobertura RLS y de clasificación de tablas** → `db/seed/*`.
+- `Jornada.DbMigrator` (pipeline, principal `jornada_migrator`): `plat` → `identity` → `org` → `compl` → `sched` → `time` → `att` → `req` → `notif` → `integ` → `rep` → `api`/`outbox` → `db/security/*` (en una transacción) → especificación de auditoría de base (fuera de esa transacción: SQL Server la rechaza dentro de una transacción de usuario, error 574; en Azure SQL Database la configura la IaC) → **gate de cobertura RLS y de clasificación de tablas** → `db/seed/*`.
 - **Expand/contract**: solo cambios aditivos compatibles con el código N-1; borrados en versiones posteriores; sin *rollback* de esquema.
 - Prohibido `HasData` para catálogos legales (cambian por vigencia): se siembran con `MERGE` idempotente en `db/seed/plat/*.sql` identificado por `ParameterSet.Code`.
 

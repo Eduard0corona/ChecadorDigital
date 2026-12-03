@@ -279,7 +279,7 @@ Reglas verificadas en CI (`Jornada.ArchitectureTests`):
 2. `Domain/` no referencia EF Core, ASP.NET Core ni Azure SDK.
 3. Ninguna clase de un módulo accede a tablas de otro esquema (los `DbContext` mapean solo su esquema; prueba sobre el modelo EF).
 4. Prohibidos en todo el repo: `MediatR`, `MassTransit`, `AutoMapper`, `FluentAssertions` (cambiaron a licencias comerciales en 2025); `Polly` solo transitivo vía `Microsoft.Extensions.Http.Resilience` (cuota de mantenimiento para referencias directas desde nov-2026). Las licencias se revisan por dependencia en el PR, sin escáner en CI (D52), contra la lista de §3.4.1.
-5. Prohibido `FromSqlRaw` con interpolación; SQL crudo solo con `FromSql($"...")` parametrizado o Dapper en clases `*Reader` revisadas.
+5. Prohibido `FromSqlRaw` con interpolación; SQL crudo solo con `FromSql($"...")` parametrizado o Dapper en clases `*Reader` revisadas. El SQL de infraestructura escrito a mano (fijar el contexto de sesión, aplicar los scripts de `db/security`, leer el catálogo en el DbMigrator) también vive en clases `*Reader`: los valores van como parámetros y los identificadores que salen del catálogo se citan con corchetes escapados, nunca se interpolan valores.
 6. El grafo de referencias a `*.Contracts` coincide con la tabla anterior y no tiene ciclos; desde `TimeTracking`, `Attendance` y `Scheduling` solo se referencian tipos de `Requests.Contracts.Approvals`; todo `subjectType` de `ApprovalStep` tiene un `IApprovalSubjectProvider` registrado (ADR-020).
 
 #### 3.4.1 Licencias de dependencias (D52)
@@ -337,7 +337,7 @@ ALTER SECURITY POLICY Security.TenantIsolation
   ADD BLOCK  PREDICATE Security.fn_TenantPredicate(TenantId) ON [time].[Punch] BEFORE UPDATE;
 ```
 - **Sin excepción de "superusuario" en el predicado.** Ningún principal de aplicación cruza tenants en tablas de negocio: los procesos multi-tenant (anclaje, retención, recálculo masivo) **iteran tenants** y abren un alcance por tenant. Si no hay `TenantId` en la sesión, las tablas de negocio devuelven cero filas (falla cerrado).
-- **Cobertura verificada**: prueba de integración que compara `sys.security_predicates` con todas las tablas que tienen columna `TenantId` **fuera de los esquemas exentos** `plat`, `identity`, `outbox`, `hangfire` (filtro + 3 bloqueos cada una); las tablas exentas con `TenantId` están listadas explícitamente en 06 §4.2 y una prueba falla si aparece una nueva no listada; el pipeline falla si una tabla nueva no está cubierta (SEC-002). Si una tabla usa *temporal tables*, su tabla de historia también se agrega (08 §4.7).
+- **Cobertura verificada**: prueba de integración que compara `sys.security_predicates` con todas las tablas que tienen columna `TenantId` **fuera de los esquemas exentos** `plat`, `identity`, `outbox`, `hangfire` (filtro + 3 bloqueos cada una; una tabla de historia temporal o de ledger, solo el filtro: 06 §4.2); las tablas exentas con `TenantId` están listadas explícitamente en 06 §4.2 y una prueba falla si aparece una nueva no listada; el pipeline falla si una tabla nueva no está cubierta (SEC-002). Si una tabla usa *temporal tables*, su tabla de historia también se agrega con el filtro (08 §4.7); SQL Server no admite predicados de bloqueo sobre ella (error 33510).
 - Restricciones de Microsoft que adoptamos: nada de vistas indexadas sobre tablas con RLS; CDC/Change Tracking deshabilitados; ningún principal de aplicación con `ALTER ANY SECURITY POLICY`.
 
 ### 4.3 Cómo se fija el contexto
@@ -357,7 +357,7 @@ ALTER SECURITY POLICY Security.TenantIsolation
 | `jornada_api` | Jornada.Api | DML sobre esquemas de negocio; `DENY UPDATE, DELETE` sobre tablas append-only; `INSERT, SELECT` en `outbox`; sin DDL |
 | `jornada_identity` | Jornada.Identity | DML solo en esquema `identity`; `SELECT` sobre vistas mínimas de `org` vía procedimiento (estado de membresía) |
 | `jornada_worker` | Jornada.Worker | Igual que `jornada_api` + `hangfire`, `outbox` (UPDATE de estado) |
-| `jornada_retention` | Jobs de retención y baja de tenant (en Worker, conexión separada) | `DELETE`/`UPDATE` sobre tablas suprimibles; sobre append-only solo mediante procedimiento `retention.usp_PurgeTenant` (baja de tenant), auditado |
+| `jornada_retention` | Jobs de retención y baja de tenant (en Worker, conexión separada) | `DELETE`/`UPDATE` directos solo sobre tablas suprimibles. Sobre las demás (append-only incluidas), solo mediante los procedimientos de `retention` (`usp_PurgeTenant`, `usp_DissociateEmployee`…), auditados: el rol recibe `EXECUTE` y cada procedimiento lleva sus permisos por **firma de módulo** (certificado cuyo usuario recibe solo el DML de ese procedimiento; 06 §8) |
 | `jornada_reader` | Consultas de reportes y exportaciones (primario en el MVP; réplica de lectura solo tras migrar a Hyperscale, ADR-019) | `SELECT` |
 | `jornada_migrator` | Pipeline (DbMigrator) | `db_owner` en ventana de despliegue; nunca en runtime |
 | Break-glass (grupo Entra) | Emergencias | Elevación JIT con PIM, alerta inmediata (SEC-030) |

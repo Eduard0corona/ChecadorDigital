@@ -38,6 +38,10 @@ D7 (cliente de API generado desde OpenAPI), D9 (idioma: documentación en españ
 
 Los ADR cuyo **principio** está aprobado pero cuyo **mecanismo** no (p. ej. ADR-001 monolito modular, ADR-002 RLS con `SESSION_CONTEXT`) quedan *Propuesto* con el campo "principio aprobado". Cuando el dueño acepte un mecanismo, se registra aquí y el ADR pasa a *Aceptado* con `acceptedAt` y `approvalRef`.
 
+| Mecanismo | Fecha | Origen | Alcance aprobado (`approvedScope`) | Documentos afectados |
+|---|---|---|---|---|
+| Firma de módulo en los procedimientos de `retention` | 29-nov-2026 | Respuesta del dueño en sesión a la contradicción entre 05 §4.4 y 06 §8 señalada por la revisión de BLK-F0-004 (#47). Eligió «Firma de módulo» frente a «Permisos directos al rol» y «Procedimientos de `dbo`» | Cada procedimiento de `retention` se firma con un certificado cuyo usuario recibe solo el DML de ese procedimiento. `jornada_retention_role` recibe `EXECUTE` y ningún DML directo fuera de las tablas Suppressible. Sin `EXECUTE AS OWNER` | 05 §4.4, 06 §5.1, 06 §8 |
+
 ## 4. Firma
 
 | Dueño del producto | Fecha | Firma |
