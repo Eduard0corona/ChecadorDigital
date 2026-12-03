@@ -1,6 +1,6 @@
 # BLK-F1-002 — Estructura organizacional, trabajadores y alcance
 
-> **Estado (3-dic-2026):** en curso. Las partes 2a (Eduard0corona/ChecadorDigital#102), 2b (Eduard0corona/ChecadorDigital#103, con sus MINOR en Eduard0corona/ChecadorDigital#104) y 2c (Eduard0corona/ChecadorDigital#105) están fusionadas, y la 2d-1 (este PR) está lista; siguen 2d-2, 2e y 2f.
+> **Estado (3-dic-2026):** en curso. Las partes 2a (Eduard0corona/ChecadorDigital#102), 2b (Eduard0corona/ChecadorDigital#103, con sus MINOR en Eduard0corona/ChecadorDigital#104) 2c (Eduard0corona/ChecadorDigital#105) y 2d-1 (Eduard0corona/ChecadorDigital#106) están fusionadas, y la 2d-2 (este PR) está lista; siguen 2d-3, 2e y 2f.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001. Lo que falta de F0 depende del dueño: la suscripción de Azure para `dev` y `staging`, el spike BLK-F0-002, las cuentas de Apple y Google y la etiqueta de docs. Los bloques de F1 se integran en serie, en el orden de 10 §3.
 >
@@ -9,9 +9,10 @@
 > 1. **2a** (Eduard0corona/ChecadorDigital#102): razones sociales, registros patronales IMSS y centros de trabajo (`/employers`, `/employers/{id}/registrations`, `/work-sites`), con la concurrencia de 07 §1.6 (`ETag` e `If-Match`) para toda la API (§1).
 > 2. **2b** (Eduard0corona/ChecadorDigital#103): áreas (árbol con tabla de cierre, movimiento y desactivación) y equipos (§2). El responsable y los miembros de un equipo llegan en 2d, con los trabajadores.
 > 3. **2c** (Eduard0corona/ChecadorDigital#105): cifrado de sobre de los datos personales (06 §6): `IFieldEncryptor`, `compl.TenantDataKey` (una DEK por tenant y año, envuelta con la KEK de Key Vault) e índices ciegos para buscar CURP, RFC y NSS (§3). Las columnas cifradas llegan en 2d, con los trabajadores.
-> 4. **2d**, en dos PR:
->    - **2d-1** (este PR): `Employee`, `Employment` y `EmployeeAssignment`. Cubre alta con datos mínimos, ficha con CURP, RFC y NSS cifrados, búsqueda y cambios de adscripción con fecha efectiva (RF-ADM-006 CA1/CA2, SEC-034; §4).
->    - **2d-2**: traslado de razón social o centro, baja y reingreso (RF-ADM-015 CA1/CA2), el filtro `status=` de la lista, y el responsable y los miembros de los equipos con vigencia (un trabajador puede estar en varios equipos, D38).
+> 4. **2d**, en tres PR:
+>    - **2d-1** (Eduard0corona/ChecadorDigital#106): `Employee`, `Employment` y `EmployeeAssignment`. Cubre alta con datos mínimos, ficha con CURP, RFC y NSS cifrados, búsqueda y cambios de adscripción con fecha efectiva (RF-ADM-006 CA1/CA2, SEC-034; §4).
+>    - **2d-2** (este PR): baja, reingreso y traslado de razón social o centro (RF-ADM-015), y el estado `Active`/`Terminated` en la ficha, la lista y su filtro `status=` (§5).
+>    - **2d-3**: el responsable y los miembros de los equipos con vigencia (un trabajador puede estar en varios equipos, D38).
 > 5. **2e**: jefe directo (`ManagerAssignment` y su cierre), `/role-assignments`, el filtro de alcance real (`OrganizationScopeFilter` con `EXISTS` sobre los cierres; hoy siempre responde falso), `IOrganizationQueries.GetPunchContext`, TST-085 y la parte de traslado de TST-080.
 > 6. **2f**: `plat.Tenant`, el alta asistida del tenant y su primer administrador. Pregunta de diseño abierta: la API no escribe usuarios de identidad, y la activación de 05 §8.4 es de BLK-F1-009.
 >
@@ -165,7 +166,7 @@
   - `url.query` ya se filtra de la telemetría (`TelemetryTagFilterProcessor`) y los *access logs* de ASP.NET están apagados. Aun así, un identificador oficial en la URL pasaría por el WAF, los proxies y el historial del navegador.
   - La búsqueda exacta por CURP con el índice ciego queda para cuando una pantalla la pida, con el valor en el cuerpo de un `POST`. Cambio a docs propuesto.
 - **Las fechas de 16 y 18 años se guardan solo si la persona aún no los cumple** (RN-051: "nulas si ya los cumplió al darse de alta", D36). El "hoy" es el de la zona del centro de adscripción, y una fecha de hoy o anterior se rechaza (400). En un `PUT` solo se revisa la fecha que cambia: si la persona ya cumplió 18, repetir sus datos sigue aplicando. La limpieza de esas fechas vencidas llega con la retención de menores.
-- **El filtro `status=` de 07 llega en 2d-2, con la baja.** Hoy todo trabajador está activo.
+- **El filtro `status=` de 07 llega en 2d-2, con la baja** (§5).
 - **`SUPUESTO:` la razón social debe operar hoy en el centro de la adscripción, sea cual sea su fecha** (O-3). Los vínculos de un centro empiezan el día en que se registró (2a). Un trabajador que entró hace años y se captura al arrancar el tenant nunca encontraría a su razón social en el centro en su fecha de ingreso.
 - **Una sola relación vigente por trabajador también es un índice único filtrado.** 06 la pide "validación en dominio". El índice además cubre dos altas simultáneas, que una validación en el dominio no ve. Cambio a docs propuesto.
 - **Un cambio de adscripción toma el candado del trabajador** (`UPDLOCK` sobre `org.Employee`, 06 §1.4). Dos cambios simultáneos nunca dejan dos filas abiertas.
@@ -194,7 +195,45 @@
 - 07 `/employees`: `search` busca el inicio de un nombre o un número completo, nunca un identificador oficial. La búsqueda exacta por CURP, si se necesita, va en el cuerpo de un `POST`.
 - 07 §2.3 y 10 BLK-F1-002: la razón social opera hoy en el centro de una adscripción (`SUPUESTO` de O-3 para altas con fecha pasada).
 
-## 5. Trazabilidad
+## 5. Baja, reingreso y traslado (parte 2d-2)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| `POST /employees/{id}/terminate` | `EmploymentChanges.cs` (`TerminateEmployeeHandler`) | Baja con el último día laborado y un motivo. Cierra la relación ese día (`TerminationDate`, `TerminationReasonCode`) y la adscripción vigente al día siguiente (`ValidTo = último día + 1`). Desde entonces el trabajador no tiene relación vigente (RF-ADM-015 CA1). |
+| `POST /employees/{id}/rehire` | `RehireEmployeeHandler` | Reingreso: una `Employment` nueva del mismo trabajador, después de su último día, con su adscripción desde el nuevo ingreso. Las mismas revisiones que un alta: unidades activas y de su alcance, razón social que opera en el centro y número libre. La antigüedad la decide RH (RN-100): el nuevo ingreso, o un día anterior en `seniorityDate`. |
+| `POST /employees/{id}/transfer` | `TransferEmployeeHandler` | Con otra razón social (O-1), la relación vigente termina el día anterior a la fecha efectiva (motivo `EmployerTransfer`) y empieza otra ese día, con su adscripción. `keepSeniority` dice si conserva la antigüedad (06: "si RH lo indica"). El número, la periodicidad y el puesto de confianza siguen como hoy si no se dan. Con la misma razón social solo cambia la adscripción, igual que `POST /assignments`. |
+| `status` | `EmployeeData.TodayAsync`, `EmployeeStatusFilter` | La ficha y cada fila de la lista dicen `Active` o `Terminated`, y la lista filtra con `?status=`. `Terminated`: la última adscripción del trabajador terminó antes de hoy en la zona de su centro. Solo una baja deja cerrada la última, porque un cambio de adscripción o un traslado siempre abren otra. |
+| `CK_Employment_TerminationReason` | `OrganizationDbContext`, migración `EmploymentTerminationReason` | Una relación cerrada dice por qué y una abierta no tiene motivo. El motivo es uno del catálogo o el de un traslado. |
+| Candado y ayudantes | `EmploymentMoves` | Los cuatro cambios (adscripción, baja, reingreso, traslado) toman el candado del trabajador (`UPDLOCK` sobre `org.Employee`) y comparten las revisiones. `ChangeAssignmentHandler` ahora revisa las unidades antes que las fechas, así que un id ajeno siempre es 404. |
+
+### Decisiones
+
+- **La baja va el día de inicio de la adscripción vigente o después.** Un cambio de adscripción programado después del último día nunca se borra (el historial no se reescribe). RH da la baja ese día o más tarde (409 `EffectiveDateConflict`). Cancelar un cambio programado que aún no empieza queda para cuando una pantalla lo pida. Cambio a docs propuesto.
+- **Una baja con fecha futura programa la salida.** El trabajador sigue `Active` hasta su último día. Una baja ya registrada no se repite ni se mueve: otra baja, un traslado o un cambio de adscripción → 409 `InvalidStateTransition` o `EffectiveDateConflict`. Corregir una baja mal capturada queda para cuando una pantalla lo pida.
+- **`SUPUESTO:` el catálogo de motivos** es `Resignation`, `Dismissal`, `MutualAgreement`, `EndOfTerm`, `Retirement`, `Death` y `Other`: las causas de la LFT en categorías llanas (art. 53, renuncia y despido), más `EmployerTransfer`, que escribe el sistema. 06 da la columna sin catálogo. El motivo es una categoría para reportes, nunca la calificación legal de un despido. Cambio a docs propuesto.
+- **Lo que la baja dispara en otros módulos llega con sus bloques**, a partir de la relación que terminó:
+  - el marcaje bloqueado desde el día siguiente (RF-MAR-001 CA3) lo lee `IOrganizationQueries.GetPunchContext` (2e);
+  - la revocación de accesos y la desvinculación de dispositivos, con Identidad y dispositivos (BLK-F1-009 y siguientes);
+  - las solicitudes futuras canceladas y las vacaciones proporcionales, con F2 (10 §3: "No incluye: vacaciones proporcionales");
+  - la constancia de jornada, con los reportes.
+  No hay eventos de integración todavía (`EmployeeTerminatedV1`, `EmployeeTransferredV1` de 07): se publican cuando exista el primer consumidor, para no fijar su forma sin uso.
+- **Un reingreso no reabre la relación anterior, y un traslado no es una baja.** El reingreso exige que la última relación ya tenga fecha de término y empiece después de ella. El traslado exige una relación vigente sin fecha de término. Un regreso es reingreso, no traslado (409 `InvalidStateTransition`).
+- **El traslado a otra razón social exige `keepSeniority`.** Es una decisión de RH (06: "con la misma SeniorityDate si RH lo indica"), así que la API no la supone. Con la misma razón social, `employeeNumber`, `keepSeniority`, `payPeriodFrequency` e `isTrustedPosition` se rechazan (400), porque se ignorarían.
+- **El traslado empieza después del inicio de la adscripción vigente**, así que el día anterior siempre queda bajo la razón social anterior (CK de `Employment`). Las jornadas de noviembre quedan bajo A y las de diciembre bajo B (RF-ADM-015 CA2). La exportación que lo muestra llega con BLK-F1-029; aquí se prueba la relación vigente de cada día.
+- **El estado depende de la zona de cada centro**, igual que la adscripción de hoy. El filtro en SQL agrupa los centros del tenant por su "hoy": a cualquier instante las zonas de la Tierra (UTC−12 a UTC+14) dan a lo más tres fechas. Así basta un predicado de tres ramas, sin traer a los trabajadores a memoria. Entre la ficha y la lista no hay diferencias.
+- **`Active` incluye a quien empieza después:** un alta o un reingreso con fecha futura. Sin `status`, la lista trae a todos.
+- **`SUPUESTO` hasta 2e: el alcance sobre un trabajador dado de baja.** Hoy, como en 2d-1, solo el alcance del tenant completo lo lee o lo cambia. El `OrganizationScopeFilter` real decidirá si cuenta su última adscripción.
+- **RF-ADM-015 aún no se registra en `tools/gates/`.** CA2 ya tiene prueba, pero CA1 (el marcaje del 16-nov se bloquea) necesita `GetPunchContext` y el marcaje que lo consulte (2e).
+
+### Cambios a docs propuestos (para un PR de documentación del dueño)
+
+- 06 ENT-Employment: el catálogo de `TerminationReasonCode` y `CK_Employment_TerminationReason`. El traslado escribe `EmployerTransfer` en la relación que cierra.
+- 07 `/terminate`, `/rehire`, `/transfer`: los cuerpos (`TerminationDraft`, `RehireDraft`, `TransferDraft`) y la respuesta (`EmploymentChangeView`). Con la misma razón social, `/transfer` es un cambio de adscripción. `keepSeniority` es obligatorio al cambiar de razón social.
+- 07 `/employees`: `status` vale `Active` o `Terminated`, por la zona del centro de cada trabajador, y aparece en la ficha y en cada fila.
+- 07 §1.3: `InvalidStateTransition` también para la baja de quien ya salió, el reingreso de quien sigue trabajando y el traslado de quien salió.
+- 03 o 06 §1.4: una baja no borra un cambio de adscripción programado; va el día de su inicio o después.
+
+## 6. Trazabilidad
 
 | ID | Dónde | Pruebas |
 |---|---|---|
@@ -204,7 +243,7 @@
 | 07 §1.6 (`ETag`, `If-Match`, 412, 428) | `EntityTags`, `IfMatchMiddleware`, `StructureWrites.Expect` | `EntityTagTests`, `StructureRulesTests.A_change_applies_only_to_the_version_its_if_match_names`, `StructureEndpointsTests.A_change_is_applied_only_on_the_version_the_client_read_…` |
 | 07 §2.3 "HR (O)" (alcance de RH en centros) | `StructureWrites.Reaches`, `MayLink` | `StructureRulesTests.A_scope_reaches_a_work_site_…`, `StructureEndpointsTests.Human_resources_change_the_work_sites_of_their_scope_only_and_read_all_of_them` |
 | O-3 (razones sociales de un centro con vigencia) | `WorkSiteEmployer`, `UpdateWorkSiteHandler` | `StructureEndpointsTests.The_employers_of_a_work_site_start_and_stop_today_…` (borrado del mismo día; cierre de un vínculo con historia con la API a las 20:00 de Ciudad de México, que ya es el día siguiente en UTC; reapertura; centro inactivo → 409) |
-| SEC-029, SEC-003 | `Organization.View`, `Organization.Manage`, `Employer.Manage`; RLS de `org` | `Tst050Tests` (matriz de roles y 404 entre tenants: las 13 operaciones de 2a, las 10 de 2b y las 6 de 2d-1, también con un id del cuerpo o de la consulta de otro tenant) |
+| SEC-029, SEC-003 | `Organization.View`, `Organization.Manage`, `Employer.Manage`; RLS de `org` | `Tst050Tests` (matriz de roles y 404 entre tenants: las 13 operaciones de 2a, las 10 de 2b, las 6 de 2d-1 y las 3 de 2d-2, también con un id del cuerpo o de la consulta de otro tenant) |
 | SEC-002 (RLS en las tablas nuevas) | `010_rls.sql`, `table-classes.json` | `RlsCoverageTests` (la compuerta del *migrator* cubre las cuatro tablas de 2a, las tres de 2b y las tres de 2d-1) |
 | 07 §1.5 (paginación por cursor) | `NameCursor`, `StructureQueries` | `StructureRulesTests.A_cursor_…`, `…A_cursor_of_a_query_with_other_filters_does_not_decode`, `StructureEndpointsTests.The_employers_come_by_pages_of_a_cursor_…` (filtros cambiados → 400, registros patronales por páginas), `…RF_ADM_002_CA1_…` (desempate por id con `limit=1`) |
 | RF-ADM-005 (árbol de áreas y equipos) | `Departments.cs`, `Teams.cs`, `DepartmentClosure` | `StructureEndpointsTests.A_department_moves_with_its_subtree_and_its_closure_follows_it`, `…The_tree_has_ten_levels_under_a_root_and_nothing_new_hangs_from_an_inactive_department` (también un padre cuyo único hijo está inactivo se desactiva), `StructureRulesTests.A_department_has_a_code_and_a_name_and_a_team_a_name` |
@@ -216,9 +255,12 @@
 | RF-ADM-005 y O-2 (adscripción con fecha efectiva e historial) | `ChangeAssignmentHandler`, `EmployeeData.TodayAsync` | `StructureEndpointsTests.RF_ADM_005_a_change_of_adscription_closes_the_one_in_force_and_never_rewrites_history` (el mismo día o antes del ingreso → 409; el cambio cierra la vigente; antes de la vigente → 409; razón social que no opera ahí → 409; área inactiva → 409; la ficha y el filtro por centro de hoy) |
 | 07 `/employees` (búsqueda y páginas) | `ListEmployeesHandler` | `StructureEndpointsTests.RF_ADM_006_workers_are_listed_by_family_name_and_found_by_the_start_of_a_name_or_by_their_whole_number` (apellido y nombre con cursor; inicio de nombre; número completo y no su inicio; espacios → 400; cursor de otra búsqueda → 400) |
 | 07 §2.3 "HR, ADM" con alcance en el alta; RF-ADM-002 CA2 con trabajadores | `EmployeeRules.ReachesAsync` | `StructureEndpointsTests.RF_ADM_006_the_scope_of_human_resources_bounds_where_they_register_a_worker` (centro fuera de alcance → 403; lectura con alcance menor falla cerrada hasta 2e; razón social con trabajadores: `DELETE` → 405, se desactiva, y nadie nuevo entra) |
+| RF-ADM-015 (baja con fecha y motivo; CA1 en la ficha) | `TerminateEmployeeHandler`, `EmployeeData.TodayAsync`, `EmployeeStatusFilter` | `StructureEndpointsTests.RF_ADM_015_a_termination_closes_the_relation_on_its_last_day_and_the_adscription_the_next_day` (forma → 400; antes del ingreso → 409; cierra la relación y la adscripción `[…, último + 1)`; ficha `Terminated` con su última adscripción; `status=` de la lista; otra baja, un cambio de adscripción o un traslado → 409; baja futura sigue `Active`; un cambio programado no se borra), `…RF_ADM_015_whom_worked_their_last_day_yesterday_at_their_work_site_is_terminated_there_while_that_day_lasts_elsewhere` (06:30 UTC: en Cancún ya salió, en Tijuana sigue su último día; ficha y filtro coinciden) |
+| RF-ADM-015 (reingreso, RN-100) | `RehireEmployeeHandler` | `StructureEndpointsTests.RF_ADM_015_a_rehire_is_a_new_relation_of_the_same_person_after_their_last_day` (quien trabaja → 409; el último día o antes → 409; número tomado → 409; antigüedad reconocida; dos relaciones; hueco sin adscripción; antigüedad después del ingreso → 400; razón social o centro ajenos → 404) |
+| RF-ADM-015 CA2, O-1 (traslado entre razones sociales) | `TransferEmployeeHandler` | `StructureEndpointsTests.RF_ADM_015_CA2_a_transfer_to_another_employer_leaves_the_days_before_under_the_first_one` (sin `keepSeniority` → 400; número tomado en la nueva → 409; centro donde no opera → 409; el primer día de la relación → 409; relación de A cerrada el 30-nov con `EmployerTransfer` y la de B desde el 1-dic; la razón social de cada día; con la misma razón social solo la adscripción, y sus campos de relación → 400) |
 | SEC-028 (quién tiene cada acción de la fila) | `PermissionMatrix` | `PermissionMatrixTranscriptionTests.Each_action_of_a_narrowed_row_is_held_by_the_roles_07_names` (`Employer.Manage` solo ADM; `Organization.Manage` HR y ADM) |
 | 06 §6 (formato, AAD e índices ciegos), ADR-004 (base) | `FieldEncryptor`, `KeyRing` | `FieldEncryptionTests.A_value_carries_the_format_of_06_…` (otra fila, columna, tabla o esquema no descifra), `…Another_tenant_never_decrypts_…` (ni con la DEK envuelta copiada), `…Any_change_to_the_bytes_of_a_value_is_refused` (cada byte), `…The_new_year_takes_a_new_key_…`, `…A_blind_index_finds_the_same_value_in_one_tenant_and_one_column_only`, `…The_index_key_never_decrypts_a_value` |
 | ADR-004 (caché de 1 h, KEK en Key Vault) | `KeyRing`, `KeyVaultKeyEncryptionKeys`, `AddJornadaEncryption` | `FieldEncryptionTests.The_key_ring_unwraps_each_key_once_an_hour`, `…Two_instances_that_create_the_key_of_a_year_at_once_…`, `…Outside_Development_the_KEK_lives_in_Key_Vault_or_the_host_does_not_start`, `…The_KEK_of_Key_Vault_is_named_by_its_tenant_and_a_stored_version_never_names_another_path`, `…Each_tenant_wraps_and_unwraps_with_its_own_KEK_of_Key_Vault_at_the_version_the_vault_names` |
 | ENT-TenantDataKey (RLS, clase, rollback) | `compl.TenantDataKey`, `SqlTenantDataKeyStore` | `TenantDataKeyStoreTests.The_data_keys_live_wrapped_in_compl_and_each_tenant_sees_only_its_own`, `…A_key_created_inside_a_command_survives_its_rollback_…`, `…The_app_only_reads_and_adds_data_keys_and_never_changes_or_deletes_one` (229, 51000 y el `CHECK` del algoritmo), `MigrationsModelTests` |
 
-2d-1 registra RF-ADM-006 y SEC-034 en `tools/gates/`. RF-ADM-005 CA1 tiene ya la adscripción con vigencia, pero le faltan los reportes por estructura histórica. RF-ADM-002 sigue sin registrarse porque falta el logotipo; su CA2 ya se prueba con trabajadores. RF-ADM-003 CA2 necesita las geocercas (BLK-F1-010).
+2d-1 registra RF-ADM-006 y SEC-034 en `tools/gates/`. RF-ADM-015 espera su CA1 con el marcaje (2e). RF-ADM-005 CA1 tiene ya la adscripción con vigencia, pero le faltan los reportes por estructura histórica. RF-ADM-002 sigue sin registrarse porque falta el logotipo; su CA2 ya se prueba con trabajadores. RF-ADM-003 CA2 necesita las geocercas (BLK-F1-010).

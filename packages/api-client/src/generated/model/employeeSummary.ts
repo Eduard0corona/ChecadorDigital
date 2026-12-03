@@ -24,4 +24,5 @@ export interface EmployeeSummary {
   /** @nullable */
   position: string | null;
   usesKioskOnly: boolean;
+  status: string;
 }

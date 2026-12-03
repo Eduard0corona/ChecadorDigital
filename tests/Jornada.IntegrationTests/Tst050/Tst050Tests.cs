@@ -135,6 +135,7 @@ public sealed class Tst050Tests(SqlServerFixture sql)
                 "Employers_Update", "WorkSites_Create", "WorkSites_Deactivate", "WorkSites_Get", "WorkSites_List", "WorkSites_Update",
                 "Departments_Create", "Departments_Deactivate", "Departments_Get", "Departments_Move", "Departments_Update", "Teams_Get", "Teams_Update",
                 "Employees_List", "Employees_Create", "Employees_Get", "Employees_Update", "EmployeeAssignments_List", "EmployeeAssignments_Create",
+                "Employees_Terminate", "Employees_Rehire", "Employees_Transfer",
             ],
             ignoreOrder: true);
 

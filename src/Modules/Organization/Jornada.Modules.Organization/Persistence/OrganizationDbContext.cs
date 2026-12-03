@@ -1,6 +1,7 @@
 using Jornada.Application;
 using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Persistence;
+using Jornada.Modules.Organization.Employees;
 using Jornada.SharedKernel.Authorization;
 using Microsoft.EntityFrameworkCore;
 
@@ -278,6 +279,12 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
             {
                 table.HasCheckConstraint("CK_Employment_Termination", "[TerminationDate] IS NULL OR [TerminationDate] >= [HireDate]");
                 table.HasCheckConstraint("CK_Employment_PayPeriodFrequency", "[PayPeriodFrequency] IN ('Weekly', 'Biweekly14', 'Semimonthly', 'Monthly')");
+
+                // A closed relation says why, an open one has no reason (RF-ADM-015): a reason of the catalog or the one of a transfer (O-1).
+                table.HasCheckConstraint(
+                    "CK_Employment_TerminationReason",
+                    "([TerminationDate] IS NULL AND [TerminationReasonCode] IS NULL) OR ([TerminationDate] IS NOT NULL AND [TerminationReasonCode] IN "
+                    + $"({Quoted([.. EmployeeVocabulary.TerminationReasons, EmployeeVocabulary.EmployerTransfer])}))");
             });
             entity.HasKey(static employment => employment.Id);
             entity.Property(static employment => employment.EmployeeNumber).HasMaxLength(32).IsUnicode(false).UseCollation(BinaryCollation);

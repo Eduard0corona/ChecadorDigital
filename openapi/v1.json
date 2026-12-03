@@ -1116,11 +1116,18 @@
           "API-Admin-Organization"
         ],
         "summary": "Trabajadores de tu alcance, por apellido y nombre",
-        "description": "search busca el inicio de un nombre o apellido, o un número de empleado completo; nunca una CURP, un RFC o un NSS, que no viajan en la URL. workSiteId deja a quienes están adscritos hoy a ese centro.",
+        "description": "search busca el inicio de un nombre o apellido, o un número de empleado completo; nunca una CURP, un RFC o un NSS, que no viajan en la URL. status es Active (relación vigente hoy o que empieza después) o Terminated (la última terminó antes de hoy). workSiteId deja a quienes están adscritos hoy a ese centro.",
         "operationId": "Employees_List",
         "parameters": [
           {
             "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
             "in": "query",
             "schema": {
               "type": "string"
@@ -1846,6 +1853,474 @@
         "x-rf": [
           "RF-ADM-005",
           "RF-ADM-006"
+        ],
+        "x-sec": [
+          "SEC-029"
+        ],
+        "x-permission": "Organization.Manage",
+        "x-roles": [
+          "HR",
+          "ADM"
+        ]
+      }
+    },
+    "/api/v1/employees/{employeeId}/rehire": {
+      "post": {
+        "tags": [
+          "API-Admin-Organization"
+        ],
+        "summary": "Reingresar a un trabajador dado de baja con una relación laboral nueva",
+        "description": "La antigüedad la decide RH (RN-100): la nueva fecha de ingreso, o un día anterior que reconozca en seniorityDate.",
+        "operationId": "Employees_Rehire",
+        "parameters": [
+          {
+            "name": "employeeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RehireDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true cuando la respuesta es la repetición de la original, por la misma Idempotency-Key y el mismo cuerpo.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmploymentChangeView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "IdempotencyKeyReused: la misma Idempotency-Key con otro cuerpo.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "IdempotencyKeyRequired: falta la cabecera Idempotency-Key.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-ADM-015"
+        ],
+        "x-sec": [
+          "SEC-029"
+        ],
+        "x-permission": "Organization.Manage",
+        "x-roles": [
+          "HR",
+          "ADM"
+        ]
+      }
+    },
+    "/api/v1/employees/{employeeId}/terminate": {
+      "post": {
+        "tags": [
+          "API-Admin-Organization"
+        ],
+        "summary": "Dar de baja a un trabajador: último día laborado y motivo",
+        "description": "Cierra la relación laboral ese día y la adscripción al día siguiente: desde entonces el trabajador ya no marca (RF-ADM-015 CA1). Los datos se conservan según la retención.",
+        "operationId": "Employees_Terminate",
+        "parameters": [
+          {
+            "name": "employeeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TerminationDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true cuando la respuesta es la repetición de la original, por la misma Idempotency-Key y el mismo cuerpo.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmploymentChangeView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "IdempotencyKeyReused: la misma Idempotency-Key con otro cuerpo.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "IdempotencyKeyRequired: falta la cabecera Idempotency-Key.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-ADM-015"
+        ],
+        "x-sec": [
+          "SEC-029"
+        ],
+        "x-permission": "Organization.Manage",
+        "x-roles": [
+          "HR",
+          "ADM"
+        ]
+      }
+    },
+    "/api/v1/employees/{employeeId}/transfer": {
+      "post": {
+        "tags": [
+          "API-Admin-Organization"
+        ],
+        "summary": "Trasladar a un trabajador a otra razón social o a otro centro desde una fecha",
+        "description": "Con otra razón social, la relación vigente termina el día anterior y empieza otra (O-1): las jornadas previas quedan bajo la razón social anterior y las siguientes bajo la nueva (RF-ADM-015 CA2); keepSeniority dice si conserva la antigüedad. Con la misma, solo cambia la adscripción.",
+        "operationId": "Employees_Transfer",
+        "parameters": [
+          {
+            "name": "employeeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true cuando la respuesta es la repetición de la original, por la misma Idempotency-Key y el mismo cuerpo.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmploymentChangeView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "IdempotencyKeyReused: la misma Idempotency-Key con otro cuerpo.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "IdempotencyKeyRequired: falta la cabecera Idempotency-Key.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-ADM-015"
         ],
         "x-sec": [
           "SEC-029"
@@ -5542,7 +6017,8 @@
           "workSiteId",
           "departmentId",
           "position",
-          "usesKioskOnly"
+          "usesKioskOnly",
+          "status"
         ],
         "type": "object",
         "properties": {
@@ -5600,6 +6076,9 @@
           },
           "usesKioskOnly": {
             "type": "boolean"
+          },
+          "status": {
+            "type": "string"
           }
         }
       },
@@ -5619,6 +6098,7 @@
           "age16Date",
           "majorityDate",
           "overtimeRestricted",
+          "status",
           "employment",
           "assignment",
           "etag"
@@ -5691,6 +6171,9 @@
           },
           "overtimeRestricted": {
             "type": "boolean"
+          },
+          "status": {
+            "type": "string"
           },
           "employment": {
             "oneOf": [
@@ -5967,6 +6450,21 @@
           }
         }
       },
+      "EmploymentChangeView": {
+        "required": [
+          "employment",
+          "assignment"
+        ],
+        "type": "object",
+        "properties": {
+          "employment": {
+            "$ref": "#/components/schemas/EmploymentView"
+          },
+          "assignment": {
+            "$ref": "#/components/schemas/AssignmentView"
+          }
+        }
+      },
       "EmploymentDraft": {
         "required": [
           "employerId",
@@ -6025,6 +6523,7 @@
           "hireDate",
           "seniorityDate",
           "terminationDate",
+          "terminationReasonCode",
           "isTrustedPosition",
           "payPeriodFrequency"
         ],
@@ -6048,6 +6547,12 @@
             "type": "string"
           },
           "terminationDate": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "terminationReasonCode": {
             "type": [
               "null",
               "string"
@@ -6866,6 +7371,35 @@
           }
         }
       },
+      "RehireDraft": {
+        "required": [
+          "employment",
+          "assignment"
+        ],
+        "type": "object",
+        "properties": {
+          "employment": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EmploymentDraft"
+              }
+            ]
+          },
+          "assignment": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AssignmentDraft"
+              }
+            ]
+          }
+        }
+      },
       "SessionResponse": {
         "required": [
           "userId",
@@ -7142,6 +7676,27 @@
           }
         }
       },
+      "TerminationDraft": {
+        "required": [
+          "terminationDate",
+          "reasonCode"
+        ],
+        "type": "object",
+        "properties": {
+          "terminationDate": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reasonCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "TimeBound": {
         "required": [
           "notBefore",
@@ -7157,6 +7712,67 @@
           },
           "notAfter": {
             "type": "string"
+          }
+        }
+      },
+      "TransferDraft": {
+        "required": [
+          "effectiveDate",
+          "employerId",
+          "employeeNumber",
+          "keepSeniority",
+          "payPeriodFrequency",
+          "isTrustedPosition",
+          "assignment"
+        ],
+        "type": "object",
+        "properties": {
+          "effectiveDate": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "employerId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "employeeNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "keepSeniority": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "payPeriodFrequency": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isTrustedPosition": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "assignment": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AssignmentDraft"
+              }
+            ]
           }
         }
       },

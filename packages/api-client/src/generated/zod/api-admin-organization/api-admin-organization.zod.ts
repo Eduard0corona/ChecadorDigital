@@ -148,7 +148,7 @@ export const DepartmentsMoveResponse = zod.object({
 })
 
 /**
- * search busca el inicio de un nombre o apellido, o un número de empleado completo; nunca una CURP, un RFC o un NSS, que no viajan en la URL. workSiteId deja a quienes están adscritos hoy a ese centro.
+ * search busca el inicio de un nombre o apellido, o un número de empleado completo; nunca una CURP, un RFC o un NSS, que no viajan en la URL. status es Active (relación vigente hoy o que empieza después) o Terminated (la última terminó antes de hoy). workSiteId deja a quienes están adscritos hoy a ese centro.
  * @summary Trabajadores de tu alcance, por apellido y nombre
  */
 export const employeesListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
@@ -156,6 +156,7 @@ export const employeesListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$'
 
 export const EmployeesListQueryParams = zod.object({
   "search": zod.string().optional(),
+  "status": zod.string().optional(),
   "workSiteId": zod.uuid().optional(),
   "limit": zod.union([zod.int(),zod.stringFormat('int32', employeesListQueryLimitRegExpTwo)]).optional(),
   "cursor": zod.string().optional()
@@ -173,7 +174,8 @@ export const EmployeesListResponse = zod.object({
   "workSiteId": zod.uuid().nullable(),
   "departmentId": zod.uuid().nullable(),
   "position": zod.string().nullable(),
-  "usesKioskOnly": zod.boolean()
+  "usesKioskOnly": zod.boolean(),
+  "status": zod.string()
 })),
   "nextCursor": zod.string().nullable()
 })
@@ -233,6 +235,7 @@ export const EmployeesCreateResponse = zod.object({
   "age16Date": zod.string().nullable(),
   "majorityDate": zod.string().nullable(),
   "overtimeRestricted": zod.boolean(),
+  "status": zod.string(),
   "employment": zod.union([zod.null(),zod.object({
   "id": zod.uuid(),
   "employerId": zod.uuid(),
@@ -240,6 +243,7 @@ export const EmployeesCreateResponse = zod.object({
   "hireDate": zod.string(),
   "seniorityDate": zod.string(),
   "terminationDate": zod.string().nullable(),
+  "terminationReasonCode": zod.string().nullable(),
   "isTrustedPosition": zod.boolean(),
   "payPeriodFrequency": zod.string()
 })]),
@@ -276,6 +280,7 @@ export const EmployeesGetResponse = zod.object({
   "age16Date": zod.string().nullable(),
   "majorityDate": zod.string().nullable(),
   "overtimeRestricted": zod.boolean(),
+  "status": zod.string(),
   "employment": zod.union([zod.null(),zod.object({
   "id": zod.uuid(),
   "employerId": zod.uuid(),
@@ -283,6 +288,7 @@ export const EmployeesGetResponse = zod.object({
   "hireDate": zod.string(),
   "seniorityDate": zod.string(),
   "terminationDate": zod.string().nullable(),
+  "terminationReasonCode": zod.string().nullable(),
   "isTrustedPosition": zod.boolean(),
   "payPeriodFrequency": zod.string()
 })]),
@@ -340,6 +346,7 @@ export const EmployeesUpdateResponse = zod.object({
   "age16Date": zod.string().nullable(),
   "majorityDate": zod.string().nullable(),
   "overtimeRestricted": zod.boolean(),
+  "status": zod.string(),
   "employment": zod.union([zod.null(),zod.object({
   "id": zod.uuid(),
   "employerId": zod.uuid(),
@@ -347,6 +354,7 @@ export const EmployeesUpdateResponse = zod.object({
   "hireDate": zod.string(),
   "seniorityDate": zod.string(),
   "terminationDate": zod.string().nullable(),
+  "terminationReasonCode": zod.string().nullable(),
   "isTrustedPosition": zod.boolean(),
   "payPeriodFrequency": zod.string()
 })]),
@@ -406,6 +414,146 @@ export const EmployeeAssignmentsCreateResponse = zod.object({
   "position": zod.string().nullable(),
   "validFrom": zod.string(),
   "validTo": zod.string().nullable()
+})
+
+/**
+ * La antigüedad la decide RH (RN-100): la nueva fecha de ingreso, o un día anterior que reconozca en seniorityDate.
+ * @summary Reingresar a un trabajador dado de baja con una relación laboral nueva
+ */
+export const EmployeesRehireParams = zod.object({
+  "employeeId": zod.uuid()
+})
+
+export const EmployeesRehireHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const EmployeesRehireBody = zod.object({
+  "employment": zod.union([zod.null(),zod.object({
+  "employerId": zod.uuid().nullable(),
+  "employeeNumber": zod.string().nullable(),
+  "hireDate": zod.string().nullable(),
+  "seniorityDate": zod.string().nullable(),
+  "isTrustedPosition": zod.boolean().nullable(),
+  "payPeriodFrequency": zod.string().nullable()
+})]),
+  "assignment": zod.union([zod.null(),zod.object({
+  "workSiteId": zod.uuid().nullable(),
+  "departmentId": zod.uuid().nullable(),
+  "position": zod.string().nullable()
+})])
+})
+
+export const EmployeesRehireResponse = zod.object({
+  "employment": zod.object({
+  "id": zod.uuid(),
+  "employerId": zod.uuid(),
+  "employeeNumber": zod.string(),
+  "hireDate": zod.string(),
+  "seniorityDate": zod.string(),
+  "terminationDate": zod.string().nullable(),
+  "terminationReasonCode": zod.string().nullable(),
+  "isTrustedPosition": zod.boolean(),
+  "payPeriodFrequency": zod.string()
+}),
+  "assignment": zod.object({
+  "id": zod.uuid(),
+  "workSiteId": zod.uuid(),
+  "departmentId": zod.uuid().nullable(),
+  "position": zod.string().nullable(),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable()
+})
+})
+
+/**
+ * Cierra la relación laboral ese día y la adscripción al día siguiente: desde entonces el trabajador ya no marca (RF-ADM-015 CA1). Los datos se conservan según la retención.
+ * @summary Dar de baja a un trabajador: último día laborado y motivo
+ */
+export const EmployeesTerminateParams = zod.object({
+  "employeeId": zod.uuid()
+})
+
+export const EmployeesTerminateHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const EmployeesTerminateBody = zod.object({
+  "terminationDate": zod.string().nullable(),
+  "reasonCode": zod.string().nullable()
+})
+
+export const EmployeesTerminateResponse = zod.object({
+  "employment": zod.object({
+  "id": zod.uuid(),
+  "employerId": zod.uuid(),
+  "employeeNumber": zod.string(),
+  "hireDate": zod.string(),
+  "seniorityDate": zod.string(),
+  "terminationDate": zod.string().nullable(),
+  "terminationReasonCode": zod.string().nullable(),
+  "isTrustedPosition": zod.boolean(),
+  "payPeriodFrequency": zod.string()
+}),
+  "assignment": zod.object({
+  "id": zod.uuid(),
+  "workSiteId": zod.uuid(),
+  "departmentId": zod.uuid().nullable(),
+  "position": zod.string().nullable(),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable()
+})
+})
+
+/**
+ * Con otra razón social, la relación vigente termina el día anterior y empieza otra (O-1): las jornadas previas quedan bajo la razón social anterior y las siguientes bajo la nueva (RF-ADM-015 CA2); keepSeniority dice si conserva la antigüedad. Con la misma, solo cambia la adscripción.
+ * @summary Trasladar a un trabajador a otra razón social o a otro centro desde una fecha
+ */
+export const EmployeesTransferParams = zod.object({
+  "employeeId": zod.uuid()
+})
+
+export const EmployeesTransferHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const EmployeesTransferBody = zod.object({
+  "effectiveDate": zod.string().nullable(),
+  "employerId": zod.uuid().nullable(),
+  "employeeNumber": zod.string().nullable(),
+  "keepSeniority": zod.boolean().nullable(),
+  "payPeriodFrequency": zod.string().nullable(),
+  "isTrustedPosition": zod.boolean().nullable(),
+  "assignment": zod.union([zod.null(),zod.object({
+  "workSiteId": zod.uuid().nullable(),
+  "departmentId": zod.uuid().nullable(),
+  "position": zod.string().nullable()
+})])
+})
+
+export const EmployeesTransferResponse = zod.object({
+  "employment": zod.object({
+  "id": zod.uuid(),
+  "employerId": zod.uuid(),
+  "employeeNumber": zod.string(),
+  "hireDate": zod.string(),
+  "seniorityDate": zod.string(),
+  "terminationDate": zod.string().nullable(),
+  "terminationReasonCode": zod.string().nullable(),
+  "isTrustedPosition": zod.boolean(),
+  "payPeriodFrequency": zod.string()
+}),
+  "assignment": zod.object({
+  "id": zod.uuid(),
+  "workSiteId": zod.uuid(),
+  "departmentId": zod.uuid().nullable(),
+  "position": zod.string().nullable(),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable()
+})
 })
 
 /**

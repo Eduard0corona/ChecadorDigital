@@ -40,10 +40,12 @@ internal sealed record GetEmployeeQuery(EmployeeScope Scope, Guid EmployeeId) : 
 /// <summary>The workers of the scope by family name and given names, by pages of a cursor.</summary>
 /// <param name="Scope">The organizational scope of the caller with <c>Organization.Manage</c>.</param>
 /// <param name="Search">The start of a given name, a family name or the short name, or a whole number of employee.</param>
+/// <param name="Status"><c>Active</c> or <c>Terminated</c> (the status of the record of each worker); every worker when absent.</param>
 /// <param name="WorkSiteId">Only those adscribed today to this work site.</param>
 /// <param name="Limit">The size of the page: 1 to 200, 50 by default.</param>
 /// <param name="Cursor">The <c>nextCursor</c> of the previous page.</param>
-internal sealed record ListEmployeesQuery(EmployeeScope Scope, string? Search, Guid? WorkSiteId, int? Limit, string? Cursor) : IQuery<EmployeePage>;
+internal sealed record ListEmployeesQuery(EmployeeScope Scope, string? Search, string? Status, Guid? WorkSiteId, int? Limit, string? Cursor)
+    : IQuery<EmployeePage>;
 
 /// <summary>The adscriptions of a worker, from the first one.</summary>
 /// <param name="Scope">The organizational scope of the caller with <c>Organization.Manage</c>.</param>
@@ -109,6 +111,11 @@ internal sealed class ListEmployeesValidator : IValidator<ListEmployeesQuery>
             && (search.Length is 0 or > OrganizationDbContext.PersonNameMaxLength || search.Trim() != search || search.Any(char.IsControl)))
         {
             errors.Add(EmployerRules.Invalid("search", $"La búsqueda lleva de 1 a {OrganizationDbContext.PersonNameMaxLength} caracteres, sin espacios al inicio ni al final."));
+        }
+
+        if (instance.Status is { } status && !EmployeeStatuses.Contains(status, StringComparer.Ordinal))
+        {
+            errors.Add(EmployerRules.Invalid("status", "El estado de un trabajador es Active o Terminated."));
         }
 
         return errors;
@@ -218,7 +225,7 @@ internal sealed class CreateEmployeeHandler(OrganizationDbContext context, IFiel
             return duplicate;
         }
 
-        return EmployeeData.View(employee, person.Curp, person.Rfc, person.Nss, employment, assignment);
+        return EmployeeData.View(employee, person.Curp, person.Rfc, person.Nss, new EmployeeToday(employment, assignment, EmployeeActive));
     }
 }
 
@@ -250,10 +257,10 @@ internal sealed class UpdateEmployeeHandler(
         }
 
         var person = command.Draft;
-        var (employment, assignment) = await EmployeeData.TodayAsync(context, clock, employee.Id, cancellationToken).ConfigureAwait(false);
-        var today = assignment is null
+        var snapshot = await EmployeeData.TodayAsync(context, clock, employee.Id, cancellationToken).ConfigureAwait(false);
+        var today = snapshot.Assignment is null
             ? throw new InvalidOperationException("A worker without an adscription: a worker is registered with one.")
-            : await EmployeeRules.TodayAtAsync(context, clock, assignment.WorkSiteId, cancellationToken).ConfigureAwait(false);
+            : await EmployeeRules.TodayAtAsync(context, clock, snapshot.Assignment.WorkSiteId, cancellationToken).ConfigureAwait(false);
         if (EmployeeRules.MinorDatesPassed(string.Empty, person, today, employee) is { } adult)
         {
             return adult;
@@ -281,7 +288,7 @@ internal sealed class UpdateEmployeeHandler(
             return duplicate;
         }
 
-        return EmployeeData.View(employee, person.Curp, person.Rfc, person.Nss, employment, assignment);
+        return EmployeeData.View(employee, person.Curp, person.Rfc, person.Nss, snapshot);
     }
 }
 
@@ -300,49 +307,16 @@ internal sealed class ChangeAssignmentHandler(OrganizationDbContext context, IEm
         var workSiteId = draft.WorkSiteId!.Value;
         var validFrom = EmployeeRules.Date(draft.ValidFrom)!.Value.ToDateOnly();
         var employeeId = command.EmployeeId;
-
-        // The lock of the worker until the end of the transaction of the command: another change of the same worker waits and then reads this one.
-        var locked = await context.Employees
-            .FromSql($"SELECT * FROM [org].[Employee] WITH (UPDLOCK, ROWLOCK) WHERE [Id] = {employeeId}")
-            .AsNoTracking()
-            .Select(static row => row.Id)
-            .SingleOrDefaultAsync(cancellationToken)
-            .ConfigureAwait(false);
-        if (locked == Guid.Empty)
+        if (!await EmploymentMoves.LockAsync(context, employeeId, cancellationToken).ConfigureAwait(false))
         {
             return EmployeeRules.NotFound();
         }
 
-        var employment = await context.Employments.AsNoTracking().Where(row => row.EmployeeId == employeeId)
-            .OrderByDescending(static row => row.HireDate).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-        if (employment is null)
-        {
-            throw new InvalidOperationException("A worker without a labour relation: a worker is registered with one.");
-        }
-
+        var employment = await EmploymentMoves.LastEmploymentAsync(context, employeeId, cancellationToken).ConfigureAwait(false);
         if (!await command.Scope.IncludesAsync(EmployeeId.From(employeeId), scopeFilter, cancellationToken).ConfigureAwait(false)
             || !await EmployeeRules.ReachesAsync(context, command.Scope, employment.EmployerId, workSiteId, draft.DepartmentId, cancellationToken).ConfigureAwait(false))
         {
             return EmployeeRules.OutOfScope();
-        }
-
-        var open = await context.EmployeeAssignments.SingleOrDefaultAsync(row => row.EmployeeId == employeeId && row.ValidTo == null, cancellationToken)
-            .ConfigureAwait(false);
-        if (validFrom < employment.HireDate || (employment.TerminationDate is { } last && validFrom > last))
-        {
-            return Error.Conflict(EffectiveDateConflict, "La fecha efectiva queda fuera de la relación laboral vigente del trabajador.");
-        }
-
-        if (open is null)
-        {
-            return Error.Conflict(EffectiveDateConflict, "El trabajador no tiene una adscripción vigente que cambiar.");
-        }
-
-        if (validFrom <= open.ValidFrom)
-        {
-            return Error.Conflict(
-                EffectiveDateConflict,
-                $"La fecha efectiva va después del inicio de la adscripción vigente ({EmployeeRules.Text(open.ValidFrom)}): el historial no se reescribe.");
         }
 
         if (await EmployeeRules.CheckUnitsAsync(context, clock, employment.EmployerId, workSiteId, draft.DepartmentId, cancellationToken).ConfigureAwait(false) is { } unusable)
@@ -350,24 +324,15 @@ internal sealed class ChangeAssignmentHandler(OrganizationDbContext context, IEm
             return unusable;
         }
 
-        var now = timeProvider.GetUtcNow();
-        open.ValidTo = validFrom;
-        StructureWrites.Stamp(context, open, command.Author, timeProvider);
-
-        var assignment = new EmployeeAssignment
+        var place = new AssignmentDraft(workSiteId, draft.DepartmentId, draft.Position);
+        var moved = await EmploymentMoves.ReassignAsync(context, timeProvider, command.Author, employment, validFrom, place, cancellationToken).ConfigureAwait(false);
+        if (moved.IsFailure)
         {
-            Id = Guid.CreateVersion7(now),
-            EmployeeId = employeeId,
-            WorkSiteId = workSiteId,
-            DepartmentId = draft.DepartmentId,
-            Position = draft.Position,
-            ValidFrom = validFrom,
-            CreatedAtUtc = now.UtcDateTime,
-            CreatedByUserId = command.Author,
-        };
-        context.EmployeeAssignments.Add(assignment);
+            return moved.Error!;
+        }
+
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        return EmployeeData.Assignment(assignment);
+        return EmployeeData.Assignment(moved.Value);
     }
 }
 
@@ -392,8 +357,8 @@ internal sealed class GetEmployeeHandler(OrganizationDbContext context, IEmploye
         var curp = await EmployeeData.RevealAsync(encryptor, CurpColumn, employee.Id, employee.CurpCipher, cancellationToken).ConfigureAwait(false);
         var rfc = await EmployeeData.RevealAsync(encryptor, RfcColumn, employee.Id, employee.RfcCipher, cancellationToken).ConfigureAwait(false);
         var nss = await EmployeeData.RevealAsync(encryptor, NssColumn, employee.Id, employee.NssCipher, cancellationToken).ConfigureAwait(false);
-        var (employment, assignment) = await EmployeeData.TodayAsync(context, clock, employee.Id, cancellationToken).ConfigureAwait(false);
-        return EmployeeData.View(employee, curp, rfc, nss, employment, assignment);
+        var snapshot = await EmployeeData.TodayAsync(context, clock, employee.Id, cancellationToken).ConfigureAwait(false);
+        return EmployeeData.View(employee, curp, rfc, nss, snapshot);
     }
 }
 
@@ -430,7 +395,8 @@ internal sealed class ListEmployeesHandler(OrganizationDbContext context, IEmplo
 
     /// <summary>The filters of the list, as its cursor keeps them.</summary>
     public static string Filters(ListEmployeesQuery query) =>
-        StructureQueries.Filters(("search", query.Search), ("workSiteId", query.WorkSiteId?.ToString("D", System.Globalization.CultureInfo.InvariantCulture)));
+        StructureQueries.Filters(
+            ("search", query.Search), ("status", query.Status), ("workSiteId", query.WorkSiteId?.ToString("D", System.Globalization.CultureInfo.InvariantCulture)));
 
     public async Task<Result<EmployeePage>> Handle(ListEmployeesQuery query, CancellationToken cancellationToken)
     {
@@ -445,6 +411,11 @@ internal sealed class ListEmployeesHandler(OrganizationDbContext context, IEmplo
                 || employee.GivenNames.StartsWith(search)
                 || employee.DisplayName.StartsWith(search)
                 || context.Employments.Any(employment => employment.EmployeeId == employee.Id && employment.EmployeeNumber == search));
+        }
+
+        if (query.Status is { } status)
+        {
+            employees = await EmployeeStatusFilter.ApplyAsync(context, clock, employees, status == EmployeeTerminated, cancellationToken).ConfigureAwait(false);
         }
 
         if (query.WorkSiteId is { } workSiteId)
@@ -522,16 +493,16 @@ internal static class EmployeeData
     public static async Task<string?> RevealAsync(IFieldEncryptor encryptor, EncryptedColumn column, Guid rowId, byte[]? cipher, CancellationToken cancellationToken) =>
         cipher is null ? null : await encryptor.DecryptAsync(column, rowId, cipher, cancellationToken).ConfigureAwait(false);
 
-    /// <summary>The last labour relation of a worker and their adscription of today.</summary>
-    public static async Task<(Employment? Employment, EmployeeAssignment? Assignment)> TodayAsync(
-        OrganizationDbContext context, IClock clock, Guid employeeId, CancellationToken cancellationToken) =>
+    /// <summary>The last labour relation of a worker, their adscription of today and their status.</summary>
+    public static async Task<EmployeeToday> TodayAsync(OrganizationDbContext context, IClock clock, Guid employeeId, CancellationToken cancellationToken) =>
         (await TodayAsync(context, clock, [employeeId], cancellationToken).ConfigureAwait(false))[employeeId];
 
     /// <summary>
-    /// The last labour relation (by hire date) of each worker and their adscription of today: the last one that has started at its work site (today in
-    /// the zone of that work site), or the first one when none has started yet.
+    /// The last labour relation (by hire date) of each worker, their adscription of today (the last one that has started at its work site, today in the
+    /// zone of that work site, or the first one when none has started yet) and their status: <c>Terminated</c> when their last adscription ended before
+    /// today at its work site, which only a termination leaves (a change of adscription or a transfer always opens another).
     /// </summary>
-    public static async Task<Dictionary<Guid, (Employment? Employment, EmployeeAssignment? Assignment)>> TodayAsync(
+    public static async Task<Dictionary<Guid, EmployeeToday>> TodayAsync(
         OrganizationDbContext context, IClock clock, IReadOnlyList<Guid> employeeIds, CancellationToken cancellationToken)
     {
         var employments = await context.Employments.AsNoTracking().Where(row => employeeIds.Contains(row.EmployeeId)).ToListAsync(cancellationToken)
@@ -548,12 +519,14 @@ internal static class EmployeeData
             {
                 var employment = employments.Where(row => row.EmployeeId == id).MaxBy(static row => row.HireDate);
                 var rows = assignments.Where(row => row.EmployeeId == id).OrderBy(static row => row.ValidFrom).ToList();
-                var started = rows.LastOrDefault(row => row.ValidFrom <= WorkSiteRules.Today(new FixedClock(now), zones[row.WorkSiteId]).ToDateOnly());
-                return (employment, started ?? rows.FirstOrDefault());
+                DateOnly TodayAt(EmployeeAssignment row) => WorkSiteRules.Today(new FixedClock(now), zones[row.WorkSiteId]).ToDateOnly();
+                var started = rows.LastOrDefault(row => row.ValidFrom <= TodayAt(row));
+                var left = rows.Count > 0 && rows[^1].ValidTo is { } end && end <= TodayAt(rows[^1]);
+                return new EmployeeToday(employment, started ?? rows.FirstOrDefault(), left ? EmployeeTerminated : EmployeeActive);
             });
     }
 
-    public static EmployeeView View(Employee employee, string? curp, string? rfc, string? nss, Employment? employment, EmployeeAssignment? assignment) => new(
+    public static EmployeeView View(Employee employee, string? curp, string? rfc, string? nss, EmployeeToday today) => new(
         employee.Id,
         employee.GivenNames,
         employee.FamilyName,
@@ -568,11 +541,12 @@ internal static class EmployeeData
         employee.Age16Date is { } sixteen ? EmployeeRules.Text(sixteen) : null,
         employee.MajorityDate is { } eighteen ? EmployeeRules.Text(eighteen) : null,
         employee.OvertimeRestricted,
-        employment is null ? null : Employment(employment),
-        assignment is null ? null : Assignment(assignment),
+        today.Status,
+        today.Employment is null ? null : Employment(today.Employment),
+        today.Assignment is null ? null : Assignment(today.Assignment),
         Jornada.Infrastructure.Http.EntityTags.Format(employee.RowVersion));
 
-    public static EmployeeSummary Summary(Employee employee, (Employment? Employment, EmployeeAssignment? Assignment) today) => new(
+    public static EmployeeSummary Summary(Employee employee, EmployeeToday today) => new(
         employee.Id,
         employee.DisplayName,
         employee.GivenNames,
@@ -583,7 +557,8 @@ internal static class EmployeeData
         today.Assignment?.WorkSiteId,
         today.Assignment?.DepartmentId,
         today.Assignment?.Position,
-        employee.UsesKioskOnly);
+        employee.UsesKioskOnly,
+        today.Status);
 
     public static EmploymentView Employment(Employment employment) => new(
         employment.Id,
@@ -592,6 +567,7 @@ internal static class EmployeeData
         EmployeeRules.Text(employment.HireDate),
         EmployeeRules.Text(employment.SeniorityDate),
         employment.TerminationDate is { } last ? EmployeeRules.Text(last) : null,
+        employment.TerminationReasonCode,
         employment.IsTrustedPosition,
         employment.PayPeriodFrequency);
 
@@ -628,8 +604,14 @@ internal static class EmployeeData
     }
 
     /// <summary>One instant for every adscription of a list, so two rows of the same page never see two different days.</summary>
-    private sealed class FixedClock(Instant now) : IClock
+    internal sealed class FixedClock(Instant now) : IClock
     {
         public Instant GetCurrentInstant() => now;
     }
 }
+
+/// <summary>What a worker is today: their last labour relation, their adscription of today and their status.</summary>
+/// <param name="Employment">The last labour relation, by hire date.</param>
+/// <param name="Assignment">The adscription of today, the first one when the worker starts later, or the last one when they left.</param>
+/// <param name="Status"><see cref="EmployeeVocabulary.EmployeeActive"/> or <see cref="EmployeeVocabulary.EmployeeTerminated"/>.</param>
+internal sealed record EmployeeToday(Employment? Employment, EmployeeAssignment? Assignment, string Status);

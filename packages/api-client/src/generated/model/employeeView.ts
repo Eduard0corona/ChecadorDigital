@@ -31,6 +31,7 @@ export interface EmployeeView {
   /** @nullable */
   majorityDate: string | null;
   overtimeRestricted: boolean;
+  status: string;
   employment: null | EmploymentView;
   assignment: null | AssignmentView;
   etag: string;

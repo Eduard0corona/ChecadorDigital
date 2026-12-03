@@ -45,13 +45,17 @@ import type {
   EmployerRegistrationsListParams,
   EmployerView,
   EmployersListParams,
+  EmploymentChangeView,
   NewEmployeeDraft,
   PersonDraft,
   ProblemDetails,
+  RehireDraft,
   TeamDraft,
   TeamPage,
   TeamView,
   TeamsListParams,
+  TerminationDraft,
+  TransferDraft,
   WorkSiteDraft,
   WorkSitePage,
   WorkSiteView,
@@ -618,7 +622,7 @@ export const useDepartmentsMove = <TError = ErrorType<ProblemDetails>,
 }
 
 /**
- * search busca el inicio de un nombre o apellido, o un número de empleado completo; nunca una CURP, un RFC o un NSS, que no viajan en la URL. workSiteId deja a quienes están adscritos hoy a ese centro.
+ * search busca el inicio de un nombre o apellido, o un número de empleado completo; nunca una CURP, un RFC o un NSS, que no viajan en la URL. status es Active (relación vigente hoy o que empieza después) o Terminated (la última terminó antes de hoy). workSiteId deja a quienes están adscritos hoy a ese centro.
  * @summary Trabajadores de tu alcance, por apellido y nombre
  */
 export const employeesList = async (params?: EmployeesListParams, options?: Parameters<typeof apiFetch>[1]): Promise<EmployeePage> => {
@@ -666,7 +670,7 @@ export type EmployeesListQueryError = ErrorType<ProblemDetails>
 
 
 /**
- * search busca el inicio de un nombre o apellido, o un número de empleado completo; nunca una CURP, un RFC o un NSS, que no viajan en la URL. workSiteId deja a quienes están adscritos hoy a ese centro.
+ * search busca el inicio de un nombre o apellido, o un número de empleado completo; nunca una CURP, un RFC o un NSS, que no viajan en la URL. status es Active (relación vigente hoy o que empieza después) o Terminated (la última terminó antes de hoy). workSiteId deja a quienes están adscritos hoy a ese centro.
  * @summary Trabajadores de tu alcance, por apellido y nombre
  */
 export function useEmployeesList<TData = Awaited<ReturnType<typeof employeesList>>, TError = ErrorType<ProblemDetails>>(
@@ -680,7 +684,7 @@ export function useEmployeesList<TData = Awaited<ReturnType<typeof employeesList
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * search busca el inicio de un nombre o apellido, o un número de empleado completo; nunca una CURP, un RFC o un NSS, que no viajan en la URL. workSiteId deja a quienes están adscritos hoy a ese centro.
+ * search busca el inicio de un nombre o apellido, o un número de empleado completo; nunca una CURP, un RFC o un NSS, que no viajan en la URL. status es Active (relación vigente hoy o que empieza después) o Terminated (la última terminó antes de hoy). workSiteId deja a quienes están adscritos hoy a ese centro.
  * @summary Trabajadores de tu alcance, por apellido y nombre
  */
 export function useEmployeesList<TData = Awaited<ReturnType<typeof employeesList>>, TError = ErrorType<ProblemDetails>>(
@@ -694,7 +698,7 @@ export function useEmployeesList<TData = Awaited<ReturnType<typeof employeesList
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * search busca el inicio de un nombre o apellido, o un número de empleado completo; nunca una CURP, un RFC o un NSS, que no viajan en la URL. workSiteId deja a quienes están adscritos hoy a ese centro.
+ * search busca el inicio de un nombre o apellido, o un número de empleado completo; nunca una CURP, un RFC o un NSS, que no viajan en la URL. status es Active (relación vigente hoy o que empieza después) o Terminated (la última terminó antes de hoy). workSiteId deja a quienes están adscritos hoy a ese centro.
  * @summary Trabajadores de tu alcance, por apellido y nombre
  */
 export function useEmployeesList<TData = Awaited<ReturnType<typeof employeesList>>, TError = ErrorType<ProblemDetails>>(
@@ -702,7 +706,7 @@ export function useEmployeesList<TData = Awaited<ReturnType<typeof employeesList
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * search busca el inicio de un nombre o apellido, o un número de empleado completo; nunca una CURP, un RFC o un NSS, que no viajan en la URL. workSiteId deja a quienes están adscritos hoy a ese centro.
+ * search busca el inicio de un nombre o apellido, o un número de empleado completo; nunca una CURP, un RFC o un NSS, que no viajan en la URL. status es Active (relación vigente hoy o que empieza después) o Terminated (la última terminó antes de hoy). workSiteId deja a quienes están adscritos hoy a ese centro.
  * @summary Trabajadores de tu alcance, por apellido y nombre
  */
 export function useEmployeesList<TData = Awaited<ReturnType<typeof employeesList>>, TError = ErrorType<ProblemDetails>>(
@@ -1144,6 +1148,234 @@ export const useEmployeeAssignmentsCreate = <TError = ErrorType<ProblemDetails>,
         TContext
       > => {
       return useMutation(getEmployeeAssignmentsCreateMutationOptions(options), queryClient);
+    }
+    export const getEmployeesRehireUrl = (employeeId: string,) => {
+
+
+
+
+  return `/api/v1/employees/${employeeId}/rehire`
+}
+
+/**
+ * La antigüedad la decide RH (RN-100): la nueva fecha de ingreso, o un día anterior que reconozca en seniorityDate.
+ * @summary Reingresar a un trabajador dado de baja con una relación laboral nueva
+ */
+export const employeesRehire = async (employeeId: string,
+    rehireDraft: RehireDraft, options?: Parameters<typeof apiFetch>[1]): Promise<EmploymentChangeView> => {
+
+  return apiFetch<EmploymentChangeView>(getEmployeesRehireUrl(employeeId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(rehireDraft)
+  }
+);}
+
+
+
+
+
+export const getEmployeesRehireMutationKey = () => ['employeesRehire'] as const;
+
+export const getEmployeesRehireMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof employeesRehire>>, TError,EmployeesRehireMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof employeesRehire>>, TError,EmployeesRehireMutationVariables, TContext> => {
+
+const mutationKey = getEmployeesRehireMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof employeesRehire>>, EmployeesRehireMutationVariables> = (props) => {
+          const {employeeId,data} = props ?? {};
+
+          return  employeesRehire(employeeId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type EmployeesRehireMutationResult = NonNullable<Awaited<ReturnType<typeof employeesRehire>>>
+    export type EmployeesRehireMutationBody = BodyType<RehireDraft>
+    export type EmployeesRehireMutationError = ErrorType<ProblemDetails>
+    export type EmployeesRehireMutationVariables = {employeeId: string;data: BodyType<RehireDraft>}
+
+    /**
+ * La antigüedad la decide RH (RN-100): la nueva fecha de ingreso, o un día anterior que reconozca en seniorityDate.
+ * @summary Reingresar a un trabajador dado de baja con una relación laboral nueva
+ */
+export const useEmployeesRehire = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof employeesRehire>>, TError,EmployeesRehireMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof employeesRehire>>,
+        TError,
+        EmployeesRehireMutationVariables,
+        TContext
+      > => {
+      return useMutation(getEmployeesRehireMutationOptions(options), queryClient);
+    }
+    export const getEmployeesTerminateUrl = (employeeId: string,) => {
+
+
+
+
+  return `/api/v1/employees/${employeeId}/terminate`
+}
+
+/**
+ * Cierra la relación laboral ese día y la adscripción al día siguiente: desde entonces el trabajador ya no marca (RF-ADM-015 CA1). Los datos se conservan según la retención.
+ * @summary Dar de baja a un trabajador: último día laborado y motivo
+ */
+export const employeesTerminate = async (employeeId: string,
+    terminationDraft: TerminationDraft, options?: Parameters<typeof apiFetch>[1]): Promise<EmploymentChangeView> => {
+
+  return apiFetch<EmploymentChangeView>(getEmployeesTerminateUrl(employeeId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(terminationDraft)
+  }
+);}
+
+
+
+
+
+export const getEmployeesTerminateMutationKey = () => ['employeesTerminate'] as const;
+
+export const getEmployeesTerminateMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof employeesTerminate>>, TError,EmployeesTerminateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof employeesTerminate>>, TError,EmployeesTerminateMutationVariables, TContext> => {
+
+const mutationKey = getEmployeesTerminateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof employeesTerminate>>, EmployeesTerminateMutationVariables> = (props) => {
+          const {employeeId,data} = props ?? {};
+
+          return  employeesTerminate(employeeId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type EmployeesTerminateMutationResult = NonNullable<Awaited<ReturnType<typeof employeesTerminate>>>
+    export type EmployeesTerminateMutationBody = BodyType<TerminationDraft>
+    export type EmployeesTerminateMutationError = ErrorType<ProblemDetails>
+    export type EmployeesTerminateMutationVariables = {employeeId: string;data: BodyType<TerminationDraft>}
+
+    /**
+ * Cierra la relación laboral ese día y la adscripción al día siguiente: desde entonces el trabajador ya no marca (RF-ADM-015 CA1). Los datos se conservan según la retención.
+ * @summary Dar de baja a un trabajador: último día laborado y motivo
+ */
+export const useEmployeesTerminate = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof employeesTerminate>>, TError,EmployeesTerminateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof employeesTerminate>>,
+        TError,
+        EmployeesTerminateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getEmployeesTerminateMutationOptions(options), queryClient);
+    }
+    export const getEmployeesTransferUrl = (employeeId: string,) => {
+
+
+
+
+  return `/api/v1/employees/${employeeId}/transfer`
+}
+
+/**
+ * Con otra razón social, la relación vigente termina el día anterior y empieza otra (O-1): las jornadas previas quedan bajo la razón social anterior y las siguientes bajo la nueva (RF-ADM-015 CA2); keepSeniority dice si conserva la antigüedad. Con la misma, solo cambia la adscripción.
+ * @summary Trasladar a un trabajador a otra razón social o a otro centro desde una fecha
+ */
+export const employeesTransfer = async (employeeId: string,
+    transferDraft: TransferDraft, options?: Parameters<typeof apiFetch>[1]): Promise<EmploymentChangeView> => {
+
+  return apiFetch<EmploymentChangeView>(getEmployeesTransferUrl(employeeId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(transferDraft)
+  }
+);}
+
+
+
+
+
+export const getEmployeesTransferMutationKey = () => ['employeesTransfer'] as const;
+
+export const getEmployeesTransferMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof employeesTransfer>>, TError,EmployeesTransferMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof employeesTransfer>>, TError,EmployeesTransferMutationVariables, TContext> => {
+
+const mutationKey = getEmployeesTransferMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof employeesTransfer>>, EmployeesTransferMutationVariables> = (props) => {
+          const {employeeId,data} = props ?? {};
+
+          return  employeesTransfer(employeeId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type EmployeesTransferMutationResult = NonNullable<Awaited<ReturnType<typeof employeesTransfer>>>
+    export type EmployeesTransferMutationBody = BodyType<TransferDraft>
+    export type EmployeesTransferMutationError = ErrorType<ProblemDetails>
+    export type EmployeesTransferMutationVariables = {employeeId: string;data: BodyType<TransferDraft>}
+
+    /**
+ * Con otra razón social, la relación vigente termina el día anterior y empieza otra (O-1): las jornadas previas quedan bajo la razón social anterior y las siguientes bajo la nueva (RF-ADM-015 CA2); keepSeniority dice si conserva la antigüedad. Con la misma, solo cambia la adscripción.
+ * @summary Trasladar a un trabajador a otra razón social o a otro centro desde una fecha
+ */
+export const useEmployeesTransfer = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof employeesTransfer>>, TError,EmployeesTransferMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof employeesTransfer>>,
+        TError,
+        EmployeesTransferMutationVariables,
+        TContext
+      > => {
+      return useMutation(getEmployeesTransferMutationOptions(options), queryClient);
     }
     export const getEmployersListUrl = (params?: EmployersListParams,) => {
   const normalizedParams = new URLSearchParams();
