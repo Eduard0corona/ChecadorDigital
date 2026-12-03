@@ -13,7 +13,8 @@ namespace Jornada.Modules.Organization.Employees;
 
 /// <summary>
 /// API-Admin-Organization, the workers of BLK-F1-002 part 2d (07): <c>/employees</c>, <c>/employees/{employeeId}</c> and
-/// <c>/employees/{employeeId}/assignments</c> (RF-ADM-006, RF-ADM-005), and the termination, rehire and transfer of a worker (RF-ADM-015). Reading and writing are <c>Organization.Manage</c> (07: "HR, ADM"), bounded by the
+/// <c>/employees/{employeeId}/assignments</c> (RF-ADM-006, RF-ADM-005), the termination, rehire and transfer of a worker (RF-ADM-015), and the direct
+/// manager of a worker, <c>/employees/{employeeId}/manager</c> (RF-ADM-009, D38). Reading and writing are <c>Organization.Manage</c> (07: "HR, ADM"), bounded by the
 /// organizational scope of the caller (07 §2.3): a worker holds personal data, and an auditor reads them through the reports of their own blocks, never
 /// through the record of human resources.
 /// </summary>
@@ -22,6 +23,7 @@ internal static class EmployeeEndpoints
     private static readonly ContractExtensions EmployeeContract = new(["RF-ADM-006"], ["SEC-029", "SEC-034"], ["HR", "ADM"]);
     private static readonly ContractExtensions AssignmentContract = new(["RF-ADM-005", "RF-ADM-006"], ["SEC-029"], ["HR", "ADM"]);
     private static readonly ContractExtensions EmploymentContract = new(["RF-ADM-015"], ["SEC-029"], ["HR", "ADM"]);
+    private static readonly ContractExtensions ManagerContract = new(["RF-ADM-009"], ["SEC-029"], ["HR", "ADM"]);
 
     public static IEndpointRouteBuilder MapEmployeeEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -82,6 +84,26 @@ internal static class EmployeeEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
+        group.MapGet("/employees/{employeeId:guid}/manager", ListManagersAsync).WithName("EmployeeManager_List")
+            .WithSummary("Historial de jefes directos de un trabajador con su vigencia")
+            .WithDescription("Un solo jefe directo vigente a la vez (D38); el nombre de un jefe fuera de tu alcance no se muestra.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.OrganizationManage), ManagerContract)
+            .Produces<ManagerHistory>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+        group.MapPost("/employees/{employeeId:guid}/manager", AssignManagerAsync).WithName("EmployeeManager_Assign")
+            .WithSummary("Asignar el jefe directo de un trabajador desde una fecha")
+            .WithDescription(
+                "Cierra la asignación vigente el día anterior a validFrom y abre otra; la fecha es hoy o antes y va después del inicio de la vigente (el "
+                + "historial no se reescribe). Un jefe que depende del trabajador en la cadena se rechaza con 422 ManagerCycleDetected (RF-ADM-009 CA1).")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.OrganizationManage), ManagerContract)
+            .RequireIdempotencyKey()
+            .Produces<ManagerAssignmentView>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
         group.MapPost("/employees/{employeeId:guid}/terminate", TerminateAsync).WithName("Employees_Terminate")
             .WithSummary("Dar de baja a un trabajador: último día laborado y motivo")
             .WithDescription(
@@ -179,6 +201,21 @@ internal static class EmployeeEndpoints
         var scope = await scopes.ResolveAsync(user, Permissions.OrganizationManage, cancellationToken).ConfigureAwait(false);
         var result = await dispatcher.Send(new ChangeAssignmentCommand(Person(user), scope, employeeId, draft), cancellationToken).ConfigureAwait(false);
         return result.ToHttpResult(view => TypedResults.Created($"{Prefix}/employees/{employeeId}/assignments", view));
+    }
+
+    private static async Task<IResult> ListManagersAsync(
+        Guid employeeId, ClaimsPrincipal user, IScopeResolver scopes, IDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var scope = await scopes.ResolveAsync(user, Permissions.OrganizationManage, cancellationToken).ConfigureAwait(false);
+        return (await dispatcher.Query(new ListManagersQuery(scope, employeeId), cancellationToken).ConfigureAwait(false)).ToHttpResult();
+    }
+
+    private static async Task<IResult> AssignManagerAsync(
+        Guid employeeId, ManagerDraft draft, ClaimsPrincipal user, IScopeResolver scopes, IDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var scope = await scopes.ResolveAsync(user, Permissions.OrganizationManage, cancellationToken).ConfigureAwait(false);
+        var result = await dispatcher.Send(new AssignManagerCommand(Person(user), scope, employeeId, draft), cancellationToken).ConfigureAwait(false);
+        return result.ToHttpResult(view => TypedResults.Created($"{Prefix}/employees/{employeeId}/manager", view));
     }
 
     private static async Task<IResult> TerminateAsync(

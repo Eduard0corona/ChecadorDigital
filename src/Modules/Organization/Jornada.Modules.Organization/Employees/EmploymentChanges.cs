@@ -113,10 +113,12 @@ internal sealed class TransferEmployeeValidator : IValidator<TransferEmployeeCom
 /// <summary>
 /// Closes the relation in force on its last day and the adscription in force the next day, under the lock of the worker. The last day is not before the
 /// hire date nor before the start of the adscription in force: a change of adscription programmed after it is never erased (history is not rewritten),
-/// so human resources terminate on that day or later. Revoking the access, unlinking the devices and cancelling the future requests are the work of the
+/// so human resources terminate on that day or later. The teams of the worker end with the relation, and so do their direct managers and the
+/// assignments of their reports with them (D38, <see cref="ManagerTree.EndAsync"/>). Revoking the access, unlinking the devices and cancelling the future requests are the work of the
 /// blocks that own them, from the relation that ended (RF-MAR-001 CA3 reads it when the worker punches).
 /// </summary>
-internal sealed class TerminateEmployeeHandler(OrganizationDbContext context, IEmployeeScopeFilter scopeFilter, TimeProvider timeProvider)
+internal sealed class TerminateEmployeeHandler(
+    OrganizationDbContext context, IEmployeeScopeFilter scopeFilter, ITenantContext tenantContext, TimeProvider timeProvider)
     : ICommandHandler<TerminateEmployeeCommand, EmploymentChangeView>
 {
     public async Task<Result<EmploymentChangeView>> Handle(TerminateEmployeeCommand command, CancellationToken cancellationToken)
@@ -131,6 +133,13 @@ internal sealed class TerminateEmployeeHandler(OrganizationDbContext context, IE
         if (!await command.Scope.IncludesAsync(EmployeeId.From(employeeId), scopeFilter, cancellationToken).ConfigureAwait(false))
         {
             return EmployeeRules.OutOfScope();
+        }
+
+        // The termination ends the direct managers of the worker and of their reports: the chain is read and written under its lock, after the one of
+        // the worker, in the same order as a change of manager.
+        if (await ManagerTree.LockAsync(context, tenantContext, cancellationToken).ConfigureAwait(false) is { } busy)
+        {
+            return busy;
         }
 
         var employment = await EmploymentMoves.LastEmploymentAsync(context, employeeId, cancellationToken).ConfigureAwait(false);
@@ -159,6 +168,7 @@ internal sealed class TerminateEmployeeHandler(OrganizationDbContext context, IE
         open.ValidTo = last.AddDays(1);
         StructureWrites.Stamp(context, open, command.Author, timeProvider);
         await EndMembershipsAsync(employeeId, last, command.Author, cancellationToken).ConfigureAwait(false);
+        await ManagerTree.EndAsync(context, command.Author, timeProvider, employeeId, last, cancellationToken).ConfigureAwait(false);
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return new EmploymentChangeView(EmployeeData.Employment(employment), EmployeeData.Assignment(open));
     }

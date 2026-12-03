@@ -417,6 +417,50 @@ export const EmployeeAssignmentsCreateResponse = zod.object({
 })
 
 /**
+ * Un solo jefe directo vigente a la vez (D38); el nombre de un jefe fuera de tu alcance no se muestra.
+ * @summary Historial de jefes directos de un trabajador con su vigencia
+ */
+export const EmployeeManagerListParams = zod.object({
+  "employeeId": zod.uuid()
+})
+
+export const EmployeeManagerListResponse = zod.object({
+  "items": zod.array(zod.object({
+  "id": zod.uuid(),
+  "managerEmployeeId": zod.uuid(),
+  "managerDisplayName": zod.string().nullable(),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable()
+}))
+})
+
+/**
+ * Cierra la asignación vigente el día anterior a validFrom y abre otra; la fecha es hoy o antes y va después del inicio de la vigente (el historial no se reescribe). Un jefe que depende del trabajador en la cadena se rechaza con 422 ManagerCycleDetected (RF-ADM-009 CA1).
+ * @summary Asignar el jefe directo de un trabajador desde una fecha
+ */
+export const EmployeeManagerAssignParams = zod.object({
+  "employeeId": zod.uuid()
+})
+
+export const EmployeeManagerAssignHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const EmployeeManagerAssignBody = zod.object({
+  "managerEmployeeId": zod.uuid().nullable(),
+  "validFrom": zod.string().nullable()
+})
+
+export const EmployeeManagerAssignResponse = zod.object({
+  "id": zod.uuid(),
+  "managerEmployeeId": zod.uuid(),
+  "managerDisplayName": zod.string().nullable(),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable()
+})
+
+/**
  * La antigüedad la decide RH (RN-100): la nueva fecha de ingreso, o un día anterior que reconozca en seniorityDate.
  * @summary Reingresar a un trabajador dado de baja con una relación laboral nueva
  */

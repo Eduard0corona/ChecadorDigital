@@ -46,6 +46,10 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
 
     internal DbSet<TeamMembership> TeamMemberships => Set<TeamMembership>();
 
+    internal DbSet<ManagerAssignment> ManagerAssignments => Set<ManagerAssignment>();
+
+    internal DbSet<ManagerClosure> ManagerClosures => Set<ManagerClosure>();
+
     /// <inheritdoc />
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {
@@ -76,6 +80,7 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
         ConfigureStructure(modelBuilder);
         ConfigureEmployees(modelBuilder);
         ConfigureTeamMembers(modelBuilder);
+        ConfigureManagers(modelBuilder);
     }
 
     /// <summary>Employers, their registrations with the IMSS, work sites and the employers of each work site (06 §3.3 and the DDL of §10.1).</summary>
@@ -248,6 +253,56 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
                 .HasDatabaseName("IX_TeamMembership_TenantId_EmployeeId_ValidFrom");
             entity.HasIndex(static membership => new { membership.TenantId, membership.TeamId, membership.EmployeeId }).IsUnique().HasFilter("[ValidTo] IS NULL")
                 .HasDatabaseName("UQ_TeamMembership_TenantId_TeamId_EmployeeId_Open");
+        });
+    }
+
+    /// <summary>
+    /// The direct managers with their validity (06 ENT-ManagerAssignment, O-5, D38) and the closure of the open ones. The overlap of two validities
+    /// and the cycles are the job of the command, under the lock of the worker and of the tree (06 §1.4); the database keeps what it can hold.
+    /// </summary>
+    private static void ConfigureManagers(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<ManagerAssignment>(entity =>
+        {
+            entity.ToTable("ManagerAssignment", static table =>
+            {
+                table.HasCheckConstraint("CK_ManagerAssignment_Validity", "[ValidTo] IS NULL OR [ValidTo] > [ValidFrom]");
+                table.HasCheckConstraint("CK_ManagerAssignment_NotSelf", "[EmployeeId] <> [ManagerEmployeeId]");
+            });
+            entity.HasKey(static assignment => assignment.Id);
+            entity.Property(static assignment => assignment.CreatedAtUtc).HasColumnType("datetime2(3)").HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.Property(static assignment => assignment.UpdatedAtUtc).HasColumnType("datetime2(3)");
+            entity.Property(static assignment => assignment.RowVersion).IsRowVersion();
+            entity.HasOne<Employee>().WithMany().HasForeignKey(static assignment => assignment.EmployeeId).OnDelete(DeleteBehavior.NoAction)
+                .HasConstraintName("FK_ManagerAssignment_Employee");
+            entity.HasOne<Employee>().WithMany().HasForeignKey(static assignment => assignment.ManagerEmployeeId).OnDelete(DeleteBehavior.NoAction)
+                .HasConstraintName("FK_ManagerAssignment_Manager");
+
+            // The manager of a worker at a date (RN-200: the route of a request); two rows of a worker never start the same day, and at most one is
+            // open (06: the filtered UQ, the second barrier of the check of the command).
+            entity.HasIndex(static assignment => new { assignment.TenantId, assignment.EmployeeId, assignment.ValidFrom }).IsUnique()
+                .IncludeProperties(static assignment => new { assignment.ManagerEmployeeId, assignment.ValidTo })
+                .HasDatabaseName("UQ_ManagerAssignment_TenantId_EmployeeId_ValidFrom");
+            entity.HasIndex(static assignment => new { assignment.TenantId, assignment.EmployeeId }).IsUnique().HasFilter("[ValidTo] IS NULL")
+                .HasDatabaseName("UQ_ManagerAssignment_TenantId_EmployeeId_Open");
+
+            // The reports of a manager: the termination of a manager ends them, and the history of a manager reads them.
+            entity.HasIndex(static assignment => new { assignment.TenantId, assignment.ManagerEmployeeId, assignment.ValidFrom })
+                .IncludeProperties(static assignment => new { assignment.EmployeeId, assignment.ValidTo })
+                .HasDatabaseName("IX_ManagerAssignment_TenantId_ManagerEmployeeId_ValidFrom");
+        });
+
+        modelBuilder.Entity<ManagerClosure>(entity =>
+        {
+            entity.ToTable("ManagerClosure", static table => table.HasCheckConstraint("CK_ManagerClosure_Depth", "[Depth] >= 1"));
+            entity.HasKey(static row => new { row.TenantId, row.AncestorEmployeeId, row.DescendantEmployeeId });
+            entity.HasOne<Employee>().WithMany().HasForeignKey(static row => row.AncestorEmployeeId).OnDelete(DeleteBehavior.NoAction)
+                .HasConstraintName("FK_ManagerClosure_Ancestor");
+            entity.HasOne<Employee>().WithMany().HasForeignKey(static row => row.DescendantEmployeeId).OnDelete(DeleteBehavior.NoAction)
+                .HasConstraintName("FK_ManagerClosure_Descendant");
+
+            // The managers of a worker (06: IX (TenantId, DescendantEmployeeId)), as the primary key gives the reports of a manager.
+            entity.HasIndex(static row => new { row.TenantId, row.DescendantEmployeeId }).IncludeProperties(static row => new { row.Depth });
         });
     }
 
