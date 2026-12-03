@@ -22,6 +22,7 @@
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Application\Jornada.Application.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Infrastructure\Jornada.Infrastructure.csproj" />
     <ProjectReference Include="..\Jornada.Modules.TimeTracking.Contracts\Jornada.Modules.TimeTracking.Contracts.csproj" />
+    <ProjectReference Include="..\..\Organization\Jornada.Modules.Organization.Contracts\Jornada.Modules.Organization.Contracts.csproj" />
   </ItemGroup>
 
 </Project>

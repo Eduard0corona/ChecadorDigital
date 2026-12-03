@@ -1,0 +1,71 @@
+using Jornada.Modules.Organization.Contracts;
+using Jornada.Modules.Organization.Persistence;
+using Jornada.SharedKernel;
+using Microsoft.EntityFrameworkCore;
+using NodaTime;
+
+namespace Jornada.Modules.Organization.Employees;
+
+/// <summary>
+/// The queries of the structure for other modules (<see cref="IOrganizationQueries"/>), over the tables of the module in the tenant of the request
+/// (row-level security and the tenant filter of EF).
+/// </summary>
+internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrganizationQueries
+{
+    /// <summary>
+    /// The adscription in force at the instant, then the labour relation in force on its day (<c>HireDate ≤ day ≤ TerminationDate</c>, the last day
+    /// inclusive). Each adscription is read on the date of the instant in the zone of its work site, and the one in force is the last one that has
+    /// started there, as in the view of the worker (<c>EmployeeData.TodayAsync</c>):
+    /// <list type="bullet">
+    /// <item>Toward a zone further east, the new one has started while the old one is still on its last day in its own zone: the new one counts.</item>
+    /// <item>Toward a zone further west, the old one has ended in its zone while the new one has not started in its own yet (up to three hours): the old
+    /// one goes on until then, on its last day, so the punch of a worker with a relation in force is never refused for the zones (D18).</item>
+    /// <item>An adscription that ended without another one from that same day (a termination, or the days between two relations) gives no context.</item>
+    /// </list>
+    /// </summary>
+    public async ValueTask<PunchContext?> GetPunchContextAsync(EmployeeId employee, Instant instant, CancellationToken cancellationToken)
+    {
+        var id = employee.Value;
+        var adscriptions = await (
+                from assignment in context.EmployeeAssignments.AsNoTracking()
+                join site in context.WorkSites.AsNoTracking() on assignment.WorkSiteId equals site.Id
+                where assignment.EmployeeId == id
+                select new Adscription(assignment.WorkSiteId, assignment.ValidFrom, assignment.ValidTo, site.TimeZone))
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var latest = adscriptions
+            .Select(adscription => new { Adscription = adscription, Date = instant.InZone(DateTimeZoneProviders.Tzdb[adscription.TimeZone]).Date })
+            .Where(static item => item.Adscription.ValidFrom <= item.Date.ToDateOnly())
+            .MaxBy(static item => item.Adscription.ValidFrom);
+        if (latest is null)
+        {
+            return null;
+        }
+
+        var date = latest.Date;
+        if (latest.Adscription.ValidTo is { } end && date.ToDateOnly() >= end)
+        {
+            // Ended in its zone. Only a successor from that same day that has not started in its own zone yet keeps it going, on its last day.
+            if (!adscriptions.Exists(next => next.ValidFrom == end))
+            {
+                return null;
+            }
+
+            date = LocalDate.FromDateOnly(end.AddDays(-1));
+        }
+
+        var day = date.ToDateOnly();
+        var employment = await context.Employments.AsNoTracking()
+            .Where(row => row.EmployeeId == id && row.HireDate <= day && (row.TerminationDate == null || row.TerminationDate >= day))
+            .OrderByDescending(static row => row.HireDate)
+            .Select(static row => new { row.Id, row.EmployerId })
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return employment is null
+            ? null
+            : new PunchContext(employee, employment.Id, employment.EmployerId, latest.Adscription.WorkSiteId, latest.Adscription.TimeZone, date);
+    }
+
+    /// <summary>An adscription with the zone of its work site.</summary>
+    private sealed record Adscription(Guid WorkSiteId, DateOnly ValidFrom, DateOnly? ValidTo, string TimeZone);
+}

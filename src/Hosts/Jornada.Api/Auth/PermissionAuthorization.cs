@@ -181,6 +181,8 @@ internal sealed class EffectivePermissions(IServiceProvider services) : IScopeRe
 {
     private (UserId Person, EmployeeId? Employee)? employeeOf;
 
+    private ManagerReach? teamReach;
+
     /// <summary>The roles that count for this session (empty without a person or a tenant).</summary>
     public async ValueTask<IReadOnlyList<Role>> RolesAsync(ClaimsPrincipal user, CancellationToken cancellationToken) =>
         [.. (await AssignmentsAsync(user, cancellationToken).ConfigureAwait(false)).Select(static assignment => assignment.Role).Distinct()];
@@ -229,7 +231,10 @@ internal sealed class EffectivePermissions(IServiceProvider services) : IScopeRe
             foreach (var grant in definition.Grants.Where(grant => grant.Role == assignment.Role && grant.Condition == PermissionCondition.None))
             {
                 var employee = OfThePerson(grant.Scope, assignment) ? await EmployeeAsync(person, cancellationToken).ConfigureAwait(false) : null;
-                scope = scope.Union(Reach(grant.Scope, assignment, employee));
+                var team = grant.Scope == PermissionScope.Team && employee is not null
+                    ? await TeamReachAsync(cancellationToken).ConfigureAwait(false)
+                    : ManagerReach.DirectReports;
+                scope = scope.Union(Reach(grant.Scope, assignment, employee, team));
             }
         }
 
@@ -254,16 +259,21 @@ internal sealed class EffectivePermissions(IServiceProvider services) : IScopeRe
         return known.Employee;
     }
 
+    /// <summary>How far the team of a manager goes in the tenant (<see cref="IManagerReachPolicy"/>), read once per request and only when a grant needs it.</summary>
+    private async ValueTask<ManagerReach> TeamReachAsync(CancellationToken cancellationToken) =>
+        teamReach ??= await services.GetRequiredService<IManagerReachPolicy>().GetAsync(cancellationToken).ConfigureAwait(false);
+
     /// <summary>
-    /// What one grant reaches (07 §2.3, 05 §4.6). <c>S</c> and <c>T</c> are of the person, through their employee record: without one they reach nobody.
+    /// What one grant reaches (07 §2.3, 05 §4.6). <c>S</c> and <c>T</c> are of the person, through their employee record: without one they reach nobody;
+    /// <c>T</c> goes as far as <paramref name="team"/>.
     /// <c>O</c>, the site of a kiosk and even <c>A</c> are bounded by the scope of the assignment: the narrower of the two, so an assignment to one employer
     /// never reaches the whole tenant. Aggregates (D40: never one employee), the platform (no data of the workers) and an assisted access (its own grant,
     /// RF-PLT-007) reach no employee through a role.
     /// </summary>
-    private static EmployeeScope Reach(PermissionScope reach, AssignedRole assignment, EmployeeId? employee) => reach switch
+    private static EmployeeScope Reach(PermissionScope reach, AssignedRole assignment, EmployeeId? employee, ManagerReach team) => reach switch
     {
         PermissionScope.Self => OwnRecordsOf(employee),
-        PermissionScope.Team => employee is { } manager ? EmployeeScope.TeamOf(manager) : EmployeeScope.Nothing,
+        PermissionScope.Team => employee is { } manager ? EmployeeScope.TeamOf(manager, team) : EmployeeScope.Nothing,
         PermissionScope.Tenant or PermissionScope.Organization or PermissionScope.Site => assignment.Scope switch
         {
             AssignmentScope.Tenant => EmployeeScope.WholeTenant,

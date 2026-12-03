@@ -8,7 +8,7 @@ namespace Jornada.Application.Tests;
 /// <summary>
 /// The scope of a permission over the employees (05 §4.6): its union, and how a query and a check of one employee apply it. The structure of the
 /// organization is a double here (<see cref="StructureDouble"/>); the real one, over the closure tables, is in the integration tests
-/// (<c>ScopeFilterTests</c>).
+/// (<c>StructureEndpointsTests.Scope</c>).
 /// </summary>
 public sealed class EmployeeScopeTests
 {
@@ -72,6 +72,18 @@ public sealed class EmployeeScopeTests
         unitOnly.Employee.ShouldBeNull();
         unitOnly.IncludesOwnRecords.ShouldBeFalse();
         unitOnly.IncludesTeam.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void The_team_reaches_the_direct_reports_unless_the_policy_gives_the_whole_chain_and_the_union_keeps_the_wider()
+    {
+        EmployeeScope.TeamOf(Person).TeamReach.ShouldBe(ManagerReach.DirectReports, "02 §5.2: the direct reports by default");
+        EmployeeScope.TeamOf(Person, ManagerReach.WholeChain).TeamReach.ShouldBe(ManagerReach.WholeChain);
+        Should.Throw<ArgumentOutOfRangeException>(() => EmployeeScope.TeamOf(Person, (ManagerReach)7));
+
+        EmployeeScope.TeamOf(Person).Union(EmployeeScope.TeamOf(Person, ManagerReach.WholeChain)).TeamReach.ShouldBe(ManagerReach.WholeChain);
+        EmployeeScope.TeamOf(Person, ManagerReach.WholeChain).Union(EmployeeScope.OwnRecordsOf(Person)).TeamReach.ShouldBe(ManagerReach.WholeChain);
+        EmployeeScope.OwnRecordsOf(Person).Union(EmployeeScope.Within(SiteY)).TeamReach.ShouldBe(ManagerReach.DirectReports, "no team: nothing to widen");
     }
 
     [Fact]

@@ -14,8 +14,9 @@ namespace Jornada.Modules.Organization.Authorization;
 /// organization inside it.
 /// <list type="bullet">
 /// <item>The own records: the employee record of the person (the link of their membership).</item>
-/// <item>The team: the direct reports of the person in <c>org.ManagerClosure</c> (depth 1). The closure holds only the open assignments, so a change of
-/// manager moves the team at once.</item>
+/// <item>The team: the direct reports of the person in <c>org.ManagerClosure</c> (depth 1), or every worker under them at any depth when the policy of
+/// the tenant gives the whole chain (<see cref="EmployeeScope.TeamReach"/>). The closure holds only the open assignments, so a change of manager moves the
+/// team at once.</item>
 /// <item>A work site, a department (with its subtree, through <c>org.DepartmentClosure</c>) or an employer: the adscription of today of the worker, the
 /// same one their view shows (<c>EmployeeData.TodayAsync</c>): the last one that has started at its work site, today in the zone of that work site, or the
 /// first one when none has started yet. The employer is the one of the labour relation of that adscription. A worker who left stays with the units of their
@@ -65,7 +66,10 @@ internal sealed class OrganizationScopeFilter(OrganizationDbContext context, ICl
 
             if (scope.IncludesTeam)
             {
-                parts.Add(employee => context.ManagerClosures.Any(link => link.AncestorEmployeeId == me && link.DescendantEmployeeId == employee && link.Depth == 1));
+                // The closure has no row of a worker with themselves, so a manager never reaches themselves by the team at any depth. The bound has the
+                // type of the column (smallint): EF gives the parameter the type of the column it is compared with, and a wider value would overflow it.
+                var deepest = scope.TeamReach == ManagerReach.WholeChain ? short.MaxValue : (short)1;
+                parts.Add(employee => context.ManagerClosures.Any(link => link.AncestorEmployeeId == me && link.DescendantEmployeeId == employee && link.Depth <= deepest));
             }
         }
 

@@ -1,4 +1,6 @@
 using Jornada.Application;
+using Jornada.Application.Authorization;
+using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.TimeTracking.Persistence;
 using Jornada.SharedKernel;
 using Microsoft.Data.SqlClient;
@@ -12,7 +14,7 @@ namespace Jornada.Modules.TimeTracking.Punches;
 /// Records an online web punch of the person (10 BLK-F0-012: "en línea sin verificación"). The official time is the receipt by the server (RN-007), the
 /// key of idempotency is the <c>clientPunchId</c> of the client, unique per tenant (RN-023). BLK-F1-006 replaces it with the pipeline of 05 §7.1.
 /// </summary>
-/// <param name="Person">The authenticated person, who is the worker until BLK-F1-002 (see <see cref="Punch.EmployeeId"/>).</param>
+/// <param name="Person">The authenticated person; the worker is their employee record (<see cref="ITenantMembers.GetEmployeeAsync"/>).</param>
 /// <param name="Submission">The request.</param>
 internal sealed record RecordPunchCommand(UserId Person, PunchSubmission Submission) : ICommand<RecordedPunch>;
 
@@ -110,13 +112,24 @@ internal sealed class RecordPunchValidator : IValidator<RecordPunchCommand>
 }
 
 /// <summary>
-/// Saves the punch, or answers the original of a repeated key (RN-023): the same worker, the same device (none on the web) and the same envelope give the
-/// original punch; any difference gives <c>ClientPunchIdConflict</c> without a single datum of the original, and nothing is recorded.
+/// Saves the punch of the worker of the person, or answers the original of a repeated key (RN-023): the same worker, the same device (none on the web) and
+/// the same envelope give the original punch; any difference gives <c>ClientPunchIdConflict</c> without a single datum of the original, and nothing is
+/// recorded. A new punch takes the employer and the work site in force at its trusted time (<see cref="IOrganizationQueries.GetPunchContextAsync"/>); a
+/// person without an employee record, or a worker without a labour relation in force then (not yet hired, or from the day after a termination,
+/// RF-ADM-015 CA1), gets <c>PunchNotRecorded</c> and nothing is recorded (RN-144, RF-MAR-001 CA3).
 /// </summary>
-internal sealed class RecordPunchHandler(TimeTrackingDbContext context, IClock clock, TimeProvider timeProvider) : ICommandHandler<RecordPunchCommand, RecordedPunch>
+internal sealed class RecordPunchHandler(
+    TimeTrackingDbContext context, ITenantMembers members, IOrganizationQueries organization, IClock clock, TimeProvider timeProvider)
+    : ICommandHandler<RecordPunchCommand, RecordedPunch>
 {
     /// <summary>07 §1.3: the key was used by another worker, device or content.</summary>
     public const string ClientPunchIdConflict = "ClientPunchIdConflict";
+
+    /// <summary>
+    /// 07 §1.3 (<c>409 PunchNotRecorded</c>, reason <c>InactiveEmployment</c>): attributable, but not a punch. SUPUESTO: without the extensions
+    /// <c>attemptId</c> and <c>reason</c>, which need <c>time.PunchAttempt</c> (BLK-F1-006); today it has no other reason.
+    /// </summary>
+    public const string PunchNotRecorded = "PunchNotRecorded";
 
     // SQL Server errors of a duplicate key: 2601 of a unique index (UQ_Punch_TenantId_ClientPunchId), 2627 of a unique constraint.
     private const int DuplicateIndexKey = 2601;
@@ -127,13 +140,18 @@ internal sealed class RecordPunchHandler(TimeTrackingDbContext context, IClock c
         ArgumentNullException.ThrowIfNull(command);
         var envelope = command.Submission.Envelope!;
 
+        if (await members.GetEmployeeAsync(command.Person, cancellationToken).ConfigureAwait(false) is not { } employee)
+        {
+            return NotRecorded();
+        }
+
         // RN-007: online, the official time is the receipt by the server, to the millisecond the column keeps; the clock of the browser is only kept.
         var now = clock.GetCurrentInstant();
         var receivedAt = new DateTime(now.ToDateTimeUtc().Ticks - (now.ToDateTimeUtc().Ticks % TimeSpan.TicksPerMillisecond), DateTimeKind.Utc);
         var candidate = new Punch
         {
             Id = Guid.CreateVersion7(timeProvider.GetUtcNow()),
-            EmployeeId = EmployeeId.From(command.Person.Value),
+            EmployeeId = employee,
             ClientPunchId = envelope.ClientPunchId,
             PunchType = envelope.Type!,
             BreakType = envelope.BreakType,
@@ -150,11 +168,19 @@ internal sealed class RecordPunchHandler(TimeTrackingDbContext context, IClock c
             RecordedAtUtc = receivedAt,
         };
 
+        // A retry answers the original even when the relation ended since (RN-023): the punch was recorded while it was in force.
         if (await FindAsync(envelope.ClientPunchId, cancellationToken).ConfigureAwait(false) is { } existing)
         {
             return Replay(existing, candidate, now);
         }
 
+        if (await organization.GetPunchContextAsync(employee, Instant.FromDateTimeUtc(receivedAt), cancellationToken).ConfigureAwait(false) is not { } where)
+        {
+            return NotRecorded();
+        }
+
+        candidate.EmployerId = where.EmployerId;
+        candidate.WorkSiteId = where.WorkSiteId;
         context.Punches.Add(candidate);
         try
         {
@@ -172,6 +198,9 @@ internal sealed class RecordPunchHandler(TimeTrackingDbContext context, IClock c
 
         return new RecordedPunch(candidate, Duplicate: false, now);
     }
+
+    private static Error NotRecorded() =>
+        Error.Conflict(PunchNotRecorded, "Tu marcaje no se registró: tu cuenta no está activa. Habla con RH.");
 
     private Task<Punch?> FindAsync(Guid clientPunchId, CancellationToken cancellationToken) =>
         context.Punches.AsNoTracking().SingleOrDefaultAsync(punch => punch.ClientPunchId == clientPunchId, cancellationToken);

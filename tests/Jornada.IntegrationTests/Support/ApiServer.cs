@@ -1,4 +1,5 @@
 extern alias Api;
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Claims;
@@ -169,6 +170,44 @@ internal sealed class ApiServer : IAsyncDisposable
         command.Parameters.AddWithValue("@scope", scope);
         command.Parameters.AddWithValue("@scopeId", (object?)scopeId ?? DBNull.Value);
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// Hires <paramref name="user"/> as a worker of the tenant with plain SQL (06 ENT-Employer, ENT-WorkSite, ENT-Employee, ENT-Employment,
+    /// ENT-EmployeeAssignment): a new employer and work site in <paramref name="zone"/>, a relation and an adscription from <paramref name="hired"/>
+    /// (2000-01-01 by default) without end, and the link of their membership to the record (06 ENT-TenantMembership), which RF-ADM-008 writes in the product.
+    /// The person must already be a member of the tenant. Returns the id of the employee record.
+    /// </summary>
+    public static async Task<Guid> HireAsync(TestDatabase database, Guid tenant, Guid user, string? hired = null, string zone = "America/Mexico_City")
+    {
+        var employee = Guid.CreateVersion7();
+        await using var connection = await database.OpenAsync(Jornada.SharedKernel.TenantId.From(tenant));
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            DECLARE @employer uniqueidentifier = NEWID(), @site uniqueidentifier = NEWID(), @now datetime2(3) = SYSUTCDATETIME();
+            INSERT INTO org.Employer (Id, TenantId, LegalName, Rfc, PersonType, Jurisdiction, FiscalAddressJson, Status, CreatedAtUtc)
+            VALUES (@employer, @tenant, N'Razón social de prueba', @rfc, 'Moral', 'Federal', N'{}', 'Active', @now);
+            INSERT INTO org.WorkSite (Id, TenantId, Code, Name, Kind, AddressJson, TimeZone, Status, CreatedAtUtc)
+            VALUES (@site, @tenant, @code, N'Centro de prueba', 'Office', N'{}', @zone, 'Active', @now);
+            INSERT INTO org.WorkSiteEmployer (TenantId, WorkSiteId, EmployerId, ValidFrom) VALUES (@tenant, @site, @employer, @hired);
+            INSERT INTO org.Employee (Id, TenantId, GivenNames, FamilyName, DisplayName, UsesKioskOnly, OvertimeRestricted, DataLifecycleState, CreatedAtUtc)
+            VALUES (@employee, @tenant, N'Persona', N'De Prueba', N'Persona De Prueba', 1, 0, 'Active', @now);
+            INSERT INTO org.Employment (Id, TenantId, EmployeeId, EmployerId, EmployeeNumber, HireDate, SeniorityDate, IsTrustedPosition, PayPeriodFrequency, CreatedAtUtc)
+            VALUES (NEWID(), @tenant, @employee, @employer, @code, @hired, @hired, 0, 'Weekly', @now);
+            INSERT INTO org.EmployeeAssignment (Id, TenantId, EmployeeId, WorkSiteId, ValidFrom, CreatedAtUtc) VALUES (NEWID(), @tenant, @employee, @site, @hired, @now);
+            UPDATE [identity].TenantMembership SET EmployeeId = @employee WHERE TenantId = @tenant AND UserId = @user;
+            IF @@ROWCOUNT <> 1 THROW 50000, 'The person is not a member of the tenant.', 1;
+            """;
+        var unique = employee.ToString("N").ToUpperInvariant();
+        command.Parameters.AddWithValue("@tenant", tenant);
+        command.Parameters.AddWithValue("@user", user);
+        command.Parameters.AddWithValue("@employee", employee);
+        command.Parameters.AddWithValue("@rfc", "JRN" + (BitConverter.ToUInt32(employee.ToByteArray(), 12) % 1_000_000).ToString("D6", CultureInfo.InvariantCulture) + unique[^3..]);
+        command.Parameters.AddWithValue("@code", "T" + unique[^12..]);
+        command.Parameters.AddWithValue("@zone", zone);
+        command.Parameters.AddWithValue("@hired", DateOnly.ParseExact(hired ?? "2000-01-01", "yyyy-MM-dd", CultureInfo.InvariantCulture));
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        return employee;
     }
 
     /// <summary>

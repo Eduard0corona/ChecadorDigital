@@ -69,7 +69,7 @@ type Outcome =
   | { kind: 'recorded'; punch: PunchSummary }
   | { kind: 'duplicate'; action: PunchAction; punch: PunchSummary }
   | { kind: 'lost'; body: PunchSubmission }
-  | { kind: 'rejected'; supportCode: string | null };
+  | { kind: 'rejected'; supportCode: string | null; notActive: boolean };
 
 /**
  * UX-010 in the web of the worker, as far as the walking skeleton goes (BLK-F0-012; BLK-F1-007 brings the portal): the state of the day, the next
@@ -141,7 +141,11 @@ export function PunchPanel({
         setOutcome(
           mayHaveArrived(error) || uncertain.current
             ? { kind: 'lost', body: variables.data }
-            : { kind: 'rejected', supportCode: error.supportCode },
+            : {
+                kind: 'rejected',
+                supportCode: error.supportCode,
+                notActive: error.code === 'PunchNotRecorded',
+              },
         );
 
         // Read the state again: a lost punch that did arrive comes back with its key, and is then seen as recorded.
@@ -265,7 +269,9 @@ export function PunchPanel({
       )}
       {shown?.kind === 'rejected' && (
         <div className="flex flex-col gap-1" role="alert">
-          <p className="text-body">{t('page.punch.rejected')}</p>
+          <p className="text-body">
+            {t(shown.notActive ? 'page.punch.notActive' : 'page.punch.rejected')}
+          </p>
           {shown.supportCode && (
             <p className="text-note tabular-nums text-muted-foreground">
               {t('state.error.supportCode', { code: shown.supportCode })}

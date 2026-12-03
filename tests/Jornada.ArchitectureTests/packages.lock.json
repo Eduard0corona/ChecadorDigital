@@ -1180,7 +1180,10 @@
         }
       },
       "jornada.modules.organization.contracts": {
-        "type": "Project"
+        "type": "Project",
+        "dependencies": {
+          "Jornada.SharedKernel": "[1.0.0, )"
+        }
       },
       "jornada.modules.platform": {
         "type": "Project",
@@ -1235,6 +1238,7 @@
         "dependencies": {
           "Jornada.Application": "[1.0.0, )",
           "Jornada.Infrastructure": "[1.0.0, )",
+          "Jornada.Modules.Organization.Contracts": "[1.0.0, )",
           "Jornada.Modules.TimeTracking.Contracts": "[1.0.0, )",
           "Jornada.SharedKernel": "[1.0.0, )"
         }

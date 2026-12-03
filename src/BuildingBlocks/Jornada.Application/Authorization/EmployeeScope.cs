@@ -11,13 +11,14 @@ namespace Jornada.Application.Authorization;
 /// </summary>
 public sealed class EmployeeScope
 {
-    private EmployeeScope(bool wholeTenant, EmployeeId? employee, bool ownRecords, bool team, ImmutableArray<OrganizationUnit> units)
+    private EmployeeScope(bool wholeTenant, EmployeeId? employee, bool ownRecords, bool team, ImmutableArray<OrganizationUnit> units, ManagerReach teamReach = ManagerReach.DirectReports)
     {
         IsWholeTenant = wholeTenant;
         Employee = employee;
         IncludesOwnRecords = ownRecords;
         IncludesTeam = team;
         Units = units;
+        TeamReach = teamReach;
     }
 
     /// <summary>Nobody: a person without a role that holds the permission, or a grant whose reach is not of employees (aggregates, platform).</summary>
@@ -41,6 +42,9 @@ public sealed class EmployeeScope
     /// <summary>Whether it reaches the employees under <see cref="Employee"/> as current direct manager or delegate (<c>T</c> of 07 §2.3, D38).</summary>
     public bool IncludesTeam { get; }
 
+    /// <summary>How far the team of <see cref="IncludesTeam"/> goes: the direct reports, or the whole chain (<see cref="IManagerReachPolicy"/>).</summary>
+    public ManagerReach TeamReach { get; }
+
     /// <summary>The units whose employees it reaches (<c>O</c> of 07 §2.3, bounded by the assignment), each once, in the order they joined.</summary>
     public ImmutableArray<OrganizationUnit> Units { get; }
 
@@ -50,8 +54,14 @@ public sealed class EmployeeScope
     /// <summary>The records of the person themselves, whose employee record is <paramref name="employee"/>.</summary>
     public static EmployeeScope OwnRecordsOf(EmployeeId employee) => new(wholeTenant: false, Require(employee), ownRecords: true, team: false, []);
 
-    /// <summary>The employees under the person whose employee record is <paramref name="manager"/>, as current direct manager or delegate.</summary>
-    public static EmployeeScope TeamOf(EmployeeId manager) => new(wholeTenant: false, Require(manager), ownRecords: false, team: true, []);
+    /// <summary>
+    /// The employees under the person whose employee record is <paramref name="manager"/>, as current direct manager or delegate: the direct reports, or
+    /// the whole chain under them when <paramref name="reach"/> says so.
+    /// </summary>
+    public static EmployeeScope TeamOf(EmployeeId manager, ManagerReach reach = ManagerReach.DirectReports) =>
+        Enum.IsDefined(reach)
+            ? new(wholeTenant: false, Require(manager), ownRecords: false, team: true, [], reach)
+            : throw new ArgumentOutOfRangeException(nameof(reach), "Unknown reach of a manager.");
 
     /// <summary>The employees of a unit.</summary>
     public static EmployeeScope Within(OrganizationUnit unit)
@@ -60,7 +70,7 @@ public sealed class EmployeeScope
         return new(wholeTenant: false, employee: null, ownRecords: false, team: false, [unit]);
     }
 
-    /// <summary>The employees that either scope reaches: the whole tenant absorbs everything else.</summary>
+    /// <summary>The employees that either scope reaches: the whole tenant absorbs everything else, and the wider team reach the narrower.</summary>
     /// <exception cref="ArgumentException">The scopes include the own records or the team of two different employees (they are always resolved for one person).</exception>
     public EmployeeScope Union(EmployeeScope other)
     {
@@ -75,12 +85,16 @@ public sealed class EmployeeScope
             throw new ArgumentException("A scope is of one person: these include the records of two.", nameof(other));
         }
 
+        var reach = (IncludesTeam && TeamReach == ManagerReach.WholeChain) || (other.IncludesTeam && other.TeamReach == ManagerReach.WholeChain)
+            ? ManagerReach.WholeChain
+            : ManagerReach.DirectReports;
         return new(
             wholeTenant: false,
             Employee ?? other.Employee,
             IncludesOwnRecords || other.IncludesOwnRecords,
             IncludesTeam || other.IncludesTeam,
-            [.. Units.Union(other.Units)]);
+            [.. Units.Union(other.Units)],
+            reach);
     }
 
     private static EmployeeId Require(EmployeeId employee) =>

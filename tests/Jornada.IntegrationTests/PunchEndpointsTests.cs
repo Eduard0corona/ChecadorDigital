@@ -28,6 +28,7 @@ public sealed class PunchEndpointsTests(SqlServerFixture sql)
         await using var identity = await IdentityServer.StartAsync(sql);
         await using var api = await ApiServer.StartAsync(identity);
         var worker = await WorkerAsync(identity, TenantA);
+        var employee = await EmployeeAsync(identity, TenantA, worker);
         using var browser = api.CreateBrowser();
         using var webIdp = identity.CreateBrowser();
         await ApiServer.SignInOnTheWebAsync(browser, webIdp, worker, "/api/v1/bff/login?tenantHint=" + TenantA);
@@ -59,26 +60,32 @@ public sealed class PunchEndpointsTests(SqlServerFixture sql)
         ((string?)punch["local"]!["captureTime"]).ShouldEndWith("-06:00", customMessage: "Mexico City has no daylight saving time since 2022 (TZDB)");
         ((string?)body["serverInstant"]).ShouldNotBeNull();
 
-        // Stored as the skeleton records it: web, online, observed by the server, the wall clock kept as it came, the worker being the person.
+        // Stored as the skeleton records it: web, online, observed by the server, the wall clock kept as it came; the worker is the employee record linked
+        // to the person (BLK-F1-002), with the employer and the work site in force (06 ENT-Punch, O-1).
         await using (var connection = await identity.Database.OpenAsync(TestDatabase.TenantA))
         {
             await using var command = connection.CreateCommand();
             command.CommandText = """
-                SELECT EmployeeId, RecordedByUserId, Channel, CapturedOffline, TrustedTimeSource, TimeEvidenceStatus, DeviceWallClock,
-                       CASE WHEN TrustedOccurredAtUtc = ReceivedAtUtc THEN 1 ELSE 0 END
-                FROM [time].Punch WHERE ClientPunchId = @key;
+                SELECT p.EmployeeId, p.RecordedByUserId, p.Channel, p.CapturedOffline, p.TrustedTimeSource, p.TimeEvidenceStatus, p.DeviceWallClock,
+                       CASE WHEN p.TrustedOccurredAtUtc = p.ReceivedAtUtc THEN 1 ELSE 0 END,
+                       CASE WHEN p.EmployerId = e.EmployerId AND p.WorkSiteId = a.WorkSiteId THEN 1 ELSE 0 END
+                FROM [time].Punch p
+                JOIN org.Employment e ON e.EmployeeId = p.EmployeeId
+                JOIN org.EmployeeAssignment a ON a.EmployeeId = p.EmployeeId
+                WHERE p.ClientPunchId = @key;
                 """;
             command.Parameters.AddWithValue("@key", key);
             await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
             (await reader.ReadAsync(TestContext.Current.CancellationToken)).ShouldBeTrue();
-            reader.GetGuid(0).ShouldBe(worker);
-            reader.GetGuid(1).ShouldBe(worker);
+            reader.GetGuid(0).ShouldBe(employee, "the employee record, not the person");
+            reader.GetGuid(1).ShouldBe(worker, "recorded by the person");
             reader.GetString(2).ShouldBe("Web");
             reader.GetBoolean(3).ShouldBeFalse();
             reader.GetString(4).ShouldBe("ServerReceipt");
             reader.GetString(5).ShouldBe("ServerObserved");
             reader.GetDateTimeOffset(6).EqualsExact(new DateTimeOffset(2027, 1, 15, 11, 2, 30, TimeSpan.FromHours(-6))).ShouldBeTrue("the wall clock with its own offset");
             reader.GetInt32(7).ShouldBe(1);
+            reader.GetInt32(8).ShouldBe(1, "the employer of the relation and the work site of the adscription in force");
         }
 
         using var list = await browser.GetAsync(MyPunches, TestContext.Current.CancellationToken);
@@ -149,11 +156,12 @@ public sealed class PunchEndpointsTests(SqlServerFixture sql)
         await using var identity = await IdentityServer.StartAsync(sql, readCommittedSnapshot: true);
         await using var api = await ApiServer.StartAsync(identity);
         var worker = await WorkerAsync(identity, TenantA);
+        var employee = await EmployeeAsync(identity, TenantA, worker);
         using var client = api.CreateClient(await TokenAsync(identity, worker, TenantA));
 
         foreach (var (owner, expected, why) in new[]
                  {
-                     (worker, HttpStatusCode.OK, "the same worker and envelope: the punch that won (RN-023 a)"),
+                     (employee, HttpStatusCode.OK, "the same worker and envelope: the punch that won (RN-023 a)"),
                      (Guid.CreateVersion7(), HttpStatusCode.Conflict, "another worker: 409 without its data (RN-023 b)"),
                  })
         {
@@ -229,6 +237,25 @@ public sealed class PunchEndpointsTests(SqlServerFixture sql)
         (await ListAsync(inA)).ShouldBe([(string)recordedInA.Body["punch"]!["punchId"]!], "only the own punch of the tenant of the token");
         (await ListAsync(inB)).ShouldBe([(string)recordedInB.Body["punch"]!["punchId"]!]);
         (await ListAsync(colleagueInA)).ShouldBe([(string)colleaguePunch.Body["punch"]!["punchId"]!], "never the punches of another person");
+    }
+
+    [Fact]
+    public async Task A_member_with_the_role_of_worker_but_without_an_employee_record_records_nothing_and_has_no_punches()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity);
+        var member = await identity.CreateUserAsync();
+        await identity.AddMembershipAsync(member, TenantA);
+        await ApiServer.GrantAsync(identity.Database, TenantA, member, "Employee", "Self");
+        using var client = api.CreateClient(await TokenAsync(identity, member, TenantA));
+        var key = Guid.CreateVersion7();
+
+        // RF-MAR-001 CA3: a punch is of a worker of the company; whom the activation of RF-ADM-008 has not linked to their record is told why and records nothing.
+        var (status, problem) = await PostAsync(client, Punch(key));
+        status.ShouldBe(HttpStatusCode.Conflict, problem.ToJsonString());
+        ((string?)problem["code"]).ShouldBe("PunchNotRecorded");
+        (await CountAsync(identity, TestDatabase.TenantA, key)).ShouldBe(0);
+        (await ListAsync(client)).ShouldBeEmpty();
     }
 
     [Fact]
@@ -442,6 +469,7 @@ public sealed class PunchEndpointsTests(SqlServerFixture sql)
         throw new TimeoutException("No request of the API waited on the uncommitted punch.");
     }
 
+    /// <summary>A person who is a worker in each tenant: a member with the role of worker and an employee record linked to the membership.</summary>
     private static async Task<Guid> WorkerAsync(IdentityServer identity, params Guid[] tenants)
     {
         var user = await identity.CreateUserAsync();
@@ -449,9 +477,21 @@ public sealed class PunchEndpointsTests(SqlServerFixture sql)
         {
             await identity.AddMembershipAsync(user, tenant);
             await ApiServer.GrantAsync(identity.Database, tenant, user, "Employee", "Self");
+            await ApiServer.HireAsync(identity.Database, tenant, user);
         }
 
         return user;
+    }
+
+    /// <summary>The employee record linked to the membership of the person in the tenant.</summary>
+    private static async Task<Guid> EmployeeAsync(IdentityServer identity, Guid tenant, Guid user)
+    {
+        await using var connection = await identity.Database.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT EmployeeId FROM [identity].TenantMembership WHERE TenantId = @tenant AND UserId = @user;";
+        command.Parameters.AddWithValue("@tenant", tenant);
+        command.Parameters.AddWithValue("@user", user);
+        return (Guid)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
     }
 
     private static async Task<string> TokenAsync(IdentityServer identity, Guid user, Guid tenant)

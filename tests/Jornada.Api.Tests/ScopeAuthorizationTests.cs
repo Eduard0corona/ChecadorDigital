@@ -3,6 +3,7 @@ using System.Security.Claims;
 using Jornada.Api.Auth;
 using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Tenancy;
+using Jornada.Modules.Organization.Contracts;
 using Jornada.SharedKernel;
 using Jornada.SharedKernel.Authorization;
 using Microsoft.AspNetCore.Authorization;
@@ -64,6 +65,7 @@ public sealed class ScopeAuthorizationTests(ApiFactory factory) : IClassFixture<
             var because = $"{assignment.Role.Code} assigned to {assignment.Scope}";
             var team = await ResolveAsync(Permissions.TimesheetView, assignment);
             team.IncludesTeam.ShouldBeTrue(because);
+            team.TeamReach.ShouldBe(ManagerReach.DirectReports, because + ": the policy of every tenant until BLK-F1-005");
             team.Employee.ShouldBe(OwnRecord, because);
             team.IsWholeTenant.ShouldBeFalse(because);
             team.IncludesOwnRecords.ShouldBeFalse(because);
@@ -111,6 +113,36 @@ public sealed class ScopeAuthorizationTests(ApiFactory factory) : IClassFixture<
             (await resolver.ResolveAsync(User(multiFactor: true), Permissions.OrganizationManage, cancellationToken)).Employee
                 .ShouldBeNull("HR manages its employer: nothing of the person, so the record is not needed");
             linked.Questions.ShouldBe(1, "the employee record of the person is read once per request, and only when a grant needs it");
+        }
+    }
+
+    [Fact]
+    public async Task The_team_of_a_manager_goes_as_far_as_the_policy_of_the_tenant_read_once_per_request_and_only_for_a_team()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var policy = new ReachPolicy(ManagerReach.WholeChain);
+        await using (var provider = Services([Assigned(Roles.Manager, AssignmentScope.Self)], services => services.AddSingleton<IManagerReachPolicy>(policy)))
+        {
+            using var tenantScope = TenantScope.Begin(Tenant);
+            await using var scope = provider.CreateAsyncScope();
+            var resolver = scope.ServiceProvider.GetRequiredService<IScopeResolver>();
+            var team = await resolver.ResolveAsync(User(multiFactor: true), Permissions.TimesheetView, cancellationToken);
+            team.IncludesTeam.ShouldBeTrue();
+            team.TeamReach.ShouldBe(ManagerReach.WholeChain, "02 §5.2: the whole chain when the company sets it");
+            (await resolver.ResolveAsync(User(multiFactor: true), Permissions.TimesheetView, cancellationToken)).TeamReach.ShouldBe(ManagerReach.WholeChain);
+            policy.Questions.ShouldBe(1, "the policy is read once per request");
+        }
+
+        var unused = new ReachPolicy(ManagerReach.WholeChain);
+        await using (var provider = Services(
+            [Assigned(Roles.Employee, AssignmentScope.Self), Assigned(Roles.HrGeneralist, AssignmentScope.Employer, EmployerX)],
+            services => services.AddSingleton<IManagerReachPolicy>(unused)))
+        {
+            using var tenantScope = TenantScope.Begin(Tenant);
+            await using var scope = provider.CreateAsyncScope();
+            (await scope.ServiceProvider.GetRequiredService<IScopeResolver>().ResolveAsync(User(multiFactor: true), Permissions.TimesheetView, cancellationToken))
+                .IncludesTeam.ShouldBeFalse();
+            unused.Questions.ShouldBe(0, "only a grant of T needs the policy");
         }
     }
 
@@ -200,14 +232,16 @@ public sealed class ScopeAuthorizationTests(ApiFactory factory) : IClassFixture<
     }
 
     [Fact]
-    public void The_host_uses_the_permission_policies_and_registers_the_structure_of_the_organization_and_the_members_of_the_identity()
+    public void The_host_uses_the_permission_policies_and_registers_the_structure_of_the_organization_its_queries_and_the_members_of_the_identity()
     {
         factory.Services.GetRequiredService<IAuthorizationPolicyProvider>().ShouldBeOfType<PermissionPolicyProvider>();
 
-        // Both read SQL (the tables of org and identity.TenantMembership), which this host has not: the integration tests cover them (ScopeFilterTests).
+        // Both read SQL (the tables of org and identity.TenantMembership), which this host has not: the integration tests cover them (StructureEndpointsTests.Scope).
         var registered = factory.Services.GetRequiredService<IServiceProviderIsService>();
         registered.IsService(typeof(IEmployeeScopeFilter)).ShouldBeTrue();
         registered.IsService(typeof(ITenantMembers)).ShouldBeTrue();
+        registered.IsService(typeof(IManagerReachPolicy)).ShouldBeTrue();
+        registered.IsService(typeof(IOrganizationQueries)).ShouldBeTrue();
     }
 
     private static AssignedRole Assigned(Role role, AssignmentScope scope, Guid? scopeId = null) => new(role, scope, scopeId);
@@ -262,6 +296,7 @@ public sealed class ScopeAuthorizationTests(ApiFactory factory) : IClassFixture<
         services.AddScoped<IAssignedRoles>(_ => new FixedRoles(assigned));
         services.AddScoped<IEmployeeScopeFilter>(_ => new Structure());
         services.AddSingleton<ITenantMembers>(members);
+        services.AddSingleton<IManagerReachPolicy>(new ReachPolicy(ManagerReach.DirectReports));
         configure?.Invoke(services);
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
     }
@@ -296,6 +331,18 @@ public sealed class ScopeAuthorizationTests(ApiFactory factory) : IClassFixture<
         {
             Questions++;
             return ValueTask.FromResult(user == Person ? employee : null);
+        }
+    }
+
+    /// <summary>The reach of a manager in the tenant, counting how often it is read.</summary>
+    private sealed class ReachPolicy(ManagerReach reach) : IManagerReachPolicy
+    {
+        public int Questions { get; private set; }
+
+        public ValueTask<ManagerReach> GetAsync(CancellationToken cancellationToken)
+        {
+            Questions++;
+            return ValueTask.FromResult(reach);
         }
     }
 
