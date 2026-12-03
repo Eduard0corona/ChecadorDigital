@@ -1,7 +1,10 @@
+using Jornada.Application.Auditing;
 using Jornada.Infrastructure.Encryption;
+using Jornada.Modules.Compliance.Auditing;
 using Jornada.Modules.Compliance.Persistence;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Jornada.Modules.Compliance;
 
@@ -19,16 +22,20 @@ public static class ComplianceModule
 
     /// <summary>
     /// Registers the module in the container: the store of the data keys of the envelope encryption (<see cref="ITenantDataKeyStore"/> over
-    /// <c>compl.TenantDataKey</c>, ADR-004), on a connection of its own outside the unit of work, and the command and query handlers and validators of this
-    /// assembly (none yet). The host provides the persistence (<c>AddJornadaPersistence</c>) and the clock (<c>AddJornadaTime</c>); the encryption itself
-    /// (<c>AddJornadaEncryption</c>) uses this store.
+    /// <c>compl.TenantDataKey</c>, ADR-004), on a connection of its own outside the unit of work; the business audit log (<see cref="IAuditTrail"/> over
+    /// <c>compl.AuditEntry</c>, BLK-F1-003 part 3c-2b), on the shared connection in the transaction of the command; and the command and query handlers and
+    /// validators of this assembly (none yet). The host provides the persistence (<c>AddJornadaPersistence</c>), the clock (<c>AddJornadaTime</c>), the
+    /// encryption (<c>AddJornadaEncryption</c>, which uses the store), the chain of the audit log (the Integrity module) and the actor of the audit log
+    /// (<see cref="IAuditActorAccessor"/>: without one, recording fails instead of naming the system).
     /// </summary>
     public static IServiceCollection AddComplianceModule(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
 
         services.AddStandaloneTenantDbContextOptions<ComplianceDbContext>(Schema);
+        services.AddTenantDbContext<ComplianceDbContext>(Schema);
         services.AddSingleton<ITenantDataKeyStore, SqlTenantDataKeyStore>();
+        services.TryAddScoped<IAuditTrail, AuditTrail>();
         return services.AddJornadaApplication(typeof(ComplianceModule).Assembly);
     }
 

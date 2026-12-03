@@ -178,6 +178,7 @@ public sealed class TenantDataKeyStoreTests(SqlServerFixture sql)
         services.AddMetrics();
         services.AddSingleton<IClock>(new FieldEncryptionTests.MutableClock(Instant.FromUtc(Year, 6, 15, 12, 0)));
         services.AddComplianceModule();
+        services.AddAuditLogOfTheHost();
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { [EncryptionServiceCollectionExtensions.LocalRootKeyKey] = rootKey })
             .Build();

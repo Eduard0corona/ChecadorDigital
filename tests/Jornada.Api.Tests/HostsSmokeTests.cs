@@ -5,6 +5,7 @@ extern alias Worker;
 using System.Net;
 using DbMigrator::Jornada.DbMigrator;
 using Jornada.Application;
+using Jornada.Application.Auditing;
 using Worker::Jornada.Worker;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -78,6 +79,9 @@ public sealed class HostsSmokeTests
         scope.ServiceProvider.GetService(typeof(IDispatcher)).ShouldNotBeNull("the application layer");
         scope.ServiceProvider.GetService(typeof(IClock)).ShouldNotBeNull("the time services (ADR-015)");
         scope.ServiceProvider.GetService(typeof(HealthCheckService)).ShouldNotBeNull("the service defaults (health checks)");
+        scope.ServiceProvider.GetService(typeof(IAuditActorAccessor)).ShouldBeOfType<SystemAuditActorAccessor>("what the worker records names the system (BLK-F1-003)");
+        // Registered and validated with the container (its contexts need a database to be created, which this test has not).
+        host.Services.GetRequiredService<IServiceProviderIsService>().IsService(typeof(IAuditTrail)).ShouldBeTrue("the audit log of Compliance over the chain of Integrity");
 
         await host.StopAsync(TestContext.Current.CancellationToken);
     }

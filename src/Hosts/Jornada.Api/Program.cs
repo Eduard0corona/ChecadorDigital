@@ -40,6 +40,9 @@ builder.Services.AddJornadaEncryption(builder.Configuration, builder.Environment
 // The access tokens of Jornada.Identity and the BFF of the web (05 §8.1–§8.2), and the session endpoints of the person (07 §3).
 builder.Services.AddJornadaApiAuthentication(builder.Configuration, builder.Environment);
 
+// Who does an audited action (the person of the token or session, the IP and the user agent), for the audit log of the modules (BLK-F1-003).
+builder.Services.AddJornadaAuditActor();
+
 // Authorization by permission (05 §8.5): the roles from SQL with a cache of 60 seconds, the matrix, and the denial of whatever declares nothing.
 builder.Services.AddJornadaPermissions();
 builder.Services.AddJornadaSessionEndpoints(builder.Configuration);

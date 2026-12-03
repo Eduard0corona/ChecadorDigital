@@ -223,7 +223,7 @@ public sealed class AppendOnlyTests(SqlServerFixture sql)
     // Module signing as the retention block will set it up (06 §8, decided by the owner on 2026-11-29): one procedure per table in the retention schema, owned by
     // the retention role (so the ownership chain with the dbo tables is broken and EXECUTE AS OWNER is not used), signed with a certificate whose user gets just
     // the DELETE that procedure needs. The password of the certificate is random per run: nothing secret is written in the repository.
-    private static async Task CreateSignedPurgeProceduresAsync(SqlConnection connection, params string[] tables)
+    internal static async Task CreateSignedPurgeProceduresAsync(SqlConnection connection, params string[] tables)
     {
         var password = Convert.ToBase64String(RandomNumberGenerator.GetBytes(24)) + "aA1!";
         await ExecuteAsync(connection, "IF SCHEMA_ID(N'retention') IS NULL EXEC (N'CREATE SCHEMA retention AUTHORIZATION jornada_retention_role');");

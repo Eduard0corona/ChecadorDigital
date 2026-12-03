@@ -23,6 +23,169 @@ namespace Jornada.Modules.Compliance.Persistence.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("Jornada.Modules.Compliance.Persistence.AuditEntry", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("ActorKind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("ActorRole")
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid?>("ActorUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ChangesJson")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("EntityId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("EntityType")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<byte[]>("EntryHash")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<byte[]>("IpCommitment")
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<DateTime>("OccurredAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<byte[]>("PrevHash")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
+                    b.Property<string>("ScopeJson")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<long>("Seq")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid?>("SupportGrantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id")
+                        .HasName("PK_AuditEntry");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"));
+
+                    b.HasIndex("TenantId", "OccurredAtUtc")
+                        .HasDatabaseName("IX_AuditEntry_TenantId_OccurredAtUtc");
+
+                    b.HasIndex("TenantId", "Seq")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_AuditEntry_TenantId_Seq");
+
+                    b.HasIndex("TenantId", "EntityType", "EntityId")
+                        .HasDatabaseName("IX_AuditEntry_TenantId_EntityType_EntityId");
+
+                    b.ToTable("AuditEntry", "compl", t =>
+                        {
+                            t.HasTrigger("TR_AuditEntry_AppendOnly");
+
+                            t.HasCheckConstraint("CK_AuditEntry_ActorKind", "[ActorKind] IN ('User', 'System', 'Kiosk', 'Support')");
+
+                            t.HasCheckConstraint("CK_AuditEntry_ChangesJson", "[ChangesJson] IS NULL OR ISJSON([ChangesJson]) = 1");
+
+                            t.HasCheckConstraint("CK_AuditEntry_ScopeJson", "[ScopeJson] IS NULL OR ISJSON([ScopeJson]) = 1");
+
+                            t.HasCheckConstraint("CK_AuditEntry_Seq", "[Seq] >= 1");
+
+                            t.HasCheckConstraint("CK_AuditEntry_SupportGrant", "([ActorKind] = 'Support' AND [SupportGrantId] IS NOT NULL) OR ([ActorKind] <> 'Support' AND [SupportGrantId] IS NULL)");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Compliance.Persistence.AuditEntryNetwork", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long>("AuditEntryId")
+                        .HasColumnType("bigint");
+
+                    b.Property<byte[]>("IpAddress")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("varbinary(16)");
+
+                    b.Property<byte[]>("IpSalt")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<DateTime>("RetainUntilUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("UserAgent")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.HasKey("TenantId", "AuditEntryId")
+                        .HasName("PK_AuditEntryNetwork");
+
+                    b.HasIndex("AuditEntryId")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_AuditEntryNetwork_AuditEntryId");
+
+                    b.HasIndex("TenantId", "RetainUntilUtc")
+                        .HasDatabaseName("IX_AuditEntryNetwork_TenantId_RetainUntilUtc");
+
+                    b.ToTable("AuditEntryNetwork", "compl", t =>
+                        {
+                            t.HasCheckConstraint("CK_AuditEntryNetwork_IpAddress", "DATALENGTH([IpAddress]) IN (4, 16)");
+
+                            t.HasCheckConstraint("CK_AuditEntryNetwork_IpSalt", "DATALENGTH([IpSalt]) = 32");
+                        });
+                });
+
             modelBuilder.Entity("Jornada.Modules.Compliance.Persistence.TenantDataKey", b =>
                 {
                     b.Property<Guid>("TenantId")
@@ -73,6 +236,16 @@ namespace Jornada.Modules.Compliance.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_TenantDataKey_WrappedDek", "DATALENGTH([WrappedDek]) > 0");
                         });
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Compliance.Persistence.AuditEntryNetwork", b =>
+                {
+                    b.HasOne("Jornada.Modules.Compliance.Persistence.AuditEntry", null)
+                        .WithOne()
+                        .HasForeignKey("Jornada.Modules.Compliance.Persistence.AuditEntryNetwork", "AuditEntryId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_AuditEntryNetwork_AuditEntry");
                 });
 #pragma warning restore 612, 618
         }

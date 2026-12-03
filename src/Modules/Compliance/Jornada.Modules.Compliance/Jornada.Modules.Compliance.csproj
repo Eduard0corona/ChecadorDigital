@@ -4,8 +4,8 @@
     Módulo Compliance (05 §3.2, §3.3, BLK-F0-003): esquema SQL "compl". Cubre convenio, aviso de privacidad, consentimientos, DPA, ARCO, retención, bloqueo, legal hold y bitácora de auditoría.
     Un proyecto con tipos internal; lo único público es ComplianceModule. Desde BLK-F1-002 (parte 2c) guarda las DEK envueltas de cada tenant
     (compl.TenantDataKey, ADR-004) para el cifrado de sobre de Jornada.Infrastructure; todavía sin endpoints ni handlers.
-    Referencias permitidas (05 §3.4 regla 1): SharedKernel, Application, Infrastructure (persistencia y cifrado) y proyectos .Contracts (el propio;
-    ninguno ajeno hoy).
+    Referencias permitidas (05 §3.4 regla 1): SharedKernel, Application, Infrastructure (persistencia y cifrado) y proyectos .Contracts: el propio y,
+    desde BLK-F1-003 (parte 3c-2b), Integrity.Contracts, del que solo usa el puerto de la cadena de la bitácora (IAuditChain, espacio Ledger; regla 6).
     Nunca el proyecto interno de otro módulo.
     FrameworkReference de ASP.NET Core solo para IEndpointRouteBuilder (ComplianceModule.MapComplianceEndpoints); Domain/ no lo usa (regla 2).
   -->
@@ -23,6 +23,7 @@
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Application\Jornada.Application.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Infrastructure\Jornada.Infrastructure.csproj" />
     <ProjectReference Include="..\Jornada.Modules.Compliance.Contracts\Jornada.Modules.Compliance.Contracts.csproj" />
+    <ProjectReference Include="..\..\Integrity\Jornada.Modules.Integrity.Contracts\Jornada.Modules.Integrity.Contracts.csproj" />
   </ItemGroup>
 
 </Project>

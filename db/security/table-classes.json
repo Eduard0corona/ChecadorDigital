@@ -4,6 +4,13 @@
     "api.IdempotencyRecord": {
       "class": "Mutable"
     },
+    "compl.AuditEntry": {
+      "class": "AppendOnly",
+      "retentionDelete": true
+    },
+    "compl.AuditEntryNetwork": {
+      "class": "Suppressible"
+    },
     "compl.TenantDataKey": {
       "class": "AppendOnly"
     },

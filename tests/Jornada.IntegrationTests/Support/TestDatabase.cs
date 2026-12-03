@@ -44,6 +44,8 @@ public sealed class TestDatabase : IAsyncDisposable
         new TableRule("sample.FilterOnly", TableClass.Mutable),
         new TableRule("api.IdempotencyRecord", TableClass.Mutable),
         new TableRule("compl.TenantDataKey", TableClass.AppendOnly),
+        new TableRule("compl.AuditEntry", TableClass.AppendOnly, RetentionDelete: true),
+        new TableRule("compl.AuditEntryNetwork", TableClass.Suppressible),
         new TableRule("org.Employer", TableClass.Mutable),
         new TableRule("org.EmployerRegistration", TableClass.Mutable),
         new TableRule("org.RoleAssignment", TableClass.Mutable),
@@ -254,6 +256,53 @@ public sealed class TestDatabase : IAsyncDisposable
             """;
         command.Parameters.AddWithValue("@tenant", tenant.Value);
         command.Parameters.AddWithValue("@genesis", Jornada.Verifier.AuditV1.Genesis(tenant.Value));
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// Writes an entry of the audit log of a tenant in <c>compl.AuditEntry</c> (06 ENT-AuditEntry) with plain SQL, as the owner of the database through
+    /// row-level security, with random hashes (the chain is not under test), and its network in <c>compl.AuditEntryNetwork</c> unless
+    /// <paramref name="withNetwork"/> is false.
+    /// </summary>
+    /// <returns>The id of the entry.</returns>
+    public static async Task<long> AddAuditEntryAsync(string connectionString, TenantId tenant, long seq, bool withNetwork = true)
+    {
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            EXEC sys.sp_set_session_context @key = N'TenantId', @value = @tenant, @read_only = 1;
+            DECLARE @id bigint;
+            INSERT INTO compl.AuditEntry (TenantId, Seq, OccurredAtUtc, ActorKind, Action, EntityType, EntityId, PrevHash, EntryHash)
+            VALUES (@tenant, @seq, SYSUTCDATETIME(), 'System', 'PolicyChanged', 'Policy', 'Punch.offline_window_hours', CRYPT_GEN_RANDOM(32), CRYPT_GEN_RANDOM(32));
+            SET @id = SCOPE_IDENTITY();
+            IF @withNetwork = 1
+                INSERT INTO compl.AuditEntryNetwork (TenantId, AuditEntryId, IpAddress, IpSalt, UserAgent, RetainUntilUtc)
+                VALUES (@tenant, @id, 0xCB007107, CRYPT_GEN_RANDOM(32), N'test', DATEADD(year, 1, SYSUTCDATETIME()));
+            SELECT @id;
+            """;
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@seq", seq);
+        command.Parameters.AddWithValue("@withNetwork", withNetwork);
+        return (long)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+    }
+
+    /// <summary>
+    /// Writes a wrapped data key of a tenant in <c>compl.TenantDataKey</c> (06 ENT-TenantDataKey) with plain SQL, as the owner of the database through
+    /// row-level security, with random bytes (no key is unwrapped from it).
+    /// </summary>
+    public static async Task AddDataKeyRowAsync(string connectionString, TenantId tenant, short keyYear)
+    {
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            EXEC sys.sp_set_session_context @key = N'TenantId', @value = @tenant, @read_only = 1;
+            INSERT INTO compl.TenantDataKey (TenantId, KeyYear, KeyVersion, WrappedDek, KekKeyVersion, Algorithm, CreatedAtUtc)
+            VALUES (@tenant, @year, 1, CRYPT_GEN_RANDOM(256), 'test', 'A256GCM', SYSUTCDATETIME());
+            """;
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@year", keyYear);
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
     }
 
