@@ -37,6 +37,28 @@ internal static partial class EmployeeVocabulary
     /// <summary>The effective date of a change is not after the start of the adscription it would close (409): history is never rewritten.</summary>
     public const string EffectiveDateConflict = "EffectiveDateConflict";
 
+    /// <summary>The labour relation is not in the state the action needs (409, 07 §1.3): a termination of whom has left, a rehire of whom still works.</summary>
+    public const string InvalidStateTransition = "InvalidStateTransition";
+
+    /// <summary>A worker with a labour relation in force today, or one that starts later (a new hire, a rehire on a future date).</summary>
+    public const string EmployeeActive = "Active";
+
+    /// <summary>A worker whose last labour relation ended before today, with no other in sight (RF-ADM-015).</summary>
+    public const string EmployeeTerminated = "Terminated";
+
+    /// <summary>The values of <c>status</c> in the list of workers.</summary>
+    public static IReadOnlyList<string> EmployeeStatuses { get; } = [EmployeeActive, EmployeeTerminated];
+
+    /// <summary>The reason of a relation closed by a transfer to another employer (O-1): the system writes it, human resources never choose it.</summary>
+    public const string EmployerTransfer = "EmployerTransfer";
+
+    /// <summary>
+    /// The reasons of a termination that human resources choose (RF-ADM-015). SUPUESTO: the causes of the LFT in plain categories (renuncia, despido,
+    /// mutuo acuerdo, art. 53 fr. I; fin de la obra o del tiempo, fr. III; jubilación; defunción, fr. II) and <c>Other</c>; 06 gives the column
+    /// (<c>TerminationReasonCode</c>) but no catalog. The reason is never a legal qualification of a dismissal.
+    /// </summary>
+    public static IReadOnlyList<string> TerminationReasons { get; } = ["Resignation", "Dismissal", "MutualAgreement", "EndOfTerm", "Retirement", "Death", "Other"];
+
     /// <summary>
     /// The number of a worker: upper case, digits, <c>-</c>, <c>_</c>, <c>.</c> and <c>/</c>, 1 to 32 (a <c>varchar(32)</c> compared exactly, which the
     /// kiosk also types, 07 §4.2).

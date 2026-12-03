@@ -8,6 +8,7 @@
 
 export type EmployeesListParams = {
   search?: string;
+  status?: string;
   workSiteId?: string;
   /** @pattern ^-?(?:0|[1-9]\d*)$ */
   limit?: number | string;

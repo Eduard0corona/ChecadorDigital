@@ -13,7 +13,7 @@ namespace Jornada.Modules.Organization.Employees;
 
 /// <summary>
 /// API-Admin-Organization, the workers of BLK-F1-002 part 2d (07): <c>/employees</c>, <c>/employees/{employeeId}</c> and
-/// <c>/employees/{employeeId}/assignments</c> (RF-ADM-006, RF-ADM-005). Reading and writing are <c>Organization.Manage</c> (07: "HR, ADM"), bounded by the
+/// <c>/employees/{employeeId}/assignments</c> (RF-ADM-006, RF-ADM-005), and the termination, rehire and transfer of a worker (RF-ADM-015). Reading and writing are <c>Organization.Manage</c> (07: "HR, ADM"), bounded by the
 /// organizational scope of the caller (07 §2.3): a worker holds personal data, and an auditor reads them through the reports of their own blocks, never
 /// through the record of human resources.
 /// </summary>
@@ -21,6 +21,7 @@ internal static class EmployeeEndpoints
 {
     private static readonly ContractExtensions EmployeeContract = new(["RF-ADM-006"], ["SEC-029", "SEC-034"], ["HR", "ADM"]);
     private static readonly ContractExtensions AssignmentContract = new(["RF-ADM-005", "RF-ADM-006"], ["SEC-029"], ["HR", "ADM"]);
+    private static readonly ContractExtensions EmploymentContract = new(["RF-ADM-015"], ["SEC-029"], ["HR", "ADM"]);
 
     public static IEndpointRouteBuilder MapEmployeeEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -30,6 +31,7 @@ internal static class EmployeeEndpoints
             .WithSummary("Trabajadores de tu alcance, por apellido y nombre")
             .WithDescription(
                 "search busca el inicio de un nombre o apellido, o un número de empleado completo; nunca una CURP, un RFC o un NSS, que no viajan en la URL. "
+                + "status es Active (relación vigente hoy o que empieza después) o Terminated (la última terminó antes de hoy). "
                 + "workSiteId deja a quienes están adscritos hoy a ese centro.")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.OrganizationManage), EmployeeContract)
             .Produces<EmployeePage>()
@@ -80,11 +82,47 @@ internal static class EmployeeEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
+        group.MapPost("/employees/{employeeId:guid}/terminate", TerminateAsync).WithName("Employees_Terminate")
+            .WithSummary("Dar de baja a un trabajador: último día laborado y motivo")
+            .WithDescription(
+                "Cierra la relación laboral ese día y la adscripción al día siguiente: desde entonces el trabajador ya no marca (RF-ADM-015 CA1). Los datos "
+                + "se conservan según la retención.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.OrganizationManage), EmploymentContract)
+            .RequireIdempotencyKey()
+            .Produces<EmploymentChangeView>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+        group.MapPost("/employees/{employeeId:guid}/rehire", RehireAsync).WithName("Employees_Rehire")
+            .WithSummary("Reingresar a un trabajador dado de baja con una relación laboral nueva")
+            .WithDescription("La antigüedad la decide RH (RN-100): la nueva fecha de ingreso, o un día anterior que reconozca en seniorityDate.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.OrganizationManage), EmploymentContract)
+            .RequireIdempotencyKey()
+            .Produces<EmploymentChangeView>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+        group.MapPost("/employees/{employeeId:guid}/transfer", TransferAsync).WithName("Employees_Transfer")
+            .WithSummary("Trasladar a un trabajador a otra razón social o a otro centro desde una fecha")
+            .WithDescription(
+                "Con otra razón social, la relación vigente termina el día anterior y empieza otra (O-1): las jornadas previas quedan bajo la razón social "
+                + "anterior y las siguientes bajo la nueva (RF-ADM-015 CA2); keepSeniority dice si conserva la antigüedad. Con la misma, solo cambia la "
+                + "adscripción.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.OrganizationManage), EmploymentContract)
+            .RequireIdempotencyKey()
+            .Produces<EmploymentChangeView>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
         return endpoints;
     }
 
     private static async Task<IResult> ListEmployeesAsync(
         string? search,
+        string? status,
         Guid? workSiteId,
         int? limit,
         string? cursor,
@@ -94,7 +132,7 @@ internal static class EmployeeEndpoints
         CancellationToken cancellationToken)
     {
         var scope = await scopes.ResolveAsync(user, Permissions.OrganizationManage, cancellationToken).ConfigureAwait(false);
-        return (await dispatcher.Query(new ListEmployeesQuery(scope, search, workSiteId, limit, cursor), cancellationToken).ConfigureAwait(false)).ToHttpResult();
+        return (await dispatcher.Query(new ListEmployeesQuery(scope, search, status, workSiteId, limit, cursor), cancellationToken).ConfigureAwait(false)).ToHttpResult();
     }
 
     private static async Task<IResult> CreateEmployeeAsync(
@@ -141,5 +179,26 @@ internal static class EmployeeEndpoints
         var scope = await scopes.ResolveAsync(user, Permissions.OrganizationManage, cancellationToken).ConfigureAwait(false);
         var result = await dispatcher.Send(new ChangeAssignmentCommand(Person(user), scope, employeeId, draft), cancellationToken).ConfigureAwait(false);
         return result.ToHttpResult(view => TypedResults.Created($"{Prefix}/employees/{employeeId}/assignments", view));
+    }
+
+    private static async Task<IResult> TerminateAsync(
+        Guid employeeId, TerminationDraft draft, ClaimsPrincipal user, IScopeResolver scopes, IDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var scope = await scopes.ResolveAsync(user, Permissions.OrganizationManage, cancellationToken).ConfigureAwait(false);
+        return (await dispatcher.Send(new TerminateEmployeeCommand(Person(user), scope, employeeId, draft), cancellationToken).ConfigureAwait(false)).ToHttpResult();
+    }
+
+    private static async Task<IResult> RehireAsync(
+        Guid employeeId, RehireDraft draft, ClaimsPrincipal user, IScopeResolver scopes, IDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var scope = await scopes.ResolveAsync(user, Permissions.OrganizationManage, cancellationToken).ConfigureAwait(false);
+        return (await dispatcher.Send(new RehireEmployeeCommand(Person(user), scope, employeeId, draft), cancellationToken).ConfigureAwait(false)).ToHttpResult();
+    }
+
+    private static async Task<IResult> TransferAsync(
+        Guid employeeId, TransferDraft draft, ClaimsPrincipal user, IScopeResolver scopes, IDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var scope = await scopes.ResolveAsync(user, Permissions.OrganizationManage, cancellationToken).ConfigureAwait(false);
+        return (await dispatcher.Send(new TransferEmployeeCommand(Person(user), scope, employeeId, draft), cancellationToken).ConfigureAwait(false)).ToHttpResult();
     }
 }

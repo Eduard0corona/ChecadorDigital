@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Jornada.Infrastructure.Http;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
@@ -184,6 +186,44 @@ internal static class OperationFixtures
                 workSiteId = ids["workSiteId"],
                 departmentId = ids["departmentId"],
                 position = "TST-050",
+            },
+            Headers = static _ => Idempotent(),
+        },
+        ["Employees_Terminate"] = new()
+        {
+            Seed = static (database, tenant) => EmployeeAsync(database, tenant),
+            Body = static (_, _) => new { terminationDate = "2026-11-30", reasonCode = "Resignation" },
+            Headers = static ids => SameKey("Employees_Terminate", ids),
+        },
+        ["Employees_Rehire"] = new()
+        {
+            Seed = static (database, tenant) => TerminatedEmployeeAsync(database, tenant),
+            Body = static (_, ids) => new
+            {
+                employment = new
+                {
+                    employerId = ids["employment.employerId"],
+                    employeeNumber = "R-" + Guid.Parse(ids["employeeId"]).ToString("N")[..12].ToUpperInvariant(),
+                    hireDate = "2026-09-01",
+                    payPeriodFrequency = "Weekly",
+                },
+                assignment = new { workSiteId = ids["assignment.workSiteId"], departmentId = ids["assignment.departmentId"], position = "TST-050" },
+            },
+            Headers = static ids => SameKey("Employees_Rehire", ids),
+        },
+        ["Employees_Transfer"] = new()
+        {
+            Seed = static async (database, tenant) =>
+            {
+                // A change of work site within the employer of today (the transfer that every call repeats one day later); the body names it employerId.
+                var ids = await EmployeeAsync(database, tenant);
+                return new Dictionary<string, string>(ids, StringComparer.Ordinal) { ["employerId"] = ids["employment.employerId"] };
+            },
+            Body = static (_, ids) => new
+            {
+                effectiveDate = NextAssignmentDay(),
+                employerId = ids["employerId"],
+                assignment = new { workSiteId = ids["assignment.workSiteId"], departmentId = ids["assignment.departmentId"], position = "TST-050" },
             },
             Headers = static _ => Idempotent(),
         },
@@ -377,6 +417,18 @@ internal static class OperationFixtures
         return new Dictionary<string, string>(StringComparer.Ordinal) { ["teamId"] = id.ToString(), [Etag] = EntityTags.Format(version) };
     }
 
+    /// <summary>
+    /// The same <c>Idempotency-Key</c> for the same ids: an action that only applies once (a termination, a rehire) answers its own tenant with 2xx for
+    /// every credential of the isolation suite because the second one repeats the request and the record of the key answers it again (07 §1.4); the ids of
+    /// another tenant, or mixed ones, make another key.
+    /// </summary>
+    private static Dictionary<string, string> SameKey(string operation, IReadOnlyDictionary<string, string> ids)
+    {
+        var text = operation + "|" + string.Join("|", ids.OrderBy(static pair => pair.Key, StringComparer.Ordinal).Select(static pair => $"{pair.Key}={pair.Value}"));
+        var key = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(text)).AsSpan(0, 16));
+        return new Dictionary<string, string>(StringComparer.Ordinal) { ["Idempotency-Key"] = key.ToString() };
+    }
+
     /// <summary>The first day of the next change of adscription of the fixture: each call one day later, so every change closes the one before it.</summary>
     private static int assignmentDays;
 
@@ -435,6 +487,21 @@ internal static class OperationFixtures
             ["assignment.departmentId"] = department["departmentId"],
             [Etag] = EntityTags.Format(version),
         };
+    }
+
+    /// <summary>The seeded worker after a termination on 30-jun-2026: their relation and their adscription closed, so they may be rehired.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> TerminatedEmployeeAsync(TestDatabase database, TenantId tenant)
+    {
+        var ids = await EmployeeAsync(database, tenant);
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE org.Employment SET TerminationDate = '2026-06-30', TerminationReasonCode = 'Resignation' WHERE EmployeeId = @id;
+            UPDATE org.EmployeeAssignment SET ValidTo = '2026-07-01' WHERE EmployeeId = @id;
+            """;
+        command.Parameters.AddWithValue("@id", Guid.Parse(ids["employeeId"]));
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        return ids;
     }
 
     /// <summary>A draft of the catalogue (a global row of plat), named by its id.</summary>

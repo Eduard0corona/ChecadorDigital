@@ -1,8 +1,9 @@
 namespace Jornada.Modules.Organization.Employees;
 
-// The bodies of API-Admin-Organization for the workers of BLK-F1-002 part 2d (07: /employees, /employees/{id}, /employees/{id}/assignments). Dates are ISO
-// dates (yyyy-MM-dd); a validity is half-open [validFrom, validTo) (06 §1.4). The members of a request are nullable because System.Text.Json does not
-// enforce the annotations: the validator says what is missing. A view carries its etag (07 §1.6) for If-Match.
+// The bodies of API-Admin-Organization for the workers of BLK-F1-002 part 2d (07: /employees, /employees/{id}, /employees/{id}/assignments, and the
+// terminate, rehire and transfer of a worker). Dates are ISO dates (yyyy-MM-dd); a validity is half-open [validFrom, validTo) (06 §1.4). The members of a
+// request are nullable because System.Text.Json does not enforce the annotations: the validator says what is missing. A view carries its etag (07 §1.6)
+// for If-Match.
 
 /// <summary>The personal data of a worker as human resources capture it (RF-ADM-006): the minimum to control attendance.</summary>
 /// <param name="GivenNames">The given name or names.</param>
@@ -65,6 +66,44 @@ internal sealed record NewEmployeeDraft(PersonDraft? Person, EmploymentDraft? Em
 /// <param name="Position">The position, when there is one.</param>
 internal sealed record AssignmentChangeDraft(string? ValidFrom, Guid? WorkSiteId, Guid? DepartmentId, string? Position);
 
+/// <summary>The termination of the labour relation in force (RF-ADM-015).</summary>
+/// <param name="TerminationDate">The last day worked: from the next day the worker can no longer punch (CA1).</param>
+/// <param name="ReasonCode">
+/// <c>Resignation</c>, <c>Dismissal</c>, <c>MutualAgreement</c>, <c>EndOfTerm</c>, <c>Retirement</c>, <c>Death</c> or <c>Other</c>: a category for the
+/// reports, never a legal qualification.
+/// </param>
+internal sealed record TerminationDraft(string? TerminationDate, string? ReasonCode);
+
+/// <summary>The return of a worker who left: a new labour relation of the same person (RF-ADM-015, RN-100) and their adscription from the new hire date.</summary>
+/// <param name="Employment">
+/// The new relation; its <c>seniorityDate</c> is the decision of human resources (the new hire date when absent, or an earlier day they recognize).
+/// </param>
+/// <param name="Assignment">The adscription from the new hire date.</param>
+internal sealed record RehireDraft(EmploymentDraft? Employment, AssignmentDraft? Assignment);
+
+/// <summary>
+/// A transfer from a day (RF-ADM-015, O-1): to another employer, which closes the relation the day before and opens another, or to another work site of the
+/// same employer, which only changes the adscription.
+/// </summary>
+/// <param name="EffectiveDate">The first day under the new employer or at the new work site; after the start of the adscription in force.</param>
+/// <param name="EmployerId">The employer from that day: the one of today for a change of work site only.</param>
+/// <param name="EmployeeNumber">The number in the new employer; the one of today when absent. Only for a change of employer.</param>
+/// <param name="KeepSeniority">
+/// Whether the new relation keeps the seniority of the current one (06 ENT-Employment: "con la misma SeniorityDate si RH lo indica"); required for a change
+/// of employer, absent otherwise.
+/// </param>
+/// <param name="PayPeriodFrequency">The frequency of the pay period in the new employer; the one of today when absent. Only for a change of employer.</param>
+/// <param name="IsTrustedPosition">Personal of trust in the new employer; as today when absent. Only for a change of employer.</param>
+/// <param name="Assignment">The adscription from that day.</param>
+internal sealed record TransferDraft(
+    string? EffectiveDate,
+    Guid? EmployerId,
+    string? EmployeeNumber,
+    bool? KeepSeniority,
+    string? PayPeriodFrequency,
+    bool? IsTrustedPosition,
+    AssignmentDraft? Assignment);
+
 /// <summary>A labour relation of a worker.</summary>
 /// <param name="Id">Its id.</param>
 /// <param name="EmployerId">The employer.</param>
@@ -72,10 +111,24 @@ internal sealed record AssignmentChangeDraft(string? ValidFrom, Guid? WorkSiteId
 /// <param name="HireDate">The first day.</param>
 /// <param name="SeniorityDate">The day the seniority counts from.</param>
 /// <param name="TerminationDate">The last day worked, when it ended.</param>
+/// <param name="TerminationReasonCode">Why it ended: a reason of the termination, or <c>EmployerTransfer</c> when the worker moved to another employer.</param>
 /// <param name="IsTrustedPosition">Personal of trust.</param>
 /// <param name="PayPeriodFrequency">The frequency of the pay period.</param>
 internal sealed record EmploymentView(
-    Guid Id, Guid EmployerId, string EmployeeNumber, string HireDate, string SeniorityDate, string? TerminationDate, bool IsTrustedPosition, string PayPeriodFrequency);
+    Guid Id,
+    Guid EmployerId,
+    string EmployeeNumber,
+    string HireDate,
+    string SeniorityDate,
+    string? TerminationDate,
+    string? TerminationReasonCode,
+    bool IsTrustedPosition,
+    string PayPeriodFrequency);
+
+/// <summary>The labour relation and the adscription that a termination, a rehire or a transfer leave as the last ones of the worker.</summary>
+/// <param name="Employment">The last relation: the one that ended, or the new one.</param>
+/// <param name="Assignment">The last adscription: the one that a termination closed, or the new one.</param>
+internal sealed record EmploymentChangeView(EmploymentView Employment, AssignmentView Assignment);
 
 /// <summary>An adscription of a worker, valid in <c>[validFrom, validTo)</c>.</summary>
 /// <param name="Id">Its id.</param>
@@ -105,8 +158,9 @@ internal sealed record AssignmentHistory(IReadOnlyList<AssignmentView> Items);
 /// <param name="Age16Date">The day the person turns 16.</param>
 /// <param name="MajorityDate">The day the person turns 18.</param>
 /// <param name="OvertimeRestricted">No overtime.</param>
+/// <param name="Status"><c>Active</c> with a relation in force today or one that starts later; <c>Terminated</c> when the last one ended before today.</param>
 /// <param name="Employment">The last labour relation.</param>
-/// <param name="Assignment">The adscription in force today at its work site, or the first one when the worker starts later.</param>
+/// <param name="Assignment">The adscription in force today at its work site, or the first one when the worker starts later, or the last one when they left.</param>
 /// <param name="Etag">The version of the personal data, for If-Match.</param>
 internal sealed record EmployeeView(
     Guid Id,
@@ -123,6 +177,7 @@ internal sealed record EmployeeView(
     string? Age16Date,
     string? MajorityDate,
     bool OvertimeRestricted,
+    string Status,
     EmploymentView? Employment,
     AssignmentView? Assignment,
     string Etag);
@@ -139,6 +194,7 @@ internal sealed record EmployeeView(
 /// <param name="DepartmentId">The department of that adscription.</param>
 /// <param name="Position">The position of that adscription.</param>
 /// <param name="UsesKioskOnly">Whether the worker punches at a kiosk only.</param>
+/// <param name="Status"><c>Active</c> or <c>Terminated</c>, as in the record of the worker.</param>
 internal sealed record EmployeeSummary(
     Guid Id,
     string DisplayName,
@@ -150,7 +206,8 @@ internal sealed record EmployeeSummary(
     Guid? WorkSiteId,
     Guid? DepartmentId,
     string? Position,
-    bool UsesKioskOnly);
+    bool UsesKioskOnly,
+    string Status);
 
 /// <summary>A page of workers by family name and given names (07 §1.5).</summary>
 /// <param name="Items">The workers.</param>

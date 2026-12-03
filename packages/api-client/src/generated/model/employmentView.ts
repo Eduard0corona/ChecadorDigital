@@ -14,6 +14,8 @@ export interface EmploymentView {
   seniorityDate: string;
   /** @nullable */
   terminationDate: string | null;
+  /** @nullable */
+  terminationReasonCode: string | null;
   isTrustedPosition: boolean;
   payPeriodFrequency: string;
 }
