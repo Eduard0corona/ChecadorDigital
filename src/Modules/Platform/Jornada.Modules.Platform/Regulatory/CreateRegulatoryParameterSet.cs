@@ -204,20 +204,9 @@ internal sealed class CreateRegulatoryParameterSetHandler(PlatformDbContext cont
             return CodeTaken(draft.Code!);
         }
 
-        // 06: a day (date, key, state) is in one version only (UQ_StatutoryHoliday_Date_Key_State, across versions): a correction of a day is another date,
-        // and a day that does not change stays in the version that has it.
-        var days = (draft.Holidays ?? []).Select(static holiday => (Date: Date(holiday.Date)!.Value.ToDateOnly(), holiday.Key!, holiday.StateCode)).ToList();
-        var dates = days.Select(static day => day.Date).Distinct().ToList();
-        var stored = dates.Count == 0
-            ? []
-            : await context.StatutoryHolidays.AsNoTracking().Where(holiday => dates.Contains(holiday.HolidayDate))
-                .Select(static holiday => new { holiday.HolidayDate, holiday.Key, holiday.StateCode }).ToListAsync(cancellationToken).ConfigureAwait(false);
-        var taken = stored.Select(static holiday => (holiday.HolidayDate, holiday.Key, holiday.StateCode)).ToHashSet();
-        if (days.FindIndex(taken.Contains) is var index and >= 0)
-        {
-            return HolidayTaken(index);
-        }
-
+        // A day (date, key, state) is unique inside its version only (UQ_StatutoryHoliday_Set_Date_Key_State; the validator refuses a repeated one). Across
+        // versions the one published last wins for each year, key and state (CatalogSnapshot), so a draft that is never published blocks nothing, and a
+        // day already published may come again in a correction (MAJOR of #99).
         var set = new RegulatoryParameterSetRecord
         {
             Id = Guid.CreateVersion7(timeProvider.GetUtcNow()),
@@ -266,23 +255,11 @@ internal sealed class CreateRegulatoryParameterSetHandler(PlatformDbContext cont
 
         context.RegulatoryParameters.AddRange(parameters);
         context.StatutoryHolidays.AddRange(holidays);
-        try
-        {
-            await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: DuplicateIndexKey or DuplicateConstraintKey })
-        {
-            // Another version took one of its days between the check and the insert; the transaction of the command drops the draft too.
-            return HolidayTaken(index: null);
-        }
+        await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         return RegulatoryViews.Detail(set, parameters, holidays);
     }
 
     private static Error CodeTaken(string code) =>
         Error.Conflict(RegulatoryParameterSetCodeTaken, $"Ya existe una versión del catálogo con el código {code}; una corrección es una versión nueva con otro código.");
-
-    private static Error HolidayTaken(int? index) => Error.Conflict(
-        StatutoryHolidayTaken,
-        $"{(index is { } at ? $"El día de descanso holidays[{at}]" : "Un día de descanso")} ya está en otra versión del catálogo (misma fecha, clave y entidad); una corrección lleva otra fecha.");
 }

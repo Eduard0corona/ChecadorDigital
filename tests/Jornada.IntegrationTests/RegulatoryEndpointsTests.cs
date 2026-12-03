@@ -131,13 +131,17 @@ public sealed class RegulatoryEndpointsTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task RN_222_a_published_code_is_never_reused_and_a_draft_must_say_one_thing_for_each_day()
+    public async Task RN_222_a_published_code_is_never_reused_a_draft_says_one_thing_for_each_day_and_an_abandoned_draft_blocks_no_day()
     {
         var platform = new PlatformPeople();
         await using var identity = await IdentityServer.StartAsync(sql);
         await using var api = await StartAsync(identity, platform);
         var (_, admin) = await PlatformPersonAsync(identity, api, platform, Roles.PlatformAdmin);
+        var (_, first) = await PlatformPersonAsync(identity, api, platform, Roles.PlatformAdmin);
+        var (_, second) = await PlatformPersonAsync(identity, api, platform, Roles.PlatformAdmin);
         using (admin)
+        using (first)
+        using (second)
         {
             // A correction is a new version with another code: the code of the seed, or of any version, is taken.
             var (taken, takenBody) = await CreateAsync(admin, Sets, Draft("LFT-2026-05"));
@@ -170,28 +174,28 @@ public sealed class RegulatoryEndpointsTests(SqlServerFixture sql)
             ((string?)holidaysBody["set"]!["status"]).ShouldBe("Draft");
             ((int?)holidaysBody["set"]!["parameterCount"]).ShouldBe(0);
 
-            // A day is in one version only (06 UQ): the new year of the seed, or the day of the draft above, is taken.
-            foreach (var (day, field) in new[] { (Holiday("2027-01-01", "holiday.new_year", null, isElection: false), "holidays[1]"), (Holiday("2027-06-06", "holiday.election", "15"), "holidays[1]") })
+            // MAJOR of #99: the draft above is abandoned (nobody approves it) and blocks nothing. A day is unique inside its version only; across versions
+            // the one published last wins for each year, key and state, so a correction brings the same day again, with the new year of the seed too.
+            var (again, againBody) = await CreateAsync(admin, Holidays, new JsonObject
             {
-                var (dayTaken, dayTakenBody) = await CreateAsync(admin, Holidays, new JsonObject
-                {
-                    ["code"] = "ELECCIONES-2027-OTRA",
-                    ["description"] = "Otra versión con un día que ya está en el catálogo",
-                    ["sourceRef"] = "Prueba",
-                    ["holidays"] = new JsonArray(Holiday("2027-09-19", "holiday.election", "09"), day),
-                });
-                dayTaken.ShouldBe(HttpStatusCode.Conflict, dayTakenBody.ToJsonString());
-                ((string?)dayTakenBody["code"]).ShouldBe("StatutoryHolidayTaken");
-                ((string?)dayTakenBody["detail"]).ShouldStartWith($"El día de descanso {field} ");
-            }
+                ["code"] = "ELECCIONES-2027-15-B",
+                ["description"] = "La misma jornada local, con su fundamento corregido",
+                ["sourceRef"] = "Calendario del IEEM 2027, fe de erratas",
+                ["holidays"] = new JsonArray(Holiday("2027-06-06", "holiday.election", "15"), Holiday("2027-01-01", "holiday.new_year", null, isElection: false)),
+            });
+            again.ShouldBe(HttpStatusCode.Created, againBody.ToJsonString());
+            var againId = (string)againBody["set"]!["id"]!;
+            (await PostAsync(first, $"{Sets}/{againId}/approve")).Status.ShouldBe(HttpStatusCode.OK);
+            (await PostAsync(second, $"{Sets}/{againId}/approve")).Status.ShouldBe(HttpStatusCode.OK);
+            (await PostAsync(first, $"{Sets}/{againId}/publish")).Status.ShouldBe(HttpStatusCode.OK);
 
-            (await CreateAsync(admin, Holidays, new JsonObject
+            var days = await HolidayKeysAsync(admin, 2027);
+            days.Count(static day => day == "2027-06-06 holiday.election 15").ShouldBe(1, "the abandoned draft is not in force and the published day counts once");
+            days.Count(static day => day == "2027-01-01 holiday.new_year").ShouldBe(1);
+            using (var abandoned = await admin.GetAsync($"{Sets}/{(string)holidaysBody["set"]!["id"]!}", Token))
             {
-                ["code"] = "ELECCIONES-2027-OTRA",
-                ["description"] = "La versión rechazada no dejó nada: su código y su día siguen libres",
-                ["sourceRef"] = "Prueba",
-                ["holidays"] = new JsonArray(Holiday("2027-09-19", "holiday.election", "09")),
-            })).Status.ShouldBe(HttpStatusCode.Created);
+                ((string?)(await JsonAsync(abandoned))["set"]!["status"]).ShouldBe("Draft");
+            }
 
             using var missing = await admin.GetAsync($"{Sets}/{Guid.CreateVersion7()}", Token);
             missing.StatusCode.ShouldBe(HttpStatusCode.NotFound);

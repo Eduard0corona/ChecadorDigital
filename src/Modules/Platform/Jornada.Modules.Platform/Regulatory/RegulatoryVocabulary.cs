@@ -18,7 +18,6 @@ internal static partial class RegulatoryVocabulary
     public const string InvalidStateTransition = "InvalidStateTransition";
     public const string ConflictOfInterest = "ConflictOfInterest";
     public const string RegulatoryParameterSetCodeTaken = "RegulatoryParameterSetCodeTaken";
-    public const string StatutoryHolidayTaken = "StatutoryHolidayTaken";
 
     public const int MaxParameters = 500;
     public const int MaxHolidays = 200;

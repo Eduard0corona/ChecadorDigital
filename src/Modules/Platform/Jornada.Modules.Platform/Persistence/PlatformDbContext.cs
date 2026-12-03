@@ -137,10 +137,12 @@ internal sealed class PlatformDbContext : DbContext
             entity.Property(static holiday => holiday.StateCode).HasMaxLength(2).IsUnicode(false).IsFixedLength().UseCollation(BinaryCollation);
             entity.Property(static holiday => holiday.LegalBasis).HasMaxLength(200);
 
-            // 06: UQ (HolidayDate, Key, StateCode); NULL is one value for a unique index in SQL Server, so a national holiday is unique per date and key.
-            entity.HasIndex(static holiday => new { holiday.HolidayDate, holiday.Key, holiday.StateCode })
+            // 06 says UQ (HolidayDate, Key, StateCode). Across versions it would let a draft that is never published block its days forever (MAJOR of #99),
+            // and the version published last already wins for each year, key and state (CatalogSnapshot): unique inside a version. NULL is one value for a
+            // unique index in SQL Server, so a national holiday is unique per date and key. Proposed change to 06 in the PR of the block.
+            entity.HasIndex(static holiday => new { holiday.ParameterSetId, holiday.HolidayDate, holiday.Key, holiday.StateCode })
                 .IsUnique()
-                .HasDatabaseName("UQ_StatutoryHoliday_Date_Key_State")
+                .HasDatabaseName("UQ_StatutoryHoliday_Set_Date_Key_State")
                 .HasFilter(null);
             entity.HasOne<RegulatoryParameterSetRecord>().WithMany().HasForeignKey(static holiday => holiday.ParameterSetId).OnDelete(DeleteBehavior.Restrict);
         });

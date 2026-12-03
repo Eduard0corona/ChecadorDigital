@@ -314,11 +314,9 @@ namespace Jornada.Modules.Platform.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ParameterSetId");
-
-                    b.HasIndex("HolidayDate", "Key", "StateCode")
+                    b.HasIndex("ParameterSetId", "HolidayDate", "Key", "StateCode")
                         .IsUnique()
-                        .HasDatabaseName("UQ_StatutoryHoliday_Date_Key_State");
+                        .HasDatabaseName("UQ_StatutoryHoliday_Set_Date_Key_State");
 
                     b.ToTable("StatutoryHoliday", "plat", t =>
                         {
