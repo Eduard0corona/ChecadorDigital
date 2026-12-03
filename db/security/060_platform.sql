@@ -109,9 +109,10 @@ IF OBJECT_ID(N'plat.AuthorityExportTemplate', N'U') IS NOT NULL
 --   cambie un tenant después del alta. Las transiciones de estado llegan con la consola de plataforma (BLK-F3-007: suspender, reactivar, extender la
 --   prueba) y la baja con su job (BLK-F3-006: KekStatus, OffboardingStartedAtUtc, PurgedAtUtc), cada una con su permiso de columna. Un tenant nunca se
 --   borra: su fila se retiene hasta la purga, con su constancia (06, PRV-027).
---   jornada_identity_role: solo la vista plat.TenantName (Id y DisplayName), la «vista mínima» de 05 §4.4 con la que el selector de tenant de
---   Jornada.Identity muestra el nombre de cada empresa (UX-130). Ni la tabla, ni el estado, ni la KEK. La vista y la tabla son de dbo, así que la cadena
---   de propiedad deja leer la vista sin permiso sobre la tabla.
+--   jornada_identity_role: solo la vista plat.TenantName (Id y DisplayName), con la que el selector de tenant de Jornada.Identity muestra el nombre de
+--   cada empresa (UX-130). Ni la tabla, ni el estado, ni la KEK. SUPUESTO: 05 §4.4 solo le prevé SELECT sobre vistas mínimas de org vía procedimiento;
+--   este SELECT directo sobre una vista de plat amplía esa tabla de principales hasta el PR de documentación (nota de BLK-F1-002, §11). La vista y la
+--   tabla son de dbo, así que la cadena de propiedad deja leer la vista sin permiso sobre la tabla.
 IF OBJECT_ID(N'plat.Tenant', N'U') IS NOT NULL
 BEGIN
     GRANT SELECT, INSERT ON plat.Tenant TO jornada_app_role;
