@@ -99,11 +99,8 @@ public sealed class PolicyCatalogTests
     {
         var definition = PolicyCatalog.Find(area, name).ShouldNotBeNull();
 
-        definition.Default?.GetRawText().ShouldBe(expected);
-        if (expected is null)
-        {
-            definition.Default.ShouldBeNull();
-        }
+        // A default that goes missing fails as a different one does: the text of the default, or null, against the table.
+        (definition.Default is { } value ? value.GetRawText() : null).ShouldBe(expected);
     }
 
     [Fact]
