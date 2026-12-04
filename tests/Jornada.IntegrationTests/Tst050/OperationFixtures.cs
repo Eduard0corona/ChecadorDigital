@@ -408,7 +408,45 @@ internal static class OperationFixtures
             Body = static (_, ids) => new { name = ids[SeededCode], expression = JsonNode.Parse(SeededRule) },
             Headers = static ids => IfMatch(ids),
         },
+
+        // API-Admin-Organization (BLK-F1-005 part 5c): the groups of policies. Each new group has a name of its own; the PUT repeats what the seed wrote, so
+        // the ETag does not move. The members enter and leave once, like those of a team, so both repeat the same key for the same ids; the impact only
+        // counts, so it needs no key.
+        ["PolicyGroups_List"] = new(),
+        ["PolicyGroups_Create"] = new()
+        {
+            Body = static (_, _) => new { name = StructureCode(), priority = SeededPriority },
+            Headers = static _ => Idempotent(),
+        },
+        ["PolicyGroups_Get"] = new() { Seed = static (database, tenant) => PolicyGroupAsync(database, tenant) },
+        ["PolicyGroups_Update"] = new()
+        {
+            Seed = static (database, tenant) => PolicyGroupAsync(database, tenant),
+            Body = static (_, ids) => new { name = ids[SeededCode], priority = SeededPriority },
+            Headers = static ids => IfMatch(ids),
+        },
+        ["PolicyGroups_Impact"] = new()
+        {
+            Seed = static (database, tenant) => PolicyGroupMemberAsync(database, tenant, member: true),
+            Body = static (_, _) => new { date = "2026-10-15" },
+        },
+        ["PolicyGroupMembers_List"] = new() { Seed = static (database, tenant) => PolicyGroupMemberAsync(database, tenant, member: true) },
+        ["PolicyGroupMembers_Add"] = new()
+        {
+            Seed = static (database, tenant) => PolicyGroupMemberAsync(database, tenant, member: false),
+            Body = static (_, ids) => new { employeeId = ids["employeeId"], validFrom = "2026-10-01" },
+            Headers = static ids => SameKey("PolicyGroupMembers_Add", ids),
+        },
+        ["PolicyGroupMembers_End"] = new()
+        {
+            Seed = static (database, tenant) => PolicyGroupMemberAsync(database, tenant, member: true),
+            Body = static (_, _) => new { validTo = "2026-11-01" },
+            Headers = static ids => SameKey("PolicyGroupMembers_End", ids),
+        },
     };
+
+    /// <summary>The priority of the seeded groups and of the bodies.</summary>
+    private const int SeededPriority = 10;
 
     /// <summary>The rule of the seeds and the bodies, exactly as the API writes it (the default rule of 02 §4.1), so a PUT that repeats it changes nothing.</summary>
     private const string SeededRule =
@@ -560,6 +598,52 @@ internal static class OperationFixtures
             [SeededCode] = name,
             [Etag] = EntityTags.Format(version),
         };
+    }
+
+    private static async Task<IReadOnlyDictionary<string, string>> PolicyGroupAsync(TestDatabase database, TenantId tenant)
+    {
+        var id = Guid.CreateVersion7();
+        var name = StructureCode();
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO org.PolicyGroup (Id, TenantId, Name, Priority, MembershipMode, Status)
+            OUTPUT inserted.RowVersion
+            VALUES (@id, @tenant, @name, @priority, 'Manual', 'Active');
+            """;
+        command.Parameters.AddWithValue("@id", id);
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@name", name);
+        command.Parameters.AddWithValue("@priority", SeededPriority);
+        var version = (byte[])(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+        return new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["policyGroupId"] = id.ToString(),
+            [SeededCode] = name,
+            [Etag] = EntityTags.Format(version),
+        };
+    }
+
+    /// <summary>A group of policies and a seeded worker; with the worker in the group since 1-oct-2026 if <paramref name="member"/>.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> PolicyGroupMemberAsync(TestDatabase database, TenantId tenant, bool member)
+    {
+        var employee = await EmployeeAsync(database, tenant);
+        var group = await PolicyGroupAsync(database, tenant);
+        if (member)
+        {
+            await using var connection = await database.OpenAsync(tenant);
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                INSERT INTO org.PolicyGroupMembership (TenantId, PolicyGroupId, EmployeeId, ValidFrom, Source)
+                VALUES (@tenant, @group, @employee, '2026-10-01', 'Manual');
+                """;
+            command.Parameters.AddWithValue("@tenant", tenant.Value);
+            command.Parameters.AddWithValue("@group", Guid.Parse(group["policyGroupId"]));
+            command.Parameters.AddWithValue("@employee", Guid.Parse(employee["employeeId"]));
+            await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        }
+
+        return new Dictionary<string, string>(StringComparer.Ordinal) { ["policyGroupId"] = group["policyGroupId"], ["employeeId"] = employee["employeeId"] };
     }
 
     /// <summary>The id of the body of <c>POST /punches</c>, by its path in the body.</summary>

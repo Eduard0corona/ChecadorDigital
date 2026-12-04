@@ -728,6 +728,151 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.PolicyGroup", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("MembershipMode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(8)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(8)")
+                        .HasDefaultValue("Manual")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<int>("Priority")
+                        .HasColumnType("int");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .HasDefaultValue("Active")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Name")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_PolicyGroup_TenantId_Name");
+
+                    b.ToTable("PolicyGroup", "org", t =>
+                        {
+                            t.HasCheckConstraint("CK_PolicyGroup_MembershipMode", "[MembershipMode] = 'Manual'");
+
+                            t.HasCheckConstraint("CK_PolicyGroup_Priority", "[Priority] BETWEEN 0 AND 1000");
+
+                            t.HasCheckConstraint("CK_PolicyGroup_Status", "[Status] IN ('Active', 'Inactive')");
+                        });
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.PolicyGroupMembership", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("PolicyGroupId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly>("ValidFrom")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(8)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(8)")
+                        .HasDefaultValue("Manual")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly?>("ValidTo")
+                        .HasColumnType("date");
+
+                    b.HasKey("TenantId", "PolicyGroupId", "EmployeeId", "ValidFrom");
+
+                    b.HasIndex("EmployeeId");
+
+                    b.HasIndex("PolicyGroupId");
+
+                    b.HasIndex("TenantId", "EmployeeId", "ValidFrom")
+                        .HasDatabaseName("IX_PolicyGroupMembership_TenantId_EmployeeId_ValidFrom");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("TenantId", "EmployeeId", "ValidFrom"), new[] { "PolicyGroupId", "ValidTo" });
+
+                    b.HasIndex("TenantId", "PolicyGroupId", "EmployeeId")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_PolicyGroupMembership_TenantId_PolicyGroupId_EmployeeId_Open")
+                        .HasFilter("[ValidTo] IS NULL");
+
+                    b.ToTable("PolicyGroupMembership", "org", t =>
+                        {
+                            t.HasCheckConstraint("CK_PolicyGroupMembership_Source", "[Source] = 'Manual'");
+
+                            t.HasCheckConstraint("CK_PolicyGroupMembership_Validity", "[ValidTo] IS NULL OR [ValidTo] > [ValidFrom]");
+                        });
+                });
+
             modelBuilder.Entity("Jornada.Modules.Organization.Persistence.RoleAssignment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1263,6 +1408,23 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired()
                         .HasConstraintName("FK_ManagerClosure_Descendant");
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.PolicyGroupMembership", b =>
+                {
+                    b.HasOne("Jornada.Modules.Organization.Persistence.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_PolicyGroupMembership_Employee");
+
+                    b.HasOne("Jornada.Modules.Organization.Persistence.PolicyGroup", null)
+                        .WithMany()
+                        .HasForeignKey("PolicyGroupId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_PolicyGroupMembership_PolicyGroup");
                 });
 
             modelBuilder.Entity("Jornada.Modules.Organization.Persistence.Team", b =>

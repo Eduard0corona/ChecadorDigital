@@ -60,6 +60,12 @@
     "org.ManagerClosure": {
       "class": "Mutable"
     },
+    "org.PolicyGroup": {
+      "class": "Mutable"
+    },
+    "org.PolicyGroupMembership": {
+      "class": "Mutable"
+    },
     "org.RoleAssignment": {
       "class": "Mutable"
     },
