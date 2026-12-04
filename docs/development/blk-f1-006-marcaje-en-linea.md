@@ -1,6 +1,6 @@
 # BLK-F1-006 — Marcaje en línea: API núcleo
 
-> **Estado (4-dic-2026):** en curso. Las partes 6a (#151), 6b (#152) y 6c (#153) están fusionadas; la 6d (este PR) está lista.
+> **Estado (4-dic-2026):** en curso. Las partes 6a (#151), 6b (#152), 6c (#153) y 6d (#154) están fusionadas; la 6e (este PR) está lista.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-005. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-005.
 >
@@ -9,8 +9,8 @@
 > 1. **6a** (#151; §1): el núcleo puro, sin tablas ni endpoints. Incluye el orden de RN-021, la secuencia de RN-022, el catálogo de señales de 06 §3.6.1 con el puntaje de RN-143, los detectores síncronos de un marcaje en línea, la decisión de RN-144 y el folio de 06. También el proyecto `tests/Jornada.Modules.TimeTracking.Tests` y el MINOR de #150.
 > 2. **6b** (#152; §2): el contrato de Organization. `GetPunchContext` devuelve también los cuatro valores de política que usa el marcaje (`duplicate_window_seconds`, `clock_skew_threshold_seconds`, `review_min_severity`, `risk_score_threshold`) y el nombre del centro de trabajo.
 > 3. **6c** (#153; §3): el esquema, en modo expand. `PunchAttempt`, `PunchView` y `EmployeePunchState`, y las columnas canónicas de `Punch` que escribe la tubería en línea (folio, contexto del día, verificación, estado inicial y `LedgerSeq`). Toma la opción A de la `PREGUNTA ABIERTA` Q1. `PunchNote` pasa a 6h, donde se usa.
-> 4. **6d** (este PR; §4): la tubería de 05 §7.1. El orden es: entrada `PunchRecorded` del ledger, `Punch` con su `LedgerSeq`, `PunchView`, `EmployeePunchState` y outbox (`PunchRecordedV1`, `WorkdayInputsChangedV1`). Se agregan aquí los puntos de extensión `IMethodEvaluator` e `IRiskSignalDetector`, cuando ya existe el contexto del marcaje que reciben.
-> 5. **6e**: los intentos. `PunchAttempt` con `PunchAttemptRecorded` y el 409 con su id; el conflicto de `ClientPunchId` va a `RejectedSubmission`.
+> 4. **6d** (#154; §4): la tubería de 05 §7.1. El orden es: entrada `PunchRecorded` del ledger, `Punch` con su `LedgerSeq`, `PunchView`, `EmployeePunchState` y outbox (`PunchRecordedV1`, `WorkdayInputsChangedV1`). Se agregan aquí los puntos de extensión `IMethodEvaluator` e `IRiskSignalDetector`, cuando ya existe el contexto del marcaje que reciben.
+> 5. **6e** (este PR; §5): los intentos. `PunchAttempt` con `PunchAttemptRecorded` y el 409 con su id; el conflicto de `ClientPunchId` va a `RejectedSubmission`. Incluye el MINOR de #154.
 > 6. **6f**: las lecturas y la inmutabilidad. `GET /punches/{id}`, su comprobante, la búsqueda por folio y `/me/punches` desde `PunchView`; `PUT`, `PATCH` y `DELETE` responden 405 y quedan en la auditoría.
 > 7. **6g**: `GET /time` y la partición de *rate limiting* "marcaje en línea" (07 §1.7).
 > 8. **6h**: las notas de D30. La tabla `PunchNote` con el compromiso del comentario (`CommentCommitment` de `Punch`) y las anotaciones.
@@ -163,11 +163,12 @@ No registra requisitos en los gates: la parte no tiene endpoints. RF-MAR-001 a 0
 - `SUPUESTO:` **`409 PunchBusy`** cuando un bloqueo no llega en 10 s. Es la convención de los demás `…Busy` del repositorio (`RoleAssignmentsBusy`, `WorkModesBusy`, `ScheduleAssignmentsBusy`…); 07 §1.3 no tiene el código. No se registra nada, y reenviar el mismo sobre es seguro: si el otro marcaje fue el mismo, RN-023 responde con él.
 - `SUPUESTO:` **`WorkdayInputsChangedV1` cubre del día anterior al siguiente** de la fecha local del marcaje. El cálculo asigna el marcaje a su jornada (RN-004), que puede ser la del día anterior (un turno nocturno) o la del siguiente (una entrada anticipada). 07 §5.2 admite "`workdayDate` o rango".
 - `SUPUESTO:` **Los dos eventos se publican antes de tener consumidor.** Attendance los consume desde BLK-F1-017, como ya pasa con `PolicyChangedV1` (5d-1) y `ScheduleAssignmentChangedV1` (4d-1). Con un Worker en marcha, cada mensaje se reintenta y pasa a *poison* a los 10 intentos, con su alerta (BLK-F0-005). El mensaje no se pierde: queda en el outbox y se puede volver a despachar cuando llegue su consumidor. Ver la `PREGUNTA ABIERTA` Q12.
+- `SUPUESTO:` **El fin programado solo acota la jornada abierta cuando la entrada llega antes que él más la gracia** (`fin + gracia > entrada`; MINOR de #154). RN-005 dice `min(fin programado + gracia, entrada + máximo)` sin esa condición. Aplicado al pie de la letra, una entrada después del turno (horas extra, o un turno cambiado sin reasignar) vencería al instante, y el siguiente marcaje la leería fuera de jornada. Una entrada posterior no es de ese turno, así que solo la acota el máximo. Se propone aclararlo en 03 RN-005.
 - `SUPUESTO:` **Un método sin evaluador es `Indeterminate`** (RN-142), y su grupo decide con RN-141. Mientras no lleguen los evaluadores de BLK-F1-007 y 010, una regla que exige un método da `Fail` y el marcaje queda en revisión: se guarda y no se presenta como verificado (D18). La regla por defecto (sin métodos) pasa.
 - **En línea, `SyncDelaySeconds` es 0 e `IsCaptureTimeZoneInferred` es `false`**: el marcaje llega cuando se captura y la web manda su zona.
 - **`JustificationRequired` sigue apagado** (`SUPUESTO:` de 6a): 03 §12.3 no tiene la clave.
 - **`PunchView.WorkdayDate` queda vacío** hasta que el cálculo asigna la jornada (RN-004).
-- **Los intentos siguen sin guardarse**: `InactiveEmployment` y `ChannelNotAllowed` responden 409 sin registrar nada, como en 5e-2. Se guardan como `PunchAttempt` en 6e.
+- **Los intentos siguen sin guardarse**: `InactiveEmployment` y `ChannelNotAllowed` responden 409 sin registrar nada, como en 5e-2. Se guardan como `PunchAttempt` desde 6e (§5).
 
 ### Trazabilidad (parte 6d)
 
@@ -186,6 +187,51 @@ No registra requisitos en los gates: la parte no tiene endpoints. RF-MAR-001 a 0
 
 No registra requisitos nuevos en los gates: RF-MAR-001 completa sus CA con los intentos (6e) y las lecturas (6f).
 
+## 5. Los intentos y los envíos rechazados (parte 6e)
+
+Lo que no es un marcaje ya no se pierde (D18). Un intento atribuible queda como `PunchAttempt` encadenado. Una llave usada por otro trabajador o con otro contenido queda en la bitácora `RejectedSubmission`. En los dos casos el comando termina con un resultado exitoso, y el endpoint responde 409 (decisión del bloque).
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Desenlaces | `Punches/RecordPunch.cs` (`PunchOutcome`) | `Recorded` (nuevo o el original de una llave repetida), `Attempted` (un intento nuevo o el original) y `Conflicted`. Lo que guardan se confirma con el comando. `PunchBusy` y la persona sin expediente siguen siendo fallas: no guardan nada. |
+| Intento (RF-MAR-001 CA3, RN-144) | `RecordPunchHandler.AttemptAsync` | Sin relación laboral vigente (`InactiveEmployment`) o con la web fuera de los canales de la regla en la modalidad del día (`ChannelNotAllowed`, RN-141). El orden es: la entrada `PunchAttemptRecorded`, el `PunchAttempt` con su `LedgerSeq` y el evento `PunchAttemptRecordedV1`. El intento lleva las columnas del sobre, la hora confiable de la recepción, el hash del sobre y a la persona que lo envió (`ActorKind = User`). No mueve el `EmployeePunchState`: un intento no entra a la secuencia (RN-022). |
+| Razón social del intento (Q8) | `Punches/AttemptEmployer.cs` | Toda entrada de la cadena nombra una razón social, la hoja de su raíz Merkle diaria (05 §5.4). Para `ChannelNotAllowed` es la vigente. Para `InactiveEmployment` es la de la relación más cercana: después de una baja, la última que empezó (de la que se le dio de baja); antes del alta, la primera. La fecha es la de la zona del centro, como en `GetPunchContextAsync`. Se lee con `GetEmployeePlacementsAsync`, que ya existía. |
+| Entrada del ledger (06 §5.3) | `PunchLedger.PunchAttemptRecordedBody` | Las seis propiedades de `PunchAttemptRecorded`, leídas de las columnas del intento. El hash va en hexadecimal en minúsculas, igual que en `PunchRecorded`. |
+| Idempotencia del intento (RN-023) | `RecordPunch.cs` | Con el bloqueo de la llave, se busca la llave en `Punch` y después en `PunchAttempt`. El mismo trabajador, canal y hash responden el mismo intento (409 con el mismo `attemptId`) aunque el trabajador ya pueda marcar. Para `ChannelNotAllowed`, el mensaje se vuelve a leer con el día de la hora del intento. |
+| Conflicto de la llave (RN-023 b, TST-094) | `RecordPunchHandler.RejectAsync`, `Persistence/RejectedSubmission.cs` | Cualquier diferencia con un marcaje o un intento guarda una fila `RejectedSubmission` con `ClientPunchIdConflict`, el trabajador que reclama el envío (en la web, el de la persona autenticada), la llave y el hash de su sobre. No guarda nada del original y no entra a ninguna cadena. La respuesta es `409 ClientPunchIdConflict` sin datos del original. |
+| Esquema | `Persistence/TimeTrackingDbContext.cs`, migración `RejectedSubmissionLog` | `time.RejectedSubmission` (06): `Id`, `TenantId`, `ReceivedAtUtc`, `Reason` (CHECK con los seis motivos de 06), `ClaimedEmployeeId?`, `ClientPunchId?` y `EnvelopeSha256?` (`binary(32)`). Va agrupada por `(TenantId, ReceivedAtUtc, Id)`. RLS por introspección (`TenantId`). Es una migración expand: una tabla nueva. |
+| Clase de tabla | `db/security/table-classes.json`, `TestDatabase.Classification` | `AppendOnly` con `retentionDelete: true`: R-IP (un año), y la retención borra solo con su procedimiento firmado en modo `Retention`. |
+| `attemptId` (07 §4) | `SharedKernel/Error.cs` (`WithReference`), `Api/Problems/ProblemMapping.cs` | Un `Error` puede llevar el id de lo que dejó guardado, con el nombre de su extensión (camelCase, sin los miembros de Problem Details). El host lo copia como extensión. `PunchNotRecorded` lleva `attemptId` y `reason`, igual que `PunchNotRecordedProblem` de 07. |
+| Evento (07 §5.2) | `TimeTracking.Contracts/IntegrationEvents/PunchAttemptRecordedV1.cs` | `attemptId`, `employeeId` y `reason`, con `PunchAttemptReasonCode` de número fijo. Lo consume Attendance (evidencia de falta, RN-124) y Notifications. |
+| Endpoint | `Punches/PunchEndpoints.cs`, `openapi/v1.json`, `packages/api-client` | Traduce cada desenlace. La descripción dice que el intento se guarda y que el conflicto queda en la bitácora. |
+
+### Decisiones y `SUPUESTO:` (parte 6e)
+
+- **`RejectedSubmission` llega ahora (Q4)**, porque TST-094 es de este bloque. Trae solo lo que llena la web. `ClaimedDeviceId` y `SourceIpHash` llegan con el canal firmado (BLK-F1-013), con una migración expand. El CHECK de `Reason` ya tiene los seis motivos de 06.
+- `SUPUESTO:` **`RejectedSubmission` es `AppendOnly` con borrado por retención.** 06 §5.1 no la lista. Pero es una bitácora de seguridad con R-IP (un año), y el plan de BLK-F1-013 pide "DENY + trigger".
+- `SUPUESTO:` **`SourceIpHash` no se guarda todavía.** 06 no define con qué sal se calcula, y una IP es un dato personal (08). BLK-F1-013 la define con los rechazos del canal firmado.
+- `SUPUESTO:` **`ChannelNotAllowed` es un intento (Q3).** 06 ENT-PunchAttempt y 07 §4 lo listan como motivo. 02 dice "un canal no permitido no ofrece el botón (no hay intento, RN-141)": la página no lo ofrece (5g-1), pero un cliente que envía de todos modos deja su intento. Se propone alinear 02.
+- `SUPUESTO:` **La razón social de un intento sin relación vigente es la de la relación más cercana (Q8)**, como dice la tabla. Toda persona con expediente tiene relación y adscripción desde su alta (BLK-F1-002). Si no las tuviera, no hay razón social para la cadena, y responde `PunchNotRecorded` sin `attemptId`.
+- `SUPUESTO:` **Una persona sin expediente no deja intento.** No tiene cadena donde guardarlo (06 ENT-PunchAttempt pide `EmployeeId`). Responde `409 PunchNotRecorded` con `InactiveEmployment` y sin `attemptId`, aunque 07 lo marca obligatorio.
+- `SUPUESTO:` **`PunchAttemptRecordedV1` se publica sin consumidor**, como los eventos de 6d (Q12).
+- **El id del intento es el UUIDv7 que el servidor genera para el envío**, y el de un rechazo también. Un envío es una sola cosa: marcaje, intento o rechazo.
+- **El 409 no tiene su esquema propio en OpenAPI todavía.** Tres códigos comparten el 409 de `POST /punches` (`PunchNotRecorded`, `ClientPunchIdConflict` y `PunchBusy`). El esquema `PunchNotRecordedProblem` de 07 llega con el cierre del cliente (6i).
+
+### Trazabilidad (parte 6e)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| RF-MAR-001 CA3, RN-144, 06 §5.3 (intento encadenado) | `RecordPunchHandler.AttemptAsync`, `PunchLedger.PunchAttemptRecordedBody`, `AttemptEmployer` | `PunchAttemptTests.RF_MAR_001_CA3_…`: el 409 con `attemptId`, la fila, la entrada con sus seis propiedades bajo la razón social de la relación, `jornada-verify` en verde, sin marcaje ni estado, el evento; el reenvío responde el mismo intento y no encadena; otro contenido va a la bitácora. `StructureEndpointsTests.RF_ADM_015_CA1_…`: después de la baja, bajo la razón social de la que se le dio de baja, y antes del alta, bajo la de la primera relación |
+| RF-VER-010 CA1, RN-141 | `RecordPunchHandler.AttemptAsync` | `StructureEndpointsTests.RF_VER_010_CA1_…`: el intento `ChannelNotAllowed` bajo la razón social vigente, y su reenvío con el mismo id y el mismo mensaje |
+| RN-023 b, TST-094 | `RecordPunchHandler.RejectAsync` | `PunchAttemptTests.TST_094_…`: el 409 sin el id, el folio ni el trabajador del original; sin marcaje ni cadena para el segundo trabajador; la fila de la bitácora con su propio id; la cadena del original sin cambios y verificable |
+| TST-046 (`RejectedSubmission`), SEC-002 | `table-classes.json`, RLS por introspección | `PunchSchemaTests.SEC_005_a_rejected_submission_…` (append-only para la aplicación y el dueño; la retención solo con su procedimiento firmado) y `TenantIsolationTests` (filtro y bloqueo de la tabla nueva) |
+| 07 §4 (`attemptId`) | `Error.WithReference`, `ProblemMapping` | `ErrorTests` (3 pruebas) y `ProblemCatalogTests.The_id_an_error_left_recorded_…`. `PunchEndpointsTests`: la persona sin expediente no recibe `attemptId` |
+| Q8 | `AttemptEmployer` | `AttemptEmployerTests` (4 pruebas): después de la baja, entre dos relaciones, antes del alta, la fecha en la zona del centro y sin relación |
+| 07 §5.2 `PunchAttemptRecordedV1` | `PunchCodes.CodeOf(AttemptReason)` | `PunchCodesTests`: cada motivo con su par y el CHECK de la columna; `PunchAttemptTests` lee el evento del outbox |
+| 06 §5.3 | `PunchLedger.PunchAttemptRecordedBody` | `PunchLedgerTests.The_body_of_PunchAttemptRecorded_…` |
+
+No registra requisitos nuevos en los gates. RF-MAR-001 ya tiene su CA3, y el CA1 espera el comprobante (6f).
+
 ## Preguntas abiertas
 
 - `PREGUNTA ABIERTA` **Q1 (decisión del dueño, para 6c): cómo reemplazar la tabla provisional `time.Punch`.** 6c tomó la opción A por defecto.
@@ -193,12 +239,12 @@ No registra requisitos nuevos en los gates: RF-MAR-001 completa sus CA con los i
   - **B:** borrarla y crearla de nuevo, con una dispensa del gate. Es más limpia, y en `dev` no hay datos reales.
 - Q2 a Q11 se resuelven en la parte que las usa, con `SUPUESTO:` si 03, 06 y 07 no alcanzan.
   - Q2: la ventana de 60 s; el servidor guarda los dos marcajes (RN-023, P-4).
-  - Q3: `ChannelNotAllowed` como `PunchAttempt`.
-  - Q4: `RejectedSubmission` ahora (TST-094) o con BLK-F1-013.
+  - Q3: `ChannelNotAllowed` como `PunchAttempt`. Resuelta en 6e: sí, como dicen 06 y 07 (`SUPUESTO:`).
+  - Q4: `RejectedSubmission` ahora (TST-094) o con BLK-F1-013. Resuelta en 6e: ahora, con lo que llena la web.
   - Q5: el ejemplo de folio de 02 frente al formato de 06.
   - Q6: `EmployeePunchState` como estado mutable. Resuelta en 6c: suprimible, con `appUpdateColumns` y `WorkState` (`SUPUESTO:`).
   - Q7: `PunchStatusChange` ahora o con BLK-F1-018.
-  - Q8: la razón social de un intento sin relación laboral.
+  - Q8: la razón social de un intento sin relación laboral. Resuelta en 6e: la de la relación más cercana (`SUPUESTO:`, §5).
   - Q9: la salida sin entrada, resuelta en 6a.
   - Q10: la tabla `RiskSignal` con BLK-F1-018.
   - Q11: el canal `App` con BLK-F1-011.
@@ -220,3 +266,9 @@ No registra requisitos nuevos en los gates: RF-MAR-001 completa sus CA con los i
 - 07 §1.3: agregar `PunchBusy` (409): otro marcaje del mismo trabajador o con la misma llave no terminó a tiempo, no se registró nada y el cliente reenvía el mismo sobre (6d).
 - 07 §5.2 `WorkdayInputsChangedV1`: decir que un marcaje cubre del día anterior al siguiente de su fecha local, porque la jornada se asigna después (RN-004) (6d).
 - 06 §5.3 `PunchRecorded`: decir que `signals` va sin repetir y en el orden del catálogo, y `methods` en el orden de `VerificationMethod`, para que el cuerpo sea reproducible (6d).
+- 03 RN-005: decir que el fin programado solo acota la jornada abierta cuando la entrada llega antes que él más la gracia. Una entrada posterior solo la acota el máximo (MINOR de #154, 6e).
+- 02 §… (RN-143/RN-144, "un canal no permitido no ofrece el botón (no hay intento, RN-141)"): alinearlo con 06 ENT-PunchAttempt y 07 §4, que guardan `ChannelNotAllowed` como intento cuando un cliente envía de todos modos (6e).
+- 06 §5.1: agregar `time.RejectedSubmission` como append-only con borrado por retención (R-IP) (6e).
+- 06 ENT-RejectedSubmission: decir que, en la web, `ClaimedEmployeeId` es el trabajador de la persona autenticada (nunca el del original), y con qué sal se calcula `SourceIpHash` (6e).
+- 05 §5.4 y 06 ENT-LedgerEntry `EmployerId`: decir qué razón social lleva la entrada de un intento sin relación laboral vigente: la de la relación más cercana (Q8, 6e).
+- 07 §4 `PunchNotRecordedProblem`: decir qué responde a una persona sin expediente, que no tiene cadena donde guardar el intento. Hoy: `InactiveEmployment` sin `attemptId` (6e).
