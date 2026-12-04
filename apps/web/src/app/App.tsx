@@ -8,6 +8,9 @@ import { NotFoundPage, HomePage, RequirePermission, SectionPage } from '../pages
 import { ReferencePage } from '../pages/reference/ReferencePage';
 import { NewRegulatoryVersionPage } from '../pages/regulatory/NewRegulatoryVersionPage';
 import { RegulatoryCatalogPage } from '../pages/regulatory/RegulatoryCatalogPage';
+import { AssignmentsPage } from '../pages/schedules/AssignmentsPage';
+import { EndAssignmentPage } from '../pages/schedules/EndAssignmentPage';
+import { NewAssignmentPage } from '../pages/schedules/NewAssignmentPage';
 import { NewSchedulePage } from '../pages/schedules/NewSchedulePage';
 import { SchedulesPage } from '../pages/schedules/SchedulesPage';
 import { menu } from './menu';
@@ -52,6 +55,30 @@ export const routes: RouteObject[] = [
         element: (
           <RequirePermission permission="Policy.Manage">
             <NewSchedulePage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/horarios/asignaciones',
+        element: (
+          <RequirePermission permission="Policy.View">
+            <AssignmentsPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/horarios/asignaciones/nueva',
+        element: (
+          <RequirePermission permission="Policy.Manage">
+            <NewAssignmentPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/horarios/asignaciones/:assignmentId/terminar',
+        element: (
+          <RequirePermission permission="Policy.Manage">
+            <EndAssignmentPage />
           </RequirePermission>
         ),
       },

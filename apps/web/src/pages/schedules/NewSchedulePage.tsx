@@ -176,7 +176,7 @@ export function NewSchedulePage() {
     mutationFn: (draft) => workSchedulesCreate(draft, withIdempotencyKey(keyFor(draft))),
     onSuccess: async (schedule) => {
       await queryClient.invalidateQueries({ queryKey: getWorkSchedulesListQueryKey() });
-      const state: CreatedState = { created: schedule.code };
+      const state: CreatedState = { created: { id: schedule.id, code: schedule.code } };
       await navigate('/configuracion/horarios', { state });
     },
     onError: (error) => {
@@ -372,6 +372,7 @@ export function NewSchedulePage() {
                       </td>
                       <td className="py-2 pr-4">
                         <input
+                          aria-describedby={invalid ? `${ids.week}-error` : undefined}
                           aria-invalid={invalid}
                           aria-label={t('page.schedules.form.week.startLabel', { day: label })}
                           className={controlClasses}
@@ -382,6 +383,7 @@ export function NewSchedulePage() {
                       </td>
                       <td className="py-2">
                         <input
+                          aria-describedby={invalid ? `${ids.week}-error` : undefined}
                           aria-invalid={invalid}
                           aria-label={t('page.schedules.form.week.endLabel', { day: label })}
                           className={controlClasses}
@@ -410,6 +412,7 @@ export function NewSchedulePage() {
           </legend>
           <label className="flex items-center gap-2" htmlFor={ids.mealEnabled}>
             <input
+              aria-describedby={server.meal.length > 0 ? `${ids.mealEnabled}-error` : undefined}
               className="size-5"
               id={ids.mealEnabled}
               type="checkbox"
@@ -485,7 +488,7 @@ export function NewSchedulePage() {
               </label>
             </>
           )}
-          <Messages messages={server.meal} />
+          <Messages id={`${ids.mealEnabled}-error`} messages={server.meal} />
         </fieldset>
 
         {warnings !== null && (

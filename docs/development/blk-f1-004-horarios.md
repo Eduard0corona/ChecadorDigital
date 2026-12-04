@@ -1,6 +1,6 @@
 # BLK-F1-004 — Horarios, modalidad y zona del día (Scheduling)
 
-> **Estado (4-dic-2026):** en curso. Las partes 4a (#124), 4b (#125), 4b-2 (#126), 4c (#127), 4d-1 (#128), 4d-2 (#129), 4e-1 (#130), 4e-2 (#131), 4f-1 (#132), 4f-2a (#133) y 4f-2b (#134) están en `main`; la 4g-1 (este PR) está lista.
+> **Estado (4-dic-2026):** en curso. Las partes 4a (#124), 4b (#125), 4b-2 (#126), 4c (#127), 4d-1 (#128), 4d-2 (#129), 4e-1 (#130), 4e-2 (#131), 4f-1 (#132), 4f-2a (#133), 4f-2b (#134) y 4g-1 (#135) están en `main`; la 4g-2 (este PR) está lista.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-003. Los bloques de F1 se integran en serie, en el orden de 10 §3.
 >
@@ -25,8 +25,8 @@
 >    - **4f-2a** (#133; §10): una sola tzdb por proceso (`JornadaTzdb`) en lugar de los proveedores estáticos de NodaTime, y la suite de las zonas de México que una tzdb nueva debe pasar (TST-116).
 >    - **4f-2b** (#134; §11): `TzdbUpdateJob` semanal (descarga el `.nzd` de NodaTime, lo valida y lo publica en Blob) y la carga al iniciar cada host (05 §12, ADR-015).
 > 7. **4g**: UX-095 mínima en la web (crear un horario fijo y asignarlo), en dos PR.
->    - **4g-1** (este PR; §12): la lista de plantillas y el alta de una plantilla fija o semanal variable desde la cuadrícula de días, con su comida y las advertencias de RN-047.
->    - **4g-2**: las asignaciones (lista y alta con vigencia por trabajador, equipo, centro, razón social u organización) y el horario efectivo de una persona en una fecha.
+>    - **4g-1** (#135; §12): la lista de plantillas y el alta de una plantilla fija o semanal variable desde la cuadrícula de días, con su comida y las advertencias de RN-047.
+>    - **4g-2** (este PR; §13): las asignaciones (lista, alta con vigencia por trabajador, equipo, centro, razón social u organización, y fin). El horario efectivo de una persona en una fecha no tiene endpoint en 07: ver el `SUPUESTO` de §13.
 >
 > Fuera del bloque (10 BLK-F1-004): rotativos, flexibles, tolerancias y RN-047 completa, con las reglas de menores al programar (RN-051, art. 177 y 178; BLK-F2-003); viajes y excepciones de modalidad (BLK-F2-006).
 
@@ -593,3 +593,52 @@ No registra RF en `implemented-rf.txt`: RF-TUR-001, RF-TUR-002, RF-TUR-005 y RF-
 - 07 §6: el *mutator* `web` también manda `Idempotency-Key` en los POST que crean, una por operación (hoy solo lo dice del `native`).
 - 07 §3: que la sesión diga qué permisos se tienen sobre toda la organización (por ejemplo, `permissionsOverTenant`), para no ofrecer acciones que la API rechaza por alcance, como crear plantillas o asignar horarios.
 - 07 y UX-095: un `POST /work-schedules/preview` (sin guardar) que devuelva la clasificación, los minutos y las advertencias de una definición, para las validaciones en vivo de UX-095 completo.
+
+## 13. Asignaciones de horario en la web (parte 4g-2)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| Secciones y rutas | `pages/schedules/SchedulesTabs.tsx`, `App.tsx` | Horarios tiene dos secciones, "Plantillas" y "Asignaciones", en una navegación con nombre ("Secciones de horarios") que marca la actual con `aria-current="page"`. La lista de asignaciones (`/configuracion/horarios/asignaciones`) pide `Policy.View`; el alta (`…/asignaciones/nueva`) y el fin (`…/asignaciones/{id}/terminar`) piden `Policy.Manage`, lo mismo que la API (07). |
+| Lista | `pages/schedules/AssignmentsPage.tsx` | Cada asignación con su nivel, el nombre de su destino, su plantilla (clave y nombre), su primer día y su último día, o "Sin fin". La API guarda el primer día que ya no cubre (`validTo`, semiabierto); la lista muestra el día anterior (`lastDayOf`). Pide páginas de 200 y ofrece "Ver más asignaciones". Con `Policy.Manage`, cada fila tiene "Terminar", con un nombre accesible que dice cuál ("Terminar la asignación de OFICINA · Horario OFICINA a Ventas"). |
+| Nombres de los destinos | `pages/schedules/targets.ts` (`useTargetNames`) | Los nombres salen de las listas de Organización: razones sociales, centros y equipos con `Organization.View`, y trabajadores con `Organization.Manage` (07). Solo se leen las listas de los niveles que aparecen, página por página y solo mientras falta un nombre. De un trabajador se usa el resumen de la lista (nombre y número); nunca `GET /employees/{id}`, que trae CURP, RFC, NSS y contacto. Quien no puede leer una lista, o si una página de la lista falla, ve "Nombre no disponible". |
+| Alta | `pages/schedules/NewAssignmentPage.tsx` | Se elige el nivel (toda la organización, razón social, centro, equipo o trabajador), el destino, la plantilla, el primer día y, si tiene, el último. Razones sociales, centros y equipos salen de sus listas activas (`status=Active`). Un trabajador se busca por el inicio de su nombre o de un apellido, o por su número completo, entre los activos, y se elige en una lista de opciones; el elegido sigue visible si se busca otro nombre. Solo se ofrecen las plantillas activas. El último día se envía como `validTo` = último día + 1. Cambiar el nivel limpia el destino. |
+| Errores del alta | `NewAssignmentPage.tsx` | Los 400 van a su campo (`validTo` va al último día). Los rechazos con motivo conocido se explican con el código de soporte: 409 `ScheduleAssignmentOverlap` (termina la actual primero), 409 `ScheduleAssignmentsBusy`, 403 de un alcance menor y 404 de un destino o una plantilla que ya no existen. El formulario se conserva. |
+| Fin | `pages/schedules/EndAssignmentPage.tsx` | Muestra la asignación (plantilla, destino, primer día y, si tiene, su último día) y pide el último día con este horario. Se envía `validTo` = último día + 1. Un día antes del primero no se envía. El 409 `EffectiveDateConflict` (el fin solo se adelanta, 06 §5.1) va al campo con su explicación. También explica el 403 de un alcance menor y el 404. |
+| "Asignar este horario" | `SchedulesPage.tsx`, `NewSchedulePage.tsx` | Al guardar una plantilla, el aviso de la lista ofrece "Asignar este horario", que abre el alta con esa plantilla elegida (`?plantilla=`). La plantilla se elige cuando su opción ya existe, y solo si está activa. |
+| `Idempotency-Key` | `NewAssignmentPage.tsx`, `EndAssignmentPage.tsx` | El alta y el fin llevan su clave, una por operación (07 §1.4; `useIdempotencyKey` de 4g-1): tras una respuesta perdida, el reenvío lleva la misma. |
+| Páginas compartidas | `pages/schedules/paging.ts` | `PAGE_SIZE` (200, el máximo de 07), `pageParams` y `usePages`, que lee las páginas de una lista una tras otra hasta tener lo que hace falta (los nombres, las opciones de un campo). Se detiene en la primera página que falla y no la vuelve a pedir sola (MAJOR de #136): si no, un error permanente en la página 2 (un 403, un 500, sin red) se pediría sin fin. Una plantilla o un nombre de una lista que falló se muestran como no disponibles, y el alta ofrece "Reintentar". |
+| MINOR de #135 | `NewSchedulePage.tsx` | "inicio" y "fin" de un día con error llevan `aria-describedby` hacia los mensajes de la cuadrícula. Los mensajes de la API sobre la comida tienen su `id`, y la casilla "Incluye comida", a la que enlaza el resumen, los referencia. |
+| Textos | `packages/i18n/src/es-MX.ts` | `page.schedules.tabs`, `page.schedules.assignCreated` y `page.schedules.assignments.*`. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **El horario efectivo de una persona en una fecha no está en la web.** El plan de 4g-2 lo incluía, pero 07 no tiene un endpoint que lo dé: el servicio de 4d-2 es interno (`EffectiveSchedules`, sin endpoint) y `GetDayContextAsync` es para otros módulos. La mínima de 10 BLK-F1-004 ("crear horario fijo, asignar") queda completa sin él. Propuesta abajo.
+- `SUPUESTO:` **El fin es una página, no un diálogo.** Pide una fecha y explica sus reglas, y una página con su ruta se enlaza desde la fila de la lista.
+- `SUPUESTO:` **Sin `PolicyGroup`.** La API rechaza asignar a un grupo de políticas hasta BLK-F1-005 (4d-1), así que la web no ofrece ese nivel. Si una asignación existente lo tuviera, la lista lo nombra ("Grupo de políticas").
+- `SUPUESTO:` **"Terminar" se ofrece en cada fila con `Policy.Manage`**, también en las que ya terminaron, porque la API deja adelantar un fin. Quien decide si la fecha vale es la API; la página explica su respuesta.
+- **Un RH con alcance menor ve "Nueva asignación" y "Terminar".** Igual que con las plantillas (4g-1): la API solo deja asignar o terminar con alcance sobre toda la organización, y la sesión no dice el alcance. Si lo intenta, la página explica el 403.
+- **La UI no es la barrera.** Los botones y las rutas se esconden sin `Policy.Manage`, pero quien decide es la API.
+- **Sin datos personales de más.** Para nombrar a un trabajador se usa su nombre y su número de la lista de resúmenes, que ya pide `Organization.Manage`. El nombre que se muestra en el aviso de una asignación viaja en el estado del historial del navegador, nunca en la URL, en logs ni en telemetría.
+
+### Trazabilidad (parte 4g-2)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| UX-095 mínima: asignar (lista) | `AssignmentsPage`, `useTargetNames` | `Assignments.test.tsx`: cada asignación con nivel, nombre, plantilla, primer día y último día (o "Sin fin"); solo se leen las listas de los niveles que aparecen, la página siguiente solo mientras falta el nombre, y nunca el registro de un trabajador; sin `Organization.Manage`, "Nombre no disponible" sin pedir la lista; el estado vacío; "Ver más asignaciones" con su cursor; sin `Policy.Manage`, ni alta ni "Terminar" |
+| RF-TUR-010: asignar con vigencia (sin el lote de CA1 ni el periodo cerrado de CA2) | `NewAssignmentPage` | `Assignments.test.tsx`: a toda la organización (`targetId: null`, sin fin, `X-CSRF` y clave UUID); a un equipo activo hasta un último día (`validTo` = día siguiente; no se ofrece el equipo inactivo); a un trabajador activo buscado por nombre, con el elegido visible al buscar otro; sin destino, plantilla o primer día, o con el último día antes del primero, no se envía nada; las plantillas inactivas no se ofrecen |
+| RF-TUR-010: terminar una asignación | `EndAssignmentPage`, `lastDayOf` | `Assignments.test.tsx`: desde la lista, el último día se envía como `validTo` del día siguiente, con su clave, y la lista lo muestra; el 409 `EffectiveDateConflict` en su campo; un día antes del primero no se envía; el 403 y el 404 se explican; `lastDayOf` con fin de mes, año bisiesto y fin de año |
+| 07 §1.3 y §1.4 | `NewAssignmentPage`, `EndAssignmentPage` | `Assignments.test.tsx`: 409 de traslape y de concurrencia, 403 y 404 con su explicación y el código de soporte; los 400 en su campo (`validTo` en el último día); tras una respuesta perdida, la misma clave |
+| "Asignar este horario" | `SchedulesPage`, `NewAssignmentPage` | `Assignments.test.tsx`: el aviso de la plantilla nueva lleva al alta con esa plantilla elegida |
+| Una página que falla (MAJOR de #136) | `usePages` | `Assignments.test.tsx`: un 403 en la página 2 de los equipos deja "Nombre no disponible" y esa página se pide una sola vez; un 403 en la página 2 de las plantillas muestra el error, se pide una sola vez, conserva las opciones leídas y "Reintentar" trae las demás. Sin la condición `isError`, las dos pruebas fallan |
+| 09 §2.5, A11y (MINOR de #135) | `NewSchedulePage` | `Schedules.test.tsx`: "Lunes, inicio" y "Lunes, fin" se describen con el error del día, y "Martes, inicio" no; "Incluye comida" se describe con el error de la API sobre la comida. Sin el `aria-describedby`, las dos pruebas fallan |
+
+Registra RF-TUR-002 y RF-TUR-006 en `tools/gates/implemented-rf.txt`: sus dos CA tienen prueba nombrada (4a y 4b-2), y la web ya captura la distribución y la comida, muestra las advertencias y deja aceptarlas con autor. No registra:
+
+- **RF-TUR-001**: su CA1 termina en "el trabajador lo ve en la app", que llega con la pantalla de horario de la app.
+- **RF-TUR-005**: sus ejemplos (18:00 a 01:00 nocturna con máximo de 7 h; 15:00 a 22:30 mixta con 7.5 h) están probados en `ScheduleFiguresTests` y `ScheduleWarningsTests`, pero no con el nombre `RF_TUR_005_CA<n>_…` que pide el gate. Se registra cuando un PR de backend las nombre así.
+- **RF-TUR-010**: el lote de CA1 y el periodo cerrado de CA2 están fuera del bloque.
+
+### Cambios a docs propuestos (parte 4g-2)
+
+- 07 y UX-095: un `GET /employees/{employeeId}/effective-schedule?from=&to=` (HR, ADM y el propio trabajador) que devuelva el horario efectivo de cada día con su origen (la asignación y su nivel), el tipo de día y los festivos, para "el horario efectivo de una persona" en la web y en la app.
+- 07: que `GET /schedule-assignments` devuelva el nombre del destino y la clave de la plantilla en cada fila (o una vista `ScheduleAssignmentSummary`), para que la lista no dependa de leer las listas de Organización ni de tener `Organization.Manage`.
