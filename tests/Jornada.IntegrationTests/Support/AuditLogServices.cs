@@ -16,15 +16,24 @@ namespace Jornada.IntegrationTests.Support;
 internal static class AuditLogServices
 {
     /// <summary>
-    /// Registers the Integrity module, the system as the actor (unless the test gives its own) and, unless Organization gives the real one, a scope filter
-    /// that reaches no one (the queries of the chains are not under test here).
+    /// Registers the Integrity module, the system as the actor (unless the test gives its own) and, unless Organization gives the real ones, a scope filter
+    /// that reaches no one and a tenant without members (the queries of the chains and of the audit log are not under test here).
     /// </summary>
     public static IServiceCollection AddAuditLogOfTheHost(this IServiceCollection services)
     {
         services.AddIntegrityModule();
         services.TryAddSingleton<IAuditActorAccessor, SystemAuditActorAccessor>();
         services.TryAddScoped<IEmployeeScopeFilter, NoOneInScope>();
+        services.TryAddScoped<ITenantMembers, NoMembers>();
         return services;
+    }
+
+    /// <summary>A tenant nobody ever belonged to.</summary>
+    internal sealed class NoMembers : ITenantMembers
+    {
+        public ValueTask<TenantMemberStatus> GetStatusAsync(UserId user, CancellationToken cancellationToken) => ValueTask.FromResult(TenantMemberStatus.None);
+
+        public ValueTask<EmployeeId?> GetEmployeeAsync(UserId user, CancellationToken cancellationToken) => ValueTask.FromResult<EmployeeId?>(null);
     }
 
     /// <summary>A scope filter that reaches no one.</summary>
@@ -33,5 +42,8 @@ internal static class AuditLogServices
         public Expression<Func<EmployeeId, bool>> InScope(EmployeeScope scope) => static employee => false;
 
         public ValueTask<bool> ContainsAsync(EmployeeScope scope, EmployeeId employee, CancellationToken cancellationToken) => ValueTask.FromResult(false);
+
+        public ValueTask<IReadOnlyList<EmployeeId>> EmployeesAsync(EmployeeScope scope, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<EmployeeId>>([]);
     }
 }

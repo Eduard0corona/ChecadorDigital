@@ -49,6 +49,25 @@ public static class EmployeeScopeQueries
     }
 
     /// <summary>
+    /// The employees the scope reaches today, for a query of a module whose context cannot translate the scope (<see cref="IEmployeeScopeFilter.EmployeesAsync"/>):
+    /// null when it reaches the whole tenant (nothing to filter: RLS bounds the tenant), empty when it reaches nobody. The filter is asked about neither.
+    /// </summary>
+    /// <param name="scope">The scope of the caller.</param>
+    /// <param name="filter">The structure of the organization.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    public static async ValueTask<IReadOnlyList<EmployeeId>?> EmployeesAsync(this EmployeeScope scope, IEmployeeScopeFilter filter, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(filter);
+        if (scope.IsWholeTenant)
+        {
+            return null;
+        }
+
+        return scope.IsNothing ? [] : await filter.EmployeesAsync(scope, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Replaces the parameter of the predicate with the employee of the row (no <c>Invoke</c>, which a query provider cannot translate). A row whose employee
     /// is <c>EmployeeId.From(column)</c> gives a predicate over the <c>Value</c> of the id the column itself: <c>From(x).Value</c> is <c>x</c>, and only the
     /// column translates to SQL.

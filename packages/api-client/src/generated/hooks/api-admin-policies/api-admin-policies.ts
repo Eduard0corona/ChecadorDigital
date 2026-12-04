@@ -25,6 +25,8 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AuditEntriesListParams,
+  AuditEntryPage,
   LegalParameterPage,
   LegalParametersListParams,
   ProblemDetails,
@@ -76,6 +78,126 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   }
   return result;
 };
+
+export const getAuditEntriesListUrl = (params?: AuditEntriesListParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/audit-entries?${stringifiedParams}` : `/api/v1/audit-entries`
+}
+
+/**
+ * Quién hizo qué, sobre qué entidad, cuándo y con qué rol (RF-ADM-017). Un campo personal solo dice que cambió y trae el digest del tenant de campo|valor, nunca el valor. actor es la persona del tenant que actuó; entityType y entityId, la entidad; action, la acción; fromInstant (inclusivo) y toInstant (exclusivo) acotan el instante, en RFC 3339. Quien alcanza todo el tenant ve todas las entradas; con un alcance menor, solo las de los trabajadores que alcanza hoy. Un actor que nunca perteneció al tenant, o una entidad sin entradas a tu alcance, da 404. prevHash y entryHash son los de la cadena de la bitácora del tenant (jornada-audit/v1).
+ * @summary La bitácora de auditoría del tenant, de la más reciente a la más antigua
+ */
+export const auditEntriesList = async (params?: AuditEntriesListParams, options?: Parameters<typeof apiFetch>[1]): Promise<AuditEntryPage> => {
+
+  return apiFetch<AuditEntryPage>(getAuditEntriesListUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getAuditEntriesListQueryKey = (params?: AuditEntriesListParams,) => {
+    return [
+    `/api/v1/audit-entries`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getAuditEntriesListQueryOptions = <TData = Awaited<ReturnType<typeof auditEntriesList>>, TError = ErrorType<ProblemDetails>>(params?: AuditEntriesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof auditEntriesList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getAuditEntriesListQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof auditEntriesList>>> = ({ signal }) => auditEntriesList(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof auditEntriesList>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type AuditEntriesListQueryResult = NonNullable<Awaited<ReturnType<typeof auditEntriesList>>>
+export type AuditEntriesListQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * Quién hizo qué, sobre qué entidad, cuándo y con qué rol (RF-ADM-017). Un campo personal solo dice que cambió y trae el digest del tenant de campo|valor, nunca el valor. actor es la persona del tenant que actuó; entityType y entityId, la entidad; action, la acción; fromInstant (inclusivo) y toInstant (exclusivo) acotan el instante, en RFC 3339. Quien alcanza todo el tenant ve todas las entradas; con un alcance menor, solo las de los trabajadores que alcanza hoy. Un actor que nunca perteneció al tenant, o una entidad sin entradas a tu alcance, da 404. prevHash y entryHash son los de la cadena de la bitácora del tenant (jornada-audit/v1).
+ * @summary La bitácora de auditoría del tenant, de la más reciente a la más antigua
+ */
+export function useAuditEntriesList<TData = Awaited<ReturnType<typeof auditEntriesList>>, TError = ErrorType<ProblemDetails>>(
+ params: undefined |  AuditEntriesListParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof auditEntriesList>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof auditEntriesList>>,
+          TError,
+          Awaited<ReturnType<typeof auditEntriesList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Quién hizo qué, sobre qué entidad, cuándo y con qué rol (RF-ADM-017). Un campo personal solo dice que cambió y trae el digest del tenant de campo|valor, nunca el valor. actor es la persona del tenant que actuó; entityType y entityId, la entidad; action, la acción; fromInstant (inclusivo) y toInstant (exclusivo) acotan el instante, en RFC 3339. Quien alcanza todo el tenant ve todas las entradas; con un alcance menor, solo las de los trabajadores que alcanza hoy. Un actor que nunca perteneció al tenant, o una entidad sin entradas a tu alcance, da 404. prevHash y entryHash son los de la cadena de la bitácora del tenant (jornada-audit/v1).
+ * @summary La bitácora de auditoría del tenant, de la más reciente a la más antigua
+ */
+export function useAuditEntriesList<TData = Awaited<ReturnType<typeof auditEntriesList>>, TError = ErrorType<ProblemDetails>>(
+ params?: AuditEntriesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof auditEntriesList>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof auditEntriesList>>,
+          TError,
+          Awaited<ReturnType<typeof auditEntriesList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Quién hizo qué, sobre qué entidad, cuándo y con qué rol (RF-ADM-017). Un campo personal solo dice que cambió y trae el digest del tenant de campo|valor, nunca el valor. actor es la persona del tenant que actuó; entityType y entityId, la entidad; action, la acción; fromInstant (inclusivo) y toInstant (exclusivo) acotan el instante, en RFC 3339. Quien alcanza todo el tenant ve todas las entradas; con un alcance menor, solo las de los trabajadores que alcanza hoy. Un actor que nunca perteneció al tenant, o una entidad sin entradas a tu alcance, da 404. prevHash y entryHash son los de la cadena de la bitácora del tenant (jornada-audit/v1).
+ * @summary La bitácora de auditoría del tenant, de la más reciente a la más antigua
+ */
+export function useAuditEntriesList<TData = Awaited<ReturnType<typeof auditEntriesList>>, TError = ErrorType<ProblemDetails>>(
+ params?: AuditEntriesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof auditEntriesList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Quién hizo qué, sobre qué entidad, cuándo y con qué rol (RF-ADM-017). Un campo personal solo dice que cambió y trae el digest del tenant de campo|valor, nunca el valor. actor es la persona del tenant que actuó; entityType y entityId, la entidad; action, la acción; fromInstant (inclusivo) y toInstant (exclusivo) acotan el instante, en RFC 3339. Quien alcanza todo el tenant ve todas las entradas; con un alcance menor, solo las de los trabajadores que alcanza hoy. Un actor que nunca perteneció al tenant, o una entidad sin entradas a tu alcance, da 404. prevHash y entryHash son los de la cadena de la bitácora del tenant (jornada-audit/v1).
+ * @summary La bitácora de auditoría del tenant, de la más reciente a la más antigua
+ */
+export function useAuditEntriesList<TData = Awaited<ReturnType<typeof auditEntriesList>>, TError = ErrorType<ProblemDetails>>(
+ params?: AuditEntriesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof auditEntriesList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getAuditEntriesListQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
 
 export const getLegalParametersListUrl = (params?: LegalParametersListParams,) => {
   const normalizedParams = new URLSearchParams();

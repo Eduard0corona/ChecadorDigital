@@ -460,6 +460,9 @@ public sealed class LedgerTests(SqlServerFixture sql)
         public Expression<Func<EmployeeId, bool>> InScope(EmployeeScope scope) => static employee => false;
 
         public ValueTask<bool> ContainsAsync(EmployeeScope scope, EmployeeId employee, CancellationToken cancellationToken) => ValueTask.FromResult(false);
+
+        public ValueTask<IReadOnlyList<EmployeeId>> EmployeesAsync(EmployeeScope scope, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<EmployeeId>>([]);
     }
 
     private sealed record StoredChain(

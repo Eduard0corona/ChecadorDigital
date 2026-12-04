@@ -46,6 +46,17 @@ internal sealed class OrganizationScopeFilter(OrganizationDbContext context, ICl
             .ConfigureAwait(false);
     }
 
+    public async ValueTask<IReadOnlyList<EmployeeId>> EmployeesAsync(EmployeeScope scope, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        var ids = await context.Employees.AsNoTracking()
+            .Select(static row => row.Id)
+            .Where(Predicate(scope))
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return [.. ids.Select(EmployeeId.From)];
+    }
+
     /// <summary>The predicate over the id of an employee: the union of what each part of the scope reaches.</summary>
     private Expression<Func<Guid, bool>> Predicate(EmployeeScope scope)
     {

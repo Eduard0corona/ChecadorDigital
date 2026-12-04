@@ -296,6 +296,9 @@ internal static class OperationFixtures
 
         // API-Integrity (BLK-F1-003 part 3b-2): the chain of a worker, which exists from their first fact.
         ["IntegrityLedger_List"] = new() { Seed = static (database, tenant) => ChainAsync(database, tenant) },
+
+        // API-Admin-Policies (BLK-F1-003 part 3c-3c): the audit log, filtered by a person of the tenant and an entity with an entry.
+        ["AuditEntries_List"] = new() { Seed = static (database, tenant) => AuditedActionAsync(database, tenant) },
     };
 
     /// <summary>The id of the body of <c>POST /punches</c>, by its path in the body.</summary>
@@ -590,6 +593,18 @@ internal static class OperationFixtures
         var ids = await EmployeeAsync(database, tenant);
         await TestDatabase.AddChainAsync(database.ConnectionString, tenant, Guid.Parse(ids["employeeId"]), Guid.Parse(ids["employment.employerId"]));
         return ids;
+    }
+
+    /// <summary>
+    /// An entry of the audit log of the tenant: a person of the tenant who changed a seeded worker, chained as the audit chain does, so the filters by
+    /// <c>actor</c> and <c>entityId</c> both find it.
+    /// </summary>
+    private static async Task<IReadOnlyDictionary<string, string>> AuditedActionAsync(TestDatabase database, TenantId tenant)
+    {
+        var actor = (await MemberAsync(database, tenant))["userId"];
+        var worker = (await EmployeeAsync(database, tenant))["employeeId"];
+        await TestDatabase.AddAuditedActionAsync(database.ConnectionString, tenant, Guid.Parse(actor), "EmployeeUpdated", "Employee", worker);
+        return new Dictionary<string, string>(StringComparer.Ordinal) { ["actor"] = actor, ["entityId"] = worker };
     }
 
     /// <summary>A person of the tenant: an account of identity and its active membership, without any role.</summary>

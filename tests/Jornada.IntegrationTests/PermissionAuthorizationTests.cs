@@ -155,6 +155,9 @@ public sealed class PermissionAuthorizationTests(SqlServerFixture sql)
         public ValueTask<bool> ContainsAsync(EmployeeScope scope, EmployeeId candidate, CancellationToken cancellationToken) =>
             ValueTask.FromResult(Reaches(scope) && candidate.Value == employee);
 
+        public ValueTask<IReadOnlyList<EmployeeId>> EmployeesAsync(EmployeeScope scope, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<EmployeeId>>(Reaches(scope) ? [EmployeeId.From(employee)] : []);
+
         private bool Reaches(EmployeeScope scope) => scope.Units.Any(unit => unit.Type == AssignmentScope.Employer && unit.Id == employer);
     }
 
