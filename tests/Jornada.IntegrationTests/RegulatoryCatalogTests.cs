@@ -31,6 +31,8 @@ public sealed class RegulatoryCatalogTests(SqlServerFixture sql)
         (await HoursAsync(catalog, LegalParameterKeys.WeeklyMaxOrdinaryHours, 2026, 12, 31)).ShouldBe(48);
         (await HoursAsync(catalog, LegalParameterKeys.WeeklyMaxOrdinaryHours, 2027, 1, 4)).ShouldBe(46);
         (await HoursAsync(catalog, LegalParameterKeys.WeeklyMaxOrdinaryHours, 2030, 6, 1)).ShouldBe(40);
+        (await catalog.GetNextChangeAsync(LegalParameterKeys.WeeklyMaxOrdinaryHours, new LocalDate(2026, 12, 7), Token)).ShouldBe(new LocalDate(2027, 1, 1));
+        (await catalog.GetNextChangeAsync(LegalParameterKeys.WeeklyMaxOrdinaryHours, new LocalDate(2030, 6, 1), Token)).ShouldBeNull();
 
         // The caps of double overtime by year (01 §5.1).
         foreach (var (year, hours) in new[] { (2026, 9), (2027, 9), (2028, 10), (2029, 11), (2030, 12) })

@@ -60,7 +60,10 @@ internal static class ScheduleWarnings
     /// <summary>A week longer than the weekly maximum in force (art. 59).</summary>
     public const string WeeklyMaxExceeded = nameof(WeeklyMaxExceeded);
 
-    /// <summary>A continuous workday without a rest of at least the minimum (art. 63).</summary>
+    /// <summary>
+    /// A continuous workday without a rest of at least the minimum (art. 63). SUPUESTO: only a <c>Meal</c> or a <c>Rest</c> is that rest; a nursing break is
+    /// another right (art. 170 fr. IV), a trip is no rest and a personal break is not one the employer grants (MINOR of #126).
+    /// </summary>
     public const string ContinuousShiftWithoutBreak = nameof(ContinuousShiftWithoutBreak);
 
     /// <summary>A week without its rest day (art. 69).</summary>
@@ -99,7 +102,7 @@ internal static class ScheduleWarnings
                         $"El {Name(weekday)} programa {Hours(resolved.Scheduled)} h y el máximo diario de una jornada {TypeName(type)} es de {Hours(max)} h (art. 61)."));
                 }
 
-                if (day.Continuous && !day.Breaks.Any(scheduled => scheduled.ExpectedMinutes >= limits.MinContinuousBreakMinutes))
+                if (day.Continuous && !day.Breaks.Any(scheduled => scheduled.Type is BreakType.Meal or BreakType.Rest && scheduled.ExpectedMinutes >= limits.MinContinuousBreakMinutes))
                 {
                     Add(warnings, new ScheduleWarning(
                         ContinuousShiftWithoutBreak,

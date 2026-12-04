@@ -354,12 +354,35 @@ public sealed class WorkScheduleEndpointsTests(SqlServerFixture sql)
             addedBody["versions"]![1]!["warnings"]!.AsArray().Count.ShouldBe(0);
             ((string?)addedBody["versions"]![1]!["warningsAcceptedBy"]).ShouldBeNull();
 
-            // The audit log keeps the validation of each version and who accepted its warnings.
+            // The same on a new version (MINOR of #126): refused without acceptWarnings, and the version before keeps its open end.
+            var versions = $"{Schedules}/{id}/versions";
+            var (refusedVersion, refusedVersionBody, _) = await SendAsync(hr, HttpMethod.Post, versions, Version("2027-05-03", sixByEight));
+            refusedVersion.ShouldBe(HttpStatusCode.BadRequest, refusedVersionBody.ToJsonString());
+            ((string?)refusedVersionBody["code"]).ShouldBe("ScheduleWarningsNotAccepted");
+            refusedVersionBody["errors"]!["acceptWarnings"]!.AsArray().Select(static message => (string)message!).ShouldBe(["48 h programadas exceden el máximo semanal de 46 h vigente en 2027."]);
+            var unchanged = (await SendAsync(hr, HttpMethod.Get, $"{Schedules}/{id}")).Body["versions"]!.AsArray();
+            unchanged.Count.ShouldBe(2);
+            ((string?)unchanged[1]!["validTo"]).ShouldBeNull("the version before closes only when the new one is saved");
+
+            var acceptedVersion = Version("2027-05-03", sixByEight);
+            acceptedVersion["acceptWarnings"] = true;
+            var (savedVersion, savedVersionBody, _) = await SendAsync(hr, HttpMethod.Post, versions, acceptedVersion);
+            savedVersion.ShouldBe(HttpStatusCode.Created, savedVersionBody.ToJsonString());
+            ((string?)savedVersionBody["versions"]![1]!["validTo"]).ShouldBe("2027-05-03");
+            ((string?)savedVersionBody["versions"]![2]!["warningsAcceptedBy"]).ShouldBe(hrId.ToString("D"));
+            ((string?)savedVersionBody["versions"]![2]!["warnings"]!.AsArray().ShouldHaveSingleItem()!["code"]).ShouldBe("WeeklyMaxExceeded");
+
+            // The audit log keeps the validation of each version and who accepted its warnings; the refused requests leave no entry.
             var rows = await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA);
+            rows.Count.ShouldBe(3);
             var first = JsonNode.Parse(rows[0].ChangesJson!)!.AsArray().Single(static change => (string)change!["field"]! == "version.1")!["after"]!;
             ((string?)first["acceptedWarningsByUserId"]).ShouldBe(hrId.ToString("D"));
             ((string?)first["validationResult"]!["evaluatedTo"]).ShouldBe("2027-03-05", "60 days after the first day, later than today");
             ((string?)first["validationResult"]!["warnings"]![0]!["code"]).ShouldBe("WeeklyMaxExceeded");
+            var third = JsonNode.Parse(rows[2].ChangesJson!)!.AsArray().Single(static change => (string)change!["field"]! == "version.3")!["after"]!;
+            ((string?)third["acceptedWarningsByUserId"]).ShouldBe(hrId.ToString("D"));
+            ((string?)third["validationResult"]!["evaluatedTo"]).ShouldBe("2027-07-02");
+            ((string?)third["validationResult"]!["warnings"]![0]!["code"]).ShouldBe("WeeklyMaxExceeded");
         }
     }
 

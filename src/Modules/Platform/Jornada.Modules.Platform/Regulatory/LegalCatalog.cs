@@ -39,6 +39,14 @@ internal sealed class LegalCatalog(ICatalogSource source, IClock clock) : ILegal
         return [.. snapshot.InForce(day).Select(static version => version.ToValue())];
     }
 
+    /// <inheritdoc />
+    public async Task<LocalDate?> GetNextChangeAsync(string key, LocalDate day, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        var snapshot = await SnapshotAsync(cancellationToken).ConfigureAwait(false);
+        return snapshot.NextChange(key, day);
+    }
+
     /// <summary>
     /// Drops the snapshot of this instance and of any load in flight, so the next read loads the catalogue again: called after a publication commits, it
     /// takes effect at once where it was made, and in the other instances within <see cref="RefreshInterval"/>.

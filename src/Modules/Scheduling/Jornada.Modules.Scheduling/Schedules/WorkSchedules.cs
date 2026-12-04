@@ -214,7 +214,17 @@ internal static partial class ScheduleRules
             }
 
             periods.Add(Limits(day, values));
-            var next = values.Values.Select(static value => value.ValidTo).Where(validTo => validTo > day).Min();
+
+            // Not the ValidTo of the values in force: a set published later that opens inside them wins from its first day (RN-222, MAJOR of #126).
+            LocalDate? next = null;
+            foreach (var key in LimitKeys)
+            {
+                if (await legal.GetNextChangeAsync(key, day, cancellationToken).ConfigureAwait(false) is { } change && (next is not { } earliest || change < earliest))
+                {
+                    next = change;
+                }
+            }
+
             if (next is not { } following)
             {
                 break;

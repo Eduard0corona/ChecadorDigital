@@ -66,6 +66,50 @@ public sealed class CatalogSnapshotTests
         catalog.Find(LegalParameterKeys.WeeklyMaxOrdinaryHours, new LocalDate(2026, 6, 1))!.ToValue().AsDecimal().ShouldBe(48);
     }
 
+    [Fact]
+    public void The_next_change_of_a_key_is_where_another_version_is_in_force()
+    {
+        var weekly = LegalParameterKeys.WeeklyMaxOrdinaryHours;
+        Catalog.NextChange(weekly, new LocalDate(2026, 12, 7)).ShouldBe(new LocalDate(2027, 1, 1));
+        Catalog.NextChange(weekly, new LocalDate(2026, 12, 31)).ShouldBe(new LocalDate(2027, 1, 1));
+        Catalog.NextChange(weekly, new LocalDate(2027, 1, 1)).ShouldBe(new LocalDate(2028, 1, 1));
+        Catalog.NextChange(weekly, new LocalDate(2025, 6, 1)).ShouldBe(new LocalDate(2026, 1, 1), "the first version is a change from none");
+        Catalog.NextChange(weekly, new LocalDate(2030, 1, 1)).ShouldBeNull("40 h is open");
+        Catalog.NextChange("overtime_max_hours_per_day", new LocalDate(2026, 4, 30)).ShouldBe(new LocalDate(2026, 5, 1));
+        Catalog.NextChange("unknown_key", new LocalDate(2027, 1, 1)).ShouldBeNull();
+
+        var ending = new CatalogSnapshot([Version("ending_key", "1", Open, new LocalDate(2027, 3, 1))], []);
+        ending.NextChange("ending_key", new LocalDate(2027, 1, 15)).ShouldBe(new LocalDate(2027, 3, 1), "a version that ends without another is a change to none");
+        ending.NextChange("ending_key", new LocalDate(2027, 3, 1)).ShouldBeNull();
+    }
+
+    [Fact]
+    public void A_set_published_later_that_opens_inside_a_version_in_force_is_its_next_change()
+    {
+        // MAJOR of #126: the version of 2026-05-01 is open, so its ValidTo says nothing of a reform published later from 1-mar-2027.
+        var reform = Version("overtime_max_hours_per_day", "5", new LocalDate(2027, 3, 1), set: "REFORMA-2027", published: SeedPublished.Plus(Duration.FromDays(30)));
+        var catalog = new CatalogSnapshot(Lft202605().Append(reform), []);
+
+        catalog.NextChange("overtime_max_hours_per_day", new LocalDate(2027, 1, 15)).ShouldBe(new LocalDate(2027, 3, 1));
+        catalog.Find("overtime_max_hours_per_day", new LocalDate(2027, 3, 1))!.ToValue().AsDecimal().ShouldBe(5);
+        catalog.NextChange("overtime_max_hours_per_day", new LocalDate(2027, 3, 1)).ShouldBeNull();
+    }
+
+    [Fact]
+    public void A_bound_of_a_version_that_a_later_set_covers_is_no_change_and_the_end_of_the_correction_is_one()
+    {
+        // A correction published later of 47 h from 1-jun-2026 to 1-jun-2027 covers the change 48 -> 46 of 1-jan-2027: from 7-dic-2026 the next change
+        // is the end of the correction, back to the 46 h of 2027.
+        var weekly = LegalParameterKeys.WeeklyMaxOrdinaryHours;
+        var correction = Version(weekly, "47", new LocalDate(2026, 6, 1), new LocalDate(2027, 6, 1), set: "LFT-2026-FIX", published: SeedPublished.Plus(Duration.FromDays(30)));
+        var catalog = new CatalogSnapshot(Lft202605().Append(correction), []);
+
+        catalog.NextChange(weekly, new LocalDate(2026, 3, 1)).ShouldBe(new LocalDate(2026, 6, 1));
+        catalog.NextChange(weekly, new LocalDate(2026, 12, 7)).ShouldBe(new LocalDate(2027, 6, 1));
+        catalog.Find(weekly, new LocalDate(2027, 6, 1))!.ToValue().AsDecimal().ShouldBe(46);
+        catalog.NextChange(weekly, new LocalDate(2027, 6, 1)).ShouldBe(new LocalDate(2028, 1, 1));
+    }
+
     [Theory]
     [Trait("TST", "TST-017")]
     [InlineData(WeekCrossingRule.MostFavorable, 2_640)]

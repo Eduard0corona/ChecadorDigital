@@ -81,6 +81,23 @@ public sealed class ScheduleWarningsTests
         ScheduleWarnings.Of(split, [Limits(new LocalDate(2027, 1, 4))]).ShouldBeEmpty("a day not marked continuous is not one (SUPUESTO)");
     }
 
+    [Theory]
+    [InlineData("Meal", false)]
+    [InlineData("Rest", false)]
+    [InlineData("Lactation", true)]
+    [InlineData("UncountedTravel", true)]
+    [InlineData("Personal", true)]
+    public void Only_a_meal_or_a_rest_is_the_rest_of_a_continuous_workday(string type, bool warned)
+    {
+        // SUPUESTO (MINOR of #126): a nursing break is another right (art. 170 fr. IV), a trip is no rest and a personal break is not one granted.
+        var definition = Fixtures.Definition("""
+            {"days":{"Mon":{"segments":[{"start":"09:00","end":"17:00"}],"continuous":true,"breaks":[{"type":"TYPE","window":["12:00","12:30"],"expectedMinutes":30,"computable":true}]}}}
+            """.Replace("TYPE", type, StringComparison.Ordinal));
+
+        ScheduleWarnings.Of(definition, [Limits(new LocalDate(2027, 1, 4))]).Select(static warning => warning.Code)
+            .ShouldBe(warned ? [ScheduleWarnings.ContinuousShiftWithoutBreak] : []);
+    }
+
     [Fact]
     public void A_week_without_a_rest_day_is_warned_by_article_69()
     {
