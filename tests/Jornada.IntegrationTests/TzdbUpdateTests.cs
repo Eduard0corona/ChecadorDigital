@@ -8,8 +8,10 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.Metrics.Testing;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
+using Microsoft.Extensions.Options;
 using NodaTime;
 using NodaTime.TimeZones;
 using Shouldly;
@@ -192,6 +194,21 @@ public sealed class TzdbUpdateTests
     }
 
     [Fact]
+    [Trait("TST", "TST-116")]
+    public async Task A_redirect_of_nodatime_org_is_a_failure_and_its_destination_is_never_asked_for()
+    {
+        using var site = new FakeNodaTime()
+            .With("tzdb/latest.txt", "https://nodatime.org/tzdb/tzdb2099a.nzd")
+            .Redirect("tzdb/tzdb2099a.nzd", "https://attacker.example/tzdb2099a.nzd");
+        var store = new FakeStore();
+
+        await Should.ThrowAsync<HttpRequestException>(() => Job(site, store).CheckAsync(TestContext.Current.CancellationToken));
+
+        site.Requested.ShouldBe(["/tzdb/latest.txt", "/tzdb/tzdb2099a.nzd"]);
+        store.Saved.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task A_failure_of_nodatime_org_is_an_exception_so_Hangfire_retries_the_job()
     {
         using var site = new FakeNodaTime();
@@ -263,7 +280,7 @@ public sealed class TzdbUpdateTests
     }
 
     [Fact]
-    public void The_worker_schedules_the_job_only_with_a_store_and_talks_to_nodatime_org_without_redirects()
+    public void The_worker_schedules_the_job_only_with_a_store_and_talks_to_nodatime_org_without_redirects_nor_decompression()
     {
         var none = new ServiceCollection().AddLogging().AddJornadaTzdb(new ConfigurationBuilder().Build()).AddJornadaTzdbUpdates();
         none.ShouldNotContain(static descriptor => descriptor.ServiceType == typeof(IHostedService));
@@ -284,6 +301,19 @@ public sealed class TzdbUpdateTests
         var client = services.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(TzdbUpdateJob));
         client.BaseAddress.ShouldBe(TzdbUpdateJob.Origin);
         client.MaxResponseContentBufferSize.ShouldBe(TzdbFiles.MaxSize);
+
+        // The primary handler of the client of the job, as the factory builds it: a 3xx comes back to the job, which fails on it (the test of the
+        // redirect above), instead of being followed to another origin; and the body is never decompressed past its limit.
+        var factoryOptions = services.GetRequiredService<IOptionsMonitor<HttpClientFactoryOptions>>().Get(nameof(TzdbUpdateJob));
+        var builder = new PrimaryHandlerBuilder();
+        foreach (var action in factoryOptions.HttpMessageHandlerBuilderActions)
+        {
+            action(builder);
+        }
+
+        using var primary = builder.PrimaryHandler.ShouldBeOfType<SocketsHttpHandler>();
+        primary.AllowAutoRedirect.ShouldBeFalse();
+        primary.AutomaticDecompression.ShouldBe(DecompressionMethods.None);
     }
 
     [Fact]
@@ -356,6 +386,7 @@ public sealed class TzdbUpdateTests
     private sealed class FakeNodaTime : HttpMessageHandler
     {
         private readonly Dictionary<string, byte[]> _files = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, Uri> _redirects = new(StringComparer.Ordinal);
 
         public List<string> Requested { get; } = [];
 
@@ -367,14 +398,39 @@ public sealed class TzdbUpdateTests
             return this;
         }
 
+        /// <summary>Answers the path with a 302 to <paramref name="location"/>.</summary>
+        public FakeNodaTime Redirect(string path, string location)
+        {
+            _redirects["/" + path] = new Uri(location);
+            return this;
+        }
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             request.RequestUri.ShouldNotBeNull().Host.ShouldBe("nodatime.org");
-            Requested.Add(request.RequestUri.AbsolutePath);
-            return Task.FromResult(_files.TryGetValue(request.RequestUri.AbsolutePath, out var content)
+            var path = request.RequestUri.AbsolutePath;
+            Requested.Add(path);
+            if (_redirects.TryGetValue(path, out var location))
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Found) { Headers = { Location = location } });
+            }
+
+            return Task.FromResult(_files.TryGetValue(path, out var content)
                 ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(content) }
                 : new HttpResponseMessage(HttpStatusCode.NotFound));
         }
+    }
+
+    /// <summary>A builder of the handlers of a named client that only keeps what the configuration of the client sets as its primary handler.</summary>
+    private sealed class PrimaryHandlerBuilder : HttpMessageHandlerBuilder
+    {
+        public override string? Name { get; set; } = nameof(TzdbUpdateJob);
+
+        public override HttpMessageHandler PrimaryHandler { get; set; } = new HttpClientHandler();
+
+        public override IList<DelegatingHandler> AdditionalHandlers { get; } = [];
+
+        public override HttpMessageHandler Build() => throw new NotSupportedException();
     }
 
     private sealed class RecordingJobs : IRecurringJobManager
