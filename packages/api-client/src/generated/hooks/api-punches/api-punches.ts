@@ -31,7 +31,8 @@ import type {
   PunchReceipt,
   PunchSubmission,
   PunchSubmissionResult,
-  PunchesListMineParams
+  PunchesListMineParams,
+  PunchesListParams
 } from '../../model';
 
 import { apiFetch } from '../../../mutator/fetch';
@@ -272,7 +273,135 @@ export const usePunchesCreate = <TError = ErrorType<ProblemDetails>,
       > => {
       return useMutation(getPunchesCreateMutationOptions(options), queryClient);
     }
-    export const getPunchesGetUrl = (punchId: string,) => {
+    export const getPunchesListUrl = (params?: PunchesListParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ["status"];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? 'null' : String(v));
+      });
+      return;
+    }
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/punches?${stringifiedParams}` : `/api/v1/punches`
+}
+
+/**
+ * Los marcajes de los trabajadores que alcanzas, del más reciente al más antiguo, en páginas con cursor: de un trabajador, de un centro, entre dos fechas de negocio (from y to incluidas, en la zona de referencia de cada marcaje), con uno o varios estados vigentes (status=Valid&status=UnderReview) o con un folio, escrito con o sin guiones y en mayúsculas o minúsculas (RF-MAR-012). Cada uno con el mismo resumen que el historial del trabajador. Un trabajador fuera de tu alcance o un centro que no existe da 404.
+ * @summary Buscar marcajes de los trabajadores a tu alcance, también por folio
+ */
+export const punchesList = async (params?: PunchesListParams, options?: Parameters<typeof apiFetch>[1]): Promise<PunchPage> => {
+
+  return apiFetch<PunchPage>(getPunchesListUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getPunchesListQueryKey = (params?: PunchesListParams,) => {
+    return [
+    `/api/v1/punches`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getPunchesListQueryOptions = <TData = Awaited<ReturnType<typeof punchesList>>, TError = ErrorType<ProblemDetails>>(params?: PunchesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof punchesList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getPunchesListQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof punchesList>>> = ({ signal }) => punchesList(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof punchesList>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type PunchesListQueryResult = NonNullable<Awaited<ReturnType<typeof punchesList>>>
+export type PunchesListQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * Los marcajes de los trabajadores que alcanzas, del más reciente al más antiguo, en páginas con cursor: de un trabajador, de un centro, entre dos fechas de negocio (from y to incluidas, en la zona de referencia de cada marcaje), con uno o varios estados vigentes (status=Valid&status=UnderReview) o con un folio, escrito con o sin guiones y en mayúsculas o minúsculas (RF-MAR-012). Cada uno con el mismo resumen que el historial del trabajador. Un trabajador fuera de tu alcance o un centro que no existe da 404.
+ * @summary Buscar marcajes de los trabajadores a tu alcance, también por folio
+ */
+export function usePunchesList<TData = Awaited<ReturnType<typeof punchesList>>, TError = ErrorType<ProblemDetails>>(
+ params: undefined |  PunchesListParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof punchesList>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof punchesList>>,
+          TError,
+          Awaited<ReturnType<typeof punchesList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Los marcajes de los trabajadores que alcanzas, del más reciente al más antiguo, en páginas con cursor: de un trabajador, de un centro, entre dos fechas de negocio (from y to incluidas, en la zona de referencia de cada marcaje), con uno o varios estados vigentes (status=Valid&status=UnderReview) o con un folio, escrito con o sin guiones y en mayúsculas o minúsculas (RF-MAR-012). Cada uno con el mismo resumen que el historial del trabajador. Un trabajador fuera de tu alcance o un centro que no existe da 404.
+ * @summary Buscar marcajes de los trabajadores a tu alcance, también por folio
+ */
+export function usePunchesList<TData = Awaited<ReturnType<typeof punchesList>>, TError = ErrorType<ProblemDetails>>(
+ params?: PunchesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof punchesList>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof punchesList>>,
+          TError,
+          Awaited<ReturnType<typeof punchesList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Los marcajes de los trabajadores que alcanzas, del más reciente al más antiguo, en páginas con cursor: de un trabajador, de un centro, entre dos fechas de negocio (from y to incluidas, en la zona de referencia de cada marcaje), con uno o varios estados vigentes (status=Valid&status=UnderReview) o con un folio, escrito con o sin guiones y en mayúsculas o minúsculas (RF-MAR-012). Cada uno con el mismo resumen que el historial del trabajador. Un trabajador fuera de tu alcance o un centro que no existe da 404.
+ * @summary Buscar marcajes de los trabajadores a tu alcance, también por folio
+ */
+export function usePunchesList<TData = Awaited<ReturnType<typeof punchesList>>, TError = ErrorType<ProblemDetails>>(
+ params?: PunchesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof punchesList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Los marcajes de los trabajadores que alcanzas, del más reciente al más antiguo, en páginas con cursor: de un trabajador, de un centro, entre dos fechas de negocio (from y to incluidas, en la zona de referencia de cada marcaje), con uno o varios estados vigentes (status=Valid&status=UnderReview) o con un folio, escrito con o sin guiones y en mayúsculas o minúsculas (RF-MAR-012). Cada uno con el mismo resumen que el historial del trabajador. Un trabajador fuera de tu alcance o un centro que no existe da 404.
+ * @summary Buscar marcajes de los trabajadores a tu alcance, también por folio
+ */
+export function usePunchesList<TData = Awaited<ReturnType<typeof punchesList>>, TError = ErrorType<ProblemDetails>>(
+ params?: PunchesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof punchesList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getPunchesListQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getPunchesGetUrl = (punchId: string,) => {
 
 
 

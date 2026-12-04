@@ -1,6 +1,6 @@
 # BLK-F1-006 — Marcaje en línea: API núcleo
 
-> **Estado (4-dic-2026):** en curso. Las partes 6a (#151), 6b (#152), 6c (#153), 6d (#154), 6e (#155) y 6f-1 (#156) están fusionadas; la 6f-2 (este PR) está lista.
+> **Estado (4-dic-2026):** en curso. Las partes 6a (#151), 6b (#152), 6c (#153), 6d (#154), 6e (#155), 6f-1 (#156) y 6f-2 (#157) están fusionadas; la 6f-3 (este PR) está lista.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-005. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-005.
 >
@@ -11,10 +11,11 @@
 > 3. **6c** (#153; §3): el esquema, en modo expand. `PunchAttempt`, `PunchView` y `EmployeePunchState`, y las columnas canónicas de `Punch` que escribe la tubería en línea (folio, contexto del día, verificación, estado inicial y `LedgerSeq`). Toma la opción A de la `PREGUNTA ABIERTA` Q1. `PunchNote` pasa a 6h, donde se usa.
 > 4. **6d** (#154; §4): la tubería de 05 §7.1. El orden es: entrada `PunchRecorded` del ledger, `Punch` con su `LedgerSeq`, `PunchView`, `EmployeePunchState` y outbox (`PunchRecordedV1`, `WorkdayInputsChangedV1`). Se agregan aquí los puntos de extensión `IMethodEvaluator` e `IRiskSignalDetector`, cuando ya existe el contexto del marcaje que reciben.
 > 5. **6e** (#155; §5): los intentos. `PunchAttempt` con `PunchAttemptRecorded` y el 409 con su id; el conflicto de `ClientPunchId` va a `RejectedSubmission`. Incluye el MINOR de #154.
-> 6. **6f**: las lecturas y la inmutabilidad, en tres PR.
+> 6. **6f**: las lecturas y la inmutabilidad, en cuatro PR.
 >    - **6f-1** (#156; §6): el `PunchSummary` completo de 07 (folio, estado con la categoría de su motivo, verificación, centro y huella), en `POST /punches` y en `/me/punches`, que se lee desde `PunchView`.
->    - **6f-2** (este PR; §7): `GET /punches/{id}` (`PunchDetail`, con el alcance del que pregunta) y su comprobante (`PunchReceipt`). Incluye el MINOR de #156.
->    - **6f-3**: la búsqueda de RH y jefes (`GET /punches`, también por folio); `PUT`, `PATCH` y `DELETE` responden 405 y quedan en la auditoría (RF-MAR-017).
+>    - **6f-2** (#157; §7): `GET /punches/{id}` (`PunchDetail`, con el alcance del que pregunta) y su comprobante (`PunchReceipt`). Incluye el MINOR de #156.
+>    - **6f-3** (este PR; §8): la búsqueda de RH y jefes (`GET /punches`, también por folio). Incluye los dos MINOR de #157.
+>    - **6f-4**: `PUT`, `PATCH` y `DELETE` sobre `/punches/{id}` responden 405 `PunchEditNotAllowed` y el intento queda en la auditoría (RF-MAR-017 CA1).
 > 7. **6g**: `GET /time` y la partición de *rate limiting* "marcaje en línea" (07 §1.7).
 > 8. **6h**: las notas de D30. La tabla `PunchNote` con el compromiso del comentario (`CommentCommitment` de `Punch`) y las anotaciones.
 > 9. **6i**: el cierre. `PunchStatusChange` (RN-180), el borrado del código provisional, el cliente de la API y los gates.
@@ -296,7 +297,7 @@ RH, jefes, administradores y auditores leen un marcaje completo dentro de su alc
 ### Decisiones y `SUPUESTO:` (parte 6f-2)
 
 - `SUPUESTO:` **Las señales se leen de la entrada de la cadena hasta que exista `time.RiskSignal`** (06 ENT-RiskSignal, BLK-F1-018, Q10). La entrada `PunchRecorded` ya nombra las señales del marcaje, y su severidad es la del catálogo que usa la tubería (`ClockSkewExceeded` según `offline`). `ForeignSite` y `PunchDuringAbsence` tienen una severidad por caso que la entrada no dice; la tubería en línea no las registra todavía (geocerca en BLK-F1-010, ausencias en `Attendance`). Si una entrada las trae, la lectura falla en vez de adivinar su severidad.
-- **El código de una señal solo va a quien revisa** (RN-143: "el trabajador ve la categoría del motivo, no la heurística"; 07: "detalle para revisores"). Quien revisa es quien tiene al trabajador en su alcance de `PunchReview.View`. Nómina y el auditor de otro centro ven la categoría y la severidad.
+- **El código de una señal solo va a quien revisa** (RN-143: "el trabajador ve la categoría del motivo, no la heurística"; 07: "detalle para revisores"). Quien revisa es quien tiene al trabajador en su alcance de `PunchReview.View`. Hoy solo nómina ve la categoría y la severidad sin el código: el auditor tiene `Punch.View` y `PunchReview.View` con el mismo alcance, así que fuera de él recibe 404 y dentro, el código (MINOR de #157).
 - `SUPUESTO:` **El texto del método del comprobante.** 07 da un ejemplo ("Geofence + foto") sin el catálogo. Cada método se nombra en español (geocerca, ubicación, QR del centro, red autorizada, foto, kiosco, rostro), en el orden de la regla y con la primera letra en mayúscula. Sin métodos, el canal (app, kiosco, web, corrección, registro asistido). Un método o canal que 07 no nombra hace fallar la lectura.
 - **El comprobante es solo de los marcajes propios**, como lo transcribe la matriz (07 §2.3, "registrar": `S` para todos los roles que tienen `Punch.ViewReceipt`). 07 §3 dice "EMP (propio), HR". RH lee lo mismo, y más, en el detalle. Se propone alinear 07 §3 con la matriz.
 - **`GET /punches/{id}` sigue la matriz: el trabajador recibe 403.** 07 §3 dice "EMP (propio)", pero la matriz no le da `Punch.View`. Ver la `PREGUNTA ABIERTA` Q13.
@@ -317,6 +318,48 @@ RH, jefes, administradores y auditores leen un marcaje completo dentro de su alc
 | 07 §4 (`Location` del 201) | `PunchEndpoints.RecordAsync` | `PunchEndpointsTests.SEC_011_…`: el 201 apunta al detalle del marcaje |
 
 No registra requisitos nuevos en los gates. RF-MAR-012 CA1 espera la búsqueda por folio (6f-3).
+
+## 8. La búsqueda de marcajes (parte 6f-3)
+
+RH, jefes, administradores y auditores buscan los marcajes de los trabajadores que alcanzan, también por el folio de un comprobante (RF-MAR-012 CA1: "RH puede buscar el marcaje por ese folio").
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| `GET /punches` (`Punch.View`) | `Punches/SearchPunches.cs` (`SearchPunchesQuery`), `PunchEndpoints.SearchAsync` | Los filtros de 07 §3 (`employeeId`, `workSiteId`, `from`, `to`, `status` con uno o varios de `PunchStatus`, y `folio`), más `limit` y `cursor` (07 §1.5). Responde la `PunchPage` de `/me/punches`: cada marcaje con su `PunchSummary`, del más reciente al más antiguo por su hora original y su id. |
+| Alcance (05 §4.6, 07 §2.3) | `SearchPunchesHandler` | Solo los marcajes de los trabajadores del alcance de `Punch.View`. Un `employeeId` fuera del alcance, de otro tenant o que no existe recibe el mismo 404. Un `workSiteId` que no existe en el tenant, 404. |
+| Folio | `Folio.TryNormalize` | El folio como lo escribe una persona: sin guiones, en minúsculas, con espacios, o con O por 0 e I o L por 1. Se compara normalizado. Un texto que no es un folio, 400. |
+| Fechas de jornada (07 §1.5 y §1.8) | `BusinessDates` | `from` y `to` son fechas `AAAA-MM-DD` inclusivas en la zona de referencia de cada marcaje (Z3, `Punch.ReferenceTimeZone`). Van del inicio del primer día al inicio del día siguiente al último, con NodaTime y la TZDB del servidor; un día puede durar 23 o 25 horas donde la zona cambia de horario. |
+| Cursor (07 §1.5) | `NameCursor` | Lleva la hora original y el id del último marcaje de la página, ligado a los filtros en su forma canónica (los estados sin repetir y ordenados, el folio normalizado). Un cursor de otra búsqueda, 400. |
+| Validación | `SearchPunchesValidator` | Cada campo mal formado es un error con su nombre: una fecha que no es `AAAA-MM-DD`, `to` antes de `from`, un estado que no es de 07 (con las mayúsculas de 07), un folio inválido, `limit` fuera de 1 a 200 o un cursor que no es de esta búsqueda. |
+| Cliente | `packages/api-client` | Se regenera con `Punches_List` y sus parámetros. La web todavía no la usa: la pantalla de búsqueda y la bandeja de revisión llegan con BLK-F1-018. |
+| TST-050 | `OperationFixtures`, `Tst050Tests` | La operación usa la siembra del marcaje canónico de 6f-2, con su trabajador y su centro como ids de la consulta. |
+
+### Decisiones y `SUPUESTO:` (parte 6f-3)
+
+- `SUPUESTO:` **Las fechas se leen en la zona de referencia de cada marcaje** (07 §1.8, Z3). Un mismo día empieza a otra hora en Tijuana que en la Ciudad de México.
+  - La búsqueda primero lee qué zonas tienen marcajes alrededor de las fechas, con un margen de UTC−12 a UTC+14.
+  - Luego arma un solo predicado: para cada zona, los instantes entre sus medianoches. SQL Server lo evalúa junto con el *keyset* de la página.
+- `SUPUESTO:` **El alcance llega como la lista de trabajadores que alcanza hoy** (`EmployeeScope.EmployeesAsync`). El contexto de `TimeTracking` no puede traducir el predicado sobre las tablas de la estructura (05 §3.4). El alcance de todo el tenant no filtra por trabajador, y un alcance vacío responde una página vacía.
+- **Un centro del tenant fuera del alcance responde una página vacía; un centro que no existe, 404.** El alcance es de trabajadores (05 §4.6), no de centros. Responder 404 a un centro existente fuera del alcance obligaría a decidir qué centros "ve" cada quien, y la matriz no lo dice.
+- **Los estados son los de 07 `PunchStatus`**, escritos como en 07 (`Valid`, `UnderReview`, `Invalidated`). Para varios estados se repite el parámetro (`?status=Valid&status=UnderReview`).
+- `SUPUESTO:` **`operationId` `Punches_List`.** El fragmento OpenAPI de 07 no trae esta operación; se propone agregarla.
+- `SUPUESTO:` **El cursor no va firmado**, igual que los demás de la API (`NameCursor`). Un cursor alterado solo mueve la página dentro de lo que el alcance y el RLS ya permiten.
+- **Los dos MINOR de #157:**
+  - §7 ya no dice que el auditor de otro centro ve la categoría sin el código.
+  - `ReviewCategoryTests` prueba cinco señales `Low` de categorías distintas. La primera en llegar y la última del catálogo son de dispositivo, y la primera del catálogo es la única de ubicación. Así la prueba solo pasa con el desempate de 06 §3.6.1.
+
+### Trazabilidad (parte 6f-3)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| RF-MAR-012 CA1 (RH busca por folio) | `SearchPunchesHandler`, `Folio.TryNormalize` | `PunchReadTests.RF_MAR_012_HR_finds_a_punch_by_its_folio_…`: por folio en minúsculas y sin guiones, por trabajador, centro, estado y fechas; páginas de uno con su cursor. |
+| 07 §1.5 y §1.8 (fechas en la zona de referencia) | `BusinessDates` | `PunchSearchTests`: la Ciudad de México, Tijuana con su día de 23 horas, extremos abiertos y el predicado por zona. `PunchReadTests.RF_MAR_012_…`: un marcaje de Tijuana y uno de la Ciudad de México en el mismo día. |
+| 07 §1.5 (cursor ligado a los filtros) | `SearchPunchesHandler.Filters`, `After` | `PunchSearchTests.A_cursor_belongs_to_the_filters_…`. `PunchReadTests.RF_MAR_012_…`: el cursor en otra búsqueda, 400. |
+| 07 §2.3 y 05 §4.6 (alcance, 404) | `SearchPunchesHandler` | `PunchReadTests.The_search_keeps_the_punches_of_the_scope_…`: RH del centro ve solo su centro; un trabajador fuera del alcance o desconocido, 404; un centro desconocido, 404; un centro fuera del alcance, página vacía; el trabajador, 403. |
+| Validación (07 §1.3 `ValidationFailed`) | `SearchPunchesValidator` | `PunchSearchTests.The_validator_names_each_field_…` y `A_business_date_is_iso_…`. |
+| SEC-003, SEC-029 (TST-050) | `OperationFixtures` | `Tst050Tests`: aislamiento entre tenants y la matriz de roles de `Punches_List`. |
+
+No registra requisitos nuevos en los gates. RF-MAR-012 CA2 espera el cambio de estado de un marcaje (RN-180, 6i y BLK-F1-018).
 
 ## Preguntas abiertas
 
@@ -367,3 +410,5 @@ No registra requisitos nuevos en los gates. RF-MAR-012 CA1 espera la búsqueda p
 - 07 §3 `GET /punches/{punchId}/receipt`: alinear "EMP (propio), HR" con la matriz (`S` para todos), o darle a RH alcance `O` en `Punch.ViewReceipt` (6f-2).
 - 07 §4 `PunchReceipt`: el ejemplo trae `verificationCode`, que el esquema no tiene, y el método "Geofence + foto" mezcla inglés y español. Fijar el catálogo de textos del método (6f-2).
 - 06 ENT-RiskSignal: mientras no exista, decir que las señales de un marcaje en línea se leen de su entrada `PunchRecorded` con la severidad del catálogo (6f-2).
+- 07 fragmento OpenAPI: agregar `GET /api/v1/punches` (`Punches_List`, `x-permission: Punch.View`) con sus parámetros, `PunchPage`, 400 y 404 (6f-3).
+- 07 §3 `GET /punches`: decir que `from` y `to` son fechas de jornada en la zona de referencia de cada marcaje, que `status` se repite para varios estados y que un centro fuera del alcance responde una página vacía (6f-3).

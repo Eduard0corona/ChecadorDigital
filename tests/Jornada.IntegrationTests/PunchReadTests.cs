@@ -15,7 +15,7 @@ namespace Jornada.IntegrationTests;
 /// whoever may consult the punches of others (<c>Punch.View</c>), with the code of each signal only for whoever reviews them, and the receipt for the
 /// worker of the punch (<c>Punch.ViewReceipt</c>, S). Outside the scope, 404.
 /// </summary>
-public sealed class PunchReadTests(SqlServerFixture sql)
+public sealed partial class PunchReadTests(SqlServerFixture sql)
 {
     // Friday 15 January 2027, 09:00 in Mexico City (UTC−6).
     private static readonly Instant Nine = Instant.FromUtc(2027, 1, 15, 15, 0);

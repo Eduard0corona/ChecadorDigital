@@ -100,6 +100,7 @@ export * from './punchDetail';
 export * from './punchEffective';
 export * from './punchEnvelope';
 export * from './punchesListMineParams';
+export * from './punchesListParams';
 export * from './punchPage';
 export * from './punchReceipt';
 export * from './punchSubmission';

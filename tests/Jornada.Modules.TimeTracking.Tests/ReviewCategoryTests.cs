@@ -53,18 +53,22 @@ public sealed class ReviewCategoryTests
     public void A_score_of_several_signals_of_the_same_severity_is_the_category_of_the_first_one_of_the_catalogue()
     {
         // Five Low signals: 50 points, the default risk_score_threshold (RN-143). The score always comes from signals, so it is never a manual review.
+        // Only the first one of the catalogue names a location: the first one that arrived and the last one of the catalogue name the device.
         RiskSignal[] lows =
         [
-            RiskSignals.Of(RiskSignalCode.IpLocationMismatch),
             RiskSignals.Of(RiskSignalCode.NewDeviceLogin),
-            RiskSignals.ForeignSite(allowed: true),
+            RiskSignals.Of(RiskSignalCode.SelfieQualityLow),
             RiskSignals.Of(RiskSignalCode.SequenceGap),
+            RiskSignals.Of(RiskSignalCode.KioskUnmanaged),
             RiskSignals.Of(RiskSignalCode.LowLocationAccuracy),
         ];
 
         lows.ShouldAllBe(static signal => signal.Severity == Severity.Low);
+        lows.Select(static signal => signal.Code).Min().ShouldBe(RiskSignalCode.LowLocationAccuracy);
+        lows.Select(static signal => signal.Code).Max().ShouldBe(RiskSignalCode.KioskUnmanaged);
+        lows.Count(static signal => ReviewCategory.Of(signal.Code) == StatusReasonCategory.LocationNotVerified).ShouldBe(1);
         RiskScore.Of(lows).ShouldBe(50);
-        ReviewCategory.Of(Passed, false, lows).ShouldBe(StatusReasonCategory.LocationNotVerified, "LowLocationAccuracy, the first one of the catalogue");
+        ReviewCategory.Of(Passed, false, lows).ShouldBe(StatusReasonCategory.LocationNotVerified, "LowLocationAccuracy, the first one of the catalogue (06 §3.6.1)");
     }
 
     [Fact]

@@ -140,6 +140,69 @@ export const PunchesCreateResponse = zod.object({
 })
 
 /**
+ * Los marcajes de los trabajadores que alcanzas, del más reciente al más antiguo, en páginas con cursor: de un trabajador, de un centro, entre dos fechas de negocio (from y to incluidas, en la zona de referencia de cada marcaje), con uno o varios estados vigentes (status=Valid&status=UnderReview) o con un folio, escrito con o sin guiones y en mayúsculas o minúsculas (RF-MAR-012). Cada uno con el mismo resumen que el historial del trabajador. Un trabajador fuera de tu alcance o un centro que no existe da 404.
+ * @summary Buscar marcajes de los trabajadores a tu alcance, también por folio
+ */
+export const punchesListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const PunchesListQueryParams = zod.object({
+  "employeeId": zod.uuid().optional(),
+  "workSiteId": zod.uuid().optional(),
+  "from": zod.string().optional(),
+  "to": zod.string().optional(),
+  "status": zod.array(zod.string()).optional(),
+  "folio": zod.string().optional(),
+  "limit": zod.union([zod.int(),zod.stringFormat('int32', punchesListQueryLimitRegExpTwo)]).optional(),
+  "cursor": zod.string().optional()
+})
+
+export const PunchesListResponse = zod.object({
+  "items": zod.array(zod.object({
+  "punchId": zod.uuid(),
+  "clientPunchId": zod.uuid(),
+  "folio": zod.string(),
+  "type": zod.string(),
+  "breakType": zod.string().nullable(),
+  "occurredAt": zod.string(),
+  "occurredAtSource": zod.string(),
+  "timeEvidenceStatus": zod.string(),
+  "isEstimated": zod.boolean(),
+  "timeBound": zod.object({
+  "notBefore": zod.string().nullable(),
+  "notAfter": zod.string()
+}),
+  "timeUncertaintyReason": zod.string().nullable(),
+  "local": zod.object({
+  "referenceTime": zod.string(),
+  "referenceTimeZone": zod.string(),
+  "captureTime": zod.string(),
+  "captureTimeZone": zod.string()
+}),
+  "status": zod.string(),
+  "statusReasonCategory": zod.string().nullable(),
+  "verification": zod.object({
+  "outcome": zod.string(),
+  "methods": zod.array(zod.object({
+  "method": zod.string(),
+  "result": zod.string()
+}))
+}),
+  "workSite": zod.union([zod.null(),zod.object({
+  "id": zod.uuid(),
+  "name": zod.string()
+})]),
+  "municipality": zod.string().nullable(),
+  "fingerprint": zod.string(),
+  "evidenceUpload": zod.object({
+  "selfieRequired": zod.boolean(),
+  "uploadPath": zod.string().nullable()
+})
+})),
+  "nextCursor": zod.string().nullable()
+})
+
+/**
  * El resumen del marcaje con lo que revisa quien consulta marcajes de otros: el canal, la recepción, el reloj del cliente, el valor vigente junto al original, si está corregido o en disputa y sus señales, cada una con su categoría y su severidad. El código de la señal solo lo ve quien puede revisar los marcajes de ese trabajador; los demás ven la categoría (RN-143). Un marcaje fuera de tu alcance, o que no existe, da 404.
  * @summary Detalle de un marcaje (valor original y vigente, estado, verificación y señales)
  */
