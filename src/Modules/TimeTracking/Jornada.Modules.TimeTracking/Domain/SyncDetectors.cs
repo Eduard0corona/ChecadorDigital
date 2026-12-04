@@ -14,8 +14,9 @@ internal readonly record struct LastPunch(PunchType Type, Instant TrustedAt);
 internal static class SyncDetectors
 {
     /// <summary>
-    /// <c>NearDuplicate</c> (RN-023, P-4): a punch of the same type as the last one, at most <paramref name="window"/> after it. Both are kept; the second
-    /// carries the signal, and RN-022 leaves it out of sequence. A different type, or a gap longer than the window, is no duplicate.
+    /// <c>NearDuplicate</c> (RN-023, P-4): a punch of the same type as the last one, at most <paramref name="window"/> apart from it either way ("≤ 60 s de
+    /// diferencia"). Either way, because two taps sent at once may be saved in another order than their receipt: the one saved second still carries the
+    /// signal. Both are kept; the second carries it, and RN-022 leaves it out of sequence. A different type, or a gap longer than the window, is no duplicate.
     /// </summary>
     /// <param name="last">The last punch of the worker; null when it is the first.</param>
     /// <param name="type">The type of the new punch.</param>
@@ -29,7 +30,7 @@ internal static class SyncDetectors
         }
 
         var gap = trustedAt - previous.TrustedAt;
-        return gap >= Duration.Zero && gap <= window ? RiskSignals.Of(RiskSignalCode.NearDuplicate) : null;
+        return (gap < Duration.Zero ? -gap : gap) <= window ? RiskSignals.Of(RiskSignalCode.NearDuplicate) : null;
     }
 
     /// <summary><c>OutOfSequence</c> (RF-MAR-004, RN-022): only a punch the sequence leaves out; an exit with no entry is <c>MissingPunch</c> in the calculation, not a signal.</summary>
@@ -44,14 +45,20 @@ internal static class SyncDetectors
     /// <param name="trustedAt">The trusted time: the receipt by the server.</param>
     /// <param name="threshold"><c>P.Verification.clock_skew_threshold_seconds</c> (300 by default).</param>
     public static RiskSignal? ClockSkewExceeded(OffsetDateTime? deviceWallClock, Instant trustedAt, Duration threshold) =>
-        ClockSkewSeconds(deviceWallClock, trustedAt) is { } skew && Math.Abs(skew) > threshold.TotalSeconds
+        SkewSeconds(deviceWallClock, trustedAt) is { } skew && Math.Abs(skew) > threshold.TotalSeconds
             ? RiskSignals.ClockSkewExceeded(offline: false)
             : null;
 
     /// <summary>
-    /// 06 ENT-Punch <c>ClockSkewSeconds</c>: <c>DeviceWallClockUtc − TrustedTimestamp</c> in whole seconds (positive when the device is ahead), truncated
-    /// toward zero; null without the clock of the device.
+    /// 06 ENT-Punch <c>ClockSkewSeconds</c> (an <c>int</c> column): <c>DeviceWallClockUtc − TrustedTimestamp</c> in whole seconds (positive when the device is
+    /// ahead), truncated toward zero; null without the clock of the device. The clock of the device is not ours: one set before about 1958 or after about 2094
+    /// does not fit an <c>int</c>, so the skew saturates at ±<see cref="int.MaxValue"/> (symmetric, so it can be negated) instead of wrapping into a false small
+    /// skew or throwing and losing the punch (D18). The clock itself is kept as it came (<c>DeviceWallClock</c>, NRM-004).
     /// </summary>
-    public static long? ClockSkewSeconds(OffsetDateTime? deviceWallClock, Instant trustedAt) =>
+    public static int? ClockSkewSeconds(OffsetDateTime? deviceWallClock, Instant trustedAt) =>
+        SkewSeconds(deviceWallClock, trustedAt) is { } skew ? (int)Math.Clamp(skew, -int.MaxValue, int.MaxValue) : null;
+
+    // Any two instants of NodaTime are less than 2^40 seconds apart, so the difference always fits a long.
+    private static long? SkewSeconds(OffsetDateTime? deviceWallClock, Instant trustedAt) =>
         deviceWallClock is { } clock ? (long)(clock.ToInstant() - trustedAt).TotalSeconds : null;
 }

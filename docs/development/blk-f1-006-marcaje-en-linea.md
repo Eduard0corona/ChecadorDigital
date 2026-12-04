@@ -1,13 +1,13 @@
 # BLK-F1-006 — Marcaje en línea: API núcleo
 
-> **Estado (4-dic-2026):** en curso. La parte 6a (este PR) está lista.
+> **Estado (4-dic-2026):** en curso. La parte 6a está fusionada (#151); la 6b (este PR) está lista.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-005. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-005.
 >
 > El bloque (10 BLK-F1-006) se entrega en partes, cada una en su PR. Reemplaza el marcaje provisional de BLK-F0-012 (`time.Punch` en línea, sin verificación ni cadena).
 >
-> 1. **6a** (este PR; §1): el núcleo puro, sin tablas ni endpoints. Incluye el orden de RN-021, la secuencia de RN-022, el catálogo de señales de 06 §3.6.1 con el puntaje de RN-143, los detectores síncronos de un marcaje en línea, la decisión de RN-144 y el folio de 06. También el proyecto `tests/Jornada.Modules.TimeTracking.Tests` y el MINOR de #150.
-> 2. **6b**: el contrato de Organization. `GetPunchContext` devuelve también los cuatro valores de política que usa el marcaje (`duplicate_window_seconds`, `clock_skew_threshold_seconds`, `review_min_severity`, `risk_score_threshold`) y el nombre del centro de trabajo.
+> 1. **6a** (#151; §1): el núcleo puro, sin tablas ni endpoints. Incluye el orden de RN-021, la secuencia de RN-022, el catálogo de señales de 06 §3.6.1 con el puntaje de RN-143, los detectores síncronos de un marcaje en línea, la decisión de RN-144 y el folio de 06. También el proyecto `tests/Jornada.Modules.TimeTracking.Tests` y el MINOR de #150.
+> 2. **6b** (este PR; §2): el contrato de Organization. `GetPunchContext` devuelve también los cuatro valores de política que usa el marcaje (`duplicate_window_seconds`, `clock_skew_threshold_seconds`, `review_min_severity`, `risk_score_threshold`) y el nombre del centro de trabajo.
 > 3. **6c**: el esquema, en modo expand. `PunchAttempt`, `PunchView`, `EmployeePunchState` y `PunchNote`, y las columnas canónicas de `Punch` (folio, `LedgerSeq`, estado, regla y versión). Espera la `PREGUNTA ABIERTA` Q1.
 > 4. **6d**: la tubería de 05 §7.1. El orden es: entrada `PunchRecorded` del ledger, `Punch` con su `LedgerSeq`, `PunchView`, `EmployeePunchState` y outbox (`PunchRecordedV1`, `WorkdayInputsChangedV1`). Se agregan aquí los puntos de extensión `IMethodEvaluator` e `IRiskSignalDetector`, cuando ya existe el contexto del marcaje que reciben.
 > 5. **6e**: los intentos. `PunchAttempt` con `PunchAttemptRecorded` y el 409 con su id; el conflicto de `ClientPunchId` va a `RejectedSubmission`.
@@ -33,7 +33,7 @@ Todo vive en `src/Modules/TimeTracking/Jornada.Modules.TimeTracking/Domain/`. So
 | Orden (RN-021) | `PunchOrder.cs` | `PunchOrder.Instance` compara `PunchOrderKey`: la hora vigente, el rango del tipo, la recepción por el servidor y el id. Es determinista. |
 | Secuencia (RN-022, RF-MAR-004) | `PunchSequence.cs` | `Step(estado, tipo)` sigue la tabla de RN-022. Un marcaje fuera de secuencia deja el estado como estaba. Una salida sin entrada es `MissingClockIn`. Con `nearDuplicate`, el marcaje queda fuera de secuencia sea del tipo que sea. `Replay` recorre una lista en orden. `Expected(estado)` da los botones que siguen (RF-MAR-004 CA1). |
 | Señales (06 §3.6.1, RN-143) | `RiskSignals.cs` | Las 34 señales del catálogo, con su detector y su severidad por defecto. Tres señales tienen una severidad para cada caso: `ClockSkewExceeded` (en línea u offline), `ForeignSite` (centro permitido o no) y `PunchDuringAbsence` (vacaciones o incapacidad). Para ellas, `RiskSignals.Of` exige usar el método del caso. `RiskScore` suma los pesos (`Info 0`, `Low 10`, `Medium 30`, `High 60`) y da la severidad máxima. |
-| Detectores en línea (05 §7.1 paso 4) | `SyncDetectors.cs` | `NearDuplicate` (RN-023): el mismo tipo que el último marcaje, entre 0 y `duplicate_window_seconds` después. `OutOfSequence` (RF-MAR-004). `ClockSkewExceeded` (RN-008): el reloj del dispositivo difiere de la hora confiable por más del umbral, en cualquier sentido; en línea es `Info`. `ClockSkewSeconds` da la columna de 06: dispositivo menos hora confiable, en segundos enteros truncados. |
+| Detectores en línea (05 §7.1 paso 4) | `SyncDetectors.cs` | `NearDuplicate` (RN-023): el mismo tipo que el último marcaje, a lo más `duplicate_window_seconds` de diferencia, en cualquier sentido (MINOR de #151, en 6b). `OutOfSequence` (RF-MAR-004). `ClockSkewExceeded` (RN-008): el reloj del dispositivo difiere de la hora confiable por más del umbral, en cualquier sentido; en línea es `Info`. `ClockSkewSeconds` da la columna de 06: dispositivo menos hora confiable, en segundos enteros truncados. |
 | Estado inicial (RN-144, D18) | `InitialStatus.cs` | `Decide` sigue el orden de RN-144. Un `Reject` atribuible da `PunchDecision.Attempt(motivo)`. Una relación laboral no vigente da `Attempt(InactiveEmployment)`. En otro caso da `PunchDecision.Record(estado, justificación, puntaje, severidad máxima)`. El estado es `UnderReview` si hay `Fail`, si hay `OutOfSequence`, si la severidad máxima alcanza `review_min_severity`, si el puntaje alcanza `risk_score_threshold` o si un `Pending` lleva más de 24 h; si no, es `Valid`. Ninguna falla bloquea el marcaje. |
 | Folio (06 ENT-Punch) | `Folio.cs` | `Folio.Of(id)` da `J-XXXXX-XXXXX`: los primeros 50 bits de SHA-256 del id en base32 de Crockford, el bit más significativo primero. `TryNormalize` lee un folio como lo escribe una persona: con o sin prefijo y guiones, en mayúsculas o minúsculas, con espacios, y con `O` como 0 e `I`/`L` como 1. |
 | MINOR de #150 | `apps/web/src/pages/policies/EndPolicyGroupMemberPage.tsx` | Si la relectura de los miembros falla, el fin de una membresía dice el error. Antes tomaba la membresía de la caché, porque una lectura fallida también cuenta como leída después de montar. |
@@ -58,7 +58,7 @@ Todo vive en `src/Modules/TimeTracking/Jornada.Modules.TimeTracking/Domain/`. So
 |---|---|---|
 | RN-021 | `PunchOrder` | `PunchOrderTests`: la hora vigente primero; a la misma hora, entrada, fin de pausa, inicio de pausa, salida; después la recepción y el id |
 | RN-022, RF-MAR-004 (la secuencia) | `PunchSequence` | `PunchSequenceTests`: cada paso de la tabla, cada caso fuera de secuencia, la salida sin entrada, dos entradas, `Replay` y los botones esperados, que son exactamente los pasos en secuencia |
-| RN-023 (casi duplicado) | `SyncDetectors.NearDuplicate`, `PunchSequence.Step(…, nearDuplicate)` | `SyncDetectorsTests`: dentro y fuera de la ventana, otro tipo, el primer marcaje, un marcaje anterior y la ventana de 0. `PunchSequenceTests.A_near_duplicate_is_out_of_sequence_whatever_its_type` |
+| RN-023 (casi duplicado) | `SyncDetectors.NearDuplicate`, `PunchSequence.Step(…, nearDuplicate)` | `SyncDetectorsTests`: dentro y fuera de la ventana, otro tipo, el primer marcaje, un marcaje anterior dentro y fuera de la ventana, y la ventana de 0. `PunchSequenceTests.A_near_duplicate_is_out_of_sequence_whatever_its_type` |
 | RN-008 (en línea) | `SyncDetectors.ClockSkewExceeded`, `ClockSkewSeconds` | `SyncDetectorsTests`: adelante y atrás del umbral, en el umbral, sin reloj, y los segundos truncados |
 | 06 §3.6.1, RN-143 | `RiskSignals`, `RiskScore` | `RiskSignalsTests`: el catálogo completo y sin repetidos, las tres señales con dos severidades, las severidades por defecto, los detectores, los pesos, dos `Low` suman 20 y sin señales no hay severidad |
 | RN-144, D18 | `InitialStatus.Decide` | `InitialStatusTests`: `Pass` sin señales es válido; `Fail` queda en revisión; dos `Low` siguen válidos; `Medium` y un puntaje de 50 van a revisión; `Info` nunca; `Pending` a tiempo y vencido; el `Reject` antes que todo; la relación no vigente; la justificación solo con la política; fuera de secuencia con umbrales altos |
@@ -66,6 +66,38 @@ Todo vive en `src/Modules/TimeTracking/Jornada.Modules.TimeTracking/Domain/`. So
 | RF-ADM-012 (MINOR de #150) | `OpenMembership` | `PolicyGroupMembers.test.tsx`: "says the error when the members fail to read again, never the membership of the cache". Sin el cambio, la página muestra la membresía de la caché y la prueba falla |
 
 No registra requisitos en los gates: la parte no tiene endpoints, y RF-MAR-001 a 005 completan sus CA con la tubería (6d a 6f).
+
+## 2. El contexto del marcaje (parte 6b)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Contrato | `Organization.Contracts/PunchContext.cs` | `PunchContext` suma `WorkSiteName` y `Policies`. `PunchPolicies` trae la ventana de casi duplicado y el umbral de reloj como `Duration`, la severidad mínima de revisión y el puntaje de revisión. `RiskSeverities` nombra las cuatro severidades como las nombra la opción de `review_min_severity`. |
+| Valores | `Organization/Policies/PunchPolicyValues.cs` | Resuelve cada clave con la jerarquía de RN-220 o su default de 03 §12.3, igual que la política efectiva (5d-2). |
+| Una lectura | `PolicyPlacements.CandidatesAsync(…, keys)`, `EffectiveVerificationRules.ResolveAsync(…, candidates)` | Los cuatro valores y `Verification.rule_id` se leen en una sola consulta de `org.PolicyValue`. Después, la regla se resuelve con lo ya leído. Es la ruta caliente del marcaje (05 §13.4). |
+| Centro | `OrganizationQueries.GetPunchContextAsync` | El nombre del centro de la adscripción vigente se lee con su zona, en la misma consulta. |
+| MINOR de #151 (desfase) | `Domain/SyncDetectors.ClockSkewSeconds` | Devuelve `int?`, el tipo de la columna de 06. Un reloj del dispositivo fuera del rango de `int` (antes de 1958 o después de 2094) satura en ±`int.MaxValue`. El valor no se trunca a un desfase falso ni lanza una excepción que pierda el marcaje (D18). |
+| MINOR de #151 (orden) | `PunchOrderTests` | Una prueba fija que el tipo desempata antes que la recepción (RN-021). |
+| MINOR de #151 (casi duplicado) | `Domain/SyncDetectors.NearDuplicate` | Compara la diferencia absoluta con la ventana ("≤ 60 s de diferencia", RN-023). Dos toques enviados a la vez pueden guardarse en otro orden que su recepción, y el segundo que se guarda lleva la señal igual. |
+
+### Decisiones y `SUPUESTO:` (parte 6b)
+
+- **Organization resuelve los valores; TimeTracking los usa.** TimeTracking no conoce el catálogo de claves ni la herencia de RN-220. Recibe los valores ya resueltos, como recibe la regla de verificación (5e-1).
+- **La severidad viaja como el texto de la opción** (`Info`, `Low`, `Medium`, `High`, en `RiskSeverities`). TimeTracking la traduce a su `Severity` (6a). Una prueba comprueba que el contrato y las opciones de la clave son las mismas.
+- **Los valores son los del día del contexto**, el mismo día que fija la relación laboral, la adscripción y la regla.
+- **El nombre del centro es de la empresa, no de la persona**, como la zona. Va en el comprobante (07 `WorkSiteRef`). `municipality` se decide en la tubería (6d).
+
+### Trazabilidad (parte 6b)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| 03 §12.3, RN-220 (los valores del marcaje) | `PunchPolicyValues` | `PunchPolicyValuesTests`: sin valores, los defaults de 03; cada valor del nivel más específico; las cinco claves de la lectura; las severidades del contrato son las opciones de la clave |
+| RN-023, RN-008, RN-144 (los valores en el contexto) | `OrganizationQueries.GetPunchContextAsync` | `StructureEndpointsTests.The_context_of_a_punch_carries_the_values_of_the_punch_of_the_most_specific_level_and_the_name_of_the_work_site`: los defaults; un valor de organización, de centro, de razón social y del trabajador; un día anterior a los valores |
+| 06 ENT-Punch `ClockSkewSeconds` (MINOR de #151) | `SyncDetectors.ClockSkewSeconds` | `SyncDetectorsTests.A_device_clock_out_of_the_range_of_an_int_saturates_the_skew_and_is_still_a_skew` (relojes de 1900 y 2200) |
+| RN-021 (MINOR de #151) | `PunchOrder` | `PunchOrderTests.The_type_breaks_the_tie_before_the_receipt_by_the_server` |
+| RN-023 (MINOR de #151) | `SyncDetectors.NearDuplicate` | `SyncDetectorsTests.A_punch_inside_the_window_before_the_last_one_is_also_a_near_duplicate` |
+| RF-VER-010 CA3 (sin regresión) | `EffectiveVerificationRules` | Las pruebas de 5e-1 y 5e-2 (`RF_VER_010_CA1_…`, `RF_VER_010_CA2_…`, `RF_VER_010_CA3_…`, `PRV_016_…`) siguen en verde con la lectura compartida |
+
+No registra requisitos nuevos en los gates: los valores se usan en la tubería (6d).
 
 ## Preguntas abiertas
 

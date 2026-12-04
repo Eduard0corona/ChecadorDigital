@@ -63,11 +63,42 @@ internal static class PolicyPlacements
     }
 
     /// <summary>
+    /// The values of the tenant in force on <paramref name="day"/> at the levels of <paramref name="placement"/> of the keys <paramref name="keys"/>, by key:
+    /// one read for several keys of several policies (the context of a punch).
+    /// </summary>
+    public static async Task<Dictionary<string, List<PolicyValueCandidate>>> CandidatesAsync(
+        OrganizationDbContext context, PolicyPlacement placement, LocalDate day, IReadOnlyCollection<PolicyKey> keys, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(keys);
+        var wanted = keys.Select(static key => key.ToString()).ToHashSet(StringComparer.Ordinal);
+        var names = keys.Select(static key => key.Name).Distinct(StringComparer.Ordinal).ToList();
+        var candidates = await CandidatesAsync(context, placement, day, null, null, names, cancellationToken).ConfigureAwait(false);
+
+        // The names narrow the read; a name of one policy that another policy also has is dropped here.
+        foreach (var other in candidates.Keys.Where(found => !wanted.Contains(found)).ToList())
+        {
+            candidates.Remove(other);
+        }
+
+        return candidates;
+    }
+
+    /// <summary>
     /// The values of the tenant in force on <paramref name="day"/> at the levels of <paramref name="placement"/>, by key (<c>Attendance.grace_in_minutes</c>):
     /// of every key, of the keys of <paramref name="area"/>, or of one key of it.
     /// </summary>
-    public static async Task<Dictionary<string, List<PolicyValueCandidate>>> CandidatesAsync(
-        OrganizationDbContext context, PolicyPlacement placement, LocalDate day, PolicyArea? area, string? key, CancellationToken cancellationToken)
+    public static Task<Dictionary<string, List<PolicyValueCandidate>>> CandidatesAsync(
+        OrganizationDbContext context, PolicyPlacement placement, LocalDate day, PolicyArea? area, string? key, CancellationToken cancellationToken) =>
+        CandidatesAsync(context, placement, day, area, key, null, cancellationToken);
+
+    private static async Task<Dictionary<string, List<PolicyValueCandidate>>> CandidatesAsync(
+        OrganizationDbContext context,
+        PolicyPlacement placement,
+        LocalDate day,
+        PolicyArea? area,
+        string? key,
+        List<string>? names,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(placement);
@@ -85,6 +116,7 @@ internal static class PolicyPlacements
             .Where(row => row.ValidFrom <= today && (row.ValidTo == null || today < row.ValidTo))
             .Where(row => policy == null || row.Policy == policy)
             .Where(row => key == null || row.Key == key)
+            .Where(row => names == null || names.Contains(row.Key))
             .Where(row => row.ScopeType == tenant
                 || (row.ScopeType == employer && row.ScopeId == placement.EmployerId)
                 || (row.ScopeType == workSite && row.ScopeId == placement.WorkSiteId)

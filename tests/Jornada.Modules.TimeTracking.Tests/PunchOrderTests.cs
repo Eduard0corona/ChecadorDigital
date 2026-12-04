@@ -36,6 +36,18 @@ public sealed class PunchOrderTests
     }
 
     [Fact]
+    public void The_type_breaks_the_tie_before_the_receipt_by_the_server()
+    {
+        // An entry captured offline that synchronises late, at the same effective time as an exit received before it: the entry still comes first, or
+        // RN-022 would see an exit with no entry.
+        var exitReceivedFirst = new PunchOrderKey(Nine, PunchType.ClockOut, Nine, First);
+        var entryReceivedLater = new PunchOrderKey(Nine, PunchType.ClockIn, Nine + Duration.FromHours(2), Second);
+
+        PunchOrder.Instance.Compare(entryReceivedLater, exitReceivedFirst).ShouldBeLessThan(0);
+        PunchOrder.Instance.Compare(exitReceivedFirst, entryReceivedLater).ShouldBeGreaterThan(0);
+    }
+
+    [Fact]
     public void Then_the_receipt_by_the_server_and_last_the_id()
     {
         var received = new PunchOrderKey(Nine, PunchType.ClockIn, Nine, Second);

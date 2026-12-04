@@ -1,0 +1,69 @@
+using System.Text.Json;
+using Jornada.Modules.Organization.Contracts;
+using Jornada.Modules.Organization.Domain.Policies;
+using Jornada.Modules.Organization.Policies;
+using NodaTime;
+using Shouldly;
+
+namespace Jornada.Modules.Organization.Tests.Policies;
+
+/// <summary>The values of the policies that the punch path reads (BLK-F1-006 part 6b), by RN-220 or the defaults of 03 §12.3.</summary>
+public sealed class PunchPolicyValuesTests
+{
+    private static readonly LocalDate Day = new(2027, 3, 10);
+
+    private static readonly Guid Worker = Guid.Parse("0193a000-0000-7000-8000-000000000001");
+
+    private static readonly Guid Employer = Guid.Parse("0193a000-0000-7000-8000-000000000002");
+
+    private static readonly Guid Site = Guid.Parse("0193a000-0000-7000-8000-000000000003");
+
+    private static readonly PolicyPlacement Placement = new(Worker, Employer, Site, [], []);
+
+    [Fact]
+    public void Without_values_of_the_tenant_the_punch_reads_the_defaults_of_03()
+    {
+        PunchPolicyValues.Resolve(new Dictionary<string, List<PolicyValueCandidate>>(), Placement, Day)
+            .ShouldBe(new PunchPolicies(Duration.FromSeconds(60), Duration.FromSeconds(300), RiskSeverities.Medium, 50));
+    }
+
+    [Fact]
+    public void Each_value_comes_from_the_most_specific_level_that_sets_it()
+    {
+        var candidates = new Dictionary<string, List<PolicyValueCandidate>>
+        {
+            ["Attendance.duplicate_window_seconds"] = [Value(PolicyScopeType.Tenant, null, 30), Value(PolicyScopeType.WorkSite, Site, 10)],
+            ["Verification.clock_skew_threshold_seconds"] = [Value(PolicyScopeType.Employer, Employer, 120)],
+            ["Verification.review_min_severity"] = [Value(PolicyScopeType.Employee, Worker, RiskSeverities.High)],
+            ["Verification.risk_score_threshold"] = [Value(PolicyScopeType.Tenant, null, 80)],
+        };
+
+        PunchPolicyValues.Resolve(candidates, Placement, Day)
+            .ShouldBe(new PunchPolicies(Duration.FromSeconds(10), Duration.FromSeconds(120), RiskSeverities.High, 80));
+    }
+
+    [Fact]
+    public void The_context_reads_the_four_keys_and_the_rule_of_verification_once()
+    {
+        PunchPolicyValues.Keys.Select(static key => key.ToString()).ShouldBe(
+            [
+                "Attendance.duplicate_window_seconds",
+                "Verification.clock_skew_threshold_seconds",
+                "Verification.review_min_severity",
+                "Verification.risk_score_threshold",
+                "Verification.rule_id",
+            ],
+            ignoreOrder: true);
+    }
+
+    [Fact]
+    public void The_severities_of_the_contract_are_the_choices_of_the_key()
+    {
+        var kind = PolicyCatalog.Find(PolicyArea.Verification, "review_min_severity").ShouldNotBeNull().Kind.ShouldBeOfType<ChoiceKind>();
+
+        kind.Values.ShouldBe(RiskSeverities.All);
+    }
+
+    private static PolicyValueCandidate Value<T>(PolicyScopeType scope, Guid? scopeId, T value) =>
+        new(Guid.CreateVersion7(), scope, scopeId, JsonSerializer.SerializeToElement(value), new LocalDate(2027, 1, 1), null);
+}
