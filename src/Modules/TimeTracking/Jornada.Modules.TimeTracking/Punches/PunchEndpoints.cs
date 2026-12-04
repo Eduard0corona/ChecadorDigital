@@ -15,7 +15,8 @@ namespace Jornada.Modules.TimeTracking.Punches;
 /// The punch endpoints of 07 §4 (BLK-F1-006), under the group of the host that enforces the declared permissions: record an online web punch
 /// (<c>POST /api/v1/punches</c>, <c>Punch.Record</c>) and read the own ones (<c>GET /api/v1/me/punches</c>, <c>Punch.ViewOwn</c>), each answered with the
 /// <c>PunchSummary</c> of 07; the detail of one punch for whoever may consult the punches of others (<c>GET /api/v1/punches/{punchId}</c>,
-/// <c>Punch.View</c>), the search of the punches in reach (<c>GET /api/v1/punches</c>, <c>Punch.View</c>) and the receipt for the worker (<c>GET /api/v1/punches/{punchId}/receipt</c>, <c>Punch.ViewReceipt</c>). Also the context of the
+/// <c>Punch.View</c>), the search of the punches in reach (<c>GET /api/v1/punches</c>, <c>Punch.View</c>) and the receipt for the worker (<c>GET /api/v1/punches/{punchId}/receipt</c>, <c>Punch.ViewReceipt</c>). A punch is never edited
+/// nor deleted: <c>PUT</c>, <c>PATCH</c> and <c>DELETE</c> on it answer 405 and stay in the audit log (RF-MAR-017). Also the context of the
 /// punch of the person (<c>GET /api/v1/me/punch-context</c>, <c>Punch.ViewOwn</c>, the permission of API-Me; BLK-F1-005), minimal: the work mode of the
 /// day and its channels.
 /// </summary>
@@ -98,6 +99,12 @@ internal static class PunchEndpoints
             .Produces<PunchReceipt>()
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        // RF-MAR-017 CA1 (07 §1.3 and §3): "No existen PUT/PATCH/DELETE sobre /punches/{id}". They are out of the contract, answer 405 to anyone with a
+        // session (any role, also an administrator), and the attempt goes to the audit log. No permission: it only needs a person (the policy by default).
+        api.MapMethods("/punches/{punchId:guid}", RecordPunchEditAttemptHandler.EditMethods, RefuseEditAsync)
+            .RequireAuthorization()
+            .ExcludeFromDescription();
+
         // 07 puts it in API-Me; BLK-F1-012 completes it for the app.
         var me = endpoints.MapGroup("/api/v1").WithTags("API-Me");
         me.MapGet("/me/punch-context", GetMyContextAsync).WithName("Me_GetPunchContext")
@@ -146,6 +153,26 @@ internal static class PunchEndpoints
         var scope = await scopes.ResolveAsync(user, Permissions.PunchViewReceipt, cancellationToken).ConfigureAwait(false);
         var result = await dispatcher.Query(new GetPunchReceiptQuery(scope, punchId), cancellationToken).ConfigureAwait(false);
         return result.ToHttpResult();
+    }
+
+    private static async Task<IResult> RefuseEditAsync(Guid punchId, HttpContext http, ITenantContext tenants, IDispatcher dispatcher)
+    {
+        // The audit log is of a tenant (06 ENT-AuditEntry): a session without one (the platform) has no log to keep it in, and gets the same 405.
+        if (tenants.TenantId is not null)
+        {
+            // Not the token of the request: a client that hangs up after sending the attempt does not erase it. The work is one row. Routing matches a
+            // method in any case ("put"); the entry keeps its canonical name.
+            var method = http.Request.Method.ToUpperInvariant();
+            var recorded = await dispatcher.Send(new RecordPunchEditAttemptCommand(punchId, method), CancellationToken.None).ConfigureAwait(false);
+            if (recorded.IsFailure)
+            {
+                return recorded.Error!.ToProblem();
+            }
+        }
+
+        // RFC 9110 §15.5.6: a 405 names the methods the resource accepts.
+        http.Response.Headers.Allow = HttpMethods.Get;
+        return Error.MethodNotAllowed(RecordPunchEditAttemptHandler.PunchEditNotAllowed, RecordPunchEditAttemptHandler.Message).ToProblem();
     }
 
     private static async Task<IResult> RecordAsync(PunchSubmission submission, ClaimsPrincipal user, IDispatcher dispatcher, CancellationToken cancellationToken)
