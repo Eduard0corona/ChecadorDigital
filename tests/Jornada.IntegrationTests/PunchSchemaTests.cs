@@ -114,6 +114,8 @@ public sealed class PunchSchemaTests(SqlServerFixture sql)
 
         (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, CanonicalPunch(("DeviceWallClock", "NULL"))))).Number
             .ShouldBe(547, "a skew without the clock of the device");
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, CanonicalPunch(("ClockSkewSeconds", "NULL"))))).Number
+            .ShouldBe(547, "RN-001: a canonical punch with the clock of the device has its skew");
 
         // A canonical punch is evidence like any other: not even the owner changes it.
         (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "UPDATE [time].Punch SET InitialStatus = 'UnderReview' WHERE Folio IS NOT NULL;")))
@@ -135,6 +137,12 @@ public sealed class PunchSchemaTests(SqlServerFixture sql)
         (await AppendOnlyTests.ExecuteAsync(connection, AttemptOf(key))).ShouldBe(1);
         (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, AttemptOf(key)))).Number
             .ShouldBe(2601, "RN-023: the key of idempotency of an attempt is unique per tenant");
+        await using (var other = await database.OpenAsync(TestDatabase.TenantB))
+        {
+            (await AppendOnlyTests.ExecuteAsync(other, AttemptOf(key, ("TenantId", $"'{TestDatabase.TenantB.Value}'"))))
+                .ShouldBe(1, "RN-023: per tenant, so another tenant uses the same key without learning that it exists in A");
+        }
+
         (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, $"""
             INSERT INTO [time].PunchView (PunchId, TenantId, EmployeeId, OriginalOccurredAtUtc, EffectiveOccurredAtUtc, EffectivePunchType, CurrentStatus,
                 RiskScore, IsCorrected, IsDisputed, HasEvidence, UpdatedAtUtc)
@@ -164,6 +172,10 @@ public sealed class PunchSchemaTests(SqlServerFixture sql)
             (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, AttemptOf(Guid.CreateVersion7(), (column, value))))).Number
                 .ShouldBe(547, $"{column} = {value}");
         }
+
+        // RN-023 compares a repeated key by the hash of the envelope, so every attempt keeps it.
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, AttemptOf(Guid.CreateVersion7(), ("EnvelopeSha256", "NULL"))))).Number
+            .ShouldBe(515, "an attempt without the hash of its envelope");
     }
 
     // Two workers of A and one of B, each with a provisional punch, its view, the state of the worker and an attempt.
@@ -245,6 +257,7 @@ public sealed class PunchSchemaTests(SqlServerFixture sql)
             ["Channel"] = "'Web'",
             ["TrustedOccurredAtUtc"] = "'2027-01-15T15:02:11.482'",
             ["Reason"] = "'InactiveEmployment'",
+            ["EnvelopeSha256"] = "0x" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(clientPunchId.ToByteArray())),
             ["LedgerSeq"] = "1",
             ["RecordedAtUtc"] = "'2027-01-15T15:02:11.490'",
             ["ActorUserId"] = $"'{Guid.CreateVersion7()}'",

@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace Jornada.Modules.TimeTracking.Persistence.Migrations
 {
     [DbContext(typeof(TimeTrackingDbContext))]
-    [Migration("20261204190542_CanonicalPunchAndItsProjections")]
+    [Migration("20261204192758_CanonicalPunchAndItsProjections")]
     partial class CanonicalPunchAndItsProjections
     {
         /// <inheritdoc />
@@ -248,7 +248,7 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_Punch_BreakType", "[BreakType] IS NULL OR ([PunchType] = 'BreakStart' AND [BreakType] IN ('Meal', 'Rest', 'Personal', 'Lactation', 'UncountedTravel'))");
 
-                            t.HasCheckConstraint("CK_Punch_Canonical", "([Folio] IS NULL AND [SyncDelaySeconds] IS NULL AND [IsCaptureTimeZoneInferred] IS NULL AND [ReferenceTimeZone] IS NULL AND [WorkMode] IS NULL AND [VerificationOutcome] IS NULL AND [MethodResultsJson] IS NULL AND [InitialStatus] IS NULL AND [InitialRiskScore] IS NULL AND [JustificationRequired] IS NULL AND [LedgerSeq] IS NULL AND [EnvelopeSha256] IS NULL AND [ClockSkewSeconds] IS NULL) OR ([Folio] IS NOT NULL AND [SyncDelaySeconds] IS NOT NULL AND [IsCaptureTimeZoneInferred] IS NOT NULL AND [ReferenceTimeZone] IS NOT NULL AND [WorkMode] IS NOT NULL AND [VerificationOutcome] IS NOT NULL AND [MethodResultsJson] IS NOT NULL AND [InitialStatus] IS NOT NULL AND [InitialRiskScore] IS NOT NULL AND [JustificationRequired] IS NOT NULL AND [LedgerSeq] IS NOT NULL AND [EnvelopeSha256] IS NOT NULL AND [EmployerId] IS NOT NULL AND [WorkSiteId] IS NOT NULL)");
+                            t.HasCheckConstraint("CK_Punch_Canonical", "([Folio] IS NULL AND [SyncDelaySeconds] IS NULL AND [IsCaptureTimeZoneInferred] IS NULL AND [ReferenceTimeZone] IS NULL AND [WorkMode] IS NULL AND [VerificationOutcome] IS NULL AND [MethodResultsJson] IS NULL AND [InitialStatus] IS NULL AND [InitialRiskScore] IS NULL AND [JustificationRequired] IS NULL AND [LedgerSeq] IS NULL AND [EnvelopeSha256] IS NULL AND [ClockSkewSeconds] IS NULL) OR ([Folio] IS NOT NULL AND [SyncDelaySeconds] IS NOT NULL AND [IsCaptureTimeZoneInferred] IS NOT NULL AND [ReferenceTimeZone] IS NOT NULL AND [WorkMode] IS NOT NULL AND [VerificationOutcome] IS NOT NULL AND [MethodResultsJson] IS NOT NULL AND [InitialStatus] IS NOT NULL AND [InitialRiskScore] IS NOT NULL AND [JustificationRequired] IS NOT NULL AND [LedgerSeq] IS NOT NULL AND [EnvelopeSha256] IS NOT NULL AND [EmployerId] IS NOT NULL AND [WorkSiteId] IS NOT NULL AND ([DeviceWallClock] IS NULL OR [ClockSkewSeconds] IS NOT NULL))");
 
                             t.HasCheckConstraint("CK_Punch_Channel", "[Channel] = 'Web'");
 
@@ -309,6 +309,12 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
 
                     b.Property<Guid>("EmployeeId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("EnvelopeSha256")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
 
                     b.Property<long>("LedgerSeq")
                         .HasColumnType("bigint");

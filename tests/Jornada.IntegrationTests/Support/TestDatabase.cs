@@ -249,9 +249,10 @@ public sealed class TestDatabase : IAsyncDisposable
             INSERT INTO [time].EmployeePunchState (TenantId, EmployeeId, LastPunchId, LastPunchType, LastTrustedOccurredAtUtc, WorkState,
                 OpenWorkdayExpiresAtUtc, UpdatedAtUtc)
             VALUES (@tenant, @employee, @punch, 'ClockIn', @now, 'Working', DATEADD(HOUR, 16, @now), @now);
-            INSERT INTO [time].PunchAttempt (Id, TenantId, EmployeeId, ClientPunchId, PunchType, Channel, TrustedOccurredAtUtc, Reason, LedgerSeq,
-                RecordedAtUtc, ActorUserId, ActorKind)
-            VALUES (@attempt, @tenant, @employee, @clientPunchId, 'ClockOut', 'Web', @now, 'InactiveEmployment', 2, @now, @employee, 'User');
+            INSERT INTO [time].PunchAttempt (Id, TenantId, EmployeeId, ClientPunchId, PunchType, Channel, TrustedOccurredAtUtc, Reason, EnvelopeSha256,
+                LedgerSeq, RecordedAtUtc, ActorUserId, ActorKind)
+            VALUES (@attempt, @tenant, @employee, @clientPunchId, 'ClockOut', 'Web', @now, 'InactiveEmployment',
+                HASHBYTES('SHA2_256', CONVERT(varchar(36), @clientPunchId)), 2, @now, @employee, 'User');
             """;
         command.Parameters.AddWithValue("@tenant", tenant.Value);
         command.Parameters.AddWithValue("@employee", employee);

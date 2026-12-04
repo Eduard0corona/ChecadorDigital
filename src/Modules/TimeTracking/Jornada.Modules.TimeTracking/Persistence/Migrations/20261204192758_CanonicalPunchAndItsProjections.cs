@@ -156,6 +156,7 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
                     Channel = table.Column<string>(type: "varchar(24)", unicode: false, maxLength: 24, nullable: false, collation: "Latin1_General_100_BIN2"),
                     TrustedOccurredAtUtc = table.Column<DateTime>(type: "datetime2(3)", precision: 3, nullable: false),
                     Reason = table.Column<string>(type: "varchar(32)", unicode: false, maxLength: 32, nullable: false, collation: "Latin1_General_100_BIN2"),
+                    EnvelopeSha256 = table.Column<byte[]>(type: "binary(32)", fixedLength: true, maxLength: 32, nullable: false),
                     LedgerSeq = table.Column<long>(type: "bigint", nullable: false),
                     RecordedAtUtc = table.Column<DateTime>(type: "datetime2(3)", precision: 3, nullable: false),
                     ActorUserId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
@@ -218,7 +219,7 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
                 name: "CK_Punch_Canonical",
                 schema: "time",
                 table: "Punch",
-                sql: "([Folio] IS NULL AND [SyncDelaySeconds] IS NULL AND [IsCaptureTimeZoneInferred] IS NULL AND [ReferenceTimeZone] IS NULL AND [WorkMode] IS NULL AND [VerificationOutcome] IS NULL AND [MethodResultsJson] IS NULL AND [InitialStatus] IS NULL AND [InitialRiskScore] IS NULL AND [JustificationRequired] IS NULL AND [LedgerSeq] IS NULL AND [EnvelopeSha256] IS NULL AND [ClockSkewSeconds] IS NULL) OR ([Folio] IS NOT NULL AND [SyncDelaySeconds] IS NOT NULL AND [IsCaptureTimeZoneInferred] IS NOT NULL AND [ReferenceTimeZone] IS NOT NULL AND [WorkMode] IS NOT NULL AND [VerificationOutcome] IS NOT NULL AND [MethodResultsJson] IS NOT NULL AND [InitialStatus] IS NOT NULL AND [InitialRiskScore] IS NOT NULL AND [JustificationRequired] IS NOT NULL AND [LedgerSeq] IS NOT NULL AND [EnvelopeSha256] IS NOT NULL AND [EmployerId] IS NOT NULL AND [WorkSiteId] IS NOT NULL)");
+                sql: "([Folio] IS NULL AND [SyncDelaySeconds] IS NULL AND [IsCaptureTimeZoneInferred] IS NULL AND [ReferenceTimeZone] IS NULL AND [WorkMode] IS NULL AND [VerificationOutcome] IS NULL AND [MethodResultsJson] IS NULL AND [InitialStatus] IS NULL AND [InitialRiskScore] IS NULL AND [JustificationRequired] IS NULL AND [LedgerSeq] IS NULL AND [EnvelopeSha256] IS NULL AND [ClockSkewSeconds] IS NULL) OR ([Folio] IS NOT NULL AND [SyncDelaySeconds] IS NOT NULL AND [IsCaptureTimeZoneInferred] IS NOT NULL AND [ReferenceTimeZone] IS NOT NULL AND [WorkMode] IS NOT NULL AND [VerificationOutcome] IS NOT NULL AND [MethodResultsJson] IS NOT NULL AND [InitialStatus] IS NOT NULL AND [InitialRiskScore] IS NOT NULL AND [JustificationRequired] IS NOT NULL AND [LedgerSeq] IS NOT NULL AND [EnvelopeSha256] IS NOT NULL AND [EmployerId] IS NOT NULL AND [WorkSiteId] IS NOT NULL AND ([DeviceWallClock] IS NULL OR [ClockSkewSeconds] IS NOT NULL))");
 
             migrationBuilder.AddCheckConstraint(
                 name: "CK_Punch_ClockSkew",

@@ -32,7 +32,8 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
         ConfigureEmployeePunchState(modelBuilder);
     }
 
-    // The columns of 06 ENT-Punch that the online punch path writes: all null on a provisional row, all set (but the clock skew) on a canonical one.
+    // The columns of 06 ENT-Punch that the online punch path writes: all null on a provisional row, all set on a canonical one (the clock skew too, when
+    // there is a clock to measure it by).
     private static readonly string[] CanonicalColumns =
     [
         nameof(Punch.Folio), nameof(Punch.SyncDelaySeconds), nameof(Punch.IsCaptureTimeZoneInferred), nameof(Punch.ReferenceTimeZone), nameof(Punch.WorkMode),
@@ -59,11 +60,13 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
                 table.HasCheckConstraint("CK_Punch_ServerReceipt", "[TrustedOccurredAtUtc] = [ReceivedAtUtc]");
 
                 // BLK-F1-006, expand: a row is wholly provisional (the walking skeleton, which writes none of the canonical columns) or wholly canonical (the
-                // punch path, which writes them all, and whose worker has an employer and a work site in force). Never half of each.
+                // punch path, which writes them all, whose worker has an employer and a work site in force, and which measures the skew of the clock of the
+                // device whenever it has one: RN-001). Never half of each.
                 table.HasCheckConstraint(
                     "CK_Punch_Canonical",
                     $"({string.Join(" AND ", CanonicalColumns.Append(nameof(Punch.ClockSkewSeconds)).Select(static column => $"[{column}] IS NULL"))}) OR "
-                    + $"({string.Join(" AND ", CanonicalColumns.Append(nameof(Punch.EmployerId)).Append(nameof(Punch.WorkSiteId)).Select(static column => $"[{column}] IS NOT NULL"))})");
+                    + $"({string.Join(" AND ", CanonicalColumns.Append(nameof(Punch.EmployerId)).Append(nameof(Punch.WorkSiteId)).Select(static column => $"[{column}] IS NOT NULL"))}"
+                    + $" AND ([{nameof(Punch.DeviceWallClock)}] IS NULL OR [{nameof(Punch.ClockSkewSeconds)}] IS NOT NULL))");
                 table.HasCheckConstraint("CK_Punch_Folio", $"[Folio] IS NULL OR [Folio] LIKE '{FolioPattern}'");
                 table.HasCheckConstraint("CK_Punch_ClockSkew", "[ClockSkewSeconds] IS NULL OR [DeviceWallClock] IS NOT NULL");
                 table.HasCheckConstraint("CK_Punch_SyncDelay", "[SyncDelaySeconds] IS NULL OR [SyncDelaySeconds] >= 0");
@@ -144,6 +147,7 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
             entity.Property(static attempt => attempt.Channel).HasMaxLength(24).IsUnicode(false).UseCollation(BinaryCollation);
             entity.Property(static attempt => attempt.Reason).HasMaxLength(32).IsUnicode(false).UseCollation(BinaryCollation);
             entity.Property(static attempt => attempt.ActorKind).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static attempt => attempt.EnvelopeSha256).HasMaxLength(32).IsFixedLength();
         });
 
     // 06 ENT-PunchView: clustered by worker and original time, which never changes (the history and "mi equipo hoy"); the filtered index is the review

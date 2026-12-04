@@ -91,9 +91,10 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
         // And for the tables beside the punch (BLK-F1-006): an attempt, a view or a state of another tenant cannot be written, and the two projections, which
         // the owner may update, cannot be moved to another tenant. Moving an attempt meets its append-only trigger first.
         (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, """
-            INSERT INTO [time].PunchAttempt (Id, TenantId, EmployeeId, ClientPunchId, PunchType, Channel, TrustedOccurredAtUtc, Reason, LedgerSeq, RecordedAtUtc,
-                ActorKind)
-            VALUES (NEWID(), @tenant, NEWID(), NEWID(), 'ClockIn', 'Web', SYSUTCDATETIME(), 'InactiveEmployment', 1, SYSUTCDATETIME(), 'System');
+            INSERT INTO [time].PunchAttempt (Id, TenantId, EmployeeId, ClientPunchId, PunchType, Channel, TrustedOccurredAtUtc, Reason, EnvelopeSha256, LedgerSeq,
+                RecordedAtUtc, ActorKind)
+            VALUES (NEWID(), @tenant, NEWID(), NEWID(), 'ClockIn', 'Web', SYSUTCDATETIME(), 'InactiveEmployment', HASHBYTES('SHA2_256', 'envelope'), 1,
+                SYSUTCDATETIME(), 'System');
             """, TestDatabase.TenantB.Value))).Number.ShouldBe(33504, "an attempt of another tenant");
         (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, """
             INSERT INTO [time].PunchView (PunchId, TenantId, EmployeeId, OriginalOccurredAtUtc, EffectiveOccurredAtUtc, EffectivePunchType, CurrentStatus,
