@@ -9,7 +9,8 @@ namespace Jornada.Modules.Scheduling.Auditing;
 /// <summary>
 /// The audited actions of <c>sched</c> (06 ENT-AuditEntry, RF-ADM-017, 05 §5.2): the name of each action and of each kind of entity, and the columns of
 /// each row that reach the audit log. A command records its entry as its last step, after it saves, in its own transaction (ADR-IMP-004). Nothing of a
-/// template, a calendar of holidays or an assignment of schedule is personal: an assignment names its worker, team, work site or employer by id only.
+/// template, a calendar of holidays, an assignment of schedule, a work mode or a hybrid calendar is personal: they name their worker, team, work site or
+/// employer by id only, and the reference of an agreement of remote work is not personal data in 06.
 /// </summary>
 internal static class SchedulingAudit
 {
@@ -24,6 +25,12 @@ internal static class SchedulingAudit
 
         /// <summary>An assignment of schedule (RF-TUR-010).</summary>
         public const string ScheduleAssignment = nameof(Persistence.ScheduleAssignment);
+
+        /// <summary>A base work mode of a worker (RF-MOD-001); the mode it closed is a row of it (<c>previous.{yyyyMMdd}</c>).</summary>
+        public const string WorkModeAssignment = nameof(Persistence.WorkModeAssignment);
+
+        /// <summary>A hybrid calendar of a worker or a team (RF-MOD-002).</summary>
+        public const string HybridPattern = nameof(Persistence.HybridPattern);
     }
 
     /// <summary>The actions (<c>Action</c>): the entity and what happened to it, in the past.</summary>
@@ -49,6 +56,15 @@ internal static class SchedulingAudit
 
         /// <summary>The end of an assignment, set or brought forward.</summary>
         public const string ScheduleAssignmentEnded = nameof(ScheduleAssignmentEnded);
+
+        /// <summary>A base work mode of a worker from a date, which closes the one before (RF-MOD-001 CA2).</summary>
+        public const string WorkModeAssigned = nameof(WorkModeAssigned);
+
+        /// <summary>A hybrid calendar.</summary>
+        public const string HybridPatternCreated = nameof(HybridPatternCreated);
+
+        /// <summary>The pattern or the period of a hybrid calendar.</summary>
+        public const string HybridPatternUpdated = nameof(HybridPatternUpdated);
     }
 
     /// <summary>The columns every audited row of <c>sched</c> keeps out of the audit log: the key, the tenant, the stamps and the version (06 §1.4 <c>[C]</c>).</summary>
@@ -107,6 +123,25 @@ internal static class SchedulingAudit
         .Plain(nameof(Persistence.ScheduleAssignment.WorkWeekDistributionId))
         .Plain(nameof(Persistence.ScheduleAssignment.ValidFrom))
         .Plain(nameof(Persistence.ScheduleAssignment.ValidTo))
+        .Unaudited(Common);
+
+    /// <summary>A base work mode (06 ENT-WorkModeAssignment): its worker, the mode, its calendar and agreement, and its period.</summary>
+    public static AuditedFields<WorkModeAssignment> WorkModeAssignment { get; } = new AuditedFields<WorkModeAssignment>()
+        .Plain(nameof(Persistence.WorkModeAssignment.EmployeeId))
+        .Plain(nameof(Persistence.WorkModeAssignment.WorkMode))
+        .Plain(nameof(Persistence.WorkModeAssignment.HybridPatternId))
+        .Plain(nameof(Persistence.WorkModeAssignment.TeleworkAgreementRef))
+        .Plain(nameof(Persistence.WorkModeAssignment.ValidFrom))
+        .Plain(nameof(Persistence.WorkModeAssignment.ValidTo))
+        .Unaudited(Common);
+
+    /// <summary>A hybrid calendar (06 ENT-HybridPattern), with its pattern as an object.</summary>
+    public static AuditedFields<HybridPattern> HybridPattern { get; } = new AuditedFields<HybridPattern>()
+        .Plain(nameof(Persistence.HybridPattern.OwnerType))
+        .Plain(nameof(Persistence.HybridPattern.OwnerId))
+        .Plain(nameof(Persistence.HybridPattern.WeekPatternJson), json: true)
+        .Plain(nameof(Persistence.HybridPattern.ValidFrom))
+        .Plain(nameof(Persistence.HybridPattern.ValidTo))
         .Unaudited(Common);
 
     /// <summary>

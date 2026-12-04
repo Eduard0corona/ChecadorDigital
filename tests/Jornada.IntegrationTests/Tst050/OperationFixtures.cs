@@ -355,7 +355,85 @@ internal static class OperationFixtures
             Body = static (_, _) => new { validTo = NextScheduleAssignmentEnd() },
             Headers = static _ => Idempotent(),
         },
+
+        // API-Admin-Policies (BLK-F1-004 part 4e-1): the work modes of a worker and the hybrid calendars. Each new mode starts one day after the one before
+        // it, and each new calendar covers one day of its own, so none is refused for its dates; the PUT repeats what the seed wrote, so its ETag stays.
+        ["WorkModes_List"] = new() { Seed = static (database, tenant) => EmployeeAsync(database, tenant) },
+        ["WorkModes_Create"] = new()
+        {
+            // A hybrid mode, so that the calendar it names is an id of the body too (one of another tenant does not exist here: 404).
+            Seed = static async (database, tenant) =>
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["employeeId"] = (await EmployeeAsync(database, tenant))["employeeId"],
+                    ["hybridPatternId"] = (await HybridPatternAsync(database, tenant))["hybridPatternId"],
+                },
+            Body = static (_, ids) => new
+            {
+                workMode = "Hybrid",
+                hybridPatternId = ids["hybridPatternId"],
+                validFrom = Day(new DateOnly(2028, 1, 1).AddDays(Interlocked.Increment(ref workModeDays))),
+            },
+            Headers = static _ => Idempotent(),
+        },
+        ["HybridPatterns_List"] = new() { Seed = static (database, tenant) => HybridPatternAsync(database, tenant) },
+        ["HybridPatterns_Create"] = new()
+        {
+            Seed = static async (database, tenant) =>
+                new Dictionary<string, string>(StringComparer.Ordinal) { ["ownerId"] = (await TeamAsync(database, tenant))["teamId"] },
+            Body = static (_, ids) => NewHybridPattern(ids),
+            Headers = static _ => Idempotent(),
+        },
+        ["HybridPatterns_Get"] = new() { Seed = static (database, tenant) => HybridPatternAsync(database, tenant) },
+        ["HybridPatterns_Update"] = new()
+        {
+            Seed = static (database, tenant) => HybridPatternAsync(database, tenant),
+            Body = static (_, _) => new { weekPattern = SeededWeekPattern(), validFrom = "2027-01-04" },
+            Headers = static ids => IfMatch(ids),
+        },
     };
+
+    /// <summary>The first day of the next work mode of the fixture: each call one day later, so each one starts after the last mode of the worker.</summary>
+    private static int workModeDays;
+
+    /// <summary>The day of the next calendar of the fixture: each call one day later, so no calendar of the team overlaps the one before it.</summary>
+    private static int hybridPatternDays;
+
+    /// <summary>The days of the calendars the seed writes: remote on Monday and Friday (keys as written, which a dictionary keeps).</summary>
+    private static Dictionary<string, string> SeededWeekPattern() => new(StringComparer.Ordinal) { ["Mon"] = "Remote", ["Fri"] = "Remote" };
+
+    private static string Day(DateOnly day) => day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>A new calendar of one day of the team of the seed.</summary>
+    private static object NewHybridPattern(IReadOnlyDictionary<string, string> ids)
+    {
+        var day = new DateOnly(2028, 1, 1).AddDays(Interlocked.Increment(ref hybridPatternDays));
+        return new { ownerType = "Team", ownerId = ids["ownerId"], weekPattern = SeededWeekPattern(), validFrom = Day(day), validTo = Day(day.AddDays(1)) };
+    }
+
+    /// <summary>A calendar without end of a new team of the tenant from 2027-01-04 with the days of <see cref="SeededWeekPattern"/> (as the owner, through RLS).</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> HybridPatternAsync(TestDatabase database, TenantId tenant)
+    {
+        var team = (await TeamAsync(database, tenant))["teamId"];
+        var id = Guid.CreateVersion7();
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO sched.HybridPattern (Id, TenantId, OwnerType, OwnerId, WeekPatternJson, ValidFrom)
+            OUTPUT inserted.RowVersion
+            VALUES (@id, @tenant, 'Team', @team, N'{"Mon":"Remote","Fri":"Remote"}', '2027-01-04');
+            """;
+        command.Parameters.AddWithValue("@id", id);
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@team", Guid.Parse(team));
+        var version = (byte[])(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+        return new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["hybridPatternId"] = id.ToString(),
+            ["ownerId"] = team,
+            [Etag] = EntityTags.Format(version),
+        };
+    }
 
     /// <summary>The day of the next assignment of the fixture: each call one day later, so no assignment overlaps the one before it.</summary>
     private static int scheduleAssignmentDays;

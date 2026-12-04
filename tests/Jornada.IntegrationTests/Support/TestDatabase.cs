@@ -67,6 +67,8 @@ public sealed class TestDatabase : IAsyncDisposable
         new TableRule("sched.HolidayCalendar", TableClass.Mutable),
         new TableRule("sched.HolidayCalendarEntry", TableClass.Mutable),
         new TableRule("sched.ScheduleAssignment", TableClass.ContentImmutable, MutableColumns: ["ValidTo", "UpdatedAtUtc", "UpdatedByUserId"]),
+        new TableRule("sched.HybridPattern", TableClass.Mutable),
+        new TableRule("sched.WorkModeAssignment", TableClass.ContentImmutable, MutableColumns: ["ValidTo", "UpdatedAtUtc", "UpdatedByUserId"]),
         new TableRule("time.Punch", TableClass.AppendOnly),
         new TableRule("integ.ChainHead", TableClass.ContentImmutable, MutableColumns: ["LastSeq", "LastEntryHash", "UpdatedAtUtc"]),
         new TableRule("integ.LedgerEntry", TableClass.AppendOnly),

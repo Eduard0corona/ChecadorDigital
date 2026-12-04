@@ -1,6 +1,6 @@
 # BLK-F1-004 — Horarios, modalidad y zona del día (Scheduling)
 
-> **Estado (4-dic-2026):** en curso. Las partes 4a (#124), 4b (#125), 4b-2 (#126), 4c (#127) y 4d-1 (#128) están en `main`; la 4d-2 (este PR) está lista.
+> **Estado (4-dic-2026):** en curso. Las partes 4a (#124), 4b (#125), 4b-2 (#126), 4c (#127), 4d-1 (#128) y 4d-2 (#129) están en `main`; la 4e-1 (este PR) está lista.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-003. Los bloques de F1 se integran en serie, en el orden de 10 §3.
 >
@@ -15,8 +15,11 @@
 > 3. **4c** (#127; §4): festivos. `sched.HolidayCalendar` y sus entradas, `/holiday-calendars` y `/holidays` (RF-TUR-009, RN-048).
 > 4. **4d**: asignaciones y horario efectivo, en dos PR.
 >    - **4d-1** (#128; §5): asignaciones. `sched.ScheduleAssignment`, `/schedule-assignments` y el evento `ScheduleAssignmentChangedV1` (RF-TUR-010 sin el lote de CA1 ni el periodo cerrado de CA2).
->    - **4d-2** (este PR; §6): el horario efectivo. RN-040 con la asignación más específica, RN-041 con festivos y RN-044 (sin horario), y la consulta por fecha que hace falta en `Organization.Contracts` (relación laboral, adscripción y equipos de cada día).
-> 5. **4e**: modalidad. `sched.WorkModeAssignment`, `sched.HybridPattern` y `sched.TeleworkLocation` (con el *pin* cifrado), `/employees/{employeeId}/work-modes`, `/hybrid-patterns` y `/me/telework-location` (RF-MOD-001, RF-MOD-002, RF-MOD-006 y RN-140 sin viajes ni excepciones).
+>    - **4d-2** (#129; §6): el horario efectivo. RN-040 con la asignación más específica, RN-041 con festivos y RN-044 (sin horario), y la consulta por fecha que hace falta en `Organization.Contracts` (relación laboral, adscripción y equipos de cada día).
+> 5. **4e**: modalidad, en tres PR.
+>    - **4e-1** (este PR; §7): la modalidad base con vigencia y los patrones híbridos. `sched.WorkModeAssignment`, `sched.HybridPattern`, `/employees/{employeeId}/work-modes` y `/hybrid-patterns` (RF-MOD-001 sin el motivo ni el CSV, y RF-MOD-002 sin las vistas de calendario).
+>    - **4e-2**: la modalidad efectiva del día (RN-140 sin viajes ni excepciones): el patrón del trabajador, luego el de su equipo, luego el que nombra la modalidad base.
+>    - **4e-3**: el domicilio de teletrabajo. `sched.TeleworkLocation` con el *pin* cifrado y `/me/telework-location` (RF-MOD-006).
 > 6. **4f**: `ISchedulingQueries.GetDayContext(employeeId, date)` (horario efectivo, modalidad y zona de referencia de RN-002 sin viajes) y `TzdbUpdateJob` semanal con la validación de TST-116 (05 §12).
 > 7. **4g**: UX-095 mínima en la web (crear un horario fijo y asignarlo).
 >
@@ -66,8 +69,8 @@ Se hacen ahora para que el dueño pueda contestarlas antes de las partes que blo
 - `PREGUNTA ABIERTA:` **¿Se puede designar como descanso semanal otro día libre (art. 69, por convenio) distinto al de la regla por defecto?** Ejemplo: un 5×2 con miércoles y domingo libres donde el descanso pactado es el miércoles. Si sí, propongo un campo opcional `restDays` en `DefinitionJson` (cambio a 06). 4b no lo necesita: el campo sería aditivo y nada en 4b resuelve el descanso. 4d-2 sigue la regla por defecto como `SUPUESTO` (§6); el campo, si se aprueba, no migra nada.
 - `PREGUNTA ABIERTA:` **¿`ScheduledWorkdayType` es de la versión o de cada día?** 06 lo guarda por versión, pero un horario semanal variable puede tener días diurnos y nocturnos. Propuesta: guardar la clasificación más restrictiva de la semana (la de menor máximo diario: nocturna, luego mixta, luego diurna) y calcular la de cada día al resolverlo. 4b sigue la propuesta como `SUPUESTO` (§2).
 - `PREGUNTA ABIERTA:` **¿Qué distingue a `Fixed` de `WeeklyVariable`?** La definición es la misma (tramos por día de la semana). Propuesta: `Fixed` exige el mismo horario en todos los días trabajados; `WeeklyVariable` permite días distintos. 4b sigue la propuesta como `SUPUESTO` (§2).
-- `PREGUNTA ABIERTA:` **¿Qué modalidad tiene un trabajador sin `WorkModeAssignment`?** RF-MOD-001 pide modalidad "sin huecos". Propuesta: `OnSite` implícito hasta la primera asignación. Bloquea 4e.
-- `PREGUNTA ABIERTA:` **Domicilio de teletrabajo:** ¿RH puede consultarlo o capturarlo (07 solo tiene `/me/telework-location`)? ¿El auditor lo ve? ¿De dónde sale su zona horaria si D45 prohíbe geocodificar: la elige el trabajador entre las de México o se toma la del centro? Bloquea 4e.
+- `PREGUNTA ABIERTA:` **¿Qué modalidad tiene un trabajador sin `WorkModeAssignment`?** RF-MOD-001 pide modalidad "sin huecos". Propuesta: `OnSite` implícito hasta la primera asignación. 4e-1 sigue la propuesta como `SUPUESTO` (§7).
+- `PREGUNTA ABIERTA:` **Domicilio de teletrabajo:** ¿RH puede consultarlo o capturarlo (07 solo tiene `/me/telework-location`)? ¿El auditor lo ve? ¿De dónde sale su zona horaria si D45 prohíbe geocodificar: la elige el trabajador entre las de México o se toma la del centro? Bloquea 4e-3.
 - `PREGUNTA ABIERTA:` **Un trabajador en varios equipos con asignación de horario:** ¿cuál gana en RN-040? Propuesta: la asignación de equipo con `ValidFrom` más reciente y, en empate, el menor `Id`. 4d-2 sigue la propuesta como `SUPUESTO` y marca el día (§6).
 
 ### Trazabilidad (parte 4a)
@@ -342,3 +345,61 @@ No registra RF en `implemented-rf.txt`: RF-TUR-010 (vista del horario efectivo) 
 - 03 RN-044: cómo se declaran los días de descanso de una persona sin horario (campo en 06 o en la asignación), y que sus días son `Workday` u `Holiday` mientras no se declaren.
 - 03 RN-048: los calendarios que aplican son los de la razón social y el centro vigentes en el día, no los de hoy.
 - 06 ENT-Employment, ENT-EmployeeAssignment y ENT-TeamMembership: la baja es inclusiva y las adscripciones y membresías son semiabiertas, como ya las trata el código.
+
+## 7. Modalidad base y patrones híbridos (parte 4e-1)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| Tablas | `Persistence/WorkModeRecords.cs`, `SchedulingDbContext`, migración `WorkModes` | `sched.WorkModeAssignment` y `sched.HybridPattern` como en 06, con el bloque `[C]`. La modalidad es `ContentImmutable` (solo cambian `ValidTo`, `UpdatedAtUtc` y `UpdatedByUserId`); el patrón es `Mutable` (07 `PUT` con `If-Match`). RLS por introspección. `CHECK`: la modalidad es una de las cuatro de 06, `HybridPatternId` va si y solo si es `Hybrid`, el dueño es `Employee` o `Team`, `ISJSON(WeekPatternJson)` y `ValidTo > ValidFrom`. FK de la modalidad al patrón, `UQ (TenantId, EmployeeId, ValidFrom) INCLUDE (ValidTo)` e `IX (TenantId, OwnerType, OwnerId, ValidFrom) INCLUDE (ValidTo)`. |
+| Patrón semanal | `Domain/WeekPattern.cs`, `Domain/WeekPatternJson.cs` | Puro. Lee `{"Mon":"Remote","Fri":"Remote"}` (una semana) o `{"weeks":[{…},{…}]}` (ciclo A/B), con los errores por ruta (`weeks[1].Fri`), y lo guarda en forma canónica (días desde el lunes, `weeks` solo para un ciclo). `ModeOn(fecha, inicio)` da la modalidad de un día: la semana A es la semana ISO del primer día del patrón. |
+| Modalidad base | `WorkModes/WorkModeAssignments.cs`, `WorkModeEndpoints.cs` | `GET/POST /employees/{employeeId}/work-modes` (07, API-Admin-Policies): `Policy.View` para leer y `Policy.Manage` para asignar, con el trabajador en el alcance de quien llama (404 si no existe en el tenant, luego 403). El alta cierra la modalidad anterior en su primer día: la anterior cubre hasta el día previo (RF-MOD-001 CA2). La lista filtra por `activeOn` (RF-MOD-001 CA1) con cursor por fecha de inicio e id. |
+| Patrones híbridos | `WorkModes/HybridPatterns.cs`, `WorkModeEndpoints.cs` | `GET/POST /hybrid-patterns`, `GET` y `PUT /hybrid-patterns/{id}` con `ETag` e `If-Match`. Lectura con `Policy.View`; escritura con `Policy.Manage` y alcance sobre todo el tenant. Un patrón no se traslapa con otro del mismo dueño (409 `HybridPatternOverlap`). El `PUT` cambia los días y el periodo, nunca el dueño, y no deja fuera el primer día de una modalidad híbrida que lo usa (409 `EffectiveDateConflict`). La lista filtra por `ownerType`, `ownerId` y `activeOn`. |
+| Candados | `Persistence/SchedulingLocks.cs` | `sp_getapplock` (exclusivo, de la transacción, 10 s) compartido por las asignaciones de horario (antes en `AssignmentRules`), las modalidades (`sched.WorkModeAssignment/{tenant}/{trabajador}`) y los patrones (`sched.HybridPattern/{tenant}/{tipo}/{dueño}`). Si espera más de 10 s, 409 `WorkModesBusy`. |
+| Auditoría | `Auditing/SchedulingAudit.cs` | `WorkModeAssigned` sobre la modalidad nueva, con la que cerró como fila `previous.{yyyyMMdd}` (solo su `validTo`) en la misma entrada. `HybridPatternCreated` y `HybridPatternUpdated` con el patrón como objeto. Un `PUT` que repite el patrón no escribe ni audita. |
+| *Fixtures* de las reglas 7 y 8 (MINOR de #129) | `FxR7Violator.Contracts`, `FxLogViolator` | `FxR7Violator.Contracts` ya no suprime `CS0436` en todo el proyecto: lo hace con `#pragma` solo alrededor de `FxBirthdayRecordedV1`. `FxLogViolator` lo conserva en el `.csproj`, porque el generador de `[LoggerMessage]` repite el tipo en `Logging.g.cs`, adonde no llega un `#pragma` del archivo. |
+| Pruebas | `WeekPatternTests`, `WorkModeRulesTests`, `SchedulingAuditTests`, `WorkModeEndpointsTests`, `OperationFixtures` | 62 pruebas unitarias nuevas, 10 de integración contra SQL Server y las seis operaciones en las suites de TST-050. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Un trabajador sin modalidad es presencial** (`OnSite` implícito hasta la primera). Es la propuesta de la `PREGUNTA ABIERTA` de §1. La lista queda vacía y la modalidad efectiva (4e-2) dirá `OnSite`.
+- `SUPUESTO:` **Una modalidad nueva empieza después del inicio de la última del trabajador y la cierra.** Se puede programar un cambio futuro (RF-MOD-001). Insertar una antes de un cambio programado reescribiría el historial: 409 `EffectiveDateConflict`. No hay `/end` (07 no lo tiene), así que el historial no tiene huecos (06: "sin huecos"). El inicio puede estar en el pasado, como en las asignaciones de horario.
+- `SUPUESTO:` **Asignar una modalidad pide al trabajador en el alcance de quien llama**, como los demás cambios de un trabajador (BLK-F1-002), y no un alcance sobre todo el tenant como las asignaciones de horario. La ruta cuelga del trabajador. Un patrón híbrido sí pide todo el tenant: uno de equipo alcanza a todos sus miembros.
+- `SUPUESTO:` **Quien tiene `Policy.View` lee todos los patrones**, como las asignaciones de horario: un patrón solo lleva un id y los días de la semana.
+- `SUPUESTO:` **La modalidad `Hybrid` nombra un patrón vigente en su primer día** (06 lo exige con un `CHECK`). Puede ser del trabajador o de un equipo. El patrón efectivo de cada día lo resuelve 4e-2: el del trabajador, luego el de su equipo, luego el que nombra la modalidad base.
+- `SUPUESTO:` **Un patrón solo aplica a una modalidad base `Hybrid`.** Un patrón de equipo no vuelve remoto a un presencial: el art. 330-B pide un acuerdo por escrito (lo resuelve 4e-2).
+- `SUPUESTO:` **La semana A de un ciclo es la semana ISO (de lunes) que contiene el primer día del patrón**, sin importar el `week_start_day` del tenant, para que el ciclo no se mueva si ese valor cambia. Antes de esa semana el ciclo sigue con la misma paridad.
+- `SUPUESTO:` **Un día omitido en el patrón es presencial**, y un patrón tiene al menos un día remoto y uno presencial en su ciclo: si todos son iguales, la modalidad es `Remote` u `OnSite`, no `Hybrid`. Los valores de un día son `OnSite` o `Remote`; `Field` no lleva patrón.
+- `SUPUESTO:` **`TeleworkAgreementRef` es de una modalidad `Remote` o `Hybrid`**, de 1 a 200 caracteres sin saltos de línea, y se guarda sin espacios alrededor. Se audita como dato simple: 06 no lo marca **DP**.
+- `SUPUESTO:` **`GET /hybrid-patterns/{id}` se agrega a 07**, que solo lista `GET/POST · PUT`. Es el `Location` del 201 y la fuente del `ETag` del `PUT`.
+- **El "motivo" de RF-MOD-001 no está en 06** y se rechaza como miembro desconocido (400), no se ignora. Va a los cambios propuestos. **El CSV de RF-MOD-001** es el `ImportJob` de RF-ADM-007, fuera de 4e-1.
+- **Sin evento de integración:** 07 §5.2 no lista uno de modalidad. Lo pedirá el recálculo cuando la modalidad llegue al cálculo (BLK-F2-006).
+- **Las vistas de calendario de RF-MOD-002** (jefe y app) llegan con la modalidad efectiva y la UI; RF-MOD-002 CA2 (el del trabajador prevalece) es de 4e-2.
+
+### Preguntas abiertas (parte 4e-1)
+
+- `PREGUNTA ABIERTA:` ¿RH con alcance de centro, área o razón social puede crear o cambiar los patrones de los trabajadores y equipos de su alcance? 4e-1 lo limita a un alcance sobre todo el tenant, como las plantillas y las asignaciones de horario.
+- `PREGUNTA ABIERTA:` ¿El "motivo" de un cambio de modalidad (RF-MOD-001) se guarda? 06 no tiene la columna. Propuesta: `ReasonNoteId` como en `WorkModeException`.
+
+### Trazabilidad (parte 4e-1)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| RF-MOD-001 CA1 (la modalidad de cada fecha) y CA2 (la nueva cierra la anterior el día previo) | `CreateWorkModeAssignmentHandler`, `ListWorkModeAssignmentsHandler` | `WorkModeEndpointsTests.RF_MOD_001_a_new_mode_closes_the_one_before_…` (presencial y luego híbrido desde el 1-feb, `activeOn` del 31-ene y del 1-feb, cambio futuro, 409 al reescribir, páginas, misma llave, `Location`) |
+| RF-MOD-002 (patrón semanal o quincenal por trabajador o equipo; CA1 lunes y viernes remotos) | `WeekPattern`, `WeekPatternJson`, `CreateHybridPatternHandler`, `UpdateHybridPatternHandler` | `WeekPatternTests` (CA1, ciclo A/B desde la semana ISO, paridad hacia atrás, forma canónica) y `WorkModeEndpointsTests.RF_MOD_002_a_calendar_is_created_read_and_changed_…` (`ETag`, 428, 412, sin traslape, en uso, filtros) |
+| Validación | `WorkModeRules`, `HybridPatternRules` | `WorkModeRulesTests` y `WorkModeEndpointsTests.A_mode_is_refused_…` y `A_calendar_is_refused_…` (por campo y por ruta del día; nada se escribe) |
+| Sin choque por carrera | `SchedulingLocks` | `Two_modes_of_a_worker_or_two_calendars_of_an_owner_sent_at_once_…` (cinco rondas) y `A_change_that_waits_too_long_…` (409 `WorkModesBusy`) |
+| SEC-029 (autorización por alcance) y TST-050 | `WorkModeEndpoints`, `WorkModeRules.EmployeeErrorAsync`, `HybridPatternRules.OutOfScope` | `WorkModeEndpointsTests.SEC_029_…` (RH de un centro dentro y fuera de su alcance, auditor, nómina y trabajador) y las seis operaciones en las suites generadas (`OperationFixtures`), con aislamiento SEC-003 |
+| Aislamiento por tenant (07 §2.4) | RLS de `sched` y de `org`, filtro de EF | `WorkModeEndpointsTests.The_workers_teams_modes_and_calendars_of_another_tenant_are_not_found` |
+| 06 §5.1 (`ContentImmutable`) | `table-classes.json`, trigger del DbMigrator | `WorkModeEndpointsTests.SEC_005_a_mode_changes_only_its_end_…` |
+| RF-ADM-017 (auditoría) | `SchedulingAudit` | `SchedulingAuditTests` (cobertura de columnas, fila `previous`, patrón como objeto) y `WorkModeEndpointsTests.RF_ADM_017_…` (una entrada por comando, nada si falla o no cambia, cadena verificada) |
+
+No registra RF en `implemented-rf.txt`: RF-MOD-001 completa el motivo y el CSV, y RF-MOD-002 sus vistas y su CA2 con la modalidad efectiva (4e-2).
+
+### Cambios a docs propuestos (parte 4e-1)
+
+- 07 `/employees/{employeeId}/work-modes`: el alta (`workMode`, `hybridPatternId`, `teleworkAgreementRef`, `validFrom`), la vista (con `validTo` calculado) y los filtros `activeOn`, `limit` y `cursor`.
+- 07 `/hybrid-patterns`: el alta (`ownerType`, `ownerId`, `weekPattern`, `validFrom`, `validTo`), el `PUT` (`weekPattern`, `validFrom`, `validTo`), la vista con `etag`, `GET /{id}` y los filtros de la lista.
+- 07 §1.3 (códigos): `HybridPatternOverlap` y `WorkModesBusy` (409), y `EffectiveDateConflict` para una modalidad que no empieza después de la última o un periodo de patrón que deja fuera una modalidad que lo usa.
+- 06 ENT-WorkModeAssignment: la clase `ContentImmutable` con `ValidTo` como estado, el índice único `(TenantId, EmployeeId, ValidFrom)` y, si el dueño lo aprueba, `ReasonNoteId` para el motivo de RF-MOD-001.
+- 06 ENT-HybridPattern: la forma de `WeekPatternJson` (días `Mon` a `Sun` con `OnSite` o `Remote`, días omitidos presenciales, `weeks` con exactamente dos semanas), la semana A de un ciclo y el índice por dueño.
+- 03 RN-140: un trabajador sin modalidad es presencial, y un patrón solo aplica a una modalidad base `Hybrid`.

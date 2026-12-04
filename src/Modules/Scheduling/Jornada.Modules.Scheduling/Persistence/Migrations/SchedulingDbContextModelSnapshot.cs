@@ -148,6 +148,73 @@ namespace Jornada.Modules.Scheduling.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Jornada.Modules.Scheduling.Persistence.HybridPattern", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("OwnerType")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly>("ValidFrom")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("ValidTo")
+                        .HasColumnType("date");
+
+                    b.Property<string>("WeekPatternJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "OwnerType", "OwnerId", "ValidFrom");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("TenantId", "OwnerType", "OwnerId", "ValidFrom"), new[] { "ValidTo" });
+
+                    b.ToTable("HybridPattern", "sched", t =>
+                        {
+                            t.HasCheckConstraint("CK_HybridPattern_OwnerType", "[OwnerType] IN ('Employee', 'Team')");
+
+                            t.HasCheckConstraint("CK_HybridPattern_Validity", "[ValidTo] IS NULL OR [ValidTo] > [ValidFrom]");
+
+                            t.HasCheckConstraint("CK_HybridPattern_WeekPatternJson", "ISJSON([WeekPatternJson]) = 1");
+                        });
+                });
+
             modelBuilder.Entity("Jornada.Modules.Scheduling.Persistence.ScheduleAssignment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -229,6 +296,84 @@ namespace Jornada.Modules.Scheduling.Persistence.Migrations
                             t.HasCheckConstraint("CK_ScheduleAssignment_TargetType", "[TargetType] IN ('Employee', 'PolicyGroup', 'Team', 'WorkSite', 'Employer', 'Tenant')");
 
                             t.HasCheckConstraint("CK_ScheduleAssignment_Validity", "[ValidTo] IS NULL OR [ValidTo] > [ValidFrom]");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Scheduling.Persistence.WorkModeAssignment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("HybridPatternId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("TeleworkAgreementRef")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly>("ValidFrom")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("ValidTo")
+                        .HasColumnType("date");
+
+                    b.Property<string>("WorkMode")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(8)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("HybridPatternId");
+
+                    b.HasIndex("TenantId", "EmployeeId", "ValidFrom")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_WorkModeAssignment_TenantId_EmployeeId_ValidFrom");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("TenantId", "EmployeeId", "ValidFrom"), new[] { "ValidTo" });
+
+                    b.ToTable("WorkModeAssignment", "sched", t =>
+                        {
+                            t.HasTrigger("TR_WorkModeAssignment_ContentImmutable");
+
+                            t.HasCheckConstraint("CK_WorkModeAssignment_HybridPatternId", "([WorkMode] = 'Hybrid' AND [HybridPatternId] IS NOT NULL) OR ([WorkMode] <> 'Hybrid' AND [HybridPatternId] IS NULL)");
+
+                            t.HasCheckConstraint("CK_WorkModeAssignment_Validity", "[ValidTo] IS NULL OR [ValidTo] > [ValidFrom]");
+
+                            t.HasCheckConstraint("CK_WorkModeAssignment_WorkMode", "[WorkMode] IN ('OnSite', 'Remote', 'Hybrid', 'Field')");
                         });
 
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
@@ -399,6 +544,15 @@ namespace Jornada.Modules.Scheduling.Persistence.Migrations
                         .HasForeignKey("WorkScheduleId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .HasConstraintName("FK_ScheduleAssignment_WorkSchedule");
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Scheduling.Persistence.WorkModeAssignment", b =>
+                {
+                    b.HasOne("Jornada.Modules.Scheduling.Persistence.HybridPattern", null)
+                        .WithMany()
+                        .HasForeignKey("HybridPatternId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_WorkModeAssignment_HybridPattern");
                 });
 
             modelBuilder.Entity("Jornada.Modules.Scheduling.Persistence.WorkScheduleVersion", b =>

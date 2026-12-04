@@ -3,13 +3,15 @@ using Jornada.Infrastructure.Persistence;
 using Jornada.Modules.Scheduling.Assignments;
 using Jornada.Modules.Scheduling.Holidays;
 using Jornada.Modules.Scheduling.Schedules;
+using Jornada.Modules.Scheduling.WorkModes;
 using Microsoft.EntityFrameworkCore;
 
 namespace Jornada.Modules.Scheduling.Persistence;
 
 /// <summary>
 /// The context of the <c>sched</c> schema (06 §3.5), with the tenant filter and row-level security of <see cref="TenantDbContext"/>: today the schedule
-/// templates and their versions (BLK-F1-004 part 4b), the calendars of holidays (part 4c) and the assignments of schedule (part 4d-1).
+/// templates and their versions (BLK-F1-004 part 4b), the calendars of holidays (part 4c), the assignments of schedule (part 4d-1) and the work modes with
+/// their hybrid calendars (part 4e-1).
 /// </summary>
 internal sealed class SchedulingDbContext(DbContextOptions<SchedulingDbContext> options, ITenantContext tenantContext, UnitOfWorkConnection? unitOfWork = null)
     : TenantDbContext(options, tenantContext, unitOfWork)
@@ -23,6 +25,10 @@ internal sealed class SchedulingDbContext(DbContextOptions<SchedulingDbContext> 
     internal DbSet<HolidayCalendarEntry> HolidayCalendarEntries => Set<HolidayCalendarEntry>();
 
     internal DbSet<ScheduleAssignment> ScheduleAssignments => Set<ScheduleAssignment>();
+
+    internal DbSet<WorkModeAssignment> WorkModeAssignments => Set<WorkModeAssignment>();
+
+    internal DbSet<HybridPattern> HybridPatterns => Set<HybridPattern>();
 
     /// <inheritdoc />
     protected override void ConfigureModel(ModelBuilder modelBuilder)
@@ -80,6 +86,7 @@ internal sealed class SchedulingDbContext(DbContextOptions<SchedulingDbContext> 
 
         ConfigureHolidays(modelBuilder);
         ConfigureAssignments(modelBuilder);
+        ConfigureWorkModes(modelBuilder);
     }
 
     private static void ConfigureHolidays(ModelBuilder modelBuilder)
@@ -154,6 +161,58 @@ internal sealed class SchedulingDbContext(DbContextOptions<SchedulingDbContext> 
             entity.HasIndex(static assignment => new { assignment.TenantId, assignment.TargetType, assignment.TargetId, assignment.ValidFrom })
                 .IncludeProperties(static assignment => new { assignment.ValidTo });
         });
+
+    private static void ConfigureWorkModes(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<HybridPattern>(entity =>
+        {
+            entity.ToTable("HybridPattern", static table =>
+            {
+                table.HasCheckConstraint("CK_HybridPattern_OwnerType", $"[OwnerType] IN ({Quoted(WorkModeVocabulary.OwnerTypes)})");
+                table.HasCheckConstraint("CK_HybridPattern_WeekPatternJson", "ISJSON([WeekPatternJson]) = 1");
+                table.HasCheckConstraint("CK_HybridPattern_Validity", "[ValidTo] IS NULL OR [ValidTo] > [ValidFrom]");
+            });
+            entity.HasKey(static pattern => pattern.Id);
+            entity.Property(static pattern => pattern.OwnerType).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static pattern => pattern.WeekPatternJson).IsRequired();
+            entity.Property(static pattern => pattern.CreatedAtUtc).HasColumnType("datetime2(3)").HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.Property(static pattern => pattern.UpdatedAtUtc).HasColumnType("datetime2(3)");
+            entity.Property(static pattern => pattern.RowVersion).IsRowVersion();
+
+            // RN-140 reads the calendars of a worker and of their teams in force on a date, and a change looks for those it would overlap.
+            entity.HasIndex(static pattern => new { pattern.TenantId, pattern.OwnerType, pattern.OwnerId, pattern.ValidFrom })
+                .IncludeProperties(static pattern => new { pattern.ValidTo });
+        });
+
+        modelBuilder.Entity<WorkModeAssignment>(entity =>
+        {
+            entity.ToTable("WorkModeAssignment", static table =>
+            {
+                table.HasCheckConstraint("CK_WorkModeAssignment_WorkMode", $"[WorkMode] IN ({Quoted(WorkModeVocabulary.WorkModes)})");
+                table.HasCheckConstraint(
+                    "CK_WorkModeAssignment_HybridPatternId",
+                    $"([WorkMode] = '{WorkModeVocabulary.Hybrid}' AND [HybridPatternId] IS NOT NULL) OR ([WorkMode] <> '{WorkModeVocabulary.Hybrid}' AND [HybridPatternId] IS NULL)");
+                table.HasCheckConstraint("CK_WorkModeAssignment_Validity", "[ValidTo] IS NULL OR [ValidTo] > [ValidFrom]");
+
+                // The protection of a content-immutable table (db/security, 06 §5.1): EF must not use OUTPUT without INTO in its statements.
+                table.HasTrigger("TR_WorkModeAssignment_ContentImmutable");
+            });
+            entity.HasKey(static assignment => assignment.Id);
+            entity.Property(static assignment => assignment.WorkMode).HasMaxLength(8).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static assignment => assignment.TeleworkAgreementRef).HasMaxLength(200);
+            entity.Property(static assignment => assignment.CreatedAtUtc).HasColumnType("datetime2(3)").HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.Property(static assignment => assignment.UpdatedAtUtc).HasColumnType("datetime2(3)");
+            entity.Property(static assignment => assignment.RowVersion).IsRowVersion();
+            entity.HasOne<HybridPattern>().WithMany().HasForeignKey(static assignment => assignment.HybridPatternId).OnDelete(DeleteBehavior.NoAction)
+                .HasConstraintName("FK_WorkModeAssignment_HybridPattern");
+
+            // RN-140 reads the assignment of a worker in force on a date (06: IX (TenantId, EmployeeId, ValidFrom)). Unique: the assignments of a worker
+            // follow one another, each from a later day than the one before (RF-MOD-001 CA2).
+            entity.HasIndex(static assignment => new { assignment.TenantId, assignment.EmployeeId, assignment.ValidFrom }).IsUnique()
+                .IncludeProperties(static assignment => new { assignment.ValidTo })
+                .HasDatabaseName("UQ_WorkModeAssignment_TenantId_EmployeeId_ValidFrom");
+        });
+    }
 
     private const string BinaryCollation = "Latin1_General_100_BIN2";
 

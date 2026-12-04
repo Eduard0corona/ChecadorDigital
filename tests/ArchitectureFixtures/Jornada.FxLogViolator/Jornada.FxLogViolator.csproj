@@ -11,7 +11,9 @@
     Solo referencia SharedKernel (como un módulo): el generador de Microsoft.Gen.Logging le llega por SharedKernel.
     CA1848, CA1873 y CA2254: el fixture llama a ILogger con plantilla a propósito, que es justo lo que la regla debe detectar. CA1812/CA1822: los tipos
     internal existen solo para ser analizados; nadie los instancia ni los usa. CS0436: BorrowedNodaTime.cs declara a propósito un NodaTime.Duration
-    propio, que choca con el de NodaTime (llega por SharedKernel); el compilador usa el del proyecto.
+    propio, que choca con el de NodaTime (llega por SharedKernel); el compilador usa el del proyecto. Va en todo el proyecto y no en un #pragma
+    alrededor de BorrowedNodaTimeLogged (como en FxR7Violator.Contracts) porque el generador de [LoggerMessage] repite el tipo en Logging.g.cs, donde
+    un #pragma del archivo no llega (MINOR de #129).
   -->
   <PropertyGroup>
     <IsPackable>false</IsPackable>
