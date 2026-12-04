@@ -19,10 +19,11 @@ public sealed class AssignmentRulesTests
 
     [Theory]
     [InlineData("Employee")]
+    [InlineData("PolicyGroup")]
     [InlineData("Team")]
     [InlineData("WorkSite")]
     [InlineData("Employer")]
-    public void A_template_is_assigned_to_a_worker_a_team_a_work_site_or_an_employer_with_or_without_an_end(string level)
+    public void A_template_is_assigned_to_a_worker_a_group_of_policies_a_team_a_work_site_or_an_employer_with_or_without_an_end(string level)
     {
         AssignmentRules.Errors(new ScheduleAssignmentDraft(level, Target, Schedule, "2027-01-04")).ShouldBeEmpty();
         AssignmentRules.Errors(new ScheduleAssignmentDraft(level, Target, Schedule, "2027-01-04", "2027-01-05")).ShouldBeEmpty("one day: the end is the first day it no longer covers");
@@ -35,6 +36,7 @@ public sealed class AssignmentRulesTests
         Fields(AssignmentRules.Errors(new ScheduleAssignmentDraft("Tenant", Target, Schedule, "2027-01-04"))).ShouldBe(["targetId"]);
         Fields(AssignmentRules.Errors(new ScheduleAssignmentDraft("Employee", null, Schedule, "2027-01-04"))).ShouldBe(["targetId"]);
         Fields(AssignmentRules.Errors(new ScheduleAssignmentDraft("Team", Guid.Empty, Schedule, "2027-01-04"))).ShouldBe(["targetId"]);
+        Fields(AssignmentRules.Errors(new ScheduleAssignmentDraft("PolicyGroup", null, Schedule, "2027-01-04"))).ShouldBe(["targetId"]);
     }
 
     [Theory]
@@ -42,8 +44,8 @@ public sealed class AssignmentRulesTests
     [InlineData("")]
     [InlineData("employee")]
     [InlineData("Department")]
-    [InlineData("PolicyGroup")]
-    public void The_level_is_one_of_06_and_policy_groups_are_not_assignable_yet(string? level)
+    [InlineData("policyGroup")]
+    public void The_level_is_one_of_06(string? level)
     {
         Fields(AssignmentRules.Errors(new ScheduleAssignmentDraft(level, Target, Schedule, "2027-01-04"))).ShouldBe(["targetType"]);
     }
@@ -100,10 +102,10 @@ public sealed class AssignmentRulesTests
         AssignmentRules.Errors(new ListScheduleAssignmentsQuery("Team", Target, Schedule, "2027-01-04", 200, null)).ShouldBeEmpty();
         AssignmentRules.Errors(new ListScheduleAssignmentsQuery(null, Target, null, null, 1, null)).ShouldBeEmpty("an id without its level is looked for at every level");
         AssignmentRules.Errors(new ListScheduleAssignmentsQuery("Tenant", null, null, null, null, null)).ShouldBeEmpty();
-        AssignmentRules.Errors(new ListScheduleAssignmentsQuery("PolicyGroup", null, null, null, null, null)).ShouldBeEmpty("a list of none");
+        AssignmentRules.Errors(new ListScheduleAssignmentsQuery("PolicyGroup", null, null, null, null, null)).ShouldBeEmpty();
+        AssignmentRules.Errors(new ListScheduleAssignmentsQuery("PolicyGroup", Target, null, null, null, null)).ShouldBeEmpty();
 
         Fields(AssignmentRules.Errors(new ListScheduleAssignmentsQuery("team", null, null, null, null, null))).ShouldBe(["targetType"]);
-        Fields(AssignmentRules.Errors(new ListScheduleAssignmentsQuery("PolicyGroup", Target, null, null, null, null))).ShouldBe(["targetType"]);
         Fields(AssignmentRules.Errors(new ListScheduleAssignmentsQuery("Tenant", Target, null, null, null, null))).ShouldBe(["targetId"]);
         Fields(AssignmentRules.Errors(new ListScheduleAssignmentsQuery(null, null, null, "2027-02-30", null, null))).ShouldBe(["activeOn"]);
         Fields(AssignmentRules.Errors(new ListScheduleAssignmentsQuery(null, null, null, null, 0, null))).ShouldBe(["limit"]);

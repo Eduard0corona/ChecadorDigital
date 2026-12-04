@@ -112,7 +112,13 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
     public async ValueTask<bool> TeamExistsAsync(Guid team, CancellationToken cancellationToken) =>
         await context.Teams.AsNoTracking().AnyAsync(row => row.Id == team, cancellationToken).ConfigureAwait(false);
 
-    /// <summary>The worker, then all their rows of <c>org.Employment</c>, <c>org.EmployeeAssignment</c> (with the zone of the work site) and <c>org.TeamMembership</c>.</summary>
+    public async ValueTask<bool> PolicyGroupExistsAsync(Guid policyGroup, CancellationToken cancellationToken) =>
+        await context.PolicyGroups.AsNoTracking().AnyAsync(row => row.Id == policyGroup, cancellationToken).ConfigureAwait(false);
+
+    /// <summary>
+    /// The worker, then all their rows of <c>org.Employment</c>, <c>org.EmployeeAssignment</c> (with the zone of the work site), <c>org.TeamMembership</c>
+    /// and <c>org.PolicyGroupMembership</c> (with the priority of the group).
+    /// </summary>
     public async ValueTask<EmployeePlacements?> GetEmployeePlacementsAsync(EmployeeId employee, CancellationToken cancellationToken)
     {
         var id = employee.Value;
@@ -142,11 +148,20 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
             .Select(static row => new { row.TeamId, row.ValidFrom, row.ValidTo })
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
+        var groups = await (
+                from membership in context.PolicyGroupMemberships.AsNoTracking()
+                join policyGroup in context.PolicyGroups.AsNoTracking() on membership.PolicyGroupId equals policyGroup.Id
+                where membership.EmployeeId == id
+                orderby membership.ValidFrom, membership.PolicyGroupId
+                select new { membership.PolicyGroupId, policyGroup.Priority, membership.ValidFrom, membership.ValidTo })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
         return new EmployeePlacements(
             employee,
             [.. employments.Select(static row => new EmploymentPeriod(row.Id, row.EmployerId, LocalDate.FromDateOnly(row.HireDate), Date(row.TerminationDate)))],
             [.. adscriptions.Select(static row => new AdscriptionPeriod(row.WorkSiteId, row.TimeZone, LocalDate.FromDateOnly(row.ValidFrom), Date(row.ValidTo)))],
-            [.. teams.Select(static row => new TeamPeriod(row.TeamId, LocalDate.FromDateOnly(row.ValidFrom), Date(row.ValidTo)))]);
+            [.. teams.Select(static row => new TeamPeriod(row.TeamId, LocalDate.FromDateOnly(row.ValidFrom), Date(row.ValidTo)))],
+            [.. groups.Select(static row => new PolicyGroupPeriod(row.PolicyGroupId, row.Priority, LocalDate.FromDateOnly(row.ValidFrom), Date(row.ValidTo)))]);
     }
 
     private static LocalDate? Date(DateOnly? value) => value is { } day ? LocalDate.FromDateOnly(day) : null;

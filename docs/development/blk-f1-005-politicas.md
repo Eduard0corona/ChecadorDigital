@@ -1,6 +1,6 @@
 # BLK-F1-005 — Políticas de empresa, grupos y reglas de verificación
 
-> **Estado (4-dic-2026):** en curso. Las partes 5a (#137), 5b (#138), 5c (#139), 5d-1 (#140), 5d-2 (#141), 5d-3 (#142) y 5e-1 (#143) están en `main`; la 5e-2 (este PR) está lista.
+> **Estado (4-dic-2026):** en curso. Las partes 5a (#137), 5b (#138), 5c (#139), 5d-1 (#140), 5d-2 (#141), 5d-3 (#142), 5e-1 (#143) y 5e-2 (#144) están en `main`; la 5f (este PR) está lista.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-004. Los bloques de F1 se integran en serie, en el orden de 10 §3. BLK-F1-004 sigue abierto solo por la 4e-3 (el domicilio de teletrabajo), que espera la `PREGUNTA ABIERTA` de su nota; nada de este bloque depende de ella.
 >
@@ -19,8 +19,8 @@
 >    - **5d-3** (#142; §6): `POST /policies/impact` (RF-ADM-012 CA1), con la misma resolución de 5d-2 en lote.
 > 5. **5e**: la regla efectiva en el marcaje, en dos PR.
 >    - **5e-1** (#143; §7): `GetPunchContext` devuelve la regla efectiva con su versión, su origen y sus tres modalidades (RF-VER-010 CA3). Registra PRV-016.
->    - **5e-2** (este PR; §8): `ChannelNotAllowed` en el `RecordPunch` provisional según la modalidad del día, con el `reason` de 07 §4 y el mensaje en la web, y las pruebas de RF-VER-010 CA1 y CA2. Registra RF-VER-010. `/me/punch-context` pasa a 5g, que es quien lo usa.
-> 6. **5f**: asignaciones de horario a un grupo de políticas (RN-040), que BLK-F1-004 dejó rechazadas hasta este bloque (`ScheduleAssignments`, `AssignmentPrecedence` y los `SUPUESTO` de la 4d de su nota).
+>    - **5e-2** (#144; §8): `ChannelNotAllowed` en el `RecordPunch` provisional según la modalidad del día, con el `reason` de 07 §4 y el mensaje en la web, y las pruebas de RF-VER-010 CA1 y CA2. Registra RF-VER-010. `/me/punch-context` pasa a 5g, que es quien lo usa.
+> 6. **5f** (este PR; §9): asignaciones de horario a un grupo de políticas (RN-040), que BLK-F1-004 dejó rechazadas hasta este bloque: la API las acepta, el horario efectivo elige el grupo de mayor prioridad y la web ofrece el nivel. Actualiza los `SUPUESTO` de la 4d y la 4g en la nota de BLK-F1-004.
 > 7. **5g**: UX-096 parcial en la web (verificación, grupos y política efectiva). `/me/punch-context` mínimo en TimeTracking, con el que la página de marcaje sustituye el botón de un canal que la regla no permite por el aviso de dónde marcar (RF-VER-010 CA1, 09 F-02).
 >
 > Fuera del bloque (10 BLK-F1-005): la acción `Block` ante una falla de verificación (D18, 03 C-02); los evaluadores concretos de cada método (BLK-F1-007, 010, 023 y 024); la membresía de grupos por regla (`Rule`), que 06 permite y este bloque no necesita.
@@ -322,6 +322,36 @@ RF-ADM-012 completa CA1 y CA2 en la API. Sigue sin registrarse en los gates hast
 | 07 §4 `reason` | `Error.Reason`, `ProblemMapping.CreateProblem` | `ErrorTests.An_error_carries_a_stable_reason_only_when_it_is_given_one`, `ErrorTests.A_reason_that_is_not_pascal_case_is_rejected`, `ProblemCatalogTests.The_reason_of_an_error_becomes_the_extension_reason_and_an_error_without_one_has_none` |
 | RF-VER-010 CA1 (web); 09 F-02 | `ApiProblem.reason`, `PunchPanel` | `web.test.ts` "reads the reason of a code that has several", `PunchPanel.test.tsx` "a worker whose rule does not offer the browser today is told where to punch…" |
 
+## 9. Asignaciones de horario a grupos de políticas (parte 5f)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| Ubicación del trabajador | `Organization.Contracts/EmployeePlacements.cs`, `Employees/OrganizationQueries.cs` | `GetEmployeePlacementsAsync` devuelve también las membresías de grupos de políticas con su vigencia y la prioridad del grupo (`PolicyGroupPeriod`, `PolicyGroupsOn`). `PolicyGroupExistsAsync` dice si un grupo es del tenant. |
+| Destino de una asignación | `Scheduling/Assignments/ScheduleAssignments.cs` | `POST /schedule-assignments` acepta `targetType` `PolicyGroup` con su grupo (400 sin él, 404 si no es un grupo del tenant). La lista filtra por grupo, también por su id sin nivel. El candado y el traslape son los de cualquier destino: un grupo tiene una asignación vigente por día. |
+| Precedencia (RN-040 paso 2) | `Scheduling/Domain/AssignmentPrecedence.cs` | `Employee > PolicyGroup > Team > WorkSite > Employer > Tenant`. Entre las asignaciones de varios grupos del trabajador gana el grupo de mayor prioridad y, con la misma prioridad, el de menor id, marcado como ambiguo (RN-220). `ChosenAssignment.AmbiguousTeams` pasa a `Ambiguous`, igual que `ScheduleAssignmentOfDay` en el contrato de Scheduling. |
+| Horario efectivo | `Scheduling/Schedules/EffectiveSchedules.cs` | Lee las asignaciones de los grupos del trabajador vigentes en cada día, junto con las de sus equipos, centro, razón social y la organización. |
+| Web (UX-095) | `apps/web/src/pages/schedules/targets.ts`, `NewAssignmentPage.tsx` | "Grupo de políticas" entre "Equipo" y "Trabajador" al asignar, con los grupos activos de `GET /policy-groups`; la lista nombra el grupo de una asignación. |
+
+### Decisiones y `SUPUESTO:` (parte 5f)
+
+- **La prioridad solo ordena a los grupos que tienen asignación**: un grupo de mayor prioridad sin horario no le quita el día a otro que sí lo tiene. RN-040 dice "`PolicyGroup` (mayor prioridad)" entre las asignaciones vigentes, igual que RN-220 resuelve por clave.
+- **Empate de prioridad: el grupo de menor id y el día marcado como ambiguo**, como RN-220 con los valores de política. La misma marca sirve para el empate entre equipos de la 4d-2, así que el campo se llama `Ambiguous`.
+- `SUPUESTO:` **La prioridad de cada día es la actual del grupo.** 06 guarda la prioridad sin historial, igual que la usa la política efectiva (5d-2). Cambiar la prioridad cambia el horario de los días pasados que aún se recalculen.
+- `SUPUESTO:` **Un grupo inactivo o sin miembros se puede nombrar**, como un equipo inactivo (4d-1): la asignación nombra el destino, y el horario efectivo solo alcanza a quien es miembro ese día. 5c no desactiva grupos.
+- **Entrar o salir de un grupo cambia el horario efectivo desde ese día** sin evento de Scheduling: no hay recálculo todavía (RN-223 llega con Attendance). El evento de una asignación (`ScheduleAssignmentChangedV1`) ya traía `PolicyGroup` desde la 4d-1.
+- **La web lee los grupos con `Policy.View`**, el permiso con que se leen las asignaciones. Quien no lo tiene ve el nivel sin el nombre, como con los demás destinos.
+
+### Trazabilidad (parte 5f)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| RN-040 paso 2 (`PolicyGroup` mayor prioridad); RN-220 (empate) | `AssignmentPrecedence.Choose` | `AssignmentPrecedenceTests`: `RN_040_the_worker_wins_over_the_group_the_group_over_the_team_…`, `RN_040_among_the_assignments_of_several_groups_the_highest_priority_wins_whatever_started_last_and_a_tie_goes_to_the_lowest_group_id_flagged`, `Only_the_assignments_of_the_worker_their_groups_teams_work_site_and_employer_of_that_day_apply` |
+| RN-040 con Organization y SQL; "Terminado cuando": conflictos entre dos grupos resueltos por prioridad | `EffectiveSchedules`, `OrganizationQueries.GetEmployeePlacementsAsync` | `EffectiveScheduleTests.RN_040_a_group_of_policies_wins_over_the_teams_and_among_the_groups_of_the_worker_with_an_assignment_the_highest_priority_wins`: grupos y miembros por la API, la prioridad sobre el equipo y sobre el grupo más antiguo, un grupo sin horario que no cuenta, el empate marcado, la salida de un grupo y el trabajador sobre el grupo |
+| RF-TUR-010 (nivel grupo); 07 `/schedule-assignments` | `AssignmentRules`, `CreateScheduleAssignmentHandler`, `ListScheduleAssignmentsHandler` | `ScheduleAssignmentEndpointsTests`: la asignación a un grupo con su evento y sus filtros; 400 sin grupo y 404 con un id que no es grupo; el grupo de otro tenant no existe. `AssignmentRulesTests` con `PolicyGroup` entre los niveles |
+| UX-095 (nivel grupo) | `targets.ts`, `NewAssignmentPage` | `Assignments.test.tsx` "assigns a template to an active group of policies and names it in the list (BLK-F1-005)" |
+
+No registra requisitos en los gates: RF-TUR-010 espera la asignación masiva (CA1) y los periodos cerrados (CA2).
+
 ## Cambios a docs propuestos (para un PR de documentación del dueño)
 
 - 06 ENT-VerificationRule, 05 y UX-096: quitar `Block` de `FailureAction` (D18, RF-VER-011 CA4).
@@ -352,3 +382,5 @@ RF-ADM-012 completa CA1 y CA2 en la API. Sigue sin registrarse en los gates hast
 - 03 RN-141 y RF-VER-011: "canal no permitido → la UI no ofrece el botón (no hay intento)" frente a 06 §3.6.1 y 07 §4, que guardan `ChannelNotAllowed` como `PunchAttempt`. Decir que el servidor rechaza el canal y guarda el intento cuando un cliente lo envía de todos modos.
 - 07 §1.3 (fila de `PunchNotRecorded`): añadir el canal no permitido a los motivos de la descripción, como ya lo tiene §4.
 - 09 F-02: el texto del canal no permitido en remoto y en campo ("en teletrabajo se marca desde la app"), no solo el del centro.
+- 03 RN-040: la prioridad ordena solo a los grupos con asignación vigente; el empate de prioridad va al grupo de menor id con aviso de configuración ambigua, como RN-220; la prioridad que cuenta es la actual del grupo (06 no la versiona).
+- 06 ENT-PolicyGroup: si `Priority` tiene historial (cambiarla cambia el horario y la política de días pasados que se recalculen).

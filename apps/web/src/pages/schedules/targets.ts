@@ -3,9 +3,11 @@ import {
   employersList,
   getEmployeesListQueryKey,
   getEmployersListQueryKey,
+  getPolicyGroupsListQueryKey,
   getTeamsListQueryKey,
   getWorkSchedulesListQueryKey,
   getWorkSitesListQueryKey,
+  policyGroupsList,
   teamsList,
   workSchedulesList,
   workSitesList,
@@ -16,10 +18,17 @@ import { useHoldsOverOthers } from '../../app/session';
 import { pageParams, PAGE_SIZE, usePages } from './paging';
 
 /**
- * The levels a schedule is assigned to from the web (06 ENT-ScheduleAssignment), from the widest to the most specific. `PolicyGroup` is left out: the
- * groups of policies arrive with BLK-F1-005, and the API refuses it until then (4d-1).
+ * The levels a schedule is assigned to from the web (06 ENT-ScheduleAssignment), from the widest to the most specific (RN-040). Among the groups of
+ * policies of a worker, the API picks the one with the highest priority (BLK-F1-005).
  */
-export const ASSIGNABLE_LEVELS = ['Tenant', 'Employer', 'WorkSite', 'Team', 'Employee'] as const;
+export const ASSIGNABLE_LEVELS = [
+  'Tenant',
+  'Employer',
+  'WorkSite',
+  'Team',
+  'PolicyGroup',
+  'Employee',
+] as const;
 
 export type AssignableLevel = (typeof ASSIGNABLE_LEVELS)[number];
 
@@ -51,12 +60,13 @@ export type TargetName = string | null | undefined;
 
 /**
  * The names of the targets of some assignments, read from the lists of Organization (07: employers, work sites and teams with Organization.View,
- * workers with Organization.Manage). The lists are read page by page only while a name is missing, and only for the levels that appear. Whoever cannot
- * read a list sees the level without the name. The summaries of the workers carry their name and number only (never the CURP, RFC or NSS of
- * `GET /employees/{id}`). The whole tenant has no name: its level says it.
+ * groups of policies with Policy.View, workers with Organization.Manage). The lists are read page by page only while a name is missing, and only for
+ * the levels that appear. Whoever cannot read a list sees the level without the name. The summaries of the workers carry their name and number only
+ * (never the CURP, RFC or NSS of `GET /employees/{id}`). The whole tenant has no name: its level says it.
  */
 export function useTargetNames(targets: readonly Target[]): (target: Target) => TargetName {
   const readsStructure = useHoldsOverOthers('Organization.View');
+  const readsPolicies = useHoldsOverOthers('Policy.View');
   const readsWorkers = useHoldsOverOthers('Organization.Manage');
   const idsOf = (level: string) =>
     targets.flatMap((target) =>
@@ -83,6 +93,13 @@ export function useTargetNames(targets: readonly Target[]): (target: Target) => 
     readsStructure,
     (team) => team.name,
   );
+  const policyGroups = usePagedNames(
+    [...getPolicyGroupsListQueryKey({ limit: PAGE_SIZE }), 'names'],
+    (cursor, signal) => policyGroupsList(pageParams({}, cursor), { signal }),
+    idsOf('PolicyGroup'),
+    readsPolicies,
+    (group) => group.name,
+  );
   const employees = usePagedNames(
     [...getEmployeesListQueryKey({ limit: PAGE_SIZE }), 'names'],
     (cursor, signal) => employeesList(pageParams({}, cursor), { signal }),
@@ -94,6 +111,7 @@ export function useTargetNames(targets: readonly Target[]): (target: Target) => 
     Employer: employers,
     WorkSite: workSites,
     Team: teams,
+    PolicyGroup: policyGroups,
     Employee: employees,
   };
 
@@ -148,8 +166,8 @@ export interface Choice {
 }
 
 /**
- * The active employers, work sites or teams, for the target of a new assignment (07: Organization.View, `status=Active`), read page by page; only the
- * list of the level chosen is read.
+ * The active employers, work sites, teams or groups of policies, for the target of a new assignment (07: Organization.View, or Policy.View for the
+ * groups; `status=Active`), read page by page; only the list of the level chosen is read.
  */
 export function useStructureChoices(level: string) {
   const employers = usePages({
@@ -169,6 +187,12 @@ export function useStructureChoices(level: string) {
     fetchPage: (cursor, signal) => teamsList(pageParams({ status: 'Active' }, cursor), { signal }),
     enabled: level === 'Team',
   });
+  const policyGroups = usePages({
+    queryKey: [...getPolicyGroupsListQueryKey({ status: 'Active', limit: PAGE_SIZE }), 'choices'],
+    fetchPage: (cursor, signal) =>
+      policyGroupsList(pageParams({ status: 'Active' }, cursor), { signal }),
+    enabled: level === 'PolicyGroup',
+  });
   switch (level) {
     case 'Employer':
       return {
@@ -184,6 +208,11 @@ export function useStructureChoices(level: string) {
       return {
         query: teams.query,
         choices: teams.items.map((item) => ({ id: item.id, label: item.name })),
+      };
+    case 'PolicyGroup':
+      return {
+        query: policyGroups.query,
+        choices: policyGroups.items.map((item) => ({ id: item.id, label: item.name })),
       };
     default:
       return null;

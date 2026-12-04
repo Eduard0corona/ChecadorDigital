@@ -36,8 +36,8 @@ internal sealed class EffectiveSchedules(SchedulingDbContext context, IOrganizat
     /// out (an id of another tenant is not a worker here: row-level security).
     /// <list type="number">
     /// <item>RN-040 step 1 (the override of a day, 06 ENT-ShiftOverride) does not exist yet: no day has one.</item>
-    /// <item>Step 2: the assignment of <see cref="AssignmentPrecedence.Choose"/> among those of the worker, their teams, their work site and their employer
-    /// in force on each day, and of the whole tenant; then the version of its template in force on the day.</item>
+    /// <item>Step 2: the assignment of <see cref="AssignmentPrecedence.Choose"/> among those of the worker, their groups of policies, their teams, their
+    /// work site and their employer in force on each day, and of the whole tenant; then the version of its template in force on the day.</item>
     /// <item>Step 3: without one, "sin horario" (RN-044).</item>
     /// </list>
     /// The holidays of a day (RN-048) are the national ones of art. 74 and those of the active calendars of the whole tenant, of the employer of the labour
@@ -76,7 +76,11 @@ internal sealed class EffectiveSchedules(SchedulingDbContext context, IOrganizat
             .Select(date => (Date: date, Employment: placements.EmploymentOn(date), Adscription: placements.AdscriptionOn(date)))
             .Where(static day => day.Employment is not null && day.Adscription is not null)
             .Select(day => (day.Date, Worker: new WorkerOnDate(
-                employee.Value, [.. placements.TeamsOn(day.Date).Select(static team => team.TeamId)], day.Adscription!.WorkSiteId, day.Employment!.EmployerId),
+                employee.Value,
+                [.. placements.TeamsOn(day.Date).Select(static team => team.TeamId)],
+                day.Adscription!.WorkSiteId,
+                day.Employment!.EmployerId,
+                [.. placements.PolicyGroupsOn(day.Date).Select(static group => new PolicyGroupOnDate(group.PolicyGroupId, group.Priority))]),
                 Zone: zone ?? JornadaTzdb.Provider[day.Adscription.TimeZone]))
             .ToList();
         if (days.Count == 0)
@@ -102,7 +106,7 @@ internal sealed class EffectiveSchedules(SchedulingDbContext context, IOrganizat
                     ?? throw new InvalidOperationException(
                         $"The template {template.Id} has no version in force on {date:yyyy-MM-dd}: an assignment never starts before its first version (part 4d-1).");
                 schedule = new DaySchedule(
-                    choice.Assignment.Id, choice.Assignment.Level, choice.Assignment.TargetId, choice.AmbiguousTeams, template.Id, version.Id, version.Number, template.Unscheduled);
+                    choice.Assignment.Id, choice.Assignment.Level, choice.Assignment.TargetId, choice.Ambiguous, template.Id, version.Id, version.Number, template.Unscheduled);
                 definition = template.Unscheduled ? null : version.Definition;
             }
 
@@ -130,10 +134,14 @@ internal sealed class EffectiveSchedules(SchedulingDbContext context, IOrganizat
         }
     }
 
-    /// <summary>The assignments of templates that overlap the range and name the worker, one of their teams, work sites or employers, or the tenant.</summary>
+    /// <summary>
+    /// The assignments of templates that overlap the range and name the worker, one of their groups of policies, teams, work sites or employers, or the
+    /// tenant.
+    /// </summary>
     private async Task<List<AssignmentCandidate>> CandidatesAsync(List<WorkerOnDate> workers, LocalDate first, LocalDate last, CancellationToken cancellationToken)
     {
         var employee = workers[0].EmployeeId;
+        List<Guid?> groups = [.. workers.SelectMany(static worker => worker.PolicyGroups).Select(static group => (Guid?)group.GroupId).Distinct()];
         List<Guid?> teams = [.. workers.SelectMany(static worker => worker.TeamIds).Distinct().Select(static id => (Guid?)id)];
         List<Guid?> sites = [.. workers.Select(static worker => (Guid?)worker.WorkSiteId).Distinct()];
         List<Guid?> employers = [.. workers.Select(static worker => (Guid?)worker.EmployerId).Distinct()];
@@ -142,6 +150,7 @@ internal sealed class EffectiveSchedules(SchedulingDbContext context, IOrganizat
         var rows = await context.ScheduleAssignments.AsNoTracking()
             .Where(row => row.WorkScheduleId != null && row.ValidFrom <= to && (row.ValidTo == null || row.ValidTo > from)
                 && ((row.TargetType == nameof(ScheduleAssignmentTarget.Employee) && row.TargetId == employee)
+                    || (row.TargetType == nameof(ScheduleAssignmentTarget.PolicyGroup) && groups.Contains(row.TargetId))
                     || (row.TargetType == nameof(ScheduleAssignmentTarget.Team) && teams.Contains(row.TargetId))
                     || (row.TargetType == nameof(ScheduleAssignmentTarget.WorkSite) && sites.Contains(row.TargetId))
                     || (row.TargetType == nameof(ScheduleAssignmentTarget.Employer) && employers.Contains(row.TargetId))

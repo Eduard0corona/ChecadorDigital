@@ -93,7 +93,10 @@ public sealed record ScheduleOfDay(
 /// <param name="AssignmentId">The assignment (06 ENT-ScheduleAssignment).</param>
 /// <param name="Level">Its level.</param>
 /// <param name="TargetId">Its target; null for the whole tenant.</param>
-/// <param name="AmbiguousTeams">Whether it won among the assignments of several teams by the tie-break: a configuration to review.</param>
+/// <param name="Ambiguous">
+/// Whether it won by the tie-break among the assignments of several teams, or of several groups of policies with the same priority (RN-220): a
+/// configuration to review.
+/// </param>
 /// <param name="WorkScheduleId">The template (06 ENT-WorkSchedule).</param>
 /// <param name="VersionId">The version of the template in force on the day (<c>ScheduleVersionId</c> of the workday).</param>
 /// <param name="VersionNumber">Its number.</param>
@@ -102,7 +105,7 @@ public sealed record ScheduleAssignmentOfDay(
     Guid AssignmentId,
     ScheduleAssignmentTarget Level,
     Guid? TargetId,
-    bool AmbiguousTeams,
+    bool Ambiguous,
     Guid WorkScheduleId,
     Guid VersionId,
     int VersionNumber,

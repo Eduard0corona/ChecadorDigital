@@ -61,9 +61,9 @@ const fieldOf: Partial<Record<string, Exclude<Field, 'search'>>> = {
 };
 
 /**
- * UX-095, minimal (10 BLK-F1-004: "asignarlo"): a template assigned to the whole tenant, an employer, a work site, a team or a worker from a day
- * (RF-TUR-010), with or without a last day. The person picks the level and its target by name: the employers, work sites and teams from their active
- * lists, a worker by searching their name or number (only the summaries of the list: name and number). The API checks that the level has no other
+ * UX-095, minimal (10 BLK-F1-004: "asignarlo"): a template assigned to the whole tenant, an employer, a work site, a team, a group of policies
+ * (BLK-F1-005) or a worker from a day (RF-TUR-010), with or without a last day. The person picks the level and its target by name: the employers,
+ * work sites, teams and groups from their active lists, a worker by searching their name or number (only the summaries of the list: name and number). The API checks that the level has no other
  * assignment on those days (409 `ScheduleAssignmentOverlap`) and that the template is in force from the first day.
  */
 export function NewAssignmentPage() {

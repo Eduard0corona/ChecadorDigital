@@ -8,7 +8,10 @@ namespace Jornada.Modules.Scheduling.Domain;
 /// <param name="AssignmentId">The assignment.</param>
 /// <param name="Level">Its level.</param>
 /// <param name="TargetId">Its target; null for the whole tenant.</param>
-/// <param name="AmbiguousTeams">Whether it won among the assignments of several teams by the tie-break (<see cref="ChosenAssignment.AmbiguousTeams"/>).</param>
+/// <param name="Ambiguous">
+/// Whether it won among the assignments of several teams, or of several groups of policies with the same priority, by the tie-break
+/// (<see cref="ChosenAssignment.Ambiguous"/>).
+/// </param>
 /// <param name="WorkScheduleId">The template.</param>
 /// <param name="VersionId">The version of the template in force on the day (RN-040: "se usa la versión de la plantilla vigente en d").</param>
 /// <param name="VersionNumber">Its number.</param>
@@ -17,7 +20,7 @@ internal sealed record DaySchedule(
     Guid AssignmentId,
     ScheduleAssignmentTarget Level,
     Guid? TargetId,
-    bool AmbiguousTeams,
+    bool Ambiguous,
     Guid WorkScheduleId,
     Guid VersionId,
     int VersionNumber,

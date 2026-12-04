@@ -44,10 +44,15 @@ public interface IOrganizationQueries
     /// <param name="cancellationToken">Cancels the query.</param>
     ValueTask<bool> TeamExistsAsync(Guid team, CancellationToken cancellationToken);
 
+    /// <summary>Whether a group of policies of the tenant has that id (06 ENT-PolicyGroup), whatever its status: an assignment of schedule names it (RN-040).</summary>
+    /// <param name="policyGroup">The group.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    ValueTask<bool> PolicyGroupExistsAsync(Guid policyGroup, CancellationToken cancellationToken);
+
     /// <summary>
-    /// Every labour relation, adscription and membership of a team of a worker, each with its period (06 ENT-Employment, ENT-EmployeeAssignment,
-    /// ENT-Team): the effective schedule of a day reads the employer, the work site and the teams in force on it (RN-040, BLK-F1-004). Null when no worker
-    /// of the tenant has that id.
+    /// Every labour relation, adscription and membership of a team or a group of policies of a worker, each with its period (06 ENT-Employment,
+    /// ENT-EmployeeAssignment, ENT-Team, ENT-PolicyGroup): the effective schedule of a day reads the employer, the work site, the teams and the groups in
+    /// force on it (RN-040, BLK-F1-004 and BLK-F1-005). Null when no worker of the tenant has that id.
     /// </summary>
     /// <param name="employee">The worker.</param>
     /// <param name="cancellationToken">Cancels the query.</param>
