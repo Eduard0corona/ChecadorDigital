@@ -3,7 +3,11 @@ using System.Text.Json.Nodes;
 using Jornada.Infrastructure.Outbox;
 using Jornada.IntegrationTests.Support;
 using Jornada.SharedKernel.Authorization;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using NodaTime;
 using Shouldly;
 
 namespace Jornada.IntegrationTests;
@@ -244,7 +248,91 @@ public sealed partial class StructureEndpointsTests
         var (fewer, fewerProblem, _) = await SendAsync(admin, HttpMethod.Put, vacation, Value("Tenant", null, "2026-10-01", table));
         fewer.ShouldBe(HttpStatusCode.UnprocessableEntity, fewerProblem.ToJsonString());
         ((string?)fewerProblem["code"]).ShouldBe("LegalMinimumViolation");
+
+        // Before the first legal version of the key (the weekly hours from 2026-01-01, the table of vacations from 2023-01-01) there is nothing to compare
+        // with: 60 hours or a table that would stay open into the years with law are never accepted unchecked.
+        foreach (var (path, draft) in new[]
+        {
+            (weekly, Value("Employer", alfa, "2025-12-31", 60)),
+            (vacation, Value("Employer", alfa, "2022-12-31", JsonNode.Parse("""{"1":12,"2":14,"3":16,"4":18,"5":20,"6-10":22,"11-15":24,"16-20":26,"21-25":28,"26-30":30,"31-35":32,"thereafter":{"everyYears":5,"addDays":2}}"""))),
+        })
+        {
+            var (beforeLaw, beforeLawProblem, _) = await SendAsync(admin, HttpMethod.Put, path, draft);
+            beforeLaw.ShouldBe(HttpStatusCode.BadRequest, beforeLawProblem.ToJsonString());
+            beforeLawProblem["errors"]!.AsObject().Select(static error => error.Key).ShouldBe(["validFrom"], path);
+        }
+
         (await PolicyEventsAsync(identity.Database)).Count.ShouldBe(4, "a refused value publishes nothing");
+    }
+
+    [Fact]
+    public async Task A_value_of_a_policy_is_content_immutable_only_its_end_changes_and_it_is_never_deleted()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity);
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+        var (saved, value, _) = await SendAsync(admin, HttpMethod.Put, Grace, Value("Tenant", null, "2026-10-01", 10));
+        saved.ShouldBe(HttpStatusCode.OK, value.ToJsonString());
+
+        // The application only moves the end of a value (a new one closes the last): no permission on another column and none to delete.
+        await using var connection = await identity.Database.OpenAsync(TestDatabase.TenantA);
+        await DatabasePermissionsTests.CreateUserInRoleAsync(connection, "test_api", "jornada_app_role");
+        await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_api"))
+        {
+            (await AppendOnlyTests.ExecuteAsync(connection, "UPDATE org.PolicyValue SET ValidTo = '2027-01-01';")).ShouldBe(1, "closing a value");
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "UPDATE org.PolicyValue SET ValueJson = N'99';")))
+                .Number.ShouldBe(230, "no permission on a column outside the list");
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM org.PolicyValue;"))).Number.ShouldBe(229);
+        }
+
+        // Content-immutable (06 §5.1): not even the owner of the database rewrites the history of a value (RN-222); only its end moves.
+        foreach (var change in new[]
+        {
+            "ValueJson = N'99'", "ValidFrom = '2026-01-01'", "[Key] = 'tolerance_in_minutes'", "Policy = 'Overtime'",
+            $"ScopeType = 'Team', ScopeId = '{Guid.CreateVersion7()}'", "ChangeReason = N'Otro motivo'", $"LegalWarningAcceptedByUserId = '{Guid.CreateVersion7()}'",
+        })
+        {
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, $"UPDATE org.PolicyValue SET {change};"))).Number.ShouldBe(51001, change);
+        }
+
+        (await AppendOnlyTests.ExecuteAsync(connection, "UPDATE org.PolicyValue SET ValidTo = '2027-02-01';")).ShouldBe(1);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT ValueJson FROM org.PolicyValue;";
+        (await command.ExecuteScalarAsync(Token)).ShouldBe("10");
+    }
+
+    [Fact]
+    public async Task SEC_024_writing_a_value_of_a_policy_needs_an_authentication_of_the_last_ten_minutes_and_reading_it_does_not()
+    {
+        // 07 §2.2 asks for a recent authentication to change the rules of verification: a value of Verification.rule_id changes which one applies.
+        var now = SystemClock.Instance.GetCurrentInstant();
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(new FixedClock(now))));
+        var user = await identity.CreateUserAsync();
+        await identity.AddMembershipAsync(user, TenantA);
+        await ApiServer.GrantAsync(identity.Database, TenantA, user, Roles.TenantAdmin.Code);
+        using var browser = identity.CreateBrowser();
+        var tokens = await IdentityServer.SignInAndGetTokensAsync(browser, IdentityServer.Mobile(), user, new Dictionary<string, string?> { ["tenant_hint"] = TenantA.ToString() });
+        using var fresh = api.CreateClient(tokens.AccessToken!);
+        var rule = await VerificationRuleIdAsync(fresh);
+        var (saved, value, etag) = await SendAsync(fresh, HttpMethod.Put, $"{Policies}/Verification/rule_id", Value("Tenant", null, "2026-10-01", rule));
+        saved.ShouldBe(HttpStatusCode.OK, value.ToJsonString());
+
+        await using var later = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(new FixedClock(now + Duration.FromMinutes(11)))));
+        using var stale = later.CreateClient(tokens.AccessToken!);
+        foreach (var (path, draft, tag) in new[]
+        {
+            ($"{Policies}/Verification/rule_id", Value("Tenant", null, "2026-11-01", rule, "Otra regla"), etag),
+            (Grace, Value("Tenant", null, "2026-11-01", 5), null),
+        })
+        {
+            var (refused, problem, _) = await SendAsync(stale, HttpMethod.Put, path, draft, tag);
+            refused.ShouldBe(HttpStatusCode.Unauthorized, problem.ToJsonString());
+            ((string?)problem["code"]).ShouldBe("ReauthenticationRequired");
+        }
+
+        (await SendAsync(stale, HttpMethod.Get, Policies)).Status.ShouldBe(HttpStatusCode.OK);
+        (await PolicyEventsAsync(identity.Database)).Count.ShouldBe(1, "a refused change saves nothing");
     }
 
     private static JsonObject Value(string scopeType, string? scopeId, string validFrom, JsonNode? value, string reason = "Acuerdo con el comité")

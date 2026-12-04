@@ -429,6 +429,11 @@ internal sealed class SetPolicyValueHandler(
                 var check = await legalImprovements.CheckAsync(improvement.LegalKey, value, validFrom, cancellationToken).ConfigureAwait(false);
                 return check.Outcome switch
                 {
+                    // A day before the first version of the key in the catalogue has no law to compare with, and the value would stay open into the years
+                    // that do have one: it is never accepted unchecked (RN-221).
+                    LegalImprovementOutcome.Accepted when check.Legal is null => PolicyValueRules.Invalid(
+                        "validFrom",
+                        "El catálogo legal no tiene una versión de esta clave ese día, así que no se puede comprobar el mínimo legal: elige un primer día con ley vigente."),
                     LegalImprovementOutcome.Accepted => null,
                     LegalImprovementOutcome.Locked => Error.Forbidden(check.ErrorCode!, check.Message!),
                     _ => Error.BusinessRule(check.ErrorCode!, check.Message!),
