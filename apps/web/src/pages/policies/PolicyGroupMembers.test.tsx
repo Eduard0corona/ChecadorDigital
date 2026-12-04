@@ -106,6 +106,8 @@ function renderMembers(
   } = {},
 ) {
   const sent: Sent[] = [];
+  // While it is set, the members answer only when it resolves: what a page shows before its list arrives.
+  const held: { members: Promise<void> | null } = { members: null };
   const group = options.group === undefined ? sellers : options.group;
   const stored = [...(options.members ?? [])];
   vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
@@ -166,11 +168,14 @@ function renderMembers(
     if (rest === '/members' && method === 'GET') {
       const size = options.pageSize ?? 200;
       const from = Number(parsed.searchParams.get('cursor') ?? '0');
-      const next = from + size < stored.length ? String(from + size) : null;
-      return reply({
-        status: 200,
-        body: { items: stored.slice(from, from + size), nextCursor: next },
-      });
+      const answer = () => {
+        const next = from + size < stored.length ? String(from + size) : null;
+        return reply({
+          status: 200,
+          body: { items: stored.slice(from, from + size), nextCursor: next },
+        });
+      };
+      return held.members === null ? answer() : held.members.then(answer);
     }
 
     if (rest === '/members' && method === 'POST') {
@@ -209,7 +214,7 @@ function renderMembers(
   });
   const router = createMemoryRouter(routes, { initialEntries: [path] });
   render(<App i18n={createI18n()} queryClient={createQueryClient()} router={router} />);
-  return { sent, router };
+  return { sent, router, held };
 }
 
 const MEMBERS = '/configuracion/politicas/grupos/grp-a/miembros';
@@ -467,6 +472,63 @@ describe('UX-096, the members of a group of policies (RF-ADM-012)', () => {
         '',
       ]);
     });
+  });
+
+  it('ends again the membership of a worker added again, never the one that ended before', async () => {
+    const user = userEvent.setup();
+    const { sent, held } = renderMembers(MEMBERS, admin, {
+      members: [ana],
+      workers: [worker('emp-ana', 'Ana López', null)],
+    });
+    const endLink = () => screen.findByRole('link', { name: 'Terminar la membresía de Ana López' });
+
+    await user.click(await endLink());
+    fireEvent.change(await screen.findByLabelText(/^Último día en el grupo/), {
+      target: { value: '2021-03-31' },
+    });
+    await user.click(screen.getByRole('button', { name: 'Terminar membresía' }));
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Ana López sale del grupo después del 31/03/2021.',
+    );
+
+    await user.click(await screen.findByRole('link', { name: 'Agregar trabajador' }));
+    fireEvent.change(await screen.findByLabelText(/^Primer día en el grupo/), {
+      target: { value: '2021-04-01' },
+    });
+    await user.type(screen.getByRole('searchbox', { name: 'Buscar trabajador' }), 'Ana');
+    await user.click(await screen.findByRole('radio', { name: 'Ana López' }));
+    await user.click(screen.getByRole('button', { name: 'Agregar al grupo' }));
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Agregaste a Ana López desde el 01/04/2021.',
+    );
+
+    // The members cached by the first end still hold the membership from 2020 in force: the form waits for the list read now.
+    let release: () => void = () => undefined;
+    held.members = new Promise((resolve) => {
+      release = resolve;
+    });
+    await user.click(await endLink());
+    expect(await screen.findByRole('heading', { name: 'Terminar una membresía' })).toBeVisible();
+    expect(screen.queryByText(/desde el 01\/01\/2020/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Último día en el grupo/)).not.toBeInTheDocument();
+    held.members = null;
+    release();
+
+    expect(
+      await screen.findByText('Ana López está en Vendedores desde el 01/04/2021.'),
+    ).toBeVisible();
+    const field = screen.getByLabelText(/^Último día en el grupo/);
+    expect(field).toHaveAttribute('min', '2021-04-01');
+    fireEvent.change(field, { target: { value: '2021-06-30' } });
+    await user.click(screen.getByRole('button', { name: 'Terminar membresía' }));
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Ana López sale del grupo después del 30/06/2021.',
+    );
+    expect(
+      requests(sent, 'POST', '/api/v1/policy-groups/grp-a/members/emp-ana/end').map(
+        (request) => request.body,
+      ),
+    ).toEqual([{ validTo: '2021-04-01' }, { validTo: '2021-07-01' }]);
   });
 
   it('refuses a last day before the first day, as the API does', async () => {

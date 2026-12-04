@@ -58,7 +58,10 @@ function OpenMembership({ group, employeeId }: { group: PolicyGroupView; employe
       policyGroupMembersList(group.id, pageParams({}, cursor), { signal }),
     complete: (read) => read.some(isOpen),
   });
-  const member = items.find(isOpen);
+  // The members cached by an earlier visit may hold a membership that ended since (the end leaves the lists stale without reading them again, and the
+  // worker may have been added again): only the members read since this page opened tell which one is in force.
+  const read = query.isFetchedAfterMount && !query.isRefetching;
+  const member = read ? items.find(isOpen) : undefined;
   const back = (
     <div>
       <Button asChild variant="outline">
@@ -80,7 +83,7 @@ function OpenMembership({ group, employeeId }: { group: PolicyGroupView; employe
     );
   }
 
-  if (query.isPending || query.hasNextPage) {
+  if (!read || query.isPending || query.hasNextPage) {
     return <LoadingRows />;
   }
 

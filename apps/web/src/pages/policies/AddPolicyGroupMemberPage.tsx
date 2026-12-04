@@ -1,7 +1,6 @@
 import {
   getPolicyGroupMembersListQueryKey,
   policyGroupMembersAdd,
-  useEmployeesList,
   type ApiProblem,
   type PolicyGroupMemberDraft,
   type PolicyGroupMemberView,
@@ -16,8 +15,7 @@ import {
   zodResolver,
 } from '@jornada/ui-web';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { CircleAlert } from 'lucide-react';
-import { useDeferredValue, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -26,12 +24,10 @@ import { useIdempotencyKey, withIdempotencyKey } from '../../app/idempotency';
 import { Messages } from '../schedules/NewSchedulePage';
 import { membersPath, serverToday } from './group';
 import { GroupPage, type MembersState } from './PolicyGroupMembersPage';
+import { WorkerSearch } from './WorkerSearch';
 
 /** A date as an `<input type="date">` gives it. */
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-
-/** The most workers a search shows: the person narrows it by writing more. */
-const SEARCH_LIMIT = 20;
 
 /** The ids of the controls, which the summary of errors links to. */
 const ids = {
@@ -39,12 +35,6 @@ const ids = {
   employeeId: 'miembro-trabajador',
   validFrom: 'miembro-desde',
 } as const;
-
-/** A worker found by the search: what is sent and what is read. */
-interface Choice {
-  id: string;
-  label: string;
-}
 
 /** What the API refused that the page says in words (07: 403 of a smaller scope, 404, 409); any other is the standard error. */
 type Refusal = 'forbidden' | 'notFound' | 'member' | 'inactive';
@@ -84,8 +74,6 @@ function AddForm({ group }: { group: PolicyGroupView }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [search, setSearch] = useState('');
-  const [chosen, setChosen] = useState<Choice | null>(null);
   const [general, setGeneral] = useState<string[]>([]);
   const [failure, setFailure] = useState<ApiProblem | null>(null);
   const schema = useMemo(
@@ -102,28 +90,6 @@ function AddForm({ group }: { group: PolicyGroupView }) {
     defaultValues: { employeeId: '', validFrom: serverToday() },
   });
   const employeeId = useWatch({ control: form.control, name: 'employeeId' });
-
-  const query = useDeferredValue(search.trim());
-  const workers = useEmployeesList(
-    { search: query, status: 'Active', limit: SEARCH_LIMIT },
-    { query: { enabled: query !== '' } },
-  );
-  const found: Choice[] =
-    workers.data?.items.map((worker) => ({
-      id: worker.id,
-      label:
-        worker.employeeNumber === null
-          ? worker.displayName
-          : t('page.policies.members.form.employee', {
-              name: worker.displayName,
-              number: worker.employeeNumber,
-            }),
-    })) ?? [];
-  // The worker chosen stays in the list while the person searches another name, so the choice is never hidden.
-  const choices =
-    chosen !== null && chosen.id === employeeId && !found.some((worker) => worker.id === chosen.id)
-      ? [chosen, ...found]
-      : found;
 
   const keyFor = useIdempotencyKey();
   const add = useMutation<PolicyGroupMemberView, ApiProblem, PolicyGroupMemberDraft>({
@@ -194,73 +160,13 @@ function AddForm({ group }: { group: PolicyGroupView }) {
           })(event)
         }
       >
-        <div className="flex flex-col gap-4">
-          <FormField
-            description={t('page.policies.members.form.searchHelp')}
-            id={ids.search}
-            label={t('page.policies.members.form.search')}
-          >
-            {(control) => (
-              <input
-                autoComplete="off"
-                className={controlClasses}
-                onChange={(event) => {
-                  setSearch(event.target.value);
-                }}
-                type="search"
-                value={search}
-                {...control}
-              />
-            )}
-          </FormField>
-          <fieldset
-            aria-busy={workers.isFetching}
-            aria-describedby={employeeError ? `${ids.employeeId}-error` : undefined}
-            className="flex flex-col gap-2"
-            id={ids.employeeId}
-            tabIndex={-1}
-          >
-            <legend className="mb-2 text-label font-medium">
-              {t('page.policies.members.form.results')}
-            </legend>
-            {choices.map((choice) => {
-              const registered = form.register('employeeId');
-              return (
-                <label className="flex min-h-touch items-center gap-2" key={choice.id}>
-                  <input
-                    className="size-5"
-                    type="radio"
-                    value={choice.id}
-                    {...registered}
-                    onChange={(event) => {
-                      setChosen(choice);
-                      void registered.onChange(event);
-                    }}
-                  />
-                  {choice.label}
-                </label>
-              );
-            })}
-            {workers.isSuccess && choices.length === 0 && (
-              <p className="text-muted-foreground">{t('page.policies.members.form.noResults')}</p>
-            )}
-            {employeeError && (
-              <p
-                className="flex items-center gap-1 text-label text-status-danger"
-                id={`${ids.employeeId}-error`}
-              >
-                <CircleAlert aria-hidden="true" className="size-4" />
-                {employeeError}
-              </p>
-            )}
-          </fieldset>
-          {workers.isError && (
-            <ErrorState
-              onRetry={() => void workers.refetch()}
-              supportCode={workers.error.supportCode}
-            />
-          )}
-        </div>
+        <WorkerSearch
+          error={employeeError}
+          ids={{ search: ids.search, results: ids.employeeId }}
+          onSelect={() => undefined}
+          radio={form.register('employeeId')}
+          selected={employeeId}
+        />
         <FormField
           className="sm:max-w-xs"
           description={t('page.policies.members.form.validFromHelp')}
