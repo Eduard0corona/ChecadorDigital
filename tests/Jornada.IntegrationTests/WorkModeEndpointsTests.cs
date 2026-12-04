@@ -346,6 +346,40 @@ public sealed class WorkModeEndpointsTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task A_hybrid_mode_and_a_change_of_its_calendar_sent_at_once_never_leave_the_mode_outside_its_calendar()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity);
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+        using var hr = await PersonAsync(identity, api, Roles.HrGeneralist);
+        var pattern = await CreatedPatternAsync(admin, Pattern("Team", await TeamAsync(identity.Database, TestDatabase.TenantA), MondayAndFriday, "2027-01-04"));
+        var path = $"{Patterns}/{Id(pattern)}";
+        var etag = (string)pattern["etag"]!;
+        (HttpStatusCode Mode, HttpStatusCode Change)[] serial = [(HttpStatusCode.Created, HttpStatusCode.Conflict), (HttpStatusCode.BadRequest, HttpStatusCode.OK)];
+
+        for (var round = 0; round < 5; round++)
+        {
+            // A hybrid mode from 1-feb with the calendar, and a change of the calendar to start on 1-mar: one waits for the other, never both are saved.
+            var employee = await EmployeeAsync(identity.Database, TestDatabase.TenantA);
+            var answers = await Task.WhenAll(
+                SendAsync(hr, HttpMethod.Post, Modes(employee), Mode("Hybrid", "2027-02-01", Id(pattern))),
+                SendAsync(admin, HttpMethod.Put, path, Edit(MondayAndFriday, "2027-03-01"), etag));
+            serial.ShouldContain((answers[0].Status, answers[1].Status), $"round {round}: {answers[0].Body.ToJsonString()} {answers[1].Body.ToJsonString()}");
+            if (answers[1].Status == HttpStatusCode.OK)
+            {
+                // The change went first: back to 4-jan for the next round.
+                var back = await SendAsync(admin, HttpMethod.Put, path, Edit(MondayAndFriday, "2027-01-04"), answers[1].ETag);
+                back.Status.ShouldBe(HttpStatusCode.OK);
+                etag = back.ETag!;
+            }
+            else
+            {
+                ((string?)answers[1].Body["code"]).ShouldBe("EffectiveDateConflict", $"round {round}");
+            }
+        }
+    }
+
+    [Fact]
     public async Task A_change_that_waits_too_long_for_another_one_of_its_worker_or_owner_is_told_to_try_again()
     {
         await using var identity = await IdentityServer.StartAsync(sql);
