@@ -6,6 +6,8 @@ import { RouterProvider, type RouteObject, type createBrowserRouter } from 'reac
 import type { ReactNode } from 'react';
 import { NotFoundPage, HomePage, RequirePermission, SectionPage } from '../pages/pages';
 import { ReferencePage } from '../pages/reference/ReferencePage';
+import { VerificationRuleFormPage } from '../pages/policies/VerificationRuleFormPage';
+import { VerificationRulesPage } from '../pages/policies/VerificationRulesPage';
 import { NewRegulatoryVersionPage } from '../pages/regulatory/NewRegulatoryVersionPage';
 import { RegulatoryCatalogPage } from '../pages/regulatory/RegulatoryCatalogPage';
 import { AssignmentsPage } from '../pages/schedules/AssignmentsPage';
@@ -24,6 +26,7 @@ export const referenceEnabled =
 const sectionPages: Partial<Record<string, ReactNode>> = {
   '/plataforma/catalogo-normativo': <RegulatoryCatalogPage />,
   '/configuracion/horarios': <SchedulesPage />,
+  '/configuracion/politicas': <VerificationRulesPage />,
 };
 
 /** The routes of the web: the shell with its session, the start page, one route per section of the menu, and the 404 of the app. */
@@ -79,6 +82,22 @@ export const routes: RouteObject[] = [
         element: (
           <RequirePermission permission="Policy.Manage">
             <EndAssignmentPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/politicas/reglas/nueva',
+        element: (
+          <RequirePermission permission="Policy.Configure">
+            <VerificationRuleFormPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/politicas/reglas/:ruleId',
+        element: (
+          <RequirePermission permission="Policy.Configure">
+            <VerificationRuleFormPage />
           </RequirePermission>
         ),
       },

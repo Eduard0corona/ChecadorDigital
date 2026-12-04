@@ -1,6 +1,6 @@
 # BLK-F1-005 — Políticas de empresa, grupos y reglas de verificación
 
-> **Estado (4-dic-2026):** en curso. Las partes 5a (#137), 5b (#138), 5c (#139), 5d-1 (#140), 5d-2 (#141), 5d-3 (#142), 5e-1 (#143), 5e-2 (#144) y 5f (#145) están en `main`; la 5g-1 (este PR) está lista.
+> **Estado (4-dic-2026):** en curso. Las partes 5a (#137), 5b (#138), 5c (#139), 5d-1 (#140), 5d-2 (#141), 5d-3 (#142), 5e-1 (#143), 5e-2 (#144), 5f (#145) y 5g-1 (#146) están en `main`; la 5g-2 (este PR) está lista.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-004. Los bloques de F1 se integran en serie, en el orden de 10 §3. BLK-F1-004 sigue abierto solo por la 4e-3 (el domicilio de teletrabajo), que espera la `PREGUNTA ABIERTA` de su nota; nada de este bloque depende de ella.
 >
@@ -22,8 +22,9 @@
 >    - **5e-2** (#144; §8): `ChannelNotAllowed` en el `RecordPunch` provisional según la modalidad del día, con el `reason` de 07 §4 y el mensaje en la web, y las pruebas de RF-VER-010 CA1 y CA2. Registra RF-VER-010. `/me/punch-context` pasa a 5g, que es quien lo usa.
 > 6. **5f** (#145; §9): asignaciones de horario a un grupo de políticas (RN-040), que BLK-F1-004 dejó rechazadas hasta este bloque: la API las acepta, el horario efectivo elige el grupo de mayor prioridad y la web ofrece el nivel. Actualiza los `SUPUESTO` de la 4d y la 4g en la nota de BLK-F1-004.
 > 7. **5g**: la web, en dos PR o más.
->    - **5g-1** (este PR; §10): `GET /me/punch-context` mínimo en TimeTracking (la modalidad del día y sus canales). Con él la página de marcaje sustituye el botón de un canal que la regla no permite por el aviso de dónde marcar (RF-VER-010 CA1, 09 F-02). También el MINOR de #145.
->    - **5g-2** y siguientes: UX-096 parcial (reglas de verificación, grupos y sus miembros, valores con la confirmación "afecta a N" de RF-ADM-012 CA1 y la política efectiva de un trabajador).
+>    - **5g-1** (#146; §10): `GET /me/punch-context` mínimo en TimeTracking (la modalidad del día y sus canales). Con él la página de marcaje sustituye el botón de un canal que la regla no permite por el aviso de dónde marcar (RF-VER-010 CA1, 09 F-02). También el MINOR de #145.
+>    - **5g-2** (este PR; §11): UX-096 parcial, las reglas de verificación en la web. La sección Políticas lista las reglas con lo que pide cada modalidad, y el formulario crea o cambia una regla con la reautenticación de 07 §2.2.
+>    - **5g-3** y siguientes: el resto de UX-096 parcial (grupos y sus miembros, valores con la confirmación "afecta a N" de RF-ADM-012 CA1 y la política efectiva de un trabajador).
 >
 > Fuera del bloque (10 BLK-F1-005): la acción `Block` ante una falla de verificación (D18, 03 C-02); los evaluadores concretos de cada método (BLK-F1-007, 010, 023 y 024); la membresía de grupos por regla (`Rule`), que 06 permite y este bloque no necesita.
 
@@ -386,6 +387,37 @@ No registra requisitos en los gates: RF-TUR-010 espera la asignación masiva (CA
 
 No registra requisitos nuevos en los gates: RF-VER-010 ya está registrado (5e-2) y la operación nueva lo declara en `x-rf`.
 
+## 11. Reglas de verificación en la web (parte 5g-2)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| Menú y lista | `menu.ts`, `policies/VerificationRulesPage.tsx` | "Políticas" aparece para quien tiene `Policy.View`, como Horarios. Lista las reglas por nombre con su versión y, en cada modalidad, sus canales y sus métodos ("QR del kiosco o Ubicación en la zona del centro y Foto de evidencia"). Sin reglas, explica que todos usan la regla por defecto. Con `Policy.Configure` ofrece "Nueva regla" y "Editar". |
+| Formulario | `policies/VerificationRuleFormPage.tsx`, `policies/rule.ts` | El nombre y, por modalidad, los canales (App, Kiosco, Web) y las filas de métodos: basta uno de cada fila ("o") y se piden todas las filas ("y"), hasta 5. Una regla nueva empieza como la regla por defecto de 02 §4.1. Antes de enviar comprueba que cada modalidad tenga un canal y cada fila un método. Los errores de la API van al nombre, a su modalidad o debajo del formulario. Crea con `Idempotency-Key` y cambia con `If-Match`. |
+| Reautenticación | `browser.ts` (`reauthenticateUrl`), `session.tsx` (`useRecentAuthentication`), `clock.ts` de `@jornada/api-client` (`serverNow`) | Sin una autenticación reciente (`reauthValidUntil` de la sesión, 05 §8.3), la página pide confirmar la identidad antes del formulario y luego regresa a él. La vigencia se compara con la hora del servidor (el header `Date` de las respuestas de la API), no con el reloj del equipo. Si vence a media captura, el 401 de la API lo dice y ofrece confirmarla de nuevo. |
+
+### Decisiones y `SUPUESTO:` (parte 5g-2)
+
+- `SUPUESTO:` **Las variantes por tipo de marcaje todavía no se editan.** La regla las admite (`ClockIn`, …) y la API las valida, pero la web solo edita la exigencia por defecto de cada modalidad. Las variantes que traiga una regla se conservan al guardar, y la página avisa que existen. UX-096 no las detalla; su editor llega cuando el dueño lo pida.
+- **No se elige la acción ante un fallo:** siempre es `Flag` (D18, RF-VER-011 CA4), aunque UX-096 ofrece "Bloquear" por método (ya está propuesto quitarlo). El formulario no la envía y lo explica en un texto.
+- **El "requisito de ubicación" de UX-096 sale de los métodos**, como en 5a: zona del centro con `Geofence`, libre con `FreeLocation`, ninguno sin ellos. No es un campo aparte. La ventana offline y los dispositivos por trabajador no son parte de la regla; llegan con su clave cuando exista en el catálogo.
+- **La identidad se confirma antes de capturar, no al guardar**, porque el regreso del inicio de sesión recarga la página y perdería lo capturado. `SUPUESTO:` la sesión dice hasta cuándo vale la confirmación (`reauthValidUntil`). Si vence a media captura, el 401 lo dice. Guardar el borrador para ese caso (09 §2.5) queda pendiente.
+- **La vigencia de la confirmación se mide con el reloj del servidor.** `reauthValidUntil` es una hora del servidor; un equipo con el reloj adelantado más de 10 minutos la vería vencida al regresar de confirmar y pediría confirmar sin fin. La web guarda el desfase del header `Date` de cada respuesta de la API (segundos enteros, suficiente para una ventana de 10 minutos) y, si una respuesta no lo trae, usa el reloj del equipo. La API sigue decidiendo con su 401.
+- **No se sobrescribe el cambio de otra persona.** El 412 avisa que alguien cambió la regla y ofrece abrir la versión actual, que reinicia el formulario (su clave es el ETag).
+- **La web no es barrera.** El menú, la lista y el formulario siguen a `Policy.View` y `Policy.Configure`, pero decide la API (invariante 1). Al leer una regla se descarta un canal o método que la web no conoce; la API tampoco los acepta (fase 2, 5b).
+- `SUPUESTO:` **"Políticas" es la sección de UX-096** en Configuración (09 §3.5). Por ahora muestra las reglas; los grupos y los valores llegan a la misma sección en las partes siguientes.
+
+### Trazabilidad (parte 5g-2)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| RF-VER-010 (ADM define la regla por modalidad y canal), RN-141 | `VerificationRulesPage`, `VerificationRuleFormPage`, `rule.ts` | `VerificationRules.test.tsx`: "lists each rule with its channels and its methods in each mode…", "creates a rule from the rule by default with its key…", "changes a rule with its ETag and keeps its variants by type of punch…", "refuses a mode without channels and a row without a method…", "asks for at most five rows in a mode…"; `rule.test.ts` |
+| RF-VER-011 CA4 (ninguna acción rechaza el marcaje) | `RuleForm` | "creates a rule from the rule by default…" (el borrador sin `failureAction`) |
+| 07 §2.2 y 05 §8.3 (`x-reauth`) | `ReauthNotice`, `useRecentAuthentication`, `serverNow` | "asks to confirm the identity before the form when the authentication is not recent…", "asks to confirm the identity again when it expired while the person wrote (401)", "compares how long the authentication counts as recent with the clock of the server, not with a device ahead of it", "asks to confirm the identity when the server says it expired, though the device is behind"; `clock.test.ts` |
+| 07 §1.4 y §1.6 (`Idempotency-Key`, `If-Match`), 07 §4 | `RuleForm` | "creates a rule… with its key", "says that someone else changed the rule in between (412)…", "puts a name already taken on the name", "shows each error of the API on its mode, or under the form", "says a rule that does not exist…" |
+| La UI no es barrera (permisos de 07) | `menu.ts`, rutas con `RequirePermission` | "never shows them, nor their page, to whoever does not", "never opens the form to whoever only reads them", "lists each rule… without the writes to whoever only reads" |
+
+No registra requisitos nuevos en los gates: son pruebas de la web y RF-VER-010 ya está registrado.
+
 ## Cambios a docs propuestos (para un PR de documentación del dueño)
 
 - 06 ENT-VerificationRule, 05 y UX-096: quitar `Block` de `FailureAction` (D18, RF-VER-011 CA4).
@@ -420,3 +452,5 @@ No registra requisitos nuevos en los gates: RF-VER-010 ya está registrado (5e-2
 - 06 ENT-PolicyGroup: si `Priority` tiene historial (cambiarla cambia el horario y la política de días pasados que se recalculen).
 - 07 API-Me `GET /me/punch-context`: el esquema de la respuesta (`status`, `serverInstant`, `date`, `timeZone`, `workMode`, `channels`, y lo que agregue la app) y que una persona sin relación vigente recibe 200 con `InactiveEmployment`; el permiso `Punch.ViewOwn`.
 - 09 F-02: el aviso del canal no permitido antes del toque ("En tu centro se marca en el kiosco, no desde la web.") y que la cuenta no activa conserva el botón para guardar el intento (RF-MAR-001 CA3).
+- UX-096 y 09 §3.5: "Políticas" como sección de Configuración que agrupa reglas, grupos y valores; si UX-096 incluye el editor de variantes por tipo de marcaje.
+- 09 §2.5: conservar el borrador de un formulario con `x-reauth` cuando la confirmación de identidad vence a media captura.

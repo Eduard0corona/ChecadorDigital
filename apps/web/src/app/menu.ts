@@ -7,6 +7,7 @@ import {
   House,
   Landmark,
   Settings,
+  ShieldCheck,
   Users,
   type LucideIcon,
 } from 'lucide-react';
@@ -21,6 +22,7 @@ export type NavKey =
   | 'nav.authority'
   | 'nav.settings'
   | 'nav.schedules'
+  | 'nav.policies'
   | 'nav.regulatoryCatalog';
 
 /** A section of the menu of the web of HR and administration (09 §3.5) and the permission that shows it. */
@@ -61,6 +63,14 @@ export const menu: readonly MenuItem[] = [
     path: '/configuracion/horarios',
     label: 'nav.schedules',
     icon: CalendarDays,
+    permission: 'Policy.View',
+  },
+  // UX-096 (BLK-F1-005), another screen of the settings with its own entry: the rules of verification are read with Policy.View and written with
+  // Policy.Configure (ADM, with a recent authentication), both over the whole tenant.
+  {
+    path: '/configuracion/politicas',
+    label: 'nav.policies',
+    icon: ShieldCheck,
     permission: 'Policy.View',
   },
   // The console of the platform (09 §3.6): the regulatory catalogue, UX-121. Platform.View is held only by the roles of the platform, whose reach is
