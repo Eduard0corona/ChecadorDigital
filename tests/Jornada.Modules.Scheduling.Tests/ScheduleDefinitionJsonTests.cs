@@ -87,6 +87,33 @@ public sealed class ScheduleDefinitionJsonTests
         ScheduleDefinitionJson.Parse("""{"days":{"Mon":{"segments":[{"start":"09:00","end":"18:00"}],"breaks":[""" + breaks + "]}}}").Errors.Single().Path.ShouldBe("days.Mon.breaks");
     }
 
+    private static readonly string[] Week = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+    [Theory]
+    [InlineData("""{"days":{"Mon":{"segments":[{"start":"22:00","end":"06:00"}]},"Tue":{"segments":[{"start":"05:00","end":"13:00"}]}}}""", "days.Tue")]
+    [InlineData("""{"days":{"Sun":{"segments":[{"start":"22:00","end":"06:00"}]},"Mon":{"segments":[{"start":"05:00","end":"13:00"}]}}}""", "days.Mon")]
+    [InlineData("""{"days":{"Fri":{"segments":[{"start":"08:00","end":"07:00"}]},"Sat":{"segments":[{"start":"06:00","end":"07:00"}]}}}""", "days.Sat")]
+    [InlineData("""{"days":{"Wed":{"segments":[{"start":"20:00","end":"22:00"},{"start":"04:00","end":"06:00"}]},"Thu":{"segments":[{"start":"01:00","end":"02:00"}]}}}""", "days.Thu")]
+    public void Days_that_overlap_one_another_are_refused_sunday_to_monday_included(string json, string path)
+    {
+        var reading = ScheduleDefinitionJson.Parse(json);
+        reading.Definition.ShouldBeNull();
+        reading.Errors.Select(static error => error.Path).ShouldBe([path]);
+    }
+
+    [Fact]
+    public void A_night_shift_may_end_when_the_next_day_starts_and_every_day_of_the_week_may_be_worked()
+    {
+        var nights = string.Join(',', Week.Select(static day => $$"""
+            "{{day}}":{"segments":[{"start":"22:00","end":"06:00"}]}
+            """));
+        ScheduleDefinitionJson.Parse("{\"days\":{" + nights + "}}").Errors.ShouldBeEmpty("from Sunday at 22:00 to Monday at 06:00 touches no other night");
+        ScheduleDefinitionJson.Parse("""{"days":{"Mon":{"segments":[{"start":"22:00","end":"06:00"}]},"Tue":{"segments":[{"start":"06:00","end":"14:00"}]}}}""")
+            .Errors.ShouldBeEmpty("a shift that starts when the night before ends shares no minute with it");
+        ScheduleDefinitionJson.Parse("""{"days":{"Sun":{"segments":[{"start":"18:00","end":"06:00"}]},"Mon":{"segments":[{"start":"06:00","end":"18:00"}]}}}""")
+            .Errors.ShouldBeEmpty();
+    }
+
     [Fact]
     public void Exactly_24_hours_of_segments_are_read_and_a_day_that_crosses_midnight_ends_the_next_day()
     {

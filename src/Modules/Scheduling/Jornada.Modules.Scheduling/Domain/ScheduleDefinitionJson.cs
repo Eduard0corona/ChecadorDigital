@@ -27,6 +27,8 @@ internal sealed record ScheduleDefinitionReading(ScheduleDefinition? Definition,
 /// is left out, null or empty.</item>
 /// <item>Hours are <c>HH:mm</c>. Each hour of a day comes at its first occurrence after the one before it, so a segment that ends at an earlier hour ends the
 /// next day (22:00 to 06:00) and a later segment can start after midnight. The segments of a day last at most 24 hours from the start of the first one.</item>
+/// <item>The days do not overlap one another, Sunday to Monday included: a day that crosses midnight ends before the first segment of the next one starts
+/// (it may end when the next one starts), so no instant of the week is scheduled twice (RN-040, RN-004).</item>
 /// <item>A break window goes at its occurrence (the evening before, the same day or the next one) that overlaps the span of the segments; one that overlaps
 /// none is refused. Its expected minutes go from 1 to the length of the window. A nursing break always counts (art. 170 fr. IV), so
 /// <c>"computable": false</c> is refused on it rather than ignored.</item>
@@ -42,6 +44,8 @@ internal static class ScheduleDefinitionJson
     public const int MaxBreaksPerDay = 6;
 
     private const int MinutesPerDay = 1_440;
+
+    private const int MinutesPerWeek = 7 * MinutesPerDay;
 
     private static readonly LocalTimePattern Hour = LocalTimePattern.Create("HH':'mm", CultureInfo.InvariantCulture);
 
@@ -137,7 +141,46 @@ internal static class ScheduleDefinitionJson
                 days[day] = definition;
             }
         }
+
+        Overlaps(days, errors);
     }
+
+    /// <summary>
+    /// Refuses each day whose span (from its first segment to the end of its last one) overlaps the span of an earlier day of the week, on the week laid
+    /// out from Monday at 00:00 and wrapped from Sunday to Monday.
+    /// </summary>
+    private static void Overlaps(Dictionary<IsoDayOfWeek, DayDefinition> days, List<DefinitionError> errors)
+    {
+        var spans = days.OrderBy(static pair => pair.Key)
+            .Select(static pair => (Day: pair.Key, Span: Shift(new WallSpan(pair.Value.Segments[0].Start, pair.Value.Segments[^1].End), ((int)pair.Key - 1) * MinutesPerDay)))
+            .ToList();
+        for (var later = 1; later < spans.Count; later++)
+        {
+            for (var earlier = 0; earlier < later; earlier++)
+            {
+                var (first, second) = (spans[earlier], spans[later]);
+                if (first.Span.Overlaps(second.Span))
+                {
+                    errors.Add(Overlap(second.Day, first.Day));
+                    break;
+                }
+
+                // The end of the week reaches the start of the next one: a Sunday night against the Monday after it.
+                if (second.Span.Overlaps(Shift(first.Span, MinutesPerWeek)))
+                {
+                    errors.Add(Overlap(first.Day, second.Day));
+                    break;
+                }
+            }
+        }
+    }
+
+    private static DefinitionError Overlap(IsoDayOfWeek day, IsoDayOfWeek other) =>
+        new($"days.{DayCode(day)}", $"El día se traslapa con el de {DayCode(other)}: un mismo momento de la semana quedaría programado dos veces.");
+
+    private static string DayCode(IsoDayOfWeek day) => DayNames.Single(pair => pair.Value == day).Key;
+
+    private static WallSpan Shift(WallSpan span, int minutes) => new(span.Start + minutes, span.End + minutes);
 
     private static DayDefinition? ReadDay(JsonElement element, string path, List<DefinitionError> errors)
     {

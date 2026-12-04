@@ -42,6 +42,7 @@
   - Los tramos de un día duran a lo más 24 horas desde el inicio del primero.
   - Un tramo que empieza y termina a la misma hora se rechaza. Dos tramos pueden tocarse (08:00–20:00 y 20:00–08:00).
   - La fecha del día es la del inicio de su primer tramo.
+  - Los días no se traslapan entre sí, tampoco de domingo a lunes: un día que cruza la medianoche termina antes de que empiece el primer tramo del siguiente, o justo cuando empieza. Así ningún momento de la semana queda programado dos veces (la suma semanal de `S_d` de RN-040 y el turno de un marcaje de RN-004). El día que choca se rechaza en `days.<Día>`.
 - `SUPUESTO:` **La ventana de una pausa va en la ocurrencia que traslapa la jornada.** Puede ser la noche anterior, el mismo día o el siguiente: la que traslapa el lapso entre el inicio del primer tramo y el fin del último. Si no traslapa ninguno, la pausa se rechaza. El ejemplo de 06 (comida de 14:00 a 15:00 entre los tramos 09:00–14:00 y 16:00–20:00) se lee y no descuenta nada.
 - `SUPUESTO:` **Una pausa programada que no computa descuenta del horario lo mismo que RN-026 descuenta cuando no se marca: `min(expectedMinutes, |tramos ∩ ventana|)`.** RN-040 dice "`S_d` = Σ tramos − pausas no computables", pero una pausa fuera de los tramos no puede restar tiempo que no está programado. Para clasificar hace falta saber en qué minutos cae la pausa: se toma desde el inicio de su ventana. Dos pausas con la misma ventana toman partes consecutivas y nunca los mismos minutos. `punchRequired` no cambia `S_d`: solo decide, en la jornada real, si una pausa sin marcar se descuenta (RN-026).
 - `SUPUESTO:` **La lactancia siempre computa (art. 170 fr. IV, RN-026).** Sin `computable`, una pausa de lactancia computa. Con `"computable": false`, se rechaza en vez de ignorar el valor.
@@ -74,7 +75,7 @@ Se hacen ahora para que el dueño pueda contestarlas antes de las partes que blo
 | RN-003 (hora programada a UTC) | `ReferenceTime` | `ReferenceTimeTests` (TST-078): el ejemplo de Ciudad Juárez (7 y 9 horas), CP-03 (`S_d` 480 y 360), la hora saltada (no `LenientResolver`), la repetida y un tramo dentro del salto |
 | TST-078 (conversión en las zonas de México) | `ReferenceTime`, `DayDefinition.Resolve` | `MexicanZonesTests`: la tabla de las 12 zonas es la de la tzdb en uso; un turno que cruza la medianoche dura lo mismo en todas en un día ordinario; las noches de cambio en la frontera; y la propiedad (tiempo real = reloj − cambio de desplazamiento) |
 | RN-040 (salidas del día) / RN-026 (pausa programada) / RF-TUR-001 CA1 / RF-TUR-006 CA1 | `DayDefinition`, `ScheduledDay`, `IntervalSets` | `ScheduledDayTests`: 09–18 con comida 14–15 = 480; pausa que computa y lactancia; el ejemplo de 06; ventanas más largas que la pausa y a medias; dos pausas en la misma ventana; turno nocturno con pausa después de la medianoche; día partido después de la medianoche |
-| 06 ENT-WorkScheduleVersion (`DefinitionJson`) | `ScheduleDefinitionJson` | `ScheduleDefinitionJsonTests`: el ejemplo de 06; 26 definiciones rechazadas con la ruta de su campo; todos los motivos a la vez; límites de tramos y pausas; 24 horas exactas |
+| 06 ENT-WorkScheduleVersion (`DefinitionJson`) | `ScheduleDefinitionJson` | `ScheduleDefinitionJsonTests`: el ejemplo de 06; 26 definiciones rechazadas con la ruta de su campo; todos los motivos a la vez; límites de tramos y pausas; 24 horas exactas; días que se traslapan (también de domingo a lunes) y turnos nocturnos que solo se tocan |
 | RN-041 (tipos de día sin festivos) | `ScheduleDefinition.KindOf`, `RestDays` | `DayKindTests`: el ejemplo de RN-041 (5×2), sin domingo libre, otra semana y semana sin días libres |
 
 No registra RF en `implemented-rf.txt`: RF-TUR-001, RF-TUR-005 y RF-TUR-006 completan sus CA con las plantillas y su asignación (4b y 4d).
@@ -82,7 +83,7 @@ No registra RF en `implemented-rf.txt`: RF-TUR-001, RF-TUR-005 y RF-TUR-006 comp
 ### Cambios a docs propuestos (para un PR de documentación del dueño)
 
 - 10 BLK-F1-004: la librería compartida con el cálculo vive en `Scheduling.Contracts` (clasificación, ventana nocturna, RN-003 y tipos de día).
-- 06 ENT-WorkScheduleVersion: las reglas de `DefinitionJson` de arriba (orden de las horas, 24 horas, ventana que traslapa la jornada, lactancia, `flex` vacío, límites), y `restDays` si el dueño lo aprueba.
+- 06 ENT-WorkScheduleVersion: las reglas de `DefinitionJson` de arriba (orden de las horas, 24 horas, días sin traslape entre sí, ventana que traslapa la jornada, lactancia, `flex` vacío, límites), y `restDays` si el dueño lo aprueba.
 - 03 RN-040: `S_d` descuenta de cada pausa que no computa `min(ExpectedMinutes, |tramos ∩ Window|)`, desde el inicio de su ventana, igual que RN-026.
 - 03 RN-045: con intervalos reales, la comparación con el umbral es en tiempo exacto; sin intervalos, `Day`.
 - 11 TST-002 y TST-078: la "P" se cumple con generadores con semilla fija y un oráculo independiente.
