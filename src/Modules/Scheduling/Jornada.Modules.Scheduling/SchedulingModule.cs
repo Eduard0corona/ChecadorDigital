@@ -3,6 +3,7 @@ using Jornada.Modules.Scheduling.Assignments;
 using Jornada.Modules.Scheduling.Holidays;
 using Jornada.Modules.Scheduling.Persistence;
 using Jornada.Modules.Scheduling.Schedules;
+using Jornada.Modules.Scheduling.WorkModes;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -46,13 +47,14 @@ public static class SchedulingModule
 
     /// <summary>
     /// Maps the module endpoints under their own <c>MapGroup</c> (05 §3.3): the schedule templates (07 API-Admin-Policies <c>/work-schedules</c>,
-    /// BLK-F1-004 part 4b), the holidays (<c>/holiday-calendars</c> and <c>/holidays</c>, part 4c) and the assignments of schedule
-    /// (<c>/schedule-assignments</c>, part 4d-1). Returns the same builder to allow chaining.
+    /// BLK-F1-004 part 4b), the holidays (<c>/holiday-calendars</c> and <c>/holidays</c>, part 4c), the assignments of schedule
+    /// (<c>/schedule-assignments</c>, part 4d-1) and the work modes (<c>/employees/{employeeId}/work-modes</c> and <c>/hybrid-patterns</c>, part 4e-1).
+    /// Returns the same builder to allow chaining.
     /// </summary>
     public static IEndpointRouteBuilder MapSchedulingEndpoints(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        return endpoints.MapWorkScheduleEndpoints().MapHolidayEndpoints().MapScheduleAssignmentEndpoints();
+        return endpoints.MapWorkScheduleEndpoints().MapHolidayEndpoints().MapScheduleAssignmentEndpoints().MapWorkModeEndpoints();
     }
 }

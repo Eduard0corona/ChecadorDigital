@@ -27,6 +27,8 @@ public sealed class SchedulingAuditTests
         Check(context, SchedulingAudit.HolidayCalendar);
         Check(context, SchedulingAudit.HolidayCalendarEntry);
         Check(context, SchedulingAudit.ScheduleAssignment);
+        Check(context, SchedulingAudit.WorkModeAssignment);
+        Check(context, SchedulingAudit.HybridPattern);
 
         static void Check<TEntity>(SchedulingDbContext context, AuditedFields<TEntity> fields)
             where TEntity : class
@@ -133,6 +135,52 @@ public sealed class SchedulingAuditTests
         end.Field.ShouldBe("validTo");
         end.Before.ShouldBeNull();
         end.After!.GetValue<string>().ShouldBe("2027-03-01");
+    }
+
+    [Fact]
+    public void A_new_mode_records_its_fields_and_the_mode_it_closed_as_a_row_by_its_first_day()
+    {
+        using var context = Context();
+        var previous = new WorkModeAssignment { Id = Guid.CreateVersion7(), EmployeeId = ScheduleId, WorkMode = "OnSite", ValidFrom = new DateOnly(2027, 1, 4) };
+        context.WorkModeAssignments.Attach(previous);
+        previous.ValidTo = new DateOnly(2027, 2, 1);
+        var mode = new WorkModeAssignment
+        {
+            Id = Guid.CreateVersion7(),
+            EmployeeId = ScheduleId,
+            WorkMode = "Remote",
+            TeleworkAgreementRef = "ACU-2027-014",
+            ValidFrom = new DateOnly(2027, 2, 1),
+        };
+        context.WorkModeAssignments.Add(mode);
+
+        var changes = SchedulingAudit.WorkModeAssignment.Changes(context.Entry(mode));
+        changes.AddRange(SchedulingAudit.WorkModeAssignment.Row(context.Entry(previous), "previous.20270104"));
+
+        changes.Select(static change => change.Field).ShouldBe(["employeeId", "workMode", "teleworkAgreementRef", "validFrom", "previous.20270104"]);
+        var row = changes[^1].ShouldBeOfType<PlainChange>();
+        row.Before!.AsObject().ToJsonString().ShouldBe("""{"validTo":null}""");
+        row.After!.AsObject().ToJsonString().ShouldBe("""{"validTo":"2027-02-01"}""");
+    }
+
+    [Fact]
+    public void A_hybrid_calendar_records_its_pattern_as_an_object()
+    {
+        using var context = Context();
+        var pattern = new HybridPattern
+        {
+            Id = Guid.CreateVersion7(),
+            OwnerType = "Team",
+            OwnerId = ScheduleId,
+            WeekPatternJson = """{"Mon":"Remote","Fri":"Remote"}""",
+            ValidFrom = new DateOnly(2027, 2, 1),
+        };
+        context.HybridPatterns.Add(pattern);
+
+        var changes = SchedulingAudit.HybridPattern.Changes(context.Entry(pattern));
+
+        changes.Select(static change => change.Field).ShouldBe(["ownerType", "ownerId", "weekPattern", "validFrom"]);
+        changes[2].ShouldBeOfType<PlainChange>().After!["Fri"]!.GetValue<string>().ShouldBe("Remote");
     }
 
     private static WorkScheduleVersion Version(int number) => new()

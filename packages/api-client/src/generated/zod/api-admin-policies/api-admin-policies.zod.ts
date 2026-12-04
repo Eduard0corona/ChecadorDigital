@@ -54,6 +54,66 @@ export const AuditEntriesListResponse = zod.object({
 })
 
 /**
+ * Con activeOn, solo la que rige ese día. Un trabajador sin modalidades trabaja de forma presencial.
+ * @summary Modalidades base de un trabajador, por fecha de inicio
+ */
+export const WorkModesListParams = zod.object({
+  "employeeId": zod.uuid()
+})
+
+export const workModesListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const WorkModesListQueryParams = zod.object({
+  "activeOn": zod.string().optional(),
+  "limit": zod.union([zod.int(),zod.stringFormat('int32', workModesListQueryLimitRegExpTwo)]).optional(),
+  "cursor": zod.string().optional()
+})
+
+export const WorkModesListResponse = zod.object({
+  "items": zod.array(zod.object({
+  "id": zod.uuid(),
+  "employeeId": zod.uuid(),
+  "workMode": zod.string(),
+  "hybridPatternId": zod.uuid().nullable(),
+  "teleworkAgreementRef": zod.string().nullable(),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable()
+})),
+  "nextCursor": zod.string().nullable()
+})
+
+/**
+ * Cierra la modalidad anterior el día previo a validFrom (RF-MOD-001 CA2), así el historial no tiene huecos. validFrom es posterior al inicio de la última modalidad (409 EffectiveDateConflict). Hybrid lleva un patrón híbrido vigente en validFrom, del trabajador o de un equipo; el acuerdo de teletrabajo es de Remote o Hybrid.
+ * @summary Asignar la modalidad base de un trabajador desde una fecha
+ */
+export const WorkModesCreateParams = zod.object({
+  "employeeId": zod.uuid()
+})
+
+export const WorkModesCreateHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const WorkModesCreateBody = zod.object({
+  "workMode": zod.string().nullable(),
+  "hybridPatternId": zod.uuid().nullable(),
+  "teleworkAgreementRef": zod.string().nullable(),
+  "validFrom": zod.string().nullable()
+})
+
+export const WorkModesCreateResponse = zod.object({
+  "id": zod.uuid(),
+  "employeeId": zod.uuid(),
+  "workMode": zod.string(),
+  "hybridPatternId": zod.uuid().nullable(),
+  "teleworkAgreementRef": zod.string().nullable(),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable()
+})
+
+/**
  * @summary Calendarios de festivos de la organización, por nombre
  */
 export const holidayCalendarsListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
@@ -245,6 +305,107 @@ export const HolidaysListResponse = zod.object({
   "scopeType": zod.string().nullable(),
   "scopeId": zod.uuid().nullable()
 }))
+})
+
+/**
+ * Filtros opcionales: el tipo de dueño y su id, y el día que cubren (activeOn). Un dueño que no existe responde 404.
+ * @summary Patrones híbridos de la organización, por fecha de inicio
+ */
+export const hybridPatternsListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const HybridPatternsListQueryParams = zod.object({
+  "ownerType": zod.string().optional(),
+  "ownerId": zod.uuid().optional(),
+  "activeOn": zod.string().optional(),
+  "limit": zod.union([zod.int(),zod.stringFormat('int32', hybridPatternsListQueryLimitRegExpTwo)]).optional(),
+  "cursor": zod.string().optional()
+})
+
+export const HybridPatternsListResponse = zod.object({
+  "items": zod.array(zod.object({
+  "id": zod.uuid(),
+  "ownerType": zod.string(),
+  "ownerId": zod.uuid(),
+  "weekPattern": zod.unknown(),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable(),
+  "etag": zod.string()
+})),
+  "nextCursor": zod.string().nullable()
+})
+
+/**
+ * weekPattern da la modalidad de cada día ({"Mon":"Remote","Fri":"Remote"}; los días omitidos son presenciales) o un ciclo de dos semanas ({"weeks":[{…},{…}]}, la semana A es la de validFrom). No se traslapa con otro patrón del mismo dueño (409 HybridPatternOverlap).
+ * @summary Crear el patrón híbrido de un trabajador o de un equipo
+ */
+export const HybridPatternsCreateHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const HybridPatternsCreateBody = zod.object({
+  "ownerType": zod.string().nullable(),
+  "ownerId": zod.uuid().nullable(),
+  "weekPattern": zod.union([zod.null(),zod.unknown()]),
+  "validFrom": zod.string().nullable(),
+  "validTo": zod.string().nullish()
+})
+
+export const HybridPatternsCreateResponse = zod.object({
+  "id": zod.uuid(),
+  "ownerType": zod.string(),
+  "ownerId": zod.uuid(),
+  "weekPattern": zod.unknown(),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable(),
+  "etag": zod.string()
+})
+
+/**
+ * @summary Un patrón híbrido
+ */
+export const HybridPatternsGetParams = zod.object({
+  "hybridPatternId": zod.uuid()
+})
+
+export const HybridPatternsGetResponse = zod.object({
+  "id": zod.uuid(),
+  "ownerType": zod.string(),
+  "ownerId": zod.uuid(),
+  "weekPattern": zod.unknown(),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable(),
+  "etag": zod.string()
+})
+
+/**
+ * El periodo nuevo no se traslapa con otro patrón del dueño (409) ni deja fuera el primer día de una modalidad híbrida que lo usa (409).
+ * @summary Reemplazar los días y el periodo de un patrón híbrido (su dueño no cambia)
+ */
+export const HybridPatternsUpdateParams = zod.object({
+  "hybridPatternId": zod.uuid()
+})
+
+export const HybridPatternsUpdateHeader = zod.object({
+  "If-Match": zod.string().describe('La ETag de la última lectura del recurso. Si cambió desde entonces, 412 ConcurrencyConflict: vuelve a leerlo y aplica el cambio sobre la versión nueva.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const HybridPatternsUpdateBody = zod.object({
+  "weekPattern": zod.union([zod.null(),zod.unknown()]),
+  "validFrom": zod.string().nullable(),
+  "validTo": zod.string().nullish()
+})
+
+export const HybridPatternsUpdateResponse = zod.object({
+  "id": zod.uuid(),
+  "ownerType": zod.string(),
+  "ownerId": zod.uuid(),
+  "weekPattern": zod.unknown(),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable(),
+  "etag": zod.string()
 })
 
 /**

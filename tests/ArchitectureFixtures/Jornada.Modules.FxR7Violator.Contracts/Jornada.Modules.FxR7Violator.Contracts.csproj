@@ -7,12 +7,14 @@
     "id" que implementa IStronglyTypedId pero además lleva una CURP; por eso este proyecto referencia SharedKernel) y FxPunchLocatedV1 (coordenadas
     en double y decimal y una precisión en float). Y FxBirthdayRecordedV1 (MINOR de #128): un NodaTime.LocalDate y un NodaTime.Instant propios, con
     datos personales, y un LocalDateTime real, que no está en la lista.
-    CA1819: un byte[] en una propiedad es justo la violación que el fixture debe tener. CS0436: los tipos propios de Borrowed/ chocan a propósito con
-    los de NodaTime (que llega por SharedKernel), y el compilador usa los del proyecto. CA1812: nadie instancia esos tipos internal.
+    CA1819: un byte[] en una propiedad es justo la violación que el fixture debe tener. CS0436 (los tipos propios de Borrowed/ chocan a propósito con
+    los de NodaTime, que llega por SharedKernel, y el compilador usa los del proyecto) se suprime solo alrededor de FxBirthdayRecordedV1, con
+    #pragma: un evento nuevo de este proyecto con Instant o LocalDate avisa en vez de ligarse en silencio a los falsos (MINOR de #129). CA1812:
+    nadie instancia esos tipos internal.
   -->
   <PropertyGroup>
     <IsPackable>false</IsPackable>
-    <NoWarn>$(NoWarn);CA1819;CS0436;CA1812</NoWarn>
+    <NoWarn>$(NoWarn);CA1819;CA1812</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

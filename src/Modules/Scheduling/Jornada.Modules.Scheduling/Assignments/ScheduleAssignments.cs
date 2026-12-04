@@ -1,4 +1,3 @@
-using System.Data;
 using Jornada.Application;
 using Jornada.Application.Auditing;
 using Jornada.Application.Authorization;
@@ -9,7 +8,6 @@ using Jornada.Modules.Scheduling.Contracts.IntegrationEvents;
 using Jornada.Modules.Scheduling.Persistence;
 using Jornada.Modules.Scheduling.Schedules;
 using Jornada.SharedKernel;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using NodaTime;
 using static Jornada.Modules.Scheduling.Assignments.AssignmentVocabulary;
@@ -47,9 +45,6 @@ internal sealed record ListScheduleAssignmentsQuery(string? TargetType, Guid? Ta
 /// <summary>The shape of an assignment, its target and its overlaps; never the values in the messages.</summary>
 internal static class AssignmentRules
 {
-    /// <summary>How long a new assignment waits for another change of the assignments of the same target (as the roles of BLK-F1-002).</summary>
-    public const int LockTimeoutMilliseconds = 10_000;
-
     private const string DateFormat = "va en formato AAAA-MM-DD, entre 1900 y 9998";
 
     public static List<Error> Errors(ScheduleAssignmentDraft? draft)
@@ -198,14 +193,7 @@ internal static class AssignmentRules
         SchedulingDbContext context, ITenantContext tenantContext, string targetType, Guid? targetId, CancellationToken cancellationToken)
     {
         var tenant = tenantContext.TenantId ?? throw new InvalidOperationException("The assignments are of one tenant: a command runs with its tenant in scope.");
-        var resource = Resource(tenant, targetType, targetId);
-        var result = new SqlParameter("@lockResult", SqlDbType.Int) { Direction = ParameterDirection.Output };
-        await context.Database.ExecuteSqlAsync(
-            $"EXEC {result} = sp_getapplock @Resource = {resource}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = {LockTimeoutMilliseconds};",
-            cancellationToken).ConfigureAwait(false);
-
-        // 0 and 1 grant the lock; a negative value (timeout, cancellation, deadlock victim, bad call) fails the command without touching the assignments.
-        return result.Value is int granted && granted >= 0 ? null : Busy();
+        return await SchedulingLocks.AcquireAsync(context, Resource(tenant, targetType, targetId), cancellationToken).ConfigureAwait(false) ? null : Busy();
     }
 
     /// <summary>The name of the lock of the assignments of a target: the tenant, the level and the id (<c>-</c> for the whole tenant).</summary>

@@ -35,6 +35,11 @@ import type {
   HolidayCalendarsListParams,
   HolidayEntriesDraft,
   HolidaysListParams,
+  HybridPatternDraft,
+  HybridPatternEdit,
+  HybridPatternPage,
+  HybridPatternView,
+  HybridPatternsListParams,
   LegalParameterPage,
   LegalParametersListParams,
   ProblemDetails,
@@ -47,6 +52,10 @@ import type {
   ScheduleAssignmentPage,
   ScheduleAssignmentView,
   ScheduleAssignmentsListParams,
+  WorkModeAssignmentDraft,
+  WorkModeAssignmentPage,
+  WorkModeAssignmentView,
+  WorkModesListParams,
   WorkScheduleDraft,
   WorkSchedulePage,
   WorkScheduleVersionDraft,
@@ -217,7 +226,211 @@ export function useAuditEntriesList<TData = Awaited<ReturnType<typeof auditEntri
 
 
 
-export const getHolidayCalendarsListUrl = (params?: HolidayCalendarsListParams,) => {
+export const getWorkModesListUrl = (employeeId: string,
+    params?: WorkModesListParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/employees/${employeeId}/work-modes?${stringifiedParams}` : `/api/v1/employees/${employeeId}/work-modes`
+}
+
+/**
+ * Con activeOn, solo la que rige ese día. Un trabajador sin modalidades trabaja de forma presencial.
+ * @summary Modalidades base de un trabajador, por fecha de inicio
+ */
+export const workModesList = async (employeeId: string,
+    params?: WorkModesListParams, options?: Parameters<typeof apiFetch>[1]): Promise<WorkModeAssignmentPage> => {
+
+  return apiFetch<WorkModeAssignmentPage>(getWorkModesListUrl(employeeId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getWorkModesListQueryKey = (employeeId: string,
+    params?: WorkModesListParams,) => {
+    return [
+    `/api/v1/employees/${employeeId}/work-modes`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getWorkModesListQueryOptions = <TData = Awaited<ReturnType<typeof workModesList>>, TError = ErrorType<ProblemDetails>>(employeeId: string,
+    params?: WorkModesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof workModesList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getWorkModesListQueryKey(employeeId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof workModesList>>> = ({ signal }) => workModesList(employeeId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: employeeId !== null && employeeId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof workModesList>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type WorkModesListQueryResult = NonNullable<Awaited<ReturnType<typeof workModesList>>>
+export type WorkModesListQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * Con activeOn, solo la que rige ese día. Un trabajador sin modalidades trabaja de forma presencial.
+ * @summary Modalidades base de un trabajador, por fecha de inicio
+ */
+export function useWorkModesList<TData = Awaited<ReturnType<typeof workModesList>>, TError = ErrorType<ProblemDetails>>(
+ employeeId: string,
+    params: undefined |  WorkModesListParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof workModesList>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof workModesList>>,
+          TError,
+          Awaited<ReturnType<typeof workModesList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Con activeOn, solo la que rige ese día. Un trabajador sin modalidades trabaja de forma presencial.
+ * @summary Modalidades base de un trabajador, por fecha de inicio
+ */
+export function useWorkModesList<TData = Awaited<ReturnType<typeof workModesList>>, TError = ErrorType<ProblemDetails>>(
+ employeeId: string,
+    params?: WorkModesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof workModesList>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof workModesList>>,
+          TError,
+          Awaited<ReturnType<typeof workModesList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Con activeOn, solo la que rige ese día. Un trabajador sin modalidades trabaja de forma presencial.
+ * @summary Modalidades base de un trabajador, por fecha de inicio
+ */
+export function useWorkModesList<TData = Awaited<ReturnType<typeof workModesList>>, TError = ErrorType<ProblemDetails>>(
+ employeeId: string,
+    params?: WorkModesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof workModesList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Con activeOn, solo la que rige ese día. Un trabajador sin modalidades trabaja de forma presencial.
+ * @summary Modalidades base de un trabajador, por fecha de inicio
+ */
+export function useWorkModesList<TData = Awaited<ReturnType<typeof workModesList>>, TError = ErrorType<ProblemDetails>>(
+ employeeId: string,
+    params?: WorkModesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof workModesList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getWorkModesListQueryOptions(employeeId,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getWorkModesCreateUrl = (employeeId: string,) => {
+
+
+
+
+  return `/api/v1/employees/${employeeId}/work-modes`
+}
+
+/**
+ * Cierra la modalidad anterior el día previo a validFrom (RF-MOD-001 CA2), así el historial no tiene huecos. validFrom es posterior al inicio de la última modalidad (409 EffectiveDateConflict). Hybrid lleva un patrón híbrido vigente en validFrom, del trabajador o de un equipo; el acuerdo de teletrabajo es de Remote o Hybrid.
+ * @summary Asignar la modalidad base de un trabajador desde una fecha
+ */
+export const workModesCreate = async (employeeId: string,
+    workModeAssignmentDraft: WorkModeAssignmentDraft, options?: Parameters<typeof apiFetch>[1]): Promise<WorkModeAssignmentView> => {
+
+  return apiFetch<WorkModeAssignmentView>(getWorkModesCreateUrl(employeeId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(workModeAssignmentDraft)
+  }
+);}
+
+
+
+
+
+export const getWorkModesCreateMutationKey = () => ['workModesCreate'] as const;
+
+export const getWorkModesCreateMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof workModesCreate>>, TError,WorkModesCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof workModesCreate>>, TError,WorkModesCreateMutationVariables, TContext> => {
+
+const mutationKey = getWorkModesCreateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof workModesCreate>>, WorkModesCreateMutationVariables> = (props) => {
+          const {employeeId,data} = props ?? {};
+
+          return  workModesCreate(employeeId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type WorkModesCreateMutationResult = NonNullable<Awaited<ReturnType<typeof workModesCreate>>>
+    export type WorkModesCreateMutationBody = BodyType<WorkModeAssignmentDraft>
+    export type WorkModesCreateMutationError = ErrorType<ProblemDetails>
+    export type WorkModesCreateMutationVariables = {employeeId: string;data: BodyType<WorkModeAssignmentDraft>}
+
+    /**
+ * Cierra la modalidad anterior el día previo a validFrom (RF-MOD-001 CA2), así el historial no tiene huecos. validFrom es posterior al inicio de la última modalidad (409 EffectiveDateConflict). Hybrid lleva un patrón híbrido vigente en validFrom, del trabajador o de un equipo; el acuerdo de teletrabajo es de Remote o Hybrid.
+ * @summary Asignar la modalidad base de un trabajador desde una fecha
+ */
+export const useWorkModesCreate = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof workModesCreate>>, TError,WorkModesCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof workModesCreate>>,
+        TError,
+        WorkModesCreateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getWorkModesCreateMutationOptions(options), queryClient);
+    }
+    export const getHolidayCalendarsListUrl = (params?: HolidayCalendarsListParams,) => {
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {
@@ -767,7 +980,378 @@ export function useHolidaysList<TData = Awaited<ReturnType<typeof holidaysList>>
 
 
 
-export const getLegalParametersListUrl = (params?: LegalParametersListParams,) => {
+export const getHybridPatternsListUrl = (params?: HybridPatternsListParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/hybrid-patterns?${stringifiedParams}` : `/api/v1/hybrid-patterns`
+}
+
+/**
+ * Filtros opcionales: el tipo de dueño y su id, y el día que cubren (activeOn). Un dueño que no existe responde 404.
+ * @summary Patrones híbridos de la organización, por fecha de inicio
+ */
+export const hybridPatternsList = async (params?: HybridPatternsListParams, options?: Parameters<typeof apiFetch>[1]): Promise<HybridPatternPage> => {
+
+  return apiFetch<HybridPatternPage>(getHybridPatternsListUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getHybridPatternsListQueryKey = (params?: HybridPatternsListParams,) => {
+    return [
+    `/api/v1/hybrid-patterns`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getHybridPatternsListQueryOptions = <TData = Awaited<ReturnType<typeof hybridPatternsList>>, TError = ErrorType<ProblemDetails>>(params?: HybridPatternsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof hybridPatternsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getHybridPatternsListQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof hybridPatternsList>>> = ({ signal }) => hybridPatternsList(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof hybridPatternsList>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type HybridPatternsListQueryResult = NonNullable<Awaited<ReturnType<typeof hybridPatternsList>>>
+export type HybridPatternsListQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * Filtros opcionales: el tipo de dueño y su id, y el día que cubren (activeOn). Un dueño que no existe responde 404.
+ * @summary Patrones híbridos de la organización, por fecha de inicio
+ */
+export function useHybridPatternsList<TData = Awaited<ReturnType<typeof hybridPatternsList>>, TError = ErrorType<ProblemDetails>>(
+ params: undefined |  HybridPatternsListParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof hybridPatternsList>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof hybridPatternsList>>,
+          TError,
+          Awaited<ReturnType<typeof hybridPatternsList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Filtros opcionales: el tipo de dueño y su id, y el día que cubren (activeOn). Un dueño que no existe responde 404.
+ * @summary Patrones híbridos de la organización, por fecha de inicio
+ */
+export function useHybridPatternsList<TData = Awaited<ReturnType<typeof hybridPatternsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: HybridPatternsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof hybridPatternsList>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof hybridPatternsList>>,
+          TError,
+          Awaited<ReturnType<typeof hybridPatternsList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Filtros opcionales: el tipo de dueño y su id, y el día que cubren (activeOn). Un dueño que no existe responde 404.
+ * @summary Patrones híbridos de la organización, por fecha de inicio
+ */
+export function useHybridPatternsList<TData = Awaited<ReturnType<typeof hybridPatternsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: HybridPatternsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof hybridPatternsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Filtros opcionales: el tipo de dueño y su id, y el día que cubren (activeOn). Un dueño que no existe responde 404.
+ * @summary Patrones híbridos de la organización, por fecha de inicio
+ */
+export function useHybridPatternsList<TData = Awaited<ReturnType<typeof hybridPatternsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: HybridPatternsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof hybridPatternsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getHybridPatternsListQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getHybridPatternsCreateUrl = () => {
+
+
+
+
+  return `/api/v1/hybrid-patterns`
+}
+
+/**
+ * weekPattern da la modalidad de cada día ({"Mon":"Remote","Fri":"Remote"}; los días omitidos son presenciales) o un ciclo de dos semanas ({"weeks":[{…},{…}]}, la semana A es la de validFrom). No se traslapa con otro patrón del mismo dueño (409 HybridPatternOverlap).
+ * @summary Crear el patrón híbrido de un trabajador o de un equipo
+ */
+export const hybridPatternsCreate = async (hybridPatternDraft: HybridPatternDraft, options?: Parameters<typeof apiFetch>[1]): Promise<HybridPatternView> => {
+
+  return apiFetch<HybridPatternView>(getHybridPatternsCreateUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(hybridPatternDraft)
+  }
+);}
+
+
+
+
+
+export const getHybridPatternsCreateMutationKey = () => ['hybridPatternsCreate'] as const;
+
+export const getHybridPatternsCreateMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof hybridPatternsCreate>>, TError,HybridPatternsCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof hybridPatternsCreate>>, TError,HybridPatternsCreateMutationVariables, TContext> => {
+
+const mutationKey = getHybridPatternsCreateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof hybridPatternsCreate>>, HybridPatternsCreateMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  hybridPatternsCreate(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type HybridPatternsCreateMutationResult = NonNullable<Awaited<ReturnType<typeof hybridPatternsCreate>>>
+    export type HybridPatternsCreateMutationBody = BodyType<HybridPatternDraft>
+    export type HybridPatternsCreateMutationError = ErrorType<ProblemDetails>
+    export type HybridPatternsCreateMutationVariables = {data: BodyType<HybridPatternDraft>}
+
+    /**
+ * weekPattern da la modalidad de cada día ({"Mon":"Remote","Fri":"Remote"}; los días omitidos son presenciales) o un ciclo de dos semanas ({"weeks":[{…},{…}]}, la semana A es la de validFrom). No se traslapa con otro patrón del mismo dueño (409 HybridPatternOverlap).
+ * @summary Crear el patrón híbrido de un trabajador o de un equipo
+ */
+export const useHybridPatternsCreate = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof hybridPatternsCreate>>, TError,HybridPatternsCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof hybridPatternsCreate>>,
+        TError,
+        HybridPatternsCreateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getHybridPatternsCreateMutationOptions(options), queryClient);
+    }
+    export const getHybridPatternsGetUrl = (hybridPatternId: string,) => {
+
+
+
+
+  return `/api/v1/hybrid-patterns/${hybridPatternId}`
+}
+
+/**
+ * @summary Un patrón híbrido
+ */
+export const hybridPatternsGet = async (hybridPatternId: string, options?: Parameters<typeof apiFetch>[1]): Promise<HybridPatternView> => {
+
+  return apiFetch<HybridPatternView>(getHybridPatternsGetUrl(hybridPatternId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getHybridPatternsGetQueryKey = (hybridPatternId: string,) => {
+    return [
+    `/api/v1/hybrid-patterns/${hybridPatternId}`
+    ] as const;
+    }
+
+
+export const getHybridPatternsGetQueryOptions = <TData = Awaited<ReturnType<typeof hybridPatternsGet>>, TError = ErrorType<ProblemDetails>>(hybridPatternId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof hybridPatternsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getHybridPatternsGetQueryKey(hybridPatternId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof hybridPatternsGet>>> = ({ signal }) => hybridPatternsGet(hybridPatternId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: hybridPatternId !== null && hybridPatternId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof hybridPatternsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type HybridPatternsGetQueryResult = NonNullable<Awaited<ReturnType<typeof hybridPatternsGet>>>
+export type HybridPatternsGetQueryError = ErrorType<ProblemDetails>
+
+
+/** @summary Un patrón híbrido */
+export function useHybridPatternsGet<TData = Awaited<ReturnType<typeof hybridPatternsGet>>, TError = ErrorType<ProblemDetails>>(
+ hybridPatternId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof hybridPatternsGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof hybridPatternsGet>>,
+          TError,
+          Awaited<ReturnType<typeof hybridPatternsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Un patrón híbrido */
+export function useHybridPatternsGet<TData = Awaited<ReturnType<typeof hybridPatternsGet>>, TError = ErrorType<ProblemDetails>>(
+ hybridPatternId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof hybridPatternsGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof hybridPatternsGet>>,
+          TError,
+          Awaited<ReturnType<typeof hybridPatternsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Un patrón híbrido */
+export function useHybridPatternsGet<TData = Awaited<ReturnType<typeof hybridPatternsGet>>, TError = ErrorType<ProblemDetails>>(
+ hybridPatternId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof hybridPatternsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Un patrón híbrido */
+export function useHybridPatternsGet<TData = Awaited<ReturnType<typeof hybridPatternsGet>>, TError = ErrorType<ProblemDetails>>(
+ hybridPatternId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof hybridPatternsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getHybridPatternsGetQueryOptions(hybridPatternId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getHybridPatternsUpdateUrl = (hybridPatternId: string,) => {
+
+
+
+
+  return `/api/v1/hybrid-patterns/${hybridPatternId}`
+}
+
+/**
+ * El periodo nuevo no se traslapa con otro patrón del dueño (409) ni deja fuera el primer día de una modalidad híbrida que lo usa (409).
+ * @summary Reemplazar los días y el periodo de un patrón híbrido (su dueño no cambia)
+ */
+export const hybridPatternsUpdate = async (hybridPatternId: string,
+    hybridPatternEdit: HybridPatternEdit, options?: Parameters<typeof apiFetch>[1]): Promise<HybridPatternView> => {
+
+  return apiFetch<HybridPatternView>(getHybridPatternsUpdateUrl(hybridPatternId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(hybridPatternEdit)
+  }
+);}
+
+
+
+
+
+export const getHybridPatternsUpdateMutationKey = () => ['hybridPatternsUpdate'] as const;
+
+export const getHybridPatternsUpdateMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof hybridPatternsUpdate>>, TError,HybridPatternsUpdateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof hybridPatternsUpdate>>, TError,HybridPatternsUpdateMutationVariables, TContext> => {
+
+const mutationKey = getHybridPatternsUpdateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof hybridPatternsUpdate>>, HybridPatternsUpdateMutationVariables> = (props) => {
+          const {hybridPatternId,data} = props ?? {};
+
+          return  hybridPatternsUpdate(hybridPatternId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type HybridPatternsUpdateMutationResult = NonNullable<Awaited<ReturnType<typeof hybridPatternsUpdate>>>
+    export type HybridPatternsUpdateMutationBody = BodyType<HybridPatternEdit>
+    export type HybridPatternsUpdateMutationError = ErrorType<ProblemDetails>
+    export type HybridPatternsUpdateMutationVariables = {hybridPatternId: string;data: BodyType<HybridPatternEdit>}
+
+    /**
+ * El periodo nuevo no se traslapa con otro patrón del dueño (409) ni deja fuera el primer día de una modalidad híbrida que lo usa (409).
+ * @summary Reemplazar los días y el periodo de un patrón híbrido (su dueño no cambia)
+ */
+export const useHybridPatternsUpdate = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof hybridPatternsUpdate>>, TError,HybridPatternsUpdateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof hybridPatternsUpdate>>,
+        TError,
+        HybridPatternsUpdateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getHybridPatternsUpdateMutationOptions(options), queryClient);
+    }
+    export const getLegalParametersListUrl = (params?: LegalParametersListParams,) => {
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {

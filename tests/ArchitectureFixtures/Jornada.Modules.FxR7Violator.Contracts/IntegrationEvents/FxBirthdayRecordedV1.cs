@@ -9,4 +9,6 @@ namespace Jornada.Modules.FxR7Violator.Contracts.IntegrationEvents;
 /// <param name="Birthday">A borrowed <c>NodaTime.LocalDate</c> with a CURP: not allowed.</param>
 /// <param name="SeenAt">A borrowed <c>NodaTime.Instant</c> with a name: not allowed.</param>
 /// <param name="ClockedAt">A real <c>NodaTime.LocalDateTime</c>: not in the list.</param>
+#pragma warning disable CS0436 // The borrowed types of Borrowed/ win over NodaTime's on purpose, here only.
 internal sealed record FxBirthdayRecordedV1(Guid EmployeeId, global::NodaTime.LocalDate Birthday, global::NodaTime.Instant SeenAt, global::NodaTime.LocalDateTime ClockedAt);
+#pragma warning restore CS0436

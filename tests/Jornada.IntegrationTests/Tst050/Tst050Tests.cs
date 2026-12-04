@@ -141,6 +141,7 @@ public sealed class Tst050Tests(SqlServerFixture sql)
                 "IntegrityLedger_List", "AuditEntries_List", "WorkSchedules_Get", "WorkScheduleVersions_Create",
                 "HolidayCalendars_Create", "HolidayCalendars_Get", "HolidayCalendars_Update", "HolidayCalendarEntries_Replace", "Holidays_List",
                 "ScheduleAssignments_List", "ScheduleAssignments_Create", "ScheduleAssignments_Get", "ScheduleAssignments_End",
+                "WorkModes_List", "WorkModes_Create", "HybridPatterns_List", "HybridPatterns_Create", "HybridPatterns_Get", "HybridPatterns_Update",
             ],
             ignoreOrder: true);
 
