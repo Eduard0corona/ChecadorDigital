@@ -88,6 +88,7 @@ public sealed class ProblemCatalogTests
     [InlineData(ErrorType.PreconditionFailed, 412, "ConcurrencyConflict")]
     [InlineData(ErrorType.PreconditionRequired, 428, "PreconditionRequired")]
     [InlineData(ErrorType.BusinessRule, 422, "BusinessRuleViolated")]
+    [InlineData(ErrorType.MethodNotAllowed, 405, "MethodNotAllowed")]
     [InlineData(ErrorType.Failure, 500, "InternalError")]
     public void Each_error_type_maps_to_its_status_and_default_code(ErrorType type, int status, string code)
     {

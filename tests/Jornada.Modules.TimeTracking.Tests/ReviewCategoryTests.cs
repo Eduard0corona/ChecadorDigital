@@ -53,22 +53,37 @@ public sealed class ReviewCategoryTests
     public void A_score_of_several_signals_of_the_same_severity_is_the_category_of_the_first_one_of_the_catalogue()
     {
         // Five Low signals: 50 points, the default risk_score_threshold (RN-143). The score always comes from signals, so it is never a manual review.
-        // Only the first one of the catalogue names a location: the first one that arrived and the last one of the catalogue name the device.
-        RiskSignal[] lows =
+        // In each set the first one of the catalogue arrives neither first nor last, it is the only one of its category, and the last one of the catalogue
+        // names another category. The first set wins with its highest category, the second with its lowest: only the order of the catalogue gives both
+        // (MINOR of #158).
+        (RiskSignalCode[] Codes, RiskSignalCode First, StatusReasonCategory Category)[] sets =
         [
-            RiskSignals.Of(RiskSignalCode.NewDeviceLogin),
-            RiskSignals.Of(RiskSignalCode.SelfieQualityLow),
-            RiskSignals.Of(RiskSignalCode.SequenceGap),
-            RiskSignals.Of(RiskSignalCode.KioskUnmanaged),
-            RiskSignals.Of(RiskSignalCode.LowLocationAccuracy),
+            (
+                [RiskSignalCode.NewDeviceLogin, RiskSignalCode.IpLocationMismatch, RiskSignalCode.SelfieQualityLow, RiskSignalCode.KioskUnmanaged, RiskSignalCode.SequenceGap],
+                RiskSignalCode.SelfieQualityLow,
+                StatusReasonCategory.IdentityNotVerified),
+            (
+                [RiskSignalCode.SequenceGap, RiskSignalCode.LowLocationAccuracy, RiskSignalCode.SelfieQualityLow, RiskSignalCode.KioskUnmanaged, RiskSignalCode.NewDeviceLogin],
+                RiskSignalCode.LowLocationAccuracy,
+                StatusReasonCategory.LocationNotVerified),
         ];
 
-        lows.ShouldAllBe(static signal => signal.Severity == Severity.Low);
-        lows.Select(static signal => signal.Code).Min().ShouldBe(RiskSignalCode.LowLocationAccuracy);
-        lows.Select(static signal => signal.Code).Max().ShouldBe(RiskSignalCode.KioskUnmanaged);
-        lows.Count(static signal => ReviewCategory.Of(signal.Code) == StatusReasonCategory.LocationNotVerified).ShouldBe(1);
-        RiskScore.Of(lows).ShouldBe(50);
-        ReviewCategory.Of(Passed, false, lows).ShouldBe(StatusReasonCategory.LocationNotVerified, "LowLocationAccuracy, the first one of the catalogue (06 §3.6.1)");
+        foreach (var (codes, first, category) in sets)
+        {
+            RiskSignal[] lows = [.. codes.Select(static code => RiskSignals.Of(code))];
+            var categories = codes.Select(static code => ReviewCategory.Of(code)).ToList();
+
+            lows.ShouldAllBe(static signal => signal.Severity == Severity.Low);
+            codes.Min().ShouldBe(first);
+            Array.IndexOf(codes, first).ShouldBeInRange(1, codes.Length - 2);
+            categories.Count(found => found == category).ShouldBe(1);
+            ReviewCategory.Of(codes.Max()).ShouldNotBe(category);
+            RiskScore.Of(lows).ShouldBe(50);
+            ReviewCategory.Of(Passed, false, lows).ShouldBe(category, $"{first}, the first one of the catalogue (06 §3.6.1)");
+        }
+
+        sets[0].Category.ShouldBe(sets[0].Codes.Select(static code => ReviewCategory.Of(code)).Max());
+        sets[1].Category.ShouldBe(sets[1].Codes.Select(static code => ReviewCategory.Of(code)).Min());
     }
 
     [Fact]

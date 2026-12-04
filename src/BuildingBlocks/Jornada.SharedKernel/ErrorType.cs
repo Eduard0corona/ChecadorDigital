@@ -48,4 +48,10 @@ public enum ErrorType
     /// (<c>ManagerCycleDetected</c>, <c>LegalMinimumViolation</c>…): sending it again unchanged never succeeds.
     /// </summary>
     BusinessRule,
+
+    /// <summary>
+    /// The resource exists, but the method never applies to it (405): 07 §1.3 <c>PunchEditNotAllowed</c>, because a punch is never edited nor deleted
+    /// (RF-MAR-017). The endpoint that answers it also sends the <c>Allow</c> header with the methods the resource does accept (RFC 9110 §15.5.6).
+    /// </summary>
+    MethodNotAllowed,
 }

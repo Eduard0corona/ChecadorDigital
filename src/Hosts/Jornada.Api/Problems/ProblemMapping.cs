@@ -33,6 +33,9 @@ public static class ProblemMapping
         // 07 §1.3: a rule of the business answers 422 with the code of its rule (ManagerCycleDetected…); BusinessRuleViolated only when it has none.
         [ErrorType.BusinessRule] = new(StatusCodes.Status422UnprocessableEntity, ProblemCodes.BusinessRuleViolated, "La solicitud no cumple una regla del negocio"),
 
+        // 07 §1.3: a method a resource never accepts answers 405 with the code of its rule (PunchEditNotAllowed), the same as one routing refuses.
+        [ErrorType.MethodNotAllowed] = new(StatusCodes.Status405MethodNotAllowed, ProblemCodes.MethodNotAllowed, "El método HTTP no está permitido para este recurso"),
+
         // SUPUESTO: a bare Failure is a 500. A domain failure is never one: it is a Conflict (409) or a BusinessRule (422), by its code.
         [ErrorType.Failure] = new(StatusCodes.Status500InternalServerError, ProblemCodes.InternalError, "Ocurrió un error inesperado"),
     }.ToFrozenDictionary();
@@ -43,7 +46,7 @@ public static class ProblemMapping
         [StatusCodes.Status401Unauthorized] = ByErrorType[ErrorType.Unauthorized],
         [StatusCodes.Status403Forbidden] = ByErrorType[ErrorType.Forbidden],
         [StatusCodes.Status404NotFound] = ByErrorType[ErrorType.NotFound],
-        [StatusCodes.Status405MethodNotAllowed] = new(StatusCodes.Status405MethodNotAllowed, ProblemCodes.MethodNotAllowed, "El método HTTP no está permitido para este recurso"),
+        [StatusCodes.Status405MethodNotAllowed] = ByErrorType[ErrorType.MethodNotAllowed],
         [StatusCodes.Status409Conflict] = ByErrorType[ErrorType.Conflict],
         [StatusCodes.Status412PreconditionFailed] = ByErrorType[ErrorType.PreconditionFailed],
         [StatusCodes.Status413PayloadTooLarge] = new(StatusCodes.Status413PayloadTooLarge, ProblemCodes.PayloadTooLarge, "La solicitud excede el tamaño permitido"),
