@@ -36,7 +36,8 @@ internal sealed record PolicyDefinition(PolicyKey Key, PolicyValueKind Kind, Jso
 /// <c>reminder_in/out/break_minutes</c>) is one key each.</item>
 /// <item><c>SUPUESTO:</c> 03 gives the defaults and the rules, not the ranges. A number has its lower bound from what it counts (0, or 1 when 0 would turn
 /// the rule off without saying so) and its bounds from 03 when it has them (<c>offline_max_window_hours</c> ≤ 168, D25; <c>min_cell_size</c> ≥ 5,
-/// D40; <c>summary_delay_hours</c> ≤ 24 and <c>summary_response_days</c> ≥ 5, D37) or from its unit otherwise: a day of minutes, a week of hours, a year of days, 100 %.</item>
+/// D40; <c>summary_delay_hours</c> ≤ 24 and <c>summary_response_days</c> ≥ 5, D37; <c>duplicate_window_seconds</c> ≤ 60, RN-023 and P-4) or from its
+/// unit otherwise: a day of minutes, a week of hours, a year of days, 100 %.</item>
 /// <item><c>SUPUESTO:</c> a key whose rule names one value only (<c>premium_day_attribution</c>, <c>close_with_pending</c>) takes only that value until a
 /// rule names another one. <c>Correction.employee_request_approver</c> ("jefe directo", "jefe o RH" in RN-161) is <c>direct_manager</c> or
 /// <c>hr_of_scope</c>, the assignees of RN-200, and <c>Attendance.late_permission_min_notice</c> ("antes del inicio del turno", RN-182) is minutes
@@ -78,7 +79,9 @@ internal static class PolicyCatalog
         yield return Number(PolicyArea.Attendance, "segment_merge_gap_hours", Hours(0), 6, "RN-005");
         yield return Number(PolicyArea.Attendance, "missing_clockout_grace_hours", Hours(0), 4, "RN-005");
         yield return Number(PolicyArea.Attendance, "open_workday_max_hours", Hours(1), 16, "RN-005");
-        yield return Number(PolicyArea.Attendance, "duplicate_window_seconds", new WholeNumberKind("segundos", 0, 86_400), 60, "RN-023");
+        // RN-023: the client does not create a punch of the same type inside this window, so it never goes beyond the 60 s of a near duplicate of the
+        // server (P-4): a longer window would hide real punches (D18).
+        yield return Number(PolicyArea.Attendance, "duplicate_window_seconds", new WholeNumberKind("segundos", 0, 60), 60, "RN-023, P-4");
         yield return Number(PolicyArea.Attendance, "missing_punch_escalation_days", Days(0), 2, "RN-025");
         yield return Number(PolicyArea.Attendance, "break_overrun_grace_minutes", Minutes(0), 0, "RN-026");
         yield return Flag(PolicyArea.Attendance, "early_arrival_counts", true, "RN-071", warnWhen: false);

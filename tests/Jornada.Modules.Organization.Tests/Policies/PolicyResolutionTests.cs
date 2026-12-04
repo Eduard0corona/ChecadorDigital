@@ -79,14 +79,15 @@ public sealed class PolicyResolutionTests
     public void Two_groups_with_different_values_the_one_with_the_higher_priority_wins()
     {
         // The "Terminado cuando" of BLK-F1-005 (conflicts between two groups solved by priority) and the rule of RF-ADM-012 CA2; the view comes with 5d.
+        // The group that wins has the higher id, so only its priority makes it win (the lowest id only breaks a tie).
         var stores = Value(PolicyScopeType.PolicyGroup, Stores, 10);
         var sellers = Value(PolicyScopeType.PolicyGroup, Sellers, 15);
 
-        var effective = PolicyResolution.Resolve([stores, sellers], Placement(new PolicyGroupRank(Stores, 20), new PolicyGroupRank(Sellers, 5)), Day, Default);
+        var effective = PolicyResolution.Resolve([stores, sellers], Placement(new PolicyGroupRank(Stores, 5), new PolicyGroupRank(Sellers, 20)), Day, Default);
 
-        effective.Value.GetInt32().ShouldBe(10);
+        effective.Value.GetInt32().ShouldBe(15);
         effective.Origin.ShouldBe(PolicyOrigin.PolicyGroup);
-        effective.ScopeId.ShouldBe(Stores);
+        effective.ScopeId.ShouldBe(Sellers);
         effective.Ambiguous.ShouldBeFalse();
     }
 
