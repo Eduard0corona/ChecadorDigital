@@ -1,5 +1,6 @@
 using Jornada.Application;
 using Jornada.Infrastructure.Persistence;
+using Jornada.Modules.Scheduling.Assignments;
 using Jornada.Modules.Scheduling.Holidays;
 using Jornada.Modules.Scheduling.Schedules;
 using Microsoft.EntityFrameworkCore;
@@ -8,7 +9,7 @@ namespace Jornada.Modules.Scheduling.Persistence;
 
 /// <summary>
 /// The context of the <c>sched</c> schema (06 §3.5), with the tenant filter and row-level security of <see cref="TenantDbContext"/>: today the schedule
-/// templates and their versions (BLK-F1-004 part 4b) and the calendars of holidays (part 4c).
+/// templates and their versions (BLK-F1-004 part 4b), the calendars of holidays (part 4c) and the assignments of schedule (part 4d-1).
 /// </summary>
 internal sealed class SchedulingDbContext(DbContextOptions<SchedulingDbContext> options, ITenantContext tenantContext, UnitOfWorkConnection? unitOfWork = null)
     : TenantDbContext(options, tenantContext, unitOfWork)
@@ -20,6 +21,8 @@ internal sealed class SchedulingDbContext(DbContextOptions<SchedulingDbContext> 
     internal DbSet<HolidayCalendar> HolidayCalendars => Set<HolidayCalendar>();
 
     internal DbSet<HolidayCalendarEntry> HolidayCalendarEntries => Set<HolidayCalendarEntry>();
+
+    internal DbSet<ScheduleAssignment> ScheduleAssignments => Set<ScheduleAssignment>();
 
     /// <inheritdoc />
     protected override void ConfigureModel(ModelBuilder modelBuilder)
@@ -76,6 +79,7 @@ internal sealed class SchedulingDbContext(DbContextOptions<SchedulingDbContext> 
         });
 
         ConfigureHolidays(modelBuilder);
+        ConfigureAssignments(modelBuilder);
     }
 
     private static void ConfigureHolidays(ModelBuilder modelBuilder)
@@ -119,6 +123,37 @@ internal sealed class SchedulingDbContext(DbContextOptions<SchedulingDbContext> 
                 .HasDatabaseName("UQ_HolidayCalendarEntry_TenantId_HolidayCalendarId_HolidayDate");
         });
     }
+
+    private static void ConfigureAssignments(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<ScheduleAssignment>(entity =>
+        {
+            entity.ToTable("ScheduleAssignment", static table =>
+            {
+                table.HasCheckConstraint("CK_ScheduleAssignment_TargetType", $"[TargetType] IN ({Quoted(AssignmentVocabulary.TargetTypes)})");
+                table.HasCheckConstraint(
+                    "CK_ScheduleAssignment_TargetId",
+                    $"([TargetType] = '{AssignmentVocabulary.Tenant}' AND [TargetId] IS NULL) OR ([TargetType] <> '{AssignmentVocabulary.Tenant}' AND [TargetId] IS NOT NULL)");
+                table.HasCheckConstraint(
+                    "CK_ScheduleAssignment_Schedule",
+                    "([WorkScheduleId] IS NOT NULL AND [ShiftRotationId] IS NULL) OR ([WorkScheduleId] IS NULL AND [ShiftRotationId] IS NOT NULL)");
+                table.HasCheckConstraint("CK_ScheduleAssignment_Validity", "[ValidTo] IS NULL OR [ValidTo] > [ValidFrom]");
+
+                // The protection of a content-immutable table (db/security, 06 §5.1): EF must not use OUTPUT without INTO in its statements.
+                table.HasTrigger("TR_ScheduleAssignment_ContentImmutable");
+            });
+            entity.HasKey(static assignment => assignment.Id);
+            entity.Property(static assignment => assignment.TargetType).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static assignment => assignment.CrewCode).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static assignment => assignment.CreatedAtUtc).HasColumnType("datetime2(3)").HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.Property(static assignment => assignment.UpdatedAtUtc).HasColumnType("datetime2(3)");
+            entity.Property(static assignment => assignment.RowVersion).IsRowVersion();
+            entity.HasOne<WorkSchedule>().WithMany().HasForeignKey(static assignment => assignment.WorkScheduleId).OnDelete(DeleteBehavior.NoAction)
+                .HasConstraintName("FK_ScheduleAssignment_WorkSchedule");
+
+            // RN-040 reads the assignments of a level in force on a date, and a new one looks for those it would overlap.
+            entity.HasIndex(static assignment => new { assignment.TenantId, assignment.TargetType, assignment.TargetId, assignment.ValidFrom })
+                .IncludeProperties(static assignment => new { assignment.ValidTo });
+        });
 
     private const string BinaryCollation = "Latin1_General_100_BIN2";
 

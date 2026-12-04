@@ -96,7 +96,20 @@ public sealed class HolidayEndpointsTests(SqlServerFixture sql)
         var monterrey = await WorkSiteAsync(identity.Database, TestDatabase.TenantA, (first, "2026-01-01", null), (second, "2026-01-01", "2027-03-02"));
 
         var meridaCalendar = await CreatedAsync(admin, Draft("Mérida", "WorkSite", merida, "31", Day("2027-01-06", "Company", "Fundación de Mérida")));
-        var employerCalendar = await CreatedAsync(admin, Draft("Razón social B", "Employer", second, null, Day("2027-03-01", "Cct", "Aniversario del sindicato"), Day("2027-08-02", "Cct", "Día del sindicato")));
+        // The days of the employer at the edges of its periods: 1-mar is the last day at Monterrey and 2-mar the first one without it; 30-jun is the day
+        // before it starts at Mérida and 1-jul its first day there. An error of one day in either end of the period fails one of them.
+        var employerCalendar = await CreatedAsync(
+            admin,
+            Draft(
+                "Razón social B",
+                "Employer",
+                second,
+                null,
+                Day("2027-03-01", "Cct", "Aniversario del sindicato"),
+                Day("2027-03-02", "Cct", "Día después del cierre"),
+                Day("2027-06-30", "Cct", "Víspera de la apertura"),
+                Day("2027-07-01", "Cct", "Apertura en Mérida"),
+                Day("2027-08-02", "Cct", "Día del sindicato")));
         var tenantCalendar = await CreatedAsync(admin, Draft("Toda la empresa", "Tenant", null, null, Day("2027-12-12", "Company", "Día de la empresa")));
         var inactive = await CreatedAsync(admin, Draft("Inactivo", "Tenant", null, null, Day("2027-04-05", "Company", "Ya no aplica")));
         var (deactivated, _, _) = await SendAsync(admin, HttpMethod.Put, $"{Calendars}/{(string)inactive["id"]!}", Edit("Inactivo", "Tenant", null, null, "Inactive"), (string)inactive["etag"]!);
@@ -108,8 +121,9 @@ public sealed class HolidayEndpointsTests(SqlServerFixture sql)
             [(string)tenantCalendar["id"]!] = "Toda la empresa",
         };
 
-        // Mérida: the national days, its own day, the local election of Yucatán (its calendar asks for state 31), the day of the employer that operates
-        // there from 1-jul (not the one of March) and the day of the whole tenant. Nothing is merged: 6-jun comes from the platform and from the calendar.
+        // Mérida: the national days, its own day, the local election of Yucatán (its calendar asks for state 31), the days of the employer that operates
+        // there from 1-jul (1-jul itself, not 30-jun nor the ones of March) and the day of the whole tenant. Nothing is merged: 6-jun comes from the
+        // platform and from the calendar.
         var atMerida = await EffectiveAsync(employee, $"{Holidays}?year=2027&workSiteId={merida}", names);
         atMerida.ShouldBe(
         [
@@ -120,6 +134,7 @@ public sealed class HolidayEndpointsTests(SqlServerFixture sql)
             ("2027-05-01", "National", "Statutory", null),
             ("2027-06-06", "National", "Election", null),
             ("2027-06-06", "Calendar", "Election", "Mérida"),
+            ("2027-07-01", "Calendar", "Cct", "Razón social B"),
             ("2027-08-02", "Calendar", "Cct", "Razón social B"),
             ("2027-09-16", "National", "Statutory", null),
             ("2027-11-15", "National", "Statutory", null),
@@ -132,7 +147,8 @@ public sealed class HolidayEndpointsTests(SqlServerFixture sql)
         ((string?)election["scopeType"]).ShouldBe("WorkSite");
         ((string?)election["scopeId"]).ShouldBe(merida.ToString());
 
-        // RF-TUR-009 CA2: the day of Mérida does not reach Monterrey, where the second employer operated until 1-mar (its ValidTo of 2-mar is exclusive).
+        // RF-TUR-009 CA2: the day of Mérida does not reach Monterrey, where the second employer operated until 1-mar (its ValidTo of 2-mar is exclusive):
+        // 1-mar comes, 2-mar does not.
         var atMonterrey = await EffectiveAsync(employee, $"{Holidays}?year=2027&workSiteId={monterrey}", names);
         atMonterrey.Where(static item => item.Source == "Calendar").ShouldBe(
         [

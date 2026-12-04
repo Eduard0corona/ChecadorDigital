@@ -129,7 +129,10 @@ internal static class PermissionScriptBuilder
 
     private static string ContentImmutableTrigger(TableRule rule, TableShape shape, IReadOnlyList<string> mutable, string target, string trigger)
     {
-        var frozen = shape.Columns.Where(column => !mutable.Contains(column, StringComparer.OrdinalIgnoreCase)).ToList();
+        // UPDATE() of a rowversion column is true on every update (SQL Server sets it), so counting it as content would refuse every change of state.
+        var frozen = shape.Columns
+            .Where(column => !mutable.Contains(column, StringComparer.OrdinalIgnoreCase) && !shape.RowVersionColumns.Contains(column, StringComparer.OrdinalIgnoreCase))
+            .ToList();
         var condition = string.Join(" OR ", frozen.Select(column => $"UPDATE({Quote(column)})"));
         return $"""
             CREATE OR ALTER TRIGGER {trigger} ON {target}

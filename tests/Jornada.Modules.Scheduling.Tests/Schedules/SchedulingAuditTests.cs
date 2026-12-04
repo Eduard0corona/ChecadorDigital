@@ -26,6 +26,7 @@ public sealed class SchedulingAuditTests
         Check(context, SchedulingAudit.WorkScheduleVersion);
         Check(context, SchedulingAudit.HolidayCalendar);
         Check(context, SchedulingAudit.HolidayCalendarEntry);
+        Check(context, SchedulingAudit.ScheduleAssignment);
 
         static void Check<TEntity>(SchedulingDbContext context, AuditedFields<TEntity> fields)
             where TEntity : class
@@ -101,6 +102,37 @@ public sealed class SchedulingAuditTests
         var removed = SchedulingAudit.Entry(context.Entry(renamed)).ShouldHaveSingleItem().ShouldBeOfType<PlainChange>();
         removed.After.ShouldBeNull();
         removed.Before!["holidayDate"]!.GetValue<string>().ShouldBe("2027-12-12");
+    }
+
+    [Fact]
+    public void An_assignment_records_its_level_its_template_and_its_period_and_its_end_only_the_end()
+    {
+        using var context = Context();
+        var assignment = new ScheduleAssignment
+        {
+            Id = Guid.CreateVersion7(), TargetType = "Team", TargetId = ScheduleId, WorkScheduleId = ScheduleId, ValidFrom = new DateOnly(2027, 1, 4),
+        };
+        context.ScheduleAssignments.Add(assignment);
+
+        var created = SchedulingAudit.ScheduleAssignment.Changes(context.Entry(assignment));
+
+        created.Select(static change => change.Field).ShouldBe(["targetType", "targetId", "workScheduleId", "validFrom"]);
+        created.ShouldAllBe(static change => System.Text.RegularExpressions.Regex.IsMatch(change.Field, @"^[A-Za-z][A-Za-z0-9_.]{0,63}\z"));
+        created.Single(static change => change.Field == "validFrom").ShouldBeOfType<PlainChange>().After!.GetValue<string>().ShouldBe("2027-01-04");
+
+        var ended = new ScheduleAssignment
+        {
+            Id = Guid.CreateVersion7(), TargetType = "Tenant", WorkScheduleId = ScheduleId, ValidFrom = new DateOnly(2027, 1, 4),
+        };
+        context.ScheduleAssignments.Attach(ended);
+        ended.ValidTo = new DateOnly(2027, 3, 1);
+        ended.UpdatedAtUtc = new DateTime(2027, 2, 1, 0, 0, 0, DateTimeKind.Utc);
+        ended.UpdatedByUserId = UserId.From(Guid.CreateVersion7());
+
+        var end = SchedulingAudit.ScheduleAssignment.Changes(context.Entry(ended)).ShouldHaveSingleItem().ShouldBeOfType<PlainChange>();
+        end.Field.ShouldBe("validTo");
+        end.Before.ShouldBeNull();
+        end.After!.GetValue<string>().ShouldBe("2027-03-01");
     }
 
     private static WorkScheduleVersion Version(int number) => new()

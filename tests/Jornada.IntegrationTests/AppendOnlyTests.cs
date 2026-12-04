@@ -71,6 +71,32 @@ public sealed class AppendOnlyTests(SqlServerFixture sql)
 
     [Fact]
     [Trait("TST", "TST-046")]
+    public async Task SEC_005_a_content_immutable_table_with_a_rowversion_changes_its_state_and_never_its_content()
+    {
+        // The [C] block of 06 §1.4 carries a RowVersion, which SQL Server sets on every update: the trigger of the content must not take it for content
+        // (sched.ScheduleAssignment, BLK-F1-004), or no change of state would ever save.
+        await using var database = await TestDatabase.CreateAsync(sql);
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await ExecuteAsync(
+            connection,
+            "CREATE TABLE sample.StampedCorrection (Id uniqueidentifier NOT NULL PRIMARY KEY, TenantId uniqueidentifier NOT NULL, Status nvarchar(16) NOT NULL, Note nvarchar(100) NOT NULL, RowVersion rowversion NOT NULL);");
+        await new DatabaseMigrator([], TestDatabase.Classification).MigrateAsync(database.ConnectionString, TestContext.Current.CancellationToken);
+        await ExecuteAsync(connection, "INSERT INTO sample.StampedCorrection (Id, TenantId, Status, Note) VALUES (NEWID(), @tenant, N'Pending', N'reason');");
+        await DatabasePermissionsTests.CreateUserInRoleAsync(connection, "test_api", "jornada_app_role");
+
+        await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_api"))
+        {
+            (await ExecuteAsync(connection, "UPDATE sample.StampedCorrection SET Status = N'Applied';")).ShouldBe(1, "its state changes and its rowversion with it");
+            (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "UPDATE sample.StampedCorrection SET Note = N'x';"))).Number.ShouldBe(230);
+        }
+
+        (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "UPDATE sample.StampedCorrection SET Note = N'x';"))).Number
+            .ShouldBe(51001, "not even the owner changes its content");
+        (await ScalarAsync(connection, "SELECT Status + N'/' + Note FROM sample.StampedCorrection;")).ShouldBe("Applied/reason");
+    }
+
+    [Fact]
+    [Trait("TST", "TST-046")]
     public async Task SEC_005_not_even_the_owner_of_the_database_can_update_or_delete_an_append_only_row_the_trigger_stops_it()
     {
         await using var database = await TestDatabase.CreateAsync(sql);

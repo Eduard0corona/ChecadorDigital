@@ -1,6 +1,6 @@
 # BLK-F1-004 — Horarios, modalidad y zona del día (Scheduling)
 
-> **Estado (4-dic-2026):** en curso. Las partes 4a (#124), 4b (#125) y 4b-2 (#126) están en `main`; la 4c (este PR) está lista.
+> **Estado (4-dic-2026):** en curso. Las partes 4a (#124), 4b (#125), 4b-2 (#126) y 4c (#127) están en `main`; la 4d-1 (este PR) está lista.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-003. Los bloques de F1 se integran en serie, en el orden de 10 §3.
 >
@@ -12,8 +12,10 @@
 >    - TST-002 y la parte de conversión de TST-078.
 > 2. **4b** (#125; §2): plantillas y versiones. `sched.WorkSchedule` y `sched.WorkScheduleVersion` con su migración (orden 50) y su auditoría, y `/work-schedules` (RF-TUR-001, con el tipo de jornada de RF-TUR-005 y las pausas de RF-TUR-006).
 >    - **4b-2** (#126; §3): las advertencias de RN-047 del art. 61, 59, 63 y 69 al guardar una versión (RF-TUR-002, RF-TUR-005 y RF-TUR-006 CA2), con `acceptWarnings` y `ValidationResultJson`.
-> 3. **4c** (este PR; §4): festivos. `sched.HolidayCalendar` y sus entradas, `/holiday-calendars` y `/holidays` (RF-TUR-009, RN-048).
-> 4. **4d**: asignaciones y horario efectivo. `sched.ScheduleAssignment`, `/schedule-assignments` y el evento `ScheduleAssignmentChangedV1`. Incluye RN-040 con la asignación más específica, RN-041 con festivos y RN-044 (sin horario), y la consulta por fecha que hace falta en `Organization.Contracts` (adscripción, razón social y equipos de un día).
+> 3. **4c** (#127; §4): festivos. `sched.HolidayCalendar` y sus entradas, `/holiday-calendars` y `/holidays` (RF-TUR-009, RN-048).
+> 4. **4d**: asignaciones y horario efectivo, en dos PR.
+>    - **4d-1** (este PR; §5): asignaciones. `sched.ScheduleAssignment`, `/schedule-assignments` y el evento `ScheduleAssignmentChangedV1` (RF-TUR-010 sin el lote de CA1 ni el periodo cerrado de CA2).
+>    - **4d-2**: el horario efectivo. RN-040 con la asignación más específica, RN-041 con festivos y RN-044 (sin horario), y la consulta por fecha que hace falta en `Organization.Contracts` (adscripción, razón social y equipos de un día).
 > 5. **4e**: modalidad. `sched.WorkModeAssignment`, `sched.HybridPattern` y `sched.TeleworkLocation` (con el *pin* cifrado), `/employees/{employeeId}/work-modes`, `/hybrid-patterns` y `/me/telework-location` (RF-MOD-001, RF-MOD-002, RF-MOD-006 y RN-140 sin viajes ni excepciones).
 > 6. **4f**: `ISchedulingQueries.GetDayContext(employeeId, date)` (horario efectivo, modalidad y zona de referencia de RN-002 sin viajes) y `TzdbUpdateJob` semanal con la validación de TST-116 (05 §12).
 > 7. **4g**: UX-095 mínima en la web (crear un horario fijo y asignarlo).
@@ -61,12 +63,12 @@
 
 Se hacen ahora para que el dueño pueda contestarlas antes de las partes que bloquean.
 
-- `PREGUNTA ABIERTA:` **¿Se puede designar como descanso semanal otro día libre (art. 69, por convenio) distinto al de la regla por defecto?** Ejemplo: un 5×2 con miércoles y domingo libres donde el descanso pactado es el miércoles. Si sí, propongo un campo opcional `restDays` en `DefinitionJson` (cambio a 06). 4b no lo necesita: el campo sería aditivo y nada en 4b resuelve el descanso. Bloquea 4d (RN-041 en el horario efectivo).
+- `PREGUNTA ABIERTA:` **¿Se puede designar como descanso semanal otro día libre (art. 69, por convenio) distinto al de la regla por defecto?** Ejemplo: un 5×2 con miércoles y domingo libres donde el descanso pactado es el miércoles. Si sí, propongo un campo opcional `restDays` en `DefinitionJson` (cambio a 06). 4b no lo necesita: el campo sería aditivo y nada en 4b resuelve el descanso. Bloquea 4d-2 (RN-041 en el horario efectivo).
 - `PREGUNTA ABIERTA:` **¿`ScheduledWorkdayType` es de la versión o de cada día?** 06 lo guarda por versión, pero un horario semanal variable puede tener días diurnos y nocturnos. Propuesta: guardar la clasificación más restrictiva de la semana (la de menor máximo diario: nocturna, luego mixta, luego diurna) y calcular la de cada día al resolverlo. 4b sigue la propuesta como `SUPUESTO` (§2).
 - `PREGUNTA ABIERTA:` **¿Qué distingue a `Fixed` de `WeeklyVariable`?** La definición es la misma (tramos por día de la semana). Propuesta: `Fixed` exige el mismo horario en todos los días trabajados; `WeeklyVariable` permite días distintos. 4b sigue la propuesta como `SUPUESTO` (§2).
 - `PREGUNTA ABIERTA:` **¿Qué modalidad tiene un trabajador sin `WorkModeAssignment`?** RF-MOD-001 pide modalidad "sin huecos". Propuesta: `OnSite` implícito hasta la primera asignación. Bloquea 4e.
 - `PREGUNTA ABIERTA:` **Domicilio de teletrabajo:** ¿RH puede consultarlo o capturarlo (07 solo tiene `/me/telework-location`)? ¿El auditor lo ve? ¿De dónde sale su zona horaria si D45 prohíbe geocodificar: la elige el trabajador entre las de México o se toma la del centro? Bloquea 4e.
-- `PREGUNTA ABIERTA:` **Un trabajador en varios equipos con asignación de horario:** ¿cuál gana en RN-040? Propuesta: la asignación de equipo con `ValidFrom` más reciente y, en empate, el menor `Id`. Bloquea 4d.
+- `PREGUNTA ABIERTA:` **Un trabajador en varios equipos con asignación de horario:** ¿cuál gana en RN-040? Propuesta: la asignación de equipo con `ValidFrom` más reciente y, en empate, el menor `Id`. Bloquea 4d-2.
 
 ### Trazabilidad (parte 4a)
 
@@ -149,7 +151,7 @@ No registra RF en `implemented-rf.txt`: RF-TUR-001 completa su CA1 con la asigna
 - `SUPUESTO:` **Una jornada es continua cuando la definición lo dice** (`continuous: true`), no por tener un solo tramo. Así un sábado de 09:00 a 13:00 no advierte. Una comida o un descanso (`Meal` o `Rest`) que dé dentro de los tramos al menos `min_break_continuous_shift_minutes` cumple el art. 63, compute o no. Cuenta `min(expectedMinutes, |tramos ∩ ventana|)`: una ventana puede traslapar la jornada por unos minutos, así que `expectedMinutes` solo no dice cuánto descanso cae dentro (MAJOR de la segunda revisión de #126).
 - `SUPUESTO:` **Solo una comida o un descanso es el descanso del art. 63** (MINOR de #126). La pausa de lactancia es otro derecho (art. 170 fr. IV) y siempre computa; un traslado no es reposo; una pausa personal no es la que concede el patrón. RN-047 solo dice "pausa ≥ 30 min": se toma la lectura que advierte más, y la advertencia se puede aceptar.
 - `SUPUESTO:` **Art. 69 en una plantilla semanal es "los siete días trabajados".** Con un patrón que se repite cada semana, más de seis días seguidos solo ocurre si se trabajan los siete. El número sale de `weekly_rest_days_per_6_worked`.
-- **Las reglas de menores** (art. 177 y 178, `block`) necesitan la edad del trabajador: van con la asignación (4d). El listado de horarios que excederán un cambio de versión legal (RF-TUR-012 CA1) es un proceso aparte, fuera de 4b-2.
+- **Las reglas de menores** (art. 177 y 178, `block`) necesitan la edad del trabajador: van con el horario efectivo (4d-2). El listado de horarios que excederán un cambio de versión legal (RF-TUR-012 CA1) es un proceso aparte, fuera de 4b-2.
 - Las claves `daily_max_hours.*` y `min_break_continuous_shift_minutes` entran a `LegalParameterKeys`; ya estaban en la semilla `LFT-2026-05`.
 - **Los dos MINOR de la revisión de #125 van en esta parte.** Las claves de plantilla y las seis expresiones de `StructureVocabulary` terminan en `\z` en lugar de `$`: `$` también acepta un `\n` final, así que `"DIURNO\n"` pasaba la validación, se guardaba como otra clave y, con 32 caracteres más `\n`, el `INSERT` en `varchar(32)` respondía 500 en lugar de 400. La prueba de "una plantilla no tiene zona" ahora trabaja de lunes a sábado de 22:00 a 06:00, así que el sábado cruza el cambio de hora del 14 de marzo de 2027 en Ciudad Juárez: con una zona daría 420 minutos en lugar de 480.
 - **El MAJOR de la revisión de #126: un tramo nuevo en cada cambio de versión, no solo en el `ValidTo`.** La evaluación partía solo en el `ValidTo` de los valores vigentes, así que una reforma publicada después y traslapada con un valor abierto (por ejemplo `daily_max_hours.day` = 7 desde el 1-mar-2027 sobre el 8 abierto desde 1970) no se evaluaba aunque cayera dentro de los 60 días. `ILegalParameters` gana `GetNextChangeAsync` y la evaluación parte en el más cercano de las ocho claves. Los tres MINOR de esa revisión también van aquí: las pruebas de `EvaluateAsync` (dos tramos, versión en el pasado, parámetro faltante, conjuntos traslapados), el flujo de advertencias en `POST /work-schedules/{id}/versions` y el art. 63 solo con `Meal` o `Rest`.
@@ -198,6 +200,7 @@ No registra RF en `implemented-rf.txt`: RF-TUR-002 y RF-TUR-005 completan su tra
 - **Una carrera entre dos cambios de días** termina en 412: el calendario toma una versión nueva con cada cambio de días, y si el `INSERT` de una fecha choca con la clave única antes de que la versión falle, también responde 412.
 - **Un id de razón social o de centro de otro tenant** responde 404 (07 §2.4), tanto en el alcance de un calendario como en `workSiteId`.
 - **RF-TUR-009 CA2 por trabajador** ("solo afecta a los trabajadores adscritos a ese centro") llega con la adscripción vigente en cada fecha (4d y 4f). 4c resuelve por centro. El festivo trabajado como incidencia (art. 75) y que no descuente vacaciones son del cálculo y de las vacaciones.
+- **El MINOR de la revisión de #127 va en esta parte (4d-1).** La prueba de RF-TUR-009 CA2 ahora pone días del calendario de la razón social B en los bordes de su vigencia: el 2-mar-2027 no sale en Monterrey (su `ValidTo` ahí, exclusivo), el 30-jun-2027 no sale en Mérida (un día antes de su `ValidFrom`) y el 1-jul-2027 sí sale. Antes ninguna fecha caía en un borde, así que un `<=` en lugar de `<` pasaba.
 
 ### Preguntas abiertas (parte 4c)
 
@@ -226,3 +229,61 @@ No registra RF en `implemented-rf.txt`: RF-TUR-009 completa su CA2 con la adscri
 - 07 §2.3: el permiso de `/holidays`, si el dueño decide la pregunta.
 - 06 ENT-WorkSite: quitar `HolidayCalendarId`.
 - 03 RN-048: la federal como nacional (o por entidad, si el dueño lo decide) y el calendario de razón social solo en los días en que opera en el centro.
+
+## 5. Asignaciones (parte 4d-1)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| Tabla | `Persistence/AssignmentRecords.cs`, `SchedulingDbContext`, migración `ScheduleAssignments` | `sched.ScheduleAssignment` como en 06 ENT-ScheduleAssignment, con el bloque `[C]`. Es `ContentImmutable`: solo cambian `ValidTo`, `UpdatedAtUtc` y `UpdatedByUserId`. RLS por introspección. `CHECK`: el nivel es uno de los seis de 06, `TargetId` es nulo solo para `Tenant`, hay exactamente una plantilla o una rotación y `ValidTo > ValidFrom`. FK a la plantilla e IX `(TenantId, TargetType, TargetId, ValidFrom) INCLUDE (ValidTo)`. |
+| Trigger de contenido con `RowVersion` | `Jornada.DbMigrator` (`TableCatalogReader`, `PermissionScriptBuilder`) | El trigger `AFTER UPDATE` de una tabla `ContentImmutable` ya no toma las columnas `rowversion` por contenido. SQL Server las cambia en cada `UPDATE` y `UPDATE()` las da por cambiadas, así que la primera tabla `ContentImmutable` con el bloque `[C]` completo respondía 51001 a cualquier cambio de estado. Prueba en `AppendOnlyTests`. |
+| Consultas a Organization | `IOrganizationQueries.EmployeeExistsAsync` y `TeamExistsAsync` (`Organization.Contracts`) | Si un trabajador o un equipo existe. Con `GetWorkSiteEmployersAsync` y `EmployerExistsAsync` de 4c cubren los cuatro niveles con id, todas por el RLS de `org`: un id de otro tenant no existe. |
+| Asignaciones | `Assignments/ScheduleAssignments.cs`, `ScheduleAssignmentEndpoints.cs`, `AssignmentContracts.cs`, `AssignmentVocabulary.cs` | `GET/POST /schedule-assignments`, `GET /schedule-assignments/{id}` y `POST /schedule-assignments/{id}/end` (07, API-Admin-Policies). Lectura con `Policy.View`; escritura con `Policy.Manage` y alcance sobre todo el tenant (403 si no). Los dos `POST` piden `Idempotency-Key`. La lista filtra por `targetType`, `targetId`, `workScheduleId` y `activeOn`, con cursor por fecha de inicio e id. |
+| Choque y carrera | `AssignmentRules.LockAsync` | Antes de buscar choques, el alta toma `sp_getapplock` (exclusivo, de la transacción, 10 s) sobre `sched.ScheduleAssignment/{tenant}/{nivel}/{destino}`. Dos altas del mismo destino a la vez crean una y la otra recibe 409 `ScheduleAssignmentOverlap`. Si espera más de 10 s, recibe 409 `ScheduleAssignmentsBusy`. Dos fines a la vez: el segundo choca con el `RowVersion` y recibe el mismo 409. |
+| Evento | `Scheduling.Contracts/IntegrationEvents/ScheduleAssignmentChangedV1.cs`, `IOutbox` | El primer evento de integración del producto (07 §5.2): ids, `ValidFrom` (el primer día que puede cambiar: el inicio de un alta o el nuevo fin), nivel y destino. Va en la misma transacción que el cambio. El JSON del *outbox* gana convertidores ISO de `LocalDate` e `Instant` (`NodaTimeJsonConverters`), y la regla 7 de arquitectura acepta `LocalDate`. |
+| Auditoría | `Auditing/SchedulingAudit.cs` | `ScheduleAssignmentCreated` (nivel, destino, plantilla, inicio y fin) y `ScheduleAssignmentEnded` (solo `validTo`) sobre la asignación. Una entrada por comando. |
+| Pruebas | `AssignmentRulesTests`, `SchedulingAuditTests`, `ScheduleAssignmentEndpointsTests`, `AppendOnlyTests`, `OperationFixtures` | Validación por campo, cursor, nombre del candado, evento y vista. Cobertura de columnas de la auditoría. Ocho pruebas de integración y las cuatro operaciones en las suites de TST-050. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Solo un alcance sobre todo el tenant asigna o termina asignaciones**, como las plantillas y los calendarios. RH con alcance de centro, área o razón social las consulta y recibe 403 al escribir. Ver la `PREGUNTA ABIERTA` de abajo.
+- `SUPUESTO:` **Quien tiene `Policy.View` lee todas las asignaciones.** Una asignación solo lleva ids y fechas, y el horario de cada trabajador ya lo leía con las plantillas. La vista por trabajador con su alcance es el horario efectivo (4d-2, 4f).
+- `SUPUESTO:` **4d-1 solo asigna plantillas.** Las rotaciones y su cuadrilla son de BLK-F2-003, y el acuerdo de distribución semanal es de RF-TUR-002. `shiftRotationId`, `crewCode` y `workWeekDistributionId` no están en el contrato y se rechazan con 400 `ValidationFailed` (miembro desconocido, como `/punches`), no se ignoran. Las columnas sí existen, como en 06, para no migrar después.
+- `SUPUESTO:` **`PolicyGroup` no se asigna todavía** (400 en `targetType`): los grupos de política no existen hasta su bloque. Filtrar la lista por `PolicyGroup` sin destino da una lista vacía.
+- `SUPUESTO:` **La vigencia es semiabierta, como las versiones de plantilla**: `validTo` es el primer día que ya no cubre. Una asignación de un día va del 4 al 5 de enero. Dos periodos que se tocan (uno termina el día en que empieza el otro) no chocan.
+- `SUPUESTO:` **Un fin solo se adelanta.** `POST /{id}/end` exige `validTo` posterior a `ValidFrom` y, si ya tenía fin, anterior a ese fin. Si no, responde 409 `EffectiveDateConflict`, el código de las versiones. Alargar una asignación es crear otra desde su fin: el historial no se reescribe.
+- `SUPUESTO:` **La plantilla debe estar activa y regir desde el inicio de la asignación**: su primera versión empieza en `validFrom` o antes. Si no, 400 en `workScheduleId` o en `validFrom`. Una plantilla que luego se inactiva no termina sus asignaciones.
+- `SUPUESTO:` **El inicio puede estar en el pasado.** RN-223 recalcula desde un cambio de horario. RF-TUR-010 CA2 (periodo cerrado) y RN-224 llegan con los periodos de nómina. No hay periodos cerrados todavía y nada se calcula aún con las asignaciones.
+- `SUPUESTO:` **La asignación masiva por filtro o CSV (RF-TUR-010 CA1) queda fuera de 4d-1.** El CSV es el `ImportJob` de RF-ADM-007 (`Kind = ScheduleAssignments`). Una asignación a un equipo, centro o razón social ya cubre a sus trabajadores sin lote.
+- `SUPUESTO:` **`GET /schedule-assignments/{id}` se agrega a 07**, que solo lista `GET/POST` y `/{id}/end`. Es el `Location` del 201 y lo que lee TST-050.
+- `SUPUESTO:` **El evento lleva `LocalDate`** y el *outbox* lo escribe en ISO 8601 (`"2027-01-04"`). Sin los convertidores, System.Text.Json escribía un objeto con sus propiedades. El nivel va como número (0 a 5, fijos) en la enumeración del contrato.
+- **Un destino o una plantilla de otro tenant responden 404** (07 §2.4), en el alta y en los filtros de la lista. Un `targetId` sin `targetType` se busca en los cuatro niveles. `Jornada.IntegrationTests` ahora migra el esquema `outbox` en `ApiServer`, porque los comandos ya publican.
+- **Una asignación no se borra:** 07 no tiene `DELETE`. Se termina.
+- **Las reglas de menores al asignar (art. 177 y 178)** pasan a 4d-2. Necesitan la edad del trabajador en cada fecha y, para un equipo, centro o razón social, a quiénes alcanza la asignación cada día: es el horario efectivo.
+
+### Preguntas abiertas (parte 4d-1)
+
+- `PREGUNTA ABIERTA:` ¿RH con alcance de centro, área o razón social debe poder asignar horarios a los trabajadores de su alcance (y a su centro)? 4d-1 lo limita a un alcance sobre todo el tenant, como las plantillas.
+- `PREGUNTA ABIERTA:` (de §1, ahora de 4d-2) un trabajador en varios equipos con asignación de horario: ¿cuál gana en RN-040?
+
+### Trazabilidad (parte 4d-1)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| RF-TUR-010 (asignar con vigencia a trabajador, equipo, centro, razón social o tenant, sin perder el historial) | `CreateScheduleAssignmentHandler`, `EndScheduleAssignmentHandler`, `ListScheduleAssignmentsHandler` | `ScheduleAssignmentEndpointsTests.RF_TUR_010_a_template_is_assigned_to_each_level_…` (los cinco niveles, filtros, páginas, lectura, fin y su adelanto, `Location`, repetición con la misma llave, un evento por cambio) y `RF_TUR_010_a_new_assignment_never_overlaps_…` |
+| Sin choque por carrera | `AssignmentRules.LockAsync` | `Two_overlapping_assignments_of_the_same_target_sent_at_once_…` (cinco rondas, 201 y 409, una fila) y `A_new_assignment_that_waits_too_long_…` (candado tomado por SQL: 409 `ScheduleAssignmentsBusy`, otro destino no espera) |
+| 07 §5.2 (`ScheduleAssignmentChangedV1` por *outbox*) | `AssignmentRules.Changed`, `IOutbox` | `AssignmentRulesTests` y las filas del *outbox* en la prueba de RF-TUR-010 (tenant, tipo, `validFrom` del alta y del fin) |
+| SEC-029 (autorización) y TST-050 | `ScheduleAssignmentEndpoints`, `AssignmentRules.OutOfScope` | `ScheduleAssignmentEndpointsTests.SEC_029_…` y las cuatro operaciones en las suites generadas (`OperationFixtures`), con aislamiento SEC-003 |
+| Aislamiento por tenant (07 §2.4) | RLS de `sched` y de `org`, filtro de EF | `ScheduleAssignmentEndpointsTests.The_targets_templates_and_assignments_of_another_tenant_are_not_found` |
+| RF-ADM-017 (auditoría) | `SchedulingAudit` | `SchedulingAuditTests` (cobertura de columnas, campos del alta y del fin) y `ScheduleAssignmentEndpointsTests.RF_ADM_017_…` (una entrada por comando, nada si falla, cadena verificada) |
+| 06 §5.1 (`ContentImmutable` con `RowVersion`) | `PermissionScriptBuilder.ContentImmutableTrigger` | `AppendOnlyTests.SEC_005_a_content_immutable_table_with_a_rowversion_…` |
+| Validación | `AssignmentRules` | `AssignmentRulesTests` y `ScheduleAssignmentEndpointsTests.An_assignment_is_refused_field_by_field_…` |
+
+No registra RF en `implemented-rf.txt`: RF-TUR-010 completa su CA1 con el lote y su CA2 con los periodos cerrados, y su vista de horario efectivo llega con 4d-2.
+
+### Cambios a docs propuestos (parte 4d-1)
+
+- 07 `/schedule-assignments`: el alta (`targetType`, `targetId`, `workScheduleId`, `validFrom`, `validTo` opcional), el fin (`validTo`), la vista (`id`, `targetType`, `targetId`, `workScheduleId`, `validFrom`, `validTo`), los filtros de la lista y `GET /{id}`.
+- 07 §1.3 (códigos): `ScheduleAssignmentOverlap` y `ScheduleAssignmentsBusy` (409), y `EffectiveDateConflict` para un fin que no adelanta.
+- 07 §5.2: la forma de `ScheduleAssignmentChangedV1` (`assignmentId`, `validFrom`, `targetType`, `targetId`) y fechas en ISO 8601.
+- 06 ENT-ScheduleAssignment: los `CHECK` (nivel, `TargetId` nulo solo para `Tenant`, `ValidTo > ValidFrom`), la FK a `WorkSchedule` y la clase `ContentImmutable` con `ValidTo` como estado.
+- 06 §5.1: el trigger de contenido no cuenta las columnas `rowversion`.

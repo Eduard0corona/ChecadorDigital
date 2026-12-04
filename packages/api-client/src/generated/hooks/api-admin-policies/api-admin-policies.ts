@@ -42,6 +42,11 @@ import type {
   RoleAssignmentPage,
   RoleAssignmentView,
   RoleAssignmentsListParams,
+  ScheduleAssignmentDraft,
+  ScheduleAssignmentEnd,
+  ScheduleAssignmentPage,
+  ScheduleAssignmentView,
+  ScheduleAssignmentsListParams,
   WorkScheduleDraft,
   WorkSchedulePage,
   WorkScheduleVersionDraft,
@@ -1151,6 +1156,377 @@ export const useRoleAssignmentsRevoke = <TError = ErrorType<ProblemDetails>,
         TContext
       > => {
       return useMutation(getRoleAssignmentsRevokeMutationOptions(options), queryClient);
+    }
+    export const getScheduleAssignmentsListUrl = (params?: ScheduleAssignmentsListParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/schedule-assignments?${stringifiedParams}` : `/api/v1/schedule-assignments`
+}
+
+/**
+ * Filtros opcionales: el nivel y su destino, la plantilla y el día que cubren (activeOn). Un destino o una plantilla que no existen responden 404.
+ * @summary Asignaciones de horario de la organización, por fecha de inicio
+ */
+export const scheduleAssignmentsList = async (params?: ScheduleAssignmentsListParams, options?: Parameters<typeof apiFetch>[1]): Promise<ScheduleAssignmentPage> => {
+
+  return apiFetch<ScheduleAssignmentPage>(getScheduleAssignmentsListUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getScheduleAssignmentsListQueryKey = (params?: ScheduleAssignmentsListParams,) => {
+    return [
+    `/api/v1/schedule-assignments`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getScheduleAssignmentsListQueryOptions = <TData = Awaited<ReturnType<typeof scheduleAssignmentsList>>, TError = ErrorType<ProblemDetails>>(params?: ScheduleAssignmentsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof scheduleAssignmentsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getScheduleAssignmentsListQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof scheduleAssignmentsList>>> = ({ signal }) => scheduleAssignmentsList(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof scheduleAssignmentsList>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ScheduleAssignmentsListQueryResult = NonNullable<Awaited<ReturnType<typeof scheduleAssignmentsList>>>
+export type ScheduleAssignmentsListQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * Filtros opcionales: el nivel y su destino, la plantilla y el día que cubren (activeOn). Un destino o una plantilla que no existen responden 404.
+ * @summary Asignaciones de horario de la organización, por fecha de inicio
+ */
+export function useScheduleAssignmentsList<TData = Awaited<ReturnType<typeof scheduleAssignmentsList>>, TError = ErrorType<ProblemDetails>>(
+ params: undefined |  ScheduleAssignmentsListParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof scheduleAssignmentsList>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof scheduleAssignmentsList>>,
+          TError,
+          Awaited<ReturnType<typeof scheduleAssignmentsList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Filtros opcionales: el nivel y su destino, la plantilla y el día que cubren (activeOn). Un destino o una plantilla que no existen responden 404.
+ * @summary Asignaciones de horario de la organización, por fecha de inicio
+ */
+export function useScheduleAssignmentsList<TData = Awaited<ReturnType<typeof scheduleAssignmentsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: ScheduleAssignmentsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof scheduleAssignmentsList>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof scheduleAssignmentsList>>,
+          TError,
+          Awaited<ReturnType<typeof scheduleAssignmentsList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Filtros opcionales: el nivel y su destino, la plantilla y el día que cubren (activeOn). Un destino o una plantilla que no existen responden 404.
+ * @summary Asignaciones de horario de la organización, por fecha de inicio
+ */
+export function useScheduleAssignmentsList<TData = Awaited<ReturnType<typeof scheduleAssignmentsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: ScheduleAssignmentsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof scheduleAssignmentsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Filtros opcionales: el nivel y su destino, la plantilla y el día que cubren (activeOn). Un destino o una plantilla que no existen responden 404.
+ * @summary Asignaciones de horario de la organización, por fecha de inicio
+ */
+export function useScheduleAssignmentsList<TData = Awaited<ReturnType<typeof scheduleAssignmentsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: ScheduleAssignmentsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof scheduleAssignmentsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getScheduleAssignmentsListQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getScheduleAssignmentsCreateUrl = () => {
+
+
+
+
+  return `/api/v1/schedule-assignments`
+}
+
+/**
+ * La vigencia va de validFrom al día anterior a validTo (sin validTo, sin fin). No se traslapa con otra asignación del mismo nivel y destino: la actual se termina primero (409 ScheduleAssignmentOverlap). La plantilla debe regir desde validFrom.
+ * @summary Asignar una plantilla de horario a un trabajador, equipo, centro, razón social o a toda la organización desde una fecha
+ */
+export const scheduleAssignmentsCreate = async (scheduleAssignmentDraft: ScheduleAssignmentDraft, options?: Parameters<typeof apiFetch>[1]): Promise<ScheduleAssignmentView> => {
+
+  return apiFetch<ScheduleAssignmentView>(getScheduleAssignmentsCreateUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(scheduleAssignmentDraft)
+  }
+);}
+
+
+
+
+
+export const getScheduleAssignmentsCreateMutationKey = () => ['scheduleAssignmentsCreate'] as const;
+
+export const getScheduleAssignmentsCreateMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof scheduleAssignmentsCreate>>, TError,ScheduleAssignmentsCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof scheduleAssignmentsCreate>>, TError,ScheduleAssignmentsCreateMutationVariables, TContext> => {
+
+const mutationKey = getScheduleAssignmentsCreateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof scheduleAssignmentsCreate>>, ScheduleAssignmentsCreateMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  scheduleAssignmentsCreate(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ScheduleAssignmentsCreateMutationResult = NonNullable<Awaited<ReturnType<typeof scheduleAssignmentsCreate>>>
+    export type ScheduleAssignmentsCreateMutationBody = BodyType<ScheduleAssignmentDraft>
+    export type ScheduleAssignmentsCreateMutationError = ErrorType<ProblemDetails>
+    export type ScheduleAssignmentsCreateMutationVariables = {data: BodyType<ScheduleAssignmentDraft>}
+
+    /**
+ * La vigencia va de validFrom al día anterior a validTo (sin validTo, sin fin). No se traslapa con otra asignación del mismo nivel y destino: la actual se termina primero (409 ScheduleAssignmentOverlap). La plantilla debe regir desde validFrom.
+ * @summary Asignar una plantilla de horario a un trabajador, equipo, centro, razón social o a toda la organización desde una fecha
+ */
+export const useScheduleAssignmentsCreate = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof scheduleAssignmentsCreate>>, TError,ScheduleAssignmentsCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof scheduleAssignmentsCreate>>,
+        TError,
+        ScheduleAssignmentsCreateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getScheduleAssignmentsCreateMutationOptions(options), queryClient);
+    }
+    export const getScheduleAssignmentsGetUrl = (scheduleAssignmentId: string,) => {
+
+
+
+
+  return `/api/v1/schedule-assignments/${scheduleAssignmentId}`
+}
+
+/**
+ * @summary Una asignación de horario
+ */
+export const scheduleAssignmentsGet = async (scheduleAssignmentId: string, options?: Parameters<typeof apiFetch>[1]): Promise<ScheduleAssignmentView> => {
+
+  return apiFetch<ScheduleAssignmentView>(getScheduleAssignmentsGetUrl(scheduleAssignmentId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getScheduleAssignmentsGetQueryKey = (scheduleAssignmentId: string,) => {
+    return [
+    `/api/v1/schedule-assignments/${scheduleAssignmentId}`
+    ] as const;
+    }
+
+
+export const getScheduleAssignmentsGetQueryOptions = <TData = Awaited<ReturnType<typeof scheduleAssignmentsGet>>, TError = ErrorType<ProblemDetails>>(scheduleAssignmentId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof scheduleAssignmentsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getScheduleAssignmentsGetQueryKey(scheduleAssignmentId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof scheduleAssignmentsGet>>> = ({ signal }) => scheduleAssignmentsGet(scheduleAssignmentId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: scheduleAssignmentId !== null && scheduleAssignmentId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof scheduleAssignmentsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ScheduleAssignmentsGetQueryResult = NonNullable<Awaited<ReturnType<typeof scheduleAssignmentsGet>>>
+export type ScheduleAssignmentsGetQueryError = ErrorType<ProblemDetails>
+
+
+/** @summary Una asignación de horario */
+export function useScheduleAssignmentsGet<TData = Awaited<ReturnType<typeof scheduleAssignmentsGet>>, TError = ErrorType<ProblemDetails>>(
+ scheduleAssignmentId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof scheduleAssignmentsGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof scheduleAssignmentsGet>>,
+          TError,
+          Awaited<ReturnType<typeof scheduleAssignmentsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Una asignación de horario */
+export function useScheduleAssignmentsGet<TData = Awaited<ReturnType<typeof scheduleAssignmentsGet>>, TError = ErrorType<ProblemDetails>>(
+ scheduleAssignmentId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof scheduleAssignmentsGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof scheduleAssignmentsGet>>,
+          TError,
+          Awaited<ReturnType<typeof scheduleAssignmentsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Una asignación de horario */
+export function useScheduleAssignmentsGet<TData = Awaited<ReturnType<typeof scheduleAssignmentsGet>>, TError = ErrorType<ProblemDetails>>(
+ scheduleAssignmentId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof scheduleAssignmentsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Una asignación de horario */
+export function useScheduleAssignmentsGet<TData = Awaited<ReturnType<typeof scheduleAssignmentsGet>>, TError = ErrorType<ProblemDetails>>(
+ scheduleAssignmentId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof scheduleAssignmentsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getScheduleAssignmentsGetQueryOptions(scheduleAssignmentId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getScheduleAssignmentsEndUrl = (scheduleAssignmentId: string,) => {
+
+
+
+
+  return `/api/v1/schedule-assignments/${scheduleAssignmentId}/end`
+}
+
+/**
+ * validTo es el primer día que ya no cubre: posterior a su inicio y, si ya tenía fin, anterior a ese fin (409 EffectiveDateConflict).
+ * @summary Terminar una asignación de horario desde una fecha, o adelantar su fin
+ */
+export const scheduleAssignmentsEnd = async (scheduleAssignmentId: string,
+    scheduleAssignmentEnd: ScheduleAssignmentEnd, options?: Parameters<typeof apiFetch>[1]): Promise<ScheduleAssignmentView> => {
+
+  return apiFetch<ScheduleAssignmentView>(getScheduleAssignmentsEndUrl(scheduleAssignmentId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(scheduleAssignmentEnd)
+  }
+);}
+
+
+
+
+
+export const getScheduleAssignmentsEndMutationKey = () => ['scheduleAssignmentsEnd'] as const;
+
+export const getScheduleAssignmentsEndMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof scheduleAssignmentsEnd>>, TError,ScheduleAssignmentsEndMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof scheduleAssignmentsEnd>>, TError,ScheduleAssignmentsEndMutationVariables, TContext> => {
+
+const mutationKey = getScheduleAssignmentsEndMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof scheduleAssignmentsEnd>>, ScheduleAssignmentsEndMutationVariables> = (props) => {
+          const {scheduleAssignmentId,data} = props ?? {};
+
+          return  scheduleAssignmentsEnd(scheduleAssignmentId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ScheduleAssignmentsEndMutationResult = NonNullable<Awaited<ReturnType<typeof scheduleAssignmentsEnd>>>
+    export type ScheduleAssignmentsEndMutationBody = BodyType<ScheduleAssignmentEnd>
+    export type ScheduleAssignmentsEndMutationError = ErrorType<ProblemDetails>
+    export type ScheduleAssignmentsEndMutationVariables = {scheduleAssignmentId: string;data: BodyType<ScheduleAssignmentEnd>}
+
+    /**
+ * validTo es el primer día que ya no cubre: posterior a su inicio y, si ya tenía fin, anterior a ese fin (409 EffectiveDateConflict).
+ * @summary Terminar una asignación de horario desde una fecha, o adelantar su fin
+ */
+export const useScheduleAssignmentsEnd = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof scheduleAssignmentsEnd>>, TError,ScheduleAssignmentsEndMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof scheduleAssignmentsEnd>>,
+        TError,
+        ScheduleAssignmentsEndMutationVariables,
+        TContext
+      > => {
+      return useMutation(getScheduleAssignmentsEndMutationOptions(options), queryClient);
     }
     export const getWorkSchedulesListUrl = (params?: WorkSchedulesListParams,) => {
   const normalizedParams = new URLSearchParams();
