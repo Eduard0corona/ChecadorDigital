@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Jornada.Application.Auditing;
+using Jornada.Infrastructure.Auditing;
 using Jornada.Modules.Organization.Persistence;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using static Jornada.Modules.Organization.Structure.StructureVocabulary;

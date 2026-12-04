@@ -166,3 +166,148 @@ export const RoleAssignmentsRevokeResponse = zod.object({
   "revokedByUserId": zod.uuid().nullable()
 })
 
+/**
+ * @summary Plantillas de horario de la organización, por nombre, con su última versión
+ */
+export const workSchedulesListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const WorkSchedulesListQueryParams = zod.object({
+  "kind": zod.string().optional(),
+  "limit": zod.union([zod.int(),zod.stringFormat('int32', workSchedulesListQueryLimitRegExpTwo)]).optional(),
+  "cursor": zod.string().optional()
+})
+
+export const workSchedulesListResponseItemsItemLastVersionVersionNumberRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const workSchedulesListResponseItemsItemLastVersionWeeklyScheduledMinutesRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const workSchedulesListResponseItemsItemLastVersionDailyScheduledMinutesRegExpThree = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const WorkSchedulesListResponse = zod.object({
+  "items": zod.array(zod.object({
+  "id": zod.uuid(),
+  "code": zod.string(),
+  "name": zod.string(),
+  "kind": zod.string(),
+  "status": zod.string(),
+  "lastVersion": zod.object({
+  "versionNumber": zod.union([zod.int(),zod.stringFormat('int32', workSchedulesListResponseItemsItemLastVersionVersionNumberRegExpTwo)]),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable(),
+  "definition": zod.unknown(),
+  "scheduledWorkdayType": zod.string(),
+  "weeklyScheduledMinutes": zod.union([zod.int(),zod.stringFormat('int32', workSchedulesListResponseItemsItemLastVersionWeeklyScheduledMinutesRegExpTwo)]),
+  "dailyScheduledMinutes": zod.record(zod.string(), zod.union([zod.int(),zod.stringFormat('int32', workSchedulesListResponseItemsItemLastVersionDailyScheduledMinutesRegExpThree)]))
+})
+})),
+  "nextCursor": zod.string().nullable()
+})
+
+/**
+ * La definición lleva los tramos y pausas de cada día de la semana (Mon a Sun); un día que no aparece es libre. Devuelve el tipo de jornada (RN-045) y los minutos programados por día y por semana, sin las pausas que no computan (RF-TUR-001 CA1).
+ * @summary Registrar una plantilla de horario con su primera versión
+ */
+export const WorkSchedulesCreateHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const WorkSchedulesCreateBody = zod.object({
+  "code": zod.string().nullable(),
+  "name": zod.string().nullable(),
+  "kind": zod.string().nullable(),
+  "validFrom": zod.string().nullable(),
+  "definition": zod.union([zod.null(),zod.unknown()])
+})
+
+export const workSchedulesCreateResponseVersionsItemVersionNumberRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const workSchedulesCreateResponseVersionsItemWeeklyScheduledMinutesRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const workSchedulesCreateResponseVersionsItemDailyScheduledMinutesRegExpThree = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const WorkSchedulesCreateResponse = zod.object({
+  "id": zod.uuid(),
+  "code": zod.string(),
+  "name": zod.string(),
+  "kind": zod.string(),
+  "status": zod.string(),
+  "versions": zod.array(zod.object({
+  "versionNumber": zod.union([zod.int(),zod.stringFormat('int32', workSchedulesCreateResponseVersionsItemVersionNumberRegExpTwo)]),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable(),
+  "definition": zod.unknown(),
+  "scheduledWorkdayType": zod.string(),
+  "weeklyScheduledMinutes": zod.union([zod.int(),zod.stringFormat('int32', workSchedulesCreateResponseVersionsItemWeeklyScheduledMinutesRegExpTwo)]),
+  "dailyScheduledMinutes": zod.record(zod.string(), zod.union([zod.int(),zod.stringFormat('int32', workSchedulesCreateResponseVersionsItemDailyScheduledMinutesRegExpThree)]))
+}))
+})
+
+/**
+ * @summary Una plantilla de horario con todas sus versiones
+ */
+export const WorkSchedulesGetParams = zod.object({
+  "workScheduleId": zod.uuid()
+})
+
+export const workSchedulesGetResponseVersionsItemVersionNumberRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const workSchedulesGetResponseVersionsItemWeeklyScheduledMinutesRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const workSchedulesGetResponseVersionsItemDailyScheduledMinutesRegExpThree = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const WorkSchedulesGetResponse = zod.object({
+  "id": zod.uuid(),
+  "code": zod.string(),
+  "name": zod.string(),
+  "kind": zod.string(),
+  "status": zod.string(),
+  "versions": zod.array(zod.object({
+  "versionNumber": zod.union([zod.int(),zod.stringFormat('int32', workSchedulesGetResponseVersionsItemVersionNumberRegExpTwo)]),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable(),
+  "definition": zod.unknown(),
+  "scheduledWorkdayType": zod.string(),
+  "weeklyScheduledMinutes": zod.union([zod.int(),zod.stringFormat('int32', workSchedulesGetResponseVersionsItemWeeklyScheduledMinutesRegExpTwo)]),
+  "dailyScheduledMinutes": zod.record(zod.string(), zod.union([zod.int(),zod.stringFormat('int32', workSchedulesGetResponseVersionsItemDailyScheduledMinutesRegExpThree)]))
+}))
+})
+
+/**
+ * La versión nueva empieza después del primer día de la última, que termina el día anterior (RF-TUR-001 CA2).
+ * @summary Agregar una versión a una plantilla desde una fecha (el historial conserva la anterior)
+ */
+export const WorkScheduleVersionsCreateParams = zod.object({
+  "workScheduleId": zod.uuid()
+})
+
+export const WorkScheduleVersionsCreateHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const WorkScheduleVersionsCreateBody = zod.object({
+  "validFrom": zod.string().nullable(),
+  "definition": zod.union([zod.null(),zod.unknown()])
+})
+
+export const workScheduleVersionsCreateResponseVersionsItemVersionNumberRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const workScheduleVersionsCreateResponseVersionsItemWeeklyScheduledMinutesRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const workScheduleVersionsCreateResponseVersionsItemDailyScheduledMinutesRegExpThree = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const WorkScheduleVersionsCreateResponse = zod.object({
+  "id": zod.uuid(),
+  "code": zod.string(),
+  "name": zod.string(),
+  "kind": zod.string(),
+  "status": zod.string(),
+  "versions": zod.array(zod.object({
+  "versionNumber": zod.union([zod.int(),zod.stringFormat('int32', workScheduleVersionsCreateResponseVersionsItemVersionNumberRegExpTwo)]),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable(),
+  "definition": zod.unknown(),
+  "scheduledWorkdayType": zod.string(),
+  "weeklyScheduledMinutes": zod.union([zod.int(),zod.stringFormat('int32', workScheduleVersionsCreateResponseVersionsItemWeeklyScheduledMinutesRegExpTwo)]),
+  "dailyScheduledMinutes": zod.record(zod.string(), zod.union([zod.int(),zod.stringFormat('int32', workScheduleVersionsCreateResponseVersionsItemDailyScheduledMinutesRegExpThree)]))
+}))
+})
+

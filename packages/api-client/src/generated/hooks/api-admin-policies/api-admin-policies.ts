@@ -33,7 +33,12 @@ import type {
   RoleAssignmentDraft,
   RoleAssignmentPage,
   RoleAssignmentView,
-  RoleAssignmentsListParams
+  RoleAssignmentsListParams,
+  WorkScheduleDraft,
+  WorkSchedulePage,
+  WorkScheduleVersionDraft,
+  WorkScheduleView,
+  WorkSchedulesListParams
 } from '../../model';
 
 import { apiFetch } from '../../../mutator/fetch';
@@ -588,4 +593,362 @@ export const useRoleAssignmentsRevoke = <TError = ErrorType<ProblemDetails>,
         TContext
       > => {
       return useMutation(getRoleAssignmentsRevokeMutationOptions(options), queryClient);
+    }
+    export const getWorkSchedulesListUrl = (params?: WorkSchedulesListParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/work-schedules?${stringifiedParams}` : `/api/v1/work-schedules`
+}
+
+/**
+ * @summary Plantillas de horario de la organización, por nombre, con su última versión
+ */
+export const workSchedulesList = async (params?: WorkSchedulesListParams, options?: Parameters<typeof apiFetch>[1]): Promise<WorkSchedulePage> => {
+
+  return apiFetch<WorkSchedulePage>(getWorkSchedulesListUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getWorkSchedulesListQueryKey = (params?: WorkSchedulesListParams,) => {
+    return [
+    `/api/v1/work-schedules`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getWorkSchedulesListQueryOptions = <TData = Awaited<ReturnType<typeof workSchedulesList>>, TError = ErrorType<ProblemDetails>>(params?: WorkSchedulesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof workSchedulesList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getWorkSchedulesListQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof workSchedulesList>>> = ({ signal }) => workSchedulesList(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof workSchedulesList>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type WorkSchedulesListQueryResult = NonNullable<Awaited<ReturnType<typeof workSchedulesList>>>
+export type WorkSchedulesListQueryError = ErrorType<ProblemDetails>
+
+
+/** @summary Plantillas de horario de la organización, por nombre, con su última versión */
+export function useWorkSchedulesList<TData = Awaited<ReturnType<typeof workSchedulesList>>, TError = ErrorType<ProblemDetails>>(
+ params: undefined |  WorkSchedulesListParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof workSchedulesList>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof workSchedulesList>>,
+          TError,
+          Awaited<ReturnType<typeof workSchedulesList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Plantillas de horario de la organización, por nombre, con su última versión */
+export function useWorkSchedulesList<TData = Awaited<ReturnType<typeof workSchedulesList>>, TError = ErrorType<ProblemDetails>>(
+ params?: WorkSchedulesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof workSchedulesList>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof workSchedulesList>>,
+          TError,
+          Awaited<ReturnType<typeof workSchedulesList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Plantillas de horario de la organización, por nombre, con su última versión */
+export function useWorkSchedulesList<TData = Awaited<ReturnType<typeof workSchedulesList>>, TError = ErrorType<ProblemDetails>>(
+ params?: WorkSchedulesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof workSchedulesList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Plantillas de horario de la organización, por nombre, con su última versión */
+export function useWorkSchedulesList<TData = Awaited<ReturnType<typeof workSchedulesList>>, TError = ErrorType<ProblemDetails>>(
+ params?: WorkSchedulesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof workSchedulesList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getWorkSchedulesListQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getWorkSchedulesCreateUrl = () => {
+
+
+
+
+  return `/api/v1/work-schedules`
+}
+
+/**
+ * La definición lleva los tramos y pausas de cada día de la semana (Mon a Sun); un día que no aparece es libre. Devuelve el tipo de jornada (RN-045) y los minutos programados por día y por semana, sin las pausas que no computan (RF-TUR-001 CA1).
+ * @summary Registrar una plantilla de horario con su primera versión
+ */
+export const workSchedulesCreate = async (workScheduleDraft: WorkScheduleDraft, options?: Parameters<typeof apiFetch>[1]): Promise<WorkScheduleView> => {
+
+  return apiFetch<WorkScheduleView>(getWorkSchedulesCreateUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(workScheduleDraft)
+  }
+);}
+
+
+
+
+
+export const getWorkSchedulesCreateMutationKey = () => ['workSchedulesCreate'] as const;
+
+export const getWorkSchedulesCreateMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof workSchedulesCreate>>, TError,WorkSchedulesCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof workSchedulesCreate>>, TError,WorkSchedulesCreateMutationVariables, TContext> => {
+
+const mutationKey = getWorkSchedulesCreateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof workSchedulesCreate>>, WorkSchedulesCreateMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  workSchedulesCreate(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type WorkSchedulesCreateMutationResult = NonNullable<Awaited<ReturnType<typeof workSchedulesCreate>>>
+    export type WorkSchedulesCreateMutationBody = BodyType<WorkScheduleDraft>
+    export type WorkSchedulesCreateMutationError = ErrorType<ProblemDetails>
+    export type WorkSchedulesCreateMutationVariables = {data: BodyType<WorkScheduleDraft>}
+
+    /**
+ * La definición lleva los tramos y pausas de cada día de la semana (Mon a Sun); un día que no aparece es libre. Devuelve el tipo de jornada (RN-045) y los minutos programados por día y por semana, sin las pausas que no computan (RF-TUR-001 CA1).
+ * @summary Registrar una plantilla de horario con su primera versión
+ */
+export const useWorkSchedulesCreate = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof workSchedulesCreate>>, TError,WorkSchedulesCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof workSchedulesCreate>>,
+        TError,
+        WorkSchedulesCreateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getWorkSchedulesCreateMutationOptions(options), queryClient);
+    }
+    export const getWorkSchedulesGetUrl = (workScheduleId: string,) => {
+
+
+
+
+  return `/api/v1/work-schedules/${workScheduleId}`
+}
+
+/**
+ * @summary Una plantilla de horario con todas sus versiones
+ */
+export const workSchedulesGet = async (workScheduleId: string, options?: Parameters<typeof apiFetch>[1]): Promise<WorkScheduleView> => {
+
+  return apiFetch<WorkScheduleView>(getWorkSchedulesGetUrl(workScheduleId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getWorkSchedulesGetQueryKey = (workScheduleId: string,) => {
+    return [
+    `/api/v1/work-schedules/${workScheduleId}`
+    ] as const;
+    }
+
+
+export const getWorkSchedulesGetQueryOptions = <TData = Awaited<ReturnType<typeof workSchedulesGet>>, TError = ErrorType<ProblemDetails>>(workScheduleId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof workSchedulesGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getWorkSchedulesGetQueryKey(workScheduleId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof workSchedulesGet>>> = ({ signal }) => workSchedulesGet(workScheduleId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: workScheduleId !== null && workScheduleId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof workSchedulesGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type WorkSchedulesGetQueryResult = NonNullable<Awaited<ReturnType<typeof workSchedulesGet>>>
+export type WorkSchedulesGetQueryError = ErrorType<ProblemDetails>
+
+
+/** @summary Una plantilla de horario con todas sus versiones */
+export function useWorkSchedulesGet<TData = Awaited<ReturnType<typeof workSchedulesGet>>, TError = ErrorType<ProblemDetails>>(
+ workScheduleId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof workSchedulesGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof workSchedulesGet>>,
+          TError,
+          Awaited<ReturnType<typeof workSchedulesGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Una plantilla de horario con todas sus versiones */
+export function useWorkSchedulesGet<TData = Awaited<ReturnType<typeof workSchedulesGet>>, TError = ErrorType<ProblemDetails>>(
+ workScheduleId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof workSchedulesGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof workSchedulesGet>>,
+          TError,
+          Awaited<ReturnType<typeof workSchedulesGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Una plantilla de horario con todas sus versiones */
+export function useWorkSchedulesGet<TData = Awaited<ReturnType<typeof workSchedulesGet>>, TError = ErrorType<ProblemDetails>>(
+ workScheduleId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof workSchedulesGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Una plantilla de horario con todas sus versiones */
+export function useWorkSchedulesGet<TData = Awaited<ReturnType<typeof workSchedulesGet>>, TError = ErrorType<ProblemDetails>>(
+ workScheduleId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof workSchedulesGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getWorkSchedulesGetQueryOptions(workScheduleId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getWorkScheduleVersionsCreateUrl = (workScheduleId: string,) => {
+
+
+
+
+  return `/api/v1/work-schedules/${workScheduleId}/versions`
+}
+
+/**
+ * La versión nueva empieza después del primer día de la última, que termina el día anterior (RF-TUR-001 CA2).
+ * @summary Agregar una versión a una plantilla desde una fecha (el historial conserva la anterior)
+ */
+export const workScheduleVersionsCreate = async (workScheduleId: string,
+    workScheduleVersionDraft: WorkScheduleVersionDraft, options?: Parameters<typeof apiFetch>[1]): Promise<WorkScheduleView> => {
+
+  return apiFetch<WorkScheduleView>(getWorkScheduleVersionsCreateUrl(workScheduleId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(workScheduleVersionDraft)
+  }
+);}
+
+
+
+
+
+export const getWorkScheduleVersionsCreateMutationKey = () => ['workScheduleVersionsCreate'] as const;
+
+export const getWorkScheduleVersionsCreateMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof workScheduleVersionsCreate>>, TError,WorkScheduleVersionsCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof workScheduleVersionsCreate>>, TError,WorkScheduleVersionsCreateMutationVariables, TContext> => {
+
+const mutationKey = getWorkScheduleVersionsCreateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof workScheduleVersionsCreate>>, WorkScheduleVersionsCreateMutationVariables> = (props) => {
+          const {workScheduleId,data} = props ?? {};
+
+          return  workScheduleVersionsCreate(workScheduleId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type WorkScheduleVersionsCreateMutationResult = NonNullable<Awaited<ReturnType<typeof workScheduleVersionsCreate>>>
+    export type WorkScheduleVersionsCreateMutationBody = BodyType<WorkScheduleVersionDraft>
+    export type WorkScheduleVersionsCreateMutationError = ErrorType<ProblemDetails>
+    export type WorkScheduleVersionsCreateMutationVariables = {workScheduleId: string;data: BodyType<WorkScheduleVersionDraft>}
+
+    /**
+ * La versión nueva empieza después del primer día de la última, que termina el día anterior (RF-TUR-001 CA2).
+ * @summary Agregar una versión a una plantilla desde una fecha (el historial conserva la anterior)
+ */
+export const useWorkScheduleVersionsCreate = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof workScheduleVersionsCreate>>, TError,WorkScheduleVersionsCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof workScheduleVersionsCreate>>,
+        TError,
+        WorkScheduleVersionsCreateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getWorkScheduleVersionsCreateMutationOptions(options), queryClient);
     }

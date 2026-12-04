@@ -75,6 +75,15 @@
     "org.WorkSiteEmployer": {
       "class": "Mutable"
     },
+    "sched.WorkSchedule": {
+      "class": "Mutable"
+    },
+    "sched.WorkScheduleVersion": {
+      "class": "ContentImmutable",
+      "mutableColumns": [
+        "ValidTo"
+      ]
+    },
     "time.Punch": {
       "class": "AppendOnly"
     }
