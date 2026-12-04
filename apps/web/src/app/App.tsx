@@ -8,6 +8,8 @@ import { NotFoundPage, HomePage, RequirePermission, SectionPage } from '../pages
 import { ReferencePage } from '../pages/reference/ReferencePage';
 import { NewRegulatoryVersionPage } from '../pages/regulatory/NewRegulatoryVersionPage';
 import { RegulatoryCatalogPage } from '../pages/regulatory/RegulatoryCatalogPage';
+import { NewSchedulePage } from '../pages/schedules/NewSchedulePage';
+import { SchedulesPage } from '../pages/schedules/SchedulesPage';
 import { menu } from './menu';
 import { Shell } from './Shell';
 
@@ -18,6 +20,7 @@ export const referenceEnabled =
 /** The sections of the menu whose screens exist; the others show that they arrive with later blocks. */
 const sectionPages: Partial<Record<string, ReactNode>> = {
   '/plataforma/catalogo-normativo': <RegulatoryCatalogPage />,
+  '/configuracion/horarios': <SchedulesPage />,
 };
 
 /** The routes of the web: the shell with its session, the start page, one route per section of the menu, and the 404 of the app. */
@@ -41,6 +44,14 @@ export const routes: RouteObject[] = [
         element: (
           <RequirePermission permission="Platform.Manage">
             <NewRegulatoryVersionPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/horarios/nuevo',
+        element: (
+          <RequirePermission permission="Policy.Manage">
+            <NewSchedulePage />
           </RequirePermission>
         ),
       },
