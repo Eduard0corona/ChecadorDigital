@@ -1,8 +1,9 @@
 import {
   getWorkSchedulesListQueryKey,
-  useWorkSchedulesCreate,
+  workSchedulesCreate,
   type ApiProblem,
   type WorkScheduleDraft,
+  type WorkScheduleView,
 } from '@jornada/api-client';
 import {
   Button,
@@ -12,13 +13,14 @@ import {
   controlClasses,
   zodResolver,
 } from '@jornada/ui-web';
-import { useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { CircleAlert, TriangleAlert } from 'lucide-react';
 import { useId, useMemo, useRef, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
 import { z } from 'zod';
+import { useIdempotencyKey, withIdempotencyKey } from '../../app/idempotency';
 import { DAYS, definitionOf, kindOf, placeErrors, type DayCode } from './definition';
 import type { CreatedState } from './SchedulesPage';
 
@@ -169,46 +171,46 @@ export function NewSchedulePage() {
   const current = JSON.stringify(useWatch({ control: form.control }));
   const warnings = warned !== null && warned.values === current ? warned.messages : null;
 
-  const create = useWorkSchedulesCreate({
-    mutation: {
-      onSuccess: async (schedule) => {
-        await queryClient.invalidateQueries({ queryKey: getWorkSchedulesListQueryKey() });
-        const state: CreatedState = { created: schedule.code };
-        await navigate('/configuracion/horarios', { state });
-      },
-      onError: (error) => {
-        if (error.code === 'DuplicateWorkScheduleCode') {
-          form.setError(
-            'code',
-            { message: t('page.schedules.form.codeTaken') },
-            { shouldFocus: true },
-          );
-          return;
-        }
-
-        const placed = placeErrors(
-          error.status === 400 ? (error.problem.errors ?? {}) : {},
-          dayLabel,
+  const keyFor = useIdempotencyKey();
+  const create = useMutation<WorkScheduleView, ApiProblem, WorkScheduleDraft>({
+    mutationFn: (draft) => workSchedulesCreate(draft, withIdempotencyKey(keyFor(draft))),
+    onSuccess: async (schedule) => {
+      await queryClient.invalidateQueries({ queryKey: getWorkSchedulesListQueryKey() });
+      const state: CreatedState = { created: schedule.code };
+      await navigate('/configuracion/horarios', { state });
+    },
+    onError: (error) => {
+      if (error.code === 'DuplicateWorkScheduleCode') {
+        form.setError(
+          'code',
+          { message: t('page.schedules.form.codeTaken') },
+          { shouldFocus: true },
         );
-        if (placed.size === 0) {
-          setFailure(error);
-          return;
-        }
+        return;
+      }
 
-        const messages = placed.get('warnings');
-        setWarned(
-          messages !== undefined && sent.current !== null
-            ? { messages, values: sent.current.values }
-            : null,
-        );
-        setServer({ week: placed.get('week') ?? [], meal: placed.get('meal') ?? [] });
-        (['code', 'name', 'validFrom'] as const).forEach((field, index) => {
-          const messages = placed.get(field);
-          if (messages !== undefined) {
-            form.setError(field, { message: messages.join(' ') }, { shouldFocus: index === 0 });
-          }
-        });
-      },
+      const placed = placeErrors(
+        error.status === 400 ? (error.problem.errors ?? {}) : {},
+        dayLabel,
+      );
+      if (placed.size === 0) {
+        setFailure(error);
+        return;
+      }
+
+      const messages = placed.get('warnings');
+      setWarned(
+        messages !== undefined && sent.current !== null
+          ? { messages, values: sent.current.values }
+          : null,
+      );
+      setServer({ week: placed.get('week') ?? [], meal: placed.get('meal') ?? [] });
+      (['code', 'name', 'validFrom'] as const).forEach((field, index) => {
+        const messages = placed.get(field);
+        if (messages !== undefined) {
+          form.setError(field, { message: messages.join(' ') }, { shouldFocus: index === 0 });
+        }
+      });
     },
   });
 
@@ -216,7 +218,7 @@ export function NewSchedulePage() {
     setFailure(null);
     setServer({ week: [], meal: [] });
     sent.current = { draft, values: JSON.stringify(form.getValues()) };
-    create.mutate({ data: draft });
+    create.mutate(draft);
   };
 
   const errors = form.formState.errors;

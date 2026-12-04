@@ -1,7 +1,9 @@
 import {
   getRegulatoryParameterSetsListQueryKey,
-  useRegulatoryParameterSetsCreate,
+  regulatoryParameterSetsCreate,
   type ApiProblem,
+  type RegulatoryParameterSetDetail,
+  type RegulatoryParameterSetDraft,
   type RegulatoryParameterDraft,
   type StatutoryHolidayDraft,
 } from '@jornada/api-client';
@@ -13,12 +15,13 @@ import {
   controlClasses,
   zodResolver,
 } from '@jornada/ui-web';
-import { useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useId, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
 import { z } from 'zod';
+import { useIdempotencyKey, withIdempotencyKey } from '../../app/idempotency';
 
 /** The code of a version, as the API checks it (CodePattern of RegulatoryVocabulary): upper case, digits and hyphens, from a letter or digit. */
 const CODE = /^[A-Z0-9][A-Z0-9-]{0,63}$/;
@@ -104,8 +107,11 @@ export function NewRegulatoryVersionPage() {
     mode: 'onTouched',
     defaultValues: { code: '', description: '', sourceRef: '', content: '' },
   });
-  const create = useRegulatoryParameterSetsCreate({
-    mutation: {
+  const keyFor = useIdempotencyKey();
+  const create = useMutation<RegulatoryParameterSetDetail, ApiProblem, RegulatoryParameterSetDraft>(
+    {
+      mutationFn: (draft) =>
+        regulatoryParameterSetsCreate(draft, withIdempotencyKey(keyFor(draft))),
       onSuccess: async (detail) => {
         await queryClient.invalidateQueries({ queryKey: getRegulatoryParameterSetsListQueryKey() });
         await navigate(
@@ -134,7 +140,7 @@ export function NewRegulatoryVersionPage() {
         });
       },
     },
-  });
+  );
   const errors = form.formState.errors;
   const summary =
     form.formState.submitCount > 0
@@ -163,13 +169,11 @@ export function NewRegulatoryVersionPage() {
 
             setFailure(null);
             create.mutate({
-              data: {
-                code: values.code,
-                description: values.description,
-                sourceRef: values.sourceRef,
-                parameters: content.parameters,
-                holidays: content.holidays,
-              },
+              code: values.code,
+              description: values.description,
+              sourceRef: values.sourceRef,
+              parameters: content.parameters,
+              holidays: content.holidays,
             });
           })(event)
         }

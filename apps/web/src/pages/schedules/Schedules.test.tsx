@@ -68,6 +68,11 @@ interface Reply {
   body?: unknown;
 }
 
+/** An answer that never arrives (no connection), as `fetch` fails then. */
+const LOST = 'lost';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 /**
  * The app at a path against a fake API of templates: GET lists them by pages of `pageSize` (the cursor is the index of the next one), and POST answers
  * with `create`; a template created with 201 joins the list.
@@ -76,7 +81,7 @@ function renderSchedules(
   path: string,
   session: ReturnType<typeof tenantSession>,
   schedules: WorkScheduleSummary[],
-  options: { create?: (draft: WorkScheduleDraft) => Reply; pageSize?: number } = {},
+  options: { create?: (draft: WorkScheduleDraft) => Reply | typeof LOST; pageSize?: number } = {},
 ) {
   const sent: Sent[] = [];
   const stored = [...schedules];
@@ -127,6 +132,10 @@ function renderSchedules(
     if (parsed.pathname === '/api/v1/work-schedules' && method === 'POST' && options.create) {
       const draft = body as WorkScheduleDraft;
       const answer = options.create(draft);
+      if (answer === LOST) {
+        return Promise.reject(new TypeError('Failed to fetch'));
+      }
+
       if (answer.status === 201) {
         const code = draft.code ?? '';
         stored.push(schedule(`id-${code}`, code, { name: draft.name ?? '' }));
@@ -331,6 +340,8 @@ describe('UX-095, a new template', () => {
     expect(router.state.location.pathname).toBe('/configuracion/horarios');
     const [post] = posts(sent);
     expect(post?.headers.get('X-CSRF')).toBe('1');
+    // 07 §1.4: a POST that creates carries its Idempotency-Key, or the API answers 428.
+    expect(post?.headers.get('Idempotency-Key')).toMatch(UUID);
     expect(post?.body).toEqual({
       code: 'OFICINA-9-18',
       name: 'Oficina de 9 a 18',
@@ -445,6 +456,9 @@ describe('UX-095, a new template', () => {
       ...(first?.body as WorkScheduleDraft),
       acceptWarnings: true,
     });
+    // Accepting the warnings is another body, so another key: the same key with another body would be a 422.
+    expect(second?.headers.get('Idempotency-Key')).toMatch(UUID);
+    expect(second?.headers.get('Idempotency-Key')).not.toBe(first?.headers.get('Idempotency-Key'));
   });
 
   it('takes the warnings away when the form changes, so it never saves what the person has not read', async () => {
@@ -519,6 +533,26 @@ describe('UX-095, a new template', () => {
     expect(alert).toHaveTextContent(
       'Solo quien tiene alcance sobre toda la organización crea plantillas de horario. Puedes consultarlas.',
     );
+  });
+
+  it('sends the same template again with the same key after an answer that never arrived, so it is never created twice', async () => {
+    const user = userEvent.setup();
+    const answers: (Reply | typeof LOST)[] = [LOST];
+    const { sent } = renderSchedules('/configuracion/horarios/nuevo', manager, [], {
+      create: (draft) => answers.shift() ?? created(draft),
+    });
+
+    await fillHeader(user);
+    await user.click(screen.getByRole('button', { name: 'Guardar horario' }));
+    expect(await screen.findByText('Algo salió mal')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Guardar horario' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Guardaste el horario OFICINA-9-18.',
+    );
+    const [lost, again] = posts(sent);
+    expect(again?.body).toEqual(lost?.body);
+    expect(again?.headers.get('Idempotency-Key')).toBe(lost?.headers.get('Idempotency-Key'));
   });
 
   it('keeps the form and gives the support code when the answer is not one it can place', async () => {
