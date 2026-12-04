@@ -74,8 +74,8 @@ public static class ProblemMapping
 
     /// <summary>
     /// Builds the Problem Details of an error. The <c>code</c> is the one in the error (the stable contract); the status and the
-    /// generic title come from its category. Validation errors with per-field messages become <c>errors</c>, and the reason of an error that has one
-    /// becomes <c>reason</c> (07 §4); nothing else is copied.
+    /// generic title come from its category. Validation errors with per-field messages become <c>errors</c>, the reason of an error that has one
+    /// becomes <c>reason</c>, and the id it left recorded becomes the extension of its name (07 §4: <c>attemptId</c>); nothing else is copied.
     /// </summary>
     internal static ProblemDetails CreateProblem(Error error)
     {
@@ -93,6 +93,11 @@ public static class ProblemMapping
         if (error.Reason is { } reason)
         {
             problem.Extensions[ReasonKey] = reason;
+        }
+
+        if (error.Reference is { } reference)
+        {
+            problem.Extensions[reference.Name] = reference.Id.ToString("D");
         }
 
         return problem;

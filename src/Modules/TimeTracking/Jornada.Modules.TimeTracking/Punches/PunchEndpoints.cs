@@ -33,12 +33,14 @@ internal static class PunchEndpoints
             .WithSummary("Registrar un marcaje en línea desde la web")
             .WithDescription(
                 "Idempotente por envelope.clientPunchId, único por tenant (RN-023): el mismo trabajador y el mismo sobre (el SHA-256 de su JSON canónico) " +
-                "devuelven el marcaje original (200); cualquier diferencia responde 409 ClientPunchIdConflict sin datos del original. La hora oficial es la " +
-                "recepción en el servidor (RN-007). Un marcaje nuevo queda bajo la razón social y el centro vigentes a esa hora, se encadena en el ledger del " +
-                "trabajador y guarda su folio, el resultado de su regla de verificación, sus señales y su estado inicial: Valid o UnderReview, nunca se " +
-                "descarta (RN-144, D18). Sin expediente vinculado o sin relación laboral vigente en esa fecha (después de su baja, RF-ADM-015 CA1) responde " +
-                "409 PunchNotRecorded con reason InactiveEmployment, y si la regla de verificación del trabajador en la modalidad de ese día no permite la " +
-                "web (RN-141, RF-VER-010), con reason ChannelNotAllowed; en ambos casos no registra nada. Si otro marcaje del mismo trabajador o con la " +
+                "devuelven el original, sea marcaje (200) o intento (409 PunchNotRecorded con el mismo attemptId); cualquier diferencia responde 409 " +
+                "ClientPunchIdConflict sin datos del original y guarda el envío en la bitácora de rechazos. La hora oficial es la recepción en el servidor " +
+                "(RN-007). Un marcaje nuevo queda bajo la razón social y el centro vigentes a esa hora, se encadena en el ledger del trabajador y guarda su " +
+                "folio, el resultado de su regla de verificación, sus señales y su estado inicial: Valid o UnderReview, nunca se descarta (RN-144, D18). Sin " +
+                "relación laboral vigente en esa fecha (después de su baja, RF-ADM-015 CA1) o si la regla de verificación del trabajador en la modalidad de " +
+                "ese día no permite la web (RN-141, RF-VER-010), el envío se guarda como intento encadenado, no como marcaje, y responde 409 " +
+                "PunchNotRecorded con las extensiones attemptId y reason (InactiveEmployment o ChannelNotAllowed). Sin expediente vinculado no hay cadena " +
+                "donde guardarlo: responde 409 PunchNotRecorded con reason InactiveEmployment, sin attemptId. Si otro marcaje del mismo trabajador o con la " +
                 "misma llave tarda demasiado en registrarse, responde 409 PunchBusy sin registrar nada, y el cliente reenvía el mismo sobre.")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.PunchRecord), RecordContract)
             .Produces<PunchSubmissionResult>(StatusCodes.Status201Created)
@@ -73,11 +75,25 @@ internal static class PunchEndpoints
             return result.Error!.ToProblem();
         }
 
-        var recorded = result.Value;
-        var body = new PunchSubmissionResult(recorded.Duplicate ? "Duplicate" : "Accepted", PunchViews.InstantText.Format(recorded.ServerInstant), PunchViews.Summary(recorded.Punch));
+        switch (result.Value)
+        {
+            case PunchOutcome.Recorded recorded:
+                var body = new PunchSubmissionResult(
+                    recorded.Duplicate ? "Duplicate" : "Accepted", PunchViews.InstantText.Format(recorded.ServerInstant), PunchViews.Summary(recorded.Punch));
 
-        // SUPUESTO: no Location until GET /punches/{punchId} exists (BLK-F1-006); a header that points nowhere would mislead the client.
-        return recorded.Duplicate ? TypedResults.Ok(body) : TypedResults.Created((string?)null, body);
+                // SUPUESTO: no Location until GET /punches/{punchId} exists (BLK-F1-006); a header that points nowhere would mislead the client.
+                return recorded.Duplicate ? TypedResults.Ok(body) : TypedResults.Created((string?)null, body);
+            case PunchOutcome.Attempted attempted:
+                return Error.Conflict(RecordPunchHandler.PunchNotRecorded, attempted.Message)
+                    .WithReason(attempted.Attempt.Reason)
+                    .WithReference(RecordPunchHandler.AttemptIdExtension, attempted.Attempt.Id)
+                    .ToProblem();
+            case PunchOutcome.Conflicted:
+                return Error.Conflict(RecordPunchHandler.ClientPunchIdConflict, "El identificador del marcaje ya se usó con otro contenido; no se registró ningún marcaje.")
+                    .ToProblem();
+            default:
+                throw new InvalidOperationException("A punch is recorded, attempted or rejected.");
+        }
     }
 
     private static async Task<IResult> ListMineAsync(

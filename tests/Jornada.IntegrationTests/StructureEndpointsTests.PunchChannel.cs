@@ -43,7 +43,8 @@ public sealed partial class StructureEndpointsTests
         var oficinista = await WorkerPersonAsync(identity, bruno, workMode: null);
         await using (var october = await StartAtAsync(identity, MidOctober))
         {
-            // The operator of Planta cannot punch from the browser, and is told where to: nothing is recorded. The page knew it before the tap.
+            // The operator of Planta cannot punch from the browser, and is told where to: no punch, the attempt is kept (RF-MAR-001 CA3). The page knew it
+            // before the tap.
             using var plant = await ClientAsync(identity, october, operador);
             await ShouldPunchFromAsync(plant, "OnSite", "Kiosk");
             var refused = Guid.CreateVersion7();
@@ -52,6 +53,13 @@ public sealed partial class StructureEndpointsTests
             ((string?)problem["code"], (string?)problem["reason"]).ShouldBe(("PunchNotRecorded", "ChannelNotAllowed"), "07 §4");
             ((string?)problem["detail"]).ShouldBe("Tu marcaje no se registró: en tu centro se marca en el kiosco, no desde la web.", "RF-VER-010 CA1; 09 F-02");
             (await PunchCountAsync(identity.Database, refused)).ShouldBe(0);
+            (await AttemptAsync(identity.Database, refused)).ShouldBe(((string)problem["attemptId"]!, "ChannelNotAllowed", alfa));
+
+            // Its retry answers the same attempt, with the same words.
+            var (again, retry, _) = await SendAsync(plant, HttpMethod.Post, PunchesPath, WebPunch(refused));
+            again.ShouldBe(HttpStatusCode.Conflict, retry.ToJsonString());
+            ((string?)retry["attemptId"], (string?)retry["reason"], (string?)retry["detail"])
+                .ShouldBe(((string?)problem["attemptId"], "ChannelNotAllowed", (string?)problem["detail"]));
 
             // At the office the rule of the tenant governs: the browser is a channel.
             using var office = await ClientAsync(identity, october, oficinista);

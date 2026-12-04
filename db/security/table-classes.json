@@ -145,6 +145,10 @@
     },
     "time.PunchView": {
       "class": "Projection"
+    },
+    "time.RejectedSubmission": {
+      "class": "AppendOnly",
+      "retentionDelete": true
     }
   }
 }

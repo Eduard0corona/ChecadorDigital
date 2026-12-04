@@ -8,7 +8,7 @@ using Shouldly;
 
 namespace Jornada.Modules.TimeTracking.Tests;
 
-/// <summary>The canonical forms of a web punch: its envelope, hashed for RN-023, and the body of <c>PunchRecorded</c> (06 §5.3).</summary>
+/// <summary>The canonical forms of a web punch: its envelope, hashed for RN-023, and the bodies of <c>PunchRecorded</c> and <c>PunchAttemptRecorded</c> (06 §5.3).</summary>
 public sealed class PunchLedgerTests
 {
     private static readonly Guid Key = Guid.Parse("0193F2A9-0A1B-7C2D-8E3F-405162738495");
@@ -70,6 +70,30 @@ public sealed class PunchLedgerTests
         punch.EnvelopeSha256 = null;
 
         Should.Throw<ArgumentException>(() => PunchLedger.PunchRecordedBody(punch, PunchVerification.Of(MethodRequirement.Nothing, new Dictionary<VerificationMethod, MethodOutcome>()), []));
+    }
+
+    [Fact]
+    public void The_body_of_PunchAttemptRecorded_has_the_6_fields_of_06_read_from_the_columns_of_the_attempt()
+    {
+        var attempt = new PunchAttempt
+        {
+            Id = Guid.CreateVersion7(),
+            EmployeeId = EmployeeId.From(Guid.CreateVersion7()),
+            ClientPunchId = Key,
+            PunchType = "ClockOut",
+            Channel = "Web",
+            TrustedOccurredAtUtc = new DateTime(2027, 1, 15, 15, 2, 11, 482, DateTimeKind.Utc),
+            Reason = "InactiveEmployment",
+            EnvelopeSha256 = Enumerable.Repeat((byte)0xAB, 32).ToArray(),
+            LedgerSeq = 3,
+            RecordedAtUtc = new DateTime(2027, 1, 15, 15, 2, 11, 482, DateTimeKind.Utc),
+            ActorKind = "User",
+        };
+
+        var hash = string.Concat(Enumerable.Repeat("ab", 32));
+        PunchLedger.PunchAttemptRecordedBody(attempt).ToJsonString().ShouldBe(
+            $$"""{"clientPunchId":"0193f2a9-0a1b-7c2d-8e3f-405162738495","punchType":"ClockOut","channel":"Web","occurredAt":"2027-01-15T15:02:11.482Z","reason":"InactiveEmployment","envelopeSha256":"{{hash}}"}""",
+            "06 §5.3: the six fields, the hash in lowercase hex as in PunchRecorded");
     }
 
     private static Punch Canonical() => new()

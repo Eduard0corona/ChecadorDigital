@@ -139,6 +139,42 @@ public class ErrorTests
     }
 
     [Fact]
+    public void An_error_carries_the_id_of_what_it_left_recorded_only_when_it_is_given_one()
+    {
+        var attempt = Guid.CreateVersion7();
+        var error = Error.Conflict("PunchNotRecorded", "Tu marcaje no se registró.").WithReason("InactiveEmployment");
+        error.Reference.ShouldBeNull();
+
+        var recorded = error.WithReference("attemptId", attempt);
+        recorded.Reference.ShouldBe(new ErrorReference("attemptId", attempt));
+        (recorded.Code, recorded.Message, recorded.Type, recorded.Reason).ShouldBe(("PunchNotRecorded", "Tu marcaje no se registró.", ErrorType.Conflict, "InactiveEmployment"));
+        error.Reference.ShouldBeNull("a copy: the original names nothing");
+        recorded.ShouldBe(error.WithReference("attemptId", attempt));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    [InlineData("AttemptId")]
+    [InlineData("attempt_id")]
+    [InlineData("attempt id")]
+    [InlineData("code")]
+    [InlineData("reason")]
+    [InlineData("detail")]
+    [InlineData("traceId")]
+    public void A_reference_that_is_not_camel_case_or_is_a_member_of_problem_details_is_rejected(string name)
+    {
+        Should.Throw<ArgumentException>(() => Error.Conflict("PunchNotRecorded", "m").WithReference(name, Guid.CreateVersion7()));
+    }
+
+    [Fact]
+    public void A_reference_names_something_recorded()
+    {
+        Should.Throw<ArgumentException>(() => Error.Conflict("PunchNotRecorded", "m").WithReference("attemptId", Guid.Empty));
+        Should.Throw<ArgumentNullException>(() => Error.Conflict("PunchNotRecorded", "m").WithReference(null!, Guid.CreateVersion7()));
+    }
+
+    [Fact]
     public void Generic_error_codes_have_the_stable_values_of_the_api_catalogue_and_a_valid_format()
     {
         ErrorCodes.ValidationFailed.ShouldBe("ValidationFailed");

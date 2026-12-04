@@ -20,10 +20,26 @@ namespace Jornada.Modules.TimeTracking.Punches;
 /// </summary>
 /// <param name="Person">The authenticated person; the worker is their employee record (<see cref="ITenantMembers.GetEmployeeAsync"/>).</param>
 /// <param name="Submission">The request.</param>
-internal sealed record RecordPunchCommand(UserId Person, PunchSubmission Submission) : ICommand<RecordedPunch>;
+internal sealed record RecordPunchCommand(UserId Person, PunchSubmission Submission) : ICommand<PunchOutcome>;
 
-/// <summary>The punch, whether it is the original one of a repeated key (RN-023 a), and the instant of the server when it answered.</summary>
-internal sealed record RecordedPunch(Punch Punch, bool Duplicate, Instant ServerInstant);
+/// <summary>
+/// What a web punch came to, each with the instant of the server when it answered. The three are a successful result, so what they keep commits with the
+/// command: the endpoint answers an attempt and a conflict as <c>409</c>.
+/// </summary>
+internal abstract record PunchOutcome(Instant ServerInstant)
+{
+    /// <summary>A punch: a new one, or the original of a repeated key (RN-023 a).</summary>
+    internal sealed record Recorded(Punch Punch, bool Duplicate, Instant ServerInstant) : PunchOutcome(ServerInstant);
+
+    /// <summary>
+    /// An attributable attempt kept as a <c>PunchAttempt</c> instead of a punch (RF-MAR-001 CA3, RN-144): a new one, or the original of a repeated key.
+    /// <paramref name="Message"/> tells the worker why and what to do (09 F-02).
+    /// </summary>
+    internal sealed record Attempted(PunchAttempt Attempt, string Message, Instant ServerInstant) : PunchOutcome(ServerInstant);
+
+    /// <summary>The key was used by another worker, device or content (RN-023 b): kept as a <c>RejectedSubmission</c>, without a datum of the original.</summary>
+    internal sealed record Conflicted(Instant ServerInstant) : PunchOutcome(ServerInstant);
+}
 
 /// <summary>The shape of the request (07 §4, <c>PunchEnvelope</c> of the web); never the values in the messages.</summary>
 internal sealed class RecordPunchValidator : IValidator<RecordPunchCommand>
@@ -122,14 +138,17 @@ internal sealed class RecordPunchValidator : IValidator<RecordPunchCommand>
 }
 
 /// <summary>
-/// The online punch path of 05 §7.1 for the web channel. A repeated key answers its original (RN-023): the same worker, the same device (none on the web)
-/// and the same envelope (<c>EnvelopeSha256</c>, the SHA-256 of its JCS) give the original punch; any difference gives <c>ClientPunchIdConflict</c> without
-/// a single datum of the original, and nothing is recorded. Otherwise, in one transaction:
+/// The online punch path of 05 §7.1 for the web channel. A repeated key answers its original (RN-023), a punch or an attempt: the same worker, the same
+/// device (none on the web) and the same envelope (<c>EnvelopeSha256</c>, the SHA-256 of its JCS) give the original; any difference gives
+/// <c>ClientPunchIdConflict</c> without a single datum of the original, keeps the submission as a <c>RejectedSubmission</c> (RN-023 b, TST-094) and records
+/// nothing else. Otherwise, in one transaction:
 /// <list type="number">
 /// <item>the locks of the key and of the worker (<see cref="PunchLocks"/>), and then the trusted time: the receipt by the server (RN-007);</item>
 /// <item>the context of the day (<see cref="PunchDays"/>): employer, work site, mode, rule, zone, schedule and the values of the policies. A worker without
-/// an employee record or without a labour relation in force gets <c>PunchNotRecorded</c> with <c>InactiveEmployment</c> (RN-144, RF-MAR-001 CA3), and
-/// one whose rule does not offer the browser in the mode of the day gets <c>ChannelNotAllowed</c> (RF-VER-010, RN-141). Both become attempts in 6e;</item>
+/// a labour relation in force gets an attempt <c>InactiveEmployment</c> (RN-144, RF-MAR-001 CA3), and one whose rule does not offer the browser in the
+/// mode of the day an attempt <c>ChannelNotAllowed</c> (RF-VER-010, RN-141): the <c>PunchAttempt</c>, its entry <c>PunchAttemptRecorded</c> and the event
+/// <c>PunchAttemptRecordedV1</c>, answered as <c>PunchNotRecorded</c> with its <c>attemptId</c>. A person without an employee record has no chain to keep
+/// an attempt in: <c>PunchNotRecorded</c> without one;</item>
 /// <item>the evaluators of the methods of the rule (<see cref="IMethodEvaluator"/>) and the result of the rule (<see cref="PunchVerification"/>);</item>
 /// <item>the synchronous signals: near duplicate (RN-023), sequence (RN-022, with the open workday of RN-005), clock skew (RN-008), and those of the
 /// registered detectors (<see cref="IRiskSignalDetector"/>);</item>
@@ -151,16 +170,19 @@ internal sealed class RecordPunchHandler(
     IEnumerable<IRiskSignalDetector> detectors,
     IClock clock,
     TimeProvider timeProvider)
-    : ICommandHandler<RecordPunchCommand, RecordedPunch>
+    : ICommandHandler<RecordPunchCommand, PunchOutcome>
 {
     /// <summary>07 §1.3: the key was used by another worker, device or content.</summary>
-    public const string ClientPunchIdConflict = "ClientPunchIdConflict";
+    public const string ClientPunchIdConflict = PunchVocabulary.ClientPunchIdConflict;
 
     /// <summary>
-    /// 07 §1.3 and §4 (<c>409 PunchNotRecorded</c> with its <c>reason</c>): attributable, but not a punch. SUPUESTO: without the extension
-    /// <c>attemptId</c> until the attempts are stored (6e).
+    /// 07 §1.3 and §4 (<c>409 PunchNotRecorded</c> with its <c>reason</c> and its <c>attemptId</c>): attributable, but not a punch. <c>SUPUESTO:</c> without
+    /// <c>attemptId</c> for a person without an employee record, which has no chain to keep the attempt in.
     /// </summary>
     public const string PunchNotRecorded = "PunchNotRecorded";
+
+    /// <summary>07 §4: the name of the extension with the id of the attempt.</summary>
+    public const string AttemptIdExtension = "attemptId";
 
     /// <summary>07 §4: no employee record, or no labour relation in force on the day of the punch (RF-MAR-001 CA3, RF-ADM-015 CA1).</summary>
     public const string InactiveEmployment = "InactiveEmployment";
@@ -174,14 +196,14 @@ internal sealed class RecordPunchHandler(
     /// </summary>
     public const string PunchBusy = "PunchBusy";
 
-    public async Task<Result<RecordedPunch>> Handle(RecordPunchCommand command, CancellationToken cancellationToken)
+    public async Task<Result<PunchOutcome>> Handle(RecordPunchCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
         var envelope = command.Submission.Envelope!;
 
         if (await members.GetEmployeeAsync(command.Person, cancellationToken).ConfigureAwait(false) is not { } employee)
         {
-            return NotRecorded();
+            return Error.Conflict(PunchNotRecorded, InactiveMessage).WithReason(InactiveEmployment);
         }
 
         var tenant = tenantContext.TenantId ?? throw new InvalidOperationException("A punch is of one tenant: the command runs with its tenant in scope.");
@@ -223,19 +245,34 @@ internal sealed class RecordPunchHandler(
             is { } existing)
         {
             return SameEnvelope(existing, punch)
-                ? new RecordedPunch(existing, Duplicate: true, now)
-                : Error.Conflict(ClientPunchIdConflict, "El identificador del marcaje ya se usó con otro contenido; no se registró ningún marcaje.");
+                ? new PunchOutcome.Recorded(existing, Duplicate: true, now)
+                : await RejectAsync(punch, now, cancellationToken).ConfigureAwait(false);
+        }
+
+        // The same for an attempt (06 ENT-PunchAttempt: "idempotente igual que Punch"): the retry answers the attempt, even if the worker could punch now.
+        if (await context.PunchAttempts.AsNoTracking().SingleOrDefaultAsync(row => row.ClientPunchId == envelope.ClientPunchId, cancellationToken).ConfigureAwait(false)
+            is { } attempted)
+        {
+            return attempted.EmployeeId == punch.EmployeeId && attempted.Channel == punch.Channel
+                   && attempted.EnvelopeSha256.AsSpan().SequenceEqual(punch.EnvelopeSha256)
+                ? new PunchOutcome.Attempted(attempted, await MessageOfAsync(attempted, cancellationToken).ConfigureAwait(false), now)
+                : await RejectAsync(punch, now, cancellationToken).ConfigureAwait(false);
         }
 
         if (await PunchDays.ReadAsync(organization, scheduling, employee, trustedAt, cancellationToken).ConfigureAwait(false) is not { } day)
         {
-            return NotRecorded();
+            // Every worker has a relation from their hire; were there none, there is no employer to chain the attempt under, and nothing is kept.
+            return await organization.GetEmployeePlacementsAsync(employee, cancellationToken).ConfigureAwait(false) is { } placements
+                   && AttemptEmployer.Of(placements, trustedAt) is { } employer
+                ? await AttemptAsync(punch, AttemptReason.InactiveEmployment, employer, InactiveMessage, now, cancellationToken).ConfigureAwait(false)
+                : Error.Conflict(PunchNotRecorded, InactiveMessage).WithReason(InactiveEmployment);
         }
 
         // RN-141: the rule of the mode of the day decides the channels (RF-VER-010 CA2: the remote Monday of a hybrid worker, then the on-site Tuesday).
         if (!day.Allows(PunchChannel.Web))
         {
-            return Error.Conflict(PunchNotRecorded, ChannelMessage(day.Mode, day.Channels)).WithReason(ChannelNotAllowed);
+            return await AttemptAsync(
+                punch, AttemptReason.ChannelNotAllowed, day.Where.EmployerId, ChannelMessage(day.Mode, day.Channels), now, cancellationToken).ConfigureAwait(false);
         }
 
         var state = await context.EmployeePunchStates.SingleOrDefaultAsync(row => row.EmployeeId == employee, cancellationToken).ConfigureAwait(false);
@@ -272,7 +309,75 @@ internal sealed class RecordPunchHandler(
         // SUPUESTO: the calculation assigns the punch to its workday (RN-004), which can be the day before (a night shift) or the day after (an early entry),
         // so the three days around the local date may change.
         outbox.Add(new WorkdayInputsChangedV1(employee, day.Where.Date.PlusDays(-1), day.Where.Date.PlusDays(1), WorkdayInputsChange.PunchRecorded));
-        return new RecordedPunch(punch, Duplicate: false, now);
+        return new PunchOutcome.Recorded(punch, Duplicate: false, now);
+    }
+
+    /// <summary>
+    /// Keeps an attributable attempt instead of the punch (RF-MAR-001 CA3, RN-144; never discarded, D18): its entry <c>PunchAttemptRecorded</c> in the chain
+    /// of the worker under <paramref name="employer"/>, the <c>PunchAttempt</c> with its <c>LedgerSeq</c>, and the event <c>PunchAttemptRecordedV1</c>.
+    /// The state of the worker does not move: an attempt is not in the sequence (RN-022).
+    /// </summary>
+    private async Task<PunchOutcome> AttemptAsync(
+        Punch punch, AttemptReason reason, Guid employer, string message, Instant now, CancellationToken cancellationToken)
+    {
+        var attempt = new PunchAttempt
+        {
+            Id = punch.Id,
+            EmployeeId = punch.EmployeeId,
+            ClientPunchId = punch.ClientPunchId,
+            PunchType = punch.PunchType,
+            Channel = punch.Channel,
+            TrustedOccurredAtUtc = punch.TrustedOccurredAtUtc,
+            Reason = reason.ToString(),
+            EnvelopeSha256 = punch.EnvelopeSha256!,
+            RecordedAtUtc = punch.RecordedAtUtc,
+            ActorUserId = punch.RecordedByUserId,
+            ActorKind = PunchVocabulary.UserActor,
+        };
+        var receipt = await ledger.AppendAsync(
+            new LedgerFact(punch.EmployeeId, employer, LedgerEntryTypes.PunchAttemptRecorded, attempt.Id, PunchLedger.PunchAttemptRecordedBody(attempt)),
+            cancellationToken).ConfigureAwait(false);
+        attempt.LedgerSeq = receipt.Seq;
+        context.PunchAttempts.Add(attempt);
+        await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        outbox.Add(new PunchAttemptRecordedV1(attempt.Id, attempt.EmployeeId, PunchCodes.CodeOf(reason)));
+        return new PunchOutcome.Attempted(attempt, message, now);
+    }
+
+    /// <summary>
+    /// Keeps a submission whose key was used by another worker, device or content (RN-023 b, TST-094): the worker it claims, its key and the hash of its
+    /// envelope, nothing of the original, and nothing in any chain.
+    /// </summary>
+    private async Task<PunchOutcome> RejectAsync(Punch punch, Instant now, CancellationToken cancellationToken)
+    {
+        context.RejectedSubmissions.Add(new RejectedSubmission
+        {
+            Id = punch.Id,
+            ReceivedAtUtc = punch.ReceivedAtUtc,
+            Reason = PunchVocabulary.ClientPunchIdConflict,
+            ClaimedEmployeeId = punch.EmployeeId,
+            ClientPunchId = punch.ClientPunchId,
+            EnvelopeSha256 = punch.EnvelopeSha256,
+        });
+        await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return new PunchOutcome.Conflicted(now);
+    }
+
+    /// <summary>
+    /// What the worker is told again for the retry of an attempt: the same as the first time, with the day read at the time of the attempt for a channel the
+    /// rule did not offer (or why in general, if that day is no longer read).
+    /// </summary>
+    private async Task<string> MessageOfAsync(PunchAttempt attempt, CancellationToken cancellationToken)
+    {
+        if (attempt.Reason != ChannelNotAllowed)
+        {
+            return InactiveMessage;
+        }
+
+        var at = Instant.FromDateTimeUtc(DateTime.SpecifyKind(attempt.TrustedOccurredAtUtc, DateTimeKind.Utc));
+        return await PunchDays.ReadAsync(organization, scheduling, attempt.EmployeeId, at, cancellationToken).ConfigureAwait(false) is { } day
+            ? ChannelMessage(day.Mode, day.Channels)
+            : "Tu marcaje no se registró: tu regla de verificación no permitía marcar desde la web ese día.";
     }
 
     /// <summary>
@@ -316,7 +421,7 @@ internal sealed class RecordPunchHandler(
             .. detectors.SelectMany(detector => detector.Detect(facts)),
         ];
 
-        // No reject and the employment in force: those left the path before (6e records them as attempts), so the decision is a punch.
+        // No reject and the employment in force: those left the path before as attempts, so the decision is a punch.
         var decision = InitialStatus.Decide(
             reject: null,
             employmentInForce: true,
@@ -368,8 +473,8 @@ internal sealed class RecordPunchHandler(
         state.UpdatedAtUtc = punch.RecordedAtUtc;
     }
 
-    private static Error NotRecorded() =>
-        Error.Conflict(PunchNotRecorded, "Tu marcaje no se registró: tu cuenta no está activa. Habla con RH.").WithReason(InactiveEmployment);
+    /// <summary>What a worker without a labour relation in force sees (09 F-02).</summary>
+    internal const string InactiveMessage = "Tu marcaje no se registró: tu cuenta no está activa. Habla con RH.";
 
     /// <summary>
     /// What the worker sees when the browser is not a channel of the day, and where they punch instead (09 F-02: "En tu centro se registra en el kiosco de

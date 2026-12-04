@@ -50,8 +50,8 @@ public sealed partial class StructureEndpointsTests
             (await PunchContextAsync(identity.Database, lastDay)).ShouldBe((ana, alfa, centro));
         }
 
-        // The day after, from 00:00 in Mexico City: not recorded, and the worker is told why; nothing is stored. A retry of the punch of her last day
-        // still answers it (RN-023): it was recorded while the relation was in force.
+        // The day after, from 00:00 in Mexico City: not a punch, and the worker is told why; the attempt is kept, chained under the employer she was
+        // terminated from (RF-MAR-001 CA3). A retry of the punch of her last day still answers it (RN-023): it was recorded while the relation was in force.
         await using (var nextDay = await StartAtAsync(identity, Instant.FromUtc(2026, 11, 16, 6, 30)))
         {
             using var client = await ClientAsync(identity, nextDay, person);
@@ -62,6 +62,7 @@ public sealed partial class StructureEndpointsTests
             ((string?)problem["reason"]).ShouldBe("InactiveEmployment", "07 §4");
             ((string?)problem["detail"]).ShouldBe("Tu marcaje no se registró: tu cuenta no está activa. Habla con RH.", "09 F-02: the worker sees why and what to do");
             (await PunchCountAsync(identity.Database, refused)).ShouldBe(0);
+            (await AttemptAsync(identity.Database, refused)).ShouldBe(((string)problem["attemptId"]!, "InactiveEmployment", alfa));
 
             // Its context says so with no day: the page keeps the button, because the refusal keeps the attempt (RF-MAR-001 CA3, BLK-F1-006).
             var (read, context, _) = await SendAsync(client, HttpMethod.Get, MyPunchContextPath);
@@ -78,8 +79,10 @@ public sealed partial class StructureEndpointsTests
         // A worker hired on a later day has no relation in force yet: their first punch waits for their first day.
         var bruno = await WorkerIdAsync(admin, Named(HiredOn(Worker("E-002", alfa, centro, kioskOnly: true), "2026-12-07"), "Bruno", "Arias"));
         using var brunoClient = await ClientAsync(identity, api, await WorkerPersonAsync(identity, bruno));
-        var notYet = (await SendAsync(brunoClient, HttpMethod.Post, PunchesPath, WebPunch(Guid.CreateVersion7()))).Body;
+        var early = Guid.CreateVersion7();
+        var notYet = (await SendAsync(brunoClient, HttpMethod.Post, PunchesPath, WebPunch(early))).Body;
         ((string?)notYet["code"], (string?)notYet["reason"]).ShouldBe(("PunchNotRecorded", "InactiveEmployment"));
+        (await AttemptAsync(identity.Database, early)).ShouldBe(((string)notYet["attemptId"]!, "InactiveEmployment", alfa), "before the hire, under the employer of the first relation");
     }
 
     [Fact]
@@ -284,6 +287,23 @@ public sealed partial class StructureEndpointsTests
         await using var reader = await command.ExecuteReaderAsync(Token);
         (await reader.ReadAsync(Token)).ShouldBeTrue();
         return (reader.GetGuid(0).ToString(), reader.GetGuid(1).ToString(), reader.GetGuid(2).ToString());
+    }
+
+    /// <summary>The attempt kept for a key (RF-MAR-001 CA3): its id, its reason and the employer of its entry in the chain of the worker.</summary>
+    private static async Task<(string Id, string Reason, string Employer)> AttemptAsync(TestDatabase database, Guid key)
+    {
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT attempt.Id, attempt.Reason, entry.EmployerId
+            FROM [time].PunchAttempt AS attempt
+            JOIN integ.LedgerEntry AS entry ON entry.EmployeeId = attempt.EmployeeId AND entry.Seq = attempt.LedgerSeq
+            WHERE attempt.ClientPunchId = @key AND entry.EntryType = 'PunchAttemptRecorded' AND entry.SourceId = attempt.Id;
+            """;
+        command.Parameters.AddWithValue("@key", key);
+        await using var reader = await command.ExecuteReaderAsync(Token);
+        (await reader.ReadAsync(Token)).ShouldBeTrue("the attempt and its entry");
+        return (reader.GetGuid(0).ToString(), reader.GetString(1), reader.GetGuid(2).ToString());
     }
 
     private static async Task<int> PunchCountAsync(TestDatabase database, Guid key)

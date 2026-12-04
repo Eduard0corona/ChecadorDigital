@@ -7,8 +7,8 @@ namespace Jornada.Modules.TimeTracking.Punches;
 
 /// <summary>
 /// The canonical forms of a web punch: the object of its envelope, whose SHA-256 is <c>EnvelopeSha256</c> (RN-023), and the body of its entry
-/// <c>PunchRecorded</c> in the chain of the worker (06 §5.3, <c>jornada-ledger/v1</c>). Both are hashed over their JCS by Integrity
-/// (<c>ICanonicalJson</c>, <c>IIntegrityLedger</c>).
+/// <c>PunchRecorded</c>, or <c>PunchAttemptRecorded</c> for an attempt, in the chain of the worker (06 §5.3, <c>jornada-ledger/v1</c>). Both are hashed
+/// over their JCS by Integrity (<c>ICanonicalJson</c>, <c>IIntegrityLedger</c>).
 /// </summary>
 internal static class PunchLedger
 {
@@ -85,6 +85,25 @@ internal static class PunchLedger
             ["envelopeSha256"] = Convert.ToHexStringLower(envelopeSha256),
             ["deviceSignature"] = null,
             ["correctionId"] = null,
+        };
+    }
+
+    /// <summary>
+    /// The body of <c>PunchAttemptRecorded</c> (06 §5.3), read from the columns of the attempt: its six fields, with the hash of its envelope in the same
+    /// form as the one of a punch, so a retry of the same envelope is the same body.
+    /// </summary>
+    /// <param name="attempt">The attempt, with its columns filled.</param>
+    public static JsonObject PunchAttemptRecordedBody(PunchAttempt attempt)
+    {
+        ArgumentNullException.ThrowIfNull(attempt);
+        return new JsonObject
+        {
+            ["clientPunchId"] = attempt.ClientPunchId.ToString("D"),
+            ["punchType"] = attempt.PunchType,
+            ["channel"] = attempt.Channel,
+            ["occurredAt"] = Utc(attempt.TrustedOccurredAtUtc),
+            ["reason"] = attempt.Reason,
+            ["envelopeSha256"] = Convert.ToHexStringLower(attempt.EnvelopeSha256),
         };
     }
 
