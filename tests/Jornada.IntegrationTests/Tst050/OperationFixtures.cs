@@ -459,6 +459,9 @@ internal static class OperationFixtures
                 changeReason = "Tolerancia del grupo",
             },
         },
+
+        // The effective policy of a worker hired and placed since 2026-01-01 (part 5d-2): without a date, today.
+        ["EffectivePolicy_Get"] = new() { Seed = static (database, tenant) => EmployeeAsync(database, tenant) },
     };
 
     /// <summary>The priority of the seeded groups and of the bodies.</summary>

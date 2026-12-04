@@ -417,6 +417,35 @@ export const EmployeeAssignmentsCreateResponse = zod.object({
 })
 
 /**
+ * Resuelve cada clave por la jerarquía de RN-220 (ley o plataforma, organización, razón social, centro, equipo, grupo de mayor prioridad y trabajador) con los valores vigentes ese día; sin date, hoy. Una mejora de un parámetro legal nunca da menos que la ley del día: si una reforma posterior la dejó por debajo, aplica la ley y supersededPolicyValueId dice qué valor reemplaza. Un trabajador fuera del alcance es 404, como uno que no existe; uno sin relación laboral o adscripción ese día es 400 en date.
+ * @summary La política efectiva de un trabajador en un día, clave por clave con su origen
+ */
+export const EffectivePolicyGetParams = zod.object({
+  "employeeId": zod.uuid()
+})
+
+export const EffectivePolicyGetQueryParams = zod.object({
+  "date": zod.string().optional(),
+  "policy": zod.string().optional()
+})
+
+export const EffectivePolicyGetResponse = zod.object({
+  "employeeId": zod.uuid(),
+  "date": zod.string(),
+  "items": zod.array(zod.object({
+  "policy": zod.string(),
+  "key": zod.string(),
+  "value": zod.unknown(),
+  "origin": zod.string(),
+  "scopeId": zod.uuid().nullable(),
+  "policyValueId": zod.uuid().nullable(),
+  "legalParameterId": zod.uuid().nullable(),
+  "ambiguous": zod.boolean(),
+  "supersededPolicyValueId": zod.uuid().nullable()
+}))
+})
+
+/**
  * Un solo jefe directo vigente a la vez (D38); el nombre de un jefe fuera de tu alcance no se muestra.
  * @summary Historial de jefes directos de un trabajador con su vigencia
  */

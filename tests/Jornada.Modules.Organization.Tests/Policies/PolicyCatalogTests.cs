@@ -172,6 +172,12 @@ public sealed class PolicyCatalogTests
     [InlineData("Verification", "rule_id", "\"00000000-0000-0000-0000-000000000000\"", false)]
     [InlineData("Verification", "rule_id", "null", false)]
     [InlineData("Vacation", "vacation_days_by_seniority", """{"any":"shape"}""", true)]
+    [InlineData("Attendance", "weekly_max_ordinary_hours", "40", true)]
+    [InlineData("Attendance", "weekly_max_ordinary_hours", "1", true)]
+    [InlineData("Attendance", "weekly_max_ordinary_hours", "0", false)]
+    [InlineData("Attendance", "weekly_max_ordinary_hours", "-5", false)]
+    [InlineData("Attendance", "weekly_max_ordinary_hours", "0.001", false)]
+    [InlineData("Attendance", "weekly_max_ordinary_hours", "169", false)]
     public void A_value_is_checked_against_the_kind_of_its_key(string area, string name, string value, bool accepted)
     {
         var definition = PolicyCatalog.Find(area, name).ShouldNotBeNull();
