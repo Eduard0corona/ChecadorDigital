@@ -92,6 +92,32 @@ public sealed class TzdbUpdateTests
         metrics.GetMeasurementSnapshot().ShouldHaveSingleItem().Tags[JornadaTelemetry.Tags.Status].ShouldBe("rejected");
     }
 
+    [Fact]
+    [Trait("TST", "TST-116")]
+    public async Task A_real_tzdb_from_before_the_law_of_2022_fails_the_real_suite_so_it_is_neither_published_nor_loaded()
+    {
+        // tests/fixtures/tzdb: the tzdb 2022a of NodaTime, with daylight saving time in Mexico City and without Ciudad Juárez.
+        var old = await File.ReadAllBytesAsync(Path.Combine(AppContext.BaseDirectory, "Fixtures", "tzdb2022a.nzd"), TestContext.Current.CancellationToken);
+        using var site = new FakeNodaTime().With("tzdb/latest.txt", "https://nodatime.org/tzdb/tzdb2022a.nzd").With("tzdb/tzdb2022a.nzd", old);
+        var store = new FakeStore();
+        var logger = new FakeLogger<TzdbUpdateJob>();
+
+        (await Job(site, store, embeddedVersion: OldEmbedded, logger: logger).CheckAsync(TestContext.Current.CancellationToken)).ShouldBe(TzdbUpdateOutcome.Rejected);
+
+        store.Saved.ShouldBeEmpty();
+        var error = logger.Collector.GetSnapshot().ShouldHaveSingleItem();
+        (error.Id.Id, error.Level).ShouldBe((4303, LogLevel.Error));
+        error.Message.ShouldContain("America/Ciudad_Juarez: missing.");
+        error.Message.ShouldContain("America/Mexico_City 2026: expected UTC-06 all year, without daylight saving time.");
+
+        // The same file in the store, as if an older suite had let it pass: an instance does not load it.
+        store.Saved["2022a"] = old;
+        var start = new FakeLogger();
+        (await TzdbStartup.ChooseAsync(store, OldEmbedded, Clock, TzdbFiles.Suite, start, TestContext.Current.CancellationToken)).ShouldBeNull();
+        (start.Collector.LatestRecord.Id.Id, start.Collector.LatestRecord.Level).ShouldBe((4313, LogLevel.Error));
+        start.Collector.LatestRecord.Message.ShouldContain("America/Mexico_City 2026");
+    }
+
     [Theory]
     [Trait("TST", "TST-116")]
     [InlineData("not a .nzd at all", "not a readable .nzd")]
