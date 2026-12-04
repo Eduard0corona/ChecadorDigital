@@ -9,6 +9,7 @@ import * as zod from 'zod';
 
 
 /**
+ * Los marcajes del trabajador de la persona, por la hora oficial con la que se registraron (fromInstant incluido, toInstant excluido), en páginas con cursor. Cada uno con su folio, su estado vigente con la categoría de su motivo si está en revisión (RN-143), su verificación, su centro y la huella de su entrada en la cadena (RF-MAR-012). Sin expediente vinculado, la lista está vacía.
  * @summary Historial propio de marcajes, del más reciente al más antiguo
  */
 export const punchesListMineQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
@@ -25,6 +26,7 @@ export const PunchesListMineResponse = zod.object({
   "items": zod.array(zod.object({
   "punchId": zod.uuid(),
   "clientPunchId": zod.uuid(),
+  "folio": zod.string(),
   "type": zod.string(),
   "breakType": zod.string().nullable(),
   "occurredAt": zod.string(),
@@ -35,16 +37,38 @@ export const PunchesListMineResponse = zod.object({
   "notBefore": zod.string().nullable(),
   "notAfter": zod.string()
 }),
+  "timeUncertaintyReason": zod.string().nullable(),
   "local": zod.object({
+  "referenceTime": zod.string(),
+  "referenceTimeZone": zod.string(),
   "captureTime": zod.string(),
   "captureTimeZone": zod.string()
+}),
+  "status": zod.string(),
+  "statusReasonCategory": zod.string().nullable(),
+  "verification": zod.object({
+  "outcome": zod.string(),
+  "methods": zod.array(zod.object({
+  "method": zod.string(),
+  "result": zod.string()
+}))
+}),
+  "workSite": zod.union([zod.null(),zod.object({
+  "id": zod.uuid(),
+  "name": zod.string()
+})]),
+  "municipality": zod.string().nullable(),
+  "fingerprint": zod.string(),
+  "evidenceUpload": zod.object({
+  "selfieRequired": zod.boolean(),
+  "uploadPath": zod.string().nullable()
 })
 })),
   "nextCursor": zod.string().nullable()
 })
 
 /**
- * Idempotente por envelope.clientPunchId, único por tenant (RN-023): el mismo trabajador y el mismo sobre (el SHA-256 de su JSON canónico) devuelven el original, sea marcaje (200) o intento (409 PunchNotRecorded con el mismo attemptId); cualquier diferencia responde 409 ClientPunchIdConflict sin datos del original y guarda el envío en la bitácora de rechazos. La hora oficial es la recepción en el servidor (RN-007). Un marcaje nuevo queda bajo la razón social y el centro vigentes a esa hora, se encadena en el ledger del trabajador y guarda su folio, el resultado de su regla de verificación, sus señales y su estado inicial: Valid o UnderReview, nunca se descarta (RN-144, D18). Sin relación laboral vigente en esa fecha (después de su baja, RF-ADM-015 CA1) o si la regla de verificación del trabajador en la modalidad de ese día no permite la web (RN-141, RF-VER-010), el envío se guarda como intento encadenado, no como marcaje, y responde 409 PunchNotRecorded con las extensiones attemptId y reason (InactiveEmployment o ChannelNotAllowed). Sin expediente vinculado no hay cadena donde guardarlo: responde 409 PunchNotRecorded con reason InactiveEmployment, sin attemptId. Si otro marcaje del mismo trabajador o con la misma llave tarda demasiado en registrarse, responde 409 PunchBusy sin registrar nada, y el cliente reenvía el mismo sobre.
+ * Idempotente por envelope.clientPunchId, único por tenant (RN-023): el mismo trabajador y el mismo sobre (el SHA-256 de su JSON canónico) devuelven el original, sea marcaje (200) o intento (409 PunchNotRecorded con el mismo attemptId); cualquier diferencia responde 409 ClientPunchIdConflict sin datos del original y guarda el envío en la bitácora de rechazos. La hora oficial es la recepción en el servidor (RN-007). Un marcaje nuevo queda bajo la razón social y el centro vigentes a esa hora, se encadena en el ledger del trabajador y guarda su folio, el resultado de su regla de verificación, sus señales y su estado inicial: Valid o UnderReview, nunca se descarta (RN-144, D18). La respuesta lleva el folio, el estado con la categoría de su motivo si está en revisión (RN-143), la verificación, el centro y la huella de su entrada en la cadena (RF-MAR-012). Sin relación laboral vigente en esa fecha (después de su baja, RF-ADM-015 CA1) o si la regla de verificación del trabajador en la modalidad de ese día no permite la web (RN-141, RF-VER-010), el envío se guarda como intento encadenado, no como marcaje, y responde 409 PunchNotRecorded con las extensiones attemptId y reason (InactiveEmployment o ChannelNotAllowed). Sin expediente vinculado no hay cadena donde guardarlo: responde 409 PunchNotRecorded con reason InactiveEmployment, sin attemptId. Si otro marcaje del mismo trabajador o con la misma llave tarda demasiado en registrarse, responde 409 PunchBusy sin registrar nada, y el cliente reenvía el mismo sobre.
  * @summary Registrar un marcaje en línea desde la web
  */
 export const PunchesCreateHeader = zod.object({
@@ -75,6 +99,7 @@ export const PunchesCreateResponse = zod.object({
   "punch": zod.object({
   "punchId": zod.uuid(),
   "clientPunchId": zod.uuid(),
+  "folio": zod.string(),
   "type": zod.string(),
   "breakType": zod.string().nullable(),
   "occurredAt": zod.string(),
@@ -85,9 +110,31 @@ export const PunchesCreateResponse = zod.object({
   "notBefore": zod.string().nullable(),
   "notAfter": zod.string()
 }),
+  "timeUncertaintyReason": zod.string().nullable(),
   "local": zod.object({
+  "referenceTime": zod.string(),
+  "referenceTimeZone": zod.string(),
   "captureTime": zod.string(),
   "captureTimeZone": zod.string()
+}),
+  "status": zod.string(),
+  "statusReasonCategory": zod.string().nullable(),
+  "verification": zod.object({
+  "outcome": zod.string(),
+  "methods": zod.array(zod.object({
+  "method": zod.string(),
+  "result": zod.string()
+}))
+}),
+  "workSite": zod.union([zod.null(),zod.object({
+  "id": zod.uuid(),
+  "name": zod.string()
+})]),
+  "municipality": zod.string().nullable(),
+  "fingerprint": zod.string(),
+  "evidenceUpload": zod.object({
+  "selfieRequired": zod.boolean(),
+  "uploadPath": zod.string().nullable()
 })
 })
 })

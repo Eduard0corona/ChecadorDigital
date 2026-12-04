@@ -34,6 +34,20 @@ public interface IIntegrityLedger
     /// <exception cref="ArgumentException">The type is not one of <see cref="LedgerEntryTypes.V1"/>, an id is empty, or the entry would not fit in 4,000 bytes.</exception>
     /// <exception cref="FormatException">The body holds something the canonical form refuses (a number with a fraction, an unsafe integer, a non-ASCII key...).</exception>
     Task<LedgerReceipt> AppendAsync(LedgerFact fact, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The fingerprint of the entries <paramref name="seqs"/> of the chain of <paramref name="employee"/>, by seq: the first 8 characters of each
+    /// <c>entryHash</c> in the base32 of Crockford, as the receipt of a punch shows it (RF-MAR-012, 07 <c>PunchSummary.fingerprint</c>). A seq the chain does
+    /// not have is not in the answer. It reads in the tenant of the request (RLS).
+    /// </summary>
+    /// <param name="employee">The worker of the chain.</param>
+    /// <param name="seqs">The seqs, at most <see cref="MaxFingerprints"/>.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <exception cref="ArgumentException">More than <see cref="MaxFingerprints"/> seqs.</exception>
+    Task<IReadOnlyDictionary<long, string>> GetFingerprintsAsync(EmployeeId employee, IReadOnlyCollection<long> seqs, CancellationToken cancellationToken);
+
+    /// <summary>The most seqs <see cref="GetFingerprintsAsync"/> reads at once: a page of punches (07 <c>Limit</c>, 200).</summary>
+    public const int MaxFingerprints = 200;
 }
 
 /// <summary>

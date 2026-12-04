@@ -83,6 +83,26 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
 
     /// <summary>An adscription with the zone of its work site.</summary>
     /// <summary>The work site, then its rows of <c>org.WorkSiteEmployer</c>, every period of every employer, by first day.</summary>
+    public async ValueTask<IReadOnlyDictionary<Guid, string>> GetWorkSiteNamesAsync(IReadOnlyCollection<Guid> workSites, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(workSites);
+        if (workSites.Count > IOrganizationQueries.MaxWorkSiteNames)
+        {
+            throw new ArgumentException($"At most {IOrganizationQueries.MaxWorkSiteNames} work sites are read at once.", nameof(workSites));
+        }
+
+        if (workSites.Count == 0)
+        {
+            return new Dictionary<Guid, string>();
+        }
+
+        Guid[] wanted = [.. workSites.Distinct()];
+        return await context.WorkSites.AsNoTracking()
+            .Where(site => wanted.Contains(site.Id))
+            .ToDictionaryAsync(static site => site.Id, static site => site.Name, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
     public async ValueTask<WorkSiteEmployers?> GetWorkSiteEmployersAsync(Guid workSite, CancellationToken cancellationToken)
     {
         if (!await context.WorkSites.AsNoTracking().AnyAsync(site => site.Id == workSite, cancellationToken).ConfigureAwait(false))

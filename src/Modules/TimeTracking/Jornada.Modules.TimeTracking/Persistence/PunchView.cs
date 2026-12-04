@@ -31,7 +31,10 @@ internal sealed class PunchView : ITenantOwned
     /// <summary><c>Valid</c>, <c>UnderReview</c> or <c>Invalidated</c> (RN-180).</summary>
     public string CurrentStatus { get; set; } = string.Empty;
 
-    /// <summary>Why the status in force is what it is (the reason of its last change); null for the initial status.</summary>
+    /// <summary>
+    /// Why the status in force is what it is. For the initial status "en revisión", its category (07 <c>StatusReasonCategory</c>, <c>SUPUESTO:</c> of
+    /// BLK-F1-006 part 6f); null for a valid one. A later change of status writes its reason (RN-180).
+    /// </summary>
     public string? StatusReasonCode { get; set; }
 
     /// <summary>The risk score in force (RN-143).</summary>

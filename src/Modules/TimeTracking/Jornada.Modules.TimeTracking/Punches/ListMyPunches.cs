@@ -3,6 +3,8 @@ using System.Globalization;
 using System.Text;
 using Jornada.Application;
 using Jornada.Application.Authorization;
+using Jornada.Modules.Integrity.Contracts.Ledger;
+using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.TimeTracking.Persistence;
 using Jornada.SharedKernel;
 using Microsoft.EntityFrameworkCore;
@@ -13,7 +15,7 @@ namespace Jornada.Modules.TimeTracking.Punches;
 /// <summary>
 /// The punches of the person (07 §4: <c>GET /me/punches</c>), newest first, between two instants (from inclusive, to exclusive) and by pages of a cursor.
 /// Only their own: the worker of each punch is compared with the employee record of the person, inside the tenant of the token (RLS); a person without
-/// one has none.
+/// one has none. Read from <c>time.PunchView</c> (06 ENT-PunchView: "historial"), with its punch.
 /// </summary>
 /// <param name="Person">The authenticated person; the worker is their employee record (<see cref="ITenantMembers.GetEmployeeAsync"/>).</param>
 /// <param name="FromInstant">The first instant (07 <c>Instant</c>), or null.</param>
@@ -77,8 +79,12 @@ internal sealed class ListMyPunchesValidator : IValidator<ListMyPunchesQuery>
     private static Error Invalid(string field, string message) => Error.InvalidField(field, ErrorCodes.ValidationFailed, message);
 }
 
-/// <summary>Reads one page of the own punches, newest first, in the order of the clustered index of the table (worker, time, id).</summary>
-internal sealed class ListMyPunchesHandler(TimeTrackingDbContext context, ITenantMembers members) : IQueryHandler<ListMyPunchesQuery, PunchPage>
+/// <summary>
+/// Reads one page of the own punches, newest first, in the order of the clustered index of <c>time.PunchView</c> (worker, original time, id), each with its
+/// punch, the name of its work site and the fingerprint of its entry (<see cref="PunchViews.ReadAsync"/>).
+/// </summary>
+internal sealed class ListMyPunchesHandler(TimeTrackingDbContext context, ITenantMembers members, IOrganizationQueries organization, IIntegrityLedger ledger)
+    : IQueryHandler<ListMyPunchesQuery, PunchPage>
 {
     public const int MinLimit = 1;
 
@@ -95,35 +101,36 @@ internal sealed class ListMyPunchesHandler(TimeTrackingDbContext context, ITenan
         }
 
         var limit = query.Limit ?? DefaultLimit;
-        var punches = context.Punches.AsNoTracking().Where(punch => punch.EmployeeId == employee);
+        var views = context.PunchViews.AsNoTracking().Where(view => view.EmployeeId == employee);
         if (query.FromInstant is not null && ListMyPunchesValidator.TryParse(query.FromInstant, out var from))
         {
             var start = from!.Value.ToDateTimeUtc();
-            punches = punches.Where(punch => punch.TrustedOccurredAtUtc >= start);
+            views = views.Where(view => view.OriginalOccurredAtUtc >= start);
         }
 
         if (query.ToInstant is not null && ListMyPunchesValidator.TryParse(query.ToInstant, out var to))
         {
             var end = to!.Value.ToDateTimeUtc();
-            punches = punches.Where(punch => punch.TrustedOccurredAtUtc < end);
+            views = views.Where(view => view.OriginalOccurredAtUtc < end);
         }
 
         if (query.Cursor is not null && PunchCursor.Decode(query.Cursor) is { } after)
         {
             // Keyset: the punches after the last one of the previous page in the same order. The ids are compared by SQL Server, as it sorts them.
-            punches = punches.Where(punch => punch.TrustedOccurredAtUtc < after.OccurredAtUtc
-                || (punch.TrustedOccurredAtUtc == after.OccurredAtUtc && punch.Id < after.Id));
+            views = views.Where(view => view.OriginalOccurredAtUtc < after.OccurredAtUtc
+                || (view.OriginalOccurredAtUtc == after.OccurredAtUtc && view.PunchId < after.Id));
         }
 
-        var page = await punches
-            .OrderByDescending(static punch => punch.TrustedOccurredAtUtc)
-            .ThenByDescending(static punch => punch.Id)
+        var page = await views
+            .Join(context.Punches.AsNoTracking(), static view => view.PunchId, static punch => punch.Id, static (view, punch) => new { view, punch })
+            .OrderByDescending(static row => row.view.OriginalOccurredAtUtc)
+            .ThenByDescending(static row => row.view.PunchId)
             .Take(limit + 1)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
-        var items = page.Take(limit).ToList();
-        var next = page.Count > limit ? PunchCursor.Encode(items[^1]) : null;
-        return new PunchPage([.. items.Select(PunchViews.Summary)], next);
+        var items = page.Take(limit).Select(static row => new StoredPunch(row.punch, row.view)).ToList();
+        var next = page.Count > limit ? PunchCursor.Encode(items[^1].Punch) : null;
+        return new PunchPage([.. await PunchViews.ReadAsync(items, organization, ledger, cancellationToken).ConfigureAwait(false)], next);
     }
 }
 

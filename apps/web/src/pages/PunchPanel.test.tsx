@@ -20,6 +20,7 @@ const environment: PunchEnvironment = {
 const summary = (punchId: string, type: string, occurredAt: string): PunchSummary => ({
   punchId,
   clientPunchId: punchId,
+  folio: 'J-7K3P9-Q2D4M',
   type,
   breakType: null,
   occurredAt,
@@ -27,7 +28,20 @@ const summary = (punchId: string, type: string, occurredAt: string): PunchSummar
   timeEvidenceStatus: 'ServerObserved',
   isEstimated: false,
   timeBound: { notBefore: occurredAt, notAfter: occurredAt },
-  local: { captureTime: occurredAt, captureTimeZone: zone },
+  timeUncertaintyReason: null,
+  local: {
+    referenceTime: occurredAt,
+    referenceTimeZone: zone,
+    captureTime: occurredAt,
+    captureTimeZone: zone,
+  },
+  status: 'Valid',
+  statusReasonCategory: null,
+  verification: { outcome: 'Pass', methods: [] },
+  workSite: { id: '0193f2a9-7c1e-7d2a-9f10-3b8c2d4e5f60', name: 'Planta Norte' },
+  municipality: null,
+  fingerprint: 'K7M2Q9XA',
+  evidenceUpload: { selfieRequired: false, uploadPath: null },
 });
 
 /** The day of `/me/punch-context`: on site, where the rule offers the app and the browser. */

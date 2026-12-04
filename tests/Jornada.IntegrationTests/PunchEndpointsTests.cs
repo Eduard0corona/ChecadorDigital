@@ -1,8 +1,10 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using Jornada.IntegrationTests.Support;
+using Jornada.Verifier;
 using Microsoft.Data.SqlClient;
 using Shouldly;
 
@@ -159,6 +161,11 @@ public sealed class PunchEndpointsTests(SqlServerFixture sql)
         var employee = await EmployeeAsync(identity, TenantA, worker);
         using var client = api.CreateClient(await TokenAsync(identity, worker, TenantA));
 
+        // A canonical punch of the worker, recorded by the pipeline: the winner of the same worker is a copy of it with the key of the race.
+        var template = await PostAsync(client, Punch(Guid.CreateVersion7()));
+        template.Status.ShouldBe(HttpStatusCode.Created, template.Body.ToJsonString());
+        var templateId = Guid.Parse((string)template.Body["punch"]!["punchId"]!);
+
         foreach (var (owner, expected, why) in new[]
                  {
                      (employee, HttpStatusCode.OK, "the same worker and envelope: the punch that won (RN-023 a)"),
@@ -171,7 +178,9 @@ public sealed class PunchEndpointsTests(SqlServerFixture sql)
             await using (transaction)
             {
                 await HoldKeyAsync(competitor, transaction, key);
-                var winner = await InsertSamePunchAsync(competitor, transaction, owner, key);
+                var winner = owner == employee
+                    ? await InsertCanonicalCopyAsync(competitor, transaction, templateId, key)
+                    : await InsertSamePunchAsync(competitor, transaction, owner, key);
                 var post = PostAsync(client, Punch(key));
                 await WaitUntilBlockedAsync(identity, competitor, post);
                 await transaction.CommitAsync(TestContext.Current.CancellationToken);
@@ -426,8 +435,52 @@ public sealed class PunchEndpointsTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// Inserts, in the open transaction of another connection, a copy of the canonical punch <paramref name="template"/> and of its view with the key
+    /// <paramref name="key"/> and the hash of the envelope that <see cref="Punch"/> sends with it: the punch the pipeline would have recorded, with the entry
+    /// of the chain of the template (a read answers its fingerprint).
+    /// </summary>
+    private static async Task<Guid> InsertCanonicalCopyAsync(SqlConnection connection, SqlTransaction transaction, Guid template, Guid key)
+    {
+        var id = Guid.CreateVersion7();
+        var envelope = new JsonObject
+        {
+            ["v"] = 1,
+            ["clientPunchId"] = key.ToString("D"),
+            ["type"] = "ClockIn",
+            ["time"] = new JsonObject { ["deviceWallClock"] = "2027-01-15T09:02:30.000-06:00" },
+            ["captureTz"] = "America/Mexico_City",
+            ["appVersion"] = "1.0.0",
+        };
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            INSERT INTO [time].Punch (Id, TenantId, EmployeeId, EmployerId, WorkSiteId, ClientPunchId, PunchType, BreakType, Channel, CapturedOffline,
+                TrustedOccurredAtUtc, TrustedTimeSource, ReceivedAtUtc, DeviceWallClock, TimeEvidenceStatus, CaptureTimeZone, RecordedByUserId, AppVersion,
+                RecordedAtUtc, Folio, ClockSkewSeconds, SyncDelaySeconds, IsCaptureTimeZoneInferred, ReferenceTimeZone, WorkMode, VerificationOutcome,
+                MethodResultsJson, InitialStatus, InitialRiskScore, JustificationRequired, LedgerSeq, EnvelopeSha256)
+            SELECT @id, TenantId, EmployeeId, EmployerId, WorkSiteId, @key, PunchType, BreakType, Channel, CapturedOffline,
+                DATEADD(millisecond, 1, TrustedOccurredAtUtc), TrustedTimeSource, DATEADD(millisecond, 1, ReceivedAtUtc), DeviceWallClock, TimeEvidenceStatus,
+                CaptureTimeZone, RecordedByUserId, AppVersion, RecordedAtUtc, Folio, ClockSkewSeconds, SyncDelaySeconds, IsCaptureTimeZoneInferred,
+                ReferenceTimeZone, WorkMode, VerificationOutcome, MethodResultsJson, InitialStatus, InitialRiskScore, JustificationRequired, LedgerSeq, @hash
+            FROM [time].Punch WHERE Id = @template;
+            INSERT INTO [time].PunchView (PunchId, TenantId, EmployeeId, OriginalOccurredAtUtc, EffectiveOccurredAtUtc, EffectivePunchType, WorkdayDate,
+                CurrentStatus, StatusReasonCode, RiskScore, MaxSeverity, IsCorrected, IsDisputed, OpenCorrectionId, HasEvidence, UpdatedAtUtc)
+            SELECT @id, TenantId, EmployeeId, DATEADD(millisecond, 1, OriginalOccurredAtUtc), DATEADD(millisecond, 1, EffectiveOccurredAtUtc),
+                EffectivePunchType, WorkdayDate, CurrentStatus, StatusReasonCode, RiskScore, MaxSeverity, IsCorrected, IsDisputed, OpenCorrectionId, HasEvidence,
+                UpdatedAtUtc
+            FROM [time].PunchView WHERE PunchId = @template;
+            """;
+        command.Parameters.AddWithValue("@id", id);
+        command.Parameters.AddWithValue("@key", key);
+        command.Parameters.AddWithValue("@template", template);
+        command.Parameters.AddWithValue("@hash", SHA256.HashData(Jcs.Canonicalize(envelope)));
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        return id;
+    }
+
+    /// <summary>
     /// Inserts, in the open transaction of another connection, the punch that <see cref="Punch"/> sends with that key (the same envelope), of the
-    /// worker <paramref name="owner"/>.
+    /// worker <paramref name="owner"/>: a provisional row of the walking skeleton, which a request of another worker can never answer.
     /// </summary>
     private static async Task<Guid> InsertSamePunchAsync(SqlConnection connection, SqlTransaction transaction, Guid owner, Guid key)
     {

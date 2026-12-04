@@ -24,6 +24,29 @@ internal sealed class IntegrityLedger(IntegrityDbContext context, ITenantContext
     private const int DuplicateIndexKey = 2601;
     private const int DuplicateConstraintKey = 2627;
 
+    public async Task<IReadOnlyDictionary<long, string>> GetFingerprintsAsync(
+        EmployeeId employee, IReadOnlyCollection<long> seqs, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(seqs);
+        if (seqs.Count > IIntegrityLedger.MaxFingerprints)
+        {
+            throw new ArgumentException($"At most {IIntegrityLedger.MaxFingerprints} seqs are read at once.", nameof(seqs));
+        }
+
+        if (seqs.Count == 0)
+        {
+            return new Dictionary<long, string>();
+        }
+
+        long[] wanted = [.. seqs.Distinct()];
+        var entries = await context.LedgerEntries.AsNoTracking()
+            .Where(entry => entry.EmployeeId == employee && wanted.Contains(entry.Seq))
+            .Select(static entry => new { entry.Seq, entry.EntryHash })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return entries.ToDictionary(static entry => entry.Seq, static entry => LedgerV1.Fingerprint(entry.EntryHash));
+    }
+
     public async Task<LedgerReceipt> AppendAsync(LedgerFact fact, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(fact);
