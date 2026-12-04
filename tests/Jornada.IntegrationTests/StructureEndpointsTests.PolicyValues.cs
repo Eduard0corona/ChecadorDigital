@@ -243,6 +243,14 @@ public sealed partial class StructureEndpointsTests
         var (worse, worseProblem, _) = await SendAsync(admin, HttpMethod.Put, weekly, Value("Employer", alfa, "2030-06-15", 44));
         worse.ShouldBe(HttpStatusCode.UnprocessableEntity, worseProblem.ToJsonString());
         ((string?)worseProblem["code"]).ShouldBe("LegalMinimumViolation");
+        foreach (var nonsense in new JsonNode?[] { 0, -5, 0.001 })
+        {
+            // Lower than the law and still no weekly maximum: the domain of the key comes before the comparison (MINOR of #140).
+            var (shape, shapeProblem, _) = await SendAsync(admin, HttpMethod.Put, weekly, Value("Employer", alfa, "2026-06-15", nonsense));
+            shape.ShouldBe(HttpStatusCode.BadRequest, shapeProblem.ToJsonString());
+            shapeProblem["errors"]!.AsObject().Select(static error => error.Key).ShouldBe(["value"]);
+        }
+
         var vacation = $"{Policies}/Vacation/vacation_days_by_seniority";
         var table = JsonNode.Parse("""{"1":10,"2":14,"3":16,"4":18,"5":20,"6-10":22,"11-15":24,"16-20":26,"21-25":28,"26-30":30,"31-35":32,"thereafter":{"everyYears":5,"addDays":2}}""");
         var (fewer, fewerProblem, _) = await SendAsync(admin, HttpMethod.Put, vacation, Value("Tenant", null, "2026-10-01", table));

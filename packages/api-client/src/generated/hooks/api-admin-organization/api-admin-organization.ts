@@ -34,6 +34,8 @@ import type {
   DepartmentPage,
   DepartmentView,
   DepartmentsListParams,
+  EffectivePolicyGetParams,
+  EffectivePolicyView,
   EmployeePage,
   EmployeeView,
   EmployeesListParams,
@@ -1168,7 +1170,135 @@ export const useEmployeeAssignmentsCreate = <TError = ErrorType<ProblemDetails>,
       > => {
       return useMutation(getEmployeeAssignmentsCreateMutationOptions(options), queryClient);
     }
-    export const getEmployeeManagerListUrl = (employeeId: string,) => {
+    export const getEffectivePolicyGetUrl = (employeeId: string,
+    params?: EffectivePolicyGetParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/employees/${employeeId}/effective-policy?${stringifiedParams}` : `/api/v1/employees/${employeeId}/effective-policy`
+}
+
+/**
+ * Resuelve cada clave por la jerarquía de RN-220 (ley o plataforma, organización, razón social, centro, equipo, grupo de mayor prioridad y trabajador) con los valores vigentes ese día; sin date, hoy. Una mejora de un parámetro legal nunca da menos que la ley del día: si una reforma posterior la dejó por debajo, aplica la ley y supersededPolicyValueId dice qué valor reemplaza. Un trabajador fuera del alcance es 404, como uno que no existe; uno sin relación laboral o adscripción ese día es 400 en date.
+ * @summary La política efectiva de un trabajador en un día, clave por clave con su origen
+ */
+export const effectivePolicyGet = async (employeeId: string,
+    params?: EffectivePolicyGetParams, options?: Parameters<typeof apiFetch>[1]): Promise<EffectivePolicyView> => {
+
+  return apiFetch<EffectivePolicyView>(getEffectivePolicyGetUrl(employeeId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getEffectivePolicyGetQueryKey = (employeeId: string,
+    params?: EffectivePolicyGetParams,) => {
+    return [
+    `/api/v1/employees/${employeeId}/effective-policy`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getEffectivePolicyGetQueryOptions = <TData = Awaited<ReturnType<typeof effectivePolicyGet>>, TError = ErrorType<ProblemDetails>>(employeeId: string,
+    params?: EffectivePolicyGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof effectivePolicyGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getEffectivePolicyGetQueryKey(employeeId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof effectivePolicyGet>>> = ({ signal }) => effectivePolicyGet(employeeId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: employeeId !== null && employeeId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof effectivePolicyGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type EffectivePolicyGetQueryResult = NonNullable<Awaited<ReturnType<typeof effectivePolicyGet>>>
+export type EffectivePolicyGetQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * Resuelve cada clave por la jerarquía de RN-220 (ley o plataforma, organización, razón social, centro, equipo, grupo de mayor prioridad y trabajador) con los valores vigentes ese día; sin date, hoy. Una mejora de un parámetro legal nunca da menos que la ley del día: si una reforma posterior la dejó por debajo, aplica la ley y supersededPolicyValueId dice qué valor reemplaza. Un trabajador fuera del alcance es 404, como uno que no existe; uno sin relación laboral o adscripción ese día es 400 en date.
+ * @summary La política efectiva de un trabajador en un día, clave por clave con su origen
+ */
+export function useEffectivePolicyGet<TData = Awaited<ReturnType<typeof effectivePolicyGet>>, TError = ErrorType<ProblemDetails>>(
+ employeeId: string,
+    params: undefined |  EffectivePolicyGetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof effectivePolicyGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof effectivePolicyGet>>,
+          TError,
+          Awaited<ReturnType<typeof effectivePolicyGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Resuelve cada clave por la jerarquía de RN-220 (ley o plataforma, organización, razón social, centro, equipo, grupo de mayor prioridad y trabajador) con los valores vigentes ese día; sin date, hoy. Una mejora de un parámetro legal nunca da menos que la ley del día: si una reforma posterior la dejó por debajo, aplica la ley y supersededPolicyValueId dice qué valor reemplaza. Un trabajador fuera del alcance es 404, como uno que no existe; uno sin relación laboral o adscripción ese día es 400 en date.
+ * @summary La política efectiva de un trabajador en un día, clave por clave con su origen
+ */
+export function useEffectivePolicyGet<TData = Awaited<ReturnType<typeof effectivePolicyGet>>, TError = ErrorType<ProblemDetails>>(
+ employeeId: string,
+    params?: EffectivePolicyGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof effectivePolicyGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof effectivePolicyGet>>,
+          TError,
+          Awaited<ReturnType<typeof effectivePolicyGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Resuelve cada clave por la jerarquía de RN-220 (ley o plataforma, organización, razón social, centro, equipo, grupo de mayor prioridad y trabajador) con los valores vigentes ese día; sin date, hoy. Una mejora de un parámetro legal nunca da menos que la ley del día: si una reforma posterior la dejó por debajo, aplica la ley y supersededPolicyValueId dice qué valor reemplaza. Un trabajador fuera del alcance es 404, como uno que no existe; uno sin relación laboral o adscripción ese día es 400 en date.
+ * @summary La política efectiva de un trabajador en un día, clave por clave con su origen
+ */
+export function useEffectivePolicyGet<TData = Awaited<ReturnType<typeof effectivePolicyGet>>, TError = ErrorType<ProblemDetails>>(
+ employeeId: string,
+    params?: EffectivePolicyGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof effectivePolicyGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Resuelve cada clave por la jerarquía de RN-220 (ley o plataforma, organización, razón social, centro, equipo, grupo de mayor prioridad y trabajador) con los valores vigentes ese día; sin date, hoy. Una mejora de un parámetro legal nunca da menos que la ley del día: si una reforma posterior la dejó por debajo, aplica la ley y supersededPolicyValueId dice qué valor reemplaza. Un trabajador fuera del alcance es 404, como uno que no existe; uno sin relación laboral o adscripción ese día es 400 en date.
+ * @summary La política efectiva de un trabajador en un día, clave por clave con su origen
+ */
+export function useEffectivePolicyGet<TData = Awaited<ReturnType<typeof effectivePolicyGet>>, TError = ErrorType<ProblemDetails>>(
+ employeeId: string,
+    params?: EffectivePolicyGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof effectivePolicyGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getEffectivePolicyGetQueryOptions(employeeId,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getEmployeeManagerListUrl = (employeeId: string,) => {
 
 
 

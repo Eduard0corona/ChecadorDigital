@@ -104,7 +104,7 @@ internal static class PolicyCatalog
         yield return Number(PolicyArea.Attendance, "absence_detection_delay_hours", Hours(0), 6, "RN-124");
         yield return Number(PolicyArea.Attendance, "consecutive_unjustified_alert_days", Days(1), 3, "RN-126");
         yield return Number(PolicyArea.Attendance, "disconnection_margin_minutes", Minutes(0), 15, "RN-150");
-        yield return new(Key(PolicyArea.Attendance, "weekly_max_ordinary_hours"), new LegalImprovementKind("weekly_max_ordinary_hours"), null, "RN-221, RN-222");
+        yield return new(Key(PolicyArea.Attendance, "weekly_max_ordinary_hours"), new LegalImprovementKind("weekly_max_ordinary_hours", new WholeNumberKind("horas", 1, HoursPerWeek)), null, "RN-221, RN-222");
 
         // Verification (03 §12.3; rule_id: 06 ENT-VerificationRule).
         yield return Number(PolicyArea.Verification, "clock_skew_threshold_seconds", new WholeNumberKind("segundos", 1, 86_400), 300, "RN-008");

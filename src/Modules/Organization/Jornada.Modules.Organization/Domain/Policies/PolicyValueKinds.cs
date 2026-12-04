@@ -118,11 +118,13 @@ internal sealed record RuleReferenceKind : PolicyValueKind
 
 /// <summary>
 /// An improvement of a level <c>M</c> legal parameter (RN-221): the key of the legal catalogue it improves. Its value has the shape of the legal one and is
-/// checked against the version in force when it is saved (<c>ILegalImprovements</c>, part 1c), never here; without a value at any level the worker has the
-/// legal one (RN-220: <c>Plataforma/Ley (L.*)</c> is the first level).
+/// checked against the version in force when it is saved (<c>ILegalImprovements</c>, part 1c); without a value at any level the worker has the legal one
+/// (RN-220: <c>Plataforma/Ley (L.*)</c> is the first level). Better for the worker is not enough for a number: 0 or −5 weekly hours are "lower" than the law
+/// and still no value, so a key can name the <paramref name="Shape"/> of its domain, checked here before the comparison with the law.
 /// </summary>
 /// <param name="LegalKey">The key of the legal catalogue (01 §5, 06 §9.2).</param>
-internal sealed record LegalImprovementKind(string LegalKey) : PolicyValueKind
+/// <param name="Shape">The domain of the value, when its legal comparison does not bound it (a number in the direction <c>Lower</c>); null when it does.</param>
+internal sealed record LegalImprovementKind(string LegalKey, PolicyValueKind? Shape = null) : PolicyValueKind
 {
-    public override string? Check(JsonElement value) => null;
+    public override string? Check(JsonElement value) => Shape?.Check(value);
 }

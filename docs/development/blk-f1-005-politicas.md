@@ -1,6 +1,6 @@
 # BLK-F1-005 — Políticas de empresa, grupos y reglas de verificación
 
-> **Estado (4-dic-2026):** en curso. Las partes 5a (#137), 5b (#138) y 5c (#139) están en `main`; la 5d-1 (este PR) está lista.
+> **Estado (4-dic-2026):** en curso. Las partes 5a (#137), 5b (#138), 5c (#139) y 5d-1 (#140) están en `main`; la 5d-2 (este PR) está lista.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-004. Los bloques de F1 se integran en serie, en el orden de 10 §3. BLK-F1-004 sigue abierto solo por la 4e-3 (el domicilio de teletrabajo), que espera la `PREGUNTA ABIERTA` de su nota; nada de este bloque depende de ella.
 >
@@ -13,9 +13,10 @@
 >    - El MINOR de #136.
 > 2. **5b** (#138; §2): reglas de verificación. `org.VerificationRule` con su migración, auditoría y `/verification-rules` (RF-VER-011 solo `Flag`). Una regla con `Block` se rechaza (prueba `RF_VER_011_CA4_…`). También los MINOR de #137.
 > 3. **5c** (#139; §3): grupos de políticas. `org.PolicyGroup` y `org.PolicyGroupMembership` (`Manual`), `/policy-groups`, sus miembros, el impacto y el cierre en la baja.
-> 4. **5d**: valores de política, en dos PR.
->    - **5d-1** (este PR; §4): `org.PolicyValue`, `GET /policies` y `PUT /policies/{policy}/{key}`, con RN-221 contra el catálogo normativo (`ILegalImprovements`), `acceptLegalWarning`, vigencia y `PolicyChangedV1`. También los MINOR de #139.
->    - **5d-2**: `GET /employees/{employeeId}/effective-policy` con el origen de cada clave (RF-ADM-012 CA2) y `POST /policies/impact`.
+> 4. **5d**: valores de política, en tres PR.
+>    - **5d-1** (#140; §4): `org.PolicyValue`, `GET /policies` y `PUT /policies/{policy}/{key}`, con RN-221 contra el catálogo normativo (`ILegalImprovements`), `acceptLegalWarning`, vigencia y `PolicyChangedV1`. También los MINOR de #139.
+>    - **5d-2** (este PR; §5): `GET /employees/{employeeId}/effective-policy` con el origen de cada clave (RF-ADM-012 CA2), nunca por debajo de la ley del día. También el MINOR de #140.
+>    - **5d-3**: `POST /policies/impact` (RF-ADM-012 CA1).
 > 5. **5e**: la regla efectiva en el marcaje.
 >    - `GetPunchContext` devuelve la regla efectiva de cada modalidad con su origen.
 >    - `/me/punch-context` mínimo en TimeTracking.
@@ -198,6 +199,40 @@ No registra RF en los gates: RF-ADM-012 completa CA2 con la política efectiva (
 
 No registra RF en los gates: RF-ADM-012 completa CA2 con la política efectiva (5d-2).
 
+## 5. Política efectiva (parte 5d-2)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| Endpoint | `Policies/PolicyValueEndpoints.cs` (grupo `API-Admin-Organization`) | `GET /employees/{employeeId}/effective-policy` con `date` (hoy si falta) y `policy` (solo sus claves). Responde cada clave del catálogo con `value`, `origin`, `scopeId`, `policyValueId`, `legalParameterId`, `ambiguous` y `supersededPolicyValueId`. |
+| Consulta | `Policies/EffectivePolicies.cs` (`GetEffectivePolicyHandler`) | Lee dónde está el trabajador ese día: la razón social de la relación laboral vigente (alta y baja incluidas), el centro de la adscripción, sus equipos y sus grupos con su prioridad. Lee los valores vigentes de esos niveles y resuelve cada clave con `PolicyResolution` (5a) sobre el default de la plataforma o la ley. |
+| Nunca menos que la ley | `GetEffectivePolicyHandler.ItemAsync` | Una mejora de un parámetro legal se compara otra vez con la ley del día (`ILegalImprovements`). Si una reforma posterior la dejó por debajo (44 h en 2026 y 40 h desde 2030), aplica la ley y `supersededPolicyValueId` dice qué valor reemplaza (RN-221). |
+| Permisos | `Organization.Manage` (HR, ADM) | Como las demás rutas de un trabajador. Un trabajador fuera del alcance es 404, como uno que no existe (07 §1.3). |
+| MINOR de #140 | `LegalImprovementKind.Shape`, `PolicyCatalog` | Una mejora numérica tiene un dominio propio antes de compararse con la ley: `weekly_max_ordinary_hours` es un entero de 1 a 168. 0, −5 y 0.001 son 400 en `value`. |
+| Contrato y cliente | `openapi/v1.json`, `packages/api-client` | La operación `EffectivePolicy_Get` con `x-roles`, `x-permission`, `x-rf` y `x-sec`; el cliente de Orval regenerado. TST-050 la prueba, y va en la lista de SEC-003. |
+
+### Decisiones y `SUPUESTO:` (parte 5d-2)
+
+- `SUPUESTO:` **Se lee con `Organization.Manage`, no con `Policy.View`.** 07 la pone entre las rutas de un trabajador ("HR, ADM"), y esas rutas se leen con `Organization.Manage` y el alcance de quien llama. El auditor y soporte, que sí leen `GET /policies`, no la ven.
+- `SUPUESTO:` **Un trabajador fuera del alcance es 404** (07 §1.3), aunque las rutas hermanas de 2d (`GET /employees/{employeeId}` y sus adscripciones) responden 403. Alinearlas queda propuesto abajo; esta ruta ya sigue a 07.
+- `SUPUESTO:` **Sin `date`, hoy en la zona de referencia** (Ciudad de México), como las vigencias de los roles y `/legal-parameters`.
+- `SUPUESTO:` **Un día sin relación laboral o sin adscripción es 400 en `date`.** Antes del alta o después de la baja no hay razón social ni centro de los cuales heredar, y una política "de nadie" engañaría.
+- `SUPUESTO:` **La respuesta trae todas las claves del catálogo**, también las que nadie fija (`origin = Default` o `Law`), en el orden del catálogo. Es la "vista de política efectiva" de RF-ADM-012: lo que aplica y de dónde viene.
+- `SUPUESTO:` **`Verification.rule_id` sin valor es `null` con origen `Default`**: la regla por defecto de la plataforma (02 §4.1), que 5e resuelve en el marcaje.
+- `SUPUESTO:` **Un día antes de la primera versión legal de una clave da `null` con origen `Law`.** Desde #140 ningún valor de una mejora puede empezar antes del catálogo, así que no hay valor del tenant que mostrar.
+- **La ley gana sobre una mejora que una reforma dejó atrás**, y la respuesta lo explica: `origin = Law`, la versión legal que aplica (`legalParameterId`) y el valor reemplazado (`supersededPolicyValueId`). El valor del tenant no se toca: la historia sigue intacta y vuelve a aplicar si la ley cambia a su favor.
+- `SUPUESTO:` **Las horas semanales de una mejora son enteras** (MINOR de #140), como las de la ley en el catálogo. Una empresa con 37.5 h tendría que pedir el cambio de dominio.
+- **5d-3 llevará el impacto** (`POST /policies/impact`, RF-ADM-012 CA1): cuántos trabajadores cambian de valor con un cambio antes de guardarlo. Reutiliza esta resolución.
+
+### Trazabilidad (parte 5d-2)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| RF-ADM-012 CA2; RN-220; 07 `GET /employees/{employeeId}/effective-policy` | `GetEffectivePolicyHandler`, `PolicyResolution` | `StructureEndpointsTests.RF_ADM_012_the_effective_policy_of_a_worker_says_the_value_of_each_key_and_where_it_comes_from`: el grupo de mayor prioridad sobre centro, equipo y razón social; dos equipos y dos grupos de la misma prioridad marcados como ambiguos; el default, la ley con su versión y `rule_id` nulo; el valor del trabajador; el filtro `policy`; la ley de 2030 sobre la mejora de 44 h; un día sin relación laboral, fecha y política inválidas (400); un trabajador inexistente o fuera del alcance (404) y el auditor (403) |
+| RN-221 (TST-079; MINOR de #140) | `LegalImprovementKind.Shape` | `RN_221_a_value_that_names_a_rule_or_improves_a_legal_parameter_is_checked_when_it_is_saved` (0, −5 y 0.001 horas son 400) y `PolicyCatalogTests.A_value_is_checked_against_the_kind_of_its_key` |
+| SEC-029; SEC-003 | `Organization.Manage` | TST-050 (`Tst050Tests`, fixture de `EffectivePolicy_Get` y la lista de SEC-003) |
+
+No registra RF en los gates: RF-ADM-012 completa CA1 con el impacto (5d-3).
+
 ## Cambios a docs propuestos (para un PR de documentación del dueño)
 
 - 06 ENT-VerificationRule, 05 y UX-096: quitar `Block` de `FailureAction` (D18, RF-VER-011 CA4).
@@ -218,3 +253,6 @@ No registra RF en los gates: RF-ADM-012 completa CA2 con la política efectiva (
 - 07 §2.2 (lista de reautenticación): nombrar los valores de política, que cambian qué regla de verificación y qué geocerca aplican.
 - 07 §5.2 `PolicyChangedV1`: `policyValueId` en lugar de `key`, con `policy` y `scopeType` como enumeraciones (regla 7 de arquitectura).
 - 07 §1.6: el 428 de un endpoint que pide `If-Match` solo cuando el recurso ya existe.
+- 07 `GET /employees/{employeeId}/effective-policy`: los parámetros `date` (hoy si falta) y `policy`, la forma de cada clave (`origin`, `scopeId`, `policyValueId`, `legalParameterId`, `ambiguous`, `supersededPolicyValueId`), el 400 de un día sin relación laboral y la lectura con `Organization.Manage`.
+- 07 §1.3 y las rutas de 2d: `GET /employees/{employeeId}` y sus adscripciones y jefes responden 403 a un trabajador fuera del alcance; 07 pide 404. Alinearlas en un PR propio.
+- 03 RN-221: una mejora numérica tiene un dominio además de la dirección (`weekly_max_ordinary_hours` entero ≥ 1).

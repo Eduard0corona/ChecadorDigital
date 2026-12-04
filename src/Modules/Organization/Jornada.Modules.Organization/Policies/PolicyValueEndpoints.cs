@@ -16,12 +16,14 @@ namespace Jornada.Modules.Organization.Policies;
 /// "ADM", E; RN-220 to RN-222, RF-ADM-012). Reading is <c>Policy.View</c>, like the rules and the groups, with the values of a worker only for whoever
 /// reaches them; writing is <c>Policy.Configure</c> (the administrator) with a recent authentication: 07 §2.2 asks for it to change the rules of
 /// verification, geofences and retention, and a value of <c>Verification.rule_id</c>, of <c>Verification.margin_m</c> or of a key of retention changes them
-/// as much as editing the rule does.
+/// as much as editing the rule does. The effective policy of a worker (07 <c>GET /employees/{employeeId}/effective-policy</c>, part 5d-2) is read with the
+/// other routes of a worker.
 /// </summary>
 internal static class PolicyValueEndpoints
 {
     private static readonly ContractExtensions ValueRead = new(["RF-ADM-012"], ["SEC-029"], ["HR", "ADM", "AUD", "SUP"]);
     private static readonly ContractExtensions ValueWrite = new(["RF-ADM-012"], ["SEC-028", "SEC-029"], ["ADM"]);
+    private static readonly ContractExtensions EffectiveRead = new(["RF-ADM-012"], ["SEC-029"], ["HR", "ADM"]);
 
     public static IEndpointRouteBuilder MapPolicyValueEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -56,6 +58,21 @@ internal static class PolicyValueEndpoints
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        // 07 puts the effective policy of a worker with the other routes of a worker (API-Admin-Organization, "HR, ADM"), read as the others are: with
+        // Organization.Manage and the scope of the caller.
+        endpoints.MapGroup(Prefix).WithTags("API-Admin-Organization")
+            .MapGet("/employees/{employeeId:guid}/effective-policy", EffectiveAsync).WithName("EffectivePolicy_Get")
+            .WithSummary("La política efectiva de un trabajador en un día, clave por clave con su origen")
+            .WithDescription(
+                "Resuelve cada clave por la jerarquía de RN-220 (ley o plataforma, organización, razón social, centro, equipo, grupo de mayor prioridad y "
+                + "trabajador) con los valores vigentes ese día; sin date, hoy. Una mejora de un parámetro legal nunca da menos que la ley del día: si una "
+                + "reforma posterior la dejó por debajo, aplica la ley y supersededPolicyValueId dice qué valor reemplaza. Un trabajador fuera del alcance "
+                + "es 404, como uno que no existe; uno sin relación laboral o adscripción ese día es 400 en date.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.OrganizationManage), EffectiveRead)
+            .Produces<EffectivePolicyView>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound);
         return endpoints;
     }
 
@@ -75,6 +92,13 @@ internal static class PolicyValueEndpoints
         var scope = await scopes.ResolveAsync(user, Permissions.PolicyView, cancellationToken).ConfigureAwait(false);
         return (await dispatcher.Query(new ListPolicyValuesQuery(scope, policy, key, scopeType, scopeId, date, limit, cursor), cancellationToken)
             .ConfigureAwait(false)).ToHttpResult();
+    }
+
+    private static async Task<IResult> EffectiveAsync(
+        Guid employeeId, string? date, string? policy, ClaimsPrincipal user, IScopeResolver scopes, IDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var scope = await scopes.ResolveAsync(user, Permissions.OrganizationManage, cancellationToken).ConfigureAwait(false);
+        return (await dispatcher.Query(new GetEffectivePolicyQuery(scope, employeeId, date, policy), cancellationToken).ConfigureAwait(false)).ToHttpResult();
     }
 
     private static async Task<IResult> SetAsync(
