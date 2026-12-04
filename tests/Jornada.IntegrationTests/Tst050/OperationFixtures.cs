@@ -299,6 +299,21 @@ internal static class OperationFixtures
 
         // API-Admin-Policies (BLK-F1-003 part 3c-3c): the audit log, filtered by a person of the tenant and an entity with an entry.
         ["AuditEntries_List"] = new() { Seed = static (database, tenant) => AuditedActionAsync(database, tenant) },
+
+        // API-Admin-Policies (BLK-F1-004 part 4b): the schedule templates. A version starts after the last one, so each call takes a later day.
+        ["WorkSchedules_List"] = new(),
+        ["WorkSchedules_Create"] = new()
+        {
+            Body = static (_, _) => new { code = StructureCode(), name = "TST-050", kind = "Fixed", validFrom = "2027-01-04", definition = Weekdays() },
+            Headers = static _ => Idempotent(),
+        },
+        ["WorkSchedules_Get"] = new() { Seed = static (database, tenant) => WorkScheduleAsync(database, tenant) },
+        ["WorkScheduleVersions_Create"] = new()
+        {
+            Seed = static (database, tenant) => WorkScheduleAsync(database, tenant),
+            Body = static (_, _) => new { validFrom = NextVersionDay(), definition = Weekdays() },
+            Headers = static _ => Idempotent(),
+        },
     };
 
     /// <summary>The id of the body of <c>POST /punches</c>, by its path in the body.</summary>
@@ -522,6 +537,44 @@ internal static class OperationFixtures
         var text = operation + "|" + string.Join("|", ids.OrderBy(static pair => pair.Key, StringComparer.Ordinal).Select(static pair => $"{pair.Key}={pair.Value}"));
         var key = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(text)).AsSpan(0, 16));
         return new Dictionary<string, string>(StringComparer.Ordinal) { ["Idempotency-Key"] = key.ToString() };
+    }
+
+    /// <summary>A template of Monday to Friday from 09:00 to 18:00 with an hour for the meal (RF-TUR-001 CA1), as the definition of 06 writes it.</summary>
+    private const string WeekdaysJson = """
+        {"days":{"Mon":{"segments":[{"start":"09:00","end":"18:00"}],"breaks":[{"type":"Meal","window":["14:00","15:00"],"expectedMinutes":60,"punchRequired":false,"computable":false}],"continuous":false},
+        "Tue":{"segments":[{"start":"09:00","end":"18:00"}],"breaks":[{"type":"Meal","window":["14:00","15:00"],"expectedMinutes":60,"punchRequired":false,"computable":false}],"continuous":false},
+        "Wed":{"segments":[{"start":"09:00","end":"18:00"}],"breaks":[{"type":"Meal","window":["14:00","15:00"],"expectedMinutes":60,"punchRequired":false,"computable":false}],"continuous":false},
+        "Thu":{"segments":[{"start":"09:00","end":"18:00"}],"breaks":[{"type":"Meal","window":["14:00","15:00"],"expectedMinutes":60,"punchRequired":false,"computable":false}],"continuous":false},
+        "Fri":{"segments":[{"start":"09:00","end":"18:00"}],"breaks":[{"type":"Meal","window":["14:00","15:00"],"expectedMinutes":60,"punchRequired":false,"computable":false}],"continuous":false}}}
+        """;
+
+    /// <summary>The definition as a JSON node: the names of its days are keys, which no naming policy of the client may change.</summary>
+    private static System.Text.Json.Nodes.JsonNode Weekdays() => System.Text.Json.Nodes.JsonNode.Parse(WeekdaysJson)!;
+
+    /// <summary>The first day of the next version of the fixture: each call one day later, so every version starts after the one before it.</summary>
+    private static int versionDays;
+
+    private static string NextVersionDay() =>
+        new DateOnly(2028, 1, 1).AddDays(Interlocked.Increment(ref versionDays)).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>A template of the tenant with its first version from 2027-01-04 (as the owner, through RLS).</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> WorkScheduleAsync(TestDatabase database, TenantId tenant)
+    {
+        var id = Guid.CreateVersion7();
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO sched.WorkSchedule (Id, TenantId, Code, Name, Kind, Status) VALUES (@id, @tenant, @code, N'TST-050', 'Fixed', 'Active');
+            INSERT INTO sched.WorkScheduleVersion (Id, TenantId, WorkScheduleId, VersionNumber, ValidFrom, DefinitionJson, ScheduledWorkdayType, WeeklyScheduledMinutes)
+            VALUES (@version, @tenant, @id, 1, '2027-01-04', @definition, 'Day', 2400);
+            """;
+        command.Parameters.AddWithValue("@id", id);
+        command.Parameters.AddWithValue("@version", Guid.CreateVersion7());
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@code", StructureCode());
+        command.Parameters.AddWithValue("@definition", WeekdaysJson);
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        return new Dictionary<string, string>(StringComparer.Ordinal) { ["workScheduleId"] = id.ToString() };
     }
 
     /// <summary>The first day of the next change of adscription of the fixture: each call one day later, so every change closes the one before it.</summary>

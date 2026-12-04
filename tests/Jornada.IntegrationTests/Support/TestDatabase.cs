@@ -61,6 +61,8 @@ public sealed class TestDatabase : IAsyncDisposable
         new TableRule("org.EmployeeAssignment", TableClass.Mutable),
         new TableRule("org.ManagerAssignment", TableClass.Mutable),
         new TableRule("org.ManagerClosure", TableClass.Mutable),
+        new TableRule("sched.WorkSchedule", TableClass.Mutable),
+        new TableRule("sched.WorkScheduleVersion", TableClass.ContentImmutable, MutableColumns: ["ValidTo"]),
         new TableRule("time.Punch", TableClass.AppendOnly),
         new TableRule("integ.ChainHead", TableClass.ContentImmutable, MutableColumns: ["LastSeq", "LastEntryHash", "UpdatedAtUtc"]),
         new TableRule("integ.LedgerEntry", TableClass.AppendOnly),
@@ -75,7 +77,7 @@ public sealed class TestDatabase : IAsyncDisposable
     public static async Task<TestDatabase> CreateAsync(
         SqlServerFixture sql, string? connectionStringSuffix = null, bool withRowLevelSecurity = true, bool withOutbox = false, Action<IServiceCollection>? configure = null,
         bool withJobs = false, bool withApi = false, bool withIdentity = false, bool withRoles = false, bool withPunches = false, bool readCommittedSnapshot = false,
-        bool withDataKeys = false, bool withLedger = false)
+        bool withDataKeys = false, bool withLedger = false, bool withSchedules = false)
     {
         var connectionString = await sql.CreateDatabaseAsync(readCommittedSnapshot);
         if (connectionStringSuffix is not null)
@@ -114,6 +116,11 @@ public sealed class TestDatabase : IAsyncDisposable
             if (withDataKeys)
             {
                 migrations.Add(new ComplianceSchemaMigration());
+            }
+
+            if (withSchedules)
+            {
+                migrations.Add(new SchedulingSchemaMigration());
             }
 
             if (withPunches)

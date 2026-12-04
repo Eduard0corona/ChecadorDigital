@@ -1,0 +1,85 @@
+using System.Globalization;
+using Jornada.Application.Auditing;
+using Jornada.Infrastructure.Auditing;
+using Jornada.Modules.Scheduling.Persistence;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
+
+namespace Jornada.Modules.Scheduling.Auditing;
+
+/// <summary>
+/// The audited actions of <c>sched</c> (06 ENT-AuditEntry, RF-ADM-017, 05 §5.2): the name of each action and of each kind of entity, and the columns of
+/// each row that reach the audit log. A command records its entry as its last step, after it saves, in its own transaction (ADR-IMP-004). Nothing of a
+/// template is personal: it names no worker.
+/// </summary>
+internal static class SchedulingAudit
+{
+    /// <summary>The kinds of entity (<c>EntityType</c>): the name of the row.</summary>
+    public static class Entities
+    {
+        /// <summary>A template: its versions are rows of its history (<c>version.{n}</c>), as the relations of a worker are of the worker.</summary>
+        public const string WorkSchedule = nameof(Persistence.WorkSchedule);
+    }
+
+    /// <summary>The actions (<c>Action</c>): the entity and what happened to it, in the past.</summary>
+    public static class Actions
+    {
+        /// <summary>A template with its first version.</summary>
+        public const string WorkScheduleCreated = nameof(WorkScheduleCreated);
+
+        /// <summary>A new version of a template, which closes the one before (RF-TUR-001 CA2).</summary>
+        public const string WorkScheduleVersionAdded = nameof(WorkScheduleVersionAdded);
+    }
+
+    /// <summary>The columns every audited row of <c>sched</c> keeps out of the audit log: the key, the tenant, the stamps and the version (06 §1.4 <c>[C]</c>).</summary>
+    private static readonly string[] Common =
+    [
+        "Id", "TenantId", "CreatedAtUtc", "CreatedByUserId", "UpdatedAtUtc", "UpdatedByUserId", "RowVersion",
+    ];
+
+    /// <summary>A template (06 ENT-WorkSchedule).</summary>
+    public static AuditedFields<WorkSchedule> WorkSchedule { get; } = new AuditedFields<WorkSchedule>()
+        .Plain(nameof(Persistence.WorkSchedule.Code))
+        .Plain(nameof(Persistence.WorkSchedule.Name))
+        .Plain(nameof(Persistence.WorkSchedule.Kind))
+        .Plain(nameof(Persistence.WorkSchedule.Status))
+        .Unaudited(Common);
+
+    /// <summary>
+    /// A version (06 ENT-WorkScheduleVersion), with its definition as an object and what was computed from it; the template it belongs to is the entity of
+    /// the entry.
+    /// </summary>
+    public static AuditedFields<WorkScheduleVersion> WorkScheduleVersion { get; } = new AuditedFields<WorkScheduleVersion>()
+        .Plain(nameof(Persistence.WorkScheduleVersion.VersionNumber))
+        .Plain(nameof(Persistence.WorkScheduleVersion.ValidFrom))
+        .Plain(nameof(Persistence.WorkScheduleVersion.ValidTo))
+        .Plain(nameof(Persistence.WorkScheduleVersion.DefinitionJson), json: true)
+        .Plain(nameof(Persistence.WorkScheduleVersion.ScheduledWorkdayType))
+        .Plain(nameof(Persistence.WorkScheduleVersion.WeeklyScheduledMinutes))
+        .Plain(nameof(Persistence.WorkScheduleVersion.ValidationResultJson), json: true)
+        .Plain(nameof(Persistence.WorkScheduleVersion.AcceptedWarningsByUserId))
+        .Unaudited("Id", "TenantId", nameof(Persistence.WorkScheduleVersion.WorkScheduleId));
+
+    /// <summary>What the command did to a version, as the field <c>version.{n}</c> of the entry of its template.</summary>
+    public static List<AuditChange> Version(EntityEntry<WorkScheduleVersion> entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        return WorkScheduleVersion.Row(entry, "version." + entry.Entity.VersionNumber.ToString(CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>
+    /// Records what the command did to one entity, last in the command and after it saved; nothing when <paramref name="changes"/> is empty (the command
+    /// changed nothing, so there is nothing to audit).
+    /// </summary>
+    public static async Task RecordAsync(
+        this IAuditTrail trail, string action, string entityType, Guid entityId, IReadOnlyList<AuditChange> changes, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(trail);
+        ArgumentNullException.ThrowIfNull(changes);
+        if (changes.Count == 0)
+        {
+            return;
+        }
+
+        await trail.RecordAsync(new AuditRecord(action, entityType, entityId.ToString("D")) { Changes = changes }, cancellationToken).ConfigureAwait(false);
+    }
+}

@@ -1,16 +1,17 @@
 # BLK-F1-004 — Horarios, modalidad y zona del día (Scheduling)
 
-> **Estado (4-dic-2026):** en curso. La parte 4a (este PR) está lista.
+> **Estado (4-dic-2026):** en curso. La parte 4a está en `main` (#124); la parte 4b (este PR) está lista.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-003. Los bloques de F1 se integran en serie, en el orden de 10 §3.
 >
 > El bloque (10 BLK-F1-004) se entrega en partes, cada una en su PR:
 >
-> 1. **4a** (este PR; §1): el núcleo puro, sin tablas ni endpoints.
+> 1. **4a** (#124; §1): el núcleo puro, sin tablas ni endpoints.
 >    - La clasificación del art. 60 (RN-045) y la conversión de una hora programada a UTC (RN-003), en `Scheduling.Contracts`, para compartirlas con el cálculo.
 >    - La definición de un horario (`DefinitionJson`), su día en una fecha y una zona (las salidas de RN-040 y `S_d`, con las pausas de RN-026) y los tipos de día sin festivos (RN-041).
 >    - TST-002 y la parte de conversión de TST-078.
-> 2. **4b**: plantillas y versiones. `sched.WorkSchedule` y `sched.WorkScheduleVersion` con su migración (orden 50) y su auditoría, `/work-schedules` (RF-TUR-001, RF-TUR-002, RF-TUR-005, RF-TUR-006) y las advertencias de RN-047 del art. 61, 59, 63 y 69.
+> 2. **4b** (este PR; §2): plantillas y versiones. `sched.WorkSchedule` y `sched.WorkScheduleVersion` con su migración (orden 50) y su auditoría, y `/work-schedules` (RF-TUR-001, con el tipo de jornada de RF-TUR-005 y las pausas de RF-TUR-006).
+>    - **4b-2**: las advertencias de RN-047 del art. 61, 59, 63 y 69 al guardar una versión (RF-TUR-002, RF-TUR-005 y RF-TUR-006 CA2), con `acceptWarnings` y `ValidationResultJson`.
 > 3. **4c**: festivos. `sched.HolidayCalendar` y sus entradas, `/holiday-calendars` y `/holidays` (RF-TUR-009, RN-048).
 > 4. **4d**: asignaciones y horario efectivo. `sched.ScheduleAssignment`, `/schedule-assignments` y el evento `ScheduleAssignmentChangedV1`. Incluye RN-040 con la asignación más específica, RN-041 con festivos y RN-044 (sin horario), y la consulta por fecha que hace falta en `Organization.Contracts` (adscripción, razón social y equipos de un día).
 > 5. **4e**: modalidad. `sched.WorkModeAssignment`, `sched.HybridPattern` y `sched.TeleworkLocation` (con el *pin* cifrado), `/employees/{employeeId}/work-modes`, `/hybrid-patterns` y `/me/telework-location` (RF-MOD-001, RF-MOD-002, RF-MOD-006 y RN-140 sin viajes ni excepciones).
@@ -31,7 +32,7 @@
 | Día de un horario en una fecha (RN-040, RN-026) | `Domain/DayDefinition.Resolve`, `ScheduledDay`, `IntervalSets` | Convierte cada minuto de reloj en un instante con `ReferenceTime`. Las salidas son los tramos, las partes que toman las pausas que no computan, lo que queda (los intervalos que clasifica RN-045), `S_d` en tiempo real, `ExpectedStart`, `ExpectedEnd` y `ContinuousShift`. `ScheduledDay.Classify` aplica RN-045 con los parámetros del catálogo vigente en la fecha. |
 | Descanso semanal designado (RN-041 sin festivos) | `Domain/ScheduleDefinition.KindOf` y `RestDays` | Un día trabajado es `Workday`. De los días libres, se designan como `RestDay` tantos como pida `weekly_rest_days_per_6_worked`: primero el domingo si está libre (art. 71) y luego los demás libres desde el primer día de la semana (`week_start_day`, RN-006). Los demás libres son `NonWorkingDay`. |
 | Claves del catálogo | `Platform.Contracts/Regulatory/LegalParameterKeys.cs` | `ShiftWindowNight`, `MixedNightThresholdHours` y `WeeklyRestDaysPer6Worked`, con los nombres de la semilla `LFT-2026-05`. |
-| Pruebas | `tests/Jornada.Modules.Scheduling.Tests` (proyecto nuevo, en `Jornada.slnx`) | 86 pruebas unitarias. Las de propiedad usan generadores con semilla fija, sin paquete nuevo. Las de TST-078 usan la tzdb que trae NodaTime. |
+| Pruebas | `tests/Jornada.Modules.Scheduling.Tests` (proyecto nuevo, en `Jornada.slnx`) | 91 pruebas unitarias al fusionarse (92 con la del MINOR de #124, que llegó con la 4b). Las de propiedad usan generadores con semilla fija, sin paquete nuevo. Las de TST-078 usan la tzdb que trae NodaTime. |
 
 ### Decisiones y `SUPUESTO:`
 
@@ -60,9 +61,9 @@
 
 Se hacen ahora para que el dueño pueda contestarlas antes de las partes que bloquean.
 
-- `PREGUNTA ABIERTA:` **¿Se puede designar como descanso semanal otro día libre (art. 69, por convenio) distinto al de la regla por defecto?** Ejemplo: un 5×2 con miércoles y domingo libres donde el descanso pactado es el miércoles. Si sí, propongo un campo opcional `restDays` en `DefinitionJson` (cambio a 06). Bloquea 4b.
-- `PREGUNTA ABIERTA:` **¿`ScheduledWorkdayType` es de la versión o de cada día?** 06 lo guarda por versión, pero un horario semanal variable puede tener días diurnos y nocturnos. Propuesta: guardar la clasificación más restrictiva de la semana (la de menor máximo diario: nocturna, luego mixta, luego diurna) y calcular la de cada día al resolverlo. Bloquea 4b.
-- `PREGUNTA ABIERTA:` **¿Qué distingue a `Fixed` de `WeeklyVariable`?** La definición es la misma (tramos por día de la semana). Propuesta: `Fixed` exige el mismo horario en todos los días trabajados; `WeeklyVariable` permite días distintos. Bloquea 4b.
+- `PREGUNTA ABIERTA:` **¿Se puede designar como descanso semanal otro día libre (art. 69, por convenio) distinto al de la regla por defecto?** Ejemplo: un 5×2 con miércoles y domingo libres donde el descanso pactado es el miércoles. Si sí, propongo un campo opcional `restDays` en `DefinitionJson` (cambio a 06). 4b no lo necesita: el campo sería aditivo y nada en 4b resuelve el descanso. Bloquea 4d (RN-041 en el horario efectivo).
+- `PREGUNTA ABIERTA:` **¿`ScheduledWorkdayType` es de la versión o de cada día?** 06 lo guarda por versión, pero un horario semanal variable puede tener días diurnos y nocturnos. Propuesta: guardar la clasificación más restrictiva de la semana (la de menor máximo diario: nocturna, luego mixta, luego diurna) y calcular la de cada día al resolverlo. 4b sigue la propuesta como `SUPUESTO` (§2).
+- `PREGUNTA ABIERTA:` **¿Qué distingue a `Fixed` de `WeeklyVariable`?** La definición es la misma (tramos por día de la semana). Propuesta: `Fixed` exige el mismo horario en todos los días trabajados; `WeeklyVariable` permite días distintos. 4b sigue la propuesta como `SUPUESTO` (§2).
 - `PREGUNTA ABIERTA:` **¿Qué modalidad tiene un trabajador sin `WorkModeAssignment`?** RF-MOD-001 pide modalidad "sin huecos". Propuesta: `OnSite` implícito hasta la primera asignación. Bloquea 4e.
 - `PREGUNTA ABIERTA:` **Domicilio de teletrabajo:** ¿RH puede consultarlo o capturarlo (07 solo tiene `/me/telework-location`)? ¿El auditor lo ve? ¿De dónde sale su zona horaria si D45 prohíbe geocodificar: la elige el trabajador entre las de México o se toma la del centro? Bloquea 4e.
 - `PREGUNTA ABIERTA:` **Un trabajador en varios equipos con asignación de horario:** ¿cuál gana en RN-040? Propuesta: la asignación de equipo con `ValidFrom` más reciente y, en empate, el menor `Id`. Bloquea 4d.
@@ -71,7 +72,7 @@ Se hacen ahora para que el dueño pueda contestarlas antes de las partes que blo
 
 | Requisito | Código | Prueba |
 |---|---|---|
-| RN-045 / RF-TUR-005 (clasificación del art. 60) | `WorkdayClassifier`, `NightWindow` | `WorkdayClassifierTests` (TST-002): CP-02 en las 12 zonas, los ejemplos de RN-045 y de RF-TUR-005, los bordes de la ventana y del umbral, la hora repetida y la saltada, intervalos reales con segundos y la propiedad contra el conteo minuto por minuto |
+| RN-045 / RF-TUR-005 (clasificación del art. 60) | `WorkdayClassifier`, `NightWindow` | `WorkdayClassifierTests` (TST-002): CP-02 en las 12 zonas, los ejemplos de RN-045 y de RF-TUR-005, los bordes de la ventana y del umbral, otro umbral y otra ventana que cambian el tipo (el valor sale del catálogo, no de una constante), la hora repetida y la saltada, intervalos reales con segundos y la propiedad contra el conteo minuto por minuto, con la ventana y el umbral también al azar |
 | RN-003 (hora programada a UTC) | `ReferenceTime` | `ReferenceTimeTests` (TST-078): el ejemplo de Ciudad Juárez (7 y 9 horas), CP-03 (`S_d` 480 y 360), la hora saltada (no `LenientResolver`), la repetida y un tramo dentro del salto |
 | TST-078 (conversión en las zonas de México) | `ReferenceTime`, `DayDefinition.Resolve` | `MexicanZonesTests`: la tabla de las 12 zonas es la de la tzdb en uso; un turno que cruza la medianoche dura lo mismo en todas en un día ordinario; las noches de cambio en la frontera; y la propiedad (tiempo real = reloj − cambio de desplazamiento) |
 | RN-040 (salidas del día) / RN-026 (pausa programada) / RF-TUR-001 CA1 / RF-TUR-006 CA1 | `DayDefinition`, `ScheduledDay`, `IntervalSets` | `ScheduledDayTests`: 09–18 con comida 14–15 = 480; pausa que computa y lactancia; el ejemplo de 06; ventanas más largas que la pausa y a medias; dos pausas en la misma ventana; turno nocturno con pausa después de la medianoche; día partido después de la medianoche |
@@ -87,3 +88,45 @@ No registra RF en `implemented-rf.txt`: RF-TUR-001, RF-TUR-005 y RF-TUR-006 comp
 - 03 RN-040: `S_d` descuenta de cada pausa que no computa `min(ExpectedMinutes, |tramos ∩ Window|)`, desde el inicio de su ventana, igual que RN-026.
 - 03 RN-045: con intervalos reales, la comparación con el umbral es en tiempo exacto; sin intervalos, `Day`.
 - 11 TST-002 y TST-078: la "P" se cumple con generadores con semilla fija y un oráculo independiente.
+
+## 2. Plantillas y versiones (parte 4b)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| Tablas | `Persistence/ScheduleRecords.cs`, `SchedulingDbContext`, migración `WorkSchedules` (orden 50 del *migrator*, `SchedulingSchemaMigration`) | `sched.WorkSchedule` (`Mutable`) y `sched.WorkScheduleVersion` (`ContentImmutable`, solo `ValidTo` cambia) como en 06, con RLS por introspección, sus `CHECK` (tipos, estados, `ISJSON`, 0–10080 minutos, vigencia), la clave única por tenant y la de número de versión por plantilla. |
+| Cifras de una versión | `Domain/ScheduleFigures.cs` | El tipo de jornada (RN-045, con `shift_window.night` y `mixed_night_threshold_hours` vigentes el primer día de la versión), `S_d` de cada día y su suma semanal. Se calculan una vez, al guardar. |
+| API | `Schedules/WorkScheduleEndpoints.cs`, `WorkSchedules.cs`, `ScheduleContracts.cs` | `GET/POST /work-schedules`, `GET /work-schedules/{id}` y `POST /work-schedules/{id}/versions` (07, API-Admin-Policies): lectura con `Policy.View`; alta y versión con `Policy.Manage`, `Idempotency-Key` y alcance sobre todo el tenant. La vista devuelve la definición tal como se guardó, el tipo, los minutos por semana y los de cada día (`Mon` a `Sun`). |
+| Auditoría | `Auditing/SchedulingAudit.cs`; `AuditedFields` pasa a `Jornada.Infrastructure.Auditing` | `WorkScheduleCreated` (los campos de la plantilla y `version.1` como un objeto con la definición como JSON) y `WorkScheduleVersionAdded` (`version.{n-1}` con su `validTo` y `version.{n}` completa). La entidad es la plantilla; una versión es una fila de su historial, como las relaciones de un trabajador. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Solo un alcance sobre todo el tenant crea plantillas o les agrega versiones.** Una plantilla es un objeto del tenant que cualquier trabajador puede llegar a tener, igual que los equipos de BLK-F1-002. RH con alcance de centro, área o razón social las consulta y recibe 403 al escribir.
+- `SUPUESTO:` **Una versión nueva empieza después del primer día de la última, aunque esa fecha ya pasó.** Cierra la última con `ValidTo` = su primer día (vigencia semiabierta, 06 §1.4) y nunca toca otra. 409 `EffectiveDateConflict` si empieza el mismo día o antes. Si la fecha cae en un periodo ya calculado o cerrado, el recálculo y sus reglas son de los bloques del cálculo (BLK-F1-016 y siguientes); 4b no los anticipa.
+- `SUPUESTO:` **El tipo de jornada es de la versión: el más restrictivo de sus días** (nocturna, luego mixta, luego diurna; la de menor máximo del art. 61). Es la propuesta de la `PREGUNTA ABIERTA` de §1. El tipo de cada día se calculará al resolverlo (4d/4f).
+- `SUPUESTO:` **`Fixed` tiene las mismas horas cada día trabajado; con días distintos es `WeeklyVariable`.** Es la propuesta de la `PREGUNTA ABIERTA` de §1. Un `Fixed` con días distintos se rechaza en `kind` (400).
+- `SUPUESTO:` **Una plantilla no tiene zona: sus cifras salen de la hora de reloj.** La zona se hereda del centro (RF-TUR-001). La versión se clasifica con la semana que empieza en su primer día, en UTC, sin cambios de hora. El día de un trabajador en una zona con cambio de hora lo resuelve RN-040 en su fecha (RN-003).
+- `SUPUESTO:` **Las cifras usan los parámetros vigentes el primer día de la versión.** Si el catálogo cambia después, la versión conserva lo que se guardó: la jornada real se clasifica con los parámetros de su propio día (BLK-F1-016). Sin parámetros vigentes en esa fecha, 400 en `validFrom` (invariante 7: nunca constantes).
+- `SUPUESTO:` **`Unscheduled` no lleva definición.** Guarda `{"days":{}}`, 0 minutos y tipo `Day`, sin leer parámetros. Una definición en una plantilla `Unscheduled` (o en su versión) se rechaza en `definition`.
+- `SUPUESTO:` **`Flexible` se rechaza hasta BLK-F2-003** (400 en `kind`), aunque el `CHECK` de 06 ya lo admite.
+- **`AuditedFields` pasa de Organization a `Jornada.Infrastructure.Auditing`** para que la usen todos los módulos. Las funciones estáticas quedan en `AuditValues` (CA1000). No cambia el comportamiento.
+
+### Trazabilidad (parte 4b)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| RF-TUR-001 CA1 (la plantilla L–V 09–18 con comida de 14 a 15 programa 8 h por día) | `ScheduleFigures`, `CreateWorkScheduleHandler` | `ScheduleFiguresTests`; `WorkScheduleEndpointsTests.RF_TUR_001_CA1_…` (480 por día, 2400 por semana, `Day`). La parte "cuando se asigna… lo ve en la app" llega con 4d y 4f. |
+| RF-TUR-001 CA2 (una edición es una versión nueva y el historial conserva la anterior) | `AddWorkScheduleVersionHandler`, `sched.WorkScheduleVersion` `ContentImmutable` | `WorkScheduleEndpointsTests.RF_TUR_001_CA2_…` (historial con `validTo`, 409 `EffectiveDateConflict`, carrera de dos versiones) y `A_version_is_content_immutable_…` (230, 229 y 51001) |
+| RF-TUR-005 (tipo de la plantilla) | `ScheduleFigures.Of` | `ScheduleFiguresTests` (06–14, 15:00–22:30, 18–01 y 22–05; la más restrictiva; los parámetros cuentan) y la plantilla vespertina `Mixed` por la API |
+| RF-TUR-006 CA1 (pausas que computan y que no) | `ScheduleFigures.DailyMinutes` | `ScheduleFiguresTests` (540 con la pausa que computa, 480 con la comida) |
+| SEC-029 (autorización) y TST-050 | `WorkScheduleEndpoints` | `WorkScheduleEndpointsTests.SEC_029_…` y las cuatro operaciones en las suites generadas (`OperationFixtures`), con aislamiento SEC-003 para `WorkSchedules_Get` y `WorkScheduleVersions_Create` |
+| Aislamiento por tenant | RLS de `sched`, filtro de EF | `WorkScheduleEndpointsTests.The_templates_of_another_tenant_…` (404 y clave libre en otro tenant) |
+| RF-ADM-017 (auditoría) | `SchedulingAudit` | `SchedulingAuditTests` (cobertura de columnas, `version.1`, cierre) y `WorkScheduleEndpointsTests.RF_ADM_017_…` (una entrada por comando, con persona y rol, nada si falla, cadena verificada) |
+| Validación de la plantilla y de la versión | `ScheduleRules` | `ScheduleRulesTests` (clave, nombre, tipo, fecha, definición por tipo, rutas de los campos, todos los motivos a la vez) y `WorkScheduleEndpointsTests.A_template_is_refused_field_by_field_…` |
+
+No registra RF en `implemented-rf.txt`: RF-TUR-001 completa su CA1 con la asignación (4d) y RF-TUR-005 y RF-TUR-006 con las advertencias de 4b-2.
+
+### Cambios a docs propuestos (parte 4b)
+
+- 07 `/work-schedules`: el cuerpo de alta (`code`, `name`, `kind`, `validFrom`, `definition`) y de versión (`validFrom`, `definition`), la vista con `dailyScheduledMinutes`, el filtro `kind` y los códigos `DuplicateWorkScheduleCode`, `EffectiveDateConflict` y `WorkScheduleBusy`.
+- 06 ENT-WorkScheduleVersion: `ScheduledWorkdayType` es el más restrictivo de los días; `Unscheduled` guarda `{"days":{}}`.
+- 06 ENT-WorkSchedule: qué distingue a `Fixed` de `WeeklyVariable`, si el dueño aprueba la propuesta.

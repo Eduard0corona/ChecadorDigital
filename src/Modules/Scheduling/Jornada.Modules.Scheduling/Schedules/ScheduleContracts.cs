@@ -1,0 +1,64 @@
+using System.Text.Json;
+
+namespace Jornada.Modules.Scheduling.Schedules;
+
+// The bodies of API-Admin-Policies for the schedule templates of BLK-F1-004 (07 /work-schedules). A template is never edited in place: an edit is a new
+// version from a date (RF-TUR-001 CA2), so there is no PUT and no ETag (07: K, not E). The members of a request are nullable because System.Text.Json
+// does not enforce the annotations: the validator says what is missing.
+
+/// <summary>A new template with its first version (RF-TUR-001).</summary>
+/// <param name="Code">Its code, unique in the tenant: 1 to 32 uppercase letters, digits, - or _, starting with a letter or a digit.</param>
+/// <param name="Name">Its name.</param>
+/// <param name="Kind">
+/// <c>Fixed</c> (the same hours every day worked), <c>WeeklyVariable</c> (days with different hours) or <c>Unscheduled</c> (no hours, RN-044).
+/// </param>
+/// <param name="ValidFrom">The first day of its first version (<c>yyyy-MM-dd</c>).</param>
+/// <param name="Definition">
+/// What it schedules each day of the week (06 ENT-WorkScheduleVersion <c>DefinitionJson</c>); absent for <c>Unscheduled</c>.
+/// </param>
+internal sealed record WorkScheduleDraft(string? Code, string? Name, string? Kind, string? ValidFrom, JsonElement? Definition);
+
+/// <summary>A new version of a template, from its first day (RF-TUR-001 CA2): it closes the last one the day before.</summary>
+/// <param name="ValidFrom">The first day of the version, after the first day of the last one.</param>
+/// <param name="Definition">What it schedules each day of the week; absent for an <c>Unscheduled</c> template.</param>
+internal sealed record WorkScheduleVersionDraft(string? ValidFrom, JsonElement? Definition);
+
+/// <summary>A template with its versions, the first one first.</summary>
+/// <param name="Id">Its id.</param>
+/// <param name="Code">Its code.</param>
+/// <param name="Name">Its name.</param>
+/// <param name="Kind"><c>Fixed</c>, <c>WeeklyVariable</c> or <c>Unscheduled</c>.</param>
+/// <param name="Status"><c>Active</c>.</param>
+/// <param name="Versions">Its versions, the history kept (RF-TUR-001 CA2).</param>
+internal sealed record WorkScheduleView(Guid Id, string Code, string Name, string Kind, string Status, IReadOnlyList<WorkScheduleVersionView> Versions);
+
+/// <summary>A version of a template.</summary>
+/// <param name="VersionNumber">1 for the first one.</param>
+/// <param name="ValidFrom">Its first day.</param>
+/// <param name="ValidTo">The first day of the next version; absent while it is the last one.</param>
+/// <param name="Definition">What it schedules each day of the week.</param>
+/// <param name="ScheduledWorkdayType"><c>Day</c>, <c>Night</c> or <c>Mixed</c>: the most restrictive type of its days (RN-045).</param>
+/// <param name="WeeklyScheduledMinutes">The minutes it schedules in a week (Σ S_d).</param>
+/// <param name="DailyScheduledMinutes">S_d of each day worked (<c>Mon</c> to <c>Sun</c>), in minutes: the segments minus the breaks that do not count (RN-040).</param>
+internal sealed record WorkScheduleVersionView(
+    int VersionNumber,
+    string ValidFrom,
+    string? ValidTo,
+    JsonElement Definition,
+    string ScheduledWorkdayType,
+    int WeeklyScheduledMinutes,
+    IReadOnlyDictionary<string, int> DailyScheduledMinutes);
+
+/// <summary>A template in a list, with its last version.</summary>
+/// <param name="Id">Its id.</param>
+/// <param name="Code">Its code.</param>
+/// <param name="Name">Its name.</param>
+/// <param name="Kind"><c>Fixed</c>, <c>WeeklyVariable</c> or <c>Unscheduled</c>.</param>
+/// <param name="Status"><c>Active</c>.</param>
+/// <param name="LastVersion">Its last version (the one that starts last, perhaps in the future).</param>
+internal sealed record WorkScheduleSummary(Guid Id, string Code, string Name, string Kind, string Status, WorkScheduleVersionView LastVersion);
+
+/// <summary>A page of templates by name (07 §1.5).</summary>
+/// <param name="Items">The templates of the page.</param>
+/// <param name="NextCursor">The cursor of the next page; absent on the last one.</param>
+internal sealed record WorkSchedulePage(IReadOnlyList<WorkScheduleSummary> Items, string? NextCursor);

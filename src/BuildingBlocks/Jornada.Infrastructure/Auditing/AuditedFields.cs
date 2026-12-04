@@ -5,17 +5,18 @@ using Jornada.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 
-namespace Jornada.Modules.Organization.Auditing;
+namespace Jornada.Infrastructure.Auditing;
 
 /// <summary>
-/// The columns of a row of <c>org</c> that its audited commands write to the audit log (06 ENT-AuditEntry, RF-ADM-017), and which of them are personal
+/// The columns of a row of a module that its audited commands write to the audit log (06 ENT-AuditEntry, RF-ADM-017), and which of them are personal
 /// (06 §1 <b>DP</b>): a personal field goes only as whether it changed and its digest (<see cref="AuditChange.Personal"/>), never in clear, and a sensitive
 /// one of few values (06 §1 <b>DS</b>) only as whether it changed (<see cref="AuditChange.Sensitive"/>). A column the
-/// list does not name never reaches the audit log; every mapped column is named here or as unaudited, which a test checks (<c>AuditedFieldsTests</c>):
-/// a new column compiles, but breaks that test until it has a decision.
+/// list does not name never reaches the audit log; every mapped column is named here or as unaudited, which a test of each module checks
+/// (<c>AuditedFieldsTests</c>): a new column compiles, but breaks that test until it has a decision. Shared by the modules since BLK-F1-004 (it was
+/// Organization's).
 /// </summary>
 /// <typeparam name="TEntity">The row.</typeparam>
-internal sealed class AuditedFields<TEntity>
+public sealed class AuditedFields<TEntity>
     where TEntity : class
 {
     private readonly List<Field> fields = [];
@@ -86,9 +87,9 @@ internal sealed class AuditedFields<TEntity>
 
             changes.Add(field switch
             {
-                { Sensitive: true } => AuditChange.Sensitive(field.Name, Text(before), Text(after)),
-                _ when field.Personal(entry) => AuditChange.Personal(field.Name, Text(before), Text(after)),
-                _ => AuditChange.Plain(field.Name, Node(before, field.Json), Node(after, field.Json)),
+                { Sensitive: true } => AuditChange.Sensitive(field.Name, AuditValues.Text(before), AuditValues.Text(after)),
+                _ when field.Personal(entry) => AuditChange.Personal(field.Name, AuditValues.Text(before), AuditValues.Text(after)),
+                _ => AuditChange.Plain(field.Name, AuditValues.Node(before, field.Json), AuditValues.Node(after, field.Json)),
             });
         }
 
@@ -134,11 +135,28 @@ internal sealed class AuditedFields<TEntity>
         return row;
     }
 
+    private AuditedFields<TEntity> Add(string property, bool json, Func<EntityEntry<TEntity>, bool> personal, bool sensitive = false)
+    {
+        if (unaudited.Contains(property) || fields.Exists(field => field.Property == property))
+        {
+            throw new InvalidOperationException($"{typeof(TEntity).Name}.{property} is listed twice.");
+        }
+
+        fields.Add(new Field(property, AuditValues.FieldName(property), json, personal, sensitive));
+        return this;
+    }
+
+    private sealed record Field(string Property, string Name, bool Json, Func<EntityEntry<TEntity>, bool> Personal, bool Sensitive);
+}
+
+/// <summary>How a value of a row is written in the audit log (<see cref="AuditedFields{TEntity}"/>).</summary>
+public static class AuditValues
+{
     /// <summary>
     /// The name of a field in the audit log: the one of the API (07), the property in camel case without the <c>Json</c> of a document column
     /// (<c>FiscalAddressJson</c> is <c>fiscalAddress</c>).
     /// </summary>
-    internal static string FieldName(string property)
+    public static string FieldName(string property)
     {
         var name = property.EndsWith("Json", StringComparison.Ordinal) ? property[..^4] : property;
         return string.Concat(char.ToLowerInvariant(name[0]).ToString(), name[1..]);
@@ -148,7 +166,7 @@ internal sealed class AuditedFields<TEntity>
     /// A value as the canonical JSON of the audit log admits it (<c>jornada-audit/v1</c>: strings, integers, booleans, objects and arrays): an id and a
     /// date as their text, an instant in RFC 3339 with milliseconds, a decimal as its invariant text (never a JSON number with a fraction).
     /// </summary>
-    internal static JsonNode? Node(object? value, bool json = false) => value switch
+    public static JsonNode? Node(object? value, bool json = false) => value switch
     {
         null => null,
         string text when json => JsonNode.Parse(text),
@@ -159,7 +177,7 @@ internal sealed class AuditedFields<TEntity>
     };
 
     /// <summary>The text of a value (<see cref="Node"/>); a personal field is digested over it.</summary>
-    internal static string? Text(object? value) => value switch
+    public static string? Text(object? value) => value switch
     {
         null => null,
         string text => text,
@@ -172,17 +190,4 @@ internal sealed class AuditedFields<TEntity>
         short or int or long => Convert.ToInt64(value, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture),
         _ => throw new InvalidOperationException($"A {value.GetType().Name} has no form in the audit log: give it one before auditing it."),
     };
-
-    private AuditedFields<TEntity> Add(string property, bool json, Func<EntityEntry<TEntity>, bool> personal, bool sensitive = false)
-    {
-        if (unaudited.Contains(property) || fields.Exists(field => field.Property == property))
-        {
-            throw new InvalidOperationException($"{typeof(TEntity).Name}.{property} is listed twice.");
-        }
-
-        fields.Add(new Field(property, FieldName(property), json, personal, sensitive));
-        return this;
-    }
-
-    private sealed record Field(string Property, string Name, bool Json, Func<EntityEntry<TEntity>, bool> Personal, bool Sensitive);
 }

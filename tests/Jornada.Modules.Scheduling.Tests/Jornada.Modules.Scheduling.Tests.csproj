@@ -3,7 +3,8 @@
   <!--
     Pruebas unitarias del módulo Scheduling (05 §3.3: tests/Jornada.Modules.<X>.Tests; xUnit v3 sobre Microsoft.Testing.Platform, con Shouldly). Desde
     BLK-F1-004: la clasificación del art. 60 (TST-002, RN-045), la conversión de las horas programadas a UTC en las zonas de México (RN-003; la parte de
-    conversión de TST-078), la definición de un horario y su día en una fecha (RN-040, RN-026) y los tipos de día (RN-041). Lo que toca SQL vive en
+    conversión de TST-078), la definición de un horario y su día en una fecha (RN-040, RN-026), los tipos de día (RN-041) y, desde la parte 4b, las cifras y la validación
+    de las plantillas y las columnas de su auditoría. Lo que toca SQL vive en
     tests/Jornada.IntegrationTests.
   -->
   <PropertyGroup>

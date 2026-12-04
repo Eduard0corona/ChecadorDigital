@@ -10,6 +10,9 @@ public sealed class WorkdayClassifierTests
 {
     private static readonly LocalDate Monday = new(2027, 1, 11);
 
+    /// <summary>The window of the seed, a narrower one across midnight and one that does not cross it.</summary>
+    private static readonly NightWindow[] Windows = [Night, new(new LocalTime(22, 0), new LocalTime(5, 0)), new(new LocalTime(1, 0), new LocalTime(5, 0))];
+
     public static TheoryData<string, string, WorkdayType, int> Cp02() => new()
     {
         { "15:00", "22:30", WorkdayType.Mixed, 150 },
@@ -129,9 +132,28 @@ public sealed class WorkdayClassifierTests
         Night.Contains(new LocalTime(20, 0)).ShouldBeTrue();
     }
 
+    [Fact]
+    public void The_threshold_and_the_window_are_the_ones_given_by_the_catalog_and_not_constants()
+    {
+        // 15:00 to 22:30 has 150 night minutes: mixed under the 3.5 h of the seed, night under a threshold of 2 h.
+        var afternoon = Day("15:00", "22:30").Resolve(Monday, Zone("America/Mexico_City"));
+        afternoon.Classify(Night, MixedThreshold).Type.ShouldBe(WorkdayType.Mixed);
+        afternoon.Classify(Night, Duration.FromHours(2)).ShouldBe(new WorkdayClassification(WorkdayType.Night, Duration.FromMinutes(450), Duration.FromMinutes(150)));
+
+        // A window of 22:00 to 05:00: 18:00 to 01:00 has 180 night minutes instead of 300 (mixed, not night) and 05:00 to 13:00 none instead of 60.
+        var window = new NightWindow(new LocalTime(22, 0), new LocalTime(5, 0));
+        var evening = Day("18:00", "01:00").Resolve(Monday, Zone("America/Mexico_City"));
+        evening.Classify(Night, MixedThreshold).ShouldBe(new WorkdayClassification(WorkdayType.Night, Duration.FromHours(7), Duration.FromMinutes(300)));
+        evening.Classify(window, MixedThreshold).ShouldBe(new WorkdayClassification(WorkdayType.Mixed, Duration.FromHours(7), Duration.FromMinutes(180)));
+        var morning = Day("05:00", "13:00").Resolve(Monday, Zone("America/Mexico_City"));
+        morning.Classify(Night, MixedThreshold).Type.ShouldBe(WorkdayType.Mixed);
+        morning.Classify(window, MixedThreshold).ShouldBe(new WorkdayClassification(WorkdayType.Day, Duration.FromHours(8), Duration.Zero));
+    }
+
     /// <summary>
     /// The property: for random intervals in every zone of Mexico, many of them around the changes of offset of 2026 to 2030, the sweep counts exactly what
-    /// a count minute by minute counts (each real minute labelled by its local hour), and the kind follows from those two numbers.
+    /// a count minute by minute counts (each real minute labelled by its local hour), and the kind follows from those two numbers. The window and the
+    /// threshold are drawn too, so that neither can be a constant of the code.
     /// </summary>
     [Fact]
     [Trait("TST", "TST-002")]
@@ -160,14 +182,16 @@ public sealed class WorkdayClassifierTests
                 cursor = end + Duration.FromMinutes(random.Next(0, 3 * 60));
             }
 
-            var counted = WorkdayClassifier.Classify(intervals, zone, Night, MixedThreshold);
+            var window = Windows[random.Next(Windows.Length)];
+            var threshold = Duration.FromMinutes(random.Next(1, 8 * 60));
+            var counted = WorkdayClassifier.Classify(intervals, zone, window, threshold);
             var minutes = intervals.SelectMany(static interval => Enumerable.Range(0, (int)interval.Duration.TotalMinutes).Select(minute => interval.Start + Duration.FromMinutes(minute))).ToList();
-            var night = minutes.Count(minute => Night.Contains(minute.InZone(zone).TimeOfDay));
-            var context = $"{id} {string.Join(", ", intervals)}";
+            var night = minutes.Count(minute => window.Contains(minute.InZone(zone).TimeOfDay));
+            var context = $"{id} {window} {threshold} {string.Join(", ", intervals)}";
             counted.Worked.ShouldBe(Duration.FromMinutes(minutes.Count), context);
             counted.Night.ShouldBe(Duration.FromMinutes(night), context);
             counted.Type.ShouldBe(
-                night == 0 ? WorkdayType.Day : night == minutes.Count ? WorkdayType.Night : night < 210 ? WorkdayType.Mixed : WorkdayType.Night,
+                night == 0 ? WorkdayType.Day : night == minutes.Count ? WorkdayType.Night : night < threshold.TotalMinutes ? WorkdayType.Mixed : WorkdayType.Night,
                 context);
         }
     }

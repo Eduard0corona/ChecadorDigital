@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Jornada.Application;
 using Jornada.Application.Auditing;
+using Jornada.Infrastructure.Auditing;
 using Jornada.Modules.Organization.Auditing;
 using Jornada.Modules.Organization.Persistence;
 using Jornada.SharedKernel;
@@ -168,13 +169,13 @@ public sealed class AuditedFieldsTests
     [Fact]
     public void A_value_without_a_form_in_the_audit_log_fails_instead_of_reaching_it_as_whatever_its_text_is()
     {
-        AuditedFields<Employer>.Node(42).ShouldBeAssignableTo<JsonValue>()!.GetValue<long>().ShouldBe(42);
-        AuditedFields<Employer>.Node(true)!.GetValue<bool>().ShouldBeTrue();
-        AuditedFields<Employer>.Node(new DateOnly(2028, 2, 29))!.GetValue<string>().ShouldBe("2028-02-29");
-        Should.Throw<InvalidOperationException>(() => AuditedFields<Employer>.Node(1.5d));
-        Should.Throw<InvalidOperationException>(() => AuditedFields<Employer>.Text(TimeSpan.Zero));
-        AuditedFields<Employer>.FieldName("FiscalAddressJson").ShouldBe("fiscalAddress");
-        AuditedFields<Employer>.FieldName("Rfc").ShouldBe("rfc");
+        AuditValues.Node(42).ShouldBeAssignableTo<JsonValue>()!.GetValue<long>().ShouldBe(42);
+        AuditValues.Node(true)!.GetValue<bool>().ShouldBeTrue();
+        AuditValues.Node(new DateOnly(2028, 2, 29))!.GetValue<string>().ShouldBe("2028-02-29");
+        Should.Throw<InvalidOperationException>(() => AuditValues.Node(1.5d));
+        Should.Throw<InvalidOperationException>(() => AuditValues.Text(TimeSpan.Zero));
+        AuditValues.FieldName("FiscalAddressJson").ShouldBe("fiscalAddress");
+        AuditValues.FieldName("Rfc").ShouldBe("rfc");
         Should.Throw<InvalidOperationException>(() => new AuditedFields<Employer>().Plain("Rfc").Personal("Rfc"));
         Should.Throw<InvalidOperationException>(() => new AuditedFields<Employer>().Plain("Rfc").Unaudited("Rfc"));
     }
