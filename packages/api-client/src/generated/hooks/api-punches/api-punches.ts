@@ -26,7 +26,9 @@ import type {
 
 import type {
   ProblemDetails,
+  PunchDetail,
   PunchPage,
+  PunchReceipt,
   PunchSubmission,
   PunchSubmissionResult,
   PunchesListMineParams
@@ -270,3 +272,229 @@ export const usePunchesCreate = <TError = ErrorType<ProblemDetails>,
       > => {
       return useMutation(getPunchesCreateMutationOptions(options), queryClient);
     }
+    export const getPunchesGetUrl = (punchId: string,) => {
+
+
+
+
+  return `/api/v1/punches/${punchId}`
+}
+
+/**
+ * El resumen del marcaje con lo que revisa quien consulta marcajes de otros: el canal, la recepción, el reloj del cliente, el valor vigente junto al original, si está corregido o en disputa y sus señales, cada una con su categoría y su severidad. El código de la señal solo lo ve quien puede revisar los marcajes de ese trabajador; los demás ven la categoría (RN-143). Un marcaje fuera de tu alcance, o que no existe, da 404.
+ * @summary Detalle de un marcaje (valor original y vigente, estado, verificación y señales)
+ */
+export const punchesGet = async (punchId: string, options?: Parameters<typeof apiFetch>[1]): Promise<PunchDetail> => {
+
+  return apiFetch<PunchDetail>(getPunchesGetUrl(punchId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getPunchesGetQueryKey = (punchId: string,) => {
+    return [
+    `/api/v1/punches/${punchId}`
+    ] as const;
+    }
+
+
+export const getPunchesGetQueryOptions = <TData = Awaited<ReturnType<typeof punchesGet>>, TError = ErrorType<ProblemDetails>>(punchId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof punchesGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getPunchesGetQueryKey(punchId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof punchesGet>>> = ({ signal }) => punchesGet(punchId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: punchId !== null && punchId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof punchesGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type PunchesGetQueryResult = NonNullable<Awaited<ReturnType<typeof punchesGet>>>
+export type PunchesGetQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * El resumen del marcaje con lo que revisa quien consulta marcajes de otros: el canal, la recepción, el reloj del cliente, el valor vigente junto al original, si está corregido o en disputa y sus señales, cada una con su categoría y su severidad. El código de la señal solo lo ve quien puede revisar los marcajes de ese trabajador; los demás ven la categoría (RN-143). Un marcaje fuera de tu alcance, o que no existe, da 404.
+ * @summary Detalle de un marcaje (valor original y vigente, estado, verificación y señales)
+ */
+export function usePunchesGet<TData = Awaited<ReturnType<typeof punchesGet>>, TError = ErrorType<ProblemDetails>>(
+ punchId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof punchesGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof punchesGet>>,
+          TError,
+          Awaited<ReturnType<typeof punchesGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * El resumen del marcaje con lo que revisa quien consulta marcajes de otros: el canal, la recepción, el reloj del cliente, el valor vigente junto al original, si está corregido o en disputa y sus señales, cada una con su categoría y su severidad. El código de la señal solo lo ve quien puede revisar los marcajes de ese trabajador; los demás ven la categoría (RN-143). Un marcaje fuera de tu alcance, o que no existe, da 404.
+ * @summary Detalle de un marcaje (valor original y vigente, estado, verificación y señales)
+ */
+export function usePunchesGet<TData = Awaited<ReturnType<typeof punchesGet>>, TError = ErrorType<ProblemDetails>>(
+ punchId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof punchesGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof punchesGet>>,
+          TError,
+          Awaited<ReturnType<typeof punchesGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * El resumen del marcaje con lo que revisa quien consulta marcajes de otros: el canal, la recepción, el reloj del cliente, el valor vigente junto al original, si está corregido o en disputa y sus señales, cada una con su categoría y su severidad. El código de la señal solo lo ve quien puede revisar los marcajes de ese trabajador; los demás ven la categoría (RN-143). Un marcaje fuera de tu alcance, o que no existe, da 404.
+ * @summary Detalle de un marcaje (valor original y vigente, estado, verificación y señales)
+ */
+export function usePunchesGet<TData = Awaited<ReturnType<typeof punchesGet>>, TError = ErrorType<ProblemDetails>>(
+ punchId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof punchesGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * El resumen del marcaje con lo que revisa quien consulta marcajes de otros: el canal, la recepción, el reloj del cliente, el valor vigente junto al original, si está corregido o en disputa y sus señales, cada una con su categoría y su severidad. El código de la señal solo lo ve quien puede revisar los marcajes de ese trabajador; los demás ven la categoría (RN-143). Un marcaje fuera de tu alcance, o que no existe, da 404.
+ * @summary Detalle de un marcaje (valor original y vigente, estado, verificación y señales)
+ */
+export function usePunchesGet<TData = Awaited<ReturnType<typeof punchesGet>>, TError = ErrorType<ProblemDetails>>(
+ punchId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof punchesGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getPunchesGetQueryOptions(punchId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getPunchesGetReceiptUrl = (punchId: string,) => {
+
+
+
+
+  return `/api/v1/punches/${punchId}/receipt`
+}
+
+/**
+ * Lo que el trabajador conserva de su marcaje: el folio, la hora oficial en la zona de referencia y en la de captura, el centro, los métodos con los que se verificó, el estado vigente y la huella de su entrada en la cadena. Solo de tus marcajes: el de otra persona, o uno que no existe, da 404.
+ * @summary Comprobante de un marcaje propio (RF-MAR-012)
+ */
+export const punchesGetReceipt = async (punchId: string, options?: Parameters<typeof apiFetch>[1]): Promise<PunchReceipt> => {
+
+  return apiFetch<PunchReceipt>(getPunchesGetReceiptUrl(punchId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getPunchesGetReceiptQueryKey = (punchId: string,) => {
+    return [
+    `/api/v1/punches/${punchId}/receipt`
+    ] as const;
+    }
+
+
+export const getPunchesGetReceiptQueryOptions = <TData = Awaited<ReturnType<typeof punchesGetReceipt>>, TError = ErrorType<ProblemDetails>>(punchId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof punchesGetReceipt>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getPunchesGetReceiptQueryKey(punchId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof punchesGetReceipt>>> = ({ signal }) => punchesGetReceipt(punchId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: punchId !== null && punchId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof punchesGetReceipt>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type PunchesGetReceiptQueryResult = NonNullable<Awaited<ReturnType<typeof punchesGetReceipt>>>
+export type PunchesGetReceiptQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * Lo que el trabajador conserva de su marcaje: el folio, la hora oficial en la zona de referencia y en la de captura, el centro, los métodos con los que se verificó, el estado vigente y la huella de su entrada en la cadena. Solo de tus marcajes: el de otra persona, o uno que no existe, da 404.
+ * @summary Comprobante de un marcaje propio (RF-MAR-012)
+ */
+export function usePunchesGetReceipt<TData = Awaited<ReturnType<typeof punchesGetReceipt>>, TError = ErrorType<ProblemDetails>>(
+ punchId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof punchesGetReceipt>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof punchesGetReceipt>>,
+          TError,
+          Awaited<ReturnType<typeof punchesGetReceipt>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Lo que el trabajador conserva de su marcaje: el folio, la hora oficial en la zona de referencia y en la de captura, el centro, los métodos con los que se verificó, el estado vigente y la huella de su entrada en la cadena. Solo de tus marcajes: el de otra persona, o uno que no existe, da 404.
+ * @summary Comprobante de un marcaje propio (RF-MAR-012)
+ */
+export function usePunchesGetReceipt<TData = Awaited<ReturnType<typeof punchesGetReceipt>>, TError = ErrorType<ProblemDetails>>(
+ punchId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof punchesGetReceipt>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof punchesGetReceipt>>,
+          TError,
+          Awaited<ReturnType<typeof punchesGetReceipt>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Lo que el trabajador conserva de su marcaje: el folio, la hora oficial en la zona de referencia y en la de captura, el centro, los métodos con los que se verificó, el estado vigente y la huella de su entrada en la cadena. Solo de tus marcajes: el de otra persona, o uno que no existe, da 404.
+ * @summary Comprobante de un marcaje propio (RF-MAR-012)
+ */
+export function usePunchesGetReceipt<TData = Awaited<ReturnType<typeof punchesGetReceipt>>, TError = ErrorType<ProblemDetails>>(
+ punchId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof punchesGetReceipt>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Lo que el trabajador conserva de su marcaje: el folio, la hora oficial en la zona de referencia y en la de captura, el centro, los métodos con los que se verificó, el estado vigente y la huella de su entrada en la cadena. Solo de tus marcajes: el de otra persona, o uno que no existe, da 404.
+ * @summary Comprobante de un marcaje propio (RF-MAR-012)
+ */
+export function usePunchesGetReceipt<TData = Awaited<ReturnType<typeof punchesGetReceipt>>, TError = ErrorType<ProblemDetails>>(
+ punchId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof punchesGetReceipt>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getPunchesGetReceiptQueryOptions(punchId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+

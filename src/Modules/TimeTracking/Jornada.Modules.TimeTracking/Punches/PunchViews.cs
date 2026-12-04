@@ -70,6 +70,32 @@ internal static class PunchViews
         ];
     }
 
+    /// <summary>
+    /// The summary of one punch and the fact its entry of the chain holds (<c>PunchRecorded</c>, with its signals): what the detail and the receipt read.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// Its work site is missing, or its entry of the chain is missing or is not the <c>PunchRecorded</c> of this punch: an integrity incident (SEC-006).
+    /// </exception>
+    public static async Task<(PunchSummary Summary, ChainedFact Fact)> ReadOneAsync(
+        StoredPunch row, IOrganizationQueries organization, IIntegrityLedger ledger, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        ArgumentNullException.ThrowIfNull(organization);
+        ArgumentNullException.ThrowIfNull(ledger);
+        var workSite = WorkSiteOf(row.Punch);
+        var names = await organization.GetWorkSiteNamesAsync([workSite], cancellationToken).ConfigureAwait(false);
+        var name = names.TryGetValue(workSite, out var found)
+            ? found
+            : throw new InvalidOperationException("The work site of a punch is not a work site of its tenant.");
+        var fact = await ledger.GetFactAsync(row.Punch.EmployeeId, SeqOf(row.Punch), cancellationToken).ConfigureAwait(false);
+        if (fact is null || fact.Type != LedgerEntryTypes.PunchRecorded || fact.SourceId != row.Punch.Id)
+        {
+            throw new InvalidOperationException("The entry of the chain of a punch is missing or is not its PunchRecorded: an integrity incident (SEC-006).");
+        }
+
+        return (Summary(row, name, fact.Fingerprint), fact);
+    }
+
     /// <summary>The summary of a canonical punch with its view, the name of its work site and the fingerprint of its entry.</summary>
     public static PunchSummary Summary(StoredPunch row, string workSiteName, string fingerprint)
     {

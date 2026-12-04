@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Jornada.Application;
+using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Http;
 using Jornada.Infrastructure.Identity;
 using Jornada.SharedKernel;
@@ -13,7 +14,8 @@ namespace Jornada.Modules.TimeTracking.Punches;
 /// <summary>
 /// The punch endpoints of 07 §4 (BLK-F1-006), under the group of the host that enforces the declared permissions: record an online web punch
 /// (<c>POST /api/v1/punches</c>, <c>Punch.Record</c>) and read the own ones (<c>GET /api/v1/me/punches</c>, <c>Punch.ViewOwn</c>), each answered with the
-/// <c>PunchSummary</c> of 07. Also the context of the punch of the person (<c>GET /api/v1/me/punch-context</c>, <c>Punch.ViewOwn</c>, the permission of
+/// <c>PunchSummary</c> of 07; the detail of one punch for whoever may consult the punches of others (<c>GET /api/v1/punches/{punchId}</c>,
+/// <c>Punch.View</c>) and its receipt for the worker (<c>GET /api/v1/punches/{punchId}/receipt</c>, <c>Punch.ViewReceipt</c>). Also the context of the punch of the person (<c>GET /api/v1/me/punch-context</c>, <c>Punch.ViewOwn</c>, the permission of
 /// API-Me; BLK-F1-005), minimal: the work mode of the day and its channels.
 /// </summary>
 internal static class PunchEndpoints
@@ -23,6 +25,10 @@ internal static class PunchEndpoints
     private static readonly ContractExtensions RecordContract = new([], ["SEC-002", "SEC-003", "SEC-011", "SEC-028", "SEC-029"], []);
 
     private static readonly ContractExtensions ListMineContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
+
+    private static readonly ContractExtensions DetailContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
+
+    private static readonly ContractExtensions ReceiptContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
 
     private static readonly ContractExtensions ContextContract = new(["RF-VER-010"], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
 
@@ -58,6 +64,25 @@ internal static class PunchEndpoints
             .WithMetadata(new RequiredPermissionMetadata(Permissions.PunchViewOwn), ListMineContract)
             .Produces<PunchPage>()
             .ProducesProblem(StatusCodes.Status400BadRequest);
+        api.MapGet("/punches/{punchId:guid}", GetAsync).WithName("Punches_Get")
+            .WithSummary("Detalle de un marcaje (valor original y vigente, estado, verificación y señales)")
+            .WithDescription(
+                "El resumen del marcaje con lo que revisa quien consulta marcajes de otros: el canal, la recepción, el reloj del cliente, el valor vigente " +
+                "junto al original, si está corregido o en disputa y sus señales, cada una con su categoría y su severidad. El código de la señal solo lo ve " +
+                "quien puede revisar los marcajes de ese trabajador; los demás ven la categoría (RN-143). Un marcaje fuera de tu alcance, o que no existe, " +
+                "da 404.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.PunchView), DetailContract)
+            .Produces<PunchDetail>()
+            .ProducesProblem(StatusCodes.Status404NotFound);
+        api.MapGet("/punches/{punchId:guid}/receipt", GetReceiptAsync).WithName("Punches_GetReceipt")
+            .WithSummary("Comprobante de un marcaje propio (RF-MAR-012)")
+            .WithDescription(
+                "Lo que el trabajador conserva de su marcaje: el folio, la hora oficial en la zona de referencia y en la de captura, el centro, los métodos " +
+                "con los que se verificó, el estado vigente y la huella de su entrada en la cadena. Solo de tus marcajes: el de otra persona, o uno que no " +
+                "existe, da 404.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.PunchViewReceipt), ReceiptContract)
+            .Produces<PunchReceipt>()
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
         // 07 puts it in API-Me; BLK-F1-012 completes it for the app.
         var me = endpoints.MapGroup("/api/v1").WithTags("API-Me");
@@ -71,6 +96,22 @@ internal static class PunchEndpoints
             .WithMetadata(new RequiredPermissionMetadata(Permissions.PunchViewOwn), ContextContract)
             .Produces<MyPunchContext>();
         return endpoints;
+    }
+
+    private static async Task<IResult> GetAsync(Guid punchId, ClaimsPrincipal user, IScopeResolver scopes, IDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var scope = await scopes.ResolveAsync(user, Permissions.PunchView, cancellationToken).ConfigureAwait(false);
+        var review = await scopes.ResolveAsync(user, Permissions.PunchReviewView, cancellationToken).ConfigureAwait(false);
+        var result = await dispatcher.Query(new GetPunchQuery(scope, review, punchId), cancellationToken).ConfigureAwait(false);
+        return result.ToHttpResult();
+    }
+
+    private static async Task<IResult> GetReceiptAsync(
+        Guid punchId, ClaimsPrincipal user, IScopeResolver scopes, IDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var scope = await scopes.ResolveAsync(user, Permissions.PunchViewReceipt, cancellationToken).ConfigureAwait(false);
+        var result = await dispatcher.Query(new GetPunchReceiptQuery(scope, punchId), cancellationToken).ConfigureAwait(false);
+        return result.ToHttpResult();
     }
 
     private static async Task<IResult> RecordAsync(PunchSubmission submission, ClaimsPrincipal user, IDispatcher dispatcher, CancellationToken cancellationToken)

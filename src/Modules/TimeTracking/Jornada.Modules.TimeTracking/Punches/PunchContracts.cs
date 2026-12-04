@@ -4,7 +4,8 @@ namespace Jornada.Modules.TimeTracking.Punches;
 
 // The request and the responses of the punch endpoints, with the names and the shape of 07 §4 (API-Punches). The request is the one of the web (10
 // BLK-F0-012): online, without a device, a signature or evidence; the app and the kiosk widen it with their blocks (BLK-F1-011 to 013). The responses carry
-// the whole PunchSummary of 07 since BLK-F1-006 part 6f: folio, status, verification, work site and fingerprint.
+// the whole PunchSummary of 07 since BLK-F1-006 part 6f-1: folio, status, verification, work site and fingerprint; part 6f-2 adds the detail and the
+// receipt of one punch.
 
 // The types say what the contract requires, so the document and the generated client publish it; a body that leaves something out still deserializes (to
 // null) and the validator answers it with the field.
@@ -118,6 +119,102 @@ internal sealed record WorkSiteRef(Guid Id, string Name);
 /// <param name="SelfieRequired">Whether the rule asks for one; never on the web.</param>
 /// <param name="UploadPath">Where it goes, or null without one.</param>
 internal sealed record EvidenceUpload(bool SelfieRequired, string? UploadPath);
+
+/// <summary>
+/// The detail of a punch (07 <c>PunchDetail</c>: the whole <c>PunchSummary</c> and what a reviewer needs besides): how it arrived, its value in force next
+/// to the original one, whether it is corrected or disputed, and its signals.
+/// </summary>
+/// <param name="PunchId">The id of the server.</param>
+/// <param name="ClientPunchId">The key of the client.</param>
+/// <param name="Folio">The readable folio.</param>
+/// <param name="Type">The type, as recorded.</param>
+/// <param name="BreakType">The type of break, only with <c>BreakStart</c>.</param>
+/// <param name="OccurredAt">The official time, as recorded (RN-007).</param>
+/// <param name="OccurredAtSource">Where the official time comes from.</param>
+/// <param name="TimeEvidenceStatus"><c>ServerObserved</c>, or an estimate.</param>
+/// <param name="IsEstimated">Whether the time is an estimate.</param>
+/// <param name="TimeBound">The window of the time.</param>
+/// <param name="TimeUncertaintyReason">Why the time is uncertain; null online.</param>
+/// <param name="Local">The official time on the walls of reference and of capture.</param>
+/// <param name="Status">The status in force (RN-180).</param>
+/// <param name="StatusReasonCategory">Why it is "en revisión" (RN-143); null otherwise.</param>
+/// <param name="Verification">The result of the rule and of its methods.</param>
+/// <param name="WorkSite">The work site it was recorded at.</param>
+/// <param name="Municipality">The municipality of the place of capture; null without a method that locates it.</param>
+/// <param name="Fingerprint">The fingerprint of its entry of the chain (05 §5.5).</param>
+/// <param name="EvidenceUpload">Whether the rule asks for a selfie.</param>
+/// <param name="Channel">How it arrived: <c>Web</c> today (07: <c>App</c>, <c>Kiosk</c>, <c>Web</c>, <c>Correction</c>, <c>SupervisorAssisted</c>).</param>
+/// <param name="ReceivedAt">When the server received it, RFC 3339 UTC with milliseconds.</param>
+/// <param name="DeviceWallClock">The clock of the client as it sent it, with its offset; never the official time.</param>
+/// <param name="Offline">Whether it was captured offline; never on the web.</param>
+/// <param name="WorkdayDate">The date of the workday it belongs to (<c>2027-01-15</c>), once the calculation assigns it (BLK-F1-017); null before.</param>
+/// <param name="Effective">Its value in force: the original one until a correction is applied (RN-170).</param>
+/// <param name="IsCorrected">Whether an applied correction changed its value in force.</param>
+/// <param name="IsDisputed">Whether the worker disputes it.</param>
+/// <param name="OpenCorrectionId">The correction that is open on it, or null.</param>
+/// <param name="Signals">Its signals, in the order of the catalogue of 06 §3.6.1: the code only for whoever reviews punches (RN-143).</param>
+internal sealed record PunchDetail(
+    Guid PunchId,
+    Guid ClientPunchId,
+    string Folio,
+    string Type,
+    string? BreakType,
+    string OccurredAt,
+    string OccurredAtSource,
+    string TimeEvidenceStatus,
+    bool IsEstimated,
+    TimeBound TimeBound,
+    string? TimeUncertaintyReason,
+    LocalTimes Local,
+    string Status,
+    string? StatusReasonCategory,
+    VerificationSummary Verification,
+    WorkSiteRef? WorkSite,
+    string? Municipality,
+    string Fingerprint,
+    EvidenceUpload EvidenceUpload,
+    string Channel,
+    string ReceivedAt,
+    string? DeviceWallClock,
+    bool Offline,
+    string? WorkdayDate,
+    PunchEffective Effective,
+    bool IsCorrected,
+    bool IsDisputed,
+    Guid? OpenCorrectionId,
+    IReadOnlyList<SignalView> Signals);
+
+/// <summary>The value in force of a punch (07 <c>PunchDetail.effective</c>).</summary>
+/// <param name="Type">The type in force.</param>
+/// <param name="OccurredAt">The time in force, RFC 3339 UTC with milliseconds.</param>
+internal sealed record PunchEffective(string Type, string OccurredAt);
+
+/// <summary>A signal of a punch (07 <c>SignalView</c>).</summary>
+/// <param name="Code">The signal of the catalogue of 06 §3.6.1, only for whoever reviews punches; null for anyone else, who sees the category (RN-143).</param>
+/// <param name="Category">Its category (07 <c>StatusReasonCategory</c>).</param>
+/// <param name="Severity"><c>Info</c>, <c>Low</c>, <c>Medium</c> or <c>High</c>.</param>
+internal sealed record SignalView(string? Code, string Category, string Severity);
+
+/// <summary>The receipt of a punch (07 <c>PunchReceipt</c>, RF-MAR-012): what the worker keeps of it.</summary>
+/// <param name="Folio">The readable folio.</param>
+/// <param name="Type">The type, as recorded.</param>
+/// <param name="OccurredAt">The official time, as recorded.</param>
+/// <param name="Local">The official time on the walls of reference and of capture.</param>
+/// <param name="WorkSite">The work site it was recorded at.</param>
+/// <param name="Municipality">The municipality of the place of capture; null without a method that locates it.</param>
+/// <param name="Method">The methods of its rule of verification, in Spanish of Mexico (<c>Geocerca + foto</c>); the channel when the rule asks for none.</param>
+/// <param name="Status">The status in force (RN-180).</param>
+/// <param name="Fingerprint">The fingerprint of its entry of the chain (05 §5.5).</param>
+internal sealed record PunchReceipt(
+    string Folio,
+    string Type,
+    string OccurredAt,
+    LocalTimes Local,
+    WorkSiteRef? WorkSite,
+    string? Municipality,
+    string Method,
+    string Status,
+    string Fingerprint);
 
 /// <summary>
 /// The answer of <c>GET /me/punch-context</c> (07 API-Me), as far as the web needs it: the work mode of the day and its channels (RF-VER-010, RN-141).

@@ -38,8 +38,12 @@ internal enum StatusReasonCategory
 /// the order of <see cref="VerificationMethod"/>;</item>
 /// <item>a punch out of sequence: <see cref="StatusReasonCategory.OutOfSequence"/>, which RN-022 always sends to review;</item>
 /// <item>otherwise, the signal of the highest severity (in a tie, the first one of the catalogue of 06 §3.6.1): its category;</item>
-/// <item>otherwise (a score of several signals, none above the others): <see cref="StatusReasonCategory.ManualReview"/>.</item>
+/// <item>otherwise, when no method and no signal names the reason (no signal, or only signals of <see cref="StatusReasonCategory.ManualReview"/>):
+/// <see cref="StatusReasonCategory.ManualReview"/>.</item>
 /// </list>
+/// A score that reaches its threshold always comes from signals, so it takes the category of its strongest one (in a tie, of the first one of the
+/// catalogue): five signals <c>Low</c>, the first one of them of location, are <see cref="StatusReasonCategory.LocationNotVerified"/>, not a manual review.
+/// A change of status that a person makes (RN-180) records its own reason.
 /// </remarks>
 internal static class ReviewCategory
 {

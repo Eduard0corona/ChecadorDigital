@@ -53,6 +53,13 @@ internal sealed record OperationFixture
     public bool CallerIsAWorker { get; init; }
 
     /// <summary>
+    /// For an operation on the own records of the caller only (<c>S</c> for every role that holds it, such as the receipt of a punch): creates, in a tenant,
+    /// what the ids name for the worker the caller is there (<see cref="CallerIsAWorker"/>), so the isolation suite gets a success with the ids of the own
+    /// tenant. The isolation suite uses it instead of <see cref="Seed"/>, which the matrix of roles still uses.
+    /// </summary>
+    public Func<TestDatabase, TenantId, Guid, Task<IReadOnlyDictionary<string, string>>>? SeedOwned { get; init; }
+
+    /// <summary>
     /// Whether its ids name data of the platform, without a tenant (the regulatory catalogue of <c>plat</c>, 06 §4.2): the isolation between tenants of
     /// SEC-003 does not apply (the same row is everybody's), and only the platform may call it (SEC-028), which the suite checks instead.
     /// </summary>
@@ -88,6 +95,16 @@ internal static class OperationFixtures
             CallerIsAWorker = true,
         },
         ["Punches_ListMine"] = new(),
+
+        // API-Punches, the reads of one punch (BLK-F1-006 part 6f-2): a canonical punch with its view and its entry of the chain. The receipt is of the own
+        // punches only (07 §2.3: S), so the isolation suite records one of the caller.
+        ["Punches_Get"] = new() { Seed = static (database, tenant) => CanonicalPunchAsync(database, tenant) },
+        ["Punches_GetReceipt"] = new()
+        {
+            Seed = static (database, tenant) => CanonicalPunchAsync(database, tenant),
+            SeedOwned = static (database, tenant, employee) => OwnPunchAsync(database, tenant, employee),
+            CallerIsAWorker = true,
+        },
 
         // API-Me (BLK-F1-005 part 5g-1): the context of the punch of the person; without an employee record, InactiveEmployment and no day.
         ["Me_GetPunchContext"] = new(),
@@ -1024,6 +1041,41 @@ internal static class OperationFixtures
         var ids = await EmployeeAsync(database, tenant);
         await TestDatabase.AddChainAsync(database.ConnectionString, tenant, Guid.Parse(ids["employeeId"]), Guid.Parse(ids["employment.employerId"]));
         return ids;
+    }
+
+    /// <summary>A worker with a canonical punch (06 ENT-Punch, ENT-PunchView) at the first entry of their chain.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> CanonicalPunchAsync(TestDatabase database, TenantId tenant)
+    {
+        var ids = await EmployeeAsync(database, tenant);
+        var punch = await TestDatabase.AddCanonicalPunchAsync(
+            database.ConnectionString, tenant, Guid.Parse(ids["employeeId"]), Guid.Parse(ids["employment.employerId"]), Guid.Parse(ids["workSiteId"]));
+        return new Dictionary<string, string>(StringComparer.Ordinal) { ["punchId"] = punch.ToString() };
+    }
+
+    /// <summary>A canonical punch of a worker already hired in the tenant, at their employer and work site.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> OwnPunchAsync(TestDatabase database, TenantId tenant, Guid employee)
+    {
+        Guid employer;
+        Guid site;
+        await using (var connection = await database.OpenAsync(tenant))
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                SELECT TOP (1) e.EmployerId, a.WorkSiteId FROM org.Employment e JOIN org.EmployeeAssignment a ON a.EmployeeId = e.EmployeeId WHERE e.EmployeeId = @id;
+                """;
+            command.Parameters.AddWithValue("@id", employee);
+            await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
+            if (!await reader.ReadAsync(TestContext.Current.CancellationToken))
+            {
+                throw new InvalidOperationException("The caller is not a worker of the tenant.");
+            }
+
+            employer = reader.GetGuid(0);
+            site = reader.GetGuid(1);
+        }
+
+        var punch = await TestDatabase.AddCanonicalPunchAsync(database.ConnectionString, tenant, employee, employer, site);
+        return new Dictionary<string, string>(StringComparer.Ordinal) { ["punchId"] = punch.ToString() };
     }
 
     /// <summary>

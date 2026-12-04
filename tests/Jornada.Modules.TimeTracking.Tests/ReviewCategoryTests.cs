@@ -50,6 +50,24 @@ public sealed class ReviewCategoryTests
     }
 
     [Fact]
+    public void A_score_of_several_signals_of_the_same_severity_is_the_category_of_the_first_one_of_the_catalogue()
+    {
+        // Five Low signals: 50 points, the default risk_score_threshold (RN-143). The score always comes from signals, so it is never a manual review.
+        RiskSignal[] lows =
+        [
+            RiskSignals.Of(RiskSignalCode.IpLocationMismatch),
+            RiskSignals.Of(RiskSignalCode.NewDeviceLogin),
+            RiskSignals.ForeignSite(allowed: true),
+            RiskSignals.Of(RiskSignalCode.SequenceGap),
+            RiskSignals.Of(RiskSignalCode.LowLocationAccuracy),
+        ];
+
+        lows.ShouldAllBe(static signal => signal.Severity == Severity.Low);
+        RiskScore.Of(lows).ShouldBe(50);
+        ReviewCategory.Of(Passed, false, lows).ShouldBe(StatusReasonCategory.LocationNotVerified, "LowLocationAccuracy, the first one of the catalogue");
+    }
+
+    [Fact]
     public void Without_a_method_or_a_signal_to_name_it_is_a_manual_review()
     {
         ReviewCategory.Of(Passed, false, []).ShouldBe(StatusReasonCategory.ManualReview);

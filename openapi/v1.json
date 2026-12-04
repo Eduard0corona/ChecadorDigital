@@ -8514,6 +8514,179 @@
         ]
       }
     },
+    "/api/v1/punches/{punchId}": {
+      "get": {
+        "tags": [
+          "API-Punches"
+        ],
+        "summary": "Detalle de un marcaje (valor original y vigente, estado, verificación y señales)",
+        "description": "El resumen del marcaje con lo que revisa quien consulta marcajes de otros: el canal, la recepción, el reloj del cliente, el valor vigente junto al original, si está corregido o en disputa y sus señales, cada una con su categoría y su severidad. El código de la señal solo lo ve quien puede revisar los marcajes de ese trabajador; los demás ven la categoría (RN-143). Un marcaje fuera de tu alcance, o que no existe, da 404.",
+        "operationId": "Punches_Get",
+        "parameters": [
+          {
+            "name": "punchId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PunchDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [ ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-003",
+          "SEC-028",
+          "SEC-029"
+        ],
+        "x-permission": "Punch.View",
+        "x-roles": [
+          "MGR",
+          "HR",
+          "ADM",
+          "PAY",
+          "AUD",
+          "SUP"
+        ]
+      }
+    },
+    "/api/v1/punches/{punchId}/receipt": {
+      "get": {
+        "tags": [
+          "API-Punches"
+        ],
+        "summary": "Comprobante de un marcaje propio (RF-MAR-012)",
+        "description": "Lo que el trabajador conserva de su marcaje: el folio, la hora oficial en la zona de referencia y en la de captura, el centro, los métodos con los que se verificó, el estado vigente y la huella de su entrada en la cadena. Solo de tus marcajes: el de otra persona, o uno que no existe, da 404.",
+        "operationId": "Punches_GetReceipt",
+        "parameters": [
+          {
+            "name": "punchId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PunchReceipt"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [ ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-003",
+          "SEC-028",
+          "SEC-029"
+        ],
+        "x-permission": "Punch.ViewReceipt",
+        "x-roles": [
+          "EMP",
+          "MGR",
+          "HR",
+          "ADM",
+          "PAY"
+        ]
+      }
+    },
     "/api/v1/role-assignments": {
       "get": {
         "tags": [
@@ -14651,6 +14824,178 @@
         },
         "description": "Error RFC 9457. El campo code es el contrato estable: los clientes deciden por code, nunca por el texto."
       },
+      "PunchDetail": {
+        "required": [
+          "punchId",
+          "clientPunchId",
+          "folio",
+          "type",
+          "breakType",
+          "occurredAt",
+          "occurredAtSource",
+          "timeEvidenceStatus",
+          "isEstimated",
+          "timeBound",
+          "timeUncertaintyReason",
+          "local",
+          "status",
+          "statusReasonCategory",
+          "verification",
+          "workSite",
+          "municipality",
+          "fingerprint",
+          "evidenceUpload",
+          "channel",
+          "receivedAt",
+          "deviceWallClock",
+          "offline",
+          "workdayDate",
+          "effective",
+          "isCorrected",
+          "isDisputed",
+          "openCorrectionId",
+          "signals"
+        ],
+        "type": "object",
+        "properties": {
+          "punchId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "clientPunchId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "folio": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "breakType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "occurredAt": {
+            "type": "string"
+          },
+          "occurredAtSource": {
+            "type": "string"
+          },
+          "timeEvidenceStatus": {
+            "type": "string"
+          },
+          "isEstimated": {
+            "type": "boolean"
+          },
+          "timeBound": {
+            "$ref": "#/components/schemas/TimeBound"
+          },
+          "timeUncertaintyReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "local": {
+            "$ref": "#/components/schemas/LocalTimes"
+          },
+          "status": {
+            "type": "string"
+          },
+          "statusReasonCategory": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "verification": {
+            "$ref": "#/components/schemas/VerificationSummary"
+          },
+          "workSite": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WorkSiteRef"
+              }
+            ]
+          },
+          "municipality": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fingerprint": {
+            "type": "string"
+          },
+          "evidenceUpload": {
+            "$ref": "#/components/schemas/EvidenceUpload"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "receivedAt": {
+            "type": "string"
+          },
+          "deviceWallClock": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "offline": {
+            "type": "boolean"
+          },
+          "workdayDate": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "effective": {
+            "$ref": "#/components/schemas/PunchEffective"
+          },
+          "isCorrected": {
+            "type": "boolean"
+          },
+          "isDisputed": {
+            "type": "boolean"
+          },
+          "openCorrectionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "signals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SignalView"
+            }
+          }
+        }
+      },
+      "PunchEffective": {
+        "required": [
+          "type",
+          "occurredAt"
+        ],
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "occurredAt": {
+            "type": "string"
+          }
+        }
+      },
       "PunchEnvelope": {
         "required": [
           "v",
@@ -14715,6 +15060,59 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "PunchReceipt": {
+        "required": [
+          "folio",
+          "type",
+          "occurredAt",
+          "local",
+          "workSite",
+          "municipality",
+          "method",
+          "status",
+          "fingerprint"
+        ],
+        "type": "object",
+        "properties": {
+          "folio": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "occurredAt": {
+            "type": "string"
+          },
+          "local": {
+            "$ref": "#/components/schemas/LocalTimes"
+          },
+          "workSite": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WorkSiteRef"
+              }
+            ]
+          },
+          "municipality": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "method": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "fingerprint": {
+            "type": "string"
           }
         }
       },
@@ -15507,6 +15905,28 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "SignalView": {
+        "required": [
+          "code",
+          "category",
+          "severity"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "category": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
           }
         }
       },
