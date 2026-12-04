@@ -352,25 +352,22 @@ public sealed class WorkModeEndpointsTests(SqlServerFixture sql)
         await using var api = await ApiServer.StartAsync(identity);
         using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
         using var hr = await PersonAsync(identity, api, Roles.HrGeneralist);
-        var pattern = await CreatedPatternAsync(admin, Pattern("Team", await TeamAsync(identity.Database, TestDatabase.TenantA), MondayAndFriday, "2027-01-04"));
-        var path = $"{Patterns}/{Id(pattern)}";
-        var etag = (string)pattern["etag"]!;
         (HttpStatusCode Mode, HttpStatusCode Change)[] serial = [(HttpStatusCode.Created, HttpStatusCode.Conflict), (HttpStatusCode.BadRequest, HttpStatusCode.OK)];
 
         for (var round = 0; round < 5; round++)
         {
-            // A hybrid mode from 1-feb with the calendar, and a change of the calendar to start on 1-mar: one waits for the other, never both are saved.
+            // Each round its own team, calendar and worker: a mode saved in an earlier round would refuse the change by itself, with or without the locks.
+            var pattern = await CreatedPatternAsync(admin, Pattern("Team", await TeamAsync(identity.Database, TestDatabase.TenantA), MondayAndFriday, "2027-01-04"));
             var employee = await EmployeeAsync(identity.Database, TestDatabase.TenantA);
+
+            // A hybrid mode from 1-feb with the calendar, and a change of the calendar to start on 1-mar: one waits for the other, never both are saved.
             var answers = await Task.WhenAll(
                 SendAsync(hr, HttpMethod.Post, Modes(employee), Mode("Hybrid", "2027-02-01", Id(pattern))),
-                SendAsync(admin, HttpMethod.Put, path, Edit(MondayAndFriday, "2027-03-01"), etag));
+                SendAsync(admin, HttpMethod.Put, $"{Patterns}/{Id(pattern)}", Edit(MondayAndFriday, "2027-03-01"), (string)pattern["etag"]!));
             serial.ShouldContain((answers[0].Status, answers[1].Status), $"round {round}: {answers[0].Body.ToJsonString()} {answers[1].Body.ToJsonString()}");
             if (answers[1].Status == HttpStatusCode.OK)
             {
-                // The change went first: back to 4-jan for the next round.
-                var back = await SendAsync(admin, HttpMethod.Put, path, Edit(MondayAndFriday, "2027-01-04"), answers[1].ETag);
-                back.Status.ShouldBe(HttpStatusCode.OK);
-                etag = back.ETag!;
+                Fields(answers[0].Body).ShouldBe(["hybridPatternId"], $"round {round}: the calendar no longer covers the first day of the mode");
             }
             else
             {
