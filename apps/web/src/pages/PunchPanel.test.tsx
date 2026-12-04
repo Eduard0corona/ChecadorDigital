@@ -5,7 +5,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { I18nextProvider } from 'react-i18next';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { PunchPanel, type PunchEnvironment } from './PunchPanel';
+import { CONTEXT_REFRESH_MS, PunchPanel, type PunchEnvironment } from './PunchPanel';
 
 const zone = 'America/Mexico_City';
 // A fixed clock, and other random bytes on each call: two taps at the same instant still mint two keys.
@@ -208,7 +208,10 @@ function renderPanel(
         throw new Error('An unexpected POST.');
     }
   });
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  // As the app's (`createQueryClient`): no query is read again on focus unless it asks for it.
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
+  });
   render(
     <I18nextProvider i18n={createI18n()}>
       <QueryClientProvider client={queryClient}>
@@ -242,6 +245,7 @@ const enabled = (name: RegExp) =>
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe('PunchPanel (UX-010 in the web, BLK-F0-012)', () => {
@@ -544,6 +548,45 @@ describe('PunchPanel (UX-010 in the web, BLK-F0-012)', () => {
     expect(screen.queryByRole('button', { name: /Registrar/ })).not.toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent('Código: 0AF7-6519');
     expect(posts()).toHaveLength(1);
+  });
+
+  it('reads the rule of the day again when the page comes back into view: a page left open from a day on site offers the button on a remote day (RF-VER-010 CA2, MAJOR of #146)', async () => {
+    const { posts, setContext } = renderPanel([], [], dayFrom('OnSite', 'Kiosk'));
+    expect(
+      await screen.findByText('En tu centro se marca en el kiosco, no desde la web.'),
+    ).toBeInTheDocument();
+    setContext(dayFrom('Remote', 'App', 'Web'));
+
+    act(() => {
+      window.dispatchEvent(new Event('visibilitychange'));
+    });
+
+    await enabled(/Registrar entrada/);
+    expect(screen.queryByText(/no desde la web/)).not.toBeInTheDocument();
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('reads it again while the page stays in view, so a rule changed during the day reaches an open page (MAJOR of #146)', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const { sent, setContext } = renderPanel([], [], dayFrom('OnSite', 'Kiosk'));
+    expect(
+      await screen.findByText('En tu centro se marca en el kiosco, no desde la web.'),
+    ).toBeInTheDocument();
+    const reads = () =>
+      sent.filter((request) => request.path === '/api/v1/me/punch-context').length;
+    const first = reads();
+    setContext(webDay);
+
+    act(() => {
+      vi.advanceTimersByTime(CONTEXT_REFRESH_MS - 1);
+    });
+    expect(reads()).toBe(first);
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+
+    await enabled(/Registrar entrada/);
+    expect(reads()).toBe(first + 1);
   });
 
   it('a lost punch keeps its button even when the rule of the day no longer offers the browser: sending the same body is always safe (RN-023)', async () => {

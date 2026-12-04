@@ -69,6 +69,12 @@ const mayHaveArrived = (error: ApiProblem) => error.isNetworkError || error.stat
 export const DUPLICATE_WINDOW_MS = 60_000;
 
 /**
+ * How often the panel reads the day of `/me/punch-context` again while the page is in view (React Query does not while it is hidden): a page left open
+ * past midnight, or while an administrator changes the rule, offers what applies now within this time. SUPUESTO: 5 minutes, a read of a few fields.
+ */
+export const CONTEXT_REFRESH_MS = 5 * 60_000;
+
+/**
  * What the panel needs from the browser (a test gives fixed ones): the wall clock (for the envelope and the local day), a monotonic clock (for the window
  * of RN-023, which a correction of the wall clock must not stretch), the random bytes of the key and the IANA zone.
  */
@@ -133,9 +139,12 @@ export function PunchPanel({
   );
   const latestQuery = usePunchesListMine(LATEST);
   const today = usePunchesListMine(todayParams);
-  // SUPUESTO: read again when the page comes back into view (the default of React Query) and after a refusal of the channel; a page left open past
-  // midnight keeps the day it read until then, and the server still decides by the day of the punch.
-  const context = useMeGetPunchContext();
+  // Read again when the page comes back into view (the app turns that off for every other query), every CONTEXT_REFRESH_MS while it is in view, and
+  // after a refusal of the channel: a page left open from another day, or from before a change of the rule, must not keep a notice that hides a punch
+  // the rule allows today (MAJOR of #146; RF-VER-010 CA2, RN-141). The server still decides by the day of the punch.
+  const context = useMeGetPunchContext({
+    query: { refetchOnWindowFocus: 'always', refetchInterval: CONTEXT_REFRESH_MS },
+  });
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [sending, setSending] = useState<PunchAction | null>(null);
   // Whether an attempt of the body being sent may have arrived (the network or a 5xx): one mutation at a time, so one flag for the current body.
