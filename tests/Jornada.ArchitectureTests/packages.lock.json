@@ -1239,7 +1239,10 @@
         }
       },
       "jornada.modules.scheduling.contracts": {
-        "type": "Project"
+        "type": "Project",
+        "dependencies": {
+          "Jornada.SharedKernel": "[1.0.0, )"
+        }
       },
       "jornada.modules.timetracking": {
         "type": "Project",

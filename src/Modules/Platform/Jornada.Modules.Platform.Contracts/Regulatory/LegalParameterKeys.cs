@@ -39,6 +39,15 @@ public static class LegalParameterKeys
     /// <summary>The days of grace after the enforceable date (RN-243); null without grace. Level S.</summary>
     public const string RegistrationGracePeriodDays = "registration_grace_period_days";
 
+    /// <summary>The night window of art. 60 (<c>{"from":"20:00","to":"06:00"}</c>; RN-045). Level F.</summary>
+    public const string ShiftWindowNight = "shift_window.night";
+
+    /// <summary>The night hours from which a workday is night instead of mixed (art. 60; 3.5; RN-045). Level F.</summary>
+    public const string MixedNightThresholdHours = "mixed_night_threshold_hours";
+
+    /// <summary>The designated rest days of each week (art. 69; 1; RN-041, RN-047). Level M, higher is better.</summary>
+    public const string WeeklyRestDaysPer6Worked = "weekly_rest_days_per_6_worked";
+
     /// <summary>The prefix of the rules of the days of mandatory rest of art. 74 (<c>holiday.new_year</c>…, 01 §5.4).</summary>
     public const string HolidayPrefix = "holiday.";
 }
