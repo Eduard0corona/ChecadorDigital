@@ -85,7 +85,7 @@ function EndForm({ assignment }: { assignment: ScheduleAssignmentView }) {
   const scheduleName =
     schedule !== undefined
       ? `${schedule.code} · ${schedule.name}`
-      : schedules.query.isPending || schedules.query.hasNextPage
+      : !schedules.query.isError && (schedules.query.isPending || schedules.query.hasNextPage)
         ? t('state.loading')
         : t('page.schedules.assignments.list.unknownSchedule');
   const name = assignment.targetType === 'Tenant' ? null : nameOf(assignment);

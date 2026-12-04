@@ -103,6 +103,10 @@ interface Api {
   organizationPageSize?: number;
   /** The size of the pages of the assignments. */
   assignmentPageSize?: number;
+  /** The size of the pages of the templates. */
+  schedulePageSize?: number;
+  /** An answer in place of a page of a list (its path and its cursor), as a failure on a page after the first. */
+  fail?: (path: string, cursor: string | null) => Reply | undefined;
   create?: (draft: ScheduleAssignmentDraft) => Reply | typeof LOST;
   end?: (id: string, body: ScheduleAssignmentEnd) => Reply;
 }
@@ -166,11 +170,17 @@ function renderAssignments(
       return status === null ? items : items.filter((item) => item.status === status);
     };
 
+    const failure =
+      method === 'GET' ? api.fail?.(parsed.pathname, parsed.searchParams.get('cursor')) : undefined;
+    if (failure !== undefined) {
+      return reply(failure);
+    }
+
     switch (`${method} ${parsed.pathname}`) {
       case 'GET /api/v1/bff/session':
         return reply({ status: 200, body: session });
       case 'GET /api/v1/work-schedules':
-        return page(api.schedules ?? [], undefined);
+        return page(api.schedules ?? [], api.schedulePageSize);
       case 'GET /api/v1/schedule-assignments':
         return page(stored, api.assignmentPageSize);
       case 'GET /api/v1/employers':
@@ -240,6 +250,12 @@ function renderAssignments(
   render(<App i18n={createI18n()} queryClient={createQueryClient()} router={router} />);
   return { sent, router };
 }
+
+/** Lets the pending effects and answers run: a page asked for again by itself would show up meanwhile. */
+const settle = () =>
+  new Promise((resolve) => {
+    setTimeout(resolve, 200);
+  });
 
 const requests = (sent: Sent[], method: string, path: string) =>
   sent.filter((request) => request.method === method && request.path === path);
@@ -360,9 +376,29 @@ describe('the list of assignments (RF-TUR-010)', () => {
     });
 
     const row = await screen.findByRole('row', { name: /Trabajador/ });
-    expect(row).toHaveTextContent('Sin acceso a su nombre');
+    expect(row).toHaveTextContent('Nombre no disponible');
     expect(row).not.toHaveTextContent('Ana');
     expect(requests(sent, 'GET', '/api/v1/employees')).toHaveLength(0);
+  });
+
+  it('stops at a page of names that fails instead of asking for it again (MAJOR of #136)', async () => {
+    const other: Named = { id: 'team-other', name: 'Almacén', status: 'Active' };
+    const { sent } = renderAssignments('/configuracion/horarios/asignaciones', manager, {
+      schedules: [office],
+      assignments: [assignment('a-team', { targetType: 'Team', targetId: sales.id })],
+      teams: [other, sales],
+      organizationPageSize: 1,
+      fail: (path, cursor) =>
+        path === '/api/v1/teams' && cursor === '1' ? problem(403, 'Forbidden') : undefined,
+    });
+
+    expect(await screen.findByRole('row', { name: /Nombre no disponible/ })).toBeInTheDocument();
+    await settle();
+    expect(
+      requests(sent, 'GET', '/api/v1/teams').filter(
+        (request) => request.search.get('cursor') === '1',
+      ),
+    ).toHaveLength(1);
   });
 
   it('shows the empty state, and the next page when the person asks for it', async () => {
@@ -544,6 +580,37 @@ describe('a new assignment (RF-TUR-010)', () => {
     expect(summary).toHaveTextContent('Elige una plantilla.');
     expect(summary).toHaveTextContent('El último día no puede ser anterior al primero.');
     expect(requests(sent, 'POST', '/api/v1/schedule-assignments')).toHaveLength(0);
+  });
+
+  it('stops at a page of templates that fails and lets the person retry it (MAJOR of #136)', async () => {
+    const user = userEvent.setup();
+    let failing = true;
+    const { sent } = renderAssignments('/configuracion/horarios/asignaciones/nueva', manager, {
+      schedules: [office, night],
+      schedulePageSize: 1,
+      fail: (path, cursor) =>
+        failing && path === '/api/v1/work-schedules' && cursor === '1'
+          ? problem(403, 'Forbidden')
+          : undefined,
+    });
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('7F3K-2QXA');
+    await settle();
+    const secondPages = () =>
+      requests(sent, 'GET', '/api/v1/work-schedules').filter(
+        (request) => request.search.get('cursor') === '1',
+      );
+    expect(secondPages()).toHaveLength(1);
+    const select = screen.getByLabelText(/^Plantilla/);
+    expect(within(select).getByRole('option', { name: /^OFICINA / })).toBeInTheDocument();
+
+    failing = false;
+    await user.click(within(alert).getByRole('button', { name: 'Reintentar' }));
+    await waitFor(() => {
+      expect(within(select).getByRole('option', { name: /^NOCTURNO / })).toBeInTheDocument();
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('starts with the template of the link "Asignar este horario" of a new template', async () => {

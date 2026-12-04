@@ -13,7 +13,8 @@ export interface Page<T> {
 
 /**
  * The pages of a list of the API, read one after another until `complete` says the items read are enough (every page when it is not given): the names
- * of a list of assignments, the choices of a field. A list the person reads page by page asks for the next one with a button instead.
+ * of a list of assignments, the choices of a field. A list the person reads page by page asks for the next one with a button instead. It stops at the
+ * first page that fails (`query.isError`).
  */
 export function usePages<T>(options: {
   queryKey: readonly unknown[];
@@ -36,12 +37,14 @@ export function usePages<T>(options: {
   });
   const items = useMemo(() => query.data?.pages.flatMap((page) => page.items) ?? [], [query.data]);
   const done = options.complete?.(items) ?? false;
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = query;
+  const { hasNextPage, isFetchingNextPage, isError, fetchNextPage } = query;
   useEffect(() => {
-    if (hasNextPage && !isFetchingNextPage && !done) {
+    // A page that failed is not asked for again by itself: the person retries from the error state. A failed next page keeps the pages read, so
+    // `hasNextPage` stays true, and a permanent error (a 403, a 500, no network) would otherwise be asked for without end.
+    if (hasNextPage && !isFetchingNextPage && !isError && !done) {
       void fetchNextPage();
     }
-  }, [hasNextPage, isFetchingNextPage, done, fetchNextPage]);
+  }, [hasNextPage, isFetchingNextPage, isError, done, fetchNextPage]);
 
   return { query, items };
 }

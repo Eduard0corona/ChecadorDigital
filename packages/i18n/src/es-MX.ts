@@ -411,7 +411,7 @@ export const esMX = {
           end: 'Terminar',
           endLabel: 'Terminar la asignación de {{schedule}} a {{target}}',
           more: 'Ver más asignaciones',
-          unknownTarget: 'Sin acceso a su nombre',
+          unknownTarget: 'Nombre no disponible',
           unknownSchedule: 'Plantilla no disponible',
         },
         levels: {

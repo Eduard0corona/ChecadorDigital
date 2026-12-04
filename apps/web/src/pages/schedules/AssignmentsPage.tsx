@@ -107,7 +107,10 @@ export function AssignmentsPage() {
       return `${schedule.code} · ${schedule.name}`;
     }
 
-    return schedules.query.isPending || schedules.query.hasNextPage ? undefined : null;
+    // Still on its way while a page may hold it; a list that failed has no name to wait for.
+    return !schedules.query.isError && (schedules.query.isPending || schedules.query.hasNextPage)
+      ? undefined
+      : null;
   };
   const targetOf = (assignment: ScheduleAssignmentView): TargetName =>
     assignment.targetType === 'Tenant'
