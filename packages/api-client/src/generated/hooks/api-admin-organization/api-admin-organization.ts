@@ -51,6 +51,17 @@ import type {
   ManagerHistory,
   NewEmployeeDraft,
   PersonDraft,
+  PolicyGroupDraft,
+  PolicyGroupImpactDraft,
+  PolicyGroupImpactView,
+  PolicyGroupMemberDraft,
+  PolicyGroupMemberEnd,
+  PolicyGroupMemberPage,
+  PolicyGroupMemberView,
+  PolicyGroupMembersListParams,
+  PolicyGroupPage,
+  PolicyGroupView,
+  PolicyGroupsListParams,
   ProblemDetails,
   RehireDraft,
   TeamDraft,
@@ -2266,6 +2277,722 @@ export const useEmployerRegistrationsDeactivate = <TError = ErrorType<ProblemDet
         TContext
       > => {
       return useMutation(getEmployerRegistrationsDeactivateMutationOptions(options), queryClient);
+    }
+    export const getPolicyGroupsListUrl = (params?: PolicyGroupsListParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/policy-groups?${stringifiedParams}` : `/api/v1/policy-groups`
+}
+
+/**
+ * @summary Grupos de políticas de la organización, por nombre
+ */
+export const policyGroupsList = async (params?: PolicyGroupsListParams, options?: Parameters<typeof apiFetch>[1]): Promise<PolicyGroupPage> => {
+
+  return apiFetch<PolicyGroupPage>(getPolicyGroupsListUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getPolicyGroupsListQueryKey = (params?: PolicyGroupsListParams,) => {
+    return [
+    `/api/v1/policy-groups`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getPolicyGroupsListQueryOptions = <TData = Awaited<ReturnType<typeof policyGroupsList>>, TError = ErrorType<ProblemDetails>>(params?: PolicyGroupsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof policyGroupsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getPolicyGroupsListQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof policyGroupsList>>> = ({ signal }) => policyGroupsList(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof policyGroupsList>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type PolicyGroupsListQueryResult = NonNullable<Awaited<ReturnType<typeof policyGroupsList>>>
+export type PolicyGroupsListQueryError = ErrorType<ProblemDetails>
+
+
+/** @summary Grupos de políticas de la organización, por nombre */
+export function usePolicyGroupsList<TData = Awaited<ReturnType<typeof policyGroupsList>>, TError = ErrorType<ProblemDetails>>(
+ params: undefined |  PolicyGroupsListParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof policyGroupsList>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof policyGroupsList>>,
+          TError,
+          Awaited<ReturnType<typeof policyGroupsList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Grupos de políticas de la organización, por nombre */
+export function usePolicyGroupsList<TData = Awaited<ReturnType<typeof policyGroupsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: PolicyGroupsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof policyGroupsList>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof policyGroupsList>>,
+          TError,
+          Awaited<ReturnType<typeof policyGroupsList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Grupos de políticas de la organización, por nombre */
+export function usePolicyGroupsList<TData = Awaited<ReturnType<typeof policyGroupsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: PolicyGroupsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof policyGroupsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Grupos de políticas de la organización, por nombre */
+export function usePolicyGroupsList<TData = Awaited<ReturnType<typeof policyGroupsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: PolicyGroupsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof policyGroupsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getPolicyGroupsListQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getPolicyGroupsCreateUrl = () => {
+
+
+
+
+  return `/api/v1/policy-groups`
+}
+
+/**
+ * Entre dos grupos de un trabajador que fijan la misma clave gana el de mayor prioridad (RN-220); un empate se resuelve por el menor id y se marca como ambiguo. Los miembros se agregan uno por uno (Manual).
+ * @summary Crear un grupo de políticas con su prioridad
+ */
+export const policyGroupsCreate = async (policyGroupDraft: PolicyGroupDraft, options?: Parameters<typeof apiFetch>[1]): Promise<PolicyGroupView> => {
+
+  return apiFetch<PolicyGroupView>(getPolicyGroupsCreateUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(policyGroupDraft)
+  }
+);}
+
+
+
+
+
+export const getPolicyGroupsCreateMutationKey = () => ['policyGroupsCreate'] as const;
+
+export const getPolicyGroupsCreateMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof policyGroupsCreate>>, TError,PolicyGroupsCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof policyGroupsCreate>>, TError,PolicyGroupsCreateMutationVariables, TContext> => {
+
+const mutationKey = getPolicyGroupsCreateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof policyGroupsCreate>>, PolicyGroupsCreateMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  policyGroupsCreate(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PolicyGroupsCreateMutationResult = NonNullable<Awaited<ReturnType<typeof policyGroupsCreate>>>
+    export type PolicyGroupsCreateMutationBody = BodyType<PolicyGroupDraft>
+    export type PolicyGroupsCreateMutationError = ErrorType<ProblemDetails>
+    export type PolicyGroupsCreateMutationVariables = {data: BodyType<PolicyGroupDraft>}
+
+    /**
+ * Entre dos grupos de un trabajador que fijan la misma clave gana el de mayor prioridad (RN-220); un empate se resuelve por el menor id y se marca como ambiguo. Los miembros se agregan uno por uno (Manual).
+ * @summary Crear un grupo de políticas con su prioridad
+ */
+export const usePolicyGroupsCreate = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof policyGroupsCreate>>, TError,PolicyGroupsCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof policyGroupsCreate>>,
+        TError,
+        PolicyGroupsCreateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPolicyGroupsCreateMutationOptions(options), queryClient);
+    }
+    export const getPolicyGroupsGetUrl = (policyGroupId: string,) => {
+
+
+
+
+  return `/api/v1/policy-groups/${policyGroupId}`
+}
+
+/**
+ * @summary Un grupo de políticas
+ */
+export const policyGroupsGet = async (policyGroupId: string, options?: Parameters<typeof apiFetch>[1]): Promise<PolicyGroupView> => {
+
+  return apiFetch<PolicyGroupView>(getPolicyGroupsGetUrl(policyGroupId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getPolicyGroupsGetQueryKey = (policyGroupId: string,) => {
+    return [
+    `/api/v1/policy-groups/${policyGroupId}`
+    ] as const;
+    }
+
+
+export const getPolicyGroupsGetQueryOptions = <TData = Awaited<ReturnType<typeof policyGroupsGet>>, TError = ErrorType<ProblemDetails>>(policyGroupId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof policyGroupsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getPolicyGroupsGetQueryKey(policyGroupId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof policyGroupsGet>>> = ({ signal }) => policyGroupsGet(policyGroupId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: policyGroupId !== null && policyGroupId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof policyGroupsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type PolicyGroupsGetQueryResult = NonNullable<Awaited<ReturnType<typeof policyGroupsGet>>>
+export type PolicyGroupsGetQueryError = ErrorType<ProblemDetails>
+
+
+/** @summary Un grupo de políticas */
+export function usePolicyGroupsGet<TData = Awaited<ReturnType<typeof policyGroupsGet>>, TError = ErrorType<ProblemDetails>>(
+ policyGroupId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof policyGroupsGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof policyGroupsGet>>,
+          TError,
+          Awaited<ReturnType<typeof policyGroupsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Un grupo de políticas */
+export function usePolicyGroupsGet<TData = Awaited<ReturnType<typeof policyGroupsGet>>, TError = ErrorType<ProblemDetails>>(
+ policyGroupId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof policyGroupsGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof policyGroupsGet>>,
+          TError,
+          Awaited<ReturnType<typeof policyGroupsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Un grupo de políticas */
+export function usePolicyGroupsGet<TData = Awaited<ReturnType<typeof policyGroupsGet>>, TError = ErrorType<ProblemDetails>>(
+ policyGroupId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof policyGroupsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Un grupo de políticas */
+export function usePolicyGroupsGet<TData = Awaited<ReturnType<typeof policyGroupsGet>>, TError = ErrorType<ProblemDetails>>(
+ policyGroupId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof policyGroupsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getPolicyGroupsGetQueryOptions(policyGroupId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getPolicyGroupsUpdateUrl = (policyGroupId: string,) => {
+
+
+
+
+  return `/api/v1/policy-groups/${policyGroupId}`
+}
+
+/**
+ * Pide antes su impacto: un cambio de prioridad puede cambiar qué grupo gana para sus miembros.
+ * @summary Reemplazar el nombre y la prioridad de un grupo de políticas
+ */
+export const policyGroupsUpdate = async (policyGroupId: string,
+    policyGroupDraft: PolicyGroupDraft, options?: Parameters<typeof apiFetch>[1]): Promise<PolicyGroupView> => {
+
+  return apiFetch<PolicyGroupView>(getPolicyGroupsUpdateUrl(policyGroupId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(policyGroupDraft)
+  }
+);}
+
+
+
+
+
+export const getPolicyGroupsUpdateMutationKey = () => ['policyGroupsUpdate'] as const;
+
+export const getPolicyGroupsUpdateMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof policyGroupsUpdate>>, TError,PolicyGroupsUpdateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof policyGroupsUpdate>>, TError,PolicyGroupsUpdateMutationVariables, TContext> => {
+
+const mutationKey = getPolicyGroupsUpdateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof policyGroupsUpdate>>, PolicyGroupsUpdateMutationVariables> = (props) => {
+          const {policyGroupId,data} = props ?? {};
+
+          return  policyGroupsUpdate(policyGroupId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PolicyGroupsUpdateMutationResult = NonNullable<Awaited<ReturnType<typeof policyGroupsUpdate>>>
+    export type PolicyGroupsUpdateMutationBody = BodyType<PolicyGroupDraft>
+    export type PolicyGroupsUpdateMutationError = ErrorType<ProblemDetails>
+    export type PolicyGroupsUpdateMutationVariables = {policyGroupId: string;data: BodyType<PolicyGroupDraft>}
+
+    /**
+ * Pide antes su impacto: un cambio de prioridad puede cambiar qué grupo gana para sus miembros.
+ * @summary Reemplazar el nombre y la prioridad de un grupo de políticas
+ */
+export const usePolicyGroupsUpdate = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof policyGroupsUpdate>>, TError,PolicyGroupsUpdateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof policyGroupsUpdate>>,
+        TError,
+        PolicyGroupsUpdateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPolicyGroupsUpdateMutationOptions(options), queryClient);
+    }
+    export const getPolicyGroupsImpactUrl = (policyGroupId: string,) => {
+
+
+
+
+  return `/api/v1/policy-groups/${policyGroupId}/impact`
+}
+
+/**
+ * Cuenta los miembros vigentes ese día con relación laboral vigente ese día, antes de guardar un cambio (RF-ADM-012 CA1). Solo calcula: no guarda nada, así que no pide Idempotency-Key.
+ * @summary Cuántos trabajadores alcanza un cambio del grupo desde una fecha ("afecta a 1,240")
+ */
+export const policyGroupsImpact = async (policyGroupId: string,
+    policyGroupImpactDraft: PolicyGroupImpactDraft, options?: Parameters<typeof apiFetch>[1]): Promise<PolicyGroupImpactView> => {
+
+  return apiFetch<PolicyGroupImpactView>(getPolicyGroupsImpactUrl(policyGroupId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(policyGroupImpactDraft)
+  }
+);}
+
+
+
+
+
+export const getPolicyGroupsImpactMutationKey = () => ['policyGroupsImpact'] as const;
+
+export const getPolicyGroupsImpactMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof policyGroupsImpact>>, TError,PolicyGroupsImpactMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof policyGroupsImpact>>, TError,PolicyGroupsImpactMutationVariables, TContext> => {
+
+const mutationKey = getPolicyGroupsImpactMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof policyGroupsImpact>>, PolicyGroupsImpactMutationVariables> = (props) => {
+          const {policyGroupId,data} = props ?? {};
+
+          return  policyGroupsImpact(policyGroupId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PolicyGroupsImpactMutationResult = NonNullable<Awaited<ReturnType<typeof policyGroupsImpact>>>
+    export type PolicyGroupsImpactMutationBody = BodyType<PolicyGroupImpactDraft>
+    export type PolicyGroupsImpactMutationError = ErrorType<ProblemDetails>
+    export type PolicyGroupsImpactMutationVariables = {policyGroupId: string;data: BodyType<PolicyGroupImpactDraft>}
+
+    /**
+ * Cuenta los miembros vigentes ese día con relación laboral vigente ese día, antes de guardar un cambio (RF-ADM-012 CA1). Solo calcula: no guarda nada, así que no pide Idempotency-Key.
+ * @summary Cuántos trabajadores alcanza un cambio del grupo desde una fecha ("afecta a 1,240")
+ */
+export const usePolicyGroupsImpact = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof policyGroupsImpact>>, TError,PolicyGroupsImpactMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof policyGroupsImpact>>,
+        TError,
+        PolicyGroupsImpactMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPolicyGroupsImpactMutationOptions(options), queryClient);
+    }
+    export const getPolicyGroupMembersListUrl = (policyGroupId: string,
+    params?: PolicyGroupMembersListParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/policy-groups/${policyGroupId}/members?${stringifiedParams}` : `/api/v1/policy-groups/${policyGroupId}/members`
+}
+
+/**
+ * Incluye las membresías terminadas: el historial de cada trabajador en orden. Solo aparecen los trabajadores de tu alcance.
+ * @summary Miembros de un grupo de políticas con su vigencia, por nombre
+ */
+export const policyGroupMembersList = async (policyGroupId: string,
+    params?: PolicyGroupMembersListParams, options?: Parameters<typeof apiFetch>[1]): Promise<PolicyGroupMemberPage> => {
+
+  return apiFetch<PolicyGroupMemberPage>(getPolicyGroupMembersListUrl(policyGroupId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getPolicyGroupMembersListQueryKey = (policyGroupId: string,
+    params?: PolicyGroupMembersListParams,) => {
+    return [
+    `/api/v1/policy-groups/${policyGroupId}/members`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getPolicyGroupMembersListQueryOptions = <TData = Awaited<ReturnType<typeof policyGroupMembersList>>, TError = ErrorType<ProblemDetails>>(policyGroupId: string,
+    params?: PolicyGroupMembersListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof policyGroupMembersList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getPolicyGroupMembersListQueryKey(policyGroupId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof policyGroupMembersList>>> = ({ signal }) => policyGroupMembersList(policyGroupId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: policyGroupId !== null && policyGroupId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof policyGroupMembersList>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type PolicyGroupMembersListQueryResult = NonNullable<Awaited<ReturnType<typeof policyGroupMembersList>>>
+export type PolicyGroupMembersListQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * Incluye las membresías terminadas: el historial de cada trabajador en orden. Solo aparecen los trabajadores de tu alcance.
+ * @summary Miembros de un grupo de políticas con su vigencia, por nombre
+ */
+export function usePolicyGroupMembersList<TData = Awaited<ReturnType<typeof policyGroupMembersList>>, TError = ErrorType<ProblemDetails>>(
+ policyGroupId: string,
+    params: undefined |  PolicyGroupMembersListParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof policyGroupMembersList>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof policyGroupMembersList>>,
+          TError,
+          Awaited<ReturnType<typeof policyGroupMembersList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Incluye las membresías terminadas: el historial de cada trabajador en orden. Solo aparecen los trabajadores de tu alcance.
+ * @summary Miembros de un grupo de políticas con su vigencia, por nombre
+ */
+export function usePolicyGroupMembersList<TData = Awaited<ReturnType<typeof policyGroupMembersList>>, TError = ErrorType<ProblemDetails>>(
+ policyGroupId: string,
+    params?: PolicyGroupMembersListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof policyGroupMembersList>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof policyGroupMembersList>>,
+          TError,
+          Awaited<ReturnType<typeof policyGroupMembersList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Incluye las membresías terminadas: el historial de cada trabajador en orden. Solo aparecen los trabajadores de tu alcance.
+ * @summary Miembros de un grupo de políticas con su vigencia, por nombre
+ */
+export function usePolicyGroupMembersList<TData = Awaited<ReturnType<typeof policyGroupMembersList>>, TError = ErrorType<ProblemDetails>>(
+ policyGroupId: string,
+    params?: PolicyGroupMembersListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof policyGroupMembersList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Incluye las membresías terminadas: el historial de cada trabajador en orden. Solo aparecen los trabajadores de tu alcance.
+ * @summary Miembros de un grupo de políticas con su vigencia, por nombre
+ */
+export function usePolicyGroupMembersList<TData = Awaited<ReturnType<typeof policyGroupMembersList>>, TError = ErrorType<ProblemDetails>>(
+ policyGroupId: string,
+    params?: PolicyGroupMembersListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof policyGroupMembersList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getPolicyGroupMembersListQueryOptions(policyGroupId,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getPolicyGroupMembersAddUrl = (policyGroupId: string,) => {
+
+
+
+
+  return `/api/v1/policy-groups/${policyGroupId}/members`
+}
+
+/**
+ * Un trabajador puede estar en varios grupos a la vez, nunca dos veces en el mismo. La baja termina sus membresías.
+ * @summary Agregar un trabajador a un grupo de políticas desde una fecha
+ */
+export const policyGroupMembersAdd = async (policyGroupId: string,
+    policyGroupMemberDraft: PolicyGroupMemberDraft, options?: Parameters<typeof apiFetch>[1]): Promise<PolicyGroupMemberView> => {
+
+  return apiFetch<PolicyGroupMemberView>(getPolicyGroupMembersAddUrl(policyGroupId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(policyGroupMemberDraft)
+  }
+);}
+
+
+
+
+
+export const getPolicyGroupMembersAddMutationKey = () => ['policyGroupMembersAdd'] as const;
+
+export const getPolicyGroupMembersAddMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof policyGroupMembersAdd>>, TError,PolicyGroupMembersAddMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof policyGroupMembersAdd>>, TError,PolicyGroupMembersAddMutationVariables, TContext> => {
+
+const mutationKey = getPolicyGroupMembersAddMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof policyGroupMembersAdd>>, PolicyGroupMembersAddMutationVariables> = (props) => {
+          const {policyGroupId,data} = props ?? {};
+
+          return  policyGroupMembersAdd(policyGroupId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PolicyGroupMembersAddMutationResult = NonNullable<Awaited<ReturnType<typeof policyGroupMembersAdd>>>
+    export type PolicyGroupMembersAddMutationBody = BodyType<PolicyGroupMemberDraft>
+    export type PolicyGroupMembersAddMutationError = ErrorType<ProblemDetails>
+    export type PolicyGroupMembersAddMutationVariables = {policyGroupId: string;data: BodyType<PolicyGroupMemberDraft>}
+
+    /**
+ * Un trabajador puede estar en varios grupos a la vez, nunca dos veces en el mismo. La baja termina sus membresías.
+ * @summary Agregar un trabajador a un grupo de políticas desde una fecha
+ */
+export const usePolicyGroupMembersAdd = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof policyGroupMembersAdd>>, TError,PolicyGroupMembersAddMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof policyGroupMembersAdd>>,
+        TError,
+        PolicyGroupMembersAddMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPolicyGroupMembersAddMutationOptions(options), queryClient);
+    }
+    export const getPolicyGroupMembersEndUrl = (policyGroupId: string,
+    employeeId: string,) => {
+
+
+
+
+  return `/api/v1/policy-groups/${policyGroupId}/members/${employeeId}/end`
+}
+
+/**
+ * validTo es el primer día fuera del grupo; la membresía queda en el historial.
+ * @summary Terminar la membresía vigente de un trabajador en un grupo de políticas
+ */
+export const policyGroupMembersEnd = async (policyGroupId: string,
+    employeeId: string,
+    policyGroupMemberEnd: PolicyGroupMemberEnd, options?: Parameters<typeof apiFetch>[1]): Promise<PolicyGroupMemberView> => {
+
+  return apiFetch<PolicyGroupMemberView>(getPolicyGroupMembersEndUrl(policyGroupId,employeeId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(policyGroupMemberEnd)
+  }
+);}
+
+
+
+
+
+export const getPolicyGroupMembersEndMutationKey = () => ['policyGroupMembersEnd'] as const;
+
+export const getPolicyGroupMembersEndMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof policyGroupMembersEnd>>, TError,PolicyGroupMembersEndMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof policyGroupMembersEnd>>, TError,PolicyGroupMembersEndMutationVariables, TContext> => {
+
+const mutationKey = getPolicyGroupMembersEndMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof policyGroupMembersEnd>>, PolicyGroupMembersEndMutationVariables> = (props) => {
+          const {policyGroupId,employeeId,data} = props ?? {};
+
+          return  policyGroupMembersEnd(policyGroupId,employeeId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PolicyGroupMembersEndMutationResult = NonNullable<Awaited<ReturnType<typeof policyGroupMembersEnd>>>
+    export type PolicyGroupMembersEndMutationBody = BodyType<PolicyGroupMemberEnd>
+    export type PolicyGroupMembersEndMutationError = ErrorType<ProblemDetails>
+    export type PolicyGroupMembersEndMutationVariables = {policyGroupId: string;employeeId: string;data: BodyType<PolicyGroupMemberEnd>}
+
+    /**
+ * validTo es el primer día fuera del grupo; la membresía queda en el historial.
+ * @summary Terminar la membresía vigente de un trabajador en un grupo de políticas
+ */
+export const usePolicyGroupMembersEnd = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof policyGroupMembersEnd>>, TError,PolicyGroupMembersEndMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof policyGroupMembersEnd>>,
+        TError,
+        PolicyGroupMembersEndMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPolicyGroupMembersEndMutationOptions(options), queryClient);
     }
     export const getTeamsListUrl = (params?: TeamsListParams,) => {
   const normalizedParams = new URLSearchParams();

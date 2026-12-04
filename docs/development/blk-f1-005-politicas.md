@@ -1,6 +1,6 @@
 # BLK-F1-005 — Políticas de empresa, grupos y reglas de verificación
 
-> **Estado (4-dic-2026):** en curso. La parte 5a (#137) está en `main`; la 5b (este PR) está lista.
+> **Estado (4-dic-2026):** en curso. Las partes 5a (#137) y 5b (#138) están en `main`; la 5c (este PR) está lista.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-004. Los bloques de F1 se integran en serie, en el orden de 10 §3. BLK-F1-004 sigue abierto solo por la 4e-3 (el domicilio de teletrabajo), que espera la `PREGUNTA ABIERTA` de su nota; nada de este bloque depende de ella.
 >
@@ -11,8 +11,8 @@
 >    - La herencia de RN-220 con su origen y la prioridad de los grupos.
 >    - La regla de verificación (`ExpressionJson`), su evaluación (RN-141) y la regla por defecto de 02 §4.1 (PRV-016, PRV-037).
 >    - El MINOR de #136.
-> 2. **5b** (este PR; §2): reglas de verificación. `org.VerificationRule` con su migración, auditoría y `/verification-rules` (RF-VER-011 solo `Flag`). Una regla con `Block` se rechaza (prueba `RF_VER_011_CA4_…`). También los MINOR de #137.
-> 3. **5c**: grupos de políticas. `org.PolicyGroup` y `org.PolicyGroupMembership` (`Manual`), `/policy-groups`, sus miembros y el impacto.
+> 2. **5b** (#138; §2): reglas de verificación. `org.VerificationRule` con su migración, auditoría y `/verification-rules` (RF-VER-011 solo `Flag`). Una regla con `Block` se rechaza (prueba `RF_VER_011_CA4_…`). También los MINOR de #137.
+> 3. **5c** (este PR; §3): grupos de políticas. `org.PolicyGroup` y `org.PolicyGroupMembership` (`Manual`), `/policy-groups`, sus miembros, el impacto y el cierre en la baja.
 > 4. **5d**: valores de política. `org.PolicyValue`, `GET /policies` y `PUT /policies/{policy}/{key}`, con RN-221 contra el catálogo normativo (`ILegalImprovements`), `acceptLegalWarning`, vigencia y `PolicyChangedV1`; `POST /policies/impact`; `GET /employees/{employeeId}/effective-policy` con el origen de cada clave (RF-ADM-012).
 > 5. **5e**: la regla efectiva en el marcaje.
 >    - `GetPunchContext` devuelve la regla efectiva de cada modalidad con su origen.
@@ -111,7 +111,42 @@ No registra RF ni PRV en los gates: RF-ADM-012 y RF-VER-010 completan sus CA con
 
 No registra RF en los gates: RF-VER-010 completa CA1 a CA3 con la regla efectiva en el marcaje (5e). RF-VER-011 tiene más CA (el método alternativo, BLK-F1-023).
 
-### Cambios a docs propuestos (para un PR de documentación del dueño)
+## 3. Grupos de políticas (parte 5c)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| Tablas | `org.PolicyGroup` y `org.PolicyGroupMembership` (`Persistence/PolicyRecords.cs`, migración `PolicyGroups`) | `PolicyGroup`: `Id`, `[C]`, `Name` nvc(200), `Priority` int, `MembershipMode` vc(8) y `Status`, más `RowVersion` para el ETag; `CHECK` de la prioridad (0 a 1000), del modo (`Manual`) y del estado; UQ `(TenantId, Name)`. `PolicyGroupMembership`: PK `(TenantId, PolicyGroupId, EmployeeId, ValidFrom)`, `ValidTo`, `Source` (`Manual`), `CHECK` de vigencia, IX `(TenantId, EmployeeId, ValidFrom)` y una sola fila abierta por par (índice único filtrado), como `TeamMembership`. Las dos son `Mutable` en `db/security/table-classes.json`, con RLS por `TenantId`. |
+| Endpoints | `Policies/PolicyGroupEndpoints.cs` (grupo `API-Admin-Organization`, como en 07) | `GET /policy-groups` (por nombre, con cursor y filtro `status`), `POST` con `Idempotency-Key`, `GET /{policyGroupId}` y `PUT /{policyGroupId}` con `If-Match`. Miembros: `GET /{policyGroupId}/members`, `POST /{policyGroupId}/members` y `POST /{policyGroupId}/members/{employeeId}/end`. Impacto: `POST /{policyGroupId}/impact` con `{"date"}`. |
+| Permisos | `Policy.View`, `Policy.Configure`, `Organization.Manage` | El grupo se escribe con `Policy.Configure` (ADM) y se lee con `Policy.View`, como las reglas. Agregar y terminar miembros, y el impacto, piden `Policy.Configure`. La lista de miembros muestra trabajadores: pide `Organization.Manage` y solo enseña los de tu alcance, como los miembros de un equipo. |
+| Comandos | `Policies/PolicyGroups.cs`, `Policies/PolicyGroupMembers.cs` | Un miembro entra con las reglas de un equipo, bajo el candado del trabajador: el grupo existe y está activo, el trabajador está en tu alcance, no tiene baja y trabaja sin interrupción desde el primer día, y el par no tiene una membresía abierta ni una que termine después del primer día nuevo. Terminar fija el primer día fuera del grupo, después del primero dentro. |
+| Impacto (RF-ADM-012 CA1) | `GetPolicyGroupImpactHandler`, `PolicyGroupMembers.InForce` | Cuenta los miembros vigentes en la fecha con relación laboral vigente en la fecha (el último día laborado cuenta; el primer día fuera de la membresía no). Solo un número: no dice quiénes son. |
+| Baja | `TerminateEmployeeHandler.EndMembershipsAsync` | La baja cierra los grupos como cierra los equipos: la membresía que pasa del último día termina el día siguiente y la que empezaría después se borra, porque nunca aplicó. Un reingreso no los devuelve. |
+| Auditoría | `OrganizationAudit`, `WorkerChanges` | `PolicyGroupCreated` y `PolicyGroupUpdated` del grupo. Cada miembro es una entrada del trabajador (`PolicyGroupMemberAdded`, `PolicyGroupMemberEnded`) con el campo `policyGroup.{id}.{aaaammdd}`; la baja lo incluye en su entrada. |
+| Contrato y cliente | `openapi/v1.json`, `packages/api-client` | Las ocho operaciones con `x-roles`, `x-permission`, `x-rf` y `x-sec`; el cliente de Orval regenerado. TST-050 las prueba, con 404 para los ids de otro tenant en las seis que llevan ids. |
+
+### Decisiones y `SUPUESTO:` (parte 5c)
+
+- `SUPUESTO:` **Solo miembros manuales.** 06 también da `Rule` con `RuleJson` (puesto, centro, departamento), y RF-ADM-012 la menciona, pero el bloque no la necesita (está fuera desde el plan). La tabla no tiene `RuleJson` y el `CHECK` solo admite `Manual`; `Rule` llega con una migración que agregue la columna y relaje el `CHECK`. La API rechaza `membershipMode: "Rule"` con su motivo.
+- `SUPUESTO:` **La prioridad va de 0 a 1000.** 06 da un `int` sin rango. Los empates se permiten: RN-220 los resuelve por el menor id y los marca como ambiguos (5a), así que no hay UQ de prioridad.
+- `SUPUESTO:` **El nombre es único sin distinguir mayúsculas**, como el de las reglas.
+- `SUPUESTO:` **5c no desactiva grupos**, por la misma razón que 5b con las reglas: desactivar un grupo pide saber qué valores (5d) y qué horarios (5f) cuelgan de él.
+- **La lista de miembros pide `Organization.Manage`, no `Policy.View`.** Muestra nombres de trabajadores: el auditor y soporte leen el grupo, no a sus miembros. Es la misma regla de los miembros de un equipo.
+- **El impacto no pide `Idempotency-Key`.** Es un `POST` que solo calcula y responde 200; 07 §1.4 pide la clave a los `POST` que crean (201/202). Cuenta los miembros en una fecha: con `Manual` es todo lo que cambia. El impacto de un valor (`/policies/impact`, con recálculos de periodos abiertos) llega con 5d.
+- **Pendiente para 5e (de la revisión de #138):** la verificación de un marcaje debe guardar la `Version` de la regla junto con su `rule_id`, porque una regla es una fila que cambia.
+
+### Trazabilidad (parte 5c)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| RF-ADM-012 (grupos con prioridad); 07 `/policy-groups` | `PolicyGroups`, `PolicyGroupEndpoints` | `StructureEndpointsTests.RF_ADM_012_an_administrator_writes_a_group_with_its_priority_and_human_resources_read_it`: alta, lectura de RH y 403 al escribir; forma (nombre, prioridad de 0 a 1000, `Rule` rechazado); cambio con If-Match; el mismo grupo no cambia el ETag; 412 y 428; nombre repetido sin distinguir mayúsculas (409); lista con cursor; 404; auditoría |
+| RF-ADM-012 (miembros); D38 (varios a la vez) | `PolicyGroupMembers` | `RF_ADM_012_a_worker_is_in_several_groups_at_once_and_never_twice_in_the_same_one`: dos grupos a la vez; nunca dos veces en el mismo ni sobre su historia; antes del ingreso → 409; RH no escribe (403); lista por nombre con cursor, el auditor no la lee y RH con alcance de equipo solo ve a los suyos; 404; auditoría del trabajador |
+| RF-ADM-012 CA1 ("afecta a 1,240") | `GetPolicyGroupImpactHandler` | `RF_ADM_012_CA1_the_impact_of_a_change_counts_the_members_in_force_on_its_day`: cinco fechas con miembros que entran, salen y se dan de baja; RH → 403; fecha inválida → 400; 404 |
+| RF-ADM-015 (la baja cierra lo que vence) | `EndMembershipsAsync` | `RF_ADM_015_a_termination_ends_the_groups_of_the_worker_and_a_rehire_does_not_bring_them_back` |
+| SEC-028, SEC-029; SEC-003 | `Policy.Configure`, `Organization.Manage` | TST-050 (`Tst050Tests`, fixtures de las ocho operaciones y la lista de SEC-003) |
+
+No registra RF en los gates: RF-ADM-012 completa CA2 con la política efectiva (5d).
+
+## Cambios a docs propuestos (para un PR de documentación del dueño)
 
 - 06 ENT-VerificationRule, 05 y UX-096: quitar `Block` de `FailureAction` (D18, RF-VER-011 CA4).
 - 06 ENT-VerificationRule: `allowedChannels` dentro de cada modalidad de `byWorkMode`; `LocationRequirement` derivado de los métodos; el límite de 5 grupos y los rechazos de fase 2.
@@ -123,3 +158,6 @@ No registra RF en los gates: RF-VER-010 completa CA1 a CA3 con la regla efectiva
 - 06 ENT-VerificationRule: una fila por regla con `Version` que sube y UQ `(TenantId, Name)`, o decir si cada versión es una fila.
 - 07 `/verification-rules`: la lectura con `Policy.View` (RH, ADM, AUD) y la escritura con ADM (reauth).
 - 11: un TST para RN-141 y otro para RN-220.
+- 06 ENT-PolicyGroup: el rango de `Priority` (0 a 1000), el nombre único y que `RuleJson` llega con `Rule`.
+- 07 `/policy-groups`: la lectura del grupo con `Policy.View`, la de sus miembros con `Organization.Manage`, y el cuerpo y la respuesta de `POST /{id}/impact` (`date` → `employees`, sin `Idempotency-Key`).
+- 02 RF-ADM-015 y 03: la baja cierra también los grupos de políticas, como los equipos.

@@ -143,6 +143,7 @@ public sealed class Tst050Tests(SqlServerFixture sql)
                 "ScheduleAssignments_List", "ScheduleAssignments_Create", "ScheduleAssignments_Get", "ScheduleAssignments_End",
                 "WorkModes_List", "WorkModes_Create", "HybridPatterns_List", "HybridPatterns_Create", "HybridPatterns_Get", "HybridPatterns_Update",
                 "VerificationRules_Get", "VerificationRules_Update",
+                "PolicyGroups_Get", "PolicyGroups_Update", "PolicyGroups_Impact", "PolicyGroupMembers_List", "PolicyGroupMembers_Add", "PolicyGroupMembers_End",
             ],
             ignoreOrder: true);
 

@@ -36,3 +36,66 @@ internal sealed class VerificationRule : ITenantOwned, IAudited
 
     public byte[] RowVersion { get; set; } = [];
 }
+
+/// <summary>
+/// A row of <c>org.PolicyGroup</c> (06 ENT-PolicyGroup, RF-ADM-012, RN-220): a group of workers across the structure with policies in common. Between two
+/// groups that set the same key, the higher <see cref="Priority"/> wins (RN-220); a tie is resolved by the lower id and flagged as ambiguous.
+/// </summary>
+internal sealed class PolicyGroup : ITenantOwned, IAudited
+{
+    public Guid Id { get; set; }
+
+    public TenantId TenantId { get; set; }
+
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>The higher, the stronger against another group of the same worker (RN-220).</summary>
+    public int Priority { get; set; }
+
+    /// <summary>Always <c>Manual</c> in BLK-F1-005: the members are added one by one. 06 also has <c>Rule</c>, which the block does not need.</summary>
+    public string MembershipMode { get; set; } = string.Empty;
+
+    public string Status { get; set; } = string.Empty;
+
+    public DateTime CreatedAtUtc { get; set; }
+
+    public UserId? CreatedByUserId { get; set; }
+
+    public DateTime? UpdatedAtUtc { get; set; }
+
+    public UserId? UpdatedByUserId { get; set; }
+
+    public byte[] RowVersion { get; set; } = [];
+}
+
+/// <summary>
+/// A row of <c>org.PolicyGroupMembership</c> (06 ENT-PolicyGroup): a worker in a group from a day, like a membership of a team (D38). A worker can be in
+/// several groups at once, never twice in the same one; the rows of a pair never overlap and history is never rewritten.
+/// </summary>
+internal sealed class PolicyGroupMembership : ITenantOwned, IAudited
+{
+    public TenantId TenantId { get; set; }
+
+    public Guid PolicyGroupId { get; set; }
+
+    public Guid EmployeeId { get; set; }
+
+    /// <summary>The first day in the group (inclusive).</summary>
+    public DateOnly ValidFrom { get; set; }
+
+    /// <summary>The first day out of the group (exclusive), or null while it lasts.</summary>
+    public DateOnly? ValidTo { get; set; }
+
+    /// <summary>Always <c>Manual</c>, like <see cref="PolicyGroup.MembershipMode"/>.</summary>
+    public string Source { get; set; } = string.Empty;
+
+    public DateTime CreatedAtUtc { get; set; }
+
+    public UserId? CreatedByUserId { get; set; }
+
+    public DateTime? UpdatedAtUtc { get; set; }
+
+    public UserId? UpdatedByUserId { get; set; }
+
+    public byte[] RowVersion { get; set; } = [];
+}

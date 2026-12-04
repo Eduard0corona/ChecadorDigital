@@ -24,8 +24,9 @@ internal static class OrganizationAudit
         public const string Team = nameof(Persistence.Team);
         public const string RoleAssignment = nameof(Persistence.RoleAssignment);
         public const string VerificationRule = nameof(Persistence.VerificationRule);
+        public const string PolicyGroup = nameof(Persistence.PolicyGroup);
 
-        /// <summary>A worker: every change of their personal data and of their rows of history (relation, adscription, manager, teams) is theirs.</summary>
+        /// <summary>A worker: every change of their personal data and of their rows of history (relation, adscription, manager, teams, groups of policies) is theirs.</summary>
         public const string Employee = nameof(Persistence.Employee);
     }
 
@@ -62,6 +63,10 @@ internal static class OrganizationAudit
         public const string TeamMemberEnded = nameof(TeamMemberEnded);
         public const string VerificationRuleCreated = nameof(VerificationRuleCreated);
         public const string VerificationRuleUpdated = nameof(VerificationRuleUpdated);
+        public const string PolicyGroupCreated = nameof(PolicyGroupCreated);
+        public const string PolicyGroupUpdated = nameof(PolicyGroupUpdated);
+        public const string PolicyGroupMemberAdded = nameof(PolicyGroupMemberAdded);
+        public const string PolicyGroupMemberEnded = nameof(PolicyGroupMemberEnded);
     }
 
     /// <summary>The columns every audited row of <c>org</c> keeps out of the audit log: the key, the tenant, the stamps and the version (06 §1.4 <c>[C]</c>).</summary>
@@ -133,6 +138,14 @@ internal static class OrganizationAudit
         .Plain(nameof(Persistence.VerificationRule.ExpressionJson), json: true)
         .Plain(nameof(Persistence.VerificationRule.FailureAction))
         .Plain(nameof(Persistence.VerificationRule.Status))
+        .Unaudited(Common);
+
+    /// <summary>A group of policies (06 ENT-PolicyGroup): nothing personal; its members are audited as rows of each worker.</summary>
+    public static AuditedFields<PolicyGroup> PolicyGroup { get; } = new AuditedFields<PolicyGroup>()
+        .Plain(nameof(Persistence.PolicyGroup.Name))
+        .Plain(nameof(Persistence.PolicyGroup.Priority))
+        .Plain(nameof(Persistence.PolicyGroup.MembershipMode))
+        .Plain(nameof(Persistence.PolicyGroup.Status))
         .Unaudited(Common);
 
     /// <summary>
@@ -213,6 +226,14 @@ internal static class OrganizationAudit
         .Plain(nameof(Persistence.TeamMembership.ValidFrom))
         .Plain(nameof(Persistence.TeamMembership.ValidTo))
         .Unaudited([.. Common.Where(static column => column != "Id"), nameof(Persistence.TeamMembership.EmployeeId)]);
+
+    /// <summary>A membership of a group of policies (06 ENT-PolicyGroup): like a membership of a team, its key is the group, the worker and the first day.</summary>
+    public static AuditedFields<PolicyGroupMembership> PolicyGroupMembership { get; } = new AuditedFields<PolicyGroupMembership>()
+        .Plain(nameof(Persistence.PolicyGroupMembership.PolicyGroupId))
+        .Plain(nameof(Persistence.PolicyGroupMembership.ValidFrom))
+        .Plain(nameof(Persistence.PolicyGroupMembership.ValidTo))
+        .Plain(nameof(Persistence.PolicyGroupMembership.Source))
+        .Unaudited([.. Common.Where(static column => column != "Id"), nameof(Persistence.PolicyGroupMembership.EmployeeId)]);
 
     /// <summary>The employers that operate at a work site, before and after the command (ordered, so the same set is the same value).</summary>
     public static AuditChange? EmployerIds(IEnumerable<Guid> before, IEnumerable<Guid> after)

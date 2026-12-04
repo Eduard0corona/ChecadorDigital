@@ -901,6 +901,217 @@ export const EmployerRegistrationsDeactivateResponse = zod.object({
 })
 
 /**
+ * @summary Grupos de políticas de la organización, por nombre
+ */
+export const policyGroupsListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const PolicyGroupsListQueryParams = zod.object({
+  "status": zod.string().optional(),
+  "limit": zod.union([zod.int(),zod.stringFormat('int32', policyGroupsListQueryLimitRegExpTwo)]).optional(),
+  "cursor": zod.string().optional()
+})
+
+export const policyGroupsListResponseItemsItemPriorityRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const PolicyGroupsListResponse = zod.object({
+  "items": zod.array(zod.object({
+  "id": zod.uuid(),
+  "name": zod.string(),
+  "priority": zod.union([zod.int(),zod.stringFormat('int32', policyGroupsListResponseItemsItemPriorityRegExpTwo)]),
+  "membershipMode": zod.string(),
+  "status": zod.string(),
+  "etag": zod.string()
+})),
+  "nextCursor": zod.string().nullable()
+})
+
+/**
+ * Entre dos grupos de un trabajador que fijan la misma clave gana el de mayor prioridad (RN-220); un empate se resuelve por el menor id y se marca como ambiguo. Los miembros se agregan uno por uno (Manual).
+ * @summary Crear un grupo de políticas con su prioridad
+ */
+export const PolicyGroupsCreateHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const policyGroupsCreateBodyPriorityRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const PolicyGroupsCreateBody = zod.object({
+  "name": zod.string().nullable(),
+  "priority": zod.union([zod.int(),zod.stringFormat('int32', policyGroupsCreateBodyPriorityRegExpTwo)]).nullable(),
+  "membershipMode": zod.string().nullish()
+})
+
+export const policyGroupsCreateResponsePriorityRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const PolicyGroupsCreateResponse = zod.object({
+  "id": zod.uuid(),
+  "name": zod.string(),
+  "priority": zod.union([zod.int(),zod.stringFormat('int32', policyGroupsCreateResponsePriorityRegExpTwo)]),
+  "membershipMode": zod.string(),
+  "status": zod.string(),
+  "etag": zod.string()
+})
+
+/**
+ * @summary Un grupo de políticas
+ */
+export const PolicyGroupsGetParams = zod.object({
+  "policyGroupId": zod.uuid()
+})
+
+export const policyGroupsGetResponsePriorityRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const PolicyGroupsGetResponse = zod.object({
+  "id": zod.uuid(),
+  "name": zod.string(),
+  "priority": zod.union([zod.int(),zod.stringFormat('int32', policyGroupsGetResponsePriorityRegExpTwo)]),
+  "membershipMode": zod.string(),
+  "status": zod.string(),
+  "etag": zod.string()
+})
+
+/**
+ * Pide antes su impacto: un cambio de prioridad puede cambiar qué grupo gana para sus miembros.
+ * @summary Reemplazar el nombre y la prioridad de un grupo de políticas
+ */
+export const PolicyGroupsUpdateParams = zod.object({
+  "policyGroupId": zod.uuid()
+})
+
+export const PolicyGroupsUpdateHeader = zod.object({
+  "If-Match": zod.string().describe('La ETag de la última lectura del recurso. Si cambió desde entonces, 412 ConcurrencyConflict: vuelve a leerlo y aplica el cambio sobre la versión nueva.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const policyGroupsUpdateBodyPriorityRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const PolicyGroupsUpdateBody = zod.object({
+  "name": zod.string().nullable(),
+  "priority": zod.union([zod.int(),zod.stringFormat('int32', policyGroupsUpdateBodyPriorityRegExpTwo)]).nullable(),
+  "membershipMode": zod.string().nullish()
+})
+
+export const policyGroupsUpdateResponsePriorityRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const PolicyGroupsUpdateResponse = zod.object({
+  "id": zod.uuid(),
+  "name": zod.string(),
+  "priority": zod.union([zod.int(),zod.stringFormat('int32', policyGroupsUpdateResponsePriorityRegExpTwo)]),
+  "membershipMode": zod.string(),
+  "status": zod.string(),
+  "etag": zod.string()
+})
+
+/**
+ * Cuenta los miembros vigentes ese día con relación laboral vigente ese día, antes de guardar un cambio (RF-ADM-012 CA1). Solo calcula: no guarda nada, así que no pide Idempotency-Key.
+ * @summary Cuántos trabajadores alcanza un cambio del grupo desde una fecha ("afecta a 1,240")
+ */
+export const PolicyGroupsImpactParams = zod.object({
+  "policyGroupId": zod.uuid()
+})
+
+export const PolicyGroupsImpactHeader = zod.object({
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const PolicyGroupsImpactBody = zod.object({
+  "date": zod.string().nullable()
+})
+
+export const policyGroupsImpactResponseEmployeesRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const PolicyGroupsImpactResponse = zod.object({
+  "policyGroupId": zod.uuid(),
+  "date": zod.string(),
+  "employees": zod.union([zod.int(),zod.stringFormat('int32', policyGroupsImpactResponseEmployeesRegExpTwo)])
+})
+
+/**
+ * Incluye las membresías terminadas: el historial de cada trabajador en orden. Solo aparecen los trabajadores de tu alcance.
+ * @summary Miembros de un grupo de políticas con su vigencia, por nombre
+ */
+export const PolicyGroupMembersListParams = zod.object({
+  "policyGroupId": zod.uuid()
+})
+
+export const policyGroupMembersListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const PolicyGroupMembersListQueryParams = zod.object({
+  "limit": zod.union([zod.int(),zod.stringFormat('int32', policyGroupMembersListQueryLimitRegExpTwo)]).optional(),
+  "cursor": zod.string().optional()
+})
+
+export const PolicyGroupMembersListResponse = zod.object({
+  "items": zod.array(zod.object({
+  "employeeId": zod.uuid(),
+  "displayName": zod.string(),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable()
+})),
+  "nextCursor": zod.string().nullable()
+})
+
+/**
+ * Un trabajador puede estar en varios grupos a la vez, nunca dos veces en el mismo. La baja termina sus membresías.
+ * @summary Agregar un trabajador a un grupo de políticas desde una fecha
+ */
+export const PolicyGroupMembersAddParams = zod.object({
+  "policyGroupId": zod.uuid()
+})
+
+export const PolicyGroupMembersAddHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const PolicyGroupMembersAddBody = zod.object({
+  "employeeId": zod.uuid().nullable(),
+  "validFrom": zod.string().nullable()
+})
+
+export const PolicyGroupMembersAddResponse = zod.object({
+  "employeeId": zod.uuid(),
+  "displayName": zod.string(),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable()
+})
+
+/**
+ * validTo es el primer día fuera del grupo; la membresía queda en el historial.
+ * @summary Terminar la membresía vigente de un trabajador en un grupo de políticas
+ */
+export const PolicyGroupMembersEndParams = zod.object({
+  "policyGroupId": zod.uuid(),
+  "employeeId": zod.uuid()
+})
+
+export const PolicyGroupMembersEndHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const PolicyGroupMembersEndBody = zod.object({
+  "validTo": zod.string().nullable()
+})
+
+export const PolicyGroupMembersEndResponse = zod.object({
+  "employeeId": zod.uuid(),
+  "displayName": zod.string(),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable()
+})
+
+/**
  * @summary Equipos de la organización, por nombre
  */
 export const teamsListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');

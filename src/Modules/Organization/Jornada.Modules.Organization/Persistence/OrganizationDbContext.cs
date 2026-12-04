@@ -52,6 +52,10 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
 
     internal DbSet<VerificationRule> VerificationRules => Set<VerificationRule>();
 
+    internal DbSet<PolicyGroup> PolicyGroups => Set<PolicyGroup>();
+
+    internal DbSet<PolicyGroupMembership> PolicyGroupMemberships => Set<PolicyGroupMembership>();
+
     /// <inheritdoc />
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {
@@ -448,6 +452,9 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
     /// <summary>The most levels between a department and its root (06: <c>CK</c> of the depth of <c>DepartmentClosure</c>).</summary>
     public const int DepartmentTreeMaxDepth = 10;
 
+    /// <summary>The highest priority of a group of policies (<c>SUPUESTO</c> of BLK-F1-005 part 5c: 06 gives an <c>int</c> without a range).</summary>
+    public const int PolicyGroupMaxPriority = 1000;
+
     private const string BinaryCollation = "Latin1_General_100_BIN2";
 
     /// <summary>
@@ -475,6 +482,51 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
             entity.Property(static rule => rule.UpdatedAtUtc).HasColumnType("datetime2(3)");
             entity.Property(static rule => rule.RowVersion).IsRowVersion();
             entity.HasIndex(static rule => new { rule.TenantId, rule.Name }).IsUnique().HasDatabaseName("UQ_VerificationRule_TenantId_Name");
+        });
+
+        // The groups of policies (06 ENT-PolicyGroup). SUPUESTO (part 5c): only the Manual membership, without RuleJson, which arrives with Rule; the
+        // name is unique in the tenant, as the names of the rules; the priority goes from 0 to the maximum of the API.
+        modelBuilder.Entity<PolicyGroup>(entity =>
+        {
+            entity.ToTable("PolicyGroup", static table =>
+            {
+                table.HasCheckConstraint("CK_PolicyGroup_MembershipMode", "[MembershipMode] = 'Manual'");
+                table.HasCheckConstraint("CK_PolicyGroup_Status", "[Status] IN ('Active', 'Inactive')");
+                table.HasCheckConstraint("CK_PolicyGroup_Priority", $"[Priority] BETWEEN 0 AND {PolicyGroupMaxPriority}");
+            });
+            entity.HasKey(static group => group.Id);
+            entity.Property(static group => group.Name).HasMaxLength(200);
+            entity.Property(static group => group.MembershipMode).HasMaxLength(8).IsUnicode(false).UseCollation(BinaryCollation).HasDefaultValue("Manual");
+            entity.Property(static group => group.Status).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation).HasDefaultValue("Active");
+            entity.Property(static group => group.CreatedAtUtc).HasColumnType("datetime2(3)").HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.Property(static group => group.UpdatedAtUtc).HasColumnType("datetime2(3)");
+            entity.Property(static group => group.RowVersion).IsRowVersion();
+            entity.HasIndex(static group => new { group.TenantId, group.Name }).IsUnique().HasDatabaseName("UQ_PolicyGroup_TenantId_Name");
+        });
+
+        // The members of a group, like those of a team: the groups of a worker at a date (06, and the bridge of the reports, 04 §2.5); and at most one open
+        // row of a pair, which the overlap check of the command relies on.
+        modelBuilder.Entity<PolicyGroupMembership>(entity =>
+        {
+            entity.ToTable("PolicyGroupMembership", static table =>
+            {
+                table.HasCheckConstraint("CK_PolicyGroupMembership_Validity", "[ValidTo] IS NULL OR [ValidTo] > [ValidFrom]");
+                table.HasCheckConstraint("CK_PolicyGroupMembership_Source", "[Source] = 'Manual'");
+            });
+            entity.HasKey(static membership => new { membership.TenantId, membership.PolicyGroupId, membership.EmployeeId, membership.ValidFrom });
+            entity.Property(static membership => membership.Source).HasMaxLength(8).IsUnicode(false).UseCollation(BinaryCollation).HasDefaultValue("Manual");
+            entity.Property(static membership => membership.CreatedAtUtc).HasColumnType("datetime2(3)").HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.Property(static membership => membership.UpdatedAtUtc).HasColumnType("datetime2(3)");
+            entity.Property(static membership => membership.RowVersion).IsRowVersion();
+            entity.HasOne<PolicyGroup>().WithMany().HasForeignKey(static membership => membership.PolicyGroupId).OnDelete(DeleteBehavior.NoAction)
+                .HasConstraintName("FK_PolicyGroupMembership_PolicyGroup");
+            entity.HasOne<Employee>().WithMany().HasForeignKey(static membership => membership.EmployeeId).OnDelete(DeleteBehavior.NoAction)
+                .HasConstraintName("FK_PolicyGroupMembership_Employee");
+            entity.HasIndex(static membership => new { membership.TenantId, membership.EmployeeId, membership.ValidFrom })
+                .IncludeProperties(static membership => new { membership.PolicyGroupId, membership.ValidTo })
+                .HasDatabaseName("IX_PolicyGroupMembership_TenantId_EmployeeId_ValidFrom");
+            entity.HasIndex(static membership => new { membership.TenantId, membership.PolicyGroupId, membership.EmployeeId }).IsUnique()
+                .HasFilter("[ValidTo] IS NULL").HasDatabaseName("UQ_PolicyGroupMembership_TenantId_PolicyGroupId_EmployeeId_Open");
         });
     }
 

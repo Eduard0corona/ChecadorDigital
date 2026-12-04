@@ -67,6 +67,13 @@ internal sealed class WorkerChanges
             Add(membership.EmployeeId, OrganizationAudit.TeamMembership.Row(
                 entry, "team." + Key(membership.TeamId) + "." + membership.ValidFrom.ToString("yyyyMMdd", CultureInfo.InvariantCulture)));
         }
+
+        foreach (var entry in Pending(context.ChangeTracker.Entries<PolicyGroupMembership>()))
+        {
+            var membership = entry.Entity;
+            Add(membership.EmployeeId, OrganizationAudit.PolicyGroupMembership.Row(
+                entry, "policyGroup." + Key(membership.PolicyGroupId) + "." + membership.ValidFrom.ToString("yyyyMMdd", CultureInfo.InvariantCulture)));
+        }
     }
 
     /// <summary>

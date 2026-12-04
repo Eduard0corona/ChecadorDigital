@@ -181,20 +181,34 @@ internal sealed class TerminateEmployeeHandler(
     }
 
     /// <summary>
-    /// The teams of whom leaves end with their relation (D38): every membership that reaches past the last day, open or with a programmed end after it,
-    /// ends the day after the last day; one that starts after it never applied to a day of the relation, so it goes away. No membership covers a day
-    /// without relation, and a rehire does not bring the teams back.
+    /// The teams (D38) and the groups of policies (BLK-F1-005 part 5c) of whom leaves end with their relation: every membership that reaches past the last
+    /// day, open or with a programmed end after it, ends the day after the last day; one that starts after it never applied to a day of the relation, so it
+    /// goes away. No membership covers a day without relation, and a rehire brings back neither the teams nor the groups.
     /// </summary>
     private async Task EndMembershipsAsync(Guid employeeId, DateOnly last, UserId author, CancellationToken cancellationToken)
     {
         var firstDayOut = last.AddDays(1);
-        var memberships = await context.TeamMemberships.Where(row => row.EmployeeId == employeeId && (row.ValidTo == null || row.ValidTo > firstDayOut))
+        var teams = await context.TeamMemberships.Where(row => row.EmployeeId == employeeId && (row.ValidTo == null || row.ValidTo > firstDayOut))
             .ToListAsync(cancellationToken).ConfigureAwait(false);
-        foreach (var membership in memberships)
+        foreach (var membership in teams)
         {
             if (membership.ValidFrom > last)
             {
                 context.TeamMemberships.Remove(membership);
+                continue;
+            }
+
+            membership.ValidTo = firstDayOut;
+            StructureWrites.Stamp(context, membership, author, timeProvider);
+        }
+
+        var groups = await context.PolicyGroupMemberships.Where(row => row.EmployeeId == employeeId && (row.ValidTo == null || row.ValidTo > firstDayOut))
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var membership in groups)
+        {
+            if (membership.ValidFrom > last)
+            {
+                context.PolicyGroupMemberships.Remove(membership);
                 continue;
             }
 

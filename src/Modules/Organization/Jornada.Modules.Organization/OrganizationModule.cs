@@ -68,6 +68,6 @@ public static class OrganizationModule
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        return endpoints.MapStructureEndpoints().MapEmployeeEndpoints().MapRoleAssignmentEndpoints().MapVerificationRuleEndpoints();
+        return endpoints.MapStructureEndpoints().MapEmployeeEndpoints().MapRoleAssignmentEndpoints().MapVerificationRuleEndpoints().MapPolicyGroupEndpoints();
     }
 }
