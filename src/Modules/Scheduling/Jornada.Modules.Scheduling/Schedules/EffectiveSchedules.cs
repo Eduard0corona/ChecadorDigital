@@ -1,0 +1,284 @@
+using Jornada.Modules.Organization.Contracts;
+using Jornada.Modules.Platform.Contracts.Regulatory;
+using Jornada.Modules.Scheduling.Contracts.IntegrationEvents;
+using Jornada.Modules.Scheduling.Contracts.Workdays;
+using Jornada.Modules.Scheduling.Domain;
+using Jornada.Modules.Scheduling.Persistence;
+using Jornada.SharedKernel;
+using Microsoft.EntityFrameworkCore;
+using NodaTime;
+using static Jornada.Modules.Scheduling.Holidays.HolidayVocabulary;
+
+namespace Jornada.Modules.Scheduling.Schedules;
+
+/// <summary>
+/// The effective schedule of a worker (RN-040, RN-041, RN-044, RN-048), read from the assignments, the templates, the holidays and the catalogue in the
+/// tenant of the scope, and from where Organization places the worker each day. Internal to the module: <c>ISchedulingQueries.GetDayContext</c> (part 4f)
+/// gives it to the other modules with the work mode and the reference zone of the day.
+/// </summary>
+internal sealed class EffectiveSchedules(SchedulingDbContext context, IOrganizationQueries organization, ILegalParameters legal)
+{
+    /// <summary>The most days one call resolves: a leap year.</summary>
+    public const int MaxDays = 366;
+
+    /// <summary>The effective day of <paramref name="employee"/> on <paramref name="date"/>, or null when they are not placed that day (<see cref="GetDaysAsync"/>).</summary>
+    /// <param name="employee">The worker.</param>
+    /// <param name="date">The day.</param>
+    /// <param name="zone">The reference zone; null for the zone of the work site of the adscription in force on the day (RN-002 on site).</param>
+    /// <param name="cancellationToken">Cancels the reading.</param>
+    public async Task<EffectiveDay?> GetDayAsync(EmployeeId employee, LocalDate date, DateTimeZone? zone, CancellationToken cancellationToken) =>
+        (await GetDaysAsync(employee, date, date, zone, cancellationToken).ConfigureAwait(false)).SingleOrDefault();
+
+    /// <summary>
+    /// The effective days of <paramref name="employee"/> from <paramref name="first"/> to <paramref name="last"/>, both included, on which they are placed: a
+    /// labour relation and an adscription in force. The days before the hire date, after the termination date or of a worker of another tenant are left
+    /// out (an id of another tenant is not a worker here: row-level security).
+    /// <list type="number">
+    /// <item>RN-040 step 1 (the override of a day, 06 ENT-ShiftOverride) does not exist yet: no day has one.</item>
+    /// <item>Step 2: the assignment of <see cref="AssignmentPrecedence.Choose"/> among those of the worker, their teams, their work site and their employer
+    /// in force on each day, and of the whole tenant; then the version of its template in force on the day.</item>
+    /// <item>Step 3: without one, "sin horario" (RN-044).</item>
+    /// </list>
+    /// The holidays of a day (RN-048) are the national ones of art. 74 and those of the active calendars of the whole tenant, of the employer of the labour
+    /// relation and of the work site of the adscription in force that day, with the local elections their calendars include.
+    /// </summary>
+    /// <param name="employee">The worker.</param>
+    /// <param name="first">The first day.</param>
+    /// <param name="last">The last day; at most <see cref="MaxDays"/> days in all.</param>
+    /// <param name="zone">The reference zone of every day; null for the zone of the work site of the adscription in force on each day (RN-002 on site).</param>
+    /// <param name="cancellationToken">Cancels the reading.</param>
+    /// <exception cref="InvalidOperationException">The catalogue lacks a value a scheduled day needs, or the stored data breaks a rule of the module.</exception>
+    public async Task<IReadOnlyList<EffectiveDay>> GetDaysAsync(
+        EmployeeId employee, LocalDate first, LocalDate last, DateTimeZone? zone, CancellationToken cancellationToken)
+    {
+        if (last < first || Period.DaysBetween(first, last) + 1 > MaxDays)
+        {
+            throw new ArgumentOutOfRangeException(nameof(last), last, $"The range goes from the first day to a later one, {MaxDays} days at most.");
+        }
+
+        var placements = await organization.GetEmployeePlacementsAsync(employee, cancellationToken).ConfigureAwait(false);
+        if (placements is null)
+        {
+            return [];
+        }
+
+        var days = Days(first, last)
+            .Select(date => (Date: date, Employment: placements.EmploymentOn(date), Adscription: placements.AdscriptionOn(date)))
+            .Where(static day => day.Employment is not null && day.Adscription is not null)
+            .Select(day => (day.Date, Worker: new WorkerOnDate(
+                employee.Value, [.. placements.TeamsOn(day.Date).Select(static team => team.TeamId)], day.Adscription!.WorkSiteId, day.Employment!.EmployerId),
+                Zone: zone ?? DateTimeZoneProviders.Tzdb[day.Adscription.TimeZone]))
+            .ToList();
+        if (days.Count == 0)
+        {
+            return [];
+        }
+
+        var candidates = await CandidatesAsync(days.Select(static day => day.Worker).ToList(), first, last, cancellationToken).ConfigureAwait(false);
+        var chosen = days.ToDictionary(static day => day.Date, day => AssignmentPrecedence.Choose(candidates, day.Worker, day.Date));
+        var templates = await TemplatesAsync(chosen.Values.OfType<ChosenAssignment>().Select(static choice => choice.Assignment.WorkScheduleId), cancellationToken)
+            .ConfigureAwait(false);
+        var holidays = new HolidayIndex(await CalendarDaysAsync(days.Select(static day => day.Worker).ToList(), first, last, cancellationToken).ConfigureAwait(false));
+
+        List<EffectiveDay> result = [];
+        foreach (var (date, worker, dayZone) in days)
+        {
+            DaySchedule? schedule = null;
+            ScheduleDefinition? definition = null;
+            if (chosen[date] is { } choice)
+            {
+                var template = templates[choice.Assignment.WorkScheduleId];
+                var version = template.Versions.SingleOrDefault(version => version.Covers(date))
+                    ?? throw new InvalidOperationException(
+                        $"The template {template.Id} has no version in force on {date:yyyy-MM-dd}: an assignment never starts before its first version (part 4d-1).");
+                schedule = new DaySchedule(
+                    choice.Assignment.Id, choice.Assignment.Level, choice.Assignment.TargetId, choice.AmbiguousTeams, template.Id, version.Id, version.Number, template.Unscheduled);
+                definition = template.Unscheduled ? null : version.Definition;
+            }
+
+            var dayHolidays = await holidays.OnAsync(legal, date, worker, cancellationToken).ConfigureAwait(false);
+            var rules = definition is null ? null : await RulesAsync(date, cancellationToken).ConfigureAwait(false);
+            result.Add(EffectiveDays.Resolve(date, dayZone, schedule, definition, dayHolidays, rules));
+        }
+
+        return result;
+    }
+
+    private static IEnumerable<LocalDate> Days(LocalDate first, LocalDate last)
+    {
+        for (var date = first; date <= last; date = date.PlusDays(1))
+        {
+            yield return date;
+        }
+    }
+
+    /// <summary>The assignments of templates that overlap the range and name the worker, one of their teams, work sites or employers, or the tenant.</summary>
+    private async Task<List<AssignmentCandidate>> CandidatesAsync(List<WorkerOnDate> workers, LocalDate first, LocalDate last, CancellationToken cancellationToken)
+    {
+        var employee = workers[0].EmployeeId;
+        List<Guid?> teams = [.. workers.SelectMany(static worker => worker.TeamIds).Distinct().Select(static id => (Guid?)id)];
+        List<Guid?> sites = [.. workers.Select(static worker => (Guid?)worker.WorkSiteId).Distinct()];
+        List<Guid?> employers = [.. workers.Select(static worker => (Guid?)worker.EmployerId).Distinct()];
+        var from = first.ToDateOnly();
+        var to = last.ToDateOnly();
+        var rows = await context.ScheduleAssignments.AsNoTracking()
+            .Where(row => row.WorkScheduleId != null && row.ValidFrom <= to && (row.ValidTo == null || row.ValidTo > from)
+                && ((row.TargetType == nameof(ScheduleAssignmentTarget.Employee) && row.TargetId == employee)
+                    || (row.TargetType == nameof(ScheduleAssignmentTarget.Team) && teams.Contains(row.TargetId))
+                    || (row.TargetType == nameof(ScheduleAssignmentTarget.WorkSite) && sites.Contains(row.TargetId))
+                    || (row.TargetType == nameof(ScheduleAssignmentTarget.Employer) && employers.Contains(row.TargetId))
+                    || row.TargetType == nameof(ScheduleAssignmentTarget.Tenant)))
+            .Select(static row => new { row.Id, row.TargetType, row.TargetId, row.WorkScheduleId, row.ValidFrom, row.ValidTo })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return
+        [
+            .. rows.Select(static row => new AssignmentCandidate(
+                row.Id,
+                Enum.Parse<ScheduleAssignmentTarget>(row.TargetType),
+                row.TargetId,
+                row.WorkScheduleId!.Value,
+                LocalDate.FromDateOnly(row.ValidFrom),
+                row.ValidTo is { } end ? LocalDate.FromDateOnly(end) : null)),
+        ];
+    }
+
+    /// <summary>The templates chosen on some day, with all their versions and each definition read once.</summary>
+    private async Task<Dictionary<Guid, Template>> TemplatesAsync(IEnumerable<Guid> ids, CancellationToken cancellationToken)
+    {
+        var wanted = ids.Distinct().ToList();
+        if (wanted.Count == 0)
+        {
+            return [];
+        }
+
+        var kinds = await context.WorkSchedules.AsNoTracking()
+            .Where(row => wanted.Contains(row.Id))
+            .ToDictionaryAsync(static row => row.Id, static row => row.Kind, cancellationToken)
+            .ConfigureAwait(false);
+        var versions = (await context.WorkScheduleVersions.AsNoTracking()
+                .Where(row => wanted.Contains(row.WorkScheduleId))
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false))
+            .ToLookup(static row => row.WorkScheduleId);
+        return wanted.ToDictionary(static id => id, id =>
+        {
+            var unscheduled = kinds[id] == ScheduleVocabulary.Unscheduled;
+            return new Template(id, unscheduled, [.. versions[id].Select(row => new TemplateVersion(
+                row.Id,
+                row.VersionNumber,
+                LocalDate.FromDateOnly(row.ValidFrom),
+                row.ValidTo is { } end ? LocalDate.FromDateOnly(end) : null,
+                unscheduled ? null : Definition(id, row.DefinitionJson)))]);
+        });
+    }
+
+    private static ScheduleDefinition Definition(Guid template, string json) =>
+        ScheduleDefinitionJson.Parse(json).Definition
+        ?? throw new InvalidOperationException($"A version of the template {template} has a definition the module does not read: it was validated when saved (part 4b).");
+
+    /// <summary>The active calendars that can apply to the worker in the range (of the tenant, their employers and their work sites), with their days in it.</summary>
+    private async Task<List<CalendarDays>> CalendarDaysAsync(List<WorkerOnDate> workers, LocalDate first, LocalDate last, CancellationToken cancellationToken)
+    {
+        List<Guid?> sites = [.. workers.Select(static worker => (Guid?)worker.WorkSiteId).Distinct()];
+        List<Guid?> employers = [.. workers.Select(static worker => (Guid?)worker.EmployerId).Distinct()];
+        var calendars = await context.HolidayCalendars.AsNoTracking()
+            .Where(calendar => calendar.Status == Active
+                && (calendar.ScopeType == TenantScope
+                    || (calendar.ScopeType == WorkSiteScope && sites.Contains(calendar.ScopeId))
+                    || (calendar.ScopeType == EmployerScope && employers.Contains(calendar.ScopeId))))
+            .OrderBy(static calendar => calendar.Name)
+            .ThenBy(static calendar => calendar.Id)
+            .Select(static calendar => new { calendar.Id, calendar.ScopeType, calendar.ScopeId, calendar.IncludeStateElectionsFor })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var ids = calendars.Select(static calendar => calendar.Id).ToList();
+        var from = first.ToDateOnly();
+        var to = last.ToDateOnly();
+        var entries = (await context.HolidayCalendarEntries.AsNoTracking()
+                .Where(entry => ids.Contains(entry.HolidayCalendarId) && entry.HolidayDate >= from && entry.HolidayDate <= to)
+                .Select(static entry => new { entry.HolidayCalendarId, entry.HolidayDate, entry.Kind })
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false))
+            .ToLookup(static entry => entry.HolidayCalendarId);
+        return
+        [
+            .. calendars.Select(calendar => new CalendarDays(
+                calendar.Id,
+                calendar.ScopeType,
+                calendar.ScopeId,
+                calendar.IncludeStateElectionsFor,
+                entries[calendar.Id].ToDictionary(static entry => LocalDate.FromDateOnly(entry.HolidayDate), static entry => entry.Kind))),
+        ];
+    }
+
+    /// <summary>The values a scheduled day is resolved with, in force on its date.</summary>
+    private async Task<DayRules> RulesAsync(LocalDate date, CancellationToken cancellationToken)
+    {
+        async Task<LegalParameterValue> Value(string key) =>
+            await legal.GetAsync(key, date, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException($"The catalogue has no {key} in force on {date:yyyy-MM-dd}: the scheduled day cannot be resolved.");
+
+        return new DayRules(
+            LegalValues.DayOfWeek(await Value(LegalParameterKeys.WeekStartDay).ConfigureAwait(false)),
+            (int)LegalValues.Number(await Value(LegalParameterKeys.WeeklyRestDaysPer6Worked).ConfigureAwait(false)),
+            NightWindow.FromParameter((await Value(LegalParameterKeys.ShiftWindowNight).ConfigureAwait(false)).Value),
+            LegalValues.Hours(await Value(LegalParameterKeys.MixedNightThresholdHours).ConfigureAwait(false)));
+    }
+
+    private sealed record Template(Guid Id, bool Unscheduled, IReadOnlyList<TemplateVersion> Versions);
+
+    private sealed record TemplateVersion(Guid Id, int Number, LocalDate ValidFrom, LocalDate? ValidTo, ScheduleDefinition? Definition)
+    {
+        public bool Covers(LocalDate date) => ValidFrom <= date && (ValidTo is not { } to || date < to);
+    }
+
+    private sealed record CalendarDays(Guid Id, string ScopeType, Guid? ScopeId, string? IncludeStateElectionsFor, Dictionary<LocalDate, string> Entries);
+
+    /// <summary>The holidays of each day of a worker, with the national days of art. 74 read once per year.</summary>
+    private sealed class HolidayIndex(List<CalendarDays> calendars)
+    {
+        private readonly Dictionary<int, IReadOnlyList<StatutoryHoliday>> _statutory = [];
+
+        public async Task<IReadOnlyList<DayHoliday>> OnAsync(ILegalParameters legal, LocalDate date, WorkerOnDate worker, CancellationToken cancellationToken)
+        {
+            if (!_statutory.TryGetValue(date.Year, out var year))
+            {
+                year = await legal.GetHolidaysAsync(date.Year, cancellationToken).ConfigureAwait(false);
+                _statutory[date.Year] = year;
+            }
+
+            var statutory = year.Where(day => day.Date == date).ToList();
+            List<DayHoliday> holidays =
+            [
+                .. statutory.Where(static day => day.StateCode is null)
+                    .Select(static day => new DayHoliday(NationalSource, day.IsElection ? Election : Statutory, day.Key, null)),
+            ];
+            foreach (var calendar in calendars.Where(calendar => Applies(calendar, worker)))
+            {
+                if (calendar.Entries.TryGetValue(date, out var kind))
+                {
+                    holidays.Add(new DayHoliday(CalendarSource, kind, null, calendar.Id));
+                }
+
+                if (calendar.IncludeStateElectionsFor is { } state)
+                {
+                    holidays.AddRange(statutory
+                        .Where(day => day.IsElection && day.StateCode == state)
+                        .Select(day => new DayHoliday(CalendarSource, Election, day.Key, calendar.Id)));
+                }
+            }
+
+            return holidays;
+        }
+
+        /// <summary>RN-048: a calendar of the tenant, or of the employer or the work site of the worker on that day.</summary>
+        private static bool Applies(CalendarDays calendar, WorkerOnDate worker) => calendar.ScopeType switch
+        {
+            TenantScope => true,
+            EmployerScope => calendar.ScopeId == worker.EmployerId,
+            WorkSiteScope => calendar.ScopeId == worker.WorkSiteId,
+            _ => false,
+        };
+    }
+}

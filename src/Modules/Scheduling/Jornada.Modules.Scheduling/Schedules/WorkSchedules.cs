@@ -350,18 +350,13 @@ internal static partial class ScheduleRules
     private static ScheduleLimits Limits(LocalDate from, Dictionary<string, LegalParameterValue> values) => new(
         from,
         NightWindow.FromParameter(values[LegalParameterKeys.ShiftWindowNight].Value),
-        Hours(values[LegalParameterKeys.MixedNightThresholdHours]),
-        Hours(values[LegalParameterKeys.DailyMaxHoursDay]),
-        Hours(values[LegalParameterKeys.DailyMaxHoursNight]),
-        Hours(values[LegalParameterKeys.DailyMaxHoursMixed]),
-        Hours(values[LegalParameterKeys.WeeklyMaxOrdinaryHours]),
-        (int)Number(values[LegalParameterKeys.MinBreakContinuousShiftMinutes]),
-        (int)Number(values[LegalParameterKeys.WeeklyRestDaysPer6Worked]));
-
-    private static Duration Hours(LegalParameterValue value) => Duration.FromSeconds((long)decimal.Round(Number(value) * 3_600m));
-
-    private static decimal Number(LegalParameterValue value) =>
-        value.AsDecimal() ?? throw new InvalidOperationException($"The legal parameter {value.Key} is not a number: the catalogue is wrong.");
+        LegalValues.Hours(values[LegalParameterKeys.MixedNightThresholdHours]),
+        LegalValues.Hours(values[LegalParameterKeys.DailyMaxHoursDay]),
+        LegalValues.Hours(values[LegalParameterKeys.DailyMaxHoursNight]),
+        LegalValues.Hours(values[LegalParameterKeys.DailyMaxHoursMixed]),
+        LegalValues.Hours(values[LegalParameterKeys.WeeklyMaxOrdinaryHours]),
+        (int)LegalValues.Number(values[LegalParameterKeys.MinBreakContinuousShiftMinutes]),
+        (int)LegalValues.Number(values[LegalParameterKeys.WeeklyRestDaysPer6Worked]));
 
     /// <summary>A night window that never matters: a template with no day worked has no minute to classify.</summary>
     private static readonly NightWindow NoNight = new(new LocalTime(20, 0), new LocalTime(6, 0));

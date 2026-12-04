@@ -374,6 +374,9 @@ public partial class FixtureTests
 
         violations.ShouldReport($"{OpenTypeLogs}.BorrowedNamespaceLogged parameter bag is PersonBag<Int32> with no classification");
 
+        // The same with a type of our own that declares itself NodaTime.Duration and holds a name: only NodaTime's own Duration is in the list.
+        violations.ShouldReport($"{OpenTypeLogs}.BorrowedNodaTimeLogged parameter elapsed is Duration with no classification");
+
         // A collection with one argument in the list and one outside it is not in the list: all the arguments must be (a string key makes the dictionary identify).
         violations.ShouldReport($"{OpenTypeLogs}.MixedCountsLogged parameter counts is Dictionary<String, Int32> with no classification");
     }

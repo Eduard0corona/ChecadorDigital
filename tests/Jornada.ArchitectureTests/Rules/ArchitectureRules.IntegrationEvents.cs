@@ -36,8 +36,9 @@ internal static partial class ArchitectureRules
     /// <c>LocalDate</c> since BLK-F1-004: the catalogue of 07 §5.2 carries days without a zone (<c>validFrom</c>, <c>effectiveDate</c>,
     /// <c>workdayDate</c>, <c>weekStart</c>, <c>anchorDate</c>), and the first one is <c>ScheduleAssignmentChangedV1.validFrom</c>; a day an
     /// assignment, a policy or a workday starts says nothing of a person (a date of birth would, but it is never the date of an event: the
-    /// consumer reads the record). SUPUESTO: <c>TimeSpan</c> is not in the list of the plan, so it is reported; a block that needs it adds it
-    /// here with its justification.
+    /// consumer reads the record). <c>Instant</c> and <c>LocalDate</c> are those of NodaTime itself, compared by type: a type of a module that
+    /// declares itself <c>NodaTime.LocalDate</c> can carry a CURP (MINOR of #128). SUPUESTO: <c>TimeSpan</c> is not in the list of the plan, so it is
+    /// reported; a block that needs it adds it here with its justification.
     /// A sequence of bytes (<c>byte[]</c>, <c>ReadOnlyMemory&lt;byte&gt;</c>, a collection of <c>byte</c>) is reported too: a photo, a signature
     /// or a document travels as bytes and is personal data, whereas a single <c>byte</c> is a number. The members inherited from a base type
     /// are inspected as well (the whole chain up to <c>object</c>), wherever the base type lives.
@@ -115,7 +116,8 @@ internal static partial class ArchitectureRules
             return $"a strongly typed id holds only its Guid, and this one also carries {extra}";
         }
 
-        if (ScalarEventTypes.Contains(type) || type.IsEnum || type.FullName is "NodaTime.Instant" or "NodaTime.LocalDate" || IsStronglyTypedId(type))
+        // NodaTime's own types, by identity: a type of a project that borrows the name NodaTime.LocalDate can carry anything (MINOR of #128).
+        if (ScalarEventTypes.Contains(type) || type.IsEnum || type == typeof(NodaTime.Instant) || type == typeof(NodaTime.LocalDate) || IsStronglyTypedId(type))
         {
             return null;
         }

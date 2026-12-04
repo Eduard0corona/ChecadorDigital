@@ -10,11 +10,12 @@
     en ExceptionDataLogs, sí se reporta) ni el código que genera [LoggerMessage] (que llama a ILogger.Log).
     Solo referencia SharedKernel (como un módulo): el generador de Microsoft.Gen.Logging le llega por SharedKernel.
     CA1848, CA1873 y CA2254: el fixture llama a ILogger con plantilla a propósito, que es justo lo que la regla debe detectar. CA1812/CA1822: los tipos
-    internal existen solo para ser analizados; nadie los instancia ni los usa.
+    internal existen solo para ser analizados; nadie los instancia ni los usa. CS0436: BorrowedNodaTime.cs declara a propósito un NodaTime.Duration
+    propio, que choca con el de NodaTime (llega por SharedKernel); el compilador usa el del proyecto.
   -->
   <PropertyGroup>
     <IsPackable>false</IsPackable>
-    <NoWarn>$(NoWarn);CA1848;CA1873;CA2254;CA1812;CA1822</NoWarn>
+    <NoWarn>$(NoWarn);CA1848;CA1873;CA2254;CA1812;CA1822;CS0436</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
