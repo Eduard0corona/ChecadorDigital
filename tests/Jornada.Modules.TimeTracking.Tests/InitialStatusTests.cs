@@ -41,8 +41,20 @@ public sealed class InitialStatusTests
     [Fact]
     public void A_signal_of_the_minimum_severity_sends_it_to_review()
     {
-        Decide(VerificationOutcome.Pass, [RiskSignals.Of(RiskSignalCode.OutOfSequence)])
+        // NewDevice is Medium (30, under the threshold of 50) and is not OutOfSequence, which goes to review by its own branch: only the severity sends it.
+        Decide(VerificationOutcome.Pass, [RiskSignals.Of(RiskSignalCode.NewDevice)])
             .ShouldBe(new PunchDecision.Record(PunchStatus.UnderReview, false, 30, Severity.Medium));
+    }
+
+    [Fact]
+    public void The_minimum_severity_is_inclusive_and_a_signal_below_it_stays_valid()
+    {
+        var low = new ReviewThresholds(Severity.Low, 50, JustificationOnHigh: false);
+
+        Decide(VerificationOutcome.Pass, [RiskSignals.Of(RiskSignalCode.LowLocationAccuracy)], low)
+            .ShouldBe(new PunchDecision.Record(PunchStatus.UnderReview, false, 10, Severity.Low));
+        Decide(VerificationOutcome.Pass, [RiskSignals.Of(RiskSignalCode.LowLocationAccuracy)])
+            .ShouldBe(new PunchDecision.Record(PunchStatus.Valid, false, 10, Severity.Low));
     }
 
     [Fact]
