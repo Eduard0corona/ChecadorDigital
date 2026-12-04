@@ -33,7 +33,7 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
                 from assignment in context.EmployeeAssignments.AsNoTracking()
                 join site in context.WorkSites.AsNoTracking() on assignment.WorkSiteId equals site.Id
                 where assignment.EmployeeId == id
-                select new Adscription(assignment.WorkSiteId, assignment.ValidFrom, assignment.ValidTo, site.TimeZone))
+                select new Adscription(assignment.WorkSiteId, assignment.ValidFrom, assignment.ValidTo, site.TimeZone, site.Name))
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
         var latest = adscriptions
@@ -69,11 +69,16 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
             return null;
         }
 
-        // The rule of verification of that same date, at the employer and the work site just read (RF-VER-010, RN-220).
+        // The rule of verification and the values of the punch of that same date, at the employer and the work site just read (RF-VER-010, RN-220), in one
+        // read of the values.
         var placement = await PolicyPlacements.WithMembershipsAsync(context, id, employment.EmployerId, latest.Adscription.WorkSiteId, date, cancellationToken)
             .ConfigureAwait(false);
-        var rule = await EffectiveVerificationRules.ResolveAsync(context, placement, date, cancellationToken).ConfigureAwait(false);
-        return new PunchContext(employee, employment.Id, employment.EmployerId, latest.Adscription.WorkSiteId, latest.Adscription.TimeZone, date, rule);
+        var candidates = await PolicyPlacements.CandidatesAsync(context, placement, date, PunchPolicyValues.Keys, cancellationToken).ConfigureAwait(false);
+        var rule = await EffectiveVerificationRules.ResolveAsync(context, placement, date, candidates, cancellationToken).ConfigureAwait(false);
+        var policies = PunchPolicyValues.Resolve(candidates, placement, date);
+        var adscription = latest.Adscription;
+        return new PunchContext(
+            employee, employment.Id, employment.EmployerId, adscription.WorkSiteId, adscription.WorkSiteName, adscription.TimeZone, date, rule, policies);
     }
 
     /// <summary>An adscription with the zone of its work site.</summary>
@@ -138,7 +143,7 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
                 join site in context.WorkSites.AsNoTracking() on assignment.WorkSiteId equals site.Id
                 where assignment.EmployeeId == id
                 orderby assignment.ValidFrom
-                select new Adscription(assignment.WorkSiteId, assignment.ValidFrom, assignment.ValidTo, site.TimeZone))
+                select new Adscription(assignment.WorkSiteId, assignment.ValidFrom, assignment.ValidTo, site.TimeZone, site.Name))
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
         var teams = await context.TeamMemberships.AsNoTracking()
@@ -166,5 +171,5 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
 
     private static LocalDate? Date(DateOnly? value) => value is { } day ? LocalDate.FromDateOnly(day) : null;
 
-    private sealed record Adscription(Guid WorkSiteId, DateOnly ValidFrom, DateOnly? ValidTo, string TimeZone);
+    private sealed record Adscription(Guid WorkSiteId, DateOnly ValidFrom, DateOnly? ValidTo, string TimeZone, string WorkSiteName);
 }

@@ -12,6 +12,7 @@ namespace Jornada.Modules.Organization.Contracts;
 /// <param name="EmploymentId">The labour relation in force (06 ENT-Employment).</param>
 /// <param name="EmployerId">The employer of that relation (06 ENT-Employer): the one whose records hold the punch.</param>
 /// <param name="WorkSiteId">The work site of the adscription in force (06 ENT-EmployeeAssignment).</param>
+/// <param name="WorkSiteName">The name of that work site (06 ENT-WorkSite): of the company, shown on the receipt of the punch (07 <c>WorkSiteRef</c>).</param>
 /// <param name="TimeZone">The IANA zone of that work site (06 ENT-WorkSite).</param>
 /// <param name="Date">
 /// The day on which the relation and the adscription are in force: the date of the instant in that zone, except while the next adscription, at a work site
@@ -20,5 +21,52 @@ namespace Jornada.Modules.Organization.Contracts;
 /// <param name="VerificationRule">
 /// The rule of verification of the worker on <paramref name="Date"/> (RF-VER-010, RN-220), with every mode: the caller picks the mode of the day (RN-140).
 /// </param>
+/// <param name="Policies">The values of the policies of the worker on <paramref name="Date"/> that the punch path reads (BLK-F1-006).</param>
 public sealed record PunchContext(
-    EmployeeId Employee, Guid EmploymentId, Guid EmployerId, Guid WorkSiteId, string TimeZone, LocalDate Date, EffectiveVerificationRule VerificationRule);
+    EmployeeId Employee,
+    Guid EmploymentId,
+    Guid EmployerId,
+    Guid WorkSiteId,
+    string WorkSiteName,
+    string TimeZone,
+    LocalDate Date,
+    EffectiveVerificationRule VerificationRule,
+    PunchPolicies Policies);
+
+/// <summary>
+/// The values of the policies of a worker that decide what the punch path does with a punch (03 §12.3), each one from the most specific level that sets it
+/// (RN-220) or the default of the platform.
+/// </summary>
+/// <param name="DuplicateWindow">
+/// <c>Attendance.duplicate_window_seconds</c> (RN-023, P-4; 60 s by default, 0 to 60): a punch of the same type within it after the last one carries
+/// <c>NearDuplicate</c>.
+/// </param>
+/// <param name="ClockSkewThreshold">
+/// <c>Verification.clock_skew_threshold_seconds</c> (RN-008; 300 s by default): a clock of the device further than it from the trusted time carries
+/// <c>ClockSkewExceeded</c>.
+/// </param>
+/// <param name="ReviewMinSeverity">
+/// <c>Verification.review_min_severity</c> (RN-144; <c>Medium</c> by default): one of <see cref="RiskSeverities.All"/>. A signal of this severity or more
+/// sends the punch to review.
+/// </param>
+/// <param name="RiskScoreThreshold"><c>Verification.risk_score_threshold</c> (RN-144; 50 by default): a score of this or more sends the punch to review.</param>
+public sealed record PunchPolicies(Duration DuplicateWindow, Duration ClockSkewThreshold, string ReviewMinSeverity, int RiskScoreThreshold);
+
+/// <summary>The severities of a risk signal (06 §3.6.1, RN-143) as the choice of <c>Verification.review_min_severity</c> names them, from the least.</summary>
+public static class RiskSeverities
+{
+    /// <summary>Weighs 0.</summary>
+    public const string Info = "Info";
+
+    /// <summary>Weighs 10.</summary>
+    public const string Low = "Low";
+
+    /// <summary>Weighs 30.</summary>
+    public const string Medium = "Medium";
+
+    /// <summary>Weighs 60.</summary>
+    public const string High = "High";
+
+    /// <summary>All of them, from the least to the most.</summary>
+    public static IReadOnlyList<string> All { get; } = [Info, Low, Medium, High];
+}

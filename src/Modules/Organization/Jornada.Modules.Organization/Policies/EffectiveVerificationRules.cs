@@ -28,6 +28,22 @@ internal static class EffectiveVerificationRules
         ArgumentNullException.ThrowIfNull(placement);
         var key = PolicyCatalog.VerificationRule;
         var candidates = await PolicyPlacements.CandidatesAsync(context, placement, day, key.Area, key.Name, cancellationToken).ConfigureAwait(false);
+        return await ResolveAsync(context, placement, day, candidates, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Resolves the rule from <paramref name="candidates"/>, the values already read at the levels of <paramref name="placement"/> on <paramref name="day"/>.</summary>
+    /// <exception cref="InvalidOperationException">As the other overload.</exception>
+    public static async Task<EffectiveVerificationRule> ResolveAsync(
+        OrganizationDbContext context,
+        PolicyPlacement placement,
+        LocalDate day,
+        IReadOnlyDictionary<string, List<PolicyValueCandidate>> candidates,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(placement);
+        ArgumentNullException.ThrowIfNull(candidates);
+        var key = PolicyCatalog.VerificationRule;
         var effective = PolicyResolution.Resolve(
             candidates.TryGetValue(key.ToString(), out var found) ? found : [],
             placement,
