@@ -1,6 +1,6 @@
 # BLK-F1-004 — Horarios, modalidad y zona del día (Scheduling)
 
-> **Estado (4-dic-2026):** en curso. Las partes 4a (#124), 4b (#125), 4b-2 (#126), 4c (#127), 4d-1 (#128), 4d-2 (#129), 4e-1 (#130), 4e-2 (#131), 4f-1 (#132), 4f-2a (#133), 4f-2b (#134) y 4g-1 (#135) están en `main`; la 4g-2 (este PR) está lista.
+> **Estado (4-dic-2026):** en curso. Las partes 4a (#124), 4b (#125), 4b-2 (#126), 4c (#127), 4d-1 (#128), 4d-2 (#129), 4e-1 (#130), 4e-2 (#131), 4f-1 (#132), 4f-2a (#133), 4f-2b (#134), 4g-1 (#135) y 4g-2 (#136) están en `main`. Falta la 4e-3, que espera la `PREGUNTA ABIERTA` del domicilio de teletrabajo; mientras, sigue BLK-F1-005.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-003. Los bloques de F1 se integran en serie, en el orden de 10 §3.
 >
@@ -26,7 +26,7 @@
 >    - **4f-2b** (#134; §11): `TzdbUpdateJob` semanal (descarga el `.nzd` de NodaTime, lo valida y lo publica en Blob) y la carga al iniciar cada host (05 §12, ADR-015).
 > 7. **4g**: UX-095 mínima en la web (crear un horario fijo y asignarlo), en dos PR.
 >    - **4g-1** (#135; §12): la lista de plantillas y el alta de una plantilla fija o semanal variable desde la cuadrícula de días, con su comida y las advertencias de RN-047.
->    - **4g-2** (este PR; §13): las asignaciones (lista, alta con vigencia por trabajador, equipo, centro, razón social u organización, y fin). El horario efectivo de una persona en una fecha no tiene endpoint en 07: ver el `SUPUESTO` de §13.
+>    - **4g-2** (#136; §13): las asignaciones (lista, alta con vigencia por trabajador, equipo, centro, razón social u organización, y fin). El horario efectivo de una persona en una fecha no tiene endpoint en 07: ver el `SUPUESTO` de §13.
 >
 > Fuera del bloque (10 BLK-F1-004): rotativos, flexibles, tolerancias y RN-047 completa, con las reglas de menores al programar (RN-051, art. 177 y 178; BLK-F2-003); viajes y excepciones de modalidad (BLK-F2-006).
 

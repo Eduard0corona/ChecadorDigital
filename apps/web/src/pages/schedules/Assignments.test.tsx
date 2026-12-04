@@ -747,6 +747,39 @@ describe('the end of an assignment', () => {
     expect(await screen.findByRole('row', { name: /Ventas/ })).toHaveTextContent('31/03/2027');
   });
 
+  it('opens "Terminar" again with the end it was just given, not the one it had before', async () => {
+    const user = userEvent.setup();
+    renderAssignments('/configuracion/horarios/asignaciones', manager, {
+      schedules: [office],
+      assignments: [teamAssignment],
+      teams: [sales],
+    });
+    const endLink = 'Terminar la asignación de OFICINA · Horario OFICINA a Ventas';
+
+    await user.click(await screen.findByRole('link', { name: endLink }));
+    fireEvent.change(await screen.findByLabelText(/^Último día con este horario/), {
+      target: { value: '2027-03-31' },
+    });
+    await user.click(screen.getByRole('button', { name: 'Terminar asignación' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Su último día es el 31/03/2027.');
+    expect(await screen.findByRole('row', { name: /Ventas/ })).toHaveTextContent('31/03/2027');
+    // Every end the page shows from the first paint: never the one kept from before while it asks again.
+    const shown: string[] = [];
+    const watcher = new MutationObserver(() => {
+      const end = /Hoy termina el [\d/]+/.exec(document.body.textContent)?.[0];
+      if (end !== undefined && shown.at(-1) !== end) {
+        shown.push(end);
+      }
+    });
+    watcher.observe(document.body, { subtree: true, childList: true, characterData: true });
+    await user.click(screen.getByRole('link', { name: endLink }));
+
+    expect(await screen.findByText('Hoy termina el 31/03/2027.')).toBeInTheDocument();
+    await settle();
+    watcher.disconnect();
+    expect(shown).toEqual(['Hoy termina el 31/03/2027']);
+  });
+
   it('puts the conflict of an end that does not come earlier on its field', async () => {
     const user = userEvent.setup();
     renderAssignments('/configuracion/horarios/asignaciones/a-team/terminar', manager, {
