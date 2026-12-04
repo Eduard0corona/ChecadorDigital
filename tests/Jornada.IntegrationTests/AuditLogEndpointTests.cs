@@ -121,6 +121,9 @@ public sealed class AuditLogEndpointTests(SqlServerFixture sql)
             ("fromInstant=2026-13-01T00:00:00Z", "fromInstant"),
             ("fromInstant=2026-12-01", "fromInstant"),
             ("toInstant=2026-12-01T00:00:00", "toInstant"),
+            ("fromInstant=0000-06-01T00:00:00Z", "fromInstant"), // NodaTime reads the year 0; the column does not (MAJOR of #123)
+            ("toInstant=0001-01-01T00:00:00%2B01:00", "toInstant"), // before 0001-01-01T00:00:00Z
+            ("toInstant=9999-12-31T23:00:00-05:00", "toInstant"), // past the instants NodaTime holds: ToInstant would overflow
             ("fromInstant=2026-12-01T00:00:00Z&toInstant=2026-12-01T00:00:00Z", "toInstant"),
             ("fromInstant=2026-12-01T00:00:00Z&toInstant=2026-11-30T23:59:59.999Z", "toInstant"),
             ("limit=0", "limit"),
@@ -226,6 +229,35 @@ public sealed class AuditLogEndpointTests(SqlServerFixture sql)
         allowed.ShouldBe(HttpStatusCode.OK);
         Items(none).ShouldBeEmpty();
         (await SendAsync(devices, HttpMethod.Get, $"{AuditEntries}?entityId={ana}")).Status.ShouldBe(HttpStatusCode.NotFound);
+
+        // Nor does it tell a member of the tenant from a stranger: every person has no entries in its reach (MINOR of #123).
+        foreach (var person in new[] { adminId, Guid.CreateVersion7() })
+        {
+            var (status, page, _) = await SendAsync(devices, HttpMethod.Get, $"{AuditEntries}?actor={person}");
+            status.ShouldBe(HttpStatusCode.OK);
+            Items(page).ShouldBeEmpty();
+        }
+    }
+
+    [Fact]
+    public async Task The_fixture_of_TST_050_chains_its_entries_as_the_audit_chain_does_and_the_audit_log_still_verifies()
+    {
+        // Each entry takes its instant from the server with milliseconds that may not end in 0, 3 or 7: sent as datetime, most of them would no longer
+        // rebuild the bytes of their hash (MINOR of #123).
+        await using var database = await TestDatabase.CreateAsync(sql, withLedger: true, withDataKeys: true);
+        var actor = Guid.CreateVersion7();
+        for (var entry = 1; entry <= 20; entry++)
+        {
+            (await TestDatabase.AddAuditedActionAsync(database.ConnectionString, TestDatabase.TenantA, actor, "EmployeeUpdated", "Employee", Guid.CreateVersion7().ToString()))
+                .ShouldBe(entry);
+        }
+
+        var verification = AuditChainVerifier.Verify(
+            TestDatabase.TenantA.Value,
+            (await AuditLogRows.ReadEntriesAsync(database, TestDatabase.TenantA)).Select(AuditLogRows.Rebuild),
+            await AuditLogRows.ReadHeadAsync(database, TestDatabase.TenantA));
+        verification.IsValid.ShouldBeTrue(verification.Break?.ToString());
+        verification.Count.ShouldBe(20);
     }
 
     [Fact]
@@ -282,6 +314,22 @@ public sealed class AuditLogEndpointTests(SqlServerFixture sql)
         read.ShouldBeLessThanOrEqualTo(TimeSpan.FromSeconds(5));
         seqs.Count.ShouldBe(await CountAsync(identity.Database, start.AddDays(150), start.AddDays(180), hrId));
         seqs.ShouldBeUnique();
+
+        // An auditor of one work site where 2,500 workers are adscribed today, beyond the 2,100 parameters of SQL Server: their ids go as one parameter,
+        // the 30 days answer within the same five seconds and only with the entries of those workers (500 of the workers with entries are elsewhere).
+        var (site, adscribed) = await SyntheticWorkSiteAsync(identity.Database, TestDatabase.TenantA, first: 500, count: 2_500, "0000");
+        var (siteAuditor, _) = await PersonAsync(identity, api, Roles.Auditor, scope: "WorkSite", scopeId: site);
+        (await SendAsync(siteAuditor, HttpMethod.Get, $"{AuditEntries}?limit=1")).Status.ShouldBe(HttpStatusCode.OK, "the first request compiles the query");
+        var ofTheSite = $"{AuditEntries}?limit=200&fromInstant={Text(start.AddDays(150))}&toInstant={Text(start.AddDays(180))}";
+        var asking = System.Diagnostics.Stopwatch.GetTimestamp();
+        var (siteStatus, sitePage, _) = await SendAsync(siteAuditor, HttpMethod.Get, ofTheSite);
+        var answered = System.Diagnostics.Stopwatch.GetElapsedTime(asking);
+        siteStatus.ShouldBe(HttpStatusCode.OK);
+        TestContext.Current.TestOutputHelper?.WriteLine($"RNF-023 30 days of a work site of {adscribed.Count} workers: {answered.TotalMilliseconds:F0} ms");
+        answered.ShouldBeLessThanOrEqualTo(TimeSpan.FromSeconds(5));
+        var ofItsWorkers = Items(sitePage);
+        ofItsWorkers.Count.ShouldBe(200);
+        ofItsWorkers.ShouldAllBe(entry => (string)entry["entityType"]! == "Employee" && adscribed.Contains((string)entry["entityId"]!));
     }
 
     /// <summary>
@@ -311,6 +359,34 @@ public sealed class AuditLogEndpointTests(SqlServerFixture sql)
         command.Parameters.AddWithValue("@person", person);
         command.Parameters.AddWithValue("@prefix", prefix);
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// An active work site of a tenant where the synthetic workers <paramref name="first"/> to <paramref name="first"/> + <paramref name="count"/> - 1
+    /// (<see cref="Synthetic"/>) are adscribed since 1-jan-2026, for the kiosk only, with one set-based insert; its id and theirs.
+    /// </summary>
+    private static async Task<(Guid Site, HashSet<string> Workers)> SyntheticWorkSiteAsync(
+        TestDatabase database, Jornada.SharedKernel.TenantId tenant, int first, int count, string prefix)
+    {
+        var site = Guid.CreateVersion7();
+        var workers = Enumerable.Range(first, count).Select(worker => Synthetic(prefix, worker)).ToHashSet(StringComparer.Ordinal);
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = 600;
+        command.CommandText = """
+            INSERT INTO org.WorkSite (Id, TenantId, Code, Name, Kind, AddressJson, TimeZone, Status)
+            VALUES (@site, @tenant, 'RNF-023', N'RNF-023', 'Office', @address, 'America/Mexico_City', 'Active');
+            INSERT INTO org.Employee (Id, TenantId, GivenNames, FamilyName, DisplayName, UsesKioskOnly, OvertimeRestricted, DataLifecycleState)
+            SELECT CAST([value] AS uniqueidentifier), @tenant, N'RNF', N'023', N'RNF 023', 1, 0, 'Active' FROM OPENJSON(@workers);
+            INSERT INTO org.EmployeeAssignment (Id, TenantId, EmployeeId, WorkSiteId, ValidFrom)
+            SELECT NEWID(), @tenant, CAST([value] AS uniqueidentifier), @site, '2026-01-01' FROM OPENJSON(@workers);
+            """;
+        command.Parameters.AddWithValue("@site", site);
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@address", """{"street":"Calle Uno","exteriorNumber":"1","neighborhood":"Centro","postalCode":"06000","municipality":"Cuauhtemoc","stateCode":"09"}""");
+        command.Parameters.AddWithValue("@workers", System.Text.Json.JsonSerializer.Serialize(workers));
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        return (site, workers);
     }
 
     /// <summary>The id of a synthetic worker, as <see cref="SyntheticYearAsync"/> writes it.</summary>

@@ -1,3 +1,4 @@
+using System.Data;
 using System.Security.Cryptography;
 using Jornada.DbMigrator;
 using Jornada.Infrastructure.Encryption;
@@ -344,7 +345,9 @@ public sealed class TestDatabase : IAsyncDisposable
         append.Parameters.AddWithValue("@tenant", tenant.Value);
         append.Parameters.AddWithValue("@last", last);
         append.Parameters.AddWithValue("@seq", seq);
-        append.Parameters.AddWithValue("@instant", instant);
+        // datetime2(3), the type of the column: AddWithValue would send a DateTime as datetime, rounded to 1/300 s, and the row would no longer rebuild
+        // the bytes its hash was computed over (MINOR of #123).
+        append.Parameters.Add(new SqlParameter("@instant", SqlDbType.DateTime2) { Scale = 3, Value = instant });
         append.Parameters.AddWithValue("@actor", actor);
         append.Parameters.AddWithValue("@role", (object?)role ?? DBNull.Value);
         append.Parameters.AddWithValue("@action", action);

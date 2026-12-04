@@ -69,12 +69,12 @@ internal sealed partial class ListAuditEntriesValidator : IValidator<ListAuditEn
         var to = ListAuditEntriesHandler.Parse(instance.ToInstant);
         if (instance.FromInstant is not null && from is null)
         {
-            errors.Add(Invalid("fromInstant", "Un instante va en RFC 3339, por ejemplo 2026-12-01T00:00:00Z."));
+            errors.Add(Invalid("fromInstant", "Un instante va en RFC 3339, entre los años 0001 y 9998, por ejemplo 2026-12-01T00:00:00Z."));
         }
 
         if (instance.ToInstant is not null && to is null)
         {
-            errors.Add(Invalid("toInstant", "Un instante va en RFC 3339, por ejemplo 2026-12-31T00:00:00Z."));
+            errors.Add(Invalid("toInstant", "Un instante va en RFC 3339, entre los años 0001 y 9998, por ejemplo 2026-12-31T00:00:00Z."));
         }
 
         if (from is { } start && to is { } end && end <= start)
@@ -126,13 +126,18 @@ internal sealed class ListAuditEntriesHandler(ComplianceDbContext context, IEmpl
     {
         ArgumentNullException.ThrowIfNull(query);
 
-        // 07 §1.7 and TST-050: a person who never belonged to the tenant does not exist here (the history of one who left stays theirs).
-        if (query.Actor is { } actor && await members.GetStatusAsync(UserId.From(actor), cancellationToken).ConfigureAwait(false) == TenantMemberStatus.None)
+        var reached = await query.Scope.EmployeesAsync(scopeFilter, cancellationToken).ConfigureAwait(false);
+
+        // 07 §1.7 and TST-050: a person who never belonged to the tenant does not exist here (the history of one who left stays theirs). A scope that
+        // reaches nobody (a grant with a condition) skips the check: no person has entries in its reach, so a 404 would only tell a member of the tenant
+        // from a stranger (MINOR of #123).
+        if (query.Actor is { } actor && reached is not { Count: 0 }
+            && await members.GetStatusAsync(UserId.From(actor), cancellationToken).ConfigureAwait(false) == TenantMemberStatus.None)
         {
             return NotFound();
         }
 
-        var entries = await VisibleAsync(query.Scope, cancellationToken).ConfigureAwait(false);
+        var entries = Visible(reached);
         if (query.EntityId is { } entityId
             && !await entries.Where(row => row.EntityId == entityId && (query.EntityType == null || row.EntityType == query.EntityType))
                 .AnyAsync(cancellationToken)
@@ -183,9 +188,21 @@ internal sealed class ListAuditEntriesHandler(ComplianceDbContext context, IEmpl
         return new AuditEntryPage(items, next);
     }
 
-    /// <summary>An instant of the query in RFC 3339 (<c>Z</c> or an offset, with or without a fraction), or null when it has another form.</summary>
+    /// <summary>
+    /// An instant of the query in RFC 3339 (<c>Z</c> or an offset, with or without a fraction) that the column can be compared with, or null otherwise
+    /// (MAJOR of #123: a 500 instead of a 400). NodaTime reads the year 0, which a <see cref="DateTime"/> does not hold, and an offset can carry the last
+    /// day of the year 9999 past the instants NodaTime holds, where <see cref="OffsetDateTime.ToInstant"/> overflows: the local year goes from 1 to 9998,
+    /// and the instant within the range of the column.
+    /// </summary>
     internal static Instant? Parse(string? text) =>
-        text is not null && OffsetDateTimePattern.ExtendedIso.Parse(text) is { Success: true } parsed ? parsed.Value.ToInstant() : null;
+        text is not null && OffsetDateTimePattern.ExtendedIso.Parse(text) is { Success: true, Value.Year: >= 1 and <= 9998 } parsed
+        && parsed.Value.ToInstant() is var instant && instant >= EarliestUtc && instant <= LatestUtc
+            ? instant
+            : null;
+
+    private static readonly Instant EarliestUtc = Instant.FromDateTimeUtc(DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc));
+
+    private static readonly Instant LatestUtc = Instant.FromDateTimeUtc(DateTime.SpecifyKind(DateTime.MaxValue, DateTimeKind.Utc));
 
     /// <summary>The filters of the query, as its cursor keeps them: a cursor of another query is refused (07 §1.5).</summary>
     internal static string Filters(ListAuditEntriesQuery query) =>
@@ -244,10 +261,10 @@ internal sealed class ListAuditEntriesHandler(ComplianceDbContext context, IEmpl
     /// (<see cref="IEmployeeScopeFilter.EmployeesAsync"/>): the scope reads the tables of the structure, which this context does not map (05 §3.4). They
     /// go as one parameter (<c>OPENJSON</c>), so a scope of thousands of workers never meets the limit of 2,100 parameters of SQL Server.
     /// </summary>
-    private async Task<IQueryable<AuditEntry>> VisibleAsync(EmployeeScope scope, CancellationToken cancellationToken)
+    private IQueryable<AuditEntry> Visible(IReadOnlyList<EmployeeId>? reached)
     {
         var entries = context.AuditEntries.AsNoTracking();
-        if (await scope.EmployeesAsync(scopeFilter, cancellationToken).ConfigureAwait(false) is not { } reached)
+        if (reached is null)
         {
             return entries;
         }
