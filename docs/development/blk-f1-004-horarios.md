@@ -1,6 +1,6 @@
 # BLK-F1-004 — Horarios, modalidad y zona del día (Scheduling)
 
-> **Estado (4-dic-2026):** en curso. Las partes 4a (#124), 4b (#125), 4b-2 (#126), 4c (#127), 4d-1 (#128), 4d-2 (#129), 4e-1 (#130), 4e-2 (#131), 4f-1 (#132) y 4f-2a (#133) están en `main`; la 4f-2b (este PR) está lista.
+> **Estado (4-dic-2026):** en curso. Las partes 4a (#124), 4b (#125), 4b-2 (#126), 4c (#127), 4d-1 (#128), 4d-2 (#129), 4e-1 (#130), 4e-2 (#131), 4f-1 (#132), 4f-2a (#133) y 4f-2b (#134) están en `main`; la 4g-1 (este PR) está lista.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-003. Los bloques de F1 se integran en serie, en el orden de 10 §3.
 >
@@ -23,8 +23,10 @@
 > 6. **4f**: el contexto del día y la base de zonas, en tres PR.
 >    - **4f-1** (#132; §9): `ISchedulingQueries.GetDayContextAsync(employeeId, date)` en `Scheduling.Contracts`: la modalidad efectiva, la zona de referencia de RN-002 sin viajes y el horario efectivo en esa zona.
 >    - **4f-2a** (#133; §10): una sola tzdb por proceso (`JornadaTzdb`) en lugar de los proveedores estáticos de NodaTime, y la suite de las zonas de México que una tzdb nueva debe pasar (TST-116).
->    - **4f-2b** (este PR; §11): `TzdbUpdateJob` semanal (descarga el `.nzd` de NodaTime, lo valida y lo publica en Blob) y la carga al iniciar cada host (05 §12, ADR-015).
-> 7. **4g**: UX-095 mínima en la web (crear un horario fijo y asignarlo).
+>    - **4f-2b** (#134; §11): `TzdbUpdateJob` semanal (descarga el `.nzd` de NodaTime, lo valida y lo publica en Blob) y la carga al iniciar cada host (05 §12, ADR-015).
+> 7. **4g**: UX-095 mínima en la web (crear un horario fijo y asignarlo), en dos PR.
+>    - **4g-1** (este PR; §12): la lista de plantillas y el alta de una plantilla fija o semanal variable desde la cuadrícula de días, con su comida y las advertencias de RN-047.
+>    - **4g-2**: las asignaciones (lista y alta con vigencia por trabajador, equipo, centro, razón social u organización) y el horario efectivo de una persona en una fecha.
 >
 > Fuera del bloque (10 BLK-F1-004): rotativos, flexibles, tolerancias y RN-047 completa, con las reglas de menores al programar (RN-051, art. 177 y 178; BLK-F2-003); viajes y excepciones de modalidad (BLK-F2-006).
 
@@ -546,3 +548,48 @@ No registra RF en `implemented-rf.txt`: RF-MOD-009 (zona de referencia) se compl
 - 05 §12: el job lee `latest.txt` de NodaTime y solo descarga de ese origen; cada versión es un blob `tzdb{versión}.nzd` que se escribe una vez; cada instancia vuelve a validar lo que carga y, si Blob falla, arranca con la embebida.
 - 05 §12 y RNF-010: para cumplir los 7 días hace falta un reinicio después de publicar. Propuesta: correr el job a diario, o que operación programe un reinicio semanal después del job.
 - 05 §13.5: los blobs de `tzdb` se nombran por versión (datos públicos), como excepción a los nombres con UUID.
+
+## 12. Plantillas de horario en la web (parte 4g-1)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| Menú y rutas | `apps/web/src/app/menu.ts`, `App.tsx` | La entrada "Horarios" (`/configuracion/horarios`) se muestra con `Policy.View`. El alta (`/configuracion/horarios/nuevo`) pide `Policy.Manage`. La API exige los mismos permisos (07), así que la web solo evita mostrar lo que la API rechazaría. |
+| Lista | `pages/schedules/SchedulesPage.tsx` | Las plantillas por nombre, con su clave, tipo, jornada (RN-045), horas por semana y fecha de inicio de su última versión. Las cifras las calcula la API con los parámetros vigentes; si la versión tiene advertencias aceptadas, se indica. Pide páginas de 200 (el máximo de 07) y ofrece "Ver más horarios" cuando hay otra. "Nuevo horario" aparece solo con `Policy.Manage`. |
+| Alta | `pages/schedules/NewSchedulePage.tsx`, `definition.ts` | La cuadrícula de UX-095: una tabla de días con "trabaja", inicio y fin, etiquetados "Lunes, inicio" (09 UX-095, A11y). Lleva una comida igual para todos los días trabajados, con ventana, duración, "cuenta como tiempo trabajado" y "se registra su inicio y su fin" (RF-TUR-006). Empieza con una semana de oficina: lunes a viernes de 09:00 a 18:00, con comida de 14:00 a 15:00 que no computa. El tipo sale de la cuadrícula: con el mismo horario cada día trabajado es `Fixed`; si no, `WeeklyVariable`. Así nunca se envía un tipo que la API rechazaría (4b). |
+| Errores de la API | `definition.ts` (`placeErrors`) | Cada error de 07 §1.3 va a su lugar, con el día del que habla. La clave, el nombre y la fecha van a su campo. Una pausa (`definition.days.Mon.breaks…`) va a la comida, y el resto de la definición a la cuadrícula ("Lunes: …"). Una clave repetida (409 `DuplicateWorkScheduleCode`) va al campo de la clave. Una respuesta que no se puede ubicar muestra el estado de error con el código de soporte y deja el formulario como estaba. |
+| Advertencias de RN-047 | `NewSchedulePage.tsx` | Si la API responde `ScheduleWarningsNotAccepted`, la página muestra sus advertencias y el botón "Guardar con estas advertencias". Ese botón reenvía lo mismo con `acceptWarnings: true`, y la versión guarda quién las aceptó (4b-2). Las advertencias se ven solo mientras el formulario tiene lo que se envió: cualquier cambio las quita, y guardar de nuevo las vuelve a pedir a la API. |
+| `Idempotency-Key` de la web | `apps/web/src/app/idempotency.ts`, `NewSchedulePage`, `NewRegulatoryVersionPage` | 07 §1.4 exige la clave en cada POST que crea; sin ella la API responde 428 `IdempotencyKeyRequired`. La web no la mandaba, así que el alta de versiones del catálogo (UX-121, BLK-F1-001) habría fallado contra la API real; las pruebas simulan `fetch` y no lo veían. Ahora cada alta lleva una clave por operación: el mismo cuerpo reenviado (tras una respuesta perdida o un error) conserva su clave, y la API repite su primera respuesta en lugar de crear dos veces. Otro cuerpo, como la aceptación de las advertencias, lleva otra clave, porque la misma clave con otro cuerpo es un 422. |
+| Textos | `packages/i18n/src/es-MX.ts` | `nav.schedules` y `page.schedules.*`. Todo texto visible sale de i18n (regla `jornada/no-literal-ui-text`). |
+| MINOR de #134 | `tests/Jornada.IntegrationTests/TzdbUpdateTests.cs` | La prueba del registro del Worker revisa ahora el handler primario del cliente de `TzdbUpdateJob`, tal como lo arma la fábrica: `AllowAutoRedirect = false` y `AutomaticDecompression = None`. Una prueba nueva hace que nodatime.org responda con un 302 a otro host: el job falla con `HttpRequestException`, no pide el destino y no guarda nada. Con `AllowAutoRedirect = true`, la primera falla. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Horarios tiene su propia entrada en el menú**, con `Policy.View`, hasta que la página de Configuración liste sus pantallas. 09 §3.5 pone "Horarios, turnos y festivos" dentro de Configuración, y la entrada de Configuración pide `Organization.Manage`. Quien solo tiene `Policy.View` (RH) no llegaría a la pantalla.
+- `SUPUESTO:` **La mínima de 10 BLK-F1-004 ("crear horario fijo") es la cuadrícula con un tramo por día y una comida.** No incluye tramos partidos, pausas distintas por día, tolerancias, flexibles ni "sin horario": son de UX-095 completo (BLK-F2-003). El tipo semanal variable sí se ofrece porque está en el alcance del bloque y sale de la misma cuadrícula.
+- `SUPUESTO:` **La clasificación y las horas se ven al guardar, no mientras se escribe.** 09 UX-095 pide "validaciones en vivo junto al formulario" ("Nocturna · máximo 7 h", horas contra el máximo del año). Hoy solo la API las calcula con los parámetros vigentes: la web no repite la regla (RN-045 está en `Scheduling.Contracts`, en .NET). Las advertencias llegan al guardar, y la lista muestra la jornada y las horas. Propuesta abajo.
+- **Ninguna aceptación tácita (D14, RN-047).** Las advertencias son de lo que se envió: si el formulario cambia, desaparecen y la siguiente respuesta de la API decide. Así "Guardar con estas advertencias" nunca guarda algo que la persona no leyó.
+- **La UI no es la barrera.** El botón y la ruta del alta se esconden sin `Policy.Manage`, pero quien decide es la API.
+- `SUPUESTO:` **Un RH con alcance menor que la organización ve "Nuevo horario".** La API solo deja crear plantillas con alcance sobre toda la organización (4b), y la sesión de 07 §3 no dice el alcance de cada permiso. Si guarda, la API responde 403 y la página explica que solo ese alcance las crea y que puede consultarlas. Propuesta abajo.
+- **Sin datos personales.** La pantalla solo muestra plantillas de la organización.
+
+### Trazabilidad (parte 4g-1)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| UX-095 mínima: plantillas (lista) | `SchedulesPage` | `Schedules.test.tsx`: cada plantilla con tipo, jornada, horas por semana (también como texto) y fecha de inicio, y "Con advertencias aceptadas"; el estado vacío; "Ver más horarios" pide la página siguiente con su cursor y conserva la primera; sin `Policy.Manage`, ni botón ni formulario |
+| RF-TUR-001: crear una plantilla fija o semanal variable | `NewSchedulePage`, `definitionOf`, `kindOf` | `Schedules.test.tsx`: la semana de oficina se envía como `Fixed` con su comida en cada día, con `X-CSRF`, y aparece en la lista; un sábado distinto y sin comida se envía como `WeeklyVariable`; sin días trabajados no se envía nada |
+| RF-TUR-002 y RN-047: advertencias aceptadas con autor | `NewSchedulePage` | `Schedules.test.tsx`: las advertencias de la API y su aceptación reenvían lo mismo con `acceptWarnings: true`; un cambio en el formulario las quita sin enviar nada |
+| RF-TUR-006: comida que computa y marcaje obligatorio | `definitionOf` | `Schedules.test.tsx` (el cuerpo enviado) y las pruebas de `definitionOf` |
+| 07 §1.3: errores por campo | `placeErrors` | `Schedules.test.tsx`: la clave repetida en su campo; los errores de un día en la cuadrícula o en la comida, con el día; el 403 de un alcance menor, con su explicación; un error sin lugar con el código de soporte |
+| 07 §1.4: `Idempotency-Key` en los POST que crean | `useIdempotencyKey` | `Schedules.test.tsx` y `RegulatoryCatalog.test.tsx`: cada alta lleva una clave UUID; tras una respuesta perdida, el reenvío lleva la misma clave; otro cuerpo, otra clave. Si cada envío generara una clave nueva, la prueba de la respuesta perdida falla |
+| 09 §3.5, menú por permiso | `menu.ts` | `Schedules.test.tsx`: "Horarios" con `Policy.View`; sin él, ni la entrada ni la página |
+| 05 §12: origen fijo de la descarga (MINOR de #134) | `AddJornadaTzdbUpdates` | `TzdbUpdateTests`: el handler primario sin redirecciones ni descompresión; un 302 de nodatime.org es una falla y su destino nunca se pide |
+
+No registra RF en `implemented-rf.txt`: RF-TUR-001, RF-TUR-002, RF-TUR-005 y RF-TUR-006 se cierran con la asignación en la web (4g-2), y UX-095 se completa en BLK-F2-003.
+
+### Cambios a docs propuestos (parte 4g-1)
+
+- 09 §3.5 o UX-095: mientras Configuración no tenga su índice, "Horarios" va como entrada propia del menú con `Policy.View`, la lectura de 07.
+- 07 §6: el *mutator* `web` también manda `Idempotency-Key` en los POST que crean, una por operación (hoy solo lo dice del `native`).
+- 07 §3: que la sesión diga qué permisos se tienen sobre toda la organización (por ejemplo, `permissionsOverTenant`), para no ofrecer acciones que la API rechaza por alcance, como crear plantillas o asignar horarios.
+- 07 y UX-095: un `POST /work-schedules/preview` (sin guardar) que devuelva la clasificación, los minutos y las advertencias de una definición, para las validaciones en vivo de UX-095 completo.

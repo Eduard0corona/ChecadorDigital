@@ -457,7 +457,7 @@ describe('UX-121, a new version (a draft with its legal source)', () => {
     const user = userEvent.setup();
     let received: RegulatoryParameterSetDraft | null = null;
     const created = summary('n', 'LFT-2027-04', { createdByUserId: me });
-    const { router } = renderCatalog('/plataforma/catalogo-normativo/nueva', admin, [], {
+    const { router, sent } = renderCatalog('/plataforma/catalogo-normativo/nueva', admin, [], {
       create: (draft) => {
         received = draft;
         return { status: 201, body: detailOf(created) };
@@ -477,6 +477,10 @@ describe('UX-121, a new version (a draft with its legal source)', () => {
       parameters: rows,
       holidays: [],
     });
+    // 07 §1.4: a POST that creates carries its Idempotency-Key, or the API answers 428.
+    expect(
+      sent.find((request) => request.method === 'POST')?.headers.get('Idempotency-Key'),
+    ).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
   });
 
   it('shows each error of the API under its field: the code taken on the code, a row by its path on the rows', async () => {
@@ -492,7 +496,7 @@ describe('UX-121, a new version (a draft with its legal source)', () => {
         },
       },
     ];
-    renderCatalog('/plataforma/catalogo-normativo/nueva', admin, [], {
+    const { sent } = renderCatalog('/plataforma/catalogo-normativo/nueva', admin, [], {
       create: () => answers.shift() ?? { status: 500 },
     });
 
@@ -507,6 +511,12 @@ describe('UX-121, a new version (a draft with its legal source)', () => {
     expect(
       await screen.findAllByText('parameters[0].value: El valor no tiene la forma de su clave.'),
     ).not.toHaveLength(0);
+    // Another body is another operation: a key reused with it would be a 422.
+    const keys = sent
+      .filter((request) => request.method === 'POST')
+      .map((request) => request.headers.get('Idempotency-Key'));
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).not.toBe(keys[0]);
   });
 });
 

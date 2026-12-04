@@ -1,6 +1,7 @@
 import {
   BookMarked,
   CalendarClock,
+  CalendarDays,
   ChartColumn,
   ClipboardCheck,
   House,
@@ -19,6 +20,7 @@ export type NavKey =
   | 'nav.reports'
   | 'nav.authority'
   | 'nav.settings'
+  | 'nav.schedules'
   | 'nav.regulatoryCatalog';
 
 /** A section of the menu of the web of HR and administration (09 §3.5) and the permission that shows it. */
@@ -52,6 +54,14 @@ export const menu: readonly MenuItem[] = [
     label: 'nav.settings',
     icon: Settings,
     permission: 'Organization.Manage',
+  },
+  // UX-095 (BLK-F1-004), a screen of the settings (09 §3.5) with its own entry until the page of the settings lists its screens: the templates of
+  // schedule are read with Policy.View and written with Policy.Manage (07), both over the whole tenant.
+  {
+    path: '/configuracion/horarios',
+    label: 'nav.schedules',
+    icon: CalendarDays,
+    permission: 'Policy.View',
   },
   // The console of the platform (09 §3.6): the regulatory catalogue, UX-121. Platform.View is held only by the roles of the platform, whose reach is
   // the platform itself, never the workers (SEC-028).
