@@ -10,7 +10,7 @@ import { createMemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App, createQueryClient, routes } from '../../app/App';
 import { definitionOf, kindOf, placeErrors, type DayRow, type Meal } from './definition';
-import { PAGE_SIZE } from './SchedulesPage';
+import { PAGE_SIZE } from './paging';
 
 /** A session of the tenant with the permissions given, over the whole tenant (Policy.* are of the tenant, 07 §2.3). */
 const tenantSession = (permissions: string[]) => ({
@@ -405,6 +405,23 @@ describe('UX-095, a new template', () => {
     expect(posts(sent)).toHaveLength(0);
   });
 
+  it('ties the error of a day to its start and its end (MINOR of #135)', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderSchedules('/configuracion/horarios/nuevo', manager, []);
+
+    await fillHeader(user);
+    fireEvent.change(screen.getByLabelText('Lunes, inicio'), { target: { value: '' } });
+    await user.click(screen.getByRole('button', { name: 'Guardar horario' }));
+
+    const message = /Lunes: escribe la hora de inicio y la de fin/;
+    await waitFor(() => {
+      expect(screen.getByLabelText('Lunes, inicio')).toHaveAccessibleDescription(message);
+    });
+    expect(screen.getByLabelText('Lunes, fin')).toHaveAccessibleDescription(message);
+    expect(screen.getByLabelText('Martes, inicio')).not.toHaveAccessibleDescription(message);
+    expect(posts(sent)).toHaveLength(0);
+  });
+
   it('answers a code already in use on its field', async () => {
     const user = userEvent.setup();
     renderSchedules('/configuracion/horarios/nuevo', manager, [], {
@@ -515,6 +532,10 @@ describe('UX-095, a new template', () => {
     expect(
       within(mealGroup).getByText('Martes: La comida debe quedar dentro del turno.'),
     ).toBeInTheDocument();
+    // The summary links the meal to its checkbox, which says why (MINOR of #135).
+    expect(screen.getByRole('checkbox', { name: 'Incluye comida' })).toHaveAccessibleDescription(
+      'Martes: La comida debe quedar dentro del turno.',
+    );
     expect(screen.getByLabelText(/^Nombre/)).toHaveAttribute('aria-invalid', 'true');
     expect(screen.getAllByText('El nombre es demasiado largo.')).not.toHaveLength(0);
   });

@@ -13,25 +13,30 @@ import { useId, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router';
 import { useHoldsOverOthers } from '../../app/session';
+import { pageParams, PAGE_SIZE } from './paging';
+import { SchedulesTabs } from './SchedulesTabs';
 
 /** The permission of the writes on the templates (07: POST /work-schedules); reading needs Policy.View, which the route asks for. */
 export const MANAGE_PERMISSION = 'Policy.Manage';
 
-/** What the page of a new template leaves to the list when it saves one: its code, for the message of the list. */
+/** What the page of a new template leaves to the list when it saves one: its code, for the message of the list, and its id, to assign it. */
 export interface CreatedState {
-  created: string;
+  created: { id: string; code: string };
 }
 
-function createdCode(state: unknown): string | null {
-  return typeof state === 'object' &&
-    state !== null &&
-    typeof (state as Partial<CreatedState>).created === 'string'
-    ? (state as CreatedState).created
+function createdOf(state: unknown): CreatedState['created'] | null {
+  if (typeof state !== 'object' || state === null) {
+    return null;
+  }
+
+  const created = (state as { created?: unknown }).created;
+  return typeof created === 'object' &&
+    created !== null &&
+    typeof (created as { id?: unknown }).id === 'string' &&
+    typeof (created as { code?: unknown }).code === 'string'
+    ? (created as CreatedState['created'])
     : null;
 }
-
-/** The most templates a page of the API holds (07: `limit` from 1 to 200): the list asks for the next page only when the person wants it. */
-export const PAGE_SIZE = 200;
 
 /** Minutes of the API, which may come as text (`int32` of the contract, "integer or string"), as a duration; one that is not a count is shown as it came. */
 function duration(value: number | string): string {
@@ -52,11 +57,7 @@ function useAllWorkSchedules() {
     string | null
   >({
     queryKey: [...getWorkSchedulesListQueryKey({ limit: PAGE_SIZE }), 'pages'],
-    queryFn: ({ pageParam, signal }) =>
-      workSchedulesList(
-        pageParam === null ? { limit: PAGE_SIZE } : { limit: PAGE_SIZE, cursor: pageParam },
-        { signal },
-      ),
+    queryFn: ({ pageParam, signal }) => workSchedulesList(pageParams({}, pageParam), { signal }),
     initialPageParam: null,
     getNextPageParam: (page) => page.nextCursor,
   });
@@ -64,14 +65,14 @@ function useAllWorkSchedules() {
 
 /**
  * UX-095, minimal (10 BLK-F1-004: "crear un horario fijo y asignarlo"): the templates of schedule of the tenant with the figures of their last version,
- * computed by the API with the legal parameters in force (RN-045, RN-047), and the way to a new one. Editing a template in use creates a version, and
- * the assignments arrive with the next part of the block.
+ * computed by the API with the legal parameters in force (RN-045, RN-047), and the way to a new one. The assignments of the templates are the other
+ * section of Horarios.
  */
 export function SchedulesPage() {
   const { t } = useTranslation();
   const headingId = useId();
   const canManage = useHoldsOverOthers(MANAGE_PERMISSION);
-  const created = createdCode(useLocation().state);
+  const created = createdOf(useLocation().state);
   const list = useAllWorkSchedules();
   const schedules = list.data?.pages.flatMap((page) => page.items) ?? [];
   const columns = useMemo<ColumnDef<WorkScheduleSummary>[]>(
@@ -135,11 +136,23 @@ export function SchedulesPage() {
           </Button>
         )}
       </div>
+      <SchedulesTabs />
       <p className="max-w-prose text-muted-foreground">{t('page.schedules.intro')}</p>
       {created !== null && (
-        <p className="rounded-card border border-border p-4" role="status">
-          {t('page.schedules.created', { code: created })}
-        </p>
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-border p-4"
+          role="status"
+        >
+          <p>{t('page.schedules.created', { code: created.code })}</p>
+          {canManage && (
+            <Link
+              className="text-primary underline underline-offset-4"
+              to={`/configuracion/horarios/asignaciones/nueva?plantilla=${encodeURIComponent(created.id)}`}
+            >
+              {t('page.schedules.assignCreated')}
+            </Link>
+          )}
+        </div>
       )}
       {list.isPending && <LoadingRows />}
       {list.isError && (
@@ -205,7 +218,8 @@ export function workdayTypeLabel(t: Translate, type: string): string {
   }
 }
 
-function LoadingRows() {
+/** The rows of a list while it is read. */
+export function LoadingRows() {
   const { t } = useTranslation();
   return (
     <div aria-busy="true" className="flex flex-col gap-2 rounded-card border border-border p-4">

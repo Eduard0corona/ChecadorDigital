@@ -1,0 +1,751 @@
+import type {
+  ScheduleAssignmentDraft,
+  ScheduleAssignmentEnd,
+  ScheduleAssignmentView,
+  WorkScheduleSummary,
+} from '@jornada/api-client';
+import { createI18n } from '@jornada/i18n';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { createMemoryRouter, type InitialEntry } from 'react-router';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { App, createQueryClient, routes } from '../../app/App';
+import { lastDayOf } from './AssignmentsPage';
+
+/** A session of the tenant with the permissions given, over the whole tenant. */
+const tenantSession = (permissions: string[]) => ({
+  userId: '0190a000-0000-7000-8000-000000000001',
+  tenantId: 't',
+  authenticatedAt: null,
+  methods: ['pwd', 'mfa'],
+  reauthValidUntil: null,
+  roles: permissions.includes('Policy.Manage') ? ['TenantAdmin'] : ['HR'],
+  permissions,
+  permissionsOverOthers: permissions,
+});
+const manager = tenantSession([
+  'Policy.View',
+  'Policy.Manage',
+  'Organization.View',
+  'Organization.Manage',
+]);
+const reader = tenantSession(['Policy.View', 'Organization.View']);
+/** Manages the policies and reads the structure, but not the workers (their list needs Organization.Manage). */
+const withoutWorkers = tenantSession(['Policy.View', 'Policy.Manage', 'Organization.View']);
+
+const schedule = (id: string, code: string, status = 'Active'): WorkScheduleSummary => ({
+  id,
+  code,
+  name: `Horario ${code}`,
+  kind: 'Fixed',
+  status,
+  lastVersion: {
+    versionNumber: 1,
+    validFrom: '2027-01-04',
+    validTo: null,
+    definition: { days: {} },
+    scheduledWorkdayType: 'Day',
+    weeklyScheduledMinutes: 2400,
+    dailyScheduledMinutes: {},
+    warnings: [],
+    warningsAcceptedBy: null,
+  },
+});
+
+const assignment = (
+  id: string,
+  overrides: Partial<ScheduleAssignmentView> = {},
+): ScheduleAssignmentView => ({
+  id,
+  targetType: 'Tenant',
+  targetId: null,
+  workScheduleId: 's-office',
+  validFrom: '2027-01-04',
+  validTo: null,
+  ...overrides,
+});
+
+interface Named {
+  id: string;
+  status: string;
+  name?: string;
+  legalName?: string;
+  displayName?: string;
+  employeeNumber?: string | null;
+}
+
+interface Sent {
+  method: string;
+  path: string;
+  search: URLSearchParams;
+  body: unknown;
+  headers: Headers;
+}
+
+interface Reply {
+  status: number;
+  body?: unknown;
+}
+
+/** An answer that never arrives (no connection), as `fetch` fails then. */
+const LOST = 'lost';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+interface Api {
+  schedules?: WorkScheduleSummary[];
+  assignments?: ScheduleAssignmentView[];
+  employers?: Named[];
+  workSites?: Named[];
+  teams?: Named[];
+  employees?: Named[];
+  /** The size of the pages of the lists of Organization; the API's `limit` when it is not given. */
+  organizationPageSize?: number;
+  /** The size of the pages of the assignments. */
+  assignmentPageSize?: number;
+  create?: (draft: ScheduleAssignmentDraft) => Reply | typeof LOST;
+  end?: (id: string, body: ScheduleAssignmentEnd) => Reply;
+}
+
+const problem = (status: number, code: string, errors?: Record<string, string[]>): Reply => ({
+  status,
+  body: { status, code, traceId: '7f3k2qxa00000000', errors },
+});
+
+/**
+ * The app at a path against a fake API: the lists answer by pages (the cursor is the index of the next item) and filter by `status`; the workers are
+ * searched by the start of their name or their whole number; a new assignment or an end change what the list answers next.
+ */
+function renderAssignments(
+  entry: InitialEntry,
+  session: ReturnType<typeof tenantSession>,
+  api: Api = {},
+) {
+  const sent: Sent[] = [];
+  const stored = [...(api.assignments ?? [])];
+  vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+    const method = init.method ?? 'GET';
+    const parsed = new URL(url, 'https://web.test');
+    const body = typeof init.body === 'string' ? (JSON.parse(init.body) as unknown) : null;
+    sent.push({
+      method,
+      path: parsed.pathname,
+      search: parsed.searchParams,
+      body,
+      headers: new Headers(init.headers),
+    });
+    const reply = (answer: Reply) => {
+      const json = answer.body === undefined ? null : JSON.stringify(answer.body);
+      return Promise.resolve(
+        new Response(json, {
+          status: answer.status,
+          headers:
+            json === null
+              ? {}
+              : {
+                  'content-type':
+                    answer.status < 400 ? 'application/json' : 'application/problem+json',
+                },
+        }),
+      );
+    };
+    const page = (items: readonly unknown[], size: number | undefined) => {
+      const limit = size ?? Number(parsed.searchParams.get('limit') ?? '50');
+      const start = Number(parsed.searchParams.get('cursor') ?? '0');
+      const end = start + limit;
+      return reply({
+        status: 200,
+        body: {
+          items: items.slice(start, end),
+          nextCursor: end < items.length ? String(end) : null,
+        },
+      });
+    };
+    const byStatus = (items: Named[] = []) => {
+      const status = parsed.searchParams.get('status');
+      return status === null ? items : items.filter((item) => item.status === status);
+    };
+
+    switch (`${method} ${parsed.pathname}`) {
+      case 'GET /api/v1/bff/session':
+        return reply({ status: 200, body: session });
+      case 'GET /api/v1/work-schedules':
+        return page(api.schedules ?? [], undefined);
+      case 'GET /api/v1/schedule-assignments':
+        return page(stored, api.assignmentPageSize);
+      case 'GET /api/v1/employers':
+        return page(byStatus(api.employers), api.organizationPageSize);
+      case 'GET /api/v1/work-sites':
+        return page(byStatus(api.workSites), api.organizationPageSize);
+      case 'GET /api/v1/teams':
+        return page(byStatus(api.teams), api.organizationPageSize);
+      case 'GET /api/v1/employees': {
+        const search = parsed.searchParams.get('search');
+        return page(
+          byStatus(api.employees).filter(
+            (worker) =>
+              search === null ||
+              (worker.displayName ?? '').startsWith(search) ||
+              worker.employeeNumber === search,
+          ),
+          api.organizationPageSize,
+        );
+      }
+      case 'POST /api/v1/schedule-assignments': {
+        const draft = body as ScheduleAssignmentDraft;
+        const answer = api.create?.(draft) ?? {
+          status: 201,
+          body: assignment(`new-${String(stored.length)}`, {
+            targetType: draft.targetType ?? '',
+            targetId: draft.targetId,
+            workScheduleId: draft.workScheduleId ?? '',
+            validFrom: draft.validFrom ?? '',
+            validTo: draft.validTo ?? null,
+          }),
+        };
+        if (answer === LOST) {
+          return Promise.reject(new TypeError('Failed to fetch'));
+        }
+
+        if (answer.status === 201) {
+          stored.push(answer.body as ScheduleAssignmentView);
+        }
+
+        return reply(answer);
+      }
+    }
+
+    const one = /^\/api\/v1\/schedule-assignments\/([^/]+)(\/end)?$/.exec(parsed.pathname);
+    const found = one === null ? undefined : stored.find((item) => item.id === one[1]);
+    if (one !== null && method === 'GET' && one[2] === undefined) {
+      return reply(found === undefined ? problem(404, 'NotFound') : { status: 200, body: found });
+    }
+
+    if (one !== null && method === 'POST' && one[2] === '/end' && found !== undefined) {
+      const end = body as ScheduleAssignmentEnd;
+      const answer = api.end?.(found.id, end) ?? {
+        status: 200,
+        body: { ...found, validTo: end.validTo },
+      };
+      if (answer.status === 200) {
+        stored.splice(stored.indexOf(found), 1, answer.body as ScheduleAssignmentView);
+      }
+
+      return reply(answer);
+    }
+
+    return reply(problem(404, 'NotFound'));
+  });
+  const router = createMemoryRouter(routes, { initialEntries: [entry] });
+  render(<App i18n={createI18n()} queryClient={createQueryClient()} router={router} />);
+  return { sent, router };
+}
+
+const requests = (sent: Sent[], method: string, path: string) =>
+  sent.filter((request) => request.method === method && request.path === path);
+
+const office = schedule('s-office', 'OFICINA');
+const night = schedule('s-night', 'NOCTURNO');
+const retired = schedule('s-old', 'ANTERIOR', 'Inactive');
+const sales: Named = { id: 'team-sales', name: 'Ventas', status: 'Active' };
+const closedTeam: Named = { id: 'team-closed', name: 'Cerrado', status: 'Inactive' };
+const ana: Named = {
+  id: 'emp-ana',
+  displayName: 'Ana López',
+  employeeNumber: '0042',
+  status: 'Active',
+};
+const andres: Named = {
+  id: 'emp-andres',
+  displayName: 'Andrés Ruiz',
+  employeeNumber: null,
+  status: 'Active',
+};
+
+beforeEach(() => {
+  // jsdom lays nothing out: the area of the list measures what a browser would.
+  vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(480);
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(900);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('the sections of Horarios (UX-095)', () => {
+  it('goes from the templates to the assignments and marks the current one', async () => {
+    const user = userEvent.setup();
+    renderAssignments('/configuracion/horarios', reader, { schedules: [office] });
+
+    const tabs = await screen.findByRole('navigation', { name: 'Secciones de horarios' });
+    expect(within(tabs).getByRole('link', { name: 'Plantillas' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    await user.click(within(tabs).getByRole('link', { name: 'Asignaciones' }));
+
+    expect(
+      await screen.findByText(/Qué plantilla aplica a quién y desde cuándo/),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('navigation', { name: 'Secciones de horarios' })).getByRole('link', {
+        name: 'Asignaciones',
+      }),
+    ).toHaveAttribute('aria-current', 'page');
+  });
+});
+
+describe('the list of assignments (RF-TUR-010)', () => {
+  it('shows each assignment with its level, the name of its target, its template and the days it covers', async () => {
+    const { sent } = renderAssignments('/configuracion/horarios/asignaciones', manager, {
+      schedules: [office, night],
+      assignments: [
+        assignment('a-tenant'),
+        assignment('a-team', {
+          targetType: 'Team',
+          targetId: sales.id,
+          workScheduleId: night.id,
+          validFrom: '2027-02-01',
+          validTo: '2027-04-01',
+        }),
+        assignment('a-ana', { targetType: 'Employee', targetId: ana.id, validFrom: '2027-03-01' }),
+      ],
+      teams: [sales],
+      employees: [ana],
+    });
+
+    const table = await screen.findByRole('table', {
+      name: 'Asignaciones de horario con su destino, su plantilla y su vigencia',
+    });
+    const team = await within(table).findByRole('row', { name: /Ventas/ });
+    expect(team).toHaveTextContent('Equipo');
+    expect(team).toHaveTextContent('NOCTURNO · Horario NOCTURNO');
+    expect(team).toHaveTextContent('01/02/2027');
+    // The API gives the first day it no longer covers; the list shows the last one it covers.
+    expect(team).toHaveTextContent('31/03/2027');
+    const worker = await within(table).findByRole('row', { name: /Ana López/ });
+    expect(worker).toHaveTextContent('Trabajador');
+    expect(worker).toHaveTextContent('Sin fin');
+    const tenant = within(table)
+      .getAllByRole('row')
+      .find((row) => row.textContent.includes('04/01/2027'));
+    expect(tenant).toHaveTextContent('Toda la organización');
+    expect(tenant).toHaveTextContent('OFICINA · Horario OFICINA');
+    // The names come from the lists of the levels that appear, never from a worker's record (CURP, RFC, NSS).
+    expect(requests(sent, 'GET', '/api/v1/employers')).toHaveLength(0);
+    expect(requests(sent, 'GET', '/api/v1/work-sites')).toHaveLength(0);
+    expect(sent.some((request) => request.path.startsWith('/api/v1/employees/'))).toBe(false);
+  });
+
+  it('reads the next page of a list of names only while a name is missing', async () => {
+    const other: Named = { id: 'team-other', name: 'Almacén', status: 'Active' };
+    const { sent } = renderAssignments('/configuracion/horarios/asignaciones', manager, {
+      schedules: [office],
+      assignments: [assignment('a-team', { targetType: 'Team', targetId: sales.id })],
+      teams: [other, sales, closedTeam],
+      organizationPageSize: 1,
+    });
+
+    expect(await screen.findByRole('row', { name: /Ventas/ })).toBeInTheDocument();
+    const teams = requests(sent, 'GET', '/api/v1/teams');
+    expect(teams.map((request) => request.search.get('cursor'))).toEqual([null, '1']);
+  });
+
+  it('says that the name of a worker cannot be read without the list of workers', async () => {
+    const { sent } = renderAssignments('/configuracion/horarios/asignaciones', withoutWorkers, {
+      schedules: [office],
+      assignments: [assignment('a-ana', { targetType: 'Employee', targetId: ana.id })],
+      employees: [ana],
+    });
+
+    const row = await screen.findByRole('row', { name: /Trabajador/ });
+    expect(row).toHaveTextContent('Sin acceso a su nombre');
+    expect(row).not.toHaveTextContent('Ana');
+    expect(requests(sent, 'GET', '/api/v1/employees')).toHaveLength(0);
+  });
+
+  it('shows the empty state, and the next page when the person asks for it', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderAssignments('/configuracion/horarios/asignaciones', manager, {
+      schedules: [office],
+      assignments: [
+        assignment('a-1'),
+        assignment('a-2', { validFrom: '2027-06-01', workScheduleId: night.id }),
+      ],
+      assignmentPageSize: 1,
+    });
+
+    expect(await screen.findByRole('row', { name: /04\/01\/2027/ })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Ver más asignaciones' }));
+
+    expect(await screen.findByRole('row', { name: /01\/06\/2027/ })).toBeInTheDocument();
+    expect(screen.getByRole('row', { name: /04\/01\/2027/ })).toBeInTheDocument();
+    expect(
+      requests(sent, 'GET', '/api/v1/schedule-assignments').map((request) =>
+        request.search.get('cursor'),
+      ),
+    ).toEqual([null, '1']);
+    expect(screen.queryByRole('button', { name: 'Ver más asignaciones' })).not.toBeInTheDocument();
+  });
+
+  it('says when there is nothing assigned yet', async () => {
+    renderAssignments('/configuracion/horarios/asignaciones', manager, { schedules: [office] });
+
+    expect(await screen.findByText('Todavía no hay horarios asignados')).toBeInTheDocument();
+  });
+
+  it('offers neither a new assignment nor an end without Policy.Manage', async () => {
+    renderAssignments('/configuracion/horarios/asignaciones', reader, {
+      schedules: [office],
+      assignments: [assignment('a-tenant')],
+    });
+
+    expect(await screen.findByRole('row', { name: /04\/01\/2027/ })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Nueva asignación' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Terminar/ })).not.toBeInTheDocument();
+  });
+
+  it('keeps the new assignment and the end behind Policy.Manage', async () => {
+    renderAssignments('/configuracion/horarios/asignaciones/nueva', reader, {
+      schedules: [office],
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Sin acceso' })).toBeInTheDocument();
+  });
+});
+
+/** Fills the template and the first day. */
+async function fillSchedule(user: ReturnType<typeof userEvent.setup>, code = 'OFICINA') {
+  const select = await screen.findByLabelText(/^Plantilla/);
+  await waitFor(() => {
+    expect(within(select).getByRole('option', { name: new RegExp(`^${code} `) })).toBeVisible();
+  });
+  await user.selectOptions(
+    select,
+    within(select).getByRole('option', { name: new RegExp(`^${code} `) }),
+  );
+  fireEvent.change(screen.getByLabelText(/^Vigente desde/), { target: { value: '2027-02-01' } });
+}
+
+describe('a new assignment (RF-TUR-010)', () => {
+  it('assigns a template to the whole tenant, with its key, and says so in the list', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderAssignments('/configuracion/horarios/asignaciones/nueva', manager, {
+      schedules: [office, retired],
+    });
+
+    const select = await screen.findByLabelText(/^Plantilla/);
+    await fillSchedule(user);
+    // An inactive template is not offered: the API refuses it.
+    expect(within(select).queryByRole('option', { name: /ANTERIOR/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Asignar horario' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Asignaste el horario OFICINA a toda la organización.',
+    );
+    const [post] = requests(sent, 'POST', '/api/v1/schedule-assignments');
+    expect(post?.body).toEqual({
+      targetType: 'Tenant',
+      targetId: null,
+      workScheduleId: office.id,
+      validFrom: '2027-02-01',
+      validTo: null,
+    });
+    expect(post?.headers.get('X-CSRF')).toBe('1');
+    expect(post?.headers.get('Idempotency-Key')).toMatch(UUID);
+    expect(await screen.findByRole('row', { name: /01\/02\/2027/ })).toHaveTextContent('Sin fin');
+  });
+
+  it('assigns a template to an active team until a last day, which the API receives as the day after', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderAssignments('/configuracion/horarios/asignaciones/nueva', manager, {
+      schedules: [office],
+      teams: [sales, closedTeam],
+    });
+
+    await user.selectOptions(await screen.findByLabelText(/^Aplica a/), 'Equipo');
+    const target = screen.getByLabelText(/^Destino/);
+    await waitFor(() => {
+      expect(within(target).getByRole('option', { name: 'Ventas' })).toBeInTheDocument();
+    });
+    expect(within(target).queryByRole('option', { name: 'Cerrado' })).not.toBeInTheDocument();
+    await user.selectOptions(target, 'Ventas');
+    await fillSchedule(user);
+    fireEvent.change(screen.getByLabelText(/^Último día/), { target: { value: '2027-03-31' } });
+    await user.click(screen.getByRole('button', { name: 'Asignar horario' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Asignaste el horario OFICINA a Ventas.',
+    );
+    expect(requests(sent, 'POST', '/api/v1/schedule-assignments')[0]?.body).toEqual({
+      targetType: 'Team',
+      targetId: sales.id,
+      workScheduleId: office.id,
+      validFrom: '2027-02-01',
+      validTo: '2027-04-01',
+    });
+    expect(requests(sent, 'GET', '/api/v1/teams')[0]?.search.get('status')).toBe('Active');
+  });
+
+  it('finds a worker by name among the active ones and keeps the choice while searching another', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderAssignments('/configuracion/horarios/asignaciones/nueva', manager, {
+      schedules: [office],
+      employees: [
+        ana,
+        andres,
+        { ...ana, id: 'emp-gone', displayName: 'Ana Baja', status: 'Terminated' },
+      ],
+    });
+
+    await user.selectOptions(await screen.findByLabelText(/^Aplica a/), 'Trabajador');
+    await user.type(screen.getByRole('searchbox', { name: 'Buscar trabajador' }), 'Ana');
+    await user.click(await screen.findByRole('radio', { name: 'Ana López, número 0042' }));
+    expect(screen.queryByRole('radio', { name: /Ana Baja/ })).not.toBeInTheDocument();
+    await user.clear(screen.getByRole('searchbox', { name: 'Buscar trabajador' }));
+    await user.type(screen.getByRole('searchbox', { name: 'Buscar trabajador' }), 'Andrés');
+    expect(await screen.findByRole('radio', { name: 'Andrés Ruiz' })).not.toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Ana López, número 0042' })).toBeChecked();
+    await fillSchedule(user);
+    await user.click(screen.getByRole('button', { name: 'Asignar horario' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Asignaste el horario OFICINA a Ana López, número 0042.',
+    );
+    expect(requests(sent, 'POST', '/api/v1/schedule-assignments')[0]?.body).toMatchObject({
+      targetType: 'Employee',
+      targetId: ana.id,
+    });
+    // The searches (the list of assignments reads the names afterwards, without a search).
+    const searches = requests(sent, 'GET', '/api/v1/employees').filter((request) =>
+      request.search.has('search'),
+    );
+    expect(searches.at(-1)?.search.get('search')).toBe('Andrés');
+    expect(searches.at(-1)?.search.get('status')).toBe('Active');
+    expect(searches.at(-1)?.search.get('limit')).toBe('20');
+    expect(sent.some((request) => request.path.startsWith('/api/v1/employees/'))).toBe(false);
+  });
+
+  it('sends nothing without a target, a template or a first day, or with a last day before the first', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderAssignments('/configuracion/horarios/asignaciones/nueva', manager, {
+      schedules: [office],
+      teams: [sales],
+    });
+
+    await user.selectOptions(await screen.findByLabelText(/^Aplica a/), 'Equipo');
+    fireEvent.change(screen.getByLabelText(/^Último día/), { target: { value: '2027-01-31' } });
+    fireEvent.change(screen.getByLabelText(/^Vigente desde/), { target: { value: '2027-02-01' } });
+    await user.click(screen.getByRole('button', { name: 'Asignar horario' }));
+
+    const summary = await screen.findByRole('alert');
+    expect(summary).toHaveTextContent('Elige a quién aplica.');
+    expect(summary).toHaveTextContent('Elige una plantilla.');
+    expect(summary).toHaveTextContent('El último día no puede ser anterior al primero.');
+    expect(requests(sent, 'POST', '/api/v1/schedule-assignments')).toHaveLength(0);
+  });
+
+  it('starts with the template of the link "Asignar este horario" of a new template', async () => {
+    const user = userEvent.setup();
+    renderAssignments(
+      {
+        pathname: '/configuracion/horarios',
+        state: { created: { id: night.id, code: 'NOCTURNO' } },
+      },
+      manager,
+      { schedules: [office, night] },
+    );
+
+    expect(await screen.findByText('Guardaste el horario NOCTURNO.')).toBeInTheDocument();
+    await user.click(screen.getByRole('link', { name: 'Asignar este horario' }));
+
+    const select = await screen.findByLabelText(/^Plantilla/);
+    await waitFor(() => {
+      expect(select).toHaveValue(night.id);
+    });
+  });
+
+  it.each([
+    [problem(409, 'ScheduleAssignmentOverlap'), 'Ese destino ya tiene un horario en esas fechas'],
+    [problem(409, 'ScheduleAssignmentsBusy'), 'Otro cambio está en curso'],
+    [problem(403, 'Forbidden'), 'No puedes asignar horarios'],
+    [problem(404, 'NotFound'), 'El destino o la plantilla ya no existen'],
+  ])('explains a refusal of the API (%#)', async (answer, title) => {
+    const user = userEvent.setup();
+    renderAssignments('/configuracion/horarios/asignaciones/nueva', manager, {
+      schedules: [office],
+      create: () => answer,
+    });
+
+    await fillSchedule(user);
+    await user.click(screen.getByRole('button', { name: 'Asignar horario' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(title);
+    expect(alert).toHaveTextContent('7F3K-2QXA');
+    expect(screen.getByLabelText(/^Vigente desde/)).toHaveValue('2027-02-01');
+  });
+
+  it('puts the errors of the API on their fields: the end on the last day', async () => {
+    const user = userEvent.setup();
+    renderAssignments('/configuracion/horarios/asignaciones/nueva', manager, {
+      schedules: [office],
+      create: () =>
+        problem(400, 'ValidationFailed', {
+          validFrom: ['La asignación empieza antes que la primera versión de la plantilla.'],
+          validTo: ['La fecha de fin es posterior a la de inicio.'],
+        }),
+    });
+
+    await fillSchedule(user);
+    await user.click(screen.getByRole('button', { name: 'Asignar horario' }));
+
+    expect(await screen.findByLabelText(/^Vigente desde/)).toHaveAccessibleDescription(
+      /antes que la primera versión/,
+    );
+    expect(screen.getByLabelText(/^Último día/)).toHaveAccessibleDescription(
+      /posterior a la de inicio/,
+    );
+  });
+
+  it('sends the same key again after an answer that was lost', async () => {
+    const user = userEvent.setup();
+    let calls = 0;
+    const { sent } = renderAssignments('/configuracion/horarios/asignaciones/nueva', manager, {
+      schedules: [office],
+      create: (draft) => {
+        calls += 1;
+        return calls === 1
+          ? LOST
+          : {
+              status: 201,
+              body: assignment('a-new', {
+                workScheduleId: draft.workScheduleId ?? '',
+                validFrom: draft.validFrom ?? '',
+              }),
+            };
+      },
+    });
+
+    await fillSchedule(user);
+    await user.click(screen.getByRole('button', { name: 'Asignar horario' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Algo salió mal');
+    await user.click(screen.getByRole('button', { name: 'Asignar horario' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Asignaste el horario OFICINA');
+    const [lost, again] = requests(sent, 'POST', '/api/v1/schedule-assignments');
+    expect(again?.headers.get('Idempotency-Key')).toBe(lost?.headers.get('Idempotency-Key'));
+  });
+});
+
+describe('the end of an assignment', () => {
+  const teamAssignment = assignment('a-team', {
+    targetType: 'Team',
+    targetId: sales.id,
+    validFrom: '2027-01-04',
+    validTo: '2027-07-01',
+  });
+
+  it('ends an assignment from the list on its last day, which the API receives as the day after', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderAssignments('/configuracion/horarios/asignaciones', manager, {
+      schedules: [office],
+      assignments: [teamAssignment],
+      teams: [sales],
+    });
+
+    await user.click(
+      await screen.findByRole('link', {
+        name: 'Terminar la asignación de OFICINA · Horario OFICINA a Ventas',
+      }),
+    );
+    expect(
+      await screen.findByText(
+        'Asignación de OFICINA · Horario OFICINA a Ventas, desde el 04/01/2027.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Hoy termina el 30/06/2027.')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/^Último día con este horario/), {
+      target: { value: '2027-03-31' },
+    });
+    await user.click(screen.getByRole('button', { name: 'Terminar asignación' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Terminaste la asignación del horario OFICINA. Su último día es el 31/03/2027.',
+    );
+    const [post] = requests(sent, 'POST', '/api/v1/schedule-assignments/a-team/end');
+    expect(post?.body).toEqual({ validTo: '2027-04-01' });
+    expect(post?.headers.get('Idempotency-Key')).toMatch(UUID);
+    expect(await screen.findByRole('row', { name: /Ventas/ })).toHaveTextContent('31/03/2027');
+  });
+
+  it('puts the conflict of an end that does not come earlier on its field', async () => {
+    const user = userEvent.setup();
+    renderAssignments('/configuracion/horarios/asignaciones/a-team/terminar', manager, {
+      schedules: [office],
+      assignments: [teamAssignment],
+      teams: [sales],
+      end: () => problem(409, 'EffectiveDateConflict'),
+    });
+
+    const field = await screen.findByLabelText(/^Último día con este horario/);
+    fireEvent.change(field, { target: { value: '2027-08-31' } });
+    await user.click(screen.getByRole('button', { name: 'Terminar asignación' }));
+
+    await waitFor(() => {
+      expect(field).toHaveAccessibleDescription(/Una asignación solo se termina antes/);
+    });
+  });
+
+  it('sends nothing with a last day before its first', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderAssignments(
+      '/configuracion/horarios/asignaciones/a-team/terminar',
+      manager,
+      { schedules: [office], assignments: [teamAssignment], teams: [sales] },
+    );
+
+    const field = await screen.findByLabelText(/^Último día con este horario/);
+    fireEvent.change(field, { target: { value: '2027-01-03' } });
+    await user.click(screen.getByRole('button', { name: 'Terminar asignación' }));
+
+    await waitFor(() => {
+      expect(field).toHaveAccessibleDescription('Elige un último día desde el 04/01/2027.');
+    });
+    expect(sent.some((request) => request.path.endsWith('/end'))).toBe(false);
+  });
+
+  it('explains the 403 of a smaller scope and an assignment that does not exist', async () => {
+    const user = userEvent.setup();
+    renderAssignments('/configuracion/horarios/asignaciones/a-team/terminar', manager, {
+      schedules: [office],
+      assignments: [teamAssignment],
+      teams: [sales],
+      end: () => problem(403, 'Forbidden'),
+    });
+
+    fireEvent.change(await screen.findByLabelText(/^Último día con este horario/), {
+      target: { value: '2027-03-31' },
+    });
+    await user.click(screen.getByRole('button', { name: 'Terminar asignación' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('No puedes terminar asignaciones');
+  });
+
+  it('says that an assignment does not exist', async () => {
+    renderAssignments('/configuracion/horarios/asignaciones/missing/terminar', manager, {
+      schedules: [office],
+    });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Esa asignación no existe.');
+  });
+});
+
+describe('lastDayOf', () => {
+  it('is the day before the first day an assignment no longer covers', () => {
+    expect(lastDayOf('2027-04-01')).toBe('2027-03-31');
+    expect(lastDayOf('2028-03-01')).toBe('2028-02-29');
+    expect(lastDayOf('2027-01-01')).toBe('2026-12-31');
+  });
+});
