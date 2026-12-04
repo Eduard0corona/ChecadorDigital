@@ -32,7 +32,7 @@ internal sealed class AssignedRolesReader(IServiceScopeFactory scopes, ITenantCo
     /// SUPUESTO: the validity of an assignment (a date) is read in the zone of Mexico City until the tenant has its own zone (BLK-F1-002: the zone of its
     /// work sites). The days of a role start and end there, one or two hours apart from the other zones of the country.
     /// </summary>
-    public static readonly DateTimeZone ValidityZone = DateTimeZoneProviders.Tzdb["America/Mexico_City"];
+    public static readonly DateTimeZone ValidityZone = JornadaTzdb.Provider["America/Mexico_City"];
 
     /// <summary>
     /// The derived role of a direct manager (02 §5.2, D38, 07 §2.2): it comes from the closure, never from an assignment. Its scope is the person: every

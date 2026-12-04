@@ -69,7 +69,7 @@ internal sealed class RecordPunchValidator : IValidator<RecordPunchCommand>
                 "La hora del dispositivo debe ser una fecha y hora RFC 3339 con milisegundos y su desplazamiento, como 2027-01-15T09:02:30.000-06:00."));
         }
 
-        if (envelope.CaptureTz is not { Length: > 0 and <= PunchVocabulary.TimeZoneMaxLength } zone || DateTimeZoneProviders.Tzdb.GetZoneOrNull(zone) is null)
+        if (envelope.CaptureTz is not { Length: > 0 and <= PunchVocabulary.TimeZoneMaxLength } zone || JornadaTzdb.Provider.GetZoneOrNull(zone) is null)
         {
             errors.Add(Invalid("envelope.captureTz", "La zona horaria debe ser un identificador IANA."));
         }

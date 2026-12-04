@@ -34,7 +34,7 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
         var latest = adscriptions
-            .Select(adscription => new { Adscription = adscription, Date = instant.InZone(DateTimeZoneProviders.Tzdb[adscription.TimeZone]).Date })
+            .Select(adscription => new { Adscription = adscription, Date = instant.InZone(JornadaTzdb.Provider[adscription.TimeZone]).Date })
             .Where(static item => item.Adscription.ValidFrom <= item.Date.ToDateOnly())
             .MaxBy(static item => item.Adscription.ValidFrom);
         if (latest is null)

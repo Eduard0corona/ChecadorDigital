@@ -1,4 +1,5 @@
 using Jornada.Modules.TimeTracking.Persistence;
+using Jornada.SharedKernel;
 using NodaTime;
 using NodaTime.Text;
 
@@ -18,7 +19,7 @@ internal static class PunchViews
         ArgumentNullException.ThrowIfNull(punch);
         var occurredAt = Instant.FromDateTimeUtc(DateTime.SpecifyKind(punch.TrustedOccurredAtUtc, DateTimeKind.Utc));
         var receivedAt = InstantText.Format(Instant.FromDateTimeUtc(DateTime.SpecifyKind(punch.ReceivedAtUtc, DateTimeKind.Utc)));
-        var zone = DateTimeZoneProviders.Tzdb.GetZoneOrNull(punch.CaptureTimeZone)
+        var zone = JornadaTzdb.Provider.GetZoneOrNull(punch.CaptureTimeZone)
             ?? throw new InvalidOperationException("The zone of capture of a stored punch is not in the TZDB: it was validated when the punch was recorded.");
         return new PunchSummary(
             PunchId: punch.Id,

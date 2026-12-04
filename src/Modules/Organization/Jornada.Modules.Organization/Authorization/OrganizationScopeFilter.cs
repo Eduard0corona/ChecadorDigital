@@ -134,7 +134,7 @@ internal sealed class OrganizationScopeFilter(OrganizationDbContext context, ICl
     private IQueryable<Adscription> Adscriptions()
     {
         var now = clock.GetCurrentInstant();
-        var zones = MexicoTimeZones.All.Select(zone => (Zone: zone, Day: now.InZone(DateTimeZoneProviders.Tzdb[zone]).Date.ToDateOnly())).ToList();
+        var zones = MexicoTimeZones.All.Select(zone => (Zone: zone, Day: now.InZone(JornadaTzdb.Provider[zone]).Date.ToDateOnly())).ToList();
         var days = zones.Select(static zone => zone.Day).Distinct().Order().ToList();
         if (days.Count is 0 or > 3)
         {

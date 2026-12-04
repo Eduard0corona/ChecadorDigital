@@ -30,6 +30,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- La selección de la tzdb (JornadaTzdb.TzdbSelection) se prueba como instancia, sin cambiar la del proceso de las pruebas. -->
+    <InternalsVisibleTo Include="Jornada.SharedKernel.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="NodaTime" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
     <PackageReference Include="Microsoft.Extensions.Compliance.Abstractions" />

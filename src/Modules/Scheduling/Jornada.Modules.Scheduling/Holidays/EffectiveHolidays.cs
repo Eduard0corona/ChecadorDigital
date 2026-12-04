@@ -35,7 +35,7 @@ internal sealed class GetEffectiveHolidaysValidator : IValidator<GetEffectiveHol
 internal sealed class GetEffectiveHolidaysHandler(SchedulingDbContext context, ILegalParameters legal, IOrganizationQueries organization, IClock clock)
     : IQueryHandler<GetEffectiveHolidaysQuery, EffectiveHolidayPage>
 {
-    private static readonly DateTimeZone ReferenceZone = DateTimeZoneProviders.Tzdb["America/Mexico_City"];
+    private static readonly DateTimeZone ReferenceZone = JornadaTzdb.Provider["America/Mexico_City"];
 
     public async Task<Result<EffectiveHolidayPage>> Handle(GetEffectiveHolidaysQuery query, CancellationToken cancellationToken)
     {
