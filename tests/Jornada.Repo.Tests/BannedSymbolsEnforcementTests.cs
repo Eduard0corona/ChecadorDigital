@@ -82,6 +82,10 @@ public class BannedSymbolsEnforcementTests
         ("src/Hosts/Jornada.ServiceDefaults/TelemetryTagFilterProcessor.cs", "Activity.TraceStateString"),
         ("src/Hosts/Jornada.ServiceDefaults/TelemetryTagFilterProcessor.cs", "Activity.SetBaggage(string, string?)"),
         ("src/Hosts/Jornada.ServiceDefaults/TelemetryTagFilterProcessor.cs", "Activity.DisplayName"),
+
+        // JornadaTzdb: el único lugar de src/ que lee la tzdb embebida en NodaTime, como respaldo de la tzdb del proceso (05 §12, TST-116).
+        ("src/BuildingBlocks/Jornada.SharedKernel/JornadaTzdb.cs", "TzdbDateTimeZoneSource.Default"),
+        ("src/BuildingBlocks/Jornada.SharedKernel/JornadaTzdb.cs", "DateTimeZoneProviders.Tzdb"),
     ];
 
     [Fact]
