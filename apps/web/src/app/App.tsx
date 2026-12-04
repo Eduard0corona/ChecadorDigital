@@ -6,7 +6,10 @@ import { RouterProvider, type RouteObject, type createBrowserRouter } from 'reac
 import type { ReactNode } from 'react';
 import { NotFoundPage, HomePage, RequirePermission, SectionPage } from '../pages/pages';
 import { ReferencePage } from '../pages/reference/ReferencePage';
+import { AddPolicyGroupMemberPage } from '../pages/policies/AddPolicyGroupMemberPage';
+import { EndPolicyGroupMemberPage } from '../pages/policies/EndPolicyGroupMemberPage';
 import { PolicyGroupFormPage } from '../pages/policies/PolicyGroupFormPage';
+import { PolicyGroupMembersPage } from '../pages/policies/PolicyGroupMembersPage';
 import { PolicyGroupsPage } from '../pages/policies/PolicyGroupsPage';
 import { VerificationRuleFormPage } from '../pages/policies/VerificationRuleFormPage';
 import { VerificationRulesPage } from '../pages/policies/VerificationRulesPage';
@@ -124,6 +127,37 @@ export const routes: RouteObject[] = [
         element: (
           <RequirePermission permission="Policy.Configure">
             <PolicyGroupFormPage />
+          </RequirePermission>
+        ),
+      },
+      // The members of a group are workers: reading them asks for Organization.Manage as well (07: GET /policy-groups/{id}/members, GET /employees).
+      {
+        path: 'configuracion/politicas/grupos/:groupId/miembros',
+        element: (
+          <RequirePermission permission="Policy.View">
+            <RequirePermission permission="Organization.Manage">
+              <PolicyGroupMembersPage />
+            </RequirePermission>
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/politicas/grupos/:groupId/miembros/nuevo',
+        element: (
+          <RequirePermission permission="Policy.Configure">
+            <RequirePermission permission="Organization.Manage">
+              <AddPolicyGroupMemberPage />
+            </RequirePermission>
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/politicas/grupos/:groupId/miembros/:employeeId/terminar',
+        element: (
+          <RequirePermission permission="Policy.Configure">
+            <RequirePermission permission="Organization.Manage">
+              <EndPolicyGroupMemberPage />
+            </RequirePermission>
           </RequirePermission>
         ),
       },

@@ -38,13 +38,16 @@ export function usePages<T>(options: {
   const items = useMemo(() => query.data?.pages.flatMap((page) => page.items) ?? [], [query.data]);
   const done = options.complete?.(items) ?? false;
   const { hasNextPage, isFetchingNextPage, isError, fetchNextPage } = query;
+  // The pages read, so each new page asks for the next one even when its answer came so fast that no render saw it on its way (React Query notifies
+  // the start and the end of a fetch together then, and the other dependencies look as before).
+  const read = query.data?.pages.length ?? 0;
   useEffect(() => {
     // A page that failed is not asked for again by itself: the person retries from the error state. A failed next page keeps the pages read, so
     // `hasNextPage` stays true, and a permanent error (a 403, a 500, no network) would otherwise be asked for without end.
     if (hasNextPage && !isFetchingNextPage && !isError && !done) {
       void fetchNextPage();
     }
-  }, [hasNextPage, isFetchingNextPage, isError, done, fetchNextPage]);
+  }, [hasNextPage, isFetchingNextPage, isError, done, fetchNextPage, read]);
 
   return { query, items };
 }

@@ -14,6 +14,7 @@ import { Link, useLocation } from 'react-router';
 import { useHoldsOverOthers } from '../../app/session';
 import { LoadingRows } from '../schedules/SchedulesPage';
 import { pageParams, PAGE_SIZE } from '../schedules/paging';
+import { GROUPS, membersPath } from './group';
 import { PoliciesTabs } from './PoliciesTabs';
 import { CONFIGURE_PERMISSION } from './VerificationRulesPage';
 
@@ -71,12 +72,13 @@ function usePolicyGroups() {
 
 /**
  * UX-096, partial ("Grupos: nombre, prioridad, miembros manuales"; RF-ADM-012, RN-220): the groups of policies of the tenant with their priority, and
- * the way to a new one or to change one. Their members come with the next part.
+ * the way to their members, to a new one or to change one.
  */
 export function PolicyGroupsPage() {
   const { t } = useTranslation();
   const headingId = useId();
   const canConfigure = useHoldsOverOthers(CONFIGURE_PERMISSION);
+  const readsMembers = useHoldsOverOthers('Organization.Manage');
   const saved = savedOf(useLocation().state);
   const list = usePolicyGroups();
   const groups = list.data?.pages.flatMap((page) => page.items) ?? [];
@@ -98,6 +100,25 @@ export function PolicyGroupsPage() {
         id: 'status',
         cell: ({ row }) => statusLabel(t, row.original.status),
       },
+      ...(readsMembers
+        ? [
+            {
+              header: () => (
+                <span className="sr-only">{t('page.policies.groups.list.members')}</span>
+              ),
+              id: 'members',
+              cell: ({ row }) => (
+                <Link
+                  aria-label={t('page.policies.groups.list.membersOf', { name: row.original.name })}
+                  className="text-primary underline underline-offset-4"
+                  to={membersPath(row.original.id)}
+                >
+                  {t('page.policies.groups.list.members')}
+                </Link>
+              ),
+            } satisfies ColumnDef<PolicyGroupView>,
+          ]
+        : []),
       ...(canConfigure
         ? [
             {
@@ -107,7 +128,7 @@ export function PolicyGroupsPage() {
                 <Link
                   aria-label={t('page.policies.groups.list.editGroup', { name: row.original.name })}
                   className="text-primary underline underline-offset-4"
-                  to={`/configuracion/politicas/grupos/${encodeURIComponent(row.original.id)}/editar`}
+                  to={`${GROUPS}/${encodeURIComponent(row.original.id)}/editar`}
                 >
                   {t('page.policies.groups.list.edit')}
                 </Link>
@@ -116,7 +137,7 @@ export function PolicyGroupsPage() {
           ]
         : []),
     ],
-    [t, canConfigure],
+    [t, canConfigure, readsMembers],
   );
 
   return (
@@ -127,7 +148,7 @@ export function PolicyGroupsPage() {
         </h1>
         {canConfigure && (
           <Button asChild>
-            <Link to="/configuracion/politicas/grupos/nuevo">
+            <Link to={`${GROUPS}/nuevo`}>
               <Plus aria-hidden="true" />
               {t('page.policies.groups.newGroup')}
             </Link>

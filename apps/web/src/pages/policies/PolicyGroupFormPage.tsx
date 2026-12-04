@@ -2,10 +2,8 @@ import {
   getPolicyGroupsGetQueryKey,
   getPolicyGroupsListQueryKey,
   policyGroupsCreate,
-  policyGroupsGet,
   policyGroupsImpact,
   policyGroupsUpdate,
-  serverNow,
   type ApiProblem,
   type PolicyGroupDraft,
   type PolicyGroupView,
@@ -18,7 +16,7 @@ import {
   controlClasses,
   zodResolver,
 } from '@jornada/ui-web';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useId, useMemo, useState, type ReactNode } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
@@ -27,9 +25,10 @@ import { z } from 'zod';
 import { useIdempotencyKey, withIdempotencyKey } from '../../app/idempotency';
 import { LoadingRows } from '../schedules/SchedulesPage';
 import { Messages } from '../schedules/NewSchedulePage';
+import { GROUPS, serverToday, usePolicyGroup } from './group';
 import type { GroupSavedState } from './PolicyGroupsPage';
 
-const LIST = '/configuracion/politicas/grupos';
+const LIST = GROUPS;
 
 /** The highest priority of a group (`OrganizationDbContext.PolicyGroupMaxPriority`). */
 const MAX_PRIORITY = 1000;
@@ -37,15 +36,6 @@ const MAX_PRIORITY = 1000;
 const ids = { name: 'grupo-nombre', priority: 'grupo-prioridad' } as const;
 
 const count = new Intl.NumberFormat('es-MX');
-
-/** Today in the zone of the browser, as an ISO date (`yyyy-mm-dd`): the day whose members a change of priority reaches. */
-export function todayOf(now: Date): string {
-  const part = (type: Intl.DateTimeFormatPartTypes) =>
-    new Intl.DateTimeFormat('en-US', { year: 'numeric', month: '2-digit', day: '2-digit' })
-      .formatToParts(now)
-      .find((item) => item.type === type)?.value ?? '';
-  return `${part('year')}-${part('month')}-${part('day')}`;
-}
 
 /** What the API answered to a save that the form shows in its place. */
 type Failure = { kind: 'changed' } | { kind: 'notFound' } | { kind: 'other'; problem: ApiProblem };
@@ -75,10 +65,7 @@ function Page({ name, children }: { name?: string; children: ReactNode }) {
 /** A group read from the API (07: GET /policy-groups/{policyGroupId}) and its form. */
 function EditGroup({ groupId }: { groupId: string }) {
   const { t } = useTranslation();
-  const group = useQuery<PolicyGroupView, ApiProblem>({
-    queryKey: getPolicyGroupsGetQueryKey(groupId),
-    queryFn: ({ signal }) => policyGroupsGet(groupId, { signal }),
-  });
+  const group = usePolicyGroup(groupId);
 
   if (group.isPending) {
     return (
@@ -210,9 +197,7 @@ function GroupForm({ group }: { group?: PolicyGroupView }) {
   });
   const impact = useMutation<number, ApiProblem, { draft: PolicyGroupDraft; values: string }>({
     mutationFn: async () => {
-      const answer = await policyGroupsImpact(group?.id ?? '', {
-        date: todayOf(new Date(serverNow())),
-      });
+      const answer = await policyGroupsImpact(group?.id ?? '', { date: serverToday() });
       return Number(answer.employees);
     },
     onSuccess: (employees, asked) => {

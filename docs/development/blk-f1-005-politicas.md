@@ -1,6 +1,6 @@
 # BLK-F1-005 — Políticas de empresa, grupos y reglas de verificación
 
-> **Estado (4-dic-2026):** en curso. Las partes 5a (#137), 5b (#138), 5c (#139), 5d-1 (#140), 5d-2 (#141), 5d-3 (#142), 5e-1 (#143), 5e-2 (#144), 5f (#145), 5g-1 (#146) y 5g-2 (#147) están en `main`; la 5g-3 (este PR) está lista.
+> **Estado (4-dic-2026):** en curso. Las partes 5a (#137), 5b (#138), 5c (#139), 5d-1 (#140), 5d-2 (#141), 5d-3 (#142), 5e-1 (#143), 5e-2 (#144), 5f (#145), 5g-1 (#146), 5g-2 (#147) y 5g-3 (#148) están en `main`; la 5g-4 (este PR) está lista.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-004. Los bloques de F1 se integran en serie, en el orden de 10 §3. BLK-F1-004 sigue abierto solo por la 4e-3 (el domicilio de teletrabajo), que espera la `PREGUNTA ABIERTA` de su nota; nada de este bloque depende de ella.
 >
@@ -24,8 +24,9 @@
 > 7. **5g**: la web, en dos PR o más.
 >    - **5g-1** (#146; §10): `GET /me/punch-context` mínimo en TimeTracking (la modalidad del día y sus canales). Con él la página de marcaje sustituye el botón de un canal que la regla no permite por el aviso de dónde marcar (RF-VER-010 CA1, 09 F-02). También el MINOR de #145.
 >    - **5g-2** (#147; §11): UX-096 parcial, las reglas de verificación en la web. La sección Políticas lista las reglas con lo que pide cada modalidad, y el formulario crea o cambia una regla con la reautenticación de 07 §2.2.
->    - **5g-3** (este PR; §12): los grupos de políticas en la web, en una pestaña de Políticas: la lista, el alta y el cambio de nombre o de prioridad, con la confirmación "afecta a N" del cambio de prioridad (RF-ADM-012 CA1).
->    - **5g-4** y siguientes: el resto de UX-096 parcial (los miembros de un grupo, los valores con la confirmación "afecta a N" y la política efectiva de un trabajador).
+>    - **5g-3** (#148; §12): los grupos de políticas en la web, en una pestaña de Políticas: la lista, el alta y el cambio de nombre o de prioridad, con la confirmación "afecta a N" del cambio de prioridad (RF-ADM-012 CA1).
+>    - **5g-4** (este PR; §13): los miembros de un grupo en la web: quién está y desde qué día, el alta de un trabajador desde un día y el fin de una membresía en su último día.
+>    - **5g-5** y siguientes: el resto de UX-096 parcial (los valores con la confirmación "afecta a N" y la política efectiva de un trabajador).
 >
 > Fuera del bloque (10 BLK-F1-005): la acción `Block` ante una falla de verificación (D18, 03 C-02); los evaluadores concretos de cada método (BLK-F1-007, 010, 023 y 024); la membresía de grupos por regla (`Rule`), que 06 permite y este bloque no necesita.
 
@@ -434,7 +435,7 @@ No registra requisitos nuevos en los gates: son pruebas de la web y RF-VER-010 y
 - **La confirmación es sobre lo que se preguntó.** Si la persona cambia el formulario después de ver el número, la confirmación desaparece y hay que volver a guardar, como las advertencias de los horarios (4g).
 - **No se sobrescribe el cambio de otra persona.** El 412 ofrece abrir la versión actual, como en las reglas (5g-2).
 - `SUPUESTO:` **El modo de membresía no se elige.** La API solo admite `Manual` ("los miembros se agregan uno por uno"); el formulario no lo envía.
-- **Los miembros llegan en la parte siguiente** (5g-4). Su lectura pide `Organization.Manage`, no `Policy.View`.
+- **Los miembros están en la parte siguiente** (5g-4, §13). Su lectura pide `Organization.Manage`, no `Policy.View`.
 
 ### Trazabilidad (parte 5g-3)
 
@@ -444,6 +445,41 @@ No registra requisitos nuevos en los gates: son pruebas de la web y RF-VER-010 y
 | RF-ADM-012 CA1 ("afecta a 1,240 trabajadores" y la confirmación) | `GroupForm` | "says whom a change of priority reaches today and saves it only when confirmed (RF-ADM-012 CA1)", "does not keep a confirmation about a priority the person changed again", "says that a group without members today reaches nobody yet" |
 | 07 §1.4, §1.6 y §4 | `GroupForm` | "says that someone else changed the group in between (412)…", "puts a name already taken on the name, and the errors of the API on their fields", "says a group that does not exist…" |
 | Los permisos de 07 (la UI no es barrera) | rutas con `RequirePermission` | "never opens the groups to whoever does not read the policies…", "never opens the form of a group to whoever only reads them", "…without the writes to whoever only reads" |
+
+No registra requisitos nuevos en los gates: son pruebas de la web.
+
+## 13. Miembros de un grupo en la web (parte 5g-4)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| Enlace | `policies/PolicyGroupsPage.tsx` | Con `Organization.Manage`, cada grupo tiene "Miembros". La columna del modo pasa a llamarse "Membresía". |
+| Lista | `policies/PolicyGroupMembersPage.tsx` | Las membresías del grupo por nombre (07: `GET /policy-groups/{id}/members`, con las terminadas), con su primer día, su último día ("Sin fin" si no tiene) y su estado de hoy: "Por empezar", "Vigente" o "Terminada". Con `Policy.Configure` ofrece "Agregar trabajador" (si el grupo está activo) y "Terminar" en las membresías sin fin. Solo aparecen los trabajadores del alcance de la persona. |
+| Alta | `policies/AddPolicyGroupMemberPage.tsx` | Busca al trabajador por nombre o número, como las asignaciones de horario: solo los resúmenes de `GET /employees` con `status=Active`. El primer día es hoy salvo que la persona elija otro. Envía `POST /policy-groups/{id}/members` con `Idempotency-Key`. |
+| Fin | `policies/EndPolicyGroupMemberPage.tsx` | La persona elige el último día en el grupo y la API recibe el primer día fuera (`validTo`), como el fin de una asignación. La membresía vigente se busca en la lista del grupo, página por página, porque la API no lee una sola. |
+| Lectura del grupo | `policies/group.ts` | `usePolicyGroup`, `serverToday` (el día del reloj del servidor, como el impacto de la 5g-3) y las rutas, compartidos por el formulario del grupo y las páginas de miembros. |
+| Páginas | `schedules/paging.ts` | `usePages` pide la página siguiente aunque la anterior haya llegado tan rápido que ningún render la vio en camino (la cantidad de páginas leídas está entre sus dependencias). |
+
+### Decisiones y `SUPUESTO:` (parte 5g-4)
+
+- **Leer los miembros pide `Organization.Manage` además de `Policy.View`**, porque son trabajadores (07). Agregar o terminar pide `Policy.Configure` y `Organization.Manage`, porque la búsqueda lee la lista de trabajadores. La API decide con su alcance: un trabajador fuera de él es un 403 que la página explica.
+- **Agregar o terminar una membresía no pide confirmación "afecta a N".** Afecta a un solo trabajador, y la página dice a quién y desde qué día.
+- `SUPUESTO:` **El estado de una membresía y el primer día por defecto usan el día del reloj del servidor**, igual que el "hoy" del impacto (5g-3), nunca el reloj del equipo. La API no da un estado.
+- **El último día se elige y la API recibe el día siguiente**, como en el fin de una asignación (4g). El mínimo es el primer día de la membresía; la API responde 409 `EffectiveDateConflict` si no se cumple.
+- **Los rechazos de la API se dicen en palabras de la web, no con su `detail`**, como en las asignaciones:
+  - el 409 `EffectiveDateConflict` del alta va al primer día;
+  - el 409 `InvalidStateTransition` es "ya está en el grupo o está dado de baja" al agregar, y "ya terminó" al terminar;
+  - el 409 `ReferenceInactive` es "grupo inactivo".
+- **Un grupo inactivo no ofrece "Agregar trabajador".** La API lo rechazaría; la lista lo explica.
+- **`usePages` no dependía de ver el render intermedio de cada página.** Con una respuesta instantánea, React Query notifica juntos el inicio y el fin de la carga, y el efecto no volvía a correr. La prueba de la membresía en la tercera página lo descubrió; ahora la cantidad de páginas leídas es una dependencia.
+
+### Trazabilidad (parte 5g-4)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| RF-ADM-012 (miembros manuales con vigencia) | `PolicyGroupMembersPage`, `AddPolicyGroupMemberPage`, `EndPolicyGroupMemberPage` | `PolicyGroupMembers.test.tsx`: "opens from the list of groups and shows each membership with its days and its state", "adds a worker found by name from today, with its Idempotency-Key…", "ends a membership in force on its last day: the API receives the first day out", "finds the membership in force on a later page of the members"; `membershipStatus` |
+| 07 §1.4 y §4 (idempotencia, 403, 404 y 409) | `AddForm`, `EndForm` | "puts … under the first day", "says why the API refused a member", "refuses a last day before the first day, as the API does", "says that the membership ended meanwhile when the API answers so", "says when the worker has no membership in force in the group" |
+| Los permisos de 07 (la UI no es barrera) | rutas con `RequirePermission` anidados | "never shows the members to whoever does not manage the organization (07: Organization.Manage)", "never opens … without its permissions", "shows the members without the writes to whoever does not configure the policies" |
+| Privacidad (solo nombre y número) | `AddForm` | "adds a worker found by name…": la búsqueda lee solo `GET /employees` y nunca `GET /employees/{id}` |
 
 No registra requisitos nuevos en los gates: son pruebas de la web.
 
