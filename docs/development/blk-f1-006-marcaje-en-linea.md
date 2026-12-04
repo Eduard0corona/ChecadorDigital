@@ -6,7 +6,7 @@
 >
 > El bloque (10 BLK-F1-006) se entrega en partes, cada una en su PR. Reemplaza el marcaje provisional de BLK-F0-012 (`time.Punch` en línea, sin verificación ni cadena).
 >
-> 1. **6a** (este PR; §1): el núcleo puro, sin tablas ni endpoints. Incluye el orden de RN-021, la secuencia de RN-022, el catálogo de señales de 06 §3.6.1 con el puntaje de RN-143, los detectores síncronos de un marcaje en línea, la decisión de RN-144 y el folio de 06. También el proyecto `tests/Jornada.Modules.TimeTracking.Tests`.
+> 1. **6a** (este PR; §1): el núcleo puro, sin tablas ni endpoints. Incluye el orden de RN-021, la secuencia de RN-022, el catálogo de señales de 06 §3.6.1 con el puntaje de RN-143, los detectores síncronos de un marcaje en línea, la decisión de RN-144 y el folio de 06. También el proyecto `tests/Jornada.Modules.TimeTracking.Tests` y el MINOR de #150.
 > 2. **6b**: el contrato de Organization. `GetPunchContext` devuelve también los cuatro valores de política que usa el marcaje (`duplicate_window_seconds`, `clock_skew_threshold_seconds`, `review_min_severity`, `risk_score_threshold`) y el nombre del centro de trabajo.
 > 3. **6c**: el esquema, en modo expand. `PunchAttempt`, `PunchView`, `EmployeePunchState` y `PunchNote`, y las columnas canónicas de `Punch` (folio, `LedgerSeq`, estado, regla y versión). Espera la `PREGUNTA ABIERTA` Q1.
 > 4. **6d**: la tubería de 05 §7.1. El orden es: entrada `PunchRecorded` del ledger, `Punch` con su `LedgerSeq`, `PunchView`, `EmployeePunchState` y outbox (`PunchRecordedV1`, `WorkdayInputsChangedV1`). Se agregan aquí los puntos de extensión `IMethodEvaluator` e `IRiskSignalDetector`, cuando ya existe el contexto del marcaje que reciben.
@@ -36,6 +36,7 @@ Todo vive en `src/Modules/TimeTracking/Jornada.Modules.TimeTracking/Domain/`. So
 | Detectores en línea (05 §7.1 paso 4) | `SyncDetectors.cs` | `NearDuplicate` (RN-023): el mismo tipo que el último marcaje, entre 0 y `duplicate_window_seconds` después. `OutOfSequence` (RF-MAR-004). `ClockSkewExceeded` (RN-008): el reloj del dispositivo difiere de la hora confiable por más del umbral, en cualquier sentido; en línea es `Info`. `ClockSkewSeconds` da la columna de 06: dispositivo menos hora confiable, en segundos enteros truncados. |
 | Estado inicial (RN-144, D18) | `InitialStatus.cs` | `Decide` sigue el orden de RN-144. Un `Reject` atribuible da `PunchDecision.Attempt(motivo)`. Una relación laboral no vigente da `Attempt(InactiveEmployment)`. En otro caso da `PunchDecision.Record(estado, justificación, puntaje, severidad máxima)`. El estado es `UnderReview` si hay `Fail`, si hay `OutOfSequence`, si la severidad máxima alcanza `review_min_severity`, si el puntaje alcanza `risk_score_threshold` o si un `Pending` lleva más de 24 h; si no, es `Valid`. Ninguna falla bloquea el marcaje. |
 | Folio (06 ENT-Punch) | `Folio.cs` | `Folio.Of(id)` da `J-XXXXX-XXXXX`: los primeros 50 bits de SHA-256 del id en base32 de Crockford, el bit más significativo primero. `TryNormalize` lee un folio como lo escribe una persona: con o sin prefijo y guiones, en mayúsculas o minúsculas, con espacios, y con `O` como 0 e `I`/`L` como 1. |
+| MINOR de #150 | `apps/web/src/pages/policies/EndPolicyGroupMemberPage.tsx` | Si la relectura de los miembros falla, el fin de una membresía dice el error. Antes tomaba la membresía de la caché, porque una lectura fallida también cuenta como leída después de montar. |
 | Pruebas | `tests/Jornada.Modules.TimeTracking.Tests` (proyecto nuevo, en `Jornada.slnx`) | 79 pruebas unitarias con xUnit v3 y Shouldly. El vector dorado del folio se calculó aparte, en Python. |
 
 ### Decisiones y `SUPUESTO:` (parte 6a)
@@ -62,6 +63,7 @@ Todo vive en `src/Modules/TimeTracking/Jornada.Modules.TimeTracking/Domain/`. So
 | 06 §3.6.1, RN-143 | `RiskSignals`, `RiskScore` | `RiskSignalsTests`: el catálogo completo y sin repetidos, las tres señales con dos severidades, las severidades por defecto, los detectores, los pesos, dos `Low` suman 20 y sin señales no hay severidad |
 | RN-144, D18 | `InitialStatus.Decide` | `InitialStatusTests`: `Pass` sin señales es válido; `Fail` queda en revisión; dos `Low` siguen válidos; `Medium` y un puntaje de 50 van a revisión; `Info` nunca; `Pending` a tiempo y vencido; el `Reject` antes que todo; la relación no vigente; la justificación solo con la política; fuera de secuencia con umbrales altos |
 | 06 ENT-Punch `Folio` | `Folio` | `FolioTests`: los vectores calculados en Python, la forma de 06, el determinismo y la lectura de lo que escribe una persona |
+| RF-ADM-012 (MINOR de #150) | `OpenMembership` | `PolicyGroupMembers.test.tsx`: "says the error when the members fail to read again, never the membership of the cache". Sin el cambio, la página muestra la membresía de la caché y la prueba falla |
 
 No registra requisitos en los gates: la parte no tiene endpoints, y RF-MAR-001 a 005 completan sus CA con la tubería (6d a 6f).
 
