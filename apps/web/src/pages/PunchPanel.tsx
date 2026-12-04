@@ -69,7 +69,13 @@ type Outcome =
   | { kind: 'recorded'; punch: PunchSummary }
   | { kind: 'duplicate'; action: PunchAction; punch: PunchSummary }
   | { kind: 'lost'; body: PunchSubmission }
-  | { kind: 'rejected'; supportCode: string | null; notActive: boolean };
+  | { kind: 'rejected'; supportCode: string | null; refusal: Refusal };
+
+/**
+ * Why a punch was not recorded, when the API says so (07 §4, `409 PunchNotRecorded`): the account is not active (`InactiveEmployment`, or no reason), or
+ * the rule of verification of the day does not offer the browser (`ChannelNotAllowed`, RF-VER-010 CA1), with the text of the API that says where to punch.
+ */
+type Refusal = { kind: 'notActive' } | { kind: 'channel'; detail: string | null } | null;
 
 /**
  * UX-010 in the web of the worker, as far as the walking skeleton goes (BLK-F0-012; BLK-F1-007 brings the portal): the state of the day, the next
@@ -144,7 +150,12 @@ export function PunchPanel({
             : {
                 kind: 'rejected',
                 supportCode: error.supportCode,
-                notActive: error.code === 'PunchNotRecorded',
+                refusal:
+                  error.code !== 'PunchNotRecorded'
+                    ? null
+                    : error.reason === 'ChannelNotAllowed'
+                      ? { kind: 'channel', detail: error.problem.detail ?? null }
+                      : { kind: 'notActive' },
               },
         );
 
@@ -270,7 +281,13 @@ export function PunchPanel({
       {shown?.kind === 'rejected' && (
         <div className="flex flex-col gap-1" role="alert">
           <p className="text-body">
-            {t(shown.notActive ? 'page.punch.notActive' : 'page.punch.rejected')}
+            {shown.refusal?.kind === 'channel'
+              ? (shown.refusal.detail ?? t('page.punch.channelNotAllowed'))
+              : t(
+                  shown.refusal?.kind === 'notActive'
+                    ? 'page.punch.notActive'
+                    : 'page.punch.rejected',
+                )}
           </p>
           {shown.supportCode && (
             <p className="text-note tabular-nums text-muted-foreground">

@@ -1,6 +1,6 @@
 # BLK-F1-005 — Políticas de empresa, grupos y reglas de verificación
 
-> **Estado (4-dic-2026):** en curso. Las partes 5a (#137), 5b (#138), 5c (#139), 5d-1 (#140), 5d-2 (#141) y 5d-3 (#142) están en `main`; la 5e-1 (este PR) está lista.
+> **Estado (4-dic-2026):** en curso. Las partes 5a (#137), 5b (#138), 5c (#139), 5d-1 (#140), 5d-2 (#141), 5d-3 (#142) y 5e-1 (#143) están en `main`; la 5e-2 (este PR) está lista.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-004. Los bloques de F1 se integran en serie, en el orden de 10 §3. BLK-F1-004 sigue abierto solo por la 4e-3 (el domicilio de teletrabajo), que espera la `PREGUNTA ABIERTA` de su nota; nada de este bloque depende de ella.
 >
@@ -18,10 +18,10 @@
 >    - **5d-2** (#141; §5): `GET /employees/{employeeId}/effective-policy` con el origen de cada clave (RF-ADM-012 CA2), nunca por debajo de la ley del día. También el MINOR de #140.
 >    - **5d-3** (#142; §6): `POST /policies/impact` (RF-ADM-012 CA1), con la misma resolución de 5d-2 en lote.
 > 5. **5e**: la regla efectiva en el marcaje, en dos PR.
->    - **5e-1** (este PR; §7): `GetPunchContext` devuelve la regla efectiva con su versión, su origen y sus tres modalidades (RF-VER-010 CA3). Registra PRV-016.
->    - **5e-2**: `ChannelNotAllowed` en el `RecordPunch` provisional según la modalidad del día, con las pruebas de RF-VER-010 CA1 y CA2, y `/me/punch-context` mínimo en TimeTracking.
+>    - **5e-1** (#143; §7): `GetPunchContext` devuelve la regla efectiva con su versión, su origen y sus tres modalidades (RF-VER-010 CA3). Registra PRV-016.
+>    - **5e-2** (este PR; §8): `ChannelNotAllowed` en el `RecordPunch` provisional según la modalidad del día, con el `reason` de 07 §4 y el mensaje en la web, y las pruebas de RF-VER-010 CA1 y CA2. Registra RF-VER-010. `/me/punch-context` pasa a 5g, que es quien lo usa.
 > 6. **5f**: asignaciones de horario a un grupo de políticas (RN-040), que BLK-F1-004 dejó rechazadas hasta este bloque (`ScheduleAssignments`, `AssignmentPrecedence` y los `SUPUESTO` de la 4d de su nota).
-> 7. **5g**: UX-096 parcial en la web (verificación, grupos y política efectiva). La página de marcaje oculta el botón de un canal que la regla no permite (RF-VER-010 CA1).
+> 7. **5g**: UX-096 parcial en la web (verificación, grupos y política efectiva). `/me/punch-context` mínimo en TimeTracking, con el que la página de marcaje sustituye el botón de un canal que la regla no permite por el aviso de dónde marcar (RF-VER-010 CA1, 09 F-02).
 >
 > Fuera del bloque (10 BLK-F1-005): la acción `Block` ante una falla de verificación (D18, 03 C-02); los evaluadores concretos de cada método (BLK-F1-007, 010, 023 y 024); la membresía de grupos por regla (`Rule`), que 06 permite y este bloque no necesita.
 
@@ -290,6 +290,38 @@ RF-ADM-012 completa CA1 y CA2 en la API. Sigue sin registrarse en los gates hast
 | PRV-016; PRV-037 (sin foto ni biometría) | `DefaultVerificationRule`, `EffectiveVerificationRules` | `StructureEndpointsTests.PRV_016_a_new_remote_worker_without_a_rule_of_the_tenant_gets_the_rule_by_default_which_captures_no_coordinates`: un trabajador nuevo con modalidad remota recibe la regla por defecto. En remoto pide web o app sin método ni ubicación, y ninguna modalidad pide foto ni biometría |
 | RF-VER-010 CA3; RN-220 | `EffectiveVerificationRules`, `OrganizationQueries.GetPunchContextAsync` | `StructureEndpointsTests.RF_VER_010_CA3_the_effective_rule_of_a_worker_is_the_one_of_the_most_specific_level_with_its_version_and_its_origin`. Cubre la regla del grupo Vendedores con su versión y su origen, igual en la política efectiva; el default antes del valor y para quien no está en el grupo; la versión 2 tras editar la regla; y la regla propia del trabajador sobre la del grupo |
 
+## 8. El canal del marcaje según la modalidad del día (parte 5e-2)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| Canal del día | `TimeTracking/Punches/RecordPunch.cs` | Tras el contexto del marcaje (5e-1), lee la modalidad del día en Scheduling (`ISchedulingQueries.GetDayContextAsync`, 05 §7.1 paso 4) y mira si la regla de esa modalidad ofrece la web. Si no, responde `409 PunchNotRecorded` con `reason` `ChannelNotAllowed` y no registra nada. El texto dice dónde se marca: "Tu marcaje no se registró: en tu centro se marca en el kiosco, no desde la web." |
+| Motivo del error | `SharedKernel/Error.cs` (`Reason`, `WithReason`), `Api/Problems/ProblemMapping.cs` | Un error puede llevar un motivo estable en PascalCase, que el host devuelve como la extensión `reason` (07 §4). `InactiveEmployment` lo usa también: la relación laboral no vigente ya lleva su motivo. |
+| Referencia | `Jornada.Modules.TimeTracking.csproj` | TimeTracking consume `Scheduling.Contracts`, que 05 §3.4 permite (`SCH → TT`) y la lista de contratos de las pruebas de arquitectura ya tenía. |
+| Web | `api-client` (`ApiProblem.reason`), `PunchPanel.tsx`, `es-MX.ts` | Con `ChannelNotAllowed` el panel muestra el texto de la API (dónde marcar) en lugar de "Tu cuenta no está activa", que queda para `InactiveEmployment` o un 409 sin motivo. |
+| Siembras de prueba | `ApiServer.HireAsync`, `WorkerPersonAsync`, `Jornada.E2E.Seed` | Los trabajadores que marcan por web en las pruebas son remotos desde su alta: la regla por defecto solo ofrece la web en remoto (02 §4.1). |
+| Gates | `tools/gates/implemented-rf.txt` | Registra RF-VER-010 con sus tres CA. |
+
+### Decisiones y `SUPUESTO:` (parte 5e-2)
+
+- **El servidor rechaza el canal aunque la UI no ofrezca el botón** (invariante 1 de CLAUDE.md: la UI nunca es barrera). RN-141 dice "la UI no ofrece el botón (no hay intento)", y 06 y 07 cuentan `ChannelNotAllowed` como intento atribuible (`PunchAttempt.Reason`). El rechazo del servidor cubre un cliente viejo o una llamada directa.
+- `SUPUESTO:` **Sin `attemptId`**: igual que `InactiveEmployment` desde BLK-F1-002, el intento no se guarda todavía; `time.PunchAttempt` llega con BLK-F1-006, que agrega la extensión.
+- **Un reintento de un marcaje ya registrado devuelve el original** aunque la regla haya cambiado después (RN-023): la búsqueda por `clientPunchId` va antes del canal, como antes de la relación laboral.
+- `SUPUESTO:` **El día de la modalidad es la fecha del marcaje en la zona del centro**, la misma del contexto del marcaje. El día laboral de un turno que cruza la medianoche (RN-004) llega con Attendance.
+- `SUPUESTO:` **Un trabajador ubicado en Organization y no en Scheduling no marca** (`InactiveEmployment`). No puede pasar: los dos leen la misma relación laboral y adscripción.
+- `SUPUESTO:` **El texto nombra la modalidad y los canales de la regla**: "en tu centro", "en teletrabajo" o "en campo", y "desde la app", "en el kiosco" o los dos con "o". 09 F-02 solo da el ejemplo del centro ("En tu centro se registra en el kiosco de la entrada"). La regla siempre tiene un canal por modalidad (5b), así que siempre hay a dónde ir.
+- `SUPUESTO:` **La web muestra el texto de la API** (es-MX, sin datos del trabajador, 07 §1.9) y solo usa el suyo si falta. Sustituir el botón antes del toque llega con 5g (`/me/punch-context`).
+- **RF-VER-010 se registra ahora**: CA1 (el operador de Planta no marca por web, sí el de la oficina con la regla del tenant), CA2 (el lunes remoto sí, el martes presencial no) y CA3 (5e-1) tienen prueba. 5g mejora CA1 en la UI.
+
+### Trazabilidad (parte 5e-2)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| RF-VER-010 CA1; RN-141; 07 §4 `PunchNotRecorded` | `RecordPunchHandler`, `Error.WithReason`, `ProblemMapping` | `StructureEndpointsTests.RF_VER_010_CA1_with_the_web_allowed_by_the_tenant_an_operator_of_a_plant_that_punches_only_at_the_kiosk_cannot_punch_from_the_web`. Cubre el operador de Planta (409, `ChannelNotAllowed`, el texto del kiosco, nada guardado), el de la oficina con la regla del tenant (201) y la regla por defecto antes de los valores ("desde la app") |
+| RF-VER-010 CA2; RN-140 | `RecordPunchHandler` con `ISchedulingQueries` | `StructureEndpointsTests.RF_VER_010_CA2_a_hybrid_worker_punches_from_the_web_on_the_remote_Monday_and_not_on_the_on_site_Tuesday` |
+| RF-MAR-001 CA3; RF-ADM-015 CA1 (motivo) | `RecordPunchHandler.NotRecorded` | Las pruebas de `StructureEndpointsTests.PunchContext` comprueban `reason` `InactiveEmployment` |
+| 07 §4 `reason` | `Error.Reason`, `ProblemMapping.CreateProblem` | `ErrorTests.An_error_carries_a_stable_reason_only_when_it_is_given_one`, `ErrorTests.A_reason_that_is_not_pascal_case_is_rejected`, `ProblemCatalogTests.The_reason_of_an_error_becomes_the_extension_reason_and_an_error_without_one_has_none` |
+| RF-VER-010 CA1 (web); 09 F-02 | `ApiProblem.reason`, `PunchPanel` | `web.test.ts` "reads the reason of a code that has several", `PunchPanel.test.tsx` "a worker whose rule does not offer the browser today is told where to punch…" |
+
 ## Cambios a docs propuestos (para un PR de documentación del dueño)
 
 - 06 ENT-VerificationRule, 05 y UX-096: quitar `Block` de `FailureAction` (D18, RF-VER-011 CA4).
@@ -317,3 +349,6 @@ RF-ADM-012 completa CA1 y CA2 en la API. Sigue sin registrarse en los gates hast
 - 02 RF-ADM-012 CA1: "afecta a" cuenta a quienes el valor les aplicaría, no a quienes conservan un valor más específico.
 - 06 ENT-Punch: `VerificationRuleId` y `VerificationRuleVersion` de la regla con que se evaluó el marcaje (o nulos con la regla por defecto), para reproducir la verificación (RN-222). Llegan con BLK-F1-006.
 - 03 §12.3 `Verification.rule_id`: si un nivel puede volver a la regla por defecto (valor nulo) o solo nombrar otra regla.
+- 03 RN-141 y RF-VER-011: "canal no permitido → la UI no ofrece el botón (no hay intento)" frente a 06 §3.6.1 y 07 §4, que guardan `ChannelNotAllowed` como `PunchAttempt`. Decir que el servidor rechaza el canal y guarda el intento cuando un cliente lo envía de todos modos.
+- 07 §1.3 (fila de `PunchNotRecorded`): añadir el canal no permitido a los motivos de la descripción, como ya lo tiene §4.
+- 09 F-02: el texto del canal no permitido en remoto y en campo ("en teletrabajo se marca desde la app"), no solo el del centro.

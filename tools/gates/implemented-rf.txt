@@ -25,3 +25,7 @@ RF-TUR-002 BLK-F1-004
 # BLK-F1-004 (partes 4a, 4b-2 y 4g): la pausa que computa no se descuenta (RF-TUR-006 CA1) y el turno continuo sin descanso se advierte (CA2, art.
 # 63); la comida se captura en la web (4g-1).
 RF-TUR-006 BLK-F1-004
+
+# BLK-F1-005 (partes 5e-1 y 5e-2): la regla de verificación por nivel. La regla efectiva con su origen (CA3), el marcaje web que la regla del centro
+# no permite (CA1) y la regla de la modalidad del día de un híbrido (CA2). La parte 5g sustituye en la web el botón de un canal no permitido.
+RF-VER-010 BLK-F1-005

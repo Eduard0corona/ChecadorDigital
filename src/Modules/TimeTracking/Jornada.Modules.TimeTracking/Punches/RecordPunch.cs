@@ -1,6 +1,8 @@
 using Jornada.Application;
 using Jornada.Application.Authorization;
 using Jornada.Modules.Organization.Contracts;
+using Jornada.Modules.Organization.Contracts.Verification;
+using Jornada.Modules.Scheduling.Contracts;
 using Jornada.Modules.TimeTracking.Persistence;
 using Jornada.SharedKernel;
 using Microsoft.Data.SqlClient;
@@ -116,20 +118,33 @@ internal sealed class RecordPunchValidator : IValidator<RecordPunchCommand>
 /// the same envelope give the original punch; any difference gives <c>ClientPunchIdConflict</c> without a single datum of the original, and nothing is
 /// recorded. A new punch takes the employer and the work site in force at its trusted time (<see cref="IOrganizationQueries.GetPunchContextAsync"/>); a
 /// person without an employee record, or a worker without a labour relation in force then (not yet hired, or from the day after a termination,
-/// RF-ADM-015 CA1), gets <c>PunchNotRecorded</c> and nothing is recorded (RN-144, RF-MAR-001 CA3).
+/// RF-ADM-015 CA1), gets <c>PunchNotRecorded</c> with the reason <c>InactiveEmployment</c> and nothing is recorded (RN-144, RF-MAR-001 CA3). So does a
+/// worker whose rule of verification, in the work mode of that day (<see cref="ISchedulingQueries.GetDayContextAsync"/>), does not let them punch from
+/// the browser, with the reason <c>ChannelNotAllowed</c> (RF-VER-010 CA1, CA2; RN-141; 05 §7.1 step 4).
 /// </summary>
 internal sealed class RecordPunchHandler(
-    TimeTrackingDbContext context, ITenantMembers members, IOrganizationQueries organization, IClock clock, TimeProvider timeProvider)
+    TimeTrackingDbContext context,
+    ITenantMembers members,
+    IOrganizationQueries organization,
+    ISchedulingQueries scheduling,
+    IClock clock,
+    TimeProvider timeProvider)
     : ICommandHandler<RecordPunchCommand, RecordedPunch>
 {
     /// <summary>07 §1.3: the key was used by another worker, device or content.</summary>
     public const string ClientPunchIdConflict = "ClientPunchIdConflict";
 
     /// <summary>
-    /// 07 §1.3 (<c>409 PunchNotRecorded</c>, reason <c>InactiveEmployment</c>): attributable, but not a punch. SUPUESTO: without the extensions
-    /// <c>attemptId</c> and <c>reason</c>, which need <c>time.PunchAttempt</c> (BLK-F1-006); today it has no other reason.
+    /// 07 §1.3 and §4 (<c>409 PunchNotRecorded</c> with its <c>reason</c>): attributable, but not a punch. SUPUESTO: without the extension
+    /// <c>attemptId</c>, which needs <c>time.PunchAttempt</c> (BLK-F1-006): the attempt is not stored yet.
     /// </summary>
     public const string PunchNotRecorded = "PunchNotRecorded";
+
+    /// <summary>07 §4: no employee record, or no labour relation in force on the day of the punch (RF-MAR-001 CA3, RF-ADM-015 CA1).</summary>
+    public const string InactiveEmployment = "InactiveEmployment";
+
+    /// <summary>07 §4: the rule of verification, in the work mode of the day, does not offer this channel (RN-141, RF-VER-010 CA1).</summary>
+    public const string ChannelNotAllowed = "ChannelNotAllowed";
 
     // SQL Server errors of a duplicate key: 2601 of a unique index (UQ_Punch_TenantId_ClientPunchId), 2627 of a unique constraint.
     private const int DuplicateIndexKey = 2601;
@@ -179,6 +194,20 @@ internal sealed class RecordPunchHandler(
             return NotRecorded();
         }
 
+        // RN-141: the rule of the mode of the day decides the channels (RF-VER-010 CA2: the remote Monday of a hybrid worker, then the on-site Tuesday).
+        // SUPUESTO: the day of the work mode is the date of the punch in the zone of the work site, as in its context; the workday of a shift that crosses
+        // midnight (RN-004) comes with Attendance. A worker placed in Organization is placed in Scheduling too: were it not so, the punch is not recorded.
+        if (await scheduling.GetDayContextAsync(employee, where.Date, cancellationToken).ConfigureAwait(false) is not { } day)
+        {
+            return NotRecorded();
+        }
+
+        var mode = RuleModeOf(day.WorkMode.Mode);
+        if (!where.VerificationRule.Definition.Allows(mode, PunchChannel.Web))
+        {
+            return Error.Conflict(PunchNotRecorded, ChannelMessage(mode, where.VerificationRule.Definition.For(mode).Channels)).WithReason(ChannelNotAllowed);
+        }
+
         candidate.EmployerId = where.EmployerId;
         candidate.WorkSiteId = where.WorkSiteId;
         context.Punches.Add(candidate);
@@ -200,7 +229,46 @@ internal sealed class RecordPunchHandler(
     }
 
     private static Error NotRecorded() =>
-        Error.Conflict(PunchNotRecorded, "Tu marcaje no se registró: tu cuenta no está activa. Habla con RH.");
+        Error.Conflict(PunchNotRecorded, "Tu marcaje no se registró: tu cuenta no está activa. Habla con RH.").WithReason(InactiveEmployment);
+
+    /// <summary>The mode of the rule that governs a day: the same three (RN-140 never leaves a day hybrid).</summary>
+    private static RuleWorkMode RuleModeOf(DayMode mode) => mode switch
+    {
+        DayMode.OnSite => RuleWorkMode.OnSite,
+        DayMode.Remote => RuleWorkMode.Remote,
+        DayMode.Field => RuleWorkMode.Field,
+        _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "A day is on site, remote or in the field."),
+    };
+
+    /// <summary>
+    /// What the worker sees when the browser is not a channel of the day, and where they punch instead (09 F-02: "En tu centro se registra en el kiosco de
+    /// la entrada"). A mode always has one channel at least (5b), so there is always somewhere to go.
+    /// </summary>
+    internal static string ChannelMessage(RuleWorkMode mode, IReadOnlyList<PunchChannel> channels)
+    {
+        var where = mode switch
+        {
+            RuleWorkMode.OnSite => "en tu centro",
+            RuleWorkMode.Remote => "en teletrabajo",
+            _ => "en campo",
+        };
+        string[] ways =
+        [
+            .. channels.Where(static channel => channel != PunchChannel.Web).Order().Select(static channel => channel switch
+            {
+                PunchChannel.App => "desde la app",
+                PunchChannel.Kiosk => "en el kiosco",
+                _ => "con tu supervisor",
+            }),
+        ];
+        var how = ways.Length switch
+        {
+            0 => "por otro medio",
+            1 => ways[0],
+            _ => string.Join(", ", ways[..^1]) + " o " + ways[^1],
+        };
+        return $"Tu marcaje no se registró: {where} se marca {how}, no desde la web.";
+    }
 
     private Task<Punch?> FindAsync(Guid clientPunchId, CancellationToken cancellationToken) =>
         context.Punches.AsNoTracking().SingleOrDefaultAsync(punch => punch.ClientPunchId == clientPunchId, cancellationToken);

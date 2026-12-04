@@ -52,6 +52,25 @@ public sealed record Error
     /// </summary>
     public IReadOnlyDictionary<string, string[]>? FieldErrors { get; }
 
+    /// <summary>
+    /// The stable reason of the error when its code has several (07 §4: <c>PunchNotRecorded</c> with the reason <c>InactiveEmployment</c> or
+    /// <c>ChannelNotAllowed</c>), or <c>null</c>. PascalCase like <see cref="Code"/>: the host answers it as the extension <c>reason</c>, and clients decide
+    /// on it, never on <see cref="Message"/>.
+    /// </summary>
+    public string? Reason { get; private init; }
+
+    /// <summary>A copy of this error with the stable <paramref name="reason"/> (PascalCase: ASCII letters and digits, starting with an upper-case letter).</summary>
+    public Error WithReason(string reason)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        if (!IsStableCode(reason))
+        {
+            throw new ArgumentException("A reason must be PascalCase: ASCII letters and digits, starting with an upper-case letter.", nameof(reason));
+        }
+
+        return this with { Reason = reason };
+    }
+
     /// <summary>A failure that is not covered by another category; the host answers it as HTTP 500 (see <see cref="ErrorType.Failure"/>).</summary>
     public static Error Failure(string code, string message) => new(code, message, ErrorType.Failure);
 

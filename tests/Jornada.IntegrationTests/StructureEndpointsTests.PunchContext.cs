@@ -51,6 +51,7 @@ public sealed partial class StructureEndpointsTests
             var (status, problem, _) = await SendAsync(client, HttpMethod.Post, PunchesPath, WebPunch(refused));
             status.ShouldBe(HttpStatusCode.Conflict, problem.ToJsonString());
             ((string?)problem["code"]).ShouldBe("PunchNotRecorded");
+            ((string?)problem["reason"]).ShouldBe("InactiveEmployment", "07 §4");
             ((string?)problem["detail"]).ShouldBe("Tu marcaje no se registró: tu cuenta no está activa. Habla con RH.", "09 F-02: the worker sees why and what to do");
             (await PunchCountAsync(identity.Database, refused)).ShouldBe(0);
 
@@ -62,7 +63,8 @@ public sealed partial class StructureEndpointsTests
         // A worker hired on a later day has no relation in force yet: their first punch waits for their first day.
         var bruno = await WorkerIdAsync(admin, Named(HiredOn(Worker("E-002", alfa, centro, kioskOnly: true), "2026-12-07"), "Bruno", "Arias"));
         using var brunoClient = await ClientAsync(identity, api, await WorkerPersonAsync(identity, bruno));
-        (await SendAsync(brunoClient, HttpMethod.Post, PunchesPath, WebPunch(Guid.CreateVersion7()))).Body["code"]!.GetValue<string>().ShouldBe("PunchNotRecorded");
+        var notYet = (await SendAsync(brunoClient, HttpMethod.Post, PunchesPath, WebPunch(Guid.CreateVersion7()))).Body;
+        ((string?)notYet["code"], (string?)notYet["reason"]).ShouldBe(("PunchNotRecorded", "InactiveEmployment"));
     }
 
     [Fact]
@@ -218,9 +220,12 @@ public sealed partial class StructureEndpointsTests
 
     /// <summary>
     /// A person whose membership is linked to the worker (what the activation of RF-ADM-008 sets up), with the role of worker unless
-    /// <paramref name="asWorker"/> is false (then only the roles derived from the structure, such as the manager of their reports).
+    /// <paramref name="asWorker"/> is false (then only the roles derived from the structure, such as the manager of their reports). A worker is remote
+    /// from their first hire date unless <paramref name="workMode"/> says otherwise (null: no mode, so on site): the rule of verification by default lets
+    /// a remote worker punch from the browser, and an on-site one only from the app (02 §4.1; BLK-F1-005 part 5e-2), and these workers punch from the
+    /// browser.
     /// </summary>
-    private static async Task<Guid> WorkerPersonAsync(IdentityServer identity, string employeeId, bool asWorker = true)
+    private static async Task<Guid> WorkerPersonAsync(IdentityServer identity, string employeeId, bool asWorker = true, string? workMode = "Remote")
     {
         var user = await identity.CreateUserAsync();
         await identity.AddMembershipAsync(user, TenantA);
@@ -228,9 +233,28 @@ public sealed partial class StructureEndpointsTests
         if (asWorker)
         {
             await ApiServer.GrantAsync(identity.Database, TenantA, user, Roles.Employee.Code, "Self");
+            if (workMode is not null)
+            {
+                await WorkModeFromHireAsync(identity.Database, employeeId, workMode);
+            }
         }
 
         return user;
+    }
+
+    /// <summary>The worker has <paramref name="workMode"/> from their first hire date on (06 ENT-WorkModeAssignment), with plain SQL.</summary>
+    private static async Task WorkModeFromHireAsync(TestDatabase database, string employeeId, string workMode)
+    {
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO sched.WorkModeAssignment (Id, TenantId, EmployeeId, WorkMode, ValidFrom)
+            SELECT NEWID(), @tenant, @employee, @workMode, MIN(HireDate) FROM org.Employment WHERE EmployeeId = @employee;
+            """;
+        command.Parameters.AddWithValue("@employee", Guid.Parse(employeeId));
+        command.Parameters.AddWithValue("@tenant", TenantA);
+        command.Parameters.AddWithValue("@workMode", workMode);
+        (await command.ExecuteNonQueryAsync(Token)).ShouldBe(1);
     }
 
     private static JsonObject WebPunch(Guid key) => JsonSerializer.SerializeToNode(OperationFixtures.WebPunch(key.ToString()))!.AsObject();

@@ -133,6 +133,18 @@ public sealed class ProblemCatalogTests
     }
 
     [Fact]
+    public void The_reason_of_an_error_becomes_the_extension_reason_and_an_error_without_one_has_none()
+    {
+        var refused = ProblemMapping.CreateProblem(Error.Conflict("PunchNotRecorded", "Tu marcaje no se registró.").WithReason("ChannelNotAllowed"));
+
+        refused.Status.ShouldBe(409);
+        refused.Detail.ShouldBe("Tu marcaje no se registró.");
+        refused.Extensions["code"].ShouldBe("PunchNotRecorded");
+        refused.Extensions["reason"].ShouldBe("ChannelNotAllowed");
+        ProblemMapping.CreateProblem(Error.Conflict("PunchNotRecorded", "m")).Extensions.ShouldNotContainKey("reason");
+    }
+
+    [Fact]
     public void The_type_uri_is_the_errors_domain_plus_the_code()
     {
         ProblemMapping.TypeUri("DpaNotAccepted").ShouldBe("https://errors.jornada.mx/DpaNotAccepted");

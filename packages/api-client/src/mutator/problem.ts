@@ -11,6 +11,8 @@ export interface ApiProblemDetails {
   detail?: string;
   instance?: string;
   code?: string;
+  /** The stable reason of a code that has several (07 §4: `PunchNotRecorded` with `InactiveEmployment` or `ChannelNotAllowed`). */
+  reason?: string;
   traceId?: string;
   errors?: Record<string, string[]>;
 }
@@ -33,6 +35,11 @@ export class ApiProblem extends Error {
    */
   get code(): string {
     return this.problem.code ?? 'HttpError';
+  }
+
+  /** The stable reason of the error when its code has several (07 §4), or null: the screen decides on it, never on the text. */
+  get reason(): string | null {
+    return this.problem.reason ?? null;
   }
 
   /** Whether no usable answer arrived (status 0): the screen says "sin conexión" and offers to retry (09 §2.5). */

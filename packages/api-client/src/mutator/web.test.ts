@@ -97,6 +97,13 @@ describe('the mutator of the web', () => {
     expect(apiProblem.isUnauthenticated).toBe(false);
   });
 
+  it('reads the reason of a code that has several (07 §4), and null without one', () => {
+    expect(
+      new ApiProblem(409, { code: 'PunchNotRecorded', reason: 'ChannelNotAllowed' }).reason,
+    ).toBe('ChannelNotAllowed');
+    expect(new ApiProblem(409, { code: 'PunchNotRecorded' }).reason).toBeNull();
+  });
+
   it('takes the support code from the trace id of a full traceparent too', () => {
     const problem = new ApiProblem(500, {
       traceId: '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01',
