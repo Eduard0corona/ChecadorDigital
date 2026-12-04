@@ -1,6 +1,7 @@
 using Jornada.Application;
 using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Persistence;
+using Jornada.Modules.Organization.Domain.Policies;
 using Jornada.Modules.Organization.Employees;
 using Jornada.SharedKernel.Authorization;
 using Microsoft.EntityFrameworkCore;
@@ -55,6 +56,8 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
     internal DbSet<PolicyGroup> PolicyGroups => Set<PolicyGroup>();
 
     internal DbSet<PolicyGroupMembership> PolicyGroupMemberships => Set<PolicyGroupMembership>();
+
+    internal DbSet<PolicyValue> PolicyValues => Set<PolicyValue>();
 
     /// <inheritdoc />
     protected override void ConfigureModel(ModelBuilder modelBuilder)
@@ -455,6 +458,9 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
     /// <summary>The highest priority of a group of policies (<c>SUPUESTO</c> of BLK-F1-005 part 5c: 06 gives an <c>int</c> without a range).</summary>
     public const int PolicyGroupMaxPriority = 1000;
 
+    /// <summary>The reason of a change of a value of a policy (06 ENT-PolicyValue: <c>nvarchar(400)</c>).</summary>
+    public const int PolicyValueReasonMaxLength = 400;
+
     private const string BinaryCollation = "Latin1_General_100_BIN2";
 
     /// <summary>
@@ -527,6 +533,45 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
                 .HasDatabaseName("IX_PolicyGroupMembership_TenantId_EmployeeId_ValidFrom");
             entity.HasIndex(static membership => new { membership.TenantId, membership.PolicyGroupId, membership.EmployeeId }).IsUnique()
                 .HasFilter("[ValidTo] IS NULL").HasDatabaseName("UQ_PolicyGroupMembership_TenantId_PolicyGroupId_EmployeeId_Open");
+        });
+
+        // The values of the policies (06 ENT-PolicyValue): a series of versions per key, level and target. Only its end changes (ContentImmutable, closed by
+        // the next version). The unique key of 06 leads with (TenantId, Policy, Key), so it is also the index of the resolution by key that 06 lists apart
+        // (SUPUESTO: one index, not two with the same prefix); and a series has at most one open row, which the command relies on under its lock.
+        modelBuilder.Entity<PolicyValue>(entity =>
+        {
+            entity.ToTable("PolicyValue", static table =>
+            {
+                table.HasCheckConstraint("CK_PolicyValue_Policy", $"[Policy] IN ({Quoted(Enum.GetNames<PolicyArea>())})");
+                table.HasCheckConstraint("CK_PolicyValue_ScopeType", $"[ScopeType] IN ({Quoted(Enum.GetNames<PolicyScopeType>())})");
+                table.HasCheckConstraint(
+                    "CK_PolicyValue_ScopeId",
+                    "([ScopeType] = 'Tenant' AND [ScopeId] IS NULL) OR ([ScopeType] <> 'Tenant' AND [ScopeId] IS NOT NULL)");
+                table.HasCheckConstraint("CK_PolicyValue_Validity", "[ValidTo] IS NULL OR [ValidTo] > [ValidFrom]");
+                table.HasCheckConstraint("CK_PolicyValue_ValueJson", "ISJSON([ValueJson], VALUE) = 1");
+
+                // The protection of a content-immutable table (db/security, 06 §5.1): EF must not use OUTPUT without INTO in its statements.
+                table.HasTrigger("TR_PolicyValue_ContentImmutable");
+            });
+            entity.HasKey(static value => value.Id);
+
+            // Binary collation: the policies, keys and levels are compared exactly, as the catalogue does.
+            entity.Property(static value => value.Policy).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static value => value.Key).HasMaxLength(96).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static value => value.ScopeType).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static value => value.ValueJson).IsRequired();
+            entity.Property(static value => value.ChangeReason).HasMaxLength(PolicyValueReasonMaxLength);
+            entity.Property(static value => value.CreatedAtUtc).HasColumnType("datetime2(3)").HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.Property(static value => value.UpdatedAtUtc).HasColumnType("datetime2(3)");
+            entity.Property(static value => value.RowVersion).IsRowVersion();
+            entity.HasIndex(static value => new { value.TenantId, value.Policy, value.Key, value.ScopeType, value.ScopeId, value.ValidFrom }).IsUnique()
+                .IncludeProperties(static value => new { value.ValidTo })
+
+                // Without the filter EF adds to a unique index on a nullable column: the values of the whole organization (ScopeId null) are unique too.
+                .HasFilter(null)
+                .HasDatabaseName("UQ_PolicyValue_TenantId_Policy_Key_ScopeType_ScopeId_ValidFrom");
+            entity.HasIndex(static value => new { value.TenantId, value.Policy, value.Key, value.ScopeType, value.ScopeId }).IsUnique()
+                .HasFilter("[ValidTo] IS NULL").HasDatabaseName("UQ_PolicyValue_TenantId_Policy_Key_ScopeType_ScopeId_Open");
         });
     }
 

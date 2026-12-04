@@ -42,6 +42,10 @@ import type {
   HybridPatternsListParams,
   LegalParameterPage,
   LegalParametersListParams,
+  PoliciesListParams,
+  PolicyValueDraft,
+  PolicyValuePage,
+  PolicyValueView,
   ProblemDetails,
   RoleAssignmentDraft,
   RoleAssignmentPage,
@@ -1475,7 +1479,205 @@ export function useLegalParametersList<TData = Awaited<ReturnType<typeof legalPa
 
 
 
-export const getRoleAssignmentsListUrl = (params?: RoleAssignmentsListParams,) => {
+export const getPoliciesListUrl = (params?: PoliciesListParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/policies?${stringifiedParams}` : `/api/v1/policies`
+}
+
+/**
+ * Incluye la historia de cada clave en cada nivel; con date, solo los vigentes ese día. Un scopeId sin scopeType se busca en todos los niveles. Los valores de un trabajador solo aparecen a quien lo tiene en su alcance; un trabajador fuera de él es 404, como uno que no existe.
+ * @summary Valores de las políticas por clave y nivel, con su vigencia
+ */
+export const policiesList = async (params?: PoliciesListParams, options?: Parameters<typeof apiFetch>[1]): Promise<PolicyValuePage> => {
+
+  return apiFetch<PolicyValuePage>(getPoliciesListUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getPoliciesListQueryKey = (params?: PoliciesListParams,) => {
+    return [
+    `/api/v1/policies`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getPoliciesListQueryOptions = <TData = Awaited<ReturnType<typeof policiesList>>, TError = ErrorType<ProblemDetails>>(params?: PoliciesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof policiesList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getPoliciesListQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof policiesList>>> = ({ signal }) => policiesList(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof policiesList>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type PoliciesListQueryResult = NonNullable<Awaited<ReturnType<typeof policiesList>>>
+export type PoliciesListQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * Incluye la historia de cada clave en cada nivel; con date, solo los vigentes ese día. Un scopeId sin scopeType se busca en todos los niveles. Los valores de un trabajador solo aparecen a quien lo tiene en su alcance; un trabajador fuera de él es 404, como uno que no existe.
+ * @summary Valores de las políticas por clave y nivel, con su vigencia
+ */
+export function usePoliciesList<TData = Awaited<ReturnType<typeof policiesList>>, TError = ErrorType<ProblemDetails>>(
+ params: undefined |  PoliciesListParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof policiesList>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof policiesList>>,
+          TError,
+          Awaited<ReturnType<typeof policiesList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Incluye la historia de cada clave en cada nivel; con date, solo los vigentes ese día. Un scopeId sin scopeType se busca en todos los niveles. Los valores de un trabajador solo aparecen a quien lo tiene en su alcance; un trabajador fuera de él es 404, como uno que no existe.
+ * @summary Valores de las políticas por clave y nivel, con su vigencia
+ */
+export function usePoliciesList<TData = Awaited<ReturnType<typeof policiesList>>, TError = ErrorType<ProblemDetails>>(
+ params?: PoliciesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof policiesList>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof policiesList>>,
+          TError,
+          Awaited<ReturnType<typeof policiesList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Incluye la historia de cada clave en cada nivel; con date, solo los vigentes ese día. Un scopeId sin scopeType se busca en todos los niveles. Los valores de un trabajador solo aparecen a quien lo tiene en su alcance; un trabajador fuera de él es 404, como uno que no existe.
+ * @summary Valores de las políticas por clave y nivel, con su vigencia
+ */
+export function usePoliciesList<TData = Awaited<ReturnType<typeof policiesList>>, TError = ErrorType<ProblemDetails>>(
+ params?: PoliciesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof policiesList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Incluye la historia de cada clave en cada nivel; con date, solo los vigentes ese día. Un scopeId sin scopeType se busca en todos los niveles. Los valores de un trabajador solo aparecen a quien lo tiene en su alcance; un trabajador fuera de él es 404, como uno que no existe.
+ * @summary Valores de las políticas por clave y nivel, con su vigencia
+ */
+export function usePoliciesList<TData = Awaited<ReturnType<typeof policiesList>>, TError = ErrorType<ProblemDetails>>(
+ params?: PoliciesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof policiesList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getPoliciesListQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getPoliciesSetUrl = (policy: string,
+    key: string,) => {
+
+
+
+
+  return `/api/v1/policies/${policy}/${key}`
+}
+
+/**
+ * Versiona: el valor anterior del mismo nivel termina el primer día del nuevo, y el nuevo empieza después del anterior. Una mejora de un parámetro legal se valida contra la ley vigente ese día (RN-221: LegalMinimumViolation, RegulatoryParameterLocked). Un valor con advertencia legal pide acceptLegalWarning. El primer valor de una clave en un nivel no lleva If-Match; los siguientes llevan la ETag del último (428 sin ella, 412 si cambió). Repetir exactamente el último valor no cambia nada y lo devuelve.
+ * @summary Guardar un valor nuevo de una clave en un nivel desde una fecha
+ */
+export const policiesSet = async (policy: string,
+    key: string,
+    policyValueDraft: PolicyValueDraft, options?: Parameters<typeof apiFetch>[1]): Promise<PolicyValueView> => {
+
+  return apiFetch<PolicyValueView>(getPoliciesSetUrl(policy,key),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(policyValueDraft)
+  }
+);}
+
+
+
+
+
+export const getPoliciesSetMutationKey = () => ['policiesSet'] as const;
+
+export const getPoliciesSetMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof policiesSet>>, TError,PoliciesSetMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof policiesSet>>, TError,PoliciesSetMutationVariables, TContext> => {
+
+const mutationKey = getPoliciesSetMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof policiesSet>>, PoliciesSetMutationVariables> = (props) => {
+          const {policy,key,data} = props ?? {};
+
+          return  policiesSet(policy,key,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PoliciesSetMutationResult = NonNullable<Awaited<ReturnType<typeof policiesSet>>>
+    export type PoliciesSetMutationBody = BodyType<PolicyValueDraft>
+    export type PoliciesSetMutationError = ErrorType<ProblemDetails>
+    export type PoliciesSetMutationVariables = {policy: string;key: string;data: BodyType<PolicyValueDraft>}
+
+    /**
+ * Versiona: el valor anterior del mismo nivel termina el primer día del nuevo, y el nuevo empieza después del anterior. Una mejora de un parámetro legal se valida contra la ley vigente ese día (RN-221: LegalMinimumViolation, RegulatoryParameterLocked). Un valor con advertencia legal pide acceptLegalWarning. El primer valor de una clave en un nivel no lleva If-Match; los siguientes llevan la ETag del último (428 sin ella, 412 si cambió). Repetir exactamente el último valor no cambia nada y lo devuelve.
+ * @summary Guardar un valor nuevo de una clave en un nivel desde una fecha
+ */
+export const usePoliciesSet = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof policiesSet>>, TError,PoliciesSetMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof policiesSet>>,
+        TError,
+        PoliciesSetMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPoliciesSetMutationOptions(options), queryClient);
+    }
+    export const getRoleAssignmentsListUrl = (params?: RoleAssignmentsListParams,) => {
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {

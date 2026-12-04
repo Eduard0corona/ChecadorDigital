@@ -20,6 +20,7 @@ public sealed class ProblemDetailsContractTests(TestEndpointsApiFactory factory)
         { ErrorType.Forbidden, HttpStatusCode.Forbidden, "Forbidden", "No tienes permiso para realizar esta acción" },
         { ErrorType.NotFound, HttpStatusCode.NotFound, "NotFound", "El recurso no existe o no está disponible" },
         { ErrorType.Conflict, HttpStatusCode.Conflict, "Conflict", "La operación entra en conflicto con el estado actual" },
+        { ErrorType.PreconditionRequired, HttpStatusCode.PreconditionRequired, "PreconditionRequired", "Falta la condición previa que exige la solicitud" },
         { ErrorType.BusinessRule, HttpStatusCode.UnprocessableEntity, "BusinessRuleViolated", "La solicitud no cumple una regla del negocio" },
         { ErrorType.Failure, HttpStatusCode.InternalServerError, "InternalError", "Ocurrió un error inesperado" },
     };

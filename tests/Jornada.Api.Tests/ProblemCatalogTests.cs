@@ -76,6 +76,7 @@ public sealed class ProblemCatalogTests
         ProblemCodes.Forbidden.ShouldBe(ErrorCodes.Forbidden);
         ProblemCodes.NotFound.ShouldBe(ErrorCodes.NotFound);
         ProblemCodes.ConcurrencyConflict.ShouldBe(ErrorCodes.ConcurrencyConflict);
+        ProblemCodes.PreconditionRequired.ShouldBe(ErrorCodes.PreconditionRequired);
     }
 
     [Theory]
@@ -85,6 +86,7 @@ public sealed class ProblemCatalogTests
     [InlineData(ErrorType.NotFound, 404, "NotFound")]
     [InlineData(ErrorType.Conflict, 409, "Conflict")]
     [InlineData(ErrorType.PreconditionFailed, 412, "ConcurrencyConflict")]
+    [InlineData(ErrorType.PreconditionRequired, 428, "PreconditionRequired")]
     [InlineData(ErrorType.BusinessRule, 422, "BusinessRuleViolated")]
     [InlineData(ErrorType.Failure, 500, "InternalError")]
     public void Each_error_type_maps_to_its_status_and_default_code(ErrorType type, int status, string code)
