@@ -1,6 +1,6 @@
 # BLK-F1-005 — Políticas de empresa, grupos y reglas de verificación
 
-> **Estado (4-dic-2026):** en curso. Las partes 5a (#137), 5b (#138), 5c (#139), 5d-1 (#140), 5d-2 (#141), 5d-3 (#142), 5e-1 (#143), 5e-2 (#144), 5f (#145) y 5g-1 (#146) están en `main`; la 5g-2 (este PR) está lista.
+> **Estado (4-dic-2026):** en curso. Las partes 5a (#137), 5b (#138), 5c (#139), 5d-1 (#140), 5d-2 (#141), 5d-3 (#142), 5e-1 (#143), 5e-2 (#144), 5f (#145), 5g-1 (#146) y 5g-2 (#147) están en `main`; la 5g-3 (este PR) está lista.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-004. Los bloques de F1 se integran en serie, en el orden de 10 §3. BLK-F1-004 sigue abierto solo por la 4e-3 (el domicilio de teletrabajo), que espera la `PREGUNTA ABIERTA` de su nota; nada de este bloque depende de ella.
 >
@@ -23,8 +23,9 @@
 > 6. **5f** (#145; §9): asignaciones de horario a un grupo de políticas (RN-040), que BLK-F1-004 dejó rechazadas hasta este bloque: la API las acepta, el horario efectivo elige el grupo de mayor prioridad y la web ofrece el nivel. Actualiza los `SUPUESTO` de la 4d y la 4g en la nota de BLK-F1-004.
 > 7. **5g**: la web, en dos PR o más.
 >    - **5g-1** (#146; §10): `GET /me/punch-context` mínimo en TimeTracking (la modalidad del día y sus canales). Con él la página de marcaje sustituye el botón de un canal que la regla no permite por el aviso de dónde marcar (RF-VER-010 CA1, 09 F-02). También el MINOR de #145.
->    - **5g-2** (este PR; §11): UX-096 parcial, las reglas de verificación en la web. La sección Políticas lista las reglas con lo que pide cada modalidad, y el formulario crea o cambia una regla con la reautenticación de 07 §2.2.
->    - **5g-3** y siguientes: el resto de UX-096 parcial (grupos y sus miembros, valores con la confirmación "afecta a N" de RF-ADM-012 CA1 y la política efectiva de un trabajador).
+>    - **5g-2** (#147; §11): UX-096 parcial, las reglas de verificación en la web. La sección Políticas lista las reglas con lo que pide cada modalidad, y el formulario crea o cambia una regla con la reautenticación de 07 §2.2.
+>    - **5g-3** (este PR; §12): los grupos de políticas en la web, en una pestaña de Políticas: la lista, el alta y el cambio de nombre o de prioridad, con la confirmación "afecta a N" del cambio de prioridad (RF-ADM-012 CA1).
+>    - **5g-4** y siguientes: el resto de UX-096 parcial (los miembros de un grupo, los valores con la confirmación "afecta a N" y la política efectiva de un trabajador).
 >
 > Fuera del bloque (10 BLK-F1-005): la acción `Block` ante una falla de verificación (D18, 03 C-02); los evaluadores concretos de cada método (BLK-F1-007, 010, 023 y 024); la membresía de grupos por regla (`Rule`), que 06 permite y este bloque no necesita.
 
@@ -417,6 +418,34 @@ No registra requisitos nuevos en los gates: RF-VER-010 ya está registrado (5e-2
 | La UI no es barrera (permisos de 07) | `menu.ts`, rutas con `RequirePermission` | "never shows them, nor their page, to whoever does not", "never opens the form to whoever only reads them", "lists each rule… without the writes to whoever only reads" |
 
 No registra requisitos nuevos en los gates: son pruebas de la web y RF-VER-010 ya está registrado.
+
+## 12. Grupos de políticas en la web (parte 5g-3)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| Pestañas | `policies/PoliciesTabs.tsx` | Políticas tiene dos secciones: "Reglas de verificación" y "Grupos", como Horarios. |
+| Lista | `policies/PolicyGroupsPage.tsx` | Los grupos por nombre con su prioridad, cómo se agregan sus miembros ("Uno por uno") y su estado. Con `Policy.Configure` ofrece "Nuevo grupo" y "Editar". Sin grupos, explica de dónde toma cada trabajador sus valores. |
+| Formulario | `policies/PolicyGroupFormPage.tsx` | El nombre (1 a 200) y la prioridad (0 a 1000). Crea con `Idempotency-Key` y cambia con `If-Match`. Un cambio de nombre se guarda de inmediato. Un cambio de prioridad primero pregunta a `POST /policy-groups/{id}/impact` cuántos miembros tiene el grupo hoy, muestra "Este cambio afecta a 1,240 trabajadores" y solo guarda al confirmar (RF-ADM-012 CA1). |
+
+### Decisiones y `SUPUESTO:` (parte 5g-3)
+
+- **Solo el cambio de prioridad pide confirmación.** Cambia qué grupo gana para cada miembro (RN-220). El nombre no cambia ningún valor, y un grupo nuevo todavía no tiene miembros.
+- `SUPUESTO:` **"Hoy" es el día del reloj del servidor en la zona del navegador.** La prioridad no tiene vigencia (06 no la versiona, propuesta de 5f), así que el cambio aplica desde hoy y el impacto se pregunta para hoy. La hora sale del encabezado `Date` de la API (`serverNow`, 5g-2), no del reloj del equipo, que puede estar adelantado o atrasado.
+- **La confirmación es sobre lo que se preguntó.** Si la persona cambia el formulario después de ver el número, la confirmación desaparece y hay que volver a guardar, como las advertencias de los horarios (4g).
+- **No se sobrescribe el cambio de otra persona.** El 412 ofrece abrir la versión actual, como en las reglas (5g-2).
+- `SUPUESTO:` **El modo de membresía no se elige.** La API solo admite `Manual` ("los miembros se agregan uno por uno"); el formulario no lo envía.
+- **Los miembros llegan en la parte siguiente** (5g-4). Su lectura pide `Organization.Manage`, no `Policy.View`.
+
+### Trazabilidad (parte 5g-3)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| RF-ADM-012 (grupos con prioridad), RN-220 | `PolicyGroupsPage`, `PolicyGroupFormPage` | `PolicyGroups.test.tsx`: "opens from the tab of Políticas and lists each group with its priority…", "creates a group with its key…", "refuses the priority … before asking the API", "saves a change of name at once, with its ETag…" |
+| RF-ADM-012 CA1 ("afecta a 1,240 trabajadores" y la confirmación) | `GroupForm` | "says whom a change of priority reaches today and saves it only when confirmed (RF-ADM-012 CA1)", "does not keep a confirmation about a priority the person changed again", "says that a group without members today reaches nobody yet" |
+| 07 §1.4, §1.6 y §4 | `GroupForm` | "says that someone else changed the group in between (412)…", "puts a name already taken on the name, and the errors of the API on their fields", "says a group that does not exist…" |
+| Los permisos de 07 (la UI no es barrera) | rutas con `RequirePermission` | "never opens the groups to whoever does not read the policies…", "never opens the form of a group to whoever only reads them", "…without the writes to whoever only reads" |
+
+No registra requisitos nuevos en los gates: son pruebas de la web.
 
 ## Cambios a docs propuestos (para un PR de documentación del dueño)
 

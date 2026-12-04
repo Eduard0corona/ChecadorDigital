@@ -6,6 +6,8 @@ import { RouterProvider, type RouteObject, type createBrowserRouter } from 'reac
 import type { ReactNode } from 'react';
 import { NotFoundPage, HomePage, RequirePermission, SectionPage } from '../pages/pages';
 import { ReferencePage } from '../pages/reference/ReferencePage';
+import { PolicyGroupFormPage } from '../pages/policies/PolicyGroupFormPage';
+import { PolicyGroupsPage } from '../pages/policies/PolicyGroupsPage';
 import { VerificationRuleFormPage } from '../pages/policies/VerificationRuleFormPage';
 import { VerificationRulesPage } from '../pages/policies/VerificationRulesPage';
 import { NewRegulatoryVersionPage } from '../pages/regulatory/NewRegulatoryVersionPage';
@@ -98,6 +100,30 @@ export const routes: RouteObject[] = [
         element: (
           <RequirePermission permission="Policy.Configure">
             <VerificationRuleFormPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/politicas/grupos',
+        element: (
+          <RequirePermission permission="Policy.View">
+            <PolicyGroupsPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/politicas/grupos/nuevo',
+        element: (
+          <RequirePermission permission="Policy.Configure">
+            <PolicyGroupFormPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/politicas/grupos/:groupId/editar',
+        element: (
+          <RequirePermission permission="Policy.Configure">
+            <PolicyGroupFormPage />
           </RequirePermission>
         ),
       },

@@ -14,6 +14,7 @@ import { Link, useLocation } from 'react-router';
 import { useHoldsOverOthers } from '../../app/session';
 import { LoadingRows } from '../schedules/SchedulesPage';
 import { pageParams, PAGE_SIZE } from '../schedules/paging';
+import { PoliciesTabs } from './PoliciesTabs';
 import { CHANNELS, METHODS, MODES, valuesOf, type Mode, type ModeValues } from './rule';
 
 /** The permission of the writes on the rules (07: POST and PUT /verification-rules, "ADM (reauth)"); reading needs Policy.View, which the menu asks for. */
@@ -163,6 +164,7 @@ export function VerificationRulesPage() {
           </Button>
         )}
       </div>
+      <PoliciesTabs />
       <p className="max-w-prose text-muted-foreground">{t('page.policies.intro')}</p>
       {saved !== null && (
         <p className="rounded-card border border-border p-4" role="status">

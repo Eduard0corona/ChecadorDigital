@@ -589,6 +589,68 @@ export const esMX = {
         reload: 'Abrir la versión actual',
         notFound: 'Esa regla no existe.',
       },
+      tabs: {
+        label: 'Secciones de Políticas',
+        rules: 'Reglas de verificación',
+        groups: 'Grupos',
+      },
+      // RF-ADM-012, RN-220: the groups of policies, with the priority that settles two groups of a worker that set the same key.
+      groups: {
+        intro:
+          'Un grupo reúne trabajadores para darles valores de política una sola vez. Si un trabajador está en dos grupos que fijan la misma clave, gana el de mayor prioridad.',
+        newGroup: 'Nuevo grupo',
+        created: 'Creaste el grupo {{name}}.',
+        saved: 'Guardaste el grupo {{name}}.',
+        list: {
+          caption: 'Grupos de políticas con su prioridad',
+          name: 'Nombre',
+          priority: 'Prioridad',
+          membership: 'Miembros',
+          status: 'Estado',
+          edit: 'Editar',
+          editGroup: 'Editar {{name}}',
+          more: 'Cargar más',
+        },
+        membershipModes: {
+          Manual: 'Uno por uno',
+        },
+        statuses: {
+          Active: 'Activo',
+          Inactive: 'Inactivo',
+        },
+        empty: {
+          title: 'Todavía no hay grupos',
+          body: 'Sin grupos, cada trabajador toma sus valores de la organización, su razón social, su centro o su equipo.',
+        },
+        form: {
+          newTitle: 'Nuevo grupo de políticas',
+          editTitle: 'Editar {{name}}',
+          intro: 'Los miembros se agregan uno por uno después de crear el grupo.',
+          name: 'Nombre',
+          nameError: 'Escribe un nombre de 1 a 200 caracteres.',
+          nameTaken: 'Ya hay un grupo con ese nombre. Elige otro.',
+          priority: 'Prioridad',
+          priorityHelp:
+            'De 0 a 1000. Entre dos grupos de un trabajador que fijan la misma clave, gana el de mayor prioridad; con la misma prioridad el resultado queda marcado como ambiguo.',
+          priorityError: 'Escribe un número entero de 0 a 1000.',
+          submit: 'Guardar grupo',
+          cancel: 'Cancelar',
+          changed:
+            'Alguien cambió este grupo mientras lo editabas, así que no se guardó lo tuyo. Abre la versión actual y vuelve a hacer tus cambios.',
+          reload: 'Abrir la versión actual',
+          notFound: 'Ese grupo no existe.',
+          // RF-ADM-012 CA1: the change of priority says whom it reaches today and asks to confirm.
+          impact: {
+            title: 'Confirma el cambio de prioridad',
+            body: 'Este cambio afecta a {{employees}} trabajador: el miembro del grupo hoy.',
+            body_other:
+              'Este cambio afecta a {{employees}} trabajadores: los miembros del grupo hoy.',
+            none: 'Hoy el grupo no tiene miembros: el cambio no afecta a nadie todavía.',
+            confirm: 'Guardar de todos modos',
+            back: 'Seguir editando',
+          },
+        },
+      },
     },
     section: {
       comingTitle: 'Esta sección todavía no está lista',
