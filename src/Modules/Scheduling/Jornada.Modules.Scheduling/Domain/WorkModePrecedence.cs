@@ -1,41 +1,7 @@
+using Jornada.Modules.Scheduling.Contracts;
 using NodaTime;
 
 namespace Jornada.Modules.Scheduling.Domain;
-
-/// <summary>The work mode of a day (RN-140): where it is worked. Never hybrid: a hybrid mode becomes, each day, what its calendar says.</summary>
-internal enum DayMode
-{
-    /// <summary>At the work site.</summary>
-    OnSite,
-
-    /// <summary>Remote (art. 330-A).</summary>
-    Remote,
-
-    /// <summary>In the field, away from a fixed place.</summary>
-    Field,
-}
-
-/// <summary>Where the mode of a day comes from (RN-140 without trips or exceptions of a day, which come with BLK-F2-006).</summary>
-internal enum DayModeSource
-{
-    /// <summary>No base mode is in force: on site (<c>SUPUESTO</c> of part 4e-1).</summary>
-    NoAssignment,
-
-    /// <summary>The base mode in force, which is not hybrid.</summary>
-    Assignment,
-
-    /// <summary>A hybrid base mode, and the calendar of the worker in force that day.</summary>
-    EmployeePattern,
-
-    /// <summary>A hybrid base mode, and the calendar of a team of the worker in force that day.</summary>
-    TeamPattern,
-
-    /// <summary>A hybrid base mode, and the calendar it names, of a team the worker is not a member of that day.</summary>
-    AssignedPattern,
-
-    /// <summary>A hybrid base mode with no calendar in force that day: on site, a configuration to review.</summary>
-    NoPatternInForce,
-}
 
 /// <summary>A base work mode of the worker (06 ENT-WorkModeAssignment) as the mode of a day reads it.</summary>
 /// <param name="Id">The assignment.</param>

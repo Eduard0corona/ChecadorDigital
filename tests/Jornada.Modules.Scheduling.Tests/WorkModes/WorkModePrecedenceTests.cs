@@ -1,3 +1,4 @@
+using Jornada.Modules.Scheduling.Contracts;
 using Jornada.Modules.Scheduling.Domain;
 using NodaTime;
 
