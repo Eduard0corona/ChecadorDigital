@@ -1,6 +1,6 @@
 # BLK-F1-004 — Horarios, modalidad y zona del día (Scheduling)
 
-> **Estado (4-dic-2026):** en curso. Las partes 4a (#124) y 4b (#125) están en `main`; la 4b-2 (este PR) está lista.
+> **Estado (4-dic-2026):** en curso. Las partes 4a (#124), 4b (#125) y 4b-2 (#126) están en `main`; la 4c (este PR) está lista.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-003. Los bloques de F1 se integran en serie, en el orden de 10 §3.
 >
@@ -11,8 +11,8 @@
 >    - La definición de un horario (`DefinitionJson`), su día en una fecha y una zona (las salidas de RN-040 y `S_d`, con las pausas de RN-026) y los tipos de día sin festivos (RN-041).
 >    - TST-002 y la parte de conversión de TST-078.
 > 2. **4b** (#125; §2): plantillas y versiones. `sched.WorkSchedule` y `sched.WorkScheduleVersion` con su migración (orden 50) y su auditoría, y `/work-schedules` (RF-TUR-001, con el tipo de jornada de RF-TUR-005 y las pausas de RF-TUR-006).
->    - **4b-2** (este PR; §3): las advertencias de RN-047 del art. 61, 59, 63 y 69 al guardar una versión (RF-TUR-002, RF-TUR-005 y RF-TUR-006 CA2), con `acceptWarnings` y `ValidationResultJson`.
-> 3. **4c**: festivos. `sched.HolidayCalendar` y sus entradas, `/holiday-calendars` y `/holidays` (RF-TUR-009, RN-048).
+>    - **4b-2** (#126; §3): las advertencias de RN-047 del art. 61, 59, 63 y 69 al guardar una versión (RF-TUR-002, RF-TUR-005 y RF-TUR-006 CA2), con `acceptWarnings` y `ValidationResultJson`.
+> 3. **4c** (este PR; §4): festivos. `sched.HolidayCalendar` y sus entradas, `/holiday-calendars` y `/holidays` (RF-TUR-009, RN-048).
 > 4. **4d**: asignaciones y horario efectivo. `sched.ScheduleAssignment`, `/schedule-assignments` y el evento `ScheduleAssignmentChangedV1`. Incluye RN-040 con la asignación más específica, RN-041 con festivos y RN-044 (sin horario), y la consulta por fecha que hace falta en `Organization.Contracts` (adscripción, razón social y equipos de un día).
 > 5. **4e**: modalidad. `sched.WorkModeAssignment`, `sched.HybridPattern` y `sched.TeleworkLocation` (con el *pin* cifrado), `/employees/{employeeId}/work-modes`, `/hybrid-patterns` y `/me/telework-location` (RF-MOD-001, RF-MOD-002, RF-MOD-006 y RN-140 sin viajes ni excepciones).
 > 6. **4f**: `ISchedulingQueries.GetDayContext(employeeId, date)` (horario efectivo, modalidad y zona de referencia de RN-002 sin viajes) y `TzdbUpdateJob` semanal con la validación de TST-116 (05 §12).
@@ -173,3 +173,56 @@ No registra RF en `implemented-rf.txt`: RF-TUR-002 y RF-TUR-005 completan su tra
 - 07 `/work-schedules`: `acceptWarnings` en el alta y en la versión, el 400 `ScheduleWarningsNotAccepted` con `errors.acceptWarnings`, y `warnings` y `warningsAcceptedBy` en la vista.
 - 06 ENT-WorkScheduleVersion: la forma de `ValidationResultJson` (`evaluatedFrom`, `evaluatedTo`, `warnings[]` con `code`, `legalBasis`, `day`, `from`, `message`).
 - 03 RN-047: los días evaluados (desde el primer día de la versión hasta 60 días después del más tardío entre hoy y ese día), "continua" como lo que dice la definición y el descanso del art. 63 como una comida o un descanso.
+
+## 4. Festivos (parte 4c)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| Tablas | `Persistence/HolidayRecords.cs`, `SchedulingDbContext`, migración `HolidayCalendars` | `sched.HolidayCalendar` y `sched.HolidayCalendarEntry` (las dos `Mutable`) como en 06 ENT-HolidayCalendar, con RLS por introspección, sus `CHECK` (alcance y su id, entidad de 01 a 32, estado, tipo de día), la FK y la clave única por fecha. El calendario lleva `RowVersion` para su ETag. |
+| Consultas a Organization | `IOrganizationQueries.GetWorkSiteEmployersAsync` y `EmployerExistsAsync` (`Organization.Contracts`) | Las razones sociales que operan en un centro, con su vigencia (06 ENT-WorkSiteEmployer), y si una razón social existe. Las dos pasan por el RLS de `org`: un id de otro tenant no existe. |
+| Calendarios | `Holidays/HolidayCalendars.cs`, `HolidayEndpoints.cs`, `HolidayContracts.cs` | `GET/POST /holiday-calendars`, `GET/PUT /holiday-calendars/{id}` y `PUT /holiday-calendars/{id}/entries` (07, API-Admin-Policies). Lectura con `Policy.View`; escritura con `Policy.Manage` y alcance sobre todo el tenant. El alta pide `Idempotency-Key`; los dos `PUT`, `If-Match` (428 sin él, 412 con una versión vieja). `/entries` trae todos los días: una fecha que sigue cambia en su lugar, una que falta se borra y una nueva se agrega. |
+| Festivos efectivos | `Holidays/EffectiveHolidays.cs` | `GET /holidays?year=&workSiteId=` (RN-048): los días del art. 74 de la plataforma y los de los calendarios activos que aplican. Sin centro, los de toda la organización; con centro, además los suyos y los de las razones sociales que operan en él, en los días en que operan. Cada día dice de dónde viene (`National` o `Calendar`, con el calendario y su alcance). |
+| Auditoría | `Auditing/SchedulingAudit.cs` | `HolidayCalendarCreated`, `HolidayCalendarUpdated` y `HolidayCalendarEntriesReplaced` sobre el calendario. Cada día es una fila de su historial, `entry.{yyyyMMdd}` (el nombre de un campo de la bitácora solo lleva letras, dígitos, `_` y `.`). |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **"Todos" de 07 en `/holidays` es `Me.View`**, el permiso de cada rol del tenant salvo el kiosco. La fila de API-Admin-Policies de 07 §2.3 deja fuera a los trabajadores, y un festivo no nombra a nadie. Ver la `PREGUNTA ABIERTA` de abajo.
+- `SUPUESTO:` **Solo un alcance sobre todo el tenant crea o cambia calendarios**, como las plantillas de 4b. RH con alcance de centro, área o razón social los consulta y recibe 403 al escribir.
+- `SUPUESTO:` **La jornada electoral federal es nacional.** El art. 74 fr. IX aplica en todo el país, así que sale para todos sin calendario. Las elecciones locales llegan solo con `IncludeStateElectionsFor` de un calendario que aplica, cuando la plataforma las publica con su `StateCode`.
+- `SUPUESTO:` **Un calendario de razón social aplica en un centro solo en los días en que esa razón social opera ahí** (vigencia semiabierta de 06 ENT-WorkSiteEmployer). Sin centro, no aplica: no hay a quién.
+- `SUPUESTO:` **El alcance vive en el calendario** (`ScopeType`, `ScopeId`), así que `org.WorkSite.HolidayCalendarId` (06 ENT-WorkSite) queda sin uso. Un centro puede tener varios calendarios y Scheduling no escribe en `org`. Se propone a 06 quitar la columna.
+- `SUPUESTO:` **Sin año, el año en curso en America/Mexico_City**, como `/legal-parameters` sin fecha. La zona de referencia del tenant llega con su configuración.
+- `SUPUESTO:` **Nada se fusiona.** La misma fecha puede venir de varias fuentes (el 6 de junio, de la plataforma y de un calendario con la elección local), cada una con la suya. El cálculo (BLK-F1-016) lee la fecha. Orden: por fecha, primero los nacionales y luego los calendarios por nombre.
+- `SUPUESTO:` **A lo más 500 días por calendario**, con fechas de 1970 a 9998 como el catálogo. Un calendario de varios años de una empresa queda muy por debajo.
+- **Un calendario no se borra:** 07 no tiene `DELETE`. `Status = Inactive` lo deja de aplicar y conserva sus días.
+- **Una carrera entre dos cambios de días** termina en 412: el calendario toma una versión nueva con cada cambio de días, y si el `INSERT` de una fecha choca con la clave única antes de que la versión falle, también responde 412.
+- **Un id de razón social o de centro de otro tenant** responde 404 (07 §2.4), tanto en el alcance de un calendario como en `workSiteId`.
+- **RF-TUR-009 CA2 por trabajador** ("solo afecta a los trabajadores adscritos a ese centro") llega con la adscripción vigente en cada fecha (4d y 4f). 4c resuelve por centro. El festivo trabajado como incidencia (art. 75) y que no descuente vacaciones son del cálculo y de las vacaciones.
+
+### Preguntas abiertas (parte 4c)
+
+- `PREGUNTA ABIERTA:` ¿`/holidays` lleva su propio permiso en 07 §2.3 o basta `Me.View`? ("Todos" en 07, sin fila en la matriz).
+- `PREGUNTA ABIERTA:` RN-048 dice "jornada electoral dom 6-jun (activable por entidad)". ¿La federal se activa por entidad, o solo las locales? 4c la toma como nacional.
+
+### Trazabilidad (parte 4c)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| RF-TUR-009 CA1 (2027: 1-ene, 1-feb, 15-mar, 1-may, 16-sep, 15-nov y 25-dic, más las jornadas electorales) | `GetEffectiveHolidaysHandler` sobre `ILegalParameters.GetHolidaysAsync` | `HolidayEndpointsTests.RF_TUR_009_CA1_…` (los ocho días con su clave, la federal como `Election`, el año por defecto en la zona de referencia) |
+| RF-TUR-009 CA2 (un festivo local del centro Mérida solo aplica ahí) | `GetEffectiveHolidaysHandler` | `HolidayEndpointsTests.RF_TUR_009_CA2_…` (Mérida contra Monterrey y sin centro, la razón social con su vigencia de entrada y de salida, la elección local de la entidad 31, el calendario inactivo) |
+| RN-048 (aplica si es nacional o coincide con la razón social o el centro) | ídem | ídem |
+| SEC-029 (autorización) y TST-050 | `HolidayEndpoints` | `HolidayEndpointsTests.SEC_029_…` y las seis operaciones en las suites generadas (`OperationFixtures`), con aislamiento SEC-003 para las que llevan ids |
+| 07 §1.6 (ETag e If-Match) | `HolidayRules.Expect`, `RowVersion` | `HolidayEndpointsTests.A_calendar_and_its_days_change_only_from_the_version_read_…` (428, 412, un `PUT` que repite no escribe, días en su lugar) |
+| Aislamiento por tenant (07 §2.4) | RLS de `sched` y de `org`, filtro de EF | `HolidayEndpointsTests.The_calendars_and_the_work_sites_of_another_tenant_…` |
+| RF-ADM-017 (auditoría) | `SchedulingAudit` | `SchedulingAuditTests` (cobertura de columnas, `entry.{yyyyMMdd}` con la forma de la bitácora) y `HolidayEndpointsTests.RF_ADM_017_…` (una entrada por comando, nada si falla, cadena verificada) |
+| Validación | `HolidayRules` | `HolidayRulesTests` y `HolidayEndpointsTests.A_calendar_is_refused_field_by_field_…` |
+
+No registra RF en `implemented-rf.txt`: RF-TUR-009 completa su CA2 con la adscripción por fecha (4d y 4f).
+
+### Cambios a docs propuestos (parte 4c)
+
+- 07 `/holiday-calendars`: el alta (`name`, `scopeType`, `scopeId`, `includeStateElectionsFor`, `entries` opcional), la edición (los mismos más `status`, sin días), `/entries` con la lista completa, la vista con `entries` y `etag`, y el resumen con `entryCount`.
+- 07 `/holidays`: la forma de cada día (`date`, `source`, `kind`, `key`, `name`, `legalBasis`, `stateCode`, `holidayCalendarId`, `scopeType`, `scopeId`) y el año por defecto.
+- 07 §2.3: el permiso de `/holidays`, si el dueño decide la pregunta.
+- 06 ENT-WorkSite: quitar `HolidayCalendarId`.
+- 03 RN-048: la federal como nacional (o por entidad, si el dueño lo decide) y el calendario de razón social solo en los días en que opera en el centro.

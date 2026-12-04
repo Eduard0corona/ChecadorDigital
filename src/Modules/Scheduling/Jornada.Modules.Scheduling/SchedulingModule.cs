@@ -1,4 +1,5 @@
 using Jornada.Infrastructure;
+using Jornada.Modules.Scheduling.Holidays;
 using Jornada.Modules.Scheduling.Persistence;
 using Jornada.Modules.Scheduling.Schedules;
 using Microsoft.AspNetCore.Routing;
@@ -20,7 +21,8 @@ public static class SchedulingModule
 
     /// <summary>
     /// Registers the module in the container: the context of the <c>sched</c> schema and the command and query handlers and validators of this assembly.
-    /// The host provides the persistence (<c>AddJornadaPersistence</c>), the clock, the audit log (Compliance) and the legal parameters (Platform).
+    /// The host provides the persistence (<c>AddJornadaPersistence</c>), the clock, the audit log (Compliance), the legal parameters (Platform) and the
+    /// queries of the structure (Organization).
     /// </summary>
     public static IServiceCollection AddSchedulingModule(this IServiceCollection services)
     {
@@ -41,12 +43,12 @@ public static class SchedulingModule
 
     /// <summary>
     /// Maps the module endpoints under their own <c>MapGroup</c> (05 §3.3): the schedule templates (07 API-Admin-Policies <c>/work-schedules</c>,
-    /// BLK-F1-004 part 4b). Returns the same builder to allow chaining.
+    /// BLK-F1-004 part 4b) and the holidays (<c>/holiday-calendars</c> and <c>/holidays</c>, part 4c). Returns the same builder to allow chaining.
     /// </summary>
     public static IEndpointRouteBuilder MapSchedulingEndpoints(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        return endpoints.MapWorkScheduleEndpoints();
+        return endpoints.MapWorkScheduleEndpoints().MapHolidayEndpoints();
     }
 }

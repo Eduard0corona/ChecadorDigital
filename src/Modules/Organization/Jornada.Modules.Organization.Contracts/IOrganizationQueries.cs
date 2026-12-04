@@ -20,4 +20,17 @@ public interface IOrganizationQueries
     /// <param name="instant">The trusted instant of the punch (RN-007).</param>
     /// <param name="cancellationToken">Cancels the query.</param>
     ValueTask<PunchContext?> GetPunchContextAsync(EmployeeId employee, Instant instant, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// A work site of the tenant with the employers that operate there and the days each one does (06 ENT-WorkSiteEmployer, O-3), active or not: the
+    /// holidays of a work site add those of its employers (RN-048, BLK-F1-004). Null when no work site of the tenant has that id.
+    /// </summary>
+    /// <param name="workSite">The work site.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    ValueTask<WorkSiteEmployers?> GetWorkSiteEmployersAsync(Guid workSite, CancellationToken cancellationToken);
+
+    /// <summary>Whether an employer of the tenant has that id (06 ENT-Employer), active or not.</summary>
+    /// <param name="employer">The employer.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    ValueTask<bool> EmployerExistsAsync(Guid employer, CancellationToken cancellationToken);
 }

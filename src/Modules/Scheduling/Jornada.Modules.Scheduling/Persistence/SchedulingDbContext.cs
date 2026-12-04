@@ -1,5 +1,6 @@
 using Jornada.Application;
 using Jornada.Infrastructure.Persistence;
+using Jornada.Modules.Scheduling.Holidays;
 using Jornada.Modules.Scheduling.Schedules;
 using Microsoft.EntityFrameworkCore;
 
@@ -7,7 +8,7 @@ namespace Jornada.Modules.Scheduling.Persistence;
 
 /// <summary>
 /// The context of the <c>sched</c> schema (06 §3.5), with the tenant filter and row-level security of <see cref="TenantDbContext"/>: today the schedule
-/// templates and their versions (BLK-F1-004 part 4b).
+/// templates and their versions (BLK-F1-004 part 4b) and the calendars of holidays (part 4c).
 /// </summary>
 internal sealed class SchedulingDbContext(DbContextOptions<SchedulingDbContext> options, ITenantContext tenantContext, UnitOfWorkConnection? unitOfWork = null)
     : TenantDbContext(options, tenantContext, unitOfWork)
@@ -15,6 +16,10 @@ internal sealed class SchedulingDbContext(DbContextOptions<SchedulingDbContext> 
     internal DbSet<WorkSchedule> WorkSchedules => Set<WorkSchedule>();
 
     internal DbSet<WorkScheduleVersion> WorkScheduleVersions => Set<WorkScheduleVersion>();
+
+    internal DbSet<HolidayCalendar> HolidayCalendars => Set<HolidayCalendar>();
+
+    internal DbSet<HolidayCalendarEntry> HolidayCalendarEntries => Set<HolidayCalendarEntry>();
 
     /// <inheritdoc />
     protected override void ConfigureModel(ModelBuilder modelBuilder)
@@ -68,6 +73,50 @@ internal sealed class SchedulingDbContext(DbContextOptions<SchedulingDbContext> 
             // RN-040 reads the version in force on a date: by template and first day.
             entity.HasIndex(static version => new { version.TenantId, version.WorkScheduleId, version.ValidFrom })
                 .IncludeProperties(static version => new { version.ValidTo });
+        });
+
+        ConfigureHolidays(modelBuilder);
+    }
+
+    private static void ConfigureHolidays(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<HolidayCalendar>(entity =>
+        {
+            entity.ToTable("HolidayCalendar", static table =>
+            {
+                table.HasCheckConstraint("CK_HolidayCalendar_ScopeType", $"[ScopeType] IN ({Quoted(HolidayVocabulary.ScopeTypes)})");
+                table.HasCheckConstraint(
+                    "CK_HolidayCalendar_ScopeId",
+                    $"([ScopeType] = '{HolidayVocabulary.TenantScope}' AND [ScopeId] IS NULL) OR ([ScopeType] <> '{HolidayVocabulary.TenantScope}' AND [ScopeId] IS NOT NULL)");
+                table.HasCheckConstraint("CK_HolidayCalendar_IncludeStateElectionsFor", "[IncludeStateElectionsFor] IS NULL OR ([IncludeStateElectionsFor] LIKE '[0-3][0-9]' AND [IncludeStateElectionsFor] BETWEEN '01' AND '32')");
+                table.HasCheckConstraint("CK_HolidayCalendar_Status", $"[Status] IN ({Quoted(HolidayVocabulary.Statuses)})");
+            });
+            entity.HasKey(static calendar => calendar.Id);
+            entity.Property(static calendar => calendar.Name).HasMaxLength(200);
+            entity.Property(static calendar => calendar.ScopeType).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static calendar => calendar.IncludeStateElectionsFor).HasMaxLength(2).IsFixedLength().IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static calendar => calendar.Status).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation).HasDefaultValue(HolidayVocabulary.Active);
+            entity.Property(static calendar => calendar.CreatedAtUtc).HasColumnType("datetime2(3)").HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.Property(static calendar => calendar.UpdatedAtUtc).HasColumnType("datetime2(3)");
+            entity.Property(static calendar => calendar.RowVersion).IsRowVersion();
+            entity.HasIndex(static calendar => new { calendar.TenantId, calendar.Name, calendar.Id });
+
+            // RN-048 reads the calendars of a work site, of its employers and of the tenant.
+            entity.HasIndex(static calendar => new { calendar.TenantId, calendar.ScopeType, calendar.ScopeId });
+        });
+
+        modelBuilder.Entity<HolidayCalendarEntry>(entity =>
+        {
+            entity.ToTable("HolidayCalendarEntry", static table =>
+                table.HasCheckConstraint("CK_HolidayCalendarEntry_Kind", $"[Kind] IN ({Quoted(HolidayVocabulary.EntryKinds)})"));
+            entity.HasKey(static entry => entry.Id);
+            entity.Property(static entry => entry.Kind).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static entry => entry.Name).HasMaxLength(100);
+            entity.Property(static entry => entry.LegalBasis).HasMaxLength(200);
+            entity.HasOne<HolidayCalendar>().WithMany().HasForeignKey(static entry => entry.HolidayCalendarId).OnDelete(DeleteBehavior.NoAction)
+                .HasConstraintName("FK_HolidayCalendarEntry_HolidayCalendar");
+            entity.HasIndex(static entry => new { entry.TenantId, entry.HolidayCalendarId, entry.HolidayDate }).IsUnique()
+                .HasDatabaseName("UQ_HolidayCalendarEntry_TenantId_HolidayCalendarId_HolidayDate");
         });
     }
 

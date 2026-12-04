@@ -67,5 +67,29 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
     }
 
     /// <summary>An adscription with the zone of its work site.</summary>
+    /// <summary>The work site, then its rows of <c>org.WorkSiteEmployer</c>, every period of every employer, by first day.</summary>
+    public async ValueTask<WorkSiteEmployers?> GetWorkSiteEmployersAsync(Guid workSite, CancellationToken cancellationToken)
+    {
+        if (!await context.WorkSites.AsNoTracking().AnyAsync(site => site.Id == workSite, cancellationToken).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        var periods = await context.WorkSiteEmployers.AsNoTracking()
+            .Where(link => link.WorkSiteId == workSite)
+            .OrderBy(static link => link.ValidFrom)
+            .ThenBy(static link => link.EmployerId)
+            .Select(static link => new { link.EmployerId, link.ValidFrom, link.ValidTo })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return new WorkSiteEmployers(
+            workSite,
+            [.. periods.Select(static link => new EmployerAtWorkSite(link.EmployerId, LocalDate.FromDateOnly(link.ValidFrom), link.ValidTo is { } to ? LocalDate.FromDateOnly(to) : null))]);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<bool> EmployerExistsAsync(Guid employer, CancellationToken cancellationToken) =>
+        await context.Employers.AsNoTracking().AnyAsync(row => row.Id == employer, cancellationToken).ConfigureAwait(false);
+
     private sealed record Adscription(Guid WorkSiteId, DateOnly ValidFrom, DateOnly? ValidTo, string TimeZone);
 }

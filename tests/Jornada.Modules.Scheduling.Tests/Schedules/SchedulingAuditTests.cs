@@ -24,6 +24,8 @@ public sealed class SchedulingAuditTests
         using var context = Context();
         Check(context, SchedulingAudit.WorkSchedule);
         Check(context, SchedulingAudit.WorkScheduleVersion);
+        Check(context, SchedulingAudit.HolidayCalendar);
+        Check(context, SchedulingAudit.HolidayCalendarEntry);
 
         static void Check<TEntity>(SchedulingDbContext context, AuditedFields<TEntity> fields)
             where TEntity : class
@@ -68,6 +70,37 @@ public sealed class SchedulingAuditTests
         row.Field.ShouldBe("version.1");
         row.Before!.AsObject().ToJsonString().ShouldBe("""{"validTo":null}""");
         row.After!.AsObject().ToJsonString().ShouldBe("""{"validTo":"2027-03-01"}""");
+    }
+
+    [Fact]
+    public void A_day_of_a_calendar_is_a_row_of_its_history_by_date_and_a_change_records_only_what_changed()
+    {
+        using var context = Context();
+        var added = new HolidayCalendarEntry
+        {
+            Id = Guid.CreateVersion7(), HolidayCalendarId = ScheduleId, HolidayDate = new DateOnly(2027, 2, 9), Kind = "Cct", Name = "Carnaval", LegalBasis = "CCT 21",
+        };
+        context.HolidayCalendarEntries.Add(added);
+
+        var row = SchedulingAudit.Entry(context.Entry(added)).ShouldHaveSingleItem().ShouldBeOfType<PlainChange>();
+
+        row.Field.ShouldBe("entry.20270209");
+        row.Field.ShouldMatch(@"^[A-Za-z][A-Za-z0-9_.]{0,63}\z", "the form of the name of a field of the audit log (Compliance AuditTrail)");
+        row.Before.ShouldBeNull();
+        row.After!.AsObject().ToJsonString().ShouldBe("""{"holidayDate":"2027-02-09","kind":"Cct","name":"Carnaval","legalBasis":"CCT 21"}""");
+
+        var renamed = new HolidayCalendarEntry { Id = Guid.CreateVersion7(), HolidayCalendarId = ScheduleId, HolidayDate = new DateOnly(2027, 12, 12), Kind = "Company", Name = "Guadalupe" };
+        context.HolidayCalendarEntries.Attach(renamed);
+        renamed.Name = "Día de la Virgen";
+        var change = SchedulingAudit.Entry(context.Entry(renamed)).ShouldHaveSingleItem().ShouldBeOfType<PlainChange>();
+        change.Field.ShouldBe("entry.20271212");
+        change.Before!.AsObject().ToJsonString().ShouldBe("""{"name":"Guadalupe"}""");
+        change.After!.AsObject().Select(static field => (field.Key, field.Value!.GetValue<string>())).ShouldBe([("name", "Día de la Virgen")]);
+
+        context.HolidayCalendarEntries.Remove(renamed);
+        var removed = SchedulingAudit.Entry(context.Entry(renamed)).ShouldHaveSingleItem().ShouldBeOfType<PlainChange>();
+        removed.After.ShouldBeNull();
+        removed.Before!["holidayDate"]!.GetValue<string>().ShouldBe("2027-12-12");
     }
 
     private static WorkScheduleVersion Version(int number) => new()

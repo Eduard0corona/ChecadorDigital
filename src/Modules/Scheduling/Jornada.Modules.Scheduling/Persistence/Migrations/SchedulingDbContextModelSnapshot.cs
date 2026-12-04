@@ -23,6 +23,131 @@ namespace Jornada.Modules.Scheduling.Persistence.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("Jornada.Modules.Scheduling.Persistence.HolidayCalendar", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("IncludeStateElectionsFor")
+                        .HasMaxLength(2)
+                        .IsUnicode(false)
+                        .HasColumnType("char(2)")
+                        .IsFixedLength()
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<Guid?>("ScopeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ScopeType")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .HasDefaultValue("Active")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Name", "Id");
+
+                    b.HasIndex("TenantId", "ScopeType", "ScopeId");
+
+                    b.ToTable("HolidayCalendar", "sched", t =>
+                        {
+                            t.HasCheckConstraint("CK_HolidayCalendar_IncludeStateElectionsFor", "[IncludeStateElectionsFor] IS NULL OR ([IncludeStateElectionsFor] LIKE '[0-3][0-9]' AND [IncludeStateElectionsFor] BETWEEN '01' AND '32')");
+
+                            t.HasCheckConstraint("CK_HolidayCalendar_ScopeId", "([ScopeType] = 'Tenant' AND [ScopeId] IS NULL) OR ([ScopeType] <> 'Tenant' AND [ScopeId] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_HolidayCalendar_ScopeType", "[ScopeType] IN ('Tenant', 'Employer', 'WorkSite')");
+
+                            t.HasCheckConstraint("CK_HolidayCalendar_Status", "[Status] IN ('Active', 'Inactive')");
+                        });
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Scheduling.Persistence.HolidayCalendarEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("HolidayCalendarId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly>("HolidayDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("LegalBasis")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("HolidayCalendarId");
+
+                    b.HasIndex("TenantId", "HolidayCalendarId", "HolidayDate")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_HolidayCalendarEntry_TenantId_HolidayCalendarId_HolidayDate");
+
+                    b.ToTable("HolidayCalendarEntry", "sched", t =>
+                        {
+                            t.HasCheckConstraint("CK_HolidayCalendarEntry_Kind", "[Kind] IN ('Company', 'Cct', 'ElectionLocal')");
+                        });
+                });
+
             modelBuilder.Entity("Jornada.Modules.Scheduling.Persistence.WorkSchedule", b =>
                 {
                     b.Property<Guid>("Id")
@@ -169,6 +294,16 @@ namespace Jornada.Modules.Scheduling.Persistence.Migrations
                         });
 
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Scheduling.Persistence.HolidayCalendarEntry", b =>
+                {
+                    b.HasOne("Jornada.Modules.Scheduling.Persistence.HolidayCalendar", null)
+                        .WithMany()
+                        .HasForeignKey("HolidayCalendarId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_HolidayCalendarEntry_HolidayCalendar");
                 });
 
             modelBuilder.Entity("Jornada.Modules.Scheduling.Persistence.WorkScheduleVersion", b =>

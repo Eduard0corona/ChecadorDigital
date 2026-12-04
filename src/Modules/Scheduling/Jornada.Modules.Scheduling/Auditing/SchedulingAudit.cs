@@ -9,7 +9,7 @@ namespace Jornada.Modules.Scheduling.Auditing;
 /// <summary>
 /// The audited actions of <c>sched</c> (06 ENT-AuditEntry, RF-ADM-017, 05 §5.2): the name of each action and of each kind of entity, and the columns of
 /// each row that reach the audit log. A command records its entry as its last step, after it saves, in its own transaction (ADR-IMP-004). Nothing of a
-/// template is personal: it names no worker.
+/// template or of a calendar of holidays is personal: they name no worker.
 /// </summary>
 internal static class SchedulingAudit
 {
@@ -18,6 +18,9 @@ internal static class SchedulingAudit
     {
         /// <summary>A template: its versions are rows of its history (<c>version.{n}</c>), as the relations of a worker are of the worker.</summary>
         public const string WorkSchedule = nameof(Persistence.WorkSchedule);
+
+        /// <summary>A calendar of holidays: its days are rows of it (<c>entry.{yyyyMMdd}</c>).</summary>
+        public const string HolidayCalendar = nameof(Persistence.HolidayCalendar);
     }
 
     /// <summary>The actions (<c>Action</c>): the entity and what happened to it, in the past.</summary>
@@ -28,6 +31,15 @@ internal static class SchedulingAudit
 
         /// <summary>A new version of a template, which closes the one before (RF-TUR-001 CA2).</summary>
         public const string WorkScheduleVersionAdded = nameof(WorkScheduleVersionAdded);
+
+        /// <summary>A calendar of holidays with its days (RF-TUR-009).</summary>
+        public const string HolidayCalendarCreated = nameof(HolidayCalendarCreated);
+
+        /// <summary>The name, the scope, the state of the elections or the status of a calendar.</summary>
+        public const string HolidayCalendarUpdated = nameof(HolidayCalendarUpdated);
+
+        /// <summary>The days of a calendar: the ones added, changed and removed.</summary>
+        public const string HolidayCalendarEntriesReplaced = nameof(HolidayCalendarEntriesReplaced);
     }
 
     /// <summary>The columns every audited row of <c>sched</c> keeps out of the audit log: the key, the tenant, the stamps and the version (06 §1.4 <c>[C]</c>).</summary>
@@ -58,6 +70,33 @@ internal static class SchedulingAudit
         .Plain(nameof(Persistence.WorkScheduleVersion.ValidationResultJson), json: true)
         .Plain(nameof(Persistence.WorkScheduleVersion.AcceptedWarningsByUserId))
         .Unaudited("Id", "TenantId", nameof(Persistence.WorkScheduleVersion.WorkScheduleId));
+
+    /// <summary>A calendar of holidays (06 ENT-HolidayCalendar).</summary>
+    public static AuditedFields<HolidayCalendar> HolidayCalendar { get; } = new AuditedFields<HolidayCalendar>()
+        .Plain(nameof(Persistence.HolidayCalendar.Name))
+        .Plain(nameof(Persistence.HolidayCalendar.ScopeType))
+        .Plain(nameof(Persistence.HolidayCalendar.ScopeId))
+        .Plain(nameof(Persistence.HolidayCalendar.IncludeStateElectionsFor))
+        .Plain(nameof(Persistence.HolidayCalendar.Status))
+        .Unaudited(Common);
+
+    /// <summary>A day of a calendar; its date names the field and the calendar is the entity of the entry.</summary>
+    public static AuditedFields<HolidayCalendarEntry> HolidayCalendarEntry { get; } = new AuditedFields<HolidayCalendarEntry>()
+        .Plain(nameof(Persistence.HolidayCalendarEntry.HolidayDate))
+        .Plain(nameof(Persistence.HolidayCalendarEntry.Kind))
+        .Plain(nameof(Persistence.HolidayCalendarEntry.Name))
+        .Plain(nameof(Persistence.HolidayCalendarEntry.LegalBasis))
+        .Unaudited("Id", "TenantId", nameof(Persistence.HolidayCalendarEntry.HolidayCalendarId));
+
+    /// <summary>
+    /// What the command did to a day of a calendar, as the field <c>entry.{yyyyMMdd}</c> of the entry of the calendar: the basic form of ISO 8601, because
+    /// the name of a field of the audit log takes letters, digits, <c>_</c> and <c>.</c> only.
+    /// </summary>
+    public static List<AuditChange> Entry(EntityEntry<HolidayCalendarEntry> entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        return HolidayCalendarEntry.Row(entry, "entry." + entry.Entity.HolidayDate.ToString("yyyyMMdd", CultureInfo.InvariantCulture));
+    }
 
     /// <summary>What the command did to a version, as the field <c>version.{n}</c> of the entry of its template.</summary>
     public static List<AuditChange> Version(EntityEntry<WorkScheduleVersion> entry)
