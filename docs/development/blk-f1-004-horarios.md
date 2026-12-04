@@ -1,6 +1,6 @@
 # BLK-F1-004 — Horarios, modalidad y zona del día (Scheduling)
 
-> **Estado (4-dic-2026):** en curso. Las partes 4a (#124), 4b (#125), 4b-2 (#126), 4c (#127), 4d-1 (#128) y 4d-2 (#129) están en `main`; la 4e-1 (este PR) está lista.
+> **Estado (4-dic-2026):** en curso. Las partes 4a (#124), 4b (#125), 4b-2 (#126), 4c (#127), 4d-1 (#128), 4d-2 (#129) y 4e-1 (#130) están en `main`; la 4e-2 (este PR) está lista.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-003. Los bloques de F1 se integran en serie, en el orden de 10 §3.
 >
@@ -17,8 +17,8 @@
 >    - **4d-1** (#128; §5): asignaciones. `sched.ScheduleAssignment`, `/schedule-assignments` y el evento `ScheduleAssignmentChangedV1` (RF-TUR-010 sin el lote de CA1 ni el periodo cerrado de CA2).
 >    - **4d-2** (#129; §6): el horario efectivo. RN-040 con la asignación más específica, RN-041 con festivos y RN-044 (sin horario), y la consulta por fecha que hace falta en `Organization.Contracts` (relación laboral, adscripción y equipos de cada día).
 > 5. **4e**: modalidad, en tres PR.
->    - **4e-1** (este PR; §7): la modalidad base con vigencia y los patrones híbridos. `sched.WorkModeAssignment`, `sched.HybridPattern`, `/employees/{employeeId}/work-modes` y `/hybrid-patterns` (RF-MOD-001 sin el motivo ni el CSV, y RF-MOD-002 sin las vistas de calendario).
->    - **4e-2**: la modalidad efectiva del día (RN-140 sin viajes ni excepciones): el patrón del trabajador, luego el de su equipo, luego el que nombra la modalidad base.
+>    - **4e-1** (#130; §7): la modalidad base con vigencia y los patrones híbridos. `sched.WorkModeAssignment`, `sched.HybridPattern`, `/employees/{employeeId}/work-modes` y `/hybrid-patterns` (RF-MOD-001 sin el motivo ni el CSV, y RF-MOD-002 sin las vistas de calendario).
+>    - **4e-2** (este PR; §8): la modalidad efectiva del día (RN-140 sin viajes ni excepciones): el patrón del trabajador, luego el de su equipo, luego el que nombra la modalidad base.
 >    - **4e-3**: el domicilio de teletrabajo. `sched.TeleworkLocation` con el *pin* cifrado y `/me/telework-location` (RF-MOD-006).
 > 6. **4f**: `ISchedulingQueries.GetDayContext(employeeId, date)` (horario efectivo, modalidad y zona de referencia de RN-002 sin viajes) y `TzdbUpdateJob` semanal con la validación de TST-116 (05 §12).
 > 7. **4g**: UX-095 mínima en la web (crear un horario fijo y asignarlo).
@@ -403,3 +403,35 @@ No registra RF en `implemented-rf.txt`: RF-MOD-001 completa el motivo y el CSV, 
 - 06 ENT-WorkModeAssignment: la clase `ContentImmutable` con `ValidTo` como estado, el índice único `(TenantId, EmployeeId, ValidFrom)` y, si el dueño lo aprueba, `ReasonNoteId` para el motivo de RF-MOD-001.
 - 06 ENT-HybridPattern: la forma de `WeekPatternJson` (días `Mon` a `Sun` con `OnSite` o `Remote`, días omitidos presenciales, `weeks` con exactamente dos semanas), la semana A de un ciclo y el índice por dueño.
 - 03 RN-140: un trabajador sin modalidad es presencial, y un patrón solo aplica a una modalidad base `Hybrid`.
+
+## 8. Modalidad efectiva (parte 4e-2)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| Regla pura (RN-140) | `Domain/WorkModePrecedence.cs` | `Resolve(fecha, trabajador, equipos del día, modalidades, patrones)` da la modalidad del día (`OnSite`, `Remote` o `Field`, nunca `Hybrid`), su origen (`DayModeSource`), la modalidad base, el patrón que la dio y si hubo empate entre equipos. Sin modalidad base vigente, presencial. Una base que no es `Hybrid` rige todos sus días, sin importar los patrones. Una base `Hybrid` toma el patrón del trabajador vigente ese día; si no hay, el de un equipo suyo ese día; si no hay, el que nombra la base, si sigue vigente; si no hay ninguno, presencial con `NoPatternInForce`. Dos modalidades base vigentes el mismo día son una excepción (la 4e-1 nunca las guarda). |
+| Servicio | `WorkModes/EffectiveWorkModes.cs` (`Scoped`) | `GetDaysAsync(trabajador, primero, último)` y `GetDayAsync`, a lo más 366 días por llamada, en el tenant del alcance. Los equipos de cada día salen de `GetEmployeePlacementsAsync` (4d-2). Tres consultas en todo el rango: los lugares del trabajador, sus modalidades base y los patrones del trabajador, de sus equipos del rango o nombrados por una base híbrida; ninguna consulta de patrones si ninguna base del rango es híbrida. Un patrón guardado que ya no se lee es una excepción con su id. No tiene endpoint: lo usará `GetDayContext` (4f). |
+| Pruebas | `WorkModePrecedenceTests`, `EffectiveWorkModeTests` | 12 pruebas unitarias y 2 de integración contra SQL Server. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Un patrón solo aplica a una modalidad base `Hybrid`.** RN-140 pone `HybridPattern` sobre la modalidad base sin decir de cuál. Así, el patrón de un equipo no vuelve remoto a un presencial (el art. 330-B pide un acuerdo por escrito para el teletrabajo), ni presencial a un remoto. Es la propuesta de la 4e-1 (§7).
+- `SUPUESTO:` **Entre los patrones de varios equipos del trabajador, gana el que empezó después y luego el de menor `Id`, con `AmbiguousTeams`**, como el empate de las asignaciones de horario (§6).
+- `SUPUESTO:` **El patrón que nombra la modalidad base es el último recurso**: aplica aunque el trabajador ya no esté en ese equipo. Así una modalidad híbrida nunca queda sin días remotos por un cambio de equipo.
+- `SUPUESTO:` **Una modalidad híbrida sin patrón vigente ese día es presencial, con `NoPatternInForce`**, para revisar. Pasa si el `PUT` de un patrón lo acorta después del primer día de la modalidad que lo usa (la 4e-1 solo protege ese primer día).
+- `SUPUESTO:` **Se resuelven los días de una relación laboral; la adscripción no importa**, a diferencia del horario efectivo: la modalidad es del trabajador, no del centro.
+- **Sin viajes ni excepciones de modalidad** (`BusinessTrip`, `WorkModeException`): llegan con BLK-F2-006, por encima de esta regla.
+- **No se guarda todavía en el `WorkdayRecord`** (RN-140 lo pide): esa tabla llega con el cálculo (BLK-F2).
+
+### Trazabilidad (parte 4e-2)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| RN-140 sin viajes ni excepciones | `WorkModePrecedence.Resolve`, `EffectiveWorkModes` | `WorkModePrecedenceTests` (sin modalidad, base no híbrida, patrón propio, de equipo, nombrado, sin patrón vigente, cambio de modalidad, ciclo A/B, dos bases el mismo día) y `EffectiveWorkModeTests.RN_140_…` (con datos reales: presencial, híbrida con el patrón del equipo, empate entre dos equipos, patrón propio, patrón nombrado y acortado) |
+| RF-MOD-002 CA1 (lunes y viernes remotos) y CA2 (prevalece el del trabajador) | `WorkModePrecedence.Resolve` | `WorkModePrecedenceTests.RF_MOD_002_CA1_…` y `RF_MOD_002_CA2_…`, y `EffectiveWorkModeTests.RN_140_…` |
+| Aislamiento por tenant | RLS de `sched` y `org`, filtro de EF | `EffectiveWorkModeTests.A_worker_without_modes_is_on_site_and_a_worker_of_another_tenant_has_no_days_here` |
+
+No registra RF en `implemented-rf.txt`: a RF-MOD-002 le faltan las vistas de calendario del jefe y de la app (UI).
+
+### Cambios a docs propuestos (parte 4e-2)
+
+- 03 RN-140: un patrón aplica solo a una modalidad base `Hybrid`; el orden dentro de `HybridPattern` (del trabajador, de un equipo suyo ese día, el que nombra la base); el empate entre equipos; y que una híbrida sin patrón vigente es presencial con aviso.
