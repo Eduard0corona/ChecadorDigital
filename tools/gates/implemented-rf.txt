@@ -17,3 +17,11 @@ RF-ADM-006 BLK-F1-002
 # BLK-F1-002 (partes 2e-2 y 2e-3): roles con alcance y vigencia (CA1: el auditor vencido ya no entra) y el alcance real sobre los trabajadores (CA2: RH
 # de un centro recibe 403 por un trabajador de otro). La revisión periódica de accesos llega con el reporte de su bloque.
 RF-ADM-011 BLK-F1-002
+
+# BLK-F1-004 (partes 4b-2 y 4g): las advertencias del máximo semanal del año (RF-TUR-002 CA1) y del diario del art. 61 (CA2) al guardar una
+# distribución, que la web muestra y deja aceptar con autor (4g-1).
+RF-TUR-002 BLK-F1-004
+
+# BLK-F1-004 (partes 4a, 4b-2 y 4g): la pausa que computa no se descuenta (RF-TUR-006 CA1) y el turno continuo sin descanso se advierte (CA2, art.
+# 63); la comida se captura en la web (4g-1).
+RF-TUR-006 BLK-F1-004
