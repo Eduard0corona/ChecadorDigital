@@ -314,7 +314,62 @@ internal static class OperationFixtures
             Body = static (_, _) => new { validFrom = NextVersionDay(), definition = Weekdays() },
             Headers = static _ => Idempotent(),
         },
+
+        // API-Admin-Policies (BLK-F1-004 part 4c): the calendars of holidays of a work site and the holidays of a year. The PUTs repeat what the seed
+        // wrote, so they change nothing and the ETag of the seed stays good for every call.
+        ["HolidayCalendars_List"] = new(),
+        ["HolidayCalendars_Create"] = new()
+        {
+            Seed = static async (database, tenant) => new Dictionary<string, string>(StringComparer.Ordinal) { ["scopeId"] = (await WorkSiteAsync(database, tenant))["workSiteId"] },
+            Body = static (_, ids) => new { name = "TST-050", scopeType = "WorkSite", scopeId = ids["scopeId"], entries = HolidayEntries() },
+            Headers = static _ => Idempotent(),
+        },
+        ["HolidayCalendars_Get"] = new() { Seed = static (database, tenant) => HolidayCalendarAsync(database, tenant) },
+        ["HolidayCalendars_Update"] = new()
+        {
+            Seed = static (database, tenant) => HolidayCalendarAsync(database, tenant),
+            Body = static (_, ids) => new { name = "TST-050", scopeType = "WorkSite", scopeId = ids["scopeId"], includeStateElectionsFor = (string?)null, status = "Active" },
+            Headers = static ids => IfMatch(ids),
+        },
+        ["HolidayCalendarEntries_Replace"] = new()
+        {
+            Seed = static (database, tenant) => HolidayCalendarAsync(database, tenant),
+            Body = static (_, _) => new { entries = HolidayEntries() },
+            Headers = static ids => IfMatch(ids),
+        },
+        ["Holidays_List"] = new() { Seed = static (database, tenant) => WorkSiteAsync(database, tenant) },
     };
+
+    /// <summary>The days of the calendars of the fixture: the ones its seed writes.</summary>
+    private static object[] HolidayEntries() => [new { date = "2027-12-12", kind = "Company", name = "TST-050", legalBasis = (string?)null }];
+
+    /// <summary>A calendar of a new work site of the tenant with the days of <see cref="HolidayEntries"/> (as the owner, through RLS).</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> HolidayCalendarAsync(TestDatabase database, TenantId tenant)
+    {
+        var workSite = (await WorkSiteAsync(database, tenant))["workSiteId"];
+        var id = Guid.CreateVersion7();
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            DECLARE @version TABLE (RowVersion binary(8));
+            INSERT INTO sched.HolidayCalendar (Id, TenantId, Name, ScopeType, ScopeId, Status)
+            OUTPUT inserted.RowVersion INTO @version
+            VALUES (@id, @tenant, N'TST-050', 'WorkSite', @site, 'Active');
+            INSERT INTO sched.HolidayCalendarEntry (Id, TenantId, HolidayCalendarId, HolidayDate, Kind, Name) VALUES (@entry, @tenant, @id, '2027-12-12', 'Company', N'TST-050');
+            SELECT RowVersion FROM @version;
+            """;
+        command.Parameters.AddWithValue("@id", id);
+        command.Parameters.AddWithValue("@entry", Guid.CreateVersion7());
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@site", Guid.Parse(workSite));
+        var version = (byte[])(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+        return new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["holidayCalendarId"] = id.ToString(),
+            ["scopeId"] = workSite,
+            [Etag] = EntityTags.Format(version),
+        };
+    }
 
     /// <summary>The id of the body of <c>POST /punches</c>, by its path in the body.</summary>
     private const string ClientPunchId = "envelope.clientPunchId";

@@ -54,6 +54,200 @@ export const AuditEntriesListResponse = zod.object({
 })
 
 /**
+ * @summary Calendarios de festivos de la organización, por nombre
+ */
+export const holidayCalendarsListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const HolidayCalendarsListQueryParams = zod.object({
+  "limit": zod.union([zod.int(),zod.stringFormat('int32', holidayCalendarsListQueryLimitRegExpTwo)]).optional(),
+  "cursor": zod.string().optional()
+})
+
+export const holidayCalendarsListResponseItemsItemEntryCountRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const HolidayCalendarsListResponse = zod.object({
+  "items": zod.array(zod.object({
+  "id": zod.uuid(),
+  "name": zod.string(),
+  "scopeType": zod.string(),
+  "scopeId": zod.uuid().nullable(),
+  "includeStateElectionsFor": zod.string().nullable(),
+  "status": zod.string(),
+  "entryCount": zod.union([zod.int(),zod.stringFormat('int32', holidayCalendarsListResponseItemsItemEntryCountRegExpTwo)])
+})),
+  "nextCursor": zod.string().nullable()
+})
+
+/**
+ * Los días del art. 74 vienen de la plataforma; un calendario agrega los de toda la organización (Tenant), de una razón social (Employer) o de un centro (WorkSite). Con includeStateElectionsFor agrega las jornadas electorales locales que la plataforma publique para esa entidad.
+ * @summary Registrar un calendario de festivos de la empresa, del contrato colectivo o locales, con sus días
+ */
+export const HolidayCalendarsCreateHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const HolidayCalendarsCreateBody = zod.object({
+  "name": zod.string().nullable(),
+  "scopeType": zod.string().nullable(),
+  "scopeId": zod.uuid().nullable(),
+  "includeStateElectionsFor": zod.string().nullable(),
+  "entries": zod.array(zod.object({
+  "date": zod.string().nullable(),
+  "kind": zod.string().nullable(),
+  "name": zod.string().nullable(),
+  "legalBasis": zod.string().nullish()
+})).nullish()
+})
+
+export const HolidayCalendarsCreateResponse = zod.object({
+  "id": zod.uuid(),
+  "name": zod.string(),
+  "scopeType": zod.string(),
+  "scopeId": zod.uuid().nullable(),
+  "includeStateElectionsFor": zod.string().nullable(),
+  "status": zod.string(),
+  "entries": zod.array(zod.object({
+  "date": zod.string(),
+  "kind": zod.string(),
+  "name": zod.string(),
+  "legalBasis": zod.string().nullable()
+})),
+  "etag": zod.string()
+})
+
+/**
+ * @summary Un calendario de festivos con sus días
+ */
+export const HolidayCalendarsGetParams = zod.object({
+  "holidayCalendarId": zod.uuid()
+})
+
+export const HolidayCalendarsGetResponse = zod.object({
+  "id": zod.uuid(),
+  "name": zod.string(),
+  "scopeType": zod.string(),
+  "scopeId": zod.uuid().nullable(),
+  "includeStateElectionsFor": zod.string().nullable(),
+  "status": zod.string(),
+  "entries": zod.array(zod.object({
+  "date": zod.string(),
+  "kind": zod.string(),
+  "name": zod.string(),
+  "legalBasis": zod.string().nullable()
+})),
+  "etag": zod.string()
+})
+
+/**
+ * @summary Reemplazar los datos de un calendario de festivos (sus días cambian con /entries)
+ */
+export const HolidayCalendarsUpdateParams = zod.object({
+  "holidayCalendarId": zod.uuid()
+})
+
+export const HolidayCalendarsUpdateHeader = zod.object({
+  "If-Match": zod.string().describe('La ETag de la última lectura del recurso. Si cambió desde entonces, 412 ConcurrencyConflict: vuelve a leerlo y aplica el cambio sobre la versión nueva.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const HolidayCalendarsUpdateBody = zod.object({
+  "name": zod.string().nullable(),
+  "scopeType": zod.string().nullable(),
+  "scopeId": zod.uuid().nullable(),
+  "includeStateElectionsFor": zod.string().nullable(),
+  "status": zod.string().nullable()
+})
+
+export const HolidayCalendarsUpdateResponse = zod.object({
+  "id": zod.uuid(),
+  "name": zod.string(),
+  "scopeType": zod.string(),
+  "scopeId": zod.uuid().nullable(),
+  "includeStateElectionsFor": zod.string().nullable(),
+  "status": zod.string(),
+  "entries": zod.array(zod.object({
+  "date": zod.string(),
+  "kind": zod.string(),
+  "name": zod.string(),
+  "legalBasis": zod.string().nullable()
+})),
+  "etag": zod.string()
+})
+
+/**
+ * La lista trae todos los días que tendrá el calendario, uno por fecha: los que faltan se quitan y la bitácora guarda cada cambio.
+ * @summary Reemplazar los días de un calendario de festivos
+ */
+export const HolidayCalendarEntriesReplaceParams = zod.object({
+  "holidayCalendarId": zod.uuid()
+})
+
+export const HolidayCalendarEntriesReplaceHeader = zod.object({
+  "If-Match": zod.string().describe('La ETag de la última lectura del recurso. Si cambió desde entonces, 412 ConcurrencyConflict: vuelve a leerlo y aplica el cambio sobre la versión nueva.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const HolidayCalendarEntriesReplaceBody = zod.object({
+  "entries": zod.array(zod.object({
+  "date": zod.string().nullable(),
+  "kind": zod.string().nullable(),
+  "name": zod.string().nullable(),
+  "legalBasis": zod.string().nullish()
+})).nullable()
+})
+
+export const HolidayCalendarEntriesReplaceResponse = zod.object({
+  "id": zod.uuid(),
+  "name": zod.string(),
+  "scopeType": zod.string(),
+  "scopeId": zod.uuid().nullable(),
+  "includeStateElectionsFor": zod.string().nullable(),
+  "status": zod.string(),
+  "entries": zod.array(zod.object({
+  "date": zod.string(),
+  "kind": zod.string(),
+  "name": zod.string(),
+  "legalBasis": zod.string().nullable()
+})),
+  "etag": zod.string()
+})
+
+/**
+ * Sin workSiteId, los nacionales y los de los calendarios de toda la organización. Con workSiteId, además los del centro y los de las razones sociales que operan en él, en los días en que operan (RN-048). Cada día dice de dónde viene. Sin year, el año en curso.
+ * @summary Festivos de un año: los del art. 74 y los que agregan los calendarios que aplican
+ */
+export const holidaysListQueryYearRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const HolidaysListQueryParams = zod.object({
+  "year": zod.union([zod.int(),zod.stringFormat('int32', holidaysListQueryYearRegExpTwo)]).optional(),
+  "workSiteId": zod.uuid().optional()
+})
+
+export const holidaysListResponseYearRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const HolidaysListResponse = zod.object({
+  "year": zod.union([zod.int(),zod.stringFormat('int32', holidaysListResponseYearRegExpTwo)]),
+  "workSiteId": zod.uuid().nullable(),
+  "items": zod.array(zod.object({
+  "date": zod.string(),
+  "source": zod.string(),
+  "kind": zod.string(),
+  "key": zod.string().nullable(),
+  "name": zod.string().nullable(),
+  "legalBasis": zod.string().nullable(),
+  "stateCode": zod.string().nullable(),
+  "holidayCalendarId": zod.uuid().nullable(),
+  "scopeType": zod.string().nullable(),
+  "scopeId": zod.uuid().nullable()
+}))
+})
+
+/**
  * Valores del catálogo normativo con su nivel (F fijo, M mínimo mejorable, S STPS pendiente, I informativo), su fundamento y la versión de la que vienen. Sin fecha, hoy en la zona de referencia.
  * @summary Parámetros legales vigentes en una fecha (solo lectura para el tenant)
  */

@@ -75,6 +75,12 @@
     "org.WorkSiteEmployer": {
       "class": "Mutable"
     },
+    "sched.HolidayCalendar": {
+      "class": "Mutable"
+    },
+    "sched.HolidayCalendarEntry": {
+      "class": "Mutable"
+    },
     "sched.WorkSchedule": {
       "class": "Mutable"
     },

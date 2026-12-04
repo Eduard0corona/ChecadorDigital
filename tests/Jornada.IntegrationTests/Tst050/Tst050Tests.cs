@@ -139,6 +139,7 @@ public sealed class Tst050Tests(SqlServerFixture sql)
                 "EmployeeManager_List", "EmployeeManager_Assign", "Employees_Terminate", "Employees_Rehire", "Employees_Transfer",
                 "RoleAssignments_List", "RoleAssignments_Create", "RoleAssignments_Revoke",
                 "IntegrityLedger_List", "AuditEntries_List", "WorkSchedules_Get", "WorkScheduleVersions_Create",
+                "HolidayCalendars_Create", "HolidayCalendars_Get", "HolidayCalendars_Update", "HolidayCalendarEntries_Replace", "Holidays_List",
             ],
             ignoreOrder: true);
 

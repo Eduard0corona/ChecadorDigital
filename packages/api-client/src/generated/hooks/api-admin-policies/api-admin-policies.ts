@@ -27,6 +27,14 @@ import type {
 import type {
   AuditEntriesListParams,
   AuditEntryPage,
+  EffectiveHolidayPage,
+  HolidayCalendarDraft,
+  HolidayCalendarEdit,
+  HolidayCalendarPage,
+  HolidayCalendarView,
+  HolidayCalendarsListParams,
+  HolidayEntriesDraft,
+  HolidaysListParams,
   LegalParameterPage,
   LegalParametersListParams,
   ProblemDetails,
@@ -193,6 +201,556 @@ export function useAuditEntriesList<TData = Awaited<ReturnType<typeof auditEntri
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getAuditEntriesListQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getHolidayCalendarsListUrl = (params?: HolidayCalendarsListParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/holiday-calendars?${stringifiedParams}` : `/api/v1/holiday-calendars`
+}
+
+/**
+ * @summary Calendarios de festivos de la organización, por nombre
+ */
+export const holidayCalendarsList = async (params?: HolidayCalendarsListParams, options?: Parameters<typeof apiFetch>[1]): Promise<HolidayCalendarPage> => {
+
+  return apiFetch<HolidayCalendarPage>(getHolidayCalendarsListUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getHolidayCalendarsListQueryKey = (params?: HolidayCalendarsListParams,) => {
+    return [
+    `/api/v1/holiday-calendars`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getHolidayCalendarsListQueryOptions = <TData = Awaited<ReturnType<typeof holidayCalendarsList>>, TError = ErrorType<ProblemDetails>>(params?: HolidayCalendarsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof holidayCalendarsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getHolidayCalendarsListQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof holidayCalendarsList>>> = ({ signal }) => holidayCalendarsList(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof holidayCalendarsList>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type HolidayCalendarsListQueryResult = NonNullable<Awaited<ReturnType<typeof holidayCalendarsList>>>
+export type HolidayCalendarsListQueryError = ErrorType<ProblemDetails>
+
+
+/** @summary Calendarios de festivos de la organización, por nombre */
+export function useHolidayCalendarsList<TData = Awaited<ReturnType<typeof holidayCalendarsList>>, TError = ErrorType<ProblemDetails>>(
+ params: undefined |  HolidayCalendarsListParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof holidayCalendarsList>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof holidayCalendarsList>>,
+          TError,
+          Awaited<ReturnType<typeof holidayCalendarsList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Calendarios de festivos de la organización, por nombre */
+export function useHolidayCalendarsList<TData = Awaited<ReturnType<typeof holidayCalendarsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: HolidayCalendarsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof holidayCalendarsList>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof holidayCalendarsList>>,
+          TError,
+          Awaited<ReturnType<typeof holidayCalendarsList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Calendarios de festivos de la organización, por nombre */
+export function useHolidayCalendarsList<TData = Awaited<ReturnType<typeof holidayCalendarsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: HolidayCalendarsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof holidayCalendarsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Calendarios de festivos de la organización, por nombre */
+export function useHolidayCalendarsList<TData = Awaited<ReturnType<typeof holidayCalendarsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: HolidayCalendarsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof holidayCalendarsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getHolidayCalendarsListQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getHolidayCalendarsCreateUrl = () => {
+
+
+
+
+  return `/api/v1/holiday-calendars`
+}
+
+/**
+ * Los días del art. 74 vienen de la plataforma; un calendario agrega los de toda la organización (Tenant), de una razón social (Employer) o de un centro (WorkSite). Con includeStateElectionsFor agrega las jornadas electorales locales que la plataforma publique para esa entidad.
+ * @summary Registrar un calendario de festivos de la empresa, del contrato colectivo o locales, con sus días
+ */
+export const holidayCalendarsCreate = async (holidayCalendarDraft: HolidayCalendarDraft, options?: Parameters<typeof apiFetch>[1]): Promise<HolidayCalendarView> => {
+
+  return apiFetch<HolidayCalendarView>(getHolidayCalendarsCreateUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(holidayCalendarDraft)
+  }
+);}
+
+
+
+
+
+export const getHolidayCalendarsCreateMutationKey = () => ['holidayCalendarsCreate'] as const;
+
+export const getHolidayCalendarsCreateMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof holidayCalendarsCreate>>, TError,HolidayCalendarsCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof holidayCalendarsCreate>>, TError,HolidayCalendarsCreateMutationVariables, TContext> => {
+
+const mutationKey = getHolidayCalendarsCreateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof holidayCalendarsCreate>>, HolidayCalendarsCreateMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  holidayCalendarsCreate(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type HolidayCalendarsCreateMutationResult = NonNullable<Awaited<ReturnType<typeof holidayCalendarsCreate>>>
+    export type HolidayCalendarsCreateMutationBody = BodyType<HolidayCalendarDraft>
+    export type HolidayCalendarsCreateMutationError = ErrorType<ProblemDetails>
+    export type HolidayCalendarsCreateMutationVariables = {data: BodyType<HolidayCalendarDraft>}
+
+    /**
+ * Los días del art. 74 vienen de la plataforma; un calendario agrega los de toda la organización (Tenant), de una razón social (Employer) o de un centro (WorkSite). Con includeStateElectionsFor agrega las jornadas electorales locales que la plataforma publique para esa entidad.
+ * @summary Registrar un calendario de festivos de la empresa, del contrato colectivo o locales, con sus días
+ */
+export const useHolidayCalendarsCreate = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof holidayCalendarsCreate>>, TError,HolidayCalendarsCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof holidayCalendarsCreate>>,
+        TError,
+        HolidayCalendarsCreateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getHolidayCalendarsCreateMutationOptions(options), queryClient);
+    }
+    export const getHolidayCalendarsGetUrl = (holidayCalendarId: string,) => {
+
+
+
+
+  return `/api/v1/holiday-calendars/${holidayCalendarId}`
+}
+
+/**
+ * @summary Un calendario de festivos con sus días
+ */
+export const holidayCalendarsGet = async (holidayCalendarId: string, options?: Parameters<typeof apiFetch>[1]): Promise<HolidayCalendarView> => {
+
+  return apiFetch<HolidayCalendarView>(getHolidayCalendarsGetUrl(holidayCalendarId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getHolidayCalendarsGetQueryKey = (holidayCalendarId: string,) => {
+    return [
+    `/api/v1/holiday-calendars/${holidayCalendarId}`
+    ] as const;
+    }
+
+
+export const getHolidayCalendarsGetQueryOptions = <TData = Awaited<ReturnType<typeof holidayCalendarsGet>>, TError = ErrorType<ProblemDetails>>(holidayCalendarId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof holidayCalendarsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getHolidayCalendarsGetQueryKey(holidayCalendarId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof holidayCalendarsGet>>> = ({ signal }) => holidayCalendarsGet(holidayCalendarId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: holidayCalendarId !== null && holidayCalendarId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof holidayCalendarsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type HolidayCalendarsGetQueryResult = NonNullable<Awaited<ReturnType<typeof holidayCalendarsGet>>>
+export type HolidayCalendarsGetQueryError = ErrorType<ProblemDetails>
+
+
+/** @summary Un calendario de festivos con sus días */
+export function useHolidayCalendarsGet<TData = Awaited<ReturnType<typeof holidayCalendarsGet>>, TError = ErrorType<ProblemDetails>>(
+ holidayCalendarId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof holidayCalendarsGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof holidayCalendarsGet>>,
+          TError,
+          Awaited<ReturnType<typeof holidayCalendarsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Un calendario de festivos con sus días */
+export function useHolidayCalendarsGet<TData = Awaited<ReturnType<typeof holidayCalendarsGet>>, TError = ErrorType<ProblemDetails>>(
+ holidayCalendarId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof holidayCalendarsGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof holidayCalendarsGet>>,
+          TError,
+          Awaited<ReturnType<typeof holidayCalendarsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Un calendario de festivos con sus días */
+export function useHolidayCalendarsGet<TData = Awaited<ReturnType<typeof holidayCalendarsGet>>, TError = ErrorType<ProblemDetails>>(
+ holidayCalendarId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof holidayCalendarsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Un calendario de festivos con sus días */
+export function useHolidayCalendarsGet<TData = Awaited<ReturnType<typeof holidayCalendarsGet>>, TError = ErrorType<ProblemDetails>>(
+ holidayCalendarId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof holidayCalendarsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getHolidayCalendarsGetQueryOptions(holidayCalendarId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getHolidayCalendarsUpdateUrl = (holidayCalendarId: string,) => {
+
+
+
+
+  return `/api/v1/holiday-calendars/${holidayCalendarId}`
+}
+
+/**
+ * @summary Reemplazar los datos de un calendario de festivos (sus días cambian con /entries)
+ */
+export const holidayCalendarsUpdate = async (holidayCalendarId: string,
+    holidayCalendarEdit: HolidayCalendarEdit, options?: Parameters<typeof apiFetch>[1]): Promise<HolidayCalendarView> => {
+
+  return apiFetch<HolidayCalendarView>(getHolidayCalendarsUpdateUrl(holidayCalendarId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(holidayCalendarEdit)
+  }
+);}
+
+
+
+
+
+export const getHolidayCalendarsUpdateMutationKey = () => ['holidayCalendarsUpdate'] as const;
+
+export const getHolidayCalendarsUpdateMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof holidayCalendarsUpdate>>, TError,HolidayCalendarsUpdateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof holidayCalendarsUpdate>>, TError,HolidayCalendarsUpdateMutationVariables, TContext> => {
+
+const mutationKey = getHolidayCalendarsUpdateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof holidayCalendarsUpdate>>, HolidayCalendarsUpdateMutationVariables> = (props) => {
+          const {holidayCalendarId,data} = props ?? {};
+
+          return  holidayCalendarsUpdate(holidayCalendarId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type HolidayCalendarsUpdateMutationResult = NonNullable<Awaited<ReturnType<typeof holidayCalendarsUpdate>>>
+    export type HolidayCalendarsUpdateMutationBody = BodyType<HolidayCalendarEdit>
+    export type HolidayCalendarsUpdateMutationError = ErrorType<ProblemDetails>
+    export type HolidayCalendarsUpdateMutationVariables = {holidayCalendarId: string;data: BodyType<HolidayCalendarEdit>}
+
+    /** @summary Reemplazar los datos de un calendario de festivos (sus días cambian con /entries) */
+export const useHolidayCalendarsUpdate = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof holidayCalendarsUpdate>>, TError,HolidayCalendarsUpdateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof holidayCalendarsUpdate>>,
+        TError,
+        HolidayCalendarsUpdateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getHolidayCalendarsUpdateMutationOptions(options), queryClient);
+    }
+    export const getHolidayCalendarEntriesReplaceUrl = (holidayCalendarId: string,) => {
+
+
+
+
+  return `/api/v1/holiday-calendars/${holidayCalendarId}/entries`
+}
+
+/**
+ * La lista trae todos los días que tendrá el calendario, uno por fecha: los que faltan se quitan y la bitácora guarda cada cambio.
+ * @summary Reemplazar los días de un calendario de festivos
+ */
+export const holidayCalendarEntriesReplace = async (holidayCalendarId: string,
+    holidayEntriesDraft: HolidayEntriesDraft, options?: Parameters<typeof apiFetch>[1]): Promise<HolidayCalendarView> => {
+
+  return apiFetch<HolidayCalendarView>(getHolidayCalendarEntriesReplaceUrl(holidayCalendarId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(holidayEntriesDraft)
+  }
+);}
+
+
+
+
+
+export const getHolidayCalendarEntriesReplaceMutationKey = () => ['holidayCalendarEntriesReplace'] as const;
+
+export const getHolidayCalendarEntriesReplaceMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof holidayCalendarEntriesReplace>>, TError,HolidayCalendarEntriesReplaceMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof holidayCalendarEntriesReplace>>, TError,HolidayCalendarEntriesReplaceMutationVariables, TContext> => {
+
+const mutationKey = getHolidayCalendarEntriesReplaceMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof holidayCalendarEntriesReplace>>, HolidayCalendarEntriesReplaceMutationVariables> = (props) => {
+          const {holidayCalendarId,data} = props ?? {};
+
+          return  holidayCalendarEntriesReplace(holidayCalendarId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type HolidayCalendarEntriesReplaceMutationResult = NonNullable<Awaited<ReturnType<typeof holidayCalendarEntriesReplace>>>
+    export type HolidayCalendarEntriesReplaceMutationBody = BodyType<HolidayEntriesDraft>
+    export type HolidayCalendarEntriesReplaceMutationError = ErrorType<ProblemDetails>
+    export type HolidayCalendarEntriesReplaceMutationVariables = {holidayCalendarId: string;data: BodyType<HolidayEntriesDraft>}
+
+    /**
+ * La lista trae todos los días que tendrá el calendario, uno por fecha: los que faltan se quitan y la bitácora guarda cada cambio.
+ * @summary Reemplazar los días de un calendario de festivos
+ */
+export const useHolidayCalendarEntriesReplace = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof holidayCalendarEntriesReplace>>, TError,HolidayCalendarEntriesReplaceMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof holidayCalendarEntriesReplace>>,
+        TError,
+        HolidayCalendarEntriesReplaceMutationVariables,
+        TContext
+      > => {
+      return useMutation(getHolidayCalendarEntriesReplaceMutationOptions(options), queryClient);
+    }
+    export const getHolidaysListUrl = (params?: HolidaysListParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/holidays?${stringifiedParams}` : `/api/v1/holidays`
+}
+
+/**
+ * Sin workSiteId, los nacionales y los de los calendarios de toda la organización. Con workSiteId, además los del centro y los de las razones sociales que operan en él, en los días en que operan (RN-048). Cada día dice de dónde viene. Sin year, el año en curso.
+ * @summary Festivos de un año: los del art. 74 y los que agregan los calendarios que aplican
+ */
+export const holidaysList = async (params?: HolidaysListParams, options?: Parameters<typeof apiFetch>[1]): Promise<EffectiveHolidayPage> => {
+
+  return apiFetch<EffectiveHolidayPage>(getHolidaysListUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getHolidaysListQueryKey = (params?: HolidaysListParams,) => {
+    return [
+    `/api/v1/holidays`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getHolidaysListQueryOptions = <TData = Awaited<ReturnType<typeof holidaysList>>, TError = ErrorType<ProblemDetails>>(params?: HolidaysListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof holidaysList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getHolidaysListQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof holidaysList>>> = ({ signal }) => holidaysList(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof holidaysList>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type HolidaysListQueryResult = NonNullable<Awaited<ReturnType<typeof holidaysList>>>
+export type HolidaysListQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * Sin workSiteId, los nacionales y los de los calendarios de toda la organización. Con workSiteId, además los del centro y los de las razones sociales que operan en él, en los días en que operan (RN-048). Cada día dice de dónde viene. Sin year, el año en curso.
+ * @summary Festivos de un año: los del art. 74 y los que agregan los calendarios que aplican
+ */
+export function useHolidaysList<TData = Awaited<ReturnType<typeof holidaysList>>, TError = ErrorType<ProblemDetails>>(
+ params: undefined |  HolidaysListParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof holidaysList>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof holidaysList>>,
+          TError,
+          Awaited<ReturnType<typeof holidaysList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Sin workSiteId, los nacionales y los de los calendarios de toda la organización. Con workSiteId, además los del centro y los de las razones sociales que operan en él, en los días en que operan (RN-048). Cada día dice de dónde viene. Sin year, el año en curso.
+ * @summary Festivos de un año: los del art. 74 y los que agregan los calendarios que aplican
+ */
+export function useHolidaysList<TData = Awaited<ReturnType<typeof holidaysList>>, TError = ErrorType<ProblemDetails>>(
+ params?: HolidaysListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof holidaysList>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof holidaysList>>,
+          TError,
+          Awaited<ReturnType<typeof holidaysList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Sin workSiteId, los nacionales y los de los calendarios de toda la organización. Con workSiteId, además los del centro y los de las razones sociales que operan en él, en los días en que operan (RN-048). Cada día dice de dónde viene. Sin year, el año en curso.
+ * @summary Festivos de un año: los del art. 74 y los que agregan los calendarios que aplican
+ */
+export function useHolidaysList<TData = Awaited<ReturnType<typeof holidaysList>>, TError = ErrorType<ProblemDetails>>(
+ params?: HolidaysListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof holidaysList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Sin workSiteId, los nacionales y los de los calendarios de toda la organización. Con workSiteId, además los del centro y los de las razones sociales que operan en él, en los días en que operan (RN-048). Cada día dice de dónde viene. Sin year, el año en curso.
+ * @summary Festivos de un año: los del art. 74 y los que agregan los calendarios que aplican
+ */
+export function useHolidaysList<TData = Awaited<ReturnType<typeof holidaysList>>, TError = ErrorType<ProblemDetails>>(
+ params?: HolidaysListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof holidaysList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getHolidaysListQueryOptions(params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
