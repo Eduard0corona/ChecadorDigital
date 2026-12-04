@@ -1,6 +1,6 @@
 # BLK-F1-006 — Marcaje en línea: API núcleo
 
-> **Estado (4-dic-2026):** en curso. Las partes 6a (#151), 6b (#152), 6c (#153), 6d (#154), 6e (#155), 6f-1 (#156) y 6f-2 (#157) están fusionadas; la 6f-3 (este PR) está lista.
+> **Estado (4-dic-2026):** en curso. Las partes 6a (#151), 6b (#152), 6c (#153), 6d (#154), 6e (#155), 6f-1 (#156) y 6f-2 (#157) están fusionadas; la 6f-3 (#158) está en revisión y la 6f-4 (este PR) está lista.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-005. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-005.
 >
@@ -14,8 +14,8 @@
 > 6. **6f**: las lecturas y la inmutabilidad, en cuatro PR.
 >    - **6f-1** (#156; §6): el `PunchSummary` completo de 07 (folio, estado con la categoría de su motivo, verificación, centro y huella), en `POST /punches` y en `/me/punches`, que se lee desde `PunchView`.
 >    - **6f-2** (#157; §7): `GET /punches/{id}` (`PunchDetail`, con el alcance del que pregunta) y su comprobante (`PunchReceipt`). Incluye el MINOR de #156.
->    - **6f-3** (este PR; §8): la búsqueda de RH y jefes (`GET /punches`, también por folio). Incluye los dos MINOR de #157.
->    - **6f-4**: `PUT`, `PATCH` y `DELETE` sobre `/punches/{id}` responden 405 `PunchEditNotAllowed` y el intento queda en la auditoría (RF-MAR-017 CA1).
+>    - **6f-3** (#158; §8): la búsqueda de RH y jefes (`GET /punches`, también por folio). Incluye los dos MINOR de #157.
+>    - **6f-4** (este PR; §9): `PUT`, `PATCH` y `DELETE` sobre `/punches/{id}` responden 405 `PunchEditNotAllowed` y el intento queda en la auditoría (RF-MAR-017 CA1).
 > 7. **6g**: `GET /time` y la partición de *rate limiting* "marcaje en línea" (07 §1.7).
 > 8. **6h**: las notas de D30. La tabla `PunchNote` con el compromiso del comentario (`CommentCommitment` de `Punch`) y las anotaciones.
 > 9. **6i**: el cierre. `PunchStatusChange` (RN-180), el borrado del código provisional, el cliente de la API y los gates.
@@ -361,6 +361,35 @@ RH, jefes, administradores y auditores buscan los marcajes de los trabajadores q
 
 No registra requisitos nuevos en los gates. RF-MAR-012 CA2 espera el cambio de estado de un marcaje (RN-180, 6i y BLK-F1-018).
 
+## 9. Un marcaje no se edita ni se borra (parte 6f-4)
+
+Ningún rol, tampoco el administrador, edita ni borra un marcaje: los cambios van por corrección (RF-MAR-017). La API responde que la operación no existe y guarda el intento en la bitácora del tenant (CA1).
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| `PUT`, `PATCH` y `DELETE` sobre `/punches/{punchId}` | `PunchEndpoints.RefuseEditAsync` | Responden 405 `PunchEditNotAllowed` (07 §1.3) con `Allow: GET` (RFC 9110 §15.5.6), exista o no el marcaje y esté o no al alcance de quien llama. No leen el cuerpo ni tocan el marcaje. Quedan fuera del contrato (`ExcludeFromDescription`), porque 07 §3 dice que "no existen". |
+| Bitácora | `RecordPunchEditAttemptCommand` | Una entrada `PunchEditAttempted` (06 ENT-AuditEntry) por intento, con la entidad `Punch`, el id de la ruta y el método en `ScopeJson` (`{"method":"PUT"}`). El cuerpo nunca se guarda. La entrada se escribe aunque el cliente cuelgue después de enviar. |
+| Quién | `RequireAuthorization()` | Cualquier persona con sesión, de cualquier rol: el endpoint no declara permiso, solo pide una sesión (la política por defecto). Sin sesión, 401, como cualquier operación de la API. |
+| 405 en el catálogo de errores | `ErrorType.MethodNotAllowed`, `Error.MethodNotAllowed`, `ProblemMapping` | La categoría que faltaba para que un módulo responda 405 con su propio código. El título es el del 405 que ya producía el ruteo (`MethodNotAllowed`). |
+
+### Decisiones y `SUPUESTO:` (parte 6f-4)
+
+- `SUPUESTO:` **Una sesión sin tenant (la plataforma) recibe el mismo 405 sin entrada en la bitácora.** La bitácora es de un tenant (06 ENT-AuditEntry) y la plataforma no tiene una propia todavía. Un operador de la plataforma tampoco alcanza los marcajes de un tenant.
+- **El 405 no depende del marcaje.** Responder 404 a un id que no existe diría cuáles existen. La entrada guarda el id como llegó.
+- **El método se guarda en mayúsculas.** El ruteo acepta `put` igual que `PUT`, y la entrada guarda el nombre canónico.
+- **Fuera del contrato OpenAPI.** Por eso no entran en TST-050, que recorre las operaciones del documento. La prueba de RF-MAR-017 cubre los roles.
+- **Sin X-CSRF no hay intento.** Con la cookie de la web, un `PUT` sin la cabecera es 400 antes de llegar al endpoint (SEC-044). Una página de otro sitio no actúa por la persona, así que no hay intento de esa persona que guardar.
+
+### Trazabilidad (parte 6f-4)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| RF-MAR-017 CA1 (405 y bitácora) | `RefuseEditAsync`, `RecordPunchEditAttemptHandler` | `PunchReadTests.RF_MAR_017_no_role_edits_or_deletes_a_punch_…`: el administrador, RH y el trabajador, con `PUT`, `PATCH` y `DELETE`, reciben 405 `PunchEditNotAllowed` con `Allow: GET`, también para un id que no existe. Sin sesión, 401. El marcaje queda igual, y la bitácora tiene una entrada por intento con su método. `PunchEditAttemptTests`: la entrada y los métodos que no son de edición. |
+| 07 §1.3 (405 con código) | `ErrorType.MethodNotAllowed`, `ProblemMapping` | `ProblemCatalogTests`, `ProblemDetailsContractTests` y `ErrorTests`: la categoría da 405, su código y su título. |
+| SEC-028 (cada endpoint declara cómo se autoriza) | `RequireAuthorization()` | `PermissionConventionTests.SEC_028_…` en el host real. |
+
+No registra requisitos nuevos en los gates. RF-MAR-017 CA2 (un marcaje alterado en la base rompe la cadena) espera la verificación de integridad que compara el marcaje con su entrada.
+
 ## Preguntas abiertas
 
 - `PREGUNTA ABIERTA` **Q1 (decisión del dueño, para 6c): cómo reemplazar la tabla provisional `time.Punch`.** 6c tomó la opción A por defecto.
@@ -412,3 +441,5 @@ No registra requisitos nuevos en los gates. RF-MAR-012 CA2 espera el cambio de e
 - 06 ENT-RiskSignal: mientras no exista, decir que las señales de un marcaje en línea se leen de su entrada `PunchRecorded` con la severidad del catálogo (6f-2).
 - 07 fragmento OpenAPI: agregar `GET /api/v1/punches` (`Punches_List`, `x-permission: Punch.View`) con sus parámetros, `PunchPage`, 400 y 404 (6f-3).
 - 07 §3 `GET /punches`: decir que `from` y `to` son fechas de jornada en la zona de referencia de cada marcaje, que `status` se repite para varios estados y que un centro fuera del alcance responde una página vacía (6f-3).
+- 07 §1.3 `PunchEditNotAllowed`: decir que lleva `Allow: GET`, que responde igual exista o no el marcaje, y que la bitácora guarda el método en `ScopeJson` sin el cuerpo (6f-4).
+- 06 ENT-AuditEntry `PunchEditAttempted`: decir qué hace con un intento de una sesión sin tenant (la plataforma), que hoy no tiene bitácora propia (6f-4).
