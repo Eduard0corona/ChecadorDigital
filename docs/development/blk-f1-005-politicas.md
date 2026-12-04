@@ -1,6 +1,6 @@
 # BLK-F1-005 — Políticas de empresa, grupos y reglas de verificación
 
-> **Estado (4-dic-2026):** en curso. Las partes 5a (#137), 5b (#138), 5c (#139), 5d-1 (#140), 5d-2 (#141), 5d-3 (#142), 5e-1 (#143) y 5e-2 (#144) están en `main`; la 5f (este PR) está lista.
+> **Estado (4-dic-2026):** en curso. Las partes 5a (#137), 5b (#138), 5c (#139), 5d-1 (#140), 5d-2 (#141), 5d-3 (#142), 5e-1 (#143), 5e-2 (#144) y 5f (#145) están en `main`; la 5g-1 (este PR) está lista.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-004. Los bloques de F1 se integran en serie, en el orden de 10 §3. BLK-F1-004 sigue abierto solo por la 4e-3 (el domicilio de teletrabajo), que espera la `PREGUNTA ABIERTA` de su nota; nada de este bloque depende de ella.
 >
@@ -20,8 +20,10 @@
 > 5. **5e**: la regla efectiva en el marcaje, en dos PR.
 >    - **5e-1** (#143; §7): `GetPunchContext` devuelve la regla efectiva con su versión, su origen y sus tres modalidades (RF-VER-010 CA3). Registra PRV-016.
 >    - **5e-2** (#144; §8): `ChannelNotAllowed` en el `RecordPunch` provisional según la modalidad del día, con el `reason` de 07 §4 y el mensaje en la web, y las pruebas de RF-VER-010 CA1 y CA2. Registra RF-VER-010. `/me/punch-context` pasa a 5g, que es quien lo usa.
-> 6. **5f** (este PR; §9): asignaciones de horario a un grupo de políticas (RN-040), que BLK-F1-004 dejó rechazadas hasta este bloque: la API las acepta, el horario efectivo elige el grupo de mayor prioridad y la web ofrece el nivel. Actualiza los `SUPUESTO` de la 4d y la 4g en la nota de BLK-F1-004.
-> 7. **5g**: UX-096 parcial en la web (verificación, grupos y política efectiva). `/me/punch-context` mínimo en TimeTracking, con el que la página de marcaje sustituye el botón de un canal que la regla no permite por el aviso de dónde marcar (RF-VER-010 CA1, 09 F-02).
+> 6. **5f** (#145; §9): asignaciones de horario a un grupo de políticas (RN-040), que BLK-F1-004 dejó rechazadas hasta este bloque: la API las acepta, el horario efectivo elige el grupo de mayor prioridad y la web ofrece el nivel. Actualiza los `SUPUESTO` de la 4d y la 4g en la nota de BLK-F1-004.
+> 7. **5g**: la web, en dos PR o más.
+>    - **5g-1** (este PR; §10): `GET /me/punch-context` mínimo en TimeTracking (la modalidad del día y sus canales). Con él la página de marcaje sustituye el botón de un canal que la regla no permite por el aviso de dónde marcar (RF-VER-010 CA1, 09 F-02). También el MINOR de #145.
+>    - **5g-2** y siguientes: UX-096 parcial (reglas de verificación, grupos y sus miembros, valores con la confirmación "afecta a N" de RF-ADM-012 CA1 y la política efectiva de un trabajador).
 >
 > Fuera del bloque (10 BLK-F1-005): la acción `Block` ante una falla de verificación (D18, 03 C-02); los evaluadores concretos de cada método (BLK-F1-007, 010, 023 y 024); la membresía de grupos por regla (`Rule`), que 06 permite y este bloque no necesita.
 
@@ -352,6 +354,38 @@ RF-ADM-012 completa CA1 y CA2 en la API. Sigue sin registrarse en los gates hast
 
 No registra requisitos en los gates: RF-TUR-010 espera la asignación masiva (CA1) y los periodos cerrados (CA2).
 
+## 10. Dónde marca hoy el trabajador (parte 5g-1)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| El día del marcaje | `TimeTracking/Punches/PunchDays.cs` | Lee el contexto de Organization en un instante, la modalidad de esa fecha en Scheduling y los canales de la regla en esa modalidad, una vez cada uno y en el orden de 06. `RecordPunch` (5e-2) y el contexto nuevo lo leen igual, así que la página no ofrece un botón que el servidor luego rechace por el canal. |
+| `GET /me/punch-context` | `TimeTracking/Punches/GetMyPunchContext.cs`, `PunchEndpoints.cs`, `PunchContracts.cs` (`MyPunchContext`) | Con `Punch.ViewOwn` (el permiso de API-Me) responde `status` `Active`, el instante del servidor, la fecha en la zona del centro, la zona, la modalidad del día (`OnSite`, `Remote`, `Field`) y sus canales. Sin expediente vinculado o sin relación laboral vigente responde `status` `InactiveEmployment` sin día. |
+| Web | `PunchPanel.tsx`, `es-MX.ts` (`whereToPunch`, `channel`) | Si la regla de hoy no ofrece la web, el panel no muestra botones y dice dónde marcar: "En tu centro se marca en el kiosco, no desde la web." Tras un rechazo `ChannelNotAllowed` vuelve a leer el contexto. |
+| MINOR de #145 | `AssignmentPrecedenceTests`, `EffectiveScheduleTests` | El empate de prioridad entre dos grupos con los datos al revés: el grupo de menor id tiene la asignación más antigua y de mayor id, y aun así gana. |
+
+### Decisiones y `SUPUESTO:` (parte 5g-1)
+
+- `SUPUESTO:` **El contexto trae solo lo que usa la web.** 07 no da esquema para `/me/punch-context`, y su fila pide también los métodos de la regla por tipo, las geocercas, el horario de hoy y mañana, la ventana offline, el umbral de reloj y la siguiente acción. Esos llegan con la app (BLK-F1-012, que implementa el endpoint según 10). Agregarlos después no rompe a la web.
+- **Un día que no se puede leer no es un error.** Responde 200 con `InactiveEmployment`, el mismo motivo de 07 §4, en lugar de 404 o 409, porque la persona sí tiene sesión y se le pregunta por su día. Una persona sin expediente (un administrador) recibe lo mismo.
+- **La cuenta no activa conserva el botón.** RF-MAR-001 CA3 pide guardar el intento (`PunchAttempt`, BLK-F1-006) cuando quien no tiene relación vigente intenta marcar, y un botón oculto no lo dejaría. RF-VER-011 solo quita el botón para el canal no permitido ("no hay intento").
+- **Solo una respuesta del contexto quita los botones.** Mientras carga, si falla o si la persona no está activa, los botones se quedan y decide el servidor (invariante 1 de CLAUDE.md). Mientras carga, los botones están deshabilitados, como cuando se lee el estado del día.
+- **Un marcaje perdido conserva su botón** aunque la regla de hoy ya no ofrezca la web: reenviar el mismo cuerpo siempre es seguro (RN-023), y el servidor devuelve el original si había llegado.
+- `SUPUESTO:` **La web arma el texto con sus claves** (la modalidad y cada canal unidos con "o", `Intl.ListFormat` es-MX) y no con el `detail` de la API: el contexto trae códigos, no textos. Es el mismo texto que el rechazo de 5e-2 sin "Tu marcaje no se registró:".
+- `SUPUESTO:` **El contexto se vuelve a leer al regresar a la página** (React Query lo hace por defecto) **y tras un rechazo del canal.** Una página abierta pasada la medianoche conserva el día que leyó hasta entonces; el servidor decide con el día del marcaje.
+- **El permiso es `Punch.ViewOwn`** y no `Punch.Record`: es una lectura de API-Me ("EMP" en 07), y `Punch.Record` incluye al kiosco, que no tiene día propio.
+
+### Trazabilidad (parte 5g-1)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| RF-VER-010 CA1 y CA2 antes del toque; RN-141 | `PunchDays`, `GetMyPunchContextHandler` | `StructureEndpointsTests.RF_VER_010_CA1_…` y `RF_VER_010_CA2_…` comprueban el contexto de cada persona y día junto con su marcaje: el operador de Planta (`OnSite`, `Kiosk`), el de la oficina (`App`, `Web`), la regla por defecto (`App`), el lunes remoto y el martes presencial |
+| RF-ADM-015 CA1, RF-MAR-001 CA3 (contexto) | `GetMyPunchContextHandler` | `StructureEndpointsTests.RF_ADM_015_CA1_after_a_termination_effective_on_the_15th_the_punch_of_the_16th_is_not_recorded`: activo el último día, con la fecha y la zona del centro; `InactiveEmployment` sin día al día siguiente y para una persona sin expediente |
+| SEC-002, SEC-003, SEC-028 (TST-050) | `Me_GetPunchContext` | `Tst050Tests` con la operación en `OperationFixtures` |
+| RF-VER-011 ("un canal no permitido no ofrece el botón"), 09 F-02 | `PunchPanel` | `PunchPanel.test.tsx`: "offers no button when the rule of the day does not offer the browser…", "names the other channels of the work mode of the day…", "keeps the button when…" (contexto con error y cuenta no activa), "after a refusal of the channel reads the rule of the day again…", "a lost punch keeps its button even when the rule of the day no longer offers the browser…" |
+| RN-040, RN-220 (MINOR de #145) | `AssignmentPrecedence.ByPriority` | `AssignmentPrecedenceTests.RN_040_among_the_assignments_of_several_groups_…` (caso invertido) y `EffectiveScheduleTests.RN_040_a_group_of_policies_…` (la asignación del grupo de menor id, más antigua y creada al último) |
+
+No registra requisitos nuevos en los gates: RF-VER-010 ya está registrado (5e-2) y la operación nueva lo declara en `x-rf`.
+
 ## Cambios a docs propuestos (para un PR de documentación del dueño)
 
 - 06 ENT-VerificationRule, 05 y UX-096: quitar `Block` de `FailureAction` (D18, RF-VER-011 CA4).
@@ -384,3 +418,5 @@ No registra requisitos en los gates: RF-TUR-010 espera la asignación masiva (CA
 - 09 F-02: el texto del canal no permitido en remoto y en campo ("en teletrabajo se marca desde la app"), no solo el del centro.
 - 03 RN-040: la prioridad ordena solo a los grupos con asignación vigente; el empate de prioridad va al grupo de menor id con aviso de configuración ambigua, como RN-220; la prioridad que cuenta es la actual del grupo (06 no la versiona).
 - 06 ENT-PolicyGroup: si `Priority` tiene historial (cambiarla cambia el horario y la política de días pasados que se recalculen).
+- 07 API-Me `GET /me/punch-context`: el esquema de la respuesta (`status`, `serverInstant`, `date`, `timeZone`, `workMode`, `channels`, y lo que agregue la app) y que una persona sin relación vigente recibe 200 con `InactiveEmployment`; el permiso `Punch.ViewOwn`.
+- 09 F-02: el aviso del canal no permitido antes del toque ("En tu centro se marca en el kiosco, no desde la web.") y que la cuenta no activa conserva el botón para guardar el intento (RF-MAR-001 CA3).

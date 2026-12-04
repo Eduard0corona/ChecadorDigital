@@ -1,8 +1,11 @@
 import {
+  getMeGetPunchContextQueryKey,
   getPunchesListMineQueryKey,
+  useMeGetPunchContext,
   usePunchesCreate,
   usePunchesListMine,
   type ApiProblem,
+  type MyPunchContext,
   type PunchPage,
   type PunchSubmission,
   type PunchSummary,
@@ -29,6 +32,28 @@ const alreadyRecordedLabels = {
 } as const;
 
 const isPunchAction = (type: string): type is PunchAction => type in typeLabels;
+
+// Where the worker punches when the browser is not a channel of the day (09 F-02), by the work mode of `/me/punch-context` and each other channel.
+const whereLabels = {
+  OnSite: 'page.punch.whereToPunch.onSite',
+  Remote: 'page.punch.whereToPunch.remote',
+  Field: 'page.punch.whereToPunch.field',
+} as const;
+
+const channelLabels = {
+  App: 'page.punch.channel.app',
+  Kiosk: 'page.punch.channel.kiosk',
+  SupervisorAssisted: 'page.punch.channel.supervisorAssisted',
+} as const;
+
+const isWorkMode = (mode: string | null): mode is keyof typeof whereLabels =>
+  mode !== null && mode in whereLabels;
+
+const isOtherChannel = (channel: string): channel is keyof typeof channelLabels =>
+  channel in channelLabels;
+
+/** The other channels of the day as one phrase of es-MX: "desde la app o en el kiosco". */
+const either = new Intl.ListFormat('es-MX', { type: 'disjunction' });
 
 /**
  * Whether the server may have recorded the punch although the answer says otherwise: no usable answer (the network), or a 5xx (a gateway or a balancer
@@ -81,6 +106,11 @@ type Refusal = { kind: 'notActive' } | { kind: 'channel'; detail: string | null 
  * UX-010 in the web of the worker, as far as the walking skeleton goes (BLK-F0-012; BLK-F1-007 brings the portal): the state of the day, the next
  * valid punch with `PunchButton` and the punches of today. The official time is the one of the server (RN-007); the panel shows it in the zone of capture.
  *
+ * A channel the rule of the day does not offer has no button (RF-VER-011, RN-141; 09 F-02): when `/me/punch-context` says that the browser is not a
+ * channel of today, the panel says where to punch instead (RF-VER-010 CA1). Only that answer hides the buttons: while it loads, when it fails, or for an
+ * account that is not active (whose refusal keeps the attempt, RF-MAR-001 CA3), the buttons stay and the server decides. A lost punch keeps its button
+ * whatever the context says, because sending that same body again is always safe.
+ *
  * A punch is never recorded twice by the web (RN-023, RF-MAR-005):
  * - a tap mints one key (`clientPunchId`); an answer that is lost (the network or a 5xx) is retried with the same body, and after the retries the
  *   button of that punch sends that same body again, so the server answers the original punch if the first request had arrived;
@@ -103,6 +133,9 @@ export function PunchPanel({
   );
   const latestQuery = usePunchesListMine(LATEST);
   const today = usePunchesListMine(todayParams);
+  // SUPUESTO: read again when the page comes back into view (the default of React Query) and after a refusal of the channel; a page left open past
+  // midnight keeps the day it read until then, and the server still decides by the day of the punch.
+  const context = useMeGetPunchContext();
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [sending, setSending] = useState<PunchAction | null>(null);
   // Whether an attempt of the body being sent may have arrived (the network or a 5xx): one mutation at a time, so one flag for the current body.
@@ -161,6 +194,11 @@ export function PunchPanel({
 
         // Read the state again: a lost punch that did arrive comes back with its key, and is then seen as recorded.
         void queryClient.invalidateQueries({ queryKey: [getPunchesListMineQueryKey()[0]] });
+
+        // The rule of the day changed since the page read it: read it again, so the button gives way to where to punch.
+        if (error.code === 'PunchNotRecorded' && error.reason === 'ChannelNotAllowed') {
+          void queryClient.invalidateQueries({ queryKey: getMeGetPunchContextQueryKey() });
+        }
       },
       onSettled: () => {
         setSending(null);
@@ -191,6 +229,12 @@ export function PunchPanel({
   const actions: PunchAction[] = lostType !== null ? [lostType] : valid;
   const busy = create.isPending || latestQuery.isFetching || today.isFetching;
 
+  // The day of the context, when its rule does not offer the browser and no lost punch is waiting for its button.
+  const elsewhere =
+    lost === null && context.data?.status === 'Active' && !context.data.channels.includes('Web')
+      ? context.data
+      : null;
+
   const press = (action: PunchAction) => {
     // The punch whose answer was lost goes again with the same key; any other waits until it is settled.
     if (lost !== null) {
@@ -216,6 +260,14 @@ export function PunchPanel({
   };
 
   const time = (punch: PunchSummary) => formatTime(punch.occurredAt, punch.local.captureTimeZone);
+
+  // "En tu centro se marca en el kiosco, no desde la web." (RF-VER-010 CA1); a rule always offers some channel (BLK-F1-005), the general text otherwise.
+  const whereToPunch = (day: MyPunchContext) => {
+    const others = day.channels.filter(isOtherChannel).map((channel) => t(channelLabels[channel]));
+    return isWorkMode(day.workMode) && others.length > 0
+      ? t(whereLabels[day.workMode], { how: either.format(others) })
+      : t('page.punch.channelNotAllowed');
+  };
   const typeOf = (punch: PunchSummary) =>
     isPunchAction(punch.type) ? t(typeLabels[punch.type]) : punch.type;
   const items = (today.data?.items ?? []).filter((item) => isPunchAction(item.type));
@@ -250,21 +302,25 @@ export function PunchPanel({
                   time: time(latest),
                 })}
           </p>
-          <div className="flex flex-col gap-3">
-            {actions.map((action, index) => (
-              <PunchButton
-                action={action}
-                disabled={latestQuery.isPending || busy}
-                key={action}
-                methodHint={index === 0 ? t('page.punch.methodHint') : undefined}
-                onPress={() => {
-                  press(action);
-                }}
-                pending={create.isPending && sending === action}
-                variant={index === 0 ? 'primary' : 'secondary'}
-              />
-            ))}
-          </div>
+          {elsewhere !== null ? (
+            <p className="text-body">{whereToPunch(elsewhere)}</p>
+          ) : (
+            <div className="flex flex-col gap-3">
+              {actions.map((action, index) => (
+                <PunchButton
+                  action={action}
+                  disabled={latestQuery.isPending || context.isPending || busy}
+                  key={action}
+                  methodHint={index === 0 ? t('page.punch.methodHint') : undefined}
+                  onPress={() => {
+                    press(action);
+                  }}
+                  pending={create.isPending && sending === action}
+                  variant={index === 0 ? 'primary' : 'secondary'}
+                />
+              ))}
+            </div>
+          )}
         </>
       )}
       <div aria-live="polite" className="text-body" role="status">

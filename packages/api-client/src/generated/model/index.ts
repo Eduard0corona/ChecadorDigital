@@ -71,6 +71,7 @@ export * from './logoutResponse';
 export * from './managerAssignmentView';
 export * from './managerDraft';
 export * from './managerHistory';
+export * from './myPunchContext';
 export * from './newEmployeeDraft';
 export * from './personDraft';
 export * from './policiesListParams';

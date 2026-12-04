@@ -120,7 +120,8 @@ internal sealed class RecordPunchValidator : IValidator<RecordPunchCommand>
 /// person without an employee record, or a worker without a labour relation in force then (not yet hired, or from the day after a termination,
 /// RF-ADM-015 CA1), gets <c>PunchNotRecorded</c> with the reason <c>InactiveEmployment</c> and nothing is recorded (RN-144, RF-MAR-001 CA3). So does a
 /// worker whose rule of verification, in the work mode of that day (<see cref="ISchedulingQueries.GetDayContextAsync"/>), does not let them punch from
-/// the browser, with the reason <c>ChannelNotAllowed</c> (RF-VER-010 CA1, CA2; RN-141; 05 §7.1 step 4).
+/// the browser, with the reason <c>ChannelNotAllowed</c> (RF-VER-010 CA1, CA2; RN-141; 05 §7.1 step 4). The day is read as <c>GET /me/punch-context</c>
+/// reads it (<see cref="PunchDays"/>), so the page and the server agree on the channel.
 /// </summary>
 internal sealed class RecordPunchHandler(
     TimeTrackingDbContext context,
@@ -189,27 +190,20 @@ internal sealed class RecordPunchHandler(
             return Replay(existing, candidate, now);
         }
 
-        if (await organization.GetPunchContextAsync(employee, Instant.FromDateTimeUtc(receivedAt), cancellationToken).ConfigureAwait(false) is not { } where)
+        if (await PunchDays.ReadAsync(organization, scheduling, employee, Instant.FromDateTimeUtc(receivedAt), cancellationToken).ConfigureAwait(false)
+            is not { } day)
         {
             return NotRecorded();
         }
 
         // RN-141: the rule of the mode of the day decides the channels (RF-VER-010 CA2: the remote Monday of a hybrid worker, then the on-site Tuesday).
-        // SUPUESTO: the day of the work mode is the date of the punch in the zone of the work site, as in its context; the workday of a shift that crosses
-        // midnight (RN-004) comes with Attendance. A worker placed in Organization is placed in Scheduling too: were it not so, the punch is not recorded.
-        if (await scheduling.GetDayContextAsync(employee, where.Date, cancellationToken).ConfigureAwait(false) is not { } day)
+        if (!day.Allows(PunchChannel.Web))
         {
-            return NotRecorded();
+            return Error.Conflict(PunchNotRecorded, ChannelMessage(day.Mode, day.Channels)).WithReason(ChannelNotAllowed);
         }
 
-        var mode = RuleModeOf(day.WorkMode.Mode);
-        if (!where.VerificationRule.Definition.Allows(mode, PunchChannel.Web))
-        {
-            return Error.Conflict(PunchNotRecorded, ChannelMessage(mode, where.VerificationRule.Definition.For(mode).Channels)).WithReason(ChannelNotAllowed);
-        }
-
-        candidate.EmployerId = where.EmployerId;
-        candidate.WorkSiteId = where.WorkSiteId;
+        candidate.EmployerId = day.Where.EmployerId;
+        candidate.WorkSiteId = day.Where.WorkSiteId;
         context.Punches.Add(candidate);
         try
         {
@@ -230,15 +224,6 @@ internal sealed class RecordPunchHandler(
 
     private static Error NotRecorded() =>
         Error.Conflict(PunchNotRecorded, "Tu marcaje no se registró: tu cuenta no está activa. Habla con RH.").WithReason(InactiveEmployment);
-
-    /// <summary>The mode of the rule that governs a day: the same three (RN-140 never leaves a day hybrid).</summary>
-    private static RuleWorkMode RuleModeOf(DayMode mode) => mode switch
-    {
-        DayMode.OnSite => RuleWorkMode.OnSite,
-        DayMode.Remote => RuleWorkMode.Remote,
-        DayMode.Field => RuleWorkMode.Field,
-        _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "A day is on site, remote or in the field."),
-    };
 
     /// <summary>
     /// What the worker sees when the browser is not a channel of the day, and where they punch instead (09 F-02: "En tu centro se registra en el kiosco de

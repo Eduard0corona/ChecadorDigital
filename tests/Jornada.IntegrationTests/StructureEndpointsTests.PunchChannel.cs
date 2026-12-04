@@ -11,10 +11,13 @@ namespace Jornada.IntegrationTests;
 /// <summary>
 /// The channel of a punch (BLK-F1-005 part 5e-2; RF-VER-010 CA1 and CA2, RN-141; 05 §7.1 step 4): the rule of verification of the worker, in the work mode
 /// of the day, decides whether they may punch from the browser. When it does not, nothing is recorded: <c>409 PunchNotRecorded</c> with the reason
-/// <c>ChannelNotAllowed</c> (07 §4), and the worker is told where to punch instead.
+/// <c>ChannelNotAllowed</c> (07 §4), and the worker is told where to punch instead. <c>GET /me/punch-context</c> (part 5g-1) says the same before the tap,
+/// so the page offers no button for a channel the rule does not offer.
 /// </summary>
 public sealed partial class StructureEndpointsTests
 {
+    private const string MyPunchContextPath = "/api/v1/me/punch-context";
+
     [Fact]
     public async Task RF_VER_010_CA1_with_the_web_allowed_by_the_tenant_an_operator_of_a_plant_that_punches_only_at_the_kiosk_cannot_punch_from_the_web()
     {
@@ -40,8 +43,9 @@ public sealed partial class StructureEndpointsTests
         var oficinista = await WorkerPersonAsync(identity, bruno, workMode: null);
         await using (var october = await StartAtAsync(identity, MidOctober))
         {
-            // The operator of Planta cannot punch from the browser, and is told where to: nothing is recorded.
+            // The operator of Planta cannot punch from the browser, and is told where to: nothing is recorded. The page knew it before the tap.
             using var plant = await ClientAsync(identity, october, operador);
+            await ShouldPunchFromAsync(plant, "OnSite", "Kiosk");
             var refused = Guid.CreateVersion7();
             var (status, problem, _) = await SendAsync(plant, HttpMethod.Post, PunchesPath, WebPunch(refused));
             status.ShouldBe(HttpStatusCode.Conflict, problem.ToJsonString());
@@ -51,6 +55,7 @@ public sealed partial class StructureEndpointsTests
 
             // At the office the rule of the tenant governs: the browser is a channel.
             using var office = await ClientAsync(identity, october, oficinista);
+            await ShouldPunchFromAsync(office, "OnSite", "App", "Web");
             var (recorded, body, _) = await SendAsync(office, HttpMethod.Post, PunchesPath, WebPunch(Guid.CreateVersion7()));
             recorded.ShouldBe(HttpStatusCode.Created, body.ToJsonString());
         }
@@ -58,6 +63,7 @@ public sealed partial class StructureEndpointsTests
         // Before the values, the rule by default: on site, from the app only (02 §4.1).
         await using var september = await StartAtAsync(identity, Instant.FromUtc(2026, 9, 15, 15, 0));
         using var early = await ClientAsync(identity, september, oficinista);
+        await ShouldPunchFromAsync(early, "OnSite", "App");
         var (before, beforeProblem, _) = await SendAsync(early, HttpMethod.Post, PunchesPath, WebPunch(Guid.CreateVersion7()));
         before.ShouldBe(HttpStatusCode.Conflict, beforeProblem.ToJsonString());
         ((string?)beforeProblem["reason"], (string?)beforeProblem["detail"])
@@ -102,6 +108,15 @@ public sealed partial class StructureEndpointsTests
             (await PunchAndDayAsync(api, ana, instant)).Day.WorkMode.Mode.ShouldBe(day);
             await using var server = await StartAtAsync(identity, instant);
             using var client = await ClientAsync(identity, server, person);
+            if (recorded)
+            {
+                await ShouldPunchFromAsync(client, "Remote", "App", "Web");
+            }
+            else
+            {
+                await ShouldPunchFromAsync(client, "OnSite", "App");
+            }
+
             var key = Guid.CreateVersion7();
             var (status, body, _) = await SendAsync(client, HttpMethod.Post, PunchesPath, WebPunch(key));
             if (recorded)
@@ -117,6 +132,18 @@ public sealed partial class StructureEndpointsTests
 
             (await PunchCountAsync(identity.Database, key)).ShouldBe(recorded ? 1 : 0, $"{day}");
         }
+    }
+
+    /// <summary>
+    /// What <c>GET /me/punch-context</c> tells the person now (RN-141): a labour relation in force, the work mode of the day and the channels of their rule
+    /// in it, once each and in the order of 06. The page offers its button only when the browser is one of them (RF-VER-011, 09 F-02).
+    /// </summary>
+    private static async Task ShouldPunchFromAsync(HttpClient client, string workMode, params string[] channels)
+    {
+        var (status, context, _) = await SendAsync(client, HttpMethod.Get, MyPunchContextPath);
+        status.ShouldBe(HttpStatusCode.OK, context.ToJsonString());
+        ((string?)context["status"], (string?)context["workMode"]).ShouldBe(("Active", workMode), context.ToJsonString());
+        context["channels"]!.AsArray().Select(static channel => (string?)channel).ShouldBe(channels, context.ToJsonString());
     }
 
     /// <summary>A rule of verification with <paramref name="onSite"/> on site, and remote and in the field as the rule by default (02 §4.1).</summary>

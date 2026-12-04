@@ -150,8 +150,13 @@ public sealed class EffectiveScheduleTests(SqlServerFixture sql)
         var toTenant = await AssignAsync(admin, "Tenant", null, partTime, "2026-06-01");
         var toPicking = await AssignAsync(admin, "Team", world.Picking, partTime, "2027-01-04");
         var toTiendas = await AssignAsync(admin, "PolicyGroup", tiendas, office, "2026-06-01");
-        var toVendedores = await AssignAsync(admin, "PolicyGroup", vendedores, trusted, "2027-01-04");
-        var toTemporada = await AssignAsync(admin, "PolicyGroup", temporada, partTime, "2027-01-04");
+
+        // Of the two groups of priority 20, the one with the lowest id gets the older assignment, created last (with the highest id): neither the latest
+        // start nor the lowest id of the assignment would pick it, only the lowest id of the group (RN-220).
+        var lowFirst = vendedores.CompareTo(temporada) < 0;
+        var later = await AssignAsync(admin, "PolicyGroup", lowFirst ? temporada : vendedores, lowFirst ? partTime : trusted, "2027-01-04");
+        var older = await AssignAsync(admin, "PolicyGroup", lowFirst ? vendedores : temporada, lowFirst ? trusted : partTime, "2027-01-01");
+        var (toVendedores, toTemporada) = lowFirst ? (older, later) : (later, older);
         var toAna = await AssignAsync(admin, "Employee", world.Ana, partTime, "2027-01-28", "2027-01-29");
 
         var ana = await DaysAsync(api, TestDatabase.TenantA, world.Ana);
@@ -168,7 +173,7 @@ public sealed class EffectiveScheduleTests(SqlServerFixture sql)
 
         // From 18-jan, Vendedores and Temporada have the same priority: the group with the lowest id, flagged (RN-220).
         var tie = Day(ana, 2027, 1, 18).Schedule.ShouldNotBeNull();
-        (tie.AssignmentId, tie.Ambiguous).ShouldBe((vendedores.CompareTo(temporada) < 0 ? toVendedores : toTemporada, true));
+        (tie.AssignmentId, tie.Ambiguous).ShouldBe((older, true));
 
         // From 25-jan, out of Vendedores: Temporada alone at the top, no tie; her own assignment wins over every group for one day.
         (Day(ana, 2027, 1, 25).Schedule!.AssignmentId, Day(ana, 2027, 1, 25).Schedule!.Ambiguous).ShouldBe((toTemporada, false));
