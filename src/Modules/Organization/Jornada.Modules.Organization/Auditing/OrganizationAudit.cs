@@ -23,6 +23,7 @@ internal static class OrganizationAudit
         public const string Department = nameof(Persistence.Department);
         public const string Team = nameof(Persistence.Team);
         public const string RoleAssignment = nameof(Persistence.RoleAssignment);
+        public const string VerificationRule = nameof(Persistence.VerificationRule);
 
         /// <summary>A worker: every change of their personal data and of their rows of history (relation, adscription, manager, teams) is theirs.</summary>
         public const string Employee = nameof(Persistence.Employee);
@@ -59,6 +60,8 @@ internal static class OrganizationAudit
         public const string ManagerAssignmentEnded = nameof(ManagerAssignmentEnded);
         public const string TeamMemberAdded = nameof(TeamMemberAdded);
         public const string TeamMemberEnded = nameof(TeamMemberEnded);
+        public const string VerificationRuleCreated = nameof(VerificationRuleCreated);
+        public const string VerificationRuleUpdated = nameof(VerificationRuleUpdated);
     }
 
     /// <summary>The columns every audited row of <c>org</c> keeps out of the audit log: the key, the tenant, the stamps and the version (06 §1.4 <c>[C]</c>).</summary>
@@ -121,6 +124,15 @@ internal static class OrganizationAudit
         .Plain(nameof(Persistence.Team.Name))
         .Plain(nameof(Persistence.Team.LeaderEmployeeId))
         .Plain(nameof(Persistence.Team.Status))
+        .Unaudited(Common);
+
+    /// <summary>A rule of verification (06 ENT-VerificationRule): nothing personal. Its text goes as a JSON object, so each change shows the whole rule.</summary>
+    public static AuditedFields<VerificationRule> VerificationRule { get; } = new AuditedFields<VerificationRule>()
+        .Plain(nameof(Persistence.VerificationRule.Name))
+        .Plain(nameof(Persistence.VerificationRule.Version))
+        .Plain(nameof(Persistence.VerificationRule.ExpressionJson), json: true)
+        .Plain(nameof(Persistence.VerificationRule.FailureAction))
+        .Plain(nameof(Persistence.VerificationRule.Status))
         .Unaudited(Common);
 
     /// <summary>

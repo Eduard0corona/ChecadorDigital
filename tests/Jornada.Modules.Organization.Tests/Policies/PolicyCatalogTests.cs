@@ -9,28 +9,107 @@ namespace Jornada.Modules.Organization.Tests.Policies;
 /// <summary>The keys of 03 §12.3 with their defaults and their checks, and the rule of a worker without any rule of the tenant (02 §4.1).</summary>
 public sealed class PolicyCatalogTests
 {
-    [Fact]
-    public void Every_row_of_03_12_3_is_a_key_with_its_default()
+    /// <summary>
+    /// Every key with its default, copied from the table of 03 §12.3 (and from 04 S-08 for the reports and <c>alert_headroom_minutes</c>), as the JSON the
+    /// catalogue keeps. A legal improvement has no default (its first level is the law); <c>rule_id</c> is null (the default rule of 02 §4.1). A row of 03 with
+    /// several keys is one row each; "antes del inicio del turno" is 0 minutes before it, and "jefe directo" is <c>direct_manager</c>.
+    /// </summary>
+    public static TheoryData<string, string, string?> Defaults => new()
     {
-        // A sample of every policy and kind, against the table of 03 §12.3 (and 04 S-08 for reports).
-        Default("Attendance", "workday_association_window_minutes").ShouldBe("240");
-        Default("Attendance", "open_workday_max_hours").ShouldBe("16");
-        Default("Attendance", "rounding").ShouldBe("""{"unit":1,"mode":"none"}""");
-        Default("Attendance", "grace_in_minutes").ShouldBe("null");
-        Default("Attendance", "late_minutes_basis").ShouldBe("\"from_scheduled_start\"");
-        Default("Attendance", "reminder_out_minutes").ShouldBe("15");
-        Default("Verification", "offline_max_window_hours").ShouldBe("72");
-        Default("Verification", "review_min_severity").ShouldBe("\"Medium\"");
-        Default("Verification", "rule_id").ShouldBe("null");
-        Default("Overtime", "exceed_limit_action").ShouldBe("\"warn_second_level\"");
-        Default("Overtime", "triples_count_toward_days_limit").ShouldBe("false");
-        Default("Vacation", "medical_leave_interrupts_vacation").ShouldBe("true");
-        Default("Correction", "reminders_days_before").ShouldBe("[3,1]");
-        Default("Correction", "employee_request_approver").ShouldBe("\"direct_manager\"");
-        Default("Approval", "require_distinct_approvers").ShouldBe("true");
-        Default("Travel", "trip_day_without_punch").ShouldBe("\"absence_candidate\"");
-        Default("PayPeriod", "close_with_pending").ShouldBe("\"export_as_pending\"");
-        Default("Reports", "min_cell_size").ShouldBe("5");
+        { "Attendance", "workday_association_window_minutes", "240" },
+        { "Attendance", "segment_merge_gap_hours", "6" },
+        { "Attendance", "missing_clockout_grace_hours", "4" },
+        { "Attendance", "open_workday_max_hours", "16" },
+        { "Attendance", "duplicate_window_seconds", "60" },
+        { "Attendance", "missing_punch_escalation_days", "2" },
+        { "Attendance", "break_overrun_grace_minutes", "0" },
+        { "Attendance", "early_arrival_counts", "true" },
+        { "Attendance", "rounding", "{\"unit\":1,\"mode\":\"none\"}" },
+        { "Attendance", "min_rest_between_workdays_hours", "8" },
+        { "Attendance", "schedule_excess_action", "\"warn\"" },
+        { "Attendance", "premium_day_attribution", "\"workday_date\"" },
+        { "Attendance", "grace_in_minutes", "null" },
+        { "Attendance", "grace_out_minutes", "null" },
+        { "Attendance", "late_minutes_basis", "\"from_scheduled_start\"" },
+        { "Attendance", "major_late_threshold_minutes", "null" },
+        { "Attendance", "excessive_late_threshold_minutes", "null" },
+        { "Attendance", "grace_applies_after_permission", "true" },
+        { "Attendance", "late_notice_justifies", "false" },
+        { "Attendance", "late_permission_min_notice", "0" },
+        { "Attendance", "justification_window_business_days", "3" },
+        { "Attendance", "reminder_in_minutes", "10" },
+        { "Attendance", "reminder_out_minutes", "15" },
+        { "Attendance", "reminder_break_minutes", "10" },
+        { "Attendance", "absence_detection_delay_hours", "6" },
+        { "Attendance", "consecutive_unjustified_alert_days", "3" },
+        { "Attendance", "disconnection_margin_minutes", "15" },
+        { "Attendance", "weekly_max_ordinary_hours", null },
+        { "Verification", "clock_skew_threshold_seconds", "300" },
+        { "Verification", "offline_max_window_hours", "72" },
+        { "Verification", "max_accuracy_m", "100" },
+        { "Verification", "margin_m", "0" },
+        { "Verification", "review_min_severity", "\"Medium\"" },
+        { "Verification", "risk_score_threshold", "50" },
+        { "Verification", "impossible_travel_kmh", "250" },
+        { "Verification", "rule_id", "null" },
+        { "Overtime", "overtime_basis", "\"agreed\"" },
+        { "Overtime", "detection_threshold_minutes", "15" },
+        { "Overtime", "remainder_handling", "\"report\"" },
+        { "Overtime", "exceed_limit_action", "\"warn_second_level\"" },
+        { "Overtime", "alert_pct_of_double_cap", "80" },
+        { "Overtime", "alert_minutes_before_daily_max", "30" },
+        { "Overtime", "triples_count_toward_days_limit", "false" },
+        { "Overtime", "alert_headroom_minutes", "120" },
+        { "Vacation", "continuous_block_enforcement", "\"warn\"" },
+        { "Vacation", "allow_negative_balance", "false" },
+        { "Vacation", "max_advance_days", "0" },
+        { "Vacation", "allow_half_days", "false" },
+        { "Vacation", "auto_cancel_min_days_before", "5" },
+        { "Vacation", "alert_days_before_window_end", "30" },
+        { "Vacation", "expiry_marking_enabled", "false" },
+        { "Vacation", "medical_leave_interrupts_vacation", "true" },
+        { "Vacation", "vacation_days_by_seniority", null },
+        { "Correction", "employee_request_approver", "\"direct_manager\"" },
+        { "Correction", "manager_can_propose", "true" },
+        { "Correction", "employee_response_days", "5" },
+        { "Correction", "reminders_days_before", "[3,1]" },
+        { "Correction", "employee_request_window_days", "30" },
+        { "Correction", "reauth_on_accept", "false" },
+        { "Correction", "weekly_summary_enabled", "true" },
+        { "Correction", "summary_delay_hours", "24" },
+        { "Correction", "summary_response_days", "5" },
+        { "Approval", "require_distinct_approvers", "true" },
+        { "Travel", "trip_retroactive_max_days", "7" },
+        { "Travel", "off_trip_destination_km", "100" },
+        { "Travel", "normal_commute_minutes", "0" },
+        { "Travel", "field_home_legs", "\"count_over_commute\"" },
+        { "Travel", "trip_travel_outside_schedule", "\"count\"" },
+        { "Travel", "standby_response_minutes", "30" },
+        { "Travel", "trip_day_without_punch", "\"absence_candidate\"" },
+        { "PayPeriod", "close_with_pending", "\"export_as_pending\"" },
+        { "Reports", "shortfall_threshold_minutes", "15" },
+        { "Reports", "review_sla_hours", "48" },
+        { "Reports", "bradford_enabled", "false" },
+        { "Reports", "min_cell_size", "5" },
+    };
+
+    [Theory]
+    [MemberData(nameof(Defaults))]
+    public void Every_key_of_03_12_3_and_04_S_08_has_the_default_of_its_table(string area, string name, string? expected)
+    {
+        var definition = PolicyCatalog.Find(area, name).ShouldNotBeNull();
+
+        definition.Default?.GetRawText().ShouldBe(expected);
+        if (expected is null)
+        {
+            definition.Default.ShouldBeNull();
+        }
+    }
+
+    [Fact]
+    public void The_table_of_defaults_has_every_key_of_the_catalogue()
+    {
+        Defaults.Select(static row => $"{row.Data.Item1}.{row.Data.Item2}").ShouldBe(PolicyCatalog.All.Select(static definition => definition.Key.ToString()));
     }
 
     [Fact]
@@ -124,10 +203,10 @@ public sealed class PolicyCatalogTests
     }
 
     [Fact]
-    public void PRV_016_the_default_method_of_a_remote_worker_captures_no_coordinates()
+    public void The_default_rule_of_remote_mode_captures_no_coordinates()
     {
-        // PRV-016 (D: trabajador remoto nuevo · C: se le asigna una política · E: el método por defecto no captura coordenadas) and 02 §4.1: web or app
-        // without a geofence, the location not required.
+        // 02 §4.1: web or app without a geofence, the location not required. The test of PRV-016 itself (a new remote worker resolves this rule as the rule
+        // of their policy) comes with the effective rule of part 5e and keeps the prefix PRV_016_ for it (TST-093).
         var remote = DefaultVerificationRule.Definition.For(RuleWorkMode.Remote);
 
         foreach (var type in Enum.GetValues<RulePunchType>())
@@ -156,9 +235,6 @@ public sealed class PolicyCatalogTests
             rule.For(mode).Default.Methods.ShouldNotContain(VerificationMethod.SelfieEvidence);
         }
     }
-
-    private static string Default(string area, string name) =>
-        PolicyCatalog.Find(area, name).ShouldNotBeNull().Default.ShouldNotBeNull().GetRawText();
 
     private static bool Warned(string area, string name, string value)
     {

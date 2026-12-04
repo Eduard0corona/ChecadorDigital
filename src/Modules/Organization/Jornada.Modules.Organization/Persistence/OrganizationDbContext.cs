@@ -50,6 +50,8 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
 
     internal DbSet<ManagerClosure> ManagerClosures => Set<ManagerClosure>();
 
+    internal DbSet<VerificationRule> VerificationRules => Set<VerificationRule>();
+
     /// <inheritdoc />
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {
@@ -82,6 +84,7 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
         ConfigureEmployees(modelBuilder);
         ConfigureTeamMembers(modelBuilder);
         ConfigureManagers(modelBuilder);
+        ConfigurePolicies(modelBuilder);
     }
 
     /// <summary>Employers, their registrations with the IMSS, work sites and the employers of each work site (06 §3.3 and the DDL of §10.1).</summary>
@@ -446,6 +449,34 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
     public const int DepartmentTreeMaxDepth = 10;
 
     private const string BinaryCollation = "Latin1_General_100_BIN2";
+
+    /// <summary>
+    /// The rules of verification (06 ENT-VerificationRule). <c>SUPUESTO</c> (BLK-F1-005 part 5b): one row per rule whose version goes up with each change, so
+    /// <c>Verification.rule_id</c> keeps naming it; the name is unique in the tenant (stricter than the <c>(TenantId, Name, Version)</c> of 06, which a single
+    /// row per rule makes the same).
+    /// </summary>
+    private static void ConfigurePolicies(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<VerificationRule>(entity =>
+        {
+            entity.ToTable("VerificationRule", static table =>
+            {
+                table.HasCheckConstraint("CK_VerificationRule_FailureAction", "[FailureAction] = 'Flag'");
+                table.HasCheckConstraint("CK_VerificationRule_Status", "[Status] IN ('Active', 'Inactive')");
+                table.HasCheckConstraint("CK_VerificationRule_Version", "[Version] >= 1");
+                table.HasCheckConstraint("CK_VerificationRule_ExpressionJson", "ISJSON([ExpressionJson]) = 1");
+            });
+            entity.HasKey(static rule => rule.Id);
+            entity.Property(static rule => rule.Name).HasMaxLength(100);
+            entity.Property(static rule => rule.ExpressionJson).IsRequired();
+            entity.Property(static rule => rule.FailureAction).HasMaxLength(8).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static rule => rule.Status).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation).HasDefaultValue("Active");
+            entity.Property(static rule => rule.CreatedAtUtc).HasColumnType("datetime2(3)").HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.Property(static rule => rule.UpdatedAtUtc).HasColumnType("datetime2(3)");
+            entity.Property(static rule => rule.RowVersion).IsRowVersion();
+            entity.HasIndex(static rule => new { rule.TenantId, rule.Name }).IsUnique().HasDatabaseName("UQ_VerificationRule_TenantId_Name");
+        });
+    }
 
     private static string Quoted(IEnumerable<string> values) => string.Join(", ", values.Select(static value => $"'{value}'"));
 }

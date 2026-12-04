@@ -45,7 +45,8 @@ public sealed class PermissionMatrixTranscriptionTests
         // 07: HR "O R (credenciales: O)": it changes the credentials, so the column is not read only.
         { "API-Kiosks", [KioskView, KioskManage, KioskManageCredentials], "— — O A — — O — — — R" },
         { "API-Geofences", [GeofenceView, GeofenceManage], "— — O A — O·R O·R — — — R" },
-        { "API-Admin-Policies (políticas, reglas, …)", [PolicyView, PolicyManage], "— — O A — O·R — — — — R" },
+        // The row of /verification-rules in API-Admin-Policies keeps the rules for the administrator ("ADM (reauth)"; BLK-F1-005).
+        { "API-Admin-Policies (políticas, reglas, …)", [PolicyView, PolicyManage, PolicyConfigure], "— — O A — O·R — — — — R" },
         { "API-Admin-Policies (roles y permisos de datos sensibles)", [RoleManage], "— — — A — — — — — — —" },
 
         // Not a row of 07 §2.3: the table of API-Admin-Policies gives GET /legal-parameters to "HR, ADM, PAY, AUD" (read only for the tenant).
@@ -120,6 +121,10 @@ public sealed class PermissionMatrixTranscriptionTests
         // API-Admin-Organization: "ADM (HR R)" for the employers and their registrations; the work sites and the tree, "ADM, HR (O)".
         { EmployerManage, "TenantAdmin" },
         { OrganizationManage, "HrGeneralist TenantAdmin" },
+
+        // API-Admin-Policies: "ADM (reauth)" for the rules of verification; the schedules and the holidays, "HR, ADM".
+        { PolicyConfigure, "TenantAdmin" },
+        { PolicyManage, "HrGeneralist TenantAdmin" },
 
         // API-Kiosks: HR "O R (credenciales: O)" · ADM A · DEV O · SUP R.
         { KioskView, "HrGeneralist TenantAdmin DeviceAdmin PlatformSupport" },
