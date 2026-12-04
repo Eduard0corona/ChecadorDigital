@@ -2,7 +2,8 @@
 
   <!--
     Módulo Scheduling (05 §3.2, §3.3, BLK-F0-003): esquema SQL "sched". Cubre horarios, turnos, rotaciones, festivos, modalidad efectiva del día, viajes y domicilio de teletrabajo.
-    Un proyecto con tipos internal; lo único público es SchedulingModule. Esqueleto: sin endpoints ni handlers todavía.
+    Un proyecto con tipos internal; lo único público es SchedulingModule. Desde BLK-F1-004 (parte 4a): Domain/ con la definición de un horario
+    (DefinitionJson), su día en una fecha y una zona (RN-040, RN-003, RN-026) y los tipos de día sin festivos (RN-041); sin endpoints ni tablas todavía.
     Referencias permitidas (05 §3.4 regla 1): SharedKernel, Application y proyectos .Contracts (el propio; ninguno ajeno hoy).
     Nunca el proyecto interno de otro módulo.
     FrameworkReference de ASP.NET Core solo para IEndpointRouteBuilder (SchedulingModule.MapSchedulingEndpoints); Domain/ no lo usa (regla 2).
@@ -20,6 +21,11 @@
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.SharedKernel\Jornada.SharedKernel.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Application\Jornada.Application.csproj" />
     <ProjectReference Include="..\Jornada.Modules.Scheduling.Contracts\Jornada.Modules.Scheduling.Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The unit tests of the module (05 §3.3: tests/Jornada.Modules.<X>.Tests) test its internal rules directly. -->
+    <InternalsVisibleTo Include="Jornada.Modules.Scheduling.Tests" />
   </ItemGroup>
 
 </Project>

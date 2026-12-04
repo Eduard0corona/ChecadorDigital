@@ -1,0 +1,103 @@
+using Jornada.Modules.Scheduling.Contracts.Workdays;
+using NodaTime;
+using static Jornada.Modules.Scheduling.Tests.Fixtures;
+
+namespace Jornada.Modules.Scheduling.Tests;
+
+/// <summary>A day of a schedule on a date (RN-040): its segments, the breaks that do not count (RN-026) and <c>S_d</c>.</summary>
+public sealed class ScheduledDayTests
+{
+    private static readonly LocalDate Monday = new(2027, 1, 11);
+    private static readonly DateTimeZone MexicoCity = Zone("America/Mexico_City");
+
+    [Fact]
+    public void RF_TUR_001_CA1_and_RN_040_a_day_of_09_to_18_with_a_meal_of_14_to_15_that_does_not_count_is_8_hours()
+    {
+        var day = Day("09:00", "18:00", """{"type":"Meal","window":["14:00","15:00"],"expectedMinutes":60,"punchRequired":false,"computable":false}""")
+            .Resolve(Monday, MexicoCity);
+        day.Scheduled.ShouldBe(Duration.FromMinutes(480));
+        day.ExpectedStart.ShouldBe(Instant.FromUtc(2027, 1, 11, 15, 0));
+        day.ExpectedEnd.ShouldBe(Instant.FromUtc(2027, 1, 12, 0, 0));
+        day.DeductedBreaks.ShouldBe([new Interval(Instant.FromUtc(2027, 1, 11, 20, 0), Instant.FromUtc(2027, 1, 11, 21, 0))]);
+        day.Effective.ShouldBe([
+            new Interval(Instant.FromUtc(2027, 1, 11, 15, 0), Instant.FromUtc(2027, 1, 11, 20, 0)),
+            new Interval(Instant.FromUtc(2027, 1, 11, 21, 0), Instant.FromUtc(2027, 1, 12, 0, 0)),
+        ]);
+        day.Continuous.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void RF_TUR_006_CA1_a_break_that_counts_is_not_deducted_and_neither_is_a_nursing_break()
+    {
+        Day("09:00", "17:00", """{"type":"Rest","window":["12:00","12:30"],"expectedMinutes":30,"computable":true}""")
+            .Resolve(Monday, MexicoCity).Scheduled.ShouldBe(Duration.FromHours(8));
+        var nursing = Day("09:00", "17:00", """{"type":"Lactation","window":["11:00","12:00"],"expectedMinutes":60}""").Resolve(Monday, MexicoCity);
+        nursing.Scheduled.ShouldBe(Duration.FromHours(8));
+        nursing.DeductedBreaks.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_break_between_two_segments_deducts_nothing_as_in_the_example_of_06()
+    {
+        // 06 ENT-WorkScheduleVersion: 09:00–14:00 and 16:00–20:00 with a meal of 14:00 to 15:00. RN-026 deducts min(60, |segments ∩ window|) = 0.
+        var day = Fixtures.Definition("""
+            {"days":{"Mon":{"segments":[{"start":"09:00","end":"14:00"},{"start":"16:00","end":"20:00"}],
+            "breaks":[{"type":"Meal","window":["14:00","15:00"],"expectedMinutes":60,"punchRequired":false,"computable":false}],"continuous":false}},
+            "flex":{}}
+            """).Days[IsoDayOfWeek.Monday].Resolve(Monday, MexicoCity);
+        day.Scheduled.ShouldBe(Duration.FromHours(9));
+        day.DeductedBreaks.ShouldBeEmpty();
+        day.Segments.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public void A_window_longer_than_its_break_takes_the_break_from_its_start_and_a_window_half_outside_takes_only_what_is_inside()
+    {
+        var wide = Day("09:00", "18:00", """{"type":"Meal","window":["13:00","16:00"],"expectedMinutes":60}""").Resolve(Monday, MexicoCity);
+        wide.DeductedBreaks.ShouldBe([new Interval(Instant.FromUtc(2027, 1, 11, 19, 0), Instant.FromUtc(2027, 1, 11, 20, 0))]);
+        wide.Scheduled.ShouldBe(Duration.FromHours(8));
+
+        // The window 17:30–18:30 covers only 30 minutes of the segment: min(60, 30) = 30.
+        var edge = Day("09:00", "18:00", """{"type":"Meal","window":["17:30","18:30"],"expectedMinutes":60}""").Resolve(Monday, MexicoCity);
+        edge.Scheduled.ShouldBe(Duration.FromMinutes(510));
+    }
+
+    [Fact]
+    public void Two_breaks_with_the_same_window_take_consecutive_parts_and_never_the_same_minutes_twice()
+    {
+        var day = Day("09:00", "18:00", """
+            {"type":"Meal","window":["14:00","15:00"],"expectedMinutes":40},{"type":"Rest","window":["14:00","15:00"],"expectedMinutes":40}
+            """).Resolve(Monday, MexicoCity);
+        day.DeductedBreaks.ShouldBe([
+            new Interval(Instant.FromUtc(2027, 1, 11, 20, 0), Instant.FromUtc(2027, 1, 11, 20, 40)),
+            new Interval(Instant.FromUtc(2027, 1, 11, 20, 40), Instant.FromUtc(2027, 1, 11, 21, 0)),
+        ]);
+        day.Scheduled.ShouldBe(Duration.FromHours(8));
+    }
+
+    [Fact]
+    public void A_night_shift_crosses_midnight_its_break_after_midnight_belongs_to_it_and_its_date_is_the_date_of_its_start()
+    {
+        var day = Day("22:00", "06:00", """{"type":"Meal","window":["02:00","02:30"],"expectedMinutes":30}""", continuous: true).Resolve(Monday, MexicoCity);
+        day.Date.ShouldBe(Monday);
+        day.ExpectedStart.ShouldBe(Instant.FromUtc(2027, 1, 12, 4, 0));
+        day.ExpectedEnd.ShouldBe(Instant.FromUtc(2027, 1, 12, 12, 0));
+        day.DeductedBreaks.ShouldBe([new Interval(Instant.FromUtc(2027, 1, 12, 8, 0), Instant.FromUtc(2027, 1, 12, 8, 30))]);
+        day.Scheduled.ShouldBe(Duration.FromMinutes(450));
+        day.Continuous.ShouldBeTrue();
+        day.Classify(Night, MixedThreshold).Type.ShouldBe(WorkdayType.Night);
+    }
+
+    [Fact]
+    public void A_split_day_whose_second_segment_starts_after_midnight_and_a_window_of_the_evening_before_for_a_day_that_starts_at_midnight()
+    {
+        var split = Fixtures.Definition("""{"days":{"Fri":{"segments":[{"start":"18:00","end":"23:00"},{"start":"00:30","end":"03:00"}]}}}""")
+            .Days[IsoDayOfWeek.Friday].Resolve(new LocalDate(2027, 1, 15), MexicoCity);
+        split.ExpectedEnd.ShouldBe(Instant.FromUtc(2027, 1, 16, 9, 0));
+        split.Scheduled.ShouldBe(Duration.FromMinutes(450));
+
+        var early = Day("00:00", "08:00", """{"type":"Rest","window":["23:50","00:20"],"expectedMinutes":30}""").Resolve(Monday, MexicoCity);
+        early.DeductedBreaks.ShouldBe([new Interval(Instant.FromUtc(2027, 1, 11, 6, 0), Instant.FromUtc(2027, 1, 11, 6, 20))]);
+        early.Scheduled.ShouldBe(Duration.FromMinutes(460));
+    }
+}

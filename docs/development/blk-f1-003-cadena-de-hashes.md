@@ -1,6 +1,6 @@
 # BLK-F1-003 — Cadena de hashes por trabajador y bitácora encadenada
 
-> **Estado (3-dic-2026):** en curso. Las partes 3a (Eduard0corona/ChecadorDigital#115), 3b-1 (Eduard0corona/ChecadorDigital#116), 3b-2 (Eduard0corona/ChecadorDigital#117), 3c-1 (Eduard0corona/ChecadorDigital#118), 3c-2a (Eduard0corona/ChecadorDigital#119), 3c-2b (Eduard0corona/ChecadorDigital#120), 3c-3a (Eduard0corona/ChecadorDigital#121) y 3c-3b (Eduard0corona/ChecadorDigital#122) están en `main`; la parte 3c-3c (este PR) está lista y cierra el bloque.
+> **Estado (4-dic-2026):** terminado. Todas las partes están en `main`: 3a (Eduard0corona/ChecadorDigital#115), 3b-1 (Eduard0corona/ChecadorDigital#116), 3b-2 (Eduard0corona/ChecadorDigital#117), 3c-1 (Eduard0corona/ChecadorDigital#118), 3c-2a (Eduard0corona/ChecadorDigital#119), 3c-2b (Eduard0corona/ChecadorDigital#120), 3c-3a (Eduard0corona/ChecadorDigital#121), 3c-3b (Eduard0corona/ChecadorDigital#122) y 3c-3c (Eduard0corona/ChecadorDigital#123).
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 y BLK-F1-002. Los bloques de F1 se integran en serie, en el orden de 10 §3.
 >
@@ -18,7 +18,7 @@
 >    - **3c-2b** (Eduard0corona/ChecadorDigital#120; §6): `compl.AuditEntry` y `compl.AuditEntryNetwork`, el puerto de la bitácora en `Application` (`IAuditTrail`, ADR-IMP-004, propuesto) con el actor que da el host (actor, rol, IP y agente de usuario) y los cambios enmascarados; TST-046 de las dos tablas, y los dos MINOR de la revisión de 3c-2a;
 >    - **3c-3a** (Eduard0corona/ChecadorDigital#121; §7): el rol con que se autorizó cada acción y los comandos de la estructura y de los roles de `Organization`, auditados; los dos MINOR de la revisión de 3c-2b;
 >    - **3c-3b** (Eduard0corona/ChecadorDigital#122; §8): los comandos de los trabajadores de `Organization` (alta, datos, adscripción, baja, reingreso, traslado, jefe directo y equipos), auditados;
->    - **3c-3c** (este PR; §9): `GET /audit-entries` (07 §2.3: HR, ADM, AUD y DEV, cada uno en su alcance) y RNF-023 (consulta de 30 días ≤ 5 s con datos sintéticos).
+>    - **3c-3c** (Eduard0corona/ChecadorDigital#123; §9): `GET /audit-entries` (07 §2.3: HR, ADM, AUD y DEV, cada uno en su alcance) y RNF-023 (consulta de 30 días ≤ 5 s con datos sintéticos).
 >
 > Fuera del bloque (10 BLK-F1-003): el anclaje diario (BLK-F1-015), la CLI empaquetada `jornada-verify` (BLK-F1-031) y la pantalla de la bitácora (BLK-F1-029).
 
