@@ -1,11 +1,13 @@
 using Jornada.Application;
 using Jornada.Application.Authorization;
+using Jornada.Modules.Integrity.Contracts.Ledger;
 using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.Organization.Contracts.Verification;
 using Jornada.Modules.Scheduling.Contracts;
+using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
+using Jornada.Modules.TimeTracking.Domain;
 using Jornada.Modules.TimeTracking.Persistence;
 using Jornada.SharedKernel;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using NodaTime;
 using NodaTime.Text;
@@ -13,8 +15,8 @@ using NodaTime.Text;
 namespace Jornada.Modules.TimeTracking.Punches;
 
 /// <summary>
-/// Records an online web punch of the person (10 BLK-F0-012: "en línea sin verificación"). The official time is the receipt by the server (RN-007), the
-/// key of idempotency is the <c>clientPunchId</c> of the client, unique per tenant (RN-023). BLK-F1-006 replaces it with the pipeline of 05 §7.1.
+/// Records an online web punch of the person (05 §7.1, BLK-F1-006). The official time is the receipt by the server (RN-007), the key of idempotency is the
+/// <c>clientPunchId</c> of the client, unique per tenant (RN-023).
 /// </summary>
 /// <param name="Person">The authenticated person; the worker is their employee record (<see cref="ITenantMembers.GetEmployeeAsync"/>).</param>
 /// <param name="Submission">The request.</param>
@@ -106,6 +108,12 @@ internal sealed class RecordPunchValidator : IValidator<RecordPunchCommand>
         return Math.Abs(value.Offset.Seconds) > MaxOffsetSeconds || value.Year is < 2 or > 9998 ? null : value.ToDateTimeOffset();
     }
 
+    /// <summary>
+    /// The text a stored wall clock came from: <see cref="WallClock"/> accepts only the text this gives back, so it is the text of the envelope (the
+    /// <c>deviceWallClock</c> of the entry <c>PunchRecorded</c>, 06 §5.3).
+    /// </summary>
+    internal static string FormatWallClock(DateTimeOffset value) => WallClockText.Format(OffsetDateTime.FromDateTimeOffset(value));
+
     private static readonly OffsetDateTimePattern WallClockText = OffsetDateTimePattern.CreateWithInvariantCulture("uuuu'-'MM'-'dd'T'HH':'mm':'ss'.'fffo<+HH:mm>");
 
     private const int MaxOffsetSeconds = 14 * 3600;
@@ -114,20 +122,33 @@ internal sealed class RecordPunchValidator : IValidator<RecordPunchCommand>
 }
 
 /// <summary>
-/// Saves the punch of the worker of the person, or answers the original of a repeated key (RN-023): the same worker, the same device (none on the web) and
-/// the same envelope give the original punch; any difference gives <c>ClientPunchIdConflict</c> without a single datum of the original, and nothing is
-/// recorded. A new punch takes the employer and the work site in force at its trusted time (<see cref="IOrganizationQueries.GetPunchContextAsync"/>); a
-/// person without an employee record, or a worker without a labour relation in force then (not yet hired, or from the day after a termination,
-/// RF-ADM-015 CA1), gets <c>PunchNotRecorded</c> with the reason <c>InactiveEmployment</c> and nothing is recorded (RN-144, RF-MAR-001 CA3). So does a
-/// worker whose rule of verification, in the work mode of that day (<see cref="ISchedulingQueries.GetDayContextAsync"/>), does not let them punch from
-/// the browser, with the reason <c>ChannelNotAllowed</c> (RF-VER-010 CA1, CA2; RN-141; 05 §7.1 step 4). The day is read as <c>GET /me/punch-context</c>
-/// reads it (<see cref="PunchDays"/>), so the page and the server agree on the channel.
+/// The online punch path of 05 §7.1 for the web channel. A repeated key answers its original (RN-023): the same worker, the same device (none on the web)
+/// and the same envelope (<c>EnvelopeSha256</c>, the SHA-256 of its JCS) give the original punch; any difference gives <c>ClientPunchIdConflict</c> without
+/// a single datum of the original, and nothing is recorded. Otherwise, in one transaction:
+/// <list type="number">
+/// <item>the locks of the key and of the worker (<see cref="PunchLocks"/>), and then the trusted time: the receipt by the server (RN-007);</item>
+/// <item>the context of the day (<see cref="PunchDays"/>): employer, work site, mode, rule, zone, schedule and the values of the policies. A worker without
+/// an employee record or without a labour relation in force gets <c>PunchNotRecorded</c> with <c>InactiveEmployment</c> (RN-144, RF-MAR-001 CA3), and
+/// one whose rule does not offer the browser in the mode of the day gets <c>ChannelNotAllowed</c> (RF-VER-010, RN-141). Both become attempts in 6e;</item>
+/// <item>the evaluators of the methods of the rule (<see cref="IMethodEvaluator"/>) and the result of the rule (<see cref="PunchVerification"/>);</item>
+/// <item>the synchronous signals: near duplicate (RN-023), sequence (RN-022, with the open workday of RN-005), clock skew (RN-008), and those of the
+/// registered detectors (<see cref="IRiskSignalDetector"/>);</item>
+/// <item>the initial status (RN-144): <c>Valid</c> or <c>UnderReview</c>, never discarded (D18);</item>
+/// <item>the entry <c>PunchRecorded</c> of the chain of the worker, the canonical <c>Punch</c> with its <c>LedgerSeq</c>, its <c>PunchView</c>, the
+/// <c>EmployeePunchState</c> of the worker, and the events <c>PunchRecordedV1</c> and <c>WorkdayInputsChangedV1</c>.</item>
+/// </list>
 /// </summary>
 internal sealed class RecordPunchHandler(
     TimeTrackingDbContext context,
+    ITenantContext tenantContext,
     ITenantMembers members,
     IOrganizationQueries organization,
     ISchedulingQueries scheduling,
+    IIntegrityLedger ledger,
+    ICanonicalJson canonicalJson,
+    IOutbox outbox,
+    IEnumerable<IMethodEvaluator> evaluators,
+    IEnumerable<IRiskSignalDetector> detectors,
     IClock clock,
     TimeProvider timeProvider)
     : ICommandHandler<RecordPunchCommand, RecordedPunch>
@@ -137,7 +158,7 @@ internal sealed class RecordPunchHandler(
 
     /// <summary>
     /// 07 §1.3 and §4 (<c>409 PunchNotRecorded</c> with its <c>reason</c>): attributable, but not a punch. SUPUESTO: without the extension
-    /// <c>attemptId</c>, which needs <c>time.PunchAttempt</c> (BLK-F1-006): the attempt is not stored yet.
+    /// <c>attemptId</c> until the attempts are stored (6e).
     /// </summary>
     public const string PunchNotRecorded = "PunchNotRecorded";
 
@@ -147,9 +168,11 @@ internal sealed class RecordPunchHandler(
     /// <summary>07 §4: the rule of verification, in the work mode of the day, does not offer this channel (RN-141, RF-VER-010 CA1).</summary>
     public const string ChannelNotAllowed = "ChannelNotAllowed";
 
-    // SQL Server errors of a duplicate key: 2601 of a unique index (UQ_Punch_TenantId_ClientPunchId), 2627 of a unique constraint.
-    private const int DuplicateIndexKey = 2601;
-    private const int DuplicateConstraintKey = 2627;
+    /// <summary>
+    /// <c>SUPUESTO:</c> another punch with the same key or of the same worker held its lock for <see cref="PunchLocks.TimeoutMilliseconds"/>. Nothing is
+    /// recorded, and the client sends the same envelope again (RN-023 answers it if the other one recorded it).
+    /// </summary>
+    public const string PunchBusy = "PunchBusy";
 
     public async Task<Result<RecordedPunch>> Handle(RecordPunchCommand command, CancellationToken cancellationToken)
     {
@@ -161,10 +184,19 @@ internal sealed class RecordPunchHandler(
             return NotRecorded();
         }
 
-        // RN-007: online, the official time is the receipt by the server, to the millisecond the column keeps; the clock of the browser is only kept.
+        var tenant = tenantContext.TenantId ?? throw new InvalidOperationException("A punch is of one tenant: the command runs with its tenant in scope.");
+        if (!await PunchLocks.AcquireAsync(context, PunchLocks.Key(tenant, envelope.ClientPunchId), cancellationToken).ConfigureAwait(false)
+            || !await PunchLocks.AcquireAsync(context, PunchLocks.Worker(tenant, employee), cancellationToken).ConfigureAwait(false))
+        {
+            return Error.Conflict(PunchBusy, "Tu marcaje no se registró porque otro marcaje tuyo se estaba registrando. Inténtalo de nuevo.");
+        }
+
+        // RN-007: online, the official time is the receipt by the server, to the millisecond the column keeps; the clock of the browser is only kept. It is
+        // read with the locks held, so the punches of a worker are recorded in the order of their times.
         var now = clock.GetCurrentInstant();
         var receivedAt = new DateTime(now.ToDateTimeUtc().Ticks - (now.ToDateTimeUtc().Ticks % TimeSpan.TicksPerMillisecond), DateTimeKind.Utc);
-        var candidate = new Punch
+        var trustedAt = Instant.FromDateTimeUtc(receivedAt);
+        var punch = new Punch
         {
             Id = Guid.CreateVersion7(timeProvider.GetUtcNow()),
             EmployeeId = employee,
@@ -182,16 +214,20 @@ internal sealed class RecordPunchHandler(
             RecordedByUserId = command.Person,
             AppVersion = envelope.AppVersion,
             RecordedAtUtc = receivedAt,
+            EnvelopeSha256 = canonicalJson.Sha256(PunchLedger.WebEnvelope(envelope)),
         };
 
-        // A retry answers the original even when the relation ended since (RN-023): the punch was recorded while it was in force.
-        if (await FindAsync(envelope.ClientPunchId, cancellationToken).ConfigureAwait(false) is { } existing)
+        // A retry answers the original even when the relation ended since (RN-023): the punch was recorded while it was in force. The lock of the key makes a
+        // concurrent request with the same key wait here until the first one commits, so it finds it instead of chaining a second entry.
+        if (await context.Punches.AsNoTracking().SingleOrDefaultAsync(row => row.ClientPunchId == envelope.ClientPunchId, cancellationToken).ConfigureAwait(false)
+            is { } existing)
         {
-            return Replay(existing, candidate, now);
+            return SameEnvelope(existing, punch)
+                ? new RecordedPunch(existing, Duplicate: true, now)
+                : Error.Conflict(ClientPunchIdConflict, "El identificador del marcaje ya se usó con otro contenido; no se registró ningún marcaje.");
         }
 
-        if (await PunchDays.ReadAsync(organization, scheduling, employee, Instant.FromDateTimeUtc(receivedAt), cancellationToken).ConfigureAwait(false)
-            is not { } day)
+        if (await PunchDays.ReadAsync(organization, scheduling, employee, trustedAt, cancellationToken).ConfigureAwait(false) is not { } day)
         {
             return NotRecorded();
         }
@@ -202,24 +238,134 @@ internal sealed class RecordPunchHandler(
             return Error.Conflict(PunchNotRecorded, ChannelMessage(day.Mode, day.Channels)).WithReason(ChannelNotAllowed);
         }
 
-        candidate.EmployerId = day.Where.EmployerId;
-        candidate.WorkSiteId = day.Where.WorkSiteId;
-        context.Punches.Add(candidate);
-        try
+        var state = await context.EmployeePunchStates.SingleOrDefaultAsync(row => row.EmployeeId == employee, cancellationToken).ConfigureAwait(false);
+        var path = await EvaluateAsync(employee, PunchCodes.TypeOf(punch.PunchType), trustedAt, punch.DeviceWallClock, day, state, cancellationToken)
+            .ConfigureAwait(false);
+
+        punch.EmployerId = day.Where.EmployerId;
+        punch.WorkSiteId = day.Where.WorkSiteId;
+        punch.Folio = Folio.Of(punch.Id);
+        punch.ClockSkewSeconds = SyncDetectors.ClockSkewSeconds(path.Facts.DeviceWallClock, trustedAt);
+        punch.SyncDelaySeconds = 0;
+        punch.IsCaptureTimeZoneInferred = false;
+        punch.ReferenceTimeZone = day.ReferenceZone;
+        punch.WorkMode = day.Mode.ToString();
+        punch.VerificationOutcome = path.Verification.Outcome.ToString();
+        punch.MethodResultsJson = path.Verification.Json();
+        punch.InitialStatus = path.Decision.Status.ToString();
+        punch.InitialRiskScore = checked((short)path.Decision.RiskScore);
+        punch.JustificationRequired = path.Decision.JustificationRequired;
+
+        // 05 §5.5: the entry first, so the punch carries its seq; the entry, the punch and everything below commit together or not at all.
+        var receipt = await ledger.AppendAsync(
+            new LedgerFact(employee, day.Where.EmployerId, LedgerEntryTypes.PunchRecorded, punch.Id, PunchLedger.PunchRecordedBody(punch, path.Verification, path.Signals)),
+            cancellationToken).ConfigureAwait(false);
+        punch.LedgerSeq = receipt.Seq;
+        context.Punches.Add(punch);
+        context.PunchViews.Add(ViewOf(punch, path.Decision));
+        Advance(state ?? context.EmployeePunchStates.Add(new EmployeePunchState { EmployeeId = employee }).Entity, punch, path);
+        await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        outbox.Add(new PunchRecordedV1(
+            punch.Id, employee, PunchCodes.CodeOf(path.Facts.Type), trustedAt, PunchCodes.CodeOf(path.Decision.Status), PunchChannelCode.Web, Offline: false));
+
+        // SUPUESTO: the calculation assigns the punch to its workday (RN-004), which can be the day before (a night shift) or the day after (an early entry),
+        // so the three days around the local date may change.
+        outbox.Add(new WorkdayInputsChangedV1(employee, day.Where.Date.PlusDays(-1), day.Where.Date.PlusDays(1), WorkdayInputsChange.PunchRecorded));
+        return new RecordedPunch(punch, Duplicate: false, now);
+    }
+
+    /// <summary>
+    /// Steps 5 to 7 of 05 §7.1: where the punch arrives in the sequence of the worker, the methods of its rule, its signals and its initial status.
+    /// </summary>
+    private async Task<PunchPath> EvaluateAsync(
+        EmployeeId employee,
+        PunchType type,
+        Instant trustedAt,
+        DateTimeOffset? deviceWallClock,
+        PunchDay day,
+        EmployeePunchState? state,
+        CancellationToken cancellationToken)
+    {
+        var policies = day.Where.Policies;
+        var stored = state is null ? WorkState.Off : Enum.Parse<WorkState>(state.WorkState);
+        var expiresAt = state?.OpenWorkdayExpiresAtUtc is { } closes ? Instant.FromDateTimeUtc(DateTime.SpecifyKind(closes, DateTimeKind.Utc)) : (Instant?)null;
+        var last = state is null
+            ? (LastPunch?)null
+            : new LastPunch(PunchCodes.TypeOf(state.LastPunchType), Instant.FromDateTimeUtc(DateTime.SpecifyKind(state.LastTrustedOccurredAtUtc, DateTimeKind.Utc)));
+
+        // RN-005: past the instant its open workday closes, the worker is out of any workday, whatever the last punch was.
+        var arrival = OpenWorkday.Arrival(stored, expiresAt, trustedAt);
+        var nearDuplicate = SyncDetectors.NearDuplicate(last, type, trustedAt, policies.DuplicateWindow);
+        var step = PunchSequence.Step(arrival, type, nearDuplicate is not null);
+        var clock = deviceWallClock is { } value ? OffsetDateTime.FromDateTimeOffset(value) : (OffsetDateTime?)null;
+        var facts = new PunchFacts(employee, PunchChannel.Web, type, trustedAt, clock, day, last, arrival);
+
+        var required = day.Where.VerificationRule.Definition.For(day.Mode, PunchCodes.RuleTypeOf(type));
+        Dictionary<VerificationMethod, MethodOutcome> evaluated = [];
+        foreach (var evaluator in evaluators.Where(evaluator => required.Methods.Contains(evaluator.Method)))
         {
-            await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: DuplicateIndexKey or DuplicateConstraintKey })
-        {
-            // Another request inserted the same key between the lookup and the insert. EF rolled back to its savepoint, so the transaction goes on; the read
-            // waits for the other one to commit. If it rolled back instead there is nothing to answer with, and the client retries the same key.
-            context.Entry(candidate).State = EntityState.Detached;
-            var winner = await FindAsync(envelope.ClientPunchId, cancellationToken).ConfigureAwait(false)
-                ?? throw new InvalidOperationException("The punch that took the same key is gone: the client retries it.", exception);
-            return Replay(winner, candidate, now);
+            evaluated[evaluator.Method] = await evaluator.EvaluateAsync(facts, cancellationToken).ConfigureAwait(false);
         }
 
-        return new RecordedPunch(candidate, Duplicate: false, now);
+        var verification = PunchVerification.Of(required, evaluated);
+        List<RiskSignal> signals =
+        [
+            .. new[] { nearDuplicate, SyncDetectors.OutOfSequence(step.Verdict), SyncDetectors.ClockSkewExceeded(clock, trustedAt, policies.ClockSkewThreshold) }
+                .OfType<RiskSignal>(),
+            .. detectors.SelectMany(detector => detector.Detect(facts)),
+        ];
+
+        // No reject and the employment in force: those left the path before (6e records them as attempts), so the decision is a punch.
+        var decision = InitialStatus.Decide(
+            reject: null,
+            employmentInForce: true,
+            verification.Outcome,
+            pendingOverdue: false,
+            signals,
+            new ReviewThresholds(PunchCodes.SeverityOf(policies.ReviewMinSeverity), policies.RiskScoreThreshold, JustificationOnHigh: false));
+        return decision is PunchDecision.Record record
+            ? new PunchPath(facts, step, expiresAt, verification, signals, record)
+            : throw new InvalidOperationException("Without a reject and with the employment in force, RN-144 records a punch.");
+    }
+
+    /// <summary>The view of a new punch (06 ENT-PunchView): its original values, its initial status, and no workday until the calculation assigns it.</summary>
+    private static PunchView ViewOf(Punch punch, PunchDecision.Record decision) => new()
+    {
+        PunchId = punch.Id,
+        EmployeeId = punch.EmployeeId,
+        OriginalOccurredAtUtc = punch.TrustedOccurredAtUtc,
+        EffectiveOccurredAtUtc = punch.TrustedOccurredAtUtc,
+        EffectivePunchType = punch.PunchType,
+        WorkdayDate = null,
+        CurrentStatus = decision.Status.ToString(),
+        RiskScore = checked((short)decision.RiskScore),
+        MaxSeverity = decision.MaxSeverity?.ToString(),
+        IsCorrected = false,
+        IsDisputed = false,
+        HasEvidence = false,
+        UpdatedAtUtc = punch.RecordedAtUtc,
+    };
+
+    /// <summary>
+    /// The state of the worker after the punch (RN-022, RN-005): it is the last punch, the sequence goes where the step of RN-022 says (a punch out of
+    /// sequence leaves it where it was), and the open workday closes when <see cref="OpenWorkday.After"/> says.
+    /// </summary>
+    private static void Advance(EmployeePunchState state, Punch punch, PunchPath path)
+    {
+        var closes = OpenWorkday.After(
+            path.Facts.Arrival,
+            path.Step,
+            path.ExpiresAt,
+            path.Facts.TrustedAt,
+            path.Facts.Day.ScheduledEnd,
+            new OpenWorkdayRules(path.Facts.Day.Where.Policies.MissingClockOutGrace, path.Facts.Day.Where.Policies.OpenWorkdayMax));
+        state.LastPunchId = punch.Id;
+        state.LastPunchType = punch.PunchType;
+        state.LastTrustedOccurredAtUtc = punch.TrustedOccurredAtUtc;
+        state.WorkState = path.Step.Next.ToString();
+        state.OpenWorkdayExpiresAtUtc = closes?.ToDateTimeUtc();
+        state.UpdatedAtUtc = punch.RecordedAtUtc;
     }
 
     private static Error NotRecorded() =>
@@ -255,24 +401,22 @@ internal sealed class RecordPunchHandler(
         return $"Tu marcaje no se registró: {where} se marca {how}, no desde la web.";
     }
 
-    private Task<Punch?> FindAsync(Guid clientPunchId, CancellationToken cancellationToken) =>
-        context.Punches.AsNoTracking().SingleOrDefaultAsync(punch => punch.ClientPunchId == clientPunchId, cancellationToken);
-
-    private static Result<RecordedPunch> Replay(Punch existing, Punch candidate, Instant now) =>
-        SameEnvelope(existing, candidate)
-            ? new RecordedPunch(existing, Duplicate: true, now)
-            : Error.Conflict(ClientPunchIdConflict, "El identificador del marcaje ya se usó con otro contenido; no se registró ningún marcaje.");
-
     /// <summary>
-    /// RN-023: the worker, the device and the envelope. The web envelope has no device and no signature, and it is exactly the columns it fills, so comparing
-    /// them compares the envelope. BLK-F1-006 compares <c>EnvelopeSha256</c>, the SHA-256 of its JCS (BLK-F1-003).
+    /// RN-023: the worker, the device and the envelope. The web envelope has no device. A canonical punch keeps the hash of its envelope; a provisional one
+    /// of the walking skeleton (BLK-F0-012) does not, and its envelope is exactly the columns it fills, so comparing them compares the envelope.
     /// </summary>
     private static bool SameEnvelope(Punch existing, Punch candidate) =>
         existing.EmployeeId == candidate.EmployeeId
         && existing.Channel == candidate.Channel
-        && existing.PunchType == candidate.PunchType
-        && existing.BreakType == candidate.BreakType
-        && existing.DeviceWallClock is { } stored && candidate.DeviceWallClock is { } sent && stored.EqualsExact(sent)
-        && existing.CaptureTimeZone == candidate.CaptureTimeZone
-        && existing.AppVersion == candidate.AppVersion;
+        && (existing.EnvelopeSha256 is { } stored
+            ? stored.AsSpan().SequenceEqual(candidate.EnvelopeSha256)
+            : existing.PunchType == candidate.PunchType
+                && existing.BreakType == candidate.BreakType
+                && existing.DeviceWallClock is { } storedClock && candidate.DeviceWallClock is { } sentClock && storedClock.EqualsExact(sentClock)
+                && existing.CaptureTimeZone == candidate.CaptureTimeZone
+                && existing.AppVersion == candidate.AppVersion);
+
+    /// <summary>Where the punch arrived, what its rule and its signals gave, and its initial status.</summary>
+    private sealed record PunchPath(
+        PunchFacts Facts, SequenceStep Step, Instant? ExpiresAt, PunchVerification Verification, IReadOnlyCollection<RiskSignal> Signals, PunchDecision.Record Decision);
 }

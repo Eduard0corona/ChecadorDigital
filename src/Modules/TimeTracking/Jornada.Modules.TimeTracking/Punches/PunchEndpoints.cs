@@ -30,14 +30,16 @@ internal static class PunchEndpoints
     {
         var api = endpoints.MapGroup("/api/v1").WithTags("API-Punches");
         api.MapPost("/punches", RecordAsync).WithName("Punches_Create")
-            .WithSummary("Registrar un marcaje en línea desde la web (esqueleto caminante: sin verificación ni cadena de hashes)")
+            .WithSummary("Registrar un marcaje en línea desde la web")
             .WithDescription(
-                "Idempotente por envelope.clientPunchId, único por tenant (RN-023): el mismo trabajador y el mismo sobre devuelven el marcaje original (200); " +
-                "cualquier diferencia responde 409 ClientPunchIdConflict sin datos del original. La hora oficial es la recepción en el servidor (RN-007). " +
-                "Un marcaje nuevo queda bajo la razón social y el centro vigentes a esa hora para el expediente de la persona; sin expediente vinculado o sin " +
-                "relación laboral vigente en esa fecha (después de su baja, RF-ADM-015 CA1) responde 409 PunchNotRecorded con reason InactiveEmployment, y " +
-                "si la regla de verificación del trabajador en la modalidad de ese día no permite la web (RN-141, RF-VER-010), con reason " +
-                "ChannelNotAllowed; en ambos casos no registra nada.")
+                "Idempotente por envelope.clientPunchId, único por tenant (RN-023): el mismo trabajador y el mismo sobre (el SHA-256 de su JSON canónico) " +
+                "devuelven el marcaje original (200); cualquier diferencia responde 409 ClientPunchIdConflict sin datos del original. La hora oficial es la " +
+                "recepción en el servidor (RN-007). Un marcaje nuevo queda bajo la razón social y el centro vigentes a esa hora, se encadena en el ledger del " +
+                "trabajador y guarda su folio, el resultado de su regla de verificación, sus señales y su estado inicial: Valid o UnderReview, nunca se " +
+                "descarta (RN-144, D18). Sin expediente vinculado o sin relación laboral vigente en esa fecha (después de su baja, RF-ADM-015 CA1) responde " +
+                "409 PunchNotRecorded con reason InactiveEmployment, y si la regla de verificación del trabajador en la modalidad de ese día no permite la " +
+                "web (RN-141, RF-VER-010), con reason ChannelNotAllowed; en ambos casos no registra nada. Si otro marcaje del mismo trabajador o con la " +
+                "misma llave tarda demasiado en registrarse, responde 409 PunchBusy sin registrar nada, y el cliente reenvía el mismo sobre.")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.PunchRecord), RecordContract)
             .Produces<PunchSubmissionResult>(StatusCodes.Status201Created)
             .Produces<PunchSubmissionResult>(StatusCodes.Status200OK)

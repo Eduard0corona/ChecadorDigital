@@ -20,11 +20,18 @@ internal static class PunchPolicyValues
 
     private static readonly PolicyDefinition RiskScoreThreshold = Definition(PolicyArea.Verification, "risk_score_threshold");
 
-    /// <summary>The keys the context of a punch reads: these four and the rule of verification.</summary>
-    public static IReadOnlyCollection<PolicyKey> Keys { get; } =
-        [DuplicateWindow.Key, ClockSkewThreshold.Key, ReviewMinSeverity.Key, RiskScoreThreshold.Key, PolicyCatalog.VerificationRule];
+    private static readonly PolicyDefinition MissingClockOutGrace = Definition(PolicyArea.Attendance, "missing_clockout_grace_hours");
 
-    /// <summary>The four values for the worker of <paramref name="placement"/> on <paramref name="day"/>.</summary>
+    private static readonly PolicyDefinition OpenWorkdayMax = Definition(PolicyArea.Attendance, "open_workday_max_hours");
+
+    /// <summary>The keys the context of a punch reads: these six and the rule of verification.</summary>
+    public static IReadOnlyCollection<PolicyKey> Keys { get; } =
+    [
+        DuplicateWindow.Key, ClockSkewThreshold.Key, ReviewMinSeverity.Key, RiskScoreThreshold.Key, MissingClockOutGrace.Key, OpenWorkdayMax.Key,
+        PolicyCatalog.VerificationRule,
+    ];
+
+    /// <summary>The six values for the worker of <paramref name="placement"/> on <paramref name="day"/>.</summary>
     /// <param name="candidates">The values of the tenant in force that day at the levels of the worker, by key.</param>
     /// <param name="placement">Where the worker is that day.</param>
     /// <param name="day">The day.</param>
@@ -44,7 +51,9 @@ internal static class PunchPolicyValues
             Duration.FromSeconds(Value(DuplicateWindow).GetInt64()),
             Duration.FromSeconds(Value(ClockSkewThreshold).GetInt64()),
             Value(ReviewMinSeverity).GetString()!,
-            Value(RiskScoreThreshold).GetInt32());
+            Value(RiskScoreThreshold).GetInt32(),
+            Duration.FromHours(Value(MissingClockOutGrace).GetInt64()),
+            Duration.FromHours(Value(OpenWorkdayMax).GetInt64()));
     }
 
     private static PolicyDefinition Definition(PolicyArea area, string name) =>

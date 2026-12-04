@@ -23,7 +23,8 @@ public static class IntegrityModule
     /// <summary>
     /// Registers the module in the container: the context of the <c>integ</c> schema, the chain of each worker (<see cref="IIntegrityLedger"/>, 05 §5.5),
     /// which the modules that record facts call inside the transaction of their command, and the chain of the audit log of each tenant
-    /// (<see cref="IAuditChain"/>, 05 §5.2), which Compliance calls in the transaction of the audited command. The host provides the persistence
+    /// (<see cref="IAuditChain"/>, 05 §5.2), which Compliance calls in the transaction of the audited command, and its canonical JSON
+    /// (<see cref="ICanonicalJson"/>), with which a module hashes what it chains (the envelope of a punch). The host provides the persistence
     /// (<c>AddJornadaPersistence</c>) and the clock (<c>AddJornadaTime</c>).
     /// </summary>
     public static IServiceCollection AddIntegrityModule(this IServiceCollection services)
@@ -33,6 +34,7 @@ public static class IntegrityModule
         services.AddTenantDbContext<IntegrityDbContext>(Schema);
         services.TryAddScoped<IIntegrityLedger, IntegrityLedger>();
         services.TryAddScoped<IAuditChain, AuditChain>();
+        services.TryAddSingleton<ICanonicalJson, CanonicalJson>();
         return services.AddJornadaApplication(typeof(IntegrityModule).Assembly);
     }
 

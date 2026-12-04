@@ -1,0 +1,92 @@
+using System.Text.Json.Nodes;
+using Jornada.Modules.TimeTracking.Domain;
+using Jornada.Modules.TimeTracking.Persistence;
+using NodaTime;
+
+namespace Jornada.Modules.TimeTracking.Punches;
+
+/// <summary>
+/// The canonical forms of a web punch: the object of its envelope, whose SHA-256 is <c>EnvelopeSha256</c> (RN-023), and the body of its entry
+/// <c>PunchRecorded</c> in the chain of the worker (06 §5.3, <c>jornada-ledger/v1</c>). Both are hashed over their JCS by Integrity
+/// (<c>ICanonicalJson</c>, <c>IIntegrityLedger</c>).
+/// </summary>
+internal static class PunchLedger
+{
+    /// <summary>
+    /// The envelope of the web as a JSON object (07 §4 <c>PunchEnvelope</c>, every field the endpoint accepts): an absent optional field and a null one are
+    /// the same envelope, so the nulls are left out. The id is written in its one canonical form, so its spelling in the request does not change the hash.
+    /// </summary>
+    public static JsonObject WebEnvelope(PunchEnvelope envelope)
+    {
+        ArgumentNullException.ThrowIfNull(envelope);
+        var canonical = new JsonObject
+        {
+            ["v"] = envelope.V,
+            ["clientPunchId"] = envelope.ClientPunchId.ToString("D"),
+            ["type"] = envelope.Type,
+            ["time"] = new JsonObject { ["deviceWallClock"] = envelope.Time.DeviceWallClock },
+            ["captureTz"] = envelope.CaptureTz,
+        };
+        if (envelope.BreakType is { } breakType)
+        {
+            canonical["breakType"] = breakType;
+        }
+
+        if (envelope.AppVersion is { } appVersion)
+        {
+            canonical["appVersion"] = appVersion;
+        }
+
+        return canonical;
+    }
+
+    /// <summary>
+    /// The body of <c>PunchRecorded</c> (06 §5.3), read from the columns of the canonical punch so the chain says exactly what the row says. It has the 29
+    /// fields of the type; a field of a channel, a method or a block that this punch does not have is null (a web punch has no device, kiosk, QR,
+    /// geofence, IP check, selfie or commitments yet), and <c>signals</c> names the signals of the punch in the order of the catalogue.
+    /// </summary>
+    /// <param name="punch">The punch, with its canonical columns filled.</param>
+    /// <param name="verification">The verification of the punch.</param>
+    /// <param name="signals">Its signals.</param>
+    public static JsonObject PunchRecordedBody(Punch punch, PunchVerification verification, IReadOnlyCollection<RiskSignal> signals)
+    {
+        ArgumentNullException.ThrowIfNull(punch);
+        ArgumentNullException.ThrowIfNull(verification);
+        ArgumentNullException.ThrowIfNull(signals);
+        var envelopeSha256 = punch.EnvelopeSha256 ?? throw new ArgumentException("A canonical punch has the hash of its envelope.", nameof(punch));
+        return new JsonObject
+        {
+            ["punchType"] = punch.PunchType,
+            ["breakType"] = punch.BreakType,
+            ["segmentKind"] = null,
+            ["channel"] = punch.Channel,
+            ["clientPunchId"] = punch.ClientPunchId.ToString("D"),
+            ["deviceId"] = null,
+            ["kioskId"] = null,
+            ["deviceSeq"] = null,
+            ["occurredAt"] = Utc(punch.TrustedOccurredAtUtc),
+            ["occurredAtSource"] = punch.TrustedTimeSource,
+            ["deviceWallClock"] = punch.DeviceWallClock is { } clock ? RecordPunchValidator.FormatWallClock(clock) : null,
+            ["receivedAt"] = Utc(punch.ReceivedAtUtc),
+            ["offline"] = punch.CapturedOffline,
+            ["referenceTz"] = punch.ReferenceTimeZone,
+            ["captureTz"] = punch.CaptureTimeZone,
+            ["workMode"] = punch.WorkMode,
+            ["methods"] = new JsonArray([.. verification.MethodNames.Select(static name => (JsonNode)name)]),
+            ["geofence"] = null,
+            ["qr"] = null,
+            ["ipCheck"] = null,
+            ["selfieSha256"] = null,
+            ["locationCommitment"] = null,
+            ["commentCommitment"] = null,
+            ["ipCommitment"] = null,
+            ["signals"] = new JsonArray([.. signals.Select(static signal => signal.Code).Distinct().Order().Select(static code => (JsonNode)code.ToString())]),
+            ["status"] = punch.InitialStatus,
+            ["envelopeSha256"] = Convert.ToHexStringLower(envelopeSha256),
+            ["deviceSignature"] = null,
+            ["correctionId"] = null,
+        };
+    }
+
+    private static string Utc(DateTime utc) => PunchViews.InstantText.Format(Instant.FromDateTimeUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc)));
+}

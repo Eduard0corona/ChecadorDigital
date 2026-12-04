@@ -150,9 +150,9 @@ public sealed class PunchEndpointsTests(SqlServerFixture sql)
     [Fact]
     public async Task A_request_that_loses_the_race_for_a_key_answers_the_punch_that_won_it_or_409_and_records_nothing()
     {
-        // The lookup and the insert of the handler leave a gap, and this test puts the other request in it every time. Under READ COMMITTED SNAPSHOT
-        // (Azure SQL Database, 05 §11.3), the lookup does not wait for an insert another transaction has not committed: it finds nothing, its own insert
-        // then waits on the key of the unique index, and collides when the other commits. The handler reads the winner again in the same transaction.
+        // The other request holds the lock of the key and has inserted the punch, uncommitted, every time. Under READ COMMITTED SNAPSHOT (Azure SQL
+        // Database, 05 §11.3) a lookup does not wait for an insert another transaction has not committed, so without the lock the handler would find nothing,
+        // chain its own entry and collide on the unique index. With it, the handler waits for the lock, and its lookup then finds the committed winner.
         await using var identity = await IdentityServer.StartAsync(sql, readCommittedSnapshot: true);
         await using var api = await ApiServer.StartAsync(identity);
         var worker = await WorkerAsync(identity, TenantA);
@@ -170,6 +170,7 @@ public sealed class PunchEndpointsTests(SqlServerFixture sql)
             var transaction = (SqlTransaction)await competitor.BeginTransactionAsync(TestContext.Current.CancellationToken);
             await using (transaction)
             {
+                await HoldKeyAsync(competitor, transaction, key);
                 var winner = await InsertSamePunchAsync(competitor, transaction, owner, key);
                 var post = PostAsync(client, Punch(key));
                 await WaitUntilBlockedAsync(identity, competitor, post);
@@ -448,7 +449,17 @@ public sealed class PunchEndpointsTests(SqlServerFixture sql)
         return id;
     }
 
-    /// <summary>Waits until a request of the API waits on a lock of <paramref name="holder"/>: the insert of the handler, in the gap of the race.</summary>
+    /// <summary>Takes, in the open transaction of another connection, the lock of the key of idempotency that the handler takes first (<c>PunchLocks.Key</c>).</summary>
+    private static async Task HoldKeyAsync(SqlConnection connection, SqlTransaction transaction, Guid key)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "EXEC sp_getapplock @Resource = @resource, @LockMode = 'Exclusive', @LockOwner = 'Transaction';";
+        command.Parameters.AddWithValue("@resource", $"time.Punch/{TenantA:N}/key/{key:N}");
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>Waits until a request of the API waits on a lock of <paramref name="holder"/>: the lock of the key, while the other punch is uncommitted.</summary>
     private static async Task WaitUntilBlockedAsync(IdentityServer identity, SqlConnection holder, Task request)
     {
         await using var observer = await identity.Database.OpenAsync();
@@ -457,7 +468,7 @@ public sealed class PunchEndpointsTests(SqlServerFixture sql)
         command.Parameters.AddWithValue("@holder", holder.ServerProcessId);
         for (var attempt = 0; attempt < 300; attempt++)
         {
-            request.IsCompleted.ShouldBeFalse("the request ended before it reached the insert: it did not go through the race");
+            request.IsCompleted.ShouldBeFalse("the request ended before it reached the lock: it did not go through the race");
             if ((int)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))! > 0)
             {
                 return;
