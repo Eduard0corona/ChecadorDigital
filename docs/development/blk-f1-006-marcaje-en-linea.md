@@ -1,6 +1,6 @@
 # BLK-F1-006 — Marcaje en línea: API núcleo
 
-> **Estado (4-dic-2026):** en curso. Las partes 6a (#151), 6b (#152), 6c (#153), 6d (#154), 6e (#155), 6f-1 (#156), 6f-2 (#157), 6f-3 (#158) y 6f-4 (#159) están fusionadas; la 6g-1 es este PR.
+> **Estado (4-dic-2026):** en curso. Las partes 6a (#151), 6b (#152), 6c (#153), 6d (#154), 6e (#155), 6f-1 (#156), 6f-2 (#157), 6f-3 (#158), 6f-4 (#159) y 6g-1 (#160) están fusionadas; la 6g-2 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-005. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-005.
 >
@@ -17,8 +17,8 @@
 >    - **6f-3** (#158; §8): la búsqueda de RH y jefes (`GET /punches`, también por folio). Incluye los dos MINOR de #157.
 >    - **6f-4** (#159; §9): `PUT`, `PATCH` y `DELETE` sobre `/punches/{id}` responden 405 `PunchEditNotAllowed` y el intento queda en la auditoría (RF-MAR-017 CA1). Incluye los dos MINOR de #158.
 > 7. **6g**: la hora del servidor y el *rate limiting*, en dos PR.
->    - **6g-1** (este PR; §10): `GET /time` con el instante del servidor, el umbral del reloj y la ventana offline de la persona.
->    - **6g-2**: la partición de *rate limiting* "marcaje en línea" (07 §1.7).
+>    - **6g-1** (#160; §10): `GET /time` con el instante del servidor, el umbral del reloj y la ventana offline de la persona.
+>    - **6g-2** (este PR; §11): la cuota `punch-online` de 07 §1.7 en `POST /punches`, con su 429 `RateLimited`.
 > 8. **6h**: las notas de D30. La tabla `PunchNote` con el compromiso del comentario (`CommentCommitment` de `Punch`) y las anotaciones.
 > 9. **6i**: el cierre. `PunchStatusChange` (RN-180), el borrado del código provisional, el cliente de la API y los gates.
 
@@ -417,7 +417,7 @@ El dispositivo calcula su hora confiable a partir de la hora del servidor (RN-00
 - `SUPUESTO:` **`x-roles` sin el kiosco.** 07 §2.3 también le da `time` al kiosco, pero el kiosco todavía no tiene credenciales propias (`kioskClientCredentials`). Entra con su bloque.
 - `SUPUESTO:` **Sin relación vigente, el nivel del tenant se lee en la fecha de la zona de referencia del país** (`America/Mexico_City`, como el catálogo normativo). Un valor del tenant no tiene un centro que le dé zona. La diferencia solo se nota el día en que empieza un valor del tenant, en las horas en que las zonas de México están en fechas distintas.
 - **Sin 426.** 07 dice que `/time` nunca responde 426 por versión de app (RNF-028). Hoy la API no revisa `X-App-Version` en ninguna ruta. Cuando lo haga, `/time` y `/sync/*` quedan fuera.
-- **Sin 429 todavía.** La partición de *rate limiting* llega con 6g-2.
+- **Sin 429 en `/time`.** La cuota del marcaje en línea llega con 6g-2; `/time` sigue sin política (§11).
 - **Los milisegundos se cortan.** El texto que el cliente copia a `lastSync` es el instante exacto que usó el servidor (07 §4.7).
 
 ### Trazabilidad (parte 6g-1)
@@ -430,6 +430,40 @@ El dispositivo calcula su hora confiable a partir de la hora del servidor (RN-00
 | SEC-028, SEC-029 | `RequireAuthorization()`, `OperationFixtures` | `PermissionConventionTests.SEC_028_…`; `Tst050Tests`: matriz de roles. |
 
 No registra requisitos nuevos en los gates. SEC-014 (el `lastSync` autenticado con `timeToken`) espera BLK-F1-013.
+
+## 11. La cuota del marcaje en línea (parte 6g-2)
+
+Un marcaje en línea cuenta contra la cuota `punch-online` de 07 §1.7: 12 por minuto con ráfaga de 6. Por encima de la cuota, la API responde 429 `RateLimited` con `Retry-After` y no registra nada. La cuota protege el servicio de un cliente que reintenta sin parar; un trabajador marca unas cuatro veces al día.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| La política `punch-online` | `RateLimiting/PunchOnlinePolicy.cs`, `RateLimitingSetup` | `Microsoft.AspNetCore.RateLimiting` con un *token bucket* por persona en cada tenant (`tenant_id` y `sub` de la sesión), en la memoria de la instancia (05 §14.7). Sin cola: un marcaje de más se responde de inmediato, nunca se retiene. |
+| Los límites | `PunchOnlineLimits` (sección `RateLimiting:PunchOnline`) | Por defecto, los de 07 §1.7: una cubeta de 6 que recupera uno cada 5 segundos (12 por minuto). Se cambian por configuración (`PermitsPerMinute`, `Burst`); unos límites inválidos detienen el arranque del host, no el primer marcaje. |
+| El 429 | `RateLimitResponse` y las *status code pages* del host | `Retry-After` en segundos enteros (al menos 1), `RateLimit-Policy: "punch-online";q=12;w=60` y `RateLimit: "punch-online";r=0;t=5`. El cuerpo es el Problem Details `RateLimited` de 07 §1.3. |
+| Dónde va en la tubería | `Program.cs` (`UseJornadaRateLimiting`) | Después de la autorización: la partición es la persona, y una solicitud sin sesión recibe su 401 sin gastar nada. Antes de la idempotencia: un 429 nunca se guarda como la respuesta de una llave. |
+| `POST /punches` | `PunchEndpoints` (`RequireRateLimiting`) | Nombra la política. El nombre vive en `RateLimitPolicies` (Infrastructure), para que el host y los módulos usen el mismo. |
+| El contrato | `RateLimitOperationTransformer` | La operación declara `x-rate-limit-policy: punch-online` y el `429` con `Retry-After` (entero, mínimo 1) y Problem Details, como el fragmento de 07. También declara `RateLimit-Policy` y `RateLimit`. El cliente generado no cambia. |
+| Las demás pruebas de integración | `ApiServer` | Suben los límites, porque marcan muchas veces seguidas como una sola persona (ocho a la vez en `PunchEndpointsTests`). `PunchRateLimitTests` pone los suyos para ver el 429. |
+
+### Decisiones y `SUPUESTO:` (parte 6g-2)
+
+- `SUPUESTO:` **La partición es la persona en su tenant.** 07 §1.7 dice "dispositivo / usuario / kiosco". Hoy el marcaje en línea solo es de la web, así que la partición es la persona de la sesión, y cada tenant de la persona tiene su cubeta. El dispositivo y el kiosco tienen su partición cuando tengan credenciales propias (BLK-F1-011 y el bloque del kiosco).
+- `SUPUESTO:` **La prioridad 1 sale de las particiones.** No hay limitador global ni compartido con otra política, así que ninguna otra cola gasta la cuota de un marcaje. Cuando lleguen `punch-sync` y las demás políticas, cada una tendrá sus propias particiones.
+- `SUPUESTO:` **Las cabeceras `RateLimit-Policy` y `RateLimit` siguen el borrador IETF más reciente**, como campos estructurados: la cuota de la ventana (`q`, `w` en segundos), lo que queda (`r`) y los segundos para que haya más (`t`). El borrador todavía no es RFC y su formato puede cambiar. Van solo en el 429, como dice 07 §1.7.
+- **`Retry-After` redondea hacia arriba.** El cliente nunca reintenta antes de lo que dijo el limitador. Si el limitador no lo dice, se usa el tiempo de un permiso de la ventana (5 segundos).
+- **Un reenvío del mismo sobre también cuenta.** La cuota se aplica antes de leer el cuerpo, así que no distingue un reenvío idempotente de un marcaje nuevo. Con 6 seguidos y 12 por minuto, un cliente que respeta `Retry-After` no pierde marcajes.
+- **`GET /time` sigue sin política.** El fragmento de 07 le declara un `429`, pero no le pone `x-rate-limit-policy`, y la tabla de §1.7 no lo nombra. Queda sin cuota hasta que 07 diga cuál le toca; el WAF limita por IP antes (SEC-055). Va a los cambios a docs propuestos.
+- **La cuenta es por instancia** (05 §14.7, MVP). Con varias instancias detrás del balanceador, una persona podría pasar la cuota en proporción. En el MVP no hay un almacén compartido de contadores.
+
+### Trazabilidad (parte 6g-2)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| 07 §1.7 `punch-online` en `POST /punches` | `PunchOnlinePolicy`, `PunchOnlineLimits`, `RateLimitResponse`, `PunchEndpoints` | `PunchRateLimitTests.Past_the_burst_a_punch_gets_429_…` (integración):<br>- con 1 por minuto y ráfaga de 2, el tercer marcaje recibe 429 `RateLimited` con `Retry-After`, `RateLimit-Policy` y `RateLimit`;<br>- no registra nada: dos marcajes y dos entradas en la cadena;<br>- otro trabajador del tenant sigue marcando.<br>`RateLimitingTests` (el host real con un *endpoint* de prueba): los límites por defecto; la partición por persona y tenant; el 429 con su cuerpo y sus cabeceras; sin persona no se cuenta; los límites de la configuración y los inválidos que detienen el arranque. |
+| 07 §1.3 `RateLimited` | Las *status code pages* (`ProblemMapping`) | `RateLimitingTests.Past_the_burst_…`: `application/problem+json` con `code` `RateLimited`. |
+| 07 fragmento (`x-rate-limit-policy`, `429`) | `RateLimitOperationTransformer` | `OpenApiDocumentTests.The_online_punch_declares_its_rate_limit_policy_…`: la política y el `429` de `POST /punches`; toda política es de 07 §1.7 y trae su `429`. |
+
+No registra requisitos nuevos en los gates.
 
 ## Preguntas abiertas
 
@@ -487,3 +521,6 @@ No registra requisitos nuevos en los gates. SEC-014 (el `lastSync` autenticado c
 - 06 ENT-AuditEntry `PunchEditAttempted`: decir qué hace con un intento de una sesión sin tenant (la plataforma), que hoy no tiene bitácora propia (6f-4).
 - 07 §3 `GET /time`: decir de qué nivel salen `maxClockSkewSeconds` y `offlineMaxWindowHours`: los del trabajador con relación vigente y, para cualquier otra persona, los del tenant en la fecha de la zona de referencia (6g-1).
 - 07 §2.3, fila API-System: decir que el kiosco recibe `time` con sus credenciales de cliente, y hasta entonces queda fuera de `x-roles` (6g-1).
+- 07 §1.7 y el fragmento de `GET /time`: decir qué política limita `/time`, que hoy declara un `429` sin `x-rate-limit-policy` (6g-2).
+- 07 §1.7: fijar la versión del borrador IETF de `RateLimit-Policy` y `RateLimit`, y decir que van solo en el 429 (6g-2).
+- 07 §1.7 `punch-online`: decir que la partición del usuario es por tenant y que un reenvío idempotente también cuenta (6g-2).
