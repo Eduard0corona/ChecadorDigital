@@ -24,9 +24,9 @@ public sealed class ServerTimeTests(SqlServerFixture sql)
     [Fact]
     public async Task The_time_of_the_server_has_milliseconds_never_goes_to_a_cache_and_carries_the_values_of_the_person()
     {
+        var clock = new FieldEncryptionTests.MutableClock(Now);
         await using var identity = await IdentityServer.StartAsync(sql);
-        await using var api = await ApiServer.StartAsync(
-            identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(new FieldEncryptionTests.MutableClock(Now))));
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
         var (employee, worker) = await WorkerAsync(identity, api);
         using var admin = await PersonAsync(identity, api, "TenantAdmin");
 
@@ -35,11 +35,14 @@ public sealed class ServerTimeTests(SqlServerFixture sql)
         (await TimeAsync(admin)).ShouldBe(Expected(300, 72));
 
         // The tenant sets both values, and the worker has their own: each person gets the most specific level that names them (RN-220). The worker gets
-        // theirs, as a punch of theirs reads them; the administrator, who has no employee record, the level of the tenant.
+        // theirs, as a punch of theirs reads them; the administrator, who has no employee record, the level of the tenant. A change of a policy needs a
+        // recent authentication (05 §8.3), measured against the clock of the API: the changes are made at the real time of the sign-in.
+        clock.Now = SystemClock.Instance.GetCurrentInstant();
         await SaveAsync(admin, "clock_skew_threshold_seconds", "Tenant", null, 200);
         await SaveAsync(admin, "offline_max_window_hours", "Tenant", null, 48);
         await SaveAsync(admin, "clock_skew_threshold_seconds", "Employee", employee, 120);
         await SaveAsync(admin, "offline_max_window_hours", "Employee", employee, 24);
+        clock.Now = Now;
         (await TimeAsync(worker)).ShouldBe(Expected(120, 24));
         (await TimeAsync(admin)).ShouldBe(Expected(200, 48));
 
@@ -69,7 +72,7 @@ public sealed class ServerTimeTests(SqlServerFixture sql)
 
     private static async Task SaveAsync(HttpClient admin, string key, string scopeType, Guid? scopeId, int value)
     {
-        var draft = new JsonObject { ["scopeType"] = scopeType, ["validFrom"] = "2027-01-01", ["value"] = value, ["changeReason"] = "Acuerdo con el comité" };
+        var draft = new JsonObject { ["scopeType"] = scopeType, ["validFrom"] = "2026-01-01", ["value"] = value, ["changeReason"] = "Acuerdo con el comité" };
         if (scopeId is { } id)
         {
             draft["scopeId"] = id.ToString();
