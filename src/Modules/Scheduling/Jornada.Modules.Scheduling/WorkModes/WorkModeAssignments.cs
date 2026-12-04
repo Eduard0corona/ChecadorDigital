@@ -205,21 +205,37 @@ internal sealed class CreateWorkModeAssignmentHandler(
         var validFrom = ScheduleRules.Date(draft.ValidFrom)!.Value.ToDateOnly();
         if (draft.HybridPatternId is { } patternId)
         {
-            var pattern = await context.HybridPatterns.AsNoTracking().SingleOrDefaultAsync(row => row.Id == patternId, cancellationToken).ConfigureAwait(false);
-            if (pattern is null)
+            // Its owner first, without a lock: a calendar never changes owner (its PUT keeps it).
+            var owner = await context.HybridPatterns.AsNoTracking().Where(row => row.Id == patternId)
+                .Select(static row => new { row.OwnerType, row.OwnerId })
+                .SingleOrDefaultAsync(cancellationToken)
+                .ConfigureAwait(false);
+            if (owner is null)
             {
                 return WorkModeRules.PatternNotFound();
             }
 
-            if (pattern.ValidFrom > validFrom || pattern.ValidTo <= validFrom)
-            {
-                return WorkModeRules.Invalid("hybridPatternId", "El patrón híbrido no rige el primer día de la modalidad: elige uno vigente en esa fecha.");
-            }
-
             // The calendar of the worker or of a team (06 ENT-HybridPattern), never that of another worker.
-            if (pattern.OwnerType == EmployeeOwner && pattern.OwnerId != command.EmployeeId)
+            if (owner.OwnerType == EmployeeOwner && owner.OwnerId != command.EmployeeId)
             {
                 return WorkModeRules.Invalid("hybridPatternId", "El patrón híbrido es de otro trabajador: elige uno suyo o de un equipo.");
+            }
+
+            // The lock of the owner of the calendar, the one its PUT takes, before its period is read: a PUT that moves the period waits for this mode and
+            // then sees it, or this mode reads the period the PUT left. So no hybrid mode starts on a day its calendar does not cover. It is always taken
+            // before the lock of the worker, and a PUT takes no lock of a worker, so the two orders never cross.
+            if (await HybridPatternRules.LockAsync(context, tenantContext, owner.OwnerType, owner.OwnerId, cancellationToken).ConfigureAwait(false) is { } busy)
+            {
+                return busy;
+            }
+
+            var period = await context.HybridPatterns.AsNoTracking().Where(row => row.Id == patternId)
+                .Select(static row => new { row.ValidFrom, row.ValidTo })
+                .SingleAsync(cancellationToken)
+                .ConfigureAwait(false);
+            if (period.ValidFrom > validFrom || period.ValidTo <= validFrom)
+            {
+                return WorkModeRules.Invalid("hybridPatternId", "El patrón híbrido no rige el primer día de la modalidad: elige uno vigente en esa fecha.");
             }
         }
 

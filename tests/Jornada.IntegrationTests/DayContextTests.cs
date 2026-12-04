@@ -101,8 +101,20 @@ public sealed class DayContextTests(SqlServerFixture sql)
 
         // Row-level security: a worker of tenant B is not a worker of tenant A, and an id of nobody is no worker.
         (await ContextAsync(api, TestDatabase.TenantA, other.Ana, new LocalDate(2027, 3, 12))).ShouldBeNull();
-        (await ContextAsync(api, TestDatabase.TenantB, other.Ana, new LocalDate(2027, 3, 12))).ShouldNotBeNull();
         (await ContextAsync(api, TestDatabase.TenantA, Guid.CreateVersion7(), new LocalDate(2027, 3, 12))).ShouldBeNull();
+
+        // And the rows of sched: an assignment of tenant A for every worker of its tenant (no target id) reaches Bruno from 16-mar, and would reach
+        // the Ana of tenant B too if the row-level security of sched or the filter of its context let it through.
+        using var admin = await AdminAsync(identity, api);
+        var office = await TemplateAsync(admin, "ORG", NineToSix);
+        var toTenant = await PostIdAsync(
+            admin, "/api/v1/schedule-assignments", new JsonObject { ["targetType"] = "Tenant", ["targetId"] = null, ["workScheduleId"] = office, ["validFrom"] = "2027-03-16" });
+        var bruno = (await ContextAsync(api, TestDatabase.TenantA, world.Bruno, new LocalDate(2027, 3, 16))).ShouldNotBeNull();
+        bruno.Schedule.Assignment.ShouldNotBeNull().AssignmentId.ShouldBe(toTenant, "the assignment of the tenant reaches its workers");
+
+        var elsewhere = (await ContextAsync(api, TestDatabase.TenantB, other.Ana, new LocalDate(2027, 3, 16))).ShouldNotBeNull();
+        elsewhere.WorkMode.ShouldBe(new WorkModeOfDay(DayMode.OnSite, DayModeSource.NoAssignment, null, null, null, false));
+        (elsewhere.Schedule.Unscheduled, elsewhere.Schedule.Assignment, elsewhere.Schedule.Scheduled).ShouldBe((true, null, null), "nothing of tenant A reaches tenant B");
     }
 
     private static Instant At(string text) => InstantPattern.General.Parse(text).Value;
