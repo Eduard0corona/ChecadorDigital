@@ -34,11 +34,14 @@ public sealed class SyncDetectorsTests
     }
 
     [Fact]
-    public void A_punch_earlier_than_the_last_one_is_no_duplicate()
+    public void A_punch_inside_the_window_before_the_last_one_is_also_a_near_duplicate()
     {
-        var last = new LastPunch(PunchType.ClockIn, Nine);
+        // RN-023 "≤ 60 s de diferencia": two taps sent at once may be saved in another order than their receipt (MINOR of #151).
+        var last = new LastPunch(PunchType.ClockOut, Nine);
 
-        SyncDetectors.NearDuplicate(last, PunchType.ClockIn, Nine - Duration.FromSeconds(1), Window).ShouldBeNull();
+        SyncDetectors.NearDuplicate(last, PunchType.ClockOut, Nine - Duration.FromMilliseconds(50), Window).ShouldNotBeNull();
+        SyncDetectors.NearDuplicate(last, PunchType.ClockOut, Nine - Duration.FromSeconds(60), Window).ShouldNotBeNull();
+        SyncDetectors.NearDuplicate(last, PunchType.ClockOut, Nine - Duration.FromSeconds(61), Window).ShouldBeNull();
     }
 
     [Fact]
@@ -48,6 +51,7 @@ public sealed class SyncDetectorsTests
 
         SyncDetectors.NearDuplicate(last, PunchType.ClockOut, Nine, Duration.Zero).ShouldNotBeNull();
         SyncDetectors.NearDuplicate(last, PunchType.ClockOut, Nine + Duration.FromMilliseconds(1), Duration.Zero).ShouldBeNull();
+        SyncDetectors.NearDuplicate(last, PunchType.ClockOut, Nine - Duration.FromMilliseconds(1), Duration.Zero).ShouldBeNull();
     }
 
     [Fact]
@@ -86,5 +90,18 @@ public sealed class SyncDetectorsTests
         SyncDetectors.ClockSkewSeconds((Nine + Duration.FromMilliseconds(1_800_900)).WithOffset(offset), Nine).ShouldBe(1800);
         SyncDetectors.ClockSkewSeconds((Nine - Duration.FromMilliseconds(90_500)).WithOffset(offset), Nine).ShouldBe(-90);
         SyncDetectors.ClockSkewSeconds(null, Nine).ShouldBeNull();
+    }
+
+    [Fact]
+    public void A_device_clock_out_of_the_range_of_an_int_saturates_the_skew_and_is_still_a_skew()
+    {
+        // About −4.0e9 and +5.4e9 seconds from 2026: an int would wrap them into a false skew (06 ENT-Punch ClockSkewSeconds is an int).
+        var reset = Instant.FromUtc(1900, 1, 1, 0, 0).WithOffset(Offset.Zero);
+        var future = Instant.FromUtc(2200, 1, 1, 0, 0).WithOffset(Offset.FromHours(-6));
+
+        SyncDetectors.ClockSkewSeconds(reset, Nine).ShouldBe(-int.MaxValue);
+        SyncDetectors.ClockSkewSeconds(future, Nine).ShouldBe(int.MaxValue);
+        SyncDetectors.ClockSkewExceeded(reset, Nine, Threshold).ShouldNotBeNull();
+        SyncDetectors.ClockSkewExceeded(future, Nine, Threshold).ShouldNotBeNull();
     }
 }
