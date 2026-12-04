@@ -6,6 +6,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { JsonElement } from './jsonElement';
+import type { ScheduleWarningView } from './scheduleWarningView';
 import type { WorkScheduleVersionViewDailyScheduledMinutes } from './workScheduleVersionViewDailyScheduledMinutes';
 
 export interface WorkScheduleVersionView {
@@ -19,4 +20,7 @@ export interface WorkScheduleVersionView {
   /** @pattern ^-?(?:0|[1-9]\d*)$ */
   weeklyScheduledMinutes: number | string;
   dailyScheduledMinutes: WorkScheduleVersionViewDailyScheduledMinutes;
+  warnings: ScheduleWarningView[];
+  /** @nullable */
+  warningsAcceptedBy: string | null;
 }

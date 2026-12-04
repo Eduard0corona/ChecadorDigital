@@ -1,6 +1,6 @@
 # BLK-F1-004 — Horarios, modalidad y zona del día (Scheduling)
 
-> **Estado (4-dic-2026):** en curso. La parte 4a está en `main` (#124); la parte 4b (este PR) está lista.
+> **Estado (4-dic-2026):** en curso. La parte 4a está en `main` (#124), la 4b en su PR y la 4b-2 (este PR) está lista.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-003. Los bloques de F1 se integran en serie, en el orden de 10 §3.
 >
@@ -10,8 +10,8 @@
 >    - La clasificación del art. 60 (RN-045) y la conversión de una hora programada a UTC (RN-003), en `Scheduling.Contracts`, para compartirlas con el cálculo.
 >    - La definición de un horario (`DefinitionJson`), su día en una fecha y una zona (las salidas de RN-040 y `S_d`, con las pausas de RN-026) y los tipos de día sin festivos (RN-041).
 >    - TST-002 y la parte de conversión de TST-078.
-> 2. **4b** (este PR; §2): plantillas y versiones. `sched.WorkSchedule` y `sched.WorkScheduleVersion` con su migración (orden 50) y su auditoría, y `/work-schedules` (RF-TUR-001, con el tipo de jornada de RF-TUR-005 y las pausas de RF-TUR-006).
->    - **4b-2**: las advertencias de RN-047 del art. 61, 59, 63 y 69 al guardar una versión (RF-TUR-002, RF-TUR-005 y RF-TUR-006 CA2), con `acceptWarnings` y `ValidationResultJson`.
+> 2. **4b** (§2): plantillas y versiones. `sched.WorkSchedule` y `sched.WorkScheduleVersion` con su migración (orden 50) y su auditoría, y `/work-schedules` (RF-TUR-001, con el tipo de jornada de RF-TUR-005 y las pausas de RF-TUR-006).
+>    - **4b-2** (este PR; §3): las advertencias de RN-047 del art. 61, 59, 63 y 69 al guardar una versión (RF-TUR-002, RF-TUR-005 y RF-TUR-006 CA2), con `acceptWarnings` y `ValidationResultJson`.
 > 3. **4c**: festivos. `sched.HolidayCalendar` y sus entradas, `/holiday-calendars` y `/holidays` (RF-TUR-009, RN-048).
 > 4. **4d**: asignaciones y horario efectivo. `sched.ScheduleAssignment`, `/schedule-assignments` y el evento `ScheduleAssignmentChangedV1`. Incluye RN-040 con la asignación más específica, RN-041 con festivos y RN-044 (sin horario), y la consulta por fecha que hace falta en `Organization.Contracts` (adscripción, razón social y equipos de un día).
 > 5. **4e**: modalidad. `sched.WorkModeAssignment`, `sched.HybridPattern` y `sched.TeleworkLocation` (con el *pin* cifrado), `/employees/{employeeId}/work-modes`, `/hybrid-patterns` y `/me/telework-location` (RF-MOD-001, RF-MOD-002, RF-MOD-006 y RN-140 sin viajes ni excepciones).
@@ -130,3 +130,40 @@ No registra RF en `implemented-rf.txt`: RF-TUR-001 completa su CA1 con la asigna
 - 07 `/work-schedules`: el cuerpo de alta (`code`, `name`, `kind`, `validFrom`, `definition`) y de versión (`validFrom`, `definition`), la vista con `dailyScheduledMinutes`, el filtro `kind` y los códigos `DuplicateWorkScheduleCode`, `EffectiveDateConflict` y `WorkScheduleBusy`.
 - 06 ENT-WorkScheduleVersion: `ScheduledWorkdayType` es el más restrictivo de los días; `Unscheduled` guarda `{"days":{}}`.
 - 06 ENT-WorkSchedule: qué distingue a `Fixed` de `WeeklyVariable`, si el dueño aprueba la propuesta.
+
+## 3. Advertencias de RN-047 (parte 4b-2)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| Reglas | `Domain/ScheduleWarnings.cs` (`ScheduleLimits`, `ScheduleWarning`) | Art. 61: `S_d` sobre el máximo diario del tipo de cada día (RN-045 del día). Art. 59: la semana sobre el máximo semanal vigente. Art. 63: un día marcado `continuous` sin una pausa de al menos el mínimo. Art. 69: una semana sin su día de descanso. Cada regla con los valores del catálogo vigentes en cada tramo de días evaluado; una advertencia repetida queda una vez, con el primer día en que aplica. |
+| Evaluación | `ScheduleRules.EvaluateAsync` | Lee del catálogo la ventana nocturna, el umbral, los tres máximos diarios, el semanal, el descanso de la jornada continua y los días de descanso, desde el primer día de la versión hasta 60 días después del más tardío entre hoy y ese día, partiendo en cada cambio de valor (`ValidTo`). Sin alguno, 400 en `validFrom`. |
+| API | `WorkScheduleDraft` y `WorkScheduleVersionDraft` con `acceptWarnings`; la vista con `warnings` y `warningsAcceptedBy` | Con advertencias y sin `acceptWarnings`, 400 `ScheduleWarningsNotAccepted` con cada mensaje en `errors.acceptWarnings` y nada guardado. Con `acceptWarnings: true`, se guarda: `ValidationResultJson` lleva los días evaluados y cada advertencia, y `AcceptedWarningsByUserId`, quien las aceptó. Ambos quedan en la bitácora con la versión. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Toda regla advierte; ninguna bloquea.** `P.Attendance.schedule_excess_action` vale `warn` por defecto (03 §12.3) y las políticas llegan con BLK-F1-005. Cuando existan, `block` rechazará la versión en lugar de pedir la aceptación.
+- `SUPUESTO:` **Aceptar las advertencias es volver a guardar con `acceptWarnings: true`**, como `acceptLegalWarning` de `/policies` (07). La primera respuesta trae los mensajes en `errors.acceptWarnings` (la forma de error de 07 §1.3) y la versión guardada trae las advertencias completas en `warnings`.
+- `SUPUESTO:` **Sin registro de acuerdos de distribución, ningún exceso diario cuenta con uno.** RN-047 pide justificación cuando no hay acuerdo documentado (RF-TUR-002). 4b-2 pide la aceptación con la persona que acepta, sin texto libre: un texto libre en la bitácora podría llevar datos personales. La referencia al acuerdo llega con los convenios (BLK-F2).
+- `SUPUESTO:` **Los días evaluados van del primer día de la versión hasta 60 días después del más tardío entre hoy (UTC) y ese día.** RN-047 dice "por cada versión legal vigente en los próximos 60 días". Una versión que empieza en el pasado también se evalúa con los valores de su propio periodo.
+- `SUPUESTO:` **Una jornada es continua cuando la definición lo dice** (`continuous: true`), no por tener un solo tramo. Así un sábado de 09:00 a 13:00 no advierte. Cualquier pausa con `expectedMinutes` de al menos `min_break_continuous_shift_minutes` cumple el art. 63, compute o no.
+- `SUPUESTO:` **Art. 69 en una plantilla semanal es "los siete días trabajados".** Con un patrón que se repite cada semana, más de seis días seguidos solo ocurre si se trabajan los siete. El número sale de `weekly_rest_days_per_6_worked`.
+- **Las reglas de menores** (art. 177 y 178, `block`) necesitan la edad del trabajador: van con la asignación (4d). El listado de horarios que excederán un cambio de versión legal (RF-TUR-012 CA1) es un proceso aparte, fuera de 4b-2.
+- Las claves `daily_max_hours.*` y `min_break_continuous_shift_minutes` entran a `LegalParameterKeys`; ya estaban en la semilla `LFT-2026-05`.
+
+### Trazabilidad (parte 4b-2)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| RF-TUR-002 CA1 (6×8 en 2027: "48 h programadas exceden el máximo semanal de 46 h vigente en 2027") | `ScheduleWarnings`, `ScheduleRules.EvaluateAsync` | `ScheduleWarningsTests.RF_TUR_002_CA1_…` y `WorkScheduleEndpointsTests.RF_TUR_002_and_RF_TUR_006_CA2_…` (400 sin aceptar, 201 al aceptar, la advertencia en la vista y en la bitácora) |
+| RF-TUR-002 CA2 (un día de 10 h diurno advierte el art. 61) | `ScheduleWarnings` | `ScheduleWarningsTests.RF_TUR_002_CA2_…` y la prueba de integración |
+| RF-TUR-005 (máximo de 8, 7 y 7.5 h por tipo, alerta al exceder) | `ScheduleLimits.DailyMax` | `ScheduleWarningsTests.RF_TUR_005_…` (18–01 y 18–01:30 nocturnas, 15–22:30 y 14:30–22:30 mixtas, 06–14 diurna) |
+| RF-TUR-006 CA2 (jornada continua de 8 h sin pausa advierte el art. 63) | `ScheduleWarnings` | `ScheduleWarningsTests.RF_TUR_006_CA2_…` (sin pausa, con 30 min, con 20 min y sin marcar continua) y la prueba de integración |
+| RN-047 art. 69 y cambio de valores en los días evaluados | `ScheduleWarnings` | `ScheduleWarningsTests.A_week_without_a_rest_day_…`, `Each_set_of_legal_values_…` (45 h dentro de 2027 y fuera de 2028) y `Every_rule_comes_at_once_…` |
+
+No registra RF en `implemented-rf.txt`: RF-TUR-002 y RF-TUR-005 completan su trazabilidad con la asignación (4d) y RF-TUR-006 con el descuento en la jornada real (BLK-F1-016).
+
+### Cambios a docs propuestos (parte 4b-2)
+
+- 07 `/work-schedules`: `acceptWarnings` en el alta y en la versión, el 400 `ScheduleWarningsNotAccepted` con `errors.acceptWarnings`, y `warnings` y `warningsAcceptedBy` en la vista.
+- 06 ENT-WorkScheduleVersion: la forma de `ValidationResultJson` (`evaluatedFrom`, `evaluatedTo`, `warnings[]` con `code`, `legalBasis`, `day`, `from`, `message`).
+- 03 RN-047: los días evaluados (desde el primer día de la versión hasta 60 días después del más tardío entre hoy y ese día) y "continua" como lo que dice la definición.

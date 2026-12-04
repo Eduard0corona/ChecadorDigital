@@ -45,6 +45,18 @@ public static class LegalParameterKeys
     /// <summary>The night hours from which a workday is night instead of mixed (art. 60; 3.5; RN-045). Level F.</summary>
     public const string MixedNightThresholdHours = "mixed_night_threshold_hours";
 
+    /// <summary>The longest daily workday of a day workday (art. 61; 8 h; RN-047). Level M, lower is better.</summary>
+    public const string DailyMaxHoursDay = "daily_max_hours.day";
+
+    /// <summary>The longest daily workday of a night workday (art. 61; 7 h; RN-047). Level M, lower is better.</summary>
+    public const string DailyMaxHoursNight = "daily_max_hours.night";
+
+    /// <summary>The longest daily workday of a mixed workday (art. 61; 7.5 h; RN-047). Level M, lower is better.</summary>
+    public const string DailyMaxHoursMixed = "daily_max_hours.mixed";
+
+    /// <summary>The shortest rest of a continuous workday, in minutes (art. 63; 30; RN-047). Level M, higher is better.</summary>
+    public const string MinBreakContinuousShiftMinutes = "min_break_continuous_shift_minutes";
+
     /// <summary>The designated rest days of each week (art. 69; 1; RN-041, RN-047). Level M, higher is better.</summary>
     public const string WeeklyRestDaysPer6Worked = "weekly_rest_days_per_6_worked";
 

@@ -6,6 +6,9 @@ using Jornada.SharedKernel;
 using Jornada.SharedKernel.Authorization;
 using Jornada.Verifier;
 using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using NodaTime;
 using Shouldly;
 
 namespace Jornada.IntegrationTests;
@@ -25,7 +28,14 @@ public sealed class WorkScheduleEndpointsTests(SqlServerFixture sql)
 
     private static readonly string[] Weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri"];
 
+    private static readonly string[] SixDays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+    private static readonly string[] Monday = ["Mon"];
+
     private static readonly Guid TenantA = TestDatabase.TenantA.Value;
+
+    /// <summary>The day the API takes as today: the 60 days of RN-047 never reach a change of the weekly maximum on a later day of the run.</summary>
+    private static readonly Instant Today = Instant.FromUtc(2026, 12, 4, 18, 0);
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -33,7 +43,7 @@ public sealed class WorkScheduleEndpointsTests(SqlServerFixture sql)
     public async Task RF_TUR_001_CA1_nine_to_six_with_an_hour_to_eat_from_monday_to_friday_schedules_eight_hours_a_day_and_forty_a_week()
     {
         await using var identity = await IdentityServer.StartAsync(sql);
-        await using var api = await ApiServer.StartAsync(identity);
+        await using var api = await StartAsync(identity);
         using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
         using var auditor = await PersonAsync(identity, api, Roles.Auditor);
 
@@ -98,7 +108,7 @@ public sealed class WorkScheduleEndpointsTests(SqlServerFixture sql)
     public async Task RF_TUR_001_CA2_an_edit_is_a_new_version_from_a_date_and_the_history_keeps_the_old_one()
     {
         await using var identity = await IdentityServer.StartAsync(sql);
-        await using var api = await ApiServer.StartAsync(identity);
+        await using var api = await StartAsync(identity);
         using var hr = await PersonAsync(identity, api, Roles.HrGeneralist);
         var id = await CreatedIdAsync(hr, Draft("OFICINA", "Fixed", "2027-01-04", Days(Weekdays, NineToSix)));
         var versions = $"{Schedules}/{id}/versions";
@@ -157,7 +167,7 @@ public sealed class WorkScheduleEndpointsTests(SqlServerFixture sql)
     public async Task A_template_is_refused_field_by_field_and_its_code_is_unique_in_the_tenant()
     {
         await using var identity = await IdentityServer.StartAsync(sql);
-        await using var api = await ApiServer.StartAsync(identity);
+        await using var api = await StartAsync(identity);
         using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
 
         var (refused, body, _) = await SendAsync(admin, HttpMethod.Post, Schedules, new JsonObject { ["code"] = "oficina", ["name"] = " ", ["kind"] = "Rotating", ["validFrom"] = "2027-02-30" });
@@ -179,7 +189,7 @@ public sealed class WorkScheduleEndpointsTests(SqlServerFixture sql)
     public async Task SEC_029_reading_is_for_the_roles_of_policy_view_and_writing_needs_policy_manage_over_the_whole_tenant()
     {
         await using var identity = await IdentityServer.StartAsync(sql);
-        await using var api = await ApiServer.StartAsync(identity);
+        await using var api = await StartAsync(identity);
         using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
         using var hrOfASite = await PersonAsync(identity, api, Roles.HrGeneralist, "WorkSite", Guid.CreateVersion7());
         using var auditor = await PersonAsync(identity, api, Roles.Auditor);
@@ -209,7 +219,7 @@ public sealed class WorkScheduleEndpointsTests(SqlServerFixture sql)
     public async Task The_templates_of_another_tenant_are_not_found_and_their_codes_do_not_collide()
     {
         await using var identity = await IdentityServer.StartAsync(sql);
-        await using var api = await ApiServer.StartAsync(identity);
+        await using var api = await StartAsync(identity);
         using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
         var other = await InsertScheduleAsync(identity.Database, TestDatabase.TenantB, "OFICINA");
 
@@ -227,7 +237,7 @@ public sealed class WorkScheduleEndpointsTests(SqlServerFixture sql)
     public async Task A_version_is_content_immutable_only_its_last_day_changes_and_it_is_never_deleted()
     {
         await using var identity = await IdentityServer.StartAsync(sql);
-        await using var api = await ApiServer.StartAsync(identity);
+        await using var api = await StartAsync(identity);
         using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
         await CreatedIdAsync(admin, Draft("OFICINA", "Fixed", "2027-01-04", Days(Weekdays, NineToSix)));
 
@@ -253,7 +263,7 @@ public sealed class WorkScheduleEndpointsTests(SqlServerFixture sql)
     public async Task RF_ADM_017_a_new_template_and_a_new_version_are_recorded_once_with_their_person_and_role_and_chained()
     {
         await using var identity = await IdentityServer.StartAsync(sql);
-        await using var api = await ApiServer.StartAsync(identity);
+        await using var api = await StartAsync(identity);
         var (admin, adminId) = await PersonWithIdAsync(identity, api, Roles.TenantAdmin);
         var (hr, hrId) = await PersonWithIdAsync(identity, api, Roles.HrGeneralist);
         using (admin)
@@ -295,12 +305,70 @@ public sealed class WorkScheduleEndpointsTests(SqlServerFixture sql)
         }
     }
 
+    [Fact]
+    public async Task RF_TUR_002_and_RF_TUR_006_CA2_a_version_that_exceeds_the_law_is_saved_only_with_its_warnings_accepted_and_keeps_them()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await StartAsync(identity);
+        var (hr, hrId) = await PersonWithIdAsync(identity, api, Roles.HrGeneralist);
+        using (hr)
+        {
+            // RF-TUR-002 CA1: six days of eight hours in 2027, when the weekly maximum is 46 h.
+            var sixByEight = Days(SixDays, """{"segments":[{"start":"08:00","end":"16:00"}]}""");
+            var (refused, body, _) = await SendAsync(hr, HttpMethod.Post, Schedules, Draft("SEIS-OCHO", "Fixed", "2027-01-04", sixByEight));
+            refused.ShouldBe(HttpStatusCode.BadRequest, body.ToJsonString());
+            ((string?)body["code"]).ShouldBe("ScheduleWarningsNotAccepted");
+            body["errors"]!["acceptWarnings"]!.AsArray().Select(static message => (string)message!).ShouldBe(["48 h programadas exceden el máximo semanal de 46 h vigente en 2027."]);
+            (await SendAsync(hr, HttpMethod.Get, Schedules)).Body["items"]!.AsArray().Count.ShouldBe(0, "nothing is saved until the warnings are accepted");
+
+            var accepted = Draft("SEIS-OCHO", "Fixed", "2027-01-04", sixByEight);
+            accepted["acceptWarnings"] = true;
+            var (created, schedule, _) = await SendAsync(hr, HttpMethod.Post, Schedules, accepted);
+            created.ShouldBe(HttpStatusCode.Created, schedule.ToJsonString());
+            var version = schedule["versions"]![0]!;
+            var warning = version["warnings"]!.AsArray().ShouldHaveSingleItem()!;
+            ((string?)warning["code"]).ShouldBe("WeeklyMaxExceeded");
+            ((string?)warning["legalBasis"]).ShouldBe("LFT 59");
+            ((string?)warning["day"]).ShouldBeNull();
+            ((string?)warning["from"]).ShouldBe("2027-01-04");
+            ((string?)warning["message"]).ShouldBe("48 h programadas exceden el máximo semanal de 46 h vigente en 2027.");
+            ((string?)version["warningsAcceptedBy"]).ShouldBe(hrId.ToString("D"));
+            var id = (string)schedule["id"]!;
+            (await SendAsync(hr, HttpMethod.Get, $"{Schedules}/{id}")).Body["versions"]![0]!["warnings"]!.AsArray().Count.ShouldBe(1, "the warnings stay with the version");
+
+            // RF-TUR-002 CA2 and RF-TUR-006 CA2: a day of ten hours and a continuous workday of eight hours without a break.
+            var tenHours = Days(Monday, """{"segments":[{"start":"08:00","end":"18:00"}]}""");
+            tenHours["days"]!["Tue"] = JsonNode.Parse("""{"segments":[{"start":"07:00","end":"15:00"}],"continuous":true}""");
+            var variable = Draft("LARGO", "WeeklyVariable", "2027-01-04", tenHours);
+            var (daily, dailyBody, _) = await SendAsync(hr, HttpMethod.Post, Schedules, variable);
+            daily.ShouldBe(HttpStatusCode.BadRequest);
+            dailyBody["errors"]!["acceptWarnings"]!.AsArray().Select(static message => (string)message!).ShouldBe(
+            [
+                "El lunes programa 10 h y el máximo diario de una jornada diurna es de 8 h (art. 61).",
+                "El martes es una jornada continua sin un descanso de al menos 30 minutos (art. 63).",
+            ]);
+
+            // A version without warnings has none, and nobody accepted anything.
+            var (added, addedBody, _) = await SendAsync(hr, HttpMethod.Post, $"{Schedules}/{id}/versions", Version("2027-03-01", Days(Weekdays, NineToSix)));
+            added.ShouldBe(HttpStatusCode.Created, addedBody.ToJsonString());
+            addedBody["versions"]![1]!["warnings"]!.AsArray().Count.ShouldBe(0);
+            ((string?)addedBody["versions"]![1]!["warningsAcceptedBy"]).ShouldBeNull();
+
+            // The audit log keeps the validation of each version and who accepted its warnings.
+            var rows = await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA);
+            var first = JsonNode.Parse(rows[0].ChangesJson!)!.AsArray().Single(static change => (string)change!["field"]! == "version.1")!["after"]!;
+            ((string?)first["acceptedWarningsByUserId"]).ShouldBe(hrId.ToString("D"));
+            ((string?)first["validationResult"]!["evaluatedTo"]).ShouldBe("2027-03-05", "60 days after the first day, later than today");
+            ((string?)first["validationResult"]!["warnings"]![0]!["code"]).ShouldBe("WeeklyMaxExceeded");
+        }
+    }
+
     private static JsonObject Draft(string code, string kind, string validFrom, JsonNode? definition)
     {
         var draft = new JsonObject { ["code"] = code, ["name"] = $"Plantilla {code}", ["kind"] = kind, ["validFrom"] = validFrom };
         if (definition is not null)
         {
-            draft["definition"] = definition;
+            draft["definition"] = definition.DeepClone();
         }
 
         return draft;
@@ -311,7 +379,7 @@ public sealed class WorkScheduleEndpointsTests(SqlServerFixture sql)
         var version = new JsonObject { ["validFrom"] = validFrom };
         if (definition is not null)
         {
-            version["definition"] = definition;
+            version["definition"] = definition.DeepClone();
         }
 
         return version;
@@ -368,6 +436,9 @@ public sealed class WorkScheduleEndpointsTests(SqlServerFixture sql)
         return await command.ExecuteScalarAsync(Token);
     }
 
+    private static Task<ApiServer> StartAsync(IdentityServer identity) =>
+        ApiServer.StartAsync(identity, static services => services.Replace(ServiceDescriptor.Singleton<IClock>(new FixedClock(Today))));
+
     private static async Task<HttpClient> PersonAsync(IdentityServer identity, ApiServer api, Role role, string scope = "Tenant", Guid? scopeId = null) =>
         (await PersonWithIdAsync(identity, api, role, scope, scopeId)).Client;
 
@@ -398,5 +469,11 @@ public sealed class WorkScheduleEndpointsTests(SqlServerFixture sql)
         using var response = await client.SendAsync(request, Token);
         var text = await response.Content.ReadAsStringAsync(Token);
         return (response.StatusCode, text.Length == 0 ? [] : JsonNode.Parse(text)!.AsObject(), response.Headers.Location?.ToString());
+    }
+
+    /// <summary>A clock stopped at one instant, for what the API takes as today.</summary>
+    private sealed class FixedClock(Instant now) : IClock
+    {
+        public Instant GetCurrentInstant() => now;
     }
 }

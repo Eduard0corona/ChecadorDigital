@@ -197,7 +197,15 @@ export const WorkSchedulesListResponse = zod.object({
   "definition": zod.unknown(),
   "scheduledWorkdayType": zod.string(),
   "weeklyScheduledMinutes": zod.union([zod.int(),zod.stringFormat('int32', workSchedulesListResponseItemsItemLastVersionWeeklyScheduledMinutesRegExpTwo)]),
-  "dailyScheduledMinutes": zod.record(zod.string(), zod.union([zod.int(),zod.stringFormat('int32', workSchedulesListResponseItemsItemLastVersionDailyScheduledMinutesRegExpThree)]))
+  "dailyScheduledMinutes": zod.record(zod.string(), zod.union([zod.int(),zod.stringFormat('int32', workSchedulesListResponseItemsItemLastVersionDailyScheduledMinutesRegExpThree)])),
+  "warnings": zod.array(zod.object({
+  "code": zod.string(),
+  "legalBasis": zod.string(),
+  "day": zod.string().nullable(),
+  "from": zod.string(),
+  "message": zod.string()
+})),
+  "warningsAcceptedBy": zod.uuid().nullable()
 })
 })),
   "nextCursor": zod.string().nullable()
@@ -217,7 +225,8 @@ export const WorkSchedulesCreateBody = zod.object({
   "name": zod.string().nullable(),
   "kind": zod.string().nullable(),
   "validFrom": zod.string().nullable(),
-  "definition": zod.union([zod.null(),zod.unknown()])
+  "definition": zod.union([zod.null(),zod.unknown()]),
+  "acceptWarnings": zod.boolean().nullish()
 })
 
 export const workSchedulesCreateResponseVersionsItemVersionNumberRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
@@ -238,7 +247,15 @@ export const WorkSchedulesCreateResponse = zod.object({
   "definition": zod.unknown(),
   "scheduledWorkdayType": zod.string(),
   "weeklyScheduledMinutes": zod.union([zod.int(),zod.stringFormat('int32', workSchedulesCreateResponseVersionsItemWeeklyScheduledMinutesRegExpTwo)]),
-  "dailyScheduledMinutes": zod.record(zod.string(), zod.union([zod.int(),zod.stringFormat('int32', workSchedulesCreateResponseVersionsItemDailyScheduledMinutesRegExpThree)]))
+  "dailyScheduledMinutes": zod.record(zod.string(), zod.union([zod.int(),zod.stringFormat('int32', workSchedulesCreateResponseVersionsItemDailyScheduledMinutesRegExpThree)])),
+  "warnings": zod.array(zod.object({
+  "code": zod.string(),
+  "legalBasis": zod.string(),
+  "day": zod.string().nullable(),
+  "from": zod.string(),
+  "message": zod.string()
+})),
+  "warningsAcceptedBy": zod.uuid().nullable()
 }))
 })
 
@@ -267,7 +284,15 @@ export const WorkSchedulesGetResponse = zod.object({
   "definition": zod.unknown(),
   "scheduledWorkdayType": zod.string(),
   "weeklyScheduledMinutes": zod.union([zod.int(),zod.stringFormat('int32', workSchedulesGetResponseVersionsItemWeeklyScheduledMinutesRegExpTwo)]),
-  "dailyScheduledMinutes": zod.record(zod.string(), zod.union([zod.int(),zod.stringFormat('int32', workSchedulesGetResponseVersionsItemDailyScheduledMinutesRegExpThree)]))
+  "dailyScheduledMinutes": zod.record(zod.string(), zod.union([zod.int(),zod.stringFormat('int32', workSchedulesGetResponseVersionsItemDailyScheduledMinutesRegExpThree)])),
+  "warnings": zod.array(zod.object({
+  "code": zod.string(),
+  "legalBasis": zod.string(),
+  "day": zod.string().nullable(),
+  "from": zod.string(),
+  "message": zod.string()
+})),
+  "warningsAcceptedBy": zod.uuid().nullable()
 }))
 })
 
@@ -286,7 +311,8 @@ export const WorkScheduleVersionsCreateHeader = zod.object({
 
 export const WorkScheduleVersionsCreateBody = zod.object({
   "validFrom": zod.string().nullable(),
-  "definition": zod.union([zod.null(),zod.unknown()])
+  "definition": zod.union([zod.null(),zod.unknown()]),
+  "acceptWarnings": zod.boolean().nullish()
 })
 
 export const workScheduleVersionsCreateResponseVersionsItemVersionNumberRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
@@ -307,7 +333,15 @@ export const WorkScheduleVersionsCreateResponse = zod.object({
   "definition": zod.unknown(),
   "scheduledWorkdayType": zod.string(),
   "weeklyScheduledMinutes": zod.union([zod.int(),zod.stringFormat('int32', workScheduleVersionsCreateResponseVersionsItemWeeklyScheduledMinutesRegExpTwo)]),
-  "dailyScheduledMinutes": zod.record(zod.string(), zod.union([zod.int(),zod.stringFormat('int32', workScheduleVersionsCreateResponseVersionsItemDailyScheduledMinutesRegExpThree)]))
+  "dailyScheduledMinutes": zod.record(zod.string(), zod.union([zod.int(),zod.stringFormat('int32', workScheduleVersionsCreateResponseVersionsItemDailyScheduledMinutesRegExpThree)])),
+  "warnings": zod.array(zod.object({
+  "code": zod.string(),
+  "legalBasis": zod.string(),
+  "day": zod.string().nullable(),
+  "from": zod.string(),
+  "message": zod.string()
+})),
+  "warningsAcceptedBy": zod.uuid().nullable()
 }))
 })
 

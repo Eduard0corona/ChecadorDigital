@@ -10014,6 +10014,36 @@
           }
         }
       },
+      "ScheduleWarningView": {
+        "required": [
+          "code",
+          "legalBasis",
+          "day",
+          "from",
+          "message"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "legalBasis": {
+            "type": "string"
+          },
+          "day": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "from": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
       "SessionResponse": {
         "required": [
           "userId",
@@ -10625,6 +10655,12 @@
                 "$ref": "#/components/schemas/JsonElement"
               }
             ]
+          },
+          "acceptWarnings": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },
@@ -10703,6 +10739,12 @@
                 "$ref": "#/components/schemas/JsonElement"
               }
             ]
+          },
+          "acceptWarnings": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },
@@ -10714,7 +10756,9 @@
           "definition",
           "scheduledWorkdayType",
           "weeklyScheduledMinutes",
-          "dailyScheduledMinutes"
+          "dailyScheduledMinutes",
+          "warnings",
+          "warningsAcceptedBy"
         ],
         "type": "object",
         "properties": {
@@ -10759,6 +10803,19 @@
               ],
               "format": "int32"
             }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScheduleWarningView"
+            }
+          },
+          "warningsAcceptedBy": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },

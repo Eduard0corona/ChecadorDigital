@@ -17,4 +17,6 @@ export interface WorkScheduleDraft {
   /** @nullable */
   validFrom: string | null;
   definition: null | JsonElement;
+  /** @nullable */
+  acceptWarnings?: boolean | null;
 }
