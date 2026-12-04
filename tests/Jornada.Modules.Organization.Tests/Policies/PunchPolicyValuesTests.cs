@@ -7,7 +7,7 @@ using Shouldly;
 
 namespace Jornada.Modules.Organization.Tests.Policies;
 
-/// <summary>The values of the policies that the punch path reads (BLK-F1-006 part 6b), by RN-220 or the defaults of 03 §12.3.</summary>
+/// <summary>The values of the policies that the punch path reads (BLK-F1-006 parts 6b and 6d), by RN-220 or the defaults of 03 §12.3.</summary>
 public sealed class PunchPolicyValuesTests
 {
     private static readonly LocalDate Day = new(2027, 3, 10);
@@ -24,7 +24,8 @@ public sealed class PunchPolicyValuesTests
     public void Without_values_of_the_tenant_the_punch_reads_the_defaults_of_03()
     {
         PunchPolicyValues.Resolve(new Dictionary<string, List<PolicyValueCandidate>>(), Placement, Day)
-            .ShouldBe(new PunchPolicies(Duration.FromSeconds(60), Duration.FromSeconds(300), RiskSeverities.Medium, 50));
+            .ShouldBe(new PunchPolicies(
+                Duration.FromSeconds(60), Duration.FromSeconds(300), RiskSeverities.Medium, 50, Duration.FromHours(4), Duration.FromHours(16)));
     }
 
     [Fact]
@@ -36,14 +37,17 @@ public sealed class PunchPolicyValuesTests
             ["Verification.clock_skew_threshold_seconds"] = [Value(PolicyScopeType.Employer, Employer, 120)],
             ["Verification.review_min_severity"] = [Value(PolicyScopeType.Employee, Worker, RiskSeverities.High)],
             ["Verification.risk_score_threshold"] = [Value(PolicyScopeType.Tenant, null, 80)],
+            ["Attendance.missing_clockout_grace_hours"] = [Value(PolicyScopeType.Tenant, null, 3), Value(PolicyScopeType.Employer, Employer, 2)],
+            ["Attendance.open_workday_max_hours"] = [Value(PolicyScopeType.WorkSite, Site, 12)],
         };
 
         PunchPolicyValues.Resolve(candidates, Placement, Day)
-            .ShouldBe(new PunchPolicies(Duration.FromSeconds(10), Duration.FromSeconds(120), RiskSeverities.High, 80));
+            .ShouldBe(new PunchPolicies(
+                Duration.FromSeconds(10), Duration.FromSeconds(120), RiskSeverities.High, 80, Duration.FromHours(2), Duration.FromHours(12)));
     }
 
     [Fact]
-    public void The_context_reads_the_four_keys_and_the_rule_of_verification_once()
+    public void The_context_reads_the_six_keys_and_the_rule_of_verification_once()
     {
         PunchPolicyValues.Keys.Select(static key => key.ToString()).ShouldBe(
             [
@@ -51,6 +55,8 @@ public sealed class PunchPolicyValuesTests
                 "Verification.clock_skew_threshold_seconds",
                 "Verification.review_min_severity",
                 "Verification.risk_score_threshold",
+                "Attendance.missing_clockout_grace_hours",
+                "Attendance.open_workday_max_hours",
                 "Verification.rule_id",
             ],
             ignoreOrder: true);

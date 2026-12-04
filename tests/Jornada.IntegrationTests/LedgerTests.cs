@@ -465,14 +465,14 @@ public sealed class LedgerTests(SqlServerFixture sql)
             ValueTask.FromResult<IReadOnlyList<EmployeeId>>([]);
     }
 
-    private sealed record StoredChain(
+    internal sealed record StoredChain(
         IReadOnlyList<StoredLedgerEntry> Entries,
         IReadOnlyList<(string Type, Guid Source, Guid Employer, DateTime RecordedAt)> Columns,
         ChainHeadDeclaration Head,
         byte[] GenesisHash);
 
     /// <summary>The chain of a worker as the database keeps it, read with plain SQL through row-level security, in ascending seq.</summary>
-    private static async Task<StoredChain> ReadChainAsync(TestDatabase database, Guid employee)
+    internal static async Task<StoredChain> ReadChainAsync(TestDatabase database, Guid employee)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         var entries = new List<StoredLedgerEntry>();

@@ -9,7 +9,7 @@ using Shouldly;
 namespace Jornada.IntegrationTests;
 
 /// <summary>
-/// The values of the policies that the punch path reads, in the context of a punch (BLK-F1-006 part 6b; 03 §12.3, RN-220; 05 §3.4
+/// The values of the policies that the punch path reads, in the context of a punch (BLK-F1-006 parts 6b and 6d; 03 §12.3, RN-220; 05 §3.4
 /// <c>IOrganizationQueries.GetPunchContextAsync</c>), and the name of the work site of the receipt (07 <c>WorkSiteRef</c>).
 /// </summary>
 public sealed partial class StructureEndpointsTests
@@ -27,7 +27,8 @@ public sealed partial class StructureEndpointsTests
         // Without values of the tenant: the defaults of 03 §12.3.
         var (before, _) = await PunchAndDayAsync(api, ana, MidOctober);
         before.WorkSiteName.ShouldBe("Centro CDMX-01");
-        before.Policies.ShouldBe(new PunchPolicies(Duration.FromSeconds(60), Duration.FromSeconds(300), RiskSeverities.Medium, 50));
+        before.Policies.ShouldBe(new PunchPolicies(
+            Duration.FromSeconds(60), Duration.FromSeconds(300), RiskSeverities.Medium, 50, Duration.FromHours(4), Duration.FromHours(16)));
 
         // From 1-oct: the tenant shortens the window, the work site shortens it more, and the worker reviews only High signals.
         await SaveAsync("Attendance/duplicate_window_seconds", Value("Tenant", null, "2026-10-01", 30));
@@ -35,9 +36,12 @@ public sealed partial class StructureEndpointsTests
         await SaveAsync("Verification/clock_skew_threshold_seconds", Value("Employer", alfa, "2026-10-01", 120));
         await SaveAsync("Verification/review_min_severity", Value("Employee", ana, "2026-10-01", RiskSeverities.High));
         await SaveAsync("Verification/risk_score_threshold", Value("Tenant", null, "2026-10-01", 80));
+        await SaveAsync("Attendance/missing_clockout_grace_hours", Value("Employer", alfa, "2026-10-01", 2));
+        await SaveAsync("Attendance/open_workday_max_hours", Value("Employee", ana, "2026-10-01", 12));
 
         var (october, _) = await PunchAndDayAsync(api, ana, MidOctober);
-        october.Policies.ShouldBe(new PunchPolicies(Duration.FromSeconds(10), Duration.FromSeconds(120), RiskSeverities.High, 80));
+        october.Policies.ShouldBe(new PunchPolicies(
+            Duration.FromSeconds(10), Duration.FromSeconds(120), RiskSeverities.High, 80, Duration.FromHours(2), Duration.FromHours(12)));
         october.VerificationRule.RuleId.ShouldBeNull("the values of the punch do not name a rule: the rule by default stays");
 
         // The values are those of the day of the punch: in September none was in force yet.

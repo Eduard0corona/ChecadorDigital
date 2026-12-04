@@ -1,6 +1,6 @@
 # BLK-F1-006 — Marcaje en línea: API núcleo
 
-> **Estado (4-dic-2026):** en curso. Las partes 6a (#151) y 6b (#152) están fusionadas; la 6c (este PR) está lista.
+> **Estado (4-dic-2026):** en curso. Las partes 6a (#151), 6b (#152) y 6c (#153) están fusionadas; la 6d (este PR) está lista.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-005. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-005.
 >
@@ -8,8 +8,8 @@
 >
 > 1. **6a** (#151; §1): el núcleo puro, sin tablas ni endpoints. Incluye el orden de RN-021, la secuencia de RN-022, el catálogo de señales de 06 §3.6.1 con el puntaje de RN-143, los detectores síncronos de un marcaje en línea, la decisión de RN-144 y el folio de 06. También el proyecto `tests/Jornada.Modules.TimeTracking.Tests` y el MINOR de #150.
 > 2. **6b** (#152; §2): el contrato de Organization. `GetPunchContext` devuelve también los cuatro valores de política que usa el marcaje (`duplicate_window_seconds`, `clock_skew_threshold_seconds`, `review_min_severity`, `risk_score_threshold`) y el nombre del centro de trabajo.
-> 3. **6c** (este PR; §3): el esquema, en modo expand. `PunchAttempt`, `PunchView` y `EmployeePunchState`, y las columnas canónicas de `Punch` que escribe la tubería en línea (folio, contexto del día, verificación, estado inicial y `LedgerSeq`). Toma la opción A de la `PREGUNTA ABIERTA` Q1. `PunchNote` pasa a 6h, donde se usa.
-> 4. **6d**: la tubería de 05 §7.1. El orden es: entrada `PunchRecorded` del ledger, `Punch` con su `LedgerSeq`, `PunchView`, `EmployeePunchState` y outbox (`PunchRecordedV1`, `WorkdayInputsChangedV1`). Se agregan aquí los puntos de extensión `IMethodEvaluator` e `IRiskSignalDetector`, cuando ya existe el contexto del marcaje que reciben.
+> 3. **6c** (#153; §3): el esquema, en modo expand. `PunchAttempt`, `PunchView` y `EmployeePunchState`, y las columnas canónicas de `Punch` que escribe la tubería en línea (folio, contexto del día, verificación, estado inicial y `LedgerSeq`). Toma la opción A de la `PREGUNTA ABIERTA` Q1. `PunchNote` pasa a 6h, donde se usa.
+> 4. **6d** (este PR; §4): la tubería de 05 §7.1. El orden es: entrada `PunchRecorded` del ledger, `Punch` con su `LedgerSeq`, `PunchView`, `EmployeePunchState` y outbox (`PunchRecordedV1`, `WorkdayInputsChangedV1`). Se agregan aquí los puntos de extensión `IMethodEvaluator` e `IRiskSignalDetector`, cuando ya existe el contexto del marcaje que reciben.
 > 5. **6e**: los intentos. `PunchAttempt` con `PunchAttemptRecorded` y el 409 con su id; el conflicto de `ClientPunchId` va a `RejectedSubmission`.
 > 6. **6f**: las lecturas y la inmutabilidad. `GET /punches/{id}`, su comprobante, la búsqueda por folio y `/me/punches` desde `PunchView`; `PUT`, `PATCH` y `DELETE` responden 405 y quedan en la auditoría.
 > 7. **6g**: `GET /time` y la partición de *rate limiting* "marcaje en línea" (07 §1.7).
@@ -84,7 +84,7 @@ No registra requisitos en los gates: la parte no tiene endpoints, y RF-MAR-001 a
 - **Organization resuelve los valores; TimeTracking los usa.** TimeTracking no conoce el catálogo de claves ni la herencia de RN-220. Recibe los valores ya resueltos, como recibe la regla de verificación (5e-1).
 - **La severidad viaja como el texto de la opción** (`Info`, `Low`, `Medium`, `High`, en `RiskSeverities`). TimeTracking la traduce a su `Severity` (6a). Una prueba comprueba que el contrato y las opciones de la clave son las mismas.
 - **Los valores son los del día del contexto**, el mismo día que fija la relación laboral, la adscripción y la regla.
-- **El nombre del centro es de la empresa, no de la persona**, como la zona. Va en el comprobante (07 `WorkSiteRef`). `municipality` se decide en la tubería (6d).
+- **El nombre del centro es de la empresa, no de la persona**, como la zona. Va en el comprobante (07 `WorkSiteRef`). `municipality` se decide con el comprobante (6f): la tubería no lo usa.
 
 ### Trazabilidad (parte 6b)
 
@@ -135,6 +135,57 @@ Modo expand (ADR-016, 06 §9.1): una sola migración aditiva, `CanonicalPunchAnd
 
 No registra requisitos en los gates: la parte no tiene endpoints. RF-MAR-001 a 005 completan sus CA con la tubería (6d a 6f).
 
+## 4. La tubería del marcaje en línea (parte 6d)
+
+`RecordPunchHandler` (`Punches/RecordPunch.cs`) sigue 05 §7.1 para el canal web, en la transacción del comando: si algo falla, no queda nada.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Bloqueos (RN-023, RN-022) | `Punches/PunchLocks.cs` | `sp_getapplock` exclusivo, de la transacción. Primero la llave (`time.Punch/{tenant}/key/{clientPunchId}`), después el trabajador (`…/employee/{id}`) y, dentro de `AppendAsync`, la cabeza de su cadena (05 §5.5): nunca se esperan en ciclo. Dos solicitudes con la misma llave se turnan, y la segunda encuentra la primera ya confirmada y responde con el original. Dos marcajes de un trabajador se turnan, y cada uno lee el estado que dejó el anterior. La espera es de 10 s; después responde `409 PunchBusy` sin registrar nada. |
+| Hora confiable (RN-007) | `RecordPunch.cs` | La recepción por el servidor, al milisegundo de la columna. Se lee con los bloqueos tomados, así que los marcajes de un trabajador se registran en el orden de sus horas. |
+| Sobre canónico (RN-023) | `PunchLedger.WebEnvelope`, `Integrity.Contracts/Ledger/ICanonicalJson.cs` | `EnvelopeSha256` es el SHA-256 del JCS del sobre web (el mismo JCS de la cadena, por el puerto `ICanonicalJson` de Integrity): todos los campos que acepta el endpoint, el id en su forma canónica y sin los opcionales nulos. Un reenvío compara trabajador, canal y hash. Una fila provisional del esqueleto no tiene hash y compara sus columnas, que son todo su sobre. |
+| Contexto del día | `Punches/PunchDays.cs` | Suma la zona de referencia (RN-002) y el fin programado del día (RN-003, `ExpectedEnd`), que usa RN-005. |
+| Valores de RN-005 | `Organization.Contracts/PunchContext.cs`, `Policies/PunchPolicyValues.cs` | `PunchPolicies` suma `MissingClockOutGrace` y `OpenWorkdayMax` (`missing_clockout_grace_hours`, `open_workday_max_hours`, 03 §12.3). Se resuelven con RN-220 en la misma lectura de 6b. |
+| Jornada abierta (RN-005, RN-022) | `Domain/OpenWorkday.cs` | `ExpiresAt` fija, con la entrada que abre la jornada, el instante en que se cierra sin salida: `min(fin programado + gracia, entrada + máximo)`. El fin programado solo acota cuando la entrada llega antes que él más la gracia; una entrada posterior no es de ese turno. `Arrival` lee al trabajador fuera de toda jornada desde ese instante, y `After` da el vencimiento después del marcaje: lo fija una entrada que abre jornada, lo conserva un marcaje dentro de ella y lo borra uno que la deja. |
+| Verificación (RN-141, RN-142) | `Domain/PunchVerification.cs`, `Punches/PunchExtensionPoints.cs` | La tubería llama a los `IMethodEvaluator` de los métodos que pide la regla para el tipo y la modalidad del día. Un método sin evaluador es `Indeterminate`. `PunchVerification.Of` da cada método una vez, en el orden del enum, y el resultado de la regla con `VerificationEvaluation` (5a). `MethodResultsJson` es `[{"m":…,"r":…}]`, la forma de 06. |
+| Señales (05 §7.1 paso 6) | `Domain/SyncDetectors.cs`, `IRiskSignalDetector` | Casi duplicado, fuera de secuencia y reloj desfasado (6a), más las de los detectores registrados. Todavía no hay ninguno: cada uno llega con su bloque. |
+| Estado inicial (RN-144) | `Domain/InitialStatus.cs` | Con los umbrales del contexto (6b). `Valid` o `UnderReview`; nunca se descarta (D18). |
+| Códigos | `Punches/PunchCodes.cs` | Traduce el texto del sobre y de las columnas a los enums del dominio, de la regla y de los eventos, y la opción de `review_min_severity` a `Severity`. |
+| Entrada del ledger (06 §5.3) | `PunchLedger.PunchRecordedBody` | Las 29 propiedades de `PunchRecorded`, leídas de las columnas del marcaje canónico, así que la cadena dice lo mismo que la fila. Lo que el canal web no tiene va en `null`. `methods` lleva los nombres de los métodos y `signals` los códigos, sin repetir y en el orden del catálogo. La forma es la del vector dorado (`tests/Jornada.Verifier.Tests/vectors/v1/chain.json`). |
+| Persistencia (05 §5.5) | `RecordPunch.cs` | La entrada primero, para que el `Punch` lleve su `LedgerSeq`. Después, el `Punch` canónico con las columnas de 6c, su `PunchView` (estado, puntaje y severidad iniciales; sin jornada hasta el cálculo) y el `EmployeePunchState` (último marcaje, `WorkState` y vencimiento de la jornada abierta). Todo se confirma junto, o nada. |
+| Eventos (07 §5.2) | `TimeTracking.Contracts/IntegrationEvents/` | `PunchRecordedV1` (`punchId`, `employeeId`, `type`, `occurredAt`, `status`, `channel`, `offline`) y `WorkdayInputsChangedV1` (`employeeId`, rango de fechas, `reason`), en el outbox de la misma transacción. Solo ids y enumeraciones públicas con su número fijo (05 §4). |
+| Endpoint | `Punches/PunchEndpoints.cs`, `openapi/v1.json`, `packages/api-client` | El resumen y la descripción dicen lo que hace ahora: ya no es el esqueleto. |
+| Pruebas | `tests/Jornada.Modules.TimeTracking.Tests`, `tests/Jornada.IntegrationTests/PunchPipelineTests.cs` | 16 pruebas unitarias nuevas (98 en el proyecto) y 5 de integración. La carrera de `PunchEndpointsTests` ahora toma el bloqueo de la llave antes de insertar, como la tubería. |
+
+### Decisiones y `SUPUESTO:` (parte 6d)
+
+- **Bloqueos de aplicación en lugar de atrapar la llave duplicada.** Con RCSI, la segunda solicitud no ve la fila sin confirmar de la primera. Si atrapara el 2601, el `Result` fallido revertiría todo y el reenvío respondería un error en lugar del original (RN-023 a). Con el bloqueo de la llave, espera a que la primera se confirme y responde con el original. Ninguna entrada de la cadena queda huérfana.
+- `SUPUESTO:` **`409 PunchBusy`** cuando un bloqueo no llega en 10 s. Es la convención de los demás `…Busy` del repositorio (`RoleAssignmentsBusy`, `WorkModesBusy`, `ScheduleAssignmentsBusy`…); 07 §1.3 no tiene el código. No se registra nada, y reenviar el mismo sobre es seguro: si el otro marcaje fue el mismo, RN-023 responde con él.
+- `SUPUESTO:` **`WorkdayInputsChangedV1` cubre del día anterior al siguiente** de la fecha local del marcaje. El cálculo asigna el marcaje a su jornada (RN-004), que puede ser la del día anterior (un turno nocturno) o la del siguiente (una entrada anticipada). 07 §5.2 admite "`workdayDate` o rango".
+- `SUPUESTO:` **Los dos eventos se publican antes de tener consumidor.** Attendance los consume desde BLK-F1-017, como ya pasa con `PolicyChangedV1` (5d-1) y `ScheduleAssignmentChangedV1` (4d-1). Con un Worker en marcha, cada mensaje se reintenta y pasa a *poison* a los 10 intentos, con su alerta (BLK-F0-005). El mensaje no se pierde: queda en el outbox y se puede volver a despachar cuando llegue su consumidor. Ver la `PREGUNTA ABIERTA` Q12.
+- `SUPUESTO:` **Un método sin evaluador es `Indeterminate`** (RN-142), y su grupo decide con RN-141. Mientras no lleguen los evaluadores de BLK-F1-007 y 010, una regla que exige un método da `Fail` y el marcaje queda en revisión: se guarda y no se presenta como verificado (D18). La regla por defecto (sin métodos) pasa.
+- **En línea, `SyncDelaySeconds` es 0 e `IsCaptureTimeZoneInferred` es `false`**: el marcaje llega cuando se captura y la web manda su zona.
+- **`JustificationRequired` sigue apagado** (`SUPUESTO:` de 6a): 03 §12.3 no tiene la clave.
+- **`PunchView.WorkdayDate` queda vacío** hasta que el cálculo asigna la jornada (RN-004).
+- **Los intentos siguen sin guardarse**: `InactiveEmployment` y `ChannelNotAllowed` responden 409 sin registrar nada, como en 5e-2. Se guardan como `PunchAttempt` en 6e.
+
+### Trazabilidad (parte 6d)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| RF-MAR-001, 05 §7.1, 06 §5.3 (marcaje web encadenado) | `RecordPunchHandler`, `PunchLedger.PunchRecordedBody` | `PunchPipelineTests.RF_MAR_001_a_web_punch_is_chained_and_recorded_with_its_view_the_state_of_the_worker_and_its_events`: la fila canónica (folio, desfase de 28 s, zona del día y no la del navegador, modalidad, verificación, estado y `LedgerSeq`), las 29 propiedades de la entrada, `jornada-verify` en verde, la vista, el estado y los dos eventos |
+| RF-MAR-004 CA2, RN-022, RN-023, RN-005 | `OpenWorkday`, `PunchSequence`, `SyncDetectors` | `PunchPipelineTests.RF_MAR_004_…`: la secuencia, un marcaje fuera de secuencia y un casi duplicado en revisión, y una entrada después de que venció la jornada abierta (16 h y 1 min) que empieza otra en secuencia; la cadena completa verifica |
+| RN-008 (en línea) | `SyncDetectors.ClockSkewExceeded` | `PunchPipelineTests.RN_008_…`: un desfase de 600 s es una señal `Info` y el marcaje sigue `Valid` |
+| RN-023 (sobre canónico) | `PunchLedger.WebEnvelope`, `SameEnvelope` | `PunchPipelineTests.RN_023_…`: el reenvío con la llave en mayúsculas responde 200 y no encadena nada; la misma llave con otro contenido da 409 y no registra nada. `PunchEndpointsTests`: la carrera con la misma llave y las solicitudes concurrentes |
+| `PunchBusy` | `PunchLocks` | `PunchPipelineTests.A_punch_that_waits_too_long_for_another_one_of_the_same_worker_records_nothing_and_is_told_to_try_again` |
+| RN-005 | `OpenWorkday` | `OpenWorkdayTests`: el mínimo de las dos cotas, la entrada después del turno, el marcaje después del vencimiento, el vencimiento que fija, conserva o borra cada paso, la entrada después de una salida olvidada |
+| RN-141, RN-142 | `PunchVerification` | `PunchVerificationTests`: la regla sin métodos, el método sin evaluador, cada método una vez y en orden, el grupo pendiente |
+| 06 §5.3, RN-023 (formas canónicas) | `PunchLedger` | `PunchLedgerTests`: el sobre con todos sus campos y sin los nulos, las 29 propiedades, el marcaje sin hash |
+| 03 §12.3 (claves de RN-005) | `PunchPolicyValues` | `PunchPolicyValuesTests` (las seis claves de la lectura) y `StructureEndpointsTests.The_context_of_a_punch_carries_the_values_of_the_punch_…` |
+| Códigos | `PunchCodes` | `PunchCodesTests`: cada tipo y cada estado con su par, y las opciones de `review_min_severity` |
+
+No registra requisitos nuevos en los gates: RF-MAR-001 completa sus CA con los intentos (6e) y las lecturas (6f).
+
 ## Preguntas abiertas
 
 - `PREGUNTA ABIERTA` **Q1 (decisión del dueño, para 6c): cómo reemplazar la tabla provisional `time.Punch`.** 6c tomó la opción A por defecto.
@@ -151,6 +202,9 @@ No registra requisitos en los gates: la parte no tiene endpoints. RF-MAR-001 a 0
   - Q9: la salida sin entrada, resuelta en 6a.
   - Q10: la tabla `RiskSignal` con BLK-F1-018.
   - Q11: el canal `App` con BLK-F1-011.
+- `PREGUNTA ABIERTA` **Q12 (para el dueño, desde 6d): los eventos sin consumidor.** `PunchRecordedV1` y `WorkdayInputsChangedV1` no tienen consumidor hasta BLK-F1-017. Con un Worker en marcha, cada marcaje deja dos mensajes que pasan a *poison* con su alerta. `PolicyChangedV1` y `ScheduleAssignmentChangedV1` ya están igual.
+  - **A (por defecto si no hay respuesta):** publicarlos ya. Los mensajes esperan en el outbox, y se vuelven a despachar cuando llegue el consumidor.
+  - **B:** no publicarlos hasta que exista su consumidor. Cada bloque consumidor tendría que recalcular desde los datos.
 
 ## Cambios a docs propuestos (para un PR de documentación del dueño)
 
@@ -163,3 +217,6 @@ No registra requisitos en los gates: la parte no tiene endpoints. RF-MAR-001 a 0
 - 06 ENT-EmployeePunchState: cambiar `OpenWorkdayDate` por `OpenWorkdayExpiresAtUtc`, el instante en que RN-005 cierra la jornada abierta. La ruta caliente lo necesita, y la fecha la asigna el cálculo (6c).
 - 06 ENT-Punch `EnvelopeSha256`: decir que también se calcula para el sobre web sin firma, para que RN-023 compare lo mismo en todos los canales (6c).
 - 06 ENT-PunchAttempt `EnvelopeSha256`: hacerlo obligatorio (`b32`), porque todo intento viene de un sobre y RN-023 lo compara (6c).
+- 07 §1.3: agregar `PunchBusy` (409): otro marcaje del mismo trabajador o con la misma llave no terminó a tiempo, no se registró nada y el cliente reenvía el mismo sobre (6d).
+- 07 §5.2 `WorkdayInputsChangedV1`: decir que un marcaje cubre del día anterior al siguiente de su fecha local, porque la jornada se asigna después (RN-004) (6d).
+- 06 §5.3 `PunchRecorded`: decir que `signals` va sin repetir y en el orden del catálogo, y `methods` en el orden de `VerificationMethod`, para que el cuerpo sea reproducible (6d).

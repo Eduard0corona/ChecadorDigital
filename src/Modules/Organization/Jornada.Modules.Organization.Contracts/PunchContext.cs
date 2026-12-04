@@ -50,7 +50,19 @@ public sealed record PunchContext(
 /// sends the punch to review.
 /// </param>
 /// <param name="RiskScoreThreshold"><c>Verification.risk_score_threshold</c> (RN-144; 50 by default): a score of this or more sends the punch to review.</param>
-public sealed record PunchPolicies(Duration DuplicateWindow, Duration ClockSkewThreshold, string ReviewMinSeverity, int RiskScoreThreshold);
+/// <param name="MissingClockOutGrace">
+/// <c>Attendance.missing_clockout_grace_hours</c> (RN-005; 4 h by default): how long after the scheduled end a workday without its exit stays open.
+/// </param>
+/// <param name="OpenWorkdayMax">
+/// <c>Attendance.open_workday_max_hours</c> (RN-005; 16 h by default): how long after its entry a workday without its exit stays open at most.
+/// </param>
+public sealed record PunchPolicies(
+    Duration DuplicateWindow,
+    Duration ClockSkewThreshold,
+    string ReviewMinSeverity,
+    int RiskScoreThreshold,
+    Duration MissingClockOutGrace,
+    Duration OpenWorkdayMax);
 
 /// <summary>The severities of a risk signal (06 §3.6.1, RN-143) as the choice of <c>Verification.review_min_severity</c> names them, from the least.</summary>
 public static class RiskSeverities
