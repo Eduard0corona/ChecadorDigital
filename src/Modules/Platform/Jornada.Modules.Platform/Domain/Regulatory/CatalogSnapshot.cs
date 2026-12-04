@@ -58,6 +58,36 @@ internal sealed class CatalogSnapshot
         return found;
     }
 
+    /// <summary>
+    /// The first day after <paramref name="date"/> on which <see cref="Find"/> gives another version of <paramref name="key"/> (or none, or the first
+    /// one); null when it never changes. <see cref="Find"/> only changes where a version of the key starts or ends, so the first of those days after
+    /// <paramref name="date"/> with another version is exact, including a set published later that opens inside the validity of another (RN-222).
+    /// </summary>
+    public LocalDate? NextChange(string key, LocalDate date)
+    {
+        if (!_byKey.TryGetValue(key, out var versions))
+        {
+            return null;
+        }
+
+        var current = Find(key, date)?.Id;
+        var bounds = versions
+            .Select(static version => version.ValidFrom)
+            .Concat(versions.Select(static version => version.ValidTo).OfType<LocalDate>())
+            .Where(bound => bound > date)
+            .Distinct()
+            .Order();
+        foreach (var bound in bounds)
+        {
+            if (Find(key, bound)?.Id != current)
+            {
+                return bound;
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>The version in force on <paramref name="date"/> of every key that has one, in the ordinal order of the keys.</summary>
     public IReadOnlyList<ParameterVersion> InForce(LocalDate date) =>
         [.. _byKey.Keys.Order(StringComparer.Ordinal).Select(key => Find(key, date)).OfType<ParameterVersion>()];

@@ -33,6 +33,8 @@ public sealed class ScheduleRulesTests
     [InlineData("-OFICINA", "code")]
     [InlineData("OFICINA CENTRAL", "code")]
     [InlineData("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456", "code")]
+    [InlineData("ABC\n", "code")]
+    [InlineData("ABCDEFGHIJKLMNOPQRSTUVWXYZ012345\n", "code")]
     public void A_code_is_uppercase_letters_digits_dash_and_underscore_up_to_32(string? code, string field)
     {
         Fields(ScheduleRules.Errors(new WorkScheduleDraft(code, "Oficina", "Fixed", "2027-01-04", Weekdays))).ShouldBe([field]);

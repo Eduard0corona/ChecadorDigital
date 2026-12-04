@@ -12,6 +12,14 @@ public interface ILegalParameters
     /// <summary>The version of <paramref name="key"/> in force on <paramref name="day"/>, or null when the catalogue has none for that day.</summary>
     Task<LegalParameterValue?> GetAsync(string key, LocalDate day, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// The first day after <paramref name="day"/> on which the version of <paramref name="key"/> in force is not the one in force on
+    /// <paramref name="day"/> (another one, the first one or none), or null when it never changes. Not only the <c>ValidTo</c> of the version in force:
+    /// a set published later with a version that starts inside it wins from its first day (RN-222), so whoever splits a period by the values in force
+    /// asks here where the next one begins.
+    /// </summary>
+    Task<LocalDate?> GetNextChangeAsync(string key, LocalDate day, CancellationToken cancellationToken);
+
     /// <summary>Every key with a version in force on <paramref name="day"/>, in the order of their keys (<c>GET /legal-parameters</c>).</summary>
     Task<IReadOnlyList<LegalParameterValue>> GetAllAsync(LocalDate day, CancellationToken cancellationToken);
 

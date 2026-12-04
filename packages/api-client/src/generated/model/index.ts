@@ -73,6 +73,7 @@ export * from './roleAssignmentDraft';
 export * from './roleAssignmentPage';
 export * from './roleAssignmentsListParams';
 export * from './roleAssignmentView';
+export * from './scheduleWarningView';
 export * from './sessionResponse';
 export * from './statutoryHolidayDraft';
 export * from './statutoryHolidayPage';

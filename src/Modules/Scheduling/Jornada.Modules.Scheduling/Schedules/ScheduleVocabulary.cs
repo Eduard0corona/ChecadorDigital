@@ -29,6 +29,9 @@ internal static class ScheduleVocabulary
     /// <summary>Two versions added to the same template at once (409): the other one saved first.</summary>
     public const string WorkScheduleBusy = "WorkScheduleBusy";
 
+    /// <summary>A version with warnings of RN-047 saved without <c>acceptWarnings</c> (400): the warnings go in <c>errors.acceptWarnings</c>.</summary>
+    public const string ScheduleWarningsNotAccepted = "ScheduleWarningsNotAccepted";
+
     /// <summary>The kinds of 06 (<c>CK_WorkSchedule_Kind</c>).</summary>
     public static readonly string[] Kinds = [Fixed, WeeklyVariable, Flexible, Unscheduled];
 

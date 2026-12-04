@@ -13,6 +13,19 @@ namespace Jornada.Modules.Scheduling.Domain;
 internal sealed record DayDefinition(IReadOnlyList<WallSpan> Segments, IReadOnlyList<ScheduledBreak> Breaks, bool Continuous)
 {
     /// <summary>
+    /// The rest that <paramref name="scheduledBreak"/> gives inside the day: the wall-clock minutes of its window within the segments, up to its expected
+    /// minutes (<c>min(expectedMinutes, |segments ∩ window|)</c>, as <see cref="Resolve"/> deducts, whether the break counts or not). A window may overlap the
+    /// span of the segments by a single minute, so its expected minutes alone say nothing of the rest within the workday (art. 63; MAJOR of #126).
+    /// </summary>
+    public int MinutesWithin(ScheduledBreak scheduledBreak)
+    {
+        ArgumentNullException.ThrowIfNull(scheduledBreak);
+        var window = scheduledBreak.Window;
+        var inside = Segments.Sum(segment => Math.Max(0, Math.Min(segment.End, window.End) - Math.Max(segment.Start, window.Start)));
+        return Math.Min(scheduledBreak.ExpectedMinutes, inside);
+    }
+
+    /// <summary>
     /// The day on a date and in a reference zone (RN-040, RN-003): every wall-clock minute becomes an instant with <see cref="ReferenceTime"/>; each break
     /// that does not count takes, from the start of its window, <c>min(expectedMinutes, |segments ∩ window|)</c> of real time (RN-026) out of what the
     /// earlier breaks left, and <c>S_d</c> is what remains.
