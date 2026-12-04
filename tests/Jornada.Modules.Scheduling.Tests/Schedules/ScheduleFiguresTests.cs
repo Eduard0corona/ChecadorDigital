@@ -14,6 +14,8 @@ public sealed class ScheduleFiguresTests
 
     private static readonly string[] WorkDays = ["Mon", "Tue", "Wed", "Thu", "Fri"];
 
+    private static readonly string[] SixDays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
     private const string Meal = """{"type":"Meal","window":["14:00","15:00"],"expectedMinutes":60,"punchRequired":false,"computable":false}""";
 
     [Fact]
@@ -65,11 +67,15 @@ public sealed class ScheduleFiguresTests
     [Fact]
     public void A_template_has_no_zone_so_a_week_with_a_change_of_hour_gives_the_same_figures()
     {
-        // 14 March 2027 changes the hour in Ciudad Juárez (RN-003): the template reads its hours in wall-clock time, the day of a worker is RN-040's.
-        var definition = Weekdays("22:00", "06:00");
+        // 14 March 2027 changes the hour in Ciudad Juárez at 02:00 (RN-003): the Saturday from 22:00 to 06:00 crosses it, and in that zone it would be 420.
+        // The template reads its hours in wall-clock time; the day of a worker is RN-040's.
+        var definition = Fixtures.Definition("{\"days\":{" + string.Join(',', SixDays.Select(static day => $$"""
+            "{{day}}":{"segments":[{"start":"22:00","end":"06:00"}]}
+            """)) + "}}");
         var march = ScheduleFigures.Of(definition, new LocalDate(2027, 3, 8), Fixtures.Night, Fixtures.MixedThreshold);
         var january = ScheduleFigures.Of(definition, January, Fixtures.Night, Fixtures.MixedThreshold);
 
+        march.DailyScheduledMinutes.Keys.ShouldContain(IsoDayOfWeek.Saturday);
         march.DailyScheduledMinutes.Values.ShouldAllBe(minutes => minutes == 480);
         march.WeeklyScheduledMinutes.ShouldBe(january.WeeklyScheduledMinutes);
         march.ScheduledWorkdayType.ShouldBe(january.ScheduledWorkdayType);

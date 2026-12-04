@@ -120,6 +120,11 @@ public sealed class StructureRulesTests
         Fields(DepartmentRules.Errors("VEN-NTE", "Ventas Norte")).ShouldBeEmpty();
         Fields(DepartmentRules.Errors("ven", " ")).ShouldBe(["code", "name"]);
         Fields(DepartmentRules.Errors(null, new string('x', 201))).ShouldBe(["code", "name"]);
+
+        // A final line break is not the end of the code: the column compares exactly, so "VEN\n" would be another code than "VEN".
+        Fields(DepartmentRules.Errors("VEN\n", "Ventas")).ShouldBe(["code"]);
+        StructureVocabulary.StructureCode().IsMatch("ABCDEFGHIJKLMNOPQRSTUVWXYZ012345\n").ShouldBeFalse();
+        StructureVocabulary.MunicipalityCode().IsMatch("26030\n").ShouldBeFalse();
         Fields(TeamRules.Errors(new TeamDraft("Cierre de mes"))).ShouldBeEmpty();
         Fields(TeamRules.Errors(new TeamDraft(null))).ShouldBe(["name"]);
         Fields(TeamRules.Errors(null)).ShouldBe(["body"]);

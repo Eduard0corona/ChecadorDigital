@@ -1,6 +1,6 @@
 # BLK-F1-004 — Horarios, modalidad y zona del día (Scheduling)
 
-> **Estado (4-dic-2026):** en curso. La parte 4a está en `main` (#124), la 4b en su PR y la 4b-2 (este PR) está lista.
+> **Estado (4-dic-2026):** en curso. Las partes 4a (#124) y 4b (#125) están en `main`; la 4b-2 (este PR) está lista.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-003. Los bloques de F1 se integran en serie, en el orden de 10 §3.
 >
@@ -10,7 +10,7 @@
 >    - La clasificación del art. 60 (RN-045) y la conversión de una hora programada a UTC (RN-003), en `Scheduling.Contracts`, para compartirlas con el cálculo.
 >    - La definición de un horario (`DefinitionJson`), su día en una fecha y una zona (las salidas de RN-040 y `S_d`, con las pausas de RN-026) y los tipos de día sin festivos (RN-041).
 >    - TST-002 y la parte de conversión de TST-078.
-> 2. **4b** (§2): plantillas y versiones. `sched.WorkSchedule` y `sched.WorkScheduleVersion` con su migración (orden 50) y su auditoría, y `/work-schedules` (RF-TUR-001, con el tipo de jornada de RF-TUR-005 y las pausas de RF-TUR-006).
+> 2. **4b** (#125; §2): plantillas y versiones. `sched.WorkSchedule` y `sched.WorkScheduleVersion` con su migración (orden 50) y su auditoría, y `/work-schedules` (RF-TUR-001, con el tipo de jornada de RF-TUR-005 y las pausas de RF-TUR-006).
 >    - **4b-2** (este PR; §3): las advertencias de RN-047 del art. 61, 59, 63 y 69 al guardar una versión (RF-TUR-002, RF-TUR-005 y RF-TUR-006 CA2), con `acceptWarnings` y `ValidationResultJson`.
 > 3. **4c**: festivos. `sched.HolidayCalendar` y sus entradas, `/holiday-calendars` y `/holidays` (RF-TUR-009, RN-048).
 > 4. **4d**: asignaciones y horario efectivo. `sched.ScheduleAssignment`, `/schedule-assignments` y el evento `ScheduleAssignmentChangedV1`. Incluye RN-040 con la asignación más específica, RN-041 con festivos y RN-044 (sin horario), y la consulta por fecha que hace falta en `Organization.Contracts` (adscripción, razón social y equipos de un día).
@@ -149,6 +149,7 @@ No registra RF en `implemented-rf.txt`: RF-TUR-001 completa su CA1 con la asigna
 - `SUPUESTO:` **Art. 69 en una plantilla semanal es "los siete días trabajados".** Con un patrón que se repite cada semana, más de seis días seguidos solo ocurre si se trabajan los siete. El número sale de `weekly_rest_days_per_6_worked`.
 - **Las reglas de menores** (art. 177 y 178, `block`) necesitan la edad del trabajador: van con la asignación (4d). El listado de horarios que excederán un cambio de versión legal (RF-TUR-012 CA1) es un proceso aparte, fuera de 4b-2.
 - Las claves `daily_max_hours.*` y `min_break_continuous_shift_minutes` entran a `LegalParameterKeys`; ya estaban en la semilla `LFT-2026-05`.
+- **Los dos MINOR de la revisión de #125 van en esta parte.** Las claves de plantilla y las seis expresiones de `StructureVocabulary` terminan en `\z` en lugar de `$`: `$` también acepta un `\n` final, así que `"DIURNO\n"` pasaba la validación, se guardaba como otra clave y, con 32 caracteres más `\n`, el `INSERT` en `varchar(32)` respondía 500 en lugar de 400. La prueba de "una plantilla no tiene zona" ahora trabaja de lunes a sábado de 22:00 a 06:00, así que el sábado cruza el cambio de hora del 14 de marzo de 2027 en Ciudad Juárez: con una zona daría 420 minutos en lugar de 480.
 
 ### Trazabilidad (parte 4b-2)
 
