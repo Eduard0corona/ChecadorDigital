@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Pruebas unitarias del módulo TimeTracking (05 §3.3: tests/Jornada.Modules.<X>.Tests; xUnit v3 sobre Microsoft.Testing.Platform, con Shouldly). Desde
+    BLK-F1-006 (parte 6a): el núcleo puro del marcaje en línea, sin SQL ni HTTP: el orden de RN-021, la secuencia de RN-022, el catálogo de señales y el
+    puntaje de RN-143, los detectores síncronos (RN-023 cercano, RN-008), el estado inicial de RN-144 y el folio. Lo que toca SQL vive en
+    tests/Jornada.IntegrationTests.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Jornada.Modules.TimeTracking.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Shouldly" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Modules\TimeTracking\Jornada.Modules.TimeTracking\Jornada.Modules.TimeTracking.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>

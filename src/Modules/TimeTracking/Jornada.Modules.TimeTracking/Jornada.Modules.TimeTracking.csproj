@@ -27,4 +27,9 @@
     <ProjectReference Include="..\..\Scheduling\Jornada.Modules.Scheduling.Contracts\Jornada.Modules.Scheduling.Contracts.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The unit tests of the module (05 §3.3: tests/Jornada.Modules.<X>.Tests) test its pure rules of the punch directly (BLK-F1-006 part 6a). -->
+    <InternalsVisibleTo Include="Jornada.Modules.TimeTracking.Tests" />
+  </ItemGroup>
+
 </Project>
