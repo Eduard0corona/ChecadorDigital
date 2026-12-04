@@ -1,6 +1,6 @@
 # BLK-F1-004 — Horarios, modalidad y zona del día (Scheduling)
 
-> **Estado (4-dic-2026):** en curso. Las partes 4a (#124), 4b (#125), 4b-2 (#126), 4c (#127), 4d-1 (#128), 4d-2 (#129), 4e-1 (#130) y 4e-2 (#131) están en `main`; la 4f-1 (este PR) está lista.
+> **Estado (4-dic-2026):** en curso. Las partes 4a (#124), 4b (#125), 4b-2 (#126), 4c (#127), 4d-1 (#128), 4d-2 (#129), 4e-1 (#130), 4e-2 (#131) y 4f-1 (#132) están en `main`; la 4f-2a (este PR) está lista.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-003. Los bloques de F1 se integran en serie, en el orden de 10 §3.
 >
@@ -21,8 +21,9 @@
 >    - **4e-2** (#131; §8): la modalidad efectiva del día (RN-140 sin viajes ni excepciones): el patrón del trabajador, luego el de su equipo, luego el que nombra la modalidad base.
 >    - **4e-3**: el domicilio de teletrabajo. `sched.TeleworkLocation` con el *pin* cifrado y `/me/telework-location` (RF-MOD-006).
 > 6. **4f**: el contexto del día y la base de zonas, en dos PR.
->    - **4f-1** (este PR; §9): `ISchedulingQueries.GetDayContextAsync(employeeId, date)` en `Scheduling.Contracts`: la modalidad efectiva, la zona de referencia de RN-002 sin viajes y el horario efectivo en esa zona.
->    - **4f-2**: `TzdbUpdateJob` semanal con la validación de TST-116 (05 §12, ADR-015).
+>    - **4f-1** (#132; §9): `ISchedulingQueries.GetDayContextAsync(employeeId, date)` en `Scheduling.Contracts`: la modalidad efectiva, la zona de referencia de RN-002 sin viajes y el horario efectivo en esa zona.
+>    - **4f-2a** (este PR; §10): una sola tzdb por proceso (`JornadaTzdb`) en lugar de los proveedores estáticos de NodaTime, y la suite de las zonas de México que una tzdb nueva debe pasar (TST-116).
+>    - **4f-2b**: `TzdbUpdateJob` semanal (descarga el `.nzd` de NodaTime, lo valida y lo publica en Blob) y la carga al iniciar cada host (05 §12, ADR-015).
 > 7. **4g**: UX-095 mínima en la web (crear un horario fijo y asignarlo).
 >
 > Fuera del bloque (10 BLK-F1-004): rotativos, flexibles, tolerancias y RN-047 completa, con las reglas de menores al programar (RN-051, art. 177 y 178; BLK-F2-003); viajes y excepciones de modalidad (BLK-F2-006).
@@ -461,7 +462,7 @@ No registra RF en `implemented-rf.txt`: a RF-MOD-002 le faltan las vistas de cal
 | 10 BLK-F1-004: `GetDayContext` con horario efectivo, modalidad efectiva y zona de referencia | `ISchedulingQueries`, `SchedulingQueries` | `DayContextTests.The_context_of_a_day_has_its_mode_the_zone_that_mode_gives_and_the_schedule_converted_in_that_zone` (día remoto con `MissingTeleworkLocation`, festivo del art. 74, día presencial después del cambio de horario de Tijuana con 16:00Z en vez de 17:00Z, sábado libre) |
 | RN-002 sin viajes (parcial) | `SchedulingQueries.GetDayContextAsync` | La misma: remoto → zona del centro con la alerta; presencial → zona del centro sin ella |
 | RN-044 y día sin lugar | `SchedulingQueries.GetDayContextAsync` | `DayContextTests.A_worker_not_placed_that_day_has_no_context_and_one_without_modes_or_schedule_is_on_site_and_unscheduled` |
-| Aislamiento por tenant | RLS de `sched` y `org`, filtro de EF | La misma: el trabajador de otro tenant no tiene contexto aquí y sí en el suyo |
+| Aislamiento por tenant | RLS de `sched` y `org`, filtro de EF | La misma: el trabajador de otro tenant no tiene contexto aquí, y una asignación del tenant A para todo su tenant llega a Bruno pero no a la Ana del tenant B (MINOR de #132, en 4f-2a) |
 
 No registra RF en `implemented-rf.txt`: RF-MOD-009 (zona de referencia) se completa con el domicilio de teletrabajo (4e-3) y los viajes (BLK-F2-006).
 
@@ -469,3 +470,34 @@ No registra RF en `implemented-rf.txt`: RF-MOD-009 (zona de referencia) se compl
 
 - 05 §3.4: nombrar `ISchedulingQueries.GetDayContextAsync` y su DTO (`DayContext` con zona, modalidad y horario del día) junto a `IOrganizationQueries`.
 - 03 RN-002: sin viajes, la zona depende solo de la fecha, y un día sin adscripción no tiene zona de referencia.
+
+## 10. Una tzdb por proceso y su validación (parte 4f-2a)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| Tzdb del proceso | `SharedKernel/JornadaTzdb.cs` | `Source` y `Provider` dan la tzdb en uso: la embebida en NodaTime o la que el host elija con `Use` antes de la primera lectura (4f-2b). La primera lectura la fija y ya no cambia mientras el proceso corre; otra distinta después lanza una excepción. Con la embebida reutiliza la caché que NodaTime ya comparte. |
+| Prohibición | `BannedSymbols.Production.txt` | `DateTimeZoneProviders.Tzdb`, `DateTimeZoneProviders.Bcl` y `TzdbDateTimeZoneSource.Default` quedan prohibidos en `src/` (RS0030, error). Solo `JornadaTzdb` los lee, con un `#pragma` acotado. Los 12 usos que había (Organization, Platform, Scheduling, TimeTracking y los jobs) leen `JornadaTzdb.Provider`. |
+| Zonas de México | `SharedKernel/MexicoTimeZones.cs` | `All` sale de la tzdb en uso, y `Of(fuente)` da las de una tzdb nueva antes de cargarla. `All` se calcula en su primera lectura y no al tocar la clase: revisar una tzdb nueva con `Of` no fija la embebida antes de que el host elija. |
+| Suite de TST-116 | `SharedKernel/TzdbValidation.cs` | `Check(fuente, primer año, años)` da las razones por las que una tzdb no pasa: las 12 zonas de la tabla de TST-078 (ni una de más ni una de menos en `zone1970.tab`), sin horario de verano salvo las fronterizas, y las fronterizas con el segundo domingo de marzo y el primero de noviembre a las 02:00 (Ley de los Husos Horarios, DOF 28-oct-2022). Vacía si pasa. |
+| Aislamiento de `sched` en el contexto del día (MINOR de #132) | `DayContextTests` | La prueba de aislamiento crea en el tenant A una asignación para todo su tenant: llega a Bruno desde el 16-mar y no a la Ana del tenant B, que sigue presencial y sin horario. Antes, las filas de `sched` del tenant A solo apuntaban a ids del tenant A, así que la prueba pasaba aunque faltaran el RLS de `sched` o el filtro de su contexto. |
+| Pruebas | `TzdbValidationTests`, `JornadaTzdbTests` | 9 pruebas unitarias: la tzdb en uso pasa; se rechazan una fronteriza sin horario de verano, una zona que lo recupera, otras fechas u otro desplazamiento, y una zona de más o de menos. La selección fija la primera y rechaza otra después. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Una sola tzdb por proceso, fijada al iniciar**, en un estático de escritura única y no en un `IDateTimeZoneProvider` inyectado. 05 §12 dice que las instancias cargan el `.nzd` nuevo "al reiniciar", y los usos actuales están en reglas estáticas (validación de zonas, fechas de vigencia, zonas de referencia). Así ningún cálculo mezcla dos versiones de una regla a media ejecución. La prohibición del analizador impide leer la embebida por fuera.
+- `SUPUESTO:` **La suite de TST-116 revisa desplazamientos, no jornadas.** TST-078 vive en las pruebas de Scheduling, que un job no puede correr. La suite revisa en producción lo que hace pasar a TST-078: las mismas 12 zonas, sus desplazamientos y las fechas de cambio de las fronterizas, año por año desde el actual y por 5 años. Lo demás de TST-078 (la duración como diferencia de instantes, la hora inexistente o ambigua) es código del producto, no datos de la tzdb.
+- `SUPUESTO:` **Una zona nueva de México, o un cambio de la ley, hace que se rechace la tzdb** hasta que una persona actualice la tabla de la suite y las pruebas de TST-078. Es lo que pide TST-116 ("rechazo y alerta si falla"). Pasó en 2022 con `America/Ciudad_Juarez` y con el fin del horario de verano.
+- **La tzdb del build sigue siendo la embebida en NodaTime**: se actualiza con la versión del paquete. 05 §12 pide empaquetarla "en cada build"; descargarla al compilar haría el build no reproducible, y la carga al iniciar (4f-2b) la sustituye en cuanto el job valida una nueva.
+
+### Trazabilidad (parte 4f-2a)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| TST-116 (la suite) | `TzdbValidation.Check` | `TzdbValidationTests` (la tzdb en uso pasa; fronteriza sin horario de verano, zona que lo recupera, otras fechas, otro desplazamiento, zona de más o de menos) |
+| 05 §12: una tzdb que se carga al reiniciar | `JornadaTzdb`, `BannedSymbols.Production.txt` | `JornadaTzdbTests` (sin elección, la embebida; una elegida antes de leer es la de todas las zonas; otra después se rechaza) |
+| RNF-010 (parcial) | — | La descarga semanal y la carga al iniciar llegan en la 4f-2b |
+
+### Cambios a docs propuestos (parte 4f-2a)
+
+- 05 §12: la tzdb del proceso se fija al iniciar y no cambia mientras corre; los proveedores estáticos de NodaTime quedan prohibidos en el código del producto.
+- 11 TST-116: la suite que corre el job son las 12 zonas de TST-078, sus desplazamientos y las fechas de cambio de las fronterizas, por 5 años desde el actual.

@@ -101,7 +101,7 @@ internal sealed class ListStatutoryHolidaysHandler(ILegalParameters catalog) : I
 /// </summary>
 internal sealed class ListLegalParametersHandler(ILegalParameters catalog, IClock clock) : IQueryHandler<ListLegalParametersQuery, LegalParameterPage>
 {
-    private static readonly DateTimeZone ReferenceZone = DateTimeZoneProviders.Tzdb["America/Mexico_City"];
+    private static readonly DateTimeZone ReferenceZone = JornadaTzdb.Provider["America/Mexico_City"];
 
     public async Task<Result<LegalParameterPage>> Handle(ListLegalParametersQuery query, CancellationToken cancellationToken)
     {

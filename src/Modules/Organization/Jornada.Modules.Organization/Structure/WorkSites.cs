@@ -172,7 +172,7 @@ internal static class WorkSiteRules
     public static Error NotFound() => Error.NotFound(ErrorCodes.NotFound, "El centro de trabajo no existe.");
 
     /// <summary>Today at the work site: the day an employer starts or stops operating there.</summary>
-    public static LocalDate Today(IClock clock, string zone) => clock.GetCurrentInstant().InZone(DateTimeZoneProviders.Tzdb[zone]).Date;
+    public static LocalDate Today(IClock clock, string zone) => clock.GetCurrentInstant().InZone(JornadaTzdb.Provider[zone]).Date;
 
     /// <summary>The employers that operate at each work site today (the open links), by work site.</summary>
     public static async Task<Dictionary<Guid, List<Guid>>> EmployersOfAsync(OrganizationDbContext context, IReadOnlyCollection<Guid> workSiteIds, CancellationToken cancellationToken)

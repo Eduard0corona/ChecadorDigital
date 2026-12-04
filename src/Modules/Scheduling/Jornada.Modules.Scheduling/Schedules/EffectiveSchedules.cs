@@ -77,7 +77,7 @@ internal sealed class EffectiveSchedules(SchedulingDbContext context, IOrganizat
             .Where(static day => day.Employment is not null && day.Adscription is not null)
             .Select(day => (day.Date, Worker: new WorkerOnDate(
                 employee.Value, [.. placements.TeamsOn(day.Date).Select(static team => team.TeamId)], day.Adscription!.WorkSiteId, day.Employment!.EmployerId),
-                Zone: zone ?? DateTimeZoneProviders.Tzdb[day.Adscription.TimeZone]))
+                Zone: zone ?? JornadaTzdb.Provider[day.Adscription.TimeZone]))
             .ToList();
         if (days.Count == 0)
         {

@@ -34,7 +34,7 @@ internal sealed class SchedulingQueries(IOrganizationQueries organization, Effec
         }
 
         var mode = (await workModes.GetDaysAsync(employee, placements, workdayDate, workdayDate, cancellationToken).ConfigureAwait(false)).Single();
-        var zone = DateTimeZoneProviders.Tzdb[adscription.TimeZone];
+        var zone = JornadaTzdb.Provider[adscription.TimeZone];
         var day = (await schedules.GetDaysAsync(employee, placements, workdayDate, workdayDate, zone, cancellationToken).ConfigureAwait(false)).Single();
         return new DayContext(
             employee,

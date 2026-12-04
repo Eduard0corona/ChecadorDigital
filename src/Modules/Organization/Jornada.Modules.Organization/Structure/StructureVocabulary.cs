@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Jornada.SharedKernel;
 using NodaTime;
 
 namespace Jornada.Modules.Organization.Structure;
@@ -84,7 +85,7 @@ internal static partial class StructureVocabulary
 
     /// <summary>Whether a text is an IANA zone of the database of NodaTime.</summary>
     public static bool IsZone(string? zone) =>
-        zone is { Length: > 0 and <= TimeZoneMaxLength } && DateTimeZoneProviders.Tzdb.GetZoneOrNull(zone) is not null;
+        zone is { Length: > 0 and <= TimeZoneMaxLength } && JornadaTzdb.Provider.GetZoneOrNull(zone) is not null;
 
     /// <summary>The state of an INEGI code of state ("01" to "32"), or null.</summary>
     public static int? State(string? code) =>

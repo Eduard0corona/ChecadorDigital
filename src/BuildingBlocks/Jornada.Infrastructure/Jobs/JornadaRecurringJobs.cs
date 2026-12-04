@@ -1,11 +1,12 @@
 using System.Linq.Expressions;
 using Hangfire;
+using Jornada.SharedKernel;
 using NodaTime;
 
 namespace Jornada.Infrastructure.Jobs;
 
 /// <summary>
-/// Recurring jobs with an IANA time zone (05 §9.2, ADR-012 point 4): the zone is checked against the tzdb of NodaTime (the same one the domain uses, 05 §12)
+/// Recurring jobs with an IANA time zone (05 §9.2, ADR-012 point 4): the zone is checked against the tzdb of the process (<see cref="JornadaTzdb"/>, the same one the domain uses, 05 §12)
 /// before Hangfire stores it, so a Windows id or a typo fails at registration instead of firing at the wrong hour.
 /// </summary>
 public static class JornadaRecurringJobs
@@ -24,7 +25,7 @@ public static class JornadaRecurringJobs
     {
         ArgumentNullException.ThrowIfNull(manager);
         ArgumentException.ThrowIfNullOrWhiteSpace(ianaTimeZone);
-        if (DateTimeZoneProviders.Tzdb.GetZoneOrNull(ianaTimeZone) is null)
+        if (JornadaTzdb.Provider.GetZoneOrNull(ianaTimeZone) is null)
         {
             throw new ArgumentException($"'{ianaTimeZone}' is not an IANA time zone id of the tzdb (05 §12).", nameof(ianaTimeZone));
         }
