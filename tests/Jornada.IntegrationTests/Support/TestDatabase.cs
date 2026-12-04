@@ -74,6 +74,12 @@ public sealed class TestDatabase : IAsyncDisposable
         new TableRule("sched.HybridPattern", TableClass.Mutable),
         new TableRule("sched.WorkModeAssignment", TableClass.ContentImmutable, MutableColumns: ["ValidTo", "UpdatedAtUtc", "UpdatedByUserId"]),
         new TableRule("time.Punch", TableClass.AppendOnly),
+        new TableRule("time.PunchAttempt", TableClass.AppendOnly),
+        new TableRule("time.PunchView", TableClass.Projection),
+        new TableRule(
+            "time.EmployeePunchState",
+            TableClass.Suppressible,
+            AppUpdateColumns: ["LastPunchId", "LastPunchType", "LastTrustedOccurredAtUtc", "WorkState", "OpenWorkdayExpiresAtUtc", "UpdatedAtUtc"]),
         new TableRule("integ.ChainHead", TableClass.ContentImmutable, MutableColumns: ["LastSeq", "LastEntryHash", "UpdatedAtUtc"]),
         new TableRule("integ.LedgerEntry", TableClass.AppendOnly),
         new TableRule("integ.AuditChainHead", TableClass.ContentImmutable, MutableColumns: ["LastSeq", "LastEntryHash", "UpdatedAtUtc"]),
@@ -223,6 +229,36 @@ public sealed class TestDatabase : IAsyncDisposable
         command.Parameters.AddWithValue("@clientPunchId", clientPunchId);
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
         return id;
+    }
+
+    /// <summary>
+    /// Records, for a tenant and with plain SQL as the owner of the database through row-level security, the rows of BLK-F1-006 beside a punch (06 §3.6): its
+    /// <c>time.PunchView</c>, the <c>time.EmployeePunchState</c> of its worker and an attempt of the same worker (<c>time.PunchAttempt</c>).
+    /// </summary>
+    public static async Task AddPunchCompanionsAsync(string connectionString, TenantId tenant, Guid employee, Guid punch)
+    {
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            EXEC sys.sp_set_session_context @key = N'TenantId', @value = @tenant, @read_only = 1;
+            DECLARE @now datetime2(3) = SYSUTCDATETIME();
+            INSERT INTO [time].PunchView (PunchId, TenantId, EmployeeId, OriginalOccurredAtUtc, EffectiveOccurredAtUtc, EffectivePunchType, CurrentStatus,
+                RiskScore, IsCorrected, IsDisputed, HasEvidence, UpdatedAtUtc)
+            VALUES (@punch, @tenant, @employee, @now, @now, 'ClockIn', 'Valid', 0, 0, 0, 0, @now);
+            INSERT INTO [time].EmployeePunchState (TenantId, EmployeeId, LastPunchId, LastPunchType, LastTrustedOccurredAtUtc, WorkState,
+                OpenWorkdayExpiresAtUtc, UpdatedAtUtc)
+            VALUES (@tenant, @employee, @punch, 'ClockIn', @now, 'Working', DATEADD(HOUR, 16, @now), @now);
+            INSERT INTO [time].PunchAttempt (Id, TenantId, EmployeeId, ClientPunchId, PunchType, Channel, TrustedOccurredAtUtc, Reason, LedgerSeq,
+                RecordedAtUtc, ActorUserId, ActorKind)
+            VALUES (@attempt, @tenant, @employee, @clientPunchId, 'ClockOut', 'Web', @now, 'InactiveEmployment', 2, @now, @employee, 'User');
+            """;
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@employee", employee);
+        command.Parameters.AddWithValue("@punch", punch);
+        command.Parameters.AddWithValue("@attempt", Guid.CreateVersion7());
+        command.Parameters.AddWithValue("@clientPunchId", Guid.CreateVersion7());
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
     }
 
     /// <summary>

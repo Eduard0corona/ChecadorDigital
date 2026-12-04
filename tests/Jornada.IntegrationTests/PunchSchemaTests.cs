@@ -1,0 +1,267 @@
+using Jornada.IntegrationTests.Support;
+using Microsoft.Data.SqlClient;
+using Shouldly;
+
+namespace Jornada.IntegrationTests;
+
+/// <summary>
+/// The schema of the punch of BLK-F1-006 (part 6c, expand; 06 §3.6, §5.1): the canonical columns of <c>time.Punch</c> beside its provisional rows, the
+/// attempts (append-only, TST-046) and the two projections of the punch path (<c>time.PunchView</c>, <c>time.EmployeePunchState</c>).
+/// </summary>
+public sealed class PunchSchemaTests(SqlServerFixture sql)
+{
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    [Trait("TST", "TST-046")]
+    public async Task SEC_005_an_attempt_is_append_only_for_the_application_and_the_owner()
+    {
+        await using var database = await SeededAsync();
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        foreach (var (user, role) in new[] { ("test_api", "jornada_app_role"), ("test_worker", "jornada_worker_role") })
+        {
+            await DatabasePermissionsTests.CreateUserInRoleAsync(connection, user, role);
+            await using (DatabasePermissionsTests.ImpersonateAsync(connection, user))
+            {
+                (await AppendOnlyTests.ExecuteAsync(connection, AttemptOf(Guid.CreateVersion7()))).ShouldBe(1, $"control: {role} records an attempt");
+                (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "UPDATE [time].PunchAttempt SET Reason = 'ChannelNotAllowed';")))
+                    .Number.ShouldBe(229, $"{role}: UPDATE of an attempt is denied");
+                (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM [time].PunchAttempt;"))).Number
+                    .ShouldBe(229, $"{role}: DELETE of an attempt is denied");
+            }
+        }
+
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "UPDATE [time].PunchAttempt SET Reason = 'ChannelNotAllowed';"))).Number
+            .ShouldBe(51000, "the trigger stops even the owner");
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM [time].PunchAttempt;"))).Number.ShouldBe(51000);
+        (await ScalarAsync(connection, "SELECT COUNT(*) FROM [time].PunchAttempt WHERE Reason = 'InactiveEmployment';")).ShouldBe(4, "nothing changed: the two seeded and the two recorded");
+    }
+
+    [Fact]
+    [Trait("TST", "TST-046")]
+    public async Task SEC_005_of_the_state_of_a_worker_the_application_changes_only_its_state_and_never_deletes_it_and_the_view_is_a_projection()
+    {
+        await using var database = await SeededAsync();
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await DatabasePermissionsTests.CreateUserInRoleAsync(connection, "test_api", "jornada_app_role");
+        await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_api"))
+        {
+            // Suppressible (06 §5.1): the punch path moves the state of the worker; the worker and the tenant of the row never change, and only the retention
+            // role deletes it, with the dissociation of the worker.
+            (await AppendOnlyTests.ExecuteAsync(connection, """
+                UPDATE [time].EmployeePunchState
+                SET LastPunchId = NEWID(), LastPunchType = 'ClockOut', LastTrustedOccurredAtUtc = SYSUTCDATETIME(), WorkState = 'Off', OpenWorkdayExpiresAtUtc = NULL,
+                    UpdatedAtUtc = SYSUTCDATETIME();
+                """)).ShouldBe(2, "the application moves the state of both workers of A");
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "UPDATE [time].EmployeePunchState SET EmployeeId = NEWID();"))).Number
+                .ShouldBe(230, "the worker of a state never changes");
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM [time].EmployeePunchState;"))).Number
+                .ShouldBe(229, "only the retention role deletes a state");
+
+            // Projection (06 §5.1): rebuildable from the punches, so the application has full DML on it.
+            (await AppendOnlyTests.ExecuteAsync(connection, "UPDATE [time].PunchView SET CurrentStatus = 'UnderReview', StatusReasonCode = 'ReviewReopened';"))
+                .ShouldBe(2);
+            (await AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM [time].PunchView;")).ShouldBe(2);
+        }
+
+        await DatabasePermissionsTests.CreateUserInRoleAsync(connection, "test_retention", "jornada_retention_role");
+        await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_retention"))
+        {
+            (await AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM [time].EmployeePunchState;")).ShouldBe(2, "the retention role deletes them");
+        }
+    }
+
+    [Fact]
+    public async Task A_punch_is_wholly_provisional_or_wholly_canonical()
+    {
+        await using var database = await TestDatabase.CreateAsync(sql, withPunches: true);
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+
+        (await AppendOnlyTests.ExecuteAsync(connection, CanonicalPunch())).ShouldBe(1, "control: a canonical punch with every column");
+        (await AppendOnlyTests.ExecuteAsync(connection, CanonicalPunch(("ClockSkewSeconds", "NULL"), ("DeviceWallClock", "NULL"))))
+            .ShouldBe(1, "control: without the clock of the device, a canonical punch has no skew");
+        await TestDatabase.AddPunchAsync(database.ConnectionString, TestDatabase.TenantA, Guid.CreateVersion7(), Guid.CreateVersion7());
+
+        // Half of each kind: a canonical punch that lacks one of its columns, or whose worker has no employer or work site in force, and a provisional punch
+        // with one canonical column.
+        foreach (var column in new[]
+        {
+            "Folio", "SyncDelaySeconds", "IsCaptureTimeZoneInferred", "ReferenceTimeZone", "WorkMode", "VerificationOutcome", "MethodResultsJson",
+            "InitialStatus", "InitialRiskScore", "JustificationRequired", "LedgerSeq", "EnvelopeSha256", "EmployerId", "WorkSiteId",
+        })
+        {
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, CanonicalPunch((column, "NULL"))))).Number.ShouldBe(547, column);
+        }
+
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, ProvisionalPunchWith("LedgerSeq", "1")))).Number
+            .ShouldBe(547, "a provisional punch with an entry of the ledger");
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, ProvisionalPunchWith("ClockSkewSeconds", "0")))).Number
+            .ShouldBe(547, "a provisional punch with a skew");
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, ProvisionalPunchWith("EnvelopeSha256", "0x" + new string('0', 64))))).Number
+            .ShouldBe(547, "a provisional punch with the hash of an envelope");
+
+        // The domains of the canonical columns.
+        foreach (var (column, value) in new[]
+        {
+            ("Folio", "'J-9P273-X01W'"), ("Folio", "'J-9P273-X01WI'"), ("Folio", "'j-9p273-x01wa'"), ("Folio", "'K-9P273-X01WA'"),
+            ("WorkMode", "'Hybrid'"), ("VerificationOutcome", "'Passed'"), ("MethodResultsJson", "N'not json'"), ("InitialStatus", "'Invalidated'"),
+            ("InitialRiskScore", "-1"), ("LedgerSeq", "0"), ("SyncDelaySeconds", "-1"),
+        })
+        {
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, CanonicalPunch((column, value))))).Number
+                .ShouldBe(547, $"{column} = {value}");
+        }
+
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, CanonicalPunch(("DeviceWallClock", "NULL"))))).Number
+            .ShouldBe(547, "a skew without the clock of the device");
+
+        // A canonical punch is evidence like any other: not even the owner changes it.
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "UPDATE [time].Punch SET InitialStatus = 'UnderReview' WHERE Folio IS NOT NULL;")))
+            .Number.ShouldBe(51000);
+        (await ScalarAsync(connection, "SELECT COUNT(*) FROM [time].Punch WHERE Folio IS NOT NULL;")).ShouldBe(2);
+        (await ScalarAsync(connection, "SELECT COUNT(*) FROM [time].Punch WHERE Folio IS NULL;")).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task An_attempt_is_idempotent_by_its_key_and_the_projections_are_one_row_per_punch_and_per_worker()
+    {
+        await using var database = await TestDatabase.CreateAsync(sql, withPunches: true);
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        var employee = Guid.CreateVersion7();
+        var punch = await TestDatabase.AddPunchAsync(database.ConnectionString, TestDatabase.TenantA, employee, Guid.CreateVersion7());
+        await TestDatabase.AddPunchCompanionsAsync(database.ConnectionString, TestDatabase.TenantA, employee, punch);
+
+        var key = Guid.CreateVersion7();
+        (await AppendOnlyTests.ExecuteAsync(connection, AttemptOf(key))).ShouldBe(1);
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, AttemptOf(key)))).Number
+            .ShouldBe(2601, "RN-023: the key of idempotency of an attempt is unique per tenant");
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, $"""
+            INSERT INTO [time].PunchView (PunchId, TenantId, EmployeeId, OriginalOccurredAtUtc, EffectiveOccurredAtUtc, EffectivePunchType, CurrentStatus,
+                RiskScore, IsCorrected, IsDisputed, HasEvidence, UpdatedAtUtc)
+            VALUES ('{punch}', @tenant, '{employee}', SYSUTCDATETIME(), SYSUTCDATETIME(), 'ClockIn', 'Valid', 0, 0, 0, 0, SYSUTCDATETIME());
+            """))).Number.ShouldBe(2627, "one view per punch");
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, $"""
+            INSERT INTO [time].EmployeePunchState (TenantId, EmployeeId, LastPunchId, LastPunchType, LastTrustedOccurredAtUtc, WorkState,
+                OpenWorkdayExpiresAtUtc, UpdatedAtUtc)
+            VALUES (@tenant, '{employee}', NEWID(), 'ClockIn', SYSUTCDATETIME(), 'Working', DATEADD(HOUR, 16, SYSUTCDATETIME()), SYSUTCDATETIME());
+            """))).Number.ShouldBe(2627, "one state per worker");
+
+        // RN-005: the open workday of the seeded worker (Working) has the instant it closes; a worker out of any workday has none.
+        foreach (var change in new[] { "WorkState = 'Away'", "LastPunchType = 'Lunch'", "WorkState = 'Off'", "OpenWorkdayExpiresAtUtc = NULL" })
+        {
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, $"UPDATE [time].EmployeePunchState SET {change};"))).Number
+                .ShouldBe(547, change);
+        }
+
+        foreach (var change in new[] { "CurrentStatus = 'Rejected'", "MaxSeverity = 'Critical'", "RiskScore = -1", "EffectivePunchType = 'Lunch'" })
+        {
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, $"UPDATE [time].PunchView SET {change};"))).Number
+                .ShouldBe(547, change);
+        }
+
+        foreach (var (column, value) in new[] { ("Reason", "'Offline'"), ("Channel", "'App'"), ("ActorKind", "'Robot'"), ("ActorUserId", "NULL"), ("LedgerSeq", "0") })
+        {
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, AttemptOf(Guid.CreateVersion7(), (column, value))))).Number
+                .ShouldBe(547, $"{column} = {value}");
+        }
+    }
+
+    // Two workers of A and one of B, each with a provisional punch, its view, the state of the worker and an attempt.
+    private async Task<TestDatabase> SeededAsync()
+    {
+        var database = await TestDatabase.CreateAsync(sql, withPunches: true);
+        foreach (var tenant in new[] { TestDatabase.TenantA, TestDatabase.TenantA, TestDatabase.TenantB })
+        {
+            var employee = Guid.CreateVersion7();
+            var punch = await TestDatabase.AddPunchAsync(database.ConnectionString, tenant, employee, Guid.CreateVersion7());
+            await TestDatabase.AddPunchCompanionsAsync(database.ConnectionString, tenant, employee, punch);
+        }
+
+        return database;
+    }
+
+    // An online web punch of the punch path (6d) with every canonical column, received now; each override replaces the SQL value of one column.
+    private static string CanonicalPunch(params (string Column, string Value)[] overrides)
+    {
+        var values = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["Id"] = $"'{Guid.CreateVersion7()}'",
+            ["TenantId"] = "@tenant",
+            ["EmployeeId"] = $"'{Guid.CreateVersion7()}'",
+            ["EmployerId"] = $"'{Guid.CreateVersion7()}'",
+            ["WorkSiteId"] = $"'{Guid.CreateVersion7()}'",
+            ["ClientPunchId"] = $"'{Guid.CreateVersion7()}'",
+            ["PunchType"] = "'ClockIn'",
+            ["Channel"] = "'Web'",
+            ["CapturedOffline"] = "0",
+            ["TrustedOccurredAtUtc"] = "'2027-01-15T15:02:11.482'",
+            ["TrustedTimeSource"] = "'ServerReceipt'",
+            ["ReceivedAtUtc"] = "'2027-01-15T15:02:11.482'",
+            ["DeviceWallClock"] = "'2027-01-15T09:02:40.100-06:00'",
+            ["TimeEvidenceStatus"] = "'ServerObserved'",
+            ["CaptureTimeZone"] = "'America/Mexico_City'",
+            ["RecordedByUserId"] = $"'{Guid.CreateVersion7()}'",
+            ["RecordedAtUtc"] = "'2027-01-15T15:02:11.490'",
+            ["Folio"] = "'J-9P273-X01WA'",
+            ["ClockSkewSeconds"] = "28",
+            ["SyncDelaySeconds"] = "0",
+            ["IsCaptureTimeZoneInferred"] = "0",
+            ["ReferenceTimeZone"] = "'America/Mexico_City'",
+            ["WorkMode"] = "'OnSite'",
+            ["VerificationOutcome"] = "'Pass'",
+            ["MethodResultsJson"] = "N'[]'",
+            ["InitialStatus"] = "'Valid'",
+            ["InitialRiskScore"] = "0",
+            ["JustificationRequired"] = "0",
+            ["LedgerSeq"] = "1",
+            ["EnvelopeSha256"] = "0x" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData([1])),
+        };
+        foreach (var (column, value) in overrides)
+        {
+            values[column] = value;
+        }
+
+        return $"INSERT INTO [time].Punch ({string.Join(", ", values.Keys)}) VALUES ({string.Join(", ", values.Values)});";
+    }
+
+    // The provisional punch of the walking skeleton (TestDatabase.AddPunchAsync) with one more column.
+    private static string ProvisionalPunchWith(string column, string value) => $"""
+        INSERT INTO [time].Punch (Id, TenantId, EmployeeId, ClientPunchId, PunchType, Channel, CapturedOffline, TrustedOccurredAtUtc, TrustedTimeSource,
+            ReceivedAtUtc, DeviceWallClock, TimeEvidenceStatus, CaptureTimeZone, RecordedAtUtc, {column})
+        VALUES (NEWID(), @tenant, NEWID(), NEWID(), 'ClockIn', 'Web', 0, '2027-01-15T15:02:11.482', 'ServerReceipt', '2027-01-15T15:02:11.482',
+            '2027-01-15T09:02:11.482-06:00', 'ServerObserved', 'America/Mexico_City', '2027-01-15T15:02:11.482', {value});
+        """;
+
+    // An online attempt of a worker without employment in force, with its key of idempotency; each override replaces the SQL value of one column.
+    private static string AttemptOf(Guid clientPunchId, params (string Column, string Value)[] overrides)
+    {
+        var values = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["Id"] = $"'{Guid.CreateVersion7()}'",
+            ["TenantId"] = "@tenant",
+            ["EmployeeId"] = $"'{Guid.CreateVersion7()}'",
+            ["ClientPunchId"] = $"'{clientPunchId}'",
+            ["PunchType"] = "'ClockIn'",
+            ["Channel"] = "'Web'",
+            ["TrustedOccurredAtUtc"] = "'2027-01-15T15:02:11.482'",
+            ["Reason"] = "'InactiveEmployment'",
+            ["LedgerSeq"] = "1",
+            ["RecordedAtUtc"] = "'2027-01-15T15:02:11.490'",
+            ["ActorUserId"] = $"'{Guid.CreateVersion7()}'",
+            ["ActorKind"] = "'User'",
+        };
+        foreach (var (column, value) in overrides)
+        {
+            values[column] = value;
+        }
+
+        return $"INSERT INTO [time].PunchAttempt ({string.Join(", ", values.Keys)}) VALUES ({string.Join(", ", values.Values)});";
+    }
+
+    private static async Task<object?> ScalarAsync(SqlConnection connection, string sql)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        return await command.ExecuteScalarAsync(Token);
+    }
+}

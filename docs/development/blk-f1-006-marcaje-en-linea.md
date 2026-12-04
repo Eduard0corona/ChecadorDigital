@@ -1,19 +1,19 @@
 # BLK-F1-006 — Marcaje en línea: API núcleo
 
-> **Estado (4-dic-2026):** en curso. La parte 6a está fusionada (#151); la 6b (este PR) está lista.
+> **Estado (4-dic-2026):** en curso. Las partes 6a (#151) y 6b (#152) están fusionadas; la 6c (este PR) está lista.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-005. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-005.
 >
 > El bloque (10 BLK-F1-006) se entrega en partes, cada una en su PR. Reemplaza el marcaje provisional de BLK-F0-012 (`time.Punch` en línea, sin verificación ni cadena).
 >
 > 1. **6a** (#151; §1): el núcleo puro, sin tablas ni endpoints. Incluye el orden de RN-021, la secuencia de RN-022, el catálogo de señales de 06 §3.6.1 con el puntaje de RN-143, los detectores síncronos de un marcaje en línea, la decisión de RN-144 y el folio de 06. También el proyecto `tests/Jornada.Modules.TimeTracking.Tests` y el MINOR de #150.
-> 2. **6b** (este PR; §2): el contrato de Organization. `GetPunchContext` devuelve también los cuatro valores de política que usa el marcaje (`duplicate_window_seconds`, `clock_skew_threshold_seconds`, `review_min_severity`, `risk_score_threshold`) y el nombre del centro de trabajo.
-> 3. **6c**: el esquema, en modo expand. `PunchAttempt`, `PunchView`, `EmployeePunchState` y `PunchNote`, y las columnas canónicas de `Punch` (folio, `LedgerSeq`, estado, regla y versión). Espera la `PREGUNTA ABIERTA` Q1.
+> 2. **6b** (#152; §2): el contrato de Organization. `GetPunchContext` devuelve también los cuatro valores de política que usa el marcaje (`duplicate_window_seconds`, `clock_skew_threshold_seconds`, `review_min_severity`, `risk_score_threshold`) y el nombre del centro de trabajo.
+> 3. **6c** (este PR; §3): el esquema, en modo expand. `PunchAttempt`, `PunchView` y `EmployeePunchState`, y las columnas canónicas de `Punch` que escribe la tubería en línea (folio, contexto del día, verificación, estado inicial y `LedgerSeq`). Toma la opción A de la `PREGUNTA ABIERTA` Q1. `PunchNote` pasa a 6h, donde se usa.
 > 4. **6d**: la tubería de 05 §7.1. El orden es: entrada `PunchRecorded` del ledger, `Punch` con su `LedgerSeq`, `PunchView`, `EmployeePunchState` y outbox (`PunchRecordedV1`, `WorkdayInputsChangedV1`). Se agregan aquí los puntos de extensión `IMethodEvaluator` e `IRiskSignalDetector`, cuando ya existe el contexto del marcaje que reciben.
 > 5. **6e**: los intentos. `PunchAttempt` con `PunchAttemptRecorded` y el 409 con su id; el conflicto de `ClientPunchId` va a `RejectedSubmission`.
 > 6. **6f**: las lecturas y la inmutabilidad. `GET /punches/{id}`, su comprobante, la búsqueda por folio y `/me/punches` desde `PunchView`; `PUT`, `PATCH` y `DELETE` responden 405 y quedan en la auditoría.
 > 7. **6g**: `GET /time` y la partición de *rate limiting* "marcaje en línea" (07 §1.7).
-> 8. **6h**: las notas de D30. `PunchNote` con el compromiso del comentario y las anotaciones.
+> 8. **6h**: las notas de D30. La tabla `PunchNote` con el compromiso del comentario (`CommentCommitment` de `Punch`) y las anotaciones.
 > 9. **6i**: el cierre. `PunchStatusChange` (RN-180), el borrado del código provisional, el cliente de la API y los gates.
 
 ## Decisiones del bloque
@@ -99,9 +99,45 @@ No registra requisitos en los gates: la parte no tiene endpoints, y RF-MAR-001 a
 
 No registra requisitos nuevos en los gates: los valores se usan en la tubería (6d).
 
+## 3. El esquema del marcaje (parte 6c)
+
+Modo expand (ADR-016, 06 §9.1): una sola migración aditiva, `CanonicalPunchAndItsProjections`. El código de 6b sigue en línea contra este esquema hasta el *swap*. El gate de expand/contract no se toca.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| `Punch` canónico (opción A de Q1) | `Persistence/Punch.cs`, `TimeTrackingDbContext.ConfigurePunch` | Trece columnas nulables de 06 ENT-Punch: `Folio`, `ClockSkewSeconds`, `SyncDelaySeconds`, `IsCaptureTimeZoneInferred`, `ReferenceTimeZone`, `WorkMode`, `VerificationOutcome`, `MethodResultsJson`, `InitialStatus`, `InitialRiskScore`, `JustificationRequired`, `LedgerSeq` y `EnvelopeSha256` (`binary(32)`). `CK_Punch_Canonical` exige que una fila sea toda provisional (el esqueleto no escribe ninguna) o toda canónica (las escribe todas, salvo el desfase si no hay reloj, y además `EmployerId` y `WorkSiteId`). Cada columna tiene el CHECK de su dominio. El folio se valida con el alfabeto de Crockford bajo la intercalación binaria. `IX_Punch_TenantId_Folio` sirve la búsqueda por folio (RF-MAR-012). |
+| `PunchAttempt` | `Persistence/PunchAttempt.cs` | Append-only (06 §5.1). Agrupado por trabajador y hora, como `Punch`, y `UQ (TenantId, ClientPunchId)` (RN-023). Lleva el bloque `[E]` de 06 §1.4 y los CHECK de tipo, canal (`Web`), razón, `ActorKind` y `LedgerSeq`. |
+| `PunchView` | `Persistence/PunchView.cs` | Proyección con DML completo (06 §5.1). Tiene todas las columnas de 06, `RowVersion` incluido. Agrupada por `(TenantId, EmployeeId, OriginalOccurredAtUtc, PunchId)`. El índice filtrado de la bandeja de revisión (RF-VER-014) cubre `WHERE CurrentStatus = 'UnderReview'`. |
+| `EmployeePunchState` | `Persistence/EmployeePunchState.cs` | Suprimible (06 §5.1). La aplicación inserta y actualiza solo las columnas de estado (`appUpdateColumns`); solo el rol de retención la borra, con la disociación. PK agrupada `(TenantId, EmployeeId)`. `WorkState` y `OpenWorkdayExpiresAtUtc` van juntos: `CK_EmployeePunchState_OpenWorkday` exige el vencimiento si hay jornada abierta, y ninguno si el estado es `Off`. |
+| Clases y permisos | `db/security/table-classes.json` | `time.PunchAttempt` AppendOnly, `time.PunchView` Projection y `time.EmployeePunchState` Suppressible. El DbMigrator genera permisos y triggers desde aquí. RLS cubre las tres por introspección (`010_rls.sql`). |
+| Vocabulario | `Punches/PunchVocabulary.cs` | Los CHECK salen de los mismos enums del dominio (6a): `PunchStatus`, `AttemptReason`, `Severity`, `WorkState` y la modalidad efectiva. |
+
+### Decisiones y `SUPUESTO:` (parte 6c)
+
+- **Opción A de Q1 por defecto** (el dueño no respondió): `time.Punch` se expande en su lugar. Las filas provisionales del esqueleto se quedan como están (append-only), y las canónicas llegan con la tubería (6d). Borrar el código provisional (6i) no borra sus filas.
+- **Cada bloque trae sus columnas.** 6c agrega solo las columnas que escribe la tubería en línea de este bloque. Las de la app, el kiosco y el offline (`DeviceId`, `KioskId`, `DeviceSeq`, `ClaimedTimeJcs`, el ancla, `DeviceSignature`) llegan con BLK-F1-011 a 013. Las de los evaluadores concretos (geocerca, IP, QR, municipio, compromisos de ubicación, selfie e IP) llegan con BLK-F1-007 y 010. `CorrectionId` llega con BLK-F1-019, `SegmentKind` con RN-148 y `CommentCommitment` con 6h. Así ninguna columna queda sin quien la escriba, y ningún dato personal (como `LastLocationCell`) se guarda antes de que un bloque lo use.
+- **`EnvelopeSha256` también en la web.** El sobre web no se firma, pero se hashea igual: es el SHA-256 de su JSON canónico (JCS). Así la idempotencia de RN-023 compara trabajador, dispositivo (ninguno en la web) y `EnvelopeSha256` en todos los canales, como pide 03. Es obligatorio en una fila canónica.
+- **Los CHECK de canal siguen en `Web`** en `Punch` y `PunchAttempt`. El bloque de cada canal los ensancha.
+- `SUPUESTO:` **`EmployeePunchState.WorkState`** (`Off`, `Working` u `OnBreak`) no está en 06. El tipo del último marcaje no basta para la secuencia esperada, porque un marcaje fuera de secuencia deja el estado como estaba: una entrada durante una pausa deja a la persona en pausa (RN-022, 6a). Esto resuelve Q6: la fila es suprimible (06 §5.1) y la aplicación actualiza solo su estado.
+- `SUPUESTO:` **`EmployeePunchState.OpenWorkdayExpiresAtUtc`** en lugar de `OpenWorkdayDate` de 06. RN-022 empareja por jornada, y RN-005 cierra una jornada abierta en `min(fin programado + missing_clockout_grace_hours, ClockIn + open_workday_max_hours)`. La tubería fija ese instante con la entrada que abre la jornada. Desde ese instante, el siguiente marcaje lee a la persona fuera de toda jornada: una entrada al día siguiente de una salida olvidada no queda fuera de secuencia. La fecha de la jornada la asigna el cálculo (RN-004), así que la ruta caliente no puede usar `OpenWorkdayDate`.
+- **`VerificationOutcome` acepta los cuatro valores de 06**, aunque la tubería escribe tres (el `Indeterminate` de un método llega como `Fail` de la regla, `SUPUESTO:` de 6a).
+- **`PunchView` sin llave foránea a `Punch`**, como 06. Es reconstruible, y una llave foránea se comprueba sin RLS.
+- **La concurrencia de `EmployeePunchState`** se resuelve en la tubería (6d), dentro de la transacción que bloquea la cabeza de la cadena del trabajador (05 §5.5). 06 no le da `RowVersion`.
+
+### Trazabilidad (parte 6c)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| TST-046 (tablas nuevas) | `table-classes.json`, triggers generados | `PunchSchemaTests.SEC_005_an_attempt_is_append_only_for_the_application_and_the_owner` (api y worker: 229; el dueño: 51000); `SEC_005_of_the_state_of_a_worker_the_application_changes_only_its_state_…` (estado sí, trabajador 230, borrado 229 salvo retención; la vista con DML completo) |
+| TST-049, SEC-002 (aislamiento) | RLS por introspección | `TenantIsolationTests`: las tres tablas en la lista de tablas de tenant, con filas de los dos tenants; insertar en otro tenant o mover una proyección a otro tenant da 33504 |
+| 06 ENT-Punch (expand) | `CK_Punch_Canonical` y los CHECK de dominio | `PunchSchemaTests.A_punch_is_wholly_provisional_or_wholly_canonical`: la fila canónica completa, sin reloj y sin desfase, la provisional; cada columna canónica que falta (`EnvelopeSha256` incluido), una provisional con una columna canónica (el hash del sobre incluido), cada dominio y el folio mal formado (547); la fila canónica es append-only (51000) |
+| RN-023, 06 (llaves) | UQ y PK | `PunchSchemaTests.An_attempt_is_idempotent_by_its_key_and_the_projections_are_one_row_per_punch_and_per_worker` (2601, 2627 y los CHECK de las tablas nuevas, incluida una jornada abierta sin vencimiento y un estado `Off` con vencimiento) |
+
+No registra requisitos en los gates: la parte no tiene endpoints. RF-MAR-001 a 005 completan sus CA con la tubería (6d a 6f).
+
 ## Preguntas abiertas
 
-- `PREGUNTA ABIERTA` **Q1 (decisión del dueño, para 6c): cómo reemplazar la tabla provisional `time.Punch`.**
+- `PREGUNTA ABIERTA` **Q1 (decisión del dueño, para 6c): cómo reemplazar la tabla provisional `time.Punch`.** 6c tomó la opción A por defecto.
   - **A (por defecto si no hay respuesta):** expandirla en su lugar. Las columnas nuevas son nulables, con un CHECK que exige "todo canónico o todo provisional", y el gate de expand/contract no se toca.
   - **B:** borrarla y crearla de nuevo, con una dispensa del gate. Es más limpia, y en `dev` no hay datos reales.
 - Q2 a Q11 se resuelven en la parte que las usa, con `SUPUESTO:` si 03, 06 y 07 no alcanzan.
@@ -109,7 +145,7 @@ No registra requisitos nuevos en los gates: los valores se usan en la tubería (
   - Q3: `ChannelNotAllowed` como `PunchAttempt`.
   - Q4: `RejectedSubmission` ahora (TST-094) o con BLK-F1-013.
   - Q5: el ejemplo de folio de 02 frente al formato de 06.
-  - Q6: `EmployeePunchState` como estado mutable.
+  - Q6: `EmployeePunchState` como estado mutable. Resuelta en 6c: suprimible, con `appUpdateColumns` y `WorkState` (`SUPUESTO:`).
   - Q7: `PunchStatusChange` ahora o con BLK-F1-018.
   - Q8: la razón social de un intento sin relación laboral.
   - Q9: la salida sin entrada, resuelta en 6a.
@@ -123,3 +159,6 @@ No registra requisitos nuevos en los gates: los valores se usan en la tubería (
 - 03 §12.3: una clave para pedir justificación ante una señal `High` (RN-144) y, si se quiere el ajuste por tenant de RN-143, claves para las severidades y los pesos.
 - 02 RF-MAR-012: el ejemplo `J-7K3P-9Q2D` frente al formato `J-XXXXX-XXXXX` de 06 ENT-Punch.
 - 06 ENT-Punch `Folio`: el orden de los bytes del id que entra al SHA-256 (RFC 9562, big-endian).
+- 06 ENT-EmployeePunchState: agregar `WorkState` (`Off`, `Working`, `OnBreak`), la secuencia esperada que el tipo del último marcaje no da (6c).
+- 06 ENT-EmployeePunchState: cambiar `OpenWorkdayDate` por `OpenWorkdayExpiresAtUtc`, el instante en que RN-005 cierra la jornada abierta. La ruta caliente lo necesita, y la fecha la asigna el cálculo (6c).
+- 06 ENT-Punch `EnvelopeSha256`: decir que también se calcula para el sobre web sin firma, para que RN-023 compare lo mismo en todos los canales (6c).
