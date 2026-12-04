@@ -1,3 +1,4 @@
+import { observeServerDate } from './clock';
 import { ApiProblem, isAbort } from './problem';
 import { webTransport } from './web';
 
@@ -57,6 +58,7 @@ export async function apiFetch<T>(url: string, options: RequestInit = {}): Promi
     throw ApiProblem.network(error);
   }
 
+  observeServerDate(response.headers.get('date'));
   if (!response.ok) {
     throw await ApiProblem.from(response);
   }

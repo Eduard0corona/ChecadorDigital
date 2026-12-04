@@ -76,6 +76,8 @@ function renderRules(
     draft: VerificationRuleDraft,
     stored: VerificationRuleView[],
   ) => Reply | undefined,
+  /** How far the clock of the server is ahead of the device (its `Date` header); without it, the answers carry no `Date`. */
+  serverAheadMs?: number,
 ) {
   const sent: Sent[] = [];
   const stored = [...rules];
@@ -86,18 +88,18 @@ function renderRules(
     sent.push({ method, path: parsed.pathname, body, headers: new Headers(init.headers) });
     const reply = (answer: Reply) => {
       const json = answer.body === undefined ? null : JSON.stringify(answer.body);
-      return Promise.resolve(
-        new Response(json, {
-          status: answer.status,
-          headers:
-            json === null
-              ? {}
-              : {
-                  'content-type':
-                    answer.status < 400 ? 'application/json' : 'application/problem+json',
-                },
-        }),
+      const headers = new Headers(
+        json === null
+          ? {}
+          : {
+              'content-type': answer.status < 400 ? 'application/json' : 'application/problem+json',
+            },
       );
+      if (serverAheadMs !== undefined) {
+        headers.set('date', new Date(Date.now() + serverAheadMs).toUTCString());
+      }
+
+      return Promise.resolve(new Response(json, { status: answer.status, headers }));
     };
 
     if (parsed.pathname === '/api/v1/bff/session') {
@@ -237,6 +239,34 @@ describe('UX-096, the rules of verification', () => {
     expect(assign).toHaveBeenCalledWith(
       '/api/v1/bff/login?returnUrl=%2Fconfiguracion%2Fpoliticas%2Freglas%2Fnueva&reauthenticate=true',
     );
+  });
+
+  it('compares how long the authentication counts as recent with the clock of the server, not with a device ahead of it', async () => {
+    const MINUTE = 60_000;
+    // The device is 20 minutes ahead: by its clock, the confirmation of 1 minute ago (by the server's) expired 11 minutes ago.
+    const session = tenantSession(
+      ['Policy.View', 'Policy.Configure'],
+      new Date(Date.now() - 20 * MINUTE + 9 * MINUTE).toISOString(),
+    );
+    renderRules('/configuracion/politicas/reglas/nueva', session, [], undefined, -20 * MINUTE);
+
+    expect(await screen.findByLabelText(/^Nombre/)).toBeVisible();
+    expect(
+      screen.queryByRole('heading', { name: 'Confirma tu identidad para guardar' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('asks to confirm the identity when the server says it expired, though the device is behind', async () => {
+    const MINUTE = 60_000;
+    const session = tenantSession(
+      ['Policy.View', 'Policy.Configure'],
+      new Date(Date.now() + 5 * MINUTE).toISOString(),
+    );
+    renderRules('/configuracion/politicas/reglas/nueva', session, [], undefined, 20 * MINUTE);
+
+    expect(
+      await screen.findByRole('heading', { name: 'Confirma tu identidad para guardar' }),
+    ).toBeInTheDocument();
   });
 
   it('creates a rule from the rule by default with its key, and the list says so', async () => {
