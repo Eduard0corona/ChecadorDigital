@@ -402,7 +402,7 @@ internal static partial class ArchitectureRules
 
     /// <summary>
     /// True when the type is in the closed list of types that cannot identify a person on their own (R8 is deny-by-default: <c>false</c> means the parameter or property needs a
-    /// classification). The list: <c>bool</c>, the integer types, enumerations, <c>TimeSpan</c>, <c>DateTimeOffset</c>, NodaTime <c>Instant</c> and <c>Duration</c>, <c>ILogger</c>, <c>CancellationToken</c>, a nullable of those, and an array or BCL collection (<c>System.Collections.Generic</c>,
+    /// classification). The list: <c>bool</c>, the integer types, enumerations, <c>TimeSpan</c>, <c>DateTimeOffset</c>, NodaTime <c>Instant</c> and <c>Duration</c> (the types of NodaTime itself, not a type of our own that borrows their names), <c>ILogger</c>, <c>CancellationToken</c>, a nullable of those, and an array or BCL collection (<c>System.Collections.Generic</c>,
     /// <c>ObjectModel</c>, <c>Immutable</c>, declared in an assembly of the framework: a type of our own that borrows one of those namespaces is not a BCL collection) whose elements
     /// and type arguments are all in the list, bytes excepted. A <c>char</c>, a tuple, a <c>KeyValuePair</c> (it is not a
     /// collection), a <c>StringBuilder</c>, a <c>Uri</c>, an <c>IPAddress</c>, a string, a <c>Guid</c>, a decimal number, <c>object</c> and every type of our own are not.
@@ -446,7 +446,8 @@ internal static partial class ArchitectureRules
 
         if (type.IsEnum
             || NonIdentifyingTypes.Contains(type)
-            || type.FullName is "NodaTime.Instant" or "NodaTime.Duration"
+            || type == typeof(NodaTime.Instant)
+            || type == typeof(NodaTime.Duration)
             || type.FullName == LoggerTypeName
             || type.GetInterfaces().Any(i => i.FullName == LoggerTypeName))
         {

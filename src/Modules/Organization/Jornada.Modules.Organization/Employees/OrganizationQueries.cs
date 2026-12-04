@@ -102,5 +102,44 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
     public async ValueTask<bool> TeamExistsAsync(Guid team, CancellationToken cancellationToken) =>
         await context.Teams.AsNoTracking().AnyAsync(row => row.Id == team, cancellationToken).ConfigureAwait(false);
 
+    /// <summary>The worker, then all their rows of <c>org.Employment</c>, <c>org.EmployeeAssignment</c> (with the zone of the work site) and <c>org.TeamMembership</c>.</summary>
+    public async ValueTask<EmployeePlacements?> GetEmployeePlacementsAsync(EmployeeId employee, CancellationToken cancellationToken)
+    {
+        var id = employee.Value;
+        if (!await context.Employees.AsNoTracking().AnyAsync(row => row.Id == id, cancellationToken).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        var employments = await context.Employments.AsNoTracking()
+            .Where(row => row.EmployeeId == id)
+            .OrderBy(static row => row.HireDate)
+            .Select(static row => new { row.Id, row.EmployerId, row.HireDate, row.TerminationDate })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var adscriptions = await (
+                from assignment in context.EmployeeAssignments.AsNoTracking()
+                join site in context.WorkSites.AsNoTracking() on assignment.WorkSiteId equals site.Id
+                where assignment.EmployeeId == id
+                orderby assignment.ValidFrom
+                select new Adscription(assignment.WorkSiteId, assignment.ValidFrom, assignment.ValidTo, site.TimeZone))
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var teams = await context.TeamMemberships.AsNoTracking()
+            .Where(row => row.EmployeeId == id)
+            .OrderBy(static row => row.ValidFrom)
+            .ThenBy(static row => row.TeamId)
+            .Select(static row => new { row.TeamId, row.ValidFrom, row.ValidTo })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return new EmployeePlacements(
+            employee,
+            [.. employments.Select(static row => new EmploymentPeriod(row.Id, row.EmployerId, LocalDate.FromDateOnly(row.HireDate), Date(row.TerminationDate)))],
+            [.. adscriptions.Select(static row => new AdscriptionPeriod(row.WorkSiteId, row.TimeZone, LocalDate.FromDateOnly(row.ValidFrom), Date(row.ValidTo)))],
+            [.. teams.Select(static row => new TeamPeriod(row.TeamId, LocalDate.FromDateOnly(row.ValidFrom), Date(row.ValidTo)))]);
+    }
+
+    private static LocalDate? Date(DateOnly? value) => value is { } day ? LocalDate.FromDateOnly(day) : null;
+
     private sealed record Adscription(Guid WorkSiteId, DateOnly ValidFrom, DateOnly? ValidTo, string TimeZone);
 }

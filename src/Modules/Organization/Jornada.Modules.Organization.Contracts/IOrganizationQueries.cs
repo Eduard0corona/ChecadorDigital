@@ -43,4 +43,13 @@ public interface IOrganizationQueries
     /// <param name="team">The team.</param>
     /// <param name="cancellationToken">Cancels the query.</param>
     ValueTask<bool> TeamExistsAsync(Guid team, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Every labour relation, adscription and membership of a team of a worker, each with its period (06 ENT-Employment, ENT-EmployeeAssignment,
+    /// ENT-Team): the effective schedule of a day reads the employer, the work site and the teams in force on it (RN-040, BLK-F1-004). Null when no worker
+    /// of the tenant has that id.
+    /// </summary>
+    /// <param name="employee">The worker.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    ValueTask<EmployeePlacements?> GetEmployeePlacementsAsync(EmployeeId employee, CancellationToken cancellationToken);
 }

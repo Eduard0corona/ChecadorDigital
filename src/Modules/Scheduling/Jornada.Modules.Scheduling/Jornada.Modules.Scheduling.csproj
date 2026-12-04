@@ -4,7 +4,7 @@
     Módulo Scheduling (05 §3.2, §3.3, BLK-F0-003): esquema SQL "sched". Cubre horarios, turnos, rotaciones, festivos, modalidad efectiva del día, viajes y domicilio de teletrabajo.
     Un proyecto con tipos internal; lo único público es SchedulingModule. Desde BLK-F1-004 (parte 4a): Domain/ con la definición de un horario
     (DefinitionJson), su día en una fecha y una zona (RN-040, RN-003, RN-026) y los tipos de día sin festivos (RN-041). Desde la parte 4b: las plantillas
-    sched.WorkSchedule y sched.WorkScheduleVersion con /work-schedules.
+    sched.WorkSchedule y sched.WorkScheduleVersion con /work-schedules. Desde la parte 4d-2: el horario efectivo de un trabajador (Schedules/EffectiveSchedules).
     Referencias (05 §3.4 regla 1): SharedKernel, Application, Infrastructure (persistencia, auditoría de campos y HTTP compartidos, 05 §3.5), su propio
     .Contracts y Platform.Contracts (los parámetros legales vigentes en una fecha; la fila de Scheduling en la tabla de 05 §3.4 consume Platform).
     Nunca el proyecto interno de otro módulo.
@@ -31,6 +31,8 @@
   <ItemGroup>
     <!-- The unit tests of the module (05 §3.3: tests/Jornada.Modules.<X>.Tests) test its internal rules directly. -->
     <InternalsVisibleTo Include="Jornada.Modules.Scheduling.Tests" />
+    <!-- The integration tests read the effective schedule (internal, BLK-F1-004 part 4d-2) over SQL Server, in a tenant scope, as Platform's catalogue. -->
+    <InternalsVisibleTo Include="Jornada.IntegrationTests" />
   </ItemGroup>
 
 </Project>

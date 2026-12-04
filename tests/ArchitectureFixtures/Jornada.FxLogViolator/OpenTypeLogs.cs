@@ -125,6 +125,10 @@ internal sealed partial class OpenTypeLogs(ILogger<OpenTypeLogs> logger)
     [LoggerMessage(EventId = 45, Level = LogLevel.Information, Message = "Bag {Bag}")]
     public partial void BorrowedNamespaceLogged(PersonBag<int> bag);
 
+    /// <summary>A type of our own that declares itself as <c>NodaTime.Duration</c> and holds a name: a full name is no proof of being NodaTime's.</summary>
+    [LoggerMessage(EventId = 53, Level = LogLevel.Information, Message = "Elapsed {Elapsed}")]
+    public partial void BorrowedNodaTimeLogged(global::NodaTime.Duration elapsed);
+
     /// <summary>A pair of numbers: <c>KeyValuePair</c> is in the namespace of the BCL collections but it is not a collection.</summary>
     [LoggerMessage(EventId = 46, Level = LogLevel.Information, Message = "Pair {Pair}")]
     public partial void NumberPairLogged(KeyValuePair<int, int> pair);

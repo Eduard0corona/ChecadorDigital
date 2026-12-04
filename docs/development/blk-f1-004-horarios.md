@@ -1,6 +1,6 @@
 # BLK-F1-004 — Horarios, modalidad y zona del día (Scheduling)
 
-> **Estado (4-dic-2026):** en curso. Las partes 4a (#124), 4b (#125), 4b-2 (#126) y 4c (#127) están en `main`; la 4d-1 (este PR) está lista.
+> **Estado (4-dic-2026):** en curso. Las partes 4a (#124), 4b (#125), 4b-2 (#126), 4c (#127) y 4d-1 (#128) están en `main`; la 4d-2 (este PR) está lista.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-003. Los bloques de F1 se integran en serie, en el orden de 10 §3.
 >
@@ -14,13 +14,13 @@
 >    - **4b-2** (#126; §3): las advertencias de RN-047 del art. 61, 59, 63 y 69 al guardar una versión (RF-TUR-002, RF-TUR-005 y RF-TUR-006 CA2), con `acceptWarnings` y `ValidationResultJson`.
 > 3. **4c** (#127; §4): festivos. `sched.HolidayCalendar` y sus entradas, `/holiday-calendars` y `/holidays` (RF-TUR-009, RN-048).
 > 4. **4d**: asignaciones y horario efectivo, en dos PR.
->    - **4d-1** (este PR; §5): asignaciones. `sched.ScheduleAssignment`, `/schedule-assignments` y el evento `ScheduleAssignmentChangedV1` (RF-TUR-010 sin el lote de CA1 ni el periodo cerrado de CA2).
->    - **4d-2**: el horario efectivo. RN-040 con la asignación más específica, RN-041 con festivos y RN-044 (sin horario), y la consulta por fecha que hace falta en `Organization.Contracts` (adscripción, razón social y equipos de un día).
+>    - **4d-1** (#128; §5): asignaciones. `sched.ScheduleAssignment`, `/schedule-assignments` y el evento `ScheduleAssignmentChangedV1` (RF-TUR-010 sin el lote de CA1 ni el periodo cerrado de CA2).
+>    - **4d-2** (este PR; §6): el horario efectivo. RN-040 con la asignación más específica, RN-041 con festivos y RN-044 (sin horario), y la consulta por fecha que hace falta en `Organization.Contracts` (relación laboral, adscripción y equipos de cada día).
 > 5. **4e**: modalidad. `sched.WorkModeAssignment`, `sched.HybridPattern` y `sched.TeleworkLocation` (con el *pin* cifrado), `/employees/{employeeId}/work-modes`, `/hybrid-patterns` y `/me/telework-location` (RF-MOD-001, RF-MOD-002, RF-MOD-006 y RN-140 sin viajes ni excepciones).
 > 6. **4f**: `ISchedulingQueries.GetDayContext(employeeId, date)` (horario efectivo, modalidad y zona de referencia de RN-002 sin viajes) y `TzdbUpdateJob` semanal con la validación de TST-116 (05 §12).
 > 7. **4g**: UX-095 mínima en la web (crear un horario fijo y asignarlo).
 >
-> Fuera del bloque (10 BLK-F1-004): rotativos, flexibles, tolerancias y RN-047 completa (BLK-F2-003); viajes y excepciones de modalidad (BLK-F2-006).
+> Fuera del bloque (10 BLK-F1-004): rotativos, flexibles, tolerancias y RN-047 completa, con las reglas de menores al programar (RN-051, art. 177 y 178; BLK-F2-003); viajes y excepciones de modalidad (BLK-F2-006).
 
 ## 1. Núcleo puro (parte 4a)
 
@@ -63,12 +63,12 @@
 
 Se hacen ahora para que el dueño pueda contestarlas antes de las partes que bloquean.
 
-- `PREGUNTA ABIERTA:` **¿Se puede designar como descanso semanal otro día libre (art. 69, por convenio) distinto al de la regla por defecto?** Ejemplo: un 5×2 con miércoles y domingo libres donde el descanso pactado es el miércoles. Si sí, propongo un campo opcional `restDays` en `DefinitionJson` (cambio a 06). 4b no lo necesita: el campo sería aditivo y nada en 4b resuelve el descanso. Bloquea 4d-2 (RN-041 en el horario efectivo).
+- `PREGUNTA ABIERTA:` **¿Se puede designar como descanso semanal otro día libre (art. 69, por convenio) distinto al de la regla por defecto?** Ejemplo: un 5×2 con miércoles y domingo libres donde el descanso pactado es el miércoles. Si sí, propongo un campo opcional `restDays` en `DefinitionJson` (cambio a 06). 4b no lo necesita: el campo sería aditivo y nada en 4b resuelve el descanso. 4d-2 sigue la regla por defecto como `SUPUESTO` (§6); el campo, si se aprueba, no migra nada.
 - `PREGUNTA ABIERTA:` **¿`ScheduledWorkdayType` es de la versión o de cada día?** 06 lo guarda por versión, pero un horario semanal variable puede tener días diurnos y nocturnos. Propuesta: guardar la clasificación más restrictiva de la semana (la de menor máximo diario: nocturna, luego mixta, luego diurna) y calcular la de cada día al resolverlo. 4b sigue la propuesta como `SUPUESTO` (§2).
 - `PREGUNTA ABIERTA:` **¿Qué distingue a `Fixed` de `WeeklyVariable`?** La definición es la misma (tramos por día de la semana). Propuesta: `Fixed` exige el mismo horario en todos los días trabajados; `WeeklyVariable` permite días distintos. 4b sigue la propuesta como `SUPUESTO` (§2).
 - `PREGUNTA ABIERTA:` **¿Qué modalidad tiene un trabajador sin `WorkModeAssignment`?** RF-MOD-001 pide modalidad "sin huecos". Propuesta: `OnSite` implícito hasta la primera asignación. Bloquea 4e.
 - `PREGUNTA ABIERTA:` **Domicilio de teletrabajo:** ¿RH puede consultarlo o capturarlo (07 solo tiene `/me/telework-location`)? ¿El auditor lo ve? ¿De dónde sale su zona horaria si D45 prohíbe geocodificar: la elige el trabajador entre las de México o se toma la del centro? Bloquea 4e.
-- `PREGUNTA ABIERTA:` **Un trabajador en varios equipos con asignación de horario:** ¿cuál gana en RN-040? Propuesta: la asignación de equipo con `ValidFrom` más reciente y, en empate, el menor `Id`. Bloquea 4d-2.
+- `PREGUNTA ABIERTA:` **Un trabajador en varios equipos con asignación de horario:** ¿cuál gana en RN-040? Propuesta: la asignación de equipo con `ValidFrom` más reciente y, en empate, el menor `Id`. 4d-2 sigue la propuesta como `SUPUESTO` y marca el día (§6).
 
 ### Trazabilidad (parte 4a)
 
@@ -287,3 +287,58 @@ No registra RF en `implemented-rf.txt`: RF-TUR-010 completa su CA1 con el lote y
 - 07 §5.2: la forma de `ScheduleAssignmentChangedV1` (`assignmentId`, `validFrom`, `targetType`, `targetId`) y fechas en ISO 8601.
 - 06 ENT-ScheduleAssignment: los `CHECK` (nivel, `TargetId` nulo solo para `Tenant`, `ValidTo > ValidFrom`), la FK a `WorkSchedule` y la clase `ContentImmutable` con `ValidTo` como estado.
 - 06 §5.1: el trigger de contenido no cuenta las columnas `rowversion`.
+
+## 6. Horario efectivo (parte 4d-2)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| Dónde está el trabajador cada día | `Organization.Contracts/EmployeePlacements.cs`, `IOrganizationQueries.GetEmployeePlacementsAsync` | Las relaciones laborales (razón social, alta y baja **inclusiva**), las adscripciones (centro y su zona IANA, vigencia semiabierta) y las membresías de equipo (vigencia semiabierta) de un trabajador, en tres consultas por el RLS de `org`. Da `null` si el id no es de un trabajador del tenant. `EmploymentOn`, `AdscriptionOn` y `TeamsOn` responden por fecha. |
+| Precedencia | `Domain/AssignmentPrecedence.cs` | El paso 2 de RN-040, puro: entre las asignaciones vigentes en el día que nombran al trabajador, a uno de sus equipos de ese día, a su centro o a su razón social de ese día, o al tenant (sin destino), gana el nivel más específico (`Employee > Team > WorkSite > Employer > Tenant`). Empate entre equipos: ver los `SUPUESTO`. |
+| Día efectivo | `Domain/EffectiveDay.cs` (`EffectiveDays.Resolve`) | Con la asignación elegida, su versión, los festivos del día y los valores vigentes: el `DayKind` de RN-041 con `IsHoliday` y `DesignatedToWork`, el día programado de 4a (tramos, pausas, `S_d`, `ExpectedStart`, `ExpectedEnd`, turno continuo) solo en un `Workday`, y su clasificación del art. 60 (RN-045). Sin asignación o con una plantilla `Unscheduled`, RN-044. |
+| Servicio | `Schedules/EffectiveSchedules.cs` (interno, `Scoped`) | `GetDaysAsync(trabajador, primero, último, zona)` y `GetDayAsync`: a lo más 366 días por llamada. Lee en una consulta cada cosa del rango (asignaciones, plantillas con todas sus versiones, calendarios activos con sus días) y resuelve cada día en memoria. Los festivos nacionales salen del catálogo una vez por año. Lo usará `GetDayContext` (4f), y después las reglas de menores al programar (BLK-F2-003); no tiene endpoint. |
+| Valores del catálogo | `Schedules/LegalValues.cs` | `week_start_day`, `weekly_rest_days_per_6_worked`, `shift_window.night` y `mixed_night_threshold_hours` vigentes en cada día (AI-01 §4, invariante 7). Un valor que falta o de otro tipo es un catálogo roto: excepción, nunca un valor por defecto. `WorkSchedules` ahora lee sus valores con la misma clase. |
+| Regla 7 y regla 8 de arquitectura (MINOR de #128) | `ArchitectureRules.IntegrationEvents.cs`, `ArchitectureRules.LogClassification.cs` | Comparaban los tipos de NodaTime por nombre completo: un tipo propio llamado `NodaTime.LocalDate` pasaba. Ahora comparan con `typeof(NodaTime.LocalDate)`, `typeof(NodaTime.Instant)` y `typeof(NodaTime.Duration)`. Los *fixtures* `FxR7Violator.Contracts` y `FxLogViolator` declaran `NodaTime.LocalDate`, `NodaTime.Instant` y `NodaTime.Duration` falsos (`internal`, para no chocar con los reales en `Jornada.ArchitectureTests`, que referencia todos los *fixtures*: CS0433) y un evento con `LocalDateTime`, que sigue fuera de la lista. |
+| Pruebas | `AssignmentPrecedenceTests`, `EffectiveDaysTests`, `EffectiveScheduleTests`, `FixtureTests` | 5 y 7 pruebas unitarias, 3 de integración contra SQL Server con tres trabajadores, dos razones sociales, dos centros en zonas distintas, dos equipos, dos calendarios y tres plantillas, y las dos aserciones nuevas de las reglas 7 y 8. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **El descanso semanal sigue la regla por defecto de RN-041** (el domingo si es libre; si no, el primer día libre desde `week_start_day`), con `weekly_rest_days_per_6_worked` días. `DefinitionJson` no permite designar otro día (`PREGUNTA ABIERTA` de §1). Si el dueño aprueba `restDays`, el campo es aditivo y solo cambia `ScheduleDefinition.KindOf`.
+- `SUPUESTO:` **Dos o más equipos del trabajador con asignación el mismo día: gana la de `ValidFrom` más reciente y, en empate, la de menor `Id`, y el día lleva `AmbiguousTeams`** para avisar de una configuración a revisar, como el empate entre `PolicyGroup` de RN-220. Es la propuesta de la `PREGUNTA ABIERTA` de §1. Un solo equipo con asignación no es empate aunque el trabajador esté en varios.
+- `SUPUESTO:` **El nivel `Employer` es la razón social de la relación laboral vigente en el día**, no la del centro de adscripción. Un centro puede servir a varias razones sociales (4c); la relación laboral dice para quién trabaja la persona. `PolicyGroup` no se asigna todavía (§5): ninguna asignación de ese nivel nombra a nadie.
+- `SUPUESTO:` **Los festivos de un día (RN-048) son los nacionales del art. 74 y los de los calendarios activos del tenant, de la razón social de la relación laboral y del centro de la adscripción vigentes ese día**, con las elecciones locales que cada calendario incluye (`includeStateElectionsFor`, 4c). Un traslado cambia los calendarios desde su fecha. El orden es estable: los nacionales primero, luego los calendarios por nombre e id.
+- `SUPUESTO:` **Un día sin horario (RN-044) es `Workday`, u `Holiday` si le aplica un festivo, sin descanso declarado.** RN-044 habla de "días de descanso declarados", pero no hay dónde declararlos todavía (06 no tiene campo para una plantilla `Unscheduled` ni para un trabajador sin asignación). RN-049 sí cuenta el festivo trabajado de una persona sin horario, por eso el festivo sí se marca.
+- `SUPUESTO:` **Solo un `Workday` tiene día programado.** Un festivo, un descanso o un día libre no tienen tramos, `S_d` ni clasificación, aunque la plantilla tenga tramos ese día de la semana. `DesignatedToWork` es siempre falso hasta que exista la sobrescritura de un día (paso 1 de RN-040, 06 ENT-ShiftOverride), que es la que designa un festivo para laborar (art. 75).
+- `SUPUESTO:` **La zona de referencia por omisión es la del centro de la adscripción vigente en el día** (RN-002 presencial). Quien llama puede pasar otra (la de teletrabajo o un viaje, 4e y 4f) y se usa en todos los días del rango.
+- `SUPUESTO:` **Los días sin relación laboral o sin adscripción vigente se omiten**: antes del alta, después de la baja (inclusiva) o en un hueco entre dos relaciones. Un id que no es de un trabajador del tenant da una lista vacía, igual que un trabajador de otro tenant (RLS de `org` y de `sched`).
+- `SUPUESTO:` **Un dato guardado que rompe una regla del módulo es una excepción, no un día sin horario**: una plantilla sin versión vigente en un día de su asignación (4d-1 lo impide al asignar) o una definición que ya no se lee (4b la valida al guardar). Así un error nunca se presenta como "sin horario". El mensaje lleva solo ids y fechas.
+- `SUPUESTO:` **`week_start_day` sale del catálogo `L`** (`LFT-2026-05`, `"Monday"`). La política del tenant que pueda cambiarlo llega con BLK-F1-005; entonces `EffectiveSchedules` la leerá antes que el catálogo.
+- **Las reglas de menores al programar (RN-051, art. 177 y 178) no son de este bloque.** §3 y §5 las dejaban para el horario efectivo, pero 10 las pone en BLK-F2-003 ("menores (RN-051, NRM-024: bloqueo de programación en domingo o con extra)"), con la validación completa de RN-047 que BLK-F1-004 excluye, y RN-051 no está en lo que BLK-F1-004 implementa. Cuando lleguen, usarán este servicio para saber a qué menores alcanza una asignación cada día.
+- **Regla 7 y regla 8 (MINOR de #128):** la respuesta del hilo hablaba de un `NodaTime.LocalDate` falso `public`; los falsos son `internal` (con `CS0436` suprimido en los dos *fixtures*), porque `Jornada.ArchitectureTests` referencia los *fixtures* y uno público choca con el real (CS0433). Las reglas cargan los ensamblados en el contexto por omisión, así que `typeof` compara la identidad real del tipo.
+
+### Preguntas abiertas (parte 4d-2)
+
+- Las dos de §1 que 4d-2 resuelve con `SUPUESTO`: el descanso designado por convenio (`restDays`) y el empate entre equipos.
+
+### Trazabilidad (parte 4d-2)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| RN-040 paso 2 (asignación más específica, vigencia semiabierta) | `AssignmentPrecedence.Choose` | `AssignmentPrecedenceTests` (los cinco niveles quitando el más específico cada vez, solo los destinos del trabajador ese día y después de un traslado, primer y último día, empate entre equipos, `Tenant` sin destino) |
+| RN-040 pasos 2 y 3 sobre datos reales (nivel, versión vigente en `d`, sin horario) | `EffectiveSchedules.GetDaysAsync` | `EffectiveScheduleTests.RN_040_each_day_takes_the_most_specific_assignment_…` (centro, equipo, trabajador por un día, versión 2 desde su fecha, empate entre dos equipos, plantilla `Unscheduled`) |
+| RN-040 salidas (`S_d`, `ExpectedStart`, `ExpectedEnd` en la zona de referencia) / RN-003 | `EffectiveDays.Resolve`, `ScheduledDay` | `EffectiveDaysTests.RN_040_example_…` (480 minutos, Ciudad de México y Tijuana) y `RN_003_a_night_shift_across_the_change_of_hour_of_Ciudad_Juarez_…` |
+| RN-041 (tipos de día con festivos, `IsHoliday`) | `EffectiveDays.Resolve` | `EffectiveDaysTests.RN_041_example_…` (domingo 10, sábado 9 y viernes 1 de enero de 2027) y `A_holiday_on_the_weekly_rest_…` |
+| RN-044 (sin horario) | `EffectiveDays.Resolve`, `EffectiveSchedules` | `EffectiveDaysTests.RN_044_…` y `EffectiveScheduleTests.Without_any_assignment_every_day_is_without_schedule_…` |
+| RN-048 (festivos aplicables por centro y razón social del día) | `EffectiveSchedules.HolidayIndex` | `EffectiveScheduleTests.RN_040_…` (el calendario de Mérida antes del traslado, el de Beta después) y `Without_any_assignment_…` (1 de enero nacional y el calendario del centro) |
+| RN-002 presencial (zona del centro de cada día) y aislamiento por tenant | `EffectiveSchedules`, RLS de `org` y `sched` | `EffectiveScheduleTests.A_worker_is_resolved_only_on_the_days_of_a_relation_and_in_the_zone_asked_and_never_across_tenants` (alta a mitad del rango, zona explícita, id desconocido, límites del rango, asignación del tenant B) |
+| AI-01 §4 invariante 7 (valores vigentes, no constantes) | `LegalValues`, `EffectiveSchedules.RulesAsync` | `EffectiveDaysTests.The_weekly_rest_and_the_classification_come_from_the_values_in_force_…` (otro inicio de semana, dos descansos, otro umbral) y `A_definition_goes_with_…` |
+| PRV-002 (regla 7) y SEC-047 (regla 8) por identidad de tipo | `ArchitectureRules.IntegrationEvents`, `ArchitectureRules.LogClassification` | `FixtureTests.PRV_002_R7_reports_types_that_borrow_the_names_of_NodaTime_…` y `SEC_047_R8_denies_by_default_…` (`BorrowedNodaTimeLogged`) |
+
+No registra RF en `implemented-rf.txt`: RF-TUR-010 (vista del horario efectivo) y RF-TUR-013 se cierran cuando el horario efectivo llegue a los demás módulos y a la web (4f, 4g).
+
+### Cambios a docs propuestos (parte 4d-2)
+
+- 03 RN-040: `PolicyGroup` no participa hasta su bloque; el empate entre equipos del trabajador (más reciente, luego menor `Id`, con aviso), y el nivel `Employer` es la razón social de la relación laboral del día.
+- 03 RN-041: el día programado (tramos, `S_d`, clasificación) solo existe en un `Workday` o en un `Holiday` con `DesignatedToWork`.
+- 03 RN-044: cómo se declaran los días de descanso de una persona sin horario (campo en 06 o en la asignación), y que sus días son `Workday` u `Holiday` mientras no se declaren.
+- 03 RN-048: los calendarios que aplican son los de la razón social y el centro vigentes en el día, no los de hoy.
+- 06 ENT-Employment, ENT-EmployeeAssignment y ENT-TeamMembership: la baja es inclusiva y las adscripciones y membresías son semiabiertas, como ya las trata el código.
