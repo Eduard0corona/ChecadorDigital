@@ -1,4 +1,5 @@
 import {
+  getScheduleAssignmentsGetQueryKey,
   getScheduleAssignmentsListQueryKey,
   scheduleAssignmentsEnd,
   useScheduleAssignmentsGet,
@@ -121,6 +122,8 @@ function EndForm({ assignment }: { assignment: ScheduleAssignmentView }) {
     mutationFn: (body) =>
       scheduleAssignmentsEnd(assignment.id, body, withIdempotencyKey(keyFor(body))),
     onSuccess: async (ended) => {
+      // The assignment as the server answered it, so "Terminar" opened again shows its new end and not the one kept from before.
+      queryClient.setQueryData(getScheduleAssignmentsGetQueryKey(assignment.id), ended);
       await queryClient.invalidateQueries({ queryKey: getScheduleAssignmentsListQueryKey() });
       const state: AssignmentsState = {
         ended: {

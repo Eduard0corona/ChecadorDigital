@@ -4,6 +4,7 @@
     Contratos del módulo Organization (05 §3.2, §3.3, BLK-F0-003): lo único que los demás módulos pueden referenciar de Organization (consultas
     síncronas, comandos publicados y eventos de integración versionados; solo IDs y enumeraciones, nunca datos personales).
     Desde BLK-F1-002 (parte 2e-4): IOrganizationQueries.GetPunchContextAsync, el contexto de un marcaje (05 §3.4).
+    Desde BLK-F1-005 (parte 5a): Verification, la regla de verificación por modalidad y su evaluación (RN-141), para TimeTracking.
   -->
   <PropertyGroup>
     <RootNamespace>Jornada.Modules.Organization.Contracts</RootNamespace>
