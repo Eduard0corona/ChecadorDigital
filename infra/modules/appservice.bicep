@@ -56,6 +56,9 @@ param workspaceResourceId string
 @description('El URI del Key Vault que guarda la KEK de cada tenant (cifrado de sobre, ADR-004).')
 param keyVaultUri string
 
+@description('El URI del contenedor tzdb de la cuenta de Storage (05 §12): el Worker publica ahí cada versión validada y cada app carga la más nueva al iniciar.')
+param tzdbContainerUri string
+
 @description('Etiquetas de los recursos.')
 param tags object
 
@@ -163,6 +166,8 @@ var appSettings = [
     WEBSITES_ENABLE_APP_SERVICE_STORAGE: 'false'
     // La identidad por omisión de los clientes de Azure (Key Vault, Blob) en la app.
     AZURE_CLIENT_ID: app.identity.clientId
+    // La tzdb que se actualiza sin desplegar (05 §12, ADR-015): el Worker la publica (Contributor) y las tres apps la leen al iniciar (Reader).
+    Tzdb__ContainerUri: tzdbContainerUri
     // Application Insights solo acepta Entra ID (sin autenticación local): ServiceDefaults pasa la identidad al exportador.
     // La connection string se agrega en el módulo, porque se lee al desplegar.
     APPLICATIONINSIGHTS_AUTHENTICATION_STRING: 'Authorization=AAD;ClientId=${app.identity.clientId}'

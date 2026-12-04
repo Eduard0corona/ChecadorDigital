@@ -6,7 +6,7 @@
     el TenantId al guardar, el ámbito de tenant (AsyncLocal) y la unidad de trabajo con una conexión y una transacción compartidas por comando
     (05 §3.5). A diferencia de SharedKernel y Application, no es un building block puro: lleva EF Core y el proveedor de SQL Server (la regla
     de pureza de 05 §3.4 no lo incluye). Outbox y Hangfire llegaron con BLK-F0-005; el cifrado de sobre con sus KEK en Key Vault, con
-    BLK-F1-002 (Encryption/); Blob llega con su bloque.
+    BLK-F1-002 (Encryption/); Blob, con el contenedor tzdb de BLK-F1-004 (TimeZones/).
   -->
   <PropertyGroup>
     <RootNamespace>Jornada.Infrastructure</RootNamespace>
@@ -27,6 +27,8 @@
     <!-- Cifrado de sobre (ADR-004): las KEK por tenant viven en Key Vault y la app entra con su identidad administrada. -->
     <PackageReference Include="Azure.Security.KeyVault.Keys" />
     <PackageReference Include="Azure.Identity" />
+    <!-- El contenedor tzdb (05 §12): los .nzd que publica TzdbUpdateJob y que las instancias cargan al arrancar. -->
+    <PackageReference Include="Azure.Storage.Blobs" />
   </ItemGroup>
 
   <ItemGroup>

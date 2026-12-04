@@ -39,6 +39,15 @@
     <PackageVersion Include="Azure.Identity" Version="1.21.0" />
   </ItemGroup>
 
+  <ItemGroup Label="tzdb actualizable (BLK-F1-004 parte 4f-2b)">
+    <!--
+      El contenedor tzdb de Blob Storage (05 §12, ADR-015): TzdbUpdateJob guarda ahí cada .nzd validado y las instancias leen el más nuevo al
+      arrancar, con su identidad (la cuenta no tiene claves compartidas). Pide Azure.Core 1.60.0 (el fijado arriba) y trae Azure.Storage.Common
+      12.29.0. MIT.
+    -->
+    <PackageVersion Include="Azure.Storage.Blobs" Version="12.30.1" />
+  </ItemGroup>
+
   <ItemGroup Label="ServiceDefaults (BLK-F0-003)">
     <!-- Azure Monitor OpenTelemetry Distro: exporta trazas, métricas y logs a Application Insights (05 §16). MIT. -->
     <PackageVersion Include="Azure.Monitor.OpenTelemetry.AspNetCore" Version="1.6.0" />

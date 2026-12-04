@@ -9,8 +9,13 @@ namespace Jornada.SharedKernel;
 /// </summary>
 public static class MexicoTimeZones
 {
-    /// <summary>The zones, by their IANA id.</summary>
-    public static FrozenSet<string> All { get; } = Of(JornadaTzdb.Source);
+    private static FrozenSet<string>? all;
+
+    /// <summary>
+    /// The zones, by their IANA id. Read on first use and not when the class is first touched: <see cref="Of"/> checks a database before the host loads it
+    /// (TST-116), and reading the database in use then would fix the embedded one before the host chose (<see cref="JornadaTzdb.Use"/>).
+    /// </summary>
+    public static FrozenSet<string> All => LazyInitializer.EnsureInitialized(ref all, static () => Of(JornadaTzdb.Source));
 
     /// <summary>The zones <paramref name="source"/> places in Mexico: those of the database in use, or of a new one before it is loaded (TST-116).</summary>
     /// <param name="source">A database of time zones.</param>

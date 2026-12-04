@@ -7,6 +7,7 @@ using Jornada.Api.Problems;
 using Jornada.Api.Session;
 using Jornada.Api.Web;
 using Jornada.Infrastructure.Http;
+using Jornada.Infrastructure.TimeZones;
 using Jornada.ServiceDefaults;
 
 // The OpenAPI tool of the build (GetDocument.Insider) builds this host without running it and no environment is configured there,
@@ -24,6 +25,9 @@ builder.WebHost.ConfigureKestrel(kestrel => kestrel.AddServerHeader = false);
 builder.AddServiceDefaults();
 builder.Services.AddJornadaTransportSecurity();
 builder.Services.AddJornadaTime();
+
+// The store of the tzdb versions that TzdbUpdateJob published (05 §12, Tzdb:ContainerUri); without it, the embedded tzdb.
+builder.Services.AddJornadaTzdb(builder.Configuration);
 builder.Services.AddJornadaProblemDetails();
 builder.Services.AddJornadaOpenApi();
 
@@ -51,6 +55,9 @@ builder.Services.AddJornadaModules();
 builder.Services.AddJornadaWebApp();
 
 var app = builder.Build();
+
+// The tzdb of this instance (05 §12): the newest one published, checked again here, before anything reads a zone; otherwise the embedded one.
+await app.Services.LoadJornadaTzdbAsync();
 
 // SEC-031: HSTS outside Development, before anything that answers, so the errors carry it too. SEC-044: the strict CSP and the other security
 // headers on every answer, errors included.

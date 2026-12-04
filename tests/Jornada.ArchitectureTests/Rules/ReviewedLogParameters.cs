@@ -59,5 +59,80 @@ internal static class ReviewedLogParameters
             "Jornada.Identity.Oidc.RefreshTokenReuseAlert.LogReuse",
             "clientId",
             "One of the client ids of JornadaOidc (constants: jornada-bff, jornada-mobile) or \"other\"; never text of the request."),
+        new(
+            "Jornada.Infrastructure",
+            "Jornada.Infrastructure.TimeZones.TzdbUpdateJob.LogUpToDate",
+            "version",
+            "A version of the tzdb (2026f): validated against the pattern of IANA, or the one embedded in NodaTime; data of no person."),
+        new(
+            "Jornada.Infrastructure",
+            "Jornada.Infrastructure.TimeZones.TzdbUpdateJob.LogUpToDate",
+            "embeddedVersion",
+            "A version of the tzdb (2026f): validated against the pattern of IANA, or the one embedded in NodaTime; data of no person."),
+        new(
+            "Jornada.Infrastructure",
+            "Jornada.Infrastructure.TimeZones.TzdbUpdateJob.LogPublished",
+            "version",
+            "A version of the tzdb (2026f): validated against the pattern of IANA, or the one embedded in NodaTime; data of no person."),
+        new(
+            "Jornada.Infrastructure",
+            "Jornada.Infrastructure.TimeZones.TzdbUpdateJob.LogRejected",
+            "version",
+            "A version of the tzdb (2026f): validated against the pattern of IANA, or the one embedded in NodaTime; data of no person. \"unknown\" when latest.txt named none."),
+        new(
+            "Jornada.Infrastructure",
+            "Jornada.Infrastructure.TimeZones.TzdbUpdateJob.LogRejected",
+            "embeddedVersion",
+            "A version of the tzdb (2026f): validated against the pattern of IANA, or the one embedded in NodaTime; data of no person."),
+        new(
+            "Jornada.Infrastructure",
+            "Jornada.Infrastructure.TimeZones.TzdbUpdateJob.LogRejected",
+            "failures",
+            "The reasons of TzdbFiles.Check and TzdbValidation: text of the code with ids of IANA zones, years, offsets and a validated version; never bytes of the file."),
+        new(
+            "Jornada.Infrastructure",
+            "Jornada.Infrastructure.TimeZones.TzdbStartup.LogLoaded",
+            "version",
+            "A version of the tzdb (2026f): validated against the pattern of IANA, or the one embedded in NodaTime; data of no person."),
+        new(
+            "Jornada.Infrastructure",
+            "Jornada.Infrastructure.TimeZones.TzdbStartup.LogStoreUnavailable",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET or of the Azure SDK); the message, which may carry addresses of the account, is not logged."),
+        new(
+            "Jornada.Infrastructure",
+            "Jornada.Infrastructure.TimeZones.TzdbStartup.LogStoreUnavailable",
+            "embeddedVersion",
+            "A version of the tzdb (2026f): validated against the pattern of IANA, or the one embedded in NodaTime; data of no person."),
+        new(
+            "Jornada.Infrastructure",
+            "Jornada.Infrastructure.TimeZones.TzdbStartup.LogRejected",
+            "version",
+            "A version of the tzdb (2026f): validated against the pattern of IANA, or the one embedded in NodaTime; data of no person."),
+        new(
+            "Jornada.Infrastructure",
+            "Jornada.Infrastructure.TimeZones.TzdbStartup.LogRejected",
+            "embeddedVersion",
+            "A version of the tzdb (2026f): validated against the pattern of IANA, or the one embedded in NodaTime; data of no person."),
+        new(
+            "Jornada.Infrastructure",
+            "Jornada.Infrastructure.TimeZones.TzdbStartup.LogRejected",
+            "failures",
+            "The reasons of TzdbFiles.Check and TzdbValidation: text of the code with ids of IANA zones, years, offsets and a validated version; never bytes of the file."),
+        new(
+            "Jornada.Infrastructure",
+            "Jornada.Infrastructure.TimeZones.TzdbStartup.LogTooLate",
+            "version",
+            "A version of the tzdb (2026f): validated against the pattern of IANA, or the one embedded in NodaTime; data of no person."),
+        new(
+            "Jornada.Infrastructure",
+            "Jornada.Infrastructure.TimeZones.TzdbStartup.LogTooLate",
+            "versionInUse",
+            "A version of the tzdb (2026f): validated against the pattern of IANA, or the one embedded in NodaTime; data of no person."),
+        new(
+            "Jornada.Infrastructure",
+            "Jornada.Infrastructure.TimeZones.TzdbUpdateSchedule.LogNotRegistered",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET or of the Azure SDK); the message, which may carry addresses of the account, is not logged."),
     ];
 }

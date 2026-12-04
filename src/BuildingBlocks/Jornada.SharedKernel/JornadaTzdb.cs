@@ -30,6 +30,9 @@ public static class JornadaTzdb
     /// <exception cref="InvalidOperationException">Another database is already in use.</exception>
     public static void Use(TzdbDateTimeZoneSource source) => Selection.Use(source);
 
+    /// <summary>The version of the database embedded in NodaTime (<c>2025b</c>…): the one in use unless the host loads a newer one. Reading it fixes nothing.</summary>
+    public static string EmbeddedVersion => EmbeddedSource().TzdbVersion;
+
 #pragma warning disable RS0030 // The one place of src/ that reads the embedded database: it is the fallback of the selection.
     private static TzdbDateTimeZoneSource EmbeddedSource() => TzdbDateTimeZoneSource.Default;
 
