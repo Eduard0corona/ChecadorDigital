@@ -62,7 +62,8 @@ internal static class ScheduleWarnings
 
     /// <summary>
     /// A continuous workday without a rest of at least the minimum (art. 63). SUPUESTO: only a <c>Meal</c> or a <c>Rest</c> is that rest; a nursing break is
-    /// another right (art. 170 fr. IV), a trip is no rest and a personal break is not one the employer grants (MINOR of #126).
+    /// another right (art. 170 fr. IV), a trip is no rest and a personal break is not one the employer grants (MINOR of #126). What counts is the rest inside the
+    /// workday (<see cref="DayDefinition.MinutesWithin"/>), not the expected minutes of a window that may fall mostly outside it (MAJOR of #126).
     /// </summary>
     public const string ContinuousShiftWithoutBreak = nameof(ContinuousShiftWithoutBreak);
 
@@ -102,7 +103,7 @@ internal static class ScheduleWarnings
                         $"El {Name(weekday)} programa {Hours(resolved.Scheduled)} h y el máximo diario de una jornada {TypeName(type)} es de {Hours(max)} h (art. 61)."));
                 }
 
-                if (day.Continuous && !day.Breaks.Any(scheduled => scheduled.Type is BreakType.Meal or BreakType.Rest && scheduled.ExpectedMinutes >= limits.MinContinuousBreakMinutes))
+                if (day.Continuous && !day.Breaks.Any(scheduled => scheduled.Type is BreakType.Meal or BreakType.Rest && day.MinutesWithin(scheduled) >= limits.MinContinuousBreakMinutes))
                 {
                     Add(warnings, new ScheduleWarning(
                         ContinuousShiftWithoutBreak,

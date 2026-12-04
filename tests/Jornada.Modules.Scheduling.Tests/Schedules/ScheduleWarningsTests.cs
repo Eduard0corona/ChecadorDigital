@@ -82,6 +82,23 @@ public sealed class ScheduleWarningsTests
     }
 
     [Theory]
+    [InlineData("12:00", "13:00", 60, false)]
+    [InlineData("16:45", "17:45", 60, true)]
+    [InlineData("16:15", "17:15", 60, false)]
+    [InlineData("08:45", "09:20", 35, true)]
+    [InlineData("08:30", "09:30", 45, false)]
+    public void The_rest_of_article_63_is_the_part_of_the_break_inside_the_workday(string from, string to, int expected, bool warned)
+    {
+        // MAJOR of #126: a window may overlap the workday by a few minutes; what counts is min(expectedMinutes, |segments ∩ window|), as RN-026 deducts.
+        var definition = Fixtures.Definition("""
+            {"days":{"Mon":{"segments":[{"start":"09:00","end":"17:00"}],"continuous":true,"breaks":[{"type":"Meal","window":["FROM","TO"],"expectedMinutes":MINUTES,"computable":true}]}}}
+            """.Replace("FROM", from, StringComparison.Ordinal).Replace("TO", to, StringComparison.Ordinal).Replace("MINUTES", expected.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal));
+
+        ScheduleWarnings.Of(definition, [Limits(new LocalDate(2027, 1, 4))]).Select(static warning => warning.Code)
+            .ShouldBe(warned ? [ScheduleWarnings.ContinuousShiftWithoutBreak] : []);
+    }
+
+    [Theory]
     [InlineData("Meal", false)]
     [InlineData("Rest", false)]
     [InlineData("Lactation", true)]
