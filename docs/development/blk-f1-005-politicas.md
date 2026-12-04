@@ -1,6 +1,6 @@
 # BLK-F1-005 — Políticas de empresa, grupos y reglas de verificación
 
-> **Estado (4-dic-2026):** en curso. Las partes 5a (#137), 5b (#138), 5c (#139), 5d-1 (#140), 5d-2 (#141), 5d-3 (#142), 5e-1 (#143), 5e-2 (#144), 5f (#145), 5g-1 (#146), 5g-2 (#147) y 5g-3 (#148) están en `main`; la 5g-4 (#149) está en revisión; la 5g-5 (este PR) está lista.
+> **Estado (4-dic-2026):** en curso. Las partes 5a (#137), 5b (#138), 5c (#139), 5d-1 (#140), 5d-2 (#141), 5d-3 (#142), 5e-1 (#143), 5e-2 (#144), 5f (#145), 5g-1 (#146), 5g-2 (#147), 5g-3 (#148) y 5g-4 (#149) están en `main`; la 5g-5 (este PR) está lista. Falta la 5g-6 (el editor de valores), que espera la decisión del catálogo de claves; mientras, sigue BLK-F1-006.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-004. Los bloques de F1 se integran en serie, en el orden de 10 §3. BLK-F1-004 sigue abierto solo por la 4e-3 (el domicilio de teletrabajo), que espera la `PREGUNTA ABIERTA` de su nota; nada de este bloque depende de ella.
 >
@@ -26,7 +26,7 @@
 >    - **5g-2** (#147; §11): UX-096 parcial, las reglas de verificación en la web. La sección Políticas lista las reglas con lo que pide cada modalidad, y el formulario crea o cambia una regla con la reautenticación de 07 §2.2.
 >    - **5g-3** (#148; §12): los grupos de políticas en la web, en una pestaña de Políticas: la lista, el alta y el cambio de nombre o de prioridad, con la confirmación "afecta a N" del cambio de prioridad (RF-ADM-012 CA1).
 >    - **5g-4** (#149; §13): los miembros de un grupo en la web: quién está y desde qué día, el alta de un trabajador desde un día y el fin de una membresía en su último día.
->    - **5g-5** (este PR; §14): la política efectiva de un trabajador en la web: el valor de cada clave en un día y de dónde viene, con los empates y los valores de la organización que la ley reemplazó (RN-220, RF-ADM-012 CA2).
+>    - **5g-5** (este PR; §14): la política efectiva de un trabajador en la web: el valor de cada clave en un día y de dónde viene, con los empates y los valores de la organización que la ley reemplazó (RN-220, RF-ADM-012 CA2). También el MINOR de #149.
 >    - **5g-6** y siguientes: el resto de UX-096 parcial, los valores de política con la confirmación "afecta a N" (`POST /policies/impact`). Espera una decisión sobre el catálogo de claves en la web (propuesta en "Cambios a docs propuestos").
 >
 > Fuera del bloque (10 BLK-F1-005): la acción `Block` ante una falla de verificación (D18, 03 C-02); los evaluadores concretos de cada método (BLK-F1-007, 010, 023 y 024); la membresía de grupos por regla (`Rule`), que 06 permite y este bloque no necesita.
@@ -491,6 +491,7 @@ No registra requisitos nuevos en los gates: son pruebas de la web.
 | Pestaña | `policies/PoliciesTabs.tsx` | Con `Organization.Manage`, Políticas tiene una tercera pestaña, "Política efectiva" (`/configuracion/politicas/efectiva`). |
 | Página | `policies/EffectivePolicyPage.tsx` | La persona busca a un trabajador, elige el día (hoy por defecto) y, si quiere, una sola política. La tabla muestra cada clave con su política, su valor, su origen y una nota si se decidió por un empate o si la ley quedó por encima de un valor de la organización (07: `GET /employees/{id}/effective-policy`). |
 | Búsqueda | `policies/WorkerSearch.tsx` | La búsqueda de un trabajador por el inicio de su nombre o su número completo, solo con los resúmenes de `GET /employees` (`status=Active`). La comparten el alta de miembros (5g-4) y esta página. |
+| MINOR de #149 | `policies/EndPolicyGroupMemberPage.tsx` | El fin de una membresía busca la membresía vigente solo en los miembros leídos desde que se abrió la página. Antes, después de terminar y volver a agregar a un trabajador, "Terminar" mostraba primero la membresía anterior de la caché, con su primer día y su mínimo. |
 
 ### Decisiones y `SUPUESTO:` (parte 5g-5)
 
@@ -510,6 +511,7 @@ No registra requisitos nuevos en los gates: son pruebas de la web.
 | 07 §4 (400 de `date` y 404 por alcance) | `Effective` | "says when the worker had no employment that day", "says when the worker is out of the scope of the person, as the API answers for one that does not exist", "asks for nothing without a day" |
 | Los permisos de 07 (la UI no es barrera) | `PoliciesTabs`, ruta con `RequirePermission` anidados | "never shows the tab nor opens the page to whoever does not read the workers (07: Organization.Manage)", "never opens the page itself without Organization.Manage" |
 | Privacidad (solo nombre y número) | `WorkerSearch` | la búsqueda lee solo `GET /employees` y nunca `GET /employees/{id}` |
+| RF-ADM-012 (MINOR de #149) | `OpenMembership` | `PolicyGroupMembers.test.tsx`: "ends again the membership of a worker added again, never the one that ended before". Sin el cambio, la página muestra la membresía de 2020 mientras vuelve a pedir la lista y la prueba falla |
 
 No registra requisitos nuevos en los gates: son pruebas de la web.
 
