@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json.Nodes;
 using Jornada.Infrastructure.Http;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
@@ -391,7 +392,27 @@ internal static class OperationFixtures
             Body = static (_, _) => new { weekPattern = SeededWeekPattern(), validFrom = "2027-01-04" },
             Headers = static ids => IfMatch(ids),
         },
+
+        // API-Admin-Policies (BLK-F1-005 part 5b): the rules of verification. Each new rule has a name of its own (the name is unique in the tenant); the PUT
+        // repeats the name and the rule the seed wrote, so neither the version nor the ETag moves.
+        ["VerificationRules_List"] = new(),
+        ["VerificationRules_Create"] = new()
+        {
+            Body = static (_, _) => new { name = StructureCode(), expression = JsonNode.Parse(SeededRule) },
+            Headers = static _ => Idempotent(),
+        },
+        ["VerificationRules_Get"] = new() { Seed = static (database, tenant) => VerificationRuleAsync(database, tenant) },
+        ["VerificationRules_Update"] = new()
+        {
+            Seed = static (database, tenant) => VerificationRuleAsync(database, tenant),
+            Body = static (_, ids) => new { name = ids[SeededCode], expression = JsonNode.Parse(SeededRule) },
+            Headers = static ids => IfMatch(ids),
+        },
     };
+
+    /// <summary>The rule of the seeds and the bodies, exactly as the API writes it (the default rule of 02 §4.1), so a PUT that repeats it changes nothing.</summary>
+    private const string SeededRule =
+        """{"byWorkMode":{"OnSite":{"allowedChannels":["App"],"default":{"allOf":[{"anyOf":["RotatingQr","Geofence"]}]}},"Remote":{"allowedChannels":["Web","App"],"default":{"allOf":[]}},"Field":{"allowedChannels":["App"],"default":{"allOf":[{"anyOf":["FreeLocation"]}]}}}}""";
 
     /// <summary>The first day of the next work mode of the fixture: each call one day later, so each one starts after the last mode of the worker.</summary>
     private static int workModeDays;
@@ -513,6 +534,30 @@ internal static class OperationFixtures
         {
             ["holidayCalendarId"] = id.ToString(),
             ["scopeId"] = workSite,
+            [Etag] = EntityTags.Format(version),
+        };
+    }
+
+    private static async Task<IReadOnlyDictionary<string, string>> VerificationRuleAsync(TestDatabase database, TenantId tenant)
+    {
+        var id = Guid.CreateVersion7();
+        var name = StructureCode();
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO org.VerificationRule (Id, TenantId, Name, Version, ExpressionJson, FailureAction, Status)
+            OUTPUT inserted.RowVersion
+            VALUES (@id, @tenant, @name, 1, @rule, 'Flag', 'Active');
+            """;
+        command.Parameters.AddWithValue("@id", id);
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@name", name);
+        command.Parameters.AddWithValue("@rule", SeededRule);
+        var version = (byte[])(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+        return new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["ruleId"] = id.ToString(),
+            [SeededCode] = name,
             [Etag] = EntityTags.Format(version),
         };
     }

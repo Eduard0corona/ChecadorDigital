@@ -52,6 +52,10 @@ import type {
   ScheduleAssignmentPage,
   ScheduleAssignmentView,
   ScheduleAssignmentsListParams,
+  VerificationRuleDraft,
+  VerificationRulePage,
+  VerificationRuleView,
+  VerificationRulesListParams,
   WorkModeAssignmentDraft,
   WorkModeAssignmentPage,
   WorkModeAssignmentView,
@@ -2111,6 +2115,364 @@ export const useScheduleAssignmentsEnd = <TError = ErrorType<ProblemDetails>,
         TContext
       > => {
       return useMutation(getScheduleAssignmentsEndMutationOptions(options), queryClient);
+    }
+    export const getVerificationRulesListUrl = (params?: VerificationRulesListParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/verification-rules?${stringifiedParams}` : `/api/v1/verification-rules`
+}
+
+/**
+ * @summary Reglas de verificación de la organización, por nombre
+ */
+export const verificationRulesList = async (params?: VerificationRulesListParams, options?: Parameters<typeof apiFetch>[1]): Promise<VerificationRulePage> => {
+
+  return apiFetch<VerificationRulePage>(getVerificationRulesListUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getVerificationRulesListQueryKey = (params?: VerificationRulesListParams,) => {
+    return [
+    `/api/v1/verification-rules`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getVerificationRulesListQueryOptions = <TData = Awaited<ReturnType<typeof verificationRulesList>>, TError = ErrorType<ProblemDetails>>(params?: VerificationRulesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof verificationRulesList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getVerificationRulesListQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof verificationRulesList>>> = ({ signal }) => verificationRulesList(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof verificationRulesList>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type VerificationRulesListQueryResult = NonNullable<Awaited<ReturnType<typeof verificationRulesList>>>
+export type VerificationRulesListQueryError = ErrorType<ProblemDetails>
+
+
+/** @summary Reglas de verificación de la organización, por nombre */
+export function useVerificationRulesList<TData = Awaited<ReturnType<typeof verificationRulesList>>, TError = ErrorType<ProblemDetails>>(
+ params: undefined |  VerificationRulesListParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof verificationRulesList>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof verificationRulesList>>,
+          TError,
+          Awaited<ReturnType<typeof verificationRulesList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Reglas de verificación de la organización, por nombre */
+export function useVerificationRulesList<TData = Awaited<ReturnType<typeof verificationRulesList>>, TError = ErrorType<ProblemDetails>>(
+ params?: VerificationRulesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof verificationRulesList>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof verificationRulesList>>,
+          TError,
+          Awaited<ReturnType<typeof verificationRulesList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Reglas de verificación de la organización, por nombre */
+export function useVerificationRulesList<TData = Awaited<ReturnType<typeof verificationRulesList>>, TError = ErrorType<ProblemDetails>>(
+ params?: VerificationRulesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof verificationRulesList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Reglas de verificación de la organización, por nombre */
+export function useVerificationRulesList<TData = Awaited<ReturnType<typeof verificationRulesList>>, TError = ErrorType<ProblemDetails>>(
+ params?: VerificationRulesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof verificationRulesList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getVerificationRulesListQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getVerificationRulesCreateUrl = () => {
+
+
+
+
+  return `/api/v1/verification-rules`
+}
+
+/**
+ * La regla da, para cada modalidad del día (OnSite, Remote y Field), sus canales y sus grupos de métodos: todos los grupos y un método de cada uno (RN-141), con variantes por tipo de marcaje. Una verificación fallida siempre registra el marcaje en revisión: la única acción es Flag (D18, RF-VER-011 CA4). Pide una autenticación reciente.
+ * @summary Crear una regla de verificación: canales y métodos (A o B) y C por modalidad y tipo de marcaje
+ */
+export const verificationRulesCreate = async (verificationRuleDraft: VerificationRuleDraft, options?: Parameters<typeof apiFetch>[1]): Promise<VerificationRuleView> => {
+
+  return apiFetch<VerificationRuleView>(getVerificationRulesCreateUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(verificationRuleDraft)
+  }
+);}
+
+
+
+
+
+export const getVerificationRulesCreateMutationKey = () => ['verificationRulesCreate'] as const;
+
+export const getVerificationRulesCreateMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof verificationRulesCreate>>, TError,VerificationRulesCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof verificationRulesCreate>>, TError,VerificationRulesCreateMutationVariables, TContext> => {
+
+const mutationKey = getVerificationRulesCreateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof verificationRulesCreate>>, VerificationRulesCreateMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  verificationRulesCreate(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type VerificationRulesCreateMutationResult = NonNullable<Awaited<ReturnType<typeof verificationRulesCreate>>>
+    export type VerificationRulesCreateMutationBody = BodyType<VerificationRuleDraft>
+    export type VerificationRulesCreateMutationError = ErrorType<ProblemDetails>
+    export type VerificationRulesCreateMutationVariables = {data: BodyType<VerificationRuleDraft>}
+
+    /**
+ * La regla da, para cada modalidad del día (OnSite, Remote y Field), sus canales y sus grupos de métodos: todos los grupos y un método de cada uno (RN-141), con variantes por tipo de marcaje. Una verificación fallida siempre registra el marcaje en revisión: la única acción es Flag (D18, RF-VER-011 CA4). Pide una autenticación reciente.
+ * @summary Crear una regla de verificación: canales y métodos (A o B) y C por modalidad y tipo de marcaje
+ */
+export const useVerificationRulesCreate = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof verificationRulesCreate>>, TError,VerificationRulesCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof verificationRulesCreate>>,
+        TError,
+        VerificationRulesCreateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getVerificationRulesCreateMutationOptions(options), queryClient);
+    }
+    export const getVerificationRulesGetUrl = (ruleId: string,) => {
+
+
+
+
+  return `/api/v1/verification-rules/${ruleId}`
+}
+
+/**
+ * @summary Una regla de verificación
+ */
+export const verificationRulesGet = async (ruleId: string, options?: Parameters<typeof apiFetch>[1]): Promise<VerificationRuleView> => {
+
+  return apiFetch<VerificationRuleView>(getVerificationRulesGetUrl(ruleId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getVerificationRulesGetQueryKey = (ruleId: string,) => {
+    return [
+    `/api/v1/verification-rules/${ruleId}`
+    ] as const;
+    }
+
+
+export const getVerificationRulesGetQueryOptions = <TData = Awaited<ReturnType<typeof verificationRulesGet>>, TError = ErrorType<ProblemDetails>>(ruleId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof verificationRulesGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getVerificationRulesGetQueryKey(ruleId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof verificationRulesGet>>> = ({ signal }) => verificationRulesGet(ruleId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: ruleId !== null && ruleId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof verificationRulesGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type VerificationRulesGetQueryResult = NonNullable<Awaited<ReturnType<typeof verificationRulesGet>>>
+export type VerificationRulesGetQueryError = ErrorType<ProblemDetails>
+
+
+/** @summary Una regla de verificación */
+export function useVerificationRulesGet<TData = Awaited<ReturnType<typeof verificationRulesGet>>, TError = ErrorType<ProblemDetails>>(
+ ruleId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof verificationRulesGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof verificationRulesGet>>,
+          TError,
+          Awaited<ReturnType<typeof verificationRulesGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Una regla de verificación */
+export function useVerificationRulesGet<TData = Awaited<ReturnType<typeof verificationRulesGet>>, TError = ErrorType<ProblemDetails>>(
+ ruleId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof verificationRulesGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof verificationRulesGet>>,
+          TError,
+          Awaited<ReturnType<typeof verificationRulesGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Una regla de verificación */
+export function useVerificationRulesGet<TData = Awaited<ReturnType<typeof verificationRulesGet>>, TError = ErrorType<ProblemDetails>>(
+ ruleId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof verificationRulesGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Una regla de verificación */
+export function useVerificationRulesGet<TData = Awaited<ReturnType<typeof verificationRulesGet>>, TError = ErrorType<ProblemDetails>>(
+ ruleId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof verificationRulesGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getVerificationRulesGetQueryOptions(ruleId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getVerificationRulesUpdateUrl = (ruleId: string,) => {
+
+
+
+
+  return `/api/v1/verification-rules/${ruleId}`
+}
+
+/**
+ * La regla conserva su id, así que todo nivel que la asigna toma el texto nuevo. Un cambio sube su versión; la misma regla no cambia nada. Pide una autenticación reciente.
+ * @summary Reemplazar una regla de verificación (sube su versión)
+ */
+export const verificationRulesUpdate = async (ruleId: string,
+    verificationRuleDraft: VerificationRuleDraft, options?: Parameters<typeof apiFetch>[1]): Promise<VerificationRuleView> => {
+
+  return apiFetch<VerificationRuleView>(getVerificationRulesUpdateUrl(ruleId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(verificationRuleDraft)
+  }
+);}
+
+
+
+
+
+export const getVerificationRulesUpdateMutationKey = () => ['verificationRulesUpdate'] as const;
+
+export const getVerificationRulesUpdateMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof verificationRulesUpdate>>, TError,VerificationRulesUpdateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof verificationRulesUpdate>>, TError,VerificationRulesUpdateMutationVariables, TContext> => {
+
+const mutationKey = getVerificationRulesUpdateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof verificationRulesUpdate>>, VerificationRulesUpdateMutationVariables> = (props) => {
+          const {ruleId,data} = props ?? {};
+
+          return  verificationRulesUpdate(ruleId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type VerificationRulesUpdateMutationResult = NonNullable<Awaited<ReturnType<typeof verificationRulesUpdate>>>
+    export type VerificationRulesUpdateMutationBody = BodyType<VerificationRuleDraft>
+    export type VerificationRulesUpdateMutationError = ErrorType<ProblemDetails>
+    export type VerificationRulesUpdateMutationVariables = {ruleId: string;data: BodyType<VerificationRuleDraft>}
+
+    /**
+ * La regla conserva su id, así que todo nivel que la asigna toma el texto nuevo. Un cambio sube su versión; la misma regla no cambia nada. Pide una autenticación reciente.
+ * @summary Reemplazar una regla de verificación (sube su versión)
+ */
+export const useVerificationRulesUpdate = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof verificationRulesUpdate>>, TError,VerificationRulesUpdateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof verificationRulesUpdate>>,
+        TError,
+        VerificationRulesUpdateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getVerificationRulesUpdateMutationOptions(options), queryClient);
     }
     export const getWorkSchedulesListUrl = (params?: WorkSchedulesListParams,) => {
   const normalizedParams = new URLSearchParams();

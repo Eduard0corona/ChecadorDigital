@@ -62,6 +62,7 @@ public sealed class TestDatabase : IAsyncDisposable
         new TableRule("org.EmployeeAssignment", TableClass.Mutable),
         new TableRule("org.ManagerAssignment", TableClass.Mutable),
         new TableRule("org.ManagerClosure", TableClass.Mutable),
+        new TableRule("org.VerificationRule", TableClass.Mutable),
         new TableRule("sched.WorkSchedule", TableClass.Mutable),
         new TableRule("sched.WorkScheduleVersion", TableClass.ContentImmutable, MutableColumns: ["ValidTo"]),
         new TableRule("sched.HolidayCalendar", TableClass.Mutable),

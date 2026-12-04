@@ -934,6 +934,83 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.VerificationRule", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ExpressionJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("FailureAction")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(8)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .HasDefaultValue("Active")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Name")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_VerificationRule_TenantId_Name");
+
+                    b.ToTable("VerificationRule", "org", t =>
+                        {
+                            t.HasCheckConstraint("CK_VerificationRule_ExpressionJson", "ISJSON([ExpressionJson]) = 1");
+
+                            t.HasCheckConstraint("CK_VerificationRule_FailureAction", "[FailureAction] = 'Flag'");
+
+                            t.HasCheckConstraint("CK_VerificationRule_Status", "[Status] IN ('Active', 'Inactive')");
+
+                            t.HasCheckConstraint("CK_VerificationRule_Version", "[Version] >= 1");
+                        });
+                });
+
             modelBuilder.Entity("Jornada.Modules.Organization.Persistence.WorkSite", b =>
                 {
                     b.Property<Guid>("Id")

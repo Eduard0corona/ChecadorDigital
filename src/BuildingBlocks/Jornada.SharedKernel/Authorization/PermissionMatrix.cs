@@ -15,7 +15,7 @@ namespace Jornada.SharedKernel.Authorization;
 public static class PermissionMatrix
 {
     /// <summary>The version of the matrix; it goes up with every change of a grant.</summary>
-    public const int Version = 2;
+    public const int Version = 3;
 
     /// <summary>Every permission with its group and the roles that hold it.</summary>
     public static IReadOnlyList<PermissionDefinition> Definitions { get; } = Build();
@@ -132,6 +132,8 @@ public static class PermissionMatrix
         // API-Admin-Policies (políticas, reglas, rutas, horarios, festivos, modalidades, tipos de ausencia): O · A · O R · R.
         Reads(PolicyView, "API-Admin-Policies", O(HrGeneralist), A(TenantAdmin), O(Auditor), Support()),
         Writes(PolicyManage, "API-Admin-Policies", O(HrGeneralist), A(TenantAdmin)),
+        // The rules of verification: "ADM (reauth)", the row of /verification-rules in 07 (BLK-F1-005).
+        Writes(PolicyConfigure, "API-Admin-Policies", A(TenantAdmin)),
 
         // API-Admin-Policies, GET /legal-parameters (07): the legal parameters in force, read only, for HR, ADM, PAY and AUD (payroll needs the caps and
         // the premiums; the catalogue has no personal data).

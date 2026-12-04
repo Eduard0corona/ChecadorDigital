@@ -5,6 +5,7 @@ using Jornada.Modules.Organization.Authorization;
 using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.Organization.Employees;
 using Jornada.Modules.Organization.Persistence;
+using Jornada.Modules.Organization.Policies;
 using Jornada.Modules.Organization.Structure;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -60,13 +61,13 @@ public static class OrganizationModule
 
     /// <summary>
     /// Maps the module endpoints under their own <c>MapGroup</c> (05 §3.3): API-Admin-Organization, today the structure (employers, their registrations
-    /// with the IMSS, work sites, departments and teams), the workers with their adscriptions and the roles of the people (BLK-F1-002). Returns the same
-    /// builder to allow chaining.
+    /// with the IMSS, work sites, departments and teams), the workers with their adscriptions and the roles of the people (BLK-F1-002); and the rules of
+    /// verification of API-Admin-Policies (BLK-F1-005). Returns the same builder to allow chaining.
     /// </summary>
     public static IEndpointRouteBuilder MapOrganizationEndpoints(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        return endpoints.MapStructureEndpoints().MapEmployeeEndpoints().MapRoleAssignmentEndpoints();
+        return endpoints.MapStructureEndpoints().MapEmployeeEndpoints().MapRoleAssignmentEndpoints().MapVerificationRuleEndpoints();
     }
 }

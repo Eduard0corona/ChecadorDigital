@@ -618,6 +618,114 @@ export const ScheduleAssignmentsEndResponse = zod.object({
 })
 
 /**
+ * @summary Reglas de verificación de la organización, por nombre
+ */
+export const verificationRulesListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const VerificationRulesListQueryParams = zod.object({
+  "status": zod.string().optional(),
+  "limit": zod.union([zod.int(),zod.stringFormat('int32', verificationRulesListQueryLimitRegExpTwo)]).optional(),
+  "cursor": zod.string().optional()
+})
+
+export const verificationRulesListResponseItemsItemVersionRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const VerificationRulesListResponse = zod.object({
+  "items": zod.array(zod.object({
+  "id": zod.uuid(),
+  "name": zod.string(),
+  "version": zod.union([zod.int(),zod.stringFormat('int32', verificationRulesListResponseItemsItemVersionRegExpTwo)]),
+  "expression": zod.unknown(),
+  "failureAction": zod.string(),
+  "status": zod.string(),
+  "etag": zod.string()
+})),
+  "nextCursor": zod.string().nullable()
+})
+
+/**
+ * La regla da, para cada modalidad del día (OnSite, Remote y Field), sus canales y sus grupos de métodos: todos los grupos y un método de cada uno (RN-141), con variantes por tipo de marcaje. Una verificación fallida siempre registra el marcaje en revisión: la única acción es Flag (D18, RF-VER-011 CA4). Pide una autenticación reciente.
+ * @summary Crear una regla de verificación: canales y métodos (A o B) y C por modalidad y tipo de marcaje
+ */
+export const VerificationRulesCreateHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const VerificationRulesCreateBody = zod.object({
+  "name": zod.string().nullable(),
+  "expression": zod.union([zod.null(),zod.unknown()]),
+  "failureAction": zod.string().nullish()
+})
+
+export const verificationRulesCreateResponseVersionRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const VerificationRulesCreateResponse = zod.object({
+  "id": zod.uuid(),
+  "name": zod.string(),
+  "version": zod.union([zod.int(),zod.stringFormat('int32', verificationRulesCreateResponseVersionRegExpTwo)]),
+  "expression": zod.unknown(),
+  "failureAction": zod.string(),
+  "status": zod.string(),
+  "etag": zod.string()
+})
+
+/**
+ * @summary Una regla de verificación
+ */
+export const VerificationRulesGetParams = zod.object({
+  "ruleId": zod.uuid()
+})
+
+export const verificationRulesGetResponseVersionRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const VerificationRulesGetResponse = zod.object({
+  "id": zod.uuid(),
+  "name": zod.string(),
+  "version": zod.union([zod.int(),zod.stringFormat('int32', verificationRulesGetResponseVersionRegExpTwo)]),
+  "expression": zod.unknown(),
+  "failureAction": zod.string(),
+  "status": zod.string(),
+  "etag": zod.string()
+})
+
+/**
+ * La regla conserva su id, así que todo nivel que la asigna toma el texto nuevo. Un cambio sube su versión; la misma regla no cambia nada. Pide una autenticación reciente.
+ * @summary Reemplazar una regla de verificación (sube su versión)
+ */
+export const VerificationRulesUpdateParams = zod.object({
+  "ruleId": zod.uuid()
+})
+
+export const VerificationRulesUpdateHeader = zod.object({
+  "If-Match": zod.string().describe('La ETag de la última lectura del recurso. Si cambió desde entonces, 412 ConcurrencyConflict: vuelve a leerlo y aplica el cambio sobre la versión nueva.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const VerificationRulesUpdateBody = zod.object({
+  "name": zod.string().nullable(),
+  "expression": zod.union([zod.null(),zod.unknown()]),
+  "failureAction": zod.string().nullish()
+})
+
+export const verificationRulesUpdateResponseVersionRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const VerificationRulesUpdateResponse = zod.object({
+  "id": zod.uuid(),
+  "name": zod.string(),
+  "version": zod.union([zod.int(),zod.stringFormat('int32', verificationRulesUpdateResponseVersionRegExpTwo)]),
+  "expression": zod.unknown(),
+  "failureAction": zod.string(),
+  "status": zod.string(),
+  "etag": zod.string()
+})
+
+/**
  * @summary Plantillas de horario de la organización, por nombre, con su última versión
  */
 export const workSchedulesListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');

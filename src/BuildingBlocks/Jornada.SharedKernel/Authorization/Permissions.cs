@@ -120,6 +120,12 @@ public static class Permissions
     /// <summary>API-Admin-Policies: change them.</summary>
     public static readonly PermissionCode PolicyManage = new("Policy.Manage");
 
+    /// <summary>
+    /// API-Admin-Policies: the configuration of verification of the tenant (07: <c>/verification-rules</c>, "ADM (reauth)"; BLK-F1-005): the administrator
+    /// only, with a recent authentication, while human resources read it with <see cref="PolicyView"/>. The rules decide how every worker punches.
+    /// </summary>
+    public static readonly PermissionCode PolicyConfigure = new("Policy.Configure");
+
     /// <summary>API-Admin-Policies: the legal parameters in force, read only (<c>/legal-parameters</c>, RF-PLT-008, RN-221; 07: HR, ADM, PAY, AUD).</summary>
     public static readonly PermissionCode LegalParameterView = new("LegalParameter.View");
 
