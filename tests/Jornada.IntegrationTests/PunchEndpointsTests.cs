@@ -44,10 +44,10 @@ public sealed class PunchEndpointsTests(SqlServerFixture sql)
         var after = TimeProvider.System.GetUtcNow();
 
         response.StatusCode.ShouldBe(HttpStatusCode.Created, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
-        response.Headers.Location.ShouldBeNull("no Location until GET /punches/{punchId} exists (BLK-F1-006)");
         var body = await JsonAsync(response);
         ((string?)body["outcome"]).ShouldBe("Accepted");
         var punch = body["punch"]!.AsObject();
+        response.Headers.Location.ShouldNotBeNull().OriginalString.ShouldBe($"/api/v1/punches/{(string)punch["punchId"]!}", "07 §4: the 201 points to the detail");
         ((string?)punch["clientPunchId"]).ShouldBe(key.ToString());
         ((string?)punch["type"]).ShouldBe("ClockIn");
         ((string?)punch["occurredAtSource"]).ShouldBe("ServerReceipt");

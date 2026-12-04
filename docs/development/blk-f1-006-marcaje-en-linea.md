@@ -314,7 +314,7 @@ RH, jefes, administradores y auditores leen un marcaje completo dentro de su alc
 | RF-MAR-012 (comprobante) | `GetPunchReceiptQuery`, `ReceiptMethod` | `PunchReadTests.RF_MAR_012_…`: el comprobante del propio marcaje; otro trabajador, el administrador y un id desconocido reciben 404. `PunchReadsTests.The_method_of_a_receipt_…` |
 | SEC-003, SEC-029 (TST-050) | `OperationFixtures` | `Tst050Tests`: aislamiento entre tenants y la matriz de roles de las dos operaciones |
 | 05 §3.4 (contratos) | `IIntegrityLedger.GetFactAsync` | `PunchReadTests.RN_143_…` (la huella y las señales salen de la entrada) |
-| 07 §4 (`Location` del 201) | `PunchEndpoints.RecordAsync` | `PunchReadTests.RN_143_…`: el 201 apunta al detalle del marcaje |
+| 07 §4 (`Location` del 201) | `PunchEndpoints.RecordAsync` | `PunchEndpointsTests.SEC_011_…`: el 201 apunta al detalle del marcaje |
 
 No registra requisitos nuevos en los gates. RF-MAR-012 CA1 espera la búsqueda por folio (6f-3).
 

@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Jornada.IntegrationTests.Support;
 using Jornada.Verifier;
@@ -32,11 +31,9 @@ public sealed class PunchReadTests(SqlServerFixture sql)
         await using var identity = await IdentityServer.StartAsync(sql);
         await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
         var (employee, client) = await WorkerAsync(identity, api);
-        using var posted = await client.PostAsJsonAsync("/api/v1/punches", Envelope(Guid.CreateVersion7(), "ClockIn", WallClock(Nine)), Token);
-        var firstBody = JsonNode.Parse(await posted.Content.ReadAsStringAsync(Token))!.AsObject();
-        posted.StatusCode.ShouldBe(HttpStatusCode.Created, firstBody.ToJsonString());
-        var firstId = (string)firstBody["punch"]!["punchId"]!;
-        posted.Headers.Location.ShouldNotBeNull().OriginalString.ShouldBe($"/api/v1/punches/{firstId}", "07 §4: the 201 points to the detail of the punch");
+        var first = await PostAsync(client, Envelope(Guid.CreateVersion7(), "ClockIn", WallClock(Nine)));
+        first.Status.ShouldBe(HttpStatusCode.Created, first.Body.ToJsonString());
+        var firstId = (string)first.Body["punch"]!["punchId"]!;
 
         // 30 s later, another entry with the browser ten minutes ahead: near duplicate, out of sequence and a clock out of its threshold, "en revisión".
         clock.Now = Nine + Duration.FromSeconds(30);
