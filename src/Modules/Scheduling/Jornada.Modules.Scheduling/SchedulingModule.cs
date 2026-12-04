@@ -1,5 +1,6 @@
 using Jornada.Infrastructure;
 using Jornada.Modules.Scheduling.Assignments;
+using Jornada.Modules.Scheduling.Contracts;
 using Jornada.Modules.Scheduling.Holidays;
 using Jornada.Modules.Scheduling.Persistence;
 using Jornada.Modules.Scheduling.Schedules;
@@ -23,7 +24,8 @@ public static class SchedulingModule
 
     /// <summary>
     /// Registers the module in the container: the context of the <c>sched</c> schema, the effective schedule of a worker (RN-040, part 4d-2), their
-    /// effective work mode (RN-140, part 4e-2) and the command and query handlers and validators of this assembly.
+    /// effective work mode (RN-140, part 4e-2), the queries of other modules (<see cref="ISchedulingQueries"/>, part 4f-1) and the command and query
+    /// handlers and validators of this assembly.
     /// The host provides the persistence (<c>AddJornadaPersistence</c>, with the outbox of the integration events), the clock, the audit log
     /// (Compliance), the legal parameters (Platform) and the queries of the structure (Organization).
     /// </summary>
@@ -34,6 +36,7 @@ public static class SchedulingModule
         services.AddTenantDbContext<SchedulingDbContext>(Schema);
         services.AddScoped<EffectiveSchedules>();
         services.AddScoped<EffectiveWorkModes>();
+        services.AddScoped<ISchedulingQueries, SchedulingQueries>();
         return services.AddJornadaApplication(typeof(SchedulingModule).Assembly);
     }
 

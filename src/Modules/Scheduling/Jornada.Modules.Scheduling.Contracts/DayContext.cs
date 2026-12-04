@@ -1,0 +1,132 @@
+using Jornada.Modules.Scheduling.Contracts.IntegrationEvents;
+using Jornada.Modules.Scheduling.Contracts.Workdays;
+using Jornada.SharedKernel;
+using NodaTime;
+
+namespace Jornada.Modules.Scheduling.Contracts;
+
+/// <summary>The work mode of a day (RN-140): where it is worked. Never hybrid: a hybrid mode becomes, each day, what its calendar says.</summary>
+public enum DayMode
+{
+    /// <summary>At the work site.</summary>
+    OnSite,
+
+    /// <summary>Remote (art. 330-A).</summary>
+    Remote,
+
+    /// <summary>In the field, away from a fixed place.</summary>
+    Field,
+}
+
+/// <summary>Where the mode of a day comes from (RN-140 without trips or exceptions of a day, which come with BLK-F2-006).</summary>
+public enum DayModeSource
+{
+    /// <summary>No base mode is in force: on site (<c>SUPUESTO</c> of BLK-F1-004 part 4e-1).</summary>
+    NoAssignment,
+
+    /// <summary>The base mode in force, which is not hybrid.</summary>
+    Assignment,
+
+    /// <summary>A hybrid base mode, and the calendar of the worker in force that day.</summary>
+    EmployeePattern,
+
+    /// <summary>A hybrid base mode, and the calendar of a team of the worker in force that day.</summary>
+    TeamPattern,
+
+    /// <summary>A hybrid base mode, and the calendar it names, of a team the worker is not a member of that day.</summary>
+    AssignedPattern,
+
+    /// <summary>A hybrid base mode with no calendar in force that day: on site, a configuration to review.</summary>
+    NoPatternInForce,
+}
+
+/// <summary>The context of a worker on a day (<see cref="ISchedulingQueries.GetDayContextAsync"/>).</summary>
+/// <param name="Employee">The worker.</param>
+/// <param name="Date">The day (<c>WorkdayDate</c>).</param>
+/// <param name="ReferenceZone">The zone that governs the day (RN-002) and in which its scheduled hours are converted (RN-003).</param>
+/// <param name="WorkMode">The work mode of the day (RN-140).</param>
+/// <param name="Schedule">The effective schedule of the day (RN-040).</param>
+public sealed record DayContext(EmployeeId Employee, LocalDate Date, ReferenceZoneOfDay ReferenceZone, WorkModeOfDay WorkMode, ScheduleOfDay Schedule);
+
+/// <summary>The reference zone of a day (RN-002 without trips, which come with BLK-F2-006).</summary>
+/// <param name="TimeZone">The IANA name of the zone (tzdb).</param>
+/// <param name="MissingTeleworkLocation">
+/// Whether the day is remote and the worker has no telework location in force, so the zone is that of the work site of the adscription (RN-002: "si no
+/// existe → zona del centro + alerta <c>MissingTeleworkLocation</c>").
+/// </param>
+public sealed record ReferenceZoneOfDay(string TimeZone, bool MissingTeleworkLocation);
+
+/// <summary>The work mode of a worker on a day (RN-140 without trips or exceptions).</summary>
+/// <param name="Mode">The mode of the day.</param>
+/// <param name="Source">Where it comes from.</param>
+/// <param name="WorkModeAssignmentId">The base mode in force (06 ENT-WorkModeAssignment); null without one.</param>
+/// <param name="BaseMode">Its mode (<c>OnSite</c>, <c>Remote</c>, <c>Hybrid</c> or <c>Field</c>); null without one.</param>
+/// <param name="HybridPatternId">The hybrid calendar that gave the day (06 ENT-HybridPattern); null when none did.</param>
+/// <param name="AmbiguousTeams">Whether that calendar won among those of several teams of the worker by the tie-break: a configuration to review.</param>
+public sealed record WorkModeOfDay(DayMode Mode, DayModeSource Source, Guid? WorkModeAssignmentId, string? BaseMode, Guid? HybridPatternId, bool AmbiguousTeams);
+
+/// <summary>The effective schedule of a worker on a day (RN-040), with its kind (RN-041) and its holidays (RN-048).</summary>
+/// <param name="Kind">Its kind (RN-041).</param>
+/// <param name="IsHoliday">Whether a mandatory rest day applies (RN-041 <c>IsHoliday</c>): also on a <see cref="DayKind.RestDay"/>, which stays a rest day.</param>
+/// <param name="DesignatedToWork">Whether the worker is designated to work on that holiday (art. 75); always false until the overrides of a day exist.</param>
+/// <param name="Assignment">The assignment and version that govern the day; null when none does (RN-040 step 3).</param>
+/// <param name="Holidays">The mandatory rest days that apply, national first and then by calendar.</param>
+/// <param name="Scheduled">The scheduled hours: only on a <see cref="DayKind.Workday"/> of a fixed or weekly schedule; null otherwise.</param>
+/// <param name="Classification">The classification of the scheduled hours (RN-045) with the values in force on the day; null without them.</param>
+public sealed record ScheduleOfDay(
+    DayKind Kind,
+    bool IsHoliday,
+    bool DesignatedToWork,
+    ScheduleAssignmentOfDay? Assignment,
+    IReadOnlyList<HolidayOfDay> Holidays,
+    ScheduledHours? Scheduled,
+    WorkdayClassification? Classification)
+{
+    /// <summary>
+    /// Whether the day is "sin horario" (RN-044): no assignment governs it, or its template is <c>Unscheduled</c>. Entries and exits are recorded and
+    /// <c>W_d</c> computed, without lateness, early exits, automatic absences or reminders of entry.
+    /// </summary>
+    public bool Unscheduled => Assignment is null || Assignment.Unscheduled;
+}
+
+/// <summary>The assignment of schedule that governs a day (RN-040 step 2) and the version of its template in force on it.</summary>
+/// <param name="AssignmentId">The assignment (06 ENT-ScheduleAssignment).</param>
+/// <param name="Level">Its level.</param>
+/// <param name="TargetId">Its target; null for the whole tenant.</param>
+/// <param name="AmbiguousTeams">Whether it won among the assignments of several teams by the tie-break: a configuration to review.</param>
+/// <param name="WorkScheduleId">The template (06 ENT-WorkSchedule).</param>
+/// <param name="VersionId">The version of the template in force on the day (<c>ScheduleVersionId</c> of the workday).</param>
+/// <param name="VersionNumber">Its number.</param>
+/// <param name="Unscheduled">Whether the template is <c>Unscheduled</c> (RN-044).</param>
+public sealed record ScheduleAssignmentOfDay(
+    Guid AssignmentId,
+    ScheduleAssignmentTarget Level,
+    Guid? TargetId,
+    bool AmbiguousTeams,
+    Guid WorkScheduleId,
+    Guid VersionId,
+    int VersionNumber,
+    bool Unscheduled);
+
+/// <summary>A mandatory rest day that applies to the worker on a day (RN-048), with where it comes from.</summary>
+/// <param name="Source"><c>National</c> (art. 74, from the catalogue) or <c>Calendar</c>.</param>
+/// <param name="Kind"><c>Statutory</c>, <c>Election</c>, <c>Company</c>, <c>Cct</c> or <c>ElectionLocal</c>.</param>
+/// <param name="Key">The key of the catalogue (<c>holiday.new_year</c>…), for a day of art. 74.</param>
+/// <param name="HolidayCalendarId">The calendar (06 ENT-HolidayCalendar), for a day of a calendar or a local election it includes.</param>
+public sealed record HolidayOfDay(string Source, string Kind, string? Key, Guid? HolidayCalendarId);
+
+/// <summary>The scheduled hours of a day in its reference zone, as UTC instants (RN-003).</summary>
+/// <param name="Segments">The scheduled segments, in order.</param>
+/// <param name="DeductedBreaks">The parts of the segments taken by the breaks that do not count, in order.</param>
+/// <param name="Effective">The segments minus those breaks: the intervals RN-045 classifies.</param>
+/// <param name="Scheduled"><c>S_d</c> = Σ segments − breaks that do not count, in real time (differences of UTC instants).</param>
+/// <param name="Continuous">Whether the day is a continuous shift (art. 63, <c>ContinuousShift</c>).</param>
+public sealed record ScheduledHours(
+    IReadOnlyList<Interval> Segments, IReadOnlyList<Interval> DeductedBreaks, IReadOnlyList<Interval> Effective, Duration Scheduled, bool Continuous)
+{
+    /// <summary><c>ExpectedStart</c>: the start of the first segment.</summary>
+    public Instant ExpectedStart => Segments[0].Start;
+
+    /// <summary><c>ExpectedEnd</c>: the end of the last segment.</summary>
+    public Instant ExpectedEnd => Segments[^1].End;
+}

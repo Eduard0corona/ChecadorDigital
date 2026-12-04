@@ -1,4 +1,5 @@
 using Jornada.Modules.Organization.Contracts;
+using Jornada.Modules.Scheduling.Contracts;
 using Jornada.Modules.Scheduling.Domain;
 using Jornada.Modules.Scheduling.Persistence;
 using Jornada.SharedKernel;
@@ -10,7 +11,7 @@ namespace Jornada.Modules.Scheduling.WorkModes;
 
 /// <summary>
 /// The effective work mode of a worker (RN-140 without trips or exceptions of a day), read from their base modes and the hybrid calendars in the tenant of
-/// the scope, and from the teams Organization places them in each day. Internal to the module: <c>ISchedulingQueries.GetDayContext</c> (part 4f) gives it
+/// the scope, and from the teams Organization places them in each day. Internal to the module: <see cref="ISchedulingQueries.GetDayContextAsync"/> gives it
 /// to the other modules with the schedule and the reference zone of the day.
 /// </summary>
 internal sealed class EffectiveWorkModes(SchedulingDbContext context, IOrganizationQueries organization)
@@ -38,17 +39,25 @@ internal sealed class EffectiveWorkModes(SchedulingDbContext context, IOrganizat
     /// <exception cref="InvalidOperationException">The stored data breaks a rule of the module: a calendar that no longer reads, or two base modes on a day.</exception>
     public async Task<IReadOnlyList<EffectiveWorkMode>> GetDaysAsync(EmployeeId employee, LocalDate first, LocalDate last, CancellationToken cancellationToken)
     {
-        if (last < first || Period.DaysBetween(first, last) + 1 > MaxDays)
-        {
-            throw new ArgumentOutOfRangeException(nameof(last), last, $"The range goes from the first day to a later one, {MaxDays} days at most.");
-        }
-
+        CheckRange(first, last);
         var placements = await organization.GetEmployeePlacementsAsync(employee, cancellationToken).ConfigureAwait(false);
-        if (placements is null)
-        {
-            return [];
-        }
+        return placements is null ? [] : await GetDaysAsync(employee, placements, first, last, cancellationToken).ConfigureAwait(false);
+    }
 
+    /// <summary>
+    /// <see cref="GetDaysAsync(EmployeeId, LocalDate, LocalDate, CancellationToken)"/> with the placements of the worker already read from Organization, so
+    /// that <see cref="SchedulingQueries"/> reads them once for the mode and the schedule of a day.
+    /// </summary>
+    /// <param name="employee">The worker.</param>
+    /// <param name="placements">Their placements (<c>IOrganizationQueries.GetEmployeePlacementsAsync</c>).</param>
+    /// <param name="first">The first day.</param>
+    /// <param name="last">The last day; at most <see cref="MaxDays"/> days in all.</param>
+    /// <param name="cancellationToken">Cancels the reading.</param>
+    public async Task<IReadOnlyList<EffectiveWorkMode>> GetDaysAsync(
+        EmployeeId employee, EmployeePlacements placements, LocalDate first, LocalDate last, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(placements);
+        CheckRange(first, last);
         var days = Days(first, last)
             .Where(date => placements.EmploymentOn(date) is not null)
             .Select(date => (Date: date, Teams: (IReadOnlyCollection<Guid>)[.. placements.TeamsOn(date).Select(static team => team.TeamId)]))
@@ -69,6 +78,14 @@ internal sealed class EffectiveWorkModes(SchedulingDbContext context, IOrganizat
             .ToList();
         var patterns = await PatternsAsync(employee.Value, days.SelectMany(static day => day.Teams), assignments, from, to, cancellationToken).ConfigureAwait(false);
         return [.. days.Select(day => WorkModePrecedence.Resolve(day.Date, employee.Value, day.Teams, assignments, patterns))];
+    }
+
+    private static void CheckRange(LocalDate first, LocalDate last)
+    {
+        if (last < first || Period.DaysBetween(first, last) + 1 > MaxDays)
+        {
+            throw new ArgumentOutOfRangeException(nameof(last), last, $"The range goes from the first day to a later one, {MaxDays} days at most.");
+        }
     }
 
     private static IEnumerable<LocalDate> Days(LocalDate first, LocalDate last)

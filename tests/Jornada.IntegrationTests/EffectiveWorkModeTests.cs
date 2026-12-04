@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
+using Jornada.Modules.Scheduling.Contracts;
 using Jornada.Modules.Scheduling.Domain;
 using Jornada.Modules.Scheduling.WorkModes;
 using Jornada.SharedKernel;

@@ -1,6 +1,6 @@
 # BLK-F1-004 — Horarios, modalidad y zona del día (Scheduling)
 
-> **Estado (4-dic-2026):** en curso. Las partes 4a (#124), 4b (#125), 4b-2 (#126), 4c (#127), 4d-1 (#128), 4d-2 (#129) y 4e-1 (#130) están en `main`; la 4e-2 (este PR) está lista.
+> **Estado (4-dic-2026):** en curso. Las partes 4a (#124), 4b (#125), 4b-2 (#126), 4c (#127), 4d-1 (#128), 4d-2 (#129), 4e-1 (#130) y 4e-2 (#131) están en `main`; la 4f-1 (este PR) está lista.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-003. Los bloques de F1 se integran en serie, en el orden de 10 §3.
 >
@@ -18,9 +18,11 @@
 >    - **4d-2** (#129; §6): el horario efectivo. RN-040 con la asignación más específica, RN-041 con festivos y RN-044 (sin horario), y la consulta por fecha que hace falta en `Organization.Contracts` (relación laboral, adscripción y equipos de cada día).
 > 5. **4e**: modalidad, en tres PR.
 >    - **4e-1** (#130; §7): la modalidad base con vigencia y los patrones híbridos. `sched.WorkModeAssignment`, `sched.HybridPattern`, `/employees/{employeeId}/work-modes` y `/hybrid-patterns` (RF-MOD-001 sin el motivo ni el CSV, y RF-MOD-002 sin las vistas de calendario).
->    - **4e-2** (este PR; §8): la modalidad efectiva del día (RN-140 sin viajes ni excepciones): el patrón del trabajador, luego el de su equipo, luego el que nombra la modalidad base.
+>    - **4e-2** (#131; §8): la modalidad efectiva del día (RN-140 sin viajes ni excepciones): el patrón del trabajador, luego el de su equipo, luego el que nombra la modalidad base.
 >    - **4e-3**: el domicilio de teletrabajo. `sched.TeleworkLocation` con el *pin* cifrado y `/me/telework-location` (RF-MOD-006).
-> 6. **4f**: `ISchedulingQueries.GetDayContext(employeeId, date)` (horario efectivo, modalidad y zona de referencia de RN-002 sin viajes) y `TzdbUpdateJob` semanal con la validación de TST-116 (05 §12).
+> 6. **4f**: el contexto del día y la base de zonas, en dos PR.
+>    - **4f-1** (este PR; §9): `ISchedulingQueries.GetDayContextAsync(employeeId, date)` en `Scheduling.Contracts`: la modalidad efectiva, la zona de referencia de RN-002 sin viajes y el horario efectivo en esa zona.
+>    - **4f-2**: `TzdbUpdateJob` semanal con la validación de TST-116 (05 §12, ADR-015).
 > 7. **4g**: UX-095 mínima en la web (crear un horario fijo y asignarlo).
 >
 > Fuera del bloque (10 BLK-F1-004): rotativos, flexibles, tolerancias y RN-047 completa, con las reglas de menores al programar (RN-051, art. 177 y 178; BLK-F2-003); viajes y excepciones de modalidad (BLK-F2-006).
@@ -409,7 +411,7 @@ No registra RF en `implemented-rf.txt`: RF-MOD-001 completa el motivo y el CSV, 
 | Pieza | Dónde | Qué hace |
 |---|---|---|
 | Regla pura (RN-140) | `Domain/WorkModePrecedence.cs` | `Resolve(fecha, trabajador, equipos del día, modalidades, patrones)` da la modalidad del día (`OnSite`, `Remote` o `Field`, nunca `Hybrid`), su origen (`DayModeSource`), la modalidad base, el patrón que la dio y si hubo empate entre equipos. Sin modalidad base vigente, presencial. Una base que no es `Hybrid` rige todos sus días, sin importar los patrones. Una base `Hybrid` toma el patrón del trabajador vigente ese día; si no hay, el de un equipo suyo ese día; si no hay, el que nombra la base, si sigue vigente; si no hay ninguno, presencial con `NoPatternInForce`. Dos modalidades base vigentes el mismo día son una excepción (la 4e-1 nunca las guarda). |
-| Servicio | `WorkModes/EffectiveWorkModes.cs` (`Scoped`) | `GetDaysAsync(trabajador, primero, último)` y `GetDayAsync`, a lo más 366 días por llamada, en el tenant del alcance. Los equipos de cada día salen de `GetEmployeePlacementsAsync` (4d-2). Tres consultas en todo el rango: los lugares del trabajador, sus modalidades base y los patrones del trabajador, de sus equipos del rango o nombrados por una base híbrida; ninguna consulta de patrones si ninguna base del rango es híbrida. Un patrón guardado que ya no se lee es una excepción con su id. No tiene endpoint: lo usará `GetDayContext` (4f). |
+| Servicio | `WorkModes/EffectiveWorkModes.cs` (`Scoped`) | `GetDaysAsync(trabajador, primero, último)` y `GetDayAsync`, a lo más 366 días por llamada, en el tenant del alcance. Los equipos de cada día salen de `GetEmployeePlacementsAsync` (4d-2). Tres consultas en todo el rango: los lugares del trabajador, sus modalidades base y los patrones del trabajador, de sus equipos del rango o nombrados por una base híbrida; ninguna consulta de patrones si ninguna base del rango es híbrida. Un patrón guardado que ya no se lee es una excepción con su id. No tiene endpoint: lo usa `GetDayContextAsync` (4f-1, §9). |
 | Pruebas | `WorkModePrecedenceTests`, `EffectiveWorkModeTests` | 12 pruebas unitarias y 2 de integración contra SQL Server. |
 
 ### Decisiones y `SUPUESTO:`
@@ -435,3 +437,35 @@ No registra RF en `implemented-rf.txt`: a RF-MOD-002 le faltan las vistas de cal
 ### Cambios a docs propuestos (parte 4e-2)
 
 - 03 RN-140: un patrón aplica solo a una modalidad base `Hybrid`; el orden dentro de `HybridPattern` (del trabajador, de un equipo suyo ese día, el que nombra la base); el empate entre equipos; y que una híbrida sin patrón vigente es presencial con aviso.
+
+## 9. Contexto del día (parte 4f-1)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| Contrato | `Scheduling.Contracts/ISchedulingQueries.cs`, `DayContext.cs` | `GetDayContextAsync(trabajador, fecha)` da un `DayContext` con tres partes: `ReferenceZone` (nombre IANA y `MissingTeleworkLocation`), `WorkMode` (modalidad del día, su origen, la modalidad base, el patrón y el empate) y `Schedule` (tipo de día, festivo, asignación y versión, festivos, horas programadas en UTC con `S_d` y la clasificación de RN-045). Solo ids y enumeraciones (05 §3.4). `DayMode` y `DayModeSource` pasan de `Domain` al contrato. Null si ese día el trabajador no tiene relación laboral o adscripción, o si el id no es de un trabajador del tenant. |
+| Implementación | `SchedulingQueries.cs` (`Scoped`) | Lee los lugares del trabajador una sola vez (`GetEmployeePlacementsAsync`) y los pasa a `EffectiveWorkModes` y a `EffectiveSchedules`, que ganan una sobrecarga con los lugares ya leídos. Primero resuelve la modalidad, porque RN-002 saca la zona de ella; luego el horario en esa zona. Copia los tipos internos a los del contrato. |
+| Pruebas | `DayContextTests` | 2 de integración contra SQL Server, por el contrato público y en el alcance de un tenant, como lo leerá otro módulo. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Un día remoto toma la zona del centro con `MissingTeleworkLocation`** hasta que la 4e-3 guarde los domicilios de teletrabajo (06 ENT-TeleworkLocation). RN-002 lo dice así para un trabajador sin domicilio: "zona del centro + alerta". Cuando exista la 4e-3, un día remoto con domicilio vigente tomará su zona y la marca quedará en false.
+- `SUPUESTO:` **Sin viajes, la zona depende solo de la fecha.** RN-002 se evalúa "en el instante del primer `ClockIn` efectivo; si no hay, en el inicio programado". Sin viajes, la modalidad y la adscripción son de la fecha y nada cambia dentro del día. El instante importará con los tramos de un viaje (BLK-F2-006), y entonces la consulta recibirá el instante.
+- `SUPUESTO:` **Sin adscripción ese día no hay contexto**, aunque haya relación laboral: sin centro no hay zona de referencia (RN-002) ni horario efectivo (4d-2).
+- **Un día a la vez**, como lo pide 10 (`GetDayContext(employeeId, date)`). El cálculo por rango (Attendance, BLK-F2) puede pedir después una variante por rango sobre las mismas piezas internas, que ya leen hasta 366 días.
+- **Todavía no la consume nadie**: el marcaje la usará con la regla de verificación por modalidad (BLK-F1-005, 05 §7.1 paso 4) y `/me/punch-context` con el horario de hoy y mañana (07).
+
+### Trazabilidad (parte 4f-1)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| 10 BLK-F1-004: `GetDayContext` con horario efectivo, modalidad efectiva y zona de referencia | `ISchedulingQueries`, `SchedulingQueries` | `DayContextTests.The_context_of_a_day_has_its_mode_the_zone_that_mode_gives_and_the_schedule_converted_in_that_zone` (día remoto con `MissingTeleworkLocation`, festivo del art. 74, día presencial después del cambio de horario de Tijuana con 16:00Z en vez de 17:00Z, sábado libre) |
+| RN-002 sin viajes (parcial) | `SchedulingQueries.GetDayContextAsync` | La misma: remoto → zona del centro con la alerta; presencial → zona del centro sin ella |
+| RN-044 y día sin lugar | `SchedulingQueries.GetDayContextAsync` | `DayContextTests.A_worker_not_placed_that_day_has_no_context_and_one_without_modes_or_schedule_is_on_site_and_unscheduled` |
+| Aislamiento por tenant | RLS de `sched` y `org`, filtro de EF | La misma: el trabajador de otro tenant no tiene contexto aquí y sí en el suyo |
+
+No registra RF en `implemented-rf.txt`: RF-MOD-009 (zona de referencia) se completa con el domicilio de teletrabajo (4e-3) y los viajes (BLK-F2-006).
+
+### Cambios a docs propuestos (parte 4f-1)
+
+- 05 §3.4: nombrar `ISchedulingQueries.GetDayContextAsync` y su DTO (`DayContext` con zona, modalidad y horario del día) junto a `IOrganizationQueries`.
+- 03 RN-002: sin viajes, la zona depende solo de la fecha, y un día sin adscripción no tiene zona de referencia.

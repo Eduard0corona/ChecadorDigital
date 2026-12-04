@@ -1,5 +1,6 @@
 using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.Platform.Contracts.Regulatory;
+using Jornada.Modules.Scheduling.Contracts;
 using Jornada.Modules.Scheduling.Contracts.IntegrationEvents;
 using Jornada.Modules.Scheduling.Contracts.Workdays;
 using Jornada.Modules.Scheduling.Domain;
@@ -13,7 +14,7 @@ namespace Jornada.Modules.Scheduling.Schedules;
 
 /// <summary>
 /// The effective schedule of a worker (RN-040, RN-041, RN-044, RN-048), read from the assignments, the templates, the holidays and the catalogue in the
-/// tenant of the scope, and from where Organization places the worker each day. Internal to the module: <c>ISchedulingQueries.GetDayContext</c> (part 4f)
+/// tenant of the scope, and from where Organization places the worker each day. Internal to the module: <see cref="ISchedulingQueries.GetDayContextAsync"/>
 /// gives it to the other modules with the work mode and the reference zone of the day.
 /// </summary>
 internal sealed class EffectiveSchedules(SchedulingDbContext context, IOrganizationQueries organization, ILegalParameters legal)
@@ -51,17 +52,26 @@ internal sealed class EffectiveSchedules(SchedulingDbContext context, IOrganizat
     public async Task<IReadOnlyList<EffectiveDay>> GetDaysAsync(
         EmployeeId employee, LocalDate first, LocalDate last, DateTimeZone? zone, CancellationToken cancellationToken)
     {
-        if (last < first || Period.DaysBetween(first, last) + 1 > MaxDays)
-        {
-            throw new ArgumentOutOfRangeException(nameof(last), last, $"The range goes from the first day to a later one, {MaxDays} days at most.");
-        }
-
+        CheckRange(first, last);
         var placements = await organization.GetEmployeePlacementsAsync(employee, cancellationToken).ConfigureAwait(false);
-        if (placements is null)
-        {
-            return [];
-        }
+        return placements is null ? [] : await GetDaysAsync(employee, placements, first, last, zone, cancellationToken).ConfigureAwait(false);
+    }
 
+    /// <summary>
+    /// <see cref="GetDaysAsync(EmployeeId, LocalDate, LocalDate, DateTimeZone?, CancellationToken)"/> with the placements of the worker already read from
+    /// Organization, so that <see cref="SchedulingQueries"/> reads them once for the mode and the schedule of a day.
+    /// </summary>
+    /// <param name="employee">The worker.</param>
+    /// <param name="placements">Their placements (<c>IOrganizationQueries.GetEmployeePlacementsAsync</c>).</param>
+    /// <param name="first">The first day.</param>
+    /// <param name="last">The last day; at most <see cref="MaxDays"/> days in all.</param>
+    /// <param name="zone">The reference zone of every day; null for the zone of the work site of the adscription in force on each day.</param>
+    /// <param name="cancellationToken">Cancels the reading.</param>
+    public async Task<IReadOnlyList<EffectiveDay>> GetDaysAsync(
+        EmployeeId employee, EmployeePlacements placements, LocalDate first, LocalDate last, DateTimeZone? zone, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(placements);
+        CheckRange(first, last);
         var days = Days(first, last)
             .Select(date => (Date: date, Employment: placements.EmploymentOn(date), Adscription: placements.AdscriptionOn(date)))
             .Where(static day => day.Employment is not null && day.Adscription is not null)
@@ -102,6 +112,14 @@ internal sealed class EffectiveSchedules(SchedulingDbContext context, IOrganizat
         }
 
         return result;
+    }
+
+    private static void CheckRange(LocalDate first, LocalDate last)
+    {
+        if (last < first || Period.DaysBetween(first, last) + 1 > MaxDays)
+        {
+            throw new ArgumentOutOfRangeException(nameof(last), last, $"The range goes from the first day to a later one, {MaxDays} days at most.");
+        }
     }
 
     private static IEnumerable<LocalDate> Days(LocalDate first, LocalDate last)
