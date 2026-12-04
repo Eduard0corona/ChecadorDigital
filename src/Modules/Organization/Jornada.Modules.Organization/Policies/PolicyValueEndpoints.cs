@@ -16,14 +16,16 @@ namespace Jornada.Modules.Organization.Policies;
 /// "ADM", E; RN-220 to RN-222, RF-ADM-012). Reading is <c>Policy.View</c>, like the rules and the groups, with the values of a worker only for whoever
 /// reaches them; writing is <c>Policy.Configure</c> (the administrator) with a recent authentication: 07 §2.2 asks for it to change the rules of
 /// verification, geofences and retention, and a value of <c>Verification.rule_id</c>, of <c>Verification.margin_m</c> or of a key of retention changes them
-/// as much as editing the rule does. The effective policy of a worker (07 <c>GET /employees/{employeeId}/effective-policy</c>, part 5d-2) is read with the
-/// other routes of a worker.
+/// as much as editing the rule does. The impact of a new value (07 <c>POST /policies/impact</c>, part 5d-3) is <c>Policy.Configure</c> too, without the
+/// recent authentication: it only counts. The effective policy of a worker (07 <c>GET /employees/{employeeId}/effective-policy</c>, part 5d-2) is read
+/// with the other routes of a worker.
 /// </summary>
 internal static class PolicyValueEndpoints
 {
     private static readonly ContractExtensions ValueRead = new(["RF-ADM-012"], ["SEC-029"], ["HR", "ADM", "AUD", "SUP"]);
     private static readonly ContractExtensions ValueWrite = new(["RF-ADM-012"], ["SEC-028", "SEC-029"], ["ADM"]);
     private static readonly ContractExtensions EffectiveRead = new(["RF-ADM-012"], ["SEC-029"], ["HR", "ADM"]);
+    private static readonly ContractExtensions Impact = new(["RF-ADM-012"], ["SEC-028", "SEC-029"], ["ADM"]);
 
     public static IEndpointRouteBuilder MapPolicyValueEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -58,6 +60,19 @@ internal static class PolicyValueEndpoints
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+        group.MapPost("/policies/impact", ImpactAsync).WithName("Policies_Impact")
+            .WithSummary("Cuántos trabajadores alcanza un valor nuevo de una clave en un nivel desde una fecha (\"afecta a 1,240\")")
+            .WithDescription(
+                "Antes de guardar el valor (RF-ADM-012 CA1): employees son los trabajadores con relación laboral y adscripción ese día a los que "
+                + "aplicaría; overridden, los que su nivel alcanza pero conservan otro valor más específico (RN-220); ambiguous, los de employees a los que "
+                + "llegaría solo por el desempate entre equipos o entre grupos de la misma prioridad. El valor que reemplaza en su mismo nivel no cuenta "
+                + "como más específico. El destino responde como en el PUT que lo guardaría. Solo calcula: no guarda nada, así que no pide "
+                + "Idempotency-Key ni una autenticación reciente.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.PolicyConfigure), Impact)
+            .Produces<PolicyImpactView>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
         // 07 puts the effective policy of a worker with the other routes of a worker (API-Admin-Organization, "HR, ADM"), read as the others are: with
         // Organization.Manage and the scope of the caller.
@@ -92,6 +107,13 @@ internal static class PolicyValueEndpoints
         var scope = await scopes.ResolveAsync(user, Permissions.PolicyView, cancellationToken).ConfigureAwait(false);
         return (await dispatcher.Query(new ListPolicyValuesQuery(scope, policy, key, scopeType, scopeId, date, limit, cursor), cancellationToken)
             .ConfigureAwait(false)).ToHttpResult();
+    }
+
+    private static async Task<IResult> ImpactAsync(
+        PolicyImpactDraft draft, ClaimsPrincipal user, IScopeResolver scopes, IDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var scope = await scopes.ResolveAsync(user, Permissions.PolicyConfigure, cancellationToken).ConfigureAwait(false);
+        return (await dispatcher.Query(new GetPolicyImpactQuery(scope, draft), cancellationToken).ConfigureAwait(false)).ToHttpResult();
     }
 
     private static async Task<IResult> EffectiveAsync(

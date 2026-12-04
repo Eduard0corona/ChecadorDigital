@@ -43,6 +43,8 @@ import type {
   LegalParameterPage,
   LegalParametersListParams,
   PoliciesListParams,
+  PolicyImpactDraft,
+  PolicyImpactView,
   PolicyValueDraft,
   PolicyValuePage,
   PolicyValueView,
@@ -1599,7 +1601,82 @@ export function usePoliciesList<TData = Awaited<ReturnType<typeof policiesList>>
 
 
 
-export const getPoliciesSetUrl = (policy: string,
+export const getPoliciesImpactUrl = () => {
+
+
+
+
+  return `/api/v1/policies/impact`
+}
+
+/**
+ * Antes de guardar el valor (RF-ADM-012 CA1): employees son los trabajadores con relación laboral y adscripción ese día a los que aplicaría; overridden, los que su nivel alcanza pero conservan otro valor más específico (RN-220); ambiguous, los de employees a los que llegaría solo por el desempate entre equipos o entre grupos de la misma prioridad. El valor que reemplaza en su mismo nivel no cuenta como más específico. El destino responde como en el PUT que lo guardaría. Solo calcula: no guarda nada, así que no pide Idempotency-Key ni una autenticación reciente.
+ * @summary Cuántos trabajadores alcanza un valor nuevo de una clave en un nivel desde una fecha ("afecta a 1,240")
+ */
+export const policiesImpact = async (policyImpactDraft: PolicyImpactDraft, options?: Parameters<typeof apiFetch>[1]): Promise<PolicyImpactView> => {
+
+  return apiFetch<PolicyImpactView>(getPoliciesImpactUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(policyImpactDraft)
+  }
+);}
+
+
+
+
+
+export const getPoliciesImpactMutationKey = () => ['policiesImpact'] as const;
+
+export const getPoliciesImpactMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof policiesImpact>>, TError,PoliciesImpactMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof policiesImpact>>, TError,PoliciesImpactMutationVariables, TContext> => {
+
+const mutationKey = getPoliciesImpactMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof policiesImpact>>, PoliciesImpactMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  policiesImpact(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PoliciesImpactMutationResult = NonNullable<Awaited<ReturnType<typeof policiesImpact>>>
+    export type PoliciesImpactMutationBody = BodyType<PolicyImpactDraft>
+    export type PoliciesImpactMutationError = ErrorType<ProblemDetails>
+    export type PoliciesImpactMutationVariables = {data: BodyType<PolicyImpactDraft>}
+
+    /**
+ * Antes de guardar el valor (RF-ADM-012 CA1): employees son los trabajadores con relación laboral y adscripción ese día a los que aplicaría; overridden, los que su nivel alcanza pero conservan otro valor más específico (RN-220); ambiguous, los de employees a los que llegaría solo por el desempate entre equipos o entre grupos de la misma prioridad. El valor que reemplaza en su mismo nivel no cuenta como más específico. El destino responde como en el PUT que lo guardaría. Solo calcula: no guarda nada, así que no pide Idempotency-Key ni una autenticación reciente.
+ * @summary Cuántos trabajadores alcanza un valor nuevo de una clave en un nivel desde una fecha ("afecta a 1,240")
+ */
+export const usePoliciesImpact = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof policiesImpact>>, TError,PoliciesImpactMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof policiesImpact>>,
+        TError,
+        PoliciesImpactMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPoliciesImpactMutationOptions(options), queryClient);
+    }
+    export const getPoliciesSetUrl = (policy: string,
     key: string,) => {
 
 

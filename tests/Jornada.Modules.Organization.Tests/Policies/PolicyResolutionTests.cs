@@ -160,6 +160,30 @@ public sealed class PolicyResolutionTests
         PolicyResolution.Resolve([Value(PolicyScopeType.Tenant, null, 40)], Placement(), Day, law).Value.GetInt32().ShouldBe(40);
     }
 
+    [Fact]
+    public void A_value_reaches_the_worker_its_level_and_target_name_whatever_its_period()
+    {
+        var placement = Placement(new PolicyGroupRank(Stores, 10));
+        var other = Guid.Parse("0193a000-0000-7000-8000-0000000000ff");
+
+        PolicyResolution.Reaches(Value(PolicyScopeType.Tenant, null, 1), placement).ShouldBeTrue();
+        PolicyResolution.Reaches(Value(PolicyScopeType.Employer, Employer, 1), placement).ShouldBeTrue();
+        PolicyResolution.Reaches(Value(PolicyScopeType.WorkSite, Site, 1), placement).ShouldBeTrue();
+        PolicyResolution.Reaches(Value(PolicyScopeType.Team, TeamB, 1), placement).ShouldBeTrue("one of their teams");
+        PolicyResolution.Reaches(Value(PolicyScopeType.PolicyGroup, Stores, 1), placement).ShouldBeTrue();
+        PolicyResolution.Reaches(Value(PolicyScopeType.Employee, Worker, 1), placement).ShouldBeTrue();
+        PolicyResolution.Reaches(Value(PolicyScopeType.Tenant, null, 1) with { ValidFrom = Day.PlusDays(1) }, placement)
+            .ShouldBeTrue("the period is for Resolve to look at");
+
+        foreach (var level in new[] { PolicyScopeType.Employer, PolicyScopeType.WorkSite, PolicyScopeType.Team, PolicyScopeType.PolicyGroup, PolicyScopeType.Employee })
+        {
+            PolicyResolution.Reaches(Value(level, other, 1), placement).ShouldBeFalse($"{level} of someone else");
+        }
+
+        PolicyResolution.Reaches(Value(PolicyScopeType.PolicyGroup, Sellers, 1), placement).ShouldBeFalse("a group they are not a member of");
+        PolicyResolution.Reaches(Value(PolicyScopeType.Tenant, Employer, 1), placement).ShouldBeFalse("the organization has no target");
+    }
+
     private static PolicyValueCandidate Value(PolicyScopeType level, Guid? scope, int value) =>
         new(Guid.CreateVersion7(), level, scope, JsonSerializer.SerializeToElement(value), new LocalDate(2027, 1, 1), null);
 }

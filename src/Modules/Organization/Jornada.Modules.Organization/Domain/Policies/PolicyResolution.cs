@@ -79,7 +79,7 @@ internal static class PolicyResolution
         ArgumentNullException.ThrowIfNull(candidates);
         ArgumentNullException.ThrowIfNull(placement);
         ArgumentNullException.ThrowIfNull(baseline);
-        var applicable = candidates.Where(candidate => candidate.Covers(date) && Names(candidate, placement)).ToList();
+        var applicable = candidates.Where(candidate => candidate.Covers(date) && Reaches(candidate, placement)).ToList();
         if (applicable.Count == 0)
         {
             return baseline;
@@ -111,14 +111,23 @@ internal static class PolicyResolution
         _ => throw new ArgumentOutOfRangeException(nameof(level), level, "Unknown level."),
     };
 
-    private static bool Names(PolicyValueCandidate candidate, PolicyPlacement placement) => candidate.ScopeType switch
+    /// <summary>
+    /// Whether the level and the target of <paramref name="candidate"/> name the worker of <paramref name="placement"/>: the whole organization, their
+    /// employer, their work site, one of their teams, one of their groups or themselves. Its period is not looked at.
+    /// </summary>
+    public static bool Reaches(PolicyValueCandidate candidate, PolicyPlacement placement)
     {
-        PolicyScopeType.Tenant => candidate.ScopeId is null,
-        PolicyScopeType.Employer => candidate.ScopeId == placement.EmployerId,
-        PolicyScopeType.WorkSite => candidate.ScopeId == placement.WorkSiteId,
-        PolicyScopeType.Team => candidate.ScopeId is { } team && placement.TeamIds.Contains(team),
-        PolicyScopeType.PolicyGroup => candidate.ScopeId is { } group && placement.Groups.Any(rank => rank.GroupId == group),
-        PolicyScopeType.Employee => candidate.ScopeId == placement.EmployeeId,
-        _ => false,
-    };
+        ArgumentNullException.ThrowIfNull(candidate);
+        ArgumentNullException.ThrowIfNull(placement);
+        return candidate.ScopeType switch
+        {
+            PolicyScopeType.Tenant => candidate.ScopeId is null,
+            PolicyScopeType.Employer => candidate.ScopeId == placement.EmployerId,
+            PolicyScopeType.WorkSite => candidate.ScopeId == placement.WorkSiteId,
+            PolicyScopeType.Team => candidate.ScopeId is { } team && placement.TeamIds.Contains(team),
+            PolicyScopeType.PolicyGroup => candidate.ScopeId is { } group && placement.Groups.Any(rank => rank.GroupId == group),
+            PolicyScopeType.Employee => candidate.ScopeId == placement.EmployeeId,
+            _ => false,
+        };
+    }
 }

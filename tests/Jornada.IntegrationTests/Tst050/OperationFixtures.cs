@@ -460,6 +460,20 @@ internal static class OperationFixtures
             },
         },
 
+        // The impact of a value at the level of the seeded group (part 5d-3): it only counts, so every credential gets the same answer.
+        ["Policies_Impact"] = new()
+        {
+            Seed = static (database, tenant) => PolicyValueTargetAsync(database, tenant),
+            Body = static (_, ids) => new
+            {
+                policy = "Attendance",
+                key = "grace_in_minutes",
+                scopeType = "PolicyGroup",
+                scopeId = ids["scopeId"],
+                validFrom = "2026-10-01",
+            },
+        },
+
         // The effective policy of a worker hired and placed since 2026-01-01 (part 5d-2): without a date, today.
         ["EffectivePolicy_Get"] = new() { Seed = static (database, tenant) => EmployeeAsync(database, tenant) },
     };

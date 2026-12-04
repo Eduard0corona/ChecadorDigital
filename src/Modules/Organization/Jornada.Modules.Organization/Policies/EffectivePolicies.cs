@@ -99,7 +99,9 @@ internal sealed class GetEffectivePolicyHandler(
             return EmployeeRules.NotFound();
         }
 
-        var placement = await PlacementAsync(query.EmployeeId, day, cancellationToken).ConfigureAwait(false);
+        var employee = query.EmployeeId;
+        var placement = (await PolicyPlacements.LoadAsync(context, context.Employees.Where(row => row.Id == employee).Select(static row => row.Id), day, cancellationToken)
+            .ConfigureAwait(false)).SingleOrDefault();
         if (placement is null)
         {
             return PolicyValueRules.Invalid("date", "El trabajador no tiene relación laboral y adscripción vigentes ese día.");
@@ -123,12 +125,12 @@ internal sealed class GetEffectivePolicyHandler(
     {
         if (definition.Kind is not LegalImprovementKind improvement)
         {
-            var resolved = PolicyResolution.Resolve(candidates, placement, day, EffectivePolicyValue.FromDefault(definition.Default ?? Null));
+            var resolved = PolicyResolution.Resolve(candidates, placement, day, EffectivePolicyValue.FromDefault(definition.Default ?? PolicyValueRules.NullValue));
             return Item(definition, resolved, legalParameterId: null, superseded: null);
         }
 
         var legal = await legalParameters.GetAsync(improvement.LegalKey, day, cancellationToken).ConfigureAwait(false);
-        var law = EffectivePolicyValue.FromLaw(legal is null ? Null : legal.Value);
+        var law = EffectivePolicyValue.FromLaw(legal is null ? PolicyValueRules.NullValue : legal.Value);
         var effective = PolicyResolution.Resolve(candidates, placement, day, law);
         if (effective.Origin == PolicyOrigin.Law)
         {
@@ -152,44 +154,6 @@ internal sealed class GetEffectivePolicyHandler(
         legalParameterId,
         value.Ambiguous,
         superseded);
-
-    /// <summary>
-    /// Where the worker is on the day: the employer of the labour relation in force (from its hire date to its termination date, both included), the work
-    /// site of the adscription in force, the teams and the groups of policies they are a member of. Null when they have no relation or no adscription
-    /// that day (not yet hired, or after their termination).
-    /// </summary>
-    private async Task<PolicyPlacement?> PlacementAsync(Guid employee, LocalDate day, CancellationToken cancellationToken)
-    {
-        var today = day.ToDateOnly();
-        var employer = await context.Employments.AsNoTracking()
-            .Where(row => row.EmployeeId == employee && row.HireDate <= today && (row.TerminationDate == null || today <= row.TerminationDate))
-            .OrderByDescending(static row => row.HireDate)
-            .Select(static row => (Guid?)row.EmployerId)
-            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-        var site = await context.EmployeeAssignments.AsNoTracking()
-            .Where(row => row.EmployeeId == employee && row.ValidFrom <= today && (row.ValidTo == null || today < row.ValidTo))
-            .OrderByDescending(static row => row.ValidFrom)
-            .Select(static row => (Guid?)row.WorkSiteId)
-            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-        if (employer is null || site is null)
-        {
-            return null;
-        }
-
-        var teams = await context.TeamMemberships.AsNoTracking()
-            .Where(row => row.EmployeeId == employee && row.ValidFrom <= today && (row.ValidTo == null || today < row.ValidTo))
-            .Select(static row => row.TeamId)
-            .Distinct()
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-        var groups = await (
-                from membership in context.PolicyGroupMemberships.AsNoTracking()
-                join policyGroup in context.PolicyGroups.AsNoTracking() on membership.PolicyGroupId equals policyGroup.Id
-                where membership.EmployeeId == employee && membership.ValidFrom <= today && (membership.ValidTo == null || today < membership.ValidTo)
-                select new { policyGroup.Id, policyGroup.Priority })
-            .Distinct()
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-        return new PolicyPlacement(employee, employer.Value, site.Value, teams, [.. groups.Select(static group => new PolicyGroupRank(group.Id, group.Priority))]);
-    }
 
     /// <summary>The values of the tenant in force on the day at the levels of the worker, by key (<c>Attendance.grace_in_minutes</c>).</summary>
     private async Task<Dictionary<string, List<PolicyValueCandidate>>> CandidatesAsync(
@@ -224,18 +188,10 @@ internal sealed class GetEffectivePolicyHandler(
                         row.Id,
                         Enum.Parse<PolicyScopeType>(row.ScopeType),
                         row.ScopeId,
-                        Parse(row.ValueJson),
+                        PolicyValueRules.Json(row.ValueJson),
                         LocalDate.FromDateOnly(row.ValidFrom),
                         row.ValidTo is { } to ? LocalDate.FromDateOnly(to) : null))
                     .ToList(),
                 StringComparer.Ordinal);
-    }
-
-    private static readonly JsonElement Null = Parse("null");
-
-    private static JsonElement Parse(string json)
-    {
-        using var document = JsonDocument.Parse(json);
-        return document.RootElement.Clone();
     }
 }
