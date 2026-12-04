@@ -1,6 +1,6 @@
 # BLK-F1-005 — Políticas de empresa, grupos y reglas de verificación
 
-> **Estado (4-dic-2026):** en curso. Las partes 5a (#137), 5b (#138), 5c (#139), 5d-1 (#140), 5d-2 (#141), 5d-3 (#142), 5e-1 (#143), 5e-2 (#144), 5f (#145), 5g-1 (#146), 5g-2 (#147) y 5g-3 (#148) están en `main`; la 5g-4 (este PR) está lista.
+> **Estado (4-dic-2026):** en curso. Las partes 5a (#137), 5b (#138), 5c (#139), 5d-1 (#140), 5d-2 (#141), 5d-3 (#142), 5e-1 (#143), 5e-2 (#144), 5f (#145), 5g-1 (#146), 5g-2 (#147) y 5g-3 (#148) están en `main`; la 5g-4 (#149) está en revisión; la 5g-5 (este PR) está lista.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-004. Los bloques de F1 se integran en serie, en el orden de 10 §3. BLK-F1-004 sigue abierto solo por la 4e-3 (el domicilio de teletrabajo), que espera la `PREGUNTA ABIERTA` de su nota; nada de este bloque depende de ella.
 >
@@ -25,8 +25,9 @@
 >    - **5g-1** (#146; §10): `GET /me/punch-context` mínimo en TimeTracking (la modalidad del día y sus canales). Con él la página de marcaje sustituye el botón de un canal que la regla no permite por el aviso de dónde marcar (RF-VER-010 CA1, 09 F-02). También el MINOR de #145.
 >    - **5g-2** (#147; §11): UX-096 parcial, las reglas de verificación en la web. La sección Políticas lista las reglas con lo que pide cada modalidad, y el formulario crea o cambia una regla con la reautenticación de 07 §2.2.
 >    - **5g-3** (#148; §12): los grupos de políticas en la web, en una pestaña de Políticas: la lista, el alta y el cambio de nombre o de prioridad, con la confirmación "afecta a N" del cambio de prioridad (RF-ADM-012 CA1).
->    - **5g-4** (este PR; §13): los miembros de un grupo en la web: quién está y desde qué día, el alta de un trabajador desde un día y el fin de una membresía en su último día.
->    - **5g-5** y siguientes: el resto de UX-096 parcial (los valores con la confirmación "afecta a N" y la política efectiva de un trabajador).
+>    - **5g-4** (#149; §13): los miembros de un grupo en la web: quién está y desde qué día, el alta de un trabajador desde un día y el fin de una membresía en su último día.
+>    - **5g-5** (este PR; §14): la política efectiva de un trabajador en la web: el valor de cada clave en un día y de dónde viene, con los empates y los valores de la organización que la ley reemplazó (RN-220, RF-ADM-012 CA2).
+>    - **5g-6** y siguientes: el resto de UX-096 parcial, los valores de política con la confirmación "afecta a N" (`POST /policies/impact`). Espera una decisión sobre el catálogo de claves en la web (propuesta en "Cambios a docs propuestos").
 >
 > Fuera del bloque (10 BLK-F1-005): la acción `Block` ante una falla de verificación (D18, 03 C-02); los evaluadores concretos de cada método (BLK-F1-007, 010, 023 y 024); la membresía de grupos por regla (`Rule`), que 06 permite y este bloque no necesita.
 
@@ -483,6 +484,35 @@ No registra requisitos nuevos en los gates: son pruebas de la web.
 
 No registra requisitos nuevos en los gates: son pruebas de la web.
 
+## 14. Política efectiva de un trabajador en la web (parte 5g-5)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| Pestaña | `policies/PoliciesTabs.tsx` | Con `Organization.Manage`, Políticas tiene una tercera pestaña, "Política efectiva" (`/configuracion/politicas/efectiva`). |
+| Página | `policies/EffectivePolicyPage.tsx` | La persona busca a un trabajador, elige el día (hoy por defecto) y, si quiere, una sola política. La tabla muestra cada clave con su política, su valor, su origen y una nota si se decidió por un empate o si la ley quedó por encima de un valor de la organización (07: `GET /employees/{id}/effective-policy`). |
+| Búsqueda | `policies/WorkerSearch.tsx` | La búsqueda de un trabajador por el inicio de su nombre o su número completo, solo con los resúmenes de `GET /employees` (`status=Active`). La comparten el alta de miembros (5g-4) y esta página. |
+
+### Decisiones y `SUPUESTO:` (parte 5g-5)
+
+- **Ver la política efectiva pide `Organization.Manage` además de `Policy.View`.** La API lo pide para `GET /employees/{id}/effective-policy` (07), y la búsqueda lee la lista de trabajadores. Sin él no aparece la pestaña ni se abre la ruta. La API decide con el alcance: un trabajador fuera de él es un 404, que la página dice como "ya no existe o está fuera de tu alcance".
+- `SUPUESTO:` **La clave se muestra con su código de 03 §12.3** (`max_daily_minutes`, `rule_id`). 03 no da un nombre en español ni una unidad para cada clave, y un catálogo propio de la web se desfasaría del de la API. La política sí se dice en palabras (Asistencia, Verificación…), porque son nueve y fijas. Propuesta en "Cambios a docs propuestos".
+- **El valor se dice según su tipo, no según su clave:** un número con el formato de es-MX, sí o no, el código de una opción, una lista separada por comas y un valor de varias partes (el redondeo, `{unit, mode}`) parte por parte. La excepción es `Verification.rule_id`: se muestra el nombre de la regla, leído de `/verification-rules`, o "Regla por defecto de la plataforma" si no tiene.
+- **El origen dice el nivel y su nombre** ("Centro de trabajo: Planta Norte"), leído como en las asignaciones (`useTargetNames`). El valor por defecto, la ley, la organización y la excepción del trabajador no llevan nombre.
+- **Un empate y un valor reemplazado por la ley se señalan en su fila**, y un aviso arriba de la tabla cuenta las claves empatadas (RN-220: el empate lo resuelve la API de forma determinista, pero la persona debe revisarlo).
+- `SUPUESTO:` **La búsqueda solo encuentra trabajadores activos**, como el alta de miembros. Consultar a alguien dado de baja en un día pasado queda para la página de trabajadores, que todavía no existe en la web.
+- **El día por defecto es hoy por el reloj del servidor** (`serverToday`, 5g-3). Un día sin relación laboral o sin adscripción es el 400 de `date` de la API, que la página dice en palabras.
+
+### Trazabilidad (parte 5g-5)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| RN-220 y RF-ADM-012 CA2 (valor efectivo con su origen) | `EffectivePolicyPage`, `valueText`, `originText` | `EffectivePolicy.test.tsx`: "opens from the tab of Políticas and shows each key of a worker with its value and where it comes from", "asks the API for one policy and for another day", "says every kind of value of the catalogue in words" |
+| 07 §4 (400 de `date` y 404 por alcance) | `Effective` | "says when the worker had no employment that day", "says when the worker is out of the scope of the person, as the API answers for one that does not exist", "asks for nothing without a day" |
+| Los permisos de 07 (la UI no es barrera) | `PoliciesTabs`, ruta con `RequirePermission` anidados | "never shows the tab nor opens the page to whoever does not read the workers (07: Organization.Manage)", "never opens the page itself without Organization.Manage" |
+| Privacidad (solo nombre y número) | `WorkerSearch` | la búsqueda lee solo `GET /employees` y nunca `GET /employees/{id}` |
+
+No registra requisitos nuevos en los gates: son pruebas de la web.
+
 ## Cambios a docs propuestos (para un PR de documentación del dueño)
 
 - 06 ENT-VerificationRule, 05 y UX-096: quitar `Block` de `FailureAction` (D18, RF-VER-011 CA4).
@@ -519,3 +549,4 @@ No registra requisitos nuevos en los gates: son pruebas de la web.
 - 09 F-02: el aviso del canal no permitido antes del toque ("En tu centro se marca en el kiosco, no desde la web.") y que la cuenta no activa conserva el botón para guardar el intento (RF-MAR-001 CA3).
 - UX-096 y 09 §3.5: "Políticas" como sección de Configuración que agrupa reglas, grupos y valores; si UX-096 incluye el editor de variantes por tipo de marcaje.
 - 09 §2.5: conservar el borrador de un formulario con `x-reauth` cuando la confirmación de identidad vence a media captura.
+- 03 §12.3 y 07: un nombre en español y una unidad para cada clave de política, servidos por la API (por ejemplo, junto a `GET /policies`) o en `packages/i18n`, para que la web diga cada clave en palabras y el editor de valores (5g-6) compruebe un valor antes de enviarlo (5g-5).

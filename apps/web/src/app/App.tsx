@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 import { NotFoundPage, HomePage, RequirePermission, SectionPage } from '../pages/pages';
 import { ReferencePage } from '../pages/reference/ReferencePage';
 import { AddPolicyGroupMemberPage } from '../pages/policies/AddPolicyGroupMemberPage';
+import { EffectivePolicyPage } from '../pages/policies/EffectivePolicyPage';
 import { EndPolicyGroupMemberPage } from '../pages/policies/EndPolicyGroupMemberPage';
 import { PolicyGroupFormPage } from '../pages/policies/PolicyGroupFormPage';
 import { PolicyGroupMembersPage } from '../pages/policies/PolicyGroupMembersPage';
@@ -147,6 +148,16 @@ export const routes: RouteObject[] = [
           <RequirePermission permission="Policy.Configure">
             <RequirePermission permission="Organization.Manage">
               <AddPolicyGroupMemberPage />
+            </RequirePermission>
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/politicas/efectiva',
+        element: (
+          <RequirePermission permission="Policy.View">
+            <RequirePermission permission="Organization.Manage">
+              <EffectivePolicyPage />
             </RequirePermission>
           </RequirePermission>
         ),

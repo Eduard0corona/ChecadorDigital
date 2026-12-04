@@ -593,6 +593,7 @@ export const esMX = {
         label: 'Secciones de Políticas',
         rules: 'Reglas de verificación',
         groups: 'Grupos',
+        effective: 'Política efectiva',
       },
       // RF-ADM-012, RN-220: the groups of policies, with the priority that settles two groups of a worker that set the same key.
       groups: {
@@ -653,6 +654,64 @@ export const esMX = {
           },
         },
       },
+      // A worker found by name or number (only the summaries of the list of workers).
+      workerSearch: {
+        search: 'Buscar trabajador',
+        searchHelp: 'Escribe el inicio de su nombre o apellido, o su número de empleado completo.',
+        results: 'Trabajadores encontrados',
+        employee: '{{name}}, número {{number}}',
+        noResults: 'Nadie coincide con la búsqueda.',
+      },
+      // UX-096, partial: "Ver política efectiva de…" (RN-220, RF-ADM-012 CA2).
+      effective: {
+        intro:
+          'Busca a un trabajador para ver el valor de cada clave de las políticas en un día y de dónde viene: la plataforma, la ley, la organización o el nivel que lo fija.',
+        date: 'Día',
+        dateError: 'Elige un día.',
+        policy: 'Política',
+        allPolicies: 'Todas',
+        heading: 'Política de {{name}} el {{date}}',
+        policies: {
+          Attendance: 'Asistencia',
+          Verification: 'Verificación',
+          Overtime: 'Horas extra',
+          Vacation: 'Vacaciones',
+          Correction: 'Correcciones',
+          Approval: 'Aprobaciones',
+          Travel: 'Viajes',
+          PayPeriod: 'Periodo de pago',
+          Reports: 'Reportes',
+        },
+        list: {
+          caption: 'Política efectiva de {{name}}, clave por clave con su origen',
+          policy: 'Política',
+          key: 'Clave',
+          value: 'Valor',
+          origin: 'Origen',
+          note: 'Nota',
+        },
+        origins: {
+          Default: 'Valor por defecto de la plataforma',
+          Law: 'Ley vigente',
+          Tenant: 'Organización',
+          Employee: 'Excepción de este trabajador',
+        },
+        origin: '{{level}}: {{name}}',
+        noValue: 'Sin valor',
+        yes: 'Sí',
+        no: 'No',
+        defaultRule: 'Regla por defecto de la plataforma',
+        unknownRule: 'Una regla que no puedes ver',
+        ambiguous:
+          'Empate: lo fijan dos equipos o dos grupos de la misma prioridad con valores distintos.',
+        superseded: 'La ley de ese día queda por encima de un valor de la organización.',
+        ambiguousSummary:
+          'Una clave se decidió por un empate: revisa los equipos o grupos del trabajador.',
+        ambiguousSummary_other:
+          '{{count}} claves se decidieron por un empate: revisa los equipos o grupos del trabajador.',
+        notFound: 'Ese trabajador ya no existe o está fuera de tu alcance.',
+        noEmployment: 'El trabajador no tenía relación laboral o adscripción el {{date}}.',
+      },
       // UX-096, partial: the members of a group (RF-ADM-012), who enter and leave it one by one.
       members: {
         group: 'Grupo de políticas',
@@ -688,12 +747,6 @@ export const esMX = {
           title: 'Agregar un trabajador a {{name}}',
           intro:
             'Busca al trabajador y elige el primer día en que recibe los valores del grupo. Puede estar en varios grupos a la vez.',
-          search: 'Buscar trabajador',
-          searchHelp:
-            'Escribe el inicio de su nombre o apellido, o su número de empleado completo.',
-          results: 'Trabajadores encontrados',
-          employee: '{{name}}, número {{number}}',
-          noResults: 'Nadie coincide con la búsqueda.',
           employeeError: 'Elige un trabajador de la búsqueda.',
           validFrom: 'Primer día en el grupo',
           validFromHelp: 'Hoy, salvo que elijas otro día.',
