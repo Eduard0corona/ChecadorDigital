@@ -201,6 +201,19 @@ export const esMX = {
       // to punch instead; this one is only for an answer without it.
       channelNotAllowed:
         'Hoy no puedes registrar desde la web. Usa el kiosco o la app, según te indique tu empresa.',
+      // 09 F-02 and RF-VER-011 ("Un canal no permitido no ofrece el botón"): the rule of the day, read before any tap (GET /me/punch-context), does not
+      // offer the browser, so there is no button and the worker is told where to punch (RF-VER-010 CA1: "En tu centro se marca en kiosco").
+      whereToPunch: {
+        onSite: 'En tu centro se marca {{how}}, no desde la web.',
+        remote: 'En teletrabajo se marca {{how}}, no desde la web.',
+        field: 'En campo se marca {{how}}, no desde la web.',
+      },
+      // Each channel of a rule as the end of that sentence; several are joined with "o".
+      channel: {
+        app: 'desde la app',
+        kiosk: 'en el kiosco',
+        supervisorAssisted: 'con tu supervisor',
+      },
       stateError: 'No pudimos cargar tu estado de hoy.',
       todayTitle: 'Tus registros de hoy',
       todayEmpty: 'Todavía no registras nada hoy.',

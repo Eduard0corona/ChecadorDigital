@@ -125,6 +125,16 @@ public sealed class AssignmentPrecedenceTests
         var lowest = AssignmentPrecedence.Choose(candidates, tied, Day).ShouldNotBeNull();
         (lowest.Assignment.Id, lowest.Ambiguous).ShouldBe((Id(1), true));
 
+        // The other way round, so neither the latest start nor the lowest id of the assignment could pick it: Stores, the group with the lowest id, has
+        // the oldest assignment with the highest id, and it still wins.
+        AssignmentCandidate[] reversed =
+        [
+            Candidate(9, ScheduleAssignmentTarget.PolicyGroup, Stores, from: new LocalDate(2026, 12, 1)),
+            Candidate(1, ScheduleAssignmentTarget.PolicyGroup, Sellers, from: Day),
+        ];
+        var byGroup = AssignmentPrecedence.Choose(reversed, tied, Day).ShouldNotBeNull();
+        (byGroup.Assignment.Id, byGroup.Ambiguous).ShouldBe((Id(9), true), "the lowest group id (RN-220), not the assignment");
+
         // A group of higher priority without an assignment does not take the day: the priority orders the groups that have one.
         var withManagers = inTwo with { PolicyGroups = [.. inTwo.PolicyGroups, new PolicyGroupOnDate(Managers, 1000)] };
         var stillSellers = AssignmentPrecedence.Choose(candidates, withManagers, Day).ShouldNotBeNull();

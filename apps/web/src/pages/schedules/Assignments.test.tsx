@@ -783,7 +783,10 @@ describe('the end of an assignment', () => {
     const [post] = requests(sent, 'POST', '/api/v1/schedule-assignments/a-team/end');
     expect(post?.body).toEqual({ validTo: '2027-04-01' });
     expect(post?.headers.get('Idempotency-Key')).toMatch(UUID);
-    expect(await screen.findByRole('row', { name: /Ventas/ })).toHaveTextContent('31/03/2027');
+    // The list is read again after the end: the row is there before and after, so it waits for its new end, not for the row.
+    await waitFor(() => {
+      expect(screen.getByRole('row', { name: /Ventas/ })).toHaveTextContent('31/03/2027');
+    });
   });
 
   it('opens "Terminar" again with the end it was just given, not the one it had before', async () => {

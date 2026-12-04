@@ -13,7 +13,8 @@ namespace Jornada.Modules.TimeTracking.Punches;
 /// <summary>
 /// The provisional punch endpoints of the walking skeleton (10 BLK-F0-012), under the group of the host that enforces the declared permissions: record an
 /// online web punch (<c>POST /api/v1/punches</c>, <c>Punch.Record</c>) and read the own ones (<c>GET /api/v1/me/punches</c>, <c>Punch.ViewOwn</c>).
-/// BLK-F1-006 replaces both with the contract of 07 §4.
+/// BLK-F1-006 replaces both with the contract of 07 §4. Also the context of the punch of the person (<c>GET /api/v1/me/punch-context</c>,
+/// <c>Punch.ViewOwn</c>, the permission of API-Me; BLK-F1-005), minimal: the work mode of the day and its channels.
 /// </summary>
 internal static class PunchEndpoints
 {
@@ -22,6 +23,8 @@ internal static class PunchEndpoints
     private static readonly ContractExtensions RecordContract = new([], ["SEC-002", "SEC-003", "SEC-011", "SEC-028", "SEC-029"], []);
 
     private static readonly ContractExtensions ListMineContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
+
+    private static readonly ContractExtensions ContextContract = new(["RF-VER-010"], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
 
     public static IEndpointRouteBuilder MapPunchEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -45,6 +48,18 @@ internal static class PunchEndpoints
             .WithMetadata(new RequiredPermissionMetadata(Permissions.PunchViewOwn), ListMineContract)
             .Produces<PunchPage>()
             .ProducesProblem(StatusCodes.Status400BadRequest);
+
+        // 07 puts it in API-Me; BLK-F1-012 completes it for the app.
+        var me = endpoints.MapGroup("/api/v1").WithTags("API-Me");
+        me.MapGet("/me/punch-context", GetMyContextAsync).WithName("Me_GetPunchContext")
+            .WithSummary("Dónde y cómo marca hoy el trabajador: la modalidad del día y los canales que permite su regla de verificación")
+            .WithDescription(
+                "Se lee igual que al registrar un marcaje (RN-141, RF-VER-010): la fecha en la zona del centro, la modalidad efectiva de ese día y los " +
+                "canales de la regla de verificación del trabajador en esa modalidad. La web solo ofrece su botón si Web es uno de ellos (09 F-02). Sin " +
+                "expediente vinculado o sin relación laboral vigente responde status InactiveEmployment sin día. No incluye todavía los métodos por tipo, " +
+                "las geocercas, el horario, la ventana offline ni el umbral de reloj de 07, que llegan con la app.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.PunchViewOwn), ContextContract)
+            .Produces<MyPunchContext>();
         return endpoints;
     }
 
@@ -67,6 +82,12 @@ internal static class PunchEndpoints
         ClaimsPrincipal user, IDispatcher dispatcher, string? fromInstant, string? toInstant, int? limit, string? cursor, CancellationToken cancellationToken)
     {
         var result = await dispatcher.Query(new ListMyPunchesQuery(Person(user), fromInstant, toInstant, limit, cursor), cancellationToken).ConfigureAwait(false);
+        return result.ToHttpResult();
+    }
+
+    private static async Task<IResult> GetMyContextAsync(ClaimsPrincipal user, IDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var result = await dispatcher.Query(new GetMyPunchContextQuery(Person(user)), cancellationToken).ConfigureAwait(false);
         return result.ToHttpResult();
     }
 

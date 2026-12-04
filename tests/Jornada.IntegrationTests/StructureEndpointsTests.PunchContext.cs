@@ -32,11 +32,19 @@ public sealed partial class StructureEndpointsTests
         var person = await WorkerPersonAsync(identity, ana);
         (await SendAsync(admin, HttpMethod.Post, $"{Employees}/{ana}/terminate", Termination("2026-11-15"))).Status.ShouldBe(HttpStatusCode.OK);
 
+        // A person without an employee record has no day to punch on either.
+        ((string?)(await SendAsync(admin, HttpMethod.Get, MyPunchContextPath)).Body["status"]).ShouldBe("InactiveEmployment");
+
         // Her last day, up to 23:59 in Mexico City (05:59 UTC of the 16th): recorded, under the employer and the work site in force.
         var lastDay = Guid.CreateVersion7();
         await using (var late = await StartAtAsync(identity, Instant.FromUtc(2026, 11, 16, 5, 30)))
         {
             using var client = await ClientAsync(identity, late, person);
+            var (read, context, _) = await SendAsync(client, HttpMethod.Get, MyPunchContextPath);
+            read.ShouldBe(HttpStatusCode.OK, context.ToJsonString());
+            ((string?)context["status"], (string?)context["date"], (string?)context["timeZone"])
+                .ShouldBe(("Active", "2026-11-15", "America/Mexico_City"), "the date of the instant in the zone of the work site");
+            ((string?)context["serverInstant"]).ShouldBe("2026-11-16T05:30:00.000Z");
             var (status, body, _) = await SendAsync(client, HttpMethod.Post, PunchesPath, WebPunch(lastDay));
             status.ShouldBe(HttpStatusCode.Created, body.ToJsonString());
             (await PunchContextAsync(identity.Database, lastDay)).ShouldBe((ana, alfa, centro));
@@ -54,6 +62,13 @@ public sealed partial class StructureEndpointsTests
             ((string?)problem["reason"]).ShouldBe("InactiveEmployment", "07 §4");
             ((string?)problem["detail"]).ShouldBe("Tu marcaje no se registró: tu cuenta no está activa. Habla con RH.", "09 F-02: the worker sees why and what to do");
             (await PunchCountAsync(identity.Database, refused)).ShouldBe(0);
+
+            // Its context says so with no day: the page keeps the button, because the refusal keeps the attempt (RF-MAR-001 CA3, BLK-F1-006).
+            var (read, context, _) = await SendAsync(client, HttpMethod.Get, MyPunchContextPath);
+            read.ShouldBe(HttpStatusCode.OK, context.ToJsonString());
+            ((string?)context["status"]).ShouldBe("InactiveEmployment", "the reason of 07 §4");
+            new[] { context["date"], context["timeZone"], context["workMode"] }.ShouldAllBe(static field => field == null, context.ToJsonString());
+            context["channels"]!.AsArray().ShouldBeEmpty();
 
             var (again, replay, _) = await SendAsync(client, HttpMethod.Post, PunchesPath, WebPunch(lastDay));
             again.ShouldBe(HttpStatusCode.OK, replay.ToJsonString());

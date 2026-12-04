@@ -5616,6 +5616,76 @@
         ]
       }
     },
+    "/api/v1/me/punch-context": {
+      "get": {
+        "tags": [
+          "API-Me"
+        ],
+        "summary": "Dónde y cómo marca hoy el trabajador: la modalidad del día y los canales que permite su regla de verificación",
+        "description": "Se lee igual que al registrar un marcaje (RN-141, RF-VER-010): la fecha en la zona del centro, la modalidad efectiva de ese día y los canales de la regla de verificación del trabajador en esa modalidad. La web solo ofrece su botón si Web es uno de ellos (09 F-02). Sin expediente vinculado o sin relación laboral vigente responde status InactiveEmployment sin día. No incluye todavía los métodos por tipo, las geocercas, el horario, la ventana offline ni el umbral de reloj de 07, que llegan con la app.",
+        "operationId": "Me_GetPunchContext",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyPunchContext"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-VER-010"
+        ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-003",
+          "SEC-028",
+          "SEC-029"
+        ],
+        "x-permission": "Punch.ViewOwn",
+        "x-roles": [
+          "EMP",
+          "MGR",
+          "HR",
+          "ADM",
+          "PAY",
+          "AUD",
+          "DEV",
+          "EXE"
+        ]
+      }
+    },
     "/api/v1/me/punches": {
       "get": {
         "tags": [
@@ -13797,6 +13867,49 @@
           }
         }
       },
+      "MyPunchContext": {
+        "required": [
+          "status",
+          "serverInstant",
+          "date",
+          "timeZone",
+          "workMode",
+          "channels"
+        ],
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "serverInstant": {
+            "type": "string"
+          },
+          "date": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "timeZone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "workMode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "channels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "NewEmployeeDraft": {
         "required": [
           "person",
@@ -16473,6 +16586,9 @@
     },
     {
       "name": "API-Integrity"
+    },
+    {
+      "name": "API-Me"
     },
     {
       "name": "API-Platform"

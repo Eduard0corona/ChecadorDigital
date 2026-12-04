@@ -89,6 +89,9 @@ internal static class OperationFixtures
         },
         ["Punches_ListMine"] = new(),
 
+        // API-Me (BLK-F1-005 part 5g-1): the context of the punch of the person; without an employee record, InactiveEmployment and no day.
+        ["Me_GetPunchContext"] = new(),
+
         // API-Platform, the regulatory catalogue (BLK-F1-001): global data of the platform, no tenant (PlatformData). No tenant role reaches them.
         ["RegulatoryParameterSets_List"] = new(),
         ["RegulatoryParameterSets_Get"] = new() { Seed = static (database, _) => DraftSetAsync(database), PlatformData = true },

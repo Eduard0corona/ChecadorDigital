@@ -1,11 +1,11 @@
-import type { PunchSubmission, PunchSummary } from '@jornada/api-client';
+import type { MyPunchContext, PunchSubmission, PunchSummary } from '@jornada/api-client';
 import { createI18n } from '@jornada/i18n';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { I18nextProvider } from 'react-i18next';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { PunchPanel, type PunchEnvironment } from './PunchPanel';
+import { CONTEXT_REFRESH_MS, PunchPanel, type PunchEnvironment } from './PunchPanel';
 
 const zone = 'America/Mexico_City';
 // A fixed clock, and other random bytes on each call: two taps at the same instant still mint two keys.
@@ -30,6 +30,22 @@ const summary = (punchId: string, type: string, occurredAt: string): PunchSummar
   local: { captureTime: occurredAt, captureTimeZone: zone },
 });
 
+/** The day of `/me/punch-context`: on site, where the rule offers the app and the browser. */
+const webDay: MyPunchContext = {
+  status: 'Active',
+  serverInstant: '2027-01-15T15:02:30.000Z',
+  date: '2027-01-15',
+  timeZone: zone,
+  workMode: 'OnSite',
+  channels: ['App', 'Web'],
+};
+
+const dayFrom = (workMode: string, ...channels: string[]): MyPunchContext => ({
+  ...webDay,
+  workMode,
+  channels,
+});
+
 interface Sent {
   method: string;
   path: string;
@@ -46,9 +62,15 @@ type Answer =
  * answers by the next item of `answers`, idempotent by the key as the API: 'accept' records it a second after the last one (or answers the original);
  * 'gateway' records it the same way and answers 502; 'arriveAndLose' records it and never answers; 'lose' never answers; 'conflict' answers 409
  * ClientPunchIdConflict; 'notActive' answers 409 PunchNotRecorded; 'channel' answers it with the reason ChannelNotAllowed; 'hold' waits for `release`.
+ * `GET /me/punch-context` answers `context`, or a 500 when it is 'error'.
  */
-function renderPanel(punches: PunchSummary[], answers: Answer[]) {
+function renderPanel(
+  punches: PunchSummary[],
+  answers: Answer[],
+  initialContext: MyPunchContext | 'error' = webDay,
+) {
   const sent: Sent[] = [];
+  let context = initialContext;
   const items = [...punches];
   const byKey = new Map<string, PunchSummary>();
   let offline = false;
@@ -67,6 +89,23 @@ function renderPanel(punches: PunchSummary[], answers: Answer[]) {
     if (method === 'GET') {
       if (offline) {
         return Promise.reject(new TypeError('Failed to fetch'));
+      }
+
+      if (parsed.pathname === '/api/v1/me/punch-context') {
+        return Promise.resolve(
+          context === 'error'
+            ? Response.json(
+                {
+                  type: 'https://errors.jornada.mx/InternalError',
+                  title: 'Error',
+                  status: 500,
+                  code: 'InternalError',
+                  traceId: '0af7651916cd43dd8448eb211c80319c',
+                },
+                { status: 500, headers: { 'content-type': 'application/problem+json' } },
+              )
+            : Response.json(context),
+        );
       }
 
       const from = parsed.searchParams.get('fromInstant');
@@ -169,7 +208,10 @@ function renderPanel(punches: PunchSummary[], answers: Answer[]) {
         throw new Error('An unexpected POST.');
     }
   });
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  // As the app's (`createQueryClient`): no query is read again on focus unless it asks for it.
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
+  });
   render(
     <I18nextProvider i18n={createI18n()}>
       <QueryClientProvider client={queryClient}>
@@ -182,6 +224,10 @@ function renderPanel(punches: PunchSummary[], answers: Answer[]) {
     queryClient,
     setOffline: (value: boolean) => {
       offline = value;
+    },
+    // The rule of the day as the API answers it from now on (a value saved by an administrator meanwhile).
+    setContext: (value: MyPunchContext) => {
+      context = value;
     },
     // A punch recorded through another channel (the app, the kiosk), newest first.
     addPunch: (punch: PunchSummary) => {
@@ -199,6 +245,7 @@ const enabled = (name: RegExp) =>
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe('PunchPanel (UX-010 in the web, BLK-F0-012)', () => {
@@ -439,4 +486,128 @@ describe('PunchPanel (UX-010 in the web, BLK-F0-012)', () => {
     release();
     expect(await screen.findByText('Listo: Entrada a las 09:02.')).toBeInTheDocument();
   });
+  it('offers no button when the rule of the day does not offer the browser, and says where to punch instead (RF-VER-010 CA1, 09 F-02)', async () => {
+    const { posts, sent } = renderPanel([], [], dayFrom('OnSite', 'Kiosk'));
+
+    expect(
+      await screen.findByText('En tu centro se marca en el kiosco, no desde la web.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Fuera de jornada')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Registrar/ })).not.toBeInTheDocument();
+    expect(await screen.findByText('Todavía no registras nada hoy.')).toBeInTheDocument();
+    expect(sent.some((request) => request.path === '/api/v1/me/punch-context')).toBe(true);
+    expect(posts()).toHaveLength(0);
+  });
+
+  it.each([
+    [dayFrom('Remote', 'App'), 'En teletrabajo se marca desde la app, no desde la web.'],
+    [
+      dayFrom('Field', 'App', 'Kiosk'),
+      'En campo se marca desde la app o en el kiosco, no desde la web.',
+    ],
+  ])('names the other channels of the work mode of the day (RN-141): %#', async (day, text) => {
+    renderPanel([], [], day);
+
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Registrar/ })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['the context fails', 'error' as const],
+    [
+      'the account is not active (its refusal keeps the attempt, RF-MAR-001 CA3)',
+      {
+        ...webDay,
+        status: 'InactiveEmployment',
+        date: null,
+        timeZone: null,
+        workMode: null,
+        channels: [],
+      },
+    ],
+  ])('keeps the button when %s: the server decides (RN-141)', async (_, day) => {
+    const { posts } = renderPanel([], ['notActive'], day);
+    await enabled(/Registrar entrada/);
+
+    await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Tu cuenta no está activa. Habla con RH.',
+    );
+    expect(posts()).toHaveLength(1);
+  });
+
+  it('after a refusal of the channel reads the rule of the day again, and the button gives way to where to punch (RF-VER-010 CA1)', async () => {
+    const { posts, setContext } = renderPanel([], ['channel']);
+    await enabled(/Registrar entrada/);
+    setContext(dayFrom('OnSite', 'Kiosk'));
+
+    await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
+    expect(
+      await screen.findByText('En tu centro se marca en el kiosco, no desde la web.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Registrar/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Código: 0AF7-6519');
+    expect(posts()).toHaveLength(1);
+  });
+
+  it('reads the rule of the day again when the page comes back into view: a page left open from a day on site offers the button on a remote day (RF-VER-010 CA2, MAJOR of #146)', async () => {
+    const { posts, setContext } = renderPanel([], [], dayFrom('OnSite', 'Kiosk'));
+    expect(
+      await screen.findByText('En tu centro se marca en el kiosco, no desde la web.'),
+    ).toBeInTheDocument();
+    setContext(dayFrom('Remote', 'App', 'Web'));
+
+    act(() => {
+      window.dispatchEvent(new Event('visibilitychange'));
+    });
+
+    await enabled(/Registrar entrada/);
+    expect(screen.queryByText(/no desde la web/)).not.toBeInTheDocument();
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('reads it again while the page stays in view, so a rule changed during the day reaches an open page (MAJOR of #146)', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const { sent, setContext } = renderPanel([], [], dayFrom('OnSite', 'Kiosk'));
+    expect(
+      await screen.findByText('En tu centro se marca en el kiosco, no desde la web.'),
+    ).toBeInTheDocument();
+    const reads = () =>
+      sent.filter((request) => request.path === '/api/v1/me/punch-context').length;
+    const first = reads();
+    setContext(webDay);
+
+    act(() => {
+      vi.advanceTimersByTime(CONTEXT_REFRESH_MS - 1);
+    });
+    expect(reads()).toBe(first);
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+
+    await enabled(/Registrar entrada/);
+    expect(reads()).toBe(first + 1);
+  });
+
+  it('a lost punch keeps its button even when the rule of the day no longer offers the browser: sending the same body is always safe (RN-023)', async () => {
+    const { posts, queryClient, setContext } = renderPanel([], ['lose', 'lose', 'lose', 'accept']);
+    await enabled(/Registrar entrada/);
+
+    await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
+    expect(await screen.findByRole('alert', {}, { timeout: 10_000 })).toHaveTextContent(
+      'no se duplicará',
+    );
+    setContext(dayFrom('OnSite', 'Kiosk'));
+    await act(() => queryClient.invalidateQueries());
+    await enabled(/Registrar entrada/);
+    expect(screen.queryByText(/no desde la web/)).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
+    expect(await screen.findByText('Listo: Entrada a las 09:02.')).toBeInTheDocument();
+    const keys = posts().map((request) => request.body?.envelope.clientPunchId);
+    expect(new Set(keys).size).toBe(1);
+    expect(
+      await screen.findByText('En tu centro se marca en el kiosco, no desde la web.'),
+    ).toBeInTheDocument();
+  }, 20_000);
 });

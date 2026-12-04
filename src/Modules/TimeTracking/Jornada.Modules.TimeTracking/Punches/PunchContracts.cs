@@ -81,3 +81,19 @@ internal sealed record TimeBound(string? NotBefore, string NotAfter);
 /// <param name="CaptureTime">RFC 3339 with the offset of the zone, such as <c>2027-01-15T09:02:11.482-06:00</c>.</param>
 /// <param name="CaptureTimeZone">The IANA zone.</param>
 internal sealed record LocalTimes(string CaptureTime, string CaptureTimeZone);
+
+/// <summary>
+/// The answer of <c>GET /me/punch-context</c> (07 API-Me), as far as the web needs it: the work mode of the day and its channels (RF-VER-010, RN-141).
+/// SUPUESTO: 07 gives this endpoint no schema; the rest of its row (the methods of the rule by type, the geofences, the schedule of today and tomorrow,
+/// the offline window, the clock threshold and the next action) comes with the app (BLK-F1-012), which is who needs it.
+/// </summary>
+/// <param name="Status"><c>Active</c>, or <c>InactiveEmployment</c> without a labour relation in force now (the reason of 07 §4); then no day.</param>
+/// <param name="ServerInstant">The instant of the server the day is read at (RFC 3339 UTC with milliseconds).</param>
+/// <param name="Date">The date of that instant in the zone of the work site (<c>2027-01-15</c>); null without a relation in force.</param>
+/// <param name="TimeZone">The IANA zone of the work site; null without a relation in force.</param>
+/// <param name="WorkMode">The work mode of the day (RN-140): <c>OnSite</c>, <c>Remote</c> or <c>Field</c>, never <c>Hybrid</c>; null without a relation in force.</param>
+/// <param name="Channels">
+/// The channels the rule of verification offers in that mode (<c>App</c>, <c>Kiosk</c>, <c>Web</c>), once each and in that order; empty without a relation
+/// in force. The web offers its button only when <c>Web</c> is here.
+/// </param>
+internal sealed record MyPunchContext(string Status, string ServerInstant, string? Date, string? TimeZone, string? WorkMode, IReadOnlyList<string> Channels);
