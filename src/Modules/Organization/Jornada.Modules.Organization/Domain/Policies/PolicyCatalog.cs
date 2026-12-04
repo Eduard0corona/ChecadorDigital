@@ -35,8 +35,8 @@ internal sealed record PolicyDefinition(PolicyKey Key, PolicyValueKind Kind, Jso
 /// <item>A row of 03 with several keys (<c>segment_merge_gap_hours / missing_clockout_grace_hours / open_workday_max_hours</c>,
 /// <c>reminder_in/out/break_minutes</c>) is one key each.</item>
 /// <item><c>SUPUESTO:</c> 03 gives the defaults and the rules, not the ranges. A number has its lower bound from what it counts (0, or 1 when 0 would turn
-/// the rule off without saying so) and its upper bound from 03 when it has one (<c>offline_max_window_hours</c> ≤ 168, D25; <c>min_cell_size</c> ≥ 5,
-/// D40) or from its unit otherwise: a day of minutes, a week of hours, a year of days, 100 %.</item>
+/// the rule off without saying so) and its bounds from 03 when it has them (<c>offline_max_window_hours</c> ≤ 168, D25; <c>min_cell_size</c> ≥ 5,
+/// D40; <c>summary_delay_hours</c> ≤ 24 and <c>summary_response_days</c> ≥ 5, D37) or from its unit otherwise: a day of minutes, a week of hours, a year of days, 100 %.</item>
 /// <item><c>SUPUESTO:</c> a key whose rule names one value only (<c>premium_day_attribution</c>, <c>close_with_pending</c>) takes only that value until a
 /// rule names another one. <c>Correction.employee_request_approver</c> ("jefe directo", "jefe o RH" in RN-161) is <c>direct_manager</c> or
 /// <c>hr_of_scope</c>, the assignees of RN-200, and <c>Attendance.late_permission_min_notice</c> ("antes del inicio del turno", RN-182) is minutes
@@ -142,8 +142,9 @@ internal static class PolicyCatalog
         yield return Number(PolicyArea.Correction, "employee_request_window_days", Days(0), 30, "RN-166");
         yield return Flag(PolicyArea.Correction, "reauth_on_accept", false, "RN-161");
         yield return Flag(PolicyArea.Correction, "weekly_summary_enabled", true, "RN-169");
-        yield return Number(PolicyArea.Correction, "summary_delay_hours", Hours(0), 24, "RN-169");
-        yield return Number(PolicyArea.Correction, "summary_response_days", Days(1), 5, "RN-169");
+        // D37: the summary is made within the 24 h after the end of the week, and the worker has 5 natural days to answer it (never fewer).
+        yield return Number(PolicyArea.Correction, "summary_delay_hours", new WholeNumberKind("horas", 0, 24), 24, "RN-169, D37");
+        yield return Number(PolicyArea.Correction, "summary_response_days", Days(5), 5, "RN-169, D37");
 
         // Approval (03 §12.3).
         yield return Flag(PolicyArea.Approval, "require_distinct_approvers", true, "RN-201");
