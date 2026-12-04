@@ -549,7 +549,7 @@ export function NewSchedulePage() {
 }
 
 /** A list of errors of a group of fields (the grid, the meal), with the id the controls point to. */
-function Messages({ id, messages }: { id?: string; messages: string[] }) {
+export function Messages({ id, messages }: { id?: string; messages: string[] }) {
   if (messages.length === 0) {
     return null;
   }

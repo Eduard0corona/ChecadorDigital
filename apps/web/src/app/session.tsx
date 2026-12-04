@@ -18,3 +18,12 @@ export function useHoldsOverOthers(permission: string | undefined): boolean {
   const session = useSession();
   return permission === undefined || session.permissionsOverOthers.includes(permission);
 }
+
+/**
+ * Whether the authentication of the session is recent enough for a write of 07 §2.2 (`x-reauth`): the session says until when (`reauthValidUntil`,
+ * 05 §8.3). The API decides anyway: a write after it expired answers 401 `ReauthenticationRequired`.
+ */
+export function useRecentAuthentication(now: () => number = Date.now): boolean {
+  const { reauthValidUntil } = useSession();
+  return reauthValidUntil !== null && Date.parse(reauthValidUntil) > now();
+}

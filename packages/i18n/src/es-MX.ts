@@ -171,6 +171,7 @@ export const esMX = {
     settings: 'Configuración',
     regulatoryCatalog: 'Catálogo normativo',
     schedules: 'Horarios',
+    policies: 'Políticas',
   },
   page: {
     home: {
@@ -501,6 +502,92 @@ export const esMX = {
             body: 'Solo quien tiene alcance sobre toda la organización termina asignaciones. Puedes consultarlas.',
           },
         },
+      },
+    },
+    // UX-096, partial (BLK-F1-005): the rules of verification of the tenant, by mode of the day.
+    policies: {
+      title: 'Políticas',
+      intro:
+        'Las reglas de verificación dicen desde dónde se marca y qué se comprueba en cada modalidad del día. Una regla se aplica como valor de política a la organización, una razón social, un centro, un grupo o un trabajador.',
+      newRule: 'Nueva regla',
+      saved: 'Guardaste la regla {{name}}.',
+      modes: {
+        OnSite: 'Presencial',
+        Remote: 'Teletrabajo',
+        Field: 'En campo',
+      },
+      channels: {
+        App: 'App',
+        Kiosk: 'Kiosco',
+        Web: 'Web',
+      },
+      methods: {
+        RotatingQr: 'QR del kiosco',
+        Geofence: 'Ubicación en la zona del centro',
+        FreeLocation: 'Ubicación libre',
+        WebIp: 'Red permitida (IP)',
+        SelfieEvidence: 'Foto de evidencia',
+      },
+      list: {
+        caption: 'Reglas de verificación con sus canales por modalidad',
+        name: 'Nombre',
+        version: 'Versión',
+        status: 'Estado',
+        edit: 'Editar',
+        editRule: 'Editar {{name}}',
+        noMethod: 'sin método',
+        more: 'Cargar más',
+      },
+      statuses: {
+        Active: 'Activa',
+        Inactive: 'Inactiva',
+      },
+      empty: {
+        title: 'Todavía no hay reglas',
+        body: 'Sin reglas, todos usan la regla por defecto: presencial desde la app con QR o zona del centro, teletrabajo desde la web o la app, y en campo desde la app con ubicación.',
+      },
+      // 05 §8.3, 07 §2.2: saving a rule asks for a recent authentication; the sign-in comes back here and the form starts again.
+      reauth: {
+        title: 'Confirma tu identidad para guardar',
+        body: 'Guardar una regla de verificación pide que hayas iniciado sesión hace poco. Confirma tu identidad antes de capturar: al volver, el formulario empieza de nuevo.',
+        expired:
+          'Tu confirmación de identidad venció mientras capturabas. Confírmala de nuevo y vuelve a guardar.',
+        action: 'Confirmar mi identidad',
+      },
+      form: {
+        newTitle: 'Nueva regla de verificación',
+        editTitle: 'Editar {{name}}',
+        intro:
+          'Para cada modalidad elige los canales y los métodos. Dentro de una fila basta con uno de los métodos («o»); se piden todas las filas («y»). Una modalidad sin filas no pide ningún método.',
+        name: 'Nombre',
+        nameError: 'Escribe un nombre de 1 a 100 caracteres.',
+        nameTaken: 'Ya hay una regla con ese nombre. Elige otro.',
+        channels: 'Canales permitidos',
+        channelsError:
+          'Elige al menos un canal: sin canales nadie podría marcar en esta modalidad.',
+        methods: 'Métodos',
+        row: 'Fila {{number}}: basta con uno de estos',
+        rowError: 'Elige al menos un método en cada fila, o quita la fila.',
+        addRow: 'Agregar fila («y»)',
+        maxRows: 'Una modalidad pide como máximo {{count}} filas.',
+        removeRow: 'Quitar la fila {{number}}',
+        noRows: 'No pide ningún método.',
+        variants:
+          'Los marcajes de {{types}} tienen métodos propios en esta modalidad; se conservan al guardar.',
+        punchTypes: {
+          ClockIn: 'entrada',
+          ClockOut: 'salida',
+          BreakStart: 'inicio de comida',
+          BreakEnd: 'fin de comida',
+        },
+        failure:
+          'Si una verificación falla, el marcaje queda «En revisión» y cuenta mientras se revisa: nunca se descarta (D18).',
+        submit: 'Guardar regla',
+        cancel: 'Cancelar',
+        changed:
+          'Alguien cambió esta regla mientras la editabas, así que no se guardó lo tuyo. Abre la versión actual y vuelve a hacer tus cambios.',
+        reload: 'Abrir la versión actual',
+        notFound: 'Esa regla no existe.',
       },
     },
     section: {
