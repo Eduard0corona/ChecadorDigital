@@ -4,7 +4,8 @@
     Módulo Organization (05 §3.2, §3.3, BLK-F0-003): esquema SQL "org". Cubre razones sociales, centros, geocercas, áreas, equipos, trabajadores, relaciones laborales, jefe directo, roles con alcance, grupos de políticas y kioscos.
     Un proyecto con tipos internal; lo único público es OrganizationModule. Desde BLK-F0-007 tiene los roles con alcance (org.RoleAssignment) y su lectura
     por solicitud con HybridCache (IAssignedRoles); desde BLK-F1-002, la estructura (razones sociales, registros patronales y centros) con sus endpoints.
-    Referencias permitidas (05 §3.4 regla 1): SharedKernel, Application, Infrastructure (persistencia) y proyectos .Contracts (el propio; ninguno ajeno hoy).
+    Referencias permitidas (05 §3.4 regla 1): SharedKernel, Application, Infrastructure (persistencia) y proyectos .Contracts: el propio y Platform.Contracts
+    (la fila de Organization en la tabla de 05 §3.4 consume Platform; desde BLK-F1-005 parte 5d, RN-221 con ILegalImprovements al guardar un valor).
     Nunca el proyecto interno de otro módulo.
     FrameworkReference de ASP.NET Core solo para IEndpointRouteBuilder (OrganizationModule.MapOrganizationEndpoints); Domain/ no lo usa (regla 2).
   -->
@@ -26,6 +27,7 @@
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Application\Jornada.Application.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Infrastructure\Jornada.Infrastructure.csproj" />
     <ProjectReference Include="..\Jornada.Modules.Organization.Contracts\Jornada.Modules.Organization.Contracts.csproj" />
+    <ProjectReference Include="..\..\Platform\Jornada.Modules.Platform.Contracts\Jornada.Modules.Platform.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>

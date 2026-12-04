@@ -873,6 +873,110 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.PolicyValue", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ChangeReason")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(96)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(96)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid?>("LegalWarningAcceptedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Policy")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<Guid?>("ScopeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ScopeType")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly>("ValidFrom")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("ValidTo")
+                        .HasColumnType("date");
+
+                    b.Property<string>("ValueJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Policy", "Key", "ScopeType", "ScopeId")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_PolicyValue_TenantId_Policy_Key_ScopeType_ScopeId_Open")
+                        .HasFilter("[ValidTo] IS NULL");
+
+                    b.HasIndex("TenantId", "Policy", "Key", "ScopeType", "ScopeId", "ValidFrom")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_PolicyValue_TenantId_Policy_Key_ScopeType_ScopeId_ValidFrom");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("TenantId", "Policy", "Key", "ScopeType", "ScopeId", "ValidFrom"), new[] { "ValidTo" });
+
+                    b.ToTable("PolicyValue", "org", t =>
+                        {
+                            t.HasTrigger("TR_PolicyValue_ContentImmutable");
+
+                            t.HasCheckConstraint("CK_PolicyValue_Policy", "[Policy] IN ('Attendance', 'Verification', 'Overtime', 'Vacation', 'Correction', 'Approval', 'Travel', 'PayPeriod', 'Retention', 'Reports')");
+
+                            t.HasCheckConstraint("CK_PolicyValue_ScopeId", "([ScopeType] = 'Tenant' AND [ScopeId] IS NULL) OR ([ScopeType] <> 'Tenant' AND [ScopeId] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_PolicyValue_ScopeType", "[ScopeType] IN ('Tenant', 'Employer', 'WorkSite', 'Team', 'PolicyGroup', 'Employee')");
+
+                            t.HasCheckConstraint("CK_PolicyValue_Validity", "[ValidTo] IS NULL OR [ValidTo] > [ValidFrom]");
+
+                            t.HasCheckConstraint("CK_PolicyValue_ValueJson", "ISJSON([ValueJson], VALUE) = 1");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
             modelBuilder.Entity("Jornada.Modules.Organization.Persistence.RoleAssignment", b =>
                 {
                     b.Property<Guid>("Id")

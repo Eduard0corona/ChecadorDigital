@@ -23,4 +23,7 @@ public static class ErrorCodes
 
     /// <summary>The <c>If-Match</c> of the request is not the current version of the resource (412, 07 §1.6).</summary>
     public const string ConcurrencyConflict = "ConcurrencyConflict";
+
+    /// <summary>The request needs <c>If-Match</c> and does not carry it (428, 07 §1.6).</summary>
+    public const string PreconditionRequired = "PreconditionRequired";
 }

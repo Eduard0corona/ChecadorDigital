@@ -25,6 +25,7 @@ public static class ProblemMapping
         [ErrorType.NotFound] = new(StatusCodes.Status404NotFound, ProblemCodes.NotFound, "El recurso no existe o no está disponible"),
         [ErrorType.Conflict] = new(StatusCodes.Status409Conflict, ProblemCodes.Conflict, "La operación entra en conflicto con el estado actual"),
         [ErrorType.PreconditionFailed] = new(StatusCodes.Status412PreconditionFailed, ProblemCodes.ConcurrencyConflict, "El recurso cambió desde que lo consultaste"),
+        [ErrorType.PreconditionRequired] = new(StatusCodes.Status428PreconditionRequired, ProblemCodes.PreconditionRequired, "Falta la condición previa que exige la solicitud"),
 
         // 07 §1.3: a rule of the business answers 422 with the code of its rule (ManagerCycleDetected…); BusinessRuleViolated only when it has none.
         [ErrorType.BusinessRule] = new(StatusCodes.Status422UnprocessableEntity, ProblemCodes.BusinessRuleViolated, "La solicitud no cumple una regla del negocio"),
@@ -44,7 +45,7 @@ public static class ProblemMapping
         [StatusCodes.Status412PreconditionFailed] = ByErrorType[ErrorType.PreconditionFailed],
         [StatusCodes.Status413PayloadTooLarge] = new(StatusCodes.Status413PayloadTooLarge, ProblemCodes.PayloadTooLarge, "La solicitud excede el tamaño permitido"),
         [StatusCodes.Status415UnsupportedMediaType] = new(StatusCodes.Status415UnsupportedMediaType, ProblemCodes.UnsupportedMediaType, "El tipo de contenido no es compatible"),
-        [StatusCodes.Status428PreconditionRequired] = new(StatusCodes.Status428PreconditionRequired, ProblemCodes.PreconditionRequired, "Falta la condición previa que exige la solicitud"),
+        [StatusCodes.Status428PreconditionRequired] = ByErrorType[ErrorType.PreconditionRequired],
 
         // 429 and 503 carry Retry-After and the mobile client decides whether to retry by the code (07 §1.3): a rate limiter that
         // writes no body (its default rejection is a bare 503) must not come out as RequestRejected or InternalError.

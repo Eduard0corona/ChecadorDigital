@@ -443,6 +443,22 @@ internal static class OperationFixtures
             Body = static (_, _) => new { validTo = "2026-11-01" },
             Headers = static ids => SameKey("PolicyGroupMembers_End", ids),
         },
+
+        // API-Admin-Policies (BLK-F1-005 part 5d): the values of the policies, at the level of a group seeded for each test. The first PUT of a key at a
+        // level needs no If-Match, and the second credential repeats exactly the value the first one saved, which changes nothing and answers it again.
+        ["Policies_List"] = new() { Seed = static (database, tenant) => PolicyValueTargetAsync(database, tenant) },
+        ["Policies_Set"] = new()
+        {
+            Seed = static (database, tenant) => PolicyValueTargetAsync(database, tenant),
+            Body = static (_, ids) => new
+            {
+                scopeType = "PolicyGroup",
+                scopeId = ids["scopeId"],
+                validFrom = "2026-10-01",
+                value = 10,
+                changeReason = "Tolerancia del grupo",
+            },
+        },
     };
 
     /// <summary>The priority of the seeded groups and of the bodies.</summary>
@@ -621,6 +637,18 @@ internal static class OperationFixtures
             ["policyGroupId"] = id.ToString(),
             [SeededCode] = name,
             [Etag] = EntityTags.Format(version),
+        };
+    }
+
+    /// <summary>The key of the values of TST-050 (<c>Attendance.grace_in_minutes</c>, a number) and a group of policies as the level that sets it.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> PolicyValueTargetAsync(TestDatabase database, TenantId tenant)
+    {
+        var group = await PolicyGroupAsync(database, tenant);
+        return new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["policy"] = "Attendance",
+            ["key"] = "grace_in_minutes",
+            ["scopeId"] = group["policyGroupId"],
         };
     }
 

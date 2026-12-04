@@ -66,6 +66,14 @@
     "org.PolicyGroupMembership": {
       "class": "Mutable"
     },
+    "org.PolicyValue": {
+      "class": "ContentImmutable",
+      "mutableColumns": [
+        "ValidTo",
+        "UpdatedAtUtc",
+        "UpdatedByUserId"
+      ]
+    },
     "org.RoleAssignment": {
       "class": "Mutable"
     },

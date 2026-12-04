@@ -25,6 +25,7 @@ internal static class OrganizationAudit
         public const string RoleAssignment = nameof(Persistence.RoleAssignment);
         public const string VerificationRule = nameof(Persistence.VerificationRule);
         public const string PolicyGroup = nameof(Persistence.PolicyGroup);
+        public const string PolicyValue = nameof(Persistence.PolicyValue);
 
         /// <summary>A worker: every change of their personal data and of their rows of history (relation, adscription, manager, teams, groups of policies) is theirs.</summary>
         public const string Employee = nameof(Persistence.Employee);
@@ -67,6 +68,12 @@ internal static class OrganizationAudit
         public const string PolicyGroupUpdated = nameof(PolicyGroupUpdated);
         public const string PolicyGroupMemberAdded = nameof(PolicyGroupMemberAdded);
         public const string PolicyGroupMemberEnded = nameof(PolicyGroupMemberEnded);
+
+        /// <summary>A new value of a key of a policy at a level (06 lists it: <c>PolicyChanged</c>).</summary>
+        public const string PolicyChanged = nameof(PolicyChanged);
+
+        /// <summary>The value before it, closed on the first day of the new one.</summary>
+        public const string PolicyValueEnded = nameof(PolicyValueEnded);
     }
 
     /// <summary>The columns every audited row of <c>org</c> keeps out of the audit log: the key, the tenant, the stamps and the version (06 §1.4 <c>[C]</c>).</summary>
@@ -146,6 +153,23 @@ internal static class OrganizationAudit
         .Plain(nameof(Persistence.PolicyGroup.Priority))
         .Plain(nameof(Persistence.PolicyGroup.MembershipMode))
         .Plain(nameof(Persistence.PolicyGroup.Status))
+        .Unaudited(Common);
+
+    /// <summary>
+    /// A value of a policy (06 ENT-PolicyValue): the key, the level and the value are configuration; a worker of an <c>Employee</c> level is their
+    /// pseudonymous id. The reason is free text an administrator writes and could name a person, so only whether it changed and its digest. Who accepted
+    /// the legal warning is the actor of the entry, and the field keeps that same pseudonymous id, as the person of an assignment of a role.
+    /// </summary>
+    public static AuditedFields<PolicyValue> PolicyValue { get; } = new AuditedFields<PolicyValue>()
+        .Plain(nameof(Persistence.PolicyValue.Policy))
+        .Plain(nameof(Persistence.PolicyValue.Key))
+        .Plain(nameof(Persistence.PolicyValue.ScopeType))
+        .Plain(nameof(Persistence.PolicyValue.ScopeId))
+        .Plain(nameof(Persistence.PolicyValue.ValueJson), json: true)
+        .Plain(nameof(Persistence.PolicyValue.ValidFrom))
+        .Plain(nameof(Persistence.PolicyValue.ValidTo))
+        .Personal(nameof(Persistence.PolicyValue.ChangeReason))
+        .Plain(nameof(Persistence.PolicyValue.LegalWarningAcceptedByUserId))
         .Unaudited(Common);
 
     /// <summary>

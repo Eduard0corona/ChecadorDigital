@@ -433,6 +433,79 @@ export const LegalParametersListResponse = zod.object({
 })
 
 /**
+ * Incluye la historia de cada clave en cada nivel; con date, solo los vigentes ese día. Un scopeId sin scopeType se busca en todos los niveles. Los valores de un trabajador solo aparecen a quien lo tiene en su alcance; un trabajador fuera de él es 404, como uno que no existe.
+ * @summary Valores de las políticas por clave y nivel, con su vigencia
+ */
+export const policiesListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const PoliciesListQueryParams = zod.object({
+  "policy": zod.string().optional(),
+  "key": zod.string().optional(),
+  "scopeType": zod.string().optional(),
+  "scopeId": zod.uuid().optional(),
+  "date": zod.string().optional(),
+  "limit": zod.union([zod.int(),zod.stringFormat('int32', policiesListQueryLimitRegExpTwo)]).optional(),
+  "cursor": zod.string().optional()
+})
+
+export const PoliciesListResponse = zod.object({
+  "items": zod.array(zod.object({
+  "id": zod.uuid(),
+  "policy": zod.string(),
+  "key": zod.string(),
+  "scopeType": zod.string(),
+  "scopeId": zod.uuid().nullable(),
+  "value": zod.unknown(),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable(),
+  "changeReason": zod.string(),
+  "legalWarningAccepted": zod.boolean(),
+  "etag": zod.string()
+})),
+  "nextCursor": zod.string().nullable()
+})
+
+/**
+ * Versiona: el valor anterior del mismo nivel termina el primer día del nuevo, y el nuevo empieza después del anterior. Una mejora de un parámetro legal se valida contra la ley vigente ese día (RN-221: LegalMinimumViolation, RegulatoryParameterLocked). Un valor con advertencia legal pide acceptLegalWarning. El primer valor de una clave en un nivel no lleva If-Match; los siguientes llevan la ETag del último (428 sin ella, 412 si cambió). Repetir exactamente el último valor no cambia nada y lo devuelve. Pide una autenticación reciente: un valor cambia qué regla de verificación aplica, como editarla.
+ * @summary Guardar un valor nuevo de una clave en un nivel desde una fecha
+ */
+export const PoliciesSetParams = zod.object({
+  "policy": zod.string(),
+  "key": zod.string()
+})
+
+export const PoliciesSetHeader = zod.object({
+  "If-Match": zod.string().optional(),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const policiesSetBodyAcceptLegalWarningDefault = false;
+
+export const PoliciesSetBody = zod.object({
+  "scopeType": zod.string().nullable(),
+  "scopeId": zod.uuid().nullable(),
+  "validFrom": zod.string().nullable(),
+  "value": zod.unknown(),
+  "changeReason": zod.string().nullable(),
+  "acceptLegalWarning": zod.boolean().default(policiesSetBodyAcceptLegalWarningDefault)
+})
+
+export const PoliciesSetResponse = zod.object({
+  "id": zod.uuid(),
+  "policy": zod.string(),
+  "key": zod.string(),
+  "scopeType": zod.string(),
+  "scopeId": zod.uuid().nullable(),
+  "value": zod.unknown(),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable(),
+  "changeReason": zod.string(),
+  "legalWarningAccepted": zod.boolean(),
+  "etag": zod.string()
+})
+
+/**
  * userId deja las de una persona (404 si nunca perteneció al tenant). Incluye las programadas, las terminadas y las revocadas, para la revisión de accesos.
  * @summary Asignaciones de roles del tenant, con su alcance, vigencia y estado
  */

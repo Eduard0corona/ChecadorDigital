@@ -230,24 +230,31 @@ public sealed partial class StructureEndpointsTests
         var tiendas = await PolicyGroupIdAsync(admin, "Tiendas", 10);
         var vendedores = await PolicyGroupIdAsync(admin, "Vendedores", 20);
         var nocturno = await PolicyGroupIdAsync(admin, "Nocturno", 30);
+        var temporada = await PolicyGroupIdAsync(admin, "Temporada", 40);
         (await SendAsync(admin, HttpMethod.Post, $"{PolicyGroups}/{tiendas}/members", Member(ana, "2026-10-01"))).Status.ShouldBe(HttpStatusCode.Created);
+        (await SendAsync(admin, HttpMethod.Post, $"{PolicyGroups}/{temporada}/members", Member(ana, "2026-10-01"))).Status.ShouldBe(HttpStatusCode.Created);
+        (await SendAsync(admin, HttpMethod.Post, $"{PolicyGroups}/{temporada}/members/{ana}/end", End("2026-12-01"))).Status.ShouldBe(HttpStatusCode.OK);
         (await SendAsync(admin, HttpMethod.Post, $"{PolicyGroups}/{vendedores}/members", Member(ana, "2026-11-16"))).Status.ShouldBe(HttpStatusCode.Created);
         (await SendAsync(admin, HttpMethod.Post, $"{PolicyGroups}/{nocturno}/members", Member(ana, "2026-02-01"))).Status.ShouldBe(HttpStatusCode.Created);
         (await SendAsync(admin, HttpMethod.Post, $"{PolicyGroups}/{nocturno}/members/{ana}/end", End("2026-03-01"))).Status.ShouldBe(HttpStatusCode.OK);
 
-        // The one in force ends the day after the last day; the one that would start after it never applied, so it goes away; the one that ended stays.
+        // The one in force ends the day after the last day, and so does the one that had an end after it; the one that would start after it never applied,
+        // so it goes away; the one that ended before stays.
         var (terminated, _, _) = await SendAsync(hr, HttpMethod.Post, $"{Employees}/{ana}/terminate", Termination("2026-11-15"));
         terminated.ShouldBe(HttpStatusCode.OK);
-        (await GroupMembershipsAsync(identity.Database, ana)).ShouldBe([(nocturno, "2026-02-01", "2026-03-01"), (tiendas, "2026-10-01", "2026-11-16")]);
+        (await GroupMembershipsAsync(identity.Database, ana)).ShouldBe(
+            [(nocturno, "2026-02-01", "2026-03-01"), (tiendas, "2026-10-01", "2026-11-16"), (temporada, "2026-10-01", "2026-11-16")], ignoreOrder: true);
         var rows = await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA);
         var termination = JsonNode.Parse(rows.Last(static row => row.Action == "EmployeeTerminated").ChangesJson!)!.AsArray()
             .Select(static change => (string)change!["field"]!).Where(static field => field.StartsWith("policyGroup.", StringComparison.Ordinal)).ToList();
-        termination.ShouldBe([$"policyGroup.{Guid.Parse(tiendas):N}.20261001", $"policyGroup.{Guid.Parse(vendedores):N}.20261116"], ignoreOrder: true);
+        termination.ShouldBe(
+            [$"policyGroup.{Guid.Parse(tiendas):N}.20261001", $"policyGroup.{Guid.Parse(temporada):N}.20261001", $"policyGroup.{Guid.Parse(vendedores):N}.20261116"],
+            ignoreOrder: true);
         (await SendAsync(admin, HttpMethod.Post, $"{PolicyGroups}/{vendedores}/members", Member(ana, "2026-11-01"))).Body["code"]!.GetValue<string>()
             .ShouldBe("InvalidStateTransition");
 
         (await SendAsync(hr, HttpMethod.Post, $"{Employees}/{ana}/rehire", Rehire(alfa, centro, "E-101", "2027-01-10"))).Status.ShouldBe(HttpStatusCode.OK);
-        (await GroupMembershipsAsync(identity.Database, ana)).Count.ShouldBe(2, "a rehire brings no group back");
+        (await GroupMembershipsAsync(identity.Database, ana)).Count.ShouldBe(3, "a rehire brings no group back");
         (await SendAsync(admin, HttpMethod.Post, $"{PolicyGroups}/{tiendas}/members", Member(ana, "2026-12-01"))).Body["code"]!.GetValue<string>()
             .ShouldBe("EffectiveDateConflict", "a day between the termination and the rehire is no day of a member");
         (await SendAsync(admin, HttpMethod.Post, $"{PolicyGroups}/{tiendas}/members", Member(ana, "2027-01-10"))).Status.ShouldBe(HttpStatusCode.Created);

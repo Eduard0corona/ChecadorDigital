@@ -4,6 +4,7 @@ using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
 using Jornada.Modules.Compliance;
 using Jornada.Modules.Organization;
+using Jornada.Modules.Platform;
 using Jornada.SharedKernel;
 using Jornada.SharedKernel.Authorization;
 using Microsoft.Data.SqlClient;
@@ -197,6 +198,9 @@ public sealed class RoleAssignmentTests(SqlServerFixture sql)
         services.AddJornadaTime();
         services.AddLogging();
         services.AddMetrics();
+
+        // The values of the policies compare an improvement of a legal parameter with the catalogue of Platform (RN-221): Organization consumes its contract.
+        services.AddPlatformModule();
         services.AddOrganizationModule();
 
         // The handlers of the workers of the module encrypt CURP, RFC and NSS: the encryption of the host, with the local keys of Development.

@@ -55,7 +55,7 @@ public static class ProblemCodes
     public const string UnsupportedMediaType = "UnsupportedMediaType";
 
     /// <summary>The request lacks the precondition the operation requires, such as <c>If-Match</c> on a <c>PUT</c> (428, 07 §1.6).</summary>
-    public const string PreconditionRequired = "PreconditionRequired";
+    public const string PreconditionRequired = ErrorCodes.PreconditionRequired;
 
     /// <summary>The quota of the caller is used up (429, 07 §1.7); the response carries <c>Retry-After</c>.</summary>
     public const string RateLimited = "RateLimited";
