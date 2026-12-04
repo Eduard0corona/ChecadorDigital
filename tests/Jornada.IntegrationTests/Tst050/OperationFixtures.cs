@@ -338,7 +338,75 @@ internal static class OperationFixtures
             Headers = static ids => IfMatch(ids),
         },
         ["Holidays_List"] = new() { Seed = static (database, tenant) => WorkSiteAsync(database, tenant) },
+
+        // API-Admin-Policies (BLK-F1-004 part 4d-1): the assignments of schedule of a work site. Each new assignment takes a day of its own, so no call
+        // overlaps another; each end comes one day earlier than the one before, so every call shortens the assignment.
+        ["ScheduleAssignments_List"] = new() { Seed = static (database, tenant) => ScheduleAssignmentAsync(database, tenant) },
+        ["ScheduleAssignments_Create"] = new()
+        {
+            Seed = static (database, tenant) => AssignableAsync(database, tenant),
+            Body = static (_, ids) => NewScheduleAssignment(ids),
+            Headers = static _ => Idempotent(),
+        },
+        ["ScheduleAssignments_Get"] = new() { Seed = static (database, tenant) => ScheduleAssignmentAsync(database, tenant) },
+        ["ScheduleAssignments_End"] = new()
+        {
+            Seed = static (database, tenant) => ScheduleAssignmentAsync(database, tenant),
+            Body = static (_, _) => new { validTo = NextScheduleAssignmentEnd() },
+            Headers = static _ => Idempotent(),
+        },
     };
+
+    /// <summary>The day of the next assignment of the fixture: each call one day later, so no assignment overlaps the one before it.</summary>
+    private static int scheduleAssignmentDays;
+
+    /// <summary>The end of the next call to end an assignment: each call one day earlier, so each one shortens it.</summary>
+    private static int scheduleAssignmentEnds;
+
+    /// <summary>A new assignment of one day to the work site of the seed, with its template.</summary>
+    private static object NewScheduleAssignment(IReadOnlyDictionary<string, string> ids)
+    {
+        var day = new DateOnly(2028, 1, 1).AddDays(Interlocked.Increment(ref scheduleAssignmentDays));
+        return new
+        {
+            targetType = "WorkSite",
+            targetId = ids["targetId"],
+            workScheduleId = ids["workScheduleId"],
+            validFrom = day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+            validTo = day.AddDays(1).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+        };
+    }
+
+    private static string NextScheduleAssignmentEnd() =>
+        new DateOnly(2099, 12, 31).AddDays(-Interlocked.Increment(ref scheduleAssignmentEnds)).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>A work site and a template of the tenant (from 2027-01-04), by the names of the body and the query of the assignments.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> AssignableAsync(TestDatabase database, TenantId tenant) =>
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["targetId"] = (await WorkSiteAsync(database, tenant))["workSiteId"],
+            ["workScheduleId"] = (await WorkScheduleAsync(database, tenant))["workScheduleId"],
+        };
+
+    /// <summary>An assignment without end of a template to a work site of the tenant from 2027-01-04 (as the owner, through RLS).</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> ScheduleAssignmentAsync(TestDatabase database, TenantId tenant)
+    {
+        var ids = new Dictionary<string, string>(await AssignableAsync(database, tenant), StringComparer.Ordinal);
+        var id = Guid.CreateVersion7();
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO sched.ScheduleAssignment (Id, TenantId, TargetType, TargetId, WorkScheduleId, ValidFrom)
+            VALUES (@id, @tenant, 'WorkSite', @target, @schedule, '2027-01-04');
+            """;
+        command.Parameters.AddWithValue("@id", id);
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@target", Guid.Parse(ids["targetId"]));
+        command.Parameters.AddWithValue("@schedule", Guid.Parse(ids["workScheduleId"]));
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        ids["scheduleAssignmentId"] = id.ToString();
+        return ids;
+    }
 
     /// <summary>The days of the calendars of the fixture: the ones its seed writes.</summary>
     private static object[] HolidayEntries() => [new { date = "2027-12-12", kind = "Company", name = "TST-050", legalBasis = (string?)null }];

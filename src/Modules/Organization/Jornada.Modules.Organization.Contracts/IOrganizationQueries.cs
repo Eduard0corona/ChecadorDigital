@@ -33,4 +33,14 @@ public interface IOrganizationQueries
     /// <param name="employer">The employer.</param>
     /// <param name="cancellationToken">Cancels the query.</param>
     ValueTask<bool> EmployerExistsAsync(Guid employer, CancellationToken cancellationToken);
+
+    /// <summary>Whether a worker of the tenant has that id (06 ENT-Employee), hired, terminated or not yet hired: an assignment of schedule names them (BLK-F1-004).</summary>
+    /// <param name="employee">The worker.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    ValueTask<bool> EmployeeExistsAsync(EmployeeId employee, CancellationToken cancellationToken);
+
+    /// <summary>Whether a team of the tenant has that id (06 ENT-Team), active or not: an assignment of schedule names it (BLK-F1-004).</summary>
+    /// <param name="team">The team.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    ValueTask<bool> TeamExistsAsync(Guid team, CancellationToken cancellationToken);
 }

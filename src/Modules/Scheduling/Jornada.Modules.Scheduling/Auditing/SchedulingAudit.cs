@@ -9,7 +9,7 @@ namespace Jornada.Modules.Scheduling.Auditing;
 /// <summary>
 /// The audited actions of <c>sched</c> (06 ENT-AuditEntry, RF-ADM-017, 05 §5.2): the name of each action and of each kind of entity, and the columns of
 /// each row that reach the audit log. A command records its entry as its last step, after it saves, in its own transaction (ADR-IMP-004). Nothing of a
-/// template or of a calendar of holidays is personal: they name no worker.
+/// template, a calendar of holidays or an assignment of schedule is personal: an assignment names its worker, team, work site or employer by id only.
 /// </summary>
 internal static class SchedulingAudit
 {
@@ -21,6 +21,9 @@ internal static class SchedulingAudit
 
         /// <summary>A calendar of holidays: its days are rows of it (<c>entry.{yyyyMMdd}</c>).</summary>
         public const string HolidayCalendar = nameof(Persistence.HolidayCalendar);
+
+        /// <summary>An assignment of schedule (RF-TUR-010).</summary>
+        public const string ScheduleAssignment = nameof(Persistence.ScheduleAssignment);
     }
 
     /// <summary>The actions (<c>Action</c>): the entity and what happened to it, in the past.</summary>
@@ -40,6 +43,12 @@ internal static class SchedulingAudit
 
         /// <summary>The days of a calendar: the ones added, changed and removed.</summary>
         public const string HolidayCalendarEntriesReplaced = nameof(HolidayCalendarEntriesReplaced);
+
+        /// <summary>A template assigned to a level of the organization from a date.</summary>
+        public const string ScheduleAssignmentCreated = nameof(ScheduleAssignmentCreated);
+
+        /// <summary>The end of an assignment, set or brought forward.</summary>
+        public const string ScheduleAssignmentEnded = nameof(ScheduleAssignmentEnded);
     }
 
     /// <summary>The columns every audited row of <c>sched</c> keeps out of the audit log: the key, the tenant, the stamps and the version (06 §1.4 <c>[C]</c>).</summary>
@@ -87,6 +96,18 @@ internal static class SchedulingAudit
         .Plain(nameof(Persistence.HolidayCalendarEntry.Name))
         .Plain(nameof(Persistence.HolidayCalendarEntry.LegalBasis))
         .Unaudited("Id", "TenantId", nameof(Persistence.HolidayCalendarEntry.HolidayCalendarId));
+
+    /// <summary>An assignment of schedule (06 ENT-ScheduleAssignment): its level and target, what it assigns and its period.</summary>
+    public static AuditedFields<ScheduleAssignment> ScheduleAssignment { get; } = new AuditedFields<ScheduleAssignment>()
+        .Plain(nameof(Persistence.ScheduleAssignment.TargetType))
+        .Plain(nameof(Persistence.ScheduleAssignment.TargetId))
+        .Plain(nameof(Persistence.ScheduleAssignment.WorkScheduleId))
+        .Plain(nameof(Persistence.ScheduleAssignment.ShiftRotationId))
+        .Plain(nameof(Persistence.ScheduleAssignment.CrewCode))
+        .Plain(nameof(Persistence.ScheduleAssignment.WorkWeekDistributionId))
+        .Plain(nameof(Persistence.ScheduleAssignment.ValidFrom))
+        .Plain(nameof(Persistence.ScheduleAssignment.ValidTo))
+        .Unaudited(Common);
 
     /// <summary>
     /// What the command did to a day of a calendar, as the field <c>entry.{yyyyMMdd}</c> of the entry of the calendar: the basic form of ISO 8601, because

@@ -361,6 +361,102 @@ export const RoleAssignmentsRevokeResponse = zod.object({
 })
 
 /**
+ * Filtros opcionales: el nivel y su destino, la plantilla y el día que cubren (activeOn). Un destino o una plantilla que no existen responden 404.
+ * @summary Asignaciones de horario de la organización, por fecha de inicio
+ */
+export const scheduleAssignmentsListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const ScheduleAssignmentsListQueryParams = zod.object({
+  "targetType": zod.string().optional(),
+  "targetId": zod.uuid().optional(),
+  "workScheduleId": zod.uuid().optional(),
+  "activeOn": zod.string().optional(),
+  "limit": zod.union([zod.int(),zod.stringFormat('int32', scheduleAssignmentsListQueryLimitRegExpTwo)]).optional(),
+  "cursor": zod.string().optional()
+})
+
+export const ScheduleAssignmentsListResponse = zod.object({
+  "items": zod.array(zod.object({
+  "id": zod.uuid(),
+  "targetType": zod.string(),
+  "targetId": zod.uuid().nullable(),
+  "workScheduleId": zod.uuid(),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable()
+})),
+  "nextCursor": zod.string().nullable()
+})
+
+/**
+ * La vigencia va de validFrom al día anterior a validTo (sin validTo, sin fin). No se traslapa con otra asignación del mismo nivel y destino: la actual se termina primero (409 ScheduleAssignmentOverlap). La plantilla debe regir desde validFrom.
+ * @summary Asignar una plantilla de horario a un trabajador, equipo, centro, razón social o a toda la organización desde una fecha
+ */
+export const ScheduleAssignmentsCreateHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const ScheduleAssignmentsCreateBody = zod.object({
+  "targetType": zod.string().nullable(),
+  "targetId": zod.uuid().nullable(),
+  "workScheduleId": zod.uuid().nullable(),
+  "validFrom": zod.string().nullable(),
+  "validTo": zod.string().nullish()
+})
+
+export const ScheduleAssignmentsCreateResponse = zod.object({
+  "id": zod.uuid(),
+  "targetType": zod.string(),
+  "targetId": zod.uuid().nullable(),
+  "workScheduleId": zod.uuid(),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable()
+})
+
+/**
+ * @summary Una asignación de horario
+ */
+export const ScheduleAssignmentsGetParams = zod.object({
+  "scheduleAssignmentId": zod.uuid()
+})
+
+export const ScheduleAssignmentsGetResponse = zod.object({
+  "id": zod.uuid(),
+  "targetType": zod.string(),
+  "targetId": zod.uuid().nullable(),
+  "workScheduleId": zod.uuid(),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable()
+})
+
+/**
+ * validTo es el primer día que ya no cubre: posterior a su inicio y, si ya tenía fin, anterior a ese fin (409 EffectiveDateConflict).
+ * @summary Terminar una asignación de horario desde una fecha, o adelantar su fin
+ */
+export const ScheduleAssignmentsEndParams = zod.object({
+  "scheduleAssignmentId": zod.uuid()
+})
+
+export const ScheduleAssignmentsEndHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const ScheduleAssignmentsEndBody = zod.object({
+  "validTo": zod.string().nullable()
+})
+
+export const ScheduleAssignmentsEndResponse = zod.object({
+  "id": zod.uuid(),
+  "targetType": zod.string(),
+  "targetId": zod.uuid().nullable(),
+  "workScheduleId": zod.uuid(),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable()
+})
+
+/**
  * @summary Plantillas de horario de la organización, por nombre, con su última versión
  */
 export const workSchedulesListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');

@@ -81,6 +81,14 @@
     "sched.HolidayCalendarEntry": {
       "class": "Mutable"
     },
+    "sched.ScheduleAssignment": {
+      "class": "ContentImmutable",
+      "mutableColumns": [
+        "ValidTo",
+        "UpdatedAtUtc",
+        "UpdatedByUserId"
+      ]
+    },
     "sched.WorkSchedule": {
       "class": "Mutable"
     },

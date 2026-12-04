@@ -115,7 +115,7 @@ Todo esto está en Eduard0corona/ChecadorDigital#48.
 | `db/security/table-classes.json` | raíz | La clase de cada tabla de negocio (06 §5.1): `AppendOnly`, `ContentImmutable`, `Suppressible`, `Projection` o `Mutable`. Hoy está vacío; cada bloque agrega sus tablas en el mismo PR que las crea. |
 | `PermissionScriptBuilder` | DbMigrator | Por cada tabla clasificada genera, en este orden, dentro de la transacción de seguridad: `REVOKE` de todo a los roles, el `DROP` del trigger de otra clase, los `GRANT` de su clase, el `DENY UPDATE, DELETE` (append-only) y el trigger. Nunca otorga `UPDATE` ni `DELETE` a nivel de esquema. |
 | Trigger `TR_<tabla>_AppendOnly` | generado | `INSTEAD OF UPDATE, DELETE`, de la plantilla de 06 §5.2. Lanza el error 51000 salvo un `DELETE` del rol de retención con `Jornada.PurgeMode` (`TenantPurge` o `Archive`; `Retention` en las de vida limitada). |
-| Trigger `TR_<tabla>_ContentImmutable` | generado | `AFTER UPDATE`: lanza el error 51001 si cambia una columna fuera de `mutableColumns`. |
+| Trigger `TR_<tabla>_ContentImmutable` | generado | `AFTER UPDATE`: lanza el error 51001 si cambia una columna fuera de `mutableColumns`. Las columnas `rowversion` no cuentan: SQL Server las cambia en cada `UPDATE` (BLK-F1-004 parte 4d-1). |
 | `AuditSpecificationReader` | DbMigrator | Especificación `JornadaAppendOnlyAudit` (`UPDATE`, `DELETE` por `public` en cada tabla append-only) sobre la auditoría de servidor `JornadaAudit`. Se aplica fuera de la transacción, porque SQL Server no la admite dentro (error 574). En Azure SQL Database no hace nada: allí la configura la IaC. |
 | Compuerta de clasificación | DbMigrator | Una tabla de negocio sin clasificar hace fallar el despliegue; tampoco recibe permisos (falla cerrada). |
 

@@ -11,8 +11,14 @@ public sealed class IntegrationEventRegistry
     private readonly Dictionary<string, Type> _events = new(StringComparer.Ordinal);
     private readonly Dictionary<Type, List<Type>> _handlers = [];
 
-    /// <summary>The serialization of the payloads: web defaults (camelCase); the strongly typed ids carry their own converter.</summary>
-    internal static JsonSerializerOptions JsonOptions { get; } = new(JsonSerializerDefaults.Web);
+    /// <summary>
+    /// The serialization of the payloads: web defaults (camelCase); the strongly typed ids carry their own converter, and the days and instants that the
+    /// architecture rule 7 lets an event carry go as ISO 8601 text.
+    /// </summary>
+    internal static JsonSerializerOptions JsonOptions { get; } = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new LocalDateJsonConverter(), new InstantJsonConverter() },
+    };
 
     /// <summary>The wire name of an event type.</summary>
     internal static string NameOf(Type eventType) => eventType.Name;

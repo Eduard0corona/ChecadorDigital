@@ -91,5 +91,16 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
     public async ValueTask<bool> EmployerExistsAsync(Guid employer, CancellationToken cancellationToken) =>
         await context.Employers.AsNoTracking().AnyAsync(row => row.Id == employer, cancellationToken).ConfigureAwait(false);
 
+    /// <inheritdoc />
+    public async ValueTask<bool> EmployeeExistsAsync(EmployeeId employee, CancellationToken cancellationToken)
+    {
+        var id = employee.Value;
+        return await context.Employees.AsNoTracking().AnyAsync(row => row.Id == id, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<bool> TeamExistsAsync(Guid team, CancellationToken cancellationToken) =>
+        await context.Teams.AsNoTracking().AnyAsync(row => row.Id == team, cancellationToken).ConfigureAwait(false);
+
     private sealed record Adscription(Guid WorkSiteId, DateOnly ValidFrom, DateOnly? ValidTo, string TimeZone);
 }

@@ -30,11 +30,14 @@ internal static partial class ArchitectureRules
 
     /// <summary>
     /// Integration events (05 §3.5, PRV-002): the records under <c>{X}.Contracts.IntegrationEvents</c> carry only identifiers (Guid and the
-    /// strongly typed ids), enumerations, booleans, integers, <c>Instant</c> or <c>DateTimeOffset</c> and collections of those. Never a
-    /// string or an object: the consumer queries what it needs, so personal data cannot travel in an event. Never a <c>float</c>,
+    /// strongly typed ids), enumerations, booleans, integers, <c>Instant</c>, <c>DateTimeOffset</c> or <c>LocalDate</c> and collections of those.
+    /// Never a string or an object: the consumer queries what it needs, so personal data cannot travel in an event. Never a <c>float</c>,
     /// <c>double</c> or <c>decimal</c> either: no event of 07 §5.2 has one, and a coordinate of a punch is the measurement one would carry.
-    /// SUPUESTO: dates without a zone (<c>LocalDate</c>) and <c>TimeSpan</c> are not in the list of the plan, so they are reported; a
-    /// block that needs one adds it here with its justification.
+    /// <c>LocalDate</c> since BLK-F1-004: the catalogue of 07 §5.2 carries days without a zone (<c>validFrom</c>, <c>effectiveDate</c>,
+    /// <c>workdayDate</c>, <c>weekStart</c>, <c>anchorDate</c>), and the first one is <c>ScheduleAssignmentChangedV1.validFrom</c>; a day an
+    /// assignment, a policy or a workday starts says nothing of a person (a date of birth would, but it is never the date of an event: the
+    /// consumer reads the record). SUPUESTO: <c>TimeSpan</c> is not in the list of the plan, so it is reported; a block that needs it adds it
+    /// here with its justification.
     /// A sequence of bytes (<c>byte[]</c>, <c>ReadOnlyMemory&lt;byte&gt;</c>, a collection of <c>byte</c>) is reported too: a photo, a signature
     /// or a document travels as bytes and is personal data, whereas a single <c>byte</c> is a number. The members inherited from a base type
     /// are inspected as well (the whole chain up to <c>object</c>), wherever the base type lives.
@@ -112,7 +115,7 @@ internal static partial class ArchitectureRules
             return $"a strongly typed id holds only its Guid, and this one also carries {extra}";
         }
 
-        if (ScalarEventTypes.Contains(type) || type.IsEnum || type.FullName == "NodaTime.Instant" || IsStronglyTypedId(type))
+        if (ScalarEventTypes.Contains(type) || type.IsEnum || type.FullName is "NodaTime.Instant" or "NodaTime.LocalDate" || IsStronglyTypedId(type))
         {
             return null;
         }
@@ -139,7 +142,7 @@ internal static partial class ArchitectureRules
 
         return type == typeof(string)
             ? "a string can carry personal data"
-            : "only ids, enumerations, booleans, integers, Instant, DateTimeOffset and collections of those are allowed";
+            : "only ids, enumerations, booleans, integers, Instant, DateTimeOffset, LocalDate and collections of those are allowed";
     }
 
     /// <summary>True for <c>byte[]</c>, <c>ReadOnlyMemory&lt;byte&gt;</c>, <c>IReadOnlyList&lt;byte&gt;</c> and the like (also of <c>sbyte</c>).</summary>
