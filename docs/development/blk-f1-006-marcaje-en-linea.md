@@ -1,6 +1,6 @@
 # BLK-F1-006 — Marcaje en línea: API núcleo
 
-> **Estado (4-dic-2026):** en curso. Las partes 6a (#151), 6b (#152), 6c (#153) y 6d (#154) están fusionadas; la 6e (este PR) está lista.
+> **Estado (4-dic-2026):** en curso. Las partes 6a (#151), 6b (#152), 6c (#153), 6d (#154) y 6e (#155) están fusionadas; la 6f-1 (este PR) está lista.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-005. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-005.
 >
@@ -10,8 +10,11 @@
 > 2. **6b** (#152; §2): el contrato de Organization. `GetPunchContext` devuelve también los cuatro valores de política que usa el marcaje (`duplicate_window_seconds`, `clock_skew_threshold_seconds`, `review_min_severity`, `risk_score_threshold`) y el nombre del centro de trabajo.
 > 3. **6c** (#153; §3): el esquema, en modo expand. `PunchAttempt`, `PunchView` y `EmployeePunchState`, y las columnas canónicas de `Punch` que escribe la tubería en línea (folio, contexto del día, verificación, estado inicial y `LedgerSeq`). Toma la opción A de la `PREGUNTA ABIERTA` Q1. `PunchNote` pasa a 6h, donde se usa.
 > 4. **6d** (#154; §4): la tubería de 05 §7.1. El orden es: entrada `PunchRecorded` del ledger, `Punch` con su `LedgerSeq`, `PunchView`, `EmployeePunchState` y outbox (`PunchRecordedV1`, `WorkdayInputsChangedV1`). Se agregan aquí los puntos de extensión `IMethodEvaluator` e `IRiskSignalDetector`, cuando ya existe el contexto del marcaje que reciben.
-> 5. **6e** (este PR; §5): los intentos. `PunchAttempt` con `PunchAttemptRecorded` y el 409 con su id; el conflicto de `ClientPunchId` va a `RejectedSubmission`. Incluye el MINOR de #154.
-> 6. **6f**: las lecturas y la inmutabilidad. `GET /punches/{id}`, su comprobante, la búsqueda por folio y `/me/punches` desde `PunchView`; `PUT`, `PATCH` y `DELETE` responden 405 y quedan en la auditoría.
+> 5. **6e** (#155; §5): los intentos. `PunchAttempt` con `PunchAttemptRecorded` y el 409 con su id; el conflicto de `ClientPunchId` va a `RejectedSubmission`. Incluye el MINOR de #154.
+> 6. **6f**: las lecturas y la inmutabilidad, en tres PR.
+>    - **6f-1** (este PR; §6): el `PunchSummary` completo de 07 (folio, estado con la categoría de su motivo, verificación, centro y huella), en `POST /punches` y en `/me/punches`, que se lee desde `PunchView`.
+>    - **6f-2**: `GET /punches/{id}` (`PunchDetail`, con el alcance del que pregunta) y su comprobante (`PunchReceipt`).
+>    - **6f-3**: la búsqueda de RH y jefes (`GET /punches`, también por folio); `PUT`, `PATCH` y `DELETE` responden 405 y quedan en la auditoría (RF-MAR-017).
 > 7. **6g**: `GET /time` y la partición de *rate limiting* "marcaje en línea" (07 §1.7).
 > 8. **6h**: las notas de D30. La tabla `PunchNote` con el compromiso del comentario (`CommentCommitment` de `Punch`) y las anotaciones.
 > 9. **6i**: el cierre. `PunchStatusChange` (RN-180), el borrado del código provisional, el cliente de la API y los gates.
@@ -232,6 +235,50 @@ Lo que no es un marcaje ya no se pierde (D18). Un intento atribuible queda como 
 
 No registra requisitos nuevos en los gates. RF-MAR-001 ya tiene su CA3, y el CA1 espera el comprobante (6f).
 
+## 6. El resumen completo del marcaje (parte 6f-1)
+
+Un marcaje se responde como lo pide 07 `PunchSummary`, al registrarlo y en el historial. El trabajador ve el folio, el estado, la categoría del motivo si está en revisión, la verificación, el centro y la huella de su entrada en la cadena (RF-MAR-012).
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Categoría del motivo (RN-143) | `Domain/ReviewCategory.cs` | `StatusReasonCategory` tiene las seis categorías de 07. `ReviewCategory.Of` sigue el orden de RN-144: primero el primer método de una regla que no pasó, después `OutOfSequence` y después la señal de mayor severidad (en empate, la primera del catálogo). Si nada de eso aplica, `ManualReview`. Cada método y cada señal del catálogo tiene su categoría. |
+| La tubería la guarda | `RecordPunch.ViewOf` | `PunchView.StatusReasonCode` lleva la categoría de un estado inicial `UnderReview`, y queda vacío en uno `Valid`. |
+| Resumen | `Punches/PunchContracts.cs`, `Punches/PunchViews.cs` | El `PunchSummary` tiene todas las propiedades de 07, cada una leída de las columnas canónicas de `Punch` y de su `PunchView`. `local` lleva la hora en la zona de referencia del día y en la de captura. `verification` sale de `MethodResultsJson`. `municipality` queda vacío y `evidenceUpload` dice que no hay selfie (la web no tiene ninguno de los dos). `PunchViews.ReadAsync` lee los nombres de los centros en una consulta y las huellas en una consulta por trabajador. |
+| Nombre del centro | `IOrganizationQueries.GetWorkSiteNamesAsync` | Los nombres por id, en el tenant de la solicitud, a lo más 200 por consulta. Un id desconocido no aparece en la respuesta. |
+| Huella (05 §5.5) | `IIntegrityLedger.GetFingerprintsAsync` | Los primeros 8 caracteres de `entryHash` en base32 de Crockford (`LedgerV1.Fingerprint`), por `seq` de la cadena del trabajador, a lo más 200 por consulta. |
+| `POST /punches` | `RecordPunch.cs` (`PunchOutcome.Recorded`) | Un marcaje nuevo se responde con lo que la tubería ya tiene: su vista, el nombre del centro del día y la huella del recibo de su entrada. Un reenvío responde el original con su estado vigente (`OriginalAsync`). |
+| `GET /me/punches` (RF-MAR-013) | `Punches/ListMyPunches.cs` | Lee `PunchView` unida a `Punch`, por la hora original y el id en orden descendente, con el mismo cursor. |
+| Web | `apps/web` (prueba de `PunchPanel`), `packages/api-client` | El cliente se regenera. La página no cambia: usa `type`, `occurredAt` y `local.captureTimeZone`, que siguen igual. |
+
+### Decisiones y `SUPUESTO:` (parte 6f-1)
+
+- `SUPUESTO:` **Qué categoría lleva cada señal y cada método.** 06 §3.6.1 y 07 dan las categorías, pero no dicen cuál corresponde a cada señal o método.
+  - Ubicación: los métodos de lugar (QR, geocerca, ubicación libre, IP) y las señales de ubicación, QR e IP.
+  - Hora: `ClockSkewExceeded`, `TimeUnverifiable` y `OfflineDelayExceeded`.
+  - Dispositivo: las señales del teléfono y del kiosco.
+  - Identidad: la selfie, el PIN y el rostro.
+  - `OutOfSequence`: también `NearDuplicate`, porque RN-022 lo trata como fuera de secuencia.
+  - `ManualReview`: `OutsideScheduleWork`, `PunchDuringAbsence` y un puntaje sin una señal que lo explique.
+
+  Se propone agregar la columna a 06 §3.6.1.
+- `SUPUESTO:` **`PunchView.StatusReasonCode` guarda la categoría del estado inicial.** 06 le da `vc(32)?` sin decir sus valores. Un cambio de estado posterior (RN-180, 6i y BLK-F1-018) escribe su motivo.
+- `SUPUESTO:` **Las filas provisionales del esqueleto no se responden.** No tienen folio, verificación, entrada en la cadena ni vista. Ningún ambiente las tiene, porque el esqueleto no se desplegó (10 BLK-F0-012). El historial lee `PunchView`, así que no aparecen. Si un reenvío trae la llave de una de ellas, es `ClientPunchIdConflict`.
+- **`municipality` queda vacío en la web.** El municipio sale de la ubicación de la captura (06 `Punch.MunicipalityCode`), y esa columna llega con los métodos de ubicación (BLK-F1-007). El comprobante muestra el centro.
+- **La huella y el nombre del centro se leen por contrato** (05 §3.4). TimeTracking no lee las tablas de Integrity ni las de Organization.
+- **Un centro o una entrada que falte es una inconsistencia**: la lectura falla con un error del servidor, sin inventar el dato. Los centros no se borran, y una entrada que falte es un incidente de integridad (SEC-006).
+
+### Trazabilidad (parte 6f-1)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| 07 `PunchSummary`, RF-MAR-012 (folio, estado, huella) | `PunchViews.Summary`, `RecordPunch` | `PunchPipelineTests.RF_MAR_001_…`: la respuesta completa (folio, hora de referencia y de captura, estado, verificación, centro, huella de la entrada, sin selfie) y el historial con el mismo resumen |
+| RN-143 (la categoría, no la heurística) | `ReviewCategory`, `RecordPunch.ViewOf` | `ReviewCategoryTests` (6 pruebas) y `PunchPipelineTests.RF_MAR_004_…` (fuera de secuencia y casi duplicado: `OutOfSequence` en la vista y en la respuesta) |
+| RN-023 a (el reenvío responde el original) | `RecordPunch.OriginalAsync` | `PunchPipelineTests.RN_023_…`: el mismo resumen. `PunchEndpointsTests.A_request_that_loses_the_race_…`: el ganador canónico de la carrera |
+| RF-MAR-013 (historial desde la vista) | `ListMyPunchesHandler` | `PunchPipelineTests.RF_MAR_001_…` y `PunchEndpointsTests` (páginas, cursor y rango) |
+| 05 §3.4 (contratos) | `GetWorkSiteNamesAsync`, `GetFingerprintsAsync` | `PunchPipelineTests.The_names_of_the_work_sites_and_the_fingerprints_…`: por id, sin desconocidos, con su límite |
+
+No registra requisitos nuevos en los gates. RF-MAR-012 CA1 espera el comprobante y la búsqueda por folio (6f-2 y 6f-3), y RF-MAR-013 CA1 espera las correcciones (BLK-F1-019).
+
 ## Preguntas abiertas
 
 - `PREGUNTA ABIERTA` **Q1 (decisión del dueño, para 6c): cómo reemplazar la tabla provisional `time.Punch`.** 6c tomó la opción A por defecto.
@@ -272,3 +319,6 @@ No registra requisitos nuevos en los gates. RF-MAR-001 ya tiene su CA3, y el CA1
 - 06 ENT-RejectedSubmission: decir que, en la web, `ClaimedEmployeeId` es el trabajador de la persona autenticada (nunca el del original), y con qué sal se calcula `SourceIpHash` (6e).
 - 05 §5.4 y 06 ENT-LedgerEntry `EmployerId`: decir qué razón social lleva la entrada de un intento sin relación laboral vigente: la de la relación más cercana (Q8, 6e).
 - 07 §4 `PunchNotRecordedProblem`: decir qué responde a una persona sin expediente, que no tiene cadena donde guardar el intento. Hoy: `InactiveEmployment` sin `attemptId` (6e).
+- 06 §3.6.1: agregar la categoría de cada señal (07 `StatusReasonCategory`), y la de cada método de 06 ENT-VerificationRule, como las fija `ReviewCategory` (6f-1).
+- 06 ENT-PunchView `StatusReasonCode`: decir sus valores. Para el estado inicial, la categoría de 07; para un cambio de estado, el motivo de `PunchStatusChange` (6f-1).
+- 07 `PunchSummary`: decir que `municipality` queda vacío sin un método de ubicación (la web), y que `evidenceUpload` de la web es `selfieRequired: false` (6f-1).
