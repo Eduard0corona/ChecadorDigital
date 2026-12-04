@@ -65,6 +65,10 @@ public static class WorkerHost
         builder.Services.AddOutboxDispatcher();
         builder.Services.AddJornadaJobServer(); // Hangfire on the queues of 05 §9.2; each job runs inside its TenantId (TenantJobFilter)
 
+        // The tzdb that can be updated without a deployment (05 §12): the store of the versions (Tzdb:ContainerUri) and, with it, the weekly TzdbUpdateJob.
+        builder.Services.AddJornadaTzdb(builder.Configuration);
+        builder.Services.AddJornadaTzdbUpdates();
+
         // The envelope encryption of the personal data (ADR-004): the handlers of the workers of the Organization module encrypt and decrypt CURP, RFC
         // and NSS, so every host of the module provides it (Key Vault outside Development, Encryption:KeyVaultUri).
         builder.Services.AddJornadaEncryption(builder.Configuration, builder.Environment);

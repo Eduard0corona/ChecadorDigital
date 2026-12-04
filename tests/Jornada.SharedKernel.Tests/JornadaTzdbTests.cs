@@ -37,6 +37,25 @@ public sealed class JornadaTzdbTests
     }
 
     [Fact]
+    public void The_zones_come_from_the_chosen_database_and_not_from_the_embedded_one()
+    {
+        // The tzdb 2022a is from before the law of 2022: Mexico City still had daylight saving time in it, and Ciudad Juárez did not exist.
+        var old = LoadFixture2022a();
+        old.TzdbVersion.ShouldBe("2022a");
+        var july2027 = Instant.FromUtc(2027, 7, 1, 0, 0);
+        var selection = new JornadaTzdb.TzdbSelection(static () => TzdbDateTimeZoneSource.Default);
+
+        selection.Use(old);
+
+        selection.Provider.VersionId.ShouldBe(old.VersionId);
+        selection.Provider.VersionId.ShouldNotBe(DateTimeZoneProviders.Tzdb.VersionId);
+        selection.Provider["America/Mexico_City"].GetUtcOffset(july2027).ShouldBe(Offset.FromHours(-5), "the daylight saving time of the tzdb 2022a");
+        DateTimeZoneProviders.Tzdb["America/Mexico_City"].GetUtcOffset(july2027).ShouldBe(Offset.FromHours(-6), "the embedded tzdb, after the law of 2022");
+        selection.Provider.GetZoneOrNull("America/Ciudad_Juarez").ShouldBeNull();
+        selection.Provider.Ids.ShouldBe(old.GetIds(), ignoreOrder: true);
+    }
+
+    [Fact]
     public void Another_database_after_one_is_in_use_is_refused_and_the_one_in_use_stays()
     {
         var selection = new JornadaTzdb.TzdbSelection(static () => TzdbDateTimeZoneSource.Default);
@@ -54,6 +73,13 @@ public sealed class JornadaTzdbTests
     private static TzdbDateTimeZoneSource LoadEmbeddedCopy()
     {
         using var stream = typeof(DateTimeZoneProviders).Assembly.GetManifestResourceStream("NodaTime.TimeZones.Tzdb.nzd").ShouldNotBeNull();
+        return TzdbDateTimeZoneSource.FromStream(stream);
+    }
+
+    /// <summary>The real tzdb 2022a of NodaTime (tests/fixtures/tzdb): another version, with other offsets in Mexico, than the embedded one.</summary>
+    private static TzdbDateTimeZoneSource LoadFixture2022a()
+    {
+        using var stream = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "Fixtures", "tzdb2022a.nzd"));
         return TzdbDateTimeZoneSource.FromStream(stream);
     }
 }

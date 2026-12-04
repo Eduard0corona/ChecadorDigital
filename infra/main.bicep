@@ -378,6 +378,7 @@ module appService 'modules/appservice.bicep' = {
     applicationInsightsResourceId: monitoring.outputs.appInsightsResourceId
     workspaceResourceId: monitoring.outputs.workspaceResourceId
     keyVaultUri: keyVault.outputs.uri
+    tzdbContainerUri: '${storage.outputs.blobEndpoint}tzdb'
     tags: allTags
   }
 }
