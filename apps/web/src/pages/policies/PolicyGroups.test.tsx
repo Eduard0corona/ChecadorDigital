@@ -1,11 +1,11 @@
-import { serverNow, type PolicyGroupDraft, type PolicyGroupView } from '@jornada/api-client';
+import type { PolicyGroupDraft, PolicyGroupView } from '@jornada/api-client';
 import { createI18n } from '@jornada/i18n';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App, createQueryClient, routes } from '../../app/App';
-import { todayOf } from './PolicyGroupFormPage';
+import { serverToday, todayOf } from './group';
 
 /** A session of the tenant with the permissions given, over the whole tenant (Policy.* are of the tenant, 07 §2.3). */
 const tenantSession = (permissions: string[]) => ({
@@ -293,7 +293,7 @@ describe('UX-096, the groups of policies', () => {
       'Este cambio afecta a 1,240 trabajadores: los miembros del grupo hoy.',
     );
     const [asked] = impacts(sent);
-    expect(asked?.body).toEqual({ date: todayOf(new Date(serverNow())) });
+    expect(asked?.body).toEqual({ date: serverToday() });
     expect(writes(sent)).toEqual([]);
 
     await user.click(screen.getByRole('button', { name: 'Seguir editando' }));

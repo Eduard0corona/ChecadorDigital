@@ -605,8 +605,10 @@ export const esMX = {
           caption: 'Grupos de políticas con su prioridad',
           name: 'Nombre',
           priority: 'Prioridad',
-          membership: 'Miembros',
+          membership: 'Membresía',
           status: 'Estado',
+          members: 'Miembros',
+          membersOf: 'Miembros de {{name}}',
           edit: 'Editar',
           editGroup: 'Editar {{name}}',
           more: 'Cargar más',
@@ -648,6 +650,103 @@ export const esMX = {
             none: 'Hoy el grupo no tiene miembros: el cambio no afecta a nadie todavía.',
             confirm: 'Guardar de todos modos',
             back: 'Seguir editando',
+          },
+        },
+      },
+      // UX-096, partial: the members of a group (RF-ADM-012), who enter and leave it one by one.
+      members: {
+        group: 'Grupo de políticas',
+        title: 'Miembros de {{name}}',
+        intro:
+          'Quién recibe los valores de este grupo y desde qué día, con las membresías que ya terminaron. Solo ves a los trabajadores de tu alcance.',
+        add: 'Agregar trabajador',
+        inactive: 'El grupo está inactivo: nadie nuevo entra a él.',
+        added: 'Agregaste a {{name}} desde el {{date}}.',
+        ended: '{{name}} sale del grupo después del {{date}}.',
+        backToGroups: 'Volver a los grupos',
+        list: {
+          caption: 'Miembros de {{name}} con los días de cada membresía',
+          name: 'Trabajador',
+          from: 'Desde',
+          lastDay: 'Último día',
+          noEnd: 'Sin fin',
+          status: 'Estado',
+          end: 'Terminar',
+          endMember: 'Terminar la membresía de {{name}}',
+          more: 'Cargar más',
+        },
+        statuses: {
+          Upcoming: 'Por empezar',
+          Active: 'Vigente',
+          Ended: 'Terminada',
+        },
+        empty: {
+          title: 'Este grupo todavía no tiene miembros',
+          body: 'Agrega a los trabajadores que deben recibir sus valores.',
+        },
+        form: {
+          title: 'Agregar un trabajador a {{name}}',
+          intro:
+            'Busca al trabajador y elige el primer día en que recibe los valores del grupo. Puede estar en varios grupos a la vez.',
+          search: 'Buscar trabajador',
+          searchHelp:
+            'Escribe el inicio de su nombre o apellido, o su número de empleado completo.',
+          results: 'Trabajadores encontrados',
+          employee: '{{name}}, número {{number}}',
+          noResults: 'Nadie coincide con la búsqueda.',
+          employeeError: 'Elige un trabajador de la búsqueda.',
+          validFrom: 'Primer día en el grupo',
+          validFromHelp: 'Hoy, salvo que elijas otro día.',
+          validFromError: 'Elige el primer día en el grupo.',
+          dateConflict:
+            'Ese día no es posible: el trabajador debe estar trabajando sin interrupción desde ese día y, si ya estuvo en el grupo, después de su último día en él.',
+          submit: 'Agregar al grupo',
+          cancel: 'Cancelar',
+          refused: {
+            forbidden: {
+              title: 'Fuera de tu alcance',
+              body: 'Ese trabajador no está en las áreas o centros que administras.',
+            },
+            notFound: {
+              title: 'Ya no existe',
+              body: 'El grupo o el trabajador ya no existe. Vuelve a la lista de miembros.',
+            },
+            member: {
+              title: 'No se puede agregar',
+              body: 'El trabajador ya está en este grupo, o está dado de baja. Revisa la lista de miembros.',
+            },
+            inactive: {
+              title: 'Grupo inactivo',
+              body: 'El grupo está inactivo: nadie nuevo entra a él.',
+            },
+          },
+        },
+        end: {
+          title: 'Terminar una membresía',
+          intro:
+            'Elige el último día en que el trabajador recibe los valores del grupo. La membresía queda en el historial.',
+          summary: '{{name}} está en {{group}} desde el {{from}}.',
+          lastDay: 'Último día en el grupo',
+          lastDayHelp:
+            'Desde el día siguiente toma sus valores de sus otros grupos o de la organización.',
+          lastDayError: 'Elige un día desde el {{from}}.',
+          conflict: 'El último día es el {{from}} o después.',
+          notMember: 'Este trabajador no tiene una membresía vigente en el grupo.',
+          submit: 'Terminar membresía',
+          cancel: 'Cancelar',
+          refused: {
+            forbidden: {
+              title: 'Fuera de tu alcance',
+              body: 'Ese trabajador no está en las áreas o centros que administras.',
+            },
+            notFound: {
+              title: 'Ya no existe',
+              body: 'El grupo o el trabajador ya no existe. Vuelve a la lista de miembros.',
+            },
+            ended: {
+              title: 'Ya terminó',
+              body: 'El trabajador ya no está en el grupo: alguien terminó su membresía. Vuelve a la lista de miembros.',
+            },
           },
         },
       },
