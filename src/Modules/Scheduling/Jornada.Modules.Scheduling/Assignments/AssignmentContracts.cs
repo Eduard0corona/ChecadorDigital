@@ -7,8 +7,8 @@ namespace Jornada.Modules.Scheduling.Assignments;
 /// (<c>shiftRotationId</c> and <c>crewCode</c> of the rotations of BLK-F2-003, <c>workWeekDistributionId</c> of RF-TUR-002, or any other) is refused with
 /// 400 instead of ignored, so an assignment is never accepted with 201 without what it asked for.
 /// </summary>
-/// <param name="TargetType"><c>Employee</c>, <c>Team</c>, <c>WorkSite</c>, <c>Employer</c> or <c>Tenant</c> (<c>PolicyGroup</c> comes with BLK-F1-005).</param>
-/// <param name="TargetId">The worker, team, work site or employer; none for <c>Tenant</c>.</param>
+/// <param name="TargetType"><c>Employee</c>, <c>PolicyGroup</c>, <c>Team</c>, <c>WorkSite</c>, <c>Employer</c> or <c>Tenant</c>.</param>
+/// <param name="TargetId">The worker, group of policies, team, work site or employer; none for <c>Tenant</c>.</param>
 /// <param name="WorkScheduleId">The template.</param>
 /// <param name="ValidFrom">The first day it covers (<c>yyyy-MM-dd</c>).</param>
 /// <param name="ValidTo">The first day it no longer covers (<c>yyyy-MM-dd</c>), after <paramref name="ValidFrom"/>; none for an assignment without end.</param>
@@ -23,7 +23,7 @@ internal sealed record ScheduleAssignmentEnd(string? ValidTo);
 /// <summary>An assignment of schedule.</summary>
 /// <param name="Id">Its id.</param>
 /// <param name="TargetType">The level it applies to.</param>
-/// <param name="TargetId">The worker, team, work site or employer; null for <c>Tenant</c>.</param>
+/// <param name="TargetId">The worker, group of policies, team, work site or employer; null for <c>Tenant</c>.</param>
 /// <param name="WorkScheduleId">The template.</param>
 /// <param name="ValidFrom">The first day it covers.</param>
 /// <param name="ValidTo">The first day it no longer covers; null while it has no end.</param>

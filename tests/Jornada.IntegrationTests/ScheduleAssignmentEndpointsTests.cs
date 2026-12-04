@@ -45,6 +45,7 @@ public sealed class ScheduleAssignmentEndpointsTests(SqlServerFixture sql)
         var site = await WorkSiteAsync(database, TestDatabase.TenantA);
         var team = await TeamAsync(database, TestDatabase.TenantA);
         var employee = await EmployeeAsync(database, TestDatabase.TenantA);
+        var group = await PolicyGroupAsync(database, TestDatabase.TenantA);
 
         // One per level, from the most specific one; the whole tenant names no target.
         var key = Guid.NewGuid().ToString();
@@ -56,6 +57,8 @@ public sealed class ScheduleAssignmentEndpointsTests(SqlServerFixture sql)
         ((string?)toEmployee["workScheduleId"]).ShouldBe(schedule.ToString());
         ((string?)toEmployee["validFrom"]).ShouldBe("2027-01-04");
         ((string?)toEmployee["validTo"]).ShouldBe("2027-07-01");
+        var toGroup = await CreatedAsync(admin, Draft("PolicyGroup", group, schedule, "2027-03-15"));
+        ((string?)toGroup["targetType"], (string?)toGroup["targetId"]).ShouldBe(("PolicyGroup", group.ToString()), "BLK-F1-005: a group of policies is a level");
         var toTeam = await CreatedAsync(admin, Draft("Team", team, schedule, "2027-02-01"));
         var toSite = await CreatedAsync(admin, Draft("WorkSite", site, schedule, "2026-01-05"));
         var toEmployer = await CreatedAsync(admin, Draft("Employer", employer, schedule, "2027-03-01"));
@@ -73,15 +76,18 @@ public sealed class ScheduleAssignmentEndpointsTests(SqlServerFixture sql)
         var second = await PageAsync(admin, $"{Assignments}?limit=2&cursor={Uri.EscapeDataString((string)first["nextCursor"]!)}");
         Ids(second).ShouldBe([Id(toEmployee), Id(toTeam)]);
         var third = await PageAsync(admin, $"{Assignments}?limit=2&cursor={Uri.EscapeDataString((string)second["nextCursor"]!)}");
-        Ids(third).ShouldBe([Id(toEmployer)]);
+        Ids(third).ShouldBe([Id(toEmployer), Id(toGroup)]);
         ((string?)third["nextCursor"]).ShouldBeNull();
         Ids(await PageAsync(admin, $"{Assignments}?targetType=Team")).ShouldBe([Id(toTeam)]);
+        Ids(await PageAsync(admin, $"{Assignments}?targetType=PolicyGroup")).ShouldBe([Id(toGroup)]);
         Ids(await PageAsync(admin, $"{Assignments}?targetId={employee}")).ShouldBe([Id(toEmployee)], "an id without its level");
+        Ids(await PageAsync(admin, $"{Assignments}?targetId={group}")).ShouldBe([Id(toGroup)], "the id of a group without its level");
         Ids(await PageAsync(admin, $"{Assignments}?targetType=Tenant")).ShouldBe([Id(toTenant)]);
         Ids(await PageAsync(admin, $"{Assignments}?workScheduleId={schedule}&activeOn=2027-01-04")).ShouldBe([Id(toSite), Id(toEmployee)]);
         Ids(await PageAsync(admin, $"{Assignments}?activeOn=2026-12-31")).ShouldBe([Id(toSite), Id(toTenant)]);
         Ids(await PageAsync(admin, $"{Assignments}?activeOn=2027-01-01")).ShouldBe([Id(toSite)], "the end is the first day it no longer covers");
         (await SendAsync(admin, HttpMethod.Get, $"{Assignments}?targetType=WorkSite&targetId={team}")).Status.ShouldBe(HttpStatusCode.NotFound, "a team is not a work site");
+        (await SendAsync(admin, HttpMethod.Get, $"{Assignments}?targetType=PolicyGroup&targetId={team}")).Status.ShouldBe(HttpStatusCode.NotFound, "a team is not a group");
         var (stale, staleBody, _) = await SendAsync(admin, HttpMethod.Get, $"{Assignments}?targetType=Team&cursor={Uri.EscapeDataString((string)first["nextCursor"]!)}");
         stale.ShouldBe(HttpStatusCode.BadRequest, "a cursor of other filters (07 §1.5)");
         staleBody["errors"]!.AsObject().Select(static error => error.Key).ShouldBe(["cursor"]);
@@ -107,6 +113,7 @@ public sealed class ScheduleAssignmentEndpointsTests(SqlServerFixture sql)
         events.Select(static message => Read(message.PayloadJson)).ShouldBe(
         [
             new ScheduleAssignmentChangedV1(Guid.Parse(Id(toEmployee)), new LocalDate(2027, 1, 4), ScheduleAssignmentTarget.Employee, employee),
+            new ScheduleAssignmentChangedV1(Guid.Parse(Id(toGroup)), new LocalDate(2027, 3, 15), ScheduleAssignmentTarget.PolicyGroup, group),
             new ScheduleAssignmentChangedV1(Guid.Parse(Id(toTeam)), new LocalDate(2027, 2, 1), ScheduleAssignmentTarget.Team, team),
             new ScheduleAssignmentChangedV1(Guid.Parse(Id(toSite)), new LocalDate(2026, 1, 5), ScheduleAssignmentTarget.WorkSite, site),
             new ScheduleAssignmentChangedV1(Guid.Parse(Id(toEmployer)), new LocalDate(2027, 3, 1), ScheduleAssignmentTarget.Employer, employer),
@@ -215,7 +222,7 @@ public sealed class ScheduleAssignmentEndpointsTests(SqlServerFixture sql)
 
         await ExpectInvalidAsync(admin, Assignments, Draft(null, site, schedule, "2027-01-04"), "targetType");
         await ExpectInvalidAsync(admin, Assignments, Draft("Department", site, schedule, "2027-01-04"), "targetType");
-        await ExpectInvalidAsync(admin, Assignments, Draft("PolicyGroup", site, schedule, "2027-01-04"), "targetType");
+        await ExpectInvalidAsync(admin, Assignments, Draft("PolicyGroup", null, schedule, "2027-01-04"), "targetId");
         await ExpectInvalidAsync(admin, Assignments, Draft("WorkSite", null, schedule, "2027-01-04"), "targetId");
         await ExpectInvalidAsync(admin, Assignments, Draft("Tenant", site, schedule, "2027-01-04"), "targetId");
         await ExpectInvalidAsync(admin, Assignments, Draft("WorkSite", site, null, "2027-01-04"), "workScheduleId");
@@ -227,6 +234,7 @@ public sealed class ScheduleAssignmentEndpointsTests(SqlServerFixture sql)
         await ExpectInvalidAsync(admin, Assignments, Draft("WorkSite", site, inactive, "2027-01-04"), "workScheduleId");
         (await PostAsync(admin, Assignments, Draft("WorkSite", site, Guid.CreateVersion7(), "2027-01-04"))).Status.ShouldBe(HttpStatusCode.NotFound);
         (await PostAsync(admin, Assignments, Draft("WorkSite", Guid.CreateVersion7(), schedule, "2027-01-04"))).Status.ShouldBe(HttpStatusCode.NotFound);
+        (await PostAsync(admin, Assignments, Draft("PolicyGroup", site, schedule, "2027-01-04"))).Status.ShouldBe(HttpStatusCode.NotFound, "a work site is not a group");
 
         // What BLK-F1-004 does not store is refused, not ignored: the rotations (BLK-F2-003) and the agreements of distribution (RF-TUR-002).
         foreach (var (member, value) in new (string, JsonNode)[]
@@ -282,6 +290,7 @@ public sealed class ScheduleAssignmentEndpointsTests(SqlServerFixture sql)
         {
             ("Employee", await EmployeeAsync(database, TestDatabase.TenantB)), ("Team", await TeamAsync(database, TestDatabase.TenantB)),
             ("WorkSite", otherSite), ("Employer", await EmployerAsync(database, TestDatabase.TenantB)),
+            ("PolicyGroup", await PolicyGroupAsync(database, TestDatabase.TenantB)),
         };
 
         foreach (var (level, id) in targets)
@@ -514,6 +523,19 @@ public sealed class ScheduleAssignmentEndpointsTests(SqlServerFixture sql)
             """,
             id,
             "ASG-" + Random(12, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"));
+        return id;
+    }
+
+    /// <summary>An active group of policies of the tenant without members (as the owner, through RLS).</summary>
+    private static async Task<Guid> PolicyGroupAsync(TestDatabase database, TenantId tenant)
+    {
+        var id = Guid.CreateVersion7();
+        await ExecuteAsync(
+            database,
+            tenant,
+            "INSERT INTO org.PolicyGroup (Id, TenantId, Name, Priority, MembershipMode, Status) VALUES (@id, @tenant, @code, 10, 'Manual', 'Active');",
+            id,
+            "Grupo " + Random(6, "ABCDEFGHIJKLMNOPQRSTUVWXYZ"));
         return id;
     }
 

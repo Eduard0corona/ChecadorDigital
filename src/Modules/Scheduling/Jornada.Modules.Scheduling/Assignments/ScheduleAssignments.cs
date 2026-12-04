@@ -34,7 +34,7 @@ internal sealed record GetScheduleAssignmentQuery(Guid ScheduleAssignmentId) : I
 
 /// <summary>The assignments of the tenant by first day, by pages of a cursor.</summary>
 /// <param name="TargetType">Only those of this level.</param>
-/// <param name="TargetId">Only those of this worker, team, work site or employer.</param>
+/// <param name="TargetId">Only those of this worker, group of policies, team, work site or employer.</param>
 /// <param name="WorkScheduleId">Only those of this template.</param>
 /// <param name="ActiveOn">Only those that cover this day (<c>yyyy-MM-dd</c>).</param>
 /// <param name="Limit">The size of the page: 1 to 200, 50 by default.</param>
@@ -57,7 +57,7 @@ internal static class AssignmentRules
         List<Error> errors = [];
         if (draft.TargetType is null)
         {
-            errors.Add(Invalid("targetType", "Falta el nivel: Employee, Team, WorkSite, Employer o Tenant."));
+            errors.Add(Invalid("targetType", "Falta el nivel: Employee, PolicyGroup, Team, WorkSite, Employer o Tenant."));
         }
         else
         {
@@ -149,13 +149,14 @@ internal static class AssignmentRules
     public static Error EndConflict(string message) => Error.Conflict(ScheduleVocabulary.EffectiveDateConflict, message);
 
     /// <summary>
-    /// Whether the worker, team, work site or employer of a target is one of the tenant: null when it is, or when the level names none; otherwise 404
+    /// Whether the worker, group of policies, team, work site or employer of a target is one of the tenant: null when it is, or when the level names none;
+    /// otherwise 404
     /// (07 §2.4: the id of another tenant does not exist here, through the row-level security of <c>org</c>).
     /// </summary>
     public static async Task<Error?> TargetErrorAsync(IOrganizationQueries organization, string targetType, Guid? targetId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(organization);
-        if (targetId is not { } id || targetType is Tenant or PolicyGroup)
+        if (targetId is not { } id || targetType is Tenant)
         {
             return null;
         }
@@ -163,6 +164,7 @@ internal static class AssignmentRules
         var exists = targetType switch
         {
             Employee => await organization.EmployeeExistsAsync(EmployeeId.From(id), cancellationToken).ConfigureAwait(false),
+            PolicyGroup => await organization.PolicyGroupExistsAsync(id, cancellationToken).ConfigureAwait(false),
             Team => await organization.TeamExistsAsync(id, cancellationToken).ConfigureAwait(false),
             WorkSite => await organization.GetWorkSiteEmployersAsync(id, cancellationToken).ConfigureAwait(false) is not null,
             Employer => await organization.EmployerExistsAsync(id, cancellationToken).ConfigureAwait(false),
@@ -171,10 +173,12 @@ internal static class AssignmentRules
         return exists ? null : Error.NotFound(ErrorCodes.NotFound, Missing(targetType));
     }
 
-    /// <summary>For a filter by id without its level: null when a worker, team, work site or employer of the tenant has that id; otherwise 404.</summary>
+    /// <summary>
+    /// For a filter by id without its level: null when a worker, group of policies, team, work site or employer of the tenant has that id; otherwise 404.
+    /// </summary>
     public static async Task<Error?> AnyTargetErrorAsync(IOrganizationQueries organization, Guid targetId, CancellationToken cancellationToken)
     {
-        foreach (var level in new[] { Employee, Team, WorkSite, Employer })
+        foreach (var level in new[] { Employee, PolicyGroup, Team, WorkSite, Employer })
         {
             if (await TargetErrorAsync(organization, level, targetId, cancellationToken).ConfigureAwait(false) is null)
             {
@@ -216,11 +220,7 @@ internal static class AssignmentRules
     {
         if (!TargetTypes.Contains(targetType, StringComparer.Ordinal))
         {
-            errors.Add(Invalid("targetType", "El nivel es Employee, Team, WorkSite, Employer o Tenant."));
-        }
-        else if (targetType == PolicyGroup && (targetRequired || targetId is not null))
-        {
-            errors.Add(Invalid("targetType", "Todavía no se asignan horarios a grupos de política: asigna por trabajador, equipo, centro, razón social u organización."));
+            errors.Add(Invalid("targetType", "El nivel es Employee, PolicyGroup, Team, WorkSite, Employer o Tenant."));
         }
         else if (targetType == Tenant && targetId is not null)
         {
@@ -235,6 +235,7 @@ internal static class AssignmentRules
     private static string Whom(string targetType) => targetType switch
     {
         Employee => "el trabajador",
+        PolicyGroup => "el grupo de políticas",
         Team => "el equipo",
         WorkSite => "el centro de trabajo",
         _ => "la razón social",
@@ -243,6 +244,7 @@ internal static class AssignmentRules
     private static string Missing(string targetType) => targetType switch
     {
         Employee => "El trabajador no existe.",
+        PolicyGroup => "El grupo de políticas no existe.",
         Team => "El equipo no existe.",
         WorkSite => "El centro de trabajo no existe.",
         _ => "La razón social no existe.",

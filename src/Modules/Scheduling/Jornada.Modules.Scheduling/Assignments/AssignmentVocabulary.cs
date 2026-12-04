@@ -8,7 +8,7 @@ internal static class AssignmentVocabulary
     /// <summary>One worker.</summary>
     public const string Employee = nameof(ScheduleAssignmentTarget.Employee);
 
-    /// <summary>A policy group (BLK-F1-005): not assignable yet.</summary>
+    /// <summary>The members of a group of policies (BLK-F1-005): among several groups of a worker, the highest priority wins (RN-040).</summary>
     public const string PolicyGroup = nameof(ScheduleAssignmentTarget.PolicyGroup);
 
     /// <summary>The members of a team.</summary>

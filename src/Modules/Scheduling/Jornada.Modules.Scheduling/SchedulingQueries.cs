@@ -54,7 +54,7 @@ internal sealed class SchedulingQueries(IOrganizationQueries organization, Effec
                     schedule.AssignmentId,
                     schedule.Level,
                     schedule.TargetId,
-                    schedule.AmbiguousTeams,
+                    schedule.Ambiguous,
                     schedule.WorkScheduleId,
                     schedule.VersionId,
                     schedule.VersionNumber,

@@ -35,10 +35,11 @@ internal static class ScheduleAssignmentEndpoints
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound);
         group.MapPost("/schedule-assignments", CreateAsync).WithName("ScheduleAssignments_Create")
-            .WithSummary("Asignar una plantilla de horario a un trabajador, equipo, centro, razón social o a toda la organización desde una fecha")
+            .WithSummary("Asignar una plantilla de horario a un trabajador, grupo de políticas, equipo, centro, razón social o a toda la organización desde una fecha")
             .WithDescription(
                 "La vigencia va de validFrom al día anterior a validTo (sin validTo, sin fin). No se traslapa con otra asignación del mismo nivel y destino: "
-                + "la actual se termina primero (409 ScheduleAssignmentOverlap). La plantilla debe regir desde validFrom.")
+                + "la actual se termina primero (409 ScheduleAssignmentOverlap). La plantilla debe regir desde validFrom. Entre las asignaciones de varios "
+                + "grupos de políticas de un trabajador gana la del grupo de mayor prioridad (RN-040).")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.PolicyManage), AssignmentWrite)
             .RequireIdempotencyKey()
             .Produces<ScheduleAssignmentView>(StatusCodes.Status201Created)

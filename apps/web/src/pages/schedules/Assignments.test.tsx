@@ -98,6 +98,7 @@ interface Api {
   employers?: Named[];
   workSites?: Named[];
   teams?: Named[];
+  policyGroups?: Named[];
   employees?: Named[];
   /** The size of the pages of the lists of Organization; the API's `limit` when it is not given. */
   organizationPageSize?: number;
@@ -189,6 +190,8 @@ function renderAssignments(
         return page(byStatus(api.workSites), api.organizationPageSize);
       case 'GET /api/v1/teams':
         return page(byStatus(api.teams), api.organizationPageSize);
+      case 'GET /api/v1/policy-groups':
+        return page(byStatus(api.policyGroups), api.organizationPageSize);
       case 'GET /api/v1/employees': {
         const search = parsed.searchParams.get('search');
         return page(
@@ -265,6 +268,8 @@ const night = schedule('s-night', 'NOCTURNO');
 const retired = schedule('s-old', 'ANTERIOR', 'Inactive');
 const sales: Named = { id: 'team-sales', name: 'Ventas', status: 'Active' };
 const closedTeam: Named = { id: 'team-closed', name: 'Cerrado', status: 'Inactive' };
+const stores: Named = { id: 'group-stores', name: 'Tiendas', status: 'Active' };
+const closedGroup: Named = { id: 'group-closed', name: 'Temporada pasada', status: 'Inactive' };
 const ana: Named = {
   id: 'emp-ana',
   displayName: 'Ana López',
@@ -522,6 +527,40 @@ describe('a new assignment (RF-TUR-010)', () => {
       validTo: '2027-04-01',
     });
     expect(requests(sent, 'GET', '/api/v1/teams')[0]?.search.get('status')).toBe('Active');
+  });
+
+  it('assigns a template to an active group of policies and names it in the list (BLK-F1-005)', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderAssignments('/configuracion/horarios/asignaciones/nueva', manager, {
+      schedules: [office],
+      policyGroups: [stores, closedGroup],
+    });
+
+    await user.selectOptions(await screen.findByLabelText(/^Aplica a/), 'Grupo de políticas');
+    const target = screen.getByLabelText(/^Destino/);
+    await waitFor(() => {
+      expect(within(target).getByRole('option', { name: 'Tiendas' })).toBeInTheDocument();
+    });
+    expect(
+      within(target).queryByRole('option', { name: 'Temporada pasada' }),
+    ).not.toBeInTheDocument();
+    await user.selectOptions(target, 'Tiendas');
+    await fillSchedule(user);
+    await user.click(screen.getByRole('button', { name: 'Asignar horario' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Asignaste el horario OFICINA a Tiendas.',
+    );
+    expect(requests(sent, 'POST', '/api/v1/schedule-assignments')[0]?.body).toEqual({
+      targetType: 'PolicyGroup',
+      targetId: stores.id,
+      workScheduleId: office.id,
+      validFrom: '2027-02-01',
+      validTo: null,
+    });
+    expect(requests(sent, 'GET', '/api/v1/policy-groups')[0]?.search.get('status')).toBe('Active');
+    const row = await screen.findByRole('row', { name: /Tiendas/ });
+    expect(row).toHaveTextContent('Grupo de políticas');
   });
 
   it('finds a worker by name among the active ones and keeps the choice while searching another', async () => {
