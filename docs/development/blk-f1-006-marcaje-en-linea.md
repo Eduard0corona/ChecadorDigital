@@ -1,6 +1,6 @@
 # BLK-F1-006 — Marcaje en línea: API núcleo
 
-> **Estado (4-dic-2026):** en curso. Las partes 6a (#151), 6b (#152), 6c (#153), 6d (#154) y 6e (#155) están fusionadas; la 6f-1 (este PR) está lista.
+> **Estado (4-dic-2026):** en curso. Las partes 6a (#151), 6b (#152), 6c (#153), 6d (#154), 6e (#155) y 6f-1 (#156) están fusionadas; la 6f-2 (este PR) está lista.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-005. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-005.
 >
@@ -12,8 +12,8 @@
 > 4. **6d** (#154; §4): la tubería de 05 §7.1. El orden es: entrada `PunchRecorded` del ledger, `Punch` con su `LedgerSeq`, `PunchView`, `EmployeePunchState` y outbox (`PunchRecordedV1`, `WorkdayInputsChangedV1`). Se agregan aquí los puntos de extensión `IMethodEvaluator` e `IRiskSignalDetector`, cuando ya existe el contexto del marcaje que reciben.
 > 5. **6e** (#155; §5): los intentos. `PunchAttempt` con `PunchAttemptRecorded` y el 409 con su id; el conflicto de `ClientPunchId` va a `RejectedSubmission`. Incluye el MINOR de #154.
 > 6. **6f**: las lecturas y la inmutabilidad, en tres PR.
->    - **6f-1** (este PR; §6): el `PunchSummary` completo de 07 (folio, estado con la categoría de su motivo, verificación, centro y huella), en `POST /punches` y en `/me/punches`, que se lee desde `PunchView`.
->    - **6f-2**: `GET /punches/{id}` (`PunchDetail`, con el alcance del que pregunta) y su comprobante (`PunchReceipt`).
+>    - **6f-1** (#156; §6): el `PunchSummary` completo de 07 (folio, estado con la categoría de su motivo, verificación, centro y huella), en `POST /punches` y en `/me/punches`, que se lee desde `PunchView`.
+>    - **6f-2** (este PR; §7): `GET /punches/{id}` (`PunchDetail`, con el alcance del que pregunta) y su comprobante (`PunchReceipt`). Incluye el MINOR de #156.
 >    - **6f-3**: la búsqueda de RH y jefes (`GET /punches`, también por folio); `PUT`, `PATCH` y `DELETE` responden 405 y quedan en la auditoría (RF-MAR-017).
 > 7. **6g**: `GET /time` y la partición de *rate limiting* "marcaje en línea" (07 §1.7).
 > 8. **6h**: las notas de D30. La tabla `PunchNote` con el compromiso del comentario (`CommentCommitment` de `Punch`) y las anotaciones.
@@ -258,7 +258,7 @@ Un marcaje se responde como lo pide 07 `PunchSummary`, al registrarlo y en el hi
   - Dispositivo: las señales del teléfono y del kiosco.
   - Identidad: la selfie, el PIN y el rostro.
   - `OutOfSequence`: también `NearDuplicate`, porque RN-022 lo trata como fuera de secuencia.
-  - `ManualReview`: `OutsideScheduleWork`, `PunchDuringAbsence` y un puntaje sin una señal que lo explique.
+  - `ManualReview`: `OutsideScheduleWork` y `PunchDuringAbsence`, o cuando ningún método ni señal nombra el motivo. Un puntaje que llega al umbral siempre viene de señales, así que lleva la categoría de la más severa (corregido en 6f-2, MINOR de #156).
 
   Se propone agregar la columna a 06 §3.6.1.
 - `SUPUESTO:` **`PunchView.StatusReasonCode` guarda la categoría del estado inicial.** 06 le da `vc(32)?` sin decir sus valores. Un cambio de estado posterior (RN-180, 6i y BLK-F1-018) escribe su motivo.
@@ -279,6 +279,45 @@ Un marcaje se responde como lo pide 07 `PunchSummary`, al registrarlo y en el hi
 
 No registra requisitos nuevos en los gates. RF-MAR-012 CA1 espera el comprobante y la búsqueda por folio (6f-2 y 6f-3), y RF-MAR-013 CA1 espera las correcciones (BLK-F1-019).
 
+## 7. El detalle y el comprobante del marcaje (parte 6f-2)
+
+RH, jefes, administradores y auditores leen un marcaje completo dentro de su alcance: cómo llegó, su valor vigente y sus señales. El trabajador lee el comprobante de sus marcajes (RF-MAR-012).
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| `GET /punches/{punchId}` (`Punch.View`) | `Punches/GetPunch.cs` (`GetPunchQuery`) | El `PunchDetail` de 07: el `PunchSummary` de 6f-1 más el canal, la recepción, el reloj del dispositivo, `offline`, la fecha de jornada, el valor vigente de `PunchView` (`effective`), las marcas de corrección y disputa y las señales. Fuera del alcance del que pregunta para `Punch.View`, 404, igual que un id de otro tenant o que no existe (07 §2.3). |
+| Señales (RN-143) | `PunchSignals`, `ReviewCategory` | Los códigos de la entrada `PunchRecorded` de la cadena (06 §5.3), en su orden, con la severidad que les da la tubería en línea. Cada señal lleva su categoría y su severidad; el código solo va a quien tiene a ese trabajador en su alcance de `PunchReview.View`. Los demás ven `code: null`. |
+| La entrada de la cadena | `IIntegrityLedger.GetFactAsync` | El tipo, la fuente, el cuerpo y la huella de una entrada por `seq` del trabajador, por contrato (05 §3.4). La lectura comprueba que sea el `PunchRecorded` de ese marcaje. |
+| `GET /punches/{punchId}/receipt` (`Punch.ViewReceipt`) | `GetPunchReceiptQuery`, `ReceiptMethod` | El `PunchReceipt` de 07: folio, tipo, hora con su hora local y de referencia, centro, municipio, método, estado y huella. El método es el texto es-MX de los métodos de la regla, unidos con `+`, o el canal cuando la regla no pide ninguno (la web sin métodos: "Web"). |
+| `Location` del 201 | `PunchEndpoints.RecordAsync` | Un marcaje nuevo responde `Location: /api/v1/punches/{punchId}` (07 §4), que 6d dejaba fuera mientras el detalle no existía. Un reenvío (200) no lo lleva. |
+| Cliente | `packages/api-client` | Se regenera con `PunchDetail`, `PunchEffective`, `SignalView` y `PunchReceipt`. La web todavía no los usa: la pantalla de detalle y la de revisión llegan con BLK-F1-018 y el comprobante en la app con BLK-F1-011. |
+| TST-050 | `OperationFixtures`, `Tst050Tests` | Las dos operaciones tienen su siembra (un marcaje canónico con su vista y su entrada, `TestDatabase.AddCanonicalPunchAsync`). El comprobante es solo de los marcajes propios, así que el aislamiento usa `SeedOwned`: siembra un marcaje del trabajador que es quien llama en cada tenant. |
+
+### Decisiones y `SUPUESTO:` (parte 6f-2)
+
+- `SUPUESTO:` **Las señales se leen de la entrada de la cadena hasta que exista `time.RiskSignal`** (06 ENT-RiskSignal, BLK-F1-018, Q10). La entrada `PunchRecorded` ya nombra las señales del marcaje, y su severidad es la del catálogo que usa la tubería (`ClockSkewExceeded` según `offline`). `ForeignSite` y `PunchDuringAbsence` tienen una severidad por caso que la entrada no dice; la tubería en línea no las registra todavía (geocerca en BLK-F1-010, ausencias en `Attendance`). Si una entrada las trae, la lectura falla en vez de adivinar su severidad.
+- **El código de una señal solo va a quien revisa** (RN-143: "el trabajador ve la categoría del motivo, no la heurística"; 07: "detalle para revisores"). Quien revisa es quien tiene al trabajador en su alcance de `PunchReview.View`. Nómina y el auditor de otro centro ven la categoría y la severidad.
+- `SUPUESTO:` **El texto del método del comprobante.** 07 da un ejemplo ("Geofence + foto") sin el catálogo. Cada método se nombra en español (geocerca, ubicación, QR del centro, red autorizada, foto, kiosco, rostro), en el orden de la regla y con la primera letra en mayúscula. Sin métodos, el canal (app, kiosco, web, corrección, registro asistido). Un método o canal que 07 no nombra hace fallar la lectura.
+- **El comprobante es solo de los marcajes propios**, como lo transcribe la matriz (07 §2.3, "registrar": `S` para todos los roles que tienen `Punch.ViewReceipt`). 07 §3 dice "EMP (propio), HR". RH lee lo mismo, y más, en el detalle. Se propone alinear 07 §3 con la matriz.
+- **`GET /punches/{id}` sigue la matriz: el trabajador recibe 403.** 07 §3 dice "EMP (propio)", pero la matriz no le da `Punch.View`. Ver la `PREGUNTA ABIERTA` Q13.
+- `SUPUESTO:` **Sin `?include=claimedTime`.** La hora declarada (`ClaimedTimeJcs`, D50) solo existe en un marcaje offline, que llega con BLK-F1-013. La web no la tiene.
+- **Sin `ETag`.** Un marcaje no se modifica con `If-Match` (RF-MAR-017), así que las lecturas no lo llevan.
+- **Sin selfie ni coordenadas.** Son vistas aparte con permiso de datos sensibles y bitácora (`/selfie`, `/location`, PRV-032), y llegan con sus métodos (BLK-F1-007 y BLK-F1-009).
+- **El MINOR de #156:** la nota y el `<remarks>` de `ReviewCategory` ya no dicen que un puntaje sin señal dominante es `ManualReview`. Un puntaje siempre viene de señales y lleva la categoría de la más severa; `ReviewCategoryTests` prueba cinco señales `Low`.
+
+### Trazabilidad (parte 6f-2)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| 07 `PunchDetail`, RN-143 (código solo para revisores) | `GetPunchHandler`, `PunchSignals` | `PunchReadTests.RN_143_…`: el detalle completo de un marcaje en revisión (tres señales con categoría y severidad) para el administrador; nómina ve `code: null`; el marcaje válido sin señales y con la huella de la cadena. `PunchReadsTests` (orden, severidades en línea y offline, las dos señales que se rechazan, cuerpos mal formados) |
+| 07 §2.3 (fuera del alcance, 404) | `GetPunchHandler.FindAsync` | `PunchReadTests.A_punch_out_of_the_scope_…`: RH del centro 200; RH y auditor de otro centro 404; id desconocido 404; el trabajador 403 |
+| RF-MAR-012 (comprobante) | `GetPunchReceiptQuery`, `ReceiptMethod` | `PunchReadTests.RF_MAR_012_…`: el comprobante del propio marcaje; otro trabajador, el administrador y un id desconocido reciben 404. `PunchReadsTests.The_method_of_a_receipt_…` |
+| SEC-003, SEC-029 (TST-050) | `OperationFixtures` | `Tst050Tests`: aislamiento entre tenants y la matriz de roles de las dos operaciones |
+| 05 §3.4 (contratos) | `IIntegrityLedger.GetFactAsync` | `PunchReadTests.RN_143_…` (la huella y las señales salen de la entrada) |
+| 07 §4 (`Location` del 201) | `PunchEndpoints.RecordAsync` | `PunchEndpointsTests.SEC_011_…`: el 201 apunta al detalle del marcaje |
+
+No registra requisitos nuevos en los gates. RF-MAR-012 CA1 espera la búsqueda por folio (6f-3).
+
 ## Preguntas abiertas
 
 - `PREGUNTA ABIERTA` **Q1 (decisión del dueño, para 6c): cómo reemplazar la tabla provisional `time.Punch`.** 6c tomó la opción A por defecto.
@@ -295,6 +334,9 @@ No registra requisitos nuevos en los gates. RF-MAR-012 CA1 espera el comprobante
   - Q9: la salida sin entrada, resuelta en 6a.
   - Q10: la tabla `RiskSignal` con BLK-F1-018.
   - Q11: el canal `App` con BLK-F1-011.
+- `PREGUNTA ABIERTA` **Q13 (para el dueño, desde 6f-2): el trabajador y el detalle de su marcaje.** 07 §3 da `GET /punches/{punchId}` a "EMP (propio)", pero la matriz (07 §2.3) no le da `Punch.View` al trabajador. 6f-2 sigue la matriz: el trabajador recibe 403 y lee su historial y su comprobante.
+  - **A (por defecto si no hay respuesta):** seguir la matriz. Las categorías de sus marcajes en revisión ya están en el historial (`statusReasonCategory`), y el detalle es para quien revisa.
+  - **B:** darle `Punch.View` con alcance `S` en la matriz (nueva versión de la matriz y de su transcripción). Vería las señales con su categoría, sin código.
 - `PREGUNTA ABIERTA` **Q12 (para el dueño, desde 6d): los eventos sin consumidor.** `PunchRecordedV1` y `WorkdayInputsChangedV1` no tienen consumidor hasta BLK-F1-017. Con un Worker en marcha, cada marcaje deja dos mensajes que pasan a *poison* con su alerta. `PolicyChangedV1` y `ScheduleAssignmentChangedV1` ya están igual.
   - **A (por defecto si no hay respuesta):** publicarlos ya. Los mensajes esperan en el outbox, y se vuelven a despachar cuando llegue el consumidor.
   - **B:** no publicarlos hasta que exista su consumidor. Cada bloque consumidor tendría que recalcular desde los datos.
@@ -322,3 +364,6 @@ No registra requisitos nuevos en los gates. RF-MAR-012 CA1 espera el comprobante
 - 06 §3.6.1: agregar la categoría de cada señal (07 `StatusReasonCategory`), y la de cada método de 06 ENT-VerificationRule, como las fija `ReviewCategory` (6f-1).
 - 06 ENT-PunchView `StatusReasonCode`: decir sus valores. Para el estado inicial, la categoría de 07; para un cambio de estado, el motivo de `PunchStatusChange` (6f-1).
 - 07 `PunchSummary`: decir que `municipality` queda vacío sin un método de ubicación (la web), y que `evidenceUpload` de la web es `selfieRequired: false` (6f-1).
+- 07 §3 `GET /punches/{punchId}/receipt`: alinear "EMP (propio), HR" con la matriz (`S` para todos), o darle a RH alcance `O` en `Punch.ViewReceipt` (6f-2).
+- 07 §4 `PunchReceipt`: el ejemplo trae `verificationCode`, que el esquema no tiene, y el método "Geofence + foto" mezcla inglés y español. Fijar el catálogo de textos del método (6f-2).
+- 06 ENT-RiskSignal: mientras no exista, decir que las señales de un marcaje en línea se leen de su entrada `PunchRecorded` con la severidad del catálogo (6f-2).

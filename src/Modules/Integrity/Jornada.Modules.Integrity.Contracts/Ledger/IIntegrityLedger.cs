@@ -48,7 +48,24 @@ public interface IIntegrityLedger
 
     /// <summary>The most seqs <see cref="GetFingerprintsAsync"/> reads at once: a page of punches (07 <c>Limit</c>, 200).</summary>
     public const int MaxFingerprints = 200;
+
+    /// <summary>
+    /// The fact chained at <paramref name="seq"/> of the chain of <paramref name="employee"/>, as <see cref="AppendAsync"/> received it (its type, its
+    /// source and its body, read from the canonical bytes of the entry), with the fingerprint of its entry; null when the chain does not have that seq. It
+    /// reads in the tenant of the request (RLS).
+    /// </summary>
+    /// <param name="employee">The worker of the chain.</param>
+    /// <param name="seq">The position in the chain.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    Task<ChainedFact?> GetFactAsync(EmployeeId employee, long seq, CancellationToken cancellationToken);
 }
+
+/// <summary>A fact of the chain of a worker, as it was chained (06 §5.3).</summary>
+/// <param name="Type">One of <see cref="LedgerEntryTypes.V1"/>.</param>
+/// <param name="SourceId">The id of the fact (<c>Punch.Id</c>, an event...).</param>
+/// <param name="Body">The fields of the type, as the entry holds them.</param>
+/// <param name="Fingerprint">The first 8 characters of the hash of its entry in the base32 of Crockford (RF-MAR-012).</param>
+public sealed record ChainedFact(string Type, Guid SourceId, JsonObject Body, string Fingerprint);
 
 /// <summary>
 /// A fact to chain (06 §5.3). The <paramref name="Body"/> holds the fields of its type and never personal data in clear: free text, coordinates and IPs go

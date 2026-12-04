@@ -129,7 +129,8 @@ public sealed class Tst050Tests(SqlServerFixture sql)
         var operations = (await ApiOperation.ReadAsync(client)).Where(static operation => operation.Ids.Count > 0).ToList();
         operations.Select(static operation => operation.Id).ShouldBe(
             [
-                "Bff_SwitchTenant", "Examples_CompareRecords", "Examples_GetEmployeeRecords", "Examples_GetRecord", "Punches_Create",
+                "Bff_SwitchTenant", "Examples_CompareRecords", "Examples_GetEmployeeRecords", "Examples_GetRecord", "Punches_Create", "Punches_Get",
+                "Punches_GetReceipt",
                 "RegulatoryParameterSets_Approve", "RegulatoryParameterSets_Get", "RegulatoryParameterSets_Publish", "Tenants_Get",
                 "EmployerRegistrations_Create", "EmployerRegistrations_Deactivate", "EmployerRegistrations_List", "Employers_Deactivate", "Employers_Get",
                 "Employers_Update", "WorkSites_Create", "WorkSites_Deactivate", "WorkSites_Get", "WorkSites_List", "WorkSites_Update",
@@ -172,8 +173,12 @@ public sealed class Tst050Tests(SqlServerFixture sql)
 
             var fixture = OperationFixtures.All[operation.Id];
             using var caller = await CallerAsync(identity, api, role, fixture.NamesTenantsOfThePerson ? [TenantA] : [TenantA, TenantB], fixture.CallerIsAWorker);
-            var ownIds = await fixture.Seed!(identity.Database, TestDatabase.TenantA);
-            var foreignIds = await fixture.Seed!(identity.Database, TestDatabase.TenantB);
+            var ownIds = fixture.SeedOwned is { } owned
+                ? await owned(identity.Database, TestDatabase.TenantA, caller.Employees[TenantA])
+                : await fixture.Seed!(identity.Database, TestDatabase.TenantA);
+            var foreignIds = fixture.SeedOwned is { } ownedThere
+                ? await ownedThere(identity.Database, TestDatabase.TenantB, caller.Employees[TenantB])
+                : await fixture.Seed!(identity.Database, TestDatabase.TenantB);
             if (fixture.MintedIn is { } mint)
             {
                 // Keys the client mints: the one of this tenant is fresh, the one of the other tenant already names a resource there.
@@ -253,13 +258,14 @@ public sealed class Tst050Tests(SqlServerFixture sql)
     private static async Task<Caller> CallerAsync(IdentityServer identity, ApiServer api, Role role, Guid[] tenants, bool worker = false)
     {
         var user = await identity.CreateUserAsync();
+        Dictionary<Guid, Guid> employees = [];
         foreach (var tenant in tenants)
         {
             await identity.AddMembershipAsync(user, tenant);
             await ApiServer.GrantAsync(identity.Database, tenant, user, role.Code, role == Roles.Employee ? "Self" : "Tenant");
             if (worker)
             {
-                await ApiServer.HireAsync(identity.Database, tenant, user);
+                employees[tenant] = await ApiServer.HireAsync(identity.Database, tenant, user);
             }
         }
 
@@ -268,7 +274,7 @@ public sealed class Tst050Tests(SqlServerFixture sql)
         var browser = api.CreateBrowser();
         using var webIdp = identity.CreateBrowser();
         await ApiServer.SignInOnTheWebAsync(browser, webIdp, user, "/api/v1/bff/login?tenantHint=" + tenants[0]);
-        return new Caller(api.CreateClient(tokens.AccessToken), browser);
+        return new Caller(api.CreateClient(tokens.AccessToken), browser, employees);
     }
 
     private static string VersionedDocument()
@@ -282,8 +288,11 @@ public sealed class Tst050Tests(SqlServerFixture sql)
         return Path.Combine(root.ShouldNotBeNull().FullName, "openapi", "v1.json");
     }
 
-    /// <summary>The two credentials of a person: the access token (mobile) and the session of the BFF (web).</summary>
-    private sealed record Caller(HttpClient Bearer, HttpClient Browser) : IDisposable
+    /// <summary>
+    /// The two credentials of a person: the access token (mobile) and the session of the BFF (web); and, when they were hired as a worker, the employee
+    /// record of each tenant.
+    /// </summary>
+    private sealed record Caller(HttpClient Bearer, HttpClient Browser, IReadOnlyDictionary<Guid, Guid> Employees) : IDisposable
     {
         /// <summary>Each credential the contract of the operation accepts.</summary>
         public IEnumerable<(string Credential, HttpClient Client)> For(ApiOperation operation)

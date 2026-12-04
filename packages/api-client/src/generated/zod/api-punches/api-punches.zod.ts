@@ -139,3 +139,98 @@ export const PunchesCreateResponse = zod.object({
 })
 })
 
+/**
+ * El resumen del marcaje con lo que revisa quien consulta marcajes de otros: el canal, la recepción, el reloj del cliente, el valor vigente junto al original, si está corregido o en disputa y sus señales, cada una con su categoría y su severidad. El código de la señal solo lo ve quien puede revisar los marcajes de ese trabajador; los demás ven la categoría (RN-143). Un marcaje fuera de tu alcance, o que no existe, da 404.
+ * @summary Detalle de un marcaje (valor original y vigente, estado, verificación y señales)
+ */
+export const PunchesGetParams = zod.object({
+  "punchId": zod.uuid()
+})
+
+export const PunchesGetResponse = zod.object({
+  "punchId": zod.uuid(),
+  "clientPunchId": zod.uuid(),
+  "folio": zod.string(),
+  "type": zod.string(),
+  "breakType": zod.string().nullable(),
+  "occurredAt": zod.string(),
+  "occurredAtSource": zod.string(),
+  "timeEvidenceStatus": zod.string(),
+  "isEstimated": zod.boolean(),
+  "timeBound": zod.object({
+  "notBefore": zod.string().nullable(),
+  "notAfter": zod.string()
+}),
+  "timeUncertaintyReason": zod.string().nullable(),
+  "local": zod.object({
+  "referenceTime": zod.string(),
+  "referenceTimeZone": zod.string(),
+  "captureTime": zod.string(),
+  "captureTimeZone": zod.string()
+}),
+  "status": zod.string(),
+  "statusReasonCategory": zod.string().nullable(),
+  "verification": zod.object({
+  "outcome": zod.string(),
+  "methods": zod.array(zod.object({
+  "method": zod.string(),
+  "result": zod.string()
+}))
+}),
+  "workSite": zod.union([zod.null(),zod.object({
+  "id": zod.uuid(),
+  "name": zod.string()
+})]),
+  "municipality": zod.string().nullable(),
+  "fingerprint": zod.string(),
+  "evidenceUpload": zod.object({
+  "selfieRequired": zod.boolean(),
+  "uploadPath": zod.string().nullable()
+}),
+  "channel": zod.string(),
+  "receivedAt": zod.string(),
+  "deviceWallClock": zod.string().nullable(),
+  "offline": zod.boolean(),
+  "workdayDate": zod.string().nullable(),
+  "effective": zod.object({
+  "type": zod.string(),
+  "occurredAt": zod.string()
+}),
+  "isCorrected": zod.boolean(),
+  "isDisputed": zod.boolean(),
+  "openCorrectionId": zod.uuid().nullable(),
+  "signals": zod.array(zod.object({
+  "code": zod.string().nullable(),
+  "category": zod.string(),
+  "severity": zod.string()
+}))
+})
+
+/**
+ * Lo que el trabajador conserva de su marcaje: el folio, la hora oficial en la zona de referencia y en la de captura, el centro, los métodos con los que se verificó, el estado vigente y la huella de su entrada en la cadena. Solo de tus marcajes: el de otra persona, o uno que no existe, da 404.
+ * @summary Comprobante de un marcaje propio (RF-MAR-012)
+ */
+export const PunchesGetReceiptParams = zod.object({
+  "punchId": zod.uuid()
+})
+
+export const PunchesGetReceiptResponse = zod.object({
+  "folio": zod.string(),
+  "type": zod.string(),
+  "occurredAt": zod.string(),
+  "local": zod.object({
+  "referenceTime": zod.string(),
+  "referenceTimeZone": zod.string(),
+  "captureTime": zod.string(),
+  "captureTimeZone": zod.string()
+}),
+  "workSite": zod.union([zod.null(),zod.object({
+  "id": zod.uuid(),
+  "name": zod.string()
+})]),
+  "municipality": zod.string().nullable(),
+  "method": zod.string(),
+  "status": zod.string(),
+  "fingerprint": zod.string()
+})
+

@@ -47,6 +47,24 @@ internal sealed class IntegrityLedger(IntegrityDbContext context, ITenantContext
         return entries.ToDictionary(static entry => entry.Seq, static entry => LedgerV1.Fingerprint(entry.EntryHash));
     }
 
+    public async Task<ChainedFact?> GetFactAsync(EmployeeId employee, long seq, CancellationToken cancellationToken)
+    {
+        var entry = await context.LedgerEntries.AsNoTracking()
+            .Where(entry => entry.EmployeeId == employee && entry.Seq == seq)
+            .Select(static entry => new { entry.CanonicalBytes, entry.EntryHash })
+            .SingleOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+        if (entry is null)
+        {
+            return null;
+        }
+
+        var parsed = LedgerEntryV1.Parse(entry.CanonicalBytes);
+        var body = JsonNode.Parse(entry.CanonicalBytes)!["body"] as JsonObject
+            ?? throw new InvalidOperationException("An entry of jornada-ledger/v1 has an object as its body.");
+        return new ChainedFact(parsed.Type, parsed.Source, body.DeepClone().AsObject(), LedgerV1.Fingerprint(entry.EntryHash));
+    }
+
     public async Task<LedgerReceipt> AppendAsync(LedgerFact fact, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(fact);

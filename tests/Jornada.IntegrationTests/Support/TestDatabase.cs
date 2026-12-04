@@ -301,6 +301,57 @@ public sealed class TestDatabase : IAsyncDisposable
     }
 
     /// <summary>
+    /// Records a canonical online punch of a worker (BLK-F1-006) for a tenant with plain SQL, as the owner of the database through row-level security: the
+    /// first entry <c>PunchRecorded</c> of the chain of the worker (computed with the library of the verifier, without signals), the <c>time.Punch</c> with
+    /// its canonical columns at that <c>LedgerSeq</c>, and its <c>time.PunchView</c>, valid. The worker must have no chain yet. Returns the id of the punch.
+    /// </summary>
+    public static async Task<Guid> AddCanonicalPunchAsync(string connectionString, TenantId tenant, Guid employee, Guid employer, Guid workSite)
+    {
+        var punch = Guid.CreateVersion7();
+        var recordedAt = Jornada.Verifier.LedgerV1.TruncateToMilliseconds(DateTimeOffset.FromUnixTimeMilliseconds(1_800_000_000_000));
+        var genesis = Jornada.Verifier.LedgerV1.Genesis(tenant.Value, employee);
+        var bytes = Jornada.Verifier.LedgerEntryV1.Canonicalize(
+            tenant.Value, employer, employee, 1, "PunchRecorded", punch, recordedAt,
+            new System.Text.Json.Nodes.JsonObject { ["punchType"] = "ClockIn", ["signals"] = new System.Text.Json.Nodes.JsonArray() });
+        var hash = Jornada.Verifier.LedgerV1.EntryHash(genesis, bytes);
+        const string Crockford = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+        var random = punch.ToByteArray();
+        var folio = "J-" + string.Concat(random[6..11].Select(static b => Crockford[b % 32])) + "-" + string.Concat(random[11..16].Select(static b => Crockford[b % 32]));
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            EXEC sys.sp_set_session_context @key = N'TenantId', @value = @tenant, @read_only = 1;
+            INSERT INTO integ.ChainHead (TenantId, EmployeeId, LastSeq, LastEntryHash, GenesisHash, UpdatedAtUtc)
+            VALUES (@tenant, @employee, 1, @hash, @genesis, @recordedAt);
+            INSERT INTO integ.LedgerEntry (TenantId, EmployeeId, Seq, EntryType, SourceId, EmployerId, RecordedAtUtc, CanonicalBytes, PrevHash, EntryHash)
+            VALUES (@tenant, @employee, 1, 'PunchRecorded', @punch, @employer, @recordedAt, @bytes, @genesis, @hash);
+            INSERT INTO [time].Punch (Id, TenantId, EmployeeId, EmployerId, WorkSiteId, ClientPunchId, PunchType, Channel, CapturedOffline, TrustedOccurredAtUtc,
+                TrustedTimeSource, ReceivedAtUtc, TimeEvidenceStatus, CaptureTimeZone, RecordedByUserId, RecordedAtUtc, Folio, SyncDelaySeconds,
+                IsCaptureTimeZoneInferred, ReferenceTimeZone, WorkMode, VerificationOutcome, MethodResultsJson, InitialStatus, InitialRiskScore,
+                JustificationRequired, LedgerSeq, EnvelopeSha256)
+            VALUES (@punch, @tenant, @employee, @employer, @workSite, NEWID(), 'ClockIn', 'Web', 0, @recordedAt, 'ServerReceipt', @recordedAt, 'ServerObserved',
+                'America/Mexico_City', @employee, @recordedAt, @folio, 0, 0, 'America/Mexico_City', 'Remote', 'Pass', N'[]', 'Valid', 0, 0, 1,
+                HASHBYTES('SHA2_256', CONVERT(varchar(36), @punch)));
+            INSERT INTO [time].PunchView (PunchId, TenantId, EmployeeId, OriginalOccurredAtUtc, EffectiveOccurredAtUtc, EffectivePunchType, CurrentStatus,
+                RiskScore, IsCorrected, IsDisputed, HasEvidence, UpdatedAtUtc)
+            VALUES (@punch, @tenant, @employee, @recordedAt, @recordedAt, 'ClockIn', 'Valid', 0, 0, 0, 0, @recordedAt);
+            """;
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@employee", employee);
+        command.Parameters.AddWithValue("@employer", employer);
+        command.Parameters.AddWithValue("@workSite", workSite);
+        command.Parameters.AddWithValue("@punch", punch);
+        command.Parameters.AddWithValue("@folio", folio);
+        command.Parameters.AddWithValue("@recordedAt", recordedAt.UtcDateTime);
+        command.Parameters.AddWithValue("@bytes", bytes);
+        command.Parameters.AddWithValue("@genesis", genesis);
+        command.Parameters.AddWithValue("@hash", hash);
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        return punch;
+    }
+
+    /// <summary>
     /// Writes the head of the audit log of a tenant in <c>integ</c> (06 ENT-AuditChainHead) with plain SQL, as the owner of the database through row-level
     /// security: before its first entry, at the genesis of <c>jornada-audit/v1</c>.
     /// </summary>
