@@ -15,6 +15,9 @@ public static class ProblemMapping
 {
     private const string TypeBase = "https://errors.jornada.mx/";
 
+    /// <summary>The extension with the reason of an error that has one (<see cref="Error.Reason"/>; 07 §4 <c>PunchNotRecorded</c>).</summary>
+    internal const string ReasonKey = "reason";
+
     private static readonly FrozenDictionary<ErrorType, ProblemShape> ByErrorType = new Dictionary<ErrorType, ProblemShape>
     {
         [ErrorType.Validation] = new(StatusCodes.Status400BadRequest, ProblemCodes.ValidationFailed, "La solicitud no es válida"),
@@ -71,7 +74,8 @@ public static class ProblemMapping
 
     /// <summary>
     /// Builds the Problem Details of an error. The <c>code</c> is the one in the error (the stable contract); the status and the
-    /// generic title come from its category. Validation errors with per-field messages become <c>errors</c>; nothing else is copied.
+    /// generic title come from its category. Validation errors with per-field messages become <c>errors</c>, and the reason of an error that has one
+    /// becomes <c>reason</c> (07 §4); nothing else is copied.
     /// </summary>
     internal static ProblemDetails CreateProblem(Error error)
     {
@@ -86,6 +90,11 @@ public static class ProblemMapping
         problem.Title = shape.Title;
         problem.Detail = error.Message;
         problem.Extensions[ProblemDetailsNormalizer.CodeKey] = error.Code;
+        if (error.Reason is { } reason)
+        {
+            problem.Extensions[ReasonKey] = reason;
+        }
+
         return problem;
     }
 

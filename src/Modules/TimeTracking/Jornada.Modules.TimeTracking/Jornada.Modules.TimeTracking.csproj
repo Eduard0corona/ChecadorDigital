@@ -4,8 +4,9 @@
     Módulo TimeTracking (05 §3.2, §3.3, BLK-F0-003): esquema SQL "time". Cubre marcajes, verificación, señales de riesgo, revisión, dispositivos, correcciones y su aceptación.
     Un proyecto con tipos internal; lo único público es TimeTrackingModule. Desde BLK-F0-012 (parte 12a-1) tiene el marcaje provisional del esqueleto
     caminante: time.Punch append-only, POST /api/v1/punches en línea y sin verificación, y GET /api/v1/me/punches. BLK-F1-006 lo reemplaza.
-    Referencias permitidas (05 §3.4 regla 1): SharedKernel, Application, Infrastructure (persistencia y adaptador HTTP) y proyectos .Contracts (el propio;
-    ninguno ajeno hoy). Nunca el proyecto interno de otro módulo.
+    Referencias permitidas (05 §3.4 regla 1): SharedKernel, Application, Infrastructure (persistencia y adaptador HTTP) y proyectos .Contracts: el propio,
+    Organization (el contexto del marcaje, BLK-F1-002) y Scheduling (la modalidad del día que elige la regla de verificación, BLK-F1-005 parte 5e-2).
+    Nunca el proyecto interno de otro módulo.
     FrameworkReference de ASP.NET Core para los endpoints del módulo (TimeTrackingModule.MapTimeTrackingEndpoints); Domain/ no lo usa (regla 2).
   -->
   <PropertyGroup>
@@ -23,6 +24,7 @@
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Infrastructure\Jornada.Infrastructure.csproj" />
     <ProjectReference Include="..\Jornada.Modules.TimeTracking.Contracts\Jornada.Modules.TimeTracking.Contracts.csproj" />
     <ProjectReference Include="..\..\Organization\Jornada.Modules.Organization.Contracts\Jornada.Modules.Organization.Contracts.csproj" />
+    <ProjectReference Include="..\..\Scheduling\Jornada.Modules.Scheduling.Contracts\Jornada.Modules.Scheduling.Contracts.csproj" />
   </ItemGroup>
 
 </Project>

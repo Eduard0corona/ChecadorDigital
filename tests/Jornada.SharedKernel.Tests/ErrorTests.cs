@@ -114,6 +114,31 @@ public class ErrorTests
     }
 
     [Fact]
+    public void An_error_carries_a_stable_reason_only_when_it_is_given_one()
+    {
+        var error = Error.Conflict("PunchNotRecorded", "Tu marcaje no se registró.");
+        error.Reason.ShouldBeNull();
+
+        var refused = error.WithReason("ChannelNotAllowed");
+        (refused.Code, refused.Message, refused.Type, refused.Reason).ShouldBe(("PunchNotRecorded", "Tu marcaje no se registró.", ErrorType.Conflict, "ChannelNotAllowed"));
+        error.Reason.ShouldBeNull("a copy: the original keeps no reason");
+        refused.ShouldNotBe(error);
+        refused.ShouldBe(error.WithReason("ChannelNotAllowed"));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    [InlineData("channelNotAllowed")]
+    [InlineData("Channel Not Allowed")]
+    [InlineData("Canal_Web")]
+    public void A_reason_that_is_not_pascal_case_is_rejected(string reason)
+    {
+        Should.Throw<ArgumentException>(() => Error.Conflict("PunchNotRecorded", "m").WithReason(reason));
+        Should.Throw<ArgumentNullException>(() => Error.Conflict("PunchNotRecorded", "m").WithReason(null!));
+    }
+
+    [Fact]
     public void Generic_error_codes_have_the_stable_values_of_the_api_catalogue_and_a_valid_format()
     {
         ErrorCodes.ValidationFailed.ShouldBe("ValidationFailed");

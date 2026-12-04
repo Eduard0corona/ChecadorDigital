@@ -197,6 +197,10 @@ export const esMX = {
       rejected: 'No se registró. Si vuelve a pasar, habla con RH.',
       // 09 F-02 "Cuenta no activa" (RF-MAR-001 CA3): no labour relation in force on the day (409 PunchNotRecorded).
       notActive: 'Tu cuenta no está activa. Habla con RH.',
+      // RF-VER-010 CA1 (409 PunchNotRecorded, reason ChannelNotAllowed): the rule of the day does not offer the browser. The text of the API says where
+      // to punch instead; this one is only for an answer without it.
+      channelNotAllowed:
+        'Hoy no puedes registrar desde la web. Usa el kiosco o la app, según te indique tu empresa.',
       stateError: 'No pudimos cargar tu estado de hoy.',
       todayTitle: 'Tus registros de hoy',
       todayEmpty: 'Todavía no registras nada hoy.',

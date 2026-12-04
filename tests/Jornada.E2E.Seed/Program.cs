@@ -48,6 +48,8 @@ if (await users.FindByEmailAsync(email).ConfigureAwait(false) is { } existing)
 // The worker (06 ENT-Employee, ENT-Employment, ENT-EmployeeAssignment), hired since 2000-01-01 without end at the work site of the E2E tests in Mexico City
 // under its employer, both created once per tenant: what HR registers in the product (RF-ADM-004, RF-ADM-006). Its number is new on every run. Without
 // an email or a phone of the record (encrypted, 06 §6) the record is of the kiosk only (CK_Employee_Channel); its account signs in with its own email.
+// Remote since the same day (06 ENT-WorkModeAssignment): the rule of verification by default lets a remote worker punch from the browser, and an on-site
+// one only from the app (02 §4.1; BLK-F1-005 part 5e-2), and the E2E tests punch from the browser.
 var employee = Guid.CreateVersion7();
 await ExecuteInTenantAsync(connectionString, tenant, """
     SET XACT_ABORT ON;
@@ -73,6 +75,7 @@ await ExecuteInTenantAsync(connectionString, tenant, """
     INSERT INTO org.Employment (Id, TenantId, EmployeeId, EmployerId, EmployeeNumber, HireDate, SeniorityDate, IsTrustedPosition, PayPeriodFrequency, CreatedAtUtc)
     VALUES (NEWID(), @tenant, @employee, @employer, @number, '2000-01-01', '2000-01-01', 0, 'Weekly', @now);
     INSERT INTO org.EmployeeAssignment (Id, TenantId, EmployeeId, WorkSiteId, ValidFrom, CreatedAtUtc) VALUES (NEWID(), @tenant, @employee, @site, '2000-01-01', @now);
+    INSERT INTO sched.WorkModeAssignment (Id, TenantId, EmployeeId, WorkMode, ValidFrom, CreatedAtUtc) VALUES (NEWID(), @tenant, @employee, 'Remote', '2000-01-01', @now);
     COMMIT;
     """, ("@employee", employee), ("@number", "E2E-" + employee.ToString("N")[^8..].ToUpperInvariant())).ConfigureAwait(false);
 

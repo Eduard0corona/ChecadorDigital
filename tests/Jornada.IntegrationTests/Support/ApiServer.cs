@@ -179,8 +179,14 @@ internal sealed class ApiServer : IAsyncDisposable
     /// ENT-EmployeeAssignment): a new employer and work site in <paramref name="zone"/>, a relation and an adscription from <paramref name="hired"/>
     /// (2000-01-01 by default) without end, and the link of their membership to the record (06 ENT-TenantMembership), which RF-ADM-008 writes in the product.
     /// The person must already be a member of the tenant. Returns the id of the employee record.
+    /// <para>
+    /// Remote from the same day by default (06 ENT-WorkModeAssignment): the rule of verification by default lets a remote worker punch from the browser
+    /// and an on-site one only from the app (02 §4.1; BLK-F1-005 part 5e-2), and these workers punch from the browser. <paramref name="workMode"/> null
+    /// leaves them with no mode, so on site.
+    /// </para>
     /// </summary>
-    public static async Task<Guid> HireAsync(TestDatabase database, Guid tenant, Guid user, string? hired = null, string zone = "America/Mexico_City")
+    public static async Task<Guid> HireAsync(
+        TestDatabase database, Guid tenant, Guid user, string? hired = null, string zone = "America/Mexico_City", string? workMode = "Remote")
     {
         var employee = Guid.CreateVersion7();
         await using var connection = await database.OpenAsync(Jornada.SharedKernel.TenantId.From(tenant));
@@ -197,6 +203,8 @@ internal sealed class ApiServer : IAsyncDisposable
             INSERT INTO org.Employment (Id, TenantId, EmployeeId, EmployerId, EmployeeNumber, HireDate, SeniorityDate, IsTrustedPosition, PayPeriodFrequency, CreatedAtUtc)
             VALUES (NEWID(), @tenant, @employee, @employer, @code, @hired, @hired, 0, 'Weekly', @now);
             INSERT INTO org.EmployeeAssignment (Id, TenantId, EmployeeId, WorkSiteId, ValidFrom, CreatedAtUtc) VALUES (NEWID(), @tenant, @employee, @site, @hired, @now);
+            IF @workMode IS NOT NULL
+                INSERT INTO sched.WorkModeAssignment (Id, TenantId, EmployeeId, WorkMode, ValidFrom) VALUES (NEWID(), @tenant, @employee, @workMode, @hired);
             UPDATE [identity].TenantMembership SET EmployeeId = @employee WHERE TenantId = @tenant AND UserId = @user;
             IF @@ROWCOUNT <> 1 THROW 50000, 'The person is not a member of the tenant.', 1;
             """;
@@ -207,6 +215,7 @@ internal sealed class ApiServer : IAsyncDisposable
         command.Parameters.AddWithValue("@rfc", "JRN" + (BitConverter.ToUInt32(employee.ToByteArray(), 12) % 1_000_000).ToString("D6", CultureInfo.InvariantCulture) + unique[^3..]);
         command.Parameters.AddWithValue("@code", "T" + unique[^12..]);
         command.Parameters.AddWithValue("@zone", zone);
+        command.Parameters.Add(new SqlParameter("@workMode", System.Data.SqlDbType.VarChar, 8) { Value = (object?)workMode ?? DBNull.Value });
         command.Parameters.AddWithValue("@hired", DateOnly.ParseExact(hired ?? "2000-01-01", "yyyy-MM-dd", CultureInfo.InvariantCulture));
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
         return employee;

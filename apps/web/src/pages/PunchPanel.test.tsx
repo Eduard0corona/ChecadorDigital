@@ -38,13 +38,14 @@ interface Sent {
   headers: Headers;
 }
 
-type Answer = 'accept' | 'lose' | 'arriveAndLose' | 'gateway' | 'conflict' | 'notActive' | 'hold';
+type Answer =
+  'accept' | 'lose' | 'arriveAndLose' | 'gateway' | 'conflict' | 'notActive' | 'channel' | 'hold';
 
 /**
  * The panel against a fake API that keeps the punches of the person, newest first: GET answers them (from `fromInstant`, up to `limit`), a POST
  * answers by the next item of `answers`, idempotent by the key as the API: 'accept' records it a second after the last one (or answers the original);
  * 'gateway' records it the same way and answers 502; 'arriveAndLose' records it and never answers; 'lose' never answers; 'conflict' answers 409
- * ClientPunchIdConflict; 'notActive' answers 409 PunchNotRecorded; 'hold' waits for `release`.
+ * ClientPunchIdConflict; 'notActive' answers 409 PunchNotRecorded; 'channel' answers it with the reason ChannelNotAllowed; 'hold' waits for `release`.
  */
 function renderPanel(punches: PunchSummary[], answers: Answer[]) {
   const sent: Sent[] = [];
@@ -137,6 +138,22 @@ function renderPanel(punches: PunchSummary[], answers: Answer[]) {
               status: 409,
               detail: 'Tu marcaje no se registró: tu cuenta no está activa. Habla con RH.',
               code: 'PunchNotRecorded',
+              traceId: '0af7651916cd43dd8448eb211c80319c',
+            },
+            { status: 409, headers: { 'content-type': 'application/problem+json' } },
+          ),
+        );
+      case 'channel':
+        return Promise.resolve(
+          Response.json(
+            {
+              type: 'https://errors.jornada.mx/PunchNotRecorded',
+              title: 'Conflicto',
+              status: 409,
+              detail:
+                'Tu marcaje no se registró: en tu centro se marca en el kiosco, no desde la web.',
+              code: 'PunchNotRecorded',
+              reason: 'ChannelNotAllowed',
               traceId: '0af7651916cd43dd8448eb211c80319c',
             },
             { status: 409, headers: { 'content-type': 'application/problem+json' } },
@@ -379,6 +396,20 @@ describe('PunchPanel (UX-010 in the web, BLK-F0-012)', () => {
     expect(alert).toHaveTextContent('Tu cuenta no está activa. Habla con RH.');
     expect(alert).toHaveTextContent('Código: 0AF7-6519');
     expect(alert).not.toHaveTextContent('Si vuelve a pasar');
+    expect(posts()).toHaveLength(1);
+  });
+
+  it('a worker whose rule does not offer the browser today is told where to punch, not that their account is not active (RF-VER-010 CA1)', async () => {
+    const { posts } = renderPanel([], ['channel']);
+    await enabled(/Registrar entrada/);
+
+    await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(
+      'Tu marcaje no se registró: en tu centro se marca en el kiosco, no desde la web.',
+    );
+    expect(alert).toHaveTextContent('Código: 0AF7-6519');
+    expect(alert).not.toHaveTextContent('Tu cuenta no está activa');
     expect(posts()).toHaveLength(1);
   });
 
