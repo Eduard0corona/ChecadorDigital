@@ -8485,6 +8485,37 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Cuota agotada (code RateLimited).",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "La cuota de la política y su ventana en segundos (borrador IETF), por ejemplo \"punch-online\";q=12;w=60.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Lo que queda de la cuota y los segundos para que haya más (borrador IETF), por ejemplo \"punch-online\";r=0;t=5.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -8511,7 +8542,8 @@
           "ADM",
           "PAY",
           "KSK"
-        ]
+        ],
+        "x-rate-limit-policy": "punch-online"
       },
       "get": {
         "tags": [

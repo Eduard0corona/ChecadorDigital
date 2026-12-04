@@ -22,6 +22,7 @@ public static class OpenApiSetup
             options.AddOperationTransformer<NoStoreOperationTransformer>();
             options.AddOperationTransformer<AuthenticationOperationTransformer>();
             options.AddOperationTransformer<ContractExtensionsOperationTransformer>();
+            options.AddOperationTransformer<RateLimitOperationTransformer>();
         });
         return services;
     }
