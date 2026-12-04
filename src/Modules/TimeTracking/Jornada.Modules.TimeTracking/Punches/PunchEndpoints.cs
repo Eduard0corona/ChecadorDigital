@@ -11,10 +11,10 @@ using Microsoft.AspNetCore.Routing;
 namespace Jornada.Modules.TimeTracking.Punches;
 
 /// <summary>
-/// The provisional punch endpoints of the walking skeleton (10 BLK-F0-012), under the group of the host that enforces the declared permissions: record an
-/// online web punch (<c>POST /api/v1/punches</c>, <c>Punch.Record</c>) and read the own ones (<c>GET /api/v1/me/punches</c>, <c>Punch.ViewOwn</c>).
-/// BLK-F1-006 replaces both with the contract of 07 §4. Also the context of the punch of the person (<c>GET /api/v1/me/punch-context</c>,
-/// <c>Punch.ViewOwn</c>, the permission of API-Me; BLK-F1-005), minimal: the work mode of the day and its channels.
+/// The punch endpoints of 07 §4 (BLK-F1-006), under the group of the host that enforces the declared permissions: record an online web punch
+/// (<c>POST /api/v1/punches</c>, <c>Punch.Record</c>) and read the own ones (<c>GET /api/v1/me/punches</c>, <c>Punch.ViewOwn</c>), each answered with the
+/// <c>PunchSummary</c> of 07. Also the context of the punch of the person (<c>GET /api/v1/me/punch-context</c>, <c>Punch.ViewOwn</c>, the permission of
+/// API-Me; BLK-F1-005), minimal: the work mode of the day and its channels.
 /// </summary>
 internal static class PunchEndpoints
 {
@@ -36,7 +36,9 @@ internal static class PunchEndpoints
                 "devuelven el original, sea marcaje (200) o intento (409 PunchNotRecorded con el mismo attemptId); cualquier diferencia responde 409 " +
                 "ClientPunchIdConflict sin datos del original y guarda el envío en la bitácora de rechazos. La hora oficial es la recepción en el servidor " +
                 "(RN-007). Un marcaje nuevo queda bajo la razón social y el centro vigentes a esa hora, se encadena en el ledger del trabajador y guarda su " +
-                "folio, el resultado de su regla de verificación, sus señales y su estado inicial: Valid o UnderReview, nunca se descarta (RN-144, D18). Sin " +
+                "folio, el resultado de su regla de verificación, sus señales y su estado inicial: Valid o UnderReview, nunca se descarta (RN-144, D18). La " +
+                "respuesta lleva el folio, el estado con la categoría de su motivo si está en revisión (RN-143), la verificación, el centro y la huella de su " +
+                "entrada en la cadena (RF-MAR-012). Sin " +
                 "relación laboral vigente en esa fecha (después de su baja, RF-ADM-015 CA1) o si la regla de verificación del trabajador en la modalidad de " +
                 "ese día no permite la web (RN-141, RF-VER-010), el envío se guarda como intento encadenado, no como marcaje, y responde 409 " +
                 "PunchNotRecorded con las extensiones attemptId y reason (InactiveEmployment o ChannelNotAllowed). Sin expediente vinculado no hay cadena " +
@@ -49,6 +51,10 @@ internal static class PunchEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict);
         api.MapGet("/me/punches", ListMineAsync).WithName("Punches_ListMine")
             .WithSummary("Historial propio de marcajes, del más reciente al más antiguo")
+            .WithDescription(
+                "Los marcajes del trabajador de la persona, por la hora oficial con la que se registraron (fromInstant incluido, toInstant excluido), en " +
+                "páginas con cursor. Cada uno con su folio, su estado vigente con la categoría de su motivo si está en revisión (RN-143), su verificación, " +
+                "su centro y la huella de su entrada en la cadena (RF-MAR-012). Sin expediente vinculado, la lista está vacía.")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.PunchViewOwn), ListMineContract)
             .Produces<PunchPage>()
             .ProducesProblem(StatusCodes.Status400BadRequest);
@@ -79,7 +85,7 @@ internal static class PunchEndpoints
         {
             case PunchOutcome.Recorded recorded:
                 var body = new PunchSubmissionResult(
-                    recorded.Duplicate ? "Duplicate" : "Accepted", PunchViews.InstantText.Format(recorded.ServerInstant), PunchViews.Summary(recorded.Punch));
+                    recorded.Duplicate ? "Duplicate" : "Accepted", PunchViews.InstantText.Format(recorded.ServerInstant), recorded.Punch);
 
                 // SUPUESTO: no Location until GET /punches/{punchId} exists (BLK-F1-006); a header that points nowhere would mislead the client.
                 return recorded.Duplicate ? TypedResults.Ok(body) : TypedResults.Created((string?)null, body);

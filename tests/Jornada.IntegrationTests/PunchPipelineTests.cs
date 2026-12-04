@@ -4,7 +4,10 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Jornada.Infrastructure.Outbox;
+using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
+using Jornada.Modules.Integrity.Contracts.Ledger;
+using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
 using Jornada.SharedKernel;
 using Jornada.Verifier;
@@ -110,6 +113,44 @@ public sealed class PunchPipelineTests(SqlServerFixture sql)
             .ShouldBe(new PunchRecordedV1(punchId, EmployeeId.From(employee), PunchTypeCode.ClockIn, Nine, PunchStatusCode.Valid, PunchChannelCode.Web, false));
         Read<WorkdayInputsChangedV1>(events[1])
             .ShouldBe(new WorkdayInputsChangedV1(EmployeeId.From(employee), new LocalDate(2027, 1, 14), new LocalDate(2027, 1, 16), WorkdayInputsChange.PunchRecorded));
+
+        // The answer (07 PunchSummary, RF-MAR-012): the folio, the status, the verification, the work site and the fingerprint of its entry of the chain.
+        var summary = body["punch"]!.AsObject();
+        JsonNode.DeepEquals(summary, new JsonObject
+        {
+            ["punchId"] = punchId.ToString(),
+            ["clientPunchId"] = key.ToString(),
+            ["folio"] = (string)row["Folio"]!,
+            ["type"] = "ClockIn",
+            ["breakType"] = null,
+            ["occurredAt"] = "2027-01-15T15:00:00.000Z",
+            ["occurredAtSource"] = "ServerReceipt",
+            ["timeEvidenceStatus"] = "ServerObserved",
+            ["isEstimated"] = false,
+            ["timeBound"] = new JsonObject { ["notBefore"] = "2027-01-15T15:00:00.000Z", ["notAfter"] = "2027-01-15T15:00:00.000Z" },
+            ["timeUncertaintyReason"] = null,
+            ["local"] = new JsonObject
+            {
+                ["referenceTime"] = "2027-01-15T09:00:00.000-06:00",
+                ["referenceTimeZone"] = "America/Monterrey",
+                ["captureTime"] = "2027-01-15T09:00:00.000-06:00",
+                ["captureTimeZone"] = "America/Mexico_City",
+            },
+            ["status"] = "Valid",
+            ["statusReasonCategory"] = null,
+            ["verification"] = new JsonObject { ["outcome"] = "Pass", ["methods"] = new JsonArray() },
+            ["workSite"] = new JsonObject { ["id"] = row["WorkSiteId"]!.ToString(), ["name"] = "Centro de prueba" },
+            ["municipality"] = null,
+            ["fingerprint"] = LedgerV1.Fingerprint(chain.Entries[0].EntryHash.Span),
+            ["evidenceUpload"] = new JsonObject { ["selfieRequired"] = false, ["uploadPath"] = null },
+        }).ShouldBeTrue(summary.ToJsonString());
+
+        // RF-MAR-013: the history answers the same summary, read from the view.
+        using var history = await client.GetAsync(new Uri("/api/v1/me/punches", UriKind.Relative), TestContext.Current.CancellationToken);
+        history.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var page = JsonNode.Parse(await history.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))!;
+        page["items"]!.AsArray().Count.ShouldBe(1);
+        JsonNode.DeepEquals(page["items"]![0], summary).ShouldBeTrue(page.ToJsonString());
     }
 
     [Fact]
@@ -147,6 +188,11 @@ public sealed class PunchPipelineTests(SqlServerFixture sql)
             row["LedgerSeq"].ShouldBe((long)ids.Count, why);
             var view = await RowAsync(identity.Database, "SELECT * FROM [time].PunchView WHERE PunchId = @id;", id);
             view["CurrentStatus"].ShouldBe(expected, why);
+
+            // RN-143: the worker sees the category of the reason, not the signals (SUPUESTO of part 6f: out of sequence before any other signal).
+            view["StatusReasonCode"].ShouldBe(expected == "Valid" ? null : "OutOfSequence", why);
+            ((string?)body["punch"]!["status"], (string?)body["punch"]!["statusReasonCategory"])
+                .ShouldBe((expected, expected == "Valid" ? null : "OutOfSequence"), why);
             view["MaxSeverity"].ShouldBe(expected == "Valid" ? null : "Medium", why);
             view["RiskScore"].ShouldBe((short)(expected == "Valid" ? 0 : 30), why);
             var state = await StateAsync(identity.Database, employee);
@@ -205,7 +251,7 @@ public sealed class PunchPipelineTests(SqlServerFixture sql)
         // The same envelope with the key in capitals is the same JCS: the original, 200.
         var retry = await PostAsync(client, Envelope(key, "ClockIn", "2027-01-15T09:00:00.000-06:00", upperCaseKey: true));
         retry.Status.ShouldBe(HttpStatusCode.OK, retry.Body.ToJsonString());
-        ((string?)retry.Body["punch"]!["punchId"]).ShouldBe((string?)first.Body["punch"]!["punchId"]);
+        JsonNode.DeepEquals(retry.Body["punch"], first.Body["punch"]).ShouldBeTrue("the summary of the original, read back: " + retry.Body.ToJsonString());
         var conflict = await PostAsync(client, Envelope(key, "ClockOut", "2027-01-15T09:00:00.000-06:00"));
         conflict.Status.ShouldBe(HttpStatusCode.Conflict);
         ((string?)conflict.Body["code"]).ShouldBe("ClientPunchIdConflict");
@@ -214,6 +260,36 @@ public sealed class PunchPipelineTests(SqlServerFixture sql)
         chain.Entries.Count.ShouldBe(1, "a retry and a conflict chain nothing");
         (await StateAsync(identity.Database, employee))["LastTrustedOccurredAtUtc"].ShouldBe(Nine.ToDateTimeUtc(), "the state of the original");
         (await EventsAsync(identity.Database)).Count(static message => message.Type == nameof(PunchRecordedV1)).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task The_names_of_the_work_sites_and_the_fingerprints_of_the_entries_are_read_by_id_and_an_unknown_one_is_not_answered()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity);
+        var (employee, client) = await WorkerAsync(identity, api);
+        var (status, body) = await PostAsync(client, Envelope(Guid.CreateVersion7(), "ClockIn", WallClock(Nine)));
+        status.ShouldBe(HttpStatusCode.Created, body.ToJsonString());
+        var site = Guid.Parse((string)body["punch"]!["workSite"]!["id"]!);
+        var chain = await LedgerTests.ReadChainAsync(identity.Database, employee);
+
+        await using var scope = api.Factory.Services.CreateAsyncScope();
+        using var tenantScope = TenantScope.Begin(TestDatabase.TenantA);
+        var organization = scope.ServiceProvider.GetRequiredService<IOrganizationQueries>();
+        var ledger = scope.ServiceProvider.GetRequiredService<IIntegrityLedger>();
+        var token = TestContext.Current.CancellationToken;
+
+        (await organization.GetWorkSiteNamesAsync([site, site, Guid.CreateVersion7()], token))
+            .ShouldBe(new Dictionary<Guid, string> { [site] = "Centro de prueba" });
+        (await organization.GetWorkSiteNamesAsync([], token)).ShouldBeEmpty();
+        await Should.ThrowAsync<ArgumentException>(async () =>
+            await organization.GetWorkSiteNamesAsync([.. Enumerable.Range(0, IOrganizationQueries.MaxWorkSiteNames + 1).Select(_ => Guid.CreateVersion7())], token));
+
+        (await ledger.GetFingerprintsAsync(EmployeeId.From(employee), [1, 1, 2], token))
+            .ShouldBe(new Dictionary<long, string> { [1] = LedgerV1.Fingerprint(chain.Entries[0].EntryHash.Span) }, "seq 2 is not in the chain");
+        (await ledger.GetFingerprintsAsync(EmployeeId.From(Guid.CreateVersion7()), [1], token)).ShouldBeEmpty("another worker has no chain");
+        await Should.ThrowAsync<ArgumentException>(async () =>
+            await ledger.GetFingerprintsAsync(EmployeeId.From(employee), [.. Enumerable.Range(1, IIntegrityLedger.MaxFingerprints + 1).Select(static seq => (long)seq)], token));
     }
 
     [Fact]

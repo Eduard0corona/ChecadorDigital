@@ -5,12 +5,16 @@
  * API REST de Jornada, registro electrónico de jornada. Versionada por ruta (/api/v1); los errores usan Problem Details (RFC 9457) con códigos estables.
  * OpenAPI spec version: 1.0.0
  */
+import type { EvidenceUpload } from './evidenceUpload';
 import type { LocalTimes } from './localTimes';
 import type { TimeBound } from './timeBound';
+import type { VerificationSummary } from './verificationSummary';
+import type { WorkSiteRef } from './workSiteRef';
 
 export interface PunchSummary {
   punchId: string;
   clientPunchId: string;
+  folio: string;
   type: string;
   /** @nullable */
   breakType: string | null;
@@ -19,5 +23,16 @@ export interface PunchSummary {
   timeEvidenceStatus: string;
   isEstimated: boolean;
   timeBound: TimeBound;
+  /** @nullable */
+  timeUncertaintyReason: string | null;
   local: LocalTimes;
+  status: string;
+  /** @nullable */
+  statusReasonCategory: string | null;
+  verification: VerificationSummary;
+  workSite: null | WorkSiteRef;
+  /** @nullable */
+  municipality: string | null;
+  fingerprint: string;
+  evidenceUpload: EvidenceUpload;
 }

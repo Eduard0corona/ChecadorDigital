@@ -28,8 +28,8 @@ internal sealed record RecordPunchCommand(UserId Person, PunchSubmission Submiss
 /// </summary>
 internal abstract record PunchOutcome(Instant ServerInstant)
 {
-    /// <summary>A punch: a new one, or the original of a repeated key (RN-023 a).</summary>
-    internal sealed record Recorded(Punch Punch, bool Duplicate, Instant ServerInstant) : PunchOutcome(ServerInstant);
+    /// <summary>A punch, as 07 answers it: a new one, or the original of a repeated key (RN-023 a).</summary>
+    internal sealed record Recorded(PunchSummary Punch, bool Duplicate, Instant ServerInstant) : PunchOutcome(ServerInstant);
 
     /// <summary>
     /// An attributable attempt kept as a <c>PunchAttempt</c> instead of a punch (RF-MAR-001 CA3, RN-144): a new one, or the original of a repeated key.
@@ -245,7 +245,7 @@ internal sealed class RecordPunchHandler(
             is { } existing)
         {
             return SameEnvelope(existing, punch)
-                ? new PunchOutcome.Recorded(existing, Duplicate: true, now)
+                ? new PunchOutcome.Recorded(await OriginalAsync(existing, cancellationToken).ConfigureAwait(false), Duplicate: true, now)
                 : await RejectAsync(punch, now, cancellationToken).ConfigureAwait(false);
         }
 
@@ -299,7 +299,7 @@ internal sealed class RecordPunchHandler(
             cancellationToken).ConfigureAwait(false);
         punch.LedgerSeq = receipt.Seq;
         context.Punches.Add(punch);
-        context.PunchViews.Add(ViewOf(punch, path.Decision));
+        var view = context.PunchViews.Add(ViewOf(punch, path)).Entity;
         Advance(state ?? context.EmployeePunchStates.Add(new EmployeePunchState { EmployeeId = employee }).Entity, punch, path);
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
@@ -309,7 +309,7 @@ internal sealed class RecordPunchHandler(
         // SUPUESTO: the calculation assigns the punch to its workday (RN-004), which can be the day before (a night shift) or the day after (an early entry),
         // so the three days around the local date may change.
         outbox.Add(new WorkdayInputsChangedV1(employee, day.Where.Date.PlusDays(-1), day.Where.Date.PlusDays(1), WorkdayInputsChange.PunchRecorded));
-        return new PunchOutcome.Recorded(punch, Duplicate: false, now);
+        return new PunchOutcome.Recorded(PunchViews.Summary(new StoredPunch(punch, view), day.Where.WorkSiteName, receipt.Fingerprint), Duplicate: false, now);
     }
 
     /// <summary>
@@ -434,8 +434,11 @@ internal sealed class RecordPunchHandler(
             : throw new InvalidOperationException("Without a reject and with the employment in force, RN-144 records a punch.");
     }
 
-    /// <summary>The view of a new punch (06 ENT-PunchView): its original values, its initial status, and no workday until the calculation assigns it.</summary>
-    private static PunchView ViewOf(Punch punch, PunchDecision.Record decision) => new()
+    /// <summary>
+    /// The view of a new punch (06 ENT-PunchView): its original values, its initial status, and no workday until the calculation assigns it. The reason of an
+    /// initial status "en revisión" is its category (<see cref="ReviewCategory"/>), which the worker sees (RN-143); a valid punch has none.
+    /// </summary>
+    private static PunchView ViewOf(Punch punch, PunchPath path) => new()
     {
         PunchId = punch.Id,
         EmployeeId = punch.EmployeeId,
@@ -443,9 +446,12 @@ internal sealed class RecordPunchHandler(
         EffectiveOccurredAtUtc = punch.TrustedOccurredAtUtc,
         EffectivePunchType = punch.PunchType,
         WorkdayDate = null,
-        CurrentStatus = decision.Status.ToString(),
-        RiskScore = checked((short)decision.RiskScore),
-        MaxSeverity = decision.MaxSeverity?.ToString(),
+        CurrentStatus = path.Decision.Status.ToString(),
+        StatusReasonCode = path.Decision.Status == PunchStatus.UnderReview
+            ? ReviewCategory.Of(path.Verification, pendingOverdue: false, path.Signals).ToString()
+            : null,
+        RiskScore = checked((short)path.Decision.RiskScore),
+        MaxSeverity = path.Decision.MaxSeverity?.ToString(),
         IsCorrected = false,
         IsDisputed = false,
         HasEvidence = false,
@@ -507,19 +513,22 @@ internal sealed class RecordPunchHandler(
     }
 
     /// <summary>
-    /// RN-023: the worker, the device and the envelope. The web envelope has no device. A canonical punch keeps the hash of its envelope; a provisional one
-    /// of the walking skeleton (BLK-F0-012) does not, and its envelope is exactly the columns it fills, so comparing them compares the envelope.
+    /// RN-023: the worker, the device and the envelope. The web envelope has no device; a canonical punch keeps the hash of its envelope.
+    /// <c>SUPUESTO:</c> a provisional row of the walking skeleton (BLK-F0-012) keeps no hash, has no view and no entry of the chain, so it cannot be
+    /// answered as 07 asks (folio, status, fingerprint), and a key it holds is a conflict. No environment holds one (the skeleton was never deployed).
     /// </summary>
     private static bool SameEnvelope(Punch existing, Punch candidate) =>
         existing.EmployeeId == candidate.EmployeeId
         && existing.Channel == candidate.Channel
-        && (existing.EnvelopeSha256 is { } stored
-            ? stored.AsSpan().SequenceEqual(candidate.EnvelopeSha256)
-            : existing.PunchType == candidate.PunchType
-                && existing.BreakType == candidate.BreakType
-                && existing.DeviceWallClock is { } storedClock && candidate.DeviceWallClock is { } sentClock && storedClock.EqualsExact(sentClock)
-                && existing.CaptureTimeZone == candidate.CaptureTimeZone
-                && existing.AppVersion == candidate.AppVersion);
+        && existing.EnvelopeSha256 is { } stored
+        && stored.AsSpan().SequenceEqual(candidate.EnvelopeSha256);
+
+    /// <summary>The original of a repeated key, as 07 answers it: with its status in force, the name of its work site and its fingerprint.</summary>
+    private async Task<PunchSummary> OriginalAsync(Punch existing, CancellationToken cancellationToken)
+    {
+        var view = await context.PunchViews.AsNoTracking().SingleAsync(row => row.PunchId == existing.Id, cancellationToken).ConfigureAwait(false);
+        return (await PunchViews.ReadAsync([new StoredPunch(existing, view)], organization, ledger, cancellationToken).ConfigureAwait(false))[0];
+    }
 
     /// <summary>Where the punch arrived, what its rule and its signals gave, and its initial status.</summary>
     private sealed record PunchPath(

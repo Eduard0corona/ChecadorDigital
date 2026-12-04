@@ -29,6 +29,19 @@ public interface IOrganizationQueries
     /// <param name="cancellationToken">Cancels the query.</param>
     ValueTask<WorkSiteEmployers?> GetWorkSiteEmployersAsync(Guid workSite, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// The name of each work site of the tenant among <paramref name="workSites"/> (06 ENT-WorkSite), active or not, by id: a punch shows the work site it
+    /// was recorded at (07 <c>WorkSiteRef</c>, RF-MAR-012). The name is of the company, not personal data. An id that is not a work site of the tenant is
+    /// not in the answer.
+    /// </summary>
+    /// <param name="workSites">The work sites, at most <see cref="MaxWorkSiteNames"/>.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    /// <exception cref="ArgumentException">More than <see cref="MaxWorkSiteNames"/> ids.</exception>
+    ValueTask<IReadOnlyDictionary<Guid, string>> GetWorkSiteNamesAsync(IReadOnlyCollection<Guid> workSites, CancellationToken cancellationToken);
+
+    /// <summary>The most work sites <see cref="GetWorkSiteNamesAsync"/> reads at once: those of a page of punches (07 <c>Limit</c>, 200).</summary>
+    public const int MaxWorkSiteNames = 200;
+
     /// <summary>Whether an employer of the tenant has that id (06 ENT-Employer), active or not.</summary>
     /// <param name="employer">The employer.</param>
     /// <param name="cancellationToken">Cancels the query.</param>

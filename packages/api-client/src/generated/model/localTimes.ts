@@ -7,6 +7,8 @@
  */
 
 export interface LocalTimes {
+  referenceTime: string;
+  referenceTimeZone: string;
   captureTime: string;
   captureTimeZone: string;
 }
