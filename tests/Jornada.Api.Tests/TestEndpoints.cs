@@ -113,6 +113,7 @@ internal static class TestEndpoints
         ErrorType.NotFound => Error.NotFound(code ?? ErrorCodes.NotFound, "No se encontró el empleado."),
         ErrorType.Conflict => Error.Conflict(code ?? "Conflict", "La operación entra en conflicto con el estado actual."),
         ErrorType.BusinessRule => Error.BusinessRule(code ?? "BusinessRuleViolated", "La solicitud no cumple una regla del negocio."),
+        ErrorType.MethodNotAllowed => Error.MethodNotAllowed(code ?? "MethodNotAllowed", "Este recurso no acepta ese método."),
         ErrorType.Forbidden => Error.Forbidden(code ?? ErrorCodes.Forbidden, "No tienes permiso para esta acción."),
         ErrorType.Unauthorized => Error.Unauthorized(code ?? ErrorCodes.Unauthenticated, "Inicia sesión para continuar."),
         ErrorType.PreconditionRequired => Error.PreconditionRequired(code ?? ErrorCodes.PreconditionRequired, "Manda la ETag de tu última lectura en If-Match."),

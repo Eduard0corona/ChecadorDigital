@@ -22,6 +22,7 @@ public sealed class ProblemDetailsContractTests(TestEndpointsApiFactory factory)
         { ErrorType.Conflict, HttpStatusCode.Conflict, "Conflict", "La operación entra en conflicto con el estado actual" },
         { ErrorType.PreconditionRequired, HttpStatusCode.PreconditionRequired, "PreconditionRequired", "Falta la condición previa que exige la solicitud" },
         { ErrorType.BusinessRule, HttpStatusCode.UnprocessableEntity, "BusinessRuleViolated", "La solicitud no cumple una regla del negocio" },
+        { ErrorType.MethodNotAllowed, HttpStatusCode.MethodNotAllowed, "MethodNotAllowed", "El método HTTP no está permitido para este recurso" },
         { ErrorType.Failure, HttpStatusCode.InternalServerError, "InternalError", "Ocurrió un error inesperado" },
     };
 
