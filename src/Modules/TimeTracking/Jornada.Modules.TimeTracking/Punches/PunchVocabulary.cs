@@ -50,6 +50,16 @@ internal static class PunchVocabulary
     /// <summary>06 ENT-PunchAttempt <c>Reason</c>.</summary>
     public static IReadOnlyList<string> AttemptReasons { get; } = Enum.GetNames<AttemptReason>();
 
+    /// <summary>06 ENT-RejectedSubmission <c>Reason</c>: the five of the signed channel (BLK-F1-013) and the conflict of a key (RN-023 b).</summary>
+    public static IReadOnlyList<string> RejectionReasons { get; } =
+        ["SignatureInvalid", "UnknownDevice", "MalformedEnvelope", "EmployeeDeviceMismatch", "KioskTokenInvalid", ClientPunchIdConflict];
+
+    /// <summary>07 §1.3 and 06 ENT-RejectedSubmission: the key was used by another worker, device or content (RN-023 b).</summary>
+    public const string ClientPunchIdConflict = "ClientPunchIdConflict";
+
+    /// <summary>06 §1.4, block <c>[E]</c>: an authenticated person acted.</summary>
+    public const string UserActor = "User";
+
     /// <summary>06 <c>Severity</c> (RN-143), for <c>MaxSeverity</c>.</summary>
     public static IReadOnlyList<string> Severities { get; } = Enum.GetNames<Severity>();
 
@@ -57,7 +67,7 @@ internal static class PunchVocabulary
     public static IReadOnlyList<string> WorkStates { get; } = Enum.GetNames<WorkState>();
 
     /// <summary>06 §1.4, block <c>[E]</c>: <c>ActorKind</c>.</summary>
-    public static IReadOnlyList<string> ActorKinds { get; } = ["User", "System", "Kiosk", "Support"];
+    public static IReadOnlyList<string> ActorKinds { get; } = [UserActor, "System", "Kiosk", "Support"];
 
     /// <summary>The maximum length of <c>MethodResultsJson</c> (06: nvc(1000)).</summary>
     public const int MethodResultsMaxLength = 1000;

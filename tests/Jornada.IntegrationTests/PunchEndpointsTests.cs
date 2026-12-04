@@ -255,6 +255,7 @@ public sealed class PunchEndpointsTests(SqlServerFixture sql)
         var (status, problem) = await PostAsync(client, Punch(key));
         status.ShouldBe(HttpStatusCode.Conflict, problem.ToJsonString());
         ((string?)problem["code"]).ShouldBe("PunchNotRecorded");
+        problem.ContainsKey("attemptId").ShouldBeFalse("without an employee record there is no chain to keep an attempt in");
         (await CountAsync(identity, TestDatabase.TenantA, key)).ShouldBe(0);
         (await ListAsync(client)).ShouldBeEmpty();
     }

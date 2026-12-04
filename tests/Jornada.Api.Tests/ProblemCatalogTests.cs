@@ -145,6 +145,20 @@ public sealed class ProblemCatalogTests
     }
 
     [Fact]
+    public void The_id_an_error_left_recorded_becomes_the_extension_of_its_name_and_an_error_without_one_has_none()
+    {
+        var attempt = Guid.CreateVersion7();
+        var recorded = ProblemMapping.CreateProblem(
+            Error.Conflict("PunchNotRecorded", "Tu marcaje no se registró.").WithReason("InactiveEmployment").WithReference("attemptId", attempt));
+
+        recorded.Status.ShouldBe(409);
+        recorded.Extensions["code"].ShouldBe("PunchNotRecorded");
+        recorded.Extensions["reason"].ShouldBe("InactiveEmployment");
+        recorded.Extensions["attemptId"].ShouldBe(attempt.ToString("D"), "07 §4: PunchNotRecordedProblem");
+        ProblemMapping.CreateProblem(Error.Conflict("PunchNotRecorded", "m").WithReason("InactiveEmployment")).Extensions.ShouldNotContainKey("attemptId");
+    }
+
+    [Fact]
     public void The_type_uri_is_the_errors_domain_plus_the_code()
     {
         ProblemMapping.TypeUri("DpaNotAccepted").ShouldBe("https://errors.jornada.mx/DpaNotAccepted");

@@ -39,6 +39,18 @@ public sealed class PunchCodesTests
     }
 
     [Fact]
+    public void Each_reason_of_an_attempt_maps_to_the_reason_of_the_same_name_on_the_wire_and_in_the_column()
+    {
+        foreach (var reason in Enum.GetValues<AttemptReason>())
+        {
+            PunchCodes.CodeOf(reason).ToString().ShouldBe(reason.ToString());
+        }
+
+        Enum.GetValues<PunchAttemptReasonCode>().Length.ShouldBe(Enum.GetValues<AttemptReason>().Length);
+        PunchVocabulary.AttemptReasons.ShouldBe(Enum.GetNames<PunchAttemptReasonCode>(), "06 ENT-PunchAttempt Reason, in the CHECK of the column");
+    }
+
+    [Fact]
     public void The_options_of_review_min_severity_are_the_severities_of_the_domain()
     {
         RiskSeverities.All.Select(PunchCodes.SeverityOf).ShouldBe(Enum.GetValues<Severity>());

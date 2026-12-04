@@ -76,6 +76,7 @@ public sealed class TestDatabase : IAsyncDisposable
         new TableRule("time.Punch", TableClass.AppendOnly),
         new TableRule("time.PunchAttempt", TableClass.AppendOnly),
         new TableRule("time.PunchView", TableClass.Projection),
+        new TableRule("time.RejectedSubmission", TableClass.AppendOnly, RetentionDelete: true),
         new TableRule(
             "time.EmployeePunchState",
             TableClass.Suppressible,
@@ -233,7 +234,8 @@ public sealed class TestDatabase : IAsyncDisposable
 
     /// <summary>
     /// Records, for a tenant and with plain SQL as the owner of the database through row-level security, the rows of BLK-F1-006 beside a punch (06 §3.6): its
-    /// <c>time.PunchView</c>, the <c>time.EmployeePunchState</c> of its worker and an attempt of the same worker (<c>time.PunchAttempt</c>).
+    /// <c>time.PunchView</c>, the <c>time.EmployeePunchState</c> of its worker, an attempt of the same worker (<c>time.PunchAttempt</c>) and a submission of
+    /// that worker rejected for its key (<c>time.RejectedSubmission</c>).
     /// </summary>
     public static async Task AddPunchCompanionsAsync(string connectionString, TenantId tenant, Guid employee, Guid punch)
     {
@@ -253,6 +255,8 @@ public sealed class TestDatabase : IAsyncDisposable
                 LedgerSeq, RecordedAtUtc, ActorUserId, ActorKind)
             VALUES (@attempt, @tenant, @employee, @clientPunchId, 'ClockOut', 'Web', @now, 'InactiveEmployment',
                 HASHBYTES('SHA2_256', CONVERT(varchar(36), @clientPunchId)), 2, @now, @employee, 'User');
+            INSERT INTO [time].RejectedSubmission (Id, TenantId, ReceivedAtUtc, Reason, ClaimedEmployeeId, ClientPunchId, EnvelopeSha256)
+            VALUES (NEWID(), @tenant, @now, 'ClientPunchIdConflict', @employee, @clientPunchId, HASHBYTES('SHA2_256', CONVERT(varchar(36), @employee)));
             """;
         command.Parameters.AddWithValue("@tenant", tenant.Value);
         command.Parameters.AddWithValue("@employee", employee);

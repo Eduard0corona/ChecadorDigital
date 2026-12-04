@@ -50,6 +50,17 @@ internal static class PunchCodes
         _ => throw new ArgumentOutOfRangeException(nameof(status), status, "An unknown status of a punch."),
     };
 
+    /// <summary>The reason of an attempt on the wire of the events.</summary>
+    public static PunchAttemptReasonCode CodeOf(AttemptReason reason) => reason switch
+    {
+        AttemptReason.InactiveEmployment => PunchAttemptReasonCode.InactiveEmployment,
+        AttemptReason.QrSignatureInvalid => PunchAttemptReasonCode.QrSignatureInvalid,
+        AttemptReason.DeviceRevokedBeforeCapture => PunchAttemptReasonCode.DeviceRevokedBeforeCapture,
+        AttemptReason.KioskRevokedBeforeCapture => PunchAttemptReasonCode.KioskRevokedBeforeCapture,
+        AttemptReason.ChannelNotAllowed => PunchAttemptReasonCode.ChannelNotAllowed,
+        _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, "An unknown reason of an attempt."),
+    };
+
     /// <summary><c>review_min_severity</c> as the domain names it: the options of the key are the names of <see cref="Severity"/> (<see cref="RiskSeverities"/>).</summary>
     public static Severity SeverityOf(string option) => option switch
     {

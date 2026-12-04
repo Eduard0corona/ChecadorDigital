@@ -249,16 +249,16 @@ public sealed class PunchPipelineTests(SqlServerFixture sql)
         (await LedgerTests.ReadChainAsync(identity.Database, employee)).Entries.Count.ShouldBe(1);
     }
 
-    private static async Task<(Guid Employee, HttpClient Client)> WorkerAsync(IdentityServer identity, ApiServer api)
+    internal static async Task<(Guid Employee, HttpClient Client)> WorkerAsync(IdentityServer identity, ApiServer api, string? hired = null)
     {
         var worker = await identity.CreateUserAsync();
         await identity.AddMembershipAsync(worker, TenantA);
         await ApiServer.GrantAsync(identity.Database, TenantA, worker, "Employee", "Self");
-        var employee = await ApiServer.HireAsync(identity.Database, TenantA, worker);
+        var employee = await ApiServer.HireAsync(identity.Database, TenantA, worker, hired);
         return (employee, api.CreateClient(await TokenAsync(identity, worker)));
     }
 
-    private static JsonObject Envelope(Guid key, string type, string wallClock, bool upperCaseKey = false) => new()
+    internal static JsonObject Envelope(Guid key, string type, string wallClock, bool upperCaseKey = false) => new()
     {
         ["envelope"] = new JsonObject
         {
@@ -272,23 +272,23 @@ public sealed class PunchPipelineTests(SqlServerFixture sql)
     };
 
     // The clock of the browser in Mexico City, right on time: no skew to signal.
-    private static string WallClock(Instant now) =>
+    internal static string WallClock(Instant now) =>
         NodaTime.Text.OffsetDateTimePattern.CreateWithInvariantCulture("uuuu'-'MM'-'dd'T'HH':'mm':'ss'.'fffo<+HH:mm>").Format(now.WithOffset(Offset.FromHours(-6)));
 
-    private static async Task<string> TokenAsync(IdentityServer identity, Guid user)
+    internal static async Task<string> TokenAsync(IdentityServer identity, Guid user)
     {
         using var browser = identity.CreateBrowser();
         var tokens = await IdentityServer.SignInAndGetTokensAsync(browser, IdentityServer.Mobile(), user, new Dictionary<string, string?> { ["tenant_hint"] = TenantA.ToString() });
         return tokens.AccessToken!;
     }
 
-    private static async Task<(HttpStatusCode Status, JsonObject Body)> PostAsync(HttpClient client, JsonObject body)
+    internal static async Task<(HttpStatusCode Status, JsonObject Body)> PostAsync(HttpClient client, JsonObject body)
     {
         using var response = await client.PostAsJsonAsync(Punches, body, Token);
         return (response.StatusCode, JsonNode.Parse(await response.Content.ReadAsStringAsync(Token))!.AsObject());
     }
 
-    private static JsonObject BodyOf(StoredLedgerEntry entry) => JsonNode.Parse(entry.CanonicalBytes.Span)!["body"]!.AsObject();
+    internal static JsonObject BodyOf(StoredLedgerEntry entry) => JsonNode.Parse(entry.CanonicalBytes.Span)!["body"]!.AsObject();
 
     private static Task<Dictionary<string, object?>> PunchRowAsync(TestDatabase database, Guid id) =>
         RowAsync(database, "SELECT * FROM [time].Punch WHERE Id = @id;", id);
@@ -296,7 +296,7 @@ public sealed class PunchPipelineTests(SqlServerFixture sql)
     private static Task<Dictionary<string, object?>> StateAsync(TestDatabase database, Guid employee) =>
         RowAsync(database, "SELECT * FROM [time].EmployeePunchState WHERE EmployeeId = @id;", employee);
 
-    private static async Task<Dictionary<string, object?>> RowAsync(TestDatabase database, string query, object id)
+    internal static async Task<Dictionary<string, object?>> RowAsync(TestDatabase database, string query, object id)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();
@@ -307,15 +307,15 @@ public sealed class PunchPipelineTests(SqlServerFixture sql)
         return Enumerable.Range(0, reader.FieldCount).ToDictionary(reader.GetName, ordinal => reader.IsDBNull(ordinal) ? null : reader.GetValue(ordinal));
     }
 
-    private static async Task<Guid> EmployerAsync(TestDatabase database, Guid employee) =>
+    internal static async Task<Guid> EmployerAsync(TestDatabase database, Guid employee) =>
         (Guid)(await RowAsync(database, "SELECT EmployerId FROM org.Employment WHERE EmployeeId = @id;", employee))["EmployerId"]!;
 
-    private static async Task<List<OutboxMessageRow>> EventsAsync(TestDatabase database)
+    internal static async Task<List<OutboxMessageRow>> EventsAsync(TestDatabase database)
     {
         var options = new DbContextOptionsBuilder<OutboxDbContext>().UseSqlServer(database.ConnectionString).Options;
         await using var context = new OutboxDbContext(options);
         return await context.Messages.AsNoTracking().OrderBy(static message => message.Id).ToListAsync(Token);
     }
 
-    private static T Read<T>(OutboxMessageRow message) => JsonSerializer.Deserialize<T>(message.PayloadJson, IntegrationEventRegistry.JsonOptions)!;
+    internal static T Read<T>(OutboxMessageRow message) => JsonSerializer.Deserialize<T>(message.PayloadJson, IntegrationEventRegistry.JsonOptions)!;
 }

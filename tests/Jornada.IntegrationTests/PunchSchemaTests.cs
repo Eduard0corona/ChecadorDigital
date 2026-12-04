@@ -6,7 +6,8 @@ namespace Jornada.IntegrationTests;
 
 /// <summary>
 /// The schema of the punch of BLK-F1-006 (part 6c, expand; 06 §3.6, §5.1): the canonical columns of <c>time.Punch</c> beside its provisional rows, the
-/// attempts (append-only, TST-046) and the two projections of the punch path (<c>time.PunchView</c>, <c>time.EmployeePunchState</c>).
+/// attempts and the rejected submissions (append-only, TST-046; the second of part 6e) and the two projections of the punch path (<c>time.PunchView</c>,
+/// <c>time.EmployeePunchState</c>).
 /// </summary>
 public sealed class PunchSchemaTests(SqlServerFixture sql)
 {
@@ -68,6 +69,44 @@ public sealed class PunchSchemaTests(SqlServerFixture sql)
         await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_retention"))
         {
             (await AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM [time].EmployeePunchState;")).ShouldBe(2, "the retention role deletes them");
+        }
+    }
+
+    [Fact]
+    [Trait("TST", "TST-046")]
+    public async Task SEC_005_a_rejected_submission_is_append_only_and_only_a_signed_procedure_of_the_retention_deletes_it()
+    {
+        await using var database = await TestDatabase.CreateAsync(sql, withPunches: true);
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await DatabasePermissionsTests.CreateUserInRoleAsync(connection, "test_api", "jornada_app_role");
+        await DatabasePermissionsTests.CreateUserInRoleAsync(connection, "test_retention", "jornada_retention_role");
+        await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_api"))
+        {
+            (await AppendOnlyTests.ExecuteAsync(connection, RejectedOf("ClientPunchIdConflict"))).ShouldBe(1, "control: the application logs a rejected submission");
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, RejectedOf("Conflict")))).Number
+                .ShouldBe(547, "a reason outside 06 ENT-RejectedSubmission");
+            foreach (var statement in new[] { "UPDATE [time].RejectedSubmission SET Reason = 'UnknownDevice';", "DELETE FROM [time].RejectedSubmission;" })
+            {
+                (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, statement))).Number.ShouldBe(229, statement);
+            }
+        }
+
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "UPDATE [time].RejectedSubmission SET Reason = 'UnknownDevice';"))).Number
+            .ShouldBe(51000, "the trigger stops even the owner");
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM [time].RejectedSubmission;"))).Number.ShouldBe(51000);
+
+        // R-IP (06 ENT-RejectedSubmission): after a year, the retention deletes it through its signed procedure in the Retention mode, never directly.
+        await AppendOnlyTests.CreateSignedPurgeProceduresAsync(connection, "time.RejectedSubmission");
+        await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_retention"))
+        {
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM [time].RejectedSubmission;"))).Number
+                .ShouldBe(229, "the retention role has no DELETE of its own");
+        }
+
+        await AppendOnlyTests.ExecuteAsync(connection, "EXEC sys.sp_set_session_context @key = N'Jornada.PurgeMode', @value = 'Retention';");
+        await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_retention"))
+        {
+            (await AppendOnlyTests.ExecuteAsync(connection, "EXEC retention.usp_PurgeRejectedSubmission;")).ShouldBe(1);
         }
     }
 
@@ -270,6 +309,12 @@ public sealed class PunchSchemaTests(SqlServerFixture sql)
 
         return $"INSERT INTO [time].PunchAttempt ({string.Join(", ", values.Keys)}) VALUES ({string.Join(", ", values.Values)});";
     }
+
+    // A rejected submission of the web: the conflict of a key, with the worker it claims and the hash of its envelope.
+    private static string RejectedOf(string reason) => $"""
+        INSERT INTO [time].RejectedSubmission (Id, TenantId, ReceivedAtUtc, Reason, ClaimedEmployeeId, ClientPunchId, EnvelopeSha256)
+        VALUES (NEWID(), @tenant, '2027-01-15T15:02:11.482', '{reason}', NEWID(), NEWID(), HASHBYTES('SHA2_256', 'envelope'));
+        """;
 
     private static async Task<object?> ScalarAsync(SqlConnection connection, string sql)
     {

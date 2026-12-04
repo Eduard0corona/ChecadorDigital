@@ -29,10 +29,10 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
             [
                 "[api].[IdempotencyRecord]", "[compl].[AuditEntry]", "[compl].[AuditEntryNetwork]", "[compl].[TenantDataKey]", "[integ].[AuditChainHead]",
                 "[integ].[ChainHead]", "[integ].[LedgerEntry]", "[sample].[SampleCorrection]", "[sample].[SampleEvent]", "[sample].[SampleRecord]",
-                "[time].[Punch]", "[time].[PunchAttempt]", "[time].[PunchView]", "[time].[EmployeePunchState]",
+                "[time].[Punch]", "[time].[PunchAttempt]", "[time].[PunchView]", "[time].[EmployeePunchState]", "[time].[RejectedSubmission]",
             ],
             ignoreOrder: true,
-            "control: the tables of the sample module, of the api schema, the data keys (BLK-F1-002), the punches (BLK-F0-012), the chains and the audit log (BLK-F1-003), and the attempts and the projections of the punch (BLK-F1-006)");
+            "control: the tables of the sample module, of the api schema, the data keys (BLK-F1-002), the punches (BLK-F0-012), the chains and the audit log (BLK-F1-003), and the attempts, the projections of the punch and the rejected submissions (BLK-F1-006)");
         foreach (var table in tables)
         {
             (await TenantsInAsync(connectionA, table)).ShouldBe([TestDatabase.TenantA.Value], $"{table} with the session of A shows its rows and none of another tenant");
@@ -88,14 +88,18 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
                 'ServerObserved', 'America/Mexico_City', '2027-01-15T15:02:11.482');
             """, TestDatabase.TenantB.Value))).Number.ShouldBe(33504);
 
-        // And for the tables beside the punch (BLK-F1-006): an attempt, a view or a state of another tenant cannot be written, and the two projections, which
-        // the owner may update, cannot be moved to another tenant. Moving an attempt meets its append-only trigger first.
+        // And for the tables beside the punch (BLK-F1-006): an attempt, a rejected submission, a view or a state of another tenant cannot be written, and the
+        // two projections, which the owner may update, cannot be moved to another tenant. Moving an attempt meets its append-only trigger first.
         (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, """
             INSERT INTO [time].PunchAttempt (Id, TenantId, EmployeeId, ClientPunchId, PunchType, Channel, TrustedOccurredAtUtc, Reason, EnvelopeSha256, LedgerSeq,
                 RecordedAtUtc, ActorKind)
             VALUES (NEWID(), @tenant, NEWID(), NEWID(), 'ClockIn', 'Web', SYSUTCDATETIME(), 'InactiveEmployment', HASHBYTES('SHA2_256', 'envelope'), 1,
                 SYSUTCDATETIME(), 'System');
             """, TestDatabase.TenantB.Value))).Number.ShouldBe(33504, "an attempt of another tenant");
+        (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, """
+            INSERT INTO [time].RejectedSubmission (Id, TenantId, ReceivedAtUtc, Reason, ClaimedEmployeeId, ClientPunchId, EnvelopeSha256)
+            VALUES (NEWID(), @tenant, SYSUTCDATETIME(), 'ClientPunchIdConflict', NEWID(), NEWID(), HASHBYTES('SHA2_256', 'envelope'));
+            """, TestDatabase.TenantB.Value))).Number.ShouldBe(33504, "a rejected submission of another tenant");
         (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, """
             INSERT INTO [time].PunchView (PunchId, TenantId, EmployeeId, OriginalOccurredAtUtc, EffectiveOccurredAtUtc, EffectivePunchType, CurrentStatus,
                 RiskScore, IsCorrected, IsDisputed, HasEvidence, UpdatedAtUtc)

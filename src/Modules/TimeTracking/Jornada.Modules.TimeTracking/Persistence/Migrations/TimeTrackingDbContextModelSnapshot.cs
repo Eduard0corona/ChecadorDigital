@@ -477,6 +477,52 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
                             t.HasCheckConstraint("CK_PunchView_RiskScore", "[RiskScore] >= 0");
                         });
                 });
+
+            modelBuilder.Entity("Jornada.Modules.TimeTracking.Persistence.RejectedSubmission", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("ClaimedEmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("ClientPunchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("EnvelopeSha256")
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTime>("ReceivedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasIndex("TenantId", "ReceivedAtUtc", "Id")
+                        .IsUnique()
+                        .HasDatabaseName("CIX_RejectedSubmission");
+
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("TenantId", "ReceivedAtUtc", "Id"));
+
+                    b.ToTable("RejectedSubmission", "time", t =>
+                        {
+                            t.HasCheckConstraint("CK_RejectedSubmission_Reason", "[Reason] IN ('SignatureInvalid', 'UnknownDevice', 'MalformedEnvelope', 'EmployeeDeviceMismatch', 'KioskTokenInvalid', 'ClientPunchIdConflict')");
+                        });
+                });
 #pragma warning restore 612, 618
         }
     }

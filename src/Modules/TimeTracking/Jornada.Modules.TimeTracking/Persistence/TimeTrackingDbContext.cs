@@ -8,7 +8,7 @@ namespace Jornada.Modules.TimeTracking.Persistence;
 
 /// <summary>
 /// The context of the <c>time</c> schema (06 §3.6), with the tenant filter and row-level security of <see cref="TenantDbContext"/>: <c>time.Punch</c> (with the
-/// provisional rows of the walking skeleton, 10 BLK-F0-012, beside the canonical ones of BLK-F1-006), the attempts and the two projections of the punch path.
+/// provisional rows of the walking skeleton, 10 BLK-F0-012, beside the canonical ones of BLK-F1-006), the attempts, the two projections of the punch path and the rejected submissions.
 /// </summary>
 internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbContext> options, ITenantContext tenantContext, UnitOfWorkConnection? unitOfWork = null)
     : TenantDbContext(options, tenantContext, unitOfWork)
@@ -18,6 +18,8 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
     internal DbSet<PunchAttempt> PunchAttempts => Set<PunchAttempt>();
 
     internal DbSet<PunchView> PunchViews => Set<PunchView>();
+
+    internal DbSet<RejectedSubmission> RejectedSubmissions => Set<RejectedSubmission>();
 
     internal DbSet<EmployeePunchState> EmployeePunchStates => Set<EmployeePunchState>();
 
@@ -30,6 +32,7 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
         ConfigurePunchAttempt(modelBuilder);
         ConfigurePunchView(modelBuilder);
         ConfigureEmployeePunchState(modelBuilder);
+        ConfigureRejectedSubmission(modelBuilder);
     }
 
     // The columns of 06 ENT-Punch that the online punch path writes: all null on a provisional row, all set on a canonical one (the clock skew too, when
@@ -199,6 +202,26 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
             entity.HasKey(static state => new { state.TenantId, state.EmployeeId }).IsClustered();
             entity.Property(static state => state.LastPunchType).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
             entity.Property(static state => state.WorkState).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+        });
+
+    // 06 ENT-RejectedSubmission: a log of security, clustered by the time it arrived (the alert for peaks, 05 §16, reads it by time); append-only, and
+    // deleted by retention after a year (R-IP).
+    private static void ConfigureRejectedSubmission(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<RejectedSubmission>(entity =>
+        {
+            entity.ToTable(
+                "RejectedSubmission",
+                static table => table.HasCheckConstraint("CK_RejectedSubmission_Reason", $"[Reason] IN ({Quoted(PunchVocabulary.RejectionReasons)})"));
+
+            entity.HasKey(static rejected => rejected.Id).IsClustered(false);
+            entity.HasIndex(static rejected => new { rejected.TenantId, rejected.ReceivedAtUtc, rejected.Id })
+                .HasDatabaseName("CIX_RejectedSubmission")
+                .IsUnique()
+                .IsClustered();
+
+            entity.Property(static rejected => rejected.Id).ValueGeneratedNever();
+            entity.Property(static rejected => rejected.Reason).HasMaxLength(32).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static rejected => rejected.EnvelopeSha256).HasMaxLength(32).IsFixedLength();
         });
 
     // Binary collation: the codes and the zones are compared exactly, as the code does ('clockin' is not 'ClockIn').
