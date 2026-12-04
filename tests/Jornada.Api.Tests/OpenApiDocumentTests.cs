@@ -68,6 +68,17 @@ public sealed class OpenApiDocumentTests(ApiFactory factory) : IClassFixture<Api
     }
 
     [Fact]
+    public async Task The_time_of_the_server_declares_that_no_cache_keeps_it()
+    {
+        // 07 fragment, GET /api/v1/time: "Cache-Control: { schema: { type: string, const: no-store } }" on the 200 (BLK-F1-006 part 6g-1).
+        var document = JsonNode.Parse(await File.ReadAllTextAsync(VersionedPath, TestContext.Current.CancellationToken))!;
+        var header = document["paths"]!["/api/v1/time"]!["get"]!["responses"]!["200"]!["headers"]!["Cache-Control"]!["schema"]!;
+
+        ((string?)header["type"]).ShouldBe("string");
+        ((string?)header["const"]).ShouldBe("no-store");
+    }
+
+    [Fact]
     public async Task The_document_is_OpenAPI_3_1_with_title_and_version()
     {
         var document = JsonNode.Parse(await File.ReadAllTextAsync(VersionedPath, TestContext.Current.CancellationToken))!;

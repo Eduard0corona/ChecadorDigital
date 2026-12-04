@@ -10696,6 +10696,15 @@
         "responses": {
           "200": {
             "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "description": "La respuesta no se guarda en ninguna caché.",
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {

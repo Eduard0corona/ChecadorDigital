@@ -29,15 +29,14 @@ internal static class ServerTimeEndpoints
                 "trabajador si tiene relación laboral vigente, como los lee un marcaje suyo, y si no, los del tenant o los de la plataforma. Nunca se " +
                 "guarda en caché (Cache-Control: no-store). timeToken es null para la web.")
             .RequireAuthorization()
+            .NoStore()
             .WithMetadata(TimeContract)
             .Produces<ServerTime>();
         return endpoints;
     }
 
-    private static async Task<IResult> GetAsync(ClaimsPrincipal user, HttpContext http, IDispatcher dispatcher, CancellationToken cancellationToken)
+    private static async Task<IResult> GetAsync(ClaimsPrincipal user, IDispatcher dispatcher, CancellationToken cancellationToken)
     {
-        // 07 §3: "Cache-Control: no-store". A stored answer would give a client an instant of the past as the time of the server.
-        http.Response.Headers.CacheControl = "no-store";
         UserId? person = UserId.TryParse(user.FindFirst(JornadaOidc.SubjectClaim)?.Value, provider: null, out var subject) ? subject : null;
         var result = await dispatcher.Query(new GetServerTimeQuery(person), cancellationToken).ConfigureAwait(false);
         return result.ToHttpResult();
