@@ -1,0 +1,40 @@
+using Jornada.Infrastructure.Http;
+
+namespace Jornada.Api.RateLimiting;
+
+/// <summary>
+/// The rate limiting of the API (07 §1.7): <c>Microsoft.AspNetCore.RateLimiting</c> with partitioned token buckets, counted in the memory of each instance
+/// in the MVP (05 §14.7). A rejected request is a 429 <c>RateLimited</c> with <c>Retry-After</c>. Each endpoint names its policy
+/// (<see cref="RateLimitPolicies"/>); an endpoint without one is not limited here (the WAF limits by IP before, SEC-055).
+/// </summary>
+public static class RateLimitingSetup
+{
+    /// <summary>Registers the policies of 07 §1.7 that exist: <c>punch-online</c> (BLK-F1-006 part 6g-2).</summary>
+    public static IServiceCollection AddJornadaRateLimiting(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        // Wrong limits fail the start of the host, not the first punch.
+        services.AddOptions<PunchOnlineLimits>()
+            .BindConfiguration(PunchOnlineLimits.Section)
+            .Validate(static limits => limits.IsValid, "RateLimiting:PunchOnline: PermitsPerMinute va de 1 a 60000 y Burst de 1 a 10000.")
+            .ValidateOnStart();
+        services.AddRateLimiter(static options =>
+        {
+            // The body of the 429 is the Problem Details RateLimited of the status code pages (07 §1.3); each policy writes its headers.
+            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            options.AddPolicy<string, PunchOnlinePolicy>(RateLimitPolicies.PunchOnline);
+        });
+        return services;
+    }
+
+    /// <summary>
+    /// Counts the requests of the endpoints that name a policy. It goes after the authorization, so the partition is the person of the session and a
+    /// request without one gets its 401 without spending anything.
+    /// </summary>
+    public static IApplicationBuilder UseJornadaRateLimiting(this IApplicationBuilder app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        return app.UseRateLimiter();
+    }
+}

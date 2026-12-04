@@ -55,6 +55,11 @@ internal sealed class ApiServer : IAsyncDisposable
             // client it registered.
             host.UseSetting("Identity:Authority", "https://localhost/");
             host.UseSetting(Api::Jornada.Api.Auth.BffAuthentication.ClientSecretKey, identity.BffSecret);
+
+            // The quota of the online punches (07 §1.7) is for people, not for these tests, which punch many times in a row as one person (eight at once in
+            // PunchEndpointsTests). PunchRateLimitTests sets its own limits to see the 429.
+            host.UseSetting("RateLimiting:PunchOnline:PermitsPerMinute", "60000");
+            host.UseSetting("RateLimiting:PunchOnline:Burst", "10000");
             host.ConfigureServices(services =>
             {
                 services.AddHttpClient(Api::Jornada.Api.Auth.IdentityProviderDocumentRetriever.ClientName)

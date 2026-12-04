@@ -23,6 +23,12 @@ internal static class TestEndpoints
     /// <summary>An input value that must never come back in a response or a log.</summary>
     internal const string SecretInput = "secret.person@example.com";
 
+    /// <summary>
+    /// A header that only the test host reads: <c>{tenant}|{subject}</c> makes the request of that person, authenticated, before the pipeline of the host
+    /// (its authentication finds no token and leaves the person as it is). An empty tenant makes a session without a tenant.
+    /// </summary>
+    internal const string TestPersonHeader = "X-Test-Person";
+
     internal static void Map(IEndpointRouteBuilder routes)
     {
         // Anonymous on purpose: they test the pipeline (Problem Details, idempotency, headers), not the authorization, which denies what declares nothing.
@@ -36,6 +42,9 @@ internal static class TestEndpoints
         group.MapGet("/result/failure", () => Result.Failure<int>(Error.NotFound(ErrorCodes.NotFound, "No se encontró el empleado.")).ToHttpResult());
 
         group.MapGet("/ok", () => TypedResults.Ok("pong"));
+
+        // The quota of the online punches (07 §1.7), with the person that the header TestPersonHeader puts in the request (see StartupFilter).
+        group.MapGet("/rate-limited", () => TypedResults.Ok("pong")).RequireRateLimiting(RateLimitPolicies.PunchOnline);
 
         // A bare status with no body, as a rate limiter or an If-Match check would write it: status code pages and the normalizer
         // must give it the shape and the code of the catalogue.
@@ -150,6 +159,22 @@ internal static class TestEndpoints
 
         public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
         {
+            app.Use(static (context, next) =>
+            {
+                if (context.Request.Headers[TestPersonHeader].ToString() is { Length: > 0 } person)
+                {
+                    var (tenant, subject) = (person[..person.IndexOf('|', StringComparison.Ordinal)], person[(person.IndexOf('|', StringComparison.Ordinal) + 1)..]);
+                    List<System.Security.Claims.Claim> claims = [new(Jornada.Infrastructure.Identity.JornadaOidc.SubjectClaim, subject)];
+                    if (tenant.Length > 0)
+                    {
+                        claims.Add(new(Jornada.Infrastructure.Identity.JornadaOidc.TenantIdClaim, tenant));
+                    }
+
+                    context.User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(claims, authenticationType: "Test"));
+                }
+
+                return next(context);
+            });
             next(app);
             var routes = app.Properties.TryGetValue(EndpointRouteBuilderKey, out var builder) ? builder as IEndpointRouteBuilder : null;
             Map(routes ?? throw new InvalidOperationException("The route builder of the application is not available: the internal key changed."));
