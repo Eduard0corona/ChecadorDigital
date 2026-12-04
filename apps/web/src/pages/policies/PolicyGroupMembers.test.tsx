@@ -106,8 +106,12 @@ function renderMembers(
   } = {},
 ) {
   const sent: Sent[] = [];
-  // While it is set, the members answer only when it resolves: what a page shows before its list arrives.
-  const held: { members: Promise<void> | null } = { members: null };
+  // While `members` is set, the members answer only when it resolves: what a page shows before its list arrives. While `failing` is set, they fail
+  // with it.
+  const held: { members: Promise<void> | null; failing: Reply | null } = {
+    members: null,
+    failing: null,
+  };
   const group = options.group === undefined ? sellers : options.group;
   const stored = [...(options.members ?? [])];
   vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
@@ -175,6 +179,10 @@ function renderMembers(
           body: { items: stored.slice(from, from + size), nextCursor: next },
         });
       };
+      if (held.failing !== null) {
+        return reply(held.failing);
+      }
+
       return held.members === null ? answer() : held.members.then(answer);
     }
 
@@ -529,6 +537,25 @@ describe('UX-096, the members of a group of policies (RF-ADM-012)', () => {
         (request) => request.body,
       ),
     ).toEqual([{ validTo: '2021-04-01' }, { validTo: '2021-07-01' }]);
+  });
+
+  it('says the error when the members fail to read again, never the membership of the cache', async () => {
+    const user = userEvent.setup();
+    const { held } = renderMembers(MEMBERS, admin, { members: [ana] });
+    const endLink = () => screen.findByRole('link', { name: 'Terminar la membresía de Ana López' });
+
+    await user.click(await endLink());
+    expect(
+      await screen.findByText('Ana López está en Vendedores desde el 01/01/2020.'),
+    ).toBeVisible();
+    await user.click(screen.getByRole('link', { name: 'Cancelar' }));
+
+    held.failing = problem(403, 'Forbidden');
+    await user.click(await endLink());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Código: 7F3K-2QXA');
+    expect(screen.queryByText(/desde el 01\/01\/2020/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Último día en el grupo/)).not.toBeInTheDocument();
   });
 
   it('refuses a last day before the first day, as the API does', async () => {

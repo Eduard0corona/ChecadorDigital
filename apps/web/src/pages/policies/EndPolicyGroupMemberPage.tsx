@@ -59,8 +59,9 @@ function OpenMembership({ group, employeeId }: { group: PolicyGroupView; employe
     complete: (read) => read.some(isOpen),
   });
   // The members cached by an earlier visit may hold a membership that ended since (the end leaves the lists stale without reading them again, and the
-  // worker may have been added again): only the members read since this page opened tell which one is in force.
-  const read = query.isFetchedAfterMount && !query.isRefetching;
+  // worker may have been added again): only the members read since this page opened tell which one is in force. A read that failed counts as fetched
+  // too, and keeps the members of the cache: the page then says the error.
+  const read = query.isFetchedAfterMount && !query.isRefetching && !query.isError;
   const member = read ? items.find(isOpen) : undefined;
   const back = (
     <div>
