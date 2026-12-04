@@ -289,6 +289,7 @@ RH, jefes, administradores y auditores leen un marcaje completo dentro de su alc
 | Señales (RN-143) | `PunchSignals`, `ReviewCategory` | Los códigos de la entrada `PunchRecorded` de la cadena (06 §5.3), en su orden, con la severidad que les da la tubería en línea. Cada señal lleva su categoría y su severidad; el código solo va a quien tiene a ese trabajador en su alcance de `PunchReview.View`. Los demás ven `code: null`. |
 | La entrada de la cadena | `IIntegrityLedger.GetFactAsync` | El tipo, la fuente, el cuerpo y la huella de una entrada por `seq` del trabajador, por contrato (05 §3.4). La lectura comprueba que sea el `PunchRecorded` de ese marcaje. |
 | `GET /punches/{punchId}/receipt` (`Punch.ViewReceipt`) | `GetPunchReceiptQuery`, `ReceiptMethod` | El `PunchReceipt` de 07: folio, tipo, hora con su hora local y de referencia, centro, municipio, método, estado y huella. El método es el texto es-MX de los métodos de la regla, unidos con `+`, o el canal cuando la regla no pide ninguno (la web sin métodos: "Web"). |
+| `Location` del 201 | `PunchEndpoints.RecordAsync` | Un marcaje nuevo responde `Location: /api/v1/punches/{punchId}` (07 §4), que 6d dejaba fuera mientras el detalle no existía. Un reenvío (200) no lo lleva. |
 | Cliente | `packages/api-client` | Se regenera con `PunchDetail`, `PunchEffective`, `SignalView` y `PunchReceipt`. La web todavía no los usa: la pantalla de detalle y la de revisión llegan con BLK-F1-018 y el comprobante en la app con BLK-F1-011. |
 | TST-050 | `OperationFixtures`, `Tst050Tests` | Las dos operaciones tienen su siembra (un marcaje canónico con su vista y su entrada, `TestDatabase.AddCanonicalPunchAsync`). El comprobante es solo de los marcajes propios, así que el aislamiento usa `SeedOwned`: siembra un marcaje del trabajador que es quien llama en cada tenant. |
 
@@ -313,6 +314,7 @@ RH, jefes, administradores y auditores leen un marcaje completo dentro de su alc
 | RF-MAR-012 (comprobante) | `GetPunchReceiptQuery`, `ReceiptMethod` | `PunchReadTests.RF_MAR_012_…`: el comprobante del propio marcaje; otro trabajador, el administrador y un id desconocido reciben 404. `PunchReadsTests.The_method_of_a_receipt_…` |
 | SEC-003, SEC-029 (TST-050) | `OperationFixtures` | `Tst050Tests`: aislamiento entre tenants y la matriz de roles de las dos operaciones |
 | 05 §3.4 (contratos) | `IIntegrityLedger.GetFactAsync` | `PunchReadTests.RN_143_…` (la huella y las señales salen de la entrada) |
+| 07 §4 (`Location` del 201) | `PunchEndpoints.RecordAsync` | `PunchReadTests.RN_143_…`: el 201 apunta al detalle del marcaje |
 
 No registra requisitos nuevos en los gates. RF-MAR-012 CA1 espera la búsqueda por folio (6f-3).
 

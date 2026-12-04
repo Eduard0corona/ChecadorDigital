@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Jornada.IntegrationTests.Support;
 using Jornada.Verifier;
@@ -31,8 +32,11 @@ public sealed class PunchReadTests(SqlServerFixture sql)
         await using var identity = await IdentityServer.StartAsync(sql);
         await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
         var (employee, client) = await WorkerAsync(identity, api);
-        var first = await PostAsync(client, Envelope(Guid.CreateVersion7(), "ClockIn", WallClock(Nine)));
-        first.Status.ShouldBe(HttpStatusCode.Created, first.Body.ToJsonString());
+        using var posted = await client.PostAsJsonAsync("/api/v1/punches", Envelope(Guid.CreateVersion7(), "ClockIn", WallClock(Nine)), Token);
+        var firstBody = JsonNode.Parse(await posted.Content.ReadAsStringAsync(Token))!.AsObject();
+        posted.StatusCode.ShouldBe(HttpStatusCode.Created, firstBody.ToJsonString());
+        var firstId = (string)firstBody["punch"]!["punchId"]!;
+        posted.Headers.Location.ShouldNotBeNull().OriginalString.ShouldBe($"/api/v1/punches/{firstId}", "07 §4: the 201 points to the detail of the punch");
 
         // 30 s later, another entry with the browser ten minutes ahead: near duplicate, out of sequence and a clock out of its threshold, "en revisión".
         clock.Now = Nine + Duration.FromSeconds(30);
@@ -70,7 +74,7 @@ public sealed class PunchReadTests(SqlServerFixture sql)
         JsonNode.DeepEquals(seen["folio"], summary["folio"]).ShouldBeTrue();
 
         // A punch without signals has none; its fingerprint is the one of its entry of the chain.
-        var (_, valid) = await GetAsync(admin, $"/api/v1/punches/{(string)first.Body["punch"]!["punchId"]!}");
+        var (_, valid) = await GetAsync(admin, $"/api/v1/punches/{firstId}");
         valid["signals"]!.AsArray().ShouldBeEmpty();
         var chain = await LedgerTests.ReadChainAsync(identity.Database, employee);
         ((string?)valid["fingerprint"]).ShouldBe(LedgerV1.Fingerprint(chain.Entries[0].EntryHash.Span));

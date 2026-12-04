@@ -15,8 +15,9 @@ namespace Jornada.Modules.TimeTracking.Punches;
 /// The punch endpoints of 07 §4 (BLK-F1-006), under the group of the host that enforces the declared permissions: record an online web punch
 /// (<c>POST /api/v1/punches</c>, <c>Punch.Record</c>) and read the own ones (<c>GET /api/v1/me/punches</c>, <c>Punch.ViewOwn</c>), each answered with the
 /// <c>PunchSummary</c> of 07; the detail of one punch for whoever may consult the punches of others (<c>GET /api/v1/punches/{punchId}</c>,
-/// <c>Punch.View</c>) and its receipt for the worker (<c>GET /api/v1/punches/{punchId}/receipt</c>, <c>Punch.ViewReceipt</c>). Also the context of the punch of the person (<c>GET /api/v1/me/punch-context</c>, <c>Punch.ViewOwn</c>, the permission of
-/// API-Me; BLK-F1-005), minimal: the work mode of the day and its channels.
+/// <c>Punch.View</c>) and its receipt for the worker (<c>GET /api/v1/punches/{punchId}/receipt</c>, <c>Punch.ViewReceipt</c>). Also the context of the
+/// punch of the person (<c>GET /api/v1/me/punch-context</c>, <c>Punch.ViewOwn</c>, the permission of API-Me; BLK-F1-005), minimal: the work mode of the
+/// day and its channels.
 /// </summary>
 internal static class PunchEndpoints
 {
@@ -128,8 +129,8 @@ internal static class PunchEndpoints
                 var body = new PunchSubmissionResult(
                     recorded.Duplicate ? "Duplicate" : "Accepted", PunchViews.InstantText.Format(recorded.ServerInstant), recorded.Punch);
 
-                // SUPUESTO: no Location until GET /punches/{punchId} exists (BLK-F1-006); a header that points nowhere would mislead the client.
-                return recorded.Duplicate ? TypedResults.Ok(body) : TypedResults.Created((string?)null, body);
+                // 07 §4: the new punch points to its detail (GET /punches/{punchId}, part 6f-2).
+                return recorded.Duplicate ? TypedResults.Ok(body) : TypedResults.Created($"/api/v1/punches/{recorded.Punch.PunchId}", body);
             case PunchOutcome.Attempted attempted:
                 return Error.Conflict(RecordPunchHandler.PunchNotRecorded, attempted.Message)
                     .WithReason(attempted.Attempt.Reason)
