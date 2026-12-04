@@ -95,9 +95,10 @@ public sealed class WorkModeEndpointsTests(SqlServerFixture sql)
         await ExpectInvalidAsync(admin, modes, Mode("Remote", "2027-02-01", agreement: new string('a', 201)), "teleworkAgreementRef");
         await ExpectInvalidAsync(admin, modes, Mode("Remote", "01/02/2027"), "validFrom");
 
-        // The calendar of a hybrid mode exists and rules on its first day.
+        // The calendar of a hybrid mode exists, rules on its first day and is not that of another worker.
         await ExpectInvalidAsync(admin, modes, Mode("Hybrid", "2027-01-31", Id(pattern)), "hybridPatternId");
         await ExpectInvalidAsync(admin, modes, Mode("Hybrid", "2027-07-01", Id(pattern)), "hybridPatternId");
+        await ExpectInvalidAsync(admin, Modes(await EmployeeAsync(identity.Database, TestDatabase.TenantA)), Mode("Hybrid", "2027-02-01", Id(pattern)), "hybridPatternId");
         (await SendAsync(admin, HttpMethod.Post, modes, Mode("Hybrid", "2027-02-01", Guid.CreateVersion7().ToString()))).Status.ShouldBe(HttpStatusCode.NotFound);
 
         // What 06 does not store is refused, not ignored: the reason of RF-MOD-001 (a proposal to 06).

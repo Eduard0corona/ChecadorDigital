@@ -215,6 +215,12 @@ internal sealed class CreateWorkModeAssignmentHandler(
             {
                 return WorkModeRules.Invalid("hybridPatternId", "El patrón híbrido no rige el primer día de la modalidad: elige uno vigente en esa fecha.");
             }
+
+            // The calendar of the worker or of a team (06 ENT-HybridPattern), never that of another worker.
+            if (pattern.OwnerType == EmployeeOwner && pattern.OwnerId != command.EmployeeId)
+            {
+                return WorkModeRules.Invalid("hybridPatternId", "El patrón híbrido es de otro trabajador: elige uno suyo o de un equipo.");
+            }
         }
 
         var tenant = tenantContext.TenantId ?? throw new InvalidOperationException("The work modes are of one tenant: a command runs with its tenant in scope.");

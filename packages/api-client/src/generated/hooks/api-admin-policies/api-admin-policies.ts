@@ -363,7 +363,7 @@ export const getWorkModesCreateUrl = (employeeId: string,) => {
 }
 
 /**
- * Cierra la modalidad anterior el día previo a validFrom (RF-MOD-001 CA2), así el historial no tiene huecos. validFrom es posterior al inicio de la última modalidad (409 EffectiveDateConflict). Hybrid lleva un patrón híbrido vigente en validFrom; el acuerdo de teletrabajo es de Remote o Hybrid.
+ * Cierra la modalidad anterior el día previo a validFrom (RF-MOD-001 CA2), así el historial no tiene huecos. validFrom es posterior al inicio de la última modalidad (409 EffectiveDateConflict). Hybrid lleva un patrón híbrido vigente en validFrom, del trabajador o de un equipo; el acuerdo de teletrabajo es de Remote o Hybrid.
  * @summary Asignar la modalidad base de un trabajador desde una fecha
  */
 export const workModesCreate = async (employeeId: string,
@@ -417,7 +417,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type WorkModesCreateMutationVariables = {employeeId: string;data: BodyType<WorkModeAssignmentDraft>}
 
     /**
- * Cierra la modalidad anterior el día previo a validFrom (RF-MOD-001 CA2), así el historial no tiene huecos. validFrom es posterior al inicio de la última modalidad (409 EffectiveDateConflict). Hybrid lleva un patrón híbrido vigente en validFrom; el acuerdo de teletrabajo es de Remote o Hybrid.
+ * Cierra la modalidad anterior el día previo a validFrom (RF-MOD-001 CA2), así el historial no tiene huecos. validFrom es posterior al inicio de la última modalidad (409 EffectiveDateConflict). Hybrid lleva un patrón híbrido vigente en validFrom, del trabajador o de un equipo; el acuerdo de teletrabajo es de Remote o Hybrid.
  * @summary Asignar la modalidad base de un trabajador desde una fecha
  */
 export const useWorkModesCreate = <TError = ErrorType<ProblemDetails>,

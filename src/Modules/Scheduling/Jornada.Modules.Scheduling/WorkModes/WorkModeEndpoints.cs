@@ -43,7 +43,7 @@ internal static class WorkModeEndpoints
             .WithSummary("Asignar la modalidad base de un trabajador desde una fecha")
             .WithDescription(
                 "Cierra la modalidad anterior el día previo a validFrom (RF-MOD-001 CA2), así el historial no tiene huecos. validFrom es posterior al inicio de "
-                + "la última modalidad (409 EffectiveDateConflict). Hybrid lleva un patrón híbrido vigente en validFrom; el acuerdo de teletrabajo es de Remote o Hybrid.")
+                + "la última modalidad (409 EffectiveDateConflict). Hybrid lleva un patrón híbrido vigente en validFrom, del trabajador o de un equipo; el acuerdo de teletrabajo es de Remote o Hybrid.")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.PolicyManage), ModeWrite)
             .RequireIdempotencyKey()
             .Produces<WorkModeAssignmentView>(StatusCodes.Status201Created)
