@@ -108,7 +108,7 @@ internal sealed class GetEffectivePolicyHandler(
         }
 
         var definitions = PolicyCatalog.All.Where(definition => area is null || definition.Key.Area == area).ToList();
-        var candidates = await CandidatesAsync(placement, day, area, cancellationToken).ConfigureAwait(false);
+        var candidates = await PolicyPlacements.CandidatesAsync(context, placement, day, area, key: null, cancellationToken).ConfigureAwait(false);
         List<EffectivePolicyItem> items = [];
         foreach (var definition in definitions)
         {
@@ -154,44 +154,4 @@ internal sealed class GetEffectivePolicyHandler(
         legalParameterId,
         value.Ambiguous,
         superseded);
-
-    /// <summary>The values of the tenant in force on the day at the levels of the worker, by key (<c>Attendance.grace_in_minutes</c>).</summary>
-    private async Task<Dictionary<string, List<PolicyValueCandidate>>> CandidatesAsync(
-        PolicyPlacement placement, LocalDate day, PolicyArea? area, CancellationToken cancellationToken)
-    {
-        var today = day.ToDateOnly();
-        var tenant = nameof(PolicyScopeType.Tenant);
-        var employer = nameof(PolicyScopeType.Employer);
-        var workSite = nameof(PolicyScopeType.WorkSite);
-        var team = nameof(PolicyScopeType.Team);
-        var policyGroup = nameof(PolicyScopeType.PolicyGroup);
-        var worker = nameof(PolicyScopeType.Employee);
-        var policy = area?.ToString();
-        var teams = placement.TeamIds.ToList();
-        var groups = placement.Groups.Select(static group => group.GroupId).ToList();
-        var rows = await context.PolicyValues.AsNoTracking()
-            .Where(row => row.ValidFrom <= today && (row.ValidTo == null || today < row.ValidTo))
-            .Where(row => policy == null || row.Policy == policy)
-            .Where(row => row.ScopeType == tenant
-                || (row.ScopeType == employer && row.ScopeId == placement.EmployerId)
-                || (row.ScopeType == workSite && row.ScopeId == placement.WorkSiteId)
-                || (row.ScopeType == team && teams.Contains(row.ScopeId!.Value))
-                || (row.ScopeType == policyGroup && groups.Contains(row.ScopeId!.Value))
-                || (row.ScopeType == worker && row.ScopeId == placement.EmployeeId))
-            .Select(static row => new { row.Id, row.Policy, row.Key, row.ScopeType, row.ScopeId, row.ValueJson, row.ValidFrom, row.ValidTo })
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-        return rows
-            .GroupBy(static row => $"{row.Policy}.{row.Key}", StringComparer.Ordinal)
-            .ToDictionary(
-                static group => group.Key,
-                static group => group.Select(static row => new PolicyValueCandidate(
-                        row.Id,
-                        Enum.Parse<PolicyScopeType>(row.ScopeType),
-                        row.ScopeId,
-                        PolicyValueRules.Json(row.ValueJson),
-                        LocalDate.FromDateOnly(row.ValidFrom),
-                        row.ValidTo is { } to ? LocalDate.FromDateOnly(to) : null))
-                    .ToList(),
-                StringComparer.Ordinal);
-    }
 }

@@ -1,5 +1,6 @@
 using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.Organization.Persistence;
+using Jornada.Modules.Organization.Policies;
 using Jornada.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using NodaTime;
@@ -22,6 +23,8 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
     /// one goes on until then, on its last day, so the punch of a worker with a relation in force is never refused for the zones (D18).</item>
     /// <item>An adscription that ended without another one from that same day (a termination, or the days between two relations) gives no context.</item>
     /// </list>
+    /// Then the rule of verification on that date: <c>Verification.rule_id</c> at the levels of that employer, that work site, and the teams and groups of
+    /// the worker that day (<see cref="EffectiveVerificationRules"/>).
     /// </summary>
     public async ValueTask<PunchContext?> GetPunchContextAsync(EmployeeId employee, Instant instant, CancellationToken cancellationToken)
     {
@@ -61,9 +64,16 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
             .Select(static row => new { row.Id, row.EmployerId })
             .FirstOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false);
-        return employment is null
-            ? null
-            : new PunchContext(employee, employment.Id, employment.EmployerId, latest.Adscription.WorkSiteId, latest.Adscription.TimeZone, date);
+        if (employment is null)
+        {
+            return null;
+        }
+
+        // The rule of verification of that same date, at the employer and the work site just read (RF-VER-010, RN-220).
+        var placement = await PolicyPlacements.WithMembershipsAsync(context, id, employment.EmployerId, latest.Adscription.WorkSiteId, date, cancellationToken)
+            .ConfigureAwait(false);
+        var rule = await EffectiveVerificationRules.ResolveAsync(context, placement, date, cancellationToken).ConfigureAwait(false);
+        return new PunchContext(employee, employment.Id, employment.EmployerId, latest.Adscription.WorkSiteId, latest.Adscription.TimeZone, date, rule);
     }
 
     /// <summary>An adscription with the zone of its work site.</summary>

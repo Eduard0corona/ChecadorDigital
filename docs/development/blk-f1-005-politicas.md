@@ -1,6 +1,6 @@
 # BLK-F1-005 — Políticas de empresa, grupos y reglas de verificación
 
-> **Estado (4-dic-2026):** en curso. Las partes 5a (#137), 5b (#138), 5c (#139), 5d-1 (#140) y 5d-2 (#141) están en `main`; la 5d-3 (este PR) está lista.
+> **Estado (4-dic-2026):** en curso. Las partes 5a (#137), 5b (#138), 5c (#139), 5d-1 (#140), 5d-2 (#141) y 5d-3 (#142) están en `main`; la 5e-1 (este PR) está lista.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-004. Los bloques de F1 se integran en serie, en el orden de 10 §3. BLK-F1-004 sigue abierto solo por la 4e-3 (el domicilio de teletrabajo), que espera la `PREGUNTA ABIERTA` de su nota; nada de este bloque depende de ella.
 >
@@ -16,12 +16,10 @@
 > 4. **5d**: valores de política, en tres PR.
 >    - **5d-1** (#140; §4): `org.PolicyValue`, `GET /policies` y `PUT /policies/{policy}/{key}`, con RN-221 contra el catálogo normativo (`ILegalImprovements`), `acceptLegalWarning`, vigencia y `PolicyChangedV1`. También los MINOR de #139.
 >    - **5d-2** (#141; §5): `GET /employees/{employeeId}/effective-policy` con el origen de cada clave (RF-ADM-012 CA2), nunca por debajo de la ley del día. También el MINOR de #140.
->    - **5d-3** (este PR; §6): `POST /policies/impact` (RF-ADM-012 CA1), con la misma resolución de 5d-2 en lote.
-> 5. **5e**: la regla efectiva en el marcaje.
->    - `GetPunchContext` devuelve la regla efectiva de cada modalidad con su origen.
->    - `/me/punch-context` mínimo en TimeTracking.
->    - `ChannelNotAllowed` en el `RecordPunch` provisional.
->    - Las pruebas de backend de RF-VER-010 CA1 y CA2, y el registro de PRV-016.
+>    - **5d-3** (#142; §6): `POST /policies/impact` (RF-ADM-012 CA1), con la misma resolución de 5d-2 en lote.
+> 5. **5e**: la regla efectiva en el marcaje, en dos PR.
+>    - **5e-1** (este PR; §7): `GetPunchContext` devuelve la regla efectiva con su versión, su origen y sus tres modalidades (RF-VER-010 CA3). Registra PRV-016.
+>    - **5e-2**: `ChannelNotAllowed` en el `RecordPunch` provisional según la modalidad del día, con las pruebas de RF-VER-010 CA1 y CA2, y `/me/punch-context` mínimo en TimeTracking.
 > 6. **5f**: asignaciones de horario a un grupo de políticas (RN-040), que BLK-F1-004 dejó rechazadas hasta este bloque (`ScheduleAssignments`, `AssignmentPrecedence` y los `SUPUESTO` de la 4d de su nota).
 > 7. **5g**: UX-096 parcial en la web (verificación, grupos y política efectiva). La página de marcaje oculta el botón de un canal que la regla no permite (RF-VER-010 CA1).
 >
@@ -265,6 +263,33 @@ No registra RF en los gates: RF-ADM-012 completa CA1 con el impacto (5d-3).
 
 RF-ADM-012 completa CA1 y CA2 en la API. Sigue sin registrarse en los gates hasta 5g, que trae la confirmación de la UI ("afecta a 1,240" antes de guardar).
 
+## 7. Regla efectiva en el contexto del marcaje (parte 5e-1)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| Contrato | `Organization.Contracts/Verification/EffectiveVerificationRule.cs`, `PunchContext.VerificationRule` | La regla de un trabajador en un día: `RuleId` y `Version` de la regla del tenant (nulos para la regla por defecto), el nivel que la fija (`PolicyValueScope`, nulo para el default), su destino, `Ambiguous` y la definición con sus tres modalidades. |
+| Resolución | `Policies/EffectiveVerificationRules.cs` | `Verification.rule_id` se resuelve por RN-220 como cualquier clave, con los valores vigentes ese día en los niveles del trabajador. Después lee la regla que nombra con su versión. Si ningún nivel la nombra, aplica `DefaultVerificationRule` (02 §4.1). |
+| Contexto del marcaje | `OrganizationQueries.GetPunchContextAsync` | Con la razón social y el centro que ya leía en la zona del centro, agrega los equipos y grupos de ese día (`PolicyPlacements.WithMembershipsAsync`) y la regla de esa fecha. |
+| Carga compartida | `Policies/PolicyPlacements.cs` | `CandidatesAsync` (antes privada de la política efectiva) lee los valores vigentes de una clave, de una política o de todas, en los niveles de una ubicación. Ahora la usan la política efectiva y la regla del marcaje. |
+| Gates | `tools/gates/implemented-sec.txt` | Registra PRV-016 con su prueba. |
+
+### Decisiones y `SUPUESTO:` (parte 5e-1)
+
+- **El contexto lleva las tres modalidades** (decisión del bloque): Organization no consume Scheduling. TimeTracking elige la del día en 5e-2.
+- `SUPUESTO:` **La versión es la de la regla al leerla.** Una regla es una fila cuya `Version` sube con cada cambio (5b), así que el siguiente marcaje lee la nueva. Guardar `RuleId` y `Version` en el marcaje toca a BLK-F1-006, que registra la verificación (06 ENT-Punch todavía no tiene esas columnas; queda propuesto abajo).
+- `SUPUESTO:` **Un valor que nombra una regla inexistente, o una regla que ya no se lee, es una excepción, no el default.** No puede pasar: el valor se guarda con una regla existente y activa (5d-1), una regla no se borra y su expresión se valida al guardarla (5b). Tomar el default en silencio aflojaría la verificación que el tenant configuró.
+- `SUPUESTO:` **`Verification.rule_id` no se puede poner en nulo para volver al default.** El catálogo pide un id de regla; para quitar una regla a un nivel hay que nombrar otra. Si hace falta "volver al default", es un cambio del catálogo (propuesto abajo).
+- `SUPUESTO:` **El marcaje hace cuatro consultas más**: equipos, grupos, valores de la clave y la regla. Son pequeñas y por índice. Si RNF lo pide, se cachean con BLK-F1-006.
+- **RF-VER-010 CA3 ("ve la regla y su origen") se cumple con la política efectiva** de 5d-2 (`Verification.rule_id` con `origin` y `scopeId`) y con el contexto del marcaje. 07 no tiene una ruta aparte de "regla efectiva".
+- **RF-VER-010 todavía no se registra en los gates**: CA1 y CA2 llegan con 5e-2.
+
+### Trazabilidad (parte 5e-1)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| PRV-016; PRV-037 (sin foto ni biometría) | `DefaultVerificationRule`, `EffectiveVerificationRules` | `StructureEndpointsTests.PRV_016_a_new_remote_worker_without_a_rule_of_the_tenant_gets_the_rule_by_default_which_captures_no_coordinates`: un trabajador nuevo con modalidad remota recibe la regla por defecto. En remoto pide web o app sin método ni ubicación, y ninguna modalidad pide foto ni biometría |
+| RF-VER-010 CA3; RN-220 | `EffectiveVerificationRules`, `OrganizationQueries.GetPunchContextAsync` | `StructureEndpointsTests.RF_VER_010_CA3_the_effective_rule_of_a_worker_is_the_one_of_the_most_specific_level_with_its_version_and_its_origin`. Cubre la regla del grupo Vendedores con su versión y su origen, igual en la política efectiva; el default antes del valor y para quien no está en el grupo; la versión 2 tras editar la regla; y la regla propia del trabajador sobre la del grupo |
+
 ## Cambios a docs propuestos (para un PR de documentación del dueño)
 
 - 06 ENT-VerificationRule, 05 y UX-096: quitar `Block` de `FailureAction` (D18, RF-VER-011 CA4).
@@ -290,3 +315,5 @@ RF-ADM-012 completa CA1 y CA2 en la API. Sigue sin registrarse en los gates hast
 - 03 RN-221: una mejora numérica tiene un dominio además de la dirección (`weekly_max_ordinary_hours` entero ≥ 1).
 - 07 `POST /policies/impact`: el cuerpo (`policy`, `key`, `scopeType`, `scopeId`, `validFrom`, sin el valor) y la respuesta (`employees`, `overridden`, `ambiguous`), con `Policy.Configure` sin `Idempotency-Key`; los "recálculos en periodos abiertos" cuando existan los periodos (RF-INT-001).
 - 02 RF-ADM-012 CA1: "afecta a" cuenta a quienes el valor les aplicaría, no a quienes conservan un valor más específico.
+- 06 ENT-Punch: `VerificationRuleId` y `VerificationRuleVersion` de la regla con que se evaluó el marcaje (o nulos con la regla por defecto), para reproducir la verificación (RN-222). Llegan con BLK-F1-006.
+- 03 §12.3 `Verification.rule_id`: si un nivel puede volver a la regla por defecto (valor nulo) o solo nombrar otra regla.

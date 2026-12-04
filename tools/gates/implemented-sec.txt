@@ -41,3 +41,7 @@ SEC-029 BLK-F0-007
 # Key Vault, índice ciego para la búsqueda exacta): un DBA con SELECT solo ve texto cifrado. Coordenadas, domicilio de teletrabajo, biometría y salud
 # usan el mismo IFieldEncryptor cuando lleguen sus columnas.
 SEC-034 BLK-F1-002
+
+# BLK-F1-005 parte 5e-1: un trabajador remoto nuevo, sin regla del tenant, recibe la regla por defecto de 02 §4.1, que en remoto no pide
+# método ni ubicación (no captura coordenadas) y en ninguna modalidad pide foto ni biometría.
+PRV-016 BLK-F1-005
