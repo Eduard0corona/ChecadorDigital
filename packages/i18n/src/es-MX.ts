@@ -379,6 +379,10 @@ export const esMX = {
           body: 'Revisa las advertencias. Si las aceptas, quedan registradas en la versión junto con quién las aceptó.',
           accept: 'Guardar con estas advertencias',
         },
+        forbidden: {
+          title: 'No puedes crear plantillas de horario',
+          body: 'Solo quien tiene alcance sobre toda la organización crea plantillas de horario. Puedes consultarlas.',
+        },
         submit: 'Guardar horario',
         cancel: 'Cancelar',
       },

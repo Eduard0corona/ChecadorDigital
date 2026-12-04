@@ -505,6 +505,22 @@ describe('UX-095, a new template', () => {
     expect(screen.getAllByText('El nombre es demasiado largo.')).not.toHaveLength(0);
   });
 
+  it('says why a scope smaller than the tenant cannot save a template', async () => {
+    const user = userEvent.setup();
+    renderSchedules('/configuracion/horarios/nuevo', manager, [], {
+      create: () => ({ status: 403, body: { status: 403, code: 'Forbidden' } }),
+    });
+
+    await fillHeader(user);
+    await user.click(screen.getByRole('button', { name: 'Guardar horario' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('No puedes crear plantillas de horario');
+    expect(alert).toHaveTextContent(
+      'Solo quien tiene alcance sobre toda la organización crea plantillas de horario. Puedes consultarlas.',
+    );
+  });
+
   it('keeps the form and gives the support code when the answer is not one it can place', async () => {
     const user = userEvent.setup();
     renderSchedules('/configuracion/horarios/nuevo', manager, [], {

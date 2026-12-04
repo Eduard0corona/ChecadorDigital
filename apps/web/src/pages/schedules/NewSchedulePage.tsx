@@ -527,7 +527,17 @@ export function NewSchedulePage() {
             <Link to="/configuracion/horarios">{t('page.schedules.form.cancel')}</Link>
           </Button>
         </div>
-        {failure && <ErrorState supportCode={failure.supportCode} />}
+        {failure &&
+          (failure.status === 403 ? (
+            // 07: only a scope over the whole tenant creates a template, and the session does not say the scope of a permission (07 §3).
+            <ErrorState
+              body={t('page.schedules.form.forbidden.body')}
+              supportCode={failure.supportCode}
+              title={t('page.schedules.form.forbidden.title')}
+            />
+          ) : (
+            <ErrorState supportCode={failure.supportCode} />
+          ))}
       </form>
     </section>
   );

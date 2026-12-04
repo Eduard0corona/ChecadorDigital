@@ -568,6 +568,7 @@ No registra RF en `implemented-rf.txt`: RF-MOD-009 (zona de referencia) se compl
 - `SUPUESTO:` **La clasificación y las horas se ven al guardar, no mientras se escribe.** 09 UX-095 pide "validaciones en vivo junto al formulario" ("Nocturna · máximo 7 h", horas contra el máximo del año). Hoy solo la API las calcula con los parámetros vigentes: la web no repite la regla (RN-045 está en `Scheduling.Contracts`, en .NET). Las advertencias llegan al guardar, y la lista muestra la jornada y las horas. Propuesta abajo.
 - **Ninguna aceptación tácita (D14, RN-047).** Las advertencias son de lo que se envió: si el formulario cambia, desaparecen y la siguiente respuesta de la API decide. Así "Guardar con estas advertencias" nunca guarda algo que la persona no leyó.
 - **La UI no es la barrera.** El botón y la ruta del alta se esconden sin `Policy.Manage`, pero quien decide es la API.
+- `SUPUESTO:` **Un RH con alcance menor que la organización ve "Nuevo horario".** La API solo deja crear plantillas con alcance sobre toda la organización (4b), y la sesión de 07 §3 no dice el alcance de cada permiso. Si guarda, la API responde 403 y la página explica que solo ese alcance las crea y que puede consultarlas. Propuesta abajo.
 - **Sin datos personales.** La pantalla solo muestra plantillas de la organización.
 
 ### Trazabilidad (parte 4g-1)
@@ -578,7 +579,7 @@ No registra RF en `implemented-rf.txt`: RF-MOD-009 (zona de referencia) se compl
 | RF-TUR-001: crear una plantilla fija o semanal variable | `NewSchedulePage`, `definitionOf`, `kindOf` | `Schedules.test.tsx`: la semana de oficina se envía como `Fixed` con su comida en cada día, con `X-CSRF`, y aparece en la lista; un sábado distinto y sin comida se envía como `WeeklyVariable`; sin días trabajados no se envía nada |
 | RF-TUR-002 y RN-047: advertencias aceptadas con autor | `NewSchedulePage` | `Schedules.test.tsx`: las advertencias de la API y su aceptación reenvían lo mismo con `acceptWarnings: true`; un cambio en el formulario las quita sin enviar nada |
 | RF-TUR-006: comida que computa y marcaje obligatorio | `definitionOf` | `Schedules.test.tsx` (el cuerpo enviado) y las pruebas de `definitionOf` |
-| 07 §1.3: errores por campo | `placeErrors` | `Schedules.test.tsx`: la clave repetida en su campo; los errores de un día en la cuadrícula o en la comida, con el día; un error sin lugar con el código de soporte |
+| 07 §1.3: errores por campo | `placeErrors` | `Schedules.test.tsx`: la clave repetida en su campo; los errores de un día en la cuadrícula o en la comida, con el día; el 403 de un alcance menor, con su explicación; un error sin lugar con el código de soporte |
 | 09 §3.5, menú por permiso | `menu.ts` | `Schedules.test.tsx`: "Horarios" con `Policy.View`; sin él, ni la entrada ni la página |
 | 05 §12: origen fijo de la descarga (MINOR de #134) | `AddJornadaTzdbUpdates` | `TzdbUpdateTests`: el handler primario sin redirecciones ni descompresión; un 302 de nodatime.org es una falla y su destino nunca se pide |
 
@@ -587,4 +588,5 @@ No registra RF en `implemented-rf.txt`: RF-TUR-001, RF-TUR-002, RF-TUR-005 y RF-
 ### Cambios a docs propuestos (parte 4g-1)
 
 - 09 §3.5 o UX-095: mientras Configuración no tenga su índice, "Horarios" va como entrada propia del menú con `Policy.View`, la lectura de 07.
+- 07 §3: que la sesión diga qué permisos se tienen sobre toda la organización (por ejemplo, `permissionsOverTenant`), para no ofrecer acciones que la API rechaza por alcance, como crear plantillas o asignar horarios.
 - 07 y UX-095: un `POST /work-schedules/preview` (sin guardar) que devuelva la clasificación, los minutos y las advertencias de una definición, para las validaciones en vivo de UX-095 completo.
