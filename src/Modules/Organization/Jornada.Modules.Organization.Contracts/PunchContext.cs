@@ -56,13 +56,18 @@ public sealed record PunchContext(
 /// <param name="OpenWorkdayMax">
 /// <c>Attendance.open_workday_max_hours</c> (RN-005; 16 h by default): how long after its entry a workday without its exit stays open at most.
 /// </param>
+/// <param name="OfflineMaxWindow">
+/// <c>Verification.offline_max_window_hours</c> (RN-008, D25; 72 h by default, 1 to 168): an offline punch that arrives later than it after its capture
+/// carries <c>OfflineDelayExceeded</c>. <c>GET /time</c> gives it to the device (07 <c>ServerTime</c>), which warns before it passes.
+/// </param>
 public sealed record PunchPolicies(
     Duration DuplicateWindow,
     Duration ClockSkewThreshold,
     string ReviewMinSeverity,
     int RiskScoreThreshold,
     Duration MissingClockOutGrace,
-    Duration OpenWorkdayMax);
+    Duration OpenWorkdayMax,
+    Duration OfflineMaxWindow);
 
 /// <summary>The severities of a risk signal (06 §3.6.1, RN-143) as the choice of <c>Verification.review_min_severity</c> names them, from the least.</summary>
 public static class RiskSeverities

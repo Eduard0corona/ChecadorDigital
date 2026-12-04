@@ -1,4 +1,5 @@
 using Jornada.Modules.Organization.Contracts;
+using Jornada.Modules.Organization.Domain.Policies;
 using Jornada.Modules.Organization.Persistence;
 using Jornada.Modules.Organization.Policies;
 using Jornada.SharedKernel;
@@ -13,6 +14,9 @@ namespace Jornada.Modules.Organization.Employees;
 /// </summary>
 internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrganizationQueries
 {
+    /// <summary>The zone of reference of the country, for a value of the tenant without a work site to give its zone (as the normative catalogue reads it).</summary>
+    private static readonly DateTimeZone ReferenceZone = JornadaTzdb.Provider["America/Mexico_City"];
+
     /// <summary>
     /// The adscription in force at the instant, then the labour relation in force on its day (<c>HireDate ≤ day ≤ TerminationDate</c>, the last day
     /// inclusive). Each adscription is read on the date of the instant in the zone of its work site, and the one in force is the last one that has
@@ -79,6 +83,17 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
         var adscription = latest.Adscription;
         return new PunchContext(
             employee, employment.Id, employment.EmployerId, adscription.WorkSiteId, adscription.WorkSiteName, adscription.TimeZone, date, rule, policies);
+    }
+
+    /// <summary>
+    /// One read of the values of the tenant level of the keys of the punch, then the default of each key the tenant does not set. Outside a tenant the filter
+    /// of EF and the row-level security read nothing, so every value is the default.
+    /// </summary>
+    public async ValueTask<PunchPolicies> GetTenantPunchPoliciesAsync(Instant instant, CancellationToken cancellationToken)
+    {
+        var day = instant.InZone(ReferenceZone).Date;
+        var candidates = await PolicyPlacements.CandidatesAsync(context, PolicyPlacement.Nobody, day, PunchPolicyValues.Keys, cancellationToken).ConfigureAwait(false);
+        return PunchPolicyValues.Resolve(candidates, PolicyPlacement.Nobody, day);
     }
 
     /// <summary>An adscription with the zone of its work site.</summary>

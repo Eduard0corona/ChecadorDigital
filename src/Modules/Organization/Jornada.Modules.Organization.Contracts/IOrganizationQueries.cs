@@ -22,6 +22,15 @@ public interface IOrganizationQueries
     ValueTask<PunchContext?> GetPunchContextAsync(EmployeeId employee, Instant instant, CancellationToken cancellationToken);
 
     /// <summary>
+    /// The values of the policies of the punch at the level of the tenant (RN-220 for nobody in particular): each one from the tenant, or the default of
+    /// 03 §12.3 when the tenant does not set it, on the date of <paramref name="instant"/> in the zone of reference of the country (<c>America/Mexico_City</c>).
+    /// For a person without a labour relation in force (<c>GET /time</c>); outside a tenant, the defaults.
+    /// </summary>
+    /// <param name="instant">The instant.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    ValueTask<PunchPolicies> GetTenantPunchPoliciesAsync(Instant instant, CancellationToken cancellationToken);
+
+    /// <summary>
     /// A work site of the tenant with the employers that operate there and the days each one does (06 ENT-WorkSiteEmployer, O-3), active or not: the
     /// holidays of a work site add those of its employers (RN-048, BLK-F1-004). Null when no work site of the tenant has that id.
     /// </summary>

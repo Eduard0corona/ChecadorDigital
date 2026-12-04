@@ -6,3 +6,4 @@ export * from './api-me/api-me';
 export * from './api-platform/api-platform';
 export * from './api-punches/api-punches';
 export * from './api-session/api-session';
+export * from './api-system/api-system';

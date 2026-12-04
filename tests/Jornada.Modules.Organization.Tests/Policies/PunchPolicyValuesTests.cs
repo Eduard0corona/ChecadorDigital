@@ -25,7 +25,7 @@ public sealed class PunchPolicyValuesTests
     {
         PunchPolicyValues.Resolve(new Dictionary<string, List<PolicyValueCandidate>>(), Placement, Day)
             .ShouldBe(new PunchPolicies(
-                Duration.FromSeconds(60), Duration.FromSeconds(300), RiskSeverities.Medium, 50, Duration.FromHours(4), Duration.FromHours(16)));
+                Duration.FromSeconds(60), Duration.FromSeconds(300), RiskSeverities.Medium, 50, Duration.FromHours(4), Duration.FromHours(16), Duration.FromHours(72)));
     }
 
     [Fact]
@@ -39,15 +39,32 @@ public sealed class PunchPolicyValuesTests
             ["Verification.risk_score_threshold"] = [Value(PolicyScopeType.Tenant, null, 80)],
             ["Attendance.missing_clockout_grace_hours"] = [Value(PolicyScopeType.Tenant, null, 3), Value(PolicyScopeType.Employer, Employer, 2)],
             ["Attendance.open_workday_max_hours"] = [Value(PolicyScopeType.WorkSite, Site, 12)],
+            ["Verification.offline_max_window_hours"] = [Value(PolicyScopeType.Tenant, null, 48), Value(PolicyScopeType.Employer, Employer, 24)],
         };
 
         PunchPolicyValues.Resolve(candidates, Placement, Day)
             .ShouldBe(new PunchPolicies(
-                Duration.FromSeconds(10), Duration.FromSeconds(120), RiskSeverities.High, 80, Duration.FromHours(2), Duration.FromHours(12)));
+                Duration.FromSeconds(10), Duration.FromSeconds(120), RiskSeverities.High, 80, Duration.FromHours(2), Duration.FromHours(12), Duration.FromHours(24)));
     }
 
     [Fact]
-    public void The_context_reads_the_six_keys_and_the_rule_of_verification_once()
+    public void Nobody_in_particular_reads_the_level_of_the_tenant_and_the_defaults()
+    {
+        // GET /time for a person without a labour relation in force (BLK-F1-006 part 6g-1): a value of a level below the tenant names nobody of them.
+        var candidates = new Dictionary<string, List<PolicyValueCandidate>>
+        {
+            ["Verification.clock_skew_threshold_seconds"] = [Value(PolicyScopeType.Tenant, null, 120), Value(PolicyScopeType.Employer, Employer, 60)],
+            ["Verification.offline_max_window_hours"] = [Value(PolicyScopeType.WorkSite, Site, 24), Value(PolicyScopeType.Employee, Worker, 12)],
+        };
+
+        var policies = PunchPolicyValues.Resolve(candidates, PolicyPlacement.Nobody, Day);
+
+        policies.ClockSkewThreshold.ShouldBe(Duration.FromSeconds(120));
+        policies.OfflineMaxWindow.ShouldBe(Duration.FromHours(72), "the default of 03 §12.3: no value of the tenant level");
+    }
+
+    [Fact]
+    public void The_context_reads_the_seven_keys_and_the_rule_of_verification_once()
     {
         PunchPolicyValues.Keys.Select(static key => key.ToString()).ShouldBe(
             [
@@ -57,6 +74,7 @@ public sealed class PunchPolicyValuesTests
                 "Verification.risk_score_threshold",
                 "Attendance.missing_clockout_grace_hours",
                 "Attendance.open_workday_max_hours",
+                "Verification.offline_max_window_hours",
                 "Verification.rule_id",
             ],
             ignoreOrder: true);
