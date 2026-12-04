@@ -1,6 +1,6 @@
 # BLK-F1-004 — Horarios, modalidad y zona del día (Scheduling)
 
-> **Estado (4-dic-2026):** en curso. Las partes 4a (#124), 4b (#125), 4b-2 (#126), 4c (#127), 4d-1 (#128), 4d-2 (#129), 4e-1 (#130), 4e-2 (#131) y 4f-1 (#132) están en `main`; la 4f-2a (este PR) está lista.
+> **Estado (4-dic-2026):** en curso. Las partes 4a (#124), 4b (#125), 4b-2 (#126), 4c (#127), 4d-1 (#128), 4d-2 (#129), 4e-1 (#130), 4e-2 (#131), 4f-1 (#132) y 4f-2a (#133) están en `main`; la 4f-2b (este PR) está lista.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-003. Los bloques de F1 se integran en serie, en el orden de 10 §3.
 >
@@ -20,10 +20,10 @@
 >    - **4e-1** (#130; §7): la modalidad base con vigencia y los patrones híbridos. `sched.WorkModeAssignment`, `sched.HybridPattern`, `/employees/{employeeId}/work-modes` y `/hybrid-patterns` (RF-MOD-001 sin el motivo ni el CSV, y RF-MOD-002 sin las vistas de calendario).
 >    - **4e-2** (#131; §8): la modalidad efectiva del día (RN-140 sin viajes ni excepciones): el patrón del trabajador, luego el de su equipo, luego el que nombra la modalidad base.
 >    - **4e-3**: el domicilio de teletrabajo. `sched.TeleworkLocation` con el *pin* cifrado y `/me/telework-location` (RF-MOD-006).
-> 6. **4f**: el contexto del día y la base de zonas, en dos PR.
+> 6. **4f**: el contexto del día y la base de zonas, en tres PR.
 >    - **4f-1** (#132; §9): `ISchedulingQueries.GetDayContextAsync(employeeId, date)` en `Scheduling.Contracts`: la modalidad efectiva, la zona de referencia de RN-002 sin viajes y el horario efectivo en esa zona.
->    - **4f-2a** (este PR; §10): una sola tzdb por proceso (`JornadaTzdb`) en lugar de los proveedores estáticos de NodaTime, y la suite de las zonas de México que una tzdb nueva debe pasar (TST-116).
->    - **4f-2b**: `TzdbUpdateJob` semanal (descarga el `.nzd` de NodaTime, lo valida y lo publica en Blob) y la carga al iniciar cada host (05 §12, ADR-015).
+>    - **4f-2a** (#133; §10): una sola tzdb por proceso (`JornadaTzdb`) en lugar de los proveedores estáticos de NodaTime, y la suite de las zonas de México que una tzdb nueva debe pasar (TST-116).
+>    - **4f-2b** (este PR; §11): `TzdbUpdateJob` semanal (descarga el `.nzd` de NodaTime, lo valida y lo publica en Blob) y la carga al iniciar cada host (05 §12, ADR-015).
 > 7. **4g**: UX-095 mínima en la web (crear un horario fijo y asignarlo).
 >
 > Fuera del bloque (10 BLK-F1-004): rotativos, flexibles, tolerancias y RN-047 completa, con las reglas de menores al programar (RN-051, art. 177 y 178; BLK-F2-003); viajes y excepciones de modalidad (BLK-F2-006).
@@ -501,3 +501,48 @@ No registra RF en `implemented-rf.txt`: RF-MOD-009 (zona de referencia) se compl
 
 - 05 §12: la tzdb del proceso se fija al iniciar y no cambia mientras corre; los proveedores estáticos de NodaTime quedan prohibidos en el código del producto.
 - 11 TST-116: la suite que corre el job son las 12 zonas de TST-078, sus desplazamientos y las fechas de cambio de las fronterizas, por 5 años desde el actual.
+
+## 11. Actualización de la tzdb y su carga al iniciar (parte 4f-2b)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| Job semanal | `Infrastructure/TimeZones/TzdbUpdateJob.cs`, `TzdbUpdateSchedule.cs` | Job recurrente `tzdb-update` del Worker: lunes a las 04:17 de `America/Mexico_City`, cola `maintenance` (05 §9.2). Lee `https://nodatime.org/tzdb/latest.txt` (hasta 1 KiB) y solo acepta un `.nzd` del mismo origen: `https://nodatime.org/tzdb/tzdb{versión}.nzd`, sin puerto, usuario, consulta ni fragmento. Si la versión no es posterior a la embebida o ya está guardada, no descarga. Si lo es, la descarga (hasta 1 MiB, sin seguir redirecciones ni descomprimir), la valida y la publica. |
+| Validación | `Infrastructure/TimeZones/TzdbFiles.cs` | Un `.nzd` pasa si NodaTime lo lee y lo valida, si es la versión que dice el nombre y si pasa la suite de TST-116 (`TzdbValidation.Check`, 4f-2a) desde el año en curso (UTC). Si no pasa, da las razones. |
+| Almacén | `Infrastructure/TimeZones/BlobTzdbStore.cs` | El contenedor `tzdb` con la identidad administrada del host, sin claves (05 §13.5). Cada versión es el blob `tzdb{versión}.nzd`. La más nueva va por el orden de IANA (`2026ab` después de `2026z`), y se ignoran los blobs con otros nombres. Se escribe una sola vez (`If-None-Match: *`): si dos instancias publican la misma versión, queda la primera. Un blob de más de 1 MiB no se lee. |
+| Carga al iniciar | `Infrastructure/TimeZones/TzdbStartup.cs` | Api, Identity y Worker llaman a `LoadJornadaTzdbAsync` justo después de `Build()`, antes de servir. Si el contenedor tiene una versión posterior a la embebida y vuelve a pasar la suite, la eligen con `JornadaTzdb.Use` (4f-2a). Si el almacén no responde en 30 s o falla, siguen con la embebida y registran un aviso solo con el tipo de la excepción. Si la versión guardada no pasa, registran un error y siguen con la embebida. |
+| Registro | `TzdbServiceCollectionExtensions.cs` | `AddJornadaTzdb` registra el almacén si hay `Tzdb:ContainerUri`. Sin esa clave no hay almacén ni job, y el proceso usa la embebida (desarrollo, pruebas y CI). Un valor que no sea `https://…/<contenedor>`, sin consulta ni usuario, detiene el arranque. `AddJornadaTzdbUpdates` (solo el Worker) agrega el job, con un `HttpClient` de 1 min, sin redirecciones y con el límite de tamaño. |
+| Infraestructura | `infra/modules/appservice.bicep`, `infra/main.bicep` | `Tzdb__ContainerUri` = `{blobEndpoint}tzdb` en las tres apps. El contenedor y sus roles ya existían: el Worker escribe y la Api e Identity leen. |
+| Señales | `TzdbUpdateJob`, `TzdbStartup` | La métrica `tzdb.update.checks`, con `status` = `up_to_date`, `published` o `rejected`, en el medidor de Jornada. Los logs: 4301 (al día), 4302 (publicada), 4303 (rechazada, con la versión, la embebida y las razones), 4311 (cargada), 4312 (almacén no disponible), 4313 (guardada rechazada), 4314 (se eligió tarde) y 4321 (el job no se registró). Ninguno lleva datos personales. |
+| Zonas de la tzdb elegida (MINOR de #133) | `JornadaTzdbTests`, `tests/fixtures/tzdb/tzdb2022a.nzd` | La prueba elige la tzdb 2022a real de NodaTime, anterior a la ley de 2022, y comprueba que `Provider` da su versión, su horario de verano en la Ciudad de México (−5 el 1-jul-2027, contra −6 de la embebida) y no tiene `America/Ciudad_Juarez`. Antes elegía una copia de la embebida, así que pasaba aunque `Provider` armara la caché con la tzdb de respaldo. |
+| Pruebas | `TzdbUpdateTests`, `TzdbBlobStoreTests` | 35 pruebas del job, la carga y el registro, con NodaTime simulado. Usan la tzdb embebida como archivo, y la 2022a real para comprobar que la suite real la rechaza al descargarla y al iniciar. 3 pruebas del almacén sobre Azurite 3.37.0. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **La alerta de TST-116 es un log de error y una métrica.** Un `.nzd` rechazado deja el log 4303 (o el 4313 al iniciar) y suma `tzdb.update.checks` con `status=rejected`. La regla de Azure Monitor que avisa a guardia llega con el bloque de alertas: 05 §16 no la lista todavía (propuesta abajo).
+- `SUPUESTO:` **Un rechazo no se reintenta; un error de red sí.** La misma versión volvería a fallar hasta que una persona actualice la suite, así que el job termina sin error y el lunes siguiente vuelve a revisar. Una respuesta distinta de 200 o un fallo de red lanzan una excepción, y Hangfire reintenta (05 §9.2).
+- `SUPUESTO:` **Al iniciar se vuelve a validar.** El archivo guardado pudo pasar con una suite anterior o cambiar en el contenedor. Validarlo cuesta milisegundos y evita cargar una tzdb que hoy no pasaría.
+- `SUPUESTO:` **Si el almacén falla, se arranca con la embebida.** La embebida ya pasó la suite en CI, y no poder leer Blob no debe tirar la Api. El aviso 4312 deja ver el caso.
+- `SUPUESTO:` **Una versión validada entra al reiniciar (05 §12).** El plazo de RNF-010 (≤ 7 días tras la versión de IANA) suma tres tiempos: lo que tarda NodaTime en publicar el `.nzd`, hasta 7 días hasta el lunes siguiente y el próximo reinicio o despliegue. Con el job semanal de 05 §12, ese plazo no está garantizado (propuesta abajo).
+- `SUPUESTO:` **El origen es fijo.** El contenido de `latest.txt` no es de confianza: solo se descarga un `.nzd` de `nodatime.org` por HTTPS, sin redirecciones, aunque luego se valide.
+- `SUPUESTO:` **Los blobs se nombran por versión y no con un UUID** (05 §13.5). Son datos públicos de IANA, sin datos personales, y así la versión más nueva se encuentra listando el contenedor, sin índice.
+- **El orden de arranque.** `LoadJornadaTzdbAsync` corre justo después de `Build()`, antes de mapear endpoints y de arrancar los servicios en segundo plano. Las zonas `static readonly` de `RegulatoryQueries`, `AssignedRolesReader` y `EffectiveHolidays` se inicializan en su primer uso, que llega después. Si algo fijara la tzdb antes, `Use` lanzaría la excepción de 4f-2a: la carga la registra como error (4314) y la instancia sigue con la tzdb que ya estaba en uso.
+- **Hangfire dispara con la zona del sistema operativo.** `JornadaRecurringJobs` registra los jobs recurrentes con `TimeZoneInfo`, y los datos de zonas del contenedor no son la tzdb del proceso. Una diferencia entre las dos solo movería la hora de disparo de un job, no un cálculo de jornada. Viene de BLK-F0-005 y no cambia aquí.
+- **El job no reinicia las instancias.** 05 §12 pide la carga "al reiniciar", y reiniciar desde un job necesitaría permisos sobre App Service que el Worker no tiene.
+
+### Trazabilidad (parte 4f-2b)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| TST-116 (el job y la carga) | `TzdbUpdateJob.CheckAsync`, `TzdbFiles.Check`, `TzdbStartup.ChooseAsync` | `TzdbUpdateTests`: una versión nueva que pasa se publica y la siguiente revisión queda al día; una que no pasa se rechaza con el log 4303, la métrica `rejected` y la suite desde el año en curso; la tzdb 2022a real no pasa la suite real, ni al descargarla ni al iniciar; un archivo que no es `.nzd`, de otra versión o demasiado grande se rechaza; al iniciar, una guardada que no pasa se rechaza con el 4313 |
+| RNF-010 | `TzdbUpdateSchedule`, `LoadJornadaTzdbAsync` en los tres hosts | `TzdbUpdateTests`: el job recurrente con su id, cola, cron y zona; al iniciar se elige la versión guardada más nueva si es posterior a la embebida |
+| 05 §12: Blob, `FromStream` al reiniciar | `BlobTzdbStore`, `TzdbStartup` | `TzdbBlobStoreTests` (la más nueva por el orden de IANA, escritura única, límite de tamaño); `TzdbUpdateTests` (sin almacén, la embebida; el almacén caído, la embebida y el aviso 4312 sin el mensaje del SDK) |
+| Origen fijo de la descarga | `TzdbUpdateJob.TryParseNzdUri`, `SocketsHttpHandler` sin redirecciones | `TzdbUpdateTests`: cada URL que no es `https://nodatime.org/tzdb/tzdb{versión}.nzd` se rechaza y nunca se pide |
+| 05 §12: las zonas salen de la tzdb elegida (MINOR de #133) | `JornadaTzdb.TzdbSelection.Provider` | `JornadaTzdbTests.The_zones_come_from_the_chosen_database_and_not_from_the_embedded_one` (la tzdb 2022a real) |
+| 05 §13.5: solo Entra ID | `ManagedIdentityCredential` en `AddJornadaTzdb` | `TzdbUpdateTests`: registro con y sin `Tzdb:ContainerUri`; las URI inválidas detienen el arranque |
+
+### Cambios a docs propuestos (parte 4f-2b)
+
+- 05 §16: agregar la alerta "tzdb rechazada" (logs 4303 o 4313, o `tzdb.update.checks` con `status=rejected`) a la lista de alertas.
+- 05 §12: el job lee `latest.txt` de NodaTime y solo descarga de ese origen; cada versión es un blob `tzdb{versión}.nzd` que se escribe una vez; cada instancia vuelve a validar lo que carga y, si Blob falla, arranca con la embebida.
+- 05 §12 y RNF-010: para cumplir los 7 días hace falta un reinicio después de publicar. Propuesta: correr el job a diario, o que operación programe un reinicio semanal después del job.
+- 05 §13.5: los blobs de `tzdb` se nombran por versión (datos públicos), como excepción a los nombres con UUID.
