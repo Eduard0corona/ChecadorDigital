@@ -146,6 +146,44 @@ internal static class PolicyValueRules
         };
 
     /// <summary>
+    /// The target of the level is one of the tenant (404 otherwise: the id of another tenant does not exist here) and the caller may configure it: a worker
+    /// in their scope (403 otherwise), the other levels with the whole tenant. The checks of a new value and of its impact (part 5d-3).
+    /// </summary>
+    public static async Task<Error?> TargetErrorAsync(
+        OrganizationDbContext context, IEmployeeScopeFilter scopeFilter, EmployeeScope scope, string scopeType, Guid? scopeId, CancellationToken cancellationToken)
+    {
+        if (Level(scopeType) == PolicyScopeType.Employee)
+        {
+            var employee = scopeId!.Value;
+            if (!await TargetExistsAsync(context, PolicyScopeType.Employee, employee, cancellationToken).ConfigureAwait(false))
+            {
+                return TargetMissing();
+            }
+
+            return await scope.IncludesAsync(EmployeeId.From(employee), scopeFilter, cancellationToken).ConfigureAwait(false)
+                ? null
+                : Error.Forbidden(ErrorCodes.Forbidden, "El trabajador está fuera de tu alcance.");
+        }
+
+        if (scopeId is { } id && !await TargetExistsAsync(context, Level(scopeType)!.Value, id, cancellationToken).ConfigureAwait(false))
+        {
+            return TargetMissing();
+        }
+
+        return scope.IsWholeTenant ? null : Error.Forbidden(ErrorCodes.Forbidden, "Los valores de la organización, sus razones sociales, centros, equipos y grupos son de quien la administra completa.");
+    }
+
+    /// <summary>The JSON <c>null</c>: the value of a key without one (no rule of verification of the tenant), and of a level that is only counted.</summary>
+    public static readonly JsonElement NullValue = Json("null");
+
+    /// <summary>A value as stored (<c>ValueJson</c>), detached from its document.</summary>
+    public static JsonElement Json(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        return document.RootElement.Clone();
+    }
+
+    /// <summary>
     /// Whether <paramref name="draft"/> repeats <paramref name="last"/> exactly (its first day, value, reason and warning): a <c>PUT</c> sent again, as
     /// a retry after a lost answer, then changes nothing and answers the value it already made.
     /// </summary>
@@ -271,7 +309,7 @@ internal sealed class SetPolicyValueHandler(
         var scopeType = draft.ScopeType!;
         var scopeId = scopeType == PolicyValueRules.Tenant ? null : draft.ScopeId;
         var validFrom = EmployeeRules.Date(draft.ValidFrom)!.Value;
-        if (await TargetErrorAsync(command.Scope, scopeType, scopeId, cancellationToken).ConfigureAwait(false) is { } target)
+        if (await PolicyValueRules.TargetErrorAsync(context, scopeFilter, command.Scope, scopeType, scopeId, cancellationToken).ConfigureAwait(false) is { } target)
         {
             return target;
         }
@@ -381,33 +419,6 @@ internal sealed class SetPolicyValueHandler(
                 ErrorCodes.PreconditionRequired,
                 "Esta clave ya tiene un valor en este nivel: manda en If-Match la ETag del último (el que no tiene validTo).")
             : StructureWrites.Expect(last, ifMatch);
-    }
-
-    /// <summary>
-    /// The target of the level is one of the tenant (404 otherwise: the id of another tenant does not exist here) and the caller may configure it: a worker
-    /// in their scope (403 otherwise), the other levels with the whole tenant.
-    /// </summary>
-    private async Task<Error?> TargetErrorAsync(EmployeeScope scope, string scopeType, Guid? scopeId, CancellationToken cancellationToken)
-    {
-        if (PolicyValueRules.Level(scopeType) == PolicyScopeType.Employee)
-        {
-            var employee = scopeId!.Value;
-            if (!await PolicyValueRules.TargetExistsAsync(context, PolicyScopeType.Employee, employee, cancellationToken).ConfigureAwait(false))
-            {
-                return PolicyValueRules.TargetMissing();
-            }
-
-            return await scope.IncludesAsync(EmployeeId.From(employee), scopeFilter, cancellationToken).ConfigureAwait(false)
-                ? null
-                : Error.Forbidden(ErrorCodes.Forbidden, "El trabajador está fuera de tu alcance.");
-        }
-
-        if (scopeId is { } id && !await PolicyValueRules.TargetExistsAsync(context, PolicyValueRules.Level(scopeType)!.Value, id, cancellationToken).ConfigureAwait(false))
-        {
-            return PolicyValueRules.TargetMissing();
-        }
-
-        return scope.IsWholeTenant ? null : Error.Forbidden(ErrorCodes.Forbidden, "Los valores de la organización, sus razones sociales, centros, equipos y grupos son de quien la administra completa.");
     }
 
     /// <summary>What the value names exists (a rule of verification, active) and an improvement of a legal parameter does not go below the law (RN-221).</summary>

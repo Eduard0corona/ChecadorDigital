@@ -1,6 +1,6 @@
 # BLK-F1-005 — Políticas de empresa, grupos y reglas de verificación
 
-> **Estado (4-dic-2026):** en curso. Las partes 5a (#137), 5b (#138), 5c (#139) y 5d-1 (#140) están en `main`; la 5d-2 (este PR) está lista.
+> **Estado (4-dic-2026):** en curso. Las partes 5a (#137), 5b (#138), 5c (#139), 5d-1 (#140) y 5d-2 (#141) están en `main`; la 5d-3 (este PR) está lista.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-004. Los bloques de F1 se integran en serie, en el orden de 10 §3. BLK-F1-004 sigue abierto solo por la 4e-3 (el domicilio de teletrabajo), que espera la `PREGUNTA ABIERTA` de su nota; nada de este bloque depende de ella.
 >
@@ -15,8 +15,8 @@
 > 3. **5c** (#139; §3): grupos de políticas. `org.PolicyGroup` y `org.PolicyGroupMembership` (`Manual`), `/policy-groups`, sus miembros, el impacto y el cierre en la baja.
 > 4. **5d**: valores de política, en tres PR.
 >    - **5d-1** (#140; §4): `org.PolicyValue`, `GET /policies` y `PUT /policies/{policy}/{key}`, con RN-221 contra el catálogo normativo (`ILegalImprovements`), `acceptLegalWarning`, vigencia y `PolicyChangedV1`. También los MINOR de #139.
->    - **5d-2** (este PR; §5): `GET /employees/{employeeId}/effective-policy` con el origen de cada clave (RF-ADM-012 CA2), nunca por debajo de la ley del día. También el MINOR de #140.
->    - **5d-3**: `POST /policies/impact` (RF-ADM-012 CA1).
+>    - **5d-2** (#141; §5): `GET /employees/{employeeId}/effective-policy` con el origen de cada clave (RF-ADM-012 CA2), nunca por debajo de la ley del día. También el MINOR de #140.
+>    - **5d-3** (este PR; §6): `POST /policies/impact` (RF-ADM-012 CA1), con la misma resolución de 5d-2 en lote.
 > 5. **5e**: la regla efectiva en el marcaje.
 >    - `GetPunchContext` devuelve la regla efectiva de cada modalidad con su origen.
 >    - `/me/punch-context` mínimo en TimeTracking.
@@ -221,7 +221,7 @@ No registra RF en los gates: RF-ADM-012 completa CA2 con la política efectiva (
 - `SUPUESTO:` **Un día antes de la primera versión legal de una clave da `null` con origen `Law`.** Desde #140 ningún valor de una mejora puede empezar antes del catálogo, así que no hay valor del tenant que mostrar.
 - **La ley gana sobre una mejora que una reforma dejó atrás**, y la respuesta lo explica: `origin = Law`, la versión legal que aplica (`legalParameterId`) y el valor reemplazado (`supersededPolicyValueId`). El valor del tenant no se toca: la historia sigue intacta y vuelve a aplicar si la ley cambia a su favor.
 - `SUPUESTO:` **Las horas semanales de una mejora son enteras** (MINOR de #140), como las de la ley en el catálogo. Una empresa con 37.5 h tendría que pedir el cambio de dominio.
-- **5d-3 llevará el impacto** (`POST /policies/impact`, RF-ADM-012 CA1): cuántos trabajadores cambian de valor con un cambio antes de guardarlo. Reutiliza esta resolución.
+- **5d-3 lleva el impacto** (`POST /policies/impact`, RF-ADM-012 CA1; §6) con esta misma resolución.
 
 ### Trazabilidad (parte 5d-2)
 
@@ -232,6 +232,38 @@ No registra RF en los gates: RF-ADM-012 completa CA2 con la política efectiva (
 | SEC-029; SEC-003 | `Organization.Manage` | TST-050 (`Tst050Tests`, fixture de `EffectivePolicy_Get` y la lista de SEC-003) |
 
 No registra RF en los gates: RF-ADM-012 completa CA1 con el impacto (5d-3).
+
+## 6. Impacto de un valor (parte 5d-3)
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| Endpoint | `Policies/PolicyValueEndpoints.cs` (grupo `API-Admin-Policies`) | `POST /policies/impact` con `{policy, key, scopeType, scopeId, validFrom}`: la clave, el nivel y el primer día del `PUT /policies/{policy}/{key}` que guardaría el valor. Responde `employees`, `overridden` y `ambiguous` con la clave, el nivel y el día. |
+| Consulta | `Policies/PolicyImpacts.cs` (`GetPolicyImpactHandler`) | Ubica ese día a los trabajadores que el nivel y su destino nombran. Resuelve la clave de cada uno con `PolicyResolution` (RN-220): entran los valores vigentes ese día más el nuevo, que reemplaza al de su mismo nivel y destino. Cuenta dónde ganaría el nuevo, dónde lo desplaza un valor más específico y dónde ganaría solo por el desempate. |
+| Ubicación en lote | `Policies/PolicyPlacements.cs` | La razón social, el centro, los equipos y los grupos de muchos trabajadores en un día, en cuatro consultas, sin importar cuántos sean: los trabajadores van como subconsulta, nunca como una lista de ids. La política efectiva de 5d-2 usa la misma carga con un solo trabajador. |
+| Alcance de un valor | `PolicyResolution.Reaches` | Si el nivel y el destino de un valor nombran al trabajador de una ubicación, sin ver su vigencia. Antes era privado de `Resolve`. |
+| Permisos | `Policy.Configure` (ADM), como el `PUT` | El destino responde como en el `PUT`: 404 si no existe, 403 si es un trabajador fuera del alcance, y 403 en los demás niveles si quien llama no administra todo el tenant (`PolicyValueRules.TargetErrorAsync`, ahora compartido). |
+| Contrato y cliente | `openapi/v1.json`, `packages/api-client` | La operación `Policies_Impact` con `x-roles`, `x-permission`, `x-rf` y `x-sec`; el cliente de Orval regenerado. TST-050 la prueba, y va en la lista de SEC-003 por el `scopeId` del cuerpo. |
+
+### Decisiones y `SUPUESTO:` (parte 5d-3)
+
+- `SUPUESTO:` **"Afecta a" cuenta a quienes el valor les aplicaría ese día** (`employees`). No cuenta a todos los que su nivel alcanza: un trabajador con un valor más específico no cambia, y se cuenta aparte en `overridden`. Así, en RF-ADM-012 CA1, "afecta a 1,240" dice cuántas personas cambian de política al guardar.
+- `SUPUESTO:` **Solo se cuenta, nunca se dice quiénes.** La respuesta lleva números y ningún id de trabajador, como el impacto de un grupo (5c). Quien quiera los nombres consulta la política efectiva de cada uno.
+- `SUPUESTO:` **El cuerpo no lleva el valor.** A quién alcanza un valor depende de su nivel, su destino y su día, no de lo que dice. Un valor por debajo de la ley lo rechaza el `PUT` (RN-221) y no llega a aplicar, así que el impacto no lo predice.
+- **El valor que reemplaza en su mismo nivel y destino no cuenta como más específico.** Guardar cierra el anterior el primer día del nuevo (5d-1). Un trabajador cuya clave venía de ese valor pasa al nuevo y se cuenta en `employees`.
+- `SUPUESTO:` **Se cuenta a quien tiene relación laboral y adscripción vigentes ese día**, como en la política efectiva. Antes del alta o después de la baja no hay ubicación de la cual heredar.
+- `SUPUESTO:` **El impacto no predice el 409 ni el 412 del `PUT`.** Un `validFrom` anterior al valor vigente de la serie o una `If-Match` vieja se ven al guardar.
+- `SUPUESTO:` **Pide `Policy.Configure` (ADM) sin reautenticación ni `Idempotency-Key`**: no guarda, no audita y no publica eventos, como el impacto de un grupo. 07 lo pone como "ADM" sin clave.
+- **Sin "recálculos en periodos abiertos".** 07 los menciona, pero todavía no hay periodos de pago (RF-INT-001) ni cálculos que recalcular. La respuesta no inventa un número: el campo se agrega cuando existan los periodos.
+
+### Trazabilidad (parte 5d-3)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| RF-ADM-012 CA1; RN-220; 07 `POST /policies/impact` | `GetPolicyImpactHandler`, `PolicyPlacements`, `PolicyResolution` | `StructureEndpointsTests.RF_ADM_012_CA1_the_impact_of_a_value_counts_the_workers_it_would_apply_to_and_those_a_more_specific_value_keeps`. Cubre: la organización, con el valor que reemplaza; una clave sin valores; un día antes del alta; la razón social, el centro y el equipo; un grupo con el trabajador propio, un grupo de mayor prioridad y un empate de la misma prioridad; el valor de un trabajador; 400 por cuerpo vacío, clave, destino y fecha; 404 por destino inexistente o de otro nivel; 403 a RH y a un administrador de un equipo fuera de su alcance; que contar no guarda nada |
+| RN-220 | `PolicyResolution.Reaches` | `PolicyResolutionTests.A_value_reaches_the_worker_its_level_and_target_name_whatever_its_period` |
+| SEC-028; SEC-029; SEC-003 | `Policy.Configure`, `PolicyValueRules.TargetErrorAsync` | TST-050 (`Tst050Tests`, fixture de `Policies_Impact` y la lista de SEC-003) |
+
+RF-ADM-012 completa CA1 y CA2 en la API. Sigue sin registrarse en los gates hasta 5g, que trae la confirmación de la UI ("afecta a 1,240" antes de guardar).
 
 ## Cambios a docs propuestos (para un PR de documentación del dueño)
 
@@ -256,3 +288,5 @@ No registra RF en los gates: RF-ADM-012 completa CA1 con el impacto (5d-3).
 - 07 `GET /employees/{employeeId}/effective-policy`: los parámetros `date` (hoy si falta) y `policy`, la forma de cada clave (`origin`, `scopeId`, `policyValueId`, `legalParameterId`, `ambiguous`, `supersededPolicyValueId`), el 400 de un día sin relación laboral y la lectura con `Organization.Manage`.
 - 07 §1.3 y las rutas de 2d: `GET /employees/{employeeId}` y sus adscripciones y jefes responden 403 a un trabajador fuera del alcance; 07 pide 404. Alinearlas en un PR propio.
 - 03 RN-221: una mejora numérica tiene un dominio además de la dirección (`weekly_max_ordinary_hours` entero ≥ 1).
+- 07 `POST /policies/impact`: el cuerpo (`policy`, `key`, `scopeType`, `scopeId`, `validFrom`, sin el valor) y la respuesta (`employees`, `overridden`, `ambiguous`), con `Policy.Configure` sin `Idempotency-Key`; los "recálculos en periodos abiertos" cuando existan los periodos (RF-INT-001).
+- 02 RF-ADM-012 CA1: "afecta a" cuenta a quienes el valor les aplicaría, no a quienes conservan un valor más específico.

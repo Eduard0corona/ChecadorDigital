@@ -46,3 +46,34 @@ internal sealed record PolicyValueView(
 /// <param name="Items">The values.</param>
 /// <param name="NextCursor">The cursor of the next page, or null on the last one.</param>
 internal sealed record PolicyValuePage(IReadOnlyList<PolicyValueView> Items, string? NextCursor);
+
+/// <summary>
+/// A change of a value of a policy whose impact is asked before saving it (07 <c>POST /policies/impact</c>, RF-ADM-012 CA1): the key, the level and the
+/// first day of the <c>PUT /policies/{policy}/{key}</c> that would save it. The value itself does not change whom it reaches.
+/// </summary>
+/// <param name="Policy">The policy (<c>Attendance</c>…).</param>
+/// <param name="Key">The key inside its policy (<c>grace_in_minutes</c>).</param>
+/// <param name="ScopeType"><c>Tenant</c>, <c>Employer</c>, <c>WorkSite</c>, <c>Team</c>, <c>PolicyGroup</c> or <c>Employee</c>.</param>
+/// <param name="ScopeId">The employer, work site, team, group or worker; absent for <c>Tenant</c>.</param>
+/// <param name="ValidFrom">The first day the value would apply, ISO (<c>yyyy-MM-dd</c>).</param>
+internal sealed record PolicyImpactDraft(string? Policy, string? Key, string? ScopeType, Guid? ScopeId, string? ValidFrom);
+
+/// <summary>Whom a new value of a key at a level would reach on its first day ("afecta a 1,240 trabajadores", RF-ADM-012 CA1).</summary>
+/// <param name="Policy">The policy.</param>
+/// <param name="Key">The key.</param>
+/// <param name="ScopeType">The level.</param>
+/// <param name="ScopeId">The employer, work site, team, group or worker; null for <c>Tenant</c>.</param>
+/// <param name="Date">The first day of the change.</param>
+/// <param name="Employees">
+/// The workers it would apply to that day: its level and target name them, they have a relation and an adscription in force, and no more specific value
+/// of theirs keeps the key (RN-220). A value it replaces at the same level and target does not keep it.
+/// </param>
+/// <param name="Overridden">
+/// The workers it names whose key would keep another value: one of a more specific level (a team over a work site, a group over a team, the worker over
+/// all), one of a group of a higher priority, or one of another team or group of the same priority that wins the tie-break.
+/// </param>
+/// <param name="Ambiguous">
+/// Of <paramref name="Employees"/>, those it would reach only by the tie-break among their teams, or among their groups of the same priority: the "alerta de
+/// configuración ambigua" of RN-220.
+/// </param>
+internal sealed record PolicyImpactView(string Policy, string Key, string ScopeType, Guid? ScopeId, string Date, int Employees, int Overridden, int Ambiguous);

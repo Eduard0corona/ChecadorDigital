@@ -85,6 +85,8 @@ export * from './policyGroupMemberView';
 export * from './policyGroupPage';
 export * from './policyGroupsListParams';
 export * from './policyGroupView';
+export * from './policyImpactDraft';
+export * from './policyImpactView';
 export * from './policyValueDraft';
 export * from './policyValuePage';
 export * from './policyValueView';

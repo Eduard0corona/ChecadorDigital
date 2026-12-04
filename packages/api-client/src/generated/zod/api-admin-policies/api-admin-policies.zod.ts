@@ -467,6 +467,38 @@ export const PoliciesListResponse = zod.object({
 })
 
 /**
+ * Antes de guardar el valor (RF-ADM-012 CA1): employees son los trabajadores con relación laboral y adscripción ese día a los que aplicaría; overridden, los que su nivel alcanza pero conservan otro valor más específico (RN-220); ambiguous, los de employees a los que llegaría solo por el desempate entre equipos o entre grupos de la misma prioridad. El valor que reemplaza en su mismo nivel no cuenta como más específico. El destino responde como en el PUT que lo guardaría. Solo calcula: no guarda nada, así que no pide Idempotency-Key ni una autenticación reciente.
+ * @summary Cuántos trabajadores alcanza un valor nuevo de una clave en un nivel desde una fecha ("afecta a 1,240")
+ */
+export const PoliciesImpactHeader = zod.object({
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const PoliciesImpactBody = zod.object({
+  "policy": zod.string().nullable(),
+  "key": zod.string().nullable(),
+  "scopeType": zod.string().nullable(),
+  "scopeId": zod.uuid().nullable(),
+  "validFrom": zod.string().nullable()
+})
+
+export const policiesImpactResponseEmployeesRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const policiesImpactResponseOverriddenRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const policiesImpactResponseAmbiguousRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const PoliciesImpactResponse = zod.object({
+  "policy": zod.string(),
+  "key": zod.string(),
+  "scopeType": zod.string(),
+  "scopeId": zod.uuid().nullable(),
+  "date": zod.string(),
+  "employees": zod.union([zod.int(),zod.stringFormat('int32', policiesImpactResponseEmployeesRegExpTwo)]),
+  "overridden": zod.union([zod.int(),zod.stringFormat('int32', policiesImpactResponseOverriddenRegExpTwo)]),
+  "ambiguous": zod.union([zod.int(),zod.stringFormat('int32', policiesImpactResponseAmbiguousRegExpTwo)])
+})
+
+/**
  * Versiona: el valor anterior del mismo nivel termina el primer día del nuevo, y el nuevo empieza después del anterior. Una mejora de un parámetro legal se valida contra la ley vigente ese día (RN-221: LegalMinimumViolation, RegulatoryParameterLocked). Un valor con advertencia legal pide acceptLegalWarning. El primer valor de una clave en un nivel no lleva If-Match; los siguientes llevan la ETag del último (428 sin ella, 412 si cambió). Repetir exactamente el último valor no cambia nada y lo devuelve. Pide una autenticación reciente: un valor cambia qué regla de verificación aplica, como editarla.
  * @summary Guardar un valor nuevo de una clave en un nivel desde una fecha
  */
