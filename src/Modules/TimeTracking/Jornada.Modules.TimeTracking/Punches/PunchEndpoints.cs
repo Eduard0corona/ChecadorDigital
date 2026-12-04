@@ -15,7 +15,7 @@ namespace Jornada.Modules.TimeTracking.Punches;
 /// The punch endpoints of 07 §4 (BLK-F1-006), under the group of the host that enforces the declared permissions: record an online web punch
 /// (<c>POST /api/v1/punches</c>, <c>Punch.Record</c>) and read the own ones (<c>GET /api/v1/me/punches</c>, <c>Punch.ViewOwn</c>), each answered with the
 /// <c>PunchSummary</c> of 07; the detail of one punch for whoever may consult the punches of others (<c>GET /api/v1/punches/{punchId}</c>,
-/// <c>Punch.View</c>) and its receipt for the worker (<c>GET /api/v1/punches/{punchId}/receipt</c>, <c>Punch.ViewReceipt</c>). Also the context of the
+/// <c>Punch.View</c>), the search of the punches in reach (<c>GET /api/v1/punches</c>, <c>Punch.View</c>) and the receipt for the worker (<c>GET /api/v1/punches/{punchId}/receipt</c>, <c>Punch.ViewReceipt</c>). Also the context of the
 /// punch of the person (<c>GET /api/v1/me/punch-context</c>, <c>Punch.ViewOwn</c>, the permission of API-Me; BLK-F1-005), minimal: the work mode of the
 /// day and its channels.
 /// </summary>
@@ -30,6 +30,8 @@ internal static class PunchEndpoints
     private static readonly ContractExtensions DetailContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
 
     private static readonly ContractExtensions ReceiptContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
+
+    private static readonly ContractExtensions SearchContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
 
     private static readonly ContractExtensions ContextContract = new(["RF-VER-010"], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
 
@@ -65,6 +67,17 @@ internal static class PunchEndpoints
             .WithMetadata(new RequiredPermissionMetadata(Permissions.PunchViewOwn), ListMineContract)
             .Produces<PunchPage>()
             .ProducesProblem(StatusCodes.Status400BadRequest);
+        api.MapGet("/punches", SearchAsync).WithName("Punches_List")
+            .WithSummary("Buscar marcajes de los trabajadores a tu alcance, también por folio")
+            .WithDescription(
+                "Los marcajes de los trabajadores que alcanzas, del más reciente al más antiguo, en páginas con cursor: de un trabajador, de un centro, " +
+                "entre dos fechas de negocio (from y to incluidas, en la zona de referencia de cada marcaje), con uno o varios estados vigentes " +
+                "(status=Valid&status=UnderReview) o con un folio, escrito con o sin guiones y en mayúsculas o minúsculas (RF-MAR-012). Cada uno con " +
+                "el mismo resumen que el historial del trabajador. Un trabajador fuera de tu alcance o un centro que no existe da 404.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.PunchView), SearchContract)
+            .Produces<PunchPage>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound);
         api.MapGet("/punches/{punchId:guid}", GetAsync).WithName("Punches_Get")
             .WithSummary("Detalle de un marcaje (valor original y vigente, estado, verificación y señales)")
             .WithDescription(
@@ -104,6 +117,26 @@ internal static class PunchEndpoints
         var scope = await scopes.ResolveAsync(user, Permissions.PunchView, cancellationToken).ConfigureAwait(false);
         var review = await scopes.ResolveAsync(user, Permissions.PunchReviewView, cancellationToken).ConfigureAwait(false);
         var result = await dispatcher.Query(new GetPunchQuery(scope, review, punchId), cancellationToken).ConfigureAwait(false);
+        return result.ToHttpResult();
+    }
+
+    private static async Task<IResult> SearchAsync(
+        ClaimsPrincipal user,
+        IScopeResolver scopes,
+        IDispatcher dispatcher,
+        Guid? employeeId,
+        Guid? workSiteId,
+        string? from,
+        string? to,
+        string[]? status,
+        string? folio,
+        int? limit,
+        string? cursor,
+        CancellationToken cancellationToken)
+    {
+        var scope = await scopes.ResolveAsync(user, Permissions.PunchView, cancellationToken).ConfigureAwait(false);
+        var query = new SearchPunchesQuery(scope, employeeId, workSiteId, from, to, status ?? [], folio, limit, cursor);
+        var result = await dispatcher.Query(query, cancellationToken).ConfigureAwait(false);
         return result.ToHttpResult();
     }
 

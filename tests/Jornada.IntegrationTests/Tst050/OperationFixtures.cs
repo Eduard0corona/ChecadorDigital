@@ -99,6 +99,9 @@ internal static class OperationFixtures
         // API-Punches, the reads of one punch (BLK-F1-006 part 6f-2): a canonical punch with its view and its entry of the chain. The receipt is of the own
         // punches only (07 §2.3: S), so the isolation suite records one of the caller.
         ["Punches_Get"] = new() { Seed = static (database, tenant) => CanonicalPunchAsync(database, tenant) },
+
+        // The search (part 6f-3): its worker and its work site are ids of the query.
+        ["Punches_List"] = new() { Seed = static (database, tenant) => CanonicalPunchAsync(database, tenant) },
         ["Punches_GetReceipt"] = new()
         {
             Seed = static (database, tenant) => CanonicalPunchAsync(database, tenant),
@@ -1049,7 +1052,12 @@ internal static class OperationFixtures
         var ids = await EmployeeAsync(database, tenant);
         var punch = await TestDatabase.AddCanonicalPunchAsync(
             database.ConnectionString, tenant, Guid.Parse(ids["employeeId"]), Guid.Parse(ids["employment.employerId"]), Guid.Parse(ids["workSiteId"]));
-        return new Dictionary<string, string>(StringComparer.Ordinal) { ["punchId"] = punch.ToString() };
+        return new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["punchId"] = punch.ToString(),
+            ["employeeId"] = ids["employeeId"],
+            ["workSiteId"] = ids["workSiteId"],
+        };
     }
 
     /// <summary>A canonical punch of a worker already hired in the tenant, at their employer and work site.</summary>
