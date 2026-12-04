@@ -1,24 +1,47 @@
 using Jornada.Application;
 using Jornada.Infrastructure.Persistence;
+using Jornada.Modules.TimeTracking.Domain;
 using Jornada.Modules.TimeTracking.Punches;
 using Microsoft.EntityFrameworkCore;
 
 namespace Jornada.Modules.TimeTracking.Persistence;
 
 /// <summary>
-/// The context of the <c>time</c> schema (06 §3.5), with the tenant filter and row-level security of <see cref="TenantDbContext"/>: today the provisional
-/// <c>time.Punch</c> of the walking skeleton (10 BLK-F0-012), which BLK-F1-006 replaces.
+/// The context of the <c>time</c> schema (06 §3.6), with the tenant filter and row-level security of <see cref="TenantDbContext"/>: <c>time.Punch</c> (with the
+/// provisional rows of the walking skeleton, 10 BLK-F0-012, beside the canonical ones of BLK-F1-006), the attempts and the two projections of the punch path.
 /// </summary>
 internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbContext> options, ITenantContext tenantContext, UnitOfWorkConnection? unitOfWork = null)
     : TenantDbContext(options, tenantContext, unitOfWork)
 {
     internal DbSet<Punch> Punches => Set<Punch>();
 
+    internal DbSet<PunchAttempt> PunchAttempts => Set<PunchAttempt>();
+
+    internal DbSet<PunchView> PunchViews => Set<PunchView>();
+
+    internal DbSet<EmployeePunchState> EmployeePunchStates => Set<EmployeePunchState>();
+
     /// <inheritdoc />
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);
         modelBuilder.HasDefaultSchema(TimeTrackingModule.Schema);
+        ConfigurePunch(modelBuilder);
+        ConfigurePunchAttempt(modelBuilder);
+        ConfigurePunchView(modelBuilder);
+        ConfigureEmployeePunchState(modelBuilder);
+    }
+
+    // The columns of 06 ENT-Punch that the online punch path writes: all null on a provisional row, all set on a canonical one (the clock skew too, when
+    // there is a clock to measure it by).
+    private static readonly string[] CanonicalColumns =
+    [
+        nameof(Punch.Folio), nameof(Punch.SyncDelaySeconds), nameof(Punch.IsCaptureTimeZoneInferred), nameof(Punch.ReferenceTimeZone), nameof(Punch.WorkMode),
+        nameof(Punch.VerificationOutcome), nameof(Punch.MethodResultsJson), nameof(Punch.InitialStatus), nameof(Punch.InitialRiskScore),
+        nameof(Punch.JustificationRequired), nameof(Punch.LedgerSeq), nameof(Punch.EnvelopeSha256),
+    ];
+
+    private static void ConfigurePunch(ModelBuilder modelBuilder) =>
         modelBuilder.Entity<Punch>(entity =>
         {
             entity.ToTable("Punch", static table =>
@@ -35,6 +58,25 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
                 table.HasCheckConstraint("CK_Punch_TrustedTimeSource", $"[TrustedTimeSource] = '{PunchVocabulary.ServerReceipt}'");
                 table.HasCheckConstraint("CK_Punch_TimeEvidenceStatus", $"[TimeEvidenceStatus] = '{PunchVocabulary.ServerObserved}'");
                 table.HasCheckConstraint("CK_Punch_ServerReceipt", "[TrustedOccurredAtUtc] = [ReceivedAtUtc]");
+
+                // BLK-F1-006, expand: a row is wholly provisional (the walking skeleton, which writes none of the canonical columns) or wholly canonical (the
+                // punch path, which writes them all, whose worker has an employer and a work site in force, and which measures the skew of the clock of the
+                // device whenever it has one: RN-001). Never half of each.
+                table.HasCheckConstraint(
+                    "CK_Punch_Canonical",
+                    $"({string.Join(" AND ", CanonicalColumns.Append(nameof(Punch.ClockSkewSeconds)).Select(static column => $"[{column}] IS NULL"))}) OR "
+                    + $"({string.Join(" AND ", CanonicalColumns.Append(nameof(Punch.EmployerId)).Append(nameof(Punch.WorkSiteId)).Select(static column => $"[{column}] IS NOT NULL"))}"
+                    + $" AND ([{nameof(Punch.DeviceWallClock)}] IS NULL OR [{nameof(Punch.ClockSkewSeconds)}] IS NOT NULL))");
+                table.HasCheckConstraint("CK_Punch_Folio", $"[Folio] IS NULL OR [Folio] LIKE '{FolioPattern}'");
+                table.HasCheckConstraint("CK_Punch_ClockSkew", "[ClockSkewSeconds] IS NULL OR [DeviceWallClock] IS NOT NULL");
+                table.HasCheckConstraint("CK_Punch_SyncDelay", "[SyncDelaySeconds] IS NULL OR [SyncDelaySeconds] >= 0");
+                table.HasCheckConstraint("CK_Punch_WorkMode", $"[WorkMode] IS NULL OR [WorkMode] IN ({Quoted(PunchVocabulary.WorkModes)})");
+                table.HasCheckConstraint(
+                    "CK_Punch_VerificationOutcome", $"[VerificationOutcome] IS NULL OR [VerificationOutcome] IN ({Quoted(PunchVocabulary.VerificationOutcomes)})");
+                table.HasCheckConstraint("CK_Punch_MethodResultsJson", "[MethodResultsJson] IS NULL OR ISJSON([MethodResultsJson]) = 1");
+                table.HasCheckConstraint("CK_Punch_InitialStatus", $"[InitialStatus] IS NULL OR [InitialStatus] IN ({Quoted(PunchVocabulary.InitialStatuses)})");
+                table.HasCheckConstraint("CK_Punch_InitialRiskScore", "[InitialRiskScore] IS NULL OR [InitialRiskScore] >= 0");
+                table.HasCheckConstraint("CK_Punch_LedgerSeq", "[LedgerSeq] IS NULL OR [LedgerSeq] >= 1");
             });
 
             // 06 ENT-Punch: the primary key is not clustered; the clustered index leads with the tenant and the worker, so the inserts of the peak spread
@@ -61,11 +103,112 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
             entity.Property(static punch => punch.CaptureTimeZone).HasMaxLength(PunchVocabulary.TimeZoneMaxLength).IsUnicode(false).UseCollation(BinaryCollation);
             entity.Property(static punch => punch.AppVersion).HasMaxLength(PunchVocabulary.AppVersionMaxLength).IsUnicode(false);
             entity.Property(static punch => punch.DeviceWallClock).HasPrecision(3);
+
+            // 06 ENT-Punch: the search of a person by folio (RF-MAR-012); not unique (a collision of 50 bits is unlikely and the date tells them apart).
+            entity.HasIndex(static punch => new { punch.TenantId, punch.Folio }).HasDatabaseName("IX_Punch_TenantId_Folio").HasFillFactor(90);
+            entity.Property(static punch => punch.Folio).HasMaxLength(Folio.Length).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static punch => punch.ReferenceTimeZone).HasMaxLength(PunchVocabulary.TimeZoneMaxLength).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static punch => punch.WorkMode).HasMaxLength(8).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static punch => punch.VerificationOutcome).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static punch => punch.MethodResultsJson).HasMaxLength(PunchVocabulary.MethodResultsMaxLength);
+            entity.Property(static punch => punch.InitialStatus).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static punch => punch.EnvelopeSha256).HasMaxLength(32).IsFixedLength();
         });
-    }
+
+    // 06 ENT-PunchAttempt: append-only like a punch, keyed like a punch (the clustered index by worker and time, the key of idempotency per tenant).
+    private static void ConfigurePunchAttempt(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<PunchAttempt>(entity =>
+        {
+            entity.ToTable("PunchAttempt", static table =>
+            {
+                table.HasCheckConstraint("CK_PunchAttempt_PunchType", $"[PunchType] IN ({Quoted(PunchVocabulary.PunchTypes)})");
+
+                // The online web punch only, as time.Punch: the app (BLK-F1-011) and the kiosk widen it with their columns.
+                table.HasCheckConstraint("CK_PunchAttempt_Channel", $"[Channel] = '{PunchVocabulary.WebChannel}'");
+                table.HasCheckConstraint("CK_PunchAttempt_Reason", $"[Reason] IN ({Quoted(PunchVocabulary.AttemptReasons)})");
+                table.HasCheckConstraint("CK_PunchAttempt_ActorKind", $"[ActorKind] IN ({Quoted(PunchVocabulary.ActorKinds)})");
+                table.HasCheckConstraint("CK_PunchAttempt_User", "[ActorKind] <> 'User' OR [ActorUserId] IS NOT NULL");
+                table.HasCheckConstraint("CK_PunchAttempt_LedgerSeq", "[LedgerSeq] >= 1");
+            });
+
+            entity.HasKey(static attempt => attempt.Id).IsClustered(false);
+            entity.HasIndex(static attempt => new { attempt.TenantId, attempt.EmployeeId, attempt.TrustedOccurredAtUtc, attempt.Id })
+                .HasDatabaseName("CIX_PunchAttempt")
+                .IsUnique()
+                .IsClustered()
+                .HasFillFactor(90);
+            entity.HasIndex(static attempt => new { attempt.TenantId, attempt.ClientPunchId })
+                .HasDatabaseName("UQ_PunchAttempt_TenantId_ClientPunchId")
+                .IsUnique()
+                .HasFillFactor(90);
+
+            entity.Property(static attempt => attempt.Id).ValueGeneratedNever();
+            entity.Property(static attempt => attempt.PunchType).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static attempt => attempt.Channel).HasMaxLength(24).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static attempt => attempt.Reason).HasMaxLength(32).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static attempt => attempt.ActorKind).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static attempt => attempt.EnvelopeSha256).HasMaxLength(32).IsFixedLength();
+        });
+
+    // 06 ENT-PunchView: clustered by worker and original time, which never changes (the history and "mi equipo hoy"); the filtered index is the review
+    // inbox (RF-VER-014).
+    private static void ConfigurePunchView(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<PunchView>(entity =>
+        {
+            entity.ToTable("PunchView", static table =>
+            {
+                table.HasCheckConstraint("CK_PunchView_EffectivePunchType", $"[EffectivePunchType] IN ({Quoted(PunchVocabulary.PunchTypes)})");
+                table.HasCheckConstraint("CK_PunchView_CurrentStatus", $"[CurrentStatus] IN ({Quoted(PunchVocabulary.Statuses)})");
+                table.HasCheckConstraint("CK_PunchView_MaxSeverity", $"[MaxSeverity] IS NULL OR [MaxSeverity] IN ({Quoted(PunchVocabulary.Severities)})");
+                table.HasCheckConstraint("CK_PunchView_RiskScore", "[RiskScore] >= 0");
+            });
+
+            entity.HasKey(static view => view.PunchId).IsClustered(false);
+            entity.HasIndex(static view => new { view.TenantId, view.EmployeeId, view.OriginalOccurredAtUtc, view.PunchId })
+                .HasDatabaseName("CIX_PunchView")
+                .IsUnique()
+                .IsClustered();
+            entity.HasIndex(static view => new { view.TenantId, view.CurrentStatus, view.EffectiveOccurredAtUtc })
+                .HasDatabaseName("IX_PunchView_UnderReview")
+                .IncludeProperties(static view => new { view.EmployeeId, view.MaxSeverity, view.RiskScore })
+                .HasFilter($"[CurrentStatus] = '{nameof(PunchStatus.UnderReview)}'");
+
+            entity.Property(static view => view.PunchId).ValueGeneratedNever();
+            entity.Property(static view => view.EffectivePunchType).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static view => view.CurrentStatus).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static view => view.StatusReasonCode).HasMaxLength(32).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static view => view.MaxSeverity).HasMaxLength(8).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static view => view.RowVersion).IsRowVersion();
+        });
+
+    // 06 ENT-EmployeePunchState: one row per worker, keyed by the tenant and the worker.
+    private static void ConfigureEmployeePunchState(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<EmployeePunchState>(entity =>
+        {
+            entity.ToTable("EmployeePunchState", static table =>
+            {
+                table.HasCheckConstraint("CK_EmployeePunchState_LastPunchType", $"[LastPunchType] IN ({Quoted(PunchVocabulary.PunchTypes)})");
+                table.HasCheckConstraint("CK_EmployeePunchState_WorkState", $"[WorkState] IN ({Quoted(PunchVocabulary.WorkStates)})");
+
+                // RN-005: an open workday has the instant it closes without its exit; a worker out of any workday has none.
+                table.HasCheckConstraint(
+                    "CK_EmployeePunchState_OpenWorkday",
+                    $"([WorkState] = '{nameof(WorkState.Off)}' AND [OpenWorkdayExpiresAtUtc] IS NULL) OR ([WorkState] <> '{nameof(WorkState.Off)}' AND [OpenWorkdayExpiresAtUtc] IS NOT NULL)");
+            });
+
+            entity.HasKey(static state => new { state.TenantId, state.EmployeeId }).IsClustered();
+            entity.Property(static state => state.LastPunchType).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static state => state.WorkState).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+        });
 
     // Binary collation: the codes and the zones are compared exactly, as the code does ('clockin' is not 'ClockIn').
     private const string BinaryCollation = "Latin1_General_100_BIN2";
+
+    // J-XXXXX-XXXXX in the alphabet of Crockford (no I, L, O nor U). Under the binary collation of the column a range of LIKE is a range of code points,
+    // so the class is exactly 0-9 and the 22 letters.
+    private static readonly string FolioPattern = $"J-{string.Concat(Enumerable.Repeat(CrockfordClass, 5))}-{string.Concat(Enumerable.Repeat(CrockfordClass, 5))}";
+
+    private const string CrockfordClass = "[0-9A-HJKMNP-TV-Z]";
 
     private static string Quoted(IEnumerable<string> values) => string.Join(", ", values.Select(static value => $"'{value}'"));
 }

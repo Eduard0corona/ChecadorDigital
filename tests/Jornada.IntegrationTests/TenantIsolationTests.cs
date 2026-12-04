@@ -29,10 +29,10 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
             [
                 "[api].[IdempotencyRecord]", "[compl].[AuditEntry]", "[compl].[AuditEntryNetwork]", "[compl].[TenantDataKey]", "[integ].[AuditChainHead]",
                 "[integ].[ChainHead]", "[integ].[LedgerEntry]", "[sample].[SampleCorrection]", "[sample].[SampleEvent]", "[sample].[SampleRecord]",
-                "[time].[Punch]",
+                "[time].[Punch]", "[time].[PunchAttempt]", "[time].[PunchView]", "[time].[EmployeePunchState]",
             ],
             ignoreOrder: true,
-            "control: the tables of the sample module, of the api schema, the data keys (BLK-F1-002), the punches (BLK-F0-012), the chains and the audit log (BLK-F1-003)");
+            "control: the tables of the sample module, of the api schema, the data keys (BLK-F1-002), the punches (BLK-F0-012), the chains and the audit log (BLK-F1-003), and the attempts and the projections of the punch (BLK-F1-006)");
         foreach (var table in tables)
         {
             (await TenantsInAsync(connectionA, table)).ShouldBe([TestDatabase.TenantA.Value], $"{table} with the session of A shows its rows and none of another tenant");
@@ -87,6 +87,29 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
             VALUES (NEWID(), @tenant, NEWID(), NEWID(), 'ClockIn', 'Web', 0, '2027-01-15T15:02:11.482', 'ServerReceipt', '2027-01-15T15:02:11.482',
                 'ServerObserved', 'America/Mexico_City', '2027-01-15T15:02:11.482');
             """, TestDatabase.TenantB.Value))).Number.ShouldBe(33504);
+
+        // And for the tables beside the punch (BLK-F1-006): an attempt, a view or a state of another tenant cannot be written, and the two projections, which
+        // the owner may update, cannot be moved to another tenant. Moving an attempt meets its append-only trigger first.
+        (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, """
+            INSERT INTO [time].PunchAttempt (Id, TenantId, EmployeeId, ClientPunchId, PunchType, Channel, TrustedOccurredAtUtc, Reason, EnvelopeSha256, LedgerSeq,
+                RecordedAtUtc, ActorKind)
+            VALUES (NEWID(), @tenant, NEWID(), NEWID(), 'ClockIn', 'Web', SYSUTCDATETIME(), 'InactiveEmployment', HASHBYTES('SHA2_256', 'envelope'), 1,
+                SYSUTCDATETIME(), 'System');
+            """, TestDatabase.TenantB.Value))).Number.ShouldBe(33504, "an attempt of another tenant");
+        (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, """
+            INSERT INTO [time].PunchView (PunchId, TenantId, EmployeeId, OriginalOccurredAtUtc, EffectiveOccurredAtUtc, EffectivePunchType, CurrentStatus,
+                RiskScore, IsCorrected, IsDisputed, HasEvidence, UpdatedAtUtc)
+            VALUES (NEWID(), @tenant, NEWID(), SYSUTCDATETIME(), SYSUTCDATETIME(), 'ClockIn', 'Valid', 0, 0, 0, 0, SYSUTCDATETIME());
+            """, TestDatabase.TenantB.Value))).Number.ShouldBe(33504, "a view of another tenant");
+        (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, """
+            INSERT INTO [time].EmployeePunchState (TenantId, EmployeeId, LastPunchId, LastPunchType, LastTrustedOccurredAtUtc, WorkState,
+                OpenWorkdayExpiresAtUtc, UpdatedAtUtc)
+            VALUES (@tenant, NEWID(), NEWID(), 'ClockIn', SYSUTCDATETIME(), 'Working', DATEADD(HOUR, 16, SYSUTCDATETIME()), SYSUTCDATETIME());
+            """, TestDatabase.TenantB.Value))).Number.ShouldBe(33504, "a state of another tenant");
+        (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "UPDATE [time].PunchView SET TenantId = @tenant;", TestDatabase.TenantB.Value)))
+            .Number.ShouldBe(33504, "a view moved to another tenant");
+        (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "UPDATE [time].EmployeePunchState SET TenantId = @tenant;", TestDatabase.TenantB.Value)))
+            .Number.ShouldBe(33504, "a state moved to another tenant");
 
         // And for the chains (BLK-F1-003): neither a head nor an entry of another tenant can be written, not even by the owner. Moving an entry is refused by its
         // trigger first (append-only), and the tenant of a head never changes (its trigger, LedgerTests), so only the insert reaches the block predicate.
@@ -157,8 +180,8 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
     }
 
     // Rows of both tenants in every tenant table: the sample module through EF Core (the stamping interceptor sets the tenant of each row),
-    // api.IdempotencyRecord through its store, and time.Punch, the chains of integ, the heads of the audit logs, the audit log of compl and its data keys
-    // with plain SQL (their contexts are internal to their modules).
+    // api.IdempotencyRecord through its store, and the tables of time, the chains of integ, the heads of the audit logs, the audit log of compl and its data
+    // keys with plain SQL (their contexts are internal to their modules).
     private async Task<TestDatabase> SeededAsync()
     {
         var database = await TestDatabase.CreateAsync(
@@ -176,9 +199,13 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
         await TestDatabase.AddDataKeyRowAsync(database.ConnectionString, TestDatabase.TenantB, keyYear: 2027);
         await database.AddRowsInEveryTableAsync(TestDatabase.TenantA, "a1", "a2");
         await database.AddRowsInEveryTableAsync(TestDatabase.TenantB, "b1");
-        await TestDatabase.AddPunchAsync(database.ConnectionString, TestDatabase.TenantA, Guid.CreateVersion7(), Guid.CreateVersion7());
-        await TestDatabase.AddPunchAsync(database.ConnectionString, TestDatabase.TenantA, Guid.CreateVersion7(), Guid.CreateVersion7());
-        await TestDatabase.AddPunchAsync(database.ConnectionString, TestDatabase.TenantB, Guid.CreateVersion7(), Guid.CreateVersion7());
+        foreach (var tenant in new[] { TestDatabase.TenantA, TestDatabase.TenantA, TestDatabase.TenantB })
+        {
+            var employee = Guid.CreateVersion7();
+            var punch = await TestDatabase.AddPunchAsync(database.ConnectionString, tenant, employee, Guid.CreateVersion7());
+            await TestDatabase.AddPunchCompanionsAsync(database.ConnectionString, tenant, employee, punch);
+        }
+
         foreach (var tenant in new[] { TestDatabase.TenantA, TestDatabase.TenantB })
         {
             using var tenantScope = TenantScope.Begin(tenant);

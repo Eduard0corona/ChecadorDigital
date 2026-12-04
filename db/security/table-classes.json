@@ -126,8 +126,25 @@
         "ValidTo"
       ]
     },
+    "time.EmployeePunchState": {
+      "class": "Suppressible",
+      "appUpdateColumns": [
+        "LastPunchId",
+        "LastPunchType",
+        "LastTrustedOccurredAtUtc",
+        "WorkState",
+        "OpenWorkdayExpiresAtUtc",
+        "UpdatedAtUtc"
+      ]
+    },
     "time.Punch": {
       "class": "AppendOnly"
+    },
+    "time.PunchAttempt": {
+      "class": "AppendOnly"
+    },
+    "time.PunchView": {
+      "class": "Projection"
     }
   }
 }

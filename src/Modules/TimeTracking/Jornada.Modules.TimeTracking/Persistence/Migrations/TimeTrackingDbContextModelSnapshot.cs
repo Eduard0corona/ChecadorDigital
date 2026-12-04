@@ -23,6 +23,57 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("Jornada.Modules.TimeTracking.Persistence.EmployeePunchState", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("LastPunchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("LastPunchType")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTime>("LastTrustedOccurredAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<DateTime?>("OpenWorkdayExpiresAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("WorkState")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.HasKey("TenantId", "EmployeeId");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("TenantId", "EmployeeId"));
+
+                    b.ToTable("EmployeePunchState", "time", t =>
+                        {
+                            t.HasCheckConstraint("CK_EmployeePunchState_LastPunchType", "[LastPunchType] IN ('ClockIn', 'ClockOut', 'BreakStart', 'BreakEnd')");
+
+                            t.HasCheckConstraint("CK_EmployeePunchState_OpenWorkday", "([WorkState] = 'Off' AND [OpenWorkdayExpiresAtUtc] IS NULL) OR ([WorkState] <> 'Off' AND [OpenWorkdayExpiresAtUtc] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_EmployeePunchState_WorkState", "[WorkState] IN ('Off', 'Working', 'OnBreak')");
+                        });
+                });
+
             modelBuilder.Entity("Jornada.Modules.TimeTracking.Persistence.Punch", b =>
                 {
                     b.Property<Guid>("Id")
@@ -59,6 +110,9 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
                     b.Property<Guid>("ClientPunchId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<int?>("ClockSkewSeconds")
+                        .HasColumnType("int");
+
                     b.Property<DateTimeOffset?>("DeviceWallClock")
                         .HasPrecision(3)
                         .HasColumnType("datetimeoffset(3)");
@@ -68,6 +122,39 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
 
                     b.Property<Guid?>("EmployerId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("EnvelopeSha256")
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<string>("Folio")
+                        .HasMaxLength(13)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(13)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<short?>("InitialRiskScore")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("InitialStatus")
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<bool?>("IsCaptureTimeZoneInferred")
+                        .HasColumnType("bit");
+
+                    b.Property<bool?>("JustificationRequired")
+                        .HasColumnType("bit");
+
+                    b.Property<long?>("LedgerSeq")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("MethodResultsJson")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
 
                     b.Property<string>("PunchType")
                         .IsRequired()
@@ -86,6 +173,15 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
 
                     b.Property<Guid?>("RecordedByUserId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ReferenceTimeZone")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<int?>("SyncDelaySeconds")
+                        .HasColumnType("int");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uniqueidentifier");
@@ -108,6 +204,18 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
                         .HasColumnType("varchar(24)")
                         .UseCollation("Latin1_General_100_BIN2");
 
+                    b.Property<string>("VerificationOutcome")
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("WorkMode")
+                        .HasMaxLength(8)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(8)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
                     b.Property<Guid?>("WorkSiteId")
                         .HasColumnType("uniqueidentifier");
 
@@ -121,6 +229,11 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
 
                     SqlServerIndexBuilderExtensions.HasFillFactor(b.HasIndex("TenantId", "ClientPunchId"), 90);
 
+                    b.HasIndex("TenantId", "Folio")
+                        .HasDatabaseName("IX_Punch_TenantId_Folio");
+
+                    SqlServerIndexBuilderExtensions.HasFillFactor(b.HasIndex("TenantId", "Folio"), 90);
+
                     b.HasIndex("TenantId", "EmployeeId", "TrustedOccurredAtUtc", "Id")
                         .IsUnique()
                         .HasDatabaseName("CIX_Punch");
@@ -132,7 +245,21 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_Punch_BreakType", "[BreakType] IS NULL OR ([PunchType] = 'BreakStart' AND [BreakType] IN ('Meal', 'Rest', 'Personal', 'Lactation', 'UncountedTravel'))");
 
+                            t.HasCheckConstraint("CK_Punch_Canonical", "([Folio] IS NULL AND [SyncDelaySeconds] IS NULL AND [IsCaptureTimeZoneInferred] IS NULL AND [ReferenceTimeZone] IS NULL AND [WorkMode] IS NULL AND [VerificationOutcome] IS NULL AND [MethodResultsJson] IS NULL AND [InitialStatus] IS NULL AND [InitialRiskScore] IS NULL AND [JustificationRequired] IS NULL AND [LedgerSeq] IS NULL AND [EnvelopeSha256] IS NULL AND [ClockSkewSeconds] IS NULL) OR ([Folio] IS NOT NULL AND [SyncDelaySeconds] IS NOT NULL AND [IsCaptureTimeZoneInferred] IS NOT NULL AND [ReferenceTimeZone] IS NOT NULL AND [WorkMode] IS NOT NULL AND [VerificationOutcome] IS NOT NULL AND [MethodResultsJson] IS NOT NULL AND [InitialStatus] IS NOT NULL AND [InitialRiskScore] IS NOT NULL AND [JustificationRequired] IS NOT NULL AND [LedgerSeq] IS NOT NULL AND [EnvelopeSha256] IS NOT NULL AND [EmployerId] IS NOT NULL AND [WorkSiteId] IS NOT NULL AND ([DeviceWallClock] IS NULL OR [ClockSkewSeconds] IS NOT NULL))");
+
                             t.HasCheckConstraint("CK_Punch_Channel", "[Channel] = 'Web'");
+
+                            t.HasCheckConstraint("CK_Punch_ClockSkew", "[ClockSkewSeconds] IS NULL OR [DeviceWallClock] IS NOT NULL");
+
+                            t.HasCheckConstraint("CK_Punch_Folio", "[Folio] IS NULL OR [Folio] LIKE 'J-[0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z]-[0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z]'");
+
+                            t.HasCheckConstraint("CK_Punch_InitialRiskScore", "[InitialRiskScore] IS NULL OR [InitialRiskScore] >= 0");
+
+                            t.HasCheckConstraint("CK_Punch_InitialStatus", "[InitialStatus] IS NULL OR [InitialStatus] IN ('Valid', 'UnderReview')");
+
+                            t.HasCheckConstraint("CK_Punch_LedgerSeq", "[LedgerSeq] IS NULL OR [LedgerSeq] >= 1");
+
+                            t.HasCheckConstraint("CK_Punch_MethodResultsJson", "[MethodResultsJson] IS NULL OR ISJSON([MethodResultsJson]) = 1");
 
                             t.HasCheckConstraint("CK_Punch_Online", "[CapturedOffline] = 0");
 
@@ -140,9 +267,214 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_Punch_ServerReceipt", "[TrustedOccurredAtUtc] = [ReceivedAtUtc]");
 
+                            t.HasCheckConstraint("CK_Punch_SyncDelay", "[SyncDelaySeconds] IS NULL OR [SyncDelaySeconds] >= 0");
+
                             t.HasCheckConstraint("CK_Punch_TimeEvidenceStatus", "[TimeEvidenceStatus] = 'ServerObserved'");
 
                             t.HasCheckConstraint("CK_Punch_TrustedTimeSource", "[TrustedTimeSource] = 'ServerReceipt'");
+
+                            t.HasCheckConstraint("CK_Punch_VerificationOutcome", "[VerificationOutcome] IS NULL OR [VerificationOutcome] IN ('Pass', 'Fail', 'Indeterminate', 'Pending')");
+
+                            t.HasCheckConstraint("CK_Punch_WorkMode", "[WorkMode] IS NULL OR [WorkMode] IN ('OnSite', 'Remote', 'Field')");
+                        });
+                });
+
+            modelBuilder.Entity("Jornada.Modules.TimeTracking.Persistence.PunchAttempt", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ActorKind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid?>("ActorUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Channel")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(24)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid>("ClientPunchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("EnvelopeSha256")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<long>("LedgerSeq")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid?>("OnBehalfOfUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("PunchType")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("TrustedOccurredAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.HasKey("Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasIndex("TenantId", "ClientPunchId")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_PunchAttempt_TenantId_ClientPunchId");
+
+                    SqlServerIndexBuilderExtensions.HasFillFactor(b.HasIndex("TenantId", "ClientPunchId"), 90);
+
+                    b.HasIndex("TenantId", "EmployeeId", "TrustedOccurredAtUtc", "Id")
+                        .IsUnique()
+                        .HasDatabaseName("CIX_PunchAttempt");
+
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("TenantId", "EmployeeId", "TrustedOccurredAtUtc", "Id"));
+                    SqlServerIndexBuilderExtensions.HasFillFactor(b.HasIndex("TenantId", "EmployeeId", "TrustedOccurredAtUtc", "Id"), 90);
+
+                    b.ToTable("PunchAttempt", "time", t =>
+                        {
+                            t.HasCheckConstraint("CK_PunchAttempt_ActorKind", "[ActorKind] IN ('User', 'System', 'Kiosk', 'Support')");
+
+                            t.HasCheckConstraint("CK_PunchAttempt_Channel", "[Channel] = 'Web'");
+
+                            t.HasCheckConstraint("CK_PunchAttempt_LedgerSeq", "[LedgerSeq] >= 1");
+
+                            t.HasCheckConstraint("CK_PunchAttempt_PunchType", "[PunchType] IN ('ClockIn', 'ClockOut', 'BreakStart', 'BreakEnd')");
+
+                            t.HasCheckConstraint("CK_PunchAttempt_Reason", "[Reason] IN ('InactiveEmployment', 'QrSignatureInvalid', 'DeviceRevokedBeforeCapture', 'KioskRevokedBeforeCapture', 'ChannelNotAllowed')");
+
+                            t.HasCheckConstraint("CK_PunchAttempt_User", "[ActorKind] <> 'User' OR [ActorUserId] IS NOT NULL");
+                        });
+                });
+
+            modelBuilder.Entity("Jornada.Modules.TimeTracking.Persistence.PunchView", b =>
+                {
+                    b.Property<Guid>("PunchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("CurrentStatus")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTime>("EffectiveOccurredAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("EffectivePunchType")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("HasEvidence")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsCorrected")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsDisputed")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("MaxSeverity")
+                        .HasMaxLength(8)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(8)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid?>("OpenCorrectionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("OriginalOccurredAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<short>("RiskScore")
+                        .HasColumnType("smallint");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("StatusReasonCode")
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<DateOnly?>("WorkdayDate")
+                        .HasColumnType("date");
+
+                    b.HasKey("PunchId");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("PunchId"), false);
+
+                    b.HasIndex("TenantId", "CurrentStatus", "EffectiveOccurredAtUtc")
+                        .HasDatabaseName("IX_PunchView_UnderReview")
+                        .HasFilter("[CurrentStatus] = 'UnderReview'");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("TenantId", "CurrentStatus", "EffectiveOccurredAtUtc"), new[] { "EmployeeId", "MaxSeverity", "RiskScore" });
+
+                    b.HasIndex("TenantId", "EmployeeId", "OriginalOccurredAtUtc", "PunchId")
+                        .IsUnique()
+                        .HasDatabaseName("CIX_PunchView");
+
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("TenantId", "EmployeeId", "OriginalOccurredAtUtc", "PunchId"));
+
+                    b.ToTable("PunchView", "time", t =>
+                        {
+                            t.HasCheckConstraint("CK_PunchView_CurrentStatus", "[CurrentStatus] IN ('Valid', 'UnderReview', 'Invalidated')");
+
+                            t.HasCheckConstraint("CK_PunchView_EffectivePunchType", "[EffectivePunchType] IN ('ClockIn', 'ClockOut', 'BreakStart', 'BreakEnd')");
+
+                            t.HasCheckConstraint("CK_PunchView_MaxSeverity", "[MaxSeverity] IS NULL OR [MaxSeverity] IN ('Info', 'Low', 'Medium', 'High')");
+
+                            t.HasCheckConstraint("CK_PunchView_RiskScore", "[RiskScore] >= 0");
                         });
                 });
 #pragma warning restore 612, 618

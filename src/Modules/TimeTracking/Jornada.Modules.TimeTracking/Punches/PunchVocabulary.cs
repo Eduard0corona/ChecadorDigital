@@ -1,8 +1,11 @@
+using Jornada.Modules.Organization.Contracts.Verification;
+using Jornada.Modules.TimeTracking.Domain;
+
 namespace Jornada.Modules.TimeTracking.Punches;
 
 /// <summary>
-/// The values of the columns of the provisional <c>time.Punch</c> (06 ENT-Punch). The check constraints of the table and the validation of the request
-/// come from these lists, so the database and the API accept the same values.
+/// The values of the columns of <c>time.Punch</c> and of the tables beside it (06 §3.6). The check constraints of the tables and the validation of the
+/// request come from these lists, so the database and the API accept the same values.
 /// </summary>
 internal static class PunchVocabulary
 {
@@ -28,6 +31,36 @@ internal static class PunchVocabulary
 
     /// <summary>RN-007: the only status of a time the server observed itself; every other one is an estimate.</summary>
     public const string ServerObserved = "ServerObserved";
+
+    /// <summary>06 ENT-Punch <c>WorkMode</c>: the effective mode of the day (RN-140), never <c>Hybrid</c>.</summary>
+    public static IReadOnlyList<string> WorkModes { get; } = Enum.GetNames<RuleWorkMode>();
+
+    /// <summary>
+    /// 06 ENT-Punch <c>VerificationOutcome</c>, as 06 lists it. The punch path writes <c>Pass</c>, <c>Pending</c> or <c>Fail</c> (RN-141, <see cref="VerificationOutcome"/>):
+    /// the <c>Indeterminate</c> of a method reaches the rule as a <c>Fail</c>.
+    /// </summary>
+    public static IReadOnlyList<string> VerificationOutcomes { get; } = ["Pass", "Fail", "Indeterminate", "Pending"];
+
+    /// <summary>06 ENT-Punch <c>InitialStatus</c> (RN-144): a punch starts valid or under review, never invalidated.</summary>
+    public static IReadOnlyList<string> InitialStatuses { get; } = [nameof(PunchStatus.Valid), nameof(PunchStatus.UnderReview)];
+
+    /// <summary>06 ENT-PunchView <c>CurrentStatus</c> (RN-180).</summary>
+    public static IReadOnlyList<string> Statuses { get; } = Enum.GetNames<PunchStatus>();
+
+    /// <summary>06 ENT-PunchAttempt <c>Reason</c>.</summary>
+    public static IReadOnlyList<string> AttemptReasons { get; } = Enum.GetNames<AttemptReason>();
+
+    /// <summary>06 <c>Severity</c> (RN-143), for <c>MaxSeverity</c>.</summary>
+    public static IReadOnlyList<string> Severities { get; } = Enum.GetNames<Severity>();
+
+    /// <summary>Where the sequence of RN-022 stands (<c>time.EmployeePunchState.WorkState</c>).</summary>
+    public static IReadOnlyList<string> WorkStates { get; } = Enum.GetNames<WorkState>();
+
+    /// <summary>06 §1.4, block <c>[E]</c>: <c>ActorKind</c>.</summary>
+    public static IReadOnlyList<string> ActorKinds { get; } = ["User", "System", "Kiosk", "Support"];
+
+    /// <summary>The maximum length of <c>MethodResultsJson</c> (06: nvc(1000)).</summary>
+    public const int MethodResultsMaxLength = 1000;
 
     /// <summary>The maximum length of <c>CaptureTimeZone</c> (06: vc(64)).</summary>
     public const int TimeZoneMaxLength = 64;

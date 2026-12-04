@@ -3,9 +3,10 @@ using Jornada.SharedKernel;
 namespace Jornada.Modules.TimeTracking.Persistence;
 
 /// <summary>
-/// A row of the provisional <c>time.Punch</c> of the walking skeleton (10 BLK-F0-012): an online web punch, without verification and without the hash
-/// chain. Append-only (06 §5.1): never updated nor deleted. The columns keep the names and the meaning of 06 ENT-Punch, but only those the skeleton can
-/// fill; the rest (folio, verification, ledger) needs BLK-F1-003 and BLK-F1-005, and BLK-F1-006 replaces this table.
+/// A row of <c>time.Punch</c> (06 ENT-Punch). Append-only (06 §5.1): never updated nor deleted. Two kinds of rows live in it while BLK-F1-006 is built
+/// (parts 6c to 6i, expand only): the provisional rows of the walking skeleton (10 BLK-F0-012: an online web punch without verification nor chain) and the
+/// canonical rows of the punch path (6d), which also carry the folio, the context of the day, the verification, the initial status and the entry of the
+/// ledger. <c>CK_Punch_Canonical</c> keeps a row wholly one kind or the other: the canonical columns are all null or all set.
 /// </summary>
 internal sealed class Punch : ITenantOwned
 {
@@ -70,4 +71,49 @@ internal sealed class Punch : ITenantOwned
 
     /// <summary>When it was saved.</summary>
     public DateTime RecordedAtUtc { get; set; }
+
+    // The canonical columns of 06 ENT-Punch that the online punch path writes (BLK-F1-006). Null only on the provisional rows; the columns of the app,
+    // the kiosk, the offline capture, the concrete methods and the corrections come with their blocks (BLK-F1-007, 010 to 013, 019).
+
+    /// <summary><c>J-XXXXX-XXXXX</c> from the id (06 ENT-Punch, <c>Domain.Folio</c>): how a person finds it (RF-MAR-012).</summary>
+    public string? Folio { get; set; }
+
+    /// <summary>The device clock minus the trusted time, in whole seconds (RN-001); null without a device clock.</summary>
+    public int? ClockSkewSeconds { get; set; }
+
+    /// <summary>The receipt minus the trusted time, in whole seconds: always 0 online, where the trusted time is the receipt (RN-007).</summary>
+    public int? SyncDelaySeconds { get; set; }
+
+    /// <summary>Whether the zone of capture was inferred instead of declared (<c>TzInferred</c>, RN-001).</summary>
+    public bool? IsCaptureTimeZoneInferred { get; set; }
+
+    /// <summary>The IANA zone of reference of the day when it was recorded (RN-002, from Scheduling); the workday fixes its own (06 ENT-Punch).</summary>
+    public string? ReferenceTimeZone { get; set; }
+
+    /// <summary>The effective work mode of the day when it was recorded (RN-140): <c>OnSite</c>, <c>Remote</c> or <c>Field</c>.</summary>
+    public string? WorkMode { get; set; }
+
+    /// <summary>The outcome of the verification rule (RN-141): <c>Pass</c>, <c>Fail</c>, <c>Indeterminate</c> or <c>Pending</c>.</summary>
+    public string? VerificationOutcome { get; set; }
+
+    /// <summary>The result of each method, without coordinates (06 ENT-Punch); a JSON array, <c>[]</c> when the rule asks for none.</summary>
+    public string? MethodResultsJson { get; set; }
+
+    /// <summary><c>Valid</c> or <c>UnderReview</c> (RN-144); the status in force lives in <c>time.PunchView</c>.</summary>
+    public string? InitialStatus { get; set; }
+
+    /// <summary>The risk score of the signals when it was recorded (RN-143).</summary>
+    public short? InitialRiskScore { get; set; }
+
+    /// <summary>Whether a <c>High</c> signal asked for a justification (RN-144).</summary>
+    public bool? JustificationRequired { get; set; }
+
+    /// <summary>The <c>seq</c> of its <c>PunchRecorded</c> entry in the chain of the worker (06 §5.3).</summary>
+    public long? LedgerSeq { get; set; }
+
+    /// <summary>
+    /// The SHA-256 of the canonical JSON (JCS) of the envelope (06 ENT-Punch): what a retry of the same <c>ClientPunchId</c> is compared by (RN-023). The web
+    /// envelope is not signed, but its canonical form is hashed the same way, so every channel compares the same thing. Null on the provisional rows.
+    /// </summary>
+    public byte[]? EnvelopeSha256 { get; set; }
 }
