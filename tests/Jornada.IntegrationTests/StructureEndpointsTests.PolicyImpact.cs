@@ -101,8 +101,21 @@ public sealed partial class StructureEndpointsTests
             .ShouldBe(HttpStatusCode.Forbidden);
         (await SendAsync(teamAdmin, HttpMethod.Post, PolicyImpact, Change("grace_in_minutes", "Tenant", null, "2026-10-01"))).Status
             .ShouldBe(HttpStatusCode.Forbidden, "the organization is of whoever administers it whole");
-        ((string?)(await SendAsync(admin, HttpMethod.Get, $"{Policies}?scopeType=Employee&scopeId={dora}")).Body["items"]!.AsArray().FirstOrDefault()?["id"])
-            .ShouldBeNull("counting saves nothing");
+
+        // Counting saves nothing: the targets it counted keep exactly the values the PUTs saved.
+        (await ValidFromsAsync(admin, "Employee", bruno)).ShouldBeEmpty("counting saves nothing");
+        (await ValidFromsAsync(admin, "Employee", ana)).ShouldBe(["2026-09-15"]);
+        (await ValidFromsAsync(admin, "Tenant", null)).ShouldBe(["2026-06-01"]);
+        (await ValidFromsAsync(admin, "PolicyGroup", tiendas)).ShouldBeEmpty();
+    }
+
+    /// <summary>The start of each value of <c>Attendance.grace_in_minutes</c> saved at a level, history included.</summary>
+    private static async Task<string?[]> ValidFromsAsync(HttpClient client, string scopeType, string? scopeId)
+    {
+        var target = scopeId is null ? string.Empty : $"&scopeId={scopeId}";
+        var (status, page, _) = await SendAsync(client, HttpMethod.Get, $"{Policies}?policy=Attendance&key=grace_in_minutes&scopeType={scopeType}{target}");
+        status.ShouldBe(HttpStatusCode.OK, page.ToJsonString());
+        return [.. page["items"]!.AsArray().Select(static item => (string?)item!["validFrom"])];
     }
 
     private static JsonObject Change(string key, string scopeType, string? scopeId, string validFrom)

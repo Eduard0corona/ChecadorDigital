@@ -5,7 +5,10 @@ using NodaTime;
 
 namespace Jornada.Modules.Organization.Policies;
 
-/// <summary>Where workers are on a day, as far as RN-220 needs it: what the effective policy of a worker (5d-2) and the impact of a change (5d-3) share.</summary>
+/// <summary>
+/// Where workers are on a day and the values of the tenant that name them, as far as RN-220 needs it: what the effective policy of a worker (5d-2), the
+/// impact of a change (5d-3) and the rule of verification of a punch (5e) share.
+/// </summary>
 internal static class PolicyPlacements
 {
     /// <summary>
@@ -32,6 +35,83 @@ internal static class PolicyPlacements
             .Where(row => employees.Contains(row.EmployeeId) && row.ValidFrom <= today && (row.ValidTo == null || today < row.ValidTo))
             .Select(static row => new { row.EmployeeId, row.WorkSiteId, row.ValidFrom })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var (teamsOf, groupsOf) = await MembershipsAsync(context, employees, today, cancellationToken).ConfigureAwait(false);
+
+        // One relation and one adscription in force a day; were there two, the one that started last.
+        var employers = employments.GroupBy(static row => row.EmployeeId).ToDictionary(static rows => rows.Key, static rows => rows.MaxBy(static row => row.HireDate)!.EmployerId);
+        var sites = assignments.GroupBy(static row => row.EmployeeId).ToDictionary(static rows => rows.Key, static rows => rows.MaxBy(static row => row.ValidFrom)!.WorkSiteId);
+        return
+        [
+            .. employers
+                .Where(employer => sites.ContainsKey(employer.Key))
+                .OrderBy(static employer => employer.Key)
+                .Select(employer => new PolicyPlacement(employer.Key, employer.Value, sites[employer.Key], [.. teamsOf[employer.Key]], [.. groupsOf[employer.Key]])),
+        ];
+    }
+
+    /// <summary>
+    /// The placement of one worker whose employer and work site the caller already knows (the context of a punch, which reads them in the zone of the work
+    /// site): adds the teams and the groups of policies they are a member of on <paramref name="day"/>, in two queries.
+    /// </summary>
+    public static async Task<PolicyPlacement> WithMembershipsAsync(
+        OrganizationDbContext context, Guid employee, Guid employer, Guid workSite, LocalDate day, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        var (teamsOf, groupsOf) = await MembershipsAsync(context, context.Employees.Where(row => row.Id == employee).Select(static row => row.Id), day.ToDateOnly(), cancellationToken)
+            .ConfigureAwait(false);
+        return new PolicyPlacement(employee, employer, workSite, [.. teamsOf[employee]], [.. groupsOf[employee]]);
+    }
+
+    /// <summary>
+    /// The values of the tenant in force on <paramref name="day"/> at the levels of <paramref name="placement"/>, by key (<c>Attendance.grace_in_minutes</c>):
+    /// of every key, of the keys of <paramref name="area"/>, or of one key of it.
+    /// </summary>
+    public static async Task<Dictionary<string, List<PolicyValueCandidate>>> CandidatesAsync(
+        OrganizationDbContext context, PolicyPlacement placement, LocalDate day, PolicyArea? area, string? key, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(placement);
+        var today = day.ToDateOnly();
+        var tenant = nameof(PolicyScopeType.Tenant);
+        var employer = nameof(PolicyScopeType.Employer);
+        var workSite = nameof(PolicyScopeType.WorkSite);
+        var team = nameof(PolicyScopeType.Team);
+        var policyGroup = nameof(PolicyScopeType.PolicyGroup);
+        var worker = nameof(PolicyScopeType.Employee);
+        var policy = area?.ToString();
+        var teams = placement.TeamIds.ToList();
+        var groups = placement.Groups.Select(static group => group.GroupId).ToList();
+        var rows = await context.PolicyValues.AsNoTracking()
+            .Where(row => row.ValidFrom <= today && (row.ValidTo == null || today < row.ValidTo))
+            .Where(row => policy == null || row.Policy == policy)
+            .Where(row => key == null || row.Key == key)
+            .Where(row => row.ScopeType == tenant
+                || (row.ScopeType == employer && row.ScopeId == placement.EmployerId)
+                || (row.ScopeType == workSite && row.ScopeId == placement.WorkSiteId)
+                || (row.ScopeType == team && teams.Contains(row.ScopeId!.Value))
+                || (row.ScopeType == policyGroup && groups.Contains(row.ScopeId!.Value))
+                || (row.ScopeType == worker && row.ScopeId == placement.EmployeeId))
+            .Select(static row => new { row.Id, row.Policy, row.Key, row.ScopeType, row.ScopeId, row.ValueJson, row.ValidFrom, row.ValidTo })
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        return rows
+            .GroupBy(static row => $"{row.Policy}.{row.Key}", StringComparer.Ordinal)
+            .ToDictionary(
+                static group => group.Key,
+                static group => group.Select(static row => new PolicyValueCandidate(
+                        row.Id,
+                        Enum.Parse<PolicyScopeType>(row.ScopeType),
+                        row.ScopeId,
+                        PolicyValueRules.Json(row.ValueJson),
+                        LocalDate.FromDateOnly(row.ValidFrom),
+                        row.ValidTo is { } to ? LocalDate.FromDateOnly(to) : null))
+                    .ToList(),
+                StringComparer.Ordinal);
+    }
+
+    /// <summary>The teams and the groups of policies (with their priority) of <paramref name="employees"/> in force on <paramref name="today"/>, by worker.</summary>
+    private static async Task<(ILookup<Guid, Guid> Teams, ILookup<Guid, PolicyGroupRank> Groups)> MembershipsAsync(
+        OrganizationDbContext context, IQueryable<Guid> employees, DateOnly today, CancellationToken cancellationToken)
+    {
         var teams = await context.TeamMemberships.AsNoTracking()
             .Where(row => employees.Contains(row.EmployeeId) && row.ValidFrom <= today && (row.ValidTo == null || today < row.ValidTo))
             .Select(static row => new { row.EmployeeId, row.TeamId })
@@ -44,18 +124,6 @@ internal static class PolicyPlacements
                 select new { membership.EmployeeId, policyGroup.Id, policyGroup.Priority })
             .Distinct()
             .ToListAsync(cancellationToken).ConfigureAwait(false);
-
-        // One relation and one adscription in force a day; were there two, the one that started last.
-        var employers = employments.GroupBy(static row => row.EmployeeId).ToDictionary(static rows => rows.Key, static rows => rows.MaxBy(static row => row.HireDate)!.EmployerId);
-        var sites = assignments.GroupBy(static row => row.EmployeeId).ToDictionary(static rows => rows.Key, static rows => rows.MaxBy(static row => row.ValidFrom)!.WorkSiteId);
-        var teamsOf = teams.ToLookup(static row => row.EmployeeId, static row => row.TeamId);
-        var groupsOf = groups.ToLookup(static row => row.EmployeeId, static row => new PolicyGroupRank(row.Id, row.Priority));
-        return
-        [
-            .. employers
-                .Where(employer => sites.ContainsKey(employer.Key))
-                .OrderBy(static employer => employer.Key)
-                .Select(employer => new PolicyPlacement(employer.Key, employer.Value, sites[employer.Key], [.. teamsOf[employer.Key]], [.. groupsOf[employer.Key]])),
-        ];
+        return (teams.ToLookup(static row => row.EmployeeId, static row => row.TeamId), groups.ToLookup(static row => row.EmployeeId, static row => new PolicyGroupRank(row.Id, row.Priority)));
     }
 }
