@@ -1,4 +1,5 @@
 using System.Net;
+using Jornada.Infrastructure.Basemaps;
 using Jornada.Infrastructure.Persistence;
 using Jornada.Modules.Platform.Anonymizers;
 using Jornada.Modules.Platform.Contracts.Geography;
@@ -57,8 +58,9 @@ public static class PlatformModule
 
     /// <summary>
     /// Registers what only the worker runs of the module: the monthly <c>AnonymizerNetworksJob</c> (05 §7.6, BLK-F1-007 part 7d) with its client of
-    /// iptoasn.com (no redirects, a timeout, no automatic decompression) and the hosted service that schedules it. After <see cref="AddPlatformModule"/> and
-    /// <c>AddJornadaJobServer</c>.
+    /// iptoasn.com (no redirects, a timeout, no automatic decompression) and the hosted service that schedules it; and, when the host has the store of the
+    /// base maps (<c>AddJornadaBasemaps</c>, before this call), the monthly <c>MunicipalitiesJob</c> (05 §7.2, BLK-F1-010 part 10c-3) and its schedule.
+    /// After <see cref="AddPlatformModule"/> and <c>AddJornadaJobServer</c>.
     /// </summary>
     /// <param name="services">The service collection of the worker.</param>
     /// <returns>The same collection.</returns>
@@ -78,6 +80,14 @@ public static class PlatformModule
                 AutomaticDecompression = DecompressionMethods.None,
             });
         services.AddHostedService<AnonymizerNetworksSchedule>();
+
+        // Without the container of the base maps (Development, the tests) there is nothing to read: the locator keeps the base it has, empty or not.
+        if (services.Any(static descriptor => descriptor.ServiceType == typeof(IBasemapStore)))
+        {
+            services.TryAddTransient<MunicipalitiesJob>();
+            services.AddHostedService<MunicipalitiesSchedule>();
+        }
+
         return services;
     }
 

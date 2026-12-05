@@ -1,6 +1,6 @@
 # BLK-F1-010 — Geocercas, ubicación y referencia local
 
-> **Estado (6-dic-2026):** en curso. Las partes 10a-1, 10a-2, 10b-1, 10b-2, 10b-3 y 10c-1 están en `main` (Eduard0corona/ChecadorDigital#206, Eduard0corona/ChecadorDigital#207, Eduard0corona/ChecadorDigital#208, Eduard0corona/ChecadorDigital#209, Eduard0corona/ChecadorDigital#211 y Eduard0corona/ChecadorDigital#212), y la parte 10c-2 es este PR.
+> **Estado (6-dic-2026):** en curso. Las partes 10a-1, 10a-2, 10b-1, 10b-2, 10b-3, 10c-1 y 10c-2 están en `main` (Eduard0corona/ChecadorDigital#206, Eduard0corona/ChecadorDigital#207, Eduard0corona/ChecadorDigital#208, Eduard0corona/ChecadorDigital#209, Eduard0corona/ChecadorDigital#211, Eduard0corona/ChecadorDigital#212 y Eduard0corona/ChecadorDigital#213), y la parte 10c-3 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-009. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-009.
 >
@@ -15,8 +15,8 @@
 >    - **10b-3** (§5): el aviso de RF-ADM-003 CA2 al guardar una regla que pide geocerca en un centro que no tiene. La web lo muestra en 10g.
 > 3. **10c**: la referencia local, en tres PR:
 >    - **10c-1** (§6): la zona sugerida por municipio. Los 31 municipios cuya zona no es la de su entidad, con su fuente, en la sugerencia de la API y de la web;
->    - **10c-2** (este PR; §7): `plat.Municipality` (06 ENT-Municipality) con su `Boundary`, el localizador local por coordenadas (municipio, entidad y zona), el municipio de un centro por sus coordenadas y una prueba de que geocodificar no hace ninguna llamada de red;
->    - **10c-3**: la carga del Marco Geoestadístico del INEGI desde nuestro Blob, su contenedor en Bicep y la guía del dueño.
+>    - **10c-2** (§7): `plat.Municipality` (06 ENT-Municipality) con su `Boundary`, el localizador local por coordenadas (municipio, entidad y zona), el municipio de un centro por sus coordenadas y una prueba de que geocodificar no hace ninguna llamada de red;
+>    - **10c-3** (este PR; §8): la carga mensual del Marco Geoestadístico del INEGI desde nuestro Blob, el acceso del Worker en Bicep y la guía de operación.
 > 4. **10d**: la ubicación en el marcaje, en dos PR:
 >    - **10d-1**: el sobre acepta `evidence.location`; `time.PunchLocation` cifrada, con sal y `RetainUntilUtc` a 90 días; `locationCommitment` en la cadena; ubicación libre; zona de captura por municipio (RN-001);
 >    - **10d-2**: el evaluador de geocercas en el marcaje: `GeofenceResult`, la distancia a 100 m en `Punch` y en la cadena, y la distancia a 10 m en `PunchLocation` (D34).
@@ -268,14 +268,14 @@ RF-ADM-003 CA2: "Dado un centro sin geocerca y una regla que la exige, entonces 
 
 RF-ADM-003 pide la "zona IANA (sugerida por ubicación y editable)". Desde BLK-F1-002 la API sugiere la zona de casi toda la entidad. 31 municipios tienen otra, y un centro en Ciudad Juárez quedaba en `America/Chihuahua`, una hora corrido la mitad del año.
 
-- **Las excepciones** (`MexicanTimeZones.Exceptions`), por su clave del INEGI. Son los municipios que la base de zonas horarias 2026f (archivo `northamerica`) nombra para cada zona, con su fuente:
+- **Las excepciones** (`MexicoTimeZones.Exceptions`, en SharedKernel desde 10c-3), por su clave del INEGI. Son los municipios que la base de zonas horarias 2026f (archivo `northamerica`) nombra para cada zona, con su fuente:
   - `America/Matamoros`: 11 de Coahuila, Anáhuac en Nuevo León y 10 de Tamaulipas. Fuente: DOF del 28-oct-2022, Ley del Sistema de Horario.
   - `America/Ciudad_Juarez`: Janos, Ascensión, Juárez, Guadalupe y Praxedis G. Guerrero. Fuente: la reforma de la Gaceta Parlamentaria del 24-nov-2022, vigente desde el 30-nov-2022.
   - `America/Ojinaga`: Coyame del Sotol, Ojinaga y Manuel Benavides. Fuente: la misma reforma.
   - `America/Bahia_Banderas`: Bahía de Banderas, en Nayarit. Fuente: DOF del 31-ene-2015.
 
   Las claves se cotejaron con el catálogo de municipios del Marco Geoestadístico.
-- **La sugerencia** (`MexicanTimeZones.Suggest(stateCode, municipalityCode)`):
+- **La sugerencia** (`MexicoTimeZones.Suggest(stateCode, municipalityCode)`):
   - sin zona capturada, el `POST` y el `PUT /work-sites` guardan la del municipio cuando es una excepción, y la de la entidad en otro caso, también sin municipio;
   - un municipio de otra entidad no cuenta, aunque la validación ya lo rechaza;
   - la zona que se captura siempre manda.
@@ -290,7 +290,7 @@ RF-ADM-003 pide la "zona IANA (sugerida por ubicación y editable)". Desde BLK-F
 
 | ID | Prueba |
 |---|---|
-| RF-ADM-003 CA1 (la zona por municipio donde difiere de la entidad) | `AddressAndZoneTests` › `RF_ADM_003_CA1_the_municipality_suggests_its_own_zone_where_it_differs_from_its_state`, `Without_a_municipality_of_its_state_the_state_suggests_the_zone`, `Each_municipality_of_another_zone_names_a_zone_of_mexico_that_is_not_the_one_of_its_state` |
+| RF-ADM-003 CA1 (la zona por municipio donde difiere de la entidad) | `MexicoTimeZonesTests` › `RF_ADM_003_CA1_the_municipality_suggests_its_own_zone_where_it_differs_from_its_state`, `Without_a_municipality_of_its_state_the_state_suggests_the_zone`, `Each_municipality_of_another_zone_names_a_zone_of_mexico_that_is_not_the_one_of_its_state` |
 | RF-ADM-003 CA1 (en la API: Anáhuac y Juárez) | `StructureEndpointsTests` › `RF_ADM_003_CA1_an_address_in_hermosillo_suggests_america_hermosillo` |
 | RF-ADM-003 CA1 (en la web) | `WorkSites.test.tsx` › "in the state %s, the municipality %s suggests %s, as the API does", "suggests the zone of the municipality the API holds where it differs from the state, and the one of the state once the state changes" |
 
@@ -313,7 +313,7 @@ RF-ADM-003 pide la "zona IANA (sugerida por ubicación y editable)". Desde BLK-F
   - `CK_Municipality_StateCode`: la entidad son los dos primeros dígitos de la clave, de `01` a `32`;
   - el índice espacial `SIX_Municipality_Boundary` va en la migración, como el de las geocercas (§3), porque EF Core no lo modela.
 
-  `jornada_app_role` solo lee (el worker lo hereda). La carga de 10c-3 agrega sus permisos de escritura con su job. Plataforma toma el proveedor espacial de EF Core, que antes solo usaba Organización.
+  `jornada_app_role` solo lee (el worker lo hereda). La carga de 10c-3 agrega sus permisos de escritura con su job (§8). Plataforma toma el proveedor espacial de EF Core, que antes solo usaba Organización.
 - **`IMunicipalityLocator.LocateAsync(latitude, longitude)`** (Platform.Contracts) da el municipio que contiene el punto, con `Label` ("Culiacán, Sin.") y su zona, o `null` cuando ninguno lo contiene (el mar, el extranjero o una base vacía).
   - Hace una sola consulta con `STIntersects` sobre el índice. Un punto en el límite de dos municipios cae en el de la clave menor, siempre el mismo.
   - El punto viaja como parámetro de la consulta a la base del tenant, en México. Ningún servicio externo lo recibe.
@@ -341,3 +341,62 @@ RF-ADM-003 pide la "zona IANA (sugerida por ubicación y editable)". Desde BLK-F
 
 - 06 ENT-Municipality: el nombre del índice espacial (`SIX_Municipality_Boundary`) y las dos restricciones de la clave y la entidad.
 - 07 API-Admin-Organization: que `municipalityCode`, si se omite, sale de la latitud y la longitud cuando el punto es de la entidad del domicilio.
+
+## 8. La carga del Marco Geoestadístico (parte 10c-3)
+
+05 §7.2 pide los "polígonos de municipios del Marco Geoestadístico" en SQL, y 05 §13.5 pone los mapas base en el contenedor `basemaps`, que publica operación y que ninguna app escribe. Esta parte llena `plat.Municipality` (§7) desde ahí.
+
+- **`MunicipalitiesJob`** (Plataforma, cola `maintenance`, el día 4 de cada mes a las 04:17 en `America/Mexico_City`). Lee `basemaps/inegi/municipios.geojsons.gz`:
+  - el formato es GeoJSON Text Sequences (RFC 8142) en EPSG:4326, comprimido con gzip, con `CVEGEO` y `NOMGEO` del INEGI;
+  - reemplaza todas las filas en una transacción, con el login del Worker;
+  - la conversión desde el shapefile del INEGI y la subida están en la guía de operación ([docs/operations/marco-geoestadistico.md](../operations/marco-geoestadistico.md)).
+- **`MunicipalitiesSchedule`** registra el job al arrancar el Worker. Si la tabla está vacía, lo lanza de inmediato, como `AnonymizerNetworksSchedule` (BLK-F1-007). Sin SQL, el Worker arranca igual y lo registra en el siguiente arranque (log 4344).
+- **`MunicipalityFile`** lee un municipio por línea y lo deja como lo espera `geography`:
+  - la clave son cinco dígitos de una entidad de `01` a `32`, y no se repite;
+  - el nombre es de 1 a 150 caracteres, sin caracteres de control, en NFC;
+  - cada posición es una longitud y una latitud de México, en grados. Un archivo que se quedó en los metros de Lambert se rechaza completo;
+  - un límite inválido se repara con `GeometryFixer`;
+  - el anillo exterior queda en sentido antihorario y cada hueco en sentido horario. Un anillo al revés, como los guarda un shapefile, sería en `geography` el complemento del municipio;
+  - de la clave salen la abreviatura de la entidad (`MexicanStates`, del catálogo de claves del INEGI) y la zona (`MexicoTimeZones.Suggest`, §6).
+- **`MunicipalityLoadReader`** guarda el SQL revisado de la carga (05 §3.4, regla 5):
+  - los municipios van a una tabla temporal de la conexión, con `SqlBulkCopy`, conforme se leen. La memoria guarda una línea a la vez;
+  - leído todo el archivo, un `DELETE` y un `INSERT … SELECT … MakeValid()` reemplazan la tabla en una transacción. El localizador ve la base anterior o la nueva, nunca la mitad;
+  - antes del `COMMIT`, un límite inválido, vacío o de más de un hemisferio (`EnvelopeAngle() >= 90`) deshace todo, igual que un error de la biblioteca espacial de SQL Server (6522). El motivo solo lleva números y la clave del municipio.
+- **Rechazos.** El job rechaza el archivo si pesa más de 512 MB, si su descompresión pasa de 4 GB, si tiene una línea de más de 64 MB, menos de 2,400 municipios o municipios de menos de 32 entidades, o una línea que no es un municipio. Un rechazo:
+  - deja la base como estaba;
+  - escribe el log de error 4342 con el motivo, que nombra la línea y el límite y nunca un valor del archivo;
+  - suma `municipalities.updates` con `status=rejected`, que es la alerta.
+
+  Sin el archivo, la base se queda como estaba: log de advertencia 4343 y `status=missing`. Una falla de Blob Storage o de SQL es una excepción, y Hangfire reintenta.
+- **`IBasemapStore`** (Infrastructure) es el contenedor `basemaps`, al que el Worker entra con su identidad (Entra ID; la cuenta no acepta llaves compartidas).
+  - `AddJornadaBasemaps` lo registra solo con `Basemaps:ContainerUri`, la misma validación de URI que `Tzdb:ContainerUri`, ahora en `BlobContainerUris`.
+  - Sin esa llave (Development, las pruebas), `AddPlatformWorker` no registra el job.
+- **SQL:** `jornada_worker_role` recibe `DELETE` e `INSERT` sobre `plat.Municipality` (060_platform.sql). Nadie recibe `UPDATE` ni `ALTER`.
+- **Bicep:**
+  - el Worker recibe *Storage Blob Data Reader* sobre `basemaps`, que antes solo tenía la Api;
+  - solo el Worker recibe `Basemaps__ContainerUri` (`loadsBasemaps`).
+- **La tabla de zonas pasa a SharedKernel** (`MexicoTimeZones`, antes `MexicanTimeZones` en Organización): la usan Organización (§6) y la carga, y un módulo no ve los internos de otro (05 §3.3). Sus pruebas también se mudaron (`MexicoTimeZonesTests`).
+
+**Decisiones y supuestos de la parte:**
+
+- `SUPUESTO:` operación publica el archivo ya convertido (GeoJSONSeq en grados), y el Worker no lee el shapefile ni la proyección del INEGI. Así no entra GDAL ni ninguna dependencia nueva, y lo que el Worker valida es simple: una línea, un municipio.
+- `SUPUESTO:` los mínimos (2,400 municipios, 32 entidades) detienen un archivo cortado o de una sola entidad. México tiene unos 2,475 municipios; los límites de tamaño dejan de sobra la resolución completa del INEGI.
+- `SUPUESTO:` mientras no exista el camino a la red privada ([Arranque de Azure, §7](../operations/azure-bootstrap.md#7-pendiente-acceso-a-la-red-privada)), nadie puede subir el archivo, y la referencia y la zona por ubicación quedan vacías. El marcaje no depende de ellas.
+
+**Trazabilidad:**
+
+| ID | Prueba |
+|---|---|
+| 05 §7.2 (la carga reemplaza la base y el localizador la lee) | `MunicipalitiesJobTests` › `The_monthly_job_replaces_the_base_with_the_municipalities_of_the_file_and_the_locator_reads_them` |
+| 05 §7.2 (un archivo que no es lo que debe se rechaza con la alerta y la base conserva lo que tenía) | `MunicipalitiesJobTests` › `A_file_that_is_not_what_it_should_be_is_rejected_with_the_alert_and_the_base_keeps_what_it_had` |
+| Un límite que SQL Server rechaza o de más de un hemisferio deshace la carga | `MunicipalitiesJobTests` › `A_boundary_that_SQL_Server_refuses_or_that_holds_more_than_a_hemisphere_rolls_the_whole_load_back` |
+| Sin archivo y con Blob caído | `MunicipalitiesJobTests` › `Without_the_file_the_base_keeps_what_it_had_with_a_warning_and_a_failure_of_Blob_Storage_is_retried_by_Hangfire` |
+| SEC-004 (solo el Worker escribe; nadie edita una fila) | `MunicipalitiesJobTests` › `Only_the_worker_writes_the_base_and_the_Api_only_reads_it` |
+| El job mensual y la primera carga | `MunicipalitiesJobTests` › `The_worker_schedules_the_monthly_job_and_runs_it_at_once_only_while_the_base_is_empty`, `The_worker_registers_the_load_only_with_the_container_of_the_base_maps` |
+| El contenedor de Blob (Azurite) | `BasemapBlobStoreTests` |
+| La lectura del archivo (orientación, reparación, formato, límites) | `MunicipalityFileTests`, `MexicanStatesTests` |
+
+**Cambios a docs propuestos:**
+
+- 06 ENT-Municipality: que la carga es mensual desde `basemaps/inegi/municipios.geojsons.gz` (GeoJSONSeq, EPSG:4326) y reemplaza la tabla completa en una transacción; que el Worker tiene `DELETE` e `INSERT`.
+- 05 §7.2: el nombre del blob y el formato que publica operación.

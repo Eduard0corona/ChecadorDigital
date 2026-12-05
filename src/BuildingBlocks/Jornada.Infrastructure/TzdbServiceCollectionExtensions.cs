@@ -2,6 +2,7 @@ using System.Net;
 using Azure.Core;
 using Azure.Identity;
 using Azure.Storage.Blobs;
+using Jornada.Infrastructure.Storage;
 using Jornada.Infrastructure.TimeZones;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -71,21 +72,5 @@ public static class TzdbServiceCollectionExtensions
         return services;
     }
 
-    internal static Uri? ContainerUri(IConfiguration configuration)
-    {
-        if (configuration[ContainerUriKey] is not { Length: > 0 } text)
-        {
-            return null;
-        }
-
-        var valid = Uri.TryCreate(text, UriKind.Absolute, out var uri)
-            && uri.Scheme == Uri.UriSchemeHttps
-            && uri.Segments is ["/", { Length: > 0 }]
-            && uri.Query.Length == 0
-            && uri.Fragment.Length == 0
-            && uri.UserInfo.Length == 0;
-        return valid
-            ? uri
-            : throw new InvalidOperationException($"{ContainerUriKey} must be the https URI of a Blob container (https://<account>.blob.core.windows.net/tzdb).");
-    }
+    internal static Uri? ContainerUri(IConfiguration configuration) => BlobContainerUris.From(configuration, ContainerUriKey, "tzdb");
 }

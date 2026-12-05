@@ -144,5 +144,15 @@ internal static class ReviewedLogParameters
             "Jornada.Modules.Platform.Anonymizers.AnonymizerNetworksSchedule.LogNotRegistered",
             "exceptionType",
             "The CLR type name of the exception (a class name of .NET, of SqlClient or of Hangfire); the message, which may carry the name of the server, is not logged."),
+        new(
+            "Jornada.Modules.Platform",
+            "Jornada.Modules.Platform.Geography.MunicipalitiesJob.LogRejected",
+            "reason",
+            "Why the file of the municipalities of INEGI was rejected: a text of the code (MunicipalityFile, BoundedReadStream, MunicipalityLoadReader, the job) with a line number, the limits, an error number of SQL Server or the code of a municipality (public geography), or the message of .NET for a gzip that is not one; never a coordinate, and the file has no data of a person."),
+        new(
+            "Jornada.Modules.Platform",
+            "Jornada.Modules.Platform.Geography.MunicipalitiesSchedule.LogNotRegistered",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET, of SqlClient or of Hangfire); the message, which may carry the name of the server, is not logged."),
     ];
 }

@@ -292,12 +292,18 @@ module storage 'modules/storage.bicep' = {
         ]
       }
       {
-        // Los mapas base los publica operación, no las apps; la Api solo los sirve.
+        // Los mapas base los publica operación, no las apps; la Api solo los sirve y el Worker carga de ahí los municipios del
+        // Marco Geoestadístico (MunicipalitiesJob, BLK-F1-010 parte 10c-3).
         name: 'basemaps'
         publicAccess: 'None'
         roleAssignments: [
           {
             principalId: ids.api.principalId
+            principalType: 'ServicePrincipal'
+            roleDefinitionIdOrName: 'Storage Blob Data Reader'
+          }
+          {
+            principalId: ids.worker.principalId
             principalType: 'ServicePrincipal'
             roleDefinitionIdOrName: 'Storage Blob Data Reader'
           }
@@ -379,6 +385,7 @@ module appService 'modules/appservice.bicep' = {
     workspaceResourceId: monitoring.outputs.workspaceResourceId
     keyVaultUri: keyVault.outputs.uri
     tzdbContainerUri: '${storage.outputs.blobEndpoint}tzdb'
+    basemapsContainerUri: '${storage.outputs.blobEndpoint}basemaps'
     gatewaySubnetAddressPrefix: deployGateway ? network.outputs.gatewaySubnetAddressPrefix : ''
     tags: allTags
   }
