@@ -1,6 +1,6 @@
 # BLK-F1-006 — Marcaje en línea: API núcleo
 
-> **Estado (4-dic-2026):** en curso. Las partes 6a (#151), 6b (#152), 6c (#153), 6d (#154), 6e (#155), 6f-1 (#156), 6f-2 (#157), 6f-3 (#158), 6f-4 (#159) y 6g-1 (#160) están fusionadas; la 6g-2 es este PR.
+> **Estado (5-dic-2026):** en curso. Las partes 6a (#151), 6b (#152), 6c (#153), 6d (#154), 6e (#155), 6f-1 (#156), 6f-2 (#157), 6f-3 (#158), 6f-4 (#159), 6g-1 (#160) y 6g-2 (#161) están fusionadas; la 6h-1 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-005. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-005.
 >
@@ -18,8 +18,10 @@
 >    - **6f-4** (#159; §9): `PUT`, `PATCH` y `DELETE` sobre `/punches/{id}` responden 405 `PunchEditNotAllowed` y el intento queda en la auditoría (RF-MAR-017 CA1). Incluye los dos MINOR de #158.
 > 7. **6g**: la hora del servidor y el *rate limiting*, en dos PR.
 >    - **6g-1** (#160; §10): `GET /time` con el instante del servidor, el umbral del reloj y la ventana offline de la persona.
->    - **6g-2** (este PR; §11): la cuota `punch-online` de 07 §1.7 en `POST /punches`, con su 429 `RateLimited`.
-> 8. **6h**: las notas de D30. La tabla `PunchNote` con el compromiso del comentario (`CommentCommitment` de `Punch`) y las anotaciones.
+>    - **6g-2** (#161; §11): la cuota `punch-online` de 07 §1.7 en `POST /punches`, con su 429 `RateLimited`.
+> 8. **6h**: las notas de D30, en dos PR.
+>    - **6h-1** (este PR; §12): `PunchNote` y `PunchAnnotation`, con `POST` y `GET /punches/{punchId}/annotations` y la entrada `PunchAnnotationAdded`. Incluye el MINOR de #161.
+>    - **6h-2**: el comentario al marcar, con su `PunchNote` y el `CommentCommitment` de `Punch`.
 > 9. **6i**: el cierre. `PunchStatusChange` (RN-180), el borrado del código provisional, el cliente de la API y los gates.
 
 ## Decisiones del bloque
@@ -449,7 +451,8 @@ Un marcaje en línea cuenta contra la cuota `punch-online` de 07 §1.7: 12 por m
 
 - `SUPUESTO:` **La partición es la persona en su tenant.** 07 §1.7 dice "dispositivo / usuario / kiosco". Hoy el marcaje en línea solo es de la web, así que la partición es la persona de la sesión, y cada tenant de la persona tiene su cubeta. El dispositivo y el kiosco tienen su partición cuando tengan credenciales propias (BLK-F1-011 y el bloque del kiosco).
 - `SUPUESTO:` **La prioridad 1 sale de las particiones.** No hay limitador global ni compartido con otra política, así que ninguna otra cola gasta la cuota de un marcaje. Cuando lleguen `punch-sync` y las demás políticas, cada una tendrá sus propias particiones.
-- `SUPUESTO:` **Las cabeceras `RateLimit-Policy` y `RateLimit` siguen el borrador IETF más reciente**, como campos estructurados: la cuota de la ventana (`q`, `w` en segundos), lo que queda (`r`) y los segundos para que haya más (`t`). El borrador todavía no es RFC y su formato puede cambiar. Van solo en el 429, como dice 07 §1.7.
+- `SUPUESTO:` **Las cabeceras `RateLimit-Policy` y `RateLimit` siguen el borrador IETF más reciente**, como campos estructurados: la cuota de la ventana (`q`, `w` en segundos), lo que queda (`r`) y los segundos para que haya más (`t`). El borrador todavía no es RFC y su formato puede cambiar.
+- `SUPUESTO:` **Las cabeceras van solo en el 429.** 07 §1.7 las nombra con el 429 y no dice si también van en las respuestas que pasan; el borrador las permite en cualquier respuesta. Es una decisión de esta parte, no una regla de 07 (MINOR de #161). Va a los cambios a docs propuestos.
 - **`Retry-After` redondea hacia arriba.** El cliente nunca reintenta antes de lo que dijo el limitador. Si el limitador no lo dice, se usa el tiempo de un permiso de la ventana (5 segundos).
 - **Un reenvío del mismo sobre también cuenta.** La cuota se aplica antes de leer el cuerpo, así que no distingue un reenvío idempotente de un marcaje nuevo. Con 6 seguidos y 12 por minuto, un cliente que respeta `Retry-After` no pierde marcajes.
 - **`GET /time` sigue sin política.** El fragmento de 07 le declara un `429`, pero no le pone `x-rate-limit-policy`, y la tabla de §1.7 no lo nombra. Queda sin cuota hasta que 07 diga cuál le toca; el WAF limita por IP antes (SEC-055). Va a los cambios a docs propuestos.
@@ -464,6 +467,45 @@ Un marcaje en línea cuenta contra la cuota `punch-online` de 07 §1.7: 12 por m
 | 07 §1.3 `RateLimited` | Las *status code pages* (`ProblemMapping`) | `RateLimitingTests.Past_the_burst_…`: `application/problem+json` con `code` `RateLimited`. |
 | 07 `GET /time` sin tenant (03 §12.3; MINOR de #160) | `GetServerTimeHandler`, `GetTenantPunchPoliciesAsync` | `ServerTimeTests.Outside_a_tenant_…` (unitaria): los valores por defecto, sin leer miembros. `ServerTimeTests` (integración): la consulta fuera de un tenant da los de 03 §12.3, y dentro del tenant, los suyos. |
 | 07 fragmento (`x-rate-limit-policy`, `429`) | `RateLimitOperationTransformer` | `OpenApiDocumentTests.The_online_punch_declares_its_rate_limit_policy_…`: la política y el `429` de `POST /punches`; toda política es de 07 §1.7 y trae su `429`. |
+
+No registra requisitos nuevos en los gates.
+
+## 12. Las notas del trabajador (parte 6h-1)
+
+D30: el trabajador agrega una nota a un marcaje ya registrado, y el marcaje no cambia. La nota es un hecho nuevo junto a él. Su texto vive en `time.PunchNote`, que la retención puede suprimir, y su compromiso con sal entra a la cadena del trabajador como `PunchAnnotationAdded`.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Las tablas | `PunchNote` (suprimible) y `PunchAnnotation` (append-only), migración `PunchNotesAndAnnotations`, `db/security/table-classes.json` | 06 ENT-PunchNote y ENT-PunchAnnotation. La nota guarda el texto, su sal y su compromiso. Un CHECK exige el texto y la sal juntos hasta que la retención suprima los dos, y entonces exige la fecha de la supresión. La anotación guarda el mismo compromiso y su `LedgerSeq`, con llaves foráneas al marcaje y a la nota. Una nota es el texto de una sola anotación. |
+| El compromiso | `PunchNotes.Commitment` | `HMAC-SHA256(sal de 32 bytes, UTF-8 del texto)` (05 §5.3, ADR-004), sobre el texto tal como se escribió. Mientras existen el texto y la sal, prueban que el texto es el original. Cuando la retención los suprime, el compromiso ya no se puede revertir. |
+| La cadena | `PunchLedger.PunchAnnotationAddedBody` | `PunchAnnotationAdded` con `punchId`, `annotationId` y `noteCommitment` en base64url sin relleno (06 §5.3, la entrada de seq 4 del vector dorado), bajo la razón social del marcaje. Nunca lleva el texto. |
+| `POST /punches/{punchId}/annotations` | `AnnotatePunchHandler`, `PunchEndpoints` | El permiso es `Punch.Record`, y solo para un marcaje canónico del trabajador de la persona. Cualquier otro (de otra persona, una fila provisional o un id que no es marcaje) da 404. Pide `Idempotency-Key` y responde 201 con la nota. |
+| `GET /punches/{punchId}/annotations` | `ListPunchAnnotationsHandler` | `Punch.View` con el alcance de quien pregunta, como el detalle del marcaje. Fuera del alcance, 404. Las notas van de la más antigua a la más reciente, y `text` es `null` si la retención ya la suprimió. |
+| TST-050 | `OperationFixtures`, `Tst050Tests` | Las dos operaciones. La suite de aislamiento usa un marcaje propio de quien llama. |
+
+### Decisiones y `SUPUESTO:` (parte 6h-1)
+
+- `SUPUESTO:` **El permiso del `POST` es `Punch.Record`, solo para los marcajes propios.** 07 §3 da la nota a EMP, y la matriz (07 §2.3) no tiene un permiso para ella. `Punch.Record` es `S` para toda persona. La nota además exige que el marcaje sea del trabajador de la persona, así el kiosco, que tendrá `Punch.Record` con alcance de centro, no escribe notas. Va a los cambios a docs propuestos.
+- `SUPUESTO:` **El `GET` sigue `Punch.View`, y el trabajador recibe 403 (Q13).** 07 §3 da la lectura a "EMP (propio)", la misma diferencia con la matriz que la del detalle del marcaje. El trabajador verá sus notas en el detalle de su día (`GET /me/workdays/{workdayDate}`, que 07 §3 describe con las anotaciones) cuando llegue.
+- `SUPUESTO:` **El texto se guarda tal como se escribió**, sin recortar ni normalizar, y el compromiso es sobre esos bytes. Se rechaza:
+  - un texto vacío o con solo espacios;
+  - uno de más de 1,000 unidades UTF-16, como cuenta `nvc(1000)` (un emoji fuera del plano básico cuenta dos);
+  - uno con un sustituto suelto, que no tiene UTF-8.
+- `SUPUESTO:` **Sin límite de notas por marcaje.** 07 no fija uno. La cuota `tenant-write` de 07 §1.7 las acotará cuando llegue. Va a los cambios a docs propuestos.
+- **`RetainUntilUtc` queda vacío.** La nota sigue al marcaje (R-LAB: la relación y un año después de la baja), y la fecha se fija cuando termina la relación.
+- **Sin evento de integración ni entrada de auditoría.** La nota no cambia el marcaje, su vista, su estado ni el estado del trabajador, y ningún cálculo la lee. Es un hecho del trabajador en su cadena, como el marcaje.
+- **El texto no va a logs, telemetría, eventos ni a la cadena** (05 §13.3, D12). Solo va su compromiso.
+- **Sin el candado del trabajador.** La nota no lee ni mueve la secuencia de RN-022. La cabeza de la cadena ya ordena las entradas (05 §5.5).
+- **MINOR de #161: las cabeceras de la cuota son una decisión propia.** §11 y `RateLimitResponse` decían "como dice 07 §1.7", pero 07 §1.7 no dice si van solo en el 429. Ahora es un `SUPUESTO:` propio.
+
+### Trazabilidad (parte 6h-1)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| D30 (07 §3 `POST /punches/{punchId}/annotations`) | `AnnotatePunchHandler`, `PunchNote`, `PunchAnnotation` | `PunchAnnotationTests.D30_the_worker_adds_a_note_…` (integración):<br>- 201 con la nota, y la misma llave devuelve la misma nota;<br>- la nota con su sal y su compromiso, y la anotación con el mismo compromiso;<br>- la entrada `PunchAnnotationAdded` sin el texto, y la cadena verifica;<br>- el marcaje, su vista y los eventos no cambian;<br>- la aplicación no actualiza ni borra las dos tablas;<br>- el administrador lee las dos notas en orden. |
+| D30 (quién escribe y quién lee) | `AnnotatePunchHandler`, `ListPunchAnnotationsHandler` | `PunchAnnotationTests.Only_the_worker_of_the_punch_…`:<br>- un texto vacío o demasiado largo da 400;<br>- otro trabajador, un id que no es marcaje o el administrador sin expediente reciben 404 sin guardar nada;<br>- RH del centro lee, RH de otro centro recibe 404 y el trabajador 403.<br>`Tst050Tests`: la matriz de roles y el aislamiento entre tenants. |
+| 05 §5.3, ADR-004 (compromiso) y 06 §5.3 (`PunchAnnotationAdded`) | `PunchNotes`, `PunchLedger` | `PunchAnnotationTests` (unitarias):<br>- el HMAC calculado aparte;<br>- el cuerpo igual al del vector dorado;<br>- la forma del texto. |
+| 06 §5.1 (clases de tabla) | `db/security/table-classes.json` | `RlsCoverageTests` y la compuerta del DbMigrator: toda tabla nueva queda bajo RLS y clasificada. |
 
 No registra requisitos nuevos en los gates.
 
@@ -526,3 +568,7 @@ No registra requisitos nuevos en los gates.
 - 07 §1.7 y el fragmento de `GET /time`: decir qué política limita `/time`, que hoy declara un `429` sin `x-rate-limit-policy` (6g-2).
 - 07 §1.7: fijar la versión del borrador IETF de `RateLimit-Policy` y `RateLimit`, y decir que van solo en el 429 (6g-2).
 - 07 §1.7 `punch-online`: decir que la partición del usuario es por tenant y que un reenvío idempotente también cuenta (6g-2).
+- 07 §2.3: agregar a la matriz la nota del trabajador (D30), o decir que la escribe quien tiene `Punch.Record`, solo sobre sus marcajes, y que la lee quien tiene `Punch.View` (6h-1).
+- 07 §3 y el fragmento OpenAPI: agregar `PunchAnnotations_Create` y `PunchAnnotations_List`, con el cuerpo `{ text }`, la respuesta `{ annotationId, punchId, text, recordedAt }` y la lista `{ items }` (6h-1).
+- 05 §5.3: decir que el compromiso de una nota es `HMAC-SHA256(sal, UTF-8(texto))` sobre el texto sin normalizar, y que el texto cuenta en unidades UTF-16 como `nvc(1000)` (6h-1).
+- 07 §3 `POST /punches/{punchId}/annotations`: decir si hay un límite de notas por marcaje, o que lo acota la cuota `tenant-write` (6h-1).
