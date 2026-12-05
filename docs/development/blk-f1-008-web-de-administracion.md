@@ -1,6 +1,6 @@
 # BLK-F1-008 — Web de administración de la organización
 
-> **Estado (5-dic-2026):** en curso. Las partes 8a, 8b, 8c-1, 8c-2, 8d, 8e-1, 8e-2, 8e-3, 8f-1, 8f-2, 8f-3, 8f-4, 8f-5, 8g-1, 8g-2 y 8g-3 están fusionadas (Eduard0corona/ChecadorDigital#174, Eduard0corona/ChecadorDigital#176, Eduard0corona/ChecadorDigital#177, Eduard0corona/ChecadorDigital#178, Eduard0corona/ChecadorDigital#179, Eduard0corona/ChecadorDigital#180, Eduard0corona/ChecadorDigital#181, Eduard0corona/ChecadorDigital#182, Eduard0corona/ChecadorDigital#183, Eduard0corona/ChecadorDigital#184, Eduard0corona/ChecadorDigital#185, Eduard0corona/ChecadorDigital#186, Eduard0corona/ChecadorDigital#187, Eduard0corona/ChecadorDigital#188, Eduard0corona/ChecadorDigital#189 y Eduard0corona/ChecadorDigital#190); la 8h está en este PR.
+> **Estado (5-dic-2026):** completo. Las partes 8a, 8b, 8c-1, 8c-2, 8d, 8e-1, 8e-2, 8e-3, 8f-1, 8f-2, 8f-3, 8f-4, 8f-5, 8g-1, 8g-2, 8g-3 y 8h están fusionadas (Eduard0corona/ChecadorDigital#174, Eduard0corona/ChecadorDigital#176, Eduard0corona/ChecadorDigital#177, Eduard0corona/ChecadorDigital#178, Eduard0corona/ChecadorDigital#179, Eduard0corona/ChecadorDigital#180, Eduard0corona/ChecadorDigital#181, Eduard0corona/ChecadorDigital#182, Eduard0corona/ChecadorDigital#183, Eduard0corona/ChecadorDigital#184, Eduard0corona/ChecadorDigital#185, Eduard0corona/ChecadorDigital#186, Eduard0corona/ChecadorDigital#187, Eduard0corona/ChecadorDigital#188, Eduard0corona/ChecadorDigital#189, Eduard0corona/ChecadorDigital#190 y Eduard0corona/ChecadorDigital#191); la 8i es este PR y cierra el bloque.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-007. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-007.
 >
@@ -26,8 +26,8 @@
 >    - **8g-1** (Eduard0corona/ChecadorDigital#188; §14): `GET /users` con las personas del tenant, su estado, su MFA, su trabajador vinculado y sus roles vigentes o programados;
 >    - **8g-2** (Eduard0corona/ChecadorDigital#189; §15): UX-098, la pestaña Usuarios con los roles como chips y la ficha de una persona con su historial;
 >    - **8g-3** (Eduard0corona/ChecadorDigital#190; §16): UX-098, asignar un rol con alcance y vigencia y revocarlo (RF-ADM-011).
-> 8. **8h** (este PR; §17): UX-090, el asistente mínimo con la lista del cliente (RF-ADM-001 CA2). Invitar espera a BLK-F1-009.
-> 9. **8i** (§18): la siembra de un administrador, la E2E "crear razón social → centro → trabajador → asignar jefe y rol" con axe y las capturas; cierra el bloque.
+> 8. **8h** (Eduard0corona/ChecadorDigital#191; §17): UX-090, el asistente mínimo con la lista del cliente (RF-ADM-001 CA2). Invitar espera a BLK-F1-009.
+> 9. **8i** (este PR; §18): la siembra de un administrador, la E2E "crear razón social → centro → trabajador → asignar jefe y rol" con axe y las capturas; cierra el bloque.
 
 ## Decisiones del bloque
 
@@ -568,6 +568,7 @@ El "terminado cuando" de 10 BLK-F1-008: la E2E de Playwright "crear razón socia
 - **El horario base no se crea en esta prueba.** El "terminado cuando" no lo pide, la pantalla de horarios (UX-095) ya tiene sus pruebas de BLK-F1-004, y el asistente se revisa con lo que ya hay: 2 de 5.
 - **Lo que axe encontró en la web real se corrige aquí.** En la lista de centros, el enlace visible "Agregar red de la oficina" se llamaba "Agregar una red de la oficina a {centro}" para los lectores de pantalla. WCAG 2.5.3 (axe `label-content-name-mismatch`, grave) pide que el nombre accesible contenga el texto visible, para que quien usa control por voz pueda decir lo que ve. Ahora se llama "Agregar red de la oficina a {centro}".
 - **Un minuto no alcanza.** Siete pantallas con axe y captura pasan del minuto de `playwright.config.ts`; esta prueba pide tres (`test.setTimeout(180_000)`). Sigue con un solo navegador (`workers: 1`).
+- **El gate solo da por leída una vista si cada `Sql(...)` del método recibe literales** (MINOR de la revisión de Eduard0corona/ChecadorDigital#191). La regla de `_string` se aplica a la llamada: cada `<receiver>.Sql(...)` recibe un literal o varios unidos por `+`, y ningún literal con `VIEW` queda fuera de esos argumentos. Así no cuentan como leídos `string.Concat`, `string.Format`, `.Replace`, una variable, un `StringBuilder` ni un auxiliar con más parámetros que recibe el `CREATE VIEW`; la vista queda sin leer y todo contract sale NO VERIFICABLE (`_method_text`).
 
 ### Trazabilidad (parte 8i)
 
@@ -577,6 +578,7 @@ El "terminado cuando" de 10 BLK-F1-008: la E2E de Playwright "crear razón socia
 | SEC-024 (segundo factor de toda cuenta con contraseña) | `support/identity.ts` (`enrolAuthenticator`) | El administrador sin segundo factor da de alta la app antes de tener sesión, y la sesión lleva `pwd`, `otp` y `mfa`. |
 | TST-111 (axe en la E2E web) | `support/axe.ts` | Sin violaciones graves ni críticas en el asistente, los tres formularios con sus listas al guardar, Jefes y la ficha de roles. |
 | RF-ADM-001 CA2, RF-ADM-002, RF-ADM-003, RF-ADM-006 CA1, RF-ADM-009 y RF-ADM-011, de punta a punta | las pantallas de las partes 8c a 8h | Cada paso de la E2E con su mensaje de éxito. Sus pruebas unitarias siguen siendo las de cada parte. |
+| 11 §5.5 punto 3 (expand/contract) | `tools/check_expand_contract.py` (`_method_text`) | `test_a_view_whose_definition_the_gate_cannot_read_leaves_every_contract_unverifiable`: `string.Concat`, `string.Format`, una variable, una constante después de la definición en línea en el mismo `Up` y un `CREATE VIEW` que se pasa a un auxiliar dejan la vista NO VERIFICABLE. |
 
 ## Cambios a docs propuestos
 

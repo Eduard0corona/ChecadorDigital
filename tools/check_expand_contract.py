@@ -1009,6 +1009,7 @@ def _grep_paths(listed: subprocess.CompletedProcess, ref: str) -> list[str]:
 
 # `CREATE VIEW` o `CREATE OR ALTER VIEW` y el nombre de la vista: `[esquema].[Vista]`, `esquema.Vista`, `"esquema"."Vista"` o
 # sin esquema.
+VIEW_WORD_RE = re.compile(r"\bVIEW\b", re.IGNORECASE)
 CREATE_VIEW_RE = re.compile(
     r'\bCREATE\s+(?:OR\s+ALTER\s+)?VIEW\s+(?:(?P<schema>\[[^\]]+\]|"[^"]+"|\w+)\s*\.\s*)?(?P<name>\[[^\]]+\]|"[^"]+"|\w+)',
     re.IGNORECASE,
@@ -1063,10 +1064,10 @@ def view_definitions(
             word = re.compile(rf"(?<!\w){re.escape(view[1])}(?!\w)", re.IGNORECASE)
             if any(token.kind in ("str", "id") and token.pos not in undone and word.search(token.value) for token in tokens):
                 named[view] = max(named.get(view, ""), match.group("id"))
-        for method, _, body in methods:
+        for method, receiver, body in methods:
             if method == "Down":
                 continue
-            pieces, complete = _method_text(body)
+            pieces, complete = _method_text(body, receiver)
             for piece in pieces:
                 for create in CREATE_VIEW_RE.finditer(piece):
                     schema = _sql_name(create.group("schema")) if create.group("schema") else "dbo"
@@ -1080,24 +1081,33 @@ def view_definitions(
     return {view: (path, text) for view, (_, path, text, _) in found.items() if view not in unread}, missing
 
 
-def _method_text(body: list[Token]) -> tuple[list[str], bool]:
+def _method_text(body: list[Token], receiver: str) -> tuple[list[str], bool]:
     """Los literales de cadena de un método, con los unidos por `+` juntos y sin separador, como `_string` (`"SELECT Leg" +
-    "acyCode"` es `LegacyCode`), y si el método se leyó completo: sin una cadena interpolada con huecos (`$"… {Columns} …"`) ni
-    un `+` junto a algo que no es un literal (`"… " + Columns + " …"`, `sql += …`), cuyo texto el gate no ve."""
+    "acyCode"` es `LegacyCode`), y si el método se leyó completo: cada `<receiver>.Sql(...)` recibe un literal o varios unidos
+    por `+` (`_string`: sin huecos interpolados ni un `+` junto a algo que no es un literal), y ningún literal con `VIEW`
+    queda fuera de esos argumentos. Así no cuenta como leído el SQL que arma otra cosa: `"… " + Columns + " …"`,
+    `$"… {Columns} …"`, `string.Concat(…)`, `string.Format(…)`, `"…".Replace(…)`, una variable o un `StringBuilder`."""
     pieces: list[str] = []
-    complete = True
     for index, token in enumerate(body):
-        before = body[index - 1] if index > 0 else None
-        if token.kind == "str":
-            complete = complete and not _has_holes(token)
-            joined = before is not None and before.text == "+" and index > 1 and body[index - 2].kind == "str"
-            if joined and pieces:
-                pieces[-1] += token.value
-            else:
-                pieces.append(token.value)
-        elif token.text == "+":
-            after = body[index + 1] if index + 1 < len(body) else None
-            complete = complete and before is not None and before.kind == "str" and after is not None and after.kind == "str"
+        if token.kind != "str":
+            continue
+        joined = index > 1 and body[index - 1].text == "+" and body[index - 2].kind == "str"
+        if joined and pieces:
+            pieces[-1] += token.value
+        else:
+            pieces.append(token.value)
+    complete = True
+    read: set[int] = set()  # las posiciones de los literales de los Sql(...) que se leyeron completos
+    for call in calls_in(body, receiver):
+        if call.method != "Sql":
+            continue
+        argument = call.named.get("sql") or (call.positional[0] if call.positional else None)
+        if _string(argument) is None:
+            complete = False
+        else:
+            read |= {token.pos for token in argument or []}
+    if any(token.kind == "str" and token.pos not in read and VIEW_WORD_RE.search(token.value) for token in body):
+        complete = False
     return pieces, complete
 
 
