@@ -139,12 +139,17 @@ public sealed partial class StructureEndpointsTests
         }
 
         // All or none: a worker of the kiosk only (422), with a termination (409) or unknown (404) stops the whole print, the good one included.
+        // The problem names the worker by id (employeeId), never by name: an error carries no personal data.
         var (kioskStatus, kioskProblem, _) = await PrintAsync(hr, ana, kiosk);
         kioskStatus.ShouldBe(HttpStatusCode.UnprocessableEntity);
         ((string?)kioskProblem["code"]).ShouldBe("EmployeeKioskOnly");
+        ((string?)kioskProblem["employeeId"]).ShouldBe(kiosk);
+        kioskProblem.ToJsonString().ShouldNotContain("Kiosco Solo", Case.Sensitive);
         var (goneStatus, goneProblem, _) = await PrintAsync(hr, ana, gone);
         goneStatus.ShouldBe(HttpStatusCode.Conflict);
         ((string?)goneProblem["code"]).ShouldBe("InvalidStateTransition");
+        ((string?)goneProblem["employeeId"]).ShouldBe(gone);
+        goneProblem.ToJsonString().ShouldNotContain("Ida Baja", Case.Sensitive);
         (await PrintAsync(hr, ana, Guid.NewGuid().ToString())).Status.ShouldBe(HttpStatusCode.NotFound);
         (await ActivationRowsAsync(identity.Database, ana)).ShouldBeEmpty("a refused print issues nothing");
         (await SendAsync(hr, HttpMethod.Get, Invitations)).Body["items"]!.AsArray().ShouldBeEmpty();
@@ -155,6 +160,8 @@ public sealed partial class StructureEndpointsTests
         var (active, activeProblem, _) = await PrintAsync(hr, ana);
         active.ShouldBe(HttpStatusCode.Conflict);
         ((string?)activeProblem["code"]).ShouldBe("InvalidStateTransition");
+        ((string?)activeProblem["employeeId"]).ShouldBe(ana);
+        activeProblem.ToJsonString().ShouldNotContain("Ana Zamora", Case.Sensitive);
         (await ActivationRowsAsync(identity.Database, ana)).Count.ShouldBe(1);
     }
 

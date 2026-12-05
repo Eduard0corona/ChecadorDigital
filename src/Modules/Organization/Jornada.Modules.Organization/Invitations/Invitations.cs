@@ -50,6 +50,12 @@ internal static class InvitationRules
     /// <summary>422: a worker of the kiosk only has no account to activate (RF-ADM-006 CA1, 05 §8.4).</summary>
     public const string KioskOnlyCode = "EmployeeKioskOnly";
 
+    /// <summary>
+    /// The extension of the problem of a refused print that names the worker who stopped it, by id: the message never names them, since an error carries
+    /// no personal data (it may reach a log).
+    /// </summary>
+    public const string EmployeeReference = "employeeId";
+
     private static readonly InstantPattern Rfc3339 = InstantPattern.CreateWithInvariantCulture("uuuu'-'MM'-'dd'T'HH':'mm':'ss'.'fff'Z'");
 
     /// <summary>The states, as the API names them.</summary>
@@ -140,10 +146,13 @@ internal sealed class PrintInvitationsHandler(
         var workers = await context.Employees.AsNoTracking().Where(row => ids.Contains(row.Id))
             .Select(static row => new { row.Id, row.DisplayName, row.UsesKioskOnly })
             .ToDictionaryAsync(static row => row.Id, cancellationToken).ConfigureAwait(false);
-        if (workers.Values.FirstOrDefault(static row => row.UsesKioskOnly) is { } kiosk)
+        // The messages never name the worker (an Error carries no personal data: it may reach a log); the problem answers their id as employeeId, so
+        // human resources knows which one to fix.
+        if (ids.FirstOrDefault(id => workers[id].UsesKioskOnly) is var kiosk && kiosk != Guid.Empty)
         {
             return Error.BusinessRule(
-                InvitationRules.KioskOnlyCode, $"{kiosk.DisplayName} marca solo en el kiosco, sin correo ni celular: no tiene cuenta que activar.");
+                    InvitationRules.KioskOnlyCode, "Un trabajador del lote marca solo en el kiosco, sin correo ni celular: no tiene cuenta que activar.")
+                .WithReference(InvitationRules.EmployeeReference, kiosk);
         }
 
         var employments = (await context.Employments.AsNoTracking().Where(row => ids.Contains(row.EmployeeId)).ToListAsync(cancellationToken).ConfigureAwait(false))
@@ -151,13 +160,15 @@ internal sealed class PrintInvitationsHandler(
             .ToDictionary(static group => group.Key, static group => group.MaxBy(static row => row.HireDate)!);
         if (ids.FirstOrDefault(id => employments[id].TerminationDate is not null) is var terminated && terminated != Guid.Empty)
         {
-            return Error.Conflict(InvalidStateTransition, $"{workers[terminated].DisplayName} está dado de baja: no recibe código de activación.");
+            return Error.Conflict(InvalidStateTransition, "Un trabajador del lote está dado de baja: no recibe código de activación.")
+                .WithReference(InvitationRules.EmployeeReference, terminated);
         }
 
         var invitations = await context.Invitations.Where(row => ids.Contains(row.EmployeeId)).ToListAsync(cancellationToken).ConfigureAwait(false);
-        if (invitations.Find(static row => row.Status == nameof(InvitationStatus.Activated)) is { } activated)
+        if (ids.FirstOrDefault(id => invitations.Exists(row => row.EmployeeId == id && row.Status == nameof(InvitationStatus.Activated))) is var activated
+            && activated != Guid.Empty)
         {
-            return Error.Conflict(InvalidStateTransition, $"{workers[activated.EmployeeId].DisplayName} ya activó su cuenta.");
+            return Error.Conflict(InvalidStateTransition, "Un trabajador del lote ya activó su cuenta.").WithReference(InvitationRules.EmployeeReference, activated);
         }
 
         var now = timeProvider.GetUtcNow();
