@@ -465,6 +465,30 @@ describe('UX-078, the record of a worker', () => {
     expect(puts(sent)[0]?.body).toMatchObject({ email: null, phone: null, usesKioskOnly: true });
   });
 
+  it('RF_ADM_006_CA1_still_asks_about_the_kiosk_when_an_edited_phone_has_signs_alone', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderRecord(RECORD, hr);
+
+    await user.clear(await screen.findByLabelText(/^Correo/));
+    const phone = screen.getByLabelText(/^Celular/);
+    await user.clear(phone);
+    await user.type(phone, '(-)');
+    expect(screen.getByLabelText(/^Solo marcará en un kiosco/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+    await expectFieldError(
+      /^Solo marcará en un kiosco/,
+      'Sin correo ni celular, confirma que solo marcará en un kiosco.',
+    );
+    expect(puts(sent)).toHaveLength(0);
+
+    await user.click(screen.getByLabelText(/^Solo marcará en un kiosco/));
+    await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+    await waitFor(() => {
+      expect(puts(sent)).toHaveLength(1);
+    });
+    expect(puts(sent)[0]?.body).toMatchObject({ email: null, phone: null, usesKioskOnly: true });
+  });
+
   it('does not send an RFC, an NSS or a CURP that the API would refuse', async () => {
     const user = userEvent.setup();
     const { sent } = renderRecord(RECORD, hr);
