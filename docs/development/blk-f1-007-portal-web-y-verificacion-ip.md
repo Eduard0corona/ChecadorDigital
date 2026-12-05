@@ -1,6 +1,6 @@
 # BLK-F1-007 — Portal web del trabajador y verificación web+IP
 
-> **Estado (5-dic-2026):** en curso. Las partes 7a (#166) y 7b-1 (#167) están fusionadas; la 7b-2 es este PR.
+> **Estado (5-dic-2026):** en curso. Las partes 7a (#166), 7b-1 (#167) y 7b-2 (#168) están fusionadas; la 7c-1 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-006. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-006.
 >
@@ -9,8 +9,10 @@
 > 1. **7a** (#166; §1): quién llama. Un componente propio lee la IP del cliente, el esquema y el nombre público solo a través de los saltos del *front-end* de App Service y de Application Gateway (ADR-IMP-001, SEC-020). Se usa en `Jornada.Api` y `Jornada.Identity`, y el Bicep le da a las apps la subred `snet-agw`.
 > 2. **7b**: los rangos permitidos, en dos PR:
 >    - **7b-1** (#167; §2): `org.AllowedIpRange` con `GET`/`POST /allowed-ip-ranges` y `POST /{id}/deactivate`, por tenant y por centro de trabajo.
->    - **7b-2** (este PR; §3): la sección "Red de la oficina" de UX-092 en la web.
-> 3. **7c**: `WebIpEvaluator` y la red del marcaje. Incluye la consulta de los rangos del trabajador en su día, `time.PunchNetwork` (IP y *user-agent*, 1 año), `AllowedIpRangeId` e `IpCommitment` en `Punch`, y `ipCheck` e `ipCommitment` en la entrada `PunchRecorded`. Agrega "Probar mi IP actual" a la "Red de la oficina" (UX-092). Cubre RF-MAR-016 CA1, RF-VER-009 CA1 y CA2, y las dos primeras partes de TST-064. También mide el p95 informativo de `POST /punches` con Testcontainers que 10 BLK-F1-006 pide (MINOR de #165).
+>    - **7b-2** (#168; §3): la sección "Red de la oficina" de UX-092 en la web.
+> 3. **7c**: el marcaje con la red, en dos PR:
+>    - **7c-1** (este PR; §4): `WebIpEvaluator` y la red del marcaje. Incluye la consulta de los rangos del trabajador en su día, `time.PunchNetwork` (IP y *user-agent*, 1 año), `AllowedIpRangeId` e `IpCommitment` en `Punch`, y `ipCheck` e `ipCommitment` en la entrada `PunchRecorded`. Cubre RF-MAR-016 CA1, RF-VER-009 CA1 y CA2, y las dos primeras partes de TST-064.
+>    - **7c-2**: "Probar mi IP actual" en la "Red de la oficina" (la IP que ve el servidor y los rangos que la contienen), y el p95 informativo de `POST /punches` con Testcontainers que 10 BLK-F1-006 pide (MINOR de #165).
 > 4. **7d**: los anonimizadores. Una base local de ASN de nube y VPN, con su carga mensual por job y sin llamadas externas al marcar, y el detector síncrono `AnonymizerIp` (TST-064, tercera parte; F12). Su fuente y su licencia son la `PREGUNTA ABIERTA` Q1.
 > 5. **7e**: el portal del trabajador en `/mi` (UX-010 y UX-012 en `[WT]`; RF-MAR-016 CA2), la prueba E2E "registrar entrada y salida web" con axe (también en `/configuracion/red`), y el registro en los gates.
 
@@ -117,6 +119,41 @@ UX-092 ("Centros, geocercas e IP") tiene la pestaña **Red de la oficina**: "ran
 | SEC-024, 05 §8.3 (reautenticación) | `ReauthNotice` | Sin una autenticación reciente, el alta y la desactivación la piden antes de capturar y vuelven a la página. Un 401 la vuelve a pedir. |
 | 09 §3.5 (menú por permiso) | `menu.ts`, `RequirePermission` | La entrada solo para quien tiene `AllowedIpRange.Manage`. Para RH, la lista y el formulario dicen "Sin acceso". |
 
+## 4. El método WebIp y la red del marcaje (parte 7c-1)
+
+05 §7.6: "IP del cliente desde `X-Forwarded-For` [...]; `AllowedIpRange` (CIDR IPv4/IPv6) por tenant y centro; [...] `time.PunchNetwork` guarda IP + user-agent (retención 1 año); el `Punch` guarda `ipCommitment` y `AllowedIpRangeId`". RF-VER-009: CA1, un marcaje web desde un rango permitido pasa; CA2, desde otra red queda en revisión. RF-MAR-016 CA1: el marcaje web guarda la IP y el *user-agent*.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| La consulta de los rangos | `IOrganizationQueries.FindAllowedIpRangeAsync`, `AllowedIpRangeMatch` | Los rangos activos del tenant y del centro del marcaje, vigentes el día del marcaje en la zona de su centro (`PunchContext.Date`), de la misma familia que la dirección y que la contienen. Si varios la contienen, gana el del centro sobre el del tenant (el nivel más específico, como en RN-220), después el más estrecho y después el id menor, para que el mismo marcaje nombre siempre el mismo rango. |
+| El método | `WebIpEvaluator` | Con dirección, `Pass` con su rango o `Fail(IpNotAllowed)`. Sin dirección (los saltos no dijeron quién llamó, §1), `Indeterminate`. Solo corre cuando la regla del día pide `WebIp`. `Fail` e `Indeterminate` dejan el marcaje "en revisión" con `LocationNotVerified` (RN-143); nunca se rechaza (D18). |
+| La red | `time.PunchNetwork`, `PunchNetworks` | Una fila por marcaje web con dirección, pida o no la regla `WebIp` (RF-MAR-016 CA1): la IP en claro (4 o 16 bytes), su sal de 32 bytes, el *user-agent* hasta 256 caracteres (vacío si el navegador no lo manda), `IsAnonymizer` (falso hasta 7d) y `RetainUntilUtc` a un año (R-IP). Clase `Suppressible` (06 §5.1): la app solo inserta y solo `jornada_retention_role` borra. Los intentos no guardan red: 06 la define 1:1 con el marcaje. |
+| El marcaje | `Punch.AllowedIpRangeId`, `Punch.IpCommitment` | El rango que coincidió y `HMAC-SHA256(sal, UTF-8(IP))` (05 §5.3, ADR-004). Sus CHECK solo los admiten en un marcaje canónico, como `CommentCommitment`. |
+| La cadena | `PunchLedger.PunchRecordedBody` | `ipCheck` es `{result, rangeId}` cuando la regla pidió `WebIp` y `null` cuando no. `ipCommitment` es el compromiso en base64url sin relleno. El cuerpo no se construye si el rango del marcaje no es el de su `ipCheck`. Ni la entrada, ni la respuesta, ni los eventos llevan la IP. |
+| El esquema | migración `PunchNetworkAndIpCheck`, `db/security/table-classes.json` | Solo *expand*: dos columnas nulas en `time.Punch` y la tabla nueva con RLS, su FK al marcaje y su clase. |
+
+### Decisiones y `SUPUESTO:` (parte 7c-1)
+
+- `SUPUESTO:` **Los valores de `ipCheck.result` son `Pass`, `IpNotAllowed` e `Indeterminate`.** 06 §5.3 nombra el campo pero no sus valores; son el resultado de RN-142 con su código de falla. `MethodResultsJson` y la respuesta siguen con `Pass`/`Fail`/`Indeterminate`, porque `MethodResult` de 07 no tiene `IpNotAllowed`.
+- `SUPUESTO:` **El mensaje del compromiso es el texto canónico de la IP**: IPv4 en decimal con puntos, IPv6 comprimida y en minúsculas, sin zona, y una IPv4 mapeada en IPv6 como su IPv4. 05 §5.3 da la forma del mensaje solo para la ubicación.
+- `SUPUESTO:` **El día de la vigencia del rango es el del marcaje en la zona de su centro**, el mismo `PunchContext.Date` con el que Organización resuelve el resto del contexto. Así un marcaje a las 23:30 en Tijuana usa los rangos de ese día en Tijuana.
+- **R-IP por defecto.** `RetainUntilUtc` se llena con un año desde la recepción (06 §8). El job de retención leerá el periodo vigente de `compl.RetentionPolicy` cuando llegue con su bloque.
+- **Sin dirección no hay red.** Si los saltos no dijeron quién llamó, el marcaje no guarda `PunchNetwork` ni `IpCommitment`, y `WebIp` da `Indeterminate`.
+- **SEC-020 y TST-064 entran al gate con 7e**, con el resto del bloque. Sus pruebas ya corren aquí.
+
+### Trazabilidad (parte 7c-1)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| RF-VER-009 (el rango que coincide), 05 §7.6 | `AllowedIpRangeMatch` | `Jornada.Modules.Organization.Tests/Network/AllowedIpRangeMatchTests` (unitarias): el centro antes que el tenant aunque sea más amplio, el más estrecho y el id menor, los extremos del rango, la IPv4 mapeada, la otra familia y el prefijo de cada rango. |
+| RF-VER-009 CA1 y CA2 (el método) | `WebIpEvaluator`, `IpCheck` | `Jornada.Modules.TimeTracking.Tests/PunchNetworkTests` (unitarias): `Pass` con el rango, `Fail` sin él, `Indeterminate` sin dirección (y sin consulta), y el resultado del método por cada valor. |
+| RF-MAR-016 CA1 (la red), 05 §5.3 | `PunchNetworks`, `PunchNetwork` | `PunchNetworkTests`: la fila con su sal nueva y su retención de un año, el compromiso contra vectores calculados aparte, el texto canónico de cada forma de IP y el *user-agent* cortado sin partir un carácter. |
+| 06 §5.3 (`ipCheck`, `ipCommitment`) | `PunchLedger.PunchRecordedBody` | `PunchLedgerTests.RF_VER_009_the_body_of_a_web_punch_…` (unitarias): los tres valores de `ipCheck`, el compromiso en base64url y la regla sin `WebIp`. `A_punch_whose_range_is_not_…`: el cuerpo se niega si el rango no es el de su verificación. |
+| TST-064 partes 1 y 2, SEC-020, RF-VER-009 CA1 y CA2 | `RecordPunchHandler` con `WebIpEvaluator` detrás del gateway | `StructureEndpointsTests.RF_VER_009_a_web_punch_from_the_office_network_…` (integración): el navegador que escribe la IP de la oficina antes de la suya queda "en revisión" con `IpNotAllowed` en la cadena; desde la oficina el marcaje es válido, nombra el rango del centro y no el del tenant, guarda la IP y el *user-agent* con su compromiso, la cadena verifica y no lleva la IP, y ninguna respuesta ni evento la lleva. |
+| 06 ENT-Punch, ENT-PunchNetwork | migración, `TimeTrackingDbContext` | `PunchSchemaTests`: los CHECK de las dos columnas nuevas. `TenantIsolationTests`: `time.PunchNetwork` bajo RLS para leer y escribir. |
+| MINOR de #167 (06 ENT-AllowedIpRange) | migración `AllowedIpRanges` | `AllowedIpRangeEndpointsTests.RF_VER_009_a_range_is_refused_…`: los seis CHECK de `org.AllowedIpRange`, cada uno con una fila que solo rompe ese; ahora también el periodo vacío (`ValidTo = ValidFrom`), un estado y un nivel que no existen. |
+| Los dos MINOR de #168 (UX-092, la desactivación) | `OfficeNetworkPage` (`Deactivate`) | `OfficeNetwork.test.tsx`: un 404 dice que la red ya no existe, quita el botón y vuelve a leer la lista; un 401 vuelve a pedir la identidad sin ofrecer otra vez el botón; un 403 dice "No puedes desactivar redes" con su propia llave (`page.network.deactivate.forbidden`), no la del alta. |
+
 ## Preguntas abiertas
 
 - **Q1 (7d): de dónde sale la base local de ASN y con qué licencia.** 05 §7.6 dice "base local de ASN de nube/VPN (actualización mensual, sin llamadas externas)", pero 05 no tiene el job ni la fuente, y ningún documento fija su licencia. Opciones:
@@ -132,3 +169,6 @@ UX-092 ("Centros, geocercas e IP") tiene la pestaña **Red de la oficina**: "ran
 - 07 `/allowed-ip-ranges`: decir quién lee los rangos (aquí, `Organization.View`) y agregar `DuplicateAllowedIpRange` (409) al catálogo de errores (7b-1).
 - 06 ENT-AllowedIpRange: fijar el prefijo mínimo (/8 en IPv4 y /16 en IPv6) y que `Cidr` se guarda en su texto canónico (7b-1).
 - 09 UX-092: decir dónde se capturan las redes de toda la organización y quién lee la sección, y agregar "Probar mi IP actual" a 07 (7b-2).
+- 06 §5.3 `PunchRecorded`: fijar los valores de `ipCheck.result` (`Pass`, `IpNotAllowed`, `Indeterminate`) y que `ipCheck` es `null` cuando la regla no pide `WebIp` (7c-1).
+- 05 §5.3: fijar el mensaje del compromiso de la IP (su texto canónico) junto al de la ubicación (7c-1).
+- 05 §7.6: decir que la vigencia del rango se compara con el día del marcaje en la zona de su centro, y cuál rango nombra el marcaje cuando varios lo contienen (7c-1).

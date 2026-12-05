@@ -1,3 +1,4 @@
+using System.Net;
 using Jornada.Modules.Organization.Contracts.Verification;
 using Jornada.Modules.TimeTracking.Domain;
 using Jornada.SharedKernel;
@@ -17,6 +18,9 @@ namespace Jornada.Modules.TimeTracking.Punches;
 /// <param name="Day">The day of the punch (<see cref="PunchDays"/>).</param>
 /// <param name="Last">The last punch of the worker; null before the first one.</param>
 /// <param name="Arrival">Where the sequence of the worker was when the punch arrived (RN-022, RN-005).</param>
+/// <param name="ClientAddress">
+/// The address of the client, as the trusted proxies gave it (SEC-020, ADR-IMP-001); null when they did not say who called.
+/// </param>
 internal sealed record PunchFacts(
     EmployeeId Employee,
     PunchChannel Channel,
@@ -25,7 +29,16 @@ internal sealed record PunchFacts(
     OffsetDateTime? DeviceWallClock,
     PunchDay Day,
     LastPunch? Last,
-    WorkState Arrival);
+    WorkState Arrival,
+    IPAddress? ClientAddress);
+
+/// <summary>
+/// What a method gave for a punch: its result (RN-142), and what the chain keeps of the check of the method <c>WebIp</c> (<c>ipCheck</c>, 05 §7.6). The
+/// geofence and the QR add theirs with their blocks (BLK-F1-010, BLK-F1-023).
+/// </summary>
+/// <param name="Outcome">The result of the method.</param>
+/// <param name="Ip">The check of the address; only from the evaluator of <c>WebIp</c>.</param>
+internal sealed record MethodEvaluation(MethodOutcome Outcome, IpCheck? Ip = null);
 
 /// <summary>
 /// The evaluator of one method of verification (05 §7.1 step 5: <c>GeofenceEvaluator</c>, <c>WebIpEvaluator</c>, <c>RotatingQrEvaluator</c>,
@@ -41,7 +54,7 @@ internal interface IMethodEvaluator
     /// <summary>The result of the method for the punch (RN-142). Never throws for a failed verification: that is a <c>Fail</c> or an <c>Indeterminate</c>.</summary>
     /// <param name="facts">The punch.</param>
     /// <param name="cancellationToken">Cancels the evaluation.</param>
-    ValueTask<MethodOutcome> EvaluateAsync(PunchFacts facts, CancellationToken cancellationToken);
+    ValueTask<MethodEvaluation> EvaluateAsync(PunchFacts facts, CancellationToken cancellationToken);
 }
 
 /// <summary>

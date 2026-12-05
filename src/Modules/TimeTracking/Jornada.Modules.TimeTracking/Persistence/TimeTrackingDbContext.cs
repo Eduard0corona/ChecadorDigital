@@ -3,6 +3,7 @@ using Jornada.Infrastructure.Persistence;
 using Jornada.Modules.TimeTracking.Domain;
 using Jornada.Modules.TimeTracking.Punches;
 using Microsoft.EntityFrameworkCore;
+using NetworkRules = Jornada.Modules.TimeTracking.Punches.PunchNetworks;
 
 namespace Jornada.Modules.TimeTracking.Persistence;
 
@@ -30,6 +31,8 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
 
     internal DbSet<PunchStatusChange> PunchStatusChanges => Set<PunchStatusChange>();
 
+    internal DbSet<PunchNetwork> PunchNetworks => Set<PunchNetwork>();
+
     /// <inheritdoc />
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {
@@ -43,6 +46,7 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
         ConfigurePunchNote(modelBuilder);
         ConfigurePunchAnnotation(modelBuilder);
         ConfigurePunchStatusChange(modelBuilder);
+        ConfigurePunchNetwork(modelBuilder);
     }
 
     // The columns of 06 ENT-Punch that the online punch path writes: all null on a provisional row, all set on a canonical one (the clock skew too, when
@@ -93,6 +97,10 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
 
                 // Part 6h-2: the comment is optional on a canonical punch, whose entry carries its commitment; a provisional row has no comment.
                 table.HasCheckConstraint("CK_Punch_CommentCommitment", "[CommentCommitment] IS NULL OR [LedgerSeq] IS NOT NULL");
+
+                // BLK-F1-007 part 7c-1: the range and the commitment of the address are of a canonical punch, whose entry carries them.
+                table.HasCheckConstraint("CK_Punch_AllowedIpRangeId", "[AllowedIpRangeId] IS NULL OR [LedgerSeq] IS NOT NULL");
+                table.HasCheckConstraint("CK_Punch_IpCommitment", "[IpCommitment] IS NULL OR [LedgerSeq] IS NOT NULL");
             });
 
             // 06 ENT-Punch: the primary key is not clustered; the clustered index leads with the tenant and the worker, so the inserts of the peak spread
@@ -130,6 +138,7 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
             entity.Property(static punch => punch.InitialStatus).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
             entity.Property(static punch => punch.EnvelopeSha256).HasMaxLength(32).IsFixedLength();
             entity.Property(static punch => punch.CommentCommitment).HasMaxLength(32).IsFixedLength();
+            entity.Property(static punch => punch.IpCommitment).HasMaxLength(32).IsFixedLength();
         });
 
     // 06 ENT-PunchAttempt: append-only like a punch, keyed like a punch (the clustered index by worker and time, the key of idempotency per tenant).
@@ -338,6 +347,33 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
             entity.Property(static change => change.ToStatus).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
             entity.Property(static change => change.Reason).HasMaxLength(32).IsUnicode(false).UseCollation(BinaryCollation);
             entity.Property(static change => change.ActorKind).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+        });
+
+    // 06 ENT-PunchNetwork: one row per punch (the key leads with the tenant, as 06 writes it), clustered by the time of capture, which is the order the
+    // retention deletes it in (R-IP). The address is IPv4 or IPv6 exactly; the punch exists (a foreign key, as for the other tables beside the punch), and
+    // has one network at most.
+    private static void ConfigurePunchNetwork(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<PunchNetwork>(entity =>
+        {
+            entity.ToTable("PunchNetwork", static table =>
+            {
+                table.HasCheckConstraint("CK_PunchNetwork_IpAddress", "DATALENGTH([IpAddress]) IN (4, 16)");
+                table.HasCheckConstraint("CK_PunchNetwork_Retention", "[RetainUntilUtc] > [CapturedAtUtc]");
+            });
+
+            entity.HasKey(static network => new { network.TenantId, network.PunchId }).HasName("PK_PunchNetwork").IsClustered(false);
+            entity.HasIndex(static network => new { network.TenantId, network.CapturedAtUtc, network.PunchId })
+                .HasDatabaseName("CIX_PunchNetwork")
+                .IsUnique()
+                .IsClustered();
+            entity.HasIndex(static network => network.PunchId).HasDatabaseName("UQ_PunchNetwork_PunchId").IsUnique();
+            entity.HasOne<Punch>().WithOne().HasForeignKey<PunchNetwork>(static network => network.PunchId)
+                .HasConstraintName("FK_PunchNetwork_Punch")
+                .OnDelete(DeleteBehavior.NoAction);
+
+            entity.Property(static network => network.IpAddress).HasMaxLength(16);
+            entity.Property(static network => network.IpSalt).HasMaxLength(NetworkRules.SaltLength).IsFixedLength();
+            entity.Property(static network => network.UserAgent).HasMaxLength(NetworkRules.UserAgentMaxLength);
         });
 
     private static string Quoted(IEnumerable<string> values) => string.Join(", ", values.Select(static value => $"'{value}'"));

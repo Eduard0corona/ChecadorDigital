@@ -142,6 +142,12 @@ public sealed class PunchSchemaTests(SqlServerFixture sql)
             .ShouldBe(547, "a provisional punch with the commitment of a comment (part 6h-2)");
         (await AppendOnlyTests.ExecuteAsync(connection, CanonicalPunch(("CommentCommitment", "0x" + new string('0', 64)))))
             .ShouldBe(1, "control: a canonical punch with the commitment of its comment");
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, ProvisionalPunchWith("IpCommitment", "0x" + new string('0', 64))))).Number
+            .ShouldBe(547, "a provisional punch with the commitment of an address (BLK-F1-007 part 7c)");
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, ProvisionalPunchWith("AllowedIpRangeId", "NEWID()")))).Number
+            .ShouldBe(547, "a provisional punch with an allowed range");
+        (await AppendOnlyTests.ExecuteAsync(connection, CanonicalPunch(("IpCommitment", "0x" + new string('0', 64)), ("AllowedIpRangeId", "NEWID()"))))
+            .ShouldBe(1, "control: a canonical punch with the commitment of its address and the range it matched");
 
         // The domains of the canonical columns.
         foreach (var (column, value) in new[]
@@ -163,7 +169,7 @@ public sealed class PunchSchemaTests(SqlServerFixture sql)
         // A canonical punch is evidence like any other: not even the owner changes it.
         (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "UPDATE [time].Punch SET InitialStatus = 'UnderReview' WHERE Folio IS NOT NULL;")))
             .Number.ShouldBe(51000);
-        (await ScalarAsync(connection, "SELECT COUNT(*) FROM [time].Punch WHERE Folio IS NOT NULL;")).ShouldBe(3, "the three controls");
+        (await ScalarAsync(connection, "SELECT COUNT(*) FROM [time].Punch WHERE Folio IS NOT NULL;")).ShouldBe(4, "the four controls");
         (await ScalarAsync(connection, "SELECT COUNT(*) FROM [time].Punch WHERE Folio IS NULL;")).ShouldBe(1);
     }
 

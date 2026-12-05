@@ -34,7 +34,7 @@ public sealed class PunchLedgerTests
         var verification = PunchVerification.Of(new MethodRequirement([[VerificationMethod.WebIp]]), new Dictionary<VerificationMethod, MethodOutcome>());
         RiskSignal[] signals = [RiskSignals.ClockSkewExceeded(offline: false), RiskSignals.Of(RiskSignalCode.NearDuplicate), RiskSignals.Of(RiskSignalCode.OutOfSequence)];
 
-        var body = PunchLedger.PunchRecordedBody(punch, verification, signals);
+        var body = PunchLedger.PunchRecordedBody(punch, verification, signals, ipCheck: null);
 
         body.Select(static field => field.Key).ShouldBe(
         [
@@ -69,7 +69,43 @@ public sealed class PunchLedgerTests
         var punch = Canonical();
         punch.EnvelopeSha256 = null;
 
-        Should.Throw<ArgumentException>(() => PunchLedger.PunchRecordedBody(punch, PunchVerification.Of(MethodRequirement.Nothing, new Dictionary<VerificationMethod, MethodOutcome>()), []));
+        Should.Throw<ArgumentException>(() => PunchLedger.PunchRecordedBody(punch, PunchVerification.Of(MethodRequirement.Nothing, new Dictionary<VerificationMethod, MethodOutcome>()), [], ipCheck: null));
+    }
+
+    [Fact]
+    public void RF_VER_009_the_body_of_a_web_punch_has_the_check_of_its_address_with_the_range_of_the_punch_and_the_commitment_of_the_address()
+    {
+        var range = Guid.Parse("0193F2A9-0A1B-7C2D-8E3F-4051627384AA");
+        var webIp = PunchVerification.Of(
+            new MethodRequirement([[VerificationMethod.WebIp]]), new Dictionary<VerificationMethod, MethodOutcome> { [VerificationMethod.WebIp] = MethodOutcome.Pass });
+        var punch = Canonical();
+        punch.AllowedIpRangeId = range;
+        punch.IpCommitment = [.. Enumerable.Range(224, 32).Select(static value => (byte)value)];
+
+        var body = PunchLedger.PunchRecordedBody(punch, webIp, [], IpCheck.Allowed(range));
+
+        body["ipCheck"]!.ToJsonString().ShouldBe("""{"result":"Pass","rangeId":"0193f2a9-0a1b-7c2d-8e3f-4051627384aa"}""");
+        ((string?)body["ipCommitment"]).ShouldBe("4OHi4-Tl5ufo6err7O3u7_Dx8vP09fb3-Pn6-_z9_v8", "base64url without padding (05 §5.3)");
+
+        // Out of every range, and without an address: the check names no range; a rule without WebIp has no check, but the address is still committed.
+        punch.AllowedIpRangeId = null;
+        PunchLedger.PunchRecordedBody(punch, webIp, [], IpCheck.NotAllowed)["ipCheck"]!.ToJsonString().ShouldBe("""{"result":"IpNotAllowed","rangeId":null}""");
+        PunchLedger.PunchRecordedBody(punch, webIp, [], IpCheck.NoAddress)["ipCheck"]!.ToJsonString().ShouldBe("""{"result":"Indeterminate","rangeId":null}""");
+        var withoutWebIp = PunchLedger.PunchRecordedBody(punch, PunchVerification.Of(MethodRequirement.Nothing, new Dictionary<VerificationMethod, MethodOutcome>()), [], ipCheck: null);
+        withoutWebIp["ipCheck"].ShouldBeNull();
+        ((string?)withoutWebIp["ipCommitment"]).ShouldNotBeNull();
+    }
+
+    [Fact]
+    public void A_punch_whose_range_is_not_the_one_of_its_check_has_no_body()
+    {
+        var punch = Canonical();
+        punch.AllowedIpRangeId = Guid.CreateVersion7();
+        var nothing = PunchVerification.Of(MethodRequirement.Nothing, new Dictionary<VerificationMethod, MethodOutcome>());
+
+        Should.Throw<ArgumentException>(() => PunchLedger.PunchRecordedBody(punch, nothing, [], IpCheck.Allowed(Guid.CreateVersion7())));
+        Should.Throw<ArgumentException>(() => PunchLedger.PunchRecordedBody(punch, nothing, [], IpCheck.NotAllowed));
+        Should.Throw<ArgumentException>(() => PunchLedger.PunchRecordedBody(punch, nothing, [], ipCheck: null));
     }
 
     [Fact]

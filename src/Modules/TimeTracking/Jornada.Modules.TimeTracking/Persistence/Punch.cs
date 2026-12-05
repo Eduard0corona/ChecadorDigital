@@ -123,4 +123,17 @@ internal sealed class Punch : ITenantOwned
     /// <c>commentCommitment</c> of <c>PunchRecorded</c>. Null without a comment.
     /// </summary>
     public byte[]? CommentCommitment { get; set; }
+
+    /// <summary>
+    /// The allowed range the address of a web punch matched (06 ENT-Punch <c>AllowedIpRangeId</c>, RF-VER-009 CA1), when its rule asked for the method
+    /// <c>WebIp</c> and it passed. It enters the chain as the <c>rangeId</c> of <c>ipCheck</c>. Null otherwise.
+    /// </summary>
+    public Guid? AllowedIpRangeId { get; set; }
+
+    /// <summary>
+    /// The commitment of the address of the client (06 ENT-Punch <c>IpCommitment</c>, 05 §7.6): <c>HMAC-SHA256</c> with the salt of its
+    /// <see cref="PunchNetwork"/>, which keeps the address and the salt until the retention deletes them (R-IP). It enters the chain as the
+    /// <c>ipCommitment</c> of <c>PunchRecorded</c>. Null when the proxies did not say who called.
+    /// </summary>
+    public byte[]? IpCommitment { get; set; }
 }

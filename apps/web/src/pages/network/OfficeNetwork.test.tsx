@@ -508,6 +508,71 @@ describe('UX-092, the network of the office (RF-VER-009)', () => {
     });
   });
 
+  it('says that a network no longer exists when the deactivation finds none, and reads the list again', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderNetwork('/configuracion/red', admin, [range('a')], () => ({
+      status: 404,
+      body: { status: 404, code: 'NotFound' },
+    }));
+
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'Desactivar la red 201.150.10.0/24 (Oficina piso 3)',
+      }),
+    );
+    const lists = () =>
+      sent.filter((request) => request.path === '/api/v1/allowed-ip-ranges').length;
+    const before = lists();
+    await user.click(screen.getByRole('button', { name: 'Desactivar red' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Esa red ya no existe');
+    expect(screen.queryByRole('button', { name: 'Desactivar red' })).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(lists()).toBeGreaterThan(before);
+    });
+  });
+
+  it('asks to confirm the identity again when the server says it expired during a deactivation', async () => {
+    const user = userEvent.setup();
+    renderNetwork('/configuracion/red', admin, [range('a')], () => ({
+      status: 401,
+      body: { status: 401, code: 'ReauthenticationRequired' },
+    }));
+
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'Desactivar la red 201.150.10.0/24 (Oficina piso 3)',
+      }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Desactivar red' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Tu confirmación de identidad venció',
+    );
+    expect(screen.queryByRole('button', { name: 'Desactivar red' })).not.toBeInTheDocument();
+  });
+
+  it('says that deactivating is not for the person when the server refuses it with a 403', async () => {
+    const user = userEvent.setup();
+    renderNetwork('/configuracion/red', admin, [range('a')], () => ({
+      status: 403,
+      body: { status: 403, code: 'Forbidden' },
+    }));
+
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'Desactivar la red 201.150.10.0/24 (Oficina piso 3)',
+      }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Desactivar red' }));
+
+    const panel = screen.getByRole('region', { name: 'Desactivar la red 201.150.10.0/24' });
+    expect(
+      await within(panel).findByRole('heading', { name: 'No puedes desactivar redes' }),
+    ).toBeInTheDocument();
+    expect(within(panel).queryByText('No puedes agregar redes')).not.toBeInTheDocument();
+  });
+
   it('asks to confirm the identity before a deactivation when the authentication is not recent', async () => {
     const user = userEvent.setup();
     const { sent } = renderNetwork('/configuracion/red', adminLongAgo, [range('a')]);

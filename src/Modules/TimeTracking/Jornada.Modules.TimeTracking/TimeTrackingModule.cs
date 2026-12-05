@@ -29,6 +29,9 @@ public static class TimeTrackingModule
         ArgumentNullException.ThrowIfNull(services);
 
         services.AddTenantDbContext<TimeTrackingDbContext>(Schema);
+
+        // 05 §7.1 step 5: the evaluators of the methods of verification, one per method (BLK-F1-007: WebIp).
+        services.AddScoped<IMethodEvaluator, WebIpEvaluator>();
         return services.AddJornadaApplication(typeof(TimeTrackingModule).Assembly);
     }
 

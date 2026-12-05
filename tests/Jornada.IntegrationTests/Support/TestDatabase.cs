@@ -77,6 +77,7 @@ public sealed class TestDatabase : IAsyncDisposable
         new TableRule("time.Punch", TableClass.AppendOnly),
         new TableRule("time.PunchAnnotation", TableClass.AppendOnly),
         new TableRule("time.PunchAttempt", TableClass.AppendOnly),
+        new TableRule("time.PunchNetwork", TableClass.Suppressible),
         new TableRule("time.PunchNote", TableClass.Suppressible),
         new TableRule("time.PunchStatusChange", TableClass.AppendOnly),
         new TableRule("time.PunchView", TableClass.Projection),
@@ -240,7 +241,8 @@ public sealed class TestDatabase : IAsyncDisposable
     /// Records, for a tenant and with plain SQL as the owner of the database through row-level security, the rows of BLK-F1-006 beside a punch (06 §3.6): its
     /// <c>time.PunchView</c>, the <c>time.EmployeePunchState</c> of its worker, an attempt of the same worker (<c>time.PunchAttempt</c>), a submission of
     /// that worker rejected for its key (<c>time.RejectedSubmission</c>), a note of the worker about the punch (<c>time.PunchNote</c> and its
-    /// <c>time.PunchAnnotation</c>) and a change of its status by the system (<c>time.PunchStatusChange</c>).
+    /// <c>time.PunchAnnotation</c>), a change of its status by the system (<c>time.PunchStatusChange</c>) and the network it came from
+    /// (<c>time.PunchNetwork</c>, BLK-F1-007).
     /// </summary>
     public static async Task AddPunchCompanionsAsync(string connectionString, TenantId tenant, Guid employee, Guid punch)
     {
@@ -269,6 +271,8 @@ public sealed class TestDatabase : IAsyncDisposable
             VALUES (NEWID(), @tenant, @punch, @employee, @note, @commitment, 3, @now, @employee, 'User');
             INSERT INTO [time].PunchStatusChange (Id, TenantId, PunchId, EmployeeId, FromStatus, ToStatus, Reason, LedgerSeq, RecordedAtUtc, ActorKind)
             VALUES (NEWID(), @tenant, @punch, @employee, 'Valid', 'UnderReview', 'AsyncSignalEscalation', 4, @now, 'System');
+            INSERT INTO [time].PunchNetwork (TenantId, PunchId, CapturedAtUtc, IpAddress, IpSalt, UserAgent, IsAnonymizer, RetainUntilUtc)
+            VALUES (@tenant, @punch, @now, 0xC9960A2D, CRYPT_GEN_RANDOM(32), N'Mozilla/5.0', 0, DATEADD(YEAR, 1, @now));
             """;
         command.Parameters.AddWithValue("@tenant", tenant.Value);
         command.Parameters.AddWithValue("@employee", employee);

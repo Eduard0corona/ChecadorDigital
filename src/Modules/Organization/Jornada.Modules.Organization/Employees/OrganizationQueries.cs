@@ -1,4 +1,6 @@
+using System.Net;
 using Jornada.Modules.Organization.Contracts;
+using Jornada.Modules.Organization.Domain.Network;
 using Jornada.Modules.Organization.Domain.Policies;
 using Jornada.Modules.Organization.Persistence;
 using Jornada.Modules.Organization.Policies;
@@ -202,6 +204,31 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
             [.. adscriptions.Select(static row => new AdscriptionPeriod(row.WorkSiteId, row.TimeZone, LocalDate.FromDateOnly(row.ValidFrom), Date(row.ValidTo)))],
             [.. teams.Select(static row => new TeamPeriod(row.TeamId, LocalDate.FromDateOnly(row.ValidFrom), Date(row.ValidTo)))],
             [.. groups.Select(static row => new PolicyGroupPeriod(row.PolicyGroupId, row.Priority, LocalDate.FromDateOnly(row.ValidFrom), Date(row.ValidTo)))]);
+    }
+
+    /// <summary>
+    /// The active ranges of the organization and of the work site in force on the day, of the family of the address, read whole (a tenant has a few), and
+    /// then <see cref="AllowedIpRangeMatch.Best"/>: SQL Server would compare the <c>varbinary</c> addresses as well, but EF does not translate it.
+    /// </summary>
+    public async ValueTask<Guid?> FindAllowedIpRangeAsync(Guid workSite, LocalDate day, IPAddress address, CancellationToken cancellationToken)
+    {
+        var bytes = AllowedIpRangeMatch.Bytes(address);
+        var family = AllowedIpRangeMatch.Family(bytes);
+        var date = day.ToDateOnly();
+        var tenant = nameof(IpRangeScope.Tenant);
+        var site = nameof(IpRangeScope.WorkSite);
+        var candidates = await context.AllowedIpRanges.AsNoTracking()
+            .Where(row => row.Status == Structure.StructureVocabulary.Active
+                && row.Family == family
+                && row.ValidFrom <= date
+                && (row.ValidTo == null || date < row.ValidTo)
+                && (row.ScopeType == tenant || (row.ScopeType == site && row.ScopeId == workSite)))
+            .Select(static row => new { row.Id, row.ScopeType, row.RangeStart, row.RangeEnd })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return AllowedIpRangeMatch.Best(
+            candidates.Select(row => new AllowedIpRangeCandidate(row.Id, row.ScopeType == site ? IpRangeScope.WorkSite : IpRangeScope.Tenant, row.RangeStart, row.RangeEnd)),
+            bytes);
     }
 
     private static LocalDate? Date(DateOnly? value) => value is { } day ? LocalDate.FromDateOnly(day) : null;

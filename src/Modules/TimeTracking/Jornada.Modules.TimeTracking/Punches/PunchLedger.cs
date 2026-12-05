@@ -51,18 +51,26 @@ internal static class PunchLedger
     /// <summary>
     /// The body of <c>PunchRecorded</c> (06 §5.3), read from the columns of the canonical punch so the chain says exactly what the row says. It has the 29
     /// fields of the type; a field of a channel, a method or a block that this punch does not have is null (a web punch has no device, kiosk, QR,
-    /// geofence, IP check, selfie, location nor IP yet), <c>commentCommitment</c> is the commitment of its comment in base64url without padding (05 §5.3),
-    /// or null without one, and <c>signals</c> names the signals of the punch in the order of the catalogue.
+    /// geofence, selfie nor location yet). <c>commentCommitment</c> and <c>ipCommitment</c> are the commitments of its comment and of its address in
+    /// base64url without padding (05 §5.3), or null without them; <c>ipCheck</c> is <c>{result, rangeId}</c> when its rule asked for <c>WebIp</c>
+    /// (05 §7.6), with the range of its <c>AllowedIpRangeId</c>, and null otherwise; and <c>signals</c> names the signals of the punch in the order of the
+    /// catalogue.
     /// </summary>
     /// <param name="punch">The punch, with its canonical columns filled.</param>
     /// <param name="verification">The verification of the punch.</param>
     /// <param name="signals">Its signals.</param>
-    public static JsonObject PunchRecordedBody(Punch punch, PunchVerification verification, IReadOnlyCollection<RiskSignal> signals)
+    /// <param name="ipCheck">The check of its address; null when its rule did not ask for <c>WebIp</c>.</param>
+    public static JsonObject PunchRecordedBody(Punch punch, PunchVerification verification, IReadOnlyCollection<RiskSignal> signals, IpCheck? ipCheck)
     {
         ArgumentNullException.ThrowIfNull(punch);
         ArgumentNullException.ThrowIfNull(verification);
         ArgumentNullException.ThrowIfNull(signals);
         var envelopeSha256 = punch.EnvelopeSha256 ?? throw new ArgumentException("A canonical punch has the hash of its envelope.", nameof(punch));
+        if (punch.AllowedIpRangeId != ipCheck?.RangeId)
+        {
+            throw new ArgumentException("The punch keeps the range its check of the address matched, and only that one.", nameof(ipCheck));
+        }
+
         return new JsonObject
         {
             ["punchType"] = punch.PunchType,
@@ -84,11 +92,13 @@ internal static class PunchLedger
             ["methods"] = new JsonArray([.. verification.MethodNames.Select(static name => (JsonNode)name)]),
             ["geofence"] = null,
             ["qr"] = null,
-            ["ipCheck"] = null,
+            ["ipCheck"] = ipCheck is null
+                ? null
+                : new JsonObject { ["result"] = ipCheck.Result.ToString(), ["rangeId"] = punch.AllowedIpRangeId?.ToString("D") },
             ["selfieSha256"] = null,
             ["locationCommitment"] = null,
             ["commentCommitment"] = punch.CommentCommitment is { } comment ? Base64Url.EncodeToString(comment) : null,
-            ["ipCommitment"] = null,
+            ["ipCommitment"] = punch.IpCommitment is { } address ? Base64Url.EncodeToString(address) : null,
             ["signals"] = new JsonArray([.. signals.Select(static signal => signal.Code).Distinct().Order().Select(static code => (JsonNode)code.ToString())]),
             ["status"] = punch.InitialStatus,
             ["envelopeSha256"] = Convert.ToHexStringLower(envelopeSha256),

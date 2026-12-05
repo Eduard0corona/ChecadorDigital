@@ -867,6 +867,10 @@ export const esMX = {
         changed:
           'Alguien cambió esta red mientras la veías, así que no se desactivó. La lista ya muestra la versión actual.',
         notFound: 'Esa red ya no existe. La lista ya se volvió a leer.',
+        forbidden: {
+          title: 'No puedes desactivar redes',
+          body: 'Agregar y desactivar redes es del administrador de la organización.',
+        },
       },
       form: {
         title: 'Agregar una red',

@@ -127,5 +127,8 @@ public sealed class ServerTimeTests
         public ValueTask<bool> PolicyGroupExistsAsync(Guid policyGroup, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public ValueTask<EmployeePlacements?> GetEmployeePlacementsAsync(EmployeeId employee, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public ValueTask<Guid?> FindAllowedIpRangeAsync(Guid workSite, LocalDate day, System.Net.IPAddress address, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 }

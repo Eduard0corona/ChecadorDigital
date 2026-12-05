@@ -149,6 +149,9 @@
     "time.PunchAttempt": {
       "class": "AppendOnly"
     },
+    "time.PunchNetwork": {
+      "class": "Suppressible"
+    },
     "time.PunchNote": {
       "class": "Suppressible"
     },
