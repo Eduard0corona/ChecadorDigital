@@ -535,7 +535,9 @@ describe('PunchPanel (UX-010 in the web, BLK-F0-012)', () => {
         expect(await screen.findByText('Listo: Entrada a las 09:02.')).toBeInTheDocument();
         expect(posts()).toHaveLength(3);
       } else {
-        expect(await screen.findByText('Ya registraste tu entrada a las 09:02.')).toBeInTheDocument();
+        expect(
+          await screen.findByText('Ya registraste tu entrada a las 09:02.'),
+        ).toBeInTheDocument();
         expect(posts()).toHaveLength(2);
       }
     },
