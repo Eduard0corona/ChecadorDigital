@@ -16,9 +16,11 @@
 >    - **8e-1** (Eduard0corona/ChecadorDigital#180; §6): el árbol de áreas, su alta, su cambio, su movimiento y su desactivación (RF-ADM-005);
 >    - **8e-2** (Eduard0corona/ChecadorDigital#181; §7): los equipos con su responsable y sus miembros con vigencia (RF-ADM-005, D38);
 >    - **8e-3** (Eduard0corona/ChecadorDigital#182; §8): los jefes directos con vigencia e historial (RF-ADM-009, el ciclo).
-> 6. **8f**: los trabajadores, en dos PR:
+> 6. **8f**: los trabajadores, en cuatro PR:
 >    - **8f-1** (este PR; §9): UX-077, la lista y el alta (RF-ADM-006 CA1 y CA2);
->    - **8f-2**: UX-078, la ficha.
+>    - **8f-2** (§10): UX-078, la ficha con sus pestañas Datos y Laboral (esta solo lee);
+>    - **8f-3**: en Laboral, el historial de adscripciones y el cambio de adscripción con fecha efectiva (`POST /employees/{employeeId}/assignments`);
+>    - **8f-4**: la pestaña Movimientos: la baja con sus consecuencias (RF-ADM-015), la transferencia y el reingreso.
 > 7. **8g**: los roles, en dos PR:
 >    - **8g-1**: `GET /users` con las personas del tenant, su estado, su MFA y su trabajador vinculado;
 >    - **8g-2**: UX-098, roles y usuarios (RF-ADM-011).
@@ -296,6 +298,35 @@ UX-077 es la sección **Personas**: una tabla de trabajadores con filtros, "Nuev
 | RF-ADM-006 CA1 | `NewPersonPage` | `RF_ADM_006_CA1_registers_a_worker_without_email_nor_phone_only_after_confirming_the_kiosk_and_warns_why` (la advertencia, sin confirmar no se envía, confirmado va con `usesKioskOnly: true` y el mensaje lo repite); con correo la casilla desaparece y va `false`. |
 | RF-ADM-006 CA2 | `NewPersonPage` | `RF_ADM_006_CA2_says_in_its_field_that_the_employee_number_is_already_used_in_the_employer` (el 409 en el campo del número, con el foco ahí y sin salir del formulario). |
 | 07 (`Organization.Manage` para leer y registrar trabajadores) | `App.tsx` | El auditor ve "Sin acceso" en la lista y en el alta. |
+
+## 10. La ficha del trabajador (parte 8f-2)
+
+UX-078 reúne "todo lo de una persona en un lugar, con historial por fecha efectiva" en pestañas. Esta parte trae las dos primeras: **Datos** y **Laboral**. La API es la de BLK-F1-002 (07 API-Admin-Organization): `GET /employees/{employeeId}`, `PUT /employees/{employeeId}` con `If-Match`, y `GET /employees/{employeeId}/manager`.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| La ficha | `PersonPage` en `/personas/:employeeId` (Datos) y `/personas/:employeeId/laboral` (Laboral) | Pide `Organization.Manage`, como la lista. Se abre desde el nombre de cada fila de Personas. El encabezado dice el nombre corto, el número y la situación. Las pestañas son enlaces (`NavLink`) dentro de una navegación con nombre ("Secciones de la ficha"), así que cada una tiene su dirección y el botón Atrás funciona. Con 404 dice que el trabajador no existe; con 403, que está fuera del alcance; con otro error, ofrece reintentar. |
+| Datos | `PersonDataForm` | Los datos de la persona: nombres, apellidos, nombre corto, correo, celular, CURP, RFC, NSS, los días en que cumple 16 y 18, y la restricción de horas extra. Comparte las reglas del alta (`personFields.ts`: forma de la CURP, celular en E.164, kiosco de CA1, días de menor). El RFC es el de una persona física (13 caracteres, la regla de la API) y el NSS lleva 11 dígitos. `PUT` reemplaza la persona entera, así que el borrador lleva todos los campos; un campo vacío va en `null`. Guarda con `If-Match` y la ETag leída; con éxito, la ficha toma la versión guardada (y su ETag nueva) y la lista se vuelve a leer. Con 412 avisa que alguien cambió al trabajador y ofrece recargar. `DuplicateEmployeeCurp` va en la CURP; un 400 se reparte por campo; 404 y 403 se dicen en su lugar. |
+| CA1 al editar (sin correo ni celular) | `PersonDataForm`, `KioskConfirmation` | Igual que en el alta: quitar el correo y el celular muestra la advertencia y la casilla "Solo marcará en un kiosco", y sin marcarla no se envía. `KioskConfirmation` es el mismo componente en los dos formularios. |
+| Los días de menor al editar | `personFields.ts` | Un día que el trabajador ya tiene se conserva aunque ya pasó (la API acepta el guardado sin cambio, `MinorDatesPassed`); uno nuevo o cambiado debe ir después de hoy. |
+| Laboral | `PersonWork` | Solo lee. La relación laboral: razón social, número, ingreso, antigüedad reconocida, periodicidad, puesto de confianza y, si hay baja, el último día laborado; si es menor, "Menor de edad: cumple 18 el dd/mm/aaaa" (D36). La adscripción de hoy: centro, área, puesto y desde qué día. Y el jefe directo vigente (D38), con el enlace "Cambiar en Jefes" a la pestaña de 8e-3. Los nombres de la razón social, el centro y el área se leen cada uno con su `GET`; mientras llegan dicen "Cargando…", y si una lectura falla dicen "No se pudo leer" con un botón que vuelve a leer solo ese dato. |
+
+### Decisiones y `SUPUESTO:` (parte 8f-2)
+
+- `SUPUESTO:` **Las otras pestañas de UX-078 llegan con sus bloques.** Modalidad y horario, Jornadas, Vacaciones, Ausencias, Documentos y consentimientos, y Dispositivos y kiosco dependen de pantallas y API de bloques posteriores. La política efectiva de un trabajador ya se consulta en Políticas (5g-5). Movimientos es la 8f-4.
+- `SUPUESTO:` **El nombre corto se muestra vacío cuando es el que la API pone por defecto** ("nombres y primer apellido"). Así, guardar sin tocarlo manda `null` y la API lo vuelve a calcular si cambian los nombres; uno escrito a mano se conserva.
+- **El RFC, el NSS y la restricción de horas extra van en Datos**, como dijo 8f-1: el alta no los pide. La restricción es un dato sensible (06: embarazo o lactancia, art. 166) y va en su propio grupo, con su explicación.
+- **Laboral no cambia nada todavía.** El cambio de adscripción con fecha efectiva (8f-3) y los movimientos (8f-4) cierran un periodo y abren otro, nunca sobrescriben (UX-078, "cambios con fecha efectiva"). El jefe se cambia en Jefes (8e-3), que ya lo hace con vigencia.
+- **Cada nombre de Laboral se lee por su identificador**, no de las listas completas: la ficha muestra tres nombres y una lista de razones sociales, centros o áreas sería leer de más.
+
+### Trazabilidad (parte 8f-2)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| RF-ADM-006 (los datos de la persona, con historial) | `PersonPage`, `PersonDataForm`, `personFields.ts` | `PersonRecord.test.tsx`: la ficha se abre desde la lista; guarda con `If-Match` el borrador exacto (celular en E.164, nombre corto en `null`, RFC, NSS y restricción de horas extra) y el siguiente guardado va con la ETag nueva; un RFC, un NSS o una CURP mal formados no se envían; un día de menor guardado se conserva y uno nuevo que no va después de hoy se rechaza; 412 avisa y recarga; la CURP repetida en su campo y un 400 por campo; 404 y 403; la tabla de `isValidNss`. |
+| RF-ADM-006 CA1 (al editar) | `PersonDataForm`, `KioskConfirmation` | `RF_ADM_006_CA1_asks_to_confirm_the_kiosk_when_the_email_and_the_phone_are_removed`. |
+| UX-078 Laboral (D36, D38) | `PersonWork` | `PersonRecord.test.tsx`: la relación laboral, la adscripción de hoy y el jefe vigente con el enlace a Jefes; la baja con su último día, sin jefe y sin área; un nombre que no se pudo leer ofrece volver a leer solo ese dato. |
+| 07 (`Organization.Manage` para la ficha) | `App.tsx` | El auditor ve "Sin acceso" sin leer `/employees`. |
 
 ## Cambios a docs propuestos
 
