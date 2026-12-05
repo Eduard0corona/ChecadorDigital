@@ -1,6 +1,6 @@
 # BLK-F1-008 — Web de administración de la organización
 
-> **Estado (5-dic-2026):** en curso. Las partes 8a, 8b, 8c-1, 8c-2, 8d, 8e-1, 8e-2, 8e-3, 8f-1, 8f-2, 8f-3, 8f-4 y 8f-5 están fusionadas (Eduard0corona/ChecadorDigital#174, Eduard0corona/ChecadorDigital#176, Eduard0corona/ChecadorDigital#177, Eduard0corona/ChecadorDigital#178, Eduard0corona/ChecadorDigital#179, Eduard0corona/ChecadorDigital#180, Eduard0corona/ChecadorDigital#181, Eduard0corona/ChecadorDigital#182, Eduard0corona/ChecadorDigital#183, Eduard0corona/ChecadorDigital#184, Eduard0corona/ChecadorDigital#185, Eduard0corona/ChecadorDigital#186 y Eduard0corona/ChecadorDigital#187); la 8g-1 está en este PR.
+> **Estado (5-dic-2026):** en curso. Las partes 8a, 8b, 8c-1, 8c-2, 8d, 8e-1, 8e-2, 8e-3, 8f-1, 8f-2, 8f-3, 8f-4, 8f-5 y 8g-1 están fusionadas (Eduard0corona/ChecadorDigital#174, Eduard0corona/ChecadorDigital#176, Eduard0corona/ChecadorDigital#177, Eduard0corona/ChecadorDigital#178, Eduard0corona/ChecadorDigital#179, Eduard0corona/ChecadorDigital#180, Eduard0corona/ChecadorDigital#181, Eduard0corona/ChecadorDigital#182, Eduard0corona/ChecadorDigital#183, Eduard0corona/ChecadorDigital#184, Eduard0corona/ChecadorDigital#185, Eduard0corona/ChecadorDigital#186, Eduard0corona/ChecadorDigital#187 y Eduard0corona/ChecadorDigital#188); la 8g-2 está en este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-007. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-007.
 >
@@ -23,8 +23,8 @@
 >    - **8f-4** (Eduard0corona/ChecadorDigital#186; §12): la pestaña Movimientos y la baja con sus consecuencias (RF-ADM-015);
 >    - **8f-5** (Eduard0corona/ChecadorDigital#187; §13): en Movimientos, la transferencia a otra razón social y el reingreso (RF-ADM-015).
 > 7. **8g**: los roles, en tres PR:
->    - **8g-1** (este PR; §14): `GET /users` con las personas del tenant, su estado, su MFA, su trabajador vinculado y sus roles vigentes o programados;
->    - **8g-2**: UX-098, la pestaña Usuarios con los roles como chips y la ficha de una persona con su historial;
+>    - **8g-1** (Eduard0corona/ChecadorDigital#188; §14): `GET /users` con las personas del tenant, su estado, su MFA, su trabajador vinculado y sus roles vigentes o programados;
+>    - **8g-2** (este PR; §15): UX-098, la pestaña Usuarios con los roles como chips y la ficha de una persona con su historial;
 >    - **8g-3**: UX-098, asignar un rol con alcance y vigencia y revocarlo (RF-ADM-011).
 > 8. **8h**: UX-090, el asistente mínimo con la lista del cliente (RF-ADM-001 CA2). Invitar espera a BLK-F1-009.
 > 9. **8i**: la siembra de un administrador, la E2E "crear razón social → centro → trabajador → asignar jefe y rol" con axe y las capturas; cierra el bloque.
@@ -448,6 +448,33 @@ UX-098 (Roles y usuarios) pide la pestaña **Usuarios**: cada persona con sus ro
 | 07 (`Role.Manage` para leer a las personas) | `UserEndpoints` | `Only_who_manages_the_roles_lists_the_people`: RH y el trabajador reciben 403, también sobre su propia fila. |
 | SEC-004 y 05 §4.4 (la API lee lo mínimo de `identity`) | la vista, `050_identity.sql` | `IdentitySchemaTests`: `SEC_004_only_the_identity_role_writes_the_schema_and_the_api_reads_just_the_memberships_and_the_directory` (la API lee la vista y no `User`, `UserPasskey` ni la escritura; el Worker la hereda de la API y tampoco lee `User`), y `The_directory_of_a_tenant_gives_the_name_the_membership_the_employee_and_the_second_factor_never_the_contact` (las columnas exactas y el segundo factor por app o por passkey). |
 | TST-050 (aislamiento y matriz de roles) | `OperationFixtures` | `Users_List` y `Users_Get`. |
+
+## 15. Los roles y los usuarios (parte 8g-2)
+
+UX-098 (Roles y usuarios) tiene la pestaña **Usuarios**: cada persona con sus roles como chips con alcance y vigencia, y el estado de su segundo factor (RF-ADM-011). Esta parte trae esa pestaña y la ficha de roles de una persona, solo para leer; asignar y revocar son la 8g-3. La API es la de 8g-1 (`GET /users` y `GET /users/{userId}`) y la de BLK-F1-002 2e-2 (`GET /role-assignments?userId=`).
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| La entrada | `settings.ts`, `App.tsx` | "Roles y usuarios" aparece en Configuración solo para quien tiene `Role.Manage` (el administrador), como pide la API. Las rutas `/configuracion/roles` y `/configuracion/roles/:userId` piden el mismo permiso: a RH le muestran "Sin acceso" sin pedir nada a la API. |
+| Usuarios | `UsersPage` | Una tabla con la persona (enlace a su ficha), sus roles como chips, el estado de su cuenta y su segundo factor ("Activo" o "Sin segundo factor"). Busca por el inicio del nombre o de una de sus palabras y filtra por estado ("Activas" por defecto, "Invitadas", "Suspendidas", "Revocadas" o "Todas"). Lee por páginas de 200 con "Ver más personas". Sin personas o sin coincidencias lo dice con su propio texto. |
+| Los chips | `RoleChips` | Cada chip dice el rol, su alcance y, si los acotan, sus días: "Nómina · Toda la organización · desde el 01/01/2027" para uno programado, o "… · hasta el 31/12/2026" para uno con último día. Cada chip es texto plano, así que un lector de pantalla lo lee completo. Sin roles dice "Sin roles". |
+| El alcance en palabras | `useScopeLabel` (`roles.ts`) | "Toda la organización", "Sus propios registros", o el tipo y el nombre de la unidad ("Centro Planta Monterrey", "Área Almacén"). Las razones sociales, los centros, las áreas y los equipos se leen completos, activos e inactivos, porque un rol puede conservar una unidad que se desactivó. Mientras llegan, el nombre dice "cargando…"; si una lectura falla, dice "sin leer" y la página ofrece reintentar; si la unidad no aparece, dice "no disponible". Nunca muestra un identificador. |
+| La ficha de roles | `UserRolesPage` | Con un enlace de regreso a Usuarios. Dice el estado de la cuenta, el segundo factor y el trabajador vinculado, con "Ver su ficha de trabajador" solo para quien tiene `Organization.Manage` sobre otros. Muestra los roles vigentes y programados como chips y el **historial de roles**: todas las asignaciones de `GET /role-assignments?userId=`, también las terminadas y las revocadas, de la más reciente a la más antigua, con su rol, alcance, primer día, último día y estado ("Revocado el dd/mm/aaaa", con el día de la revocación en la zona de los roles). Una persona que no pertenece al tenant da 404, y la página lo dice. |
+
+### Decisiones y `SUPUESTO:` (parte 8g-2)
+
+- `SUPUESTO:` **Usuarios y roles en una sola entrada.** UX-098 nombra la sección "Roles y usuarios" con la pestaña Usuarios. Las otras pestañas que menciona (la matriz de permisos por rol y la revisión de accesos) quedan para después; el historial de cada persona ya da lo que la revisión de accesos necesita de una persona.
+- **El día de la revocación se muestra en la zona de los roles** (America/Mexico_City, `AssignedRolesReader.ValidityZone`), la misma con la que la API decide si un rol está vigente. Así "Revocado el" coincide con el estado.
+- **El historial se ordena en la web.** `/role-assignments` no promete un orden; la ficha las ordena por primer día y luego por id, de la más reciente a la más antigua.
+- **La ficha solo lee.** Asignar con alcance y vigencia y revocar piden reautenticación y llegan con la 8g-3.
+
+### Trazabilidad (parte 8g-2)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| RF-ADM-011 (las personas con sus roles y su segundo factor) | `UsersPage`, `RoleChips`, `useScopeLabel` | `Roles.test.tsx`: `RF_ADM_011_lists_the_people_with_their_roles_as_chips_with_their_scope_and_days_and_their_second_factor`; los filtros con sus parámetros; vacío y sin coincidencias; un nombre que no se pudo leer y reintentar; la página siguiente. |
+| RF-ADM-011 (el historial de una persona) | `UserRolesPage` | `RF_ADM_011_shows_the_roles_of_a_person_and_their_history_with_the_ended_and_the_revoked_ones`; sin trabajador y sin roles; el 404. |
+| 07 (`Role.Manage` para leer los roles) | `settings.ts`, `App.tsx` | El administrador ve la entrada en Configuración; RH no la ve y recibe "Sin acceso" sin pedir nada a la API. |
 
 ## Cambios a docs propuestos
 

@@ -207,6 +207,7 @@ export const esMX = {
     employers: 'Razones sociales',
     sites: 'Centros de trabajo',
     structure: 'Estructura',
+    roles: 'Roles y usuarios',
   },
   // The states of Mexico by their INEGI code ("01" to "32"), as the SAT and the IMSS write an address (BLK-F1-008 part 8c-1).
   geo: {
@@ -1991,6 +1992,112 @@ export const esMX = {
       },
     },
     // The page of the settings (09 §3.5, BLK-F1-008 part 8b): the screens the person configures, each with what it is for.
+    // UX-098, "Roles y usuarios" (RF-ADM-011, BLK-F1-008 part 8g-2): the people of the tenant with their roles as chips, and the roles of one person
+    // with their history. Assigning and revoking arrive with part 8g-3.
+    roles: {
+      title: 'Roles y usuarios',
+      intro:
+        'Las personas de tu organización con sus roles vigentes o programados, el estado de su cuenta y si tienen segundo factor. Abre a una persona para ver su historial de roles.',
+      filters: {
+        label: 'Filtros de personas',
+        search: 'Buscar persona',
+        searchHelp: 'El inicio del nombre o de uno de sus apellidos.',
+        status: 'Estado de la cuenta',
+        statuses: {
+          Active: 'Activas',
+          Invited: 'Invitadas',
+          Suspended: 'Suspendidas',
+          Revoked: 'Revocadas',
+          all: 'Todas',
+        },
+      },
+      list: {
+        caption: 'Personas de tu organización con sus roles',
+        name: 'Persona',
+        roles: 'Roles',
+        status: 'Cuenta',
+        mfa: 'Segundo factor',
+        more: 'Ver más personas',
+      },
+      empty: {
+        title: 'No hay personas activas',
+        body: 'Las personas aparecen aquí cuando activan su cuenta.',
+      },
+      noMatch: {
+        title: 'Nadie coincide con los filtros',
+        body: 'Cambia la búsqueda o el estado de la cuenta.',
+      },
+      namesError: {
+        title: 'No pudimos leer los nombres de los alcances',
+        body: 'Los roles se muestran sin el nombre de su razón social, centro, área o equipo. Intenta de nuevo.',
+      },
+      names: {
+        Employee: 'Trabajador',
+        HrGeneralist: 'RH',
+        TenantAdmin: 'Administrador',
+        Payroll: 'Nómina',
+        Auditor: 'Auditor',
+        DeviceAdmin: 'Admin. de dispositivos',
+        ExecutiveViewer: 'Dirección',
+      },
+      scopes: {
+        Tenant: 'Toda la organización',
+        Self: 'Sus propios registros',
+        Employer: 'Razón social {{name}}',
+        WorkSite: 'Centro {{name}}',
+        Department: 'Área {{name}}',
+        Team: 'Equipo {{name}}',
+      },
+      loadingName: 'cargando…',
+      unreadName: 'sin leer',
+      unknownName: 'no disponible',
+      chip: {
+        from: 'desde el {{date}}',
+        until: 'hasta el {{date}}',
+      },
+      noRoles: 'Sin roles',
+      membership: {
+        Active: 'Activa',
+        Invited: 'Invitada',
+        Suspended: 'Suspendida',
+        Revoked: 'Revocada',
+      },
+      assignmentStatus: {
+        Active: 'Vigente',
+        Scheduled: 'Programado',
+        Ended: 'Terminado',
+        Revoked: 'Revocado',
+      },
+      mfa: {
+        on: 'Activo',
+        off: 'Sin segundo factor',
+      },
+      record: {
+        back: 'Volver a roles y usuarios',
+        notFound: 'Esta persona no pertenece a tu organización.',
+        status: 'Cuenta',
+        mfa: 'Segundo factor',
+        worker: 'Trabajador',
+        noWorker: 'Sin trabajador vinculado',
+        openWorker: 'Ver su ficha de trabajador',
+        linkedWorker: 'Vinculado a un trabajador',
+        current: 'Roles vigentes y programados',
+      },
+      history: {
+        title: 'Historial de roles',
+        intro:
+          'Todas las asignaciones de la persona, también las terminadas y las revocadas, para la revisión de accesos. Las más recientes primero.',
+        caption: 'Historial de roles de {{name}}',
+        role: 'Rol',
+        scope: 'Alcance',
+        from: 'Desde',
+        to: 'Hasta',
+        noEnd: 'Sin fecha de término',
+        status: 'Estado',
+        revokedOn: 'Revocado el {{date}}',
+        empty: 'Esta persona no ha tenido roles.',
+      },
+    },
     settings: {
       title: 'Configuración',
       screens: 'Pantallas de configuración',
@@ -2002,6 +2109,7 @@ export const esMX = {
       schedules: 'Las plantillas de horario y a quién se asigna cada una.',
       policies:
         'Las reglas de verificación, los grupos de políticas y la política de cada persona.',
+      roles: 'Las personas de tu organización con sus roles, su alcance y su segundo factor.',
     },
     section: {
       comingTitle: 'Esta sección todavía no está lista',
