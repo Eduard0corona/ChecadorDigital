@@ -1,6 +1,8 @@
+using System.Buffers.Text;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Jornada.Infrastructure.Identity.Activation;
@@ -223,6 +225,18 @@ public sealed partial class StructureEndpointsTests
         second["items"]!.AsArray().Select(static view => (string)view!["employeeId"]!).ShouldBe([bruno]);
         second["nextCursor"].ShouldBeNull();
         (await SendAsync(hr, HttpMethod.Get, $"{Invitations}?olderThanDays=2&limit=1&cursor={cursor}")).Status.ShouldBe(HttpStatusCode.BadRequest);
+
+        // The cursor is not signed: one made by hand keeps the id and the fingerprint of the filters and changes the instant. A name that is not an instant
+        // of the list, or one with an offset or without a zone, is a 400 on the cursor and never reaches the query.
+        // Its text is the id (32), a dot, the fingerprint (11), a dot and the name, which has dots of its own (the fraction of the second).
+        var prefix = Encoding.UTF8.GetString(Base64Url.DecodeFromChars((string)first["nextCursor"]!))[..45];
+        foreach (var name in new[] { "abc", "2026-12-01T00:00:00.0000000+05:00", "2026-12-01T00:00:00.0000000" })
+        {
+            var forged = Base64Url.EncodeToString(Encoding.UTF8.GetBytes(prefix + name));
+            var (status, problem, _) = await SendAsync(hr, HttpMethod.Get, $"{Invitations}?olderThanDays=1&limit=1&cursor={Uri.EscapeDataString(forged)}");
+            status.ShouldBe(HttpStatusCode.BadRequest, name);
+            problem["errors"]!.AsObject().Select(static error => error.Key).ShouldBe(["cursor"], name);
+        }
 
         foreach (var (query, field) in new[]
         {

@@ -242,6 +242,13 @@ internal sealed class ListInvitationsValidator : IValidator<ListInvitationsQuery
             errors.Add(EmployerRules.Invalid("olderThanDays", $"Los días desde el envío van de 0 a {InvitationRules.MaxOlderThanDays}."));
         }
 
+        // The cursor is not signed (SUPUESTO of NameCursor): one made by hand with the fingerprint of the filters decodes, so its name must still be an
+        // instant written by this list, or the query would fail (07 §1.5: an invalid cursor is a 400).
+        if (NameCursor.Decode(instance.Cursor, ListInvitationsHandler.Filters(instance)) is { } after && !ListInvitationsHandler.TryReadSentAt(after.Name, out _))
+        {
+            errors.Add(EmployerRules.Invalid("cursor", "El cursor no es válido o es de una consulta con otros filtros."));
+        }
+
         return errors;
     }
 }
@@ -256,6 +263,13 @@ internal sealed class ListInvitationsHandler(OrganizationDbContext context, IEmp
     /// <summary>The filters of the list, as its cursor keeps them.</summary>
     public static string Filters(ListInvitationsQuery query) =>
         StructureQueries.Filters(("status", query.Status), ("olderThanDays", query.OlderThanDays?.ToString(CultureInfo.InvariantCulture)));
+
+    /// <summary>
+    /// The sending instant in the name of a cursor of this list, written as the list writes it: the round-trip format in UTC (<c>…Z</c>). A name with an
+    /// offset or without a zone is not one of its cursors.
+    /// </summary>
+    public static bool TryReadSentAt(string name, out DateTime sentAt) =>
+        DateTime.TryParseExact(name, "O", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out sentAt) && sentAt.Kind == DateTimeKind.Utc;
 
     public async Task<Result<InvitationPage>> Handle(ListInvitationsQuery query, CancellationToken cancellationToken)
     {
@@ -274,9 +288,8 @@ internal sealed class ListInvitationsHandler(OrganizationDbContext context, IEmp
             invitations = invitations.Where(row => row.SentAtUtc <= sentBy);
         }
 
-        if (NameCursor.Decode(query.Cursor, filters) is { } after)
+        if (NameCursor.Decode(query.Cursor, filters) is { } after && TryReadSentAt(after.Name, out var sentAt))
         {
-            var sentAt = DateTime.ParseExact(after.Name, "O", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
             invitations = invitations.Where(row => row.SentAtUtc > sentAt || (row.SentAtUtc == sentAt && row.Id > after.Id));
         }
 
