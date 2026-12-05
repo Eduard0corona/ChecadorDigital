@@ -1,6 +1,8 @@
 import {
   employerRegistrationsCreate,
   getEmployerRegistrationsListQueryKey,
+  getEmployersGetQueryKey,
+  getWorkSitesListQueryKey,
   type ApiProblem,
   type EmployerRegistrationDraft,
   type EmployerRegistrationView,
@@ -15,8 +17,8 @@ import {
   zodResolver,
 } from '@jornada/ui-web';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useId, useMemo, useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { useEffect, useId, useMemo, useState } from 'react';
+import { useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router';
 import { z } from 'zod';
@@ -113,6 +115,20 @@ function RegistrationForm({ employer }: { employer: EmployerView }) {
     defaultValues: { registrationNumber: '', workSiteId: '' },
   });
   const list = registrationsPath(employer.id);
+  // A work site chosen that is no longer a choice once every site is read again (it became inactive, as a 409 `ReferenceInactive` says) leaves the
+  // value as it left the screen, where the select already shows the whole employer: otherwise the form would send it again and get the same 409.
+  const chosenSite = useWatch({ control: form.control, name: 'workSiteId' });
+  const sitesRead = sites.query.isSuccess && !sites.query.hasNextPage && !sites.query.isFetching;
+  const siteGone =
+    sitesRead && chosenSite !== '' && !choices.some((site) => site.id === chosenSite);
+  useEffect(() => {
+    if (siteGone) {
+      form.setValue('workSiteId', '');
+      form.setError('workSiteId', {
+        message: t(($) => $.page.employers.registrations.form.workSiteGone),
+      });
+    }
+  }, [siteGone, form, t]);
 
   const keyFor = useIdempotencyKey();
   const save = useMutation<EmployerRegistrationView, ApiProblem, EmployerRegistrationDraft>({
@@ -137,6 +153,10 @@ function RegistrationForm({ employer }: { employer: EmployerView }) {
 
       if (error.code === 'ReferenceInactive') {
         setFailure({ kind: 'inactive' });
+        // The employer or the work site became inactive after they were read: reading them again drops the site from the choices and, for the
+        // employer, the way to a new registration from the list.
+        void queryClient.invalidateQueries({ queryKey: getEmployersGetQueryKey(employer.id) });
+        void queryClient.invalidateQueries({ queryKey: getWorkSitesListQueryKey() });
         return;
       }
 

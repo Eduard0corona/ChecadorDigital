@@ -317,6 +317,26 @@ describe('UX-092, the network of the office (RF-VER-009)', () => {
     expect(await screen.findByRole('row', { name: /Oficina piso 3/ })).toBeInTheDocument();
   });
 
+  it('starts with the work site whose row led here (UX-092: the list of work sites), which the person may change', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderNetwork(`/configuracion/red/nueva?centro=${SITE}`, admin, []);
+
+    await user.type(await screen.findByLabelText(/^Red \(CIDR\)/), '201.150.10.0/24');
+    await user.type(screen.getByLabelText(/^Descripción/), 'Oficina piso 3');
+    expect(screen.getByLabelText(/^Dónde cuenta/)).toHaveDisplayValue('En un centro de trabajo');
+    const site = await screen.findByLabelText(/^Centro de trabajo/);
+    await waitFor(() => {
+      expect(site).toHaveDisplayValue('Monterrey Centro');
+    });
+    await user.type(screen.getByLabelText(/^Primer día/), '2027-01-01');
+    await user.click(screen.getByRole('button', { name: 'Agregar red' }));
+
+    await waitFor(() => {
+      expect(writes(sent)).toHaveLength(1);
+    });
+    expect(writes(sent)[0]?.body).toMatchObject({ scopeType: 'WorkSite', scopeId: SITE });
+  });
+
   it('adds a network of the whole organization without a work site and without an end', async () => {
     const user = userEvent.setup();
     const { sent } = renderNetwork('/configuracion/red/nueva', admin, []);

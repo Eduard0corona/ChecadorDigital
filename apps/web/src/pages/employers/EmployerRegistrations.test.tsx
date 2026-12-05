@@ -124,6 +124,7 @@ function renderRegistrations(
     employer?: EmployerView;
     create?: (draft: EmployerRegistrationDraft) => Reply | undefined;
     deactivate?: () => Reply | undefined;
+    workSites?: () => Reply | undefined;
   } = {},
 ) {
   const sent: Sent[] = [];
@@ -158,7 +159,9 @@ function renderRegistrations(
     }
 
     if (parsed.pathname === '/api/v1/work-sites' && method === 'GET') {
-      return reply({ status: 200, body: { items: sites, nextCursor: null } });
+      return reply(
+        options.workSites?.() ?? { status: 200, body: { items: sites, nextCursor: null } },
+      );
     }
 
     if (parsed.pathname === '/api/v1/employers/e/registrations' && method === 'GET') {
@@ -202,6 +205,9 @@ function renderRegistrations(
 }
 
 const writes = (sent: Sent[]) => sent.filter((request) => request.method !== 'GET');
+
+const reads = (sent: Sent[], path: string) =>
+  sent.filter((request) => request.method === 'GET' && request.path === path).length;
 
 const LIST = '/configuracion/razones-sociales/e/registros-patronales';
 
@@ -268,6 +274,40 @@ describe('UX-091, the registrations of an employer', () => {
       'href',
       '/configuracion/razones-sociales',
     );
+  });
+
+  it('says that the work sites could not be read instead of calling them unavailable, and reads them again on retry', async () => {
+    const user = userEvent.setup();
+    let failing = true;
+    renderRegistrations(
+      LIST,
+      hr,
+      [registration('r1', 'A1234567890'), registration('r2', 'B1234567890', { workSiteId: 'mty' })],
+      {
+        workSites: () =>
+          failing ? { status: 500, body: { status: 500, code: 'Unexpected' } } : undefined,
+      },
+    );
+
+    // An error of the server is retried twice (`createQueryClient`) before it shows.
+    const alert = await screen.findByRole('alert', {}, { timeout: 5000 });
+    expect(
+      within(alert).getByRole('heading', { name: 'No se pudieron leer los centros de trabajo' }),
+    ).toBeInTheDocument();
+    const table = await screen.findByRole('table', {
+      name: 'Registros patronales de la razón social',
+    });
+    expect(within(table).getByText('Centro sin leer')).toBeInTheDocument();
+    expect(within(table).queryByText('Centro no disponible')).not.toBeInTheDocument();
+
+    failing = false;
+    await user.click(within(alert).getByRole('button', { name: 'Reintentar' }));
+    await waitFor(() => {
+      expect(within(table).getByText('Planta Monterrey')).toBeInTheDocument();
+    });
+    expect(
+      screen.queryByRole('heading', { name: 'No se pudieron leer los centros de trabajo' }),
+    ).not.toBeInTheDocument();
   });
 
   it('says that there is none yet, and offers the first to the administrator', async () => {
@@ -393,6 +433,57 @@ describe('UX-091, the registrations of an employer', () => {
     expect(post?.headers.get('Idempotency-Key')).toMatch(UUID);
   });
 
+  it('leaves the work site that became inactive while the form was open, and the next save goes with what the screen shows', async () => {
+    const user = userEvent.setup();
+    let inactive = false;
+    const { sent } = renderRegistrations(`${LIST}/nuevo`, admin, [], {
+      create: (draft) => {
+        if (draft.workSiteId === 'mty') {
+          inactive = true;
+          return { status: 409, body: { status: 409, code: 'ReferenceInactive' } };
+        }
+
+        return undefined;
+      },
+      workSites: () => ({
+        status: 200,
+        body: {
+          items: inactive
+            ? sites.map((item) => (item.id === 'mty' ? { ...item, status: 'Inactive' } : item))
+            : sites,
+          nextCursor: null,
+        },
+      }),
+    });
+
+    await user.type(await screen.findByLabelText(/^Registro patronal/), 'A1234567890');
+    const choices = screen.getByLabelText(/^Centro de trabajo/);
+    await waitFor(() => {
+      expect(within(choices).getAllByRole('option')).toHaveLength(3);
+    });
+    await user.selectOptions(choices, 'Planta Monterrey');
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+
+    await waitFor(() => {
+      expect(within(choices).getAllByRole('option')).toHaveLength(2);
+    });
+    expect(choices).toHaveValue('');
+    expect(choices).toHaveAccessibleDescription(
+      expect.stringContaining(
+        'El centro que elegiste se desactivó: elige otro o deja toda la razón social.',
+      ),
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(
+      await screen.findByText('Se agregó el registro patronal A1234567890.'),
+    ).toBeInTheDocument();
+    const posts = writes(sent);
+    expect(posts).toHaveLength(2);
+    expect(posts[0]?.body).toEqual({ registrationNumber: 'A1234567890', workSiteId: 'mty' });
+    expect(posts[1]?.body).toEqual({ registrationNumber: 'A1234567890', workSiteId: null });
+  });
+
   it('a registration of the whole employer goes without a work site', async () => {
     const user = userEvent.setup();
     const { sent } = renderRegistrations(`${LIST}/nuevo`, admin, []);
@@ -425,7 +516,7 @@ describe('UX-091, the registrations of an employer', () => {
   it('shows on its field the number already taken and the work site the API rejects, and says when the employer became inactive', async () => {
     const user = userEvent.setup();
     let calls = 0;
-    renderRegistrations(`${LIST}/nuevo`, admin, [], {
+    const { sent } = renderRegistrations(`${LIST}/nuevo`, admin, [], {
       create: () => {
         calls += 1;
         if (calls === 1) {
@@ -466,11 +557,20 @@ describe('UX-091, the registrations of an employer', () => {
     ).not.toHaveLength(0);
     expect(screen.getByLabelText(/^Centro de trabajo/)).toHaveAttribute('aria-invalid', 'true');
 
+    const employerReads = reads(sent, '/api/v1/employers/e');
+    const siteReads = reads(sent, '/api/v1/work-sites');
     await user.click(screen.getByRole('button', { name: 'Guardar' }));
     expect(
       await screen.findByText(
         'La razón social o el centro de trabajo están desactivados: ya no se les agregan registros patronales.',
       ),
     ).toBeInTheDocument();
+    // What became inactive is read again, so the choices and the list stop offering it.
+    await waitFor(() => {
+      expect(reads(sent, '/api/v1/employers/e')).toBeGreaterThan(employerReads);
+    });
+    await waitFor(() => {
+      expect(reads(sent, '/api/v1/work-sites')).toBeGreaterThan(siteReads);
+    });
   });
 });

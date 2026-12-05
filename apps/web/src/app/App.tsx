@@ -35,6 +35,8 @@ import { NewAssignmentPage } from '../pages/schedules/NewAssignmentPage';
 import { NewSchedulePage } from '../pages/schedules/NewSchedulePage';
 import { SchedulesPage } from '../pages/schedules/SchedulesPage';
 import { SettingsPage } from '../pages/settings/SettingsPage';
+import { WorkSiteFormPage } from '../pages/sites/WorkSiteFormPage';
+import { WorkSitesPage } from '../pages/sites/WorkSitesPage';
 import { menu } from './menu';
 import { Shell } from './Shell';
 
@@ -109,6 +111,30 @@ export const routes: RouteObject[] = [
         element: (
           <RequirePermission permission="Employer.Manage">
             <NewEmployerRegistrationPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/centros',
+        element: (
+          <RequirePermission permission="Organization.View">
+            <WorkSitesPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/centros/nuevo',
+        element: (
+          <RequirePermission permission="Organization.Manage">
+            <WorkSiteFormPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/centros/:workSiteId/editar',
+        element: (
+          <RequirePermission permission="Organization.Manage">
+            <WorkSiteFormPage />
           </RequirePermission>
         ),
       },

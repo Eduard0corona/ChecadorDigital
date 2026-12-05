@@ -28,46 +28,6 @@ export type PersonType = (typeof PERSON_TYPES)[number];
 export const JURISDICTIONS = ['Federal', 'Local'] as const;
 export type Jurisdiction = (typeof JURISDICTIONS)[number];
 
-/** The INEGI codes of the states, "01" to "32", in the order of the catalogue. */
-export const STATE_CODES = [
-  '01',
-  '02',
-  '03',
-  '04',
-  '05',
-  '06',
-  '07',
-  '08',
-  '09',
-  '10',
-  '11',
-  '12',
-  '13',
-  '14',
-  '15',
-  '16',
-  '17',
-  '18',
-  '19',
-  '20',
-  '21',
-  '22',
-  '23',
-  '24',
-  '25',
-  '26',
-  '27',
-  '28',
-  '29',
-  '30',
-  '31',
-  '32',
-] as const;
-export type StateCode = (typeof STATE_CODES)[number];
-
-export const isStateCode = (value: string | null): value is StateCode =>
-  (STATE_CODES as readonly (string | null)[]).includes(value);
-
 export const isPersonType = (value: string): value is PersonType =>
   (PERSON_TYPES as readonly string[]).includes(value);
 

@@ -164,7 +164,7 @@ describe('the menu (09 §3.5)', () => {
       within(screens)
         .getAllByRole('link')
         .map((link) => link.getAttribute('href')),
-    ).toEqual(['/configuracion/horarios']);
+    ).toEqual(['/configuracion/centros', '/configuracion/horarios']);
     expect(within(screens).getByRole('link', { name: /Horarios/ })).toHaveTextContent(
       'Las plantillas de horario y a quién se asigna cada una.',
     );
@@ -174,13 +174,20 @@ describe('the menu (09 §3.5)', () => {
     expect(
       settingsFor(
         new Set([
+          'Employer.Manage',
           'Organization.Manage',
           'Policy.Manage',
           'Policy.Configure',
           'AllowedIpRange.Manage',
         ]),
       ).map((screen) => screen.path),
-    ).toEqual(['/configuracion/red', '/configuracion/horarios', '/configuracion/politicas']);
+    ).toEqual([
+      '/configuracion/razones-sociales',
+      '/configuracion/centros',
+      '/configuracion/red',
+      '/configuracion/horarios',
+      '/configuracion/politicas',
+    ]);
     expect(settingsFor(new Set(['Organization.View', 'Policy.View']))).toEqual([]);
   });
 
