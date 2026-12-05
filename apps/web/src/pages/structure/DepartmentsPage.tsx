@@ -25,6 +25,7 @@ import {
   useAllDepartments,
   type DepartmentNode,
 } from './department';
+import { StructureTabs } from './StructureTabs';
 
 type Translate = ReturnType<typeof useTranslation>['t'];
 
@@ -86,6 +87,7 @@ export function DepartmentsPage() {
         {t(($) => $.page.structure.title)}
       </h1>
       <p className="max-w-prose text-muted-foreground">{t(($) => $.page.structure.intro)}</p>
+      <StructureTabs />
       <section aria-labelledby={departmentsId} className="flex flex-col gap-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <h2 className="text-heading font-semibold" id={departmentsId}>

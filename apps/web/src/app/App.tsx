@@ -37,6 +37,11 @@ import { SchedulesPage } from '../pages/schedules/SchedulesPage';
 import { SettingsPage } from '../pages/settings/SettingsPage';
 import { DepartmentFormPage } from '../pages/structure/DepartmentFormPage';
 import { DepartmentsPage } from '../pages/structure/DepartmentsPage';
+import { AddTeamMemberPage } from '../pages/structure/AddTeamMemberPage';
+import { EndTeamMemberPage } from '../pages/structure/EndTeamMemberPage';
+import { TeamFormPage } from '../pages/structure/TeamFormPage';
+import { TeamMembersPage } from '../pages/structure/TeamMembersPage';
+import { TeamsPage } from '../pages/structure/TeamsPage';
 import { WorkSiteFormPage } from '../pages/sites/WorkSiteFormPage';
 import { WorkSitesPage } from '../pages/sites/WorkSitesPage';
 import { menu } from './menu';
@@ -169,6 +174,55 @@ export const routes: RouteObject[] = [
         element: (
           <RequirePermission permission="Organization.Manage">
             <DepartmentFormPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/estructura/equipos',
+        element: (
+          <RequirePermission permission="Organization.View">
+            <TeamsPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/estructura/equipos/nuevo',
+        element: (
+          <RequirePermission permission="Organization.Manage">
+            <TeamFormPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/estructura/equipos/:teamId/editar',
+        element: (
+          <RequirePermission permission="Organization.Manage">
+            <TeamFormPage />
+          </RequirePermission>
+        ),
+      },
+      // The members of a team are workers: reading them asks for Organization.Manage (07: GET /teams/{id}/members).
+      {
+        path: 'configuracion/estructura/equipos/:teamId/miembros',
+        element: (
+          <RequirePermission permission="Organization.Manage">
+            <TeamMembersPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/estructura/equipos/:teamId/miembros/nuevo',
+        element: (
+          <RequirePermission permission="Organization.Manage">
+            <AddTeamMemberPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/estructura/equipos/:teamId/miembros/:employeeId/terminar',
+        element: (
+          <RequirePermission permission="Organization.Manage">
+            <EndTeamMemberPage />
           </RequirePermission>
         ),
       },
