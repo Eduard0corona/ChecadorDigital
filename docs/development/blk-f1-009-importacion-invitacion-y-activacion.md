@@ -132,7 +132,7 @@ El diseño está en [ADR-IMP-005](../adr/ADR-IMP-005-canje-del-codigo-de-activac
 ### Trazabilidad (parte 9d-1)
 
 - RF-ADM-008 (código impreso sin canal que entregue): `StructureEndpointsTests.RF_ADM_008_a_printed_code_with_its_number_starts_the_activation_and_without_a_channel_that_delivers_the_code_is_the_proof`.
-- RF-ADM-008 y SEC-027 (OTP de 5 min, ≤ 5 intentos que cuentan envíos y tecleos): `StructureEndpointsTests.RF_ADM_008_SEC_027_a_printed_code_asks_for_a_one_time_password_and_each_one_sent_or_typed_spends_one_of_its_5_attempts`.
+- RF-ADM-008 y SEC-027 (OTP de 5 min, ≤ 5 intentos que cuentan envíos y tecleos): `StructureEndpointsTests.RF_ADM_008_SEC_027_a_printed_code_asks_for_a_one_time_password_and_each_one_sent_or_typed_spends_one_of_its_5_attempts`, `ActivationTicketsTests` (la vida del boleto) y `StructureEndpointsTests.SEC_027_wrong_passwords_typed_at_the_same_time_never_count_past_the_5_attempts_of_the_code` (9d-2).
 - RF-ADM-008 (el canal del código y el respaldo por correo): `StructureEndpointsTests.RF_ADM_008_a_code_that_came_by_email_proves_that_channel_and_a_mobile_whose_sms_does_not_deliver_gets_the_password_by_email`.
 - SEC-027 (mensajes genéricos sin enumeración): `StructureEndpointsTests.RF_ADM_008_SEC_027_a_wrong_number_or_code_a_revoked_expired_redeemed_or_spent_code_and_a_worker_who_left_get_the_same_answer`.
 - 07 §1.7 (`auth-sensitive`): `StructureEndpointsTests.SEC_027_the_activation_takes_10_requests_per_15_minutes_per_IP_and_code_so_workers_behind_one_address_do_not_block_each_other`.
@@ -163,6 +163,9 @@ El diseño está en [ADR-IMP-005](../adr/ADR-IMP-005-canje-del-codigo-de-activac
 - **E2E:** la cuenta del trabajador de la siembra ya no enrola TOTP.
   - `web-sign-in.spec.ts` comprueba que entra solo con contraseña (`amr` sin `mfa`), cierra sesión y vuelve a entrar.
   - El enrolamiento, con sus 10 códigos de recuperación y axe en cada página, y el segundo inicio con el código de la app pasan a `web-admin.spec.ts`, con la cuenta de `TenantAdmin`.
+- **Los dos MINOR de la parte 9d-1** (Eduard0corona/ChecadorDigital#195):
+  - `start` envía un OTP solo mientras quede un intento para teclearlo: el `UPDATE` condicionado del envío exige menos de 4 intentos, y el del tecleo menos de 5. Antes, el quinto envío gastaba el último intento en un OTP que ya no servía.
+  - Pruebas nuevas: la vida del boleto (5 minutos con OTP pendiente, 15 ya verificado) con un `TimeProvider` falso, y ocho OTP equivocados a la vez que nunca cuentan más allá del quinto intento.
 
 ### Decisiones y `SUPUESTO:` (parte 9d-2)
 

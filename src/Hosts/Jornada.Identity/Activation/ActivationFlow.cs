@@ -80,8 +80,9 @@ internal sealed class ActivationFlow(
             return new StartedActivation(tickets.Verified(row.Id, null), null, null);
         }
 
-        // Each password sent spends an attempt too: whoever has the paper cannot flood the mobile of the worker.
-        if (!await CountAttemptAsync(row.Id, now, cancellationToken).ConfigureAwait(false))
+        // Each password sent spends an attempt too: whoever has the paper cannot flood the mobile of the worker. And one is sent only while an attempt is
+        // left to type it: the fifth attempt is never a password that could not be used.
+        if (!await CountAttemptAsync(row.Id, now, MaxAttempts - 1, cancellationToken).ConfigureAwait(false))
         {
             return null;
         }
@@ -109,7 +110,7 @@ internal sealed class ActivationFlow(
             return null;
         }
 
-        if (!await CountAttemptAsync(pending.CodeId, timeProvider.GetUtcNow().UtcDateTime, cancellationToken).ConfigureAwait(false))
+        if (!await CountAttemptAsync(pending.CodeId, timeProvider.GetUtcNow().UtcDateTime, MaxAttempts, cancellationToken).ConfigureAwait(false))
         {
             return null;
         }
@@ -130,10 +131,10 @@ internal sealed class ActivationFlow(
         return at <= 0 ? "•••" : email[0] + "•••" + email[at..];
     }
 
-    // One attempt more on an open code with attempts left, in one statement: of several requests at once, only the ones that fit in the 5 count.
-    private async Task<bool> CountAttemptAsync(Guid codeId, DateTime now, CancellationToken cancellationToken) =>
+    // One attempt more on an open code with fewer than `below` attempts, in one statement: of several requests at once, only the ones that fit count.
+    private async Task<bool> CountAttemptAsync(Guid codeId, DateTime now, int below, CancellationToken cancellationToken) =>
         await db.ActivationCodes
-            .Where(code => code.Id == codeId && code.Attempts < MaxAttempts && code.RedeemedAtUtc == null && code.RevokedAtUtc == null && code.ExpiresAtUtc > now)
+            .Where(code => code.Id == codeId && code.Attempts < below && code.RedeemedAtUtc == null && code.RevokedAtUtc == null && code.ExpiresAtUtc > now)
             .ExecuteUpdateAsync(setters => setters.SetProperty(static code => code.Attempts, static code => (short)(code.Attempts + 1)), cancellationToken)
             .ConfigureAwait(false) == 1;
 }
