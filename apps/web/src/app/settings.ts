@@ -39,7 +39,9 @@ export const settingsScreens: readonly SettingsScreen[] = [
     label: keyFromSelector(($) => $.nav.policies),
     description: keyFromSelector(($) => $.page.settings.policies),
     icon: ShieldCheck,
-    permission: 'Policy.Manage',
+    // Every write of the screen (the rules, the groups and their members, the values) asks for Policy.Configure, which only the administrator holds;
+    // human resources read it with Policy.View.
+    permission: 'Policy.Configure',
   },
 ];
 

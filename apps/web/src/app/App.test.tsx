@@ -136,7 +136,7 @@ describe('the menu (09 §3.5)', () => {
     ).toEqual(['Inicio', 'Reportes']);
   });
 
-  it('gives Configuración to whoever configures any of its screens, never to whoever only reads them (09 §3.5: the auditor)', async () => {
+  it('gives Configuración to whoever configures any of its screens, never the screens they only read (09 §3.5: the auditor; human resources and the policies)', async () => {
     renderApp('/configuracion', {
       'GET /api/v1/bff/session': session([
         'Organization.View',
@@ -164,7 +164,7 @@ describe('the menu (09 §3.5)', () => {
       within(screens)
         .getAllByRole('link')
         .map((link) => link.getAttribute('href')),
-    ).toEqual(['/configuracion/horarios', '/configuracion/politicas']);
+    ).toEqual(['/configuracion/horarios']);
     expect(within(screens).getByRole('link', { name: /Horarios/ })).toHaveTextContent(
       'Las plantillas de horario y a quién se asigna cada una.',
     );
@@ -172,9 +172,14 @@ describe('the menu (09 §3.5)', () => {
 
   it('lists every screen of the settings to the administrator, in the order of 09 §3.5', () => {
     expect(
-      settingsFor(new Set(['Organization.Manage', 'Policy.Manage', 'AllowedIpRange.Manage'])).map(
-        (screen) => screen.path,
-      ),
+      settingsFor(
+        new Set([
+          'Organization.Manage',
+          'Policy.Manage',
+          'Policy.Configure',
+          'AllowedIpRange.Manage',
+        ]),
+      ).map((screen) => screen.path),
     ).toEqual(['/configuracion/red', '/configuracion/horarios', '/configuracion/politicas']);
     expect(settingsFor(new Set(['Organization.View', 'Policy.View']))).toEqual([]);
   });

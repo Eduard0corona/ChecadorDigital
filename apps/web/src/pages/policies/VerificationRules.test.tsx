@@ -170,8 +170,8 @@ afterEach(() => {
 });
 
 describe('the menu of the tenant (09 §3.5)', () => {
-  it('offers the policies on the page of the settings to whoever manages them', async () => {
-    renderRules('/configuracion', tenantSession(['Policy.View', 'Policy.Manage']), []);
+  it('offers the policies on the page of the settings to whoever configures them (Policy.Configure)', async () => {
+    renderRules('/configuracion', tenantSession(['Policy.View', 'Policy.Configure']), []);
 
     const screens = await screen.findByRole('navigation', { name: 'Pantallas de configuración' });
     expect(within(screens).getByRole('link', { name: /Políticas/ })).toHaveAttribute(

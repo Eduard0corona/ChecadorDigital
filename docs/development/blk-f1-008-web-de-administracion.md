@@ -60,7 +60,7 @@ BLK-F1-007 dejó anotado el riesgo en su nota: con las llaves escritas como cade
 
 | Qué | Dónde | Cómo |
 |---|---|---|
-| Las pantallas | `apps/web/src/app/settings.ts` | Las pantallas de configuración que existen, en el orden de 09 §3.5: Red de la oficina, Horarios y Políticas. Cada una tiene su descripción y el permiso que la cambia: `AllowedIpRange.Manage` la red, `Policy.Manage` los horarios y las políticas. Las de este bloque se agregan con su parte. |
+| Las pantallas | `apps/web/src/app/settings.ts` | Las pantallas de configuración que existen, en el orden de 09 §3.5: Red de la oficina, Horarios y Políticas. Cada una tiene su descripción y el permiso que la cambia: `AllowedIpRange.Manage` la red, `Policy.Manage` los horarios y `Policy.Configure` las políticas (cada escritura de esa pantalla lo pide: las reglas, los grupos y sus miembros, y los valores; solo lo tiene el administrador). Las de este bloque se agregan con su parte. |
 | La página | `SettingsPage` en `/configuracion` | Un enlace por pantalla que la persona configura, con para qué sirve. |
 | El menú | `menu.ts` | Una sola entrada, Configuración, para quien tiene alguno de los permisos de sus pantallas sobre otros; se marca como actual dentro de cualquiera de ellas. Las entradas sueltas de Horarios, Políticas y Red de la oficina se quitan. Una entrada puede pedir uno de varios permisos (`holdsAny`), y `RequirePermission` también. |
 | Personas | `menu.ts` | Pide `Organization.Manage`, el permiso de `GET /employees` (RH y el administrador). Con `Organization.View`, el auditor y soporte veían una sección cuya lista la API responde con 403. |
@@ -68,7 +68,7 @@ BLK-F1-007 dejó anotado el riesgo en su nota: con las llaves escritas como cade
 
 ### Decisiones y `SUPUESTO:` (parte 8b)
 
-- `SUPUESTO:` **Configuración es para quien configura.** La página y la entrada del menú se arman con el permiso que cambia cada pantalla, no con el que la lee. Así cumplen 09 §3.5 ("Auditor: … sin Configuración"), aunque el auditor y soporte leen horarios y políticas con `Policy.View`. Un enlace directo les sigue abriendo la pantalla en solo lectura, porque la ruta pide el permiso de lectura y la API decide de todos modos.
+- `SUPUESTO:` **Configuración es para quien configura.** La página y la entrada del menú se arman con el permiso que cambia cada pantalla, no con el que la lee. Así cumplen 09 §3.5 ("Auditor: … sin Configuración"), aunque el auditor y soporte leen horarios y políticas con `Policy.View`. Por la misma regla, RH tiene Horarios (los cambia con `Policy.Manage`) pero no Políticas, que solo lee: cada escritura de esa pantalla pide `Policy.Configure`, que solo tiene el administrador (como señaló la revisión). Un enlace directo les sigue abriendo la pantalla en solo lectura, porque la ruta pide el permiso de lectura y la API decide de todos modos.
 - **Una pantalla que no existe no se ofrece.** La página no muestra "próximamente": cada parte agrega su pantalla cuando llega.
 - **La red de la oficina tiene su propia pantalla.** En 09 es una pestaña de los centros (UX-092); la parte de los centros (8d) decide si sigue aparte.
 
@@ -76,7 +76,7 @@ BLK-F1-007 dejó anotado el riesgo en su nota: con las llaves escritas como cade
 
 | Requisito | Código | Prueba |
 |---|---|---|
-| 09 §3.5 (Configuración, el menú por permiso, el auditor sin Configuración) | `settings.ts`, `SettingsPage`, `menu.ts` | `App.test.tsx`: RH ve Personas y Configuración, y la página le ofrece Horarios y Políticas con su descripción; el administrador ve las tres pantallas en orden; el auditor no ve Personas ni Configuración, y `/configuracion` le muestra "Sin acceso"; todos los permisos del menú y de las pantallas son de la matriz. `Schedules.test.tsx`, `VerificationRules.test.tsx` y `OfficeNetwork.test.tsx`: la página de Configuración ofrece su pantalla a quien la cambia. |
+| 09 §3.5 (Configuración, el menú por permiso, el auditor sin Configuración) | `settings.ts`, `SettingsPage`, `menu.ts` | `App.test.tsx`: RH ve Personas y Configuración, y la página le ofrece Horarios con su descripción, no Políticas, que solo lee; el administrador ve las tres pantallas en orden; el auditor no ve Personas ni Configuración, y `/configuracion` le muestra "Sin acceso"; todos los permisos del menú y de las pantallas son de la matriz. `Schedules.test.tsx`, `VerificationRules.test.tsx` y `OfficeNetwork.test.tsx`: la página de Configuración ofrece su pantalla a quien la cambia. |
 | 07 API-Admin-Organization (`GET /employees` con `Organization.Manage`) | `menu.ts` (`/personas`) | `App.test.tsx`: con `Organization.View` no aparece Personas. |
 
 ## Cambios a docs propuestos
