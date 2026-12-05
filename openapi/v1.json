@@ -15226,7 +15226,8 @@
           "timeZone",
           "workMode",
           "channels",
-          "duplicateWindowSeconds"
+          "duplicateWindowSeconds",
+          "methods"
         ],
         "type": "object",
         "properties": {
@@ -15268,6 +15269,16 @@
               "string"
             ],
             "format": "int32"
+          },
+          "methods": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PunchTypeMethods"
+              }
+            ]
           }
         }
       },
@@ -16464,6 +16475,53 @@
           },
           "evidenceUpload": {
             "$ref": "#/components/schemas/EvidenceUpload"
+          }
+        }
+      },
+      "PunchTypeMethods": {
+        "required": [
+          "clockIn",
+          "clockOut",
+          "breakStart",
+          "breakEnd"
+        ],
+        "type": "object",
+        "properties": {
+          "clockIn": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "clockOut": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "breakStart": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "breakEnd": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
           }
         }
       },

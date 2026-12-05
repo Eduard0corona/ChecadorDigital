@@ -1,4 +1,4 @@
-import type { PunchSubmission, PunchSummary } from '@jornada/api-client';
+import type { PunchSubmission, PunchSummary, PunchTypeMethods } from '@jornada/api-client';
 import type { PunchAction } from '@jornada/ui-web';
 
 /**
@@ -93,4 +93,30 @@ export function nextActions(latest: PunchSummary | undefined): {
     default:
       return { state: 'offShift', actions: ['ClockIn'] };
   }
+}
+
+// The methods a browser cannot pass (09 §3.2: the web takes no QR and no photo): the QR of a kiosk and the photo are taken with the app, and the face
+// verification is of phase 2. The location can come from the browser (BLK-F1-010), and the network is the one of the punch (`WebIp`).
+const appOnlyMethods: ReadonlySet<string> = new Set([
+  'RotatingQr',
+  'SelfieEvidence',
+  'FaceVerification',
+]);
+
+const methodsOf = {
+  ClockIn: 'clockIn',
+  ClockOut: 'clockOut',
+  BreakStart: 'breakStart',
+  BreakEnd: 'breakEnd',
+} as const;
+
+/**
+ * Whether a punch of `action` can pass the methods of the rule of the day from the browser (`/me/punch-context`, RN-141: every group, and one method of
+ * each): every group names a method other than a QR or a photo. When not, the web offers no button for it (09 §3.2). A method that fails from the browser
+ * (a network outside the ranges) still records the punch "en revisión" (D18): it is a method the browser can try.
+ */
+export function browserCanPass(methods: PunchTypeMethods, action: PunchAction): boolean {
+  return methods[methodsOf[action]].every((group) =>
+    group.some((method) => !appOnlyMethods.has(method)),
+  );
 }

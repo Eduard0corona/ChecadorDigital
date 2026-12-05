@@ -69,6 +69,7 @@ const day = (workMode: string, ...channels: string[]): MyPunchContext => ({
   workMode,
   channels,
   duplicateWindowSeconds: 60,
+  methods: null,
 });
 
 /**

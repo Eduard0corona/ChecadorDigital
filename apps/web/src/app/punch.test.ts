@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  browserCanPass,
   isEstimatedTime,
   nextActions,
   startOfLocalDay,
@@ -94,5 +95,27 @@ describe('isEstimatedTime (RN-007, Presentación: every time that is not ServerO
     ['SomethingNew', false, true, 'a state the web does not know is never shown as observed'],
   ])('%s with isEstimated %s → %s (%s)', (timeEvidenceStatus, isEstimated, estimated) => {
     expect(isEstimatedTime({ timeEvidenceStatus, isEstimated })).toBe(estimated);
+  });
+});
+
+describe('browserCanPass (09 §3.2: the web takes no QR and no photo)', () => {
+  const rule = (clockIn: string[][]) => ({ clockIn, clockOut: [], breakStart: [], breakEnd: [] });
+
+  it.each([
+    [[], true, 'a rule that asks for nothing'],
+    [[['WebIp']], true, 'the network, which may fail and records the punch "en revisión" (D18)'],
+    [[['RotatingQr', 'WebIp']], true, '"QR o red": the browser tries the network'],
+    [[['Geofence']], true, 'the location, which a browser can give'],
+    [[['RotatingQr']], false, 'only the QR of a kiosk'],
+    [[['WebIp'], ['SelfieEvidence']], false, '"red y foto": the photo is a group of its own'],
+    [[['SelfieEvidence', 'FaceVerification']], false, 'a photo or the face, both of the app'],
+  ])('%j → %s (%s)', (groups, expected) => {
+    expect(browserCanPass(rule(groups), 'ClockIn')).toBe(expected);
+  });
+
+  it('reads the groups of the type of the punch', () => {
+    const methods = { clockIn: [], clockOut: [], breakStart: [['SelfieEvidence']], breakEnd: [] };
+    expect(browserCanPass(methods, 'ClockIn')).toBe(true);
+    expect(browserCanPass(methods, 'BreakStart')).toBe(false);
   });
 });

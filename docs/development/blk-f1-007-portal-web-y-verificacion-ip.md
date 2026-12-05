@@ -1,6 +1,6 @@
 # BLK-F1-007 — Portal web del trabajador y verificación web+IP
 
-> **Estado (5-dic-2026):** en curso. Las partes 7a (#166), 7b-1 (#167), 7b-2 (#168), 7c-1 (#169), 7c-2 (#170) y 7d (#171) están fusionadas; la 7e-1 es este PR.
+> **Estado (5-dic-2026):** completo. Las partes 7a (#166), 7b-1 (#167), 7b-2 (#168), 7c-1 (#169), 7c-2 (#170), 7d (#171) y 7e-1 (#172) están fusionadas; la 7e-2 es este PR y cierra el bloque.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-006. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-006.
 >
@@ -15,8 +15,8 @@
 >    - **7c-2** (#170; §5): "Probar mi IP actual" en la "Red de la oficina" (la IP que ve el servidor y los rangos que la contienen), y el p95 informativo de `POST /punches` con Testcontainers que 10 BLK-F1-006 pide (MINOR de #165).
 > 4. **7d** (#171; §6): los anonimizadores. Una base local de ASN de nube y VPN, con su carga mensual por job y sin llamadas externas al marcar, y el detector síncrono `AnonymizerIp` (TST-064, tercera parte; F12). Usa la opción A de la `PREGUNTA ABIERTA` Q1.
 > 5. **7e**: el portal y el cierre, en dos PR:
->    - **7e-1** (este PR; §7): el portal del trabajador en `/mi` (UX-010 y UX-012 en `[WT]`; RF-MAR-016 CA2): la ruta y el menú, el aviso del día, la web sin modo offline, el comprobante y el último registro.
->    - **7e-2**: la prueba E2E "registrar entrada y salida web" en `/mi` con axe (también en `/configuracion/red`), la regla que exige QR o foto en la web (§7), el registro de RF-MAR-016, RF-VER-009 y SEC-020 en los gates con una prueba por criterio, y el cierre del bloque.
+>    - **7e-1** (#172; §7): el portal del trabajador en `/mi` (UX-010 y UX-012 en `[WT]`; RF-MAR-016 CA2): la ruta y el menú, el aviso del día, la web sin modo offline, el comprobante y el último registro.
+>    - **7e-2** (este PR; §8): la regla que exige QR o foto en la web, con los métodos por tipo de marcaje en `/me/punch-context`; la prueba E2E "registrar entrada y salida web" en `/mi` con axe; el registro de RF-MAR-016, RF-VER-009 y SEC-020 en los gates con una prueba por criterio, y el cierre del bloque.
 
 ## Decisiones del bloque
 
@@ -109,7 +109,7 @@ UX-092 ("Centros, geocercas e IP") tiene la pestaña **Red de la oficina**: "ran
 - **"Probar mi IP actual" pasa a 7c.** Decir si la IP coincide con una red es el trabajo de `WebIpEvaluator`, que llega en 7c. Además, 07 no tiene ruta para eso, así que 7c la propone como `SUPUESTO:`.
 - **La desactivación se confirma en la misma página, no en una página aparte.** 07 no tiene `GET /allowed-ip-ranges/{id}`, así que una página aparte no tendría de dónde leer la red ni su `ETag` al recargar. La lista ya los trae.
 - **Sin advertencia de alcance en el alta.** RF-VER-009 no la pide: una red de toda la organización es una decisión del administrador. La API ya rechaza las redes más amplias que /8 o /16.
-- **axe en `/configuracion/red`** llega con la E2E de 7e. Las partes web anteriores (UX-095 y UX-096) tampoco tienen E2E propia todavía.
+- **axe en `/configuracion/red`** queda para la primera E2E con una cuenta de administrador (§8). Las partes web anteriores (UX-095 y UX-096) tampoco tienen E2E propia todavía.
 
 ### Trazabilidad (parte 7b-2)
 
@@ -141,7 +141,7 @@ UX-092 ("Centros, geocercas e IP") tiene la pestaña **Red de la oficina**: "ran
 - `SUPUESTO:` **El día de la vigencia del rango es el del marcaje en la zona de su centro**, el mismo `PunchContext.Date` con el que Organización resuelve el resto del contexto. Así un marcaje a las 23:30 en Tijuana usa los rangos de ese día en Tijuana.
 - **R-IP por defecto.** `RetainUntilUtc` se llena con un año desde la recepción (06 §8). El job de retención leerá el periodo vigente de `compl.RetentionPolicy` cuando llegue con su bloque.
 - **Sin dirección no hay red.** Si los saltos no dijeron quién llamó, el marcaje no guarda `PunchNetwork` ni `IpCommitment`, y `WebIp` da `Indeterminate`.
-- **SEC-020 y TST-064 entran al gate con 7e**, con el resto del bloque. Sus pruebas ya corren aquí.
+- **SEC-020 entra al gate con 7e-2 (§8)**, con RF-MAR-016 y RF-VER-009. Sus pruebas, y las de TST-064, ya corren aquí.
 
 ### Trazabilidad (parte 7c-1)
 
@@ -151,7 +151,7 @@ UX-092 ("Centros, geocercas e IP") tiene la pestaña **Red de la oficina**: "ran
 | RF-VER-009 CA1 y CA2 (el método) | `WebIpEvaluator`, `IpCheck` | `Jornada.Modules.TimeTracking.Tests/PunchNetworkTests` (unitarias): `Pass` con el rango, `Fail` sin él, `Indeterminate` sin dirección (y sin consulta), y el resultado del método por cada valor. |
 | RF-MAR-016 CA1 (la red), 05 §5.3 | `PunchNetworks`, `PunchNetwork` | `PunchNetworkTests`: la fila con su sal nueva y su retención de un año, el compromiso contra vectores calculados aparte, el texto canónico de cada forma de IP y el *user-agent* cortado sin partir un carácter. |
 | 06 §5.3 (`ipCheck`, `ipCommitment`) | `PunchLedger.PunchRecordedBody` | `PunchLedgerTests.RF_VER_009_the_body_of_a_web_punch_…` (unitarias): los tres valores de `ipCheck`, el compromiso en base64url y la regla sin `WebIp`. `A_punch_whose_range_is_not_…`: el cuerpo se niega si el rango no es el de su verificación. |
-| TST-064 partes 1 y 2, SEC-020, RF-VER-009 CA1 y CA2 | `RecordPunchHandler` con `WebIpEvaluator` detrás del gateway | `StructureEndpointsTests.RF_VER_009_a_web_punch_from_the_office_network_…` (integración): el navegador que escribe la IP de la oficina antes de la suya queda "en revisión" con `IpNotAllowed` en la cadena; desde la oficina el marcaje es válido, nombra el rango del centro y no el del tenant, guarda la IP y el *user-agent* con su compromiso, la cadena verifica y no lleva la IP, y ninguna respuesta ni evento la lleva. |
+| TST-064 partes 1 y 2, SEC-020, RF-VER-009 CA1 y CA2 | `RecordPunchHandler` con `WebIpEvaluator` detrás del gateway | `StructureEndpointsTests.RF_VER_009_CA1_a_web_punch_from_the_office_network_…` (integración; el prefijo `CA1` llega en 7e-2): el navegador que escribe la IP de la oficina antes de la suya queda "en revisión" con `IpNotAllowed` en la cadena; desde la oficina el marcaje es válido, nombra el rango del centro y no el del tenant, guarda la IP y el *user-agent* con su compromiso, la cadena verifica y no lleva la IP, y ninguna respuesta ni evento la lleva. |
 | 06 ENT-Punch, ENT-PunchNetwork | migración, `TimeTrackingDbContext` | `PunchSchemaTests`: los CHECK de las dos columnas nuevas. `TenantIsolationTests`: `time.PunchNetwork` bajo RLS para leer y escribir. |
 | MINOR de #167 (06 ENT-AllowedIpRange) | migración `AllowedIpRanges` | `AllowedIpRangeEndpointsTests.RF_VER_009_a_range_is_refused_…`: los seis CHECK de `org.AllowedIpRange`, cada uno con una fila que solo rompe ese; ahora también el periodo vacío (`ValidTo = ValidFrom`), un estado y un nivel que no existen. |
 | Los dos MINOR de #168 (UX-092, la desactivación) | `OfficeNetworkPage` (`Deactivate`) | `OfficeNetwork.test.tsx`: un 404 dice que la red ya no existe, quita el botón y vuelve a leer la lista; un 401 vuelve a pedir la identidad sin ofrecer otra vez el botón; un 403 dice "No puedes desactivar redes" con su propia llave (`page.network.deactivate.forbidden`), no la del alta. |
@@ -217,7 +217,7 @@ UX-092 ("Centros, geocercas e IP") tiene la pestaña **Red de la oficina**: "ran
 | 05 §7.6 (el archivo), F12 | `Ip2AsnFile`, `BoundedReadStream` | `Jornada.Modules.Platform.Tests/Anonymizers/Ip2AsnFileTests` (unitarias): la unión de los rangos que se traslapan (con el ASN del primero) y de los contiguos del mismo ASN, el orden, el desbordamiento al final de la familia, el fin de línea CR y la falta del último salto, cada línea mal formada con su motivo, las líneas fuera de la lista que no se leen, la línea demasiado larga y el límite del flujo. |
 | F12 (la lista) | `AnonymizerAsns` | `AnonymizerAsnsTests` (unitarias): cada ASN una vez, y ninguna red de acceso de México. |
 | 05 §7.6 (el job), F12 | `AnonymizerNetworksJob`, `AnonymizerNetworksSchedule`, `AnonymizerNetworksReader`, `060_platform.sql` | `AnonymizerNetworksTests` (integración): el reemplazo de un mes por el siguiente, con sus búsquedas y la métrica; cada archivo que no es lo que debe ser (pocas líneas, pocos rangos, formato, no gzip, no UTF-8, demasiado grande) deja la base igual, con el log 4332 y la métrica `rejected`; una redirección y un 404 son excepciones; la app no puede escribir la tabla y el worker sí; los seis CHECK; el registro corre el job solo con la tabla vacía; el cliente no sigue redirecciones ni descomprime; sin SQL, el log 4333. |
-| TST-064 parte 3, RF-VER-009 CA2, F12 | `SyncDetectors.AnonymizerIp`, `RecordPunchHandler` | `PunchNetworkTests.RF_VER_009_an_anonymizer_is_a_signal_only_behind_an_address_that_failed_WebIp` (unitaria): los siete casos de la señal.<br>`StructureEndpointsTests.RF_VER_009_a_web_punch_through_a_VPN_outside_the_ranges_carries_AnonymizerIp_…` (integración): desde una VPN fuera de los rangos, el marcaje queda en revisión con `IpNotAllowed`, `IsAnonymizer` y la señal `AnonymizerIp` en la cadena, con 30 puntos; desde la VPN corporativa dentro de su rango, el marcaje es válido y sin señal aunque `IsAnonymizer` sea verdadero. |
+| TST-064 parte 3, RF-VER-009 CA2, F12 | `SyncDetectors.AnonymizerIp`, `RecordPunchHandler` | `PunchNetworkTests.RF_VER_009_an_anonymizer_is_a_signal_only_behind_an_address_that_failed_WebIp` (unitaria): los siete casos de la señal.<br>`StructureEndpointsTests.RF_VER_009_CA2_a_web_punch_through_a_VPN_outside_the_ranges_…` (integración; el prefijo `CA2` llega en 7e-2): desde una VPN fuera de los rangos, el marcaje queda en revisión con `IpNotAllowed`, `IsAnonymizer` y la señal `AnonymizerIp` en la cadena, con 30 puntos; desde la VPN corporativa dentro de su rango, el marcaje es válido y sin señal aunque `IsAnonymizer` sea verdadero. |
 | UX-092 (MINOR de #170) | `OfficeNetworkPage` (`readNetworksAgain`) | `OfficeNetwork.test.tsx`, "Probar mi IP actual": al desactivar la red que coincide, y cuando la desactivación responde 412, el resultado viejo desaparece sin volver a preguntar. |
 | UX-092, RF-VER-009 (MINOR de #170) | §5, `README.md`, `page.network.probe.matches` | La frase del primer rango lleva la condición del centro y del día, y el `SUPUESTO:` del centro queda en §5. |
 
@@ -240,7 +240,7 @@ UX-092 ("Centros, geocercas e IP") tiene la pestaña **Red de la oficina**: "ran
 - `SUPUESTO:` **Un trabajador sin permisos sobre otros entra directo a su portal.** 09 §3.2 le da a `[WT]` sus propias rutas; la página de inicio de `[W]` queda para quien gestiona a otros, que llega a su portal desde el menú.
 - `SUPUESTO:` **"Sin conexión" es lo que dice el navegador.** `navigator.onLine` solo es falso cuando el navegador sabe que no tiene red; no hay una prueba de red aparte.
 - `SUPUESTO:` **`PunchSummary` no trae el canal.** Un marcaje sin `WebIp` no nombra la red, y su lugar es el municipio si la API lo da. El lugar por la zona de un centro ("Dentro de la zona de Tienda Centro") llega con las geocercas (BLK-F1-010).
-- **La regla que exige QR o foto.** 09 §3.2 dice que entonces UX-010 muestra "Desde la computadora no puedes registrar. Usa la app o el kiosco." `/me/punch-context` no trae los métodos de la regla, así que esta parte no lo distingue. Va en la 7e-2: revisar qué responde hoy el servidor y que el contexto lo diga si hace falta.
+- **La regla que exige QR o foto.** 09 §3.2 dice que entonces UX-010 muestra "Desde la computadora no puedes registrar. Usa la app o el kiosco." `/me/punch-context` no trae los métodos de la regla, así que esta parte no lo distingue. Llega en la 7e-2 (§8).
 - **Riesgo: la profundidad de los tipos de i18next.** Las claves tipadas (unas 690, `as const`) están cerca del límite de TypeScript: con unas 24 claves más aparece TS2589 ("Type instantiation is excessively deep") en el primer ayudante que devuelve una cadena de `t`. Esta parte reutiliza `page.policies.methods.*` y agrega solo las claves que necesita. Propuesta, antes del siguiente bloque con muchas cadenas: `enableSelector: 'optimize'` de i18next, o separar los recursos en *namespaces*.
 
 ### Trazabilidad (parte 7e-1)
@@ -256,6 +256,37 @@ UX-092 ("Centros, geocercas e IP") tiene la pestaña **Red de la oficina**: "ran
 | 07 `PunchStatus` (MINOR de #172) | `PunchPanel` (`lastWithoutStatus`) | `MyDay.test.tsx`: un estado desconocido no se llama "Válido"; la línea y el comprobante lo omiten. |
 | 05 §7.6 (el job; MINOR de #171) | `AnonymizerNetworksJob` (`MaxDownloadSize`, `MaxTextSize`) | `AnonymizerNetworksTests` (integración): un cuerpo sin `Content-Length` que pasa del límite de descarga y un gzip de ceros que se infla por encima del límite de texto se rechazan con el log 4332 y la métrica `rejected`, y la base queda igual. |
 | 06 `plat.AnonymizerNetwork` (MINOR de #171) | §6, cambios a docs propuestos | La unión de rangos dice qué ASN queda: une los que se traslapan (con el ASN del primero) y los contiguos del mismo ASN. |
+
+## 8. QR o foto en la web, la E2E y el cierre (parte 7e-2)
+
+09 §3.2: si la regla exige QR o foto, UX-010 en la web muestra "Desde la computadora no puedes registrar. Usa la app o el kiosco." 07 API-Me: `/me/punch-context` da la "regla de verificación efectiva por tipo". 10 BLK-F1-007, "Terminado cuando": RF-MAR-016 CA1 y CA2, RF-VER-009 CA1 y CA2 y TST-064 pasan, la E2E "registrar entrada y salida web" pasa y axe no da hallazgos serios ni críticos.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Los métodos por tipo | `MyPunchContext.Methods`, `PunchTypeMethods`, `GetMyPunchContextHandler` | `/me/punch-context` agrega `methods`: para entrada, salida, inicio y fin de comida, los grupos de métodos que pide la regla del día en la modalidad del día (la variante del tipo o, sin ella, la regla por defecto). Cada grupo es una lista de métodos de la que basta uno, y se cumplen todos los grupos (RN-141). Un tipo que no pide nada da una lista vacía. Sin relación laboral vigente, `methods` es `null`, como el resto del día. |
+| La regla en la web | `browserCanPass`, `PunchPanel` | Un tipo se ofrece cuando cada grupo tiene un método que el navegador puede intentar: todos salvo `RotatingQr`, `SelfieEvidence` y `FaceVerification`, que solo da la app o el kiosco. Si ningún tipo de la secuencia queda, el panel dice "Desde la computadora no puedes registrar. Usa la app o el kiosco." y no ofrece botones. Un canal que no permite la web sigue teniendo su propio aviso (RF-MAR-016 CA2), y tiene prioridad. |
+| La E2E | `tests/e2e/specs/web-sign-in.spec.ts` (paso 8) | El trabajador de la siembra entra a `/` y llega a `/mi`, con el título "Mi jornada" y el aviso "Hoy trabajas desde casa.". Registra la entrada (comprobante "Entrada registrada", Válido y su folio) y la salida (comprobante "Salida registrada", estado "Fuera de jornada" y dos registros en la lista). axe corre en `/mi` después de la salida, y la API devuelve los dos marcajes en orden. |
+| Los gates | `tools/gates/implemented-rf.txt`, `implemented-sec.txt` | RF-MAR-016, RF-VER-009 y SEC-020 quedan registrados con BLK-F1-007. Cada criterio de aceptación tiene una prueba con su nombre (`RF_MAR_016_CA1`, `RF_MAR_016_CA2`, `RF_VER_009_CA1`, `RF_VER_009_CA2`), y SEC-020 las de la parte 7a. |
+
+### Decisiones y `SUPUESTO:` (parte 7e-2)
+
+- `SUPUESTO:` **Los métodos por tipo van en `/me/punch-context`, no un booleano "la web puede".** 07 ya dice que el contexto da la regla efectiva por tipo, y la app la necesita igual para saber qué pedir antes de marcar. La forma es la de la regla (grupos de nombres de métodos), así que la web y la app la leen igual que el servidor la evalúa.
+- `SUPUESTO:` **Un tipo que la web no puede verificar se oculta sin aviso cuando queda otro.** Por ejemplo, si la regla pide foto al iniciar la comida, el panel ofrece solo "Registrar salida". El aviso de 09 §3.2 sale solo cuando no queda ningún botón, para no decir "no puedes registrar" junto a un botón que sí registra.
+- `SUPUESTO:` **La ubicación cuenta como un método que el navegador puede intentar.** 09 §3.2 solo excluye el QR y la foto. La geolocalización del navegador llega con BLK-F1-010; hasta entonces un marcaje web que pide geocerca no lleva ubicación, su método da `Indeterminate` y queda "en revisión" (D18). Nunca se rechaza.
+- **Sin el filtro mientras una respuesta se perdió.** El reintento manda el mismo cuerpo (RN-023), así que el botón del tipo pendiente sigue aunque la regla haya cambiado. Tampoco hay filtro sin relación laboral vigente: el intento se guarda (RF-MAR-001 CA3).
+- **axe en `/configuracion/red` no entra en esta E2E.** 10 no lo pide para este bloque, y la cuenta de la siembra solo es trabajador (así la E2E prueba que entra directo a `/mi`). Una cuenta de administrador en la siembra llega con la primera E2E de configuración; mientras, UX-092 tiene sus pruebas de componente (`OfficeNetwork.test.tsx`).
+
+### Trazabilidad (parte 7e-2)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| RF-MAR-016 CA1 | `RecordPunchHandler`, `PunchNetworks` | `StructureEndpointsTests.RF_MAR_016_CA1_with_the_web_allowed_without_restriction_a_punch_from_a_laptop_is_recorded_with_the_channel_Web_…` (integración): con una regla que permite la web y no pide métodos, el marcaje detrás del gateway es válido, tiene canal `Web`, guarda la IP y el *user-agent* con su compromiso, y su entrada en la cadena lleva `ipCheck` nulo. |
+| RF-MAR-016 CA2 | `PunchPanel` en `MyDayPage` | `MyDay.test.tsx`, `RF_MAR_016_CA2_…` (de 7e-1). |
+| RF-VER-009 CA1 y CA2, TST-064 | `WebIpEvaluator`, `SyncDetectors.AnonymizerIp` | `StructureEndpointsTests.RF_VER_009_CA1_…` y `RF_VER_009_CA2_…` (integración): las pruebas de 7c-1 y 7d, con el criterio en el nombre. |
+| SEC-020 | `ForwardedRequest` | `ForwardedRequestTests` de `Jornada.ServiceDefaults.Tests` y `Jornada.Api.Tests` (de 7a). |
+| 07 API-Me ("regla de verificación efectiva por tipo"), RN-141 | `PunchTypeMethods`, `GetMyPunchContextHandler` | `PunchContextTests` (unitaria): la variante de cada tipo o la regla por defecto, en grupos y en el orden de la regla.<br>`StructureEndpointsTests` (integración): en la planta, la foto en los cuatro tipos; en la oficina, ningún método; sin relación laboral, `methods` nulo. |
+| 09 §3.2 (QR o foto) | `browserCanPass`, `PunchPanel` | `punch.test.ts`: la tabla de `browserCanPass` por grupos y por tipo.<br>`PunchPanel.test.tsx`: la foto en la entrada da el aviso y ningún botón; "QR o red de la oficina" deja el botón; la foto al iniciar la comida oculta solo ese botón. |
+| 10 BLK-F1-007 (E2E y axe), UX-010, UX-012 | `/mi` completo | `web-sign-in.spec.ts` (`@RF-MAR-016`): entrada y salida web en `/mi`, sus comprobantes, la lista, la API y axe sin hallazgos serios ni críticos, con la captura `marcaje-web-salida.png`. |
 
 ## Preguntas abiertas
 
@@ -283,3 +314,5 @@ UX-092 ("Centros, geocercas e IP") tiene la pestaña **Red de la oficina**: "ran
 - 09 §3.2 y §3.5: decir que una sesión que solo es trabajador entra directo a `/mi`, y que quien también gestiona a otros ve "Inicio" y "Mi jornada" en el menú (7e-1).
 - 09 UX-010 `[WT]`: decir que sin red el botón se desactiva con "Sin conexión. Usa la app para registrar sin internet." (S-09), y que la línea "Último registro" abre el comprobante (7e-1).
 - 09 UX-012 `[WT]`: fijar el lugar de un marcaje web ("Desde la web, red de la oficina", "fuera de la red de la oficina", "sin confirmar la red") según el resultado de `WebIp` (7e-1).
+- 07 API-Me `/me/punch-context`: agregar `methods` al esquema (los cuatro tipos con sus grupos de métodos, `null` sin relación laboral vigente), que es la "regla de verificación efectiva por tipo" que la tabla ya nombra (7e-2).
+- 09 §3.2 y UX-010 `[WT]`: decir que la web oculta el botón de un tipo que pide QR o foto, y que el aviso "Desde la computadora no puedes registrar…" sale solo cuando no queda ningún botón (7e-2).

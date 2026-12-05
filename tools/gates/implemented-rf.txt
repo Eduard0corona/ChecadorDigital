@@ -38,3 +38,11 @@ RF-VER-010 BLK-F1-005
 # marcaje alterado solo en su fila, y eso llega con VerifyIntegrityJob (TST-041, BLK-F1-015), que lo registra con esa prueba.
 RF-MAR-001 BLK-F1-006
 RF-MAR-005 BLK-F1-006
+
+# BLK-F1-007 (partes 7c-1 y 7e): el marcaje desde la web. Una regla que permite la web sin restricción registra el marcaje con canal Web, la IP y el
+# user-agent (CA1); una regla sin la web no ofrece el botón y dice dónde marcar (CA2, el portal /mi).
+RF-MAR-016 BLK-F1-007
+
+# BLK-F1-007 (partes 7c-1 y 7d): el marcaje web con restricción por IP. Desde un rango permitido es válido con WebIp (CA1); fuera de los rangos queda
+# en revisión con IpNotAllowed, y desde un anonimizador lleva además la señal AnonymizerIp (CA2).
+RF-VER-009 BLK-F1-007

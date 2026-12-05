@@ -68,7 +68,7 @@ public sealed partial class StructureEndpointsTests
             var (read, context, _) = await SendAsync(client, HttpMethod.Get, MyPunchContextPath);
             read.ShouldBe(HttpStatusCode.OK, context.ToJsonString());
             ((string?)context["status"]).ShouldBe("InactiveEmployment", "the reason of 07 §4");
-            new[] { context["date"], context["timeZone"], context["workMode"], context["duplicateWindowSeconds"] }
+            new[] { context["date"], context["timeZone"], context["workMode"], context["duplicateWindowSeconds"], context["methods"] }
                 .ShouldAllBe(static field => field == null, context.ToJsonString());
             context["channels"]!.AsArray().ShouldBeEmpty();
 

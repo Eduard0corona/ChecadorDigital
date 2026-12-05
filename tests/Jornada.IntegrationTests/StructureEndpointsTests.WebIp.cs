@@ -32,7 +32,7 @@ public sealed partial class StructureEndpointsTests
 
     [Fact]
     [Trait("TST", "TST-064")]
-    public async Task RF_VER_009_a_web_punch_from_the_office_network_passes_WebIp_and_one_that_only_claims_it_is_recorded_under_review()
+    public async Task RF_VER_009_CA1_a_web_punch_from_the_office_network_is_valid_with_WebIp_and_one_that_only_claims_it_is_recorded_under_review()
     {
         await using var identity = await IdentityServer.StartAsync(sql);
         await using var api = await ApiServer.StartAsync(identity);
@@ -106,7 +106,7 @@ public sealed partial class StructureEndpointsTests
 
     [Fact]
     [Trait("TST", "TST-064")]
-    public async Task RF_VER_009_a_web_punch_through_a_VPN_outside_the_ranges_carries_AnonymizerIp_and_one_through_the_corporate_VPN_in_a_range_does_not()
+    public async Task RF_VER_009_CA2_a_web_punch_through_a_VPN_outside_the_ranges_is_under_review_with_AnonymizerIp_and_one_through_the_corporate_VPN_in_a_range_is_not()
     {
         await using var identity = await IdentityServer.StartAsync(sql);
         await using var api = await ApiServer.StartAsync(identity);
@@ -174,6 +174,50 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>A web punch, on time, through App Service and the gateway: <paramref name="forwardedFor"/> as the front end of App Service hands it over.</summary>
+    [Fact]
+    public async Task RF_MAR_016_CA1_with_the_web_allowed_without_restriction_a_punch_from_a_laptop_is_recorded_with_the_channel_Web_its_address_and_its_user_agent()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity);
+        using var hr = await PersonAsync(identity, api, Roles.HrGeneralist);
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+        var (alfa, oficina) = await StructureAsync(admin, "CPR990101AB1", "CDMX-01");
+        var diego = await WorkerIdAsync(hr, Worker("E-001", alfa, oficina, kioskOnly: true));
+
+        // From 1-oct the tenant lets its workers punch on site from the browser, without a method: no network and no location.
+        var rule = await ChannelRuleIdAsync(admin, "Web sin restricción", """{"allowedChannels":["Web","App"],"default":{"allOf":[]}}""");
+        var (saved, value, _) = await SendAsync(admin, HttpMethod.Put, $"{Policies}/Verification/rule_id", Value("Tenant", null, "2026-10-01", rule));
+        saved.ShouldBe(HttpStatusCode.OK, value.ToJsonString());
+
+        await using var october = await ApiServer.StartAsync(identity, services =>
+        {
+            services.Replace(ServiceDescriptor.Singleton<IClock>(new FixedClock(MidOctober)));
+            services.Replace(ServiceDescriptor.Singleton(Gateway));
+        });
+
+        // Diego punches his entry from his laptop, through the gateway: valid, with no method to pass.
+        using var laptop = await ClientAsync(identity, october, await WorkerPersonAsync(identity, diego, workMode: null));
+        var recorded = await PunchThroughGatewayAsync(laptop, "189.203.4.12, 10.40.0.5");
+        recorded.Status.ShouldBe(HttpStatusCode.Created, recorded.Body.ToJsonString());
+        var punch = recorded.Body["punch"]!.AsObject();
+        ((string?)punch["status"], (string?)punch["verification"]!["outcome"]).ShouldBe(("Valid", "Pass"), punch.ToJsonString());
+        punch["verification"]!["methods"]!.AsArray().ShouldBeEmpty();
+        var id = Guid.Parse((string)punch["punchId"]!);
+
+        // The channel Web, the address the gateway appended and the user-agent of the browser, the last two apart from the punch for a year (05 §7.6).
+        ((string?)(await PunchPipelineTests.RowAsync(identity.Database, "SELECT Channel FROM [time].Punch WHERE Id = @id;", id))["Channel"]).ShouldBe("Web");
+        var network = await NetworkAsync(identity.Database, id);
+        network.Address.ShouldBe(IPAddress.Parse("189.203.4.12"));
+        network.UserAgent.ShouldBe(Browser);
+        network.RetainUntil.ShouldBe(network.CapturedAt.AddYears(1));
+        var columns = await PunchColumnsAsync(identity.Database, id);
+        columns.Range.ShouldBeNull("the rule asks for no network");
+        columns.Commitment.ShouldBe(HMACSHA256.HashData(network.Salt, Encoding.UTF8.GetBytes("189.203.4.12")), "the punch keeps the commitment of the address");
+        var entry = PunchPipelineTests.BodyOf((await LedgerTests.ReadChainAsync(identity.Database, Guid.Parse(diego))).Entries.Single());
+        entry["ipCheck"].ShouldBeNull("the rule does not ask for WebIp");
+        recorded.Body.ToJsonString().ShouldNotContain("189.203.4.12", Case.Sensitive);
+    }
+
     private static async Task<(HttpStatusCode Status, JsonObject Body)> PunchThroughGatewayAsync(HttpClient client, string forwardedFor)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, PunchesPath)
