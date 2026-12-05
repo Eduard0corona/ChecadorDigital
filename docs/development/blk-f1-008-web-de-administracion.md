@@ -52,6 +52,7 @@ BLK-F1-007 dejó anotado el riesgo en su nota: con las llaves escritas como cade
 | Requisito | Código | Prueba |
 |---|---|---|
 | RNF-015 (ningún texto en el código, llaves tipadas), 05 §15.1 | `packages/i18n/src/types.ts`, las llamadas a `t` de web, `ui-web` y la app | `i18n.test.ts`: la llave inexistente y la variable equivocada no compilan (`@ts-expect-error`), y `keyFromSelector` da la llave con puntos que `t` lee con sus variables. Las suites de `ui-web` (44), la web (251) y la app (60) pasan sin cambios en lo que esperan. |
+| RN-023 en la web (MINOR de #173) | `PunchPanel` (la guarda `lost === null`) | `PunchPanel.test.tsx`: con una entrada cuya respuesta se perdió y una regla que ahora pide foto en la entrada, el botón sigue habilitado y el reintento manda el mismo `clientPunchId`. |
 
 ## Cambios a docs propuestos
 
