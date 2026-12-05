@@ -17,7 +17,7 @@ namespace Jornada.IntegrationTests;
 /// of Jornada.Identity, the endpoints of the Organization module in Jornada.Api, the <c>geography</c> and the versions in SQL Server, the recent
 /// authentication of the changes, the scope of the author, the isolation by tenant and the audit log with the version before and after (SEC-045).
 /// </summary>
-public sealed class GeofenceEndpointsTests(SqlServerFixture sql)
+public sealed partial class GeofenceEndpointsTests(SqlServerFixture sql)
 {
     private const string Geofences = "/api/v1/geofences";
 

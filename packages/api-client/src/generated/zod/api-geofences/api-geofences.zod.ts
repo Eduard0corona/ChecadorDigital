@@ -9,6 +9,43 @@ import * as zod from 'zod';
 
 
 /**
+ * Lo que RN-142 diría de un marcaje en ese punto con esa precisión, contra las versiones de las geocercas del centro vigentes en at (ahora si falta), con max_accuracy_m y margin_m del centro o de la organización. distanceM es la distancia al borde redondeada a 10 m, negativa dentro. Solo calcula: no guarda nada, así que no pide Idempotency-Key ni una autenticación reciente.
+ * @summary Simular un marcaje en un punto de un centro de trabajo ("Dentro" / "Fuera, a 120 m del borde")
+ */
+export const GeofencesEvaluateHeader = zod.object({
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const geofencesEvaluateBodyLatRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+export const geofencesEvaluateBodyLonRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+export const geofencesEvaluateBodyAccuracyMRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const GeofencesEvaluateBody = zod.object({
+  "workSiteId": zod.uuid().nullable(),
+  "lat": zod.union([zod.number(),zod.stringFormat('double', geofencesEvaluateBodyLatRegExpTwo)]).nullable(),
+  "lon": zod.union([zod.number(),zod.stringFormat('double', geofencesEvaluateBodyLonRegExpTwo)]).nullable(),
+  "accuracyM": zod.union([zod.int(),zod.stringFormat('int32', geofencesEvaluateBodyAccuracyMRegExpTwo)]).nullable(),
+  "at": zod.string().nullable()
+})
+
+export const geofencesEvaluateResponseDistanceMRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const geofencesEvaluateResponseMaxAccuracyMRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const geofencesEvaluateResponseMarginMRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const GeofencesEvaluateResponse = zod.object({
+  "result": zod.string(),
+  "geofenceId": zod.uuid().nullable(),
+  "geofenceName": zod.string().nullable(),
+  "versionId": zod.uuid().nullable(),
+  "distanceM": zod.union([zod.int(),zod.stringFormat('int32', geofencesEvaluateResponseDistanceMRegExpTwo)]).nullable(),
+  "at": zod.string(),
+  "maxAccuracyM": zod.union([zod.int(),zod.stringFormat('int32', geofencesEvaluateResponseMaxAccuracyMRegExpTwo)]),
+  "marginM": zod.union([zod.int(),zod.stringFormat('int32', geofencesEvaluateResponseMarginMRegExpTwo)])
+})
+
+/**
  * La versión vigente se cierra en este momento y la nueva empieza a contar: un marcaje ya evaluado conserva la versión con la que se evaluó. Si solo cambia el nombre, no hay versión nueva. Pide una autenticación reciente.
  * @summary Nueva versión de una geocerca (la anterior se conserva para los marcajes históricos)
  */

@@ -92,4 +92,20 @@ public interface IOrganizationQueries
     /// <param name="address">The address of the client, as the trusted proxies gave it (SEC-020); an IPv4 address mapped in IPv6 is the IPv4 one.</param>
     /// <param name="cancellationToken">Cancels the query.</param>
     ValueTask<Guid?> FindAllowedIpRangeAsync(Guid workSite, LocalDate day, IPAddress address, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// What the geofences of <paramref name="workSite"/> say of <paramref name="reading"/> at <paramref name="at"/> (RN-142, RF-VER-002, RF-ADM-004): every
+    /// version in force at that instant (<c>ValidFrom ≤ at &lt; ValidTo</c>), of an active geofence or of one deactivated after it, combined as ADR-IMP-006
+    /// says (inside any is inside; otherwise the nearest). <c>Indeterminate</c> without a version when none was in force there, or when no work site of
+    /// the tenant has that id: a rule that asks for a geofence at a work site without one cannot tell (RF-ADM-003 CA2).
+    /// </summary>
+    /// <param name="workSite">The work site of the punch (its adscription in force, <see cref="PunchContext.WorkSiteId"/>).</param>
+    /// <param name="at">The trusted time of the punch (RN-007), or the time a simulation asks for.</param>
+    /// <param name="reading">The reading.</param>
+    /// <param name="maxAccuracyM"><c>Verification.max_accuracy_m</c> (<see cref="PunchPolicies.MaxAccuracyM"/>), 1 or more.</param>
+    /// <param name="marginM"><c>Verification.margin_m</c> (<see cref="PunchPolicies.MarginM"/>), 0 or more.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    /// <exception cref="ArgumentOutOfRangeException">A threshold out of its range.</exception>
+    ValueTask<GeofenceOutcome> EvaluateGeofencesAsync(
+        Guid workSite, Instant at, GeofenceReading reading, int maxAccuracyM, int marginM, CancellationToken cancellationToken);
 }

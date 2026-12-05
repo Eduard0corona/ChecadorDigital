@@ -6,6 +6,7 @@ using Jornada.Application;
 using Jornada.Application.Auditing;
 using Jornada.Infrastructure.Auditing;
 using Jornada.Infrastructure.Http;
+using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.Organization.Domain.Geofences;
 using Jornada.Modules.Organization.Persistence;
 using Jornada.Modules.Organization.Structure;
@@ -169,6 +170,69 @@ internal static class GeofenceRules
 
     /// <summary>The field <c>version</c> of an entry: the version before and after the change (null for none).</summary>
     public static AuditChange AuditChangeOf(JsonObject? before, JsonObject? after) => AuditChange.Plain("version", before, after);
+
+    /// <summary>
+    /// The shape of a stored version for the evaluation (RN-142): a circle from its center and radius, a polygon from the ring of its GeoJSON. A version
+    /// was checked when it was written, so it rebuilds; one that does not is a fault of the store, never a verdict.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The stored version is not a valid shape (the message never repeats a degree).</exception>
+    public static GeofenceShape ShapeOf(string shape, decimal? centerLatitude, decimal? centerLongitude, int? radiusM, string geoJson)
+    {
+        var rebuilt = shape switch
+        {
+            Circle when centerLatitude is { } latitude && centerLongitude is { } longitude && radiusM is { } radius =>
+                (GeofenceShape?)GeofenceShapes.Circle(new ShapePoint(latitude, longitude), radius, out _),
+            Polygon => GeofenceShapes.Polygon([.. RingOf(geoJson).SkipLast(1).Select(static position => new ShapePoint(position[1], position[0]))], out _),
+            _ => null,
+        };
+        return rebuilt ?? throw new InvalidOperationException("A stored version of a geofence is not a valid shape.");
+    }
+
+    /// <summary>
+    /// The problems of a simulation (07 <c>POST /geofences/evaluate</c>), field by field; empty when it can be evaluated. No message repeats a value.
+    /// </summary>
+    public static List<Error> SimulationErrors(GeofenceSimulation? simulation)
+    {
+        List<Error> errors = [];
+        if (simulation is null)
+        {
+            errors.Add(EmployerRules.Invalid("body", "Falta el punto a simular."));
+            return errors;
+        }
+
+        if (simulation.WorkSiteId is null || simulation.WorkSiteId == Guid.Empty)
+        {
+            errors.Add(EmployerRules.Invalid("workSiteId", "Falta el centro de trabajo."));
+        }
+
+        if (simulation.Lat is not (>= -90 and <= 90))
+        {
+            errors.Add(EmployerRules.Invalid("lat", "La latitud es un número de -90 a 90 grados."));
+        }
+
+        if (simulation.Lon is not (>= -180 and <= 180))
+        {
+            errors.Add(EmployerRules.Invalid("lon", "La longitud es un número de -180 a 180 grados."));
+        }
+
+        if (simulation.AccuracyM is not (>= 0 and <= GeofenceReading.MaxAccuracyM))
+        {
+            errors.Add(EmployerRules.Invalid("accuracyM", "La precisión es un número entero de 0 a 100,000 metros."));
+        }
+
+        if (simulation.At is { } at && ParseInstant(at) is null)
+        {
+            errors.Add(EmployerRules.Invalid("at", "La hora es un instante en UTC con milisegundos, como 2027-01-15T15:01:55.000Z."));
+        }
+
+        return errors;
+    }
+
+    /// <summary>An instant of 07 (<c>Instant</c>: RFC 3339 in UTC with milliseconds), or null when the text is not one.</summary>
+    public static Instant? ParseInstant(string text) => Rfc3339.Parse(text) is { Success: true } parsed ? parsed.Value : null;
+
+    /// <summary>An instant as 07 writes it (<c>Instant</c>).</summary>
+    public static string Text(Instant instant) => Rfc3339.Format(instant);
 
     private static DrawnShape? DrawCircle(GeofenceDraft draft, List<Error> errors)
     {

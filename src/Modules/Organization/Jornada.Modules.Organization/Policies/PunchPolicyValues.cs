@@ -26,14 +26,18 @@ internal static class PunchPolicyValues
 
     private static readonly PolicyDefinition OfflineMaxWindow = Definition(PolicyArea.Verification, "offline_max_window_hours");
 
-    /// <summary>The keys the context of a punch reads: these seven and the rule of verification.</summary>
+    private static readonly PolicyDefinition MaxAccuracy = Definition(PolicyArea.Verification, "max_accuracy_m");
+
+    private static readonly PolicyDefinition Margin = Definition(PolicyArea.Verification, "margin_m");
+
+    /// <summary>The keys the context of a punch reads: these nine and the rule of verification.</summary>
     public static IReadOnlyCollection<PolicyKey> Keys { get; } =
     [
         DuplicateWindow.Key, ClockSkewThreshold.Key, ReviewMinSeverity.Key, RiskScoreThreshold.Key, MissingClockOutGrace.Key, OpenWorkdayMax.Key,
-        OfflineMaxWindow.Key, PolicyCatalog.VerificationRule,
+        OfflineMaxWindow.Key, MaxAccuracy.Key, Margin.Key, PolicyCatalog.VerificationRule,
     ];
 
-    /// <summary>The seven values for the worker of <paramref name="placement"/> on <paramref name="day"/>.</summary>
+    /// <summary>The nine values for the worker of <paramref name="placement"/> on <paramref name="day"/>.</summary>
     /// <param name="candidates">The values of the tenant in force that day at the levels of the worker, by key.</param>
     /// <param name="placement">Where the worker is that day.</param>
     /// <param name="day">The day.</param>
@@ -56,7 +60,9 @@ internal static class PunchPolicyValues
             Value(RiskScoreThreshold).GetInt32(),
             Duration.FromHours(Value(MissingClockOutGrace).GetInt64()),
             Duration.FromHours(Value(OpenWorkdayMax).GetInt64()),
-            Duration.FromHours(Value(OfflineMaxWindow).GetInt64()));
+            Duration.FromHours(Value(OfflineMaxWindow).GetInt64()),
+            Value(MaxAccuracy).GetInt32(),
+            Value(Margin).GetInt32());
     }
 
     private static PolicyDefinition Definition(PolicyArea area, string name) =>
