@@ -55,8 +55,21 @@ internal static class AllowedIpRangeEndpoints
             .RequireIfMatch()
             .Produces<AllowedIpRangeView>()
             .ProducesProblem(StatusCodes.Status404NotFound);
+        group.MapGet("/allowed-ip-ranges/current-address", CurrentAddressAsync).WithName("AllowedIpRanges_CurrentAddress")
+            .WithSummary("Mi IP actual y los rangos activos que la contienen")
+            .WithDescription(
+                "La dirección desde la que el servidor ve esta solicitud, la misma que tomaría de un marcaje web hecho desde aquí, y los rangos activos que "
+                + "la contienen, primero el que elegiría ese marcaje. address es null si el servidor no sabe quién llama. Nunca se guarda en caché "
+                + "(Cache-Control: no-store).")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.OrganizationView), RangeRead)
+            .NoStore()
+            .Produces<CurrentAddressView>();
         return endpoints;
     }
+
+    // The trusted proxies already wrote the client in RemoteIpAddress (SEC-020, ForwardedRequest); the address is answered, never logged (D12).
+    private static async Task<IResult> CurrentAddressAsync(HttpContext http, IDispatcher dispatcher, CancellationToken cancellationToken) =>
+        (await dispatcher.Query(new CurrentAddressQuery(http.Connection.RemoteIpAddress), cancellationToken).ConfigureAwait(false)).ToHttpResult();
 
     private static async Task<IResult> ListAsync(
         string? status, string? scopeType, Guid? scopeId, int? limit, string? cursor, IDispatcher dispatcher, CancellationToken cancellationToken) =>

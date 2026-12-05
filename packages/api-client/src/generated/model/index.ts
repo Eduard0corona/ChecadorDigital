@@ -23,6 +23,7 @@ export * from './chainEntryView';
 export * from './chainHeadView';
 export * from './chainPage';
 export * from './csrfParameter';
+export * from './currentAddressView';
 export * from './departmentDraft';
 export * from './departmentEdit';
 export * from './departmentMove';

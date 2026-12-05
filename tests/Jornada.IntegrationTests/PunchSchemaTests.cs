@@ -174,6 +174,59 @@ public sealed class PunchSchemaTests(SqlServerFixture sql)
     }
 
     [Fact]
+    [Trait("TST", "TST-046")]
+    public async Task SEC_005_the_network_of_a_punch_is_one_per_punch_with_an_address_of_4_or_16_bytes_and_only_the_retention_deletes_it()
+    {
+        // 06 ENT-PunchNetwork (BLK-F1-007 part 7c-1; MINOR of #169): one row per punch, the address in 4 or 16 bytes, retained after its capture, and
+        // Suppressible (06 §5.1): the application only inserts, and only the retention role deletes it (R-IP).
+        await using var database = await TestDatabase.CreateAsync(sql, withPunches: true);
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        Task<Guid> PunchAsync() => TestDatabase.AddPunchAsync(database.ConnectionString, TestDatabase.TenantA, Guid.CreateVersion7(), Guid.CreateVersion7());
+
+        var punch = await PunchAsync();
+        (await AppendOnlyTests.ExecuteAsync(connection, NetworkOf(punch))).ShouldBe(1, "control: an IPv4 address");
+        (await AppendOnlyTests.ExecuteAsync(connection, NetworkOf(await PunchAsync(), ("IpAddress", "0x20010DB8000000000000000000000001")))).ShouldBe(1, "control: an IPv6 address");
+
+        foreach (var (column, value, constraint) in new[]
+        {
+            ("IpAddress", "0x010203040506", "CK_PunchNetwork_IpAddress"),
+            ("IpAddress", "0x", "CK_PunchNetwork_IpAddress"),
+            ("RetainUntilUtc", "'2027-01-15T15:02:11.482'", "CK_PunchNetwork_Retention"),
+        })
+        {
+            var fresh = await PunchAsync();
+            var refused = await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, NetworkOf(fresh, (column, value))));
+            (refused.Number, refused.Message.Contains(constraint, StringComparison.Ordinal)).ShouldBe((547, true), $"{column} = {value}: {refused.Message}");
+        }
+
+        var orphan = await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, NetworkOf(Guid.CreateVersion7())));
+        (orphan.Number, orphan.Message.Contains("FK_PunchNetwork_Punch", StringComparison.Ordinal)).ShouldBe((547, true), orphan.Message);
+
+        // A second network for the same punch, from another tenant so that the key of the row is new: only UQ_PunchNetwork_PunchId refuses it.
+        await using (var other = await database.OpenAsync(TestDatabase.TenantB))
+        {
+            var second = await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(other, NetworkOf(punch, ("TenantId", $"'{TestDatabase.TenantB.Value}'"))));
+            (second.Number, second.Message.Contains("UQ_PunchNetwork_PunchId", StringComparison.Ordinal)).ShouldBe((2601, true), second.Message);
+        }
+
+        await DatabasePermissionsTests.CreateUserInRoleAsync(connection, "test_api", "jornada_app_role");
+        await DatabasePermissionsTests.CreateUserInRoleAsync(connection, "test_retention", "jornada_retention_role");
+        await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_api"))
+        {
+            (await AppendOnlyTests.ExecuteAsync(connection, NetworkOf(await PunchAsync()))).ShouldBe(1, "control: the punch path records a network");
+            foreach (var statement in new[] { "UPDATE [time].PunchNetwork SET UserAgent = N'otro';", "DELETE FROM [time].PunchNetwork;" })
+            {
+                (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, statement))).Number.ShouldBe(229, statement);
+            }
+        }
+
+        await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_retention"))
+        {
+            (await AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM [time].PunchNetwork;")).ShouldBe(3, "R-IP: the retention role deletes them");
+        }
+    }
+
+    [Fact]
     public async Task An_attempt_is_idempotent_by_its_key_and_the_projections_are_one_row_per_punch_and_per_worker()
     {
         await using var database = await TestDatabase.CreateAsync(sql, withPunches: true);
@@ -292,6 +345,28 @@ public sealed class PunchSchemaTests(SqlServerFixture sql)
         VALUES (NEWID(), @tenant, NEWID(), NEWID(), 'ClockIn', 'Web', 0, '2027-01-15T15:02:11.482', 'ServerReceipt', '2027-01-15T15:02:11.482',
             '2027-01-15T09:02:11.482-06:00', 'ServerObserved', 'America/Mexico_City', '2027-01-15T15:02:11.482', {value});
         """;
+
+    // The network of a web punch (7c-1): an IPv4 address with its salt, the user-agent and its retention of a year; each override replaces one column.
+    private static string NetworkOf(Guid punch, params (string Column, string Value)[] overrides)
+    {
+        var values = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["TenantId"] = "@tenant",
+            ["PunchId"] = $"'{punch}'",
+            ["CapturedAtUtc"] = "'2027-01-15T15:02:11.482'",
+            ["IpAddress"] = "0xC9960A2D",
+            ["IpSalt"] = "CRYPT_GEN_RANDOM(32)",
+            ["UserAgent"] = "N'Mozilla/5.0'",
+            ["IsAnonymizer"] = "0",
+            ["RetainUntilUtc"] = "'2028-01-15T15:02:11.482'",
+        };
+        foreach (var (column, value) in overrides)
+        {
+            values[column] = value;
+        }
+
+        return $"INSERT INTO [time].PunchNetwork ({string.Join(", ", values.Keys)}) VALUES ({string.Join(", ", values.Values)});";
+    }
 
     // An online attempt of a worker without employment in force, with its key of idempotency; each override replaces the SQL value of one column.
     private static string AttemptOf(Guid clientPunchId, params (string Column, string Value)[] overrides)

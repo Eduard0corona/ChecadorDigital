@@ -529,6 +529,7 @@ internal static class OperationFixtures
             Headers = static _ => Idempotent(),
         },
         ["AllowedIpRanges_Deactivate"] = new() { Seed = static (database, tenant) => AllowedIpRangeAsync(database, tenant), Headers = static ids => IfMatch(ids) },
+        ["AllowedIpRanges_CurrentAddress"] = new(),
     };
 
     /// <summary>The priority of the seeded groups and of the bodies.</summary>

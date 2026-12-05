@@ -77,6 +77,29 @@ export const AllowedIpRangesCreateResponse = zod.object({
 })
 
 /**
+ * La dirección desde la que el servidor ve esta solicitud, la misma que tomaría de un marcaje web hecho desde aquí, y los rangos activos que la contienen, primero el que elegiría ese marcaje. address es null si el servidor no sabe quién llama. Nunca se guarda en caché (Cache-Control: no-store).
+ * @summary Mi IP actual y los rangos activos que la contienen
+ */
+export const allowedIpRangesCurrentAddressResponseMatchesItemFamilyRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const AllowedIpRangesCurrentAddressResponse = zod.object({
+  "address": zod.string().nullable(),
+  "matches": zod.array(zod.object({
+  "id": zod.uuid(),
+  "scopeType": zod.string(),
+  "scopeId": zod.uuid().nullable(),
+  "cidr": zod.string(),
+  "family": zod.union([zod.int(),zod.stringFormat('int32', allowedIpRangesCurrentAddressResponseMatchesItemFamilyRegExpTwo)]),
+  "label": zod.string(),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable(),
+  "status": zod.string(),
+  "etag": zod.string()
+}))
+})
+
+/**
  * Desde ese momento ningún marcaje coincide con el rango. Los marcajes que ya coincidieron lo conservan. Pide una autenticación reciente.
  * @summary Desactivar un rango IP (nunca se elimina)
  */
