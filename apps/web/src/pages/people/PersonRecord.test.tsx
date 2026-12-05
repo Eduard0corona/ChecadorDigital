@@ -176,7 +176,8 @@ function renderRecord(
     update?: (draft: PersonDraft, headers: Headers) => Reply | undefined;
     read?: (path: string) => Reply | undefined;
     assignments?: AssignmentView[];
-    change?: (draft: AssignmentChangeDraft) => Reply | undefined;
+    /** Answers a change instead of the fake API; it may change the history meanwhile, as another person would. */
+    change?: (draft: AssignmentChangeDraft, history: AssignmentView[]) => Reply | undefined;
     workSites?: () => WorkSiteView[];
     departments?: () => DepartmentView[];
     terminate?: (draft: TerminationDraft) => Reply | undefined;
@@ -262,7 +263,7 @@ function renderRecord(
 
     if (parsed.pathname === '/api/v1/employees/emp-ana/assignments' && method === 'POST') {
       const draft = body as AssignmentChangeDraft;
-      const refused = options.change?.(draft);
+      const refused = options.change?.(draft, history);
       if (refused !== undefined) {
         return reply(refused);
       }
@@ -904,6 +905,73 @@ describe('UX-078, the change of the adscription of a worker', () => {
     expect(await screen.findByRole('heading', { name: 'Fuera de tu alcance' })).toBeVisible();
   });
 
+  it('says whether each adscription is in force on today in the zone of its work site, as the API decides the adscription of today', async () => {
+    // 05:30 UTC of 6-dic is still 5-dic in Monterrey (UTC-6), where the work site is, whatever the zone of the browser.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-06T05:30:00Z'));
+    try {
+      renderRecord(WORK, hr, {
+        assignments: [
+          { ...ASSIGNMENT, validTo: '2026-12-06' },
+          { ...ASSIGNMENT, id: 'asg-nueva', position: 'Gerente', validFrom: '2026-12-06' },
+        ],
+      });
+      const history = await screen.findByRole('table', {
+        name: 'Adscripciones de Ana López con los días de cada una',
+      });
+      await waitFor(() => {
+        expect(within(history).queryByText('Cargando…')).not.toBeInTheDocument();
+      });
+      const rows = within(history).getAllByRole('row').slice(1);
+      expect(rows.map((row) => within(row).getAllByRole('cell').at(-1)?.textContent)).toEqual([
+        'Vigente',
+        'Por empezar',
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps what the person wrote and the refused day on its field when the history another person changed mounts the form again', async () => {
+    const user = userEvent.setup();
+    const later = addDays(serverToday(), 5);
+    const { sent } = renderRecord(CHANGE, hr, {
+      workSites: changeSites,
+      change: (_draft, history) => {
+        // Another person scheduled a change meanwhile: the open adscription is now another one.
+        const open = history.findIndex((item) => item.validTo === null);
+        const opened = history[open];
+        if (opened?.id === 'asg-ana') {
+          history[open] = { ...opened, validTo: later };
+          history.push({ ...opened, id: 'asg-otra', validFrom: later, validTo: null });
+        }
+
+        return problem(409, 'EffectiveDateConflict');
+      },
+    });
+
+    const site = await screen.findByLabelText(/^Centro de trabajo/);
+    await user.selectOptions(
+      site,
+      await screen.findByRole('option', { name: 'Oficina Guadalajara' }),
+    );
+    await user.clear(screen.getByLabelText(/^Puesto/));
+    await user.type(screen.getByLabelText(/^Puesto/), 'Gerente');
+    await user.click(screen.getByRole('button', { name: 'Cambiar adscripción' }));
+
+    await waitFor(() => {
+      expect(
+        sent.filter((request) => request.path === '/api/v1/employees/emp-ana/assignments').length,
+      ).toBeGreaterThan(2);
+    });
+    await expectFieldError(
+      /^Desde/,
+      'Alguien cambió la adscripción mientras tanto, o la fecha queda fuera de la relación laboral.',
+    );
+    expect(screen.getByLabelText(/^Centro de trabajo/)).toHaveValue('gdl');
+    expect(screen.getByLabelText(/^Puesto/)).toHaveValue('Gerente');
+  });
+
   it('leaves the work site that became inactive while the form was open, says so, and sends the one chosen next', async () => {
     const user = userEvent.setup();
     let inactive = false;
@@ -960,6 +1028,21 @@ describe('UX-078, the change of the adscription of a worker', () => {
       }),
     });
     await screen.findByText('Número 0042 · Baja');
+    expect(screen.queryByRole('link', { name: 'Cambiar adscripción' })).not.toBeInTheDocument();
+  });
+
+  it('offers no change to a worker whose termination is on its way, whose adscription the termination already closed', async () => {
+    const last = addDays(serverToday(), 10);
+    renderRecord(WORK, hr, {
+      employee: ana({ employment: { ...EMPLOYMENT, terminationDate: last } }),
+      assignments: [{ ...ASSIGNMENT, validTo: addDays(last, 1) }],
+    });
+    const history = await screen.findByRole('table', {
+      name: 'Adscripciones de Ana López con los días de cada una',
+    });
+    await waitFor(() => {
+      expect(within(history).getAllByRole('row')).toHaveLength(2);
+    });
     expect(screen.queryByRole('link', { name: 'Cambiar adscripción' })).not.toBeInTheDocument();
   });
 

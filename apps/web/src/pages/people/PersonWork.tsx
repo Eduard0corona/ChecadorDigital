@@ -1,5 +1,10 @@
-import type { ApiProblem, AssignmentView, EmployeeView } from '@jornada/api-client';
-import { Button, DataTable, ErrorState, formatLocalDate } from '@jornada/ui-web';
+import {
+  serverNow,
+  type ApiProblem,
+  type AssignmentView,
+  type EmployeeView,
+} from '@jornada/api-client';
+import { Button, DataTable, ErrorState, formatLocalDate, localDateOf } from '@jornada/ui-web';
 import type { UseQueryResult } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
 import { useId, useMemo, type ReactNode } from 'react';
@@ -128,6 +133,24 @@ function Manager({ employeeId }: { employeeId: string }) {
 }
 
 /**
+ * Whether an adscription is over, in force or still to come, on today in the IANA zone of its work site: the zone with which the API decides the
+ * adscription of today (`WorkSiteRules.Today`), so the history and the adscription above it never disagree near midnight. While the work site is read it
+ * says so; if it cannot be read, today in the zone of the browser stands in.
+ */
+function AssignmentStatus({ assignment }: { assignment: AssignmentView }) {
+  const { t } = useTranslation();
+  const site = useWorkSite(assignment.workSiteId);
+  if (site.isPending) {
+    return t(($) => $.page.people.record.loading);
+  }
+
+  const today = site.isSuccess
+    ? localDateOf(new Date(serverNow()).toISOString(), site.data.timeZone)
+    : serverToday();
+  return t(($) => $.page.people.record.work.history.statuses[membershipStatus(assignment, today)]);
+}
+
+/**
  * The adscriptions of a worker by their first day (07: GET /employees/{employeeId}/assignments): each with its work site, department, position, first
  * and last day, and whether it is over, in force or still to come. A change never rewrites one: it closes the one in force and opens another.
  */
@@ -135,7 +158,6 @@ function AssignmentHistory({ employee }: { employee: EmployeeView }) {
   const { t } = useTranslation();
   const headingId = useId();
   const history = useAssignments(employee.id);
-  const today = serverToday();
   const columns = useMemo<ColumnDef<AssignmentView>[]>(
     () => [
       {
@@ -178,14 +200,10 @@ function AssignmentHistory({ employee }: { employee: EmployeeView }) {
       {
         header: t(($) => $.page.people.record.work.history.status),
         id: 'status',
-        cell: ({ row }) =>
-          t(
-            ($) =>
-              $.page.people.record.work.history.statuses[membershipStatus(row.original, today)],
-          ),
+        cell: ({ row }) => <AssignmentStatus assignment={row.original} />,
       },
     ],
-    [t, today],
+    [t],
   );
 
   return (
@@ -226,6 +244,10 @@ export function PersonWork({ employee }: { employee: EmployeeView }) {
   const assignmentId = useId();
   const today = serverToday();
   const { employment, assignment } = employee;
+  // A change starts from the adscription without end of the history; a termination closes it the moment it is recorded (`TerminateAsync`), even before
+  // the last day worked, so a worker with a termination on its way has none to change.
+  const history = useAssignments(employee.id);
+  const hasOpen = history.data?.items.some((item) => item.validTo === null) ?? false;
   const yesNo = (value: boolean) =>
     value ? t(($) => $.page.people.record.work.yes) : t(($) => $.page.people.record.work.no);
   return (
@@ -281,13 +303,16 @@ export function PersonWork({ employee }: { employee: EmployeeView }) {
           <h2 className="text-heading font-semibold" id={assignmentId}>
             {t(($) => $.page.people.record.work.assignment)}
           </h2>
-          {employee.status === 'Active' && employment !== null && assignment !== null && (
-            <Button asChild variant="outline">
-              <Link to={assignmentChangePath(employee.id)}>
-                {t(($) => $.page.people.record.work.changeAssignment)}
-              </Link>
-            </Button>
-          )}
+          {employee.status === 'Active' &&
+            employment !== null &&
+            assignment !== null &&
+            hasOpen && (
+              <Button asChild variant="outline">
+                <Link to={assignmentChangePath(employee.id)}>
+                  {t(($) => $.page.people.record.work.changeAssignment)}
+                </Link>
+              </Button>
+            )}
         </div>
         <dl className="flex flex-col gap-2">
           {assignment === null ? (
