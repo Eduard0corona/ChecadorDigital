@@ -1,6 +1,6 @@
 # BLK-F1-009 — Importación CSV, invitación y activación
 
-> **Estado (5-dic-2026):** en curso. Las partes 9a, 9b, 9d-1, 9d-2, 9d-3 y 9d-4 están en `main` (Eduard0corona/ChecadorDigital#193, Eduard0corona/ChecadorDigital#194, Eduard0corona/ChecadorDigital#195, Eduard0corona/ChecadorDigital#196, Eduard0corona/ChecadorDigital#197 y Eduard0corona/ChecadorDigital#198), y la parte 9c es este PR.
+> **Estado (5-dic-2026):** en curso. Las partes 9a, 9b, 9d-1, 9d-2, 9d-3, 9d-4 y 9c están en `main` (Eduard0corona/ChecadorDigital#193, Eduard0corona/ChecadorDigital#194, Eduard0corona/ChecadorDigital#195, Eduard0corona/ChecadorDigital#196, Eduard0corona/ChecadorDigital#197, Eduard0corona/ChecadorDigital#198 y Eduard0corona/ChecadorDigital#199), y la parte 9f-1 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-008. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-008.
 >
@@ -8,14 +8,17 @@
 >
 > 1. **9a** (§1): el esquema de la invitación y del código de activación, el generador y la normalización del código, y su HMAC con la pimienta de la plataforma.
 > 2. **9b** (§2): la emisión de códigos en `Jornada.Api` (la pimienta validada al arrancar, falla cerrada), imprimir los códigos de un lote de trabajadores (`POST /invitations/print`) y el seguimiento (`GET /invitations`).
-> 3. **9c** (este PR; §7): las hojas por lote con el código y su QR, a partir de la respuesta de 9b. Las arma la web y las imprime el navegador, que también las guarda en PDF.
+> 3. **9c** (§7): las hojas por lote con el código y su QR, a partir de la respuesta de 9b. Las arma la web y las imprime el navegador, que también las guarda en PDF.
 > 4. **9d**: el canje en `Jornada.Identity`, con el diseño de ADR-IMP-005, en tres partes:
    - **9d-1** (§3): el contacto del trabajador por procedimiento, el boleto de activación y las rutas `POST /api/activation/start` y `POST /api/activation/verify-otp` (OTP de 5 min, ≤ 5 intentos, SEC-027).
    - **9d-2** (§4): el MFA por rol. Antes toda cuenta exigía TOTP (`EveryAccountRequiresMfa`); una cuenta solo de trabajador entra con su contraseña o con código (05 §8.4 paso 3), y el MFA queda para los roles que lo exigen (SEC-024). Identity lee los roles con otro procedimiento acotado.
    - **9d-3** (§5): la página de activación (`login_hint=activation:{boleto}`), la contraseña, la cuenta y la membresía con su `EmployeeId`, y el canje con un `UPDATE` condicionado en un procedimiento con permisos del dueño (Identity no puede marcar `RedeemedAtUtc` por su cuenta), que publica `MembershipActivatedV1`.
    - **9d-4** (§6): el consumidor de `MembershipActivatedV1` en Organización: la invitación pasa a `Activated` y el trabajador recibe el rol `Employee` con alcance `Self`. Va justo después de 9d-3 y antes de cualquier despliegue: sin él, el *worker* no conoce el tipo y lo reintentaría hasta marcarlo como veneno.
 > 5. **9e**: la invitación por correo con ACS (contenido mínimo, D22 y D26): `POST /employees/{employeeId}/invitations` con `Idempotency-Key` y `POST /invitations/resend`; el *worker* genera el código al enviar, así que nunca queda en claro en una respuesta guardada.
-> 6. **9f** y **9g**: la importación CSV (`org.ImportJob`, RF-ADM-007): subir, validar por fila, reporte de errores e importación parcial o todo-o-nada; la prueba de 6,500 filas sintéticas.
+> 6. **9f** y **9g**: la importación CSV (`org.ImportJob`, RF-ADM-007), en tres partes:
+   - **9f-1** (este PR; §8): el lector del CSV de trabajadores: la codificación y el separador, el encabezado contra la plantilla, cada fila convertida y validada con sus errores por fila y columna, y la fecha de nacimiento convertida en los días de 16 y 18 (TST-088). Puro, sin base de datos.
+   - **9f-2**: `org.ImportJob` y `org.ImportJobRow`, la subida del archivo, la validación asíncrona con las claves resueltas (razón social, centro, área, jefe), `GET /imports/{id}` y sus errores. Espera la decisión del dueño sobre la subida (§8, "La subida del archivo").
+   - **9g**: confirmar (`ValidOnly` o `AllOrNothing`), las altas y actualizaciones por número de empleado, y la prueba de 6,500 filas sintéticas.
 > 7. **9h** y **9i**: la web: UX-079 (importar) y, en UX-077, invitar, reenviar y el estado de cada trabajador.
 > 8. **9j**: la app: UX-001 (activar con el código o su QR) y el flujo de Maestro "activar con código QR".
 > 9. **9k**: el SMS por `ISmsSender` detrás de bandera. Espera al proveedor (05 Q-02).
@@ -294,3 +297,54 @@ El diseño está en [ADR-IMP-005](../adr/ADR-IMP-005-canje-del-codigo-de-activac
 
 - 10 BLK-F1-009 y 05 §8.4: "PDF por lote" se cumple imprimiendo desde la web (el navegador guarda en PDF); QuestPDF no hace falta en el MVP para las hojas.
 - 07 `POST /invitations/print`: los 409 llevan `reason` (`EmployeeTerminated`, `AccountActivated`) y el `employeeId` del trabajador que detuvo el lote.
+
+## 8. El lector del CSV de trabajadores (parte 9f-1)
+
+- **`CsvText`** lee el texto como lo guarda una hoja de cálculo (UX-079: "detección de codificación y separador"):
+  - UTF-8 o UTF-16 por su marca de orden de bytes; sin marca, UTF-8 si los bytes lo son, y si no Windows-1252 (Excel en español guarda así su CSV);
+  - el separador es el más frecuente del encabezado fuera de comillas: coma, punto y coma (Excel en español) o tabulador ("Texto Unicode");
+  - RFC 4180: valores entre comillas con separadores, saltos de línea y comillas dobles. Las filas se numeran como en la hoja (el encabezado es la 1); una fila en blanco se salta y conserva su número;
+  - rechaza el archivo entero si pasa de 20 MB o de 20,000 filas (07 §1), si no es texto, si está vacío o si unas comillas nunca cierran.
+- **`EmployeeImportColumns`**: las 21 columnas de la plantilla en su orden, con su descripción para "Ver descripción de columnas" (RF-ADM-007: "plantilla descargable con columnas documentadas"). Siete son obligatorias: `numero_empleado`, `rfc_razon_social`, `nombre`, `primer_apellido`, `fecha_ingreso`, `periodicidad_pago` y `centro`.
+- **`EmployeeImportReader`** convierte cada fila al vocabulario de la API y la valida:
+  - fechas `aaaa-mm-dd` o `dd/mm/aaaa`; el celular de 10 dígitos con +52; "sí" y "no"; la periodicidad en español (semanal, catorcenal, quincenal, mensual); CURP y RFC en mayúsculas; el NSS sin espacios ni guiones; el número de empleado con la normalización de Organización;
+  - después, las reglas de un trabajador nuevo (`EmployeeRules`: longitudes, caracteres, CURP con dígito verificador, RFC, NSS, correo, antigüedad no posterior al ingreso), con el primer problema de cada columna;
+  - un número repetido en la misma razón social, o una CURP repetida, es error de la fila posterior: un archivo nunca da dos trabajadores (CA2);
+  - las claves (razón social, centro, área, jefe) se quedan como texto: se resuelven contra la organización en 9f-2.
+- **La fecha de nacimiento** (`fecha_nacimiento`, TST-088, D36) se convierte en el día en que cumple 16 y el día en que cumple 18, solo si aún no los cumple, con el "hoy" de la organización. La fila nunca la guarda.
+
+### Decisiones y `SUPUESTO:` (parte 9f-1)
+
+- `SUPUESTO:` los encabezados van en español, en minúsculas y con guion bajo. Se comparan sin mayúsculas, sin acentos y sin importar si las palabras se unen con espacio, guion o guion bajo.
+- `SUPUESTO:` una columna que no es de la plantilla rechaza el archivo, para no ignorar en silencio un nombre mal escrito. Las columnas opcionales pueden faltar, y las vacías al final del encabezado se ignoran.
+- `SUPUESTO:` sin correo ni celular, la fila es de un trabajador solo de kiosco (RF-ADM-006 CA1) sin columna de confirmación. El reporte de 9f-2 lo dirá por fila.
+- `SUPUESTO:` el año de dos dígitos se rechaza: la hoja de cálculo oculta el siglo.
+- `SUPUESTO:` quien nació un 29 de febrero cumple años el 1 de marzo en un año no bisiesto. Es el día de 18 más tardío, así que nunca trata como mayor de edad a un menor.
+- `SUPUESTO:` los mensajes nunca llevan el valor de la celda. Una columna desconocida se nombra por su posición, porque la primera fila podría ser de datos. Van al reporte y a `ImportJobRow`; la web mostrará el valor junto al motivo leyéndolo del archivo que el usuario tiene (9h).
+- El espacio de nombres es `Importing` y no `Imports`, que es palabra reservada de Visual Basic (CA1716).
+
+### La subida del archivo (pregunta para el dueño)
+
+07 §1.11 pide que el navegador suba el CSV con una SAS de delegación de usuario directo al contenedor `staging`. Tal como está la infraestructura, eso no funciona:
+
+- la cuenta de Storage del entorno no tiene acceso público (`publicNetworkAccess: Disabled`, solo *private endpoint*, `infra/modules/storage.bicep`), y no tiene contenedor `staging`;
+- el WAF limita el cuerpo a 2 MB y la subida de archivos a 10 MB (`infra/modules/gateway.bicep`), menos que los 20 MB de un CSV.
+
+Opciones:
+
+- **A.** Una cuenta de Storage aparte, solo para `staging`, con acceso público limitado a la SAS, CORS para el origen de la web, borrado a los 15 minutos y sin datos en reposo más allá de eso.
+- **B (recomendada).** Subir por la API, como la selfie (D33): `PUT /imports/{id}/file` en `multipart/form-data` de hasta 20 MB, con el límite de subida del WAF en 20 MB. La API valida, calcula el hash, cifra y escribe en el contenedor `imports`, que ya existe. No abre ninguna cuenta a internet.
+
+Cualquiera de las dos cambia 07 §1.11 (PR de documentación) y lleva un ADR. 9f-2 espera la decisión.
+
+### Trazabilidad (parte 9f-1)
+
+- RF-ADM-007 CA1 (500 filas con 12 errores, con fila, columna y motivo, y el resto válidas): `EmployeeImportReaderTests.RF_ADM_007_CA1_a_file_of_500_rows_with_12_errors_shows_the_12_with_their_row_column_and_reason_and_the_rest_are_valid`.
+- RF-ADM-007 CA2 (un número o una CURP repetidos nunca dan dos trabajadores): `…RF_ADM_007_CA2_a_number_or_a_curp_repeated_in_the_file_is_an_error_of_the_later_row_and_never_two_workers`.
+- TST-088 (solo los días de 16 y 18; la fecha de nacimiento en ninguna fila): `…TST_088_a_date_of_birth_in_the_file_becomes_only_the_days_of_16_and_18_and_is_never_kept`.
+- RF-ADM-007 (codificación, separador, comillas, encabezado, límites, conversiones, mensajes sin valores, 20,000 filas en segundos): el resto de `EmployeeImportReaderTests`.
+
+### Cambios a docs propuestos (parte 9f-1)
+
+- 07 §1.11 y 05 (Blob): la subida de importaciones según la decisión del dueño (A o B, arriba).
+- 02 RF-ADM-007 o 09 UX-079: las columnas de la plantilla de trabajadores y sus formatos aceptados (fechas, celular, periodicidad, "sí"/"no").
