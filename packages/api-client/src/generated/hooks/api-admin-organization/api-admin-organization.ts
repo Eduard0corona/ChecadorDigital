@@ -32,6 +32,7 @@ import type {
   AssignmentChangeDraft,
   AssignmentHistory,
   AssignmentView,
+  CurrentAddressView,
   DepartmentDraft,
   DepartmentEdit,
   DepartmentMove,
@@ -325,7 +326,120 @@ export const useAllowedIpRangesCreate = <TError = ErrorType<ProblemDetails>,
       > => {
       return useMutation(getAllowedIpRangesCreateMutationOptions(options), queryClient);
     }
-    export const getAllowedIpRangesDeactivateUrl = (rangeId: string,) => {
+    export const getAllowedIpRangesCurrentAddressUrl = () => {
+
+
+
+
+  return `/api/v1/allowed-ip-ranges/current-address`
+}
+
+/**
+ * La dirección desde la que el servidor ve esta solicitud, la misma que tomaría de un marcaje web hecho desde aquí, y los rangos activos que la contienen, primero el que elegiría ese marcaje. address es null si el servidor no sabe quién llama. Nunca se guarda en caché (Cache-Control: no-store).
+ * @summary Mi IP actual y los rangos activos que la contienen
+ */
+export const allowedIpRangesCurrentAddress = async ( options?: Parameters<typeof apiFetch>[1]): Promise<CurrentAddressView> => {
+
+  return apiFetch<CurrentAddressView>(getAllowedIpRangesCurrentAddressUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getAllowedIpRangesCurrentAddressQueryKey = () => {
+    return [
+    `/api/v1/allowed-ip-ranges/current-address`
+    ] as const;
+    }
+
+
+export const getAllowedIpRangesCurrentAddressQueryOptions = <TData = Awaited<ReturnType<typeof allowedIpRangesCurrentAddress>>, TError = ErrorType<ProblemDetails>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof allowedIpRangesCurrentAddress>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getAllowedIpRangesCurrentAddressQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof allowedIpRangesCurrentAddress>>> = ({ signal }) => allowedIpRangesCurrentAddress({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof allowedIpRangesCurrentAddress>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type AllowedIpRangesCurrentAddressQueryResult = NonNullable<Awaited<ReturnType<typeof allowedIpRangesCurrentAddress>>>
+export type AllowedIpRangesCurrentAddressQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * La dirección desde la que el servidor ve esta solicitud, la misma que tomaría de un marcaje web hecho desde aquí, y los rangos activos que la contienen, primero el que elegiría ese marcaje. address es null si el servidor no sabe quién llama. Nunca se guarda en caché (Cache-Control: no-store).
+ * @summary Mi IP actual y los rangos activos que la contienen
+ */
+export function useAllowedIpRangesCurrentAddress<TData = Awaited<ReturnType<typeof allowedIpRangesCurrentAddress>>, TError = ErrorType<ProblemDetails>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof allowedIpRangesCurrentAddress>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof allowedIpRangesCurrentAddress>>,
+          TError,
+          Awaited<ReturnType<typeof allowedIpRangesCurrentAddress>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * La dirección desde la que el servidor ve esta solicitud, la misma que tomaría de un marcaje web hecho desde aquí, y los rangos activos que la contienen, primero el que elegiría ese marcaje. address es null si el servidor no sabe quién llama. Nunca se guarda en caché (Cache-Control: no-store).
+ * @summary Mi IP actual y los rangos activos que la contienen
+ */
+export function useAllowedIpRangesCurrentAddress<TData = Awaited<ReturnType<typeof allowedIpRangesCurrentAddress>>, TError = ErrorType<ProblemDetails>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof allowedIpRangesCurrentAddress>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof allowedIpRangesCurrentAddress>>,
+          TError,
+          Awaited<ReturnType<typeof allowedIpRangesCurrentAddress>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * La dirección desde la que el servidor ve esta solicitud, la misma que tomaría de un marcaje web hecho desde aquí, y los rangos activos que la contienen, primero el que elegiría ese marcaje. address es null si el servidor no sabe quién llama. Nunca se guarda en caché (Cache-Control: no-store).
+ * @summary Mi IP actual y los rangos activos que la contienen
+ */
+export function useAllowedIpRangesCurrentAddress<TData = Awaited<ReturnType<typeof allowedIpRangesCurrentAddress>>, TError = ErrorType<ProblemDetails>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof allowedIpRangesCurrentAddress>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * La dirección desde la que el servidor ve esta solicitud, la misma que tomaría de un marcaje web hecho desde aquí, y los rangos activos que la contienen, primero el que elegiría ese marcaje. address es null si el servidor no sabe quién llama. Nunca se guarda en caché (Cache-Control: no-store).
+ * @summary Mi IP actual y los rangos activos que la contienen
+ */
+export function useAllowedIpRangesCurrentAddress<TData = Awaited<ReturnType<typeof allowedIpRangesCurrentAddress>>, TError = ErrorType<ProblemDetails>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof allowedIpRangesCurrentAddress>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getAllowedIpRangesCurrentAddressQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getAllowedIpRangesDeactivateUrl = (rangeId: string,) => {
 
 
 

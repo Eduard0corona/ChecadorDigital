@@ -1,14 +1,17 @@
 import {
   allowedIpRangesDeactivate,
   allowedIpRangesList,
+  getAllowedIpRangesCurrentAddressQueryOptions,
   getAllowedIpRangesListQueryKey,
   type AllowedIpRangeView,
   type ApiProblem,
+  type CurrentAddressView,
 } from '@jornada/api-client';
 import { Button, DataTable, EmptyState, ErrorState, formatLocalDate } from '@jornada/ui-web';
 import {
   useInfiniteQuery,
   useMutation,
+  useQuery,
   useQueryClient,
   type InfiniteData,
 } from '@tanstack/react-query';
@@ -187,6 +190,7 @@ export function OfficeNetworkPage() {
         )}
       </div>
       <p className="max-w-prose text-muted-foreground">{t('page.network.intro')}</p>
+      <CurrentAddress />
       {message !== null && (
         <p className="rounded-card border border-border p-4" role="status">
           {message}
@@ -250,6 +254,100 @@ export function OfficeNetworkPage() {
         </div>
       )}
     </section>
+  );
+}
+
+/**
+ * "Probar mi IP actual" (UX-092, RF-VER-009; BLK-F1-007 part 7c-2): from where the API sees this browser, which is the address a web punch from here
+ * would have, and the active networks that hold it, the first the one that punch would name. It asks only when the person presses the button: the
+ * address is theirs, so it is neither read before nor kept afterwards (the API answers `no-store`, and the query keeps nothing once it is unused).
+ */
+function CurrentAddress() {
+  const { t } = useTranslation();
+  const headingId = useId();
+  const probe = useQuery<CurrentAddressView, ApiProblem>({
+    ...getAllowedIpRangesCurrentAddressQueryOptions(),
+    enabled: false,
+    gcTime: 0,
+    retry: false,
+  });
+
+  return (
+    <section
+      aria-labelledby={headingId}
+      className="flex flex-col gap-3 rounded-card border border-border p-4"
+    >
+      <h2 className="font-semibold" id={headingId}>
+        {t('page.network.probe.title')}
+      </h2>
+      <p className="max-w-prose text-muted-foreground">{t('page.network.probe.intro')}</p>
+      <div>
+        <Button
+          aria-busy={probe.isFetching}
+          disabled={probe.isFetching}
+          onClick={() => void probe.refetch()}
+          type="button"
+          variant="outline"
+        >
+          {t('page.network.probe.action')}
+        </Button>
+      </div>
+      {/* A live region, not role="status": the page already has one for what was added or deactivated. */}
+      <div aria-live="polite">
+        {probe.isSuccess && !probe.isFetching && <Probed view={probe.data} />}
+      </div>
+      {probe.isError && !probe.isFetching && <ErrorState supportCode={probe.error.supportCode} />}
+    </section>
+  );
+}
+
+/** What the probe found: the address and the networks that hold it, none, or that the server cannot tell who calls. */
+function Probed({ view }: { view: CurrentAddressView }) {
+  const { t } = useTranslation();
+  const targets = useMemo(
+    () => view.matches.map((range) => ({ targetType: range.scopeType, targetId: range.scopeId })),
+    [view.matches],
+  );
+  const nameOf = useTargetNames(targets);
+  if (view.address === null) {
+    return <p className="max-w-prose">{t('page.network.probe.unknown')}</p>;
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <p>
+        {t('page.network.probe.address')} <span className="font-mono">{view.address}</span>
+      </p>
+      {view.matches.length === 0 ? (
+        <p className="max-w-prose">{t('page.network.probe.none')}</p>
+      ) : (
+        <>
+          <p className="max-w-prose">{t('page.network.probe.matches')}</p>
+          <ol className="list-decimal pl-6">
+            {view.matches.map((range) => (
+              <li key={range.id}>
+                {range.label} (<span className="font-mono">{range.cidr}</span>),{' '}
+                {range.scopeType === 'Tenant' ? (
+                  t('page.network.wholeTenant')
+                ) : (
+                  <Name
+                    name={nameOf({ targetType: range.scopeType, targetId: range.scopeId })}
+                    unknown={t('page.network.list.unknownSite')}
+                  />
+                )}
+                ,{' '}
+                {range.validTo === null
+                  ? t('page.network.probe.since', { from: formatLocalDate(range.validFrom) })
+                  : t('page.network.probe.between', {
+                      from: formatLocalDate(range.validFrom),
+                      to: formatLocalDate(lastDayOf(range.validTo)),
+                    })}
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
+    </div>
   );
 }
 

@@ -872,6 +872,21 @@ export const esMX = {
           body: 'Agregar y desactivar redes es del administrador de la organización.',
         },
       },
+      // "Probar mi IP actual" (BLK-F1-007 part 7c-2): the address is shown only to the person it is of, when they ask.
+      probe: {
+        title: 'Probar mi IP actual',
+        intro:
+          'Desde la red de la oficina, revisa si ya está en la lista antes de que el equipo marque: el servidor dice desde qué dirección te ve, la misma que tendría un marcaje web hecho desde aquí.',
+        action: 'Probar mi IP actual',
+        address: 'El servidor ve tu conexión desde',
+        matches:
+          'Está en estas redes activas. Un marcaje web desde aquí nombraría la primera, si ese día cuenta:',
+        since: 'desde el {{from}}',
+        between: 'del {{from}} al {{to}}',
+        none: 'No está en ninguna red activa: un marcaje web que pide «Red permitida (IP)» desde aquí quedaría «En revisión».',
+        unknown:
+          'El servidor no pudo saber desde qué dirección te conectas, así que un marcaje web que pide «Red permitida (IP)» desde aquí quedaría «En revisión».',
+      },
       form: {
         title: 'Agregar una red',
         intro:

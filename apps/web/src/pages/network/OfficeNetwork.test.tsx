@@ -63,7 +63,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
  * The app at a path against a fake API of networks: GET lists them (one page, filtered by `status`), POST adds one or answers with `answer`, and the
- * deactivation deactivates one or answers with `answer`. The work sites list the active ones with `status=Active`.
+ * deactivation deactivates one or answers with `answer`. The current address is whatever `answer` gives. The work sites list the active ones with
+ * `status=Active`.
  */
 function renderNetwork(
   path: string,
@@ -116,6 +117,12 @@ function renderNetwork(
       if (own !== undefined) {
         return reply(own);
       }
+    }
+
+    if (parsed.pathname === '/api/v1/allowed-ip-ranges/current-address') {
+      return reply(
+        answer?.(method, parsed.pathname, body) ?? { status: 404, body: { status: 404 } },
+      );
     }
 
     if (parsed.pathname === '/api/v1/allowed-ip-ranges' && method === 'GET') {
@@ -590,5 +597,97 @@ describe('UX-092, the network of the office (RF-VER-009)', () => {
       screen.queryByRole('heading', { name: 'Confirma tu identidad' }),
     ).not.toBeInTheDocument();
     expect(writes(sent)).toEqual([]);
+  });
+});
+
+describe('"Probar mi IP actual" (UX-092, RF-VER-009)', () => {
+  const probe = () => screen.getByRole('region', { name: 'Probar mi IP actual' });
+  const asked = (sent: Sent[]) =>
+    sent.filter((request) => request.path === '/api/v1/allowed-ip-ranges/current-address');
+
+  it('RF_VER_009_says_from_where_the_server_sees_the_browser_and_the_active_networks_that_hold_it_the_chosen_one_first', async () => {
+    const user = userEvent.setup();
+    const office = range('b', {
+      scopeType: 'WorkSite',
+      scopeId: SITE,
+      label: 'Oficina Monterrey',
+      validTo: '2028-01-01',
+    });
+    const corporate = range('a', { cidr: '201.150.0.0/16', label: 'Red corporativa' });
+    const { sent } = renderNetwork(
+      '/configuracion/red',
+      admin,
+      [corporate, office],
+      (method, path) =>
+        method === 'GET' && path.endsWith('/current-address')
+          ? { status: 200, body: { address: '201.150.10.45', matches: [office, corporate] } }
+          : undefined,
+    );
+
+    await screen.findByRole('row', { name: /Red corporativa/ });
+    expect(asked(sent)).toEqual([]);
+    await user.click(within(probe()).getByRole('button', { name: 'Probar mi IP actual' }));
+
+    expect(await within(probe()).findByText('201.150.10.45')).toBeInTheDocument();
+    expect(within(probe()).getByText(/El servidor ve tu conexión desde/)).toBeInTheDocument();
+    const items = within(probe()).getAllByRole('listitem');
+    expect(items.map((item) => item.textContent)).toEqual([
+      expect.stringContaining('Oficina Monterrey (201.150.10.0/24)'),
+      'Red corporativa (201.150.0.0/16), Toda la organización, desde el 01/01/2027',
+    ]);
+    await waitFor(() => {
+      expect(items[0]).toHaveTextContent(
+        'Oficina Monterrey (201.150.10.0/24), Monterrey Centro, del 01/01/2027 al 31/12/2027',
+      );
+    });
+    expect(asked(sent)).toHaveLength(1);
+  });
+
+  it('says that a punch from a network outside the list would stay under review', async () => {
+    const user = userEvent.setup();
+    renderNetwork('/configuracion/red', admin, [range('a')], (method, path) =>
+      method === 'GET' && path.endsWith('/current-address')
+        ? { status: 200, body: { address: '2001:db8::7', matches: [] } }
+        : undefined,
+    );
+
+    await user.click(await screen.findByRole('button', { name: 'Probar mi IP actual' }));
+
+    expect(await within(probe()).findByText('2001:db8::7')).toBeInTheDocument();
+    expect(within(probe()).getByText(/No está en ninguna red activa/)).toBeInTheDocument();
+    expect(within(probe()).queryByRole('listitem')).not.toBeInTheDocument();
+  });
+
+  it('says so when the server cannot tell from where the browser calls', async () => {
+    const user = userEvent.setup();
+    renderNetwork('/configuracion/red', admin, [], (method, path) =>
+      method === 'GET' && path.endsWith('/current-address')
+        ? { status: 200, body: { address: null, matches: [] } }
+        : undefined,
+    );
+
+    await user.click(await screen.findByRole('button', { name: 'Probar mi IP actual' }));
+
+    expect(
+      await within(probe()).findByText(/El servidor no pudo saber desde qué dirección/),
+    ).toBeInTheDocument();
+    expect(within(probe()).queryByText(/El servidor ve tu conexión/)).not.toBeInTheDocument();
+  });
+
+  it('shows the error with its support code when the API fails, and asks again on the next press', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderNetwork('/configuracion/red', admin, [], (method, path) =>
+      method === 'GET' && path.endsWith('/current-address')
+        ? { status: 500, body: { status: 500, traceId: '7f3k2qxa0000000000000000000000ab' } }
+        : undefined,
+    );
+
+    await user.click(await screen.findByRole('button', { name: 'Probar mi IP actual' }));
+
+    expect(await within(probe()).findByText(/7F3K-2QXA/)).toBeInTheDocument();
+    await user.click(within(probe()).getByRole('button', { name: 'Probar mi IP actual' }));
+    await waitFor(() => {
+      expect(asked(sent)).toHaveLength(2);
+    });
   });
 });
