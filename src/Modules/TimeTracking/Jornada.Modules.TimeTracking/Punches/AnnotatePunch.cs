@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json.Serialization;
 using Jornada.Application;
 using Jornada.Application.Authorization;
@@ -91,28 +89,14 @@ internal sealed class AnnotatePunchHandler(
 
         var now = clock.GetCurrentInstant().ToDateTimeUtc();
         var recordedAt = new DateTime(now.Ticks - (now.Ticks % TimeSpan.TicksPerMillisecond), DateTimeKind.Utc);
-        var text = command.Text!;
-        var salt = RandomNumberGenerator.GetBytes(PunchNotes.SaltLength);
-        var commitment = PunchNotes.Commitment(salt, text);
-        var note = new PunchNote
-        {
-            Id = Guid.CreateVersion7(timeProvider.GetUtcNow()),
-            EmployeeId = employee,
-            Kind = PunchNoteKinds.PunchAnnotation,
-            SubjectId = punch.Id,
-            Text = text,
-            Salt = salt,
-            Commitment = commitment,
-            AuthorUserId = command.Person,
-            CreatedAtUtc = recordedAt,
-        };
+        var note = PunchNotes.New(PunchNoteKinds.PunchAnnotation, employee, punch.Id, command.Text!, command.Person, recordedAt, timeProvider);
         var annotation = new PunchAnnotation
         {
             Id = Guid.CreateVersion7(timeProvider.GetUtcNow()),
             PunchId = punch.Id,
             EmployeeId = employee,
             NoteId = note.Id,
-            Commitment = commitment,
+            Commitment = note.Commitment,
             RecordedAtUtc = recordedAt,
             ActorUserId = command.Person,
             ActorKind = PunchVocabulary.UserActor,
@@ -164,52 +148,4 @@ internal sealed class ListPunchAnnotationsHandler(TimeTrackingDbContext context,
             .ConfigureAwait(false);
         return new PunchAnnotationList([.. rows.Select(static row => PunchNotes.View(row.annotation, row.Text))]);
     }
-}
-
-/// <summary>What the note of a punch shares between writing it and reading it: its commitment, its view and the 404.</summary>
-internal static class PunchNotes
-{
-    /// <summary>The length of the salt of a commitment (06: b32).</summary>
-    public const int SaltLength = 32;
-
-    private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
-
-    /// <summary>
-    /// <c>HMAC-SHA256(key = salt, msg = UTF-8(text))</c> (05 §5.3, ADR-004): the commitment of a note, over its text exactly as kept (no trimming nor
-    /// normalization), so the text and the salt of the row prove it while they exist.
-    /// </summary>
-    /// <exception cref="ArgumentException">The text is not well-formed UTF-16 (a lone surrogate).</exception>
-    public static byte[] Commitment(byte[] salt, string text)
-    {
-        ArgumentNullException.ThrowIfNull(salt);
-        ArgumentNullException.ThrowIfNull(text);
-        try
-        {
-            return HMACSHA256.HashData(salt, StrictUtf8.GetBytes(text));
-        }
-        catch (EncoderFallbackException exception)
-        {
-            throw new ArgumentException("A note is well-formed UTF-16.", nameof(text), exception);
-        }
-    }
-
-    /// <summary>Whether the text has a UTF-8 form (no lone surrogate).</summary>
-    public static bool IsWellFormed(string text)
-    {
-        ArgumentNullException.ThrowIfNull(text);
-        try
-        {
-            _ = StrictUtf8.GetByteCount(text);
-            return true;
-        }
-        catch (EncoderFallbackException)
-        {
-            return false;
-        }
-    }
-
-    public static PunchAnnotationView View(PunchAnnotation annotation, string? text) =>
-        new(annotation.Id, annotation.PunchId, text, PunchViews.InstantText.Format(Instant.FromDateTimeUtc(DateTime.SpecifyKind(annotation.RecordedAtUtc, DateTimeKind.Utc))));
-
-    public static Error NotFound() => Error.NotFound(ErrorCodes.NotFound, "No hay un marcaje con ese id a tu alcance.");
 }

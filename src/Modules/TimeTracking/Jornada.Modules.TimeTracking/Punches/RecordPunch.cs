@@ -102,7 +102,32 @@ internal sealed class RecordPunchValidator : IValidator<RecordPunchCommand>
             errors.Add(Invalid("envelope.appVersion", "La versión del cliente debe tener de 1 a 32 caracteres ASCII imprimibles."));
         }
 
+        if (envelope.Comment is { } comment && CommentError(comment) is { } commentError)
+        {
+            errors.Add(Invalid("envelope.comment", commentError));
+        }
+
         return errors;
+    }
+
+    /// <summary>
+    /// What is wrong with the comment of the envelope (07: <c>maxLength: 280</c>), or null. Its 280 are UTF-16 code units, as the note of the worker counts
+    /// its 1,000 (an emoji outside the basic plane counts two). A blank comment is refused instead of stored: a note keeps a text (06), and a client without a
+    /// comment leaves it out or sends null. A lone surrogate has no UTF-8, so its commitment could not prove the text the note keeps.
+    /// </summary>
+    private static string? CommentError(string comment)
+    {
+        if (string.IsNullOrWhiteSpace(comment))
+        {
+            return "El comentario está en blanco: escríbelo o quítalo.";
+        }
+
+        if (comment.Length > PunchNoteKinds.CommentMaxLength)
+        {
+            return "El comentario tiene más de 280 caracteres.";
+        }
+
+        return PunchNotes.IsWellFormed(comment) ? null : "El comentario tiene caracteres que no son válidos.";
     }
 
     /// <summary>
@@ -154,7 +179,9 @@ internal sealed class RecordPunchValidator : IValidator<RecordPunchCommand>
 /// registered detectors (<see cref="IRiskSignalDetector"/>);</item>
 /// <item>the initial status (RN-144): <c>Valid</c> or <c>UnderReview</c>, never discarded (D18);</item>
 /// <item>the entry <c>PunchRecorded</c> of the chain of the worker, the canonical <c>Punch</c> with its <c>LedgerSeq</c>, its <c>PunchView</c>, the
-/// <c>EmployeePunchState</c> of the worker, and the events <c>PunchRecordedV1</c> and <c>WorkdayInputsChangedV1</c>.</item>
+/// <c>PunchNote</c> of its comment when the envelope has one (only its commitment is in the punch and in the entry), the <c>EmployeePunchState</c> of the
+/// worker, and the events <c>PunchRecordedV1</c> and <c>WorkdayInputsChangedV1</c>. An attempt and a rejected submission do not keep the comment: only
+/// the hash of their envelope, which covers it.</item>
 /// </list>
 /// </summary>
 internal sealed class RecordPunchHandler(
@@ -293,12 +320,23 @@ internal sealed class RecordPunchHandler(
         punch.InitialRiskScore = checked((short)path.Decision.RiskScore);
         punch.JustificationRequired = path.Decision.JustificationRequired;
 
+        // 05 §13.3: the comment lives apart from the punch, in a note the retention can suppress; the punch and its entry keep only its commitment.
+        var comment = envelope.Comment is { } text
+            ? PunchNotes.New(PunchNoteKinds.PunchComment, employee, punch.Id, text, command.Person, receivedAt, timeProvider)
+            : null;
+        punch.CommentCommitment = comment?.Commitment;
+
         // 05 §5.5: the entry first, so the punch carries its seq; the entry, the punch and everything below commit together or not at all.
         var receipt = await ledger.AppendAsync(
             new LedgerFact(employee, day.Where.EmployerId, LedgerEntryTypes.PunchRecorded, punch.Id, PunchLedger.PunchRecordedBody(punch, path.Verification, path.Signals)),
             cancellationToken).ConfigureAwait(false);
         punch.LedgerSeq = receipt.Seq;
         context.Punches.Add(punch);
+        if (comment is not null)
+        {
+            context.PunchNotes.Add(comment);
+        }
+
         var view = context.PunchViews.Add(ViewOf(punch, path)).Entity;
         Advance(state ?? context.EmployeePunchStates.Add(new EmployeePunchState { EmployeeId = employee }).Entity, punch, path);
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);

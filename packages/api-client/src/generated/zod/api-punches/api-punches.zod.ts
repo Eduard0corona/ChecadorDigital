@@ -88,7 +88,8 @@ export const PunchesCreateBody = zod.object({
 }),
   "captureTz": zod.string(),
   "breakType": zod.string().nullish(),
-  "appVersion": zod.string().nullish()
+  "appVersion": zod.string().nullish(),
+  "comment": zod.string().nullish()
 }),
   "signature": zod.string().nullable()
 })

@@ -39,13 +39,20 @@ internal static class PunchLedger
             canonical["appVersion"] = appVersion;
         }
 
+        // The text as written: the same comment is the same envelope, another one (or none) is another (RN-023 b).
+        if (envelope.Comment is { } comment)
+        {
+            canonical["comment"] = comment;
+        }
+
         return canonical;
     }
 
     /// <summary>
     /// The body of <c>PunchRecorded</c> (06 §5.3), read from the columns of the canonical punch so the chain says exactly what the row says. It has the 29
     /// fields of the type; a field of a channel, a method or a block that this punch does not have is null (a web punch has no device, kiosk, QR,
-    /// geofence, IP check, selfie or commitments yet), and <c>signals</c> names the signals of the punch in the order of the catalogue.
+    /// geofence, IP check, selfie, location nor IP yet), <c>commentCommitment</c> is the commitment of its comment in base64url without padding (05 §5.3),
+    /// or null without one, and <c>signals</c> names the signals of the punch in the order of the catalogue.
     /// </summary>
     /// <param name="punch">The punch, with its canonical columns filled.</param>
     /// <param name="verification">The verification of the punch.</param>
@@ -80,7 +87,7 @@ internal static class PunchLedger
             ["ipCheck"] = null,
             ["selfieSha256"] = null,
             ["locationCommitment"] = null,
-            ["commentCommitment"] = null,
+            ["commentCommitment"] = punch.CommentCommitment is { } comment ? Base64Url.EncodeToString(comment) : null,
             ["ipCommitment"] = null,
             ["signals"] = new JsonArray([.. signals.Select(static signal => signal.Code).Distinct().Order().Select(static code => (JsonNode)code.ToString())]),
             ["status"] = punch.InitialStatus,

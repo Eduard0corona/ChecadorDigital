@@ -15591,6 +15591,12 @@
               "null",
               "string"
             ]
+          },
+          "comment": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "additionalProperties": false
