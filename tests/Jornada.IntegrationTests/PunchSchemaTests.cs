@@ -138,6 +138,10 @@ public sealed class PunchSchemaTests(SqlServerFixture sql)
             .ShouldBe(547, "a provisional punch with a skew");
         (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, ProvisionalPunchWith("EnvelopeSha256", "0x" + new string('0', 64))))).Number
             .ShouldBe(547, "a provisional punch with the hash of an envelope");
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, ProvisionalPunchWith("CommentCommitment", "0x" + new string('0', 64))))).Number
+            .ShouldBe(547, "a provisional punch with the commitment of a comment (part 6h-2)");
+        (await AppendOnlyTests.ExecuteAsync(connection, CanonicalPunch(("CommentCommitment", "0x" + new string('0', 64)))))
+            .ShouldBe(1, "control: a canonical punch with the commitment of its comment");
 
         // The domains of the canonical columns.
         foreach (var (column, value) in new[]
@@ -159,7 +163,7 @@ public sealed class PunchSchemaTests(SqlServerFixture sql)
         // A canonical punch is evidence like any other: not even the owner changes it.
         (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "UPDATE [time].Punch SET InitialStatus = 'UnderReview' WHERE Folio IS NOT NULL;")))
             .Number.ShouldBe(51000);
-        (await ScalarAsync(connection, "SELECT COUNT(*) FROM [time].Punch WHERE Folio IS NOT NULL;")).ShouldBe(2);
+        (await ScalarAsync(connection, "SELECT COUNT(*) FROM [time].Punch WHERE Folio IS NOT NULL;")).ShouldBe(3, "the three controls");
         (await ScalarAsync(connection, "SELECT COUNT(*) FROM [time].Punch WHERE Folio IS NULL;")).ShouldBe(1);
     }
 

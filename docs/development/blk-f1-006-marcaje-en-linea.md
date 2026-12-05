@@ -1,6 +1,6 @@
 # BLK-F1-006 — Marcaje en línea: API núcleo
 
-> **Estado (5-dic-2026):** en curso. Las partes 6a (#151), 6b (#152), 6c (#153), 6d (#154), 6e (#155), 6f-1 (#156), 6f-2 (#157), 6f-3 (#158), 6f-4 (#159), 6g-1 (#160) y 6g-2 (#161) están fusionadas; la 6h-1 es este PR.
+> **Estado (5-dic-2026):** en curso. Las partes 6a (#151), 6b (#152), 6c (#153), 6d (#154), 6e (#155), 6f-1 (#156), 6f-2 (#157), 6f-3 (#158), 6f-4 (#159), 6g-1 (#160), 6g-2 (#161) y 6h-1 (#162) están fusionadas; la 6h-2 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-005. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-005.
 >
@@ -20,8 +20,8 @@
 >    - **6g-1** (#160; §10): `GET /time` con el instante del servidor, el umbral del reloj y la ventana offline de la persona.
 >    - **6g-2** (#161; §11): la cuota `punch-online` de 07 §1.7 en `POST /punches`, con su 429 `RateLimited`.
 > 8. **6h**: las notas de D30, en dos PR.
->    - **6h-1** (este PR; §12): `PunchNote` y `PunchAnnotation`, con `POST` y `GET /punches/{punchId}/annotations` y la entrada `PunchAnnotationAdded`. Incluye el MINOR de #161.
->    - **6h-2**: el comentario al marcar, con su `PunchNote` y el `CommentCommitment` de `Punch`.
+>    - **6h-1** (#162; §12): `PunchNote` y `PunchAnnotation`, con `POST` y `GET /punches/{punchId}/annotations` y la entrada `PunchAnnotationAdded`. Incluye el MINOR de #161.
+>    - **6h-2** (este PR; §13): el comentario al marcar, con su `PunchNote` y el `CommentCommitment` de `Punch`.
 > 9. **6i**: el cierre. `PunchStatusChange` (RN-180), el borrado del código provisional, el cliente de la API y los gates.
 
 ## Decisiones del bloque
@@ -509,6 +509,40 @@ D30: el trabajador agrega una nota a un marcaje ya registrado, y el marcaje no c
 
 No registra requisitos nuevos en los gates.
 
+## 13. El comentario al marcar (parte 6h-2)
+
+RF-MAR-001: el marcaje lleva un comentario opcional de hasta 280 caracteres (07 `PunchEnvelope.comment`). Como la nota de 6h-1, su texto vive aparte en `time.PunchNote`, que la retención puede suprimir. El marcaje guarda solo el compromiso con sal en `CommentCommitment`, y la entrada `PunchRecorded` lo lleva como `commentCommitment`.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| El sobre | `PunchEnvelope`, `RecordPunchValidator` | El sobre web acepta `comment`, que antes respondía 400 por ser un miembro desconocido. Un comentario nulo o ausente es un marcaje sin comentario. Se rechaza con 400 en `envelope.comment` un comentario en blanco, uno de más de 280 unidades UTF-16 y uno con un sustituto suelto. |
+| La idempotencia | `PunchLedger.WebEnvelope` | El comentario entra al JCS del sobre tal como se escribió, así que forma parte de `EnvelopeSha256` (RN-023). El mismo sobre con el mismo comentario responde el original; otro comentario, o ninguno, con la misma llave es `ClientPunchIdConflict`. Un sobre sin comentario conserva el hash que tenía antes. |
+| La nota | `PunchNotes.New`, `RecordPunchHandler` | Una `PunchNote` de tipo `PunchComment` sobre el marcaje, de la persona que marcó, a la hora de la recepción. Guarda el texto, una sal de 32 bytes y `HMAC-SHA256(sal, UTF-8(texto))` (ADR-004), en la misma transacción que el marcaje y su entrada. `PunchNotes` pasa a su propio archivo y lo comparten las dos partes. |
+| La columna | `Punch.CommentCommitment`, migración `PunchCommentCommitment` | `binary(32)` nula (06 ENT-Punch). `CK_Punch_CommentCommitment` solo la admite en un marcaje canónico, cuya entrada lleva el compromiso. Solo *expand*: una columna nula y un CHECK que las filas existentes cumplen. |
+| La cadena | `PunchLedger.PunchRecordedBody` | `commentCommitment` en base64url sin relleno (05 §5.3), como `locationCommitment` en los vectores dorados; `null` sin comentario. Nunca el texto. |
+
+### Decisiones y `SUPUESTO:` (parte 6h-2)
+
+- `SUPUESTO:` **Un comentario en blanco se rechaza en lugar de guardarse.** 07 no fija `minLength`. Pero una nota guarda un texto (06), y un cliente sin comentario lo omite o manda `null`.
+- `SUPUESTO:` **Los 280 son unidades UTF-16**, como los 1,000 de la nota del trabajador, y así los cuentan .NET, el navegador y el cliente generado. `maxLength` de JSON Schema cuenta puntos de código, de modo que un comentario con emojis fuera del plano básico llega antes al límite. Va a los cambios a docs propuestos.
+- **El hash del sobre cubre el comentario**, como dice 06 (`PREGUNTA ABIERTA` Q14, opción A por defecto). El hash queda en el marcaje y en la cadena después de que la retención suprima la nota.
+- `SUPUESTO:` **Un intento y un envío rechazado no guardan el comentario.** 06 ENT-PunchAttempt y ENT-RejectedSubmission no tienen su compromiso, y `PunchAttemptRecorded` tiene seis campos sin él. Lo que conservan es el hash del sobre, que sí lo cubre, así que un reenvío del mismo sobre responde el mismo intento.
+- **Ninguna respuesta devuelve el comentario.** 07 no tiene un campo para leerlo en `PunchSummary`, `PunchDetail` ni `PunchReceipt`. Se leerá con el detalle del día, cuando llegue.
+- **`RetainUntilUtc` queda vacío**, como en la nota del trabajador: sigue al marcaje (R-LAB).
+- **El texto no va a logs, telemetría, eventos ni a la cadena** (05 §13.3, D12). La prueba lo busca en la entrada, en los eventos y en la respuesta.
+- **La página web de marcaje todavía no ofrece el campo.** Este PR deja lista la API y el cliente generado.
+
+### Trazabilidad (parte 6h-2)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| RF-MAR-001 (comentario opcional ≤ 280) | `RecordPunchValidator`, `RecordPunchHandler`, `PunchNotes` | `PunchCommentTests.RF_MAR_001_the_comment_of_a_punch_is_kept_apart_…` (integración):<br>- 201 sin repetir el comentario;<br>- la nota `PunchComment` con el texto, su sal y su compromiso, de la persona que marcó;<br>- `CommentCommitment` igual al compromiso, y `EnvelopeSha256` que cubre el comentario;<br>- la entrada con `commentCommitment` en base64url y sin el texto, y la cadena verifica;<br>- los eventos no lo mencionan;<br>- un marcaje sin comentario no tiene compromiso ni nota.<br>`PunchCommentTests.A_comment_that_does_not_fit_…`: en blanco, 281 caracteres o 281 unidades UTF-16 dan 400 sin guardar nada; 280 unidades caben; un intento no guarda el comentario.<br>`PunchCommentTests` (unitarias): la forma del comentario. |
+| RN-023 (el comentario es parte del sobre) | `PunchLedger.WebEnvelope` | `PunchCommentTests` (integración): el reenvío responde el original sin una segunda nota; otro comentario, o ninguno, con la misma llave da `ClientPunchIdConflict`.<br>`PunchCommentTests` (unitarias): el comentario entra al JCS tal como se escribió, y un sobre sin comentario no cambia. |
+| 06 §5.3 `commentCommitment`, 05 §5.3 | `PunchLedger.PunchRecordedBody` | `PunchCommentTests.The_body_of_PunchRecorded_carries_…` (unitaria): base64url sin relleno. |
+| 06 ENT-Punch `CommentCommitment` | `Punch`, `TimeTrackingDbContext`, migración | `PunchSchemaTests`: una fila provisional con el compromiso da 547, y una canónica lo admite. |
+
+No registra requisitos nuevos en los gates.
+
 ## Preguntas abiertas
 
 - `PREGUNTA ABIERTA` **Q1 (decisión del dueño, para 6c): cómo reemplazar la tabla provisional `time.Punch`.** 6c tomó la opción A por defecto.
@@ -531,6 +565,10 @@ No registra requisitos nuevos en los gates.
 - `PREGUNTA ABIERTA` **Q12 (para el dueño, desde 6d): los eventos sin consumidor.** `PunchRecordedV1` y `WorkdayInputsChangedV1` no tienen consumidor hasta BLK-F1-017. Con un Worker en marcha, cada marcaje deja dos mensajes que pasan a *poison* con su alerta. `PolicyChangedV1` y `ScheduleAssignmentChangedV1` ya están igual.
   - **A (por defecto si no hay respuesta):** publicarlos ya. Los mensajes esperan en el outbox, y se vuelven a despachar cuando llegue el consumidor.
   - **B:** no publicarlos hasta que exista su consumidor. Cada bloque consumidor tendría que recalcular desde los datos.
+
+- `PREGUNTA ABIERTA` **Q14 (para el dueño, desde 6h-2): el hash del sobre y el comentario suprimible.** `EnvelopeSha256` es el SHA-256 del JCS del sobre (06 ENT-Punch), y el sobre trae el comentario (05 §6.2). El hash se conserva en el marcaje y en la entrada `PunchRecorded`, que no se borran, junto con el resto del sobre. Cuando la retención suprima la nota, un comentario corto y común se podría confirmar contra ese hash probando un diccionario. Lo mismo pasará con las coordenadas del sobre de la app (BLK-F1-011).
+  - **A (por defecto si no hay respuesta):** seguir 06 tal como está, como hace 6h-2. El hash cubre el sobre completo, el reenvío se compara igual en todos los canales y la firma de la app cubre los mismos bytes.
+  - **B:** calcular el hash sobre el sobre con el compromiso en lugar del valor suprimible. Así no queda nada adivinable, pero la sal de cada envío es distinta, y el reenvío tendría que compararse con el texto mientras exista. Cambia 06 y RN-023.
 
 ## Cambios a docs propuestos (para un PR de documentación del dueño)
 
@@ -572,3 +610,7 @@ No registra requisitos nuevos en los gates.
 - 07 §3 y el fragmento OpenAPI: agregar `PunchAnnotations_Create` y `PunchAnnotations_List`, con el cuerpo `{ text }`, la respuesta `{ annotationId, punchId, text, recordedAt }` y la lista `{ items }` (6h-1).
 - 05 §5.3: decir que el compromiso de una nota es `HMAC-SHA256(sal, UTF-8(texto))` sobre el texto sin normalizar, y que el texto cuenta en unidades UTF-16 como `nvc(1000)` (6h-1).
 - 07 §3 `POST /punches/{punchId}/annotations`: decir si hay un límite de notas por marcaje, o que lo acota la cuota `tenant-write` (6h-1).
+- 07 `PunchEnvelope.comment`: decir que un comentario en blanco no es válido (`minLength: 1` y no solo espacios), y si los 280 cuentan unidades UTF-16 o puntos de código (6h-2).
+- 05 §5.3 y 06 ENT-Punch `EnvelopeSha256`: según lo que decida Q14, decir si el hash del sobre cubre los valores suprimibles (el comentario y, con la app, las coordenadas) o sus compromisos (6h-2).
+- 07 y D18: decir qué pasa con un sobre firmado (offline, BLK-F1-011) cuyo comentario no es válido. El marcaje no debe perderse, y el sobre firmado no se puede corregir (6h-2).
+- 06 ENT-PunchAttempt: decir si un intento conserva el comentario de su sobre (hoy no tiene su compromiso) (6h-2).

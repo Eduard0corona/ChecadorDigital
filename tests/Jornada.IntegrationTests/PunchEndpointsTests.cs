@@ -307,11 +307,11 @@ public sealed class PunchEndpointsTests(SqlServerFixture sql)
             answer.Body["errors"]!.AsObject().Select(static error => error.Key).ShouldContain(field);
         }
 
-        // A member the skeleton does not store is refused, not ignored: a comment or an evidence that is lost after a 201 would also let the same key with
-        // another comment pass as the same envelope (RN-023 b). The body does not bind, so the problem carries no field, and never echoes the payload.
+        // A member the web envelope does not take is refused, not ignored: an evidence that is lost after a 201 would also let the same key with another
+        // evidence pass as the same envelope (RN-023 b). The body does not bind, so the problem carries no field, and never echoes the payload. The comment
+        // is taken since part 6h-2 (PunchCommentTests).
         foreach (var (path, member, value) in new (string Path, string Member, JsonNode? Value)[]
                  {
-                     ("envelope", "comment", JsonValue.Create("Salí por la puerta norte")),
                      ("envelope", "evidence", new JsonObject { ["location"] = null, ["qr"] = null, ["selfieSha256"] = null, ["kioskIdentification"] = null }),
                      ("envelope", "segmentKind", JsonValue.Create("Work")),
                      ("envelope", "deviceId", JsonValue.Create(Guid.CreateVersion7())),
@@ -326,7 +326,7 @@ public sealed class PunchEndpointsTests(SqlServerFixture sql)
             var answer = await PostAsync(client, body);
             answer.Status.ShouldBe(HttpStatusCode.BadRequest, member);
             ((string?)answer.Body["code"]).ShouldBe("ValidationFailed", member);
-            answer.Body.ToJsonString().ShouldNotContain("puerta norte", customMessage: member);
+            answer.Body.ToJsonString().ShouldNotContain("812345678901234", customMessage: member);
         }
 
         (await PostAsync(client, Punch(Guid.CreateVersion7(), type: "BreakStart", breakType: "Meal"))).Status

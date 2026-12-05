@@ -10,9 +10,9 @@ namespace Jornada.Modules.TimeTracking.Punches;
 // The types say what the contract requires, so the document and the generated client publish it; a body that leaves something out still deserializes (to
 // null) and the validator answers it with the field.
 //
-// A member the skeleton does not store (evidence, comment, segmentKind, deviceId, employeeId, deviceSeq or any other) is refused with 400 instead of
-// ignored: ignoring it would accept with 201 what is then lost, and would let the same key with another comment or another evidence pass as the same
-// envelope (RN-023 b), because the envelope is compared through the columns it fills.
+// A member the web envelope does not take (evidence, segmentKind, deviceId, employeeId, deviceSeq or any other) is refused with 400 instead of ignored:
+// ignoring it would accept with 201 what is then lost, and would let the same key with another evidence pass as the same envelope (RN-023 b), because the
+// envelope is compared through the hash of what it takes. The comment is taken since part 6h-2: it enters that hash, and its text is kept as a note.
 
 /// <summary><c>POST /punches</c> (07 <c>PunchSubmission</c>): the envelope and its signature, which the web never sends.</summary>
 /// <param name="Envelope">The envelope.</param>
@@ -28,8 +28,10 @@ internal sealed record PunchSubmission(PunchEnvelope Envelope, string? Signature
 /// <param name="CaptureTz">The IANA zone of the browser.</param>
 /// <param name="BreakType">Only with <c>BreakStart</c>: <c>Meal</c>, <c>Rest</c>, <c>Personal</c>, <c>Lactation</c>, <c>UncountedTravel</c>.</param>
 /// <param name="AppVersion">The version of the client.</param>
+/// <param name="Comment">The optional comment of the worker, at most 280 characters (RF-MAR-001); null without one.</param>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record PunchEnvelope(int V, Guid ClientPunchId, string Type, EnvelopeTime Time, string CaptureTz, string? BreakType = null, string? AppVersion = null);
+internal sealed record PunchEnvelope(
+    int V, Guid ClientPunchId, string Type, EnvelopeTime Time, string CaptureTz, string? BreakType = null, string? AppVersion = null, string? Comment = null);
 
 /// <summary>The clock of the client (07 <c>EnvelopeTime</c>); the web sends the wall clock only.</summary>
 /// <param name="DeviceWallClock">RFC 3339 with its offset, such as <c>2027-01-15T09:02:30.000-06:00</c>. Kept, never used as the official time.</param>

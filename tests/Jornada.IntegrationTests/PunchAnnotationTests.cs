@@ -45,9 +45,11 @@ public sealed class PunchAnnotationTests(SqlServerFixture sql)
         var viewBefore = Comparable(await RowAsync(identity.Database, "SELECT * FROM [time].PunchView WHERE PunchId = @id;", punchId));
         var eventsBefore = (await EventsAsync(identity.Database)).Count;
 
-        // The note: 201 with its id, its punch, its text and when it was saved.
+        // The note: 201 with its id, its punch, its text and when it was saved. The clock reads 0.6 ms past the minute: the handler truncates to the
+        // millisecond, so the 201, the column datetime2(3) (which would round it up) and the entry keep the same instant (MINOR of #162).
         var key = Guid.NewGuid();
-        clock.Now = Nine + Duration.FromMinutes(5);
+        clock.Now = Nine + Duration.FromMinutes(5) + Duration.FromTicks(6_000);
+        var savedAt = Nine + Duration.FromMinutes(5);
         var (created, note) = await AnnotateAsync(client, punchId, Text, key);
         created.ShouldBe(HttpStatusCode.Created, note.ToJsonString());
         var annotationId = Guid.Parse((string)note["annotationId"]!);
@@ -86,7 +88,7 @@ public sealed class PunchAnnotationTests(SqlServerFixture sql)
         // The entry: after the punch, under its employer, with the commitment and never the text; the chain verifies (jornada-verify).
         var chain = await LedgerTests.ReadChainAsync(identity.Database, employee);
         chain.Entries.Count.ShouldBe(2);
-        ((DateTime)annotation["RecordedAtUtc"]!).ShouldBe(clock.Now.ToDateTimeUtc());
+        ((DateTime)annotation["RecordedAtUtc"]!).ShouldBe(savedAt.ToDateTimeUtc(), "truncated to the millisecond, not rounded");
         chain.Columns[1].ShouldBe(("PunchAnnotationAdded", annotationId, (Guid)punchBefore["EmployerId"]!, (DateTime)annotation["RecordedAtUtc"]!));
         JsonNode.DeepEquals(BodyOf(chain.Entries[1]), new JsonObject
         {

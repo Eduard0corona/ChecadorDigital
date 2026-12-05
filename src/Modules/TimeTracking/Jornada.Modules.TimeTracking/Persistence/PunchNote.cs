@@ -7,7 +7,8 @@ namespace Jornada.Modules.TimeTracking.Persistence;
 /// while the fact and its commitment stay. Suppressible (06 §5.1): the application only inserts it; only <c>jornada_retention_role</c> updates or deletes
 /// it. Its <see cref="Commitment"/> is <c>HMAC-SHA256(Salt, UTF-8(Text))</c> (05 §5.3, ADR-004), and enters the chain through the fact (for a note of the
 /// worker, <c>PunchAnnotationAdded</c>): while the text and the salt exist they prove it is the original; once both are suppressed it stays irreversible.
-/// Part 6h-1 writes the note of the worker (<c>PunchAnnotation</c>, D30); the other kinds come with their blocks.
+/// Part 6h-1 writes the note of the worker (<c>PunchAnnotation</c>, D30) and part 6h-2 the comment of the envelope (<c>PunchComment</c>, RF-MAR-001); the
+/// other kinds come with their blocks.
 /// </summary>
 internal sealed class PunchNote : ITenantOwned
 {
@@ -56,13 +57,19 @@ internal sealed class PunchNote : ITenantOwned
 /// <summary>The kinds of <see cref="PunchNote"/> (06 ENT-PunchNote <c>Kind</c>).</summary>
 internal static class PunchNoteKinds
 {
+    /// <summary>The comment of the envelope of a punch (07 <c>PunchEnvelope.comment</c>, RF-MAR-001), committed in its <c>Punch.CommentCommitment</c>.</summary>
+    public const string PunchComment = "PunchComment";
+
     /// <summary>The note of the worker about a punch (D30), through <c>time.PunchAnnotation</c>.</summary>
     public const string PunchAnnotation = "PunchAnnotation";
 
     /// <summary>The six kinds of 06, in its order.</summary>
     public static IReadOnlyList<string> All { get; } =
-        ["PunchComment", PunchAnnotation, "CorrectionReason", "CorrectionResponse", "ReviewComment", "EmployerResolution"];
+        [PunchComment, PunchAnnotation, "CorrectionReason", "CorrectionResponse", "ReviewComment", "EmployerResolution"];
 
     /// <summary>The longest text a note keeps (06: nvc(1000); 07 §3: "≤ 1,000 caracteres").</summary>
     public const int TextMaxLength = 1000;
+
+    /// <summary>The longest comment of an envelope (07 <c>PunchEnvelope.comment</c>: <c>maxLength: 280</c>; 02 RF-MAR-001: "≤ 280 caracteres").</summary>
+    public const int CommentMaxLength = 280;
 }

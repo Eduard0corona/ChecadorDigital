@@ -87,6 +87,9 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
                 table.HasCheckConstraint("CK_Punch_InitialStatus", $"[InitialStatus] IS NULL OR [InitialStatus] IN ({Quoted(PunchVocabulary.InitialStatuses)})");
                 table.HasCheckConstraint("CK_Punch_InitialRiskScore", "[InitialRiskScore] IS NULL OR [InitialRiskScore] >= 0");
                 table.HasCheckConstraint("CK_Punch_LedgerSeq", "[LedgerSeq] IS NULL OR [LedgerSeq] >= 1");
+
+                // Part 6h-2: the comment is optional on a canonical punch, whose entry carries its commitment; a provisional row has no comment.
+                table.HasCheckConstraint("CK_Punch_CommentCommitment", "[CommentCommitment] IS NULL OR [LedgerSeq] IS NOT NULL");
             });
 
             // 06 ENT-Punch: the primary key is not clustered; the clustered index leads with the tenant and the worker, so the inserts of the peak spread
@@ -123,6 +126,7 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
             entity.Property(static punch => punch.MethodResultsJson).HasMaxLength(PunchVocabulary.MethodResultsMaxLength);
             entity.Property(static punch => punch.InitialStatus).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
             entity.Property(static punch => punch.EnvelopeSha256).HasMaxLength(32).IsFixedLength();
+            entity.Property(static punch => punch.CommentCommitment).HasMaxLength(32).IsFixedLength();
         });
 
     // 06 ENT-PunchAttempt: append-only like a punch, keyed like a punch (the clustered index by worker and time, the key of idempotency per tenant).

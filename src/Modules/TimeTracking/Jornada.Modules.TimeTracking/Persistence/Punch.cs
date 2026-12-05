@@ -116,4 +116,11 @@ internal sealed class Punch : ITenantOwned
     /// envelope is not signed, but its canonical form is hashed the same way, so every channel compares the same thing. Null on the provisional rows.
     /// </summary>
     public byte[]? EnvelopeSha256 { get; set; }
+
+    /// <summary>
+    /// The commitment of the comment of the envelope (06 ENT-Punch <c>CommentCommitment</c>, RF-MAR-001): the <c>Commitment</c> of its <see cref="PunchNote"/>
+    /// of kind <c>PunchComment</c>, which keeps the text and its salt until the retention suppresses them (05 §5.3, ADR-004). It enters the chain as the
+    /// <c>commentCommitment</c> of <c>PunchRecorded</c>. Null without a comment.
+    /// </summary>
+    public byte[]? CommentCommitment { get; set; }
 }

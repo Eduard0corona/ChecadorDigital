@@ -18,4 +18,6 @@ export interface PunchEnvelope {
   breakType?: string | null;
   /** @nullable */
   appVersion?: string | null;
+  /** @nullable */
+  comment?: string | null;
 }
