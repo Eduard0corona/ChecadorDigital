@@ -1,4 +1,7 @@
+using System.Net;
 using Jornada.Infrastructure.Persistence;
+using Jornada.Modules.Platform.Anonymizers;
+using Jornada.Modules.Platform.Contracts.Network;
 using Jornada.Modules.Platform.Contracts.Regulatory;
 using Jornada.Modules.Platform.Persistence;
 using Jornada.Modules.Platform.Regulatory;
@@ -25,7 +28,8 @@ public static class PlatformModule
 
     /// <summary>
     /// Registers the module in the container: the regulatory catalogue (<see cref="ILegalParameters"/>, one per host, read from SQL with the connection
-    /// of <c>AddJornadaPersistence</c>), the source of the short codes of new tenants and the command and query handlers and validators of this assembly.
+    /// of <c>AddJornadaPersistence</c>), the source of the short codes of new tenants, the lookup of the local base of the networks of anonymizers
+    /// (<see cref="IAnonymizerNetworks"/>, over the context of the scope) and the command and query handlers and validators of this assembly.
     /// </summary>
     public static IServiceCollection AddPlatformModule(this IServiceCollection services)
     {
@@ -44,7 +48,34 @@ public static class PlatformModule
         services.TryAddSingleton<ILegalImprovements>(static provider => new LegalImprovements(provider.GetRequiredService<ILegalParameters>()));
         services.TryAddSingleton<IRegistrationRules>(static provider => new RegistrationRules(provider.GetRequiredService<ILegalParameters>()));
         services.TryAddSingleton<IShortCodeSource, RandomShortCodeSource>();
+        services.TryAddScoped<IAnonymizerNetworks, SqlAnonymizerNetworks>();
         return services.AddJornadaApplication(typeof(PlatformModule).Assembly);
+    }
+
+    /// <summary>
+    /// Registers what only the worker runs of the module: the monthly <c>AnonymizerNetworksJob</c> (05 §7.6, BLK-F1-007 part 7d) with its client of
+    /// iptoasn.com (no redirects, a timeout, no automatic decompression) and the hosted service that schedules it. After <see cref="AddPlatformModule"/> and
+    /// <c>AddJornadaJobServer</c>.
+    /// </summary>
+    /// <param name="services">The service collection of the worker.</param>
+    /// <returns>The same collection.</returns>
+    public static IServiceCollection AddPlatformWorker(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        services
+            .AddHttpClient<AnonymizerNetworksJob>(static client =>
+            {
+                client.BaseAddress = AnonymizerNetworksJob.Origin;
+                client.Timeout = TimeSpan.FromMinutes(5);
+            })
+            .ConfigurePrimaryHttpMessageHandler(static () => new SocketsHttpHandler
+            {
+                AllowAutoRedirect = false,
+                AutomaticDecompression = DecompressionMethods.None,
+            });
+        services.AddHostedService<AnonymizerNetworksSchedule>();
+        return services;
     }
 
     /// <summary>

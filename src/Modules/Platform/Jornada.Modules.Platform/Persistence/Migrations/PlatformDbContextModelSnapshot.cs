@@ -23,6 +23,36 @@ namespace Jornada.Modules.Platform.Persistence.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("Jornada.Modules.Platform.Persistence.AnonymizerNetworkRecord", b =>
+                {
+                    b.Property<byte>("Family")
+                        .HasColumnType("tinyint");
+
+                    b.Property<byte[]>("RangeStart")
+                        .HasMaxLength(16)
+                        .HasColumnType("varbinary(16)");
+
+                    b.Property<long>("Asn")
+                        .HasColumnType("bigint");
+
+                    b.Property<byte[]>("RangeEnd")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("varbinary(16)");
+
+                    b.HasKey("Family", "RangeStart")
+                        .HasName("PK_AnonymizerNetwork");
+
+                    b.ToTable("AnonymizerNetwork", "plat", t =>
+                        {
+                            t.HasCheckConstraint("CK_AnonymizerNetwork_Asn", "[Asn] BETWEEN 1 AND 4294967295");
+
+                            t.HasCheckConstraint("CK_AnonymizerNetwork_Family", "[Family] IN (4, 6)");
+
+                            t.HasCheckConstraint("CK_AnonymizerNetwork_Range", "DATALENGTH([RangeStart]) = DATALENGTH([RangeEnd]) AND DATALENGTH([RangeStart]) = CASE [Family] WHEN 4 THEN 4 WHEN 6 THEN 16 END AND [RangeEnd] >= [RangeStart]");
+                        });
+                });
+
             modelBuilder.Entity("Jornada.Modules.Platform.Persistence.AuthorityExportTemplateRecord", b =>
                 {
                     b.Property<Guid>("Id")

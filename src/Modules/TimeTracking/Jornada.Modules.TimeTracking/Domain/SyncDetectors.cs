@@ -50,6 +50,18 @@ internal static class SyncDetectors
             : null;
 
     /// <summary>
+    /// <c>AnonymizerIp</c> (RF-VER-009 CA2, RN-142, F12): the address of the client is in the local base of the networks of cloud, hosting, VPN and relay
+    /// providers, and the rule of the day asked for <c>WebIp</c> and the address did not pass it. <c>SUPUESTO:</c> only then, as RF-VER-009 CA2 says ("una IP
+    /// fuera del rango [...] si la IP es de un anonimizador se agrega la señal"): an address in an allowed range is one the organization chose, its VPN
+    /// included (F12: "excluir de la lista permitida las salidas de VPN corporativa, salvo decisión explícita"), and a rule without <c>WebIp</c> does not
+    /// restrict the network. Without an address the method is <c>Indeterminate</c> and there is nothing to look up.
+    /// </summary>
+    /// <param name="anonymizer">Whether the address is in the base (<c>PunchNetwork.IsAnonymizer</c>).</param>
+    /// <param name="ipCheck">The check of <c>WebIp</c>; null when the rule did not ask for it.</param>
+    public static RiskSignal? AnonymizerIp(bool anonymizer, IpCheck? ipCheck) =>
+        anonymizer && ipCheck is { Result: IpCheckResult.IpNotAllowed } ? RiskSignals.Of(RiskSignalCode.AnonymizerIp) : null;
+
+    /// <summary>
     /// 06 ENT-Punch <c>ClockSkewSeconds</c> (an <c>int</c> column): <c>DeviceWallClockUtc − TrustedTimestamp</c> in whole seconds (positive when the device is
     /// ahead), truncated toward zero; null without the clock of the device. The clock of the device is not ours: one set before about 1958 or after about 2094
     /// does not fit an <c>int</c>, so the skew saturates at ±<see cref="int.MaxValue"/> (symmetric, so it can be negated) instead of wrapping into a false small

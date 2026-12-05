@@ -27,7 +27,10 @@ internal sealed class PunchNetwork : ITenantOwned
     /// <summary>The <c>User-Agent</c> of the browser, up to 256 characters; empty when it sent none.</summary>
     public string UserAgent { get; set; } = string.Empty;
 
-    /// <summary>Whether the address is of a cloud or VPN provider (F12, signal <c>AnonymizerIp</c>); always false until the local base of BLK-F1-007 part 7d.</summary>
+    /// <summary>
+    /// Whether the address is of a cloud, hosting, VPN or relay provider (F12, signal <c>AnonymizerIp</c>), from the local base of BLK-F1-007 part 7d
+    /// (<c>IAnonymizerNetworks</c>), whether or not the rule asked for <c>WebIp</c>.
+    /// </summary>
     public bool IsAnonymizer { get; set; }
 
     /// <summary>When the retention deletes it by default (R-IP, one year); the job reads its period from <c>compl.RetentionPolicy</c> (06 §8).</summary>

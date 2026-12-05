@@ -6,8 +6,9 @@ namespace Jornada.Modules.Platform.Persistence;
 /// <summary>
 /// The context of the <c>plat</c> schema (06 §3.1). The schema has no tenant, so it is a plain context, exempt from row-level security (06 §4.2): the
 /// catalogue of roles (06 ENT-Role) and the regulatory catalogue (06 ENT-RegulatoryParameterSet, -Parameter, -StatutoryHoliday, -AuthorityExportTemplate,
-/// BLK-F1-001) and the tenants (06 ENT-Tenant, BLK-F1-002 part 2f); the plans join with their block. Its migrations live with it and the DbMigrator applies them first (06 §9.1). The legal
-/// catalogue is never seeded with <c>HasData</c>: it changes by validity, so <c>db/seed/plat</c> merges it (06 §9.1).
+/// BLK-F1-001), the tenants (06 ENT-Tenant, BLK-F1-002 part 2f) and the local base of the networks of anonymizers (05 §7.6, BLK-F1-007 part 7d); the
+/// plans join with their block. Its migrations live with it and the DbMigrator applies them first (06 §9.1). The legal catalogue is never seeded with
+/// <c>HasData</c>: it changes by validity, so <c>db/seed/plat</c> merges it (06 §9.1).
 /// </summary>
 internal sealed class PlatformDbContext : DbContext
 {
@@ -34,6 +35,8 @@ internal sealed class PlatformDbContext : DbContext
 
     internal DbSet<TenantRecord> Tenants => Set<TenantRecord>();
 
+    internal DbSet<AnonymizerNetworkRecord> AnonymizerNetworks => Set<AnonymizerNetworkRecord>();
+
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -57,7 +60,28 @@ internal sealed class PlatformDbContext : DbContext
         });
         ConfigureRegulatoryCatalog(modelBuilder);
         ConfigureTenants(modelBuilder);
+        ConfigureAnonymizerNetworks(modelBuilder);
     }
+
+    // 05 §7.6 (BLK-F1-007 part 7d): the local base of the networks of cloud, hosting, VPN and relay providers. The key is where a range starts in its family,
+    // which is also the order of the lookup (the last range that starts at or before the address, then whether it ends at or after it); the ranges of a
+    // family never overlap, because the job merges them before writing. Each row is a range of its family, in order, like org.AllowedIpRange.
+    private static void ConfigureAnonymizerNetworks(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<AnonymizerNetworkRecord>(entity =>
+        {
+            entity.ToTable("AnonymizerNetwork", static table =>
+            {
+                table.HasCheckConstraint("CK_AnonymizerNetwork_Family", "[Family] IN (4, 6)");
+                table.HasCheckConstraint(
+                    "CK_AnonymizerNetwork_Range",
+                    "DATALENGTH([RangeStart]) = DATALENGTH([RangeEnd]) AND DATALENGTH([RangeStart]) = CASE [Family] WHEN 4 THEN 4 WHEN 6 THEN 16 END AND [RangeEnd] >= [RangeStart]");
+                table.HasCheckConstraint("CK_AnonymizerNetwork_Asn", "[Asn] BETWEEN 1 AND 4294967295");
+            });
+            entity.HasKey(static network => new { network.Family, network.RangeStart }).HasName("PK_AnonymizerNetwork");
+            entity.Property(static network => network.Family).HasColumnType("tinyint");
+            entity.Property(static network => network.RangeStart).HasMaxLength(16);
+            entity.Property(static network => network.RangeEnd).HasMaxLength(16);
+        });
 
     // 06 ENT-Tenant and its DDL of 06 §10.1: the names of its constraints and defaults, and the closed values of its status, its KEK and its region (D12:
     // the data of a tenant lives in Mexico Central). The values are compared exactly (binary collation), as the code writes them.

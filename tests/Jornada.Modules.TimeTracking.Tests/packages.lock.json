@@ -543,6 +543,12 @@
           "Jornada.SharedKernel": "[1.0.0, )"
         }
       },
+      "jornada.modules.platform.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Jornada.SharedKernel": "[1.0.0, )"
+        }
+      },
       "jornada.modules.scheduling.contracts": {
         "type": "Project",
         "dependencies": {
@@ -556,6 +562,7 @@
           "Jornada.Infrastructure": "[1.0.0, )",
           "Jornada.Modules.Integrity.Contracts": "[1.0.0, )",
           "Jornada.Modules.Organization.Contracts": "[1.0.0, )",
+          "Jornada.Modules.Platform.Contracts": "[1.0.0, )",
           "Jornada.Modules.Scheduling.Contracts": "[1.0.0, )",
           "Jornada.Modules.TimeTracking.Contracts": "[1.0.0, )",
           "Jornada.SharedKernel": "[1.0.0, )"

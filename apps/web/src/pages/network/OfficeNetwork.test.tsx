@@ -690,4 +690,55 @@ describe('"Probar mi IP actual" (UX-092, RF-VER-009)', () => {
       expect(asked(sent)).toHaveLength(2);
     });
   });
+
+  it('forgets its answer when the person deactivates a network, so it never names one that no longer counts', async () => {
+    const user = userEvent.setup();
+    const office = range('a');
+    const { sent } = renderNetwork('/configuracion/red', admin, [office], (method, path) =>
+      method === 'GET' && path.endsWith('/current-address')
+        ? { status: 200, body: { address: '201.150.10.45', matches: [office] } }
+        : undefined,
+    );
+
+    await user.click(await screen.findByRole('button', { name: 'Probar mi IP actual' }));
+    expect(await within(probe()).findByText('201.150.10.45')).toBeInTheDocument();
+    expect(within(probe()).getByRole('listitem')).toHaveTextContent('Oficina piso 3');
+    await user.click(
+      screen.getByRole('button', { name: 'Desactivar la red 201.150.10.0/24 (Oficina piso 3)' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Desactivar red' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Desactivaste la red 201.150.10.0/24.',
+    );
+    await waitFor(() => {
+      expect(within(probe()).queryByText('201.150.10.45')).not.toBeInTheDocument();
+    });
+    expect(within(probe()).queryByRole('listitem')).not.toBeInTheDocument();
+    expect(asked(sent)).toHaveLength(1);
+  });
+
+  it('forgets its answer too when the deactivation finds the network changed by someone else', async () => {
+    const user = userEvent.setup();
+    const office = range('a');
+    renderNetwork('/configuracion/red', admin, [office], (method, path) =>
+      method === 'GET' && path.endsWith('/current-address')
+        ? { status: 200, body: { address: '201.150.10.45', matches: [office] } }
+        : method === 'POST' && path.endsWith('/deactivate')
+          ? { status: 412, body: { status: 412, code: 'PreconditionFailed' } }
+          : undefined,
+    );
+
+    await user.click(await screen.findByRole('button', { name: 'Probar mi IP actual' }));
+    expect(await within(probe()).findByText('201.150.10.45')).toBeInTheDocument();
+    await user.click(
+      screen.getByRole('button', { name: 'Desactivar la red 201.150.10.0/24 (Oficina piso 3)' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Desactivar red' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Alguien cambió esta red');
+    await waitFor(() => {
+      expect(within(probe()).queryByText('201.150.10.45')).not.toBeInTheDocument();
+    });
+  });
 });

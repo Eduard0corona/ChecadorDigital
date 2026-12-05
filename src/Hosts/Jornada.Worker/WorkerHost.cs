@@ -80,6 +80,8 @@ public static class WorkerHost
             module.Add(builder.Services);
         }
 
+        // What only the worker runs of a module: the monthly load of the local base of the networks of anonymizers (05 §7.6, BLK-F1-007 part 7d).
+        builder.Services.AddPlatformWorker();
         return builder;
     }
 

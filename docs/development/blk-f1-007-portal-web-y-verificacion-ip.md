@@ -1,6 +1,6 @@
 # BLK-F1-007 — Portal web del trabajador y verificación web+IP
 
-> **Estado (5-dic-2026):** en curso. Las partes 7a (#166), 7b-1 (#167), 7b-2 (#168) y 7c-1 (#169) están fusionadas; la 7c-2 es este PR.
+> **Estado (5-dic-2026):** en curso. Las partes 7a (#166), 7b-1 (#167), 7b-2 (#168), 7c-1 (#169) y 7c-2 (#170) están fusionadas; la 7d es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-006. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-006.
 >
@@ -12,8 +12,8 @@
 >    - **7b-2** (#168; §3): la sección "Red de la oficina" de UX-092 en la web.
 > 3. **7c**: el marcaje con la red, en dos PR:
 >    - **7c-1** (#169; §4): `WebIpEvaluator` y la red del marcaje. Incluye la consulta de los rangos del trabajador en su día, `time.PunchNetwork` (IP y *user-agent*, 1 año), `AllowedIpRangeId` e `IpCommitment` en `Punch`, y `ipCheck` e `ipCommitment` en la entrada `PunchRecorded`. Cubre RF-MAR-016 CA1, RF-VER-009 CA1 y CA2, y las dos primeras partes de TST-064.
->    - **7c-2** (este PR; §5): "Probar mi IP actual" en la "Red de la oficina" (la IP que ve el servidor y los rangos que la contienen), y el p95 informativo de `POST /punches` con Testcontainers que 10 BLK-F1-006 pide (MINOR de #165).
-> 4. **7d**: los anonimizadores. Una base local de ASN de nube y VPN, con su carga mensual por job y sin llamadas externas al marcar, y el detector síncrono `AnonymizerIp` (TST-064, tercera parte; F12). Su fuente y su licencia son la `PREGUNTA ABIERTA` Q1.
+>    - **7c-2** (#170; §5): "Probar mi IP actual" en la "Red de la oficina" (la IP que ve el servidor y los rangos que la contienen), y el p95 informativo de `POST /punches` con Testcontainers que 10 BLK-F1-006 pide (MINOR de #165).
+> 4. **7d** (este PR; §6): los anonimizadores. Una base local de ASN de nube y VPN, con su carga mensual por job y sin llamadas externas al marcar, y el detector síncrono `AnonymizerIp` (TST-064, tercera parte; F12). Usa la opción A de la `PREGUNTA ABIERTA` Q1.
 > 5. **7e**: el portal del trabajador en `/mi` (UX-010 y UX-012 en `[WT]`; RF-MAR-016 CA2), la prueba E2E "registrar entrada y salida web" con axe (también en `/configuracion/red`), y el registro en los gates.
 
 ## Decisiones del bloque
@@ -160,15 +160,16 @@ UX-092 ("Centros, geocercas e IP") tiene la pestaña **Red de la oficina**: "ran
 
 | Qué | Dónde | Cómo |
 |---|---|---|
-| La consulta | `GET /allowed-ip-ranges/current-address`, `CurrentAddressHandler` | Toma la dirección que dejó `ForwardedRequestMiddleware` (§1), la misma que tendría un marcaje web desde esa conexión. Responde `{address, matches}`: el texto canónico de la IP y los rangos activos del tenant de su familia que la contienen, en el orden del marcaje (`AllowedIpRangeMatch.Holding`: centro antes que tenant, el más estrecho y el id menor), así que el primero es el que nombraría un marcaje. Sin dirección, `{address: null, matches: []}`. Pide `Organization.View`, como la lista, y responde `Cache-Control: no-store`. |
+| La consulta | `GET /allowed-ip-ranges/current-address`, `CurrentAddressHandler` | Toma la dirección que dejó `ForwardedRequestMiddleware` (§1), la misma que tendría un marcaje web desde esa conexión. Responde `{address, matches}`: el texto canónico de la IP y los rangos activos del tenant de su familia que la contienen, en el orden del marcaje (`AllowedIpRangeMatch.Holding`: centro antes que tenant, el más estrecho y el id menor), así que el primero es el que nombraría un marcaje de un trabajador de ese centro, si ese día cuenta. Sin dirección, `{address: null, matches: []}`. Pide `Organization.View`, como la lista, y responde `Cache-Control: no-store`. |
 | El orden | `AllowedIpRangeMatch.Holding` | `Best` es ahora el primero de `Holding`, así que la consulta y el marcaje ordenan con el mismo código. |
-| La web | `OfficeNetworkPage`, `CurrentAddress`, `Probed` | Un botón "Probar mi IP actual" que pregunta solo al presionarlo (`enabled: false`, sin caché ni reintentos) y vuelve a preguntar cada vez. La respuesta llega a una región `aria-live="polite"`: la IP, los rangos con su red, su nivel (o el nombre del centro) y su periodo, o que no está en ninguna red activa y un marcaje desde ahí quedaría "En revisión". Si el servidor no supo la dirección, lo dice. Un error muestra su código de soporte. |
+| La web | `OfficeNetworkPage`, `CurrentAddress`, `Probed` | Un botón "Probar mi IP actual" que pregunta solo al presionarlo (`enabled: false`, sin caché ni reintentos) y vuelve a preguntar cada vez. La respuesta llega a una región `aria-live="polite"`: la IP, los rangos con su red, su nivel (o el nombre del centro) y su periodo, o que no está en ninguna red activa y un marcaje desde ahí quedaría "En revisión". Si el servidor no supo la dirección, lo dice. Un error muestra su código de soporte. Al desactivar una red, o si la desactivación la encuentra cambiada o borrada, el resultado se borra hasta el siguiente clic (parte 7d, MINOR de #170). |
 | El p95 | `PunchLatencyTests` | 5 marcajes de calentamiento y 50 medidos de un trabajador, detrás del gateway y con *user-agent*, contra SQL Server en un contenedor: toda la ruta de 05 §7.1 con la red de 7c-1. Escribe p50, p95 y el máximo en la salida de la prueba y solo afirma que cada marcaje respondió 201. |
 
 ### Decisiones y `SUPUESTO:` (parte 7c-2)
 
 - `SUPUESTO:` **La ruta es `GET /allowed-ip-ranges/current-address`.** 07 no tiene una operación para "Probar mi IP actual". Queda bajo el recurso de los rangos, con `Organization.View`, porque solo dice la red de quien pregunta y los rangos que ya puede listar.
 - `SUPUESTO:` **La respuesta no filtra por el día.** La vigencia de un rango se compara con el día del marcaje en la zona de su centro (§4), y la consulta no tiene centro. Por eso responde todos los rangos activos que contienen la IP, con su periodo, y la web lo muestra ("del 01/01/2027 al 31/12/2027").
+- `SUPUESTO:` **La respuesta no filtra por el centro.** La consulta no sabe en qué centro marcaría quien pregunta, así que lee los rangos de todos los centros y los de la organización. El primero es el que nombraría un marcaje de un trabajador de ese centro, si ese día cuenta. Un trabajador de otro centro solo coincide con los rangos de su centro y los de la organización. La web muestra el centro de cada rango, y su texto lo dice (parte 7d, MINOR de #170).
 - **`no-store`.** La respuesta es la IP de quien pregunta. Ningún intermediario la guarda.
 - **Pregunta solo al presionar.** Abrir la sección no manda la IP de nadie a ninguna parte, y cada clic vuelve a medir.
 - `SUPUESTO:` **El p95 es informativo**, como dice 10. CI no es la máquina de producción, así que la prueba no falla por tiempo. El presupuesto de RNF-004 lo vigila su alerta en producción (05 §11).
@@ -183,12 +184,49 @@ UX-092 ("Centros, geocercas e IP") tiene la pestaña **Red de la oficina**: "ran
 | RNF-004 (p95, informativo; MINOR de #165) | ruta de `POST /punches` | `PunchLatencyTests.RNF_004_the_p95_of_an_online_web_punch_is_measured_with_Testcontainers` (integración). |
 | 06 ENT-PunchNetwork, TST-046 (MINOR de #169) | migración `PunchNetworkAndIpCheck`, `table-classes.json` | `PunchSchemaTests.SEC_005_the_network_of_a_punch_is_one_per_punch_…` (integración): `CK_PunchNetwork_IpAddress` (6 bytes y vacía), `CK_PunchNetwork_Retention`, `FK_PunchNetwork_Punch` y `UQ_PunchNetwork_PunchId`, cada uno con una fila que solo rompe ese; la app inserta y recibe 229 al actualizar o borrar, y el rol de retención borra (R-IP). |
 
+## 6. Los anonimizadores (parte 7d)
+
+05 §7.6: "base local de ASN de nube/VPN (actualización mensual, sin llamadas externas)". RF-VER-009 CA2: una IP fuera del rango deja el marcaje en revisión, y "si la IP es de un anonimizador se agrega la señal". F12: la VPN corporativa no se trata como anonimizador si la organización la puso en sus rangos.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| La base | `plat.AnonymizerNetwork`, migración `AddAnonymizerNetwork` | Global, sin `TenantId`: los rangos son de la red pública, no de un cliente. Cada fila es un rango (`Family` 4 o 6, `RangeStart` y `RangeEnd` de 4 o 16 bytes, `Asn`), con PK `(Family, RangeStart)`. Sus CHECK piden la familia, la longitud de cada dirección según la familia, el orden y un ASN de 32 bits. |
+| La lista | `AnonymizerAsns` | Los ASN de las nubes públicas, del *hosting* donde los servicios de VPN rentan sus salidas, de los servicios de VPN más conocidos y de los relevos de Cloudflare WARP e iCloud Private Relay. Ninguno es una red de acceso de México (`AnonymizerAsnsTests`). Cambiarla es cambiar código y pasa por revisión. |
+| El archivo | `Ip2AsnFile` | Lee `ip2asn-combined.tsv` de iptoasn.com línea por línea. Salta las líneas cuyo ASN no está en la lista sin leer sus direcciones, y de las que sí están pide un rango exacto de una familia y en orden. Una línea de más de 1024 caracteres o sin sus campos rechaza el archivo, con su número de línea y sin repetir su contenido. Después ordena los rangos y une los que se traslapan o se tocan, así que en una familia nunca se traslapan. |
+| El job | `AnonymizerNetworksJob`, `AnonymizerNetworksSchedule` | Corre en el Worker el día 3 de cada mes a las 03:43 (America/Mexico_City), en la cola `maintenance`. Al arrancar, si la tabla está vacía, corre en ese momento. Solo habla con `https://iptoasn.com/` y no sigue redirecciones. Limita la descarga a 32 MB y su descompresión a 256 MB, y exige UTF-8 válido. Un archivo con menos de 100 000 líneas o de 1000 rangos de la lista se rechaza. Si todo pasa, reemplaza las filas en una transacción (`DELETE` y `SqlBulkCopy` con `CHECK_CONSTRAINTS`). Un archivo rechazado deja la base como estaba, escribe el log 4332 (`Error`) y suma `anonymizer.networks.updates{status=rejected}`, que es la alerta. Una falla de red o de SQL es una excepción, y Hangfire reintenta. |
+| La consulta del marcaje | `IAnonymizerNetworks` (`Platform.Contracts`), `SqlAnonymizerNetworks`, `AnonymizerNetworksReader` | Una búsqueda por la llave: el último rango de la familia que empieza en o antes de la dirección, y si termina en o después de ella. Una IPv4 mapeada en IPv6 se busca como IPv4. Corre en la conexión del comando, así que el marcaje nunca espera a Internet. |
+| La señal | `SyncDetectors.AnonymizerIp`, `RecordPunchHandler` | `PunchNetwork.IsAnonymizer` guarda si la dirección está en la base, pida o no la regla `WebIp`. La señal `AnonymizerIp` (`Medium`, 30 puntos) solo se agrega cuando la regla pidió `WebIp` y la dirección dio `IpNotAllowed`. |
+| Los permisos | `db/security/060_platform.sql` | `jornada_app_role` solo lee (`SELECT`). `jornada_worker_role` agrega `DELETE` e `INSERT` para el job. Nadie tiene `UPDATE` ni `ALTER`. |
+
+### Decisiones y `SUPUESTO:` (parte 7d)
+
+- **La fuente es la opción A de Q1:** `ip2asn-combined.tsv.gz` de iptoasn.com, de dominio público (PDDL), sin cuenta, llave ni atribución. Si el dueño elige B o C, cambian el job y la lista, no la tabla ni la señal.
+- `SUPUESTO:` **La lista curada de ASN.** Ningún documento la fija. Se limita a nubes, *hosting*, VPN y relevos conocidos, y excluye las redes de acceso de México, porque de ahí se conectan los trabajadores.
+- `SUPUESTO:` **La señal solo acompaña a `IpNotAllowed`.** RF-VER-009 CA2 la pone en una IP fuera del rango. Una dirección dentro de un rango es una red que la organización eligió, incluida su VPN corporativa (F12), y una regla sin `WebIp` no restringe la red. `IsAnonymizer` sí se guarda siempre, para que RH vea la red completa.
+- `SUPUESTO:` **La primera carga es inmediata.** Con la tabla vacía (el primer despliegue), el job corre al arrancar el Worker y no espera hasta el día 3. Si SQL no responde al arrancar, el Worker arranca igual, escribe el log 4333 y el siguiente arranque registra el job otra vez.
+- `SUPUESTO:` **Los mínimos de 100 000 líneas y 1000 rangos.** El archivo completo tiene más de 400 000 líneas y da decenas de miles de rangos de la lista. Un archivo cortado o vacío queda por debajo, y la base no se vacía por un error de la fuente.
+- **Un archivo rechazado no se reintenta.** No es una falla transitoria: lo revisa una persona con la alerta. Una falla de red sí se reintenta.
+- **El reemplazo es completo.** Un rango que deja de anunciar un ASN de la lista sale de la base el mes siguiente.
+
+### Trazabilidad (parte 7d)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| 05 §7.6 (el archivo), F12 | `Ip2AsnFile`, `BoundedReadStream` | `Jornada.Modules.Platform.Tests/Anonymizers/Ip2AsnFileTests` (unitarias): la unión de rangos que se traslapan o se tocan, el orden, el desbordamiento al final de la familia, el fin de línea CR y la falta del último salto, cada línea mal formada con su motivo, las líneas fuera de la lista que no se leen, la línea demasiado larga y el límite del flujo. |
+| F12 (la lista) | `AnonymizerAsns` | `AnonymizerAsnsTests` (unitarias): cada ASN una vez, y ninguna red de acceso de México. |
+| 05 §7.6 (el job), F12 | `AnonymizerNetworksJob`, `AnonymizerNetworksSchedule`, `AnonymizerNetworksReader`, `060_platform.sql` | `AnonymizerNetworksTests` (integración): el reemplazo de un mes por el siguiente, con sus búsquedas y la métrica; cada archivo que no es lo que debe ser (pocas líneas, pocos rangos, formato, no gzip, no UTF-8, demasiado grande) deja la base igual, con el log 4332 y la métrica `rejected`; una redirección y un 404 son excepciones; la app no puede escribir la tabla y el worker sí; los seis CHECK; el registro corre el job solo con la tabla vacía; el cliente no sigue redirecciones ni descomprime; sin SQL, el log 4333. |
+| TST-064 parte 3, RF-VER-009 CA2, F12 | `SyncDetectors.AnonymizerIp`, `RecordPunchHandler` | `PunchNetworkTests.RF_VER_009_an_anonymizer_is_a_signal_only_behind_an_address_that_failed_WebIp` (unitaria): los siete casos de la señal.<br>`StructureEndpointsTests.RF_VER_009_a_web_punch_through_a_VPN_outside_the_ranges_carries_AnonymizerIp_…` (integración): desde una VPN fuera de los rangos, el marcaje queda en revisión con `IpNotAllowed`, `IsAnonymizer` y la señal `AnonymizerIp` en la cadena, con 30 puntos; desde la VPN corporativa dentro de su rango, el marcaje es válido y sin señal aunque `IsAnonymizer` sea verdadero. |
+| UX-092 (MINOR de #170) | `OfficeNetworkPage` (`readNetworksAgain`) | `OfficeNetwork.test.tsx`, "Probar mi IP actual": al desactivar la red que coincide, y cuando la desactivación responde 412, el resultado viejo desaparece sin volver a preguntar. |
+| UX-092, RF-VER-009 (MINOR de #170) | §5, `README.md`, `page.network.probe.matches` | La frase del primer rango lleva la condición del centro y del día, y el `SUPUESTO:` del centro queda en §5. |
+
 ## Preguntas abiertas
 
 - **Q1 (7d): de dónde sale la base local de ASN y con qué licencia.** 05 §7.6 dice "base local de ASN de nube/VPN (actualización mensual, sin llamadas externas)", pero 05 no tiene el job ni la fuente, y ningún documento fija su licencia. Opciones:
   - **A (por defecto):** la tabla pública `ip2asn` de iptoasn.com (dominio público, PDDL), descargada cada mes por un job del Worker a una tabla global en `plat`, más una lista curada en el repositorio de los ASN de nube y VPN.
   - **B:** GeoLite2 ASN de MaxMind. Exige cuenta, llave de licencia y atribución CC BY-SA.
   - **C:** sin detección de anonimizadores en el MVP. F12 queda sin la señal.
+
+  La parte 7d implementa A (§6). Sigue abierta para el dueño: B o C cambian el job y la lista, no la tabla ni la señal.
 
 ## Cambios a docs propuestos (para un PR de documentación del dueño)
 
@@ -197,7 +235,10 @@ UX-092 ("Centros, geocercas e IP") tiene la pestaña **Red de la oficina**: "ran
 - 09 UX-012: quitar la fila "No se registró (solo con política Bloquear)", que contradice D18 y C-02.
 - 07 `/allowed-ip-ranges`: decir quién lee los rangos (aquí, `Organization.View`) y agregar `DuplicateAllowedIpRange` (409) al catálogo de errores (7b-1).
 - 06 ENT-AllowedIpRange: fijar el prefijo mínimo (/8 en IPv4 y /16 en IPv6) y que `Cidr` se guarda en su texto canónico (7b-1).
-- 09 UX-092: decir dónde se capturan las redes de toda la organización y quién lee la sección, y agregar "Probar mi IP actual" a 07 (7b-2): `GET /allowed-ip-ranges/current-address`, con `Organization.View`, `no-store` y los rangos activos sin filtro de día (7c-2).
+- 09 UX-092: decir dónde se capturan las redes de toda la organización y quién lee la sección, y agregar "Probar mi IP actual" a 07 (7b-2): `GET /allowed-ip-ranges/current-address`, con `Organization.View`, `no-store` y los rangos activos sin filtro de día ni de centro (7c-2). Decir que la sección muestra el centro de cada rango y que el primero es el que nombraría un marcaje de un trabajador de ese centro, si ese día cuenta (7d, MINOR de #170).
 - 06 §5.3 `PunchRecorded`: fijar los valores de `ipCheck.result` (`Pass`, `IpNotAllowed`, `Indeterminate`) y que `ipCheck` es `null` cuando la regla no pide `WebIp` (7c-1).
 - 05 §5.3: fijar el mensaje del compromiso de la IP (su texto canónico) junto al de la ubicación (7c-1).
 - 05 §7.6: decir que la vigencia del rango se compara con el día del marcaje en la zona de su centro, y cuál rango nombra el marcaje cuando varios lo contienen (7c-1).
+- 05 §7.6: nombrar el job `AnonymizerNetworksJob` (mensual, cola `maintenance`, primera carga inmediata), su fuente (iptoasn.com, PDDL; Q1 A) y la lista curada de ASN (7d).
+- 06: agregar la entidad `plat.AnonymizerNetwork` (global, sin `TenantId`), con sus columnas, su PK y sus CHECK (7d).
+- 08 F12: decir que la señal `AnonymizerIp` solo acompaña a una IP fuera de los rangos, y que `PunchNetwork.IsAnonymizer` se guarda siempre (7d).

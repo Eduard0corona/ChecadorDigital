@@ -21,15 +21,17 @@ internal sealed record CurrentAddressQuery(IPAddress? Address) : IQuery<CurrentA
 /// when the server cannot tell who called.
 /// </param>
 /// <param name="Matches">
-/// The active ranges that hold the address, whatever their days, in the order a web punch would choose them: the ranges of a work site first, then the
-/// narrowest, then the smallest id. Empty when none does or there is no address.
+/// The active ranges that hold the address, whatever their days and their work sites, in the order a web punch would choose them: the ranges of a work
+/// site first, then the narrowest, then the smallest id. The first is the one a punch of a worker of its work site would name on a day it counts; a worker
+/// of another work site matches only the ranges of theirs and of the organization. Empty when none does or there is no address.
 /// </param>
 internal sealed record CurrentAddressView(string? Address, IReadOnlyList<AllowedIpRangeView> Matches);
 
 /// <summary>
 /// Reads the active ranges of the family of the address whole (a tenant has a few) and keeps the ones that hold it, as the match of a web punch does
 /// (<see cref="AllowedIpRangeMatch"/>). <c>SUPUESTO</c> (BLK-F1-007 part 7c-2): it does not filter by the days of the range, which depend on the zone of
-/// each work site; the answer carries them and the screen says from and until when each one counts.
+/// each work site; the answer carries them and the screen says from and until when each one counts. Nor by the work site (part 7d): the query does not know
+/// where the caller would punch, so it reads the ranges of every work site, and the screen names the work site of each.
 /// </summary>
 internal sealed class CurrentAddressHandler(OrganizationDbContext context) : IQueryHandler<CurrentAddressQuery, CurrentAddressView>
 {

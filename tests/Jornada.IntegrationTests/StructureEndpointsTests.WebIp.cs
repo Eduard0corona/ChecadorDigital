@@ -19,7 +19,8 @@ namespace Jornada.IntegrationTests;
 /// The method <c>WebIp</c> (BLK-F1-007 part 7c; RF-VER-009, RN-142, 05 §7.6; TST-064 parts 1 and 2): behind Application Gateway, the address of a web punch
 /// is the one the gateway appended (SEC-020, ADR-IMP-001), whatever the browser wrote before it. From an allowed range the method passes and the punch
 /// names the range; from another network it fails and the punch is recorded "en revisión" (D18). Either way the address and the <i>user-agent</i> are
-/// kept apart in <c>time.PunchNetwork</c>, and the punch and its entry keep only the commitment of the address (05 §5.3).
+/// kept apart in <c>time.PunchNetwork</c>, and the punch and its entry keep only the commitment of the address (05 §5.3). An address of a cloud, hosting,
+/// VPN or relay network (the local base of part 7d) that fails the method adds the signal <c>AnonymizerIp</c> (TST-064 part 3).
 /// </summary>
 public sealed partial class StructureEndpointsTests
 {
@@ -101,6 +102,66 @@ public sealed partial class StructureEndpointsTests
         fromOffice.Body.ToJsonString().ShouldNotContain("201.150.10.45", Case.Sensitive);
         spoofed.Body.ToJsonString().ShouldNotContain("198.51.100.7", Case.Sensitive);
         (await PunchPipelineTests.EventsAsync(identity.Database)).ShouldAllBe(static message => !message.PayloadJson.Contains("201.150.") && !message.PayloadJson.Contains("198.51.100."));
+    }
+
+    [Fact]
+    [Trait("TST", "TST-064")]
+    public async Task RF_VER_009_a_web_punch_through_a_VPN_outside_the_ranges_carries_AnonymizerIp_and_one_through_the_corporate_VPN_in_a_range_does_not()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity);
+        using var hr = await PersonAsync(identity, api, Roles.HrGeneralist);
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+        var (alfa, oficina) = await StructureAsync(admin, "CPR990101AB1", "CDMX-01");
+        var ana = await WorkerIdAsync(hr, Worker("E-001", alfa, oficina, kioskOnly: true));
+        var bruno = await WorkerIdAsync(hr, Worker("E-002", alfa, oficina, kioskOnly: true));
+        var rule = await ChannelRuleIdAsync(admin, "Red de la oficina", """{"allowedChannels":["Web"],"default":{"allOf":[{"anyOf":["WebIp"]}]}}""");
+        var (saved, value, _) = await SendAsync(admin, HttpMethod.Put, $"{Policies}/Verification/rule_id", Value("Tenant", null, "2026-10-01", rule));
+        saved.ShouldBe(HttpStatusCode.OK, value.ToJsonString());
+
+        // The exit of the corporate VPN lives in a cloud, and the organization chose it: an allowed range (F12: "salvo decisión explícita").
+        var vpn = await RangeIdAsync(admin, "18.200.0.0/24", "VPN corporativa", "Tenant", null);
+
+        // The local base as the monthly job leaves it (part 7d): a range of AWS that holds the exit of the corporate VPN, and one of a VPN service.
+        await using (var connection = await identity.Database.OpenAsync())
+        {
+            await AppendOnlyTests.ExecuteAsync(
+                connection,
+                "INSERT INTO plat.AnonymizerNetwork (Family, RangeStart, RangeEnd, Asn) VALUES (4, 0x12C80000, 0x12C8FFFF, 16509), (4, 0xB9418600, 0xB94187FF, 39351);");
+        }
+
+        await using var october = await ApiServer.StartAsync(identity, services =>
+        {
+            services.Replace(ServiceDescriptor.Singleton<IClock>(new FixedClock(MidOctober)));
+            services.Replace(ServiceDescriptor.Singleton(Gateway));
+        });
+
+        // TST-064 part 3: Ana punches through a VPN service (185.65.134.20). Out of the ranges: under review with IpNotAllowed, and the signal AnonymizerIp
+        // (RF-VER-009 CA2). The punch is recorded all the same (D18).
+        using var anaClient = await ClientAsync(identity, october, await WorkerPersonAsync(identity, ana, workMode: null));
+        var hidden = await PunchThroughGatewayAsync(anaClient, "185.65.134.20, 10.40.0.5");
+        hidden.Status.ShouldBe(HttpStatusCode.Created, hidden.Body.ToJsonString());
+        var outside = hidden.Body["punch"]!.AsObject();
+        ((string?)outside["status"], (string?)outside["statusReasonCategory"]).ShouldBe(("UnderReview", "LocationNotVerified"), outside.ToJsonString());
+        ((string?)outside["verification"]!["outcome"]).ShouldBe("Fail", outside.ToJsonString());
+        var outsideId = Guid.Parse((string)outside["punchId"]!);
+        (await NetworkAsync(identity.Database, outsideId)).IsAnonymizer.ShouldBeTrue();
+        var outsideEntry = PunchPipelineTests.BodyOf((await LedgerTests.ReadChainAsync(identity.Database, Guid.Parse(ana))).Entries.Single());
+        outsideEntry["ipCheck"]!.ToJsonString().ShouldBe("""{"rangeId":null,"result":"IpNotAllowed"}""");
+        outsideEntry["signals"]!.ToJsonString().ShouldBe("""["AnonymizerIp"]""");
+        (await PunchPipelineTests.RowAsync(identity.Database, "SELECT InitialRiskScore FROM [time].Punch WHERE Id = @id;", outsideId))["InitialRiskScore"]
+            .ShouldBe((short)30, "AnonymizerIp is Medium (06 §3.6.1)");
+
+        // Bruno punches through the corporate VPN: in its range, the punch is valid and carries no signal, though its network says the address is of a cloud.
+        using var brunoClient = await ClientAsync(identity, october, await WorkerPersonAsync(identity, bruno, workMode: null));
+        var corporate = await PunchThroughGatewayAsync(brunoClient, "18.200.0.7, 10.40.0.5");
+        corporate.Status.ShouldBe(HttpStatusCode.Created, corporate.Body.ToJsonString());
+        var inside = corporate.Body["punch"]!.AsObject();
+        ((string?)inside["status"]).ShouldBe("Valid", inside.ToJsonString());
+        var insideId = Guid.Parse((string)inside["punchId"]!);
+        (await PunchColumnsAsync(identity.Database, insideId)).Range.ShouldBe(Guid.Parse(vpn));
+        (await NetworkAsync(identity.Database, insideId)).IsAnonymizer.ShouldBeTrue();
+        PunchPipelineTests.BodyOf((await LedgerTests.ReadChainAsync(identity.Database, Guid.Parse(bruno))).Entries.Single())["signals"]!.ToJsonString().ShouldBe("[]");
     }
 
     /// <summary>An allowed range, created by the administrator through the API (part 7b-1).</summary>
