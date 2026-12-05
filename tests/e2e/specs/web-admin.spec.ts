@@ -205,9 +205,12 @@ test('el administrador configura la organización desde la web: asistente, razó
     await more.click();
     await expect(more).not.toHaveAttribute('aria-busy', 'true');
   }
-  await invitations.locator('xpath=..').evaluate((scroller) => {
-    scroller.scrollTop = scroller.scrollHeight;
-  });
+  // The package has no DOM types: the scroller is described by the two properties the function uses.
+  await invitations
+    .locator('xpath=..')
+    .evaluate((scroller: { scrollTop: number; scrollHeight: number }) => {
+      scroller.scrollTop = scroller.scrollHeight;
+    });
   const waiting = invitations.getByRole('row', { name: new RegExp(invitedName) });
   // The whole cell: "10 días" or "30 días" would not do.
   await expect(waiting.getByRole('cell', { name: '0 días', exact: true })).toBeVisible();
