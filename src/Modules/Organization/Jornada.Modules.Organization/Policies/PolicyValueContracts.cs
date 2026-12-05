@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Jornada.Modules.Organization.Policies;
 
@@ -29,6 +30,10 @@ internal sealed record PolicyValueDraft(
 /// Its version. The <c>If-Match</c> of the next <c>PUT</c> of the same key and level is the ETag of the last value of that level (the one with no
 /// <paramref name="ValidTo"/>).
 /// </param>
+/// <param name="Warnings">
+/// Only in the answer of a <c>PUT</c>: for <c>Verification.rule_id</c>, the work sites the value reaches where its rule asks for the location in the zone
+/// without an active geofence (RF-ADM-003 CA2). Empty for the other keys and when there are none; absent from the reads.
+/// </param>
 internal sealed record PolicyValueView(
     Guid Id,
     string Policy,
@@ -40,7 +45,8 @@ internal sealed record PolicyValueView(
     string? ValidTo,
     string ChangeReason,
     bool LegalWarningAccepted,
-    string Etag);
+    string Etag,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<RuleWarningView>? Warnings = null);
 
 /// <summary>A page of the values of the policies, by policy and key (07 §1.5).</summary>
 /// <param name="Items">The values.</param>

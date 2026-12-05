@@ -50,6 +50,35 @@ internal static class PolicyPlacements
     }
 
     /// <summary>
+    /// The workers the level and target may name on the day, to place: the whole organization, the relations of the employer, the adscriptions to the work
+    /// site, the members of the team or of the group, or the worker. The placement and <see cref="PolicyResolution.Reaches"/> settle it (the impact of a
+    /// change, 5d-3, and the warning of a rule that asks for a geofence, 10b-3).
+    /// </summary>
+    public static IQueryable<Guid> Named(OrganizationDbContext context, PolicyScopeType level, Guid? scopeId, LocalDate day)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        var today = day.ToDateOnly();
+        var id = scopeId.GetValueOrDefault();
+        return level switch
+        {
+            PolicyScopeType.Employer => context.Employments
+                .Where(row => row.EmployerId == id && row.HireDate <= today && (row.TerminationDate == null || today <= row.TerminationDate))
+                .Select(static row => row.EmployeeId),
+            PolicyScopeType.WorkSite => context.EmployeeAssignments
+                .Where(row => row.WorkSiteId == id && row.ValidFrom <= today && (row.ValidTo == null || today < row.ValidTo))
+                .Select(static row => row.EmployeeId),
+            PolicyScopeType.Team => context.TeamMemberships
+                .Where(row => row.TeamId == id && row.ValidFrom <= today && (row.ValidTo == null || today < row.ValidTo))
+                .Select(static row => row.EmployeeId),
+            PolicyScopeType.PolicyGroup => context.PolicyGroupMemberships
+                .Where(row => row.PolicyGroupId == id && row.ValidFrom <= today && (row.ValidTo == null || today < row.ValidTo))
+                .Select(static row => row.EmployeeId),
+            PolicyScopeType.Employee => context.Employees.Where(row => row.Id == id).Select(static row => row.Id),
+            _ => context.Employees.Select(static row => row.Id),
+        };
+    }
+
+    /// <summary>
     /// The placement of one worker whose employer and work site the caller already knows (the context of a punch, which reads them in the zone of the work
     /// site): adds the teams and the groups of policies they are a member of on <paramref name="day"/>, in two queries.
     /// </summary>

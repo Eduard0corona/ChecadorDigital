@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Jornada.Modules.Organization.Policies;
 
@@ -23,7 +24,29 @@ internal sealed record VerificationRuleDraft(string? Name, JsonElement? Expressi
 /// <param name="FailureAction"><c>Flag</c>.</param>
 /// <param name="Status"><c>Active</c>.</param>
 /// <param name="Etag">Its version, for If-Match.</param>
-internal sealed record VerificationRuleView(Guid Id, string Name, int Version, JsonElement Expression, string FailureAction, string Status, string Etag);
+/// <param name="Warnings">
+/// Only in the answer of a <c>POST</c> or a <c>PUT</c>: the work sites where the rule, as saved, asks for the location in the zone without an active
+/// geofence (RF-ADM-003 CA2). Empty when there are none; absent from the reads.
+/// </param>
+internal sealed record VerificationRuleView(
+    Guid Id,
+    string Name,
+    int Version,
+    JsonElement Expression,
+    string FailureAction,
+    string Status,
+    string Etag,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<RuleWarningView>? Warnings = null);
+
+/// <summary>
+/// A warning of a rule of verification saved, or assigned to a level, that does not stop the save (RF-ADM-003 CA2, 09 UX-096): a work site it reaches
+/// without an active geofence while it asks for the location in the zone.
+/// </summary>
+/// <param name="Code"><c>WorkSiteWithoutGeofence</c>.</param>
+/// <param name="WorkSiteId">The work site.</param>
+/// <param name="WorkSiteName">Its name.</param>
+/// <param name="Message">What happens to its punches, in Spanish.</param>
+internal sealed record RuleWarningView(string Code, Guid WorkSiteId, string WorkSiteName, string Message);
 
 /// <summary>A page of the rules of verification, by name (07 §1.5).</summary>
 /// <param name="Items">The rules.</param>

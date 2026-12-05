@@ -74,7 +74,7 @@ internal sealed class GetPolicyImpactHandler(OrganizationDbContext context, IEmp
         var proposed = new PolicyValueCandidate(Proposed, level, scopeId, PolicyValueRules.NullValue, day, null);
         var candidates = await CandidatesAsync(policy, key, scopeType, scopeId, day, cancellationToken).ConfigureAwait(false);
         candidates.Add(proposed);
-        var placements = await PolicyPlacements.LoadAsync(context, Named(level, scopeId, day), day, cancellationToken).ConfigureAwait(false);
+        var placements = await PolicyPlacements.LoadAsync(context, PolicyPlacements.Named(context, level, scopeId, day), day, cancellationToken).ConfigureAwait(false);
         int employees = 0, overridden = 0, ambiguous = 0;
         foreach (var placement in placements.Where(placement => PolicyResolution.Reaches(proposed, placement)))
         {
@@ -94,33 +94,6 @@ internal sealed class GetPolicyImpactHandler(OrganizationDbContext context, IEmp
         }
 
         return new PolicyImpactView(policy, key, scopeType, scopeId, EmployeeRules.Text(day.ToDateOnly()), employees, overridden, ambiguous);
-    }
-
-    /// <summary>
-    /// The workers the level and target may name on the day, to place: the whole organization, the relations of the employer, the adscriptions to the work
-    /// site, the members of the team or of the group, or the worker. The placement and <see cref="PolicyResolution.Reaches"/> settle it.
-    /// </summary>
-    private IQueryable<Guid> Named(PolicyScopeType level, Guid? scopeId, LocalDate day)
-    {
-        var today = day.ToDateOnly();
-        var id = scopeId.GetValueOrDefault();
-        return level switch
-        {
-            PolicyScopeType.Employer => context.Employments
-                .Where(row => row.EmployerId == id && row.HireDate <= today && (row.TerminationDate == null || today <= row.TerminationDate))
-                .Select(static row => row.EmployeeId),
-            PolicyScopeType.WorkSite => context.EmployeeAssignments
-                .Where(row => row.WorkSiteId == id && row.ValidFrom <= today && (row.ValidTo == null || today < row.ValidTo))
-                .Select(static row => row.EmployeeId),
-            PolicyScopeType.Team => context.TeamMemberships
-                .Where(row => row.TeamId == id && row.ValidFrom <= today && (row.ValidTo == null || today < row.ValidTo))
-                .Select(static row => row.EmployeeId),
-            PolicyScopeType.PolicyGroup => context.PolicyGroupMemberships
-                .Where(row => row.PolicyGroupId == id && row.ValidFrom <= today && (row.ValidTo == null || today < row.ValidTo))
-                .Select(static row => row.EmployeeId),
-            PolicyScopeType.Employee => context.Employees.Where(row => row.Id == id).Select(static row => row.Id),
-            _ => context.Employees.Select(static row => row.Id),
-        };
     }
 
     /// <summary>

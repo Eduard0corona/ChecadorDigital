@@ -144,6 +144,7 @@ export * from './roleAssignmentDraft';
 export * from './roleAssignmentPage';
 export * from './roleAssignmentsListParams';
 export * from './roleAssignmentView';
+export * from './ruleWarningView';
 export * from './scheduleAssignmentDraft';
 export * from './scheduleAssignmentEnd';
 export * from './scheduleAssignmentPage';

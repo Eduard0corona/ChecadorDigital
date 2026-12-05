@@ -1689,7 +1689,7 @@ export const usePoliciesImpact = <TError = ErrorType<ProblemDetails>,
 }
 
 /**
- * Versiona: el valor anterior del mismo nivel termina el primer día del nuevo, y el nuevo empieza después del anterior. Una mejora de un parámetro legal se valida contra la ley vigente ese día (RN-221: LegalMinimumViolation, RegulatoryParameterLocked). Un valor con advertencia legal pide acceptLegalWarning. El primer valor de una clave en un nivel no lleva If-Match; los siguientes llevan la ETag del último (428 sin ella, 412 si cambió). Repetir exactamente el último valor no cambia nada y lo devuelve. Pide una autenticación reciente: un valor cambia qué regla de verificación aplica, como editarla.
+ * Versiona: el valor anterior del mismo nivel termina el primer día del nuevo, y el nuevo empieza después del anterior. Una mejora de un parámetro legal se valida contra la ley vigente ese día (RN-221: LegalMinimumViolation, RegulatoryParameterLocked). Un valor con advertencia legal pide acceptLegalWarning. El primer valor de una clave en un nivel no lleva If-Match; los siguientes llevan la ETag del último (428 sin ella, 412 si cambió). Repetir exactamente el último valor no cambia nada y lo devuelve. Para Verification.rule_id, warnings lista los centros que alcanza sin la geocerca activa que pide su regla (RF-ADM-003 CA2): advierte y guarda. Pide una autenticación reciente: un valor cambia qué regla de verificación aplica, como editarla.
  * @summary Guardar un valor nuevo de una clave en un nivel desde una fecha
  */
 export const policiesSet = async (policy: string,
@@ -1744,7 +1744,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PoliciesSetMutationVariables = {policy: string;key: string;data: BodyType<PolicyValueDraft>}
 
     /**
- * Versiona: el valor anterior del mismo nivel termina el primer día del nuevo, y el nuevo empieza después del anterior. Una mejora de un parámetro legal se valida contra la ley vigente ese día (RN-221: LegalMinimumViolation, RegulatoryParameterLocked). Un valor con advertencia legal pide acceptLegalWarning. El primer valor de una clave en un nivel no lleva If-Match; los siguientes llevan la ETag del último (428 sin ella, 412 si cambió). Repetir exactamente el último valor no cambia nada y lo devuelve. Pide una autenticación reciente: un valor cambia qué regla de verificación aplica, como editarla.
+ * Versiona: el valor anterior del mismo nivel termina el primer día del nuevo, y el nuevo empieza después del anterior. Una mejora de un parámetro legal se valida contra la ley vigente ese día (RN-221: LegalMinimumViolation, RegulatoryParameterLocked). Un valor con advertencia legal pide acceptLegalWarning. El primer valor de una clave en un nivel no lleva If-Match; los siguientes llevan la ETag del último (428 sin ella, 412 si cambió). Repetir exactamente el último valor no cambia nada y lo devuelve. Para Verification.rule_id, warnings lista los centros que alcanza sin la geocerca activa que pide su regla (RF-ADM-003 CA2): advierte y guarda. Pide una autenticación reciente: un valor cambia qué regla de verificación aplica, como editarla.
  * @summary Guardar un valor nuevo de una clave en un nivel desde una fecha
  */
 export const usePoliciesSet = <TError = ErrorType<ProblemDetails>,
@@ -2922,7 +2922,7 @@ export const getVerificationRulesUpdateUrl = (ruleId: string,) => {
 }
 
 /**
- * La regla conserva su id, así que todo nivel que la asigna toma el texto nuevo. Un cambio sube su versión; la misma regla no cambia nada. Pide una autenticación reciente.
+ * La regla conserva su id, así que todo nivel que la asigna toma el texto nuevo. Un cambio sube su versión; la misma regla no cambia nada. Si la regla pide la ubicación en la zona, warnings lista los centros donde aplica que no tienen una geocerca activa (RF-ADM-003 CA2): advierte y guarda. Pide una autenticación reciente.
  * @summary Reemplazar una regla de verificación (sube su versión)
  */
 export const verificationRulesUpdate = async (ruleId: string,
@@ -2976,7 +2976,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type VerificationRulesUpdateMutationVariables = {ruleId: string;data: BodyType<VerificationRuleDraft>}
 
     /**
- * La regla conserva su id, así que todo nivel que la asigna toma el texto nuevo. Un cambio sube su versión; la misma regla no cambia nada. Pide una autenticación reciente.
+ * La regla conserva su id, así que todo nivel que la asigna toma el texto nuevo. Un cambio sube su versión; la misma regla no cambia nada. Si la regla pide la ubicación en la zona, warnings lista los centros donde aplica que no tienen una geocerca activa (RF-ADM-003 CA2): advierte y guarda. Pide una autenticación reciente.
  * @summary Reemplazar una regla de verificación (sube su versión)
  */
 export const useVerificationRulesUpdate = <TError = ErrorType<ProblemDetails>,

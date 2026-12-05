@@ -5,6 +5,7 @@ using Jornada.Application.Auditing;
 using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Http;
 using Jornada.Modules.Organization.Auditing;
+using Jornada.Modules.Organization.Authorization;
 using Jornada.Modules.Organization.Contracts.IntegrationEvents;
 using Jornada.Modules.Organization.Domain.Policies;
 using Jornada.Modules.Organization.Employees;
@@ -336,7 +337,7 @@ internal sealed class SetPolicyValueHandler(
         if (last is not null && PolicyValueRules.Repeats(last, draft, from, warned))
         {
             // Nothing to lose by repeating what is already the last value: no precondition, no write, no event, no audit, and the same ETag.
-            return PolicyValueRules.View(last);
+            return await WithWarningsAsync(last, cancellationToken).ConfigureAwait(false);
         }
 
         if (Precondition(last, command.IfMatch) is { } precondition)
@@ -400,7 +401,18 @@ internal sealed class SetPolicyValueHandler(
 
         await audit.RecordAsync(OrganizationAudit.Actions.PolicyChanged, OrganizationAudit.Entities.PolicyValue, value.Id, changes, cancellationToken)
             .ConfigureAwait(false);
-        return PolicyValueRules.View(value);
+        return await WithWarningsAsync(value, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The value with its warnings: for <c>Verification.rule_id</c>, the work sites it reaches without the geofence its rule asks for (RF-ADM-003 CA2). Read
+    /// after the save, so the value is among those in force; it warns and keeps what was saved.
+    /// </summary>
+    private async Task<PolicyValueView> WithWarningsAsync(PolicyValue value, CancellationToken cancellationToken)
+    {
+        var today = Instant.FromDateTimeOffset(timeProvider.GetUtcNow()).InZone(AssignedRolesReader.ValidityZone).Date;
+        var warnings = await RuleGeofenceWarnings.ForValueAsync(context, value, today, cancellationToken).ConfigureAwait(false);
+        return PolicyValueRules.View(value) with { Warnings = warnings };
     }
 
     /// <summary>
