@@ -1,0 +1,36 @@
+@page
+@model Jornada.Identity.Pages.Account.ActivateModel
+@{
+    ViewData["Title"] = "Activa tu cuenta";
+}
+<h1>Activa tu cuenta</h1>
+@if (Model.Errors.Count > 0)
+{
+    <div class="alert" role="alert">
+        @foreach (var error in Model.Errors)
+        {
+            <p>@error</p>
+        }
+    </div>
+}
+@if (Model.DisplayName is not null)
+{
+    <p>Hola, @(Model.DisplayName). Elige la contraseña con la que vas a entrar a Jornada.</p>
+    <form method="post" novalidate>
+        <input type="hidden" asp-for="ReturnUrl" />
+        <label asp-for="Input.Password">Contraseña</label>
+        <p class="hint" id="password-hint">Al menos 8 caracteres; se recomiendan 15 o más. Una frase larga es más fácil de recordar.</p>
+        <input asp-for="Input.Password" type="password" autocomplete="new-password" required
+               aria-describedby="password-hint password-error" aria-invalid="@(Model.HasError("Password") ? "true" : "false")" />
+        <span asp-validation-for="Input.Password" class="error" id="password-error"></span>
+        <label asp-for="Input.Confirmation">Confirma la contraseña</label>
+        <input asp-for="Input.Confirmation" type="password" autocomplete="new-password" required
+               aria-describedby="confirmation-error" aria-invalid="@(Model.HasError("Confirmation") ? "true" : "false")" />
+        <span asp-validation-for="Input.Confirmation" class="error" id="confirmation-error"></span>
+        <button type="submit">Activar mi cuenta</button>
+    </form>
+}
+else
+{
+    <p><a class="button" asp-page="./Login" asp-route-ReturnUrl="@Model.ReturnUrl">Iniciar sesión</a></p>
+}

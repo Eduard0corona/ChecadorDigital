@@ -1,6 +1,6 @@
 # BLK-F1-009 — Importación CSV, invitación y activación
 
-> **Estado (5-dic-2026):** en curso. Las partes 9a, 9b y 9d-1 están en `main` (Eduard0corona/ChecadorDigital#193, Eduard0corona/ChecadorDigital#194 y Eduard0corona/ChecadorDigital#195), y la parte 9d-2 es este PR.
+> **Estado (5-dic-2026):** en curso. Las partes 9a, 9b, 9d-1 y 9d-2 están en `main` (Eduard0corona/ChecadorDigital#193, Eduard0corona/ChecadorDigital#194, Eduard0corona/ChecadorDigital#195 y Eduard0corona/ChecadorDigital#196), y la parte 9d-3 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-008. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-008.
 >
@@ -11,8 +11,9 @@
 > 3. **9c**: las hojas en PDF por lote con el código y su QR, a partir de la respuesta de 9b. Si se generan en el servidor (QuestPDF, condición SUPUESTO A-07, más una librería de QR) o en la web al imprimir se decide con la pantalla de invitaciones (9i).
 > 4. **9d**: el canje en `Jornada.Identity`, con el diseño de ADR-IMP-005, en tres partes:
    - **9d-1** (§3): el contacto del trabajador por procedimiento, el boleto de activación y las rutas `POST /api/activation/start` y `POST /api/activation/verify-otp` (OTP de 5 min, ≤ 5 intentos, SEC-027).
-   - **9d-2** (este PR; §4): el MFA por rol. Antes toda cuenta exigía TOTP (`EveryAccountRequiresMfa`); una cuenta solo de trabajador entra con su contraseña o con código (05 §8.4 paso 3), y el MFA queda para los roles que lo exigen (SEC-024). Identity lee los roles con otro procedimiento acotado.
-   - **9d-3**: la página de activación (`login_hint=activation:{boleto}`), el método de acceso, la cuenta y la membresía con su `EmployeeId`, el canje con un `UPDATE` condicionado en un procedimiento con permisos del dueño (Identity no puede marcar `RedeemedAtUtc` por su cuenta) y `MembershipActivatedV1` para que la invitación pase a `Activated` y el trabajador reciba el rol `Employee`.
+   - **9d-2** (§4): el MFA por rol. Antes toda cuenta exigía TOTP (`EveryAccountRequiresMfa`); una cuenta solo de trabajador entra con su contraseña o con código (05 §8.4 paso 3), y el MFA queda para los roles que lo exigen (SEC-024). Identity lee los roles con otro procedimiento acotado.
+   - **9d-3** (este PR; §5): la página de activación (`login_hint=activation:{boleto}`), la contraseña, la cuenta y la membresía con su `EmployeeId`, y el canje con un `UPDATE` condicionado en un procedimiento con permisos del dueño (Identity no puede marcar `RedeemedAtUtc` por su cuenta), que publica `MembershipActivatedV1`.
+   - **9d-4**: el consumidor de `MembershipActivatedV1` en Organización: la invitación pasa a `Activated` y el trabajador recibe el rol `Employee` con alcance `Self`. Va justo después de 9d-3 y antes de cualquier despliegue: hasta entonces el *worker* no conoce el tipo y lo reintentaría hasta marcarlo como veneno.
 > 5. **9e**: la invitación por correo con ACS (contenido mínimo, D22 y D26): `POST /employees/{employeeId}/invitations` con `Idempotency-Key` y `POST /invitations/resend`; el *worker* genera el código al enviar, así que nunca queda en claro en una respuesta guardada.
 > 6. **9f** y **9g**: la importación CSV (`org.ImportJob`, RF-ADM-007): subir, validar por fila, reporte de errores e importación parcial o todo-o-nada; la prueba de 6,500 filas sintéticas.
 > 7. **9h** y **9i**: la web: UX-079 (importar) y, en UX-077, invitar, reenviar y el estado de cada trabajador.
@@ -196,3 +197,40 @@ El diseño está en [ADR-IMP-005](../adr/ADR-IMP-005-canje-del-codigo-de-activac
 
 - 05 §4.4: el procedimiento `[identity].AccountRequiresMfa`, que responde un bit, como segunda "vista mínima de `org` vía procedimiento".
 - 08 SEC-024: el factor se exige por cuenta cuando cualquier membresía activa tiene un rol con datos de otros, es de un jefe directo o no tiene trabajador vinculado.
+
+## 5. La cuenta y el canje (parte 9d-3)
+
+- **La autorización con `login_hint=activation:{boleto}`** (`OidcEndpoints.AuthorizeAsync`): si el boleto verificado todavía activa, guarda el boleto en una *cookie* corta (`__Host-jornada-activation`, `PendingActivation`) y manda a `/Account/Activate`.
+  - Lo hace aunque el navegador ya tenga una sesión: la cuenta que entra es la del boleto.
+  - La dirección de regreso es la misma autorización sin el `login_hint`, así que el boleto no vuelve a viajar en una URL.
+  - Con `prompt=none` responde `interaction_required`. Un boleto que ya no activa es solo una pista, y el inicio de sesión sigue como siempre.
+- **"Activa tu cuenta"** (`ActivateModel`) saluda con el nombre que registró RH y pide la contraseña dos veces, con las reglas de siempre (longitud y lista de contraseñas filtradas, SEC-023).
+  - Un boleto vencido, canjeado o revocado, o un trabajador dado de baja, reciben el mismo mensaje genérico (SEC-027).
+  - Si el correo o el celular ya tienen cuenta, la página lo dice y manda a iniciar sesión; vincular esa cuenta queda para después.
+- **`ActivationAccounts.ActivateAsync`** crea en una transacción la cuenta, su membresía activa con el `EmployeeId` del código y el canje:
+  - la cuenta lleva el nombre, el correo y el celular de RH; un canal queda confirmado solo si el canje lo probó (el código llegó por ahí o el OTP fue ahí);
+  - un fallo de contraseña, una cuenta que ya existe o un canje que llegó tarde revierten todo, y el código sigue abierto.
+- **`[identity].RedeemActivationCode`** (`db/security/057_identity_redeem.sql`, ADR-IMP-005 decisión 6):
+  - marca el código con un `UPDATE` condicionado (sin canjear, sin revocar y sin vencer): de dos activaciones con el mismo boleto, solo una canjea;
+  - exige que la cuenta ya tenga la membresía activa del trabajador del código;
+  - publica `MembershipActivatedV1` (`userId`, `employeeId`) en `outbox.OutboxMessage` con el `TenantId` del código;
+  - fuera de una transacción falla. `jornada_identity_role` solo tiene `EXECUTE`; `ActivationRedemptionReader` es el `*Reader` que lo llama.
+- **Al terminar**, la sesión abre con `amr` = `pwd` y vuelve a la autorización, que da a la app su código. Si el trabajador ya tiene un rol que exige segundo factor (un jefe directo, por ejemplo), enrola el factor antes, como en el inicio con contraseña (SEC-024).
+
+### Decisiones y `SUPUESTO:` (parte 9d-3)
+
+- `SUPUESTO:` el método de acceso de la activación es la contraseña. El inicio con código ya sirve después para quien tenga correo o celular confirmado; la passkey de la app llega con UX-001 (9j).
+- `SUPUESTO:` el boleto pasa de la autorización a la página en una *cookie* `SameSite=Lax`, no `Strict`: la cadena de redirecciones empieza en la app (navegación entre sitios) y una `Strict` no llegaría. El formulario lleva su token *antiforgery*.
+- `SUPUESTO:` un correo o celular que ya tiene cuenta detiene la activación con un mensaje que lo dice. Es el dato del propio trabajador, que ya probó el código y su número, así que no enumera a terceros.
+- `SUPUESTO:` Identity publica `MembershipActivatedV1` con un procedimiento de `EXECUTE`, no con `INSERT` sobre `outbox`. 05 §4.4 le da DML solo en `identity`; el procedimiento arma el mensaje con los IDs del código, así que Identity no elige ni el tipo ni el contenido.
+
+### Trazabilidad (parte 9d-3)
+
+- RF-ADM-008, 05 §8.4 paso 3 (la página, la cuenta, la membresía, el canje, el código de autorización): `StructureEndpointsTests.RF_ADM_008_the_verified_ticket_opens_the_activation_and_the_password_creates_the_account_its_membership_and_the_redemption_in_one_step`. Cubre las contraseñas que no coinciden o son cortas (SEC-023), el mensaje de `MembershipActivatedV1` solo con IDs, el boleto gastado y que el boleto nunca viaja en otra URL.
+- RF-ADM-008 y SEC-027 (cuenta existente, baja entre el boleto y la contraseña, página sin boleto, boleto falso): `StructureEndpointsTests.RF_ADM_008_an_email_that_already_has_an_account_or_a_ticket_that_stopped_working_leave_no_account_and_the_code_open`.
+- SEC-004 (Identity no escribe `outbox`; el procedimiento exige transacción y la membresía del trabajador del código, canjea una sola vez y no canjea un código vencido; la API no lo ejecuta): `StructureEndpointsTests.SEC_004_the_identity_host_publishes_the_activation_only_through_its_procedure_inside_the_transaction_of_the_account`.
+
+### Cambios a docs propuestos (parte 9d-3)
+
+- 05 §4.4: el procedimiento `[identity].RedeemActivationCode` como la única escritura de Identity fuera de su esquema (el mensaje `MembershipActivatedV1` del canje).
+- 05 §8.4 paso 3 y 07 API-Session: la página de activación detrás de `login_hint=activation:{boleto}`, la contraseña como método de la activación y el mensaje cuando el correo o el celular ya tienen cuenta.

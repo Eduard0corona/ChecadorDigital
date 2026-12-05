@@ -32,6 +32,12 @@
    - Aplica la cuota `auth-sensitive` de 07 §1.7: 10 por 15 minutos por IP y cuenta en cada ruta. La cuenta es el código: el HMAC del código y su número en `start`, el código del boleto en `verify-otp`. Una planta detrás de una sola IP activa a su gente sin bloquearse.
    - Un número equivocado no se puede contar por código: el hash incluye el número, así que no encuentra fila. Lo detienen los 40 bits del código, el número, la cuota y el WAF por IP (SEC-055).
 
+6. **El canje publica `MembershipActivatedV1` con un procedimiento** (parte 9d-3): `[identity].RedeemActivationCode(@ActivationCodeId, @UserId, @AtUtc, @MessageId)`.
+   - Corre en la transacción que crea la cuenta y su membresía, y falla fuera de una.
+   - Marca el código con un `UPDATE` condicionado (sin canjear, sin revocar, sin vencer): de dos activaciones con el mismo boleto solo una canjea, y la otra revierte su cuenta.
+   - Exige que la cuenta tenga la membresía activa del trabajador del código, y escribe el mensaje en `outbox.OutboxMessage` con los IDs del código y su `TenantId`.
+   - Identity recibe solo `EXECUTE`: 05 §4.4 le da DML solo en `identity`, y así no puede escribir otros mensajes ni elegir su contenido. Tampoco puede marcar `RedeemedAtUtc` por su cuenta (decisión 1), así que todo canje pasa por el procedimiento y publica su mensaje.
+
 ## Alternativas consideradas
 
 | Alternativa | Por qué no |
@@ -40,6 +46,8 @@
 | La persona teclea su correo o celular y lo confirma con un OTP | Sin proveedor de correo ni de SMS no hay cómo confirmarlo. Además, el dato puede no coincidir con el de RH, y la respuesta revelaría si una dirección existe |
 | `GRANT SELECT` sobre `org.Employee` para Identity | Fijando cualquier `TenantId`, Identity leería a todos los trabajadores de todos los tenants. 05 §4.4 solo permite un procedimiento |
 | Una tabla de sesiones de activación | Agrega estado y su limpieza. El boleto basta, y el código ya es la fila de un solo uso |
+| `GRANT INSERT` sobre `outbox.OutboxMessage` para Identity | Identity podría publicar cualquier evento en cualquier tenant. 05 §4.4 le da DML solo en `identity` |
+| Organización lee las membresías nuevas con un *job* | Agrega un sondeo y un permiso de lectura sobre `identity`, y llega tarde. El mensaje en la misma transacción del canje nunca se pierde |
 | `ITimeLimitedDataProtector` | Vence con el reloj del sistema, que las pruebas no controlan (y el código no usa `DateTime.UtcNow`). El boleto lleva su hora de emisión y la valida con `TimeProvider` |
 
 ## Consecuencias
@@ -56,8 +64,8 @@
 
 ## Estado
 
-Propuesto, 2026-12-05 (BLK-F1-009 parte 9d-1). Lo decide el dueño. Las precisiones a 05 §8.4 y 07 API-Session van como propuesta en la nota del bloque.
+Propuesto, 2026-12-05 (BLK-F1-009 parte 9d-1; la decisión 6, parte 9d-3). Lo decide el dueño. Las precisiones a 05 §8.4 y 07 API-Session van como propuesta en la nota del bloque.
 
 ## Trazabilidad
 
-BLK-F1-009; RF-ADM-008; SEC-004, SEC-027; 05 §4.2, §4.4, §8.2, §8.4; 06 ENT-ActivationCode, ENT-Employee; 07 §1.7 y API-Session; ADR-008 (identidad).
+BLK-F1-009; RF-ADM-008; SEC-004, SEC-023, SEC-027; 05 §4.2, §4.4, §8.2, §8.4; 06 ENT-ActivationCode, ENT-Employee; 07 §1.7 y API-Session; ADR-008 (identidad).

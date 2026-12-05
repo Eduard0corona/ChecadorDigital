@@ -59,6 +59,8 @@ internal static class ActivationEndpoints
         services.AddSingleton<ActivationTickets>();
         services.AddSingleton<ActivationAttemptLimiter>();
         services.AddScoped<ActivationFlow>();
+        services.AddScoped<ActivationRedemptionReader>();
+        services.AddScoped<ActivationAccounts>();
         return services;
     }
 

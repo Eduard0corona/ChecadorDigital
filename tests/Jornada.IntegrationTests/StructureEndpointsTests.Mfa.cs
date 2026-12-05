@@ -62,8 +62,9 @@ public sealed partial class StructureEndpointsTests
         await identity.AddMembershipAsync(staff, TenantA);
         (await RequiresMfaAsync(identity, staff)).ShouldBeTrue();
 
-        // Bruno is a worker who also holds a role over others: the factor while it counts. Revoked, it no longer does; one that ended two days ago neither
-        // (the day of slack of the procedure covers the zones of Mexico); one that ends today or starts tomorrow does.
+        // Bruno is a worker who also holds a role over others: the factor while it counts. Revoked, it no longer does; one that ended two days ago neither.
+        // One that ends today or starts tomorrow does, and so does one that ended yesterday by UTC: the day of slack of the procedure, because at 02:00 UTC
+        // of a day it is still the day before in America/Mexico_City, where that role still counts.
         var brunoUser = await WorkerAccountAsync(identity, "bruno@example.com", bruno);
         (await RequiresMfaAsync(identity, brunoUser)).ShouldBeFalse();
         await ApiServer.GrantAsync(identity.Database, TenantA, brunoUser, Roles.HrGeneralist.Code);
@@ -76,6 +77,10 @@ public sealed partial class StructureEndpointsTests
         (await RequiresMfaAsync(identity, brunoUser)).ShouldBeTrue();
         await ExecuteAsync(identity.Database, $"UPDATE org.RoleAssignment SET RevokedAtUtc = SYSUTCDATETIME(), RevokedByUserId = UserId WHERE UserId = '{brunoUser}' AND Role = 'Payroll';");
         await AssignmentAsync(identity.Database, brunoUser, Roles.Auditor.Code, "DATEADD(day, -10, CAST(SYSUTCDATETIME() AS date))", "CAST(SYSUTCDATETIME() AS date)");
+        (await RequiresMfaAsync(identity, brunoUser)).ShouldBeTrue();
+        await ExecuteAsync(identity.Database, $"UPDATE org.RoleAssignment SET RevokedAtUtc = SYSUTCDATETIME(), RevokedByUserId = UserId WHERE UserId = '{brunoUser}' AND Role = 'Auditor';");
+        (await RequiresMfaAsync(identity, brunoUser)).ShouldBeFalse();
+        await AssignmentAsync(identity.Database, brunoUser, Roles.Auditor.Code, "DATEADD(day, -9, CAST(SYSUTCDATETIME() AS date))", "DATEADD(day, -1, CAST(SYSUTCDATETIME() AS date))");
         (await RequiresMfaAsync(identity, brunoUser)).ShouldBeTrue();
         await ExecuteAsync(identity.Database, $"UPDATE org.RoleAssignment SET RevokedAtUtc = SYSUTCDATETIME(), RevokedByUserId = UserId WHERE UserId = '{brunoUser}' AND Role = 'Auditor';");
         (await RequiresMfaAsync(identity, brunoUser)).ShouldBeFalse();
