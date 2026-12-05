@@ -22,6 +22,7 @@
     "expo": "catalog:mobile",
     "expo-auth-session": "catalog:mobile",
     "expo-build-properties": "catalog:mobile",
+    "expo-camera": "catalog:mobile",
     "expo-constants": "catalog:mobile",
     "expo-crypto": "catalog:mobile",
     "expo-linking": "catalog:mobile",

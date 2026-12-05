@@ -6,9 +6,11 @@ import {
   ActivationRateLimitedError,
   activationHint,
   type ActivationClient,
+  type InvitationCode,
   type StartedActivation,
 } from '../auth/activation';
 import type { Session } from '../auth/session';
+import { InvitationQrScanner } from './InvitationQrScanner';
 import { Screen } from './Screen';
 
 /** The seconds before "Reenviar código" works again (UX-001). */
@@ -18,7 +20,8 @@ type Problem = 'invalid' | 'otpInvalid' | 'rateLimited' | 'offline' | 'passwordF
 
 type Step =
   | { kind: 'code' }
-  | { kind: 'otp'; started: StartedActivation; resendAt: number }
+  | { kind: 'scan' }
+  | { kind: 'otp'; invitation: InvitationCode; started: StartedActivation; resendAt: number }
   | { kind: 'password'; activationId: string };
 
 /**
@@ -89,17 +92,23 @@ export function ActivationScreen({
     }
   };
 
-  const start = () => {
+  // The code and the number typed, or read from the QR of the sheet (9j-2), or the same again for "Reenviar código".
+  const start = (invitation: InvitationCode) => {
     run(async () => {
       try {
-        const started = await activation.start({ code, employeeNumber });
+        const started = await activation.start(invitation);
         if (started.otpChannel === null) {
           await choosePassword(started.activationId);
           return;
         }
 
         setOtp('');
-        setStep({ kind: 'otp', started, resendAt: now() + RESEND_AFTER_SECONDS * 1000 });
+        setStep({
+          kind: 'otp',
+          invitation,
+          started,
+          resendAt: now() + RESEND_AFTER_SECONDS * 1000,
+        });
         setClock(now());
       } catch (error) {
         failed(error, 'invalid');
@@ -112,6 +121,13 @@ export function ActivationScreen({
     setOtp('');
     setProblem(null);
     setStep({ kind: 'code' });
+  };
+
+  const scanned = (invitation: InvitationCode) => {
+    setCode(invitation.code);
+    setEmployeeNumber(invitation.employeeNumber);
+    setStep({ kind: 'code' });
+    start(invitation);
   };
 
   const verify = (started: StartedActivation) => {
@@ -148,6 +164,17 @@ export function ActivationScreen({
           <HelperText type="info" visible>
             {t(($) => $.mobile.activation.codeHelp)}
           </HelperText>
+          <Button
+            disabled={pending}
+            icon="qrcode-scan"
+            mode="outlined"
+            onPress={() => {
+              setProblem(null);
+              setStep({ kind: 'scan' });
+            }}
+          >
+            {t(($) => $.mobile.activation.scan)}
+          </Button>
           <TextInput
             accessibilityLabel={t(($) => $.mobile.activation.employeeNumber)}
             autoCapitalize="characters"
@@ -163,7 +190,9 @@ export function ActivationScreen({
             disabled={pending || code.trim().length === 0 || employeeNumber.trim().length === 0}
             loading={pending}
             mode="contained"
-            onPress={start}
+            onPress={() => {
+              start({ code, employeeNumber });
+            }}
           >
             {t(($) => $.mobile.activation.continue)}
           </Button>
@@ -172,11 +201,21 @@ export function ActivationScreen({
           </Button>
         </>
       )}
+      {step.kind === 'scan' && (
+        <InvitationQrScanner
+          onCancel={() => {
+            setStep({ kind: 'code' });
+          }}
+          onScanned={scanned}
+        />
+      )}
       {step.kind === 'otp' && (
         <OtpStep
           clock={clock}
           onChange={setOtp}
-          onResend={start}
+          onResend={() => {
+            start(step.invitation);
+          }}
           onRestart={restart}
           onVerify={() => {
             verify(step.started);

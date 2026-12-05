@@ -92,6 +92,10 @@ catalog:
 # expo-auth-session, expo-crypto (its PKCE), expo-web-browser and expo-secure-store (the sign-in of 05 §8.2 and the tokens of SEC-039),
 # jest-expo, jest, @jest/globals (the test functions imported, not global), @testing-library/react-native and test-renderer (its peer). react-dom 19.3.0 (MIT) is the one of the SDK: an optional peer
 # of expo-router (for the web, which the app does not target) that pnpm would otherwise resolve to a newer React line.
+# expo-camera ~58.0.14 (MIT, the one of SDK 58, published 2026-10-28; BLK-F1-009 part 9j-2): reads the QR of the printed activation sheet
+# (UX-001 "Escanear código impreso") with the scanner of the system, without a library of its own; the photo of evidence (D27) will use it too.
+# Its only dependency, barcode-detector (MIT), is the polyfill of its web variant, which the app does not build; it is held at 3.2.4
+# (published 2026-11-15, with zxing-wasm 3.1.7, MIT) by `overrides` below: 3.2.5 was 11 days old, and a new dependency comes in with releases at least two weeks old.
 catalogs:
   mobile:
     '@expo/vector-icons': ^15.0.2
@@ -100,6 +104,7 @@ catalogs:
     expo: ~58.1.0
     expo-auth-session: ~58.0.20
     expo-build-properties: ~58.0.12
+    expo-camera: ~58.0.14
     expo-constants: ~58.0.16
     expo-crypto: ~58.0.9
     expo-linking: ~58.0.17
@@ -146,6 +151,11 @@ minimumReleaseAge: 4320
 # typical sign of a hijacked maintainer account). Only applies when resolving (add/update), not to a frozen install.
 # If a legitimate package trips it, allow it by name and version with trustPolicyExclude, justified in the PR.
 trustPolicy: no-downgrade
+
+# A transitive version held below the newest one that its range would take, until that one is two weeks old; remove
+# the line once the range resolves to a release that old. barcode-detector: see expo-camera in the mobile catalog.
+overrides:
+  barcode-detector: 3.2.4
 
 # eslint-plugin-jsx-a11y 6.10.2 declares the peer "eslint <=9"; it was run on ESLint 10.14 and works (see the catalog notes).
 peerDependencyRules:

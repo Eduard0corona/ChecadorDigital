@@ -10,6 +10,9 @@ export const ALLOWED_ANDROID_PERMISSIONS: readonly string[] = [
   'android.permission.INTERNET',
   // A normal permission without personal data, declared by the template of Expo (the feedback of a punch).
   'android.permission.VIBRATE',
+  // expo-camera (BLK-F1-009 part 9j-2): the QR of the printed activation sheet (UX-001), asked for on that screen; the photo of evidence
+  // (D27, RF-VER-003) will use it too. A runtime permission: Android asks the person, who can say no and type the code.
+  'android.permission.CAMERA',
 ];
 
 /** Never, whatever a module asks for: location in the background and the microphone (PRV-014, TST-077). */

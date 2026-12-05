@@ -113,6 +113,17 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   plugins: [
     'expo-router',
+    // UX-001 "Escanear código impreso" (BLK-F1-009 part 9j-2): the camera, asked for on that screen and only there. Never the microphone
+    // (PRV-014, TST-077): no NSMicrophoneUsageDescription and no RECORD_AUDIO, which expo-camera would otherwise add for its videos.
+    [
+      'expo-camera',
+      {
+        cameraPermission:
+          'Jornada usa la cámara para leer el código QR de tu hoja de activación. No guarda fotos.',
+        microphonePermission: false,
+        recordAudioAndroid: false,
+      },
+    ],
     [
       'expo-build-properties',
       {
