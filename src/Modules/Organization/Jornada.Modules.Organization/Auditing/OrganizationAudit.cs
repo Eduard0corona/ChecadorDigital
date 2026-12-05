@@ -27,6 +27,7 @@ internal static class OrganizationAudit
         public const string PolicyGroup = nameof(Persistence.PolicyGroup);
         public const string PolicyValue = nameof(Persistence.PolicyValue);
         public const string AllowedIpRange = nameof(Persistence.AllowedIpRange);
+        public const string Invitation = nameof(Persistence.Invitation);
 
         /// <summary>A worker: every change of their personal data and of their rows of history (relation, adscription, manager, teams, groups of policies) is theirs.</summary>
         public const string Employee = nameof(Persistence.Employee);
@@ -77,6 +78,9 @@ internal static class OrganizationAudit
         public const string PolicyValueEnded = nameof(PolicyValueEnded);
         public const string AllowedIpRangeCreated = nameof(AllowedIpRangeCreated);
         public const string AllowedIpRangeDeactivated = nameof(AllowedIpRangeDeactivated);
+
+        /// <summary>An invitation sent or printed, the first time or again with a new code (RF-ADM-008).</summary>
+        public const string InvitationSent = nameof(InvitationSent);
     }
 
     /// <summary>The columns every audited row of <c>org</c> keeps out of the audit log: the key, the tenant, the stamps and the version (06 §1.4 <c>[C]</c>).</summary>
@@ -171,6 +175,21 @@ internal static class OrganizationAudit
         .Plain(nameof(Persistence.AllowedIpRange.ValidTo))
         .Plain(nameof(Persistence.AllowedIpRange.Status))
         .Unaudited([.. Common, nameof(Persistence.AllowedIpRange.Family), nameof(Persistence.AllowedIpRange.RangeStart), nameof(Persistence.AllowedIpRange.RangeEnd)]);
+
+    /// <summary>
+    /// An invitation to activate an account (06 ENT-Invitation): its channel, state, code, dates and reminders, nothing personal. The code is the id of its
+    /// row in <c>identity.ActivationCode</c>, never its value nor its hash.
+    /// </summary>
+    public static AuditedFields<Invitation> Invitation { get; } = new AuditedFields<Invitation>()
+        .Plain(nameof(Persistence.Invitation.EmployeeId))
+        .Plain(nameof(Persistence.Invitation.Channel))
+        .Plain(nameof(Persistence.Invitation.ActivationCodeId))
+        .Plain(nameof(Persistence.Invitation.Status))
+        .Plain(nameof(Persistence.Invitation.SentAtUtc))
+        .Plain(nameof(Persistence.Invitation.ExpiresAtUtc))
+        .Plain(nameof(Persistence.Invitation.ActivatedAtUtc))
+        .Plain(nameof(Persistence.Invitation.ReminderCount))
+        .Unaudited(Common);
 
     /// <summary>
     /// A value of a policy (06 ENT-PolicyValue): the key, the level and the value are configuration; a worker of an <c>Employee</c> level is their

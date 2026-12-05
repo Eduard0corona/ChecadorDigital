@@ -1,16 +1,16 @@
 # BLK-F1-009 — Importación CSV, invitación y activación
 
-> **Estado (5-dic-2026):** en curso. La parte 9a es este PR.
+> **Estado (5-dic-2026):** en curso. La parte 9a está en `main` (Eduard0corona/ChecadorDigital#193); la parte 9b es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-008. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-008.
 >
 > El bloque (10 BLK-F1-009) busca "dar de alta la plantilla de un piloto en minutos y activar trabajadores con o sin correo": RF-ADM-006, RF-ADM-007 y RF-ADM-008 con el flujo de 05 §8.4, sobre la organización de BLK-F1-002, la identidad de BLK-F0-006 y la app de BLK-F0-011. Se entrega en partes, cada una en su PR:
 >
-> 1. **9a** (este PR; §1): el esquema de la invitación y del código de activación, el generador y la normalización del código, y su HMAC con la pimienta de la plataforma.
-> 2. **9b**: la API de invitaciones de RH (`Jornada.Api`): invitar, reenviar con un código nuevo, cancelar y listar con su estado; registra la pimienta en el *host* con validación que falla cerrada.
-> 3. **9c**: el PDF por lote con el código y su QR (QuestPDF, SUPUESTO A-07), para los trabajadores sin correo ni teléfono.
+> 1. **9a** (§1): el esquema de la invitación y del código de activación, el generador y la normalización del código, y su HMAC con la pimienta de la plataforma.
+> 2. **9b** (este PR; §2): la emisión de códigos en `Jornada.Api` (la pimienta validada al arrancar, falla cerrada), imprimir los códigos de un lote de trabajadores (`POST /invitations/print`) y el seguimiento (`GET /invitations`).
+> 3. **9c**: las hojas en PDF por lote con el código y su QR, a partir de la respuesta de 9b. Si se generan en el servidor (QuestPDF, condición SUPUESTO A-07, más una librería de QR) o en la web al imprimir se decide con la pantalla de invitaciones (9i).
 > 4. **9d**: el canje en `Jornada.Identity`: las páginas de activación, la validación del código, el OTP (5 min, ≤ 5 intentos, SEC-027), la creación de la cuenta y la membresía, y `MembershipActivatedV1` para que la invitación pase a `Activated`.
-> 5. **9e**: la invitación por correo con ACS (contenido mínimo, D22 y D26).
+> 5. **9e**: la invitación por correo con ACS (contenido mínimo, D22 y D26): `POST /employees/{employeeId}/invitations` con `Idempotency-Key` y `POST /invitations/resend`; el *worker* genera el código al enviar, así que nunca queda en claro en una respuesta guardada.
 > 6. **9f** y **9g**: la importación CSV (`org.ImportJob`, RF-ADM-007): subir, validar por fila, reporte de errores e importación parcial o todo-o-nada; la prueba de 6,500 filas sintéticas.
 > 7. **9h** y **9i**: la web: UX-079 (importar) y, en UX-077, invitar, reenviar y el estado de cada trabajador.
 > 8. **9j**: la app: UX-001 (activar con el código o su QR) y el flujo de Maestro "activar con código QR".
@@ -45,7 +45,7 @@ Valen para todas las partes; cada una se aplica en la parte que la usa.
 
 ### Tensiones abiertas
 
-- **El teléfono del OTP (9d).** 05 §8.4 paso 2: "si hay teléfono, envía OTP por SMS". El teléfono del trabajador está cifrado en `org.Employee` (06 §6), y `Jornada.Identity` no lee el esquema `org`. Opciones: (a) la API copia el teléfono a la cuenta al emitir el código (deja un dato personal en `identity` antes de activar); (b) Identity pide el teléfono a la persona y la API lo compara (otra llamada entre *hosts*); (c) el OTP solo cuando la cuenta ya tiene teléfono. Se decide en 9d; mientras, el SMS queda detrás de bandera (05 Q-02).
+- **El contacto del trabajador en el canje (9d).** 05 §8.4 paso 2: "si hay teléfono, envía OTP por SMS", y para entrar después con contraseña la cuenta necesita un identificador (correo o celular). Ambos viven en `org.Employee` (datos personales, en claro bajo RLS; 06 ENT-Employee), y `Jornada.Identity` no lee `org`. 05 §4.4 le da a Identity "`SELECT` sobre vistas mínimas de `org` vía procedimiento". Opciones: (a) la API copia el contacto a `identity` al emitir el código (deja un dato personal ahí antes de activar); (b) un procedimiento que Identity ejecuta y que solo responde por el trabajador de un código abierto; (c) la persona teclea su correo o celular y se confirma con un código. Se decide en 9d con un ADR; mientras, el SMS queda detrás de bandera (05 Q-02). *(Corrige la versión de 9a, que decía que el teléfono está cifrado: 06 lo marca como dato personal, no cifrado.)*
 
 ### Trazabilidad (parte 9a)
 
@@ -59,3 +59,34 @@ Valen para todas las partes; cada una se aplica en la parte que la usa.
 - 06 ENT-ActivationCode: "HMAC del código **y el número de empleado** con pimienta de plataforma"; `SELECT` de `Id`, `TenantId`, `EmployeeId`, `RedeemedAtUtc` y `RevokedAtUtc` para `jornada_api`; IX `(TenantId, EmployeeId)`.
 - 06 ENT-Invitation: UQ filtrado de una invitación `Sent` por trabajador y UQ `(TenantId, ActivationCodeId)`.
 - 05 §8.4: el alfabeto (base32 de Crockford) y la normalización de O, I y L.
+
+## 2. Imprimir los códigos y seguir las invitaciones (parte 9b)
+
+- **Emisión** (`Jornada.Infrastructure.Identity.Activation`): `IActivationCodeIssuer` revoca los códigos abiertos del trabajador e inserta uno nuevo de 7 días **dentro de la transacción del comando** (`ActivationCodeDbContext` se enlista en `UnitOfWorkConnection`, como los contextos de los módulos): la invitación y su código se confirman juntos o ninguno. Fuera de un comando, sin tenant o con una hora que no sea UTC, falla. El código en claro existe solo en el resultado; `IssuedActivationCode.ToString()` lo omite.
+- **El mapeo de `identity.ActivationCode`** pasa a `ActivationCodeMapping`, compartido por `JornadaIdentityDbContext` (migraciones e Identity) y `ActivationCodeDbContext` (la API), así que los dos lo ven igual.
+- **La pimienta en el *host*** (`AddActivationCodeIssuing`, solo en `Jornada.Api`): `Activation:CodePepper` se valida al arrancar (presente, base64, ≥ 32 bytes; los mensajes nunca repiten el valor). En Development, `Test` y `Testing` se genera en memoria si falta, como la llave de seudonimización; en cualquier otro ambiente el *host* no arranca. El *worker* registra `NoActivationCodeIssuer`, que falla: no emite códigos.
+- **`POST /invitations/print`** (RF-ADM-008, 05 §8.4 "código de activación impreso/QR"; `Organization.Manage`): de 1 a 100 trabajadores, todo o nada. Bloquea a cada trabajador en orden (06 §1.4), exige que exista (404) y que esté en el alcance de quien imprime (403); ninguno solo de kiosco (422 `EmployeeKioskOnly`), dado de baja ni con la cuenta ya activada (409); el problema identifica al trabajador que detuvo el lote por su id (`employeeId`). Para cada uno emite un código (`Printed`) y la invitación abierta lo sigue (un recordatorio más) o se abre una. Responde, en el orden pedido, la hoja de cada trabajador: nombre, número, el código impreso `XXXX-XXXX`, el contenido del QR `JACT1:{código}:{número}` y el vencimiento; con `Cache-Control: no-store`. La auditoría registra `InvitationSent` por invitación, sin código ni hash.
+- **`GET /invitations`** (RF-ADM-008 CA2, 07): las invitaciones de los trabajadores del alcance, la más antigua primero (las que hay que recordar), con su nombre, canal, estado, envío, vencimiento, activación y recordatorios; nunca el código. Filtros `status` y `olderThanDays` (0 a 366), páginas por cursor ligado a los filtros (07 §1.5).
+- **Pruebas:** `StructureEndpointsTests.Invitations` (integración con la API, Identity y SQL reales) y `ProductionHostTests` (sin pimienta, el *host* de producción no arranca).
+
+### Decisiones y `SUPUESTO:` (parte 9b)
+
+- `SUPUESTO:` imprimir es `POST /invitations/print`, **sin `Idempotency-Key`**, en lugar del `POST /employees/{employeeId}/invitations` con `K` de 07. El almacén de llaves guarda la respuesta 24 h (07 §1.4) y aquí la respuesta son los códigos en claro: guardarla rompería "el código nunca se guarda en claro" (06 ENT-ActivationCode). Repetir la impresión emite códigos nuevos y los del primer lote dejan de servir; el trabajador sigue con una sola invitación abierta. El *middleware* de idempotencia ignora la llave en esta ruta porque no la declara.
+- `SUPUESTO:` el QR lleva `JACT1:{código canónico}:{número de empleado}` (versión 1, como `JQR1` del QR del kiosco): lo que la app necesita para llenar los dos campos y nada más; sin tenant, porque el hash lo encuentra.
+- `SUPUESTO:` imprimir otra vez cuenta como recordatorio de la misma invitación (RF-ADM-008 CA2 "recordatorio") y reemplaza su canal y su código.
+- `SUPUESTO:` un lote es todo o nada y de hasta 100 trabajadores: un error en uno detiene el lote, y RH lo corrige antes de imprimir hojas que no sirven. El PDF de 9c pagina sobre esta respuesta.
+- `SUPUESTO:` se puede imprimir el código de quien tiene correo o teléfono (Decisiones del bloque); solo se excluye a quien marca solo en kiosco, porque no tiene cuenta que activar.
+- Los mensajes de error nunca nombran al trabajador (un `Error` no lleva datos personales: puede llegar a un registro). El problema lo identifica por su id en la extensión `employeeId`, para que RH sepa cuál corregir.
+
+### Trazabilidad (parte 9b)
+
+- RF-ADM-008 (imprimir; un código abierto por trabajador; HMAC; 7 días; recordatorio; auditoría): `StructureEndpointsTests.RF_ADM_008_human_resources_print_a_code_of_7_days_per_worker_and_printing_again_revokes_the_one_before`.
+- RF-ADM-008 y RF-ADM-006 CA1 (kiosco, baja, ya activada, todo o nada, forma): `StructureEndpointsTests.RF_ADM_008_a_worker_of_the_kiosk_only_terminated_or_already_active_gets_no_code_and_then_nobody_does`.
+- RF-ADM-008 CA2 (filtros y páginas): `StructureEndpointsTests.RF_ADM_008_CA2_the_follow_up_filters_by_state_and_by_the_days_without_activating_and_pages`.
+- SEC-029 (matriz y alcance): `StructureEndpointsTests.RF_ADM_008_SEC_029_printing_and_the_follow_up_need_Organization_Manage_and_stay_in_the_scope_of_the_caller`; el generador TST-050 cubre las dos rutas nuevas.
+- Pimienta que falla cerrada: `ProductionHostTests.Without_a_pepper_of_the_activation_codes_the_Production_host_refuses_to_start`.
+
+### Cambios a docs propuestos (parte 9b)
+
+- 07 (tabla de Organización): `POST /invitations/print` sin `K` para el código impreso/QR (la respuesta lleva los códigos en claro), y `POST /employees/{employeeId}/invitations` con `K` para correo y SMS, cuya respuesta (202) no lleva código.
+- 05 §8.4: el contenido del QR de activación (`JACT1:{código}:{número}`).

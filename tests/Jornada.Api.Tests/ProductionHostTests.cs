@@ -53,4 +53,16 @@ public sealed class ProductionHostTests(ProductionApiFactory factory) : IClassFi
         // CreateClient builds and starts the host; the validation of Telemetry:Pseudonymization:Key fails it (SEC-047, PRV-002).
         Should.Throw<Exception>(() => withoutKey.CreateClient()).ToString().ShouldContain("Telemetry:Pseudonymization:Key");
     }
+
+    [Fact]
+    public void Without_a_pepper_of_the_activation_codes_the_Production_host_refuses_to_start()
+    {
+        using var withoutPepper = new ProductionWithoutActivationPepperApiFactory();
+
+        // Without Activation:CodePepper no code could be issued nor redeemed: the host fails closed at its start (BLK-F1-009), and the message names the
+        // setting, never a value.
+        var failure = Should.Throw<Exception>(() => withoutPepper.CreateClient()).ToString();
+        failure.ShouldContain("Activation:CodePepper");
+        failure.ShouldNotContain("Telemetry:Pseudonymization:Key");
+    }
 }

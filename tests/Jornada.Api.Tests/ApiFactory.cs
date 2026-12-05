@@ -35,6 +35,12 @@ public class ApiFactory : WebApplicationFactory<Program>
         _pseudonymizationKey = pseudonymizationKey;
     }
 
+    /// <summary>
+    /// Whether a host outside Development gets a pepper of the activation codes (<c>Activation:CodePepper</c>, BLK-F1-009), a random value of this run;
+    /// Development makes its own in memory.
+    /// </summary>
+    protected virtual bool WithActivationPepper => true;
+
     /// <summary>Puts files in the web root of the host before it starts (none by default).</summary>
     protected virtual void PrepareWebRoot(string webRoot)
     {
@@ -74,6 +80,10 @@ public class ApiFactory : WebApplicationFactory<Program>
             builder.UseSetting("Identity:Authority", "https://id.jornada.test/");
             builder.UseSetting("Identity:Bff:ClientSecret", Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)));
             builder.UseSetting("Encryption:KeyVaultUri", "https://kv-jornada-test.vault.azure.net/");
+            if (WithActivationPepper)
+            {
+                builder.UseSetting("Activation:CodePepper", Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)));
+            }
         }
 
         if (_withTestEndpoints)
@@ -127,6 +137,17 @@ public sealed class ProductionWithoutKeyApiFactory : ApiFactory
         : base("Production", withTestEndpoints: false, pseudonymizationKey: null)
     {
     }
+}
+
+/// <summary>The real host as in Production with its pseudonymization key but NO pepper of the activation codes: it must refuse to start.</summary>
+public sealed class ProductionWithoutActivationPepperApiFactory : ApiFactory
+{
+    public ProductionWithoutActivationPepperApiFactory()
+        : base("Production", withTestEndpoints: false, pseudonymizationKey: Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)))
+    {
+    }
+
+    protected override bool WithActivationPepper => false;
 }
 
 /// <summary>The real host in Development plus <see cref="TestEndpoints"/>, with a quota of the online punches of two a minute and a burst of two.</summary>

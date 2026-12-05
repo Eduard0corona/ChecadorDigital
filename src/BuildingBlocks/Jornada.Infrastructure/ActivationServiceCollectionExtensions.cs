@@ -1,0 +1,47 @@
+using Jornada.Infrastructure.Identity.Activation;
+using Jornada.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
+
+namespace Microsoft.Extensions.DependencyInjection;
+
+/// <summary>Registration of the issue of activation codes (05 §8.4, RF-ADM-008; BLK-F1-009 part 9b).</summary>
+public static class ActivationServiceCollectionExtensions
+{
+    /// <summary>
+    /// Registers <see cref="IActivationCodeIssuer"/> for a host that issues codes (the API), after <c>AddJornadaPersistence</c>: the context of
+    /// <c>identity.ActivationCode</c> over the shared connection of the scope, and the hasher with the pepper of <c>Activation:CodePepper</c>, validated
+    /// at the start of the host (it fails closed outside Development and the tests).
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <returns>The same collection.</returns>
+    public static IServiceCollection AddActivationCodeIssuing(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddActivationPepper();
+        services.AddDbContext<ActivationCodeDbContext>(static (provider, options) => options.UseSqlServer(provider.GetRequiredService<UnitOfWorkConnection>().Connection));
+        services.AddScoped<IActivationCodeIssuer, ActivationCodeIssuer>();
+        return services;
+    }
+
+    /// <summary>The options of <c>Activation</c>, validated at the start of the host, and the <see cref="ActivationCodeHasher"/> with their pepper.</summary>
+    private static void AddActivationPepper(this IServiceCollection services)
+    {
+        services.AddOptions<ActivationOptions>().BindConfiguration(ActivationOptions.SectionName).ValidateOnStart();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IPostConfigureOptions<ActivationOptions>, ActivationOptionsSetup>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<ActivationOptions>, ActivationOptionsValidator>());
+        services.TryAddSingleton(static provider =>
+        {
+            var pepper = Convert.FromBase64String(provider.GetRequiredService<IOptions<ActivationOptions>>().Value.CodePepper!);
+            try
+            {
+                return new ActivationCodeHasher(pepper);
+            }
+            finally
+            {
+                System.Security.Cryptography.CryptographicOperations.ZeroMemory(pepper);
+            }
+        });
+    }
+}
