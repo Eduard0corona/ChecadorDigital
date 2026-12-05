@@ -1183,11 +1183,16 @@ export const esMX = {
         },
       },
     },
-    // UX-094, the structure of the organization (RF-ADM-005, BLK-F1-008 part 8e-1): the tree of departments.
+    // UX-094, the structure of the organization (RF-ADM-005, BLK-F1-008 parts 8e-1 and 8e-2): the tree of departments and the teams.
     structure: {
       title: 'Estructura',
       intro:
-        'Cómo se organiza tu gente: las áreas de la organización, cada una con las que cuelgan de ella.',
+        'Cómo se organiza tu gente: las áreas de la organización, cada una con las que cuelgan de ella, y los equipos.',
+      tabs: {
+        label: 'Secciones de Estructura',
+        departments: 'Áreas',
+        teams: 'Equipos',
+      },
       departments: {
         title: 'Áreas',
         tree: 'Áreas de la organización',
@@ -1203,7 +1208,7 @@ export const esMX = {
         code: 'Clave {{code}}',
         inactive: 'Desactivada',
         addChild: 'Agregar debajo',
-        addChildLabel: 'Agregar un área debajo de {{name}}',
+        addChildLabel: 'Agregar debajo de {{name}}',
         edit: 'Editar',
         editLabel: 'Editar {{name}}',
         move: 'Mover',
@@ -1259,6 +1264,151 @@ export const esMX = {
             'Alguien cambió esta área mientras la editabas. Vuelve a cargarla para ver la versión actual.',
           reload: 'Volver a cargar',
           notFound: 'Esta área ya no existe.',
+        },
+      },
+      // A team crosses the tree, the employers and the work sites (06 ENT-Team); its leader need not be one of its members (07 TeamDraft).
+      teams: {
+        title: 'Equipos',
+        intro:
+          'Grupos de trabajo que cruzan áreas, razones sociales y centros. Cada equipo puede tener una persona responsable, que no tiene que ser miembro.',
+        add: 'Nuevo equipo',
+        created: 'Se agregó el equipo {{name}}.',
+        saved: 'Se guardaron los cambios de {{name}}.',
+        empty: {
+          title: 'Aún no hay equipos',
+          body: 'Agrega el primero con su nombre y, si quieres, su responsable.',
+        },
+        list: {
+          caption: 'Equipos de la organización',
+          name: 'Equipo',
+          leader: 'Responsable',
+          noLeader: 'Sin responsable',
+          leaderHidden: 'Asignado',
+          leaderLoading: 'Cargando…',
+          status: 'Estado',
+          actions: 'Acciones',
+          edit: 'Editar',
+          editLabel: 'Editar {{name}}',
+          members: 'Miembros',
+          membersLabel: 'Miembros de {{name}}',
+          more: 'Cargar más',
+        },
+        statuses: { Active: 'Activo', Inactive: 'Inactivo' },
+        form: {
+          newTitle: 'Nuevo equipo',
+          editTitle: 'Editar {{name}}',
+          intro:
+            'El nombre del equipo y, si quieres, la persona responsable. Los miembros se agregan desde la lista de equipos.',
+          name: 'Nombre',
+          nameError: 'Escribe el nombre del equipo (hasta 200 caracteres).',
+          leader: 'Responsable',
+          leaderHelp:
+            'La persona que responde por el equipo. No tiene que ser miembro. Busca a otra persona para cambiarla.',
+          noLeader: 'Sin responsable',
+          currentLeader: '{{name}}, responsable actual',
+          currentLeaderHidden: 'La persona responsable actual',
+          leaderNotFound: 'La persona elegida ya no existe: elige a otra.',
+          leaderTerminated: 'La persona elegida está dada de baja: elige a alguien activo.',
+          submit: 'Guardar',
+          cancel: 'Cancelar',
+          changed:
+            'Alguien cambió este equipo mientras lo editabas. Vuelve a cargarlo para ver la versión actual.',
+          reload: 'Volver a cargar',
+          notFound: 'Este equipo ya no existe.',
+          forbidden: {
+            title: 'Fuera de tu alcance',
+            body: 'Crear un equipo pide alcance sobre toda la organización, y cambiarlo pide alcance sobre el equipo. La persona responsable también debe estar en tu alcance.',
+          },
+        },
+        // The members of a team with the days of each membership (D38): adding one or ending one never erases the history.
+        members: {
+          team: 'Equipo',
+          title: 'Miembros de {{name}}',
+          intro:
+            'Quién está en este equipo y desde qué día, con las membresías que ya terminaron. Solo ves a los trabajadores de tu alcance.',
+          add: 'Agregar trabajador',
+          inactive: 'El equipo está inactivo: nadie nuevo entra a él.',
+          added: 'Agregaste a {{name}} desde el {{date}}.',
+          ended: '{{name}} sale del equipo después del {{date}}.',
+          backToTeams: 'Volver a los equipos',
+          list: {
+            caption: 'Miembros de {{name}} con los días de cada membresía',
+            name: 'Trabajador',
+            from: 'Desde',
+            lastDay: 'Último día',
+            noEnd: 'Sin fin',
+            status: 'Estado',
+            end: 'Terminar',
+            endMember: 'Terminar la membresía de {{name}}',
+            more: 'Cargar más',
+          },
+          statuses: {
+            Upcoming: 'Por empezar',
+            Active: 'Vigente',
+            Ended: 'Terminada',
+          },
+          empty: {
+            title: 'Este equipo todavía no tiene miembros',
+            body: 'Agrega a los trabajadores que forman parte de él.',
+          },
+          form: {
+            title: 'Agregar un trabajador a {{name}}',
+            intro:
+              'Busca al trabajador y elige su primer día en el equipo. Puede estar en varios equipos a la vez.',
+            employeeError: 'Elige un trabajador de la búsqueda.',
+            validFrom: 'Primer día en el equipo',
+            validFromHelp: 'Hoy, salvo que elijas otro día.',
+            validFromError: 'Elige el primer día en el equipo.',
+            dateConflict:
+              'Ese día no es posible: el trabajador debe estar trabajando sin interrupción desde ese día y, si ya estuvo en el equipo, después de su último día en él.',
+            submit: 'Agregar al equipo',
+            cancel: 'Cancelar',
+            refused: {
+              forbidden: {
+                title: 'Fuera de tu alcance',
+                body: 'El equipo o el trabajador están fuera de tu alcance.',
+              },
+              notFound: {
+                title: 'Ya no existe',
+                body: 'El equipo o el trabajador ya no existe. Vuelve a la lista de miembros.',
+              },
+              member: {
+                title: 'No se puede agregar',
+                body: 'El trabajador ya está en este equipo, o está dado de baja. Revisa la lista de miembros.',
+              },
+              inactive: {
+                title: 'Equipo inactivo',
+                body: 'El equipo está inactivo: nadie nuevo entra a él.',
+              },
+            },
+          },
+          end: {
+            title: 'Terminar una membresía',
+            intro:
+              'Elige el último día del trabajador en el equipo. La membresía queda en el historial.',
+            summary: '{{name}} está en {{team}} desde el {{from}}.',
+            lastDay: 'Último día en el equipo',
+            lastDayHelp: 'Desde el día siguiente ya no forma parte del equipo.',
+            lastDayError: 'Elige un día desde el {{from}}.',
+            conflict: 'El último día es el {{from}} o después.',
+            notMember: 'Este trabajador no tiene una membresía vigente en el equipo.',
+            submit: 'Terminar membresía',
+            cancel: 'Cancelar',
+            refused: {
+              forbidden: {
+                title: 'Fuera de tu alcance',
+                body: 'El equipo o el trabajador están fuera de tu alcance.',
+              },
+              notFound: {
+                title: 'Ya no existe',
+                body: 'El equipo o el trabajador ya no existe. Vuelve a la lista de miembros.',
+              },
+              ended: {
+                title: 'Ya terminó',
+                body: 'El trabajador ya no está en el equipo: alguien terminó su membresía. Vuelve a la lista de miembros.',
+              },
+            },
+          },
         },
       },
     },
@@ -1376,7 +1526,7 @@ export const esMX = {
       sites:
         'Los centros de trabajo con su domicilio, su zona horaria y las razones sociales que operan ahí.',
       network: 'Las redes de la oficina desde las que un registro en la web queda verificado.',
-      structure: 'El árbol de áreas de tu organización.',
+      structure: 'El árbol de áreas de tu organización y sus equipos.',
       schedules: 'Las plantillas de horario y a quién se asigna cada una.',
       policies:
         'Las reglas de verificación, los grupos de políticas y la política de cada persona.',

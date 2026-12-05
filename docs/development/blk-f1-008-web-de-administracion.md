@@ -1,6 +1,6 @@
 # BLK-F1-008 — Web de administración de la organización
 
-> **Estado (5-dic-2026):** Las partes 8a, 8b, 8c-1, 8c-2 y 8d están fusionadas (Eduard0corona/ChecadorDigital#174, Eduard0corona/ChecadorDigital#176, Eduard0corona/ChecadorDigital#177, Eduard0corona/ChecadorDigital#178 y Eduard0corona/ChecadorDigital#179); la 8e-1 está en este PR.
+> **Estado (5-dic-2026):** en curso. Las partes 8a, 8b, 8c-1, 8c-2, 8d y 8e-1 están fusionadas (Eduard0corona/ChecadorDigital#174, Eduard0corona/ChecadorDigital#176, Eduard0corona/ChecadorDigital#177, Eduard0corona/ChecadorDigital#178, Eduard0corona/ChecadorDigital#179 y Eduard0corona/ChecadorDigital#180); la 8e-2 está en este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-007. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-007.
 >
@@ -13,8 +13,8 @@
 >    - **8c-2** (Eduard0corona/ChecadorDigital#178; §4): los registros patronales del IMSS de cada una.
 > 4. **8d** (Eduard0corona/ChecadorDigital#179; §5): UX-092, los datos y la zona de un centro con sus razones sociales (RF-ADM-003 CA1), y el enlace a su "Red de la oficina".
 > 5. **8e**: UX-094, en tres PR:
->    - **8e-1** (este PR; §6): el árbol de áreas, su alta, su cambio, su movimiento y su desactivación (RF-ADM-005);
->    - **8e-2**: los equipos con su responsable y sus miembros con vigencia (RF-ADM-005, D38);
+>    - **8e-1** (Eduard0corona/ChecadorDigital#180; §6): el árbol de áreas, su alta, su cambio, su movimiento y su desactivación (RF-ADM-005);
+>    - **8e-2** (este PR; §7): los equipos con su responsable y sus miembros con vigencia (RF-ADM-005, D38);
 >    - **8e-3**: los jefes directos con vigencia e historial (RF-ADM-009, el ciclo).
 > 6. **8f**: los trabajadores, en dos PR:
 >    - **8f-1**: UX-077, la lista y el alta (RF-ADM-006 CA1 y CA2);
@@ -182,7 +182,7 @@ UX-094 (RF-ADM-005) muestra la estructura de la organización. Su primera pesta�
 
 | Qué | Dónde | Cómo |
 |---|---|---|
-| La pantalla | `DepartmentsPage` en `/configuracion/estructura` | "Estructura", con su sección "Áreas". La lee quien tiene `Organization.View`. Los equipos y los jefes se agregan con 8e-2 y 8e-3. |
+| La pantalla | `DepartmentsPage` en `/configuracion/estructura` | "Estructura", con su sección "Áreas". La lee quien tiene `Organization.View`. Los equipos son su otra pestaña (8e-2, §7) y los jefes llegan con 8e-3. |
 | El árbol | `buildTree` en `department.ts` | Lee todas las áreas (todas las páginas de `GET /departments`) y pone cada una debajo de su padre, en el orden de la API (por nombre), como listas anidadas. Cada área muestra su clave y, si está inactiva, "Desactivada". Un área cuyo padre no está en la lista se muestra como principal. |
 | Las acciones | `DepartmentsPage` | Quien tiene `Organization.Manage` (RH y el administrador, 07: "ADM, HR") ve "Nueva área", que crea un área principal, y en cada área "Editar"; en las activas, además, "Agregar debajo", "Mover" y "Desactivar". RH solo cambia las áreas de su alcance y las que cuelgan de ellas: la API responde 403 a las demás, y la pantalla dice que el área está fuera de su alcance. |
 | El alta | `DepartmentFormPage` en `/configuracion/estructura/areas/nueva` | Pide `Organization.Manage`. Los campos son el nombre, la clave y el área de arriba. La clave aplica la regla de la API: el formulario la pasa a mayúsculas y no envía una que no cumple. El área de arriba se elige entre las activas, cada una con su ruta ("Dirección general › Ventas"), o se deja en "Ninguna" para un área principal. "Agregar debajo" la deja elegida (`?padre=`). El alta va con su `Idempotency-Key`. Si la API responde 409 `DuplicateDepartmentCode`, el error va en la clave; un 400 va en su campo (por ejemplo, un árbol de más de 10 niveles, en el área de arriba); un 409 `ReferenceInactive` dice, en el área de arriba, que está desactivada; y un 409 `DepartmentTreeBusy` pide intentar de nuevo. |
@@ -208,6 +208,36 @@ UX-094 (RF-ADM-005) muestra la estructura de la organización. Su primera pesta�
 | 07 (`Organization.View` para leer, `Organization.Manage` para escribir) | `App.tsx`, `DepartmentsPage` | `Departments.test.tsx`: el auditor ve el árbol sin acciones y el formulario le muestra "Sin acceso". |
 | 09 §3.5 (Configuración) | `settings.ts` | `Departments.test.tsx`: la página de Configuración ofrece Estructura a RH. `App.test.tsx`: el orden de las pantallas de RH y del administrador. |
 | El MINOR de Eduard0corona/ChecadorDigital#179 (el centro de `?centro=` entra al formulario solo si se ofrece) | `NewAllowedIpRangePage` | `OfficeNetwork.test.tsx`: con un `?centro=` que no está entre los centros activos, el campo queda en "Elige un centro", la validación pide uno y no sale nada; el que se elige después es el que se envía. |
+
+## 7. Los equipos (parte 8e-2)
+
+UX-094 tiene una pestaña **Equipos** con "nombre, responsable, miembros". RF-ADM-005 los define como equipos transversales con responsable: un trabajador puede estar en varios a la vez (D38), y el responsable no sustituye al jefe directo. La API es la de BLK-F1-002 (07 API-Admin-Organization): `GET` y `POST /teams`, `GET` y `PUT /teams/{teamId}`, y `GET` y `POST /teams/{teamId}/members` con `POST …/members/{employeeId}/end`.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Las pestañas | `StructureTabs` | "Áreas" y "Equipos" en Estructura, como las de Horarios y Políticas. Las dos se leen con `Organization.View`. |
+| La lista | `TeamsPage` en `/configuracion/estructura/equipos` | Los equipos por nombre, por páginas, con su responsable y su estado. Leer los nombres de los trabajadores pide `Organization.Manage` (07: `GET /employees`). Por eso quien solo tiene `Organization.View` ve "Asignado" y no el nombre. Quien tiene `Organization.Manage` ve el nombre, que se lee del resumen de la lista de trabajadores con `useTargetNames` (nunca `GET /employees/{id}`), y en cada equipo "Miembros" y "Editar", además de "Nuevo equipo". La pantalla no tiene desactivar ni eliminar, porque la API no tiene esas operaciones para un equipo. |
+| El alta y el cambio | `TeamFormPage` en `…/equipos/nuevo` y `…/equipos/:teamId/editar` | Piden `Organization.Manage`. Los campos son el nombre y el responsable. El responsable puede quedar en "Sin responsable", en el que el equipo ya tiene ("Ana López, responsable actual") o en una persona activa que se busca por nombre o número con `WorkerSearch`, el mismo buscador de los miembros de un grupo de políticas. El alta va con su `Idempotency-Key` y el cambio con el `If-Match` de la ETag leída. La API responde así: un 412 avisa del cambio y ofrece recargar; un 409 `InvalidStateTransition` dice en el campo del responsable que la persona está dada de baja; un 404 lo dice en el mismo campo, porque un equipo nunca se borra y el único otro dato que la API busca es el responsable nuevo; y un 403 dice que el equipo o la persona están fuera del alcance (crear un equipo pide alcance sobre todo el tenant). |
+| Los miembros | `TeamMembersPage` en `…/equipos/:teamId/miembros` | Pide `Organization.Manage`, como `GET /teams/{id}/members`. Muestra las membresías vigentes y las pasadas, con el primer día, el último, el estado ("Por empezar", "Vigente" o "Terminada") y "Terminar" en las vigentes. Un equipo inactivo no ofrece "Agregar trabajador". |
+| Agregar y terminar | `AddTeamMemberPage` y `EndTeamMemberPage` | Igual que en los grupos de políticas (BLK-F1-005 5g-4). Agregar busca a la persona y pide el primer día, que por defecto es hoy según el reloj del servidor. Va con su `Idempotency-Key`. Un 409 `EffectiveDateConflict` va en el campo de la fecha, y `InvalidStateTransition`, `ReferenceInactive`, 403 y 404 se dicen con palabras. Terminar pide el último día y la API guarda el primer día fuera (`validTo`). La membresía queda en el historial (D38). |
+| Lo compartido | `PolicyGroupMembersPage` | Las páginas de los equipos usan `membershipStatus`, `membersStateOf` (antes privada, ahora exportada), `WorkerSearch` y `serverToday` de los grupos de políticas. |
+
+### Decisiones y `SUPUESTO:` (parte 8e-2)
+
+- `SUPUESTO:` **Quien solo lee la estructura no ve el nombre del responsable.** 07 da los nombres de los trabajadores solo con `Organization.Manage`. Con `Organization.View`, el auditor y soporte ven que el equipo tiene responsable ("Asignado"), no quién es. Una lectura nueva de nombres para `Organization.View` sería un cambio a 07.
+- **El responsable no tiene que ser miembro** (07 `TeamDraft`). La ayuda del campo lo dice. El responsable que el equipo ya tiene se puede conservar aunque esté dado de baja, porque la API solo revisa a un responsable nuevo.
+- **El nombre del responsable viaja en la fila, no en las columnas.** Los nombres llegan después que los equipos. Si las columnas cambiaran con ellos, la tabla volvería a montar cada celda, incluido el enlace que la persona está por pulsar.
+- `SUPUESTO:` **Las páginas de miembros copian las de los grupos de políticas** y comparten sus piezas. Una sola página para las dos APIs pediría pasar los textos y las llamadas como parámetros. Se puede unificar si llega un tercer tipo de membresía.
+
+### Trazabilidad (parte 8e-2)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| RF-ADM-005 (los equipos con responsable) | `TeamsPage`, `StructureTabs` | `Teams.test.tsx`: `RF_ADM_005_lists_each_team_with_its_leader_and_its_state_and_without_the_writes_or_the_names_of_workers_to_whoever_only_reads_them` (sin responsable, "Asignado", el estado inactivo, sin acciones y sin leer trabajadores); RH ve el nombre del responsable, "Miembros" y "Editar"; Equipos es una pestaña de Estructura junto a Áreas, con `aria-current`; la lista vacía. |
+| RF-ADM-005 (crear y cambiar un equipo) | `TeamFormPage` | `RF_ADM_005_creates_a_team_with_a_leader_found_by_name_with_its_Idempotency_Key` (el borrador exacto, la llave y la búsqueda solo en los resúmenes de activos); el alta sin responsable; sin nombre no se envía; el cambio conserva al responsable actual con `If-Match`; quitar al responsable; la baja y el 404 del responsable nuevo en su campo; un 412 vuelve a leer el equipo; un 403 dice el alcance. |
+| RF-ADM-005 y D38 (miembros con vigencia, en varios equipos) | `TeamMembersPage`, `AddTeamMemberPage`, `EndTeamMemberPage` | Las membresías con sus días y su estado, desde la lista de equipos; el equipo inactivo no ofrece agregar; agregar desde hoy con su llave y el mensaje en la lista; `EffectiveDateConflict` en la fecha y el equipo inactivo con palabras; terminar en el último día (la API recibe el día siguiente) con su llave; sin membresía vigente lo dice. |
+| 07 (`Organization.View` para leer, `Organization.Manage` para escribir y para los miembros) | `App.tsx` | `Teams.test.tsx`: el formulario y los miembros muestran "Sin acceso" al auditor, que no lee `/members`. |
+| El MINOR de Eduard0corona/ChecadorDigital#180 (WCAG 2.2, 2.5.3: el nombre accesible empieza con el texto visible) | `DepartmentsPage` | `Departments.test.tsx`: el enlace "Agregar debajo" se llama "Agregar debajo de Ventas", así que el control por voz lo encuentra por lo que muestra. |
 
 ## Cambios a docs propuestos
 

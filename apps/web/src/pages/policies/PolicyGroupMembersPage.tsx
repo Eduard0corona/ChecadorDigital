@@ -23,7 +23,8 @@ import { CONFIGURE_PERMISSION } from './VerificationRulesPage';
 export type MembersState =
   { added: { name: string; from: string } } | { ended: { name: string; lastDay: string } };
 
-function messageOf(state: unknown): MembersState | null {
+/** The message that adding or ending a membership left to the list of members, if the state of the navigation holds one. */
+export function membersStateOf(state: unknown): MembersState | null {
   if (typeof state !== 'object' || state === null) {
     return null;
   }
@@ -136,7 +137,7 @@ export function PolicyGroupMembersPage() {
 function Members({ group }: { group: PolicyGroupView }) {
   const { t } = useTranslation();
   const canConfigure = useHoldsOverOthers(CONFIGURE_PERMISSION);
-  const message = messageOf(useLocation().state);
+  const message = membersStateOf(useLocation().state);
   const list = useMemberPages(group.id);
   const members = list.data?.pages.flatMap((page) => page.items) ?? [];
   const today = serverToday();

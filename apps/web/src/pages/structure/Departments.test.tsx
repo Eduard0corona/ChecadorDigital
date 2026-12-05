@@ -283,7 +283,7 @@ describe('UX-094, the departments of the structure', () => {
     const user = userEvent.setup();
     const { sent, router } = renderStructure(STRUCTURE, hr, departments());
 
-    await user.click(await screen.findByRole('link', { name: 'Agregar un área debajo de Ventas' }));
+    await user.click(await screen.findByRole('link', { name: 'Agregar debajo de Ventas' }));
     const parent = await screen.findByLabelText(/^Área de arriba/);
     expect(parent).toHaveDisplayValue('Dirección general › Ventas');
     expect(
