@@ -568,6 +568,28 @@ class ModelTests(unittest.TestCase):
         self.assertIsNotNone(model.column("sample", "Other", "Legacy"))
         self.assertTrue(model.has_table("sample", "Other"))
 
+    def test_an_entity_on_a_view_keeps_its_columns_under_the_view(self):
+        """BLK-F1-008 8g-1: an entity mapped to a view (`ToTable((string)null)` and `ToView`) maps the columns of the view, not
+        columns of every table: a contract that names the view stays guarded, and one over another table does not see them."""
+        view = """
+        modelBuilder.Entity("Jornada.Modules.Sample.Directory", b =>
+            {
+                b.Property<string>("Shown")
+                    .HasColumnType("nvarchar(200)");
+
+                b.ToTable((string)null);
+
+                b.ToView("Directory", "reports");
+            });
+        """
+        model = tool.read_model(snapshot(THING, view))
+        self.assertEqual(model.unread, {})
+        self.assertIsNotNone(model.column("reports", "Directory", "Shown"))
+        self.assertTrue(model.has_table("reports", "Directory"))
+        self.assertIsNone(model.column("sample", "Other", "Shown"))
+        identity = (REPO_ROOT / "src/BuildingBlocks/Jornada.Infrastructure/Identity/Migrations/JornadaIdentityDbContextModelSnapshot.cs").read_text(encoding="utf-8-sig")
+        self.assertIsNotNone(tool.read_model(identity).column("identity", "TenantMemberDirectory", "HasMfa"))
+
 
 MIGRATIONS = "src/Modules/Sample/Jornada.Modules.Sample/Persistence/Migrations"
 OTHER_MIGRATIONS = "src/Modules/Other/Jornada.Modules.Other/Persistence/Migrations"

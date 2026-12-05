@@ -438,6 +438,7 @@ UX-098 (Roles y usuarios) pide la pestaña **Usuarios**: cada persona con sus ro
 - **El nombre es el de la cuenta** (`identity.User.DisplayName`), uno por persona en todos sus tenants. El del trabajador vive en su ficha, y quien no es trabajador (un auditor externo) también tiene cuenta.
 - **Los roles vigentes y programados van en la persona.** UX-098 los muestra como chips en la tabla, y leerlos con `GET /role-assignments?userId=` haría una consulta por fila. El historial completo sigue en `/role-assignments`.
 - **Quien salió sigue en la lista**, con su estado: la revisión de accesos de UX-098 necesita nombrar a quien tuvo un rol.
+- **El gate expand/contract lee `ToView`.** La entidad de la vista es la primera del repo sobre una vista (`ToTable((string)null)` y `ToView`), y `tools/check_expand_contract.py` no la conocía: su autoprueba exige que cada snapshot real se lea sin llamadas desconocidas. Ahora guarda las columnas de esa entidad con el nombre de la vista, como si fuera una tabla: un contract que nombre la vista sigue cubierto, y las columnas de las tablas que la vista lee ya las mapean sus propias entidades. Prueba: `test_an_entity_on_a_view_keeps_its_columns_under_the_view`.
 
 ### Trazabilidad (parte 8g-1)
 
