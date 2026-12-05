@@ -84,7 +84,8 @@ internal static class OperationFixtures
         ["Me_GetSession"] = new(),
         ["Me_GetTenants"] = new(),
 
-        // API-Punches, the provisional punch of the walking skeleton (BLK-F0-012): the key of idempotency is minted by the client, unique per tenant.
+        // API-Punches, the online punch (BLK-F1-006): the key of idempotency is minted by the client, unique per tenant. The key of another tenant is
+        // seeded as a provisional row of the walking skeleton (BLK-F0-012), which the schema keeps until the contract phase.
         ["Punches_Create"] = new()
         {
             Seed = static (_, _) => Task.FromResult<IReadOnlyDictionary<string, string>>(

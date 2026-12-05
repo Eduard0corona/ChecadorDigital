@@ -11,8 +11,10 @@ using Shouldly;
 namespace Jornada.IntegrationTests;
 
 /// <summary>
-/// The provisional punch of the walking skeleton end to end (10 BLK-F0-012): real tokens and web sessions of Jornada.Identity, the roles of
-/// <c>org.RoleAssignment</c>, the endpoints of the TimeTracking module in Jornada.Api and <c>time.Punch</c> under row-level security, append-only.
+/// The online punch end to end (BLK-F1-006, which replaced the walking skeleton of 10 BLK-F0-012): real tokens and web sessions of Jornada.Identity,
+/// the roles of <c>org.RoleAssignment</c>, the endpoints of the TimeTracking module in Jornada.Api and <c>time.Punch</c> under row-level security,
+/// append-only. Some tests still seed a provisional row of the walking skeleton (<see cref="TestDatabase.AddPunchAsync"/>), which the schema keeps until
+/// the contract phase.
 /// </summary>
 public sealed class PunchEndpointsTests(SqlServerFixture sql)
 {
