@@ -194,11 +194,11 @@ afterEach(() => {
 });
 
 describe('the menu of the tenant (09 §3.5)', () => {
-  it('shows the schedules to whoever reads the policies', async () => {
-    renderSchedules('/', reader, []);
+  it('offers the schedules on the page of the settings to whoever manages them', async () => {
+    renderSchedules('/configuracion', manager, []);
 
-    const nav = await screen.findByRole('navigation', { name: 'Menú principal' });
-    expect(within(nav).getByRole('link', { name: 'Horarios' })).toHaveAttribute(
+    const screens = await screen.findByRole('navigation', { name: 'Pantallas de configuración' });
+    expect(within(screens).getByRole('link', { name: /Horarios/ })).toHaveAttribute(
       'href',
       '/configuracion/horarios',
     );

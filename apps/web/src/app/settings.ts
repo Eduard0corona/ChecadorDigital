@@ -1,0 +1,54 @@
+import { keyFromSelector, type SelectorKey } from 'i18next';
+import { CalendarDays, Network, ShieldCheck, type LucideIcon } from 'lucide-react';
+
+/** A screen of the settings (09 §3.5 "Configuración") that exists, and the permission that shows it on the page of the settings. */
+export interface SettingsScreen {
+  path: string;
+  label: SelectorKey;
+  /** What the screen is for, in one line. */
+  description: SelectorKey;
+  icon: LucideIcon;
+  /**
+   * The permission, held over others, that changes what the screen shows: the settings are for whoever configures (09 §3.5: "Auditor: … sin
+   * Configuración"). The route of the screen asks only for the permission that reads it, and the API decides anyway.
+   */
+  permission: string;
+}
+
+/**
+ * The screens of the settings that exist so far, in the order of 09 §3.5. "Red de la oficina" is a tab of the work sites (UX-092) and has its own
+ * entry until the work sites arrive (BLK-F1-008 part 8d).
+ */
+export const settingsScreens: readonly SettingsScreen[] = [
+  {
+    path: '/configuracion/red',
+    label: keyFromSelector(($) => $.nav.officeNetwork),
+    description: keyFromSelector(($) => $.page.settings.network),
+    icon: Network,
+    permission: 'AllowedIpRange.Manage',
+  },
+  {
+    path: '/configuracion/horarios',
+    label: keyFromSelector(($) => $.nav.schedules),
+    description: keyFromSelector(($) => $.page.settings.schedules),
+    icon: CalendarDays,
+    permission: 'Policy.Manage',
+  },
+  {
+    path: '/configuracion/politicas',
+    label: keyFromSelector(($) => $.nav.policies),
+    description: keyFromSelector(($) => $.page.settings.policies),
+    icon: ShieldCheck,
+    permission: 'Policy.Manage',
+  },
+];
+
+/** The permissions that open the settings: any one of its screens. */
+export const settingsPermissions: readonly string[] = [
+  ...new Set(settingsScreens.map((screen) => screen.permission)),
+];
+
+/** The screens of the settings that a session configures. */
+export function settingsFor(permissionsOverOthers: ReadonlySet<string>): SettingsScreen[] {
+  return settingsScreens.filter((screen) => permissionsOverOthers.has(screen.permission));
+}

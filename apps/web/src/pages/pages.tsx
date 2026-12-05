@@ -52,7 +52,7 @@ export function RequirePermission({
   permission,
   children,
 }: {
-  permission: string | undefined;
+  permission: string | readonly string[] | undefined;
   children: ReactNode;
 }) {
   const { t } = useTranslation();

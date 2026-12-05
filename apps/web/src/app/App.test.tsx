@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App, createQueryClient, routes } from './App';
 import { browser } from './browser';
 import { menu, menuFor } from './menu';
+import { settingsFor, settingsScreens } from './settings';
 
 interface Answer {
   status: number;
@@ -108,9 +109,74 @@ describe('the menu (09 §3.5)', () => {
       [...permissions.matchAll(/new\("([A-Za-z.]+)"\)/g)].map((match) => match[1]),
     );
     expect(codes.size).toBeGreaterThan(40);
-    for (const item of menu.filter((entry) => entry.permission !== undefined)) {
-      expect(codes, item.path).toContain(item.permission);
+    const named = [
+      ...menu.flatMap((item) => (item.permission === undefined ? [] : [item.permission].flat())),
+      ...settingsScreens.map((screen) => screen.permission),
+    ];
+    expect(named.length).toBeGreaterThan(menu.length);
+    for (const permission of named) {
+      expect(codes).toContain(permission);
     }
+  });
+
+  it('gives Personas only to whoever reads the workers (Organization.Manage, as GET /employees asks)', async () => {
+    renderApp('/', {
+      'GET /api/v1/bff/session': session(
+        ['Organization.View', 'Policy.View', 'Report.View'],
+        undefined,
+        ['Auditor'],
+      ),
+    });
+
+    const nav = await screen.findByRole('navigation', { name: 'Menú principal' });
+    expect(
+      within(nav)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['Inicio', 'Reportes']);
+  });
+
+  it('gives Configuración to whoever configures any of its screens, never to whoever only reads them (09 §3.5: the auditor)', async () => {
+    renderApp('/configuracion', {
+      'GET /api/v1/bff/session': session([
+        'Organization.View',
+        'Organization.Manage',
+        'Policy.View',
+        'Policy.Manage',
+      ]),
+    });
+
+    const nav = await screen.findByRole('navigation', { name: 'Menú principal' });
+    expect(
+      within(nav)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['Inicio', 'Personas', 'Configuración']);
+    expect(within(nav).getByRole('link', { name: 'Configuración' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Configuración' }),
+    ).toBeInTheDocument();
+    const screens = screen.getByRole('navigation', { name: 'Pantallas de configuración' });
+    expect(
+      within(screens)
+        .getAllByRole('link')
+        .map((link) => link.getAttribute('href')),
+    ).toEqual(['/configuracion/horarios', '/configuracion/politicas']);
+    expect(within(screens).getByRole('link', { name: /Horarios/ })).toHaveTextContent(
+      'Las plantillas de horario y a quién se asigna cada una.',
+    );
+  });
+
+  it('lists every screen of the settings to the administrator, in the order of 09 §3.5', () => {
+    expect(
+      settingsFor(new Set(['Organization.Manage', 'Policy.Manage', 'AllowedIpRange.Manage'])).map(
+        (screen) => screen.path,
+      ),
+    ).toEqual(['/configuracion/red', '/configuracion/horarios', '/configuracion/politicas']);
+    expect(settingsFor(new Set(['Organization.View', 'Policy.View']))).toEqual([]);
   });
 
   it('gives the start page to every session that is not only a worker, and the portal to whoever may record their own punch', () => {
@@ -233,7 +299,10 @@ describe('the routes', () => {
   });
 
   it('answers the informative page of 09 §2.5 to a section opened by a link without its permission', async () => {
-    renderApp('/configuracion', { 'GET /api/v1/bff/session': session(['Report.View']) });
+    // The auditor reads the policies, but the settings are for whoever configures them (09 §3.5).
+    renderApp('/configuracion', {
+      'GET /api/v1/bff/session': session(['Policy.View', 'Report.View']),
+    });
 
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Sin acceso' }),
