@@ -39,6 +39,7 @@ import { NewPersonPage } from '../pages/people/NewPersonPage';
 import { PeoplePage } from '../pages/people/PeoplePage';
 import { AssignmentChangePage } from '../pages/people/AssignmentChangePage';
 import { PersonPage } from '../pages/people/PersonPage';
+import { RehirePage, TransferPage } from '../pages/people/EmploymentMovePage';
 import { TerminationPage } from '../pages/people/TerminationPage';
 import { DepartmentFormPage } from '../pages/structure/DepartmentFormPage';
 import { DepartmentsPage } from '../pages/structure/DepartmentsPage';
@@ -121,7 +122,8 @@ export const routes: RouteObject[] = [
           </RequirePermission>
         ),
       },
-      // The movements of a worker (UX-078): the termination with its last day worked and its reason (07: POST /employees/{employeeId}/terminate, "HR, ADM").
+      // The movements of a worker (UX-078): the termination with its last day worked and its reason, the transfer to another employer and the rehire
+      // (07: POST /employees/{employeeId}/terminate, …/transfer and …/rehire, "HR, ADM").
       {
         path: 'personas/:employeeId/movimientos',
         element: (
@@ -135,6 +137,22 @@ export const routes: RouteObject[] = [
         element: (
           <RequirePermission permission="Organization.Manage">
             <TerminationPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'personas/:employeeId/movimientos/transferencia',
+        element: (
+          <RequirePermission permission="Organization.Manage">
+            <TransferPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'personas/:employeeId/movimientos/reingreso',
+        element: (
+          <RequirePermission permission="Organization.Manage">
+            <RehirePage />
           </RequirePermission>
         ),
       },

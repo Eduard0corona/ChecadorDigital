@@ -7,7 +7,9 @@ import type {
   EmployerView,
   ManagerAssignmentView,
   PersonDraft,
+  RehireDraft,
   TerminationDraft,
+  TransferDraft,
   WorkSiteView,
 } from '@jornada/api-client';
 import { createI18n } from '@jornada/i18n';
@@ -181,6 +183,9 @@ function renderRecord(
     workSites?: () => WorkSiteView[];
     departments?: () => DepartmentView[];
     terminate?: (draft: TerminationDraft) => Reply | undefined;
+    employers?: () => EmployerView[];
+    transfer?: (draft: TransferDraft) => Reply | undefined;
+    rehire?: (draft: RehireDraft) => Reply | undefined;
   } = {},
 ) {
   const sent: Sent[] = [];
@@ -190,6 +195,21 @@ function renderRecord(
     options.assignments ?? (stored.assignment === null ? [] : [{ ...stored.assignment }]);
   const sitesNow = () => options.workSites?.() ?? [monterrey];
   const departmentsNow = () => options.departments?.() ?? [warehouse];
+  const employersNow = () => options.employers?.() ?? [andina];
+  // As the API does: a new relation and its adscription from a day; the record shows the last relation, and the adscription once its day came.
+  const open = (employment: NonNullable<EmployeeView['employment']>, place: AssignmentView) => {
+    history.push(place);
+    version += 1;
+    const started = place.validFrom <= serverToday();
+    stored = {
+      ...stored,
+      employment,
+      status: started ? 'Active' : stored.status,
+      assignment: started ? place : stored.assignment,
+      etag: `"etag-${String(version)}"`,
+    };
+    return { status: 200, body: { employment, assignment: place } } satisfies Reply;
+  };
   vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
     const method = init.method ?? 'GET';
     const parsed = new URL(url, 'https://web.test');
@@ -325,8 +345,87 @@ function renderRecord(
       return reply({ status: 200, body: { employment, assignment: closed } });
     }
 
-    if (parsed.pathname === '/api/v1/employers/andina' && method === 'GET') {
-      return reply({ status: 200, body: andina });
+    if (parsed.pathname === '/api/v1/employees/emp-ana/transfer' && method === 'POST') {
+      const draft = body as TransferDraft;
+      const refused = options.transfer?.(draft);
+      if (refused !== undefined) {
+        return reply(refused);
+      }
+
+      // The relation in force ends the day before, with the reason a transfer writes, and the open adscription where the new one starts.
+      const effective = draft.effectiveDate ?? '';
+      const before = stored.employment ?? EMPLOYMENT;
+      const index = history.findIndex((item) => item.validTo === null);
+      const opened = history[index];
+      if (opened !== undefined) {
+        history[index] = { ...opened, validTo: effective };
+      }
+
+      return reply(
+        open(
+          {
+            ...before,
+            id: 'job-2',
+            employerId: draft.employerId ?? '',
+            employeeNumber: draft.employeeNumber ?? before.employeeNumber,
+            hireDate: effective,
+            seniorityDate: draft.keepSeniority === true ? before.seniorityDate : effective,
+            payPeriodFrequency: draft.payPeriodFrequency ?? before.payPeriodFrequency,
+            isTrustedPosition: draft.isTrustedPosition ?? before.isTrustedPosition,
+          },
+          {
+            id: `asg-${String(history.length + 1)}`,
+            workSiteId: draft.assignment?.workSiteId ?? '',
+            departmentId: draft.assignment?.departmentId ?? null,
+            position: draft.assignment?.position ?? null,
+            validFrom: effective,
+            validTo: null,
+          },
+        ),
+      );
+    }
+
+    if (parsed.pathname === '/api/v1/employees/emp-ana/rehire' && method === 'POST') {
+      const draft = body as RehireDraft;
+      const refused = options.rehire?.(draft);
+      if (refused !== undefined) {
+        return reply(refused);
+      }
+
+      const hireDate = draft.employment?.hireDate ?? '';
+      return reply(
+        open(
+          {
+            id: 'job-2',
+            employerId: draft.employment?.employerId ?? '',
+            employeeNumber: draft.employment?.employeeNumber ?? '',
+            hireDate,
+            seniorityDate: draft.employment?.seniorityDate ?? hireDate,
+            terminationDate: null,
+            terminationReasonCode: null,
+            isTrustedPosition: draft.employment?.isTrustedPosition ?? false,
+            payPeriodFrequency: draft.employment?.payPeriodFrequency ?? 'Weekly',
+          },
+          {
+            id: `asg-${String(history.length + 1)}`,
+            workSiteId: draft.assignment?.workSiteId ?? '',
+            departmentId: draft.assignment?.departmentId ?? null,
+            position: draft.assignment?.position ?? null,
+            validFrom: hireDate,
+            validTo: null,
+          },
+        ),
+      );
+    }
+
+    const employerId = /^\/api\/v1\/employers\/([^/]+)$/.exec(parsed.pathname)?.[1];
+    const employer = employersNow().find((item) => item.id === employerId);
+    if (employer !== undefined && method === 'GET') {
+      return reply({ status: 200, body: employer });
+    }
+
+    if (parsed.pathname === '/api/v1/employers' && method === 'GET') {
+      return reply({ status: 200, body: { items: employersNow(), nextCursor: null } });
     }
 
     const siteId = /^\/api\/v1\/work-sites\/([^/]+)$/.exec(parsed.pathname)?.[1];
@@ -1103,9 +1202,10 @@ describe('UX-078, the termination of a worker (RF-ADM-015)', () => {
         .map((item) => item.textContent),
     ).toEqual([
       `Desde el ${formatLocalDate(addDays(last, 1))} ya no puede marcar: no tiene relación laboral vigente.`,
-      `Su adscripción, sus equipos y su jefe directo terminan el ${formatLocalDate(last)}.`,
+      `Su adscripción, sus equipos, sus grupos de políticas y su jefe directo terminan el ${formatLocalDate(last)}.`,
+      'Si tenía programado entrar a un equipo o a un grupo de políticas después de ese día, esa entrada se descarta: nunca aplicó.',
       `Quienes lo tienen como jefe directo se quedan sin jefe desde el ${formatLocalDate(addDays(last, 1))}: asígnales otro en Jefes.`,
-      'Sus datos, sus marcajes y su historial se conservan.',
+      'Sus datos, sus marcajes y el historial de lo que ya aplicó se conservan.',
       'Una baja registrada no se mueve ni se repite: revisa el día y el motivo antes de darla.',
     ]);
     await user.click(screen.getByRole('button', { name: 'Dar de baja' }));
@@ -1253,6 +1353,424 @@ describe('UX-078, the termination of a worker (RF-ADM-015)', () => {
 
   it('the auditor sees no access to the termination, without reading the worker', async () => {
     const { sent } = renderRecord(TERMINATE, auditor);
+    expect(await screen.findByText(/No tienes acceso/)).toBeInTheDocument();
+    expect(sent.some((request) => request.path.startsWith('/api/v1/employees'))).toBe(false);
+  });
+});
+
+const norte: EmployerView = {
+  ...andina,
+  id: 'norte',
+  legalName: 'Distribuidora Norte',
+  rfc: 'DNO020202CD2',
+  etag: '"etag-norte"',
+};
+
+/** The employers of a move: the current one, another active one and an inactive one. */
+const moveEmployers = () => [
+  andina,
+  norte,
+  { ...andina, id: 'vieja', legalName: 'Textiles Viejos', status: 'Inactive' as const },
+];
+
+/** The work sites of a move: one of each employer and one shared by both. */
+const moveSites = () => [
+  monterrey,
+  { ...monterrey, id: 'nte', name: 'Planta Norte', employerIds: ['norte'] },
+  { ...monterrey, id: 'ambas', name: 'Centro compartido', employerIds: ['andina', 'norte'] },
+];
+
+const TRANSFER = '/personas/emp-ana/movimientos/transferencia';
+const REHIRE = '/personas/emp-ana/movimientos/reingreso';
+const KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+const movesSent = (sent: Sent[], move: 'transfer' | 'rehire') =>
+  sent.filter(
+    (request) => request.method === 'POST' && request.path === `/api/v1/employees/emp-ana/${move}`,
+  );
+
+const optionsOf = (control: HTMLElement) =>
+  within(control)
+    .getAllByRole('option')
+    .map((option) => option.textContent);
+
+/** A worker whose relation ended on the day given, with the adscription it closed. */
+const endedOn = (last: string) => ({
+  employee: ana({
+    status: last < serverToday() ? ('Terminated' as const) : ('Active' as const),
+    employment: { ...EMPLOYMENT, terminationDate: last, terminationReasonCode: 'Resignation' },
+    assignment: last < serverToday() ? null : ASSIGNMENT,
+  }),
+  assignments: [{ ...ASSIGNMENT, validTo: addDays(last, 1) }],
+});
+
+/** Waits until the group of the seniority carries the message as part of its description. */
+async function expectSeniorityError(message: string) {
+  await waitFor(() => {
+    expect(screen.getByRole('group', { name: 'Antigüedad' })).toHaveAccessibleDescription(
+      expect.stringContaining(message),
+    );
+  });
+}
+
+/** Fills a transfer to Distribuidora Norte at Planta Norte, keeping the seniority or not. */
+async function fillTransfer(user: ReturnType<typeof userEvent.setup>, keep: boolean) {
+  await user.selectOptions(
+    await screen.findByLabelText(/^Razón social nueva/),
+    'Distribuidora Norte',
+  );
+  await user.selectOptions(screen.getByLabelText(/^Centro de trabajo/), 'Planta Norte');
+  await user.click(
+    screen.getByLabelText(
+      keep
+        ? 'Conserva la antigüedad de la relación actual'
+        : 'Empieza su antigüedad en la fecha efectiva',
+    ),
+  );
+}
+
+describe('UX-078, the transfer of a worker to another employer (RF-ADM-015)', () => {
+  it('transfers the worker from "Movimientos" from a day, with the decision of HR on the seniority and its key, and shows it', async () => {
+    const user = userEvent.setup();
+    const today = serverToday();
+    const { sent, router } = renderRecord(MOVES, hr, {
+      employers: moveEmployers,
+      workSites: moveSites,
+    });
+
+    await user.click(await screen.findByRole('link', { name: 'Transferir a otra razón social' }));
+    expect(
+      await screen.findByRole('heading', {
+        level: 1,
+        name: 'Transferir a Ana López a otra razón social',
+      }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText(/^Hoy trabaja para Comercial Andina\./)).toBeInTheDocument();
+    // Only another active employer: to the same one it is a change of adscription.
+    const employer = screen.getByLabelText(/^Razón social nueva/);
+    expect(optionsOf(employer)).toEqual(['Elige una razón social', 'Distribuidora Norte']);
+    const site = screen.getByLabelText(/^Centro de trabajo/);
+    expect(site).toBeDisabled();
+    expect(screen.getByLabelText(/^Fecha efectiva/)).toHaveValue(today);
+    expect(screen.getByLabelText(/^Número de empleado/)).toHaveValue('0042');
+
+    await user.selectOptions(employer, 'Distribuidora Norte');
+    expect(optionsOf(site)).toEqual(['Elige un centro', 'Centro compartido', 'Planta Norte']);
+    await user.selectOptions(site, 'Planta Norte');
+    await user.click(screen.getByRole('button', { name: 'Transferir' }));
+    // HR decides the seniority: the form does not assume it.
+    await expectSeniorityError('Elige si conserva la antigüedad.');
+    expect(movesSent(sent, 'transfer')).toHaveLength(0);
+
+    await user.click(screen.getByLabelText('Conserva la antigüedad de la relación actual'));
+    await user.click(screen.getByRole('button', { name: 'Transferir' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      `Se registró la transferencia desde el ${formatLocalDate(today)}.`,
+    );
+    expect(router.state.location.pathname).toBe(MOVES);
+    const [post] = movesSent(sent, 'transfer');
+    expect(post?.body).toEqual({
+      effectiveDate: today,
+      employerId: 'norte',
+      employeeNumber: '0042',
+      keepSeniority: true,
+      payPeriodFrequency: 'Biweekly14',
+      isTrustedPosition: true,
+      assignment: { workSiteId: 'nte', departmentId: 'alm', position: 'Supervisora' },
+    });
+    expect(post?.headers.get('Idempotency-Key')).toMatch(KEY);
+    // The record is read again: the new relation is in force, so it can be terminated or transferred again.
+    expect(await screen.findByRole('link', { name: 'Dar de baja' })).toBeInTheDocument();
+  });
+
+  it('does not send a transfer on the first day of the adscription in force, nor without employer, work site or seniority', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderRecord(TRANSFER, hr, {
+      employers: moveEmployers,
+      workSites: moveSites,
+      assignments: [
+        { ...ASSIGNMENT, validTo: '2025-06-01' },
+        { ...ASSIGNMENT, id: 'asg-2', validFrom: '2025-06-01' },
+      ],
+    });
+
+    const day = await screen.findByLabelText(/^Fecha efectiva/);
+    expect(day).toHaveAccessibleDescription(expect.stringContaining('Después del 01/06/2025'));
+    await user.clear(day);
+    await user.type(day, '2025-06-01');
+    await user.click(screen.getByRole('button', { name: 'Transferir' }));
+
+    await expectFieldError(
+      /^Fecha efectiva/,
+      'La transferencia va después del 01/06/2025, el primer día de la adscripción vigente',
+    );
+    await expectFieldError(/^Razón social nueva/, 'Elige la razón social.');
+    await expectFieldError(/^Centro de trabajo/, 'Elige el centro de trabajo.');
+    await expectSeniorityError('Elige si conserva la antigüedad.');
+    expect(movesSent(sent, 'transfer')).toHaveLength(0);
+  });
+
+  it('shows on its field what the API refuses, reads the adscriptions again after a conflict of the day, and says that someone terminated the worker meanwhile', async () => {
+    const user = userEvent.setup();
+    const answers: Reply[] = [
+      problem(409, 'DuplicateEmployeeNumber'),
+      problem(409, 'EmployerNotAtWorkSite'),
+      problem(409, 'EffectiveDateConflict'),
+      problem(400, 'ValidationFailed', { keepSeniority: ['Di si conserva la antigüedad.'] }),
+      problem(409, 'InvalidStateTransition'),
+    ];
+    const { sent } = renderRecord(TRANSFER, hr, {
+      employers: moveEmployers,
+      workSites: moveSites,
+      transfer: () => answers.shift(),
+    });
+    const reads = () =>
+      sent.filter((request) => request.path === '/api/v1/employees/emp-ana/assignments').length;
+
+    await fillTransfer(user, false);
+    const submit = screen.getByRole('button', { name: 'Transferir' });
+    await user.click(submit);
+    await expectFieldError(
+      /^Número de empleado/,
+      'Ya hay un trabajador con ese número en esta razón social.',
+    );
+
+    await user.click(submit);
+    await expectFieldError(/^Centro de trabajo/, 'La razón social no opera en ese centro.');
+
+    const before = reads();
+    await user.click(submit);
+    await expectFieldError(/^Fecha efectiva/, 'La adscripción cambió mientras tanto');
+    await waitFor(() => {
+      expect(reads()).toBeGreaterThan(before);
+    });
+
+    await user.click(submit);
+    await expectSeniorityError('Di si conserva la antigüedad.');
+
+    await user.click(submit);
+    expect(
+      await screen.findByText(
+        'Alguien registró la baja de este trabajador mientras llenabas el formulario: ya no se puede transferir. Vuelve a Movimientos para verla.',
+      ),
+    ).toBeInTheDocument();
+    const [first] = movesSent(sent, 'transfer');
+    expect(first?.body).toMatchObject({ employerId: 'norte', keepSeniority: false });
+    expect(movesSent(sent, 'transfer')).toHaveLength(5);
+  });
+
+  it('refuses a worker whose relation ended, and "Movimientos" offers no transfer', async () => {
+    const { router } = renderRecord(TRANSFER, hr, endedOn('2026-11-15'));
+    expect(
+      await screen.findByText(
+        'La relación laboral de este trabajador ya terminó o tiene baja programada: un regreso es un reingreso, no una transferencia.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Transferir' })).not.toBeInTheDocument();
+    await router.navigate(MOVES);
+    expect(await screen.findByText('Renuncia')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('link', { name: 'Transferir a otra razón social' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('says that there is no other active employer to transfer the worker to', async () => {
+    renderRecord(TRANSFER, hr);
+    expect(
+      await screen.findByText(/^No hay otra razón social activa a la cual transferirlo\./),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('UX-078, the rehire of a worker (RF-ADM-015)', () => {
+  it('rehires a terminated worker from "Movimientos" with the relation and the place of before as defaults, with its key, and shows it', async () => {
+    const user = userEvent.setup();
+    const today = serverToday();
+    const last = addDays(today, -20);
+    const { sent, router } = renderRecord(MOVES, hr, {
+      ...endedOn(last),
+      employers: moveEmployers,
+      workSites: moveSites,
+    });
+
+    expect(await screen.findByText('Renuncia')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Dar de baja' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('link', { name: 'Registrar reingreso' }));
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Reingreso de Ana López' }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        new RegExp(`^Su último día laborado fue el ${formatLocalDate(last)}\\.`),
+      ),
+    ).toBeInTheDocument();
+    const employer = screen.getByLabelText(/^Razón social/);
+    expect(optionsOf(employer)).toEqual([
+      'Elige una razón social',
+      'Comercial Andina',
+      'Distribuidora Norte',
+    ]);
+    expect(employer).toHaveValue('andina');
+    expect(screen.getByLabelText(/^Centro de trabajo/)).toHaveValue('mty');
+    expect(screen.getByLabelText(/^Área/)).toHaveValue('alm');
+    expect(screen.getByLabelText(/^Puesto/)).toHaveValue('Supervisora');
+    expect(screen.getByLabelText(/^Número de empleado/)).toHaveValue('0042');
+    expect(screen.getByLabelText(/^Fecha de reingreso/)).toHaveValue(today);
+    expect(screen.getByLabelText(/^Antigüedad reconocida/)).toHaveValue('');
+    expect(screen.queryByRole('group', { name: 'Antigüedad' })).not.toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(/^Antigüedad reconocida/), '2023-03-01');
+    await user.click(screen.getByRole('button', { name: 'Registrar reingreso' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      `Se registró el reingreso desde el ${formatLocalDate(today)}.`,
+    );
+    expect(router.state.location.pathname).toBe(MOVES);
+    const [post] = movesSent(sent, 'rehire');
+    expect(post?.body).toEqual({
+      employment: {
+        employerId: 'andina',
+        employeeNumber: '0042',
+        hireDate: today,
+        seniorityDate: '2023-03-01',
+        isTrustedPosition: true,
+        payPeriodFrequency: 'Biweekly14',
+      },
+      assignment: { workSiteId: 'mty', departmentId: 'alm', position: 'Supervisora' },
+    });
+    expect(post?.headers.get('Idempotency-Key')).toMatch(KEY);
+    expect(await screen.findByText('Número 0042 · Vigente')).toBeInTheDocument();
+  });
+
+  it('does not send a rehire on the last day worked, nor a seniority that starts after it', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderRecord(REHIRE, hr, endedOn('2026-11-15'));
+
+    const day = await screen.findByLabelText(/^Fecha de reingreso/);
+    await user.clear(day);
+    await user.type(day, '2026-11-15');
+    await user.click(screen.getByRole('button', { name: 'Registrar reingreso' }));
+    await expectFieldError(
+      /^Fecha de reingreso/,
+      'El reingreso va después del 15/11/2026, el último día laborado.',
+    );
+
+    await user.clear(day);
+    await user.type(day, '2026-11-20');
+    await user.type(screen.getByLabelText(/^Antigüedad reconocida/), '2026-11-21');
+    await user.click(screen.getByRole('button', { name: 'Registrar reingreso' }));
+    await expectFieldError(
+      /^Antigüedad reconocida/,
+      'La antigüedad reconocida no empieza después del ingreso.',
+    );
+    expect(movesSent(sent, 'rehire')).toHaveLength(0);
+  });
+
+  it('shows on its field what the API refuses, reads the choices again when one was deactivated, and says that the worker has a relation again', async () => {
+    const user = userEvent.setup();
+    const answers: Reply[] = [
+      problem(409, 'EffectiveDateConflict'),
+      problem(400, 'ValidationFailed', {
+        'employment.employeeNumber': ['El número de empleado no es válido.'],
+        'assignment.position': ['El puesto es demasiado largo.'],
+      }),
+      problem(409, 'ReferenceInactive'),
+      problem(409, 'InvalidStateTransition'),
+    ];
+    const { sent } = renderRecord(REHIRE, hr, {
+      ...endedOn('2026-11-15'),
+      rehire: () => answers.shift(),
+    });
+    const listReads = () =>
+      sent.filter((request) => request.path === '/api/v1/employers' && request.method === 'GET')
+        .length;
+
+    const submit = await screen.findByRole('button', { name: 'Registrar reingreso' });
+    await user.click(submit);
+    await expectFieldError(/^Fecha de reingreso/, 'La baja cambió mientras tanto');
+
+    await user.click(submit);
+    await expectFieldError(/^Número de empleado/, 'El número de empleado no es válido.');
+    await expectFieldError(/^Puesto/, 'El puesto es demasiado largo.');
+
+    const before = listReads();
+    await user.click(submit);
+    expect(
+      await screen.findByText(
+        'La razón social, el centro o el área se desactivaron mientras llenabas el formulario. Elige otros.',
+      ),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(listReads()).toBeGreaterThan(before);
+    });
+
+    await user.click(submit);
+    expect(
+      await screen.findByText(/^Alguien registró otro movimiento de este trabajador/),
+    ).toBeInTheDocument();
+    expect(movesSent(sent, 'rehire')).toHaveLength(4);
+  });
+
+  it('refuses a worker whose relation is in force, and offers the rehire after a programmed termination', async () => {
+    const { router } = renderRecord(REHIRE, hr);
+    expect(
+      await screen.findByText(
+        /^Este trabajador tiene una relación laboral vigente: un reingreso sigue a una baja\./,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Registrar reingreso' })).not.toBeInTheDocument();
+    await router.navigate(MOVES);
+    expect(
+      await screen.findByRole('link', { name: 'Transferir a otra razón social' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Registrar reingreso' })).not.toBeInTheDocument();
+  });
+
+  it('offers the rehire of a worker whose termination is programmed for a day still to come', async () => {
+    renderRecord(MOVES, hr, endedOn(addDays(serverToday(), 10)));
+    expect(await screen.findByText('Último día laborado (baja programada)')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Registrar reingreso' })).toHaveAttribute(
+      'href',
+      REHIRE,
+    );
+  });
+
+  it.each([
+    ['Active', 'Último día laborado (baja programada)'],
+    ['Terminated', 'Último día laborado'],
+  ] as const)(
+    'with the API saying %s, the last day reads "%s", whatever the day of the browser',
+    async (status, label) => {
+      // 05:30 UTC of 6-dic: the browser (UTC) is on 6-dic, and Monterrey (UTC-6), where the work site is, still on 5-dic, the last day. The API decides
+      // whether the worker is still active with the day of the work site; the tab follows it.
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-12-06T05:30:00Z'));
+      try {
+        renderRecord(MOVES, hr, {
+          employee: ana({
+            status,
+            employment: {
+              ...EMPLOYMENT,
+              terminationDate: '2026-12-05',
+              terminationReasonCode: 'Resignation',
+            },
+            assignment: status === 'Active' ? ASSIGNMENT : null,
+          }),
+          assignments: [{ ...ASSIGNMENT, validTo: '2026-12-06' }],
+        });
+        expect(await screen.findByText(label)).toBeInTheDocument();
+        expect(screen.getByText(formatLocalDate('2026-12-05'))).toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it('the auditor sees no access to the transfer nor to the rehire, without reading the worker', async () => {
+    const { sent, router } = renderRecord(REHIRE, auditor);
+    expect(await screen.findByText(/No tienes acceso/)).toBeInTheDocument();
+    await router.navigate(TRANSFER);
     expect(await screen.findByText(/No tienes acceso/)).toBeInTheDocument();
     expect(sent.some((request) => request.path.startsWith('/api/v1/employees'))).toBe(false);
   });

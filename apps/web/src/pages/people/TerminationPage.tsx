@@ -418,6 +418,7 @@ function Consequences({ lastDay }: { lastDay: string | null }) {
               date: formatLocalDate(lastDay),
             })}
           </li>
+          <li>{t(($) => $.page.people.termination.consequences.scheduled)}</li>
           <li>
             {t(($) => $.page.people.termination.consequences.reports, {
               date: formatLocalDate(addDays(lastDay, 1)),
