@@ -1464,9 +1464,9 @@ export const esMX = {
               title: 'Ya no existe',
               body: 'El trabajador o el jefe ya no existe. Búscalo de nuevo.',
             },
-            terminated: {
+            changed: {
               title: 'No se puede cambiar',
-              body: 'El trabajador o el jefe está dado de baja.',
+              body: 'Alguien más pudo cambiar su jefe, o el trabajador o el jefe pudo darse de baja. Revisa el historial actualizado.',
             },
           },
         },

@@ -1,6 +1,6 @@
 # BLK-F1-008 — Web de administración de la organización
 
-> **Estado (5-dic-2026):** en curso. Las partes 8a, 8b, 8c-1, 8c-2, 8d, 8e-1 y 8e-2 están fusionadas (Eduard0corona/ChecadorDigital#174, Eduard0corona/ChecadorDigital#176, Eduard0corona/ChecadorDigital#177, Eduard0corona/ChecadorDigital#178, Eduard0corona/ChecadorDigital#179, Eduard0corona/ChecadorDigital#180 y Eduard0corona/ChecadorDigital#181); la 8e-3 está en este PR.
+> **Estado (5-dic-2026):** en curso. Las partes 8a, 8b, 8c-1, 8c-2, 8d, 8e-1, 8e-2 y 8e-3 están fusionadas (Eduard0corona/ChecadorDigital#174, Eduard0corona/ChecadorDigital#176, Eduard0corona/ChecadorDigital#177, Eduard0corona/ChecadorDigital#178, Eduard0corona/ChecadorDigital#179, Eduard0corona/ChecadorDigital#180, Eduard0corona/ChecadorDigital#181 y Eduard0corona/ChecadorDigital#182); la 8f-1 está en este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-007. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-007.
 >
@@ -15,9 +15,9 @@
 > 5. **8e**: UX-094, en tres PR:
 >    - **8e-1** (Eduard0corona/ChecadorDigital#180; §6): el árbol de áreas, su alta, su cambio, su movimiento y su desactivación (RF-ADM-005);
 >    - **8e-2** (Eduard0corona/ChecadorDigital#181; §7): los equipos con su responsable y sus miembros con vigencia (RF-ADM-005, D38);
->    - **8e-3** (este PR; §8): los jefes directos con vigencia e historial (RF-ADM-009, el ciclo).
+>    - **8e-3** (Eduard0corona/ChecadorDigital#182; §8): los jefes directos con vigencia e historial (RF-ADM-009, el ciclo).
 > 6. **8f**: los trabajadores, en dos PR:
->    - **8f-1** (§9): UX-077, la lista y el alta (RF-ADM-006 CA1 y CA2);
+>    - **8f-1** (este PR; §9): UX-077, la lista y el alta (RF-ADM-006 CA1 y CA2);
 >    - **8f-2**: UX-078, la ficha.
 > 7. **8g**: los roles, en dos PR:
 >    - **8g-1**: `GET /users` con las personas del tenant, su estado, su MFA y su trabajador vinculado;
@@ -247,13 +247,14 @@ UX-094 tiene una pestaña **Jefes** con una "tabla trabajador → jefe con asign
 |---|---|---|
 | La pestaña | `StructureTabs` | "Jefes" aparece junto a "Áreas" y "Equipos" solo para quien tiene `Organization.Manage` sobre otros, porque leer los jefes es leer a los trabajadores. La ruta `/configuracion/estructura/jefes` pide el mismo permiso: al auditor le muestra "Sin acceso" sin pedir nada a la API. |
 | El trabajador | `ManagersPage` | La persona busca al trabajador por nombre o número con `WorkerSearch` (solo los resúmenes de los activos, nunca `GET /employees/{id}`). La página dice quién es el jefe vigente y desde qué día, o que no tiene y que sus solicitudes van a RH. La tabla muestra los jefes anteriores con su primer día, su último día y su estado. Si un jefe está fuera del alcance de la persona, la API no da su nombre (`managerDisplayName` nulo), y la página dice "Fuera de tu alcance" sin nombrarlo. |
-| El cambio | `AssignForm` | La persona busca al nuevo jefe con un segundo `WorkerSearch`, con sus propias etiquetas ("Buscar al nuevo jefe"), y elige el primer día, que por defecto es hoy según el reloj del servidor. El formulario rechaza sin enviar a la misma persona, al jefe vigente y un día posterior a hoy. Lo demás lo decide la API: un 422 `ManagerCycleDetected` va en el campo del jefe con los dos nombres ("No se puede: Beto Ruiz ya es jefe de Ana López…"); un 409 `EffectiveDateConflict` va en el de la fecha; un 409 `ManagerTreeBusy` pide intentar de nuevo en unos segundos; y un 403, un 404 o un 409 `InvalidStateTransition` (alguien dado de baja) se dicen con palabras. El cambio va con su `Idempotency-Key`, que cubre al trabajador, al jefe y al día: un reintento del mismo cambio lleva la misma llave y otro cambio lleva otra. Al guardar, la página vuelve a leer el historial y lo dice con un mensaje de estado. |
+| El cambio | `AssignForm` | La persona busca al nuevo jefe con un segundo `WorkerSearch`, con sus propias etiquetas ("Buscar al nuevo jefe"), y elige el primer día, que por defecto es hoy según el reloj del servidor. El formulario rechaza sin enviar a la misma persona, al jefe vigente y un día posterior a hoy. Lo demás lo decide la API: un 422 `ManagerCycleDetected` va en el campo del jefe con los dos nombres ("No se puede: Beto Ruiz ya es jefe de Ana López…"); un 409 `EffectiveDateConflict` va en el de la fecha; un 409 `ManagerTreeBusy` pide intentar de nuevo en unos segundos; y un 403, un 404 o un 409 `InvalidStateTransition` se dicen con palabras. Ante cualquier 409 que dependa del historial (`InvalidStateTransition`, `ManagerCycleDetected`, `EffectiveDateConflict`), la página vuelve a leer el historial del trabajador, porque otra persona pudo cambiarlo mientras la página mostraba uno anterior. El cambio va con su `Idempotency-Key`, que cubre al trabajador, al jefe y al día: un reintento del mismo cambio lleva la misma llave y otro cambio lleva otra. Al guardar, la página vuelve a leer el historial y lo dice con un mensaje de estado. |
 | Lo compartido | `WorkerSearch`, `membershipStatus` | `WorkerSearch` acepta `labels` para nombrar la búsqueda y sus resultados cuando una página tiene dos. El estado de cada jefe usa `membershipStatus` de los grupos de políticas. |
 
 ### Decisiones y `SUPUESTO:` (parte 8e-3)
 
 - `SUPUESTO:` **Un trabajador a la vez.** La API no tiene una lista de los jefes de todos los trabajadores ni una asignación masiva, así que la pestaña no puede mostrar la tabla trabajador → jefe de UX-094: se busca a una persona y se ven sus jefes. Queda como propuesta (abajo).
 - `SUPUESTO:` **El cambio va hoy o antes.** La API rechaza un día futuro (`EffectiveDateConflict`), así que el formulario ya no lo envía, y la ayuda del campo dice que un cambio para un día futuro se registra ese día.
+- **Un 409 `InvalidStateTransition` no afirma una causa** (MINOR de Eduard0corona/ChecadorDigital#182). La API lo responde cuando el trabajador o el jefe está dado de baja, cuando la persona elegida ya es el jefe vigente y cuando otra persona acaba de abrir la fila del trabajador. El mensaje nombra esas posibilidades, y el historial actualizado muestra cuál fue.
 - **El ciclo se dice con nombres.** El mensaje sigue el de UX-094 con los nombres que la persona eligió. Agrega "directo o en la cadena de jefes", porque la API también lo rechaza cuando el trabajador es jefe del jefe del nuevo jefe.
 
 ### Trazabilidad (parte 8e-3)
@@ -262,7 +263,7 @@ UX-094 tiene una pestaña **Jefes** con una "tabla trabajador → jefe con asign
 |---|---|---|
 | RF-ADM-009 CA1 (el ciclo) | `AssignForm` | `Managers.test.tsx`: `RF_ADM_009_CA1_refuses_as_manager_of_a_worker_someone_the_worker_already_manages_and_says_why` (Beto es jefe de Ana; asignar a Ana como jefa de Beto muestra el mensaje con los dos nombres y no cambia nada). |
 | RF-ADM-009 y D38 (un jefe vigente con historial; sin jefe va a RH) | `ManagersPage` | El jefe vigente con su primer día, el anterior con su último día y "Terminada", el jefe fuera del alcance sin nombre; sin jefe dice que va a RH; el jefe vigente fuera del alcance; la página lee solo los resúmenes y `/manager`. |
-| 07 `POST /employees/{employeeId}/manager` | `AssignForm` | El cambio desde hoy con el borrador exacto y su llave, y el historial que termina al anterior; el reintento con la misma llave y otro cambio con otra; la misma persona, el jefe vigente, sin jefe y un día futuro no se envían; `EffectiveDateConflict`, `ManagerTreeBusy`, 403 e `InvalidStateTransition` con palabras. |
+| 07 `POST /employees/{employeeId}/manager` | `AssignForm` | El cambio desde hoy con el borrador exacto y su llave, y el historial que termina al anterior; el reintento con la misma llave y otro cambio con otra; la misma persona, el jefe vigente, sin jefe y un día futuro no se envían; `EffectiveDateConflict`, `ManagerTreeBusy`, 403 e `InvalidStateTransition` con palabras; tras el 409 de una lista vieja (otra persona ya asignó ese jefe), el mensaje no afirma una baja y la página muestra el jefe vigente; el ciclo y el día rechazado vuelven a leer el historial, y `ManagerTreeBusy` no. |
 | 07 (`Organization.Manage` para leer y cambiar jefes) | `App.tsx`, `StructureTabs` | "Jefes" es una pestaña de Estructura para RH, con `aria-current`; el auditor no la ve, y la ruta le muestra "Sin acceso" sin leer `/manager`. |
 
 ## 9. Los trabajadores (parte 8f-1)
