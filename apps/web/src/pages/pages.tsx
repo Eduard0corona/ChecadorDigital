@@ -2,22 +2,24 @@ import { Button, EmptyState } from '@jornada/ui-web';
 import { Construction, House, Lock, MapPinOff } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router';
-import type { NavKey } from '../app/menu';
+import { Link, Navigate } from 'react-router';
+import { isOnlyWorker, type NavKey } from '../app/menu';
 import { useHoldsOverOthers, useSession } from '../app/session';
-import { PunchPanel } from './PunchPanel';
 
 /**
- * The start page (09 §3.5, UX-070 arrives with its block): the punch of the person when their session may record one (`Punch.Record`, BLK-F1-006),
- * then the empty state of 09 §2.5. The API refuses the punch anyway to whoever does not hold the permission: the page is never the barrier.
+ * The start page of the web of HR (09 §3.5, UX-070 arrives with its block): the empty state of 09 §2.5. A session that is only a worker lands on its
+ * portal instead (`/mi`, 09 §3.4 `[WT]`; BLK-F1-007 part 7e-1), where it registers its day; whoever also manages others reaches it from the menu.
  */
 export function HomePage() {
   const { t } = useTranslation();
   const session = useSession();
+  if (isOnlyWorker(new Set(session.permissionsOverOthers), new Set(session.permissions))) {
+    return <Navigate replace to="/mi" />;
+  }
+
   return (
     <>
       <h1 className="mb-6 text-title font-semibold">{t('page.home.title')}</h1>
-      {session.permissions.includes('Punch.Record') && <PunchPanel />}
       <EmptyState body={t('page.home.emptyBody')} icon={House} title={t('page.home.emptyTitle')} />
     </>
   );
@@ -51,6 +53,30 @@ export function RequirePermission({
 }) {
   const { t } = useTranslation();
   if (useHoldsOverOthers(permission)) {
+    return children;
+  }
+
+  return (
+    <>
+      <h1 className="mb-6 text-title font-semibold">{t('page.forbidden.title')}</h1>
+      <EmptyState icon={Lock} title={t('state.forbidden')} />
+    </>
+  );
+}
+
+/**
+ * A page about the person themselves (the portal of the worker, `/mi`) opened without the permission it needs for them: the same informative page. The
+ * menu never shows it, and the API refuses the data anyway (a punch without `Punch.Record` answers 403).
+ */
+export function RequireOwnPermission({
+  permission,
+  children,
+}: {
+  permission: string;
+  children: ReactNode;
+}) {
+  const { t } = useTranslation();
+  if (useSession().permissions.includes(permission)) {
     return children;
   }
 

@@ -99,6 +99,8 @@ public sealed class AnonymizerNetworksTests(SqlServerFixture sql)
     [InlineData("not-gzip", "")]
     [InlineData("not-utf8", "not text in UTF-8")]
     [InlineData("too-big", "weighs more than")]
+    [InlineData("too-big-chunked", "gives more than 64 bytes")]
+    [InlineData("inflates-too-much", "gives more than 512 bytes")]
     public async Task F12_a_file_that_is_not_what_it_should_be_is_rejected_with_the_alert_and_the_base_keeps_what_it_had(string served, string reason)
     {
         await using var database = await TestDatabase.CreateAsync(sql, withRoles: true);
@@ -133,7 +135,18 @@ public sealed class AnonymizerNetworksTests(SqlServerFixture sql)
                 bad.With(FilePath, GzipBytes([.. Encoding.UTF8.GetBytes(March[2] + "\n"), 0x33, 0xFF, 0xFE, 0x0A]));
                 break;
             case "too-big":
-                bad.With(FilePath, Gzip(March), contentLength: AnonymizerNetworksJob.MaxDownloadSize + 1);
+                bad.With(FilePath, Gzip(March), contentLength: 65);
+                job = Job(bad, worker, logger, maxDownloadSize: 64);
+                break;
+            case "too-big-chunked":
+                // No Content-Length to refuse up front: the download stops at its limit as it reads.
+                bad.With(FilePath, Gzip(March), chunked: true);
+                job = Job(bad, worker, logger, maxDownloadSize: 64);
+                break;
+            case "inflates-too-much":
+                // A few bytes of gzip that inflate to 64 KiB of zeros: the decompression stops at its limit, before any line is read.
+                bad.With(FilePath, GzipBytes(new byte[64 * 1024]));
+                job = Job(bad, worker, logger, maxTextSize: 512);
                 break;
         }
 
@@ -259,12 +272,20 @@ public sealed class AnonymizerNetworksTests(SqlServerFixture sql)
     }
 
     private static AnonymizerNetworksJob Job(
-        FakeIpToAsn site, string connectionString, ILogger<AnonymizerNetworksJob>? logger = null, int minimumLines = 1, int minimumRanges = 1) =>
+        FakeIpToAsn site,
+        string connectionString,
+        ILogger<AnonymizerNetworksJob>? logger = null,
+        int minimumLines = 1,
+        int minimumRanges = 1,
+        long maxDownloadSize = 32L * 1024 * 1024,
+        long maxTextSize = 256L * 1024 * 1024) =>
         new(new HttpClient(site, disposeHandler: false) { BaseAddress = AnonymizerNetworksJob.Origin }, new SqlConnectionStringSource(() => connectionString),
             logger ?? new FakeLogger<AnonymizerNetworksJob>())
         {
             MinimumLines = minimumLines,
             MinimumRanges = minimumRanges,
+            MaxDownloadSize = maxDownloadSize,
+            MaxTextSize = maxTextSize,
         };
 
     private static async Task ShouldBeAnonymizersAsync(string connectionString, Dictionary<string, bool> expected)
@@ -321,14 +342,15 @@ public sealed class AnonymizerNetworksTests(SqlServerFixture sql)
     /// <summary>iptoasn.com: the files it serves by path, and the paths asked for; any other path is a 404.</summary>
     private sealed class FakeIpToAsn : HttpMessageHandler
     {
-        private readonly Dictionary<string, (byte[] Content, long? Length)> _files = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, (byte[] Content, long? Length, bool Chunked)> _files = new(StringComparer.Ordinal);
         private readonly Dictionary<string, Uri> _redirects = new(StringComparer.Ordinal);
 
         public List<string> Requested { get; } = [];
 
-        public FakeIpToAsn With(string path, byte[] content, long? contentLength = null)
+        /// <summary>Serves <paramref name="content"/> at <paramref name="path"/>, with its length or <paramref name="contentLength"/>, or chunked without one.</summary>
+        public FakeIpToAsn With(string path, byte[] content, long? contentLength = null, bool chunked = false)
         {
-            _files[path] = (content, contentLength);
+            _files[path] = (content, contentLength, chunked);
             return this;
         }
 
@@ -354,12 +376,18 @@ public sealed class AnonymizerNetworksTests(SqlServerFixture sql)
             }
 
             var content = new ByteArrayContent(file.Content);
-            if (file.Length is { } length)
+            if (file.Chunked)
+            {
+                content.Headers.ContentLength = null;
+            }
+            else if (file.Length is { } length)
             {
                 content.Headers.ContentLength = length;
             }
 
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
+            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+            response.Headers.TransferEncodingChunked = file.Chunked;
+            return Task.FromResult(response);
         }
     }
 

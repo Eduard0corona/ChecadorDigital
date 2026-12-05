@@ -4,7 +4,14 @@ import type { i18n } from 'i18next';
 import { I18nextProvider } from 'react-i18next';
 import { RouterProvider, type RouteObject, type createBrowserRouter } from 'react-router';
 import type { ReactNode } from 'react';
-import { NotFoundPage, HomePage, RequirePermission, SectionPage } from '../pages/pages';
+import { MyDayPage } from '../pages/my/MyDayPage';
+import {
+  NotFoundPage,
+  HomePage,
+  RequireOwnPermission,
+  RequirePermission,
+  SectionPage,
+} from '../pages/pages';
 import { NewAllowedIpRangePage } from '../pages/network/NewAllowedIpRangePage';
 import { OfficeNetworkPage } from '../pages/network/OfficeNetworkPage';
 import { ReferencePage } from '../pages/reference/ReferencePage';
@@ -32,6 +39,7 @@ export const referenceEnabled =
 
 /** The sections of the menu whose screens exist; the others show that they arrive with later blocks. */
 const sectionPages: Partial<Record<string, ReactNode>> = {
+  '/mi': <MyDayPage />,
   '/plataforma/catalogo-normativo': <RegulatoryCatalogPage />,
   '/configuracion/horarios': <SchedulesPage />,
   '/configuracion/politicas': <VerificationRulesPage />,
@@ -48,11 +56,16 @@ export const routes: RouteObject[] = [
         .filter((item) => item.path !== '/')
         .map((item) => ({
           path: item.path.slice(1),
-          element: (
-            <RequirePermission permission={item.permission}>
-              {sectionPages[item.path] ?? <SectionPage label={item.label} />}
-            </RequirePermission>
-          ),
+          element:
+            item.ownPermission !== undefined ? (
+              <RequireOwnPermission permission={item.ownPermission}>
+                {sectionPages[item.path] ?? <SectionPage label={item.label} />}
+              </RequireOwnPermission>
+            ) : (
+              <RequirePermission permission={item.permission}>
+                {sectionPages[item.path] ?? <SectionPage label={item.label} />}
+              </RequirePermission>
+            ),
         })),
       {
         path: 'plataforma/catalogo-normativo/nueva',

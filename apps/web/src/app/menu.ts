@@ -9,6 +9,7 @@ import {
   Network,
   Settings,
   ShieldCheck,
+  Timer,
   Users,
   type LucideIcon,
 } from 'lucide-react';
@@ -16,6 +17,7 @@ import {
 /** The keys of the labels of the menu (in @jornada/i18n, `nav.*`). */
 export type NavKey =
   | 'nav.home'
+  | 'nav.myDay'
   | 'nav.attendance'
   | 'nav.people'
   | 'nav.payPeriods'
@@ -32,8 +34,13 @@ export interface MenuItem {
   path: string;
   label: NavKey;
   icon: LucideIcon;
-  /** A permission of the matrix (PermissionMatrix); none for the start page. */
+  /** A permission of the matrix (PermissionMatrix) held over others; none for the start page and for the portal of the worker. */
   permission?: string;
+  /**
+   * A permission of the matrix the person holds for themselves (`permissions` of the session): the portal of the worker in `/mi` (09 §3.4 `[WT]`), which
+   * is about the person and never about others.
+   */
+  ownPermission?: string;
 }
 
 /**
@@ -43,6 +50,9 @@ export interface MenuItem {
  */
 export const menu: readonly MenuItem[] = [
   { path: '/', label: 'nav.home', icon: House },
+  // The portal of the worker in the web (09 §3.4 `[WT]`, UX-010; BLK-F1-007 part 7e-1): whoever records their own punches (Punch.Record, the role of
+  // worker) registers their day here, whatever else the session may do.
+  { path: '/mi', label: 'nav.myDay', icon: Timer, ownPermission: 'Punch.Record' },
   {
     path: '/asistencia',
     label: 'nav.attendance',
@@ -94,9 +104,30 @@ export const menu: readonly MenuItem[] = [
   },
 ];
 
-/** The sections a session sees: those without a permission and those whose permission it holds over others. */
-export function menuFor(permissionsOverOthers: ReadonlySet<string>): MenuItem[] {
-  return menu.filter(
-    (item) => item.permission === undefined || permissionsOverOthers.has(item.permission),
+/**
+ * Whether the session is only a worker: it records its own punches and manages no one. Its start page is the portal (`/mi`, 09 §3.4), so the start
+ * page of HR is neither in its menu nor where it lands.
+ */
+export function isOnlyWorker(
+  permissionsOverOthers: ReadonlySet<string>,
+  permissions: ReadonlySet<string>,
+): boolean {
+  return permissionsOverOthers.size === 0 && permissions.has('Punch.Record');
+}
+
+/**
+ * The sections a session sees: the start page (unless the session is only a worker), the portal of the worker when it records its own punches, and
+ * the sections whose permission it holds over others.
+ */
+export function menuFor(
+  permissionsOverOthers: ReadonlySet<string>,
+  permissions: ReadonlySet<string> = new Set(),
+): MenuItem[] {
+  return menu.filter((item) =>
+    item.ownPermission !== undefined
+      ? permissions.has(item.ownPermission)
+      : item.permission === undefined
+        ? !isOnlyWorker(permissionsOverOthers, permissions)
+        : permissionsOverOthers.has(item.permission),
   );
 }
