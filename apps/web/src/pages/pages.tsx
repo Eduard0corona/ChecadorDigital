@@ -8,7 +8,7 @@ import { useHoldsOverOthers, useSession } from '../app/session';
 import { PunchPanel } from './PunchPanel';
 
 /**
- * The start page (09 §3.5, UX-070 arrives with its block): the punch of the person when their session may record one (`Punch.Record`, BLK-F0-012),
+ * The start page (09 §3.5, UX-070 arrives with its block): the punch of the person when their session may record one (`Punch.Record`, BLK-F1-006),
  * then the empty state of 09 §2.5. The API refuses the punch anyway to whoever does not hold the permission: the page is never the barrier.
  */
 export function HomePage() {

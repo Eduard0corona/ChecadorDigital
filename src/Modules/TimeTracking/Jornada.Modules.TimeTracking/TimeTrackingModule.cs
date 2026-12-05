@@ -21,8 +21,8 @@ public static class TimeTrackingModule
 
     /// <summary>
     /// Registers the module in the container: the context of the <c>time</c> schema and the command and query handlers and validators of this assembly
-    /// (today the provisional punch of the walking skeleton, 10 BLK-F0-012). The host provides the persistence (<c>AddJornadaPersistence</c>) and the clock
-    /// (<c>AddJornadaTime</c>).
+    /// (the online punch path of BLK-F1-006, its reads and the notes of the worker). The host provides the persistence (<c>AddJornadaPersistence</c>) and
+    /// the clock (<c>AddJornadaTime</c>).
     /// </summary>
     public static IServiceCollection AddTimeTrackingModule(this IServiceCollection services)
     {
@@ -42,8 +42,8 @@ public static class TimeTrackingModule
     }
 
     /// <summary>
-    /// Maps the module endpoints on the group of the host, which enforces the permission each one declares (05 §3.3): today the provisional punch of the
-    /// walking skeleton (<c>POST /api/v1/punches</c>, <c>GET /api/v1/me/punches</c>), which BLK-F1-006 replaces, and the time of the server
+    /// Maps the module endpoints on the group of the host, which enforces the permission each one declares (05 §3.3): the punches of 07 §4
+    /// (<see cref="PunchEndpoints"/>: record, history, search, detail, receipt, notes and the context of the person) and the time of the server
     /// (<c>GET /api/v1/time</c>). Returns the same builder to allow chaining.
     /// </summary>
     public static IEndpointRouteBuilder MapTimeTrackingEndpoints(this IEndpointRouteBuilder endpoints)

@@ -1,4 +1,9 @@
-import type { MyPunchContext, PunchSubmission, PunchSummary } from '@jornada/api-client';
+import {
+  getMeGetPunchContextQueryKey,
+  type MyPunchContext,
+  type PunchSubmission,
+  type PunchSummary,
+} from '@jornada/api-client';
 import { createI18n } from '@jornada/i18n';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
@@ -44,7 +49,7 @@ const summary = (punchId: string, type: string, occurredAt: string): PunchSummar
   evidenceUpload: { selfieRequired: false, uploadPath: null },
 });
 
-/** The day of `/me/punch-context`: on site, where the rule offers the app and the browser. */
+/** The day of `/me/punch-context`: on site, where the rule offers the app and the browser, with the window of RN-023 by default (60 s). */
 const webDay: MyPunchContext = {
   status: 'Active',
   serverInstant: '2027-01-15T15:02:30.000Z',
@@ -52,6 +57,7 @@ const webDay: MyPunchContext = {
   timeZone: zone,
   workMode: 'OnSite',
   channels: ['App', 'Web'],
+  duplicateWindowSeconds: 60,
 };
 
 const dayFrom = (workMode: string, ...channels: string[]): MyPunchContext => ({
@@ -76,12 +82,13 @@ type Answer =
  * answers by the next item of `answers`, idempotent by the key as the API: 'accept' records it a second after the last one (or answers the original);
  * 'gateway' records it the same way and answers 502; 'arriveAndLose' records it and never answers; 'lose' never answers; 'conflict' answers 409
  * ClientPunchIdConflict; 'notActive' answers 409 PunchNotRecorded; 'channel' answers it with the reason ChannelNotAllowed; 'hold' waits for `release`.
- * `GET /me/punch-context` answers `context`, or a 500 when it is 'error'.
+ * `GET /me/punch-context` answers `context`, or a 500 when it is 'error'. The panel runs in `panelEnvironment`.
  */
 function renderPanel(
   punches: PunchSummary[],
   answers: Answer[],
   initialContext: MyPunchContext | 'error' = webDay,
+  panelEnvironment: PunchEnvironment = environment,
 ) {
   const sent: Sent[] = [];
   let context = initialContext;
@@ -229,7 +236,7 @@ function renderPanel(
   render(
     <I18nextProvider i18n={createI18n()}>
       <QueryClientProvider client={queryClient}>
-        <PunchPanel environment={environment} />
+        <PunchPanel environment={panelEnvironment} />
       </QueryClientProvider>
     </I18nextProvider>,
   );
@@ -474,7 +481,7 @@ describe('PunchPanel (UX-010 in the web, BLK-F0-012)', () => {
     expect(posts()).toHaveLength(1);
   });
 
-  it('does not send a punch of the same type within the window of RN-023 after another accepted one', async () => {
+  it('RF_MAR_005_CA2_a_punch_of_the_same_type_within_the_window_after_another_accepted_one_is_not_sent_and_says_when_it_was_recorded', async () => {
     const { posts } = renderPanel([], ['accept', 'accept']);
     await enabled(/Registrar entrada/);
     await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
@@ -486,6 +493,41 @@ describe('PunchPanel (UX-010 in the web, BLK-F0-012)', () => {
     expect(await screen.findByText('Ya registraste tu entrada a las 09:02.')).toBeInTheDocument();
     expect(posts()).toHaveLength(2);
   });
+
+  it.each([
+    ['a shorter window that has passed', 10, 20_000, true],
+    ['a shorter window that has not passed', 10, 5_000, false],
+    ['no window: the policy turned it off', 0, 0, true],
+  ])(
+    'takes the window of RN-023 of the person from the context (RF-MAR-005): %s',
+    async (_, seconds, elapsedMs, sentAgain) => {
+      let elapsed = 0;
+      const { posts, queryClient } = renderPanel(
+        [],
+        ['accept', 'accept', 'accept'],
+        { ...webDay, duplicateWindowSeconds: seconds },
+        { ...environment, monotonic: () => elapsed },
+      );
+      await waitFor(() => {
+        expect(queryClient.getQueryState(getMeGetPunchContextQueryKey())?.status).toBe('success');
+      });
+      await enabled(/Registrar entrada/);
+      await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
+      await enabled(/Registrar salida/);
+      await userEvent.click(screen.getByRole('button', { name: /Registrar salida/ }));
+      await enabled(/Registrar entrada/);
+
+      elapsed = elapsedMs;
+      await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
+      if (sentAgain) {
+        expect(await screen.findByText('Listo: Entrada a las 09:02.')).toBeInTheDocument();
+        expect(posts()).toHaveLength(3);
+      } else {
+        expect(await screen.findByText('Ya registraste tu entrada a las 09:02.')).toBeInTheDocument();
+        expect(posts()).toHaveLength(2);
+      }
+    },
+  );
 
   it('disables the button from the tap until the answer, so a second tap sends nothing (RF-MAR-005)', async () => {
     const { posts, release } = renderPanel([], ['hold']);
@@ -537,6 +579,7 @@ describe('PunchPanel (UX-010 in the web, BLK-F0-012)', () => {
         timeZone: null,
         workMode: null,
         channels: [],
+        duplicateWindowSeconds: null,
       },
     ],
   ])('keeps the button when %s: the server decides (RN-141)', async (_, day) => {

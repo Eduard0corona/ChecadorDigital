@@ -10,7 +10,8 @@ namespace Jornada.IntegrationTests;
 
 /// <summary>
 /// The values of the policies that the punch path reads, in the context of a punch (BLK-F1-006 parts 6b and 6d; 03 §12.3, RN-220; 05 §3.4
-/// <c>IOrganizationQueries.GetPunchContextAsync</c>), and the name of the work site of the receipt (07 <c>WorkSiteRef</c>).
+/// <c>IOrganizationQueries.GetPunchContextAsync</c>), the name of the work site of the receipt (07 <c>WorkSiteRef</c>) and the window of RN-023 that the
+/// web reads with <c>GET /me/punch-context</c> (part 6i-2).
 /// </summary>
 public sealed partial class StructureEndpointsTests
 {
@@ -48,6 +49,17 @@ public sealed partial class StructureEndpointsTests
         // The values are those of the day of the punch: in September none was in force yet.
         var (september, _) = await PunchAndDayAsync(api, ana, Instant.FromUtc(2026, 9, 15, 15, 0));
         september.Policies.ShouldBe(before.Policies);
+
+        // The web reads the window of the person with the day of /me/punch-context, so it sends no second punch of the same type within it (RN-023,
+        // RF-MAR-005 CA2): the 10 s of the work site.
+        var person = await WorkerPersonAsync(identity, ana, workMode: null);
+        await using (var server = await StartAtAsync(identity, MidOctober))
+        {
+            using var client = await ClientAsync(identity, server, person);
+            var (read, context, _) = await SendAsync(client, HttpMethod.Get, MyPunchContextPath);
+            read.ShouldBe(HttpStatusCode.OK, context.ToJsonString());
+            ((int?)context["duplicateWindowSeconds"]).ShouldBe(10, context.ToJsonString());
+        }
 
         async Task SaveAsync(string key, JsonObject value)
         {

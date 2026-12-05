@@ -18,26 +18,25 @@ namespace Jornada.Modules.TimeTracking.Punches;
 /// <c>Punch.View</c>), the search of the punches in reach (<c>GET /api/v1/punches</c>, <c>Punch.View</c>) and the receipt for the worker (<c>GET /api/v1/punches/{punchId}/receipt</c>, <c>Punch.ViewReceipt</c>). A punch is never edited
 /// nor deleted: <c>PUT</c>, <c>PATCH</c> and <c>DELETE</c> on it answer 405 and stay in the audit log (RF-MAR-017). Also the context of the
 /// punch of the person (<c>GET /api/v1/me/punch-context</c>, <c>Punch.ViewOwn</c>, the permission of API-Me; BLK-F1-005), minimal: the work mode of the
-/// day and its channels. The online punch counts against the quota <c>punch-online</c> of 07 §1.7: over it, a 429 <c>RateLimited</c> with
+/// day, its channels and the window of RN-023 in the client. The online punch counts against the quota <c>punch-online</c> of 07 §1.7: over it, a 429 <c>RateLimited</c> with
 /// <c>Retry-After</c>, and nothing is recorded. And the notes of the worker about their punches (D30): add one
 /// (<c>POST /api/v1/punches/{punchId}/annotations</c>, <c>Punch.Record</c>, only the own punches) and read them
 /// (<c>GET /api/v1/punches/{punchId}/annotations</c>, <c>Punch.View</c>).
 /// </summary>
 internal static class PunchEndpoints
 {
-    // x-rf stays empty: the skeleton fulfils no acceptance criterion of RF-MAR-001 or RF-MAR-013 yet (verification, status, receipt, offline cache);
-    // BLK-F1-006 and BLK-F1-007 declare them with the tests of their CA (TST-090).
-    private static readonly ContractExtensions RecordContract = new([], ["SEC-002", "SEC-003", "SEC-011", "SEC-028", "SEC-029"], []);
+    // x-rf names the requirements each operation serves (07 §7); those whose every criterion has its test are in tools/gates/implemented-rf.txt (TST-090).
+    private static readonly ContractExtensions RecordContract = new(["RF-MAR-001", "RF-MAR-005"], ["SEC-002", "SEC-003", "SEC-011", "SEC-028", "SEC-029"], []);
 
     private static readonly ContractExtensions ListMineContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
 
     private static readonly ContractExtensions DetailContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
 
-    private static readonly ContractExtensions ReceiptContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
+    private static readonly ContractExtensions ReceiptContract = new(["RF-MAR-012"], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
 
-    private static readonly ContractExtensions SearchContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
+    private static readonly ContractExtensions SearchContract = new(["RF-MAR-012"], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
 
-    private static readonly ContractExtensions ContextContract = new(["RF-VER-010"], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
+    private static readonly ContractExtensions ContextContract = new(["RF-VER-010", "RF-MAR-005"], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
 
     private static readonly ContractExtensions AnnotateContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
 
@@ -141,7 +140,9 @@ internal static class PunchEndpoints
             .WithSummary("Dónde y cómo marca hoy el trabajador: la modalidad del día y los canales que permite su regla de verificación")
             .WithDescription(
                 "Se lee igual que al registrar un marcaje (RN-141, RF-VER-010): la fecha en la zona del centro, la modalidad efectiva de ese día y los " +
-                "canales de la regla de verificación del trabajador en esa modalidad. La web solo ofrece su botón si Web es uno de ellos (09 F-02). Sin " +
+                "canales de la regla de verificación del trabajador en esa modalidad. La web solo ofrece su botón si Web es uno de ellos (09 F-02). Lleva " +
+                "también duplicateWindowSeconds, la ventana de su política en la que el cliente no crea otro marcaje del mismo tipo después de uno " +
+                "aceptado (RN-023, RF-MAR-005). Sin " +
                 "expediente vinculado o sin relación laboral vigente responde status InactiveEmployment sin día. No incluye todavía los métodos por tipo, " +
                 "las geocercas, el horario, la ventana offline ni el umbral de reloj de 07, que llegan con la app.")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.PunchViewOwn), ContextContract)

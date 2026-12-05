@@ -16,4 +16,9 @@ export interface MyPunchContext {
   /** @nullable */
   workMode: string | null;
   channels: string[];
+  /**
+     * @nullable
+     * @pattern ^-?(?:0|[1-9]\d*)$
+     */
+  duplicateWindowSeconds: number | string | null;
 }

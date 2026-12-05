@@ -179,7 +179,7 @@ export const esMX = {
       emptyTitle: 'Todavía no hay nada que mostrar',
       emptyBody: 'Aquí verás el resumen de tu empresa cuando empiece a registrarse la jornada.',
     },
-    // UX-010 in the web of the worker, as far as the walking skeleton goes (BLK-F0-012): the state of the day, the next punch and today's punches.
+    // UX-010 in the web of the worker, minimal until BLK-F1-007 brings the portal: the state of the day, the next punch and today's punches.
     punch: {
       title: 'Registrar mi jornada',
       offShift: 'Fuera de jornada',
