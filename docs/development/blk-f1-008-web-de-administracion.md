@@ -1,14 +1,16 @@
 # BLK-F1-008 — Web de administración de la organización
 
-> **Estado (5-dic-2026):** en curso. La parte 8a está fusionada (Eduard0corona/ChecadorDigital#174); la 8b está en este PR.
+> **Estado (5-dic-2026):** en curso. Las partes 8a y 8b están fusionadas (Eduard0corona/ChecadorDigital#174 y Eduard0corona/ChecadorDigital#176); la 8c-1 está en este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-007. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-007.
 >
 > El bloque (10 BLK-F1-008) busca "que RH configure la empresa sin soporte": las pantallas de UX-090, UX-091, UX-092, UX-094, UX-077, UX-078 y UX-098 sobre la API de BLK-F1-002, BLK-F1-004 y BLK-F1-005, con la página de referencia de BLK-F0-010. Se entrega en partes, cada una en su PR:
 >
 > 1. **8a** (Eduard0corona/ChecadorDigital#174; §1): los textos con selectores tipados (`enableSelector: 'optimize'`), para que el catálogo crezca con las pantallas del bloque.
-> 2. **8b** (este PR; §2): la página de Configuración y el menú por permiso; `/personas` pide `Organization.Manage`, como `GET /employees`.
-> 3. **8c**: UX-091, las razones sociales con sus registros patronales (RF-ADM-002 CA1 y CA2).
+> 2. **8b** (Eduard0corona/ChecadorDigital#176; §2): la página de Configuración y el menú por permiso; `/personas` pide `Organization.Manage`, como `GET /employees`.
+> 3. **8c**: UX-091, en dos PR:
+>    - **8c-1** (este PR; §3): las razones sociales, su alta, su cambio y su desactivación (RF-ADM-002 CA1 y CA2);
+>    - **8c-2**: los registros patronales de cada una.
 > 4. **8d**: UX-092, los datos y la zona de un centro con sus razones sociales (RF-ADM-003 CA1), y el enlace a su "Red de la oficina".
 > 5. **8e**: UX-094, el árbol de áreas, los equipos con sus miembros y los jefes directos (RF-ADM-005, el ciclo de RF-ADM-009).
 > 6. **8f**: los trabajadores, en dos PR:
@@ -78,6 +80,36 @@ BLK-F1-007 dejó anotado el riesgo en su nota: con las llaves escritas como cade
 |---|---|---|
 | 09 §3.5 (Configuración, el menú por permiso, el auditor sin Configuración) | `settings.ts`, `SettingsPage`, `menu.ts` | `App.test.tsx`: RH ve Personas y Configuración, y la página le ofrece Horarios con su descripción, no Políticas, que solo lee; el administrador ve las tres pantallas en orden; el auditor no ve Personas ni Configuración, y `/configuracion` le muestra "Sin acceso"; todos los permisos del menú y de las pantallas son de la matriz. `Schedules.test.tsx`, `VerificationRules.test.tsx` y `OfficeNetwork.test.tsx`: la página de Configuración ofrece su pantalla a quien la cambia. |
 | 07 API-Admin-Organization (`GET /employees` con `Organization.Manage`) | `menu.ts` (`/personas`) | `App.test.tsx`: con `Organization.View` no aparece Personas. |
+
+## 3. Las razones sociales (parte 8c-1)
+
+UX-091 (RF-ADM-002) muestra las razones sociales del tenant. Para cada una se registra su RFC, régimen fiscal, domicilio fiscal y representante legal. Una razón social con historial no se elimina: se desactiva. La API es la de BLK-F1-002 (07 API-Admin-Organization): `GET` y `POST /employers`, `GET` y `PUT /employers/{employerId}`, y `POST /employers/{employerId}/deactivate`.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| La lista | `EmployersPage` en `/configuracion/razones-sociales` | Razón social, RFC, tipo de persona, jurisdicción y estado, por páginas (`cursor`), con las activas y las inactivas. La lee quien tiene `Organization.View`. Quien tiene `Employer.Manage` (el administrador) ve además "Nueva razón social", "Editar" y, en las activas, "Desactivar". |
+| El alta y el cambio | `EmployerFormPage` en `/nueva` y `/:employerId/editar` | Pide `Employer.Manage`. Campos: razón social, tipo de persona, RFC, régimen fiscal (opcional, tres dígitos), representante legal, jurisdicción y el domicilio fiscal (calle, número exterior e interior, colonia, código postal, municipio, localidad y entidad). El alta lleva su `Idempotency-Key` y el cambio el `If-Match` con la ETag leída. |
+| El RFC (CA1) | `isValidRfc` en `employer.ts` | Aplica la misma regla que la API (`Rfc.IsValid`): tres letras para una persona moral o cuatro para una física (la Ñ y el & cuentan como letras), una fecha AAMMDD que existe en el siglo XX o en el XXI y una homoclave de tres letras o dígitos. El formulario lo pasa a mayúsculas y no envía un RFC que no cumple. Si la API responde de todos modos con un error del campo, o con 409 `DuplicateEmployerRfc`, el error se muestra junto al RFC. |
+| La desactivación (CA2) | El panel de `EmployersPage` | Explica que una razón social nunca se elimina, que conserva sus trabajadores, sus registros y su historial, y que ya no se le agregan centros ni registros patronales. Desactiva con el `If-Match` de la lista. Con 412 o 404 avisa y vuelve a leer la lista; con 403 muestra que la persona no puede hacerlo. La pantalla no tiene "eliminar", porque la API no tiene `DELETE`. |
+| Las entidades | `geo.states` en `es-MX.ts` | Los nombres de las 32 entidades por su clave del INEGI ("01" a "32"), que es lo que guarda la API (`stateCode`). |
+| Configuración | `settings.ts` | Razones sociales es la primera pantalla, con `Employer.Manage`, en el orden de 09 §3.5. |
+
+### Decisiones y `SUPUESTO:` (parte 8c-1)
+
+- `SUPUESTO:` **El tamaño de la empresa y el código SCIAN no se muestran.** La API los guarda, pero ni UX-091 ni RF-ADM-002 los piden. Al cambiar una razón social, el formulario devuelve los valores que leyó, para no borrarlos. En el alta van vacíos.
+- `SUPUESTO:` **Valores por defecto:** el alta empieza con persona moral y jurisdicción federal. La persona puede cambiar los dos antes de guardar.
+- **El dígito verificador del RFC no se recalcula,** como tampoco lo hace la API: lo verifica el SAT.
+- **Los registros patronales llegan en 8c-2,** con su propia lista dentro de cada razón social. Esa parte registra RF-ADM-002 en `tools/gates/implemented-rf.txt`. Sus dos CA ya tienen prueba en la API (BLK-F1-002) y en la web (esta parte), pero el RF también pide los registros patronales.
+- **El logotipo para PDF no entra:** la API de BLK-F1-002 no lo tiene (ver "Decisiones del bloque").
+
+### Trazabilidad (parte 8c-1)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| RF-ADM-002 CA1 (un RFC con formato inválido no se guarda) | `isValidRfc`, el esquema de `EmployerFormPage` | `Employers.test.tsx`: `RF_ADM_002_CA1_an_rfc_with_an_invalid_format_is_not_saved` (un RFC inválido muestra su error y no hay `POST`), la tabla de `isValidRfc` (personas morales y físicas, Ñ y &, fechas que no existen, homoclave) y el error del RFC que da la API o el 409 `DuplicateEmployerRfc` se muestran en su campo. |
+| RF-ADM-002 CA2 (una razón social solo se desactiva) | `EmployersPage` (panel de desactivación) | `RF_ADM_002_CA2_an_employer_is_only_deactivated_never_deleted`: no hay acción de eliminar, y desactivar manda `POST …/deactivate` con `If-Match`. Un 412 vuelve a leer la lista. |
+| 07 (`Employer.Manage` para escribir, `Organization.View` para leer) | `App.tsx`, `EmployersPage` | RH ve la lista sin acciones y el formulario le muestra "Sin acceso". El administrador da de alta con el borrador exacto y su `Idempotency-Key`, y cambia con `If-Match` conservando el tamaño y el SCIAN. Un 412 al guardar avisa del cambio y ofrece recargar. |
+| 09 §3.5 (Configuración) | `settings.ts` | `Employers.test.tsx`: la página de Configuración ofrece Razones sociales al administrador. `App.test.tsx`: a RH le ofrece solo Horarios. |
 
 ## Cambios a docs propuestos
 
