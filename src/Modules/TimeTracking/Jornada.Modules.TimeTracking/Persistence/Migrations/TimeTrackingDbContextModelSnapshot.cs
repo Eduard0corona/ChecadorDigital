@@ -113,6 +113,11 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
                     b.Property<int?>("ClockSkewSeconds")
                         .HasColumnType("int");
 
+                    b.Property<byte[]>("CommentCommitment")
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
                     b.Property<DateTimeOffset?>("DeviceWallClock")
                         .HasPrecision(3)
                         .HasColumnType("datetimeoffset(3)");
@@ -250,6 +255,8 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
                             t.HasCheckConstraint("CK_Punch_Channel", "[Channel] = 'Web'");
 
                             t.HasCheckConstraint("CK_Punch_ClockSkew", "[ClockSkewSeconds] IS NULL OR [DeviceWallClock] IS NOT NULL");
+
+                            t.HasCheckConstraint("CK_Punch_CommentCommitment", "[CommentCommitment] IS NULL OR [LedgerSeq] IS NOT NULL");
 
                             t.HasCheckConstraint("CK_Punch_Folio", "[Folio] IS NULL OR [Folio] LIKE 'J-[0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z]-[0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z]'");
 
