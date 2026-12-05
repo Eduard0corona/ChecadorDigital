@@ -21,7 +21,7 @@ public sealed class IdentitySchemaTests(SqlServerFixture sql)
 
         (await TablesAsync(connection)).ShouldBe(
             [
-                "__EFMigrationsHistory", "OpenIddictApplications", "OpenIddictAuthorizations", "OpenIddictScopes", "OpenIddictTokens",
+                "__EFMigrationsHistory", "ActivationCode", "OpenIddictApplications", "OpenIddictAuthorizations", "OpenIddictScopes", "OpenIddictTokens",
                 "TenantMembership", "User", "UserClaim", "UserLogin", "UserPasskey", "UserToken",
             ],
             ignoreOrder: true,
@@ -37,7 +37,7 @@ public sealed class IdentitySchemaTests(SqlServerFixture sql)
         (await ScalarAsync(connection, """
             SELECT COUNT(*) FROM sys.security_predicates AS p JOIN sys.tables AS t ON t.object_id = p.target_object_id
             WHERE SCHEMA_NAME(t.schema_id) = N'identity';
-            """)).ShouldBe(0, "06 §4.2: identity is exempt; TenantMembership is a listed exempt table");
+            """)).ShouldBe(0, "06 §4.2: identity is exempt; TenantMembership and ActivationCode are listed exempt tables");
         (await ScalarAsync(connection, """
             SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
             WHERE TABLE_SCHEMA = N'identity' AND TABLE_NAME <> N'__EFMigrationsHistory'

@@ -16,6 +16,8 @@ import { identityUrl } from '../support/urls';
 const email = required('E2E_ADMIN_EMAIL');
 const password = required('E2E_ADMIN_PASSWORD');
 const tenant = required('E2E_TENANT');
+// The number of the worker of the seed on this run: the workers of previous runs stay in a local database, under the same name.
+const employeeNumber = required('E2E_EMPLOYEE_NUMBER');
 const sessionPath = '/api/v1/bff/session';
 const loginPath = `/api/v1/bff/login?returnUrl=${encodeURIComponent(sessionPath)}`;
 
@@ -117,12 +119,14 @@ test('el administrador configura la organización desde la web: asistente, razó
   await expect(page).toHaveURL(/\/personas$/);
   await expectAccessible(page);
 
-  // 6. That worker becomes the direct manager of the worker of the seed from today (RF-ADM-009; 07: POST /employees/{employeeId}/manager).
+  // 6. That worker becomes the direct manager of the worker of the seed from today (RF-ADM-009; 07: POST /employees/{employeeId}/manager), found by its
+  // whole number: the search takes it, and the name is the same as the workers of previous runs.
+  const worker = `Persona E2E, número ${employeeNumber}`;
   await page.goto('/configuracion/estructura/jefes');
-  await page.getByRole('searchbox', { name: 'Buscar trabajador' }).fill('Persona');
+  await page.getByRole('searchbox', { name: 'Buscar trabajador' }).fill(employeeNumber);
   await page
     .getByRole('group', { name: 'Trabajadores encontrados' })
-    .getByRole('radio', { name: /^Persona E2E, número / })
+    .getByRole('radio', { name: worker, exact: true })
     .check();
   await expect(page.getByText('No tiene jefe directo: sus solicitudes van a RH.')).toBeVisible();
   await page.getByRole('searchbox', { name: 'Buscar al nuevo jefe' }).fill(manager.family);
@@ -132,9 +136,7 @@ test('el administrador configura la organización desde la web: asistente, razó
     .check();
   await page.getByRole('button', { name: 'Cambiar jefe' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'es jefe directo de' })).toHaveText(
-    new RegExp(
-      `^Desde el .+, ${escape(managerName)} es jefe directo de Persona E2E, número [A-Z0-9-]+\\.$`,
-    ),
+    new RegExp(`^Desde el .+, ${escape(managerName)} es jefe directo de ${escape(worker)}\\.$`),
   );
   await expect(
     page.getByText(new RegExp(`^Su jefe directo es ${escape(managerName)} desde el `)),

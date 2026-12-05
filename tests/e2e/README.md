@@ -41,12 +41,15 @@ migrador y en la API.
 
 3. Las cuentas de la prueba: la del trabajador, la del administrador y la cuenta sin roles a la que el administrador
    asigna uno. `tests/Jornada.E2E.Seed` las borra si existen y las vuelve a crear sin segundo factor, así que se corre
-   antes de cada ejecución. Solo corre en Development:
+   antes de cada ejecución. También registra un trabajador nuevo con el número de `E2E_EMPLOYEE_NUMBER`, y la prueba
+   del administrador lo busca por ese número: los de corridas anteriores se quedan en la base, así que el número es
+   nuevo en cada ejecución (la misma razón social no repite números). Solo corre en Development:
 
    ```bash
+   export E2E_EMPLOYEE_NUMBER="E2E-$(openssl rand -hex 4 | tr 'a-f' 'A-F')"
    DOTNET_ENVIRONMENT=Development E2E__Email="$E2E_EMAIL" E2E__Password="$E2E_PASSWORD" \
      E2E__AdminEmail="$E2E_ADMIN_EMAIL" E2E__AdminPassword="$E2E_ADMIN_PASSWORD" E2E__TargetEmail="$E2E_TARGET_EMAIL" \
-     E2E__Tenant="$E2E_TENANT" dotnet run --project tests/Jornada.E2E.Seed
+     E2E__Tenant="$E2E_TENANT" E2E__EmployeeNumber="$E2E_EMPLOYEE_NUMBER" dotnet run --project tests/Jornada.E2E.Seed
    ```
 
 4. El certificado HTTPS de desarrollo. En Linux, `--trust` termina con código 4 porque no puede confiarlo en los

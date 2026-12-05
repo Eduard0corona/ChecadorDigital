@@ -57,6 +57,9 @@
     "org.Employment": {
       "class": "Mutable"
     },
+    "org.Invitation": {
+      "class": "Mutable"
+    },
     "org.ManagerAssignment": {
       "class": "Mutable"
     },

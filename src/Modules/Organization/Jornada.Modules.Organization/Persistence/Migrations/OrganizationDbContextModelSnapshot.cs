@@ -727,6 +727,102 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.Invitation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("ActivatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid>("ActivationCodeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Channel")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<short>("ReminderCount")
+                        .HasColumnType("smallint");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<DateTime>("SentAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EmployeeId");
+
+                    b.HasIndex("TenantId", "Status", "ExpiresAtUtc")
+                        .HasDatabaseName("IX_Invitation_TenantId_Status_ExpiresAtUtc");
+
+                    b.HasIndex(new[] { "TenantId", "EmployeeId" }, "IX_Invitation_TenantId_EmployeeId");
+
+                    b.HasIndex(new[] { "TenantId", "ActivationCodeId" }, "UQ_Invitation_TenantId_ActivationCodeId")
+                        .IsUnique();
+
+                    b.HasIndex(new[] { "TenantId", "EmployeeId" }, "UQ_Invitation_TenantId_EmployeeId_Sent")
+                        .IsUnique()
+                        .HasFilter("[Status] = 'Sent'");
+
+                    b.ToTable("Invitation", "org", t =>
+                        {
+                            t.HasCheckConstraint("CK_Invitation_Activated", "([Status] = 'Activated' AND [ActivatedAtUtc] IS NOT NULL) OR ([Status] <> 'Activated' AND [ActivatedAtUtc] IS NULL)");
+
+                            t.HasCheckConstraint("CK_Invitation_Channel", "[Channel] IN ('Email', 'Sms', 'Printed')");
+
+                            t.HasCheckConstraint("CK_Invitation_Expires", "[ExpiresAtUtc] > [SentAtUtc]");
+
+                            t.HasCheckConstraint("CK_Invitation_ReminderCount", "[ReminderCount] >= 0");
+
+                            t.HasCheckConstraint("CK_Invitation_Status", "[Status] IN ('Sent', 'Activated', 'Expired', 'Revoked')");
+                        });
+                });
+
             modelBuilder.Entity("Jornada.Modules.Organization.Persistence.ManagerAssignment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1580,6 +1676,16 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired()
                         .HasConstraintName("FK_Employment_Employer");
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.Invitation", b =>
+                {
+                    b.HasOne("Jornada.Modules.Organization.Persistence.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_Invitation_Employee");
                 });
 
             modelBuilder.Entity("Jornada.Modules.Organization.Persistence.ManagerAssignment", b =>

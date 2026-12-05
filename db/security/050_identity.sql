@@ -7,9 +7,15 @@
 --   lo anule) le quita al host todo acceso a él; si no, un host comprometido podría borrar o falsear filas y romper o saltarse una migración.
 --   jornada_app_role (Api): solo SELECT de TenantMembership (GET /me/tenants, 07 API-Session; SUPUESTO: 05 §4.4 no lo lista) y de la vista
 --   TenantMemberDirectory (GET /users, UX-098: el nombre, el estado de la membresía, el trabajador vinculado y si la cuenta tiene segundo factor;
---   SUPUESTO: 05 §4.4 tampoco la lista, BLK-F1-008 8g-1); nada más del esquema, ni [identity].[User] (correo, celular, contraseña y llaves). La vista
---   y sus tablas son del mismo dueño, así que la cadena de propiedad le deja leer la vista sin permiso sobre las tablas.
---   jornada_worker_role hereda estas lecturas porque es miembro de jornada_app_role (020_roles.sql).
+--   SUPUESTO: 05 §4.4 tampoco la lista, BLK-F1-008 8g-1) y lo que sigue de ActivationCode; nada más del esquema, ni [identity].[User] (correo,
+--   celular, contraseña y llaves). La vista y sus tablas son del mismo dueño, así que la cadena de propiedad le deja leer la vista sin permiso sobre
+--   las tablas.
+--   jornada_app_role y ActivationCode (06 ENT-ActivationCode: «lo inserta jornada_api con INSERT + UPDATE (RevokedAtUtc)», BLK-F1-009 9a): INSERT de la
+--   fila y UPDATE solo de RevokedAtUtc, para revocar los códigos abiertos de un trabajador al emitirle otro o al cancelar su invitación. SUPUESTO: el
+--   UPDATE filtra por Id o por (TenantId, EmployeeId) y por los códigos que siguen abiertos, y SQL Server exige SELECT de las columnas del WHERE; se
+--   concede solo de Id, TenantId, EmployeeId, RedeemedAtUtc y RevokedAtUtc. Nunca de CodeHash ni de Attempts: la Api no compara códigos ni cuenta
+--   intentos (eso es de Identity), y el mapeo de EF no genera valores en la base, así que el INSERT no lee nada de vuelta.
+--   jornada_worker_role hereda estos permisos porque es miembro de jornada_app_role (020_roles.sql).
 IF SCHEMA_ID(N'identity') IS NOT NULL
     GRANT SELECT, INSERT, UPDATE, DELETE ON SCHEMA::[identity] TO jornada_identity_role;
 
@@ -21,3 +27,10 @@ IF OBJECT_ID(N'[identity].TenantMembership', N'U') IS NOT NULL
 
 IF OBJECT_ID(N'[identity].TenantMemberDirectory', N'V') IS NOT NULL
     GRANT SELECT ON [identity].TenantMemberDirectory TO jornada_app_role;
+
+IF OBJECT_ID(N'[identity].ActivationCode', N'U') IS NOT NULL
+BEGIN
+    GRANT INSERT ON [identity].ActivationCode TO jornada_app_role;
+    GRANT SELECT ON [identity].ActivationCode (Id, TenantId, EmployeeId, RedeemedAtUtc, RevokedAtUtc) TO jornada_app_role;
+    GRANT UPDATE ON [identity].ActivationCode (RevokedAtUtc) TO jornada_app_role;
+END
