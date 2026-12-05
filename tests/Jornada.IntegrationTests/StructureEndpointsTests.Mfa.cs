@@ -86,9 +86,17 @@ public sealed partial class StructureEndpointsTests
         (await RequiresMfaAsync(identity, brunoUser)).ShouldBeFalse();
 
         // An active membership in another tenant without a worker asks for it too; a suspended one does not count.
-        await identity.AddMembershipAsync(brunoUser, TestDatabase.TenantB.Value, MembershipStatus.Suspended);
+        var tenantB = TestDatabase.TenantB.Value;
+        await identity.AddMembershipAsync(brunoUser, tenantB, MembershipStatus.Suspended);
         (await RequiresMfaAsync(identity, brunoUser)).ShouldBeFalse();
-        await identity.SetMembershipStatusAsync(brunoUser, TestDatabase.TenantB.Value, MembershipStatus.Active);
+        await identity.SetMembershipStatusAsync(brunoUser, tenantB, MembershipStatus.Active);
+        (await RequiresMfaAsync(identity, brunoUser)).ShouldBeTrue();
+
+        // Bruno is a worker in both tenants: the procedure reads each one under its own tenant (RLS), so a role over others only in the second one asks
+        // for the factor, for the whole account (SEC-024). A procedure that fixed the context once, or stopped after the first membership, would miss it.
+        await ExecuteAsync(identity.Database, $"UPDATE [identity].TenantMembership SET EmployeeId = NEWID() WHERE UserId = '{brunoUser}' AND TenantId = '{tenantB}';");
+        (await RequiresMfaAsync(identity, brunoUser)).ShouldBeFalse();
+        await ApiServer.GrantAsync(identity.Database, tenantB, brunoUser, Roles.HrGeneralist.Code);
         (await RequiresMfaAsync(identity, brunoUser)).ShouldBeTrue();
     }
 
@@ -99,28 +107,37 @@ public sealed partial class StructureEndpointsTests
         await using var api = await ApiServer.StartAsync(identity);
         var staff = await identity.CreateUserAsync();
         await identity.AddMembershipAsync(staff, TenantA);
+        // Two workers, so the procedure goes through its loop and sets the tenant of the membership: one only a worker, one with a role over others.
+        var worker = await identity.CreateUserAsync();
+        await identity.AddMembershipAsync(worker, TenantA, employeeId: Guid.CreateVersion7());
+        await ApiServer.GrantAsync(identity.Database, TenantA, worker, Roles.Employee.Code, "Self");
+        var lead = await identity.CreateUserAsync();
+        await identity.AddMembershipAsync(lead, TenantA, employeeId: Guid.CreateVersion7());
+        await ApiServer.GrantAsync(identity.Database, TenantA, lead, Roles.HrGeneralist.Code);
 
         await using var connection = new SqlConnection(identity.ConnectionString);
         await connection.OpenAsync(TestContext.Current.CancellationToken);
 
-        // Only EXECUTE: the procedure answers one bit, and leaves no tenant in the context of the session.
-        await using (var command = connection.CreateCommand())
+        // Only EXECUTE: the procedure answers one bit, and leaves no tenant in the context of the session, whether it answers before its loop (a membership
+        // without a worker) or after setting the tenant of each membership (06 §5: the context of RLS is set for the work and cleared).
+        foreach (var (user, requiresMfa) in new[] { (staff, true), (worker, false), (lead, true) })
         {
+            await using var command = connection.CreateCommand();
             command.CommandText = "EXEC [identity].AccountRequiresMfa @UserId = @user, @AtUtc = @at; SELECT CAST(SESSION_CONTEXT(N'TenantId') AS nvarchar(36));";
-            command.Parameters.AddWithValue("@user", staff);
+            command.Parameters.AddWithValue("@user", user);
             command.Parameters.AddWithValue("@at", TimeProvider.System.GetUtcNow().UtcDateTime);
             await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
             (await reader.ReadAsync(TestContext.Current.CancellationToken)).ShouldBeTrue();
             reader.FieldCount.ShouldBe(1);
             reader.GetName(0).ShouldBe("RequiresMfa");
-            reader.GetBoolean(0).ShouldBeTrue();
+            reader.GetBoolean(0).ShouldBe(requiresMfa);
             (await reader.NextResultAsync(TestContext.Current.CancellationToken)).ShouldBeTrue();
             (await reader.ReadAsync(TestContext.Current.CancellationToken)).ShouldBeTrue();
             (await reader.IsDBNullAsync(0, TestContext.Current.CancellationToken)).ShouldBeTrue("the procedure clears the tenant it set");
         }
 
         // Never the tables of the roles or of the chain of command, nor the catalogue of roles, even with a tenant in the context.
-        foreach (var table in new[] { "org.RoleAssignment", "org.ManagerClosure" })
+        foreach (var table in new[] { "org.RoleAssignment", "org.ManagerClosure", "plat.Role" })
         {
             await using var command = connection.CreateCommand();
             command.CommandText = $"EXEC sys.sp_set_session_context @key = N'TenantId', @value = @tenant; SELECT COUNT(*) FROM {table};";
