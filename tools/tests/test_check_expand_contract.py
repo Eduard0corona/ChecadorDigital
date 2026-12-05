@@ -970,7 +970,9 @@ class GitCliTests(TempRepoTestCase):
 
     def test_a_view_whose_definition_the_gate_cannot_read_leaves_every_contract_unverifiable(self):
         """The review of Eduard0corona/ChecadorDigital#189: a view the base maps, defined in a constant or with an interpolated
-        name, reads columns the gate cannot see; until its definition is written inline, no contract counts as covered."""
+        name, reads columns the gate cannot see; until its definition is written inline, no contract counts as covered. The
+        review of Eduard0corona/ChecadorDigital#190: nor while part of it is out of sight (holes of an interpolated string, or a
+        `+` next to a constant); and a literal split in the middle of a word counts joined."""
         hidden = """
         modelBuilder.Entity("Jornada.Modules.Sample.Hidden", b =>
             {
@@ -987,11 +989,19 @@ class GitCliTests(TempRepoTestCase):
             header='    internal static class Scripts\n    {\n        public const string ViewSql = "CREATE VIEW [sample].[Hidden] AS SELECT Ghost AS Shown FROM [sample].[Thing]";\n    }\n\n',
         )
         interpolated = migration('migrationBuilder.Sql($"CREATE VIEW [{Schema}].[Hidden] AS SELECT Ghost AS Shown FROM [sample].[Thing]");', name="Hidden")
+        holes = migration('migrationBuilder.Sql($"CREATE VIEW [sample].[Hidden] AS SELECT {Columns} AS Shown FROM [sample].[Other]");', name="Hidden")
+        concatenated = migration(
+            'migrationBuilder.Sql("CREATE VIEW [sample].[Hidden] AS SELECT " + Columns + " AS Shown FROM [sample].[Other]");', name="Hidden"
+        )
+        split = migration('migrationBuilder.Sql("CREATE VIEW [sample].[Hidden] AS SELECT Leg" + "acy AS Shown FROM [sample].[Other]");', name="Hidden")
         inline = migration('migrationBuilder.Sql("CREATE VIEW [sample].[Hidden] AS SELECT Ghost AS Shown FROM [sample].[Thing]");', name="Hidden")
         up = 'migrationBuilder.DropColumn(name: "Legacy", schema: "sample", table: "Other");'
         cases = [
             (constant, 1, "NO VERIFICABLE: el código N-1 lee la vista sample.hidden"),
             (interpolated, 1, "NO VERIFICABLE: el código N-1 lee la vista sample.hidden"),
+            (holes, 1, "NO VERIFICABLE: el código N-1 lee la vista sample.hidden"),
+            (concatenated, 1, "NO VERIFICABLE: el código N-1 lee la vista sample.hidden"),
+            (split, 1, f"todavía nombra «Legacy» ({MIGRATIONS}/20261201095000_Hidden.cs, vista sample.hidden)"),
             (inline, 0, ""),
         ]
         for definition, code, expected in cases:

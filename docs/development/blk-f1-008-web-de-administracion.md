@@ -536,6 +536,7 @@ UX-090 en su versión mínima (10 BLK-F1-008: "razón social → centro → hora
 - **El resto de los pasos de UX-090 espera a sus bloques:** la organización con su logotipo (la API no lo tiene, como dicen las decisiones del bloque), el contrato de encargo (DPA, PRV-001), el convenio y el aviso de privacidad (BLK-F1-020), la verificación por defecto y los valores de privacidad de PRV-037, la importación y la invitación (BLK-F1-009), y la retención por litigio (BLK-F1-033). Cada uno entra en la lista cuando exista su pantalla.
 - **RF-ADM-001 no se registra en `tools/gates/implemented-rf.txt`.** CA2 tiene su prueba, pero CA1 (invitar a 85 trabajadores de un CSV y llegar al 100%) necesita BLK-F1-009. Se registra cuando ese bloque cierre el CA1.
 - **Después del alta asistida no se redirige al asistente.** RF-PLT-001 CA1 lo pide para el registro por autoservicio (UX-131), que no es de este bloque. El administrador lo encuentra primero en Configuración.
+- **El gate no da por leída una vista que solo pudo leer en parte** (MINOR de la revisión de Eduard0corona/ChecadorDigital#190). Los literales unidos por `+` se juntan sin separador, como en `_string`, así que un literal partido a media palabra (`"SELECT Leg" + "acyCode"`) cuenta como `LegacyCode`. Si el método que crea la vista tiene una cadena interpolada con huecos (`$"… {Columns} …"`) o un `+` junto a algo que no es un literal (`"… " + Columns + " …"`), la vista queda sin leer y todo contract sale NO VERIFICABLE (`_method_text`).
 
 ### Trazabilidad (parte 8h)
 
@@ -544,6 +545,7 @@ UX-090 en su versión mínima (10 BLK-F1-008: "razón social → centro → hora
 | RF-ADM-001 CA2 (la lista dice "pendiente: convenio" y advierte el impacto en el valor probatorio) | `AssistantPage` | `Assistant.test.tsx`: `RF_ADM_001_CA2_the_list_says_the_agreement_is_pending_and_warns_what_the_record_loses_as_evidence` (los cinco puntos en orden con su enlace, el aviso del convenio, 0 de 5, y que solo pregunta por una razón social y un centro activos). |
 | RF-ADM-001 (la lista mínima, guardar el avance) | `useAnyActive`, `useAnyActiveSchedule` | Cuenta una razón social activa y un horario activo de una página posterior, nunca un centro inactivo (40%, 2 de 5); retoma un paso: lo que guardó su pantalla aparece al regresar; una lista que falla no cuenta y se vuelve a leer. |
 | 09 §3.5 (Configuración, por permiso) y UX-090 (del TenantAdmin) | `settings.ts`, `App.tsx` | Es la primera pantalla que Configuración le ofrece al administrador; a RH no se le ofrece y la ruta le dice "Sin acceso". `App.test.tsx`: el orden de las pantallas del administrador. |
+| 11 §5.5 punto 3 (expand/contract) | `tools/check_expand_contract.py` (`_method_text`, `view_definitions`) | `test_a_view_whose_definition_the_gate_cannot_read_leaves_every_contract_unverifiable`: los huecos de una cadena interpolada y la concatenación con una constante dejan la vista NO VERIFICABLE; el literal partido a media palabra se lee junto y el contract falla. |
 
 ## Cambios a docs propuestos
 
