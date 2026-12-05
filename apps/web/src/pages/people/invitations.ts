@@ -1,8 +1,32 @@
-import type { EmployeeSummary } from '@jornada/api-client';
+import type { EmployeeSummary, InvitationView } from '@jornada/api-client';
 import { PEOPLE } from './person';
 
 /** Where the printed invitations of the chosen workers are issued and printed (BLK-F1-009 part 9c). */
 export const PRINT_INVITATIONS = `${PEOPLE}/invitaciones/imprimir`;
+
+/** Where human resources follows who has not activated their account (BLK-F1-009 part 9i-1, UX-077 "Activación"). */
+export const INVITATIONS = `${PEOPLE}/invitaciones`;
+
+/** The states of an invitation (06 ENT-Invitation; 07 GET /invitations `status`), in the order the filter offers them. */
+export const INVITATION_STATUSES = ['Sent', 'Expired', 'Activated', 'Revoked'] as const;
+
+export type InvitationStatus = (typeof INVITATION_STATUSES)[number];
+
+export const isInvitationStatus = (value: string): value is InvitationStatus =>
+  (INVITATION_STATUSES as readonly string[]).includes(value);
+
+/** The days since the sending the filter offers (07 `olderThanDays`; 0 is any): RF-ADM-008 CA2 reads "sin activar a los 3 días". */
+export const WAITING_DAYS = [0, 3, 7, 14, 30] as const;
+
+/** Whether an invitation can be printed again: one still waiting or whose code expired. An activated one needs none, and a cancelled one was replaced. */
+export const canReprint = (invitation: InvitationView) =>
+  invitation.status === 'Sent' || invitation.status === 'Expired';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The whole days since the invitation was sent, at the instant given (the clock of the server), never fewer than 0. */
+export const daysWaiting = (invitation: InvitationView, now: number) =>
+  Math.max(0, Math.floor((now - Date.parse(invitation.sentAt)) / DAY_MS));
 
 /** 07 POST /invitations/print: from 1 to 100 workers a print (part 9b). */
 export const MAX_PRINTED = 100;

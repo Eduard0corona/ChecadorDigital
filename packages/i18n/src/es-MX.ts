@@ -2043,6 +2043,56 @@ export const esMX = {
         print: 'Imprimir invitaciones',
         clear: 'Quitar selección',
         tooMany: 'Se imprimen hasta {{max}} a la vez: quita {{extra}} de la selección.',
+        // UX-077 "Activación" (RF-ADM-008 CA2, BLK-F1-009 part 9i-1): who has not activated, to print their invitations again.
+        list: {
+          title: 'Invitaciones',
+          intro:
+            'Quién no ha activado su cuenta, empezando por la invitación más antigua. Elige a quién volver a imprimir su invitación: cada hoja nueva anula la anterior.',
+          filters: 'Filtros de invitaciones',
+          status: 'Estado',
+          olderThan: 'Enviadas hace',
+          anyDay: 'Cualquier día',
+          atLeast: '{{count}} día o más',
+          atLeast_other: '{{count}} días o más',
+          filterStatuses: {
+            Sent: 'Sin activar',
+            Expired: 'Vencidas',
+            Activated: 'Activadas',
+            Revoked: 'Canceladas',
+            all: 'Todas',
+          },
+          statuses: {
+            Sent: 'Sin activar',
+            Expired: 'Vencida',
+            Activated: 'Activada',
+            Revoked: 'Cancelada',
+          },
+          channels: {
+            Printed: 'Hoja impresa',
+            Email: 'Correo',
+            Sms: 'SMS',
+          },
+          caption: 'Invitaciones de tu alcance',
+          choose: 'Elegir a {{name}} para volver a imprimir su invitación',
+          name: 'Nombre',
+          waiting: 'Tiempo sin activar',
+          days: '{{count}} día',
+          days_other: '{{count}} días',
+          channel: 'Medio',
+          sent: 'Enviada',
+          expires: 'Vence',
+          reminders: 'Recordatorios',
+          chooseAll: 'Elegir a todos ({{count}})',
+          reprint: 'Volver a imprimir',
+          empty: {
+            title: 'Nadie lleva 3 días sin activar',
+            body: 'Aquí aparece quien recibió su invitación hace 3 días o más y todavía no activa su cuenta.',
+          },
+          noMatch: {
+            title: 'Ninguna invitación coincide',
+            body: 'Cambia el estado o los días para ver otras invitaciones.',
+          },
+        },
         sheets: {
           title: 'Imprimir invitaciones',
           intro:

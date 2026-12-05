@@ -3,6 +3,7 @@ import type {
   EmployeeSummary,
   EmployeeView,
   EmployerView,
+  InvitationView,
   WorkSiteView,
 } from '@jornada/api-client';
 import { createI18n } from '@jornada/i18n';
@@ -162,6 +163,7 @@ function renderPeople(
     create?: (body: unknown) => Reply | undefined;
     workSites?: () => Reply | undefined;
     print?: (body: unknown) => Reply;
+    invitations?: (search: URLSearchParams) => Reply;
   } = {},
 ) {
   const sent: Sent[] = [];
@@ -251,6 +253,12 @@ function renderPeople(
         etag: '"etag-1"',
       } as unknown as EmployeeView;
       return reply({ status: 201, body: saved });
+    }
+
+    if (parsed.pathname === '/api/v1/invitations' && method === 'GET') {
+      return options.invitations === undefined
+        ? all([])
+        : reply(options.invitations(parsed.searchParams));
     }
 
     if (parsed.pathname === '/api/v1/invitations/print' && method === 'POST') {
@@ -1133,5 +1141,173 @@ describe('RF-ADM-008, the printed invitations', () => {
       'Imprimir invitaciones',
     );
     expect(screen.queryByRole('button', { name: 'Generar las hojas' })).not.toBeInTheDocument();
+  });
+});
+
+const INVITATIONS = '/personas/invitaciones';
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** An invitation sent `daysAgo` whole days and an hour ago by the clock of the test (the API sends no `Date`, so it is also the clock of the server). */
+const invitation = (
+  employeeId: string,
+  displayName: string,
+  status: string,
+  daysAgo: number,
+  overrides: Partial<InvitationView> = {},
+): InvitationView => ({
+  id: `inv-${employeeId}`,
+  employeeId,
+  displayName,
+  channel: 'Printed',
+  status,
+  sentAt: new Date(Date.now() - daysAgo * DAY_MS - 60 * 60 * 1000).toISOString(),
+  expiresAt: '2026-12-12T15:00:00Z',
+  activatedAt: status === 'Activated' ? '2026-12-04T15:00:00Z' : null,
+  reminderCount: 0,
+  ...overrides,
+});
+
+const page = (items: InvitationView[], nextCursor: string | null = null): Reply => ({
+  status: 200,
+  body: { items, nextCursor },
+});
+
+const waitingInvitations = () => [
+  invitation('emp-dora', 'Dora Paz', 'Expired', 9, { channel: 'Email', reminderCount: 2 }),
+  invitation('emp-ana', 'Ana López', 'Sent', 4),
+];
+
+describe('RF-ADM-008 CA2, the invitations without activation', () => {
+  it('RF_ADM_008_CA2_lists_who_has_not_activated_after_3_days_with_how_long_they_have_waited_and_prints_their_invitations_again', async () => {
+    const user = userEvent.setup();
+    const { sent, router } = renderPeople(PEOPLE, hr, {
+      invitations: () => page(waitingInvitations()),
+    });
+
+    await user.click(await screen.findByRole('link', { name: 'Invitaciones' }));
+    expect(router.state.location.pathname).toBe(INVITATIONS);
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Invitaciones' }),
+    ).toBeInTheDocument();
+
+    // By default, who got their invitation at least 3 days ago and has not activated, a page of 200 at a time.
+    const asked = requests(sent, 'GET', '/api/v1/invitations');
+    expect(asked).toHaveLength(1);
+    expect(Object.fromEntries(asked[0]?.search ?? [])).toEqual({
+      status: 'Sent',
+      olderThanDays: '3',
+      limit: '200',
+    });
+    expect(screen.getByLabelText('Estado')).toHaveValue('Sent');
+    expect(screen.getByLabelText('Enviadas hace')).toHaveValue('3');
+
+    const ana = cells(await screen.findByRole('row', { name: /Ana López/ }));
+    expect(ana.slice(1, 5)).toEqual(['Ana López', 'Sin activar', '4 días', 'Hoja impresa']);
+    expect(ana[7]).toBe('0');
+    const dora = cells(screen.getByRole('row', { name: /Dora Paz/ }));
+    expect(dora.slice(1, 5)).toEqual(['Dora Paz', 'Vencida', '9 días', 'Correo']);
+    expect(dora[7]).toBe('2');
+    expect(
+      within(screen.getByRole('row', { name: /Ana López/ })).getByRole('link', {
+        name: 'Ana López',
+      }),
+    ).toHaveAttribute('href', '/personas/emp-ana');
+
+    // One by one or all at once; the sheets are issued on the page of the sheets, never here.
+    await user.click(
+      screen.getByRole('checkbox', {
+        name: 'Elegir a Ana López para volver a imprimir su invitación',
+      }),
+    );
+    expect(screen.getByRole('status')).toHaveTextContent('1 trabajador elegido');
+    await user.click(screen.getByRole('button', { name: 'Elegir a todos (2)' }));
+    expect(screen.getByRole('status')).toHaveTextContent('2 trabajadores elegidos');
+    expect(screen.getByRole('checkbox', { name: /Dora Paz/ })).toBeChecked();
+
+    await user.click(screen.getByRole('button', { name: 'Volver a imprimir' }));
+    expect(router.state.location.pathname).toBe(PRINT);
+    // In the order they were chosen: the one chosen alone first, then the rest.
+    const who = within(await screen.findByRole('list', { name: 'Para quién' }));
+    expect(who.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Ana López',
+      'Dora Paz',
+    ]);
+    expect(requests(sent, 'POST', '/api/v1/invitations/print')).toHaveLength(0);
+  });
+
+  it('RF_ADM_008_CA2_filters_by_status_and_days_and_offers_nothing_to_print_again_for_an_activated_invitation', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderPeople(INVITATIONS, hr, {
+      invitations: (search) =>
+        search.get('status') === 'Activated'
+          ? page([invitation('emp-carla', 'Carla Díaz', 'Activated', 20)])
+          : page([]),
+    });
+
+    // Nobody waiting by default: the page says who would appear.
+    expect(
+      await screen.findByRole('heading', { name: 'Nadie lleva 3 días sin activar' }),
+    ).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText('Estado'), 'Activadas');
+    await user.selectOptions(screen.getByLabelText('Enviadas hace'), 'Cualquier día');
+
+    const carla = cells(await screen.findByRole('row', { name: /Carla Díaz/ }));
+    expect(carla.slice(0, 4)).toEqual(['No aplica', 'Carla Díaz', 'Activada', 'No aplica']);
+    expect(
+      within(screen.getByRole('row', { name: /Carla Díaz/ })).queryByRole('checkbox'),
+    ).toBeNull();
+    expect(screen.queryByRole('button', { name: /Elegir a todos/ })).not.toBeInTheDocument();
+    const last = requests(sent, 'GET', '/api/v1/invitations').at(-1);
+    expect(last?.search.get('status')).toBe('Activated');
+    expect(last?.search.has('olderThanDays')).toBe(false);
+
+    // Every status at once asks for none; a filter that finds nothing says so.
+    await user.selectOptions(screen.getByLabelText('Estado'), 'Todas');
+    expect(
+      await screen.findByRole('heading', { name: 'Ninguna invitación coincide' }),
+    ).toBeInTheDocument();
+    expect(requests(sent, 'GET', '/api/v1/invitations').at(-1)?.search.has('status')).toBe(false);
+  });
+
+  it('reads the next page of invitations and keeps the ones chosen', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderPeople(INVITATIONS, hr, {
+      invitations: (search) =>
+        search.get('cursor') === null
+          ? page([invitation('emp-dora', 'Dora Paz', 'Sent', 10)], '1')
+          : page([invitation('emp-ana', 'Ana López', 'Sent', 5)]),
+    });
+
+    await user.click(await screen.findByRole('checkbox', { name: /Dora Paz/ }));
+    await user.click(screen.getByRole('button', { name: 'Cargar más' }));
+
+    expect(await screen.findByRole('row', { name: /Ana López/ })).toBeInTheDocument();
+    expect(requests(sent, 'GET', '/api/v1/invitations').at(-1)?.search.get('cursor')).toBe('1');
+    expect(screen.getByRole('checkbox', { name: /Dora Paz/ })).toBeChecked();
+    expect(screen.getByRole('button', { name: 'Elegir a todos (2)' })).toBeInTheDocument();
+  });
+
+  it('says when the invitations could not be read and reads them again', async () => {
+    const user = userEvent.setup();
+    let failing = true;
+    renderPeople(INVITATIONS, hr, {
+      invitations: () => (failing ? problem(500, 'Internal') : page(waitingInvitations())),
+    });
+
+    // An error of the server is retried twice (`createQueryClient`) before it shows.
+    const alert = await screen.findByRole('alert', {}, { timeout: 5000 });
+    expect(within(alert).getByText(/7F3K-2QXA/)).toBeInTheDocument();
+    failing = false;
+    await user.click(within(alert).getByRole('button', { name: 'Reintentar' }));
+
+    expect(await screen.findByRole('row', { name: /Ana López/ })).toBeInTheDocument();
+  });
+
+  it('is only for whom manages the organization', async () => {
+    const { sent } = renderPeople(INVITATIONS, auditor);
+
+    expect(await screen.findByRole('heading', { name: 'Sin acceso' })).toBeInTheDocument();
+    expect(requests(sent, 'GET', '/api/v1/invitations')).toEqual([]);
   });
 });

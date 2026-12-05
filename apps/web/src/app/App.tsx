@@ -37,6 +37,7 @@ import { NewSchedulePage } from '../pages/schedules/NewSchedulePage';
 import { SchedulesPage } from '../pages/schedules/SchedulesPage';
 import { SettingsPage } from '../pages/settings/SettingsPage';
 import { InvitationSheetsPage } from '../pages/people/InvitationSheetsPage';
+import { InvitationsPage } from '../pages/people/InvitationsPage';
 import { NewPersonPage } from '../pages/people/NewPersonPage';
 import { PeoplePage } from '../pages/people/PeoplePage';
 import { UserRolesPage } from '../pages/roles/UserRolesPage';
@@ -97,6 +98,15 @@ export const routes: RouteObject[] = [
         element: (
           <RequirePermission permission="Organization.Manage">
             <NewPersonPage />
+          </RequirePermission>
+        ),
+      },
+      // Who has not activated their account, to print their invitations again (BLK-F1-009 part 9i-1; 07: GET /invitations, "HR, ADM").
+      {
+        path: 'personas/invitaciones',
+        element: (
+          <RequirePermission permission="Organization.Manage">
+            <InvitationsPage />
           </RequirePermission>
         ),
       },
