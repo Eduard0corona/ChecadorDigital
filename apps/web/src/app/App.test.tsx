@@ -113,8 +113,49 @@ describe('the menu (09 §3.5)', () => {
     }
   });
 
-  it('gives the start page to every session', () => {
+  it('gives the start page to every session that is not only a worker, and the portal to whoever may record their own punch', () => {
     expect(menuFor(new Set()).map((item) => item.path)).toEqual(['/']);
+    expect(menuFor(new Set(), new Set(['Punch.Record'])).map((item) => item.path)).toEqual(['/mi']);
+    expect(
+      menuFor(new Set(['Report.View']), new Set(['Punch.Record', 'Report.View'])).map(
+        (item) => item.path,
+      ),
+    ).toEqual(['/', '/mi', '/reportes']);
+  });
+
+  it('gives a worker only their portal (09 §3.4 [WT]): the start page takes them to "Mi jornada"', async () => {
+    const { router } = renderApp('/', {
+      'GET /api/v1/bff/session': session(['Me.View', 'Punch.Record'], [], ['Employee']),
+    });
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Mi jornada' }),
+    ).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/mi');
+    const nav = screen.getByRole('navigation', { name: 'Menú principal' });
+    expect(
+      within(nav)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['Mi jornada']);
+  });
+
+  it('gives whoever manages others and records their own punch both the start page and their portal', async () => {
+    renderApp('/', {
+      'GET /api/v1/bff/session': session(
+        ['Punch.Record', 'Report.View'],
+        ['Report.View'],
+        ['Employee', 'HrGeneralist'],
+      ),
+    });
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Inicio' })).toBeInTheDocument();
+    const nav = screen.getByRole('navigation', { name: 'Menú principal' });
+    expect(
+      within(nav)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['Inicio', 'Mi jornada', 'Reportes']);
   });
 });
 
@@ -201,6 +242,15 @@ describe('the routes', () => {
       screen.getByText('No tienes acceso a esta sección. Si crees que es un error, habla con RH.'),
     ).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Configuración' })).not.toBeInTheDocument();
+  });
+
+  it("answers the informative page to the portal opened without the permission to record one's own punch", async () => {
+    renderApp('/mi', { 'GET /api/v1/bff/session': session(['Report.View']) });
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Sin acceso' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Mi jornada' })).not.toBeInTheDocument();
   });
 
   it('answers its own 404 to a route that does not exist, with the way back', async () => {

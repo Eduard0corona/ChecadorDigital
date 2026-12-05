@@ -13,9 +13,11 @@ import {
 import { formatTime } from '@jornada/i18n';
 import { Button, PunchButton, TimeWithZone, punchIcons, type PunchAction } from '@jornada/ui-web';
 import { useQueryClient } from '@tanstack/react-query';
-import { useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { nextActions, startOfLocalDay, uuidv7, webPunch } from '../app/punch';
+import { useOnline } from '../app/online';
+import { isEstimatedTime, nextActions, startOfLocalDay, uuidv7, webPunch } from '../app/punch';
+import { PunchReceipt } from './PunchReceipt';
 
 const typeLabels = {
   ClockIn: 'punch.type.clockIn',
@@ -32,6 +34,15 @@ const alreadyRecordedLabels = {
 } as const;
 
 const isPunchAction = (type: string): type is PunchAction => type in typeLabels;
+
+// The word of each state of a punch (09 §2.5), for the line of the last punch.
+const statusLabels: Partial<
+  Record<string, 'punch.status.valid' | 'punch.status.underReview' | 'punch.status.invalidated'>
+> = {
+  Valid: 'punch.status.valid',
+  UnderReview: 'punch.status.underReview',
+  Invalidated: 'punch.status.invalidated',
+};
 
 // Why a punch is "en revisión", by the category of 07 `StatusReasonCategory` that the worker sees (RN-143).
 const reviewReasonLabels = {
@@ -123,8 +134,12 @@ type Outcome =
 type Refusal = { kind: 'notActive' } | { kind: 'channel'; detail: string | null } | null;
 
 /**
- * UX-010 in the web of the worker, minimal until BLK-F1-007 brings the portal (BLK-F0-012, on the punch API of BLK-F1-006): the state of the day, the next
- * valid punch with `PunchButton` and the punches of today. The official time is the one of the server (RN-007); the panel shows it in the zone of capture.
+ * UX-010 in the portal of the worker (`/mi`, 09 §3.4 `[WT]`; BLK-F0-012 and BLK-F1-007 part 7e-1, on the punch API of BLK-F1-006): the state of the
+ * day, the next valid punch with `PunchButton`, the receipt of what was recorded (UX-012, `PunchReceipt`), the last punch with its receipt and the
+ * punches of today. The official time is the one of the server (RN-007); the panel shows it in the zone of capture.
+ *
+ * The web keeps no queue offline (RF-MAR-016 SUPUESTO, UX-010 `[WT]`): while the browser knows it has no network, the buttons are disabled with "use
+ * the app". A network that is up but does not reach the API is a lost answer, handled below.
  *
  * A channel the rule of the day does not offer has no button (RF-VER-011, RN-141; 09 F-02): when `/me/punch-context` says that the browser is not a
  * channel of today, the panel says where to punch instead (RF-VER-010 CA1). Only that answer hides the buttons: while it loads, when it fails, or for an
@@ -159,7 +174,10 @@ export function PunchPanel({
   const context = useMeGetPunchContext({
     query: { refetchOnWindowFocus: 'always', refetchInterval: CONTEXT_REFRESH_MS },
   });
+  const online = useOnline();
+  const receiptId = useId();
   const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [receiptOpen, setReceiptOpen] = useState(false);
   const [sending, setSending] = useState<PunchAction | null>(null);
   // Whether an attempt of the body being sent may have arrived (the network or a 5xx): one mutation at a time, so one flag for the current body.
   const uncertain = useRef(false);
@@ -280,6 +298,7 @@ export function PunchPanel({
     }
 
     setOutcome(null);
+    setReceiptOpen(false);
     uncertain.current = false;
     setSending(action);
     create.mutate({
@@ -287,7 +306,11 @@ export function PunchPanel({
     });
   };
 
-  const time = (punch: PunchSummary) => formatTime(punch.occurredAt, punch.local.captureTimeZone);
+  // "09:00", or "09:00 (estimada)" for an estimated time (RN-007): the last punch may come from the app offline (RF-MAR-004, any channel).
+  const time = (punch: PunchSummary) => {
+    const local = formatTime(punch.occurredAt, punch.local.captureTimeZone);
+    return isEstimatedTime(punch) ? t('time.estimated', { time: local }) : local;
+  };
 
   // "En tu centro se marca en el kiosco, no desde la web." (RF-VER-010 CA1); a rule always offers some channel (BLK-F1-005), the general text otherwise.
   const whereToPunch = (day: MyPunchContext) => {
@@ -299,6 +322,7 @@ export function PunchPanel({
   const typeOf = (punch: PunchSummary) =>
     isPunchAction(punch.type) ? t(typeLabels[punch.type]) : punch.type;
   const items = (today.data?.items ?? []).filter((item) => isPunchAction(item.type));
+  const lastStatus = latest === undefined ? undefined : statusLabels[latest.status];
 
   return (
     <section
@@ -334,10 +358,15 @@ export function PunchPanel({
             <p className="text-body">{whereToPunch(elsewhere)}</p>
           ) : (
             <div className="flex flex-col gap-3">
+              {!online && (
+                <p className="text-body" role="alert">
+                  {t('page.punch.offline')}
+                </p>
+              )}
               {actions.map((action, index) => (
                 <PunchButton
                   action={action}
-                  disabled={latestQuery.isPending || context.isPending || busy}
+                  disabled={latestQuery.isPending || context.isPending || busy || !online}
                   key={action}
                   methodHint={index === 0 ? t('page.punch.methodHint') : undefined}
                   onPress={() => {
@@ -373,6 +402,38 @@ export function PunchPanel({
         {shown?.kind === 'duplicate' &&
           t(alreadyRecordedLabels[shown.action], { time: time(shown.punch) })}
       </div>
+      {shown?.kind === 'recorded' && <PunchReceipt punch={shown.punch} />}
+      {shown === null && latest !== undefined && isPunchAction(latest.type) && (
+        // UX-010 7: "Último registro: Entrada 08:57 · Válido · Folio J-7K3P-9Q2D" → its receipt (UX-012 as a receipt).
+        <div className="flex flex-col gap-2">
+          <p className="text-body">
+            {lastStatus === undefined
+              ? t('page.punch.lastWithoutStatus', {
+                  type: typeOf(latest),
+                  time: time(latest),
+                  folio: latest.folio,
+                })
+              : t('page.punch.last', {
+                  type: typeOf(latest),
+                  time: time(latest),
+                  status: t(lastStatus),
+                  folio: latest.folio,
+                })}
+          </p>
+          <Button
+            aria-controls={receiptOpen ? receiptId : undefined}
+            aria-expanded={receiptOpen}
+            className="self-start"
+            onClick={() => {
+              setReceiptOpen((open) => !open);
+            }}
+            variant="outline"
+          >
+            {t('page.punch.showReceipt')}
+          </Button>
+          {receiptOpen && <PunchReceipt id={receiptId} punch={latest} />}
+        </div>
+      )}
       {shown?.kind === 'lost' && (
         <p className="text-body" role="alert">
           {t('page.punch.lost')}
@@ -411,6 +472,7 @@ export function PunchPanel({
                 <span>{typeOf(item)}</span>
                 <TimeWithZone
                   captureZone={item.local.captureTimeZone}
+                  estimated={isEstimatedTime(item)}
                   instantUtc={item.occurredAt}
                 />
               </li>

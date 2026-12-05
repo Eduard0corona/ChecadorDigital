@@ -41,12 +41,6 @@ internal sealed partial class AnonymizerNetworksJob(HttpClient http, SqlConnecti
     /// <summary>The file: every range of the routing table, IPv4 and IPv6, compressed with gzip.</summary>
     public static readonly Uri FileUri = new(Origin, "data/ip2asn-combined.tsv.gz");
 
-    /// <summary>The most the download may weigh (the file weighs less than 10 MB).</summary>
-    public const long MaxDownloadSize = 32L * 1024 * 1024;
-
-    /// <summary>The most its decompression may give (the text weighs less than 50 MB).</summary>
-    public const long MaxTextSize = 256L * 1024 * 1024;
-
     private static readonly Counter<long> Updates = JornadaTelemetry.Meter.CreateCounter<long>(
         "anonymizer.networks.updates", description: "Monthly loads of the local base of the networks of anonymizers, by status (replaced, rejected: the alert).");
 
@@ -55,6 +49,12 @@ internal sealed partial class AnonymizerNetworksJob(HttpClient http, SqlConnecti
 
     /// <summary>The fewest ranges of the list a whole file gives (it gives tens of thousands); the tests lower it.</summary>
     internal int MinimumRanges { get; init; } = 1_000;
+
+    /// <summary>The most the download may weigh, by its <c>Content-Length</c> or, without one (chunked), by what it gives (the file weighs less than 10 MB); the tests lower it.</summary>
+    internal long MaxDownloadSize { get; init; } = 32L * 1024 * 1024;
+
+    /// <summary>The most its decompression may give (the text weighs less than 50 MB); the tests lower it.</summary>
+    internal long MaxTextSize { get; init; } = 256L * 1024 * 1024;
 
     /// <summary>One monthly run (Hangfire passes its own cancellation).</summary>
     /// <param name="cancellationToken">Cancels the run.</param>

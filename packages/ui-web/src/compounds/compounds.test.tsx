@@ -77,6 +77,19 @@ describe('TimeWithZone', () => {
     expect(container.textContent).toBe('09:58');
   });
 
+  it('labels an estimated time "estimada", with its time of reference too (RN-007: no estimate shown as certified)', () => {
+    const { container } = renderWithI18n(
+      <TimeWithZone
+        captureZone="America/Tijuana"
+        estimated
+        instantUtc="2026-11-12T15:58:00Z"
+        referenceZone="America/Mexico_City"
+      />,
+    );
+
+    expect(container.textContent).toBe('07:58 (estimada) · 09:58 hora base');
+  });
+
   it('writes 12 h with a. m. and p. m. when the person prefers it', () => {
     renderWithI18n(
       <TimeWithZone

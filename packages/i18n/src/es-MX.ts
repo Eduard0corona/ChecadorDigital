@@ -29,6 +29,33 @@ export const esMX = {
     },
     recording: 'Registrando…',
   },
+  // UX-012 in the web (`ReceiptCard`, 09 §2.4): the title by the state, the date, the place, the verification, the state, the folio and the
+  // fingerprint. "Desde la web, red de la oficina" is the example of 09; the other places follow it. The methods are named with page.policies.methods.
+  receipt: {
+    title: {
+      clockIn: 'Entrada registrada',
+      clockOut: 'Salida registrada',
+      breakStart: 'Inicio de comida registrado',
+      breakEnd: 'Fin de comida registrado',
+    },
+    reviewTitle: '{{title}} — en revisión',
+    date: 'Fecha',
+    place: 'Lugar',
+    methods: 'Verificación',
+    method: '{{method}}: {{result}}',
+    noMethods: 'Ninguna (tu regla de hoy no la pide)',
+    result: {
+      pass: 'confirmada',
+      fail: 'no confirmada',
+      indeterminate: 'sin dato',
+    },
+    status: 'Estado',
+    folio: 'Folio',
+    fingerprint: 'Huella',
+    officeNetwork: 'Desde la web, red de la oficina',
+    outsideNetwork: 'Desde la web, fuera de la red de la oficina',
+    unknownNetwork: 'Desde la web, sin confirmar la red',
+  },
   workday: {
     flag: {
       corrected: 'Corregido',
@@ -109,6 +136,8 @@ export const esMX = {
   },
   time: {
     referenceZone: '{{time}} hora base',
+    // RN-007 (Presentación): every time whose state is not ServerObserved (offline, estimated) says so wherever it is shown.
+    estimated: '{{time}} (estimada)',
   },
   dialog: {
     cancel: 'Cancelar',
@@ -163,6 +192,8 @@ export const esMX = {
   },
   nav: {
     home: 'Inicio',
+    // The portal of the worker in the web (`/mi`, 09 §3.4 `[WT]`, UX-010): its entry of the menu and its title.
+    myDay: 'Mi jornada',
     attendance: 'Asistencia',
     people: 'Personas',
     payPeriods: 'Periodos y nómina',
@@ -232,6 +263,14 @@ export const esMX = {
       todayTitle: 'Tus registros de hoy',
       todayEmpty: 'Todavía no registras nada hoy.',
       todayError: 'No pudimos cargar tus registros de hoy.',
+      // UX-010 `[WT]`: the web keeps no queue offline, so without a network the button is disabled and says to use the app.
+      offline: 'Sin conexión. Usa la app para registrar sin internet.',
+      // UX-010 2 (the context of the day) and 7 (the last punch, whatever the day, and its receipt).
+      remoteToday: 'Hoy trabajas desde casa.',
+      last: 'Último registro: {{type}} {{time}} · {{status}} · Folio {{folio}}',
+      // A state the web does not know yet is not named rather than called valid (07 PunchStatus is closed today).
+      lastWithoutStatus: 'Último registro: {{type}} {{time}} · Folio {{folio}}',
+      showReceipt: 'Ver comprobante',
     },
     // UX-121, minimal (BLK-F1-001): the versions of the catalogue, a new draft and its two approvals.
     regulatory: {

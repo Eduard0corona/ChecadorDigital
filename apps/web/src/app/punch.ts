@@ -22,6 +22,14 @@ export function uuidv7(
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+/**
+ * Whether the time of a punch is an estimate, to be labelled "estimada" wherever it is shown (RN-007, Presentación): its state is not
+ * `ServerObserved` (an offline punch of the app or the kiosk, `AnchoredEstimate` or `UnanchoredEstimate`). `isEstimated` says the same; either one
+ * is enough, so a state the web does not know yet is never shown as an observed time.
+ */
+export const isEstimatedTime = (punch: Pick<PunchSummary, 'timeEvidenceStatus' | 'isEstimated'>) =>
+  punch.isEstimated || punch.timeEvidenceStatus !== 'ServerObserved';
+
 const two = (value: number) => String(value).padStart(2, '0');
 
 /**
