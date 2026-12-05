@@ -50,8 +50,9 @@ migraciones (las clases *Reader, 05 §3.4 regla 5) y los scripts .sql de db/; y 
 mapea un ModelSnapshot de la base (`ToView`): todos los literales del método (Up o un auxiliar, nunca Down()) con el
 último `CREATE [OR ALTER] VIEW` de esa vista en las migraciones de la base, porque el código N-1 lee la vista y la vista
 lee esas columnas; los literales unidos por `+` cuentan juntos. Una vista mapeada cuya definición no está así (en una
-constante, con el nombre interpolado o fuera de las migraciones) o no se lee completa (una cadena interpolada con huecos,
-o un `+` junto a algo que no es un literal) deja todo contract NO VERIFICABLE. Para una columna, cuenta el archivo que nombra la columna y su tabla. Y una operación cuyo nombre, tabla o esquema no es un literal no se puede comprobar.
+constante, con el nombre interpolado o fuera de las migraciones), no se lee completa (una cadena interpolada con huecos,
+o un `+` junto a algo que no es un literal) o tiene después otra migración que la nombra fuera de Down() (la redefine de
+una forma que el gate no lee) deja todo contract NO VERIFICABLE. Para una columna, cuenta el archivo que nombra la columna y su tabla. Y una operación cuyo nombre, tabla o esquema no es un literal no se puede comprobar.
 Así, el PR que quita la propiedad del modelo y el que borra la columna no pueden ser el mismo. Lo que el contract
 cubre sale como AVISO; lo que no, falla. Una declaración inválida también falla.
 
@@ -1038,20 +1039,31 @@ def view_definitions(
     unidos por `+` sin separador (`_method_text`). hand_written_uses no lee las migraciones, y el snapshot no ata a la vista
     las columnas que lee de otras tablas.
     Devuelve también las vistas de `views` sin una definición así (en una constante, con el nombre interpolado o fuera de
-    las migraciones) o cuyo método no se lee completo (una cadena interpolada con huecos, o un `+` junto a algo que no es un
-    literal), que el gate no puede comprobar."""
+    las migraciones), cuyo método no se lee completo (una cadena interpolada con huecos, o un `+` junto a algo que no es un
+    literal) o que una migración posterior a la de esa definición vuelve a nombrar fuera de `Down()` (la redefine de una
+    forma que el gate no lee, y la definición leída ya no es la vigente), que el gate no puede comprobar."""
     if not views:
         return {}, []
-    listed = git(root, "grep", "-l", "-i", "-w", "-F", "-e", "VIEW", ref, "--", ":(glob)**/Migrations/**", check=False)
+    names = sorted({name for _, name in views})
+    patterns = [arg for name in ["VIEW", *names] for arg in ("-e", name)]
+    listed = git(root, "grep", "-l", "-i", "-w", "-F", *patterns, ref, "--", ":(glob)**/Migrations/**", check=False)
     if listed.returncode not in (0, 1):
         raise ToolError("`git grep` falló al buscar la definición de las vistas en la base")
     # vista → (identificador de la migración, ruta, SQL, si su método se leyó completo)
     found: dict[tuple[str, str], tuple[str, str, str, bool]] = {}
+    named: dict[tuple[str, str], str] = {}  # vista → la última migración que la nombra fuera de Down()
     for path in _grep_paths(listed, ref):
         match = MIGRATION_PATH_RE.match(path)
         if not match or match.group("designer"):
             continue
-        for method, _, body in builder_methods(lex(show(root, ref, path))[0]):
+        tokens = lex(show(root, ref, path))[0]
+        methods = builder_methods(tokens)
+        undone = {token.pos for method, _, body in methods if method == "Down" for token in body}
+        for view in views:
+            word = re.compile(rf"(?<!\w){re.escape(view[1])}(?!\w)", re.IGNORECASE)
+            if any(token.kind in ("str", "id") and token.pos not in undone and word.search(token.value) for token in tokens):
+                named[view] = max(named.get(view, ""), match.group("id"))
+        for method, _, body in methods:
             if method == "Down":
                 continue
             pieces, complete = _method_text(body)
@@ -1061,9 +1073,11 @@ def view_definitions(
                     view = (schema.lower(), _sql_name(create.group("name")).lower())
                     if view in views and (view not in found or match.group("id") >= found[view][0]):
                         found[view] = (match.group("id"), path, "\n".join(pieces), complete)
-    unread = (views - found.keys()) | {view for view, (*_, complete) in found.items() if not complete}
+    unread = (views - found.keys()) | {
+        view for view, (migration, _, _, complete) in found.items() if not complete or named.get(view, "") > migration
+    }
     missing = sorted(f"{schema}.{name}" for schema, name in unread)
-    return {view: (path, text) for view, (_, path, text, complete) in found.items() if complete}, missing
+    return {view: (path, text) for view, (_, path, text, _) in found.items() if view not in unread}, missing
 
 
 def _method_text(body: list[Token]) -> tuple[list[str], bool]:
@@ -1217,9 +1231,10 @@ def main(argv: list[str] | None = None) -> int:
             if not missing:
                 return None
             return (
-                f"NO VERIFICABLE: el código N-1 lee la vista {', '.join(missing)}, y el gate no pudo leer completa su definición en las "
-                "migraciones de la base (un CREATE VIEW en literales de cadena dentro de Up o de un auxiliar, sin huecos interpolados ni "
-                "un `+` junto a algo que no es un literal), así que no sabe qué columnas lee"
+                f"NO VERIFICABLE: el código N-1 lee la vista {', '.join(missing)}, y el gate no pudo leer completa su definición vigente en "
+                "las migraciones de la base (un CREATE VIEW en literales de cadena dentro de Up o de un auxiliar, sin huecos interpolados "
+                "ni un `+` junto a algo que no es un literal, y sin una migración posterior que vuelva a nombrar la vista), así que no "
+                "sabe qué columnas lee"
             )
 
         for status, path in changed_paths(root, base, head):

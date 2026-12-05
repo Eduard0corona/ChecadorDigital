@@ -1,6 +1,6 @@
 # BLK-F1-008 — Web de administración de la organización
 
-> **Estado (5-dic-2026):** en curso. Las partes 8a, 8b, 8c-1, 8c-2, 8d, 8e-1, 8e-2, 8e-3, 8f-1, 8f-2, 8f-3, 8f-4, 8f-5, 8g-1 y 8g-2 están fusionadas (Eduard0corona/ChecadorDigital#174, Eduard0corona/ChecadorDigital#176, Eduard0corona/ChecadorDigital#177, Eduard0corona/ChecadorDigital#178, Eduard0corona/ChecadorDigital#179, Eduard0corona/ChecadorDigital#180, Eduard0corona/ChecadorDigital#181, Eduard0corona/ChecadorDigital#182, Eduard0corona/ChecadorDigital#183, Eduard0corona/ChecadorDigital#184, Eduard0corona/ChecadorDigital#185, Eduard0corona/ChecadorDigital#186, Eduard0corona/ChecadorDigital#187, Eduard0corona/ChecadorDigital#188 y Eduard0corona/ChecadorDigital#189); la 8g-3 está en este PR.
+> **Estado (5-dic-2026):** en curso. Las partes 8a, 8b, 8c-1, 8c-2, 8d, 8e-1, 8e-2, 8e-3, 8f-1, 8f-2, 8f-3, 8f-4, 8f-5, 8g-1, 8g-2 y 8g-3 están fusionadas (Eduard0corona/ChecadorDigital#174, Eduard0corona/ChecadorDigital#176, Eduard0corona/ChecadorDigital#177, Eduard0corona/ChecadorDigital#178, Eduard0corona/ChecadorDigital#179, Eduard0corona/ChecadorDigital#180, Eduard0corona/ChecadorDigital#181, Eduard0corona/ChecadorDigital#182, Eduard0corona/ChecadorDigital#183, Eduard0corona/ChecadorDigital#184, Eduard0corona/ChecadorDigital#185, Eduard0corona/ChecadorDigital#186, Eduard0corona/ChecadorDigital#187, Eduard0corona/ChecadorDigital#188, Eduard0corona/ChecadorDigital#189 y Eduard0corona/ChecadorDigital#190); la 8h está en este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-007. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-007.
 >
@@ -25,8 +25,8 @@
 > 7. **8g**: los roles, en tres PR:
 >    - **8g-1** (Eduard0corona/ChecadorDigital#188; §14): `GET /users` con las personas del tenant, su estado, su MFA, su trabajador vinculado y sus roles vigentes o programados;
 >    - **8g-2** (Eduard0corona/ChecadorDigital#189; §15): UX-098, la pestaña Usuarios con los roles como chips y la ficha de una persona con su historial;
->    - **8g-3** (este PR; §16): UX-098, asignar un rol con alcance y vigencia y revocarlo (RF-ADM-011).
-> 8. **8h** (§17): UX-090, el asistente mínimo con la lista del cliente (RF-ADM-001 CA2). Invitar espera a BLK-F1-009.
+>    - **8g-3** (Eduard0corona/ChecadorDigital#190; §16): UX-098, asignar un rol con alcance y vigencia y revocarlo (RF-ADM-011).
+> 8. **8h** (este PR; §17): UX-090, el asistente mínimo con la lista del cliente (RF-ADM-001 CA2). Invitar espera a BLK-F1-009.
 > 9. **8i**: la siembra de un administrador, la E2E "crear razón social → centro → trabajador → asignar jefe y rol" con axe y las capturas; cierra el bloque.
 
 ## Decisiones del bloque
@@ -537,6 +537,7 @@ UX-090 en su versión mínima (10 BLK-F1-008: "razón social → centro → hora
 - **RF-ADM-001 no se registra en `tools/gates/implemented-rf.txt`.** CA2 tiene su prueba, pero CA1 (invitar a 85 trabajadores de un CSV y llegar al 100%) necesita BLK-F1-009. Se registra cuando ese bloque cierre el CA1.
 - **Después del alta asistida no se redirige al asistente.** RF-PLT-001 CA1 lo pide para el registro por autoservicio (UX-131), que no es de este bloque. El administrador lo encuentra primero en Configuración.
 - **El gate no da por leída una vista que solo pudo leer en parte** (MINOR de la revisión de Eduard0corona/ChecadorDigital#190). Los literales unidos por `+` se juntan sin separador, como en `_string`, así que un literal partido a media palabra (`"SELECT Leg" + "acyCode"`) cuenta como `LegacyCode`. Si el método que crea la vista tiene una cadena interpolada con huecos (`$"… {Columns} …"`) o un `+` junto a algo que no es un literal (`"… " + Columns + " …"`), la vista queda sin leer y todo contract sale NO VERIFICABLE (`_method_text`).
+- **Una vista redefinida de una forma que el gate no lee deja de contar con su definición anterior** (MINOR de la revisión de Eduard0corona/ChecadorDigital#190). Si una migración posterior a la de la definición leída nombra la vista fuera de `Down()` (en una constante o con el nombre interpolado), la definición leída ya no es la vigente: la vista queda sin leer y todo contract sale NO VERIFICABLE. El gate busca también el nombre de cada vista mapeada en las migraciones, no solo la palabra `VIEW`.
 
 ### Trazabilidad (parte 8h)
 
@@ -546,6 +547,7 @@ UX-090 en su versión mínima (10 BLK-F1-008: "razón social → centro → hora
 | RF-ADM-001 (la lista mínima, guardar el avance) | `useAnyActive`, `useAnyActiveSchedule` | Cuenta una razón social activa y un horario activo de una página posterior, nunca un centro inactivo (40%, 2 de 5); retoma un paso: lo que guardó su pantalla aparece al regresar; una lista que falla no cuenta y se vuelve a leer. |
 | 09 §3.5 (Configuración, por permiso) y UX-090 (del TenantAdmin) | `settings.ts`, `App.tsx` | Es la primera pantalla que Configuración le ofrece al administrador; a RH no se le ofrece y la ruta le dice "Sin acceso". `App.test.tsx`: el orden de las pantallas del administrador. |
 | 11 §5.5 punto 3 (expand/contract) | `tools/check_expand_contract.py` (`_method_text`, `view_definitions`) | `test_a_view_whose_definition_the_gate_cannot_read_leaves_every_contract_unverifiable`: los huecos de una cadena interpolada y la concatenación con una constante dejan la vista NO VERIFICABLE; el literal partido a media palabra se lee junto y el contract falla. |
+| 11 §5.5 punto 3 (la definición vigente de una vista) | `tools/check_expand_contract.py` (`view_definitions`) | `test_a_view_redefined_out_of_sight_after_an_inline_definition_leaves_every_contract_unverifiable`: en línea y después en una constante o con el nombre interpolado sale NO VERIFICABLE; en línea y después en línea cuenta la nueva; una redefinición solo en `Down()` no cuenta. |
 
 ## Cambios a docs propuestos
 
