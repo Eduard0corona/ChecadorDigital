@@ -35,6 +35,8 @@ import { NewAssignmentPage } from '../pages/schedules/NewAssignmentPage';
 import { NewSchedulePage } from '../pages/schedules/NewSchedulePage';
 import { SchedulesPage } from '../pages/schedules/SchedulesPage';
 import { SettingsPage } from '../pages/settings/SettingsPage';
+import { DepartmentFormPage } from '../pages/structure/DepartmentFormPage';
+import { DepartmentsPage } from '../pages/structure/DepartmentsPage';
 import { WorkSiteFormPage } from '../pages/sites/WorkSiteFormPage';
 import { WorkSitesPage } from '../pages/sites/WorkSitesPage';
 import { menu } from './menu';
@@ -143,6 +145,30 @@ export const routes: RouteObject[] = [
         element: (
           <RequirePermission permission="AllowedIpRange.Manage">
             <OfficeNetworkPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/estructura',
+        element: (
+          <RequirePermission permission="Organization.View">
+            <DepartmentsPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/estructura/areas/nueva',
+        element: (
+          <RequirePermission permission="Organization.Manage">
+            <DepartmentFormPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/estructura/areas/:departmentId/editar',
+        element: (
+          <RequirePermission permission="Organization.Manage">
+            <DepartmentFormPage />
           </RequirePermission>
         ),
       },

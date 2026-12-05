@@ -2,6 +2,7 @@ import { keyFromSelector, type SelectorKey } from 'i18next';
 import {
   Building2,
   CalendarDays,
+  FolderTree,
   MapPin,
   Network,
   ShieldCheck,
@@ -48,6 +49,13 @@ export const settingsScreens: readonly SettingsScreen[] = [
     description: keyFromSelector(($) => $.page.settings.network),
     icon: Network,
     permission: 'AllowedIpRange.Manage',
+  },
+  {
+    path: '/configuracion/estructura',
+    label: keyFromSelector(($) => $.nav.structure),
+    description: keyFromSelector(($) => $.page.settings.structure),
+    icon: FolderTree,
+    permission: 'Organization.Manage',
   },
   {
     path: '/configuracion/horarios',

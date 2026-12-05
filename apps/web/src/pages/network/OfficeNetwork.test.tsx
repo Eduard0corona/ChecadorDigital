@@ -337,6 +337,30 @@ describe('UX-092, the network of the office (RF-VER-009)', () => {
     expect(writes(sent)[0]?.body).toMatchObject({ scopeType: 'WorkSite', scopeId: SITE });
   });
 
+  it('leaves out a work site of the link that is not among the active ones, and asks for one instead of sending it', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderNetwork('/configuracion/red/nueva?centro=desactivado', admin, []);
+
+    await user.type(await screen.findByLabelText(/^Red \(CIDR\)/), '201.150.10.0/24');
+    await user.type(screen.getByLabelText(/^Descripción/), 'Oficina piso 3');
+    const site = await screen.findByLabelText(/^Centro de trabajo/);
+    await screen.findByRole('option', { name: 'Monterrey Centro' });
+    expect(site).toHaveValue('');
+    await user.type(screen.getByLabelText(/^Primer día/), '2027-01-01');
+    await user.click(screen.getByRole('button', { name: 'Agregar red' }));
+
+    await waitFor(() => {
+      expect(site).toHaveAccessibleDescription(/Elige el centro de trabajo\./);
+    });
+    expect(writes(sent)).toHaveLength(0);
+    await user.selectOptions(site, 'Monterrey Centro');
+    await user.click(screen.getByRole('button', { name: 'Agregar red' }));
+    await waitFor(() => {
+      expect(writes(sent)).toHaveLength(1);
+    });
+    expect(writes(sent)[0]?.body).toMatchObject({ scopeType: 'WorkSite', scopeId: SITE });
+  });
+
   it('adds a network of the whole organization without a work site and without an end', async () => {
     const user = userEvent.setup();
     const { sent } = renderNetwork('/configuracion/red/nueva', admin, []);
