@@ -494,15 +494,63 @@ describe('UX-094, the change of the direct manager', () => {
     expect(screen.getByText('El trabajador o el jefe están fuera de tu alcance.')).toBeVisible();
   });
 
-  it('says that the worker or the manager is terminated', async () => {
+  it('reads the history again after a refusal of a state that changed, and says no cause for sure', async () => {
     const user = userEvent.setup();
-    renderManagers(MANAGERS, hr, { assign: () => problem(409, 'InvalidStateTransition') });
+    // Another person assigns Carla to Beto while this page still shows him without a manager: the API refuses the same assignment.
+    const betoHistory: ManagerAssignmentView[] = [];
+    const today = serverToday();
+    const { sent } = renderManagers(MANAGERS, hr, {
+      history: { 'emp-beto': betoHistory },
+      assign: () => {
+        betoHistory.push(assignment('asg-other', 'emp-carla', 'Carla Díaz', today));
+        return problem(409, 'InvalidStateTransition');
+      },
+    });
 
     await pickWorker(user, 'Beto Ruiz', 'Beto');
+    expect(
+      await screen.findByText('No tiene jefe directo: sus solicitudes van a RH.'),
+    ).toBeVisible();
     await pickManager(user, 'Carla Díaz', 'Carla');
     await user.click(screen.getByRole('button', { name: 'Cambiar jefe' }));
 
     expect(await screen.findByRole('heading', { name: 'No se puede cambiar' })).toBeVisible();
-    expect(screen.getByText('El trabajador o el jefe está dado de baja.')).toBeVisible();
+    expect(
+      screen.getByText(
+        'Alguien más pudo cambiar su jefe, o el trabajador o el jefe pudo darse de baja. Revisa el historial actualizado.',
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(/dado de baja/)).not.toBeInTheDocument();
+    expect(await screen.findByRole('row', { name: /Carla Díaz/ })).toBeVisible();
+    expect(cells(screen.getByRole('row', { name: /Carla Díaz/ }))).toContain('Vigente');
+    expect(requests(sent, 'GET', '/api/v1/employees/emp-beto/manager')).toHaveLength(2);
+  });
+
+  it('reads the history again after a cycle or a day that the history refuses', async () => {
+    const user = userEvent.setup();
+    let code = 'ManagerCycleDetected';
+    const { sent } = renderManagers(MANAGERS, hr, {
+      assign: () => (code === '' ? undefined : problem(409, code)),
+    });
+
+    await pickWorker(user, 'Beto Ruiz', 'Beto');
+    await pickManager(user, 'Carla Díaz', 'Carla');
+    await user.click(screen.getByRole('button', { name: 'Cambiar jefe' }));
+    await screen.findAllByText(/ya es jefe de/);
+    await waitFor(() => {
+      expect(requests(sent, 'GET', '/api/v1/employees/emp-beto/manager')).toHaveLength(2);
+    });
+
+    code = 'EffectiveDateConflict';
+    await user.click(screen.getByRole('button', { name: 'Cambiar jefe' }));
+    await screen.findAllByText(/Ese día no es posible/);
+    await waitFor(() => {
+      expect(requests(sent, 'GET', '/api/v1/employees/emp-beto/manager')).toHaveLength(3);
+    });
+
+    code = 'ManagerTreeBusy';
+    await user.click(screen.getByRole('button', { name: 'Cambiar jefe' }));
+    await screen.findByText(/Otro cambio de jefes está en curso/);
+    expect(requests(sent, 'GET', '/api/v1/employees/emp-beto/manager')).toHaveLength(3);
   });
 });

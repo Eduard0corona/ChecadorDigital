@@ -43,8 +43,12 @@ const ids = {
   validFrom: 'jefes-desde',
 } as const;
 
-/** What the API refused that the form says in words (07: 403 of a smaller scope, 404, 409 of a termination); any other is the standard error. */
-type Refusal = 'forbidden' | 'notFound' | 'terminated';
+/**
+ * What the API refused that the form says in words (07: 403 of a smaller scope, 404, 409 of a state that changed); any other is the standard error.
+ * The API answers 409 `InvalidStateTransition` to a termination, to the manager already in force and to an open row that another person just wrote:
+ * the form says none of them for sure.
+ */
+type Refusal = 'forbidden' | 'notFound' | 'changed';
 
 /** What the page says after a change: the names and the first day of the new manager. */
 interface Assigned {
@@ -292,6 +296,11 @@ function AssignForm({
       });
     },
     onError: (error) => {
+      // A 409 depends on the history, which may be older than the one stored (another person changed it): it is read again.
+      if (error.status === 409 && error.code !== 'ManagerTreeBusy') {
+        void queryClient.invalidateQueries({ queryKey: getEmployeeManagerListQueryKey(worker.id) });
+      }
+
       if (error.code === 'ManagerCycleDetected') {
         form.setError(
           'managerEmployeeId',
@@ -356,7 +365,7 @@ function AssignForm({
         : failure.status === 404
           ? 'notFound'
           : failure.code === 'InvalidStateTransition'
-            ? 'terminated'
+            ? 'changed'
             : null;
 
   return (
