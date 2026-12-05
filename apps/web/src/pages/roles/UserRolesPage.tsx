@@ -7,28 +7,34 @@ import {
   type RoleAssignmentView,
   type UserView,
 } from '@jornada/api-client';
-import { DataTable, ErrorState, formatLocalDate, localDateOf } from '@jornada/ui-web';
+import { Button, DataTable, ErrorState, formatLocalDate, localDateOf } from '@jornada/ui-web';
 import { useQuery } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
 import { ArrowLeft } from 'lucide-react';
-import { useId, useMemo } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';
 import { useHoldsOverOthers } from '../../app/session';
 import { personPath } from '../people/person';
 import { LoadingRows } from '../schedules/SchedulesPage';
 import { pageParams, PAGE_SIZE, usePages } from '../schedules/paging';
+import { AssignRoleForm } from './AssignRoleForm';
+import { RevokeRole } from './RevokeRole';
 import { assignmentStatusLabel, membershipLabel, RoleChips, roleLabel } from './RoleChips';
-import { ROLES, useScopeLabel, type Scoped } from './roles';
+import { ROLES, ROLES_ZONE, useScopeLabel, type Scoped } from './roles';
 
-/** The zone where the days of the roles start and end (`AssignedRolesReader.ValidityZone` of the API), for the day of a revocation. */
-const ROLES_ZONE = 'America/Mexico_City';
-
-/** An assignment of the history as the table shows it, with the words of its scope (read apart, so they travel in the row). */
+/** An assignment of the history as the table shows it, with the words of its scope (read apart, so they travel in the row) and its revocation. */
 interface HistoryRow {
   assignment: RoleAssignmentView;
   scopeLabel: (scoped: Scoped) => string;
+  /** Opens the confirmation of its revocation; only an assignment in force or to come may be revoked. */
+  onRevoke: (() => void) | null;
 }
+
+/** Whether an assignment still grants or will grant something, so it may be revoked (the API refuses one revoked or ended). */
+const revocable = (assignment: RoleAssignmentView) =>
+  assignment.revokedAt === null &&
+  (assignment.status === 'Active' || assignment.status === 'Scheduled');
 
 /** A person of the tenant with their roles in force or to come (07: GET /users/{userId}). */
 function useUser(userId: string) {
@@ -48,8 +54,9 @@ function useHistory(userId: string) {
 
 /**
  * UX-098, the roles of one person (RF-ADM-011): the state of their membership, their second factor and their employee record, their roles in force or
- * to come as chips, and the history of every assignment with its days and its state, the revoked ones with their day (the review of accesses). The
- * newest first. Assigning and revoking arrive with part 8g-3.
+ * to come as chips, the history of every assignment with its days and its state, the revoked ones with their day (the review of accesses), the newest
+ * first; and the changes: a new role with its scope and days, and the revocation of one in force or to come. A person who left the tenant takes no role
+ * (the API answers 404), so the form is not offered to them.
  */
 export function UserRolesPage() {
   const { t } = useTranslation();
@@ -61,9 +68,24 @@ export function UserRolesPage() {
   const history = useHistory(userId);
   const scopes = useScopeLabel();
   const canSeeWorker = useHoldsOverOthers('Organization.Manage');
+  const [revoking, setRevoking] = useState<RoleAssignmentView | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const wordsOf = (assignment: RoleAssignmentView) => ({
+    role: roleLabel(t, assignment.role),
+    scope: scopes.label(assignment),
+  });
   const rows: HistoryRow[] = [...history.items]
     .sort((a, b) => b.validFrom.localeCompare(a.validFrom) || b.id.localeCompare(a.id))
-    .map((assignment) => ({ assignment, scopeLabel: scopes.label }));
+    .map((assignment) => ({
+      assignment,
+      scopeLabel: scopes.label,
+      onRevoke: revocable(assignment)
+        ? () => {
+            setNotice(null);
+            setRevoking(assignment);
+          }
+        : null,
+    }));
 
   const columns = useMemo<ColumnDef<HistoryRow>[]>(
     () => [
@@ -100,6 +122,26 @@ export function UserRolesPage() {
             : t(($) => $.page.roles.history.revokedOn, {
                 date: formatLocalDate(localDateOf(revokedAt, ROLES_ZONE)),
               });
+        },
+      },
+      {
+        header: t(($) => $.page.roles.history.actions),
+        id: 'actions',
+        cell: ({ row }) => {
+          const { assignment, scopeLabel, onRevoke } = row.original;
+          return onRevoke === null ? null : (
+            <Button
+              aria-label={t(($) => $.page.roles.revoke.actionLabel, {
+                role: roleLabel(t, assignment.role),
+                scope: scopeLabel(assignment),
+              })}
+              onClick={onRevoke}
+              type="button"
+              variant="outline"
+            >
+              {t(($) => $.page.roles.revoke.action)}
+            </Button>
+          );
         },
       },
     ],
@@ -188,17 +230,62 @@ export function UserRolesPage() {
           title={t(($) => $.page.roles.namesError.title)}
         />
       )}
+      {notice !== null && (
+        <p className="rounded-card border border-border p-4" role="status">
+          {notice}
+        </p>
+      )}
       <section aria-labelledby={currentId} className="flex flex-col gap-3">
         <h2 className="text-heading font-semibold" id={currentId}>
           {t(($) => $.page.roles.record.current)}
         </h2>
         <RoleChips roles={person.roles} scopeLabel={scopes.label} />
       </section>
+      {person.status !== 'Revoked' && (
+        <AssignRoleForm
+          onAssigned={(saved) => {
+            setRevoking(null);
+            setNotice(
+              saved.status === 'Scheduled'
+                ? t(($) => $.page.roles.assign.doneFrom, {
+                    ...wordsOf(saved),
+                    name: person.displayName,
+                    date: formatLocalDate(saved.validFrom),
+                  })
+                : t(($) => $.page.roles.assign.done, {
+                    ...wordsOf(saved),
+                    name: person.displayName,
+                  }),
+            );
+          }}
+          userId={person.id}
+        />
+      )}
       <section aria-labelledby={historyId} className="flex flex-col gap-3">
         <h2 className="text-heading font-semibold" id={historyId}>
           {t(($) => $.page.roles.history.title)}
         </h2>
         <p className="max-w-prose text-muted-foreground">{t(($) => $.page.roles.history.intro)}</p>
+        {revoking !== null && (
+          <RevokeRole
+            assignment={revoking}
+            key={revoking.id}
+            name={person.displayName}
+            onCancel={() => {
+              setRevoking(null);
+            }}
+            onDone={() => {
+              setNotice(
+                t(($) => $.page.roles.revoke.done, {
+                  ...wordsOf(revoking),
+                  name: person.displayName,
+                }),
+              );
+              setRevoking(null);
+            }}
+            words={wordsOf(revoking)}
+          />
+        )}
         {history.query.isPending && <LoadingRows />}
         {history.query.isError && (
           <ErrorState
