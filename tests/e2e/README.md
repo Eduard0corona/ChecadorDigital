@@ -4,7 +4,9 @@ Playwright + `@axe-core/playwright` (11 §2, TST-111) contra `Jornada.Identity` 
 inicio de sesión web con MFA de BLK-F0-006: contraseña, alta de la app autenticadora, códigos de recuperación, sesión
 del BFF, `X-CSRF`, cierre de sesión con revocación y un segundo inicio con el código. axe corre en cada página de
 identidad (sin violaciones _serious_ ni _critical_). Desde BLK-F0-012 la cuenta, que la siembra deja con el rol de trabajador, marca su entrada desde
-el inicio de la web y la ve en sus registros de hoy.
+el inicio de la web y la ve en sus registros de hoy. Desde BLK-F1-008 (parte 8i) una segunda cuenta, la del administrador, configura la organización
+desde la web (`specs/web-admin.spec.ts`): el asistente, una razón social, un centro, un trabajador, su jefe directo y un rol para una tercera cuenta
+sin roles, con axe y una captura de cada pantalla.
 
 `pnpm -r typecheck` y `pnpm -r lint` las revisan junto con el resto del _workspace_. `pnpm -r test` no las corre,
 porque necesitan los _hosts_: en CI corren en el job `e2e` de `ci-frontend.yml`.
@@ -22,6 +24,9 @@ migrador y en la API.
    export BFF_SECRET="$(openssl rand -hex 32)"
    export E2E_EMAIL=persona.e2e@example.test
    export E2E_PASSWORD="E2e-$(openssl rand -hex 16)-Zx9!"
+   export E2E_ADMIN_EMAIL=admin.e2e@example.test
+   export E2E_ADMIN_PASSWORD="E2e-$(openssl rand -hex 16)-Ad9!"
+   export E2E_TARGET_EMAIL=sin.rol.e2e@example.test
    export E2E_TENANT="$(cat /proc/sys/kernel/random/uuid)"
    ```
 
@@ -34,12 +39,14 @@ migrador y en la API.
      dotnet run --project src/Hosts/Jornada.DbMigrator
    ```
 
-3. La cuenta de la prueba. `tests/Jornada.E2E.Seed` la borra si existe y la vuelve a crear sin segundo factor, así que
-   se corre antes de cada ejecución. Solo corre en Development:
+3. Las cuentas de la prueba: la del trabajador, la del administrador y la cuenta sin roles a la que el administrador
+   asigna uno. `tests/Jornada.E2E.Seed` las borra si existen y las vuelve a crear sin segundo factor, así que se corre
+   antes de cada ejecución. Solo corre en Development:
 
    ```bash
-   DOTNET_ENVIRONMENT=Development E2E__Email="$E2E_EMAIL" E2E__Password="$E2E_PASSWORD" E2E__Tenant="$E2E_TENANT" \
-     dotnet run --project tests/Jornada.E2E.Seed
+   DOTNET_ENVIRONMENT=Development E2E__Email="$E2E_EMAIL" E2E__Password="$E2E_PASSWORD" \
+     E2E__AdminEmail="$E2E_ADMIN_EMAIL" E2E__AdminPassword="$E2E_ADMIN_PASSWORD" E2E__TargetEmail="$E2E_TARGET_EMAIL" \
+     E2E__Tenant="$E2E_TENANT" dotnet run --project tests/Jornada.E2E.Seed
    ```
 
 4. El certificado HTTPS de desarrollo. En Linux, `--trust` termina con código 4 porque no puede confiarlo en los

@@ -94,6 +94,8 @@ jobs:
       DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
       DOTNET_SKIP_FIRST_TIME_EXPERIENCE: 'true'
       E2E_EMAIL: persona.e2e@example.test
+      E2E_ADMIN_EMAIL: admin.e2e@example.test
+      E2E_TARGET_EMAIL: sin.rol.e2e@example.test
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -105,13 +107,16 @@ jobs:
           sa="Sa-$(openssl rand -hex 16)-Z9"
           bff="$(openssl rand -hex 32)"
           password="E2e-$(openssl rand -hex 16)-Zx9!"
+          admin="E2e-$(openssl rand -hex 16)-Ad9!"
           echo "::add-mask::$sa"
           echo "::add-mask::$bff"
           echo "::add-mask::$password"
+          echo "::add-mask::$admin"
           {
             echo "SA_PASSWORD=$sa"
             echo "BFF_SECRET=$bff"
             echo "E2E_PASSWORD=$password"
+            echo "E2E_ADMIN_PASSWORD=$admin"
             echo "E2E_TENANT=$(cat /proc/sys/kernel/random/uuid)"
             echo "ConnectionStrings__Sql=Server=127.0.0.1,1433;Database=jornada;User Id=sa;Password=$sa;TrustServerCertificate=True"
           } >> "$GITHUB_ENV"
@@ -187,10 +192,12 @@ jobs:
           Identity__Clients__Bff__PostLogoutRedirectUris__0: https://localhost:7180/api/v1/bff/signout-callback
         run: Identity__Clients__Bff__Secret="$BFF_SECRET" dotnet run --project src/Hosts/Jornada.DbMigrator -c Release --no-build
 
-      - name: Cuenta de la prueba
+      - name: Cuentas de la prueba
         env:
           DOTNET_ENVIRONMENT: Development
-        run: E2E__Email="$E2E_EMAIL" E2E__Password="$E2E_PASSWORD" E2E__Tenant="$E2E_TENANT" dotnet run --project tests/Jornada.E2E.Seed -c Release --no-build
+        run: |
+          E2E__Email="$E2E_EMAIL" E2E__Password="$E2E_PASSWORD" E2E__AdminEmail="$E2E_ADMIN_EMAIL" E2E__AdminPassword="$E2E_ADMIN_PASSWORD" \
+            E2E__TargetEmail="$E2E_TARGET_EMAIL" E2E__Tenant="$E2E_TENANT" dotnet run --project tests/Jornada.E2E.Seed -c Release --no-build
 
       - name: Jornada.Identity y Jornada.Api
         run: |
@@ -214,7 +221,8 @@ jobs:
           CI: 'true'
         run: pnpm --filter @jornada/e2e e2e
 
-      # Las capturas de la página de referencia (10 BLK-F0-010: claro y oscuro, 360 px y 1280 px), para el PR. Datos de ejemplo, sin personas.
+      # Las capturas de la página de referencia (10 BLK-F0-010: claro y oscuro, 360 px y 1280 px) y de la configuración del administrador (10 BLK-F1-008),
+      # para el PR. Datos de ejemplo y de prueba, sin personas reales.
       - name: Capturas de la web
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0

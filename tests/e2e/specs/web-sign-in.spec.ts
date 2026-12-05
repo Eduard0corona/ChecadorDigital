@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { expectAccessible } from '../support/axe';
+import { escape, required, signInWithPassword } from '../support/identity';
 import { stepOf, totp } from '../support/totp';
 import { identityUrl } from '../support/urls';
 
@@ -36,7 +37,7 @@ test('inicio de sesión web con MFA: alta del autenticador, códigos de recupera
   await page.goto(loginPath);
   await expect(page).toHaveURL(new RegExp(`^${escape(identityUrl)}/Account/Login`));
   await expectAccessible(page);
-  await signInWithPassword(page);
+  await signInWithPassword(page, email, password);
 
   // 2. No second factor yet: the enrolment of the app comes before any session (SEC-024).
   await expect(
@@ -104,7 +105,7 @@ test('inicio de sesión web con MFA: alta del autenticador, códigos de recupera
   // 7. A second sign-in: the password and then the code of the app (never the code already used, SEC-027).
   await page.goto(loginPath);
   await expect(page).toHaveURL(new RegExp(`^${escape(identityUrl)}/Account/Login`));
-  await signInWithPassword(page);
+  await signInWithPassword(page, email, password);
   await expect(page.getByRole('heading', { name: 'Verificación en dos pasos' })).toBeVisible();
   await expectAccessible(page);
   const now = stepOf(Date.now());
@@ -245,12 +246,6 @@ test('inicio de sesión web con MFA: alta del autenticador, códigos de recupera
   expect(refused, 'SEC-044: la CSP no rechazó nada en línea').toEqual([]);
 });
 
-async function signInWithPassword(page: Page): Promise<void> {
-  await page.getByLabel('Correo electrónico').fill(email);
-  await page.getByLabel('Contraseña').fill(password);
-  await page.getByRole('button', { name: 'Entrar' }).click();
-}
-
 async function session(page: Page): Promise<Session> {
   const response = await call(page, 'GET', sessionPath);
   expect(response.status).toBe(200);
@@ -275,17 +270,4 @@ async function call(
     },
     { method, path, headers },
   );
-}
-
-function escape(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function required(name: string): string {
-  const value = process.env[name];
-  if (value === undefined || value === '') {
-    throw new Error(`${name} is required (see tests/e2e/README.md).`);
-  }
-
-  return value;
 }

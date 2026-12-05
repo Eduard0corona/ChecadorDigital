@@ -27,7 +27,7 @@
 >    - **8g-2** (Eduard0corona/ChecadorDigital#189; §15): UX-098, la pestaña Usuarios con los roles como chips y la ficha de una persona con su historial;
 >    - **8g-3** (Eduard0corona/ChecadorDigital#190; §16): UX-098, asignar un rol con alcance y vigencia y revocarlo (RF-ADM-011).
 > 8. **8h** (este PR; §17): UX-090, el asistente mínimo con la lista del cliente (RF-ADM-001 CA2). Invitar espera a BLK-F1-009.
-> 9. **8i**: la siembra de un administrador, la E2E "crear razón social → centro → trabajador → asignar jefe y rol" con axe y las capturas; cierra el bloque.
+> 9. **8i** (§18): la siembra de un administrador, la E2E "crear razón social → centro → trabajador → asignar jefe y rol" con axe y las capturas; cierra el bloque.
 
 ## Decisiones del bloque
 
@@ -548,6 +548,34 @@ UX-090 en su versión mínima (10 BLK-F1-008: "razón social → centro → hora
 | 09 §3.5 (Configuración, por permiso) y UX-090 (del TenantAdmin) | `settings.ts`, `App.tsx` | Es la primera pantalla que Configuración le ofrece al administrador; a RH no se le ofrece y la ruta le dice "Sin acceso". `App.test.tsx`: el orden de las pantallas del administrador. |
 | 11 §5.5 punto 3 (expand/contract) | `tools/check_expand_contract.py` (`_method_text`, `view_definitions`) | `test_a_view_whose_definition_the_gate_cannot_read_leaves_every_contract_unverifiable`: los huecos de una cadena interpolada y la concatenación con una constante dejan la vista NO VERIFICABLE; el literal partido a media palabra se lee junto y el contract falla. |
 | 11 §5.5 punto 3 (la definición vigente de una vista) | `tools/check_expand_contract.py` (`view_definitions`) | `test_a_view_redefined_out_of_sight_after_an_inline_definition_leaves_every_contract_unverifiable`: en línea y después en una constante o con el nombre interpolado sale NO VERIFICABLE; en línea y después en línea cuenta la nueva; una redefinición solo en `Down()` no cuenta. |
+
+## 18. La prueba E2E del administrador (parte 8i)
+
+El "terminado cuando" de 10 BLK-F1-008: la E2E de Playwright "crear razón social → centro → trabajador → asignar jefe y rol", con axe en cada pantalla (TST-111) y las capturas en el PR. Corre en el job `e2e` de `ci-frontend.yml` contra `Jornada.Identity` y `Jornada.Api` reales, como la del marcaje web. No agrega API ni pantallas.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| La siembra | `tests/Jornada.E2E.Seed` | Además de la cuenta del trabajador, crea la del administrador: `TenantAdmin` sobre el tenant (alcance `Tenant`), sin trabajador vinculado y sin segundo factor, como la deja el alta asistida (RF-PLT-001). También crea una cuenta sin contraseña ni roles, "Cuenta sin rol E2E", a la que el administrador asigna uno; nunca inicia sesión. Al volver a correr borra las tres cuentas, con sus roles y con los que dieron (`UserId = @user OR GrantedByUserId = @user`). |
+| CI | `ci-frontend.yml` | `E2E_ADMIN_EMAIL` y `E2E_TARGET_EMAIL` (de `example.test`) y una contraseña del administrador generada en cada corrida y enmascarada, como las demás. El paso "Cuentas de la prueba" se las pasa a la siembra. |
+| La prueba | `tests/e2e/specs/web-admin.spec.ts` | 1) Inicio de sesión con la contraseña y alta de la app autenticadora (SEC-024). 2) El asistente desde Configuración: 2 de 5, por la razón social y el centro que dejó la siembra, y el convenio pendiente con su aviso (RF-ADM-001 CA2). 3) Una razón social moral con su RFC y su domicilio fiscal (RF-ADM-002). 4) Un centro de esa razón social, con la zona que sugiere su entidad (RF-ADM-003). 5) Un trabajador de esa razón social en ese centro, sin correo ni celular, después de confirmar el kiosco (RF-ADM-006 CA1). 6) Ese trabajador queda como jefe directo del trabajador de la siembra desde hoy (RF-ADM-009). 7) El rol RH sobre toda la organización para la cuenta sin rol, dentro de la ventana de la autenticación reciente del paso 1 (RF-ADM-011, 05 §8.3). Pasa axe en cada pantalla y deja una captura de cada una en `test-results/screenshots/admin-*.png`. |
+| Ayudas compartidas | `tests/e2e/support/identity.ts` | `required`, `escape`, `signInWithPassword` y `enrolAuthenticator`. La prueba del marcaje web usa las tres primeras en lugar de sus copias locales. |
+
+### Decisiones (parte 8i)
+
+- **Datos nuevos en cada corrida.** La razón social, el RFC, la clave del centro, el nombre y el número del trabajador llevan letras al azar. En CI la base es nueva en cada corrida, pero en local se conservan los datos anteriores (06: lo registrado no se borra), y un RFC o una clave repetidos detendrían la prueba.
+- **El trabajador de la siembra recibe al jefe; no es el jefe.** Tener jefe directo no cambia sus roles ni lo que ve en `/mi`, así que la prueba del marcaje web sigue igual corra antes o después.
+- **La persona del rol no es la del marcaje.** Si el administrador le asignara RH al trabajador de la siembra, su inicio dejaría de llevarlo a `/mi` y la prueba del marcaje dependería del orden de los archivos. Por eso la siembra crea una cuenta solo para recibir el rol.
+- **El horario base no se crea en esta prueba.** El "terminado cuando" no lo pide, la pantalla de horarios (UX-095) ya tiene sus pruebas de BLK-F1-004, y el asistente se revisa con lo que ya hay: 2 de 5.
+- **Un minuto no alcanza.** Siete pantallas con axe y captura pasan del minuto de `playwright.config.ts`; esta prueba pide tres (`test.setTimeout(180_000)`). Sigue con un solo navegador (`workers: 1`).
+
+### Trazabilidad (parte 8i)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| 10 BLK-F1-008 "terminado cuando" (E2E crear razón social → centro → trabajador → asignar jefe y rol; axe; capturas en el PR) | `web-admin.spec.ts`, `Jornada.E2E.Seed`, `ci-frontend.yml` | La E2E del administrador en el job `e2e`; las capturas suben con el artefacto `capturas-web`. |
+| SEC-024 (segundo factor de toda cuenta con contraseña) | `support/identity.ts` (`enrolAuthenticator`) | El administrador sin segundo factor da de alta la app antes de tener sesión, y la sesión lleva `pwd`, `otp` y `mfa`. |
+| TST-111 (axe en la E2E web) | `support/axe.ts` | Sin violaciones graves ni críticas en el asistente, los tres formularios con sus listas al guardar, Jefes y la ficha de roles. |
+| RF-ADM-001 CA2, RF-ADM-002, RF-ADM-003, RF-ADM-006 CA1, RF-ADM-009 y RF-ADM-011, de punta a punta | las pantallas de las partes 8c a 8h | Cada paso de la E2E con su mensaje de éxito. Sus pruebas unitarias siguen siendo las de cada parte. |
 
 ## Cambios a docs propuestos
 
