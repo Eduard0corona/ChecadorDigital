@@ -16,10 +16,10 @@ import {
   zodResolver,
 } from '@jornada/ui-web';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useId, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { z } from 'zod';
 import { useIdempotencyKey, withIdempotencyKey } from '../../app/idempotency';
 import { useRecentAuthentication } from '../../app/session';
@@ -97,6 +97,8 @@ function ReauthPanel({ expired = false }: { expired?: boolean }) {
 function RangeForm() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  // The work site whose row led here (UX-092: "Agregar red de la oficina" in the list of work sites), if any.
+  const site = useSearchParams()[0].get('centro');
   const queryClient = useQueryClient();
   const [failure, setFailure] = useState<
     { kind: 'reauth' } | { kind: 'other'; problem: ApiProblem } | null
@@ -168,14 +170,24 @@ function RangeForm() {
     defaultValues: {
       cidr: '',
       label: '',
-      scopeType: 'Tenant',
-      workSiteId: '',
+      scopeType: site === null ? 'Tenant' : 'WorkSite',
+      workSiteId: site ?? '',
       validFrom: '',
       lastDay: '',
     },
   });
   const scopeType = useWatch({ control: form.control, name: 'scopeType' });
   const workSites = useStructureChoices(scopeType === 'WorkSite' ? 'WorkSite' : '');
+  // A work site given by its list (`?centro=`) is chosen once its option exists: a select shows a value only among its options.
+  const siteChosen = useRef(false);
+  const siteListed =
+    site !== null && (workSites?.choices.some((choice) => choice.id === site) ?? false);
+  useEffect(() => {
+    if (site !== null && siteListed && !siteChosen.current) {
+      siteChosen.current = true;
+      form.setValue('workSiteId', site);
+    }
+  }, [form, site, siteListed]);
 
   const keyFor = useIdempotencyKey();
   const create = useMutation<AllowedIpRangeView, ApiProblem, AllowedIpRangeDraft>({

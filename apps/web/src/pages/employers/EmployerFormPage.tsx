@@ -26,12 +26,19 @@ import { useIdempotencyKey, withIdempotencyKey } from '../../app/idempotency';
 import { Messages } from '../schedules/NewSchedulePage';
 import { LoadingRows } from '../schedules/SchedulesPage';
 import {
+  ADDRESS_FIELDS,
+  AddressFieldset,
+  addressDefaults,
+  addressFieldOf,
+  addressOf,
+  addressShape,
+  isAddressField,
+} from '../address';
+import {
   EMPLOYERS,
   JURISDICTIONS,
   PERSON_TYPES,
-  STATE_CODES,
   isPersonType,
-  isStateCode,
   isValidRfc,
   useEmployer,
   type EmployerSavedState,
@@ -43,14 +50,7 @@ const FIELDS = [
   'personType',
   'rfc',
   'taxRegime',
-  'street',
-  'exteriorNumber',
-  'interiorNumber',
-  'neighborhood',
-  'postalCode',
-  'municipality',
-  'locality',
-  'stateCode',
+  ...ADDRESS_FIELDS,
   'legalRepresentativeName',
   'jurisdiction',
 ] as const;
@@ -60,26 +60,16 @@ const isField = (value: string): value is Field => (FIELDS as readonly string[])
 
 const idOf = (field: Field) => `razon-social-${field}`;
 
-/** The address fields of the draft, under `fiscalAddress` (07 §1.3: the errors name their path). */
-const ADDRESS_FIELDS = new Set<Field>([
-  'street',
-  'exteriorNumber',
-  'interiorNumber',
-  'neighborhood',
-  'postalCode',
-  'municipality',
-  'locality',
-  'stateCode',
-]);
-
-/** The field of the form a path of an error of the API names (`fiscalAddress.street` is `street`); none for the others. */
+/**
+ * The field of the form a path of an error of the API names: the address is under `fiscalAddress` (07 §1.3: the errors name their path), so
+ * `fiscalAddress.street` is `street`; none for the others.
+ */
 function fieldOf(path: string): Field | null {
-  const [head, tail] = path.split('.', 2);
-  if (head === 'fiscalAddress' && tail !== undefined) {
-    return isField(tail) && ADDRESS_FIELDS.has(tail) ? tail : null;
+  if (path.startsWith('fiscalAddress.')) {
+    return addressFieldOf(path, 'fiscalAddress');
   }
 
-  return head !== undefined && isField(head) && !ADDRESS_FIELDS.has(head) ? head : null;
+  return isField(path) && !isAddressField(path) ? path : null;
 }
 
 /** What the API answered to a save that the form shows in its place. */
@@ -159,15 +149,19 @@ function EmployerForm({ employer }: { employer?: EmployerView }) {
   const [failure, setFailure] = useState<Failure | null>(null);
   const [general, setGeneral] = useState<string[]>([]);
   const schema = useMemo(() => {
-    const required = (max: number, message: string) =>
-      z.string().trim().min(1, message).max(max, message);
-    const optional = (max: number, message: string) => z.string().trim().max(max, message);
     return z
       .object({
-        legalName: required(
-          254,
-          t(($) => $.page.employers.form.legalNameError),
-        ),
+        legalName: z
+          .string()
+          .trim()
+          .min(
+            1,
+            t(($) => $.page.employers.form.legalNameError),
+          )
+          .max(
+            254,
+            t(($) => $.page.employers.form.legalNameError),
+          ),
         personType: z.string(),
         rfc: z.string().trim().toUpperCase(),
         taxRegime: z
@@ -177,45 +171,14 @@ function EmployerForm({ employer }: { employer?: EmployerView }) {
             /^(\d{3})?$/,
             t(($) => $.page.employers.form.taxRegimeError),
           ),
-        street: required(
-          150,
-          t(($) => $.page.employers.form.streetError),
-        ),
-        exteriorNumber: required(
-          30,
-          t(($) => $.page.employers.form.exteriorNumberError),
-        ),
-        interiorNumber: optional(
-          30,
-          t(($) => $.page.employers.form.interiorNumberError),
-        ),
-        neighborhood: required(
-          120,
-          t(($) => $.page.employers.form.neighborhoodError),
-        ),
-        postalCode: z
+        ...addressShape(t),
+        legalRepresentativeName: z
           .string()
           .trim()
-          .regex(
-            /^\d{5}$/,
-            t(($) => $.page.employers.form.postalCodeError),
+          .max(
+            200,
+            t(($) => $.page.employers.form.legalRepresentativeError),
           ),
-        municipality: required(
-          120,
-          t(($) => $.page.employers.form.municipalityError),
-        ),
-        locality: optional(
-          120,
-          t(($) => $.page.employers.form.localityError),
-        ),
-        stateCode: z.string().refine(
-          isStateCode,
-          t(($) => $.page.employers.form.stateError),
-        ),
-        legalRepresentativeName: optional(
-          200,
-          t(($) => $.page.employers.form.legalRepresentativeError),
-        ),
         jurisdiction: z.string(),
       })
       .superRefine((values, context) => {
@@ -229,7 +192,6 @@ function EmployerForm({ employer }: { employer?: EmployerView }) {
         }
       });
   }, [t]);
-  const address = employer?.fiscalAddress;
   const form = useForm<z.input<typeof schema>, unknown, z.output<typeof schema>>({
     resolver: zodResolver(schema),
     mode: 'onTouched',
@@ -238,14 +200,7 @@ function EmployerForm({ employer }: { employer?: EmployerView }) {
       personType: employer?.personType ?? 'Moral',
       rfc: employer?.rfc ?? '',
       taxRegime: employer?.taxRegime ?? '',
-      street: address?.street ?? '',
-      exteriorNumber: address?.exteriorNumber ?? '',
-      interiorNumber: address?.interiorNumber ?? '',
-      neighborhood: address?.neighborhood ?? '',
-      postalCode: address?.postalCode ?? '',
-      municipality: address?.municipality ?? '',
-      locality: address?.locality ?? '',
-      stateCode: address?.stateCode ?? '',
+      ...addressDefaults(employer?.fiscalAddress),
       legalRepresentativeName: employer?.legalRepresentativeName ?? '',
       jurisdiction: employer?.jurisdiction ?? 'Federal',
     },
@@ -314,7 +269,7 @@ function EmployerForm({ employer }: { employer?: EmployerView }) {
         })
       : [];
   const text = (
-    field: Exclude<Field, 'personType' | 'stateCode' | 'jurisdiction'>,
+    field: 'legalName' | 'rfc' | 'taxRegime' | 'legalRepresentativeName',
     label: string,
     options: {
       required?: boolean;
@@ -364,16 +319,7 @@ function EmployerForm({ employer }: { employer?: EmployerView }) {
               rfc: values.rfc,
               personType: values.personType,
               taxRegime: values.taxRegime === '' ? null : values.taxRegime,
-              fiscalAddress: {
-                street: values.street,
-                exteriorNumber: values.exteriorNumber,
-                interiorNumber: values.interiorNumber === '' ? null : values.interiorNumber,
-                neighborhood: values.neighborhood,
-                postalCode: values.postalCode,
-                municipality: values.municipality,
-                locality: values.locality === '' ? null : values.locality,
-                stateCode: values.stateCode,
-              },
+              fiscalAddress: addressOf(values),
               legalRepresentativeName:
                 values.legalRepresentativeName === '' ? null : values.legalRepresentativeName,
               companySizeBand: employer?.companySizeBand ?? null,
@@ -427,86 +373,12 @@ function EmployerForm({ employer }: { employer?: EmployerView }) {
             },
           )}
         </div>
-        <fieldset className="flex flex-col gap-4 rounded-card border border-border p-4">
-          <legend className="px-1 font-semibold">{t(($) => $.page.employers.form.address)}</legend>
-          {text(
-            'street',
-            t(($) => $.page.employers.form.street),
-            {
-              required: true,
-              maxLength: 150,
-            },
-          )}
-          <div className="grid gap-4 sm:grid-cols-2">
-            {text(
-              'exteriorNumber',
-              t(($) => $.page.employers.form.exteriorNumber),
-              {
-                required: true,
-                maxLength: 30,
-              },
-            )}
-            {text(
-              'interiorNumber',
-              t(($) => $.page.employers.form.interiorNumber),
-              {
-                maxLength: 30,
-              },
-            )}
-          </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            {text(
-              'neighborhood',
-              t(($) => $.page.employers.form.neighborhood),
-              {
-                required: true,
-                maxLength: 120,
-              },
-            )}
-            {text(
-              'postalCode',
-              t(($) => $.page.employers.form.postalCode),
-              {
-                required: true,
-                maxLength: 5,
-                inputMode: 'numeric',
-                autoComplete: 'postal-code',
-              },
-            )}
-          </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            {text(
-              'municipality',
-              t(($) => $.page.employers.form.municipality),
-              {
-                required: true,
-                maxLength: 120,
-              },
-            )}
-            {text(
-              'locality',
-              t(($) => $.page.employers.form.locality),
-              { maxLength: 120 },
-            )}
-          </div>
-          <FormField
-            error={errors.stateCode?.message}
-            id={idOf('stateCode')}
-            label={t(($) => $.page.employers.form.state)}
-            required
-          >
-            {(control) => (
-              <select className={controlClasses} {...control} {...form.register('stateCode')}>
-                <option value="">{t(($) => $.page.employers.form.statePlaceholder)}</option>
-                {STATE_CODES.map((code) => (
-                  <option key={code} value={code}>
-                    {t(($) => $.geo.states[code])}
-                  </option>
-                ))}
-              </select>
-            )}
-          </FormField>
-        </fieldset>
+        <AddressFieldset
+          errors={errors}
+          idOf={idOf}
+          legend={t(($) => $.page.employers.form.address)}
+          register={(field) => form.register(field)}
+        />
         {text(
           'legalRepresentativeName',
           t(($) => $.page.employers.form.legalRepresentative),

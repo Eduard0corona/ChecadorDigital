@@ -1,6 +1,6 @@
 # BLK-F1-008 — Web de administración de la organización
 
-> **Estado (5-dic-2026):** en curso. Las partes 8a, 8b y 8c-1 están fusionadas (Eduard0corona/ChecadorDigital#174, Eduard0corona/ChecadorDigital#176 y Eduard0corona/ChecadorDigital#177); la 8c-2 está en este PR.
+> **Estado (5-dic-2026):** Las partes 8a, 8b, 8c-1 y 8c-2 están fusionadas (Eduard0corona/ChecadorDigital#174, Eduard0corona/ChecadorDigital#176, Eduard0corona/ChecadorDigital#177 y Eduard0corona/ChecadorDigital#178); la 8d está en este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-007. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-007.
 >
@@ -10,8 +10,8 @@
 > 2. **8b** (Eduard0corona/ChecadorDigital#176; §2): la página de Configuración y el menú por permiso; `/personas` pide `Organization.Manage`, como `GET /employees`.
 > 3. **8c**: UX-091, en dos PR:
 >    - **8c-1** (Eduard0corona/ChecadorDigital#177; §3): las razones sociales, su alta, su cambio y su desactivación (RF-ADM-002 CA1 y CA2);
->    - **8c-2** (este PR; §4): los registros patronales del IMSS de cada una.
-> 4. **8d**: UX-092, los datos y la zona de un centro con sus razones sociales (RF-ADM-003 CA1), y el enlace a su "Red de la oficina".
+>    - **8c-2** (Eduard0corona/ChecadorDigital#178; §4): los registros patronales del IMSS de cada una.
+> 4. **8d** (este PR; §5): UX-092, los datos y la zona de un centro con sus razones sociales (RF-ADM-003 CA1), y el enlace a su "Red de la oficina".
 > 5. **8e**: UX-094, el árbol de áreas, los equipos con sus miembros y los jefes directos (RF-ADM-005, el ciclo de RF-ADM-009).
 > 6. **8f**: los trabajadores, en dos PR:
 >    - **8f-1**: UX-077, la lista y el alta (RF-ADM-006 CA1 y CA2);
@@ -72,7 +72,7 @@ BLK-F1-007 dejó anotado el riesgo en su nota: con las llaves escritas como cade
 
 - `SUPUESTO:` **Configuración es para quien configura.** La página y la entrada del menú se arman con el permiso que cambia cada pantalla, no con el que la lee. Así cumplen 09 §3.5 ("Auditor: … sin Configuración"), aunque el auditor y soporte leen horarios y políticas con `Policy.View`. Por la misma regla, RH tiene Horarios (los cambia con `Policy.Manage`) pero no Políticas, que solo lee: cada escritura de esa pantalla pide `Policy.Configure`, que solo tiene el administrador (como señaló la revisión). Un enlace directo les sigue abriendo la pantalla en solo lectura, porque la ruta pide el permiso de lectura y la API decide de todos modos.
 - **Una pantalla que no existe no se ofrece.** La página no muestra "próximamente": cada parte agrega su pantalla cuando llega.
-- **La red de la oficina tiene su propia pantalla.** En 09 es una pestaña de los centros (UX-092); la parte de los centros (8d) decide si sigue aparte.
+- **La red de la oficina tiene su propia pantalla.** En 09 es una pestaña de los centros (UX-092); la parte 8d explica por qué sigue aparte.
 
 ### Trazabilidad (parte 8b)
 
@@ -136,6 +136,42 @@ RF-ADM-002 pide que cada razón social tenga sus registros patronales del IMSS (
 | RF-ADM-002 (registros patronales IMSS 1..n; con historial no se elimina) | `EmployerRegistrationsPage`, `NewEmployerRegistrationPage`, `isValidRegistrationNumber` | `EmployerRegistrations.test.tsx`: la lista con el centro, "Toda la razón social" y "Centro no disponible", sin escrituras para RH; el estado vacío y el alta solo para el administrador; la razón social inactiva no ofrece agregar; la desactivación manda `POST …/deactivate` con `Idempotency-Key` y nunca `DELETE`; un 404 vuelve a leer la lista; el formulario no se abre a RH; el alta manda el borrador exacto (número en mayúsculas, centro o `null`) con su llave y solo ofrece los centros activos de la razón social; un número mal formado no se envía; el número tomado, el centro rechazado y la razón social inactiva se muestran donde corresponde; y la tabla de `isValidRegistrationNumber`. |
 | RF-ADM-002 en el gate TST-090 | `tools/gates/implemented-rf.txt` | `check_rf_tests.py`: 2/2 CA con prueba nombrada. |
 
+## 5. Los centros de trabajo (parte 8d)
+
+UX-092 (RF-ADM-003) registra cada centro de trabajo con su nombre, su clave, su tipo, su domicilio, su zona IANA (sugerida y editable) y las razones sociales que operan ahí (n:m). La API es la de BLK-F1-002 (07 API-Admin-Organization): `GET` y `POST /work-sites`, `GET` y `PUT /work-sites/{workSiteId}`, y `POST /work-sites/{workSiteId}/deactivate`.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| La lista | `WorkSitesPage` en `/configuracion/centros` | Muestra el nombre, la clave, el tipo, la zona, las razones sociales y el estado, por páginas, con los activos y los inactivos. La lee quien tiene `Organization.View`. Los nombres de las razones sociales salen de `GET /employers`; una que ya no está en esa lista dice "Razón social no disponible" y no muestra el identificador. Quien tiene `Organization.Manage` (RH y el administrador, 07: "ADM, HR") ve además "Nuevo centro de trabajo", "Editar" y, en los activos, "Desactivar". |
+| El alta y el cambio | `WorkSiteFormPage` en `/nuevo` y `/:workSiteId/editar` | Pide `Organization.Manage`. Los campos son el nombre, la clave, el tipo, el domicilio, la zona horaria y las razones sociales (al menos una). La clave aplica la regla de la API: de 1 a 32 mayúsculas, dígitos, `-` o `_`, y empieza con letra o dígito; el formulario la pasa a mayúsculas y no envía una que no cumple. El alta lleva su `Idempotency-Key` y el cambio el `If-Match` con la ETag leída. Si la API responde 409 `DuplicateWorkSiteCode`, el error se muestra en la clave; si responde 400, cada error va en su campo, también los del domicilio; un 409 `ReferenceInactive` muestra un aviso, y un 412 avisa del cambio y ofrece recargar. |
+| La zona (CA1) | `suggestedZone` en `site.ts` | La primera opción, "La sugerida por la entidad", muestra la zona que la API va a guardar para la entidad elegida (Sonora → `America/Hermosillo`) y envía `timeZone: null`, porque la sugerencia la hace la API (`MexicanTimeZones.Suggest`). La tabla de la web repite la de la API entidad por entidad, solo para mostrarla. Las otras opciones son las 12 zonas de México con su región y su nombre IANA. Una zona elegida se envía tal cual, y al cambiar un centro el formulario empieza con la que tiene. |
+| Las razones sociales | `WorkSiteFormPage` | Una casilla por razón social activa. También aparecen, marcadas, las inactivas que el centro ya tenía, con "(desactivada)", para que guardar no las quite. |
+| La desactivación | El panel de `WorkSitesPage` | Explica que un centro nunca se elimina y que conserva su historial, y desactiva con el `If-Match` de la lista. Con 412 o 404 avisa y vuelve a leer la lista; con 403 muestra que la persona no puede hacerlo. La pantalla no tiene "eliminar", porque la API no tiene `DELETE`. |
+| La red de la oficina | `WorkSitesPage`, `NewAllowedIpRangePage` | Quien tiene `AllowedIpRange.Manage` ve en cada centro activo "Agregar red de la oficina". Ese enlace abre el alta de un rango con el centro ya elegido (`/configuracion/red/nueva?centro=…`). |
+| El domicilio | `address.tsx` | Los campos del domicilio, sus reglas y sus textos (`address` en `es-MX.ts`) salen del formulario de la razón social a un componente que usan los dos formularios. El domicilio fiscal de la razón social no cambia. |
+| Las zonas | `geo.zones` en `es-MX.ts` | La región de cada una de las 12 zonas de México. |
+| Configuración | `settings.ts` | Centros de trabajo va después de Razones sociales, con `Organization.Manage`, en el orden de 09 §3.5. |
+
+### Decisiones y `SUPUESTO:` (parte 8d)
+
+- `SUPUESTO:` **La red de la oficina sigue en su propia pantalla y no es una pestaña del centro** (09 UX-092). Los centros los cambian RH y el administrador, pero la red pide otro permiso (`AllowedIpRange.Manage`, solo el administrador), y un rango puede valer para toda la organización. Cada centro lleva a su red con un enlace.
+- `SUPUESTO:` **Las etiquetas de las zonas** usan la región de cada zona en `zone1970.tab`, en español y con el nombre IANA entre paréntesis. 09 UX-092 da seis etiquetas de ejemplo, pero México tiene 12 zonas. La propuesta va abajo.
+- **El mapa, la ubicación y la clave INEGI del municipio llegan con BLK-F1-010,** junto con las geocercas (ver "Decisiones del bloque"). Mientras, el alta los envía vacíos y el cambio conserva los que el centro ya tenía.
+- `SUPUESTO:` **Las razones sociales se leen todas** (todas las páginas de `GET /employers`), como los centros en 8c-2: la misma lista da los nombres de la tabla y las opciones del formulario.
+- **RF-ADM-003 todavía no se registra en el gate.** Su CA1 ya tiene prueba en la API (BLK-F1-002) y en la web (esta parte). Su CA2, advertir al guardar una regla que exige geocerca en un centro que no la tiene, necesita las geocercas de BLK-F1-010, y ese bloque lo registra.
+- **El responsable del centro no entra:** la API de BLK-F1-002 no lo tiene (ver "Decisiones del bloque").
+
+### Trazabilidad (parte 8d)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| RF-ADM-003 CA1 (un domicilio en Hermosillo sugiere `America/Hermosillo`) | `suggestedZone`, `WorkSiteFormPage` | `WorkSites.test.tsx`: `RF_ADM_003_CA1_an_address_in_sonora_suggests_america_hermosillo_and_the_api_keeps_it` (con Sonora la opción dice `America/Hermosillo`, el alta manda el borrador exacto con `timeZone: null` y la lista muestra la zona que guardó la API). Además: cada entidad tiene una zona de México; una zona elegida se envía tal cual. |
+| RF-ADM-003 (nombre, clave, tipo, domicilio, razones sociales n:m) | `WorkSiteFormPage`, `isValidSiteCode` | `WorkSites.test.tsx`: solo se ofrecen las razones sociales activas y se pide al menos una; una clave mal formada no se envía; la clave tomada, el error de la API en el domicilio y la referencia inactiva se muestran donde corresponde; el cambio va con `If-Match` y conserva la zona, la ubicación, el municipio y la razón social inactiva; un 412 avisa y recarga; y la tabla de `isValidSiteCode`. |
+| 07 (lectura con `Organization.View`, escritura con `Organization.Manage`; un centro solo se desactiva) | `App.tsx`, `WorkSitesPage` | `WorkSites.test.tsx`: la lista con sus columnas y "Razón social no disponible", sin escrituras para el auditor; el formulario le muestra "Sin acceso"; la desactivación manda `POST …/deactivate` con `If-Match` y nunca `DELETE`; un 412 vuelve a leer la lista. |
+| 09 UX-092 (Red de la oficina del centro) | `WorkSitesPage`, `NewAllowedIpRangePage` | `WorkSites.test.tsx`: el administrador tiene el enlace en los centros activos y RH no lo tiene. `OfficeNetwork.test.tsx`: el alta empieza con el centro del enlace. |
+| 09 §3.5 (Configuración) | `settings.ts` | `WorkSites.test.tsx`: la página de Configuración ofrece Centros de trabajo a RH. `App.test.tsx`: el orden de las pantallas de RH y del administrador. |
+
 ## Cambios a docs propuestos
 
 - **05 §15.1 (i18n):** decir que las llaves se escriben con selectores tipados (`enableSelector: 'optimize'`) y que un mapa de etiquetas guarda `keyFromSelector`.
+- **09 UX-092 (zona horaria):** dar la etiqueta de cada una de las 12 zonas de México, no solo seis ejemplos. La web usa hoy la región de cada zona en `zone1970.tab` con el nombre IANA entre paréntesis (8d).

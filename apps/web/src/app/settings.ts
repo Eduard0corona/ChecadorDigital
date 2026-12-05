@@ -1,5 +1,12 @@
 import { keyFromSelector, type SelectorKey } from 'i18next';
-import { Building2, CalendarDays, Network, ShieldCheck, type LucideIcon } from 'lucide-react';
+import {
+  Building2,
+  CalendarDays,
+  MapPin,
+  Network,
+  ShieldCheck,
+  type LucideIcon,
+} from 'lucide-react';
 
 /** A screen of the settings (09 §3.5 "Configuración") that exists, and the permission that shows it on the page of the settings. */
 export interface SettingsScreen {
@@ -16,8 +23,9 @@ export interface SettingsScreen {
 }
 
 /**
- * The screens of the settings that exist so far, in the order of 09 §3.5. "Red de la oficina" is a tab of the work sites (UX-092) and has its own
- * entry until the work sites arrive (BLK-F1-008 part 8d).
+ * The screens of the settings that exist so far, in the order of 09 §3.5. "Red de la oficina" is part of UX-092 ("Centros, geocercas e IP") and keeps
+ * its own entry: another permission changes it (`AllowedIpRange.Manage`), and a network may be of the whole organization. Each work site of the list
+ * leads to a new network of its own.
  */
 export const settingsScreens: readonly SettingsScreen[] = [
   {
@@ -26,6 +34,13 @@ export const settingsScreens: readonly SettingsScreen[] = [
     description: keyFromSelector(($) => $.page.settings.employers),
     icon: Building2,
     permission: 'Employer.Manage',
+  },
+  {
+    path: '/configuracion/centros',
+    label: keyFromSelector(($) => $.nav.sites),
+    description: keyFromSelector(($) => $.page.settings.sites),
+    icon: MapPin,
+    permission: 'Organization.Manage',
   },
   {
     path: '/configuracion/red',
