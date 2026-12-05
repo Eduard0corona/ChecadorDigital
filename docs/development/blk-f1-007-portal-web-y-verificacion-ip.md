@@ -7,8 +7,10 @@
 > El bloque (10 BLK-F1-007) es la primera rebanada vertical real: un trabajador de oficina o remoto marca desde el navegador, con verificación por red. Se entrega en partes, cada una en su PR:
 >
 > 1. **7a** (este PR; §1): quién llama. Un componente propio lee la IP del cliente, el esquema y el nombre público solo a través de los saltos del *front-end* de App Service y de Application Gateway (ADR-IMP-001, SEC-020). Se usa en `Jornada.Api` y `Jornada.Identity`, y el Bicep le da a las apps la subred `snet-agw`.
-> 2. **7b**: los rangos permitidos. `org.AllowedIpRange` con `GET`/`POST /allowed-ip-ranges` y `POST /{id}/deactivate`, por tenant y por centro de trabajo, y la consulta que usa el marcaje. Después, la sección "Red de la oficina" de UX-092 en la web, con "Probar mi IP actual".
-> 3. **7c**: `WebIpEvaluator` y la red del marcaje. Incluye `time.PunchNetwork` (IP y *user-agent*, 1 año), `AllowedIpRangeId` e `IpCommitment` en `Punch`, y `ipCheck` e `ipCommitment` en la entrada `PunchRecorded`. Cubre RF-MAR-016 CA1, RF-VER-009 CA1 y CA2, y las dos primeras partes de TST-064.
+> 2. **7b**: los rangos permitidos, en dos PR:
+>    - **7b-1**: `org.AllowedIpRange` con `GET`/`POST /allowed-ip-ranges` y `POST /{id}/deactivate`, por tenant y por centro de trabajo.
+>    - **7b-2**: la sección "Red de la oficina" de UX-092 en la web, con "Probar mi IP actual".
+> 3. **7c**: `WebIpEvaluator` y la red del marcaje. Incluye la consulta de los rangos del trabajador en su día, `time.PunchNetwork` (IP y *user-agent*, 1 año), `AllowedIpRangeId` e `IpCommitment` en `Punch`, y `ipCheck` e `ipCommitment` en la entrada `PunchRecorded`. Cubre RF-MAR-016 CA1, RF-VER-009 CA1 y CA2, y las dos primeras partes de TST-064. También mide el p95 informativo de `POST /punches` con Testcontainers que 10 BLK-F1-006 pide (MINOR de #165).
 > 4. **7d**: los anonimizadores. Una base local de ASN de nube y VPN, con su carga mensual por job y sin llamadas externas al marcar, y el detector síncrono `AnonymizerIp` (TST-064, tercera parte; F12). Su fuente y su licencia son la `PREGUNTA ABIERTA` Q1.
 > 5. **7e**: el portal del trabajador en `/mi` (UX-010 y UX-012 en `[WT]`; RF-MAR-016 CA2), la prueba E2E "registrar entrada y salida web" con axe, y el registro en los gates.
 
