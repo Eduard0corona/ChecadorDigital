@@ -1,6 +1,6 @@
 # BLK-F1-009 — Importación CSV, invitación y activación
 
-> **Estado (5-dic-2026):** en curso. Las partes 9a, 9b, 9d-1, 9d-2 y 9d-3 están en `main` (Eduard0corona/ChecadorDigital#193, Eduard0corona/ChecadorDigital#194, Eduard0corona/ChecadorDigital#195, Eduard0corona/ChecadorDigital#196 y Eduard0corona/ChecadorDigital#197), y la parte 9d-4 es este PR.
+> **Estado (5-dic-2026):** en curso. Las partes 9a, 9b, 9d-1, 9d-2, 9d-3 y 9d-4 están en `main` (Eduard0corona/ChecadorDigital#193, Eduard0corona/ChecadorDigital#194, Eduard0corona/ChecadorDigital#195, Eduard0corona/ChecadorDigital#196, Eduard0corona/ChecadorDigital#197 y Eduard0corona/ChecadorDigital#198), y la parte 9c es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-008. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-008.
 >
@@ -8,12 +8,12 @@
 >
 > 1. **9a** (§1): el esquema de la invitación y del código de activación, el generador y la normalización del código, y su HMAC con la pimienta de la plataforma.
 > 2. **9b** (§2): la emisión de códigos en `Jornada.Api` (la pimienta validada al arrancar, falla cerrada), imprimir los códigos de un lote de trabajadores (`POST /invitations/print`) y el seguimiento (`GET /invitations`).
-> 3. **9c**: las hojas en PDF por lote con el código y su QR, a partir de la respuesta de 9b. Si se generan en el servidor (QuestPDF, condición SUPUESTO A-07, más una librería de QR) o en la web al imprimir se decide con la pantalla de invitaciones (9i).
+> 3. **9c** (este PR; §7): las hojas por lote con el código y su QR, a partir de la respuesta de 9b. Las arma la web y las imprime el navegador, que también las guarda en PDF.
 > 4. **9d**: el canje en `Jornada.Identity`, con el diseño de ADR-IMP-005, en tres partes:
    - **9d-1** (§3): el contacto del trabajador por procedimiento, el boleto de activación y las rutas `POST /api/activation/start` y `POST /api/activation/verify-otp` (OTP de 5 min, ≤ 5 intentos, SEC-027).
    - **9d-2** (§4): el MFA por rol. Antes toda cuenta exigía TOTP (`EveryAccountRequiresMfa`); una cuenta solo de trabajador entra con su contraseña o con código (05 §8.4 paso 3), y el MFA queda para los roles que lo exigen (SEC-024). Identity lee los roles con otro procedimiento acotado.
    - **9d-3** (§5): la página de activación (`login_hint=activation:{boleto}`), la contraseña, la cuenta y la membresía con su `EmployeeId`, y el canje con un `UPDATE` condicionado en un procedimiento con permisos del dueño (Identity no puede marcar `RedeemedAtUtc` por su cuenta), que publica `MembershipActivatedV1`.
-   - **9d-4** (este PR; §6): el consumidor de `MembershipActivatedV1` en Organización: la invitación pasa a `Activated` y el trabajador recibe el rol `Employee` con alcance `Self`. Va justo después de 9d-3 y antes de cualquier despliegue: sin él, el *worker* no conoce el tipo y lo reintentaría hasta marcarlo como veneno.
+   - **9d-4** (§6): el consumidor de `MembershipActivatedV1` en Organización: la invitación pasa a `Activated` y el trabajador recibe el rol `Employee` con alcance `Self`. Va justo después de 9d-3 y antes de cualquier despliegue: sin él, el *worker* no conoce el tipo y lo reintentaría hasta marcarlo como veneno.
 > 5. **9e**: la invitación por correo con ACS (contenido mínimo, D22 y D26): `POST /employees/{employeeId}/invitations` con `Idempotency-Key` y `POST /invitations/resend`; el *worker* genera el código al enviar, así que nunca queda en claro en una respuesta guardada.
 > 6. **9f** y **9g**: la importación CSV (`org.ImportJob`, RF-ADM-007): subir, validar por fila, reporte de errores e importación parcial o todo-o-nada; la prueba de 6,500 filas sintéticas.
 > 7. **9h** y **9i**: la web: UX-079 (importar) y, en UX-077, invitar, reenviar y el estado de cada trabajador.
@@ -264,3 +264,33 @@ El diseño está en [ADR-IMP-005](../adr/ADR-IMP-005-canje-del-codigo-de-activac
 ### Cambios a docs propuestos (parte 9d-4)
 
 - 07 §5.2: `MembershipActivatedV1` también da a la cuenta el rol `Employee` (`Self`), y su contrato vive en los de Organización.
+
+## 7. Las hojas de activación (parte 9c)
+
+- **Elegir en Personas** (`PeoplePage`): la lista gana la columna "Elegir". Solo se ofrece a quien está vigente y no marca solo en kiosco (`canInvite`); los demás dicen "No aplica". La selección sobrevive a los filtros y a las páginas, y la barra dice cuántos van, con "Imprimir invitaciones" y "Quitar selección". Con más de 100 (el tope de `POST /invitations/print`), el botón se apaga y dice cuántos quitar.
+- **La página de las hojas** (`/personas/invitaciones/imprimir`, `InvitationSheetsPage`, con `Organization.Manage`): recibe a los elegidos en el estado de la ruta. Primero dice para quién y avisa que las hojas nuevas anulan las de antes, y solo el botón "Generar las hojas" emite los códigos. Abrirla por su dirección o recargarla no emite nada: dice que no hay nadie elegido y regresa a Personas.
+- **Una hoja por trabajador**: nombre, código, número de empleado, QR, vencimiento con la hora y la zona nombrada, los tres pasos de la app y "personal, de un solo uso". Cada hoja ocupa su página al imprimir (`print:break-after-page`), y el marco de la aplicación, la barra de la página y los botones no salen en el papel (`print:hidden`). "Imprimir" abre el diálogo del navegador, que también guarda en PDF. "Listo" vuelve a Personas y los códigos se pierden.
+- **El QR** (`QrCode`, `qrPath`): un SVG dibujado en la página con `qrcode-generator` (MIT, sin dependencias), con corrección M y zona tranquila de 4 módulos. Es negro sobre blanco en cualquier tema y no usa estilos en línea (CSP). El código nunca sale del navegador en una petición, una imagen ni un archivo.
+- **Una hoja impresa entre el canje y la entrega** (MINOR de la parte 9d-4, Eduard0corona/ChecadorDigital#198): mientras el *worker* no entrega `MembershipActivatedV1`, la invitación sigue `Sent` y RH puede volver a imprimirla, lo que emite otro código sobre la misma invitación. Al entregar la activación, Organización revoca los códigos del trabajador que siguen abiertos (`IActivationCodeRevoker`, con el `UPDATE (RevokedAtUtc)` que ya tienen la API y el *worker*): la hoja nueva no sirve, y el código canjeado conserva su canje sin revocación.
+- **Los rechazos dicen quién**: `EmployeeKioskOnly` y los 409 de `POST /invitations/print` nombran al trabajador por su `employeeId`, con el nombre que ya tiene la página. Para distinguir los dos 409, la API les agrega su razón (`EmployeeTerminated`, `AccountActivated`); un 409 sin razón es otra impresión que terminó antes. Un error del servidor o de red ofrece reintentar.
+
+### Decisiones y `SUPUESTO:` (parte 9c)
+
+- `SUPUESTO:` las hojas se arman en la web y las imprime el navegador, no un PDF del servidor (QuestPDF). Los códigos ya llegan en claro a la web en la respuesta de 9b (`no-store`), así que el servidor no guarda ni arma otro archivo con ellos. Además, sin QuestPDF no hay que resolver su licencia (condición de A-07), y "Guardar como PDF" del navegador da el PDF por lote de 10 BLK-F1-009.
+- `SUPUESTO:` el vencimiento se escribe en la zona del navegador que imprime, con su nombre largo en el instante del vencimiento (el de verano o el de invierno, según la fecha). La respuesta de 9b no trae la zona del centro de cada trabajador, y RH entrega las hojas donde las imprime.
+- `SUPUESTO:` los dos 409 de la impresión llevan `reason` (07 §4, como `PunchNotRecorded`): `EmployeeTerminated` y `AccountActivated`. El código sigue siendo `InvalidStateTransition`, así que ningún cliente que ya lo lea cambia.
+- `SUPUESTO:` la invitación activada conserva el código y el envío de su última hoja, así que su `ActivatedAtUtc` (el canje) puede quedar antes de su `SentAtUtc`. El código canjeado es el que tiene `RedeemedAtUtc` en `identity.ActivationCode`: el mensaje solo lleva la cuenta y el trabajador (07 §5.2).
+- Dependencia nueva: `qrcode-generator` 2.0.4 (MIT, sin dependencias, con sus tipos, publicada el 7-ago-2025), justificada en `pnpm-workspace.yaml`.
+
+### Trazabilidad (parte 9c)
+
+- RF-ADM-008 (elegir a quién, sin emitir al abrir; hojas con código, QR, número y vencimiento; imprimir): `People.test.tsx` › "RF-ADM-008, the printed invitations" (`RF_ADM_008_offers_to_choose_only…`, `RF_ADM_008_generates_one_sheet_per_worker…`, `RF_ADM_008_a_print_refused_for_%s…`, el reintento, la página sin nadie elegido y el permiso).
+- El QR y el estado de la ruta: `invitations.test.ts` (los tres patrones de búsqueda, la zona tranquila, lo determinista, y los estados que no traen a nadie).
+- Las razones de los 409: `StructureEndpointsTests.Invitations` (`reason` `EmployeeTerminated` y `AccountActivated`).
+- La hoja impresa entre el canje y la entrega, y la hora exacta de la activación: `StructureEndpointsTests.ActivationOrganization` (`RF_ADM_008_CA2_a_sheet_printed_between_the_redemption_and_its_delivery_is_revoked_when_the_activation_arrives`; `activatedAt` igual al `RedeemedAtUtc` del código).
+- TST-111 de punta a punta, con axe en la lista con selección, en la página antes de emitir y en la hoja: `web-admin.spec.ts`, paso 7 (captura `admin-hojas-de-activacion`).
+
+### Cambios a docs propuestos (parte 9c)
+
+- 10 BLK-F1-009 y 05 §8.4: "PDF por lote" se cumple imprimiendo desde la web (el navegador guarda en PDF); QuestPDF no hace falta en el MVP para las hojas.
+- 07 `POST /invitations/print`: los 409 llevan `reason` (`EmployeeTerminated`, `AccountActivated`) y el `employeeId` del trabajador que detuvo el lote.

@@ -1,6 +1,7 @@
 using Jornada.Application;
 using Jornada.Application.Auditing;
 using Jornada.Application.Authorization;
+using Jornada.Infrastructure.Identity.Activation;
 using Jornada.Modules.Organization.Access;
 using Jornada.Modules.Organization.Auditing;
 using Jornada.Modules.Organization.Contracts.IntegrationEvents;
@@ -16,8 +17,9 @@ namespace Jornada.Modules.Organization.Invitations;
 
 /// <summary>
 /// What an activation changes in the organization (RF-ADM-008, 07 §5.2; BLK-F1-009 part 9d-4), from <see cref="MembershipActivatedV1"/>: the open
-/// invitation of the worker becomes <c>Activated</c> at the moment of the redemption, and the account gets the role <c>Employee</c> with scope
-/// <c>Self</c> from today, unless it already has one in force. The worker runs it inside the tenant of the message, once per message (the inbox).
+/// invitation of the worker becomes <c>Activated</c> at the moment of the redemption, its codes still open are revoked, and the account gets the role
+/// <c>Employee</c> with scope <c>Self</c> from today, unless it already has one in force. The worker runs it inside the tenant of the message, once per
+/// message (the inbox).
 /// </summary>
 /// <param name="User">The account that was created.</param>
 /// <param name="Employee">The worker of the code.</param>
@@ -54,8 +56,13 @@ internal sealed class MembershipActivatedConsumer(IDispatcher dispatcher) : IInt
 /// SUPUESTO: the role is granted by whoever sent the invitation last (its human resources), or by the account itself when the worker had none; the rows
 /// it touches are stamped with the account, whose activation changed them. Nobody checks the membership again: the identity host published the message
 /// in the transaction that created it, active and linked to the worker.
+/// A sheet printed between the redemption and the delivery (BLK-F1-009 part 9c, MINOR of part 9d-4) issued another code on the same open invitation: the
+/// delivery activates that invitation all the same and revokes the new code, which was never redeemed. SUPUESTO: the invitation keeps the code and the
+/// sending of its last sheet, so its <c>ActivatedAtUtc</c> (the redemption) may come before its <c>SentAtUtc</c>; the code redeemed is the one with
+/// <c>RedeemedAtUtc</c> in <c>identity.ActivationCode</c> (the message carries only the account and the worker, 07 §5.2).
 /// </remarks>
-internal sealed class RecordActivationHandler(OrganizationDbContext context, IAuditTrail audit, ITenantContext tenantContext, TimeProvider timeProvider, IClock clock)
+internal sealed class RecordActivationHandler(
+    OrganizationDbContext context, IActivationCodeRevoker revoker, IAuditTrail audit, ITenantContext tenantContext, TimeProvider timeProvider, IClock clock)
     : ICommandHandler<RecordActivationCommand, RecordedActivation>
 {
     private static readonly string Employee = Roles.Employee.Code;
@@ -86,6 +93,9 @@ internal sealed class RecordActivationHandler(OrganizationDbContext context, IAu
             StructureWrites.Stamp(context, invitation, command.User, timeProvider);
             activated = (invitation, OrganizationAudit.Invitation.Changes(context.Entry(invitation)));
         }
+
+        // Whatever the invitations say, no other code of the worker is good once they activated.
+        await revoker.RevokeOpenAsync(command.Employee.Value, now.UtcDateTime, cancellationToken).ConfigureAwait(false);
 
         var today = RoleAssignmentRules.Today(clock);
         var inForce = await context.RoleAssignments.AnyAsync(

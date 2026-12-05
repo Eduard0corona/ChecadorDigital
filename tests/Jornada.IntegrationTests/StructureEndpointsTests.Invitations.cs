@@ -152,6 +152,7 @@ public sealed partial class StructureEndpointsTests
         var (goneStatus, goneProblem, _) = await PrintAsync(hr, ana, gone);
         goneStatus.ShouldBe(HttpStatusCode.Conflict);
         ((string?)goneProblem["code"]).ShouldBe("InvalidStateTransition");
+        ((string?)goneProblem["reason"]).ShouldBe("EmployeeTerminated");
         ((string?)goneProblem["employeeId"]).ShouldBe(gone);
         goneProblem.ToJsonString().ShouldNotContain("Ida Baja", Case.Sensitive);
         (await PrintAsync(hr, ana, Guid.NewGuid().ToString())).Status.ShouldBe(HttpStatusCode.NotFound);
@@ -164,6 +165,7 @@ public sealed partial class StructureEndpointsTests
         var (active, activeProblem, _) = await PrintAsync(hr, ana);
         active.ShouldBe(HttpStatusCode.Conflict);
         ((string?)activeProblem["code"]).ShouldBe("InvalidStateTransition");
+        ((string?)activeProblem["reason"]).ShouldBe("AccountActivated");
         ((string?)activeProblem["employeeId"]).ShouldBe(ana);
         activeProblem.ToJsonString().ShouldNotContain("Ana Zamora", Case.Sensitive);
         (await ActivationRowsAsync(identity.Database, ana)).Count.ShouldBe(1);

@@ -40,6 +40,9 @@ packages:
 #   <dialog>: the modal of Radix injects an inline <style> to lock the scroll, which the CSP of the host forbids (SEC-044).
 # - Tests of the UI: jsdom, @testing-library/react, @testing-library/dom, @testing-library/jest-dom, @testing-library/user-event.
 # - Lint of the UI: eslint-plugin-react-hooks ^7.0.0 and eslint-plugin-jsx-a11y ^6.10.2 (09 §8; see peerDependencyRules below).
+# - qrcode-generator ^2.0.4 (MIT, no dependencies; BLK-F1-009 part 9c): the QR of the printed activation sheets (05 §8.4), drawn by the web as an
+#   SVG from its modules, so the codes never leave the browser in an image or a file of the server. Checked with `npm view` on 2026-12-05 (2.0.4 is
+#   of 2025-08-07); it ships its own types.
 catalog:
   '@eslint/js': ^10.0.1
   '@fontsource-variable/inter': ^5.2.0
@@ -65,6 +68,7 @@ catalog:
   jsdom: ^27.0.0
   lucide-react: ^1.0.0
   orval: ^8.50.0
+  qrcode-generator: ^2.0.4
   react: ^19.2.0
   react-dom: ^19.2.0
   react-hook-form: ^7.60.0

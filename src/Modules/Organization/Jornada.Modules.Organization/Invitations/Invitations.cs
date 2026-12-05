@@ -50,6 +50,12 @@ internal static class InvitationRules
     /// <summary>422: a worker of the kiosk only has no account to activate (RF-ADM-006 CA1, 05 §8.4).</summary>
     public const string KioskOnlyCode = "EmployeeKioskOnly";
 
+    /// <summary>The reason of the 409 <c>InvalidStateTransition</c> of a worker with a termination (07 §4: a code with several reasons).</summary>
+    public const string TerminatedReason = "EmployeeTerminated";
+
+    /// <summary>The reason of the 409 <c>InvalidStateTransition</c> of a worker who already activated their account.</summary>
+    public const string ActivatedReason = "AccountActivated";
+
     /// <summary>
     /// The extension of the problem of a refused print that names the worker who stopped it, by id: the message never names them, since an error carries
     /// no personal data (it may reach a log).
@@ -170,6 +176,7 @@ internal sealed class PrintInvitationsHandler(
         if (ids.FirstOrDefault(id => employments[id].MaxBy(static row => row.HireDate)!.TerminationDate is not null) is var terminated && terminated != Guid.Empty)
         {
             return Error.Conflict(InvalidStateTransition, "Un trabajador del lote está dado de baja: no recibe código de activación.")
+                .WithReason(InvitationRules.TerminatedReason)
                 .WithReference(InvitationRules.EmployeeReference, terminated);
         }
 
@@ -177,7 +184,9 @@ internal sealed class PrintInvitationsHandler(
         if (ids.FirstOrDefault(id => invitations.Exists(row => row.EmployeeId == id && row.Status == nameof(InvitationStatus.Activated))) is var activated
             && activated != Guid.Empty)
         {
-            return Error.Conflict(InvalidStateTransition, "Un trabajador del lote ya activó su cuenta.").WithReference(InvitationRules.EmployeeReference, activated);
+            return Error.Conflict(InvalidStateTransition, "Un trabajador del lote ya activó su cuenta.")
+                .WithReason(InvitationRules.ActivatedReason)
+                .WithReference(InvitationRules.EmployeeReference, activated);
         }
 
         var today = await TodayOfAsync(ids, cancellationToken).ConfigureAwait(false);

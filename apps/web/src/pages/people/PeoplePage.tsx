@@ -15,23 +15,34 @@ import {
 } from '@jornada/ui-web';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
-import { Plus, Users } from 'lucide-react';
+import { Plus, QrCode, Users } from 'lucide-react';
 import { useDeferredValue, useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useLocation } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { useWorkSites } from '../employers/EmployerRegistrationsPage';
 import { LoadingRows } from '../schedules/SchedulesPage';
 import { pageParams, PAGE_SIZE } from '../schedules/paging';
 import { useAllDepartments } from '../structure/department';
+import {
+  MAX_PRINTED,
+  PRINT_INVITATIONS,
+  canInvite,
+  type PrintInvitationsState,
+} from './invitations';
 import { NEW_PERSON, STATUSES, isStatus, personPath, personSavedOf, type Status } from './person';
 
 type Translate = ReturnType<typeof useTranslation>['t'];
 
-/** A worker as the table shows them: the summary of the API, and the names of their work site and department (read apart, so they travel in the row). */
+/**
+ * A worker as the table shows them: the summary of the API, the names of their work site and department (read apart, so they travel in the row) and
+ * whether they are chosen for a printed invitation, with the way to choose them or not (it travels in the row too, so the columns never change for it).
+ */
 interface PersonRow {
   person: EmployeeSummary;
   workSite: string;
   department: string;
+  chosen: boolean;
+  toggle: () => void;
 }
 
 /** The filters of the list: the start of a name or a whole number, the status (both when `all`) and the work site (any when empty). */
@@ -75,12 +86,31 @@ function usePeople(filters: Filters) {
  * they mark and their status, filtered by a name or number, the status and the work site; and the way to register a new one. Reading the workers asks
  * for Organization.Manage (07: "HR, ADM"); the API keeps to the scope of the person. The table shows only what the summary of the API gives: the manager,
  * the work mode, the account and the agreement of each worker arrive with the reads that give them (see the note of the block).
+ *
+ * Workers in force who do not mark only at a kiosk can be chosen, across filters and pages, to print their invitations (BLK-F1-009 part 9c, RF-ADM-008):
+ * up to 100 at a time, as the API takes them.
  */
 export function PeoplePage() {
   const { t } = useTranslation();
   const headingId = useId();
   const filtersId = useId();
+  const chosenId = useId();
+  const navigate = useNavigate();
   const saved = personSavedOf(useLocation().state);
+  // The chosen workers by id, with their name for the page of the sheets, in the order they were chosen.
+  const [chosen, setChosen] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const toggle = (person: EmployeeSummary) => {
+    setChosen((current) => {
+      const next = new Map(current);
+      if (next.has(person.id)) {
+        next.delete(person.id);
+      } else {
+        next.set(person.id, person.displayName);
+      }
+
+      return next;
+    });
+  };
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<Status | 'all'>('Active');
   const [workSiteId, setWorkSiteId] = useState('');
@@ -134,6 +164,10 @@ export function PeoplePage() {
           person.departmentId,
           t(($) => $.page.people.list.unknownDepartment),
         ),
+        chosen: chosen.has(person.id),
+        toggle: () => {
+          toggle(person);
+        },
       })) ?? [];
   const namesFailed = sites.query.isError
     ? sites.query
@@ -144,6 +178,27 @@ export function PeoplePage() {
   // The columns change only with the language: the names that arrive later travel in the rows, so the table never mounts its cells again for them.
   const columns = useMemo<ColumnDef<PersonRow>[]>(
     () => [
+      {
+        header: t(($) => $.page.people.invitations.chooseColumn),
+        id: 'choose',
+        // Only who can get a printed invitation is offered: the others say why there is nothing to choose.
+        cell: ({ row }) =>
+          canInvite(row.original.person) ? (
+            <input
+              aria-label={t(($) => $.page.people.invitations.choose, {
+                name: row.original.person.displayName,
+              })}
+              checked={row.original.chosen}
+              className="size-5 accent-primary"
+              onChange={row.original.toggle}
+              type="checkbox"
+            />
+          ) : (
+            <span className="text-muted-foreground">
+              {t(($) => $.page.people.invitations.notApplicable)}
+            </span>
+          ),
+      },
       {
         header: t(($) => $.page.people.list.number),
         id: 'number',
@@ -198,6 +253,7 @@ export function PeoplePage() {
     ],
     [t],
   );
+  const extra = chosen.size - MAX_PRINTED;
   const siteChoices = [...sites.items].sort((a, b) => a.name.localeCompare(b.name, 'es-MX'));
 
   return (
@@ -315,6 +371,44 @@ export function PeoplePage() {
             filtered ? t(($) => $.page.people.noMatch.title) : t(($) => $.page.people.empty.title)
           }
         />
+      )}
+      {chosen.size > 0 && (
+        <div
+          aria-labelledby={chosenId}
+          className="flex flex-wrap items-center gap-3 rounded-card border border-border p-3"
+          role="region"
+        >
+          <p className="font-semibold" id={chosenId} role="status">
+            {t(($) => $.page.people.invitations.selected, { count: chosen.size })}
+          </p>
+          <Button
+            disabled={extra > 0}
+            onClick={() => {
+              const state: PrintInvitationsState = {
+                workers: [...chosen].map(([id, name]) => ({ id, name })),
+              };
+              void navigate(PRINT_INVITATIONS, { state });
+            }}
+            type="button"
+          >
+            <QrCode aria-hidden="true" />
+            {t(($) => $.page.people.invitations.print)}
+          </Button>
+          <Button
+            onClick={() => {
+              setChosen(new Map());
+            }}
+            type="button"
+            variant="outline"
+          >
+            {t(($) => $.page.people.invitations.clear)}
+          </Button>
+          {extra > 0 && (
+            <p className="w-full text-destructive">
+              {t(($) => $.page.people.invitations.tooMany, { max: MAX_PRINTED, extra })}
+            </p>
+          )}
+        </div>
       )}
       {list.isSuccess && rows.length > 0 && (
         <DataTable

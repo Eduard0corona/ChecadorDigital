@@ -17,7 +17,8 @@ namespace Jornada.IntegrationTests;
 
 /// <summary>
 /// What an activation changes in the organization (BLK-F1-009 part 9d-4; RF-ADM-008 CA2, 07 §5.2): the worker delivers <c>MembershipActivatedV1</c>, the
-/// invitation becomes <c>Activated</c> and the account gets the role <c>Employee</c> over itself, once, with both changes in the audit log.
+/// invitation becomes <c>Activated</c> at the moment of the redemption, the codes of the worker still open are revoked (part 9c) and the account gets the
+/// role <c>Employee</c> over itself, once, with both changes in the audit log.
 /// </summary>
 public sealed partial class StructureEndpointsTests
 {
@@ -43,11 +44,16 @@ public sealed partial class StructureEndpointsTests
         var dispatcher = worker.GetRequiredService<OutboxDispatcher>();
         (await dispatcher.DispatchBatchAsync(Token)).ShouldBe(1);
 
-        // The invitation is activated at the moment of the redemption; Bruno's is untouched.
+        // The invitation is activated at the moment of the redemption (the RedeemedAtUtc of the code, which the procedure also wrote as the moment of the
+        // message), not when the worker delivered it; Bruno's is untouched, and so is his code: the activation revokes only the codes of who activated.
         var anaInvitation = await InvitationOfAsync(hr, ana);
         anaInvitation["status"]!.GetValue<string>().ShouldBe("Activated");
-        anaInvitation["activatedAt"].ShouldNotBeNull();
+        var redeemed = (await CodesOfAsync(identity.Database, ana)).ShouldHaveSingleItem().RedeemedAtUtc.ShouldNotBeNull();
+        anaInvitation["activatedAt"]!.GetValue<string>().ShouldBe(Rfc3339(redeemed));
         (await InvitationOfAsync(hr, bruno))["status"]!.GetValue<string>().ShouldBe("Sent");
+        var brunoCode = (await CodesOfAsync(identity.Database, bruno)).ShouldHaveSingleItem();
+        brunoCode.RedeemedAtUtc.ShouldBeNull();
+        brunoCode.RevokedAtUtc.ShouldBeNull();
 
         // The role Employee over herself, from today, granted by whoever printed her code; and she now sees it in her session.
         var assignments = await EmployeeAssignmentsAsync(identity.Database, anaUser);
@@ -76,6 +82,60 @@ public sealed partial class StructureEndpointsTests
         // Ana's invitation can no longer be printed again: she already activated.
         var (status, body, _) = await PrintAsync(hr, ana);
         status.ShouldBe(HttpStatusCode.Conflict, body.ToJsonString());
+    }
+
+    [Fact]
+    public async Task RF_ADM_008_CA2_a_sheet_printed_between_the_redemption_and_its_delivery_is_revoked_when_the_activation_arrives()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity);
+        using var hr = await PersonAsync(identity, api, Roles.HrGeneralist);
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+        var (alfa, centro) = await StructureAsync(admin, "CPR990101AB1", "CDMX-01");
+        var ana = await WorkerIdAsync(hr, Named(Worker("E-001", alfa, centro, email: "ana@example.com"), "Ana", "Zamora"));
+        await ActivatedAccountAsync(identity, hr, ana, "ana@example.com", "203.0.113.61");
+
+        // Ana redeemed her code, but the worker has not delivered the activation yet: the invitation still reads "sent", so human resources prints her
+        // sheet again. The new code goes on the same invitation, and the redeemed one stays redeemed.
+        await PrintedCodeAsync(hr, ana);
+        var before = await CodesOfAsync(identity.Database, ana);
+        before.Count.ShouldBe(2);
+        var first = before.Single(static code => code.RedeemedAtUtc is not null);
+        var reprinted = before.Single(static code => code.RedeemedAtUtc is null);
+        reprinted.RevokedAtUtc.ShouldBeNull();
+
+        await using var worker = WorkerServices(identity.Database);
+        (await worker.GetRequiredService<OutboxDispatcher>().DispatchBatchAsync(Token)).ShouldBe(1);
+
+        // The delivery activates the invitation at the moment of the redemption and revokes the code of the new sheet, which can no longer activate
+        // anything; the redeemed code is not revoked.
+        var invitation = await InvitationOfAsync(hr, ana);
+        invitation["status"]!.GetValue<string>().ShouldBe("Activated");
+        invitation["activatedAt"]!.GetValue<string>().ShouldBe(Rfc3339(first.RedeemedAtUtc!.Value));
+        var after = await CodesOfAsync(identity.Database, ana);
+        after.Single(code => code.Id == first.Id).RevokedAtUtc.ShouldBeNull();
+        after.Single(code => code.Id == reprinted.Id).RevokedAtUtc.ShouldNotBeNull();
+
+        // And no other sheet can be printed for her.
+        var (status, body, _) = await PrintAsync(hr, ana);
+        status.ShouldBe(HttpStatusCode.Conflict, body.ToJsonString());
+    }
+
+    /// <summary>The activation codes of the worker as the owner of the database reads them, the oldest first.</summary>
+    private static async Task<List<(Guid Id, DateTime? RedeemedAtUtc, DateTime? RevokedAtUtc)>> CodesOfAsync(TestDatabase database, string employeeId)
+    {
+        await using var owner = await database.OpenAsync();
+        await using var command = owner.CreateCommand();
+        command.CommandText = "SELECT Id, RedeemedAtUtc, RevokedAtUtc FROM [identity].ActivationCode WHERE EmployeeId = @employee ORDER BY ExpiresAtUtc;";
+        command.Parameters.AddWithValue("@employee", Guid.Parse(employeeId));
+        await using var reader = await command.ExecuteReaderAsync(Token);
+        var rows = new List<(Guid, DateTime?, DateTime?)>();
+        while (await reader.ReadAsync(Token))
+        {
+            rows.Add((reader.GetGuid(0), reader.IsDBNull(1) ? null : reader.GetDateTime(1), reader.IsDBNull(2) ? null : reader.GetDateTime(2)));
+        }
+
+        return rows;
     }
 
     /// <summary>

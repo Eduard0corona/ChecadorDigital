@@ -154,13 +154,14 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
  * `create` or what the API answers.
  */
 function renderPeople(
-  path: string,
+  path: string | { pathname: string; state: unknown },
   session: ReturnType<typeof tenantSession>,
   options: {
     stored?: EmployeeSummary[];
     pageSize?: number;
     create?: (body: unknown) => Reply | undefined;
     workSites?: () => Reply | undefined;
+    print?: (body: unknown) => Reply;
   } = {},
 ) {
   const sent: Sent[] = [];
@@ -252,6 +253,10 @@ function renderPeople(
       return reply({ status: 201, body: saved });
     }
 
+    if (parsed.pathname === '/api/v1/invitations/print' && method === 'POST') {
+      return reply(options.print?.(body) ?? problem(404, 'NotFound'));
+    }
+
     return reply(problem(404, 'NotFound'));
   });
   const router = createMemoryRouter(routes, { initialEntries: [path] });
@@ -308,6 +313,7 @@ describe('UX-077, the workers', () => {
 
     await waitFor(() => {
       expect(cells(screen.getByRole('row', { name: /Ana López/ }))).toEqual([
+        '',
         '0042',
         'Ana López',
         'Planta Monterrey',
@@ -319,6 +325,7 @@ describe('UX-077, the workers', () => {
     });
     // A work site no longer listed is said in words, never with its identifier; a worker without a number, department or position says so.
     expect(cells(screen.getByRole('row', { name: /Beto Ruiz/ }))).toEqual([
+      'No aplica',
       'Sin dato',
       'Beto Ruiz',
       'Centro no disponible',
@@ -349,16 +356,16 @@ describe('UX-077, the workers', () => {
       within(alert).getByRole('heading', { name: 'No se pudieron leer los centros o las áreas' }),
     ).toBeInTheDocument();
     await waitFor(() => {
-      expect(cells(screen.getByRole('row', { name: /Ana López/ }))[2]).toBe('Sin leer');
+      expect(cells(screen.getByRole('row', { name: /Ana López/ }))[3]).toBe('Sin leer');
     });
-    expect(cells(screen.getByRole('row', { name: /Beto Ruiz/ }))[2]).toBe('Sin leer');
+    expect(cells(screen.getByRole('row', { name: /Beto Ruiz/ }))[3]).toBe('Sin leer');
 
     failing = false;
     await user.click(within(alert).getByRole('button', { name: 'Reintentar' }));
     await waitFor(() => {
-      expect(cells(screen.getByRole('row', { name: /Ana López/ }))[2]).toBe('Planta Monterrey');
+      expect(cells(screen.getByRole('row', { name: /Ana López/ }))[3]).toBe('Planta Monterrey');
     });
-    expect(cells(screen.getByRole('row', { name: /Beto Ruiz/ }))[2]).toBe('Centro no disponible');
+    expect(cells(screen.getByRole('row', { name: /Beto Ruiz/ }))[3]).toBe('Centro no disponible');
     expect(
       screen.queryByRole('heading', { name: 'No se pudieron leer los centros o las áreas' }),
     ).not.toBeInTheDocument();
@@ -817,5 +824,262 @@ describe('the rules of the data of a worker (the same as the API)', () => {
     ['A'.repeat(33), false],
   ])('an employee number %s is valid: %s', (number, valid) => {
     expect(isValidEmployeeNumber(number)).toBe(valid);
+  });
+});
+
+const PRINT = '/personas/invitaciones/imprimir';
+
+/** The answer of POST /invitations/print for the workers asked, in their order: a code, its QR and when it expires (7 days). */
+const printed = (body: unknown): Reply => printedExpiring('2026-12-12T15:00:00Z')(body);
+
+/** The answer of a print whose codes expire at expiresAt. */
+const printedExpiring =
+  (expiresAt: string) =>
+  (body: unknown): Reply => {
+    const ids = (body as { employeeIds: string[] }).employeeIds;
+    return {
+      status: 200,
+      body: {
+        items: ids.map((id, index) => ({
+          invitationId: `inv-${id}`,
+          employeeId: id,
+          displayName: id === 'emp-ana' ? 'Ana López' : 'Dora Paz',
+          employeeNumber: id === 'emp-ana' ? '0042' : '0077',
+          code: `K7Q2-M9XA-P${String(index)}`,
+          qrPayload: `JACT1:K7Q2M9XAP${String(index)}:${id === 'emp-ana' ? '0042' : '0077'}`,
+          expiresAt,
+        })),
+      },
+    };
+  };
+
+/** The page of the sheets with the workers as the list leaves them. */
+const chosenState = (...workers: [string, string][]) => ({
+  pathname: PRINT,
+  state: { workers: workers.map(([id, name]) => ({ id, name })) },
+});
+
+describe('RF-ADM-008, the printed invitations', () => {
+  it('RF_ADM_008_offers_to_choose_only_the_workers_who_can_get_an_invitation_and_takes_them_to_the_sheets_without_issuing_codes', async () => {
+    const user = userEvent.setup();
+    const stored = [...people(), summary('emp-dora', 'Dora Paz', { employeeNumber: '0077' })];
+    const { sent, router } = renderPeople(PEOPLE, hr, { stored });
+
+    // Who marks only at a kiosk has no account to activate, and who left gets no invitation: both say why there is nothing to choose.
+    expect(
+      await screen.findByRole('checkbox', {
+        name: 'Elegir a Ana López para imprimir su invitación',
+      }),
+    ).not.toBeChecked();
+    expect(cells(screen.getByRole('row', { name: /Beto Ruiz/ }))[0]).toBe('No aplica');
+    expect(
+      within(screen.getByRole('row', { name: /Beto Ruiz/ })).queryByRole('checkbox'),
+    ).toBeNull();
+    await user.selectOptions(screen.getByLabelText('Situación'), 'Todos');
+    expect(cells(await screen.findByRole('row', { name: /Carla Díaz/ }))[0]).toBe('No aplica');
+
+    // The choice is kept while the filters change, and can be undone.
+    await user.click(screen.getByRole('checkbox', { name: /Ana López/ }));
+    expect(screen.getByText('1 trabajador elegido')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Quitar selección' }));
+    expect(screen.queryByRole('button', { name: 'Imprimir invitaciones' })).not.toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: /Ana López/ })).not.toBeChecked();
+
+    await user.click(screen.getByRole('checkbox', { name: /Dora Paz/ }));
+    await user.selectOptions(screen.getByLabelText('Situación'), 'Vigentes');
+    await user.click(await screen.findByRole('checkbox', { name: /Ana López/ }));
+    expect(screen.getByText('2 trabajadores elegidos')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Imprimir invitaciones' }));
+    expect(router.state.location.pathname).toBe(PRINT);
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Imprimir invitaciones' }),
+    ).toBeInTheDocument();
+    const who = within(screen.getByRole('list', { name: 'Para quién' }));
+    expect(who.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Dora Paz',
+      'Ana López',
+    ]);
+    // Opening the page never issues codes: issuing replaces the sheets printed before, so it takes the button.
+    expect(requests(sent, 'POST', '/api/v1/invitations/print')).toHaveLength(0);
+    expect(
+      screen.getByText(/esas dejan de servir en cuanto generes las nuevas/),
+    ).toBeInTheDocument();
+  });
+
+  it('RF_ADM_008_generates_one_sheet_per_worker_with_its_code_its_QR_its_number_and_when_it_expires_and_prints_them', async () => {
+    const user = userEvent.setup();
+    const print = vi.spyOn(window, 'print').mockImplementation(() => undefined);
+    const resolved = Intl.DateTimeFormat().resolvedOptions();
+    vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({
+      ...resolved,
+      timeZone: 'America/Mexico_City',
+    });
+    const { sent, router } = renderPeople(
+      chosenState(['emp-ana', 'Ana López'], ['emp-dora', 'Dora Paz']),
+      hr,
+      { print: printed },
+    );
+
+    await user.click(await screen.findByRole('button', { name: 'Generar las hojas' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Listas las hojas de 2 trabajadores. Los códigos se muestran solo ahora',
+    );
+    expect(
+      requests(sent, 'POST', '/api/v1/invitations/print').map((request) => request.body),
+    ).toEqual([{ employeeIds: ['emp-ana', 'emp-dora'] }]);
+    expect(screen.getAllByRole('article')).toHaveLength(2);
+    const first = within(screen.getByRole('article', { name: 'Invitación de Ana López' }));
+    expect(first.getByRole('heading', { name: 'Activa tu cuenta de Jornada' })).toBeInTheDocument();
+    expect(first.getByText('Ana López')).toBeInTheDocument();
+    expect(first.getByText('K7Q2-M9XA-P0')).toBeInTheDocument();
+    expect(first.getByText('0042')).toBeInTheDocument();
+    expect(
+      first.getByRole('img', { name: 'Código QR de activación de Ana López' }),
+    ).toBeInTheDocument();
+    // The time of the browser that prints, with its zone named: never ambiguous.
+    expect(
+      first.getByText('Vence el 12/12/2026 a las 09:00 (hora estándar central).'),
+    ).toBeInTheDocument();
+    expect(
+      first.getByText('Este código es personal y sirve una sola vez. No lo compartas.'),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('article', { name: 'Invitación de Dora Paz' })).getByText(
+        'K7Q2-M9XA-P1',
+      ),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Imprimir' }));
+    expect(print).toHaveBeenCalledTimes(1);
+
+    // Done leaves the page and its codes behind.
+    await user.click(screen.getByRole('link', { name: 'Listo' }));
+    expect(router.state.location.pathname).toBe(PEOPLE);
+    expect(screen.queryByText('K7Q2-M9XA-P0')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['2026-07-10T15:00:00Z', 'Vence el 10/07/2026 a las 08:00 (hora de verano del Pacífico).'],
+    ['2026-12-12T15:00:00Z', 'Vence el 12/12/2026 a las 07:00 (hora estándar del Pacífico).'],
+  ])(
+    'names the zone at the moment each sheet expires, so a zone with daylight saving time matches its hour (%s)',
+    async (expiresAt, expires) => {
+      const user = userEvent.setup();
+      const resolved = Intl.DateTimeFormat().resolvedOptions();
+      vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({
+        ...resolved,
+        timeZone: 'America/Tijuana',
+      });
+      renderPeople(chosenState(['emp-ana', 'Ana López']), hr, {
+        print: printedExpiring(expiresAt),
+      });
+
+      await user.click(await screen.findByRole('button', { name: 'Generar las hojas' }));
+
+      const sheet = within(await screen.findByRole('article', { name: 'Invitación de Ana López' }));
+      expect(sheet.getByText(expires)).toBeInTheDocument();
+    },
+  );
+
+  it.each([
+    [
+      'a kiosk only worker',
+      { status: 422, body: { status: 422, code: 'EmployeeKioskOnly', employeeId: 'emp-dora' } },
+      'Dora Paz marca solo en el kiosco, sin correo ni celular: no tiene cuenta que activar.',
+    ],
+    [
+      'a worker who left',
+      {
+        status: 409,
+        body: {
+          status: 409,
+          code: 'InvalidStateTransition',
+          reason: 'EmployeeTerminated',
+          employeeId: 'emp-ana',
+        },
+      },
+      'Ana López tiene la baja registrada: no recibe invitación.',
+    ],
+    [
+      'an account already activated',
+      {
+        status: 409,
+        body: {
+          status: 409,
+          code: 'InvalidStateTransition',
+          reason: 'AccountActivated',
+          employeeId: 'emp-dora',
+        },
+      },
+      'Dora Paz ya activó su cuenta: no necesita invitación.',
+    ],
+    [
+      'another print that ended first',
+      { status: 409, body: { status: 409, code: 'InvalidStateTransition' } },
+      'Otra impresión de estas invitaciones terminó antes. Vuelve a intentarlo.',
+    ],
+    [
+      'a worker out of scope',
+      { status: 403, body: { status: 403, code: 'Forbidden' } },
+      'Uno de los trabajadores ya no está en tu alcance.',
+    ],
+    [
+      'a worker who no longer exists',
+      { status: 404, body: { status: 404, code: 'NotFound', employeeId: 'emp-otro' } },
+      'Uno de los trabajadores ya no existe.',
+    ],
+  ])(
+    'RF_ADM_008_a_print_refused_for_%s_says_why_and_issues_no_sheet',
+    async (_case, answer, message) => {
+      const user = userEvent.setup();
+      renderPeople(chosenState(['emp-ana', 'Ana López'], ['emp-dora', 'Dora Paz']), hr, {
+        print: () => answer,
+      });
+
+      await user.click(await screen.findByRole('button', { name: 'Generar las hojas' }));
+
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent('No se generó ninguna hoja');
+      expect(alert).toHaveTextContent(message);
+      expect(screen.queryByRole('article')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Generar las hojas' })).toBeEnabled();
+    },
+  );
+
+  it('a print that fails on the server can be tried again', async () => {
+    const user = userEvent.setup();
+    let failing = true;
+    const { sent } = renderPeople(chosenState(['emp-ana', 'Ana López']), hr, {
+      print: (body) =>
+        failing ? { status: 503, body: { status: 503, code: 'Unexpected' } } : printed(body),
+    });
+
+    await user.click(await screen.findByRole('button', { name: 'Generar las hojas' }));
+    const alert = await screen.findByRole('alert');
+    failing = false;
+    await user.click(within(alert).getByRole('button', { name: 'Reintentar' }));
+
+    expect(await screen.findByRole('article')).toHaveTextContent('K7Q2-M9XA-P0');
+    expect(requests(sent, 'POST', '/api/v1/invitations/print')).toHaveLength(2);
+  });
+
+  it('opened by its address, with no one chosen, sends back to the list and issues nothing', async () => {
+    const { sent } = renderPeople(PRINT, hr);
+
+    expect(await screen.findByRole('heading', { name: 'No elegiste a nadie' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Volver a Personas' })).toHaveAttribute('href', PEOPLE);
+    expect(screen.queryByRole('button', { name: 'Generar las hojas' })).not.toBeInTheDocument();
+    expect(requests(sent, 'POST', '/api/v1/invitations/print')).toHaveLength(0);
+  });
+
+  it('is only for whom manages the organization', async () => {
+    renderPeople(chosenState(['emp-ana', 'Ana López']), auditor);
+
+    expect(await screen.findByRole('heading', { level: 1 })).not.toHaveTextContent(
+      'Imprimir invitaciones',
+    );
+    expect(screen.queryByRole('button', { name: 'Generar las hojas' })).not.toBeInTheDocument();
   });
 });

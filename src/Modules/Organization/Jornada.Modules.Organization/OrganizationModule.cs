@@ -59,6 +59,9 @@ public static class OrganizationModule
         // The activation codes go to identity.ActivationCode with the pepper of the platform, which only the host that issues them has (Jornada.Api,
         // AddActivationCodeIssuing). Elsewhere issuing one fails closed, and the container still resolves the handlers of the module.
         services.TryAddScoped<IActivationCodeIssuer, NoActivationCodeIssuer>();
+
+        // An activation revokes the codes of the worker still open (a sheet printed after the redemption, before the worker delivered it): no pepper needed.
+        services.AddActivationCodeRevoking();
         return services.AddJornadaApplication(typeof(OrganizationModule).Assembly);
     }
 
