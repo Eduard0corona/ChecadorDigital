@@ -36,7 +36,7 @@
    - Corre en la transacción que crea la cuenta y su membresía, y falla fuera de una.
    - Marca el código con un `UPDATE` condicionado (sin canjear, sin revocar, sin vencer): de dos activaciones con el mismo boleto solo una canjea, y la otra revierte su cuenta.
    - Exige que la cuenta tenga la membresía activa del trabajador del código, y escribe el mensaje en `outbox.OutboxMessage` con los IDs del código y su `TenantId`.
-   - Identity recibe solo `EXECUTE`: 05 §4.4 le da DML solo en `identity`, y así no puede escribir otros mensajes ni elegir su contenido.
+   - Identity recibe solo `EXECUTE`: 05 §4.4 le da DML solo en `identity`, y así no puede escribir otros mensajes ni elegir su contenido. Tampoco puede marcar `RedeemedAtUtc` por su cuenta (decisión 1), así que todo canje pasa por el procedimiento y publica su mensaje.
 
 ## Alternativas consideradas
 

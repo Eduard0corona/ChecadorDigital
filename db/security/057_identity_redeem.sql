@@ -7,7 +7,8 @@
 --     Activated (07 §5.2). El cuerpo lo arma el procedimiento con los ids del código: Identity no elige ni el tipo ni el contenido del mensaje.
 --   Responde una fila con Redeemed (bit): 0 si el código ya no está abierto. Fuera de una transacción falla, porque el canje y la cuenta van juntos.
 --   05 §4.4 da a Identity DML solo en el esquema identity: no recibe INSERT sobre outbox, solo EXECUTE sobre este procedimiento, que escribe con los
---   permisos del dueño (identity y outbox son del mismo dueño). Vive aquí y no en una migración porque une dos esquemas de migraciones distintas (06 §9.1).
+--   permisos del dueño (identity y outbox son del mismo dueño). Tampoco puede marcar RedeemedAtUtc por su cuenta: 050_identity.sql le deja en
+--   ActivationCode solo el UPDATE de Attempts, así que este procedimiento es el único canje. Vive aquí y no en una migración porque une dos esquemas de migraciones distintas (06 §9.1).
 IF OBJECT_ID(N'[identity].ActivationCode', N'U') IS NOT NULL
    AND OBJECT_ID(N'[identity].TenantMembership', N'U') IS NOT NULL
    AND OBJECT_ID(N'outbox.OutboxMessage', N'U') IS NOT NULL
