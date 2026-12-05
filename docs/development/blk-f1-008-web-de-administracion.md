@@ -1,6 +1,6 @@
 # BLK-F1-008 — Web de administración de la organización
 
-> **Estado (5-dic-2026):** Las partes 8a, 8b, 8c-1 y 8c-2 están fusionadas (Eduard0corona/ChecadorDigital#174, Eduard0corona/ChecadorDigital#176, Eduard0corona/ChecadorDigital#177 y Eduard0corona/ChecadorDigital#178); la 8d está en este PR.
+> **Estado (5-dic-2026):** Las partes 8a, 8b, 8c-1, 8c-2 y 8d están fusionadas (Eduard0corona/ChecadorDigital#174, Eduard0corona/ChecadorDigital#176, Eduard0corona/ChecadorDigital#177, Eduard0corona/ChecadorDigital#178 y Eduard0corona/ChecadorDigital#179); la 8e-1 está en este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-007. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-007.
 >
@@ -11,8 +11,11 @@
 > 3. **8c**: UX-091, en dos PR:
 >    - **8c-1** (Eduard0corona/ChecadorDigital#177; §3): las razones sociales, su alta, su cambio y su desactivación (RF-ADM-002 CA1 y CA2);
 >    - **8c-2** (Eduard0corona/ChecadorDigital#178; §4): los registros patronales del IMSS de cada una.
-> 4. **8d** (este PR; §5): UX-092, los datos y la zona de un centro con sus razones sociales (RF-ADM-003 CA1), y el enlace a su "Red de la oficina".
-> 5. **8e**: UX-094, el árbol de áreas, los equipos con sus miembros y los jefes directos (RF-ADM-005, el ciclo de RF-ADM-009).
+> 4. **8d** (Eduard0corona/ChecadorDigital#179; §5): UX-092, los datos y la zona de un centro con sus razones sociales (RF-ADM-003 CA1), y el enlace a su "Red de la oficina".
+> 5. **8e**: UX-094, en tres PR:
+>    - **8e-1** (este PR; §6): el árbol de áreas, su alta, su cambio, su movimiento y su desactivación (RF-ADM-005);
+>    - **8e-2**: los equipos con su responsable y sus miembros con vigencia (RF-ADM-005, D38);
+>    - **8e-3**: los jefes directos con vigencia e historial (RF-ADM-009, el ciclo).
 > 6. **8f**: los trabajadores, en dos PR:
 >    - **8f-1**: UX-077, la lista y el alta (RF-ADM-006 CA1 y CA2);
 >    - **8f-2**: UX-078, la ficha.
@@ -173,7 +176,40 @@ UX-092 (RF-ADM-003) registra cada centro de trabajo con su nombre, su clave, su 
 | Los 2 MINOR de Eduard0corona/ChecadorDigital#178 (los nombres sin leer y la caché tras `ReferenceInactive`), y lo mismo en los centros | `EmployerRegistrationsPage`, `NewEmployerRegistrationPage`, `WorkSitesPage`, `WorkSiteFormPage` | `EmployerRegistrations.test.tsx` y `WorkSites.test.tsx`: con `GET /work-sites` o `GET /employers` en 500 la tabla dice "… sin leer" (nunca "no disponible"), el aviso ofrece reintentar y al reintentar aparecen los nombres; tras un 409 `ReferenceInactive` la web vuelve a pedir la razón social y los centros (registros) o las razones sociales (centros). |
 | Los 2 MAJOR y el MINOR de la revisión de Eduard0corona/ChecadorDigital#179 (lo desactivado sale del valor del formulario; una razón social sin casilla se conserva) | `NewEmployerRegistrationPage`, `WorkSiteFormPage` | `EmployerRegistrations.test.tsx`: el centro desactivado deja el `<select>` y el campo lo dice, y el segundo envío lleva `workSiteId: null`. `WorkSites.test.tsx`: la razón social desactivada sale del segundo envío y el campo lo dice; con la segunda página de razones sociales fallida, marcar otra casilla conserva la que no tiene casilla. |
 
+## 6. Las áreas (parte 8e-1)
+
+UX-094 (RF-ADM-005) muestra la estructura de la organización. Su primera pestaña es el árbol de departamentos, donde se agrega, se renombra y se mueve cada uno. En la API y en la pantalla se llaman áreas. La API es la de BLK-F1-002 (07 API-Admin-Organization): `GET` y `POST /departments`, `GET` y `PUT /departments/{departmentId}`, `POST …/move` y `POST …/deactivate`.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| La pantalla | `DepartmentsPage` en `/configuracion/estructura` | "Estructura", con su sección "Áreas". La lee quien tiene `Organization.View`. Los equipos y los jefes se agregan con 8e-2 y 8e-3. |
+| El árbol | `buildTree` en `department.ts` | Lee todas las áreas (todas las páginas de `GET /departments`) y pone cada una debajo de su padre, en el orden de la API (por nombre), como listas anidadas. Cada área muestra su clave y, si está inactiva, "Desactivada". Un área cuyo padre no está en la lista se muestra como principal. |
+| Las acciones | `DepartmentsPage` | Quien tiene `Organization.Manage` (RH y el administrador, 07: "ADM, HR") ve "Nueva área", que crea un área principal, y en cada área "Editar"; en las activas, además, "Agregar debajo", "Mover" y "Desactivar". RH solo cambia las áreas de su alcance y las que cuelgan de ellas: la API responde 403 a las demás, y la pantalla dice que el área está fuera de su alcance. |
+| El alta | `DepartmentFormPage` en `/configuracion/estructura/areas/nueva` | Pide `Organization.Manage`. Los campos son el nombre, la clave y el área de arriba. La clave aplica la regla de la API: el formulario la pasa a mayúsculas y no envía una que no cumple. El área de arriba se elige entre las activas, cada una con su ruta ("Dirección general › Ventas"), o se deja en "Ninguna" para un área principal. "Agregar debajo" la deja elegida (`?padre=`). El alta va con su `Idempotency-Key`. Si la API responde 409 `DuplicateDepartmentCode`, el error va en la clave; un 400 va en su campo (por ejemplo, un árbol de más de 10 niveles, en el área de arriba); un 409 `ReferenceInactive` dice, en el área de arriba, que está desactivada; y un 409 `DepartmentTreeBusy` pide intentar de nuevo. |
+| El cambio | `DepartmentFormPage` en `…/areas/:departmentId/editar` | Cambia solo la clave y el nombre, con el `If-Match` de la ETag leída: en 07, `PUT` cambia la clave y el nombre, y `/move` cambia el lugar. Un 412 avisa del cambio y ofrece recargar; un 403 dice que el área está fuera del alcance. |
+| El movimiento | El panel `Move` de `DepartmentsPage` | Pide la nueva área de arriba entre las activas, sin el área misma ni las que cuelgan de ella, o "Ninguna" para dejarla como principal. Dice que el área se lleva todas las que cuelgan de ella y que el cambio aplica desde hoy. Va con `If-Match`. Si la API rechaza el área de arriba (400, por ejemplo con más de 10 niveles), el error se muestra en el campo. Con 412 o 404 avisa y vuelve a leer el árbol; también avisa con `DepartmentTreeBusy` y con 403. |
+| La desactivación | El panel `Deactivate` de `DepartmentsPage` | Explica que un área nunca se elimina, que conserva su historial y que ya no se le agregan áreas debajo. Si el área tiene áreas activas debajo, el panel lo dice y no ofrece desactivar. Si la API encuentra una que se agregó en el intervalo (409 `DepartmentHasActiveChildren`), lo dice y vuelve a leer el árbol. Va con `If-Match`. La pantalla no tiene "eliminar", porque la API no tiene `DELETE`. |
+| Configuración | `settings.ts` | Estructura va después de Red de la oficina, con `Organization.Manage`, en el orden de 09 §3.5. |
+
+### Decisiones y `SUPUESTO:` (parte 8e-1)
+
+- `SUPUESTO:` **El movimiento aplica hoy y no pide fecha.** 09 UX-094 dice que cada movimiento pide fecha efectiva, pero `/move` solo lleva `parentId`. Según la nota de BLK-F1-002 (§2), el movimiento con fecha llega cuando los reportes guarden la historia del árbol. Mientras tanto, el panel dice que el cambio aplica desde hoy.
+- **El lugar de un área solo cambia con "Mover",** no en el formulario. Así el formulario y la API separan lo mismo: `PUT` cambia la clave y el nombre, y `/move` el lugar.
+- `SUPUESTO:` **El árbol son listas anidadas, no un `role="tree"`.** Un lector de pantalla anuncia cada nivel y cuántos elementos tiene, y cada acción es un enlace o un botón con el nombre del área. Un árbol ARIA pide su propio manejo del teclado (flechas, expandir y contraer), y aquí no se contrae ningún nivel.
+- `SUPUESTO:` **Las áreas se leen todas,** como los centros en 8c-2: el árbol necesita a todos los padres.
+- **RF-ADM-005 todavía no se registra en el gate.** Su CA1 (un trabajador que pasó de Ventas a Marketing el 1-mar aparece en Ventas en los reportes de febrero) depende de la adscripción con vigencia y de los reportes, como dice la nota de BLK-F1-002.
+
+### Trazabilidad (parte 8e-1)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| RF-ADM-005 (el árbol de áreas) | `buildTree`, `flatten`, `subtreeOf`, `DepartmentsPage` | `Departments.test.tsx`: `RF_ADM_005_shows_each_department_under_its_parent_with_its_code_and_without_the_writes_to_whoever_only_reads_them` (las principales en orden, cada área dentro de su padre, la clave y "Desactivada", sin acciones para el auditor); el árbol con la ruta de cada área, el subárbol, el padre desconocido y un ciclo que no se repite; la tabla de `isValidDepartmentCode`. |
+| RF-ADM-005 (agregar, renombrar y mover; sin borrar) | `DepartmentFormPage`, `Move`, `Deactivate` | `RF_ADM_005_adds_a_department_under_the_one_whose_row_led_there` (el área de arriba elegida, las opciones con su ruta, el borrador exacto con su llave y el área nueva en su lugar); el alta como principal; una clave mal formada no se envía; la clave tomada, el árbol demasiado profundo y el área de arriba inactiva en su campo, y el árbol ocupado; el cambio con `If-Match` sin el área de arriba; un 412 recarga y un 403 dice que está fuera del alcance; `RF_ADM_005_moves_a_department_with_all_that_hangs_from_it_and_never_under_itself` (sin el área ni las de abajo, `If-Match`, el subárbol en su nuevo lugar); el movimiento a principal y el rechazo de la API en el campo; un 412 vuelve a leer el árbol; `RF_ADM_005_deactivates_a_department_with_its_etag_and_never_deletes_it`; un área con áreas activas debajo no se ofrece y el 409 de la API se dice. |
+| 07 (`Organization.View` para leer, `Organization.Manage` para escribir) | `App.tsx`, `DepartmentsPage` | `Departments.test.tsx`: el auditor ve el árbol sin acciones y el formulario le muestra "Sin acceso". |
+| 09 §3.5 (Configuración) | `settings.ts` | `Departments.test.tsx`: la página de Configuración ofrece Estructura a RH. `App.test.tsx`: el orden de las pantallas de RH y del administrador. |
+
 ## Cambios a docs propuestos
 
 - **05 §15.1 (i18n):** decir que las llaves se escriben con selectores tipados (`enableSelector: 'optimize'`) y que un mapa de etiquetas guarda `keyFromSelector`.
 - **09 UX-092 (zona horaria):** dar la etiqueta de cada una de las 12 zonas de México, no solo seis ejemplos. La web usa hoy la región de cada zona en `zone1970.tab` con el nombre IANA entre paréntesis (8d).
+- **09 UX-094 (Departamentos):** decir que, mientras los reportes no guarden la historia del árbol, mover un área aplica desde hoy y no pide fecha (8e-1; BLK-F1-002 ya lo propuso para 07).

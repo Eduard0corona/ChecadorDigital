@@ -206,6 +206,7 @@ export const esMX = {
     officeNetwork: 'Red de la oficina',
     employers: 'Razones sociales',
     sites: 'Centros de trabajo',
+    structure: 'Estructura',
   },
   // The states of Mexico by their INEGI code ("01" to "32"), as the SAT and the IMSS write an address (BLK-F1-008 part 8c-1).
   geo: {
@@ -1182,6 +1183,85 @@ export const esMX = {
         },
       },
     },
+    // UX-094, the structure of the organization (RF-ADM-005, BLK-F1-008 part 8e-1): the tree of departments.
+    structure: {
+      title: 'Estructura',
+      intro:
+        'Cómo se organiza tu gente: las áreas de la organización, cada una con las que cuelgan de ella.',
+      departments: {
+        title: 'Áreas',
+        tree: 'Áreas de la organización',
+        add: 'Nueva área',
+        created: 'Se agregó el área {{name}}.',
+        saved: 'Se guardaron los cambios de {{name}}.',
+        moved: 'Se movió el área {{name}} con todas las que cuelgan de ella.',
+        deactivated: 'Se desactivó el área {{name}}. Conserva su historial.',
+        empty: {
+          title: 'Aún no hay áreas',
+          body: 'Agrega la primera, por ejemplo Dirección general; las demás cuelgan de ella.',
+        },
+        code: 'Clave {{code}}',
+        inactive: 'Desactivada',
+        addChild: 'Agregar debajo',
+        addChildLabel: 'Agregar un área debajo de {{name}}',
+        edit: 'Editar',
+        editLabel: 'Editar {{name}}',
+        move: 'Mover',
+        moveLabel: 'Mover {{name}}',
+        deactivate: 'Desactivar',
+        deactivateLabel: 'Desactivar {{name}}',
+        path: '{{parent}} › {{name}}',
+        root: 'Ninguna: queda como área principal',
+        busy: 'Otro cambio del árbol de áreas está en curso. Intenta de nuevo en unos segundos.',
+        forbidden: {
+          title: 'Esta área está fuera de tu alcance',
+          body: 'Puedes consultarla, pero solo cambias las áreas que te asignaron y las que cuelgan de ellas.',
+        },
+        moveForm: {
+          title: 'Mover {{name}}',
+          body: 'El área se lleva todas las que cuelgan de ella. El cambio aplica desde hoy.',
+          parent: 'Nueva área de arriba',
+          inactiveParent: 'El área de arriba que elegiste está desactivada: elige otra.',
+          confirm: 'Mover',
+          cancel: 'Cancelar',
+          changed:
+            'Alguien cambió esta área mientras la veías. Ya mostramos la versión actual; revísala y vuelve a intentarlo.',
+          notFound: 'Esta área ya no existe.',
+        },
+        deactivateForm: {
+          title: '¿Desactivar {{name}}?',
+          body: 'Un área nunca se elimina: conserva su historial y ya no se le agregan áreas debajo.',
+          hasChildren: 'Esta área tiene áreas activas debajo. Muévelas o desactívalas primero.',
+          confirm: 'Desactivar',
+          cancel: 'Cancelar',
+          changed:
+            'Alguien cambió esta área mientras la veías. Ya mostramos la versión actual; revísala y vuelve a intentarlo.',
+          notFound: 'Esta área ya no existe.',
+        },
+        form: {
+          newTitle: 'Nueva área',
+          editTitle: 'Editar {{name}}',
+          intro: 'Una clave corta identifica al área en los reportes y en las importaciones.',
+          name: 'Nombre',
+          nameError: 'Escribe el nombre del área, de hasta 200 caracteres.',
+          code: 'Clave',
+          codeHelp: 'Por ejemplo VENTAS o DIR-GRAL: mayúsculas, dígitos, - o _.',
+          codeError:
+            'La clave lleva de 1 a 32 mayúsculas, dígitos, - o _, y empieza con letra o dígito.',
+          codeTaken: 'Ya existe un área con esa clave en tu organización.',
+          parent: 'Área de arriba',
+          parentHelp:
+            'Déjala en "Ninguna" para un área principal. Caben hasta 10 niveles debajo de una principal.',
+          inactiveParent: 'El área de arriba que elegiste está desactivada: elige otra.',
+          submit: 'Guardar',
+          cancel: 'Cancelar',
+          changed:
+            'Alguien cambió esta área mientras la editabas. Vuelve a cargarla para ver la versión actual.',
+          reload: 'Volver a cargar',
+          notFound: 'Esta área ya no existe.',
+        },
+      },
+    },
     // UX-092, the section "Red de la oficina" (RF-VER-009, BLK-F1-007 part 7b-2): the networks from which a web punch counts as made at the office.
     network: {
       title: 'Red de la oficina',
@@ -1296,6 +1376,7 @@ export const esMX = {
       sites:
         'Los centros de trabajo con su domicilio, su zona horaria y las razones sociales que operan ahí.',
       network: 'Las redes de la oficina desde las que un registro en la web queda verificado.',
+      structure: 'El árbol de áreas de tu organización.',
       schedules: 'Las plantillas de horario y a quién se asigna cada una.',
       policies:
         'Las reglas de verificación, los grupos de políticas y la política de cada persona.',

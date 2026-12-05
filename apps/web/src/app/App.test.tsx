@@ -164,7 +164,7 @@ describe('the menu (09 §3.5)', () => {
       within(screens)
         .getAllByRole('link')
         .map((link) => link.getAttribute('href')),
-    ).toEqual(['/configuracion/centros', '/configuracion/horarios']);
+    ).toEqual(['/configuracion/centros', '/configuracion/estructura', '/configuracion/horarios']);
     expect(within(screens).getByRole('link', { name: /Horarios/ })).toHaveTextContent(
       'Las plantillas de horario y a quién se asigna cada una.',
     );
@@ -185,6 +185,7 @@ describe('the menu (09 §3.5)', () => {
       '/configuracion/razones-sociales',
       '/configuracion/centros',
       '/configuracion/red',
+      '/configuracion/estructura',
       '/configuracion/horarios',
       '/configuracion/politicas',
     ]);
