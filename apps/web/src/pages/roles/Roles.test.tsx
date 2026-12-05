@@ -764,6 +764,33 @@ describe('UX-098, assigning and revoking a role (RF-ADM-011)', () => {
     });
   });
 
+  it('assigns again with a new Idempotency-Key the same role that went through, after revoking it, so the API does not repeat its first answer', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderRoles(`${ROLES}/user-ana`, adminNow);
+    const assign = async () => {
+      await user.selectOptions(await screen.findByLabelText(/^Rol\b/), 'Nómina');
+      await user.selectOptions(screen.getByLabelText(/^Alcance/), 'Toda la organización');
+      await user.click(screen.getByRole('button', { name: 'Asignar rol' }));
+      expect(await screen.findByRole('status')).toHaveTextContent(
+        'Asignaste Nómina · Toda la organización a Ana López.',
+      );
+    };
+
+    await assign();
+    await user.click(screen.getByRole('button', { name: 'Revocar RH · Centro Planta Norte' }));
+    await user.click(await screen.findByRole('button', { name: 'Revocar rol' }));
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Revocaste RH · Centro Planta Norte de Ana López.',
+    );
+    await assign();
+
+    const [first, second] = requests(sent, '/api/v1/role-assignments', 'POST');
+    expect(second?.body).toEqual(first?.body);
+    expect(first?.headers.get('Idempotency-Key')).toMatch(UUID);
+    expect(second?.headers.get('Idempotency-Key')).toMatch(UUID);
+    expect(second?.headers.get('Idempotency-Key')).not.toBe(first?.headers.get('Idempotency-Key'));
+  });
+
   it('refuses to revoke a role already revoked or the last administrator, and reads the history again', async () => {
     const user = userEvent.setup();
     const adminRole = role(

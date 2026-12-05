@@ -501,6 +501,7 @@ UX-098 cierra con los cambios: asignar un rol a una persona con su alcance y su 
 - **Sin acciones masivas ni plantillas de roles:** UX-098 no las pide para el MVP; un rol a la vez deja claro el alcance y la vigencia de cada uno.
 - **Un rol programado que también termina muestra sus dos días** (MINOR de la revisión de Eduard0corona/ChecadorDigital#189). El chip decía solo "desde el…", así que un auditor del 10 de enero al 10 de febrero parecía un acceso sin fin hasta abrir el historial. Ahora dice "del 10/01/2027 al 10/02/2027" (`RoleChips`, `page.roles.chip.between`).
 - **El gate no da por revisada una vista que no pudo leer** (MINOR de la revisión de Eduard0corona/ChecadorDigital#189). La definición de una vista son ahora todos los literales del método que la crea, así que un SQL partido con `+` cuenta completo. Una vista que un snapshot de la base mapea, pero cuya definición no está en literales dentro de `Up` o de un auxiliar (en una constante o con el nombre interpolado), deja todo contract como NO VERIFICABLE, porque el gate no sabe qué columnas lee.
+- **Una operación que salió bien olvida su llave si el formulario sigue en la página** (MAJOR de la revisión de este PR). La llave se guardaba por cuerpo, así que asignar un rol, revocarlo y asignarlo igual el mismo día reusaba la llave, la API repetía su 201 guardado (24 h) y la página decía "Asignaste…" sin crear nada. `useIdempotencyKey` tiene ahora un `reset()`, y lo llaman los formularios que no salen de la página después del éxito: asignar un rol y cambiar de jefe directo. Los demás navegan, y la revocación y la baja de un registro patronal desmontan su componente.
 
 ### Trazabilidad (parte 8g-3)
 
@@ -511,6 +512,7 @@ UX-098 cierra con los cambios: asignar un rol a una persona con su alcance y su 
 | 07 §2.2 `x-reauth` y 05 §8.3 | `ReauthNotice` | Sin autenticación reciente se pide confirmar la identidad, de vuelta a la misma página, y no se ofrece confirmar la revocación; el 401 dice que venció y que no se cambió nada. |
 | 07 (los errores de `/role-assignments`) | `AssignRoleForm` | `RoleAssignmentsBusy`, `EffectiveDateConflict` y 404, con los roles leídos de nuevo; a quien salió no se le ofrece el formulario. |
 | UX-098 (chips con alcance y vigencia) | `RoleChips` | `Roles.test.tsx`: un rol programado que también termina muestra sus dos días; uno sin último día, solo el primero. |
+| 07 §1.4 (`Idempotency-Key`, una por operación) | `useIdempotencyKey` (`reset`), `AssignRoleForm`, `ManagersPage` | `idempotency.test.ts` (la misma llave para el mismo cuerpo, otra para otro cuerpo, y otra para el mismo cuerpo después de `reset`); `Roles.test.tsx`: asignar, revocar y volver a asignar el mismo rol manda dos llaves distintas. |
 | 11 §5.5 punto 3 (expand/contract) | `tools/check_expand_contract.py` (`view_definitions`) | `test_a_contract_fails_while_a_view_the_base_maps_still_reads_it` (el SQL partido con `+`) y `test_a_view_whose_definition_the_gate_cannot_read_leaves_every_contract_unverifiable` (en una constante, interpolada y en línea). |
 
 ## Cambios a docs propuestos

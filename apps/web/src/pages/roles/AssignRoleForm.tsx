@@ -240,6 +240,8 @@ export function AssignRoleForm({
   const assign = useMutation<RoleAssignmentView, ApiProblem, RoleAssignmentDraft>({
     mutationFn: (draft) => roleAssignmentsCreate(draft, withIdempotencyKey(keyFor(draft))),
     onSuccess: async (saved) => {
+      // The form stays on the page: the same role assigned again (after revoking it) is another assignment, with its own key.
+      keyFor.reset();
       await readRolesAgain(queryClient, userId);
       form.reset({ ...empty, validFrom: rolesToday() });
       onAssigned(saved);
