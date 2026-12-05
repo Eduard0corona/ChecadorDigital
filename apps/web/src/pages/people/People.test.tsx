@@ -702,6 +702,58 @@ describe('UX-077, a new worker', () => {
     await user.click(screen.getByRole('button', { name: 'Registrar trabajador' }));
     expect(await screen.findByRole('heading', { name: 'Fuera de tu alcance' })).toBeVisible();
   });
+
+  it('leaves the work site that became inactive while the form was open, says so in its field, and sends the one chosen next', async () => {
+    const user = userEvent.setup();
+    let inactive = false;
+    const { sent } = renderPeople(NEW, hr, {
+      create: (body) => {
+        if ((body as { assignment: { workSiteId: string } }).assignment.workSiteId !== 'mty') {
+          return undefined;
+        }
+
+        inactive = true;
+        return problem(409, 'ReferenceInactive');
+      },
+      workSites: () =>
+        inactive
+          ? {
+              status: 200,
+              body: {
+                items: sites.map((item) =>
+                  item.id === 'mty' ? { ...item, status: 'Inactive' } : item,
+                ),
+                nextCursor: null,
+              },
+            }
+          : undefined,
+    });
+
+    await fillRequired(user);
+    await user.type(screen.getByLabelText(/^Correo/), 'diana@andina.mx');
+    await user.click(screen.getByRole('button', { name: 'Registrar trabajador' }));
+
+    const site = screen.getByLabelText(/^Centro de trabajo/);
+    await waitFor(() => {
+      expect(site).toHaveValue('');
+    });
+    await expectFieldError(
+      /^Centro de trabajo/,
+      'El centro que elegiste ya no se ofrece: se desactivó o la razón social ya no opera ahí. Elige otro.',
+    );
+    expect(within(site).queryByRole('option', { name: 'Planta Monterrey' })).toBeNull();
+
+    await user.selectOptions(site, 'Oficina Guadalajara');
+    await user.click(screen.getByRole('button', { name: 'Registrar trabajador' }));
+    await waitFor(() => {
+      expect(requests(sent, 'POST', '/api/v1/employees')).toHaveLength(2);
+    });
+    expect(
+      requests(sent, 'POST', '/api/v1/employees').map(
+        (request) => (request.body as { assignment: { workSiteId: string } }).assignment.workSiteId,
+      ),
+    ).toEqual(['mty', 'gdl']);
+  });
 });
 
 describe('the rules of the data of a worker (the same as the API)', () => {

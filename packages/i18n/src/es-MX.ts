@@ -1681,6 +1681,7 @@ export const esMX = {
         employer: 'Razón social',
         employerPlaceholder: 'Elige una razón social',
         employerError: 'Elige la razón social.',
+        employerGone: 'La razón social que elegiste se desactivó: elige otra.',
         noEmployers:
           'No hay razones sociales activas. Da de alta una antes de registrar trabajadores.',
         employeeNumber: 'Número de empleado',
@@ -1708,12 +1709,15 @@ export const esMX = {
         workSitePlaceholder: 'Elige un centro',
         workSiteHelp: 'Los centros activos donde opera la razón social elegida.',
         workSiteError: 'Elige el centro de trabajo.',
+        workSiteGone:
+          'El centro que elegiste ya no se ofrece: se desactivó o la razón social ya no opera ahí. Elige otro.',
         employerFirst: 'Elige primero la razón social.',
         noSites:
           'La razón social no opera en ningún centro activo. Agrégala a un centro en Centros de trabajo.',
         notAtSite: 'La razón social no opera en ese centro. Agrégala al centro o elige otro.',
         department: 'Área (opcional)',
         noDepartment: 'Sin área',
+        departmentGone: 'El área que elegiste se desactivó: elige otra o deja "Sin área".',
         position: 'Puesto (opcional)',
         positionError: 'El puesto lleva hasta 120 caracteres.',
         submit: 'Registrar trabajador',

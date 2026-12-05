@@ -23,6 +23,7 @@ import { useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
 import { z } from 'zod';
+import { readWhole, useLeaveGoneChoice } from '../../app/choices';
 import { useIdempotencyKey, withIdempotencyKey } from '../../app/idempotency';
 import { useWorkSites } from '../employers/EmployerRegistrationsPage';
 import { serverToday } from '../policies/group';
@@ -286,6 +287,25 @@ export function NewPersonPage() {
   const siteChoices = sites.items
     .filter((site) => site.status === 'Active' && site.employerIds.includes(employerId))
     .sort((a, b) => a.name.localeCompare(b.name, 'es-MX'));
+  // What a 409 `ReferenceInactive` made the options stop offering leaves the form too, and its field says so.
+  useLeaveGoneChoice(
+    form,
+    'employerId',
+    readWhole(employers.query) ? activeEmployers.map((employer) => employer.id) : null,
+    t(($) => $.page.people.form.employerGone),
+  );
+  useLeaveGoneChoice(
+    form,
+    'workSiteId',
+    readWhole(sites.query) ? siteChoices.map((site) => site.id) : null,
+    t(($) => $.page.people.form.workSiteGone),
+  );
+  useLeaveGoneChoice(
+    form,
+    'departmentId',
+    readWhole(departments.query) ? departmentChoices.map((node) => node.department.id) : null,
+    t(($) => $.page.people.form.departmentGone),
+  );
 
   const keyFor = useIdempotencyKey();
   const register = useMutation<EmployeeView, ApiProblem, NewEmployeeDraft>({
