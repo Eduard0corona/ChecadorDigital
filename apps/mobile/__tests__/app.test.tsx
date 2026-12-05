@@ -385,6 +385,60 @@ describe('UX-001, the activation of an account with the code of the invitation (
     expect(signIn).toHaveBeenNthCalledWith(2, 'activation:verified-3');
   });
 
+  it('goes back to the code when the ticket of the password expired, and starts again with a new one', async () => {
+    // A ticket older than 15 minutes is only a hint: the authorization goes on to the usual sign-in, which the person, without an account yet, closes.
+    const signIn = jest
+      .fn<OidcClient['signIn']>()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(tokens);
+    const start = jest
+      .fn<ActivationClient['start']>()
+      .mockResolvedValueOnce({ activationId: 'verified-4', otpChannel: null, otpDestination: null })
+      .mockResolvedValueOnce({
+        activationId: 'verified-5',
+        otpChannel: null,
+        otpDestination: null,
+      });
+    const { app } = services({ oidc: { signIn }, activation: { start } });
+    await renderApp(app);
+
+    await typeInvitation();
+    const again = await screen.findByRole('button', { name: 'Crear mi contraseña' });
+    expect(
+      screen.getByText('Tienes 15 minutos. Si pasan, vuelve a escribir el código.'),
+    ).toBeOnTheScreen();
+    await fireEvent.press(again);
+    await waitFor(() => {
+      expect(signIn).toHaveBeenCalledTimes(2);
+    });
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Volver a escribir el código' }));
+
+    expect(screen.getByLabelText('Código de invitación')).toHaveDisplayValue('7k3m-9qpx');
+    expect(screen.getByLabelText('Número de empleado')).toHaveDisplayValue('e-001');
+    await fireEvent.press(screen.getByRole('button', { name: 'Continuar' }));
+
+    expect(await screen.findByText('Tu sesión está activa.')).toBeOnTheScreen();
+    expect(start).toHaveBeenCalledTimes(2);
+    expect(signIn).toHaveBeenNthCalledWith(3, 'activation:verified-5');
+  });
+
+  it('goes back to the code from the one-time password, when it went to a channel that is not the person', async () => {
+    const { app, activation } = services({});
+    await renderApp(app);
+
+    await typeInvitation();
+    expect(
+      await screen.findByText('¿No es tu correo o tu celular? Habla con RH.'),
+    ).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Volver a escribir el código' }));
+
+    expect(screen.getByRole('button', { name: 'Continuar' })).toBeEnabled();
+    expect(screen.queryByLabelText('Código de 6 dígitos')).not.toBeOnTheScreen();
+    expect(activation.verifyOtp).not.toHaveBeenCalled();
+  });
+
   it('goes back to the sign-in for whoever already has an account', async () => {
     const { app } = services({});
     await renderApp(app);

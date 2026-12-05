@@ -207,10 +207,12 @@ export const esMX = {
       resendIn: 'Reenviar código en {{seconds}} s',
       notYours: '¿No es tu correo o tu celular? Habla con RH.',
       password: 'Ahora crea tu contraseña en la página segura de Jornada.',
+      passwordHelp: 'Tienes 15 minutos. Si pasan, vuelve a escribir el código.',
       createPassword: 'Crear mi contraseña',
       passwordFailed:
         'No pudimos abrir la página para crear tu contraseña. Revisa tu conexión e intenta de nuevo.',
       back: 'Ya tengo cuenta',
+      restart: 'Volver a escribir el código',
     },
     update: {
       title: 'Actualiza la app',

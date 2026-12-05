@@ -24,7 +24,8 @@ type Step =
 /**
  * UX-001, step 1 of the 5 of F-01 (RF-ADM-008; BLK-F1-009 part 9j-1): the code and the employee number of the printed sheet or the invitation, the
  * one-time password when the identity host sends one, and then the page "Activa tu cuenta" of the identity host in the browser of the system, where
- * the person chooses a password; the authorization comes back with the session (05 §8.4 step 3). Every refusal says the same thing (SEC-027).
+ * the person chooses a password; the authorization comes back with the session (05 §8.4 step 3). A code or a number that does not serve gets one message
+ * whichever failed (SEC-027); a one-time password that does not serve gets its own. Every step after the code goes back to it.
  */
 export function ActivationScreen({
   activation,
@@ -106,6 +107,13 @@ export function ActivationScreen({
     });
   };
 
+  // Back to the code and the number, as typed: a ticket that expired, an OTP sent to an old channel or a browser that never opened (UX-001).
+  const restart = () => {
+    setOtp('');
+    setProblem(null);
+    setStep({ kind: 'code' });
+  };
+
   const verify = (started: StartedActivation) => {
     run(async () => {
       try {
@@ -169,6 +177,7 @@ export function ActivationScreen({
           clock={clock}
           onChange={setOtp}
           onResend={start}
+          onRestart={restart}
           onVerify={() => {
             verify(step.started);
           }}
@@ -191,6 +200,10 @@ export function ActivationScreen({
           >
             {t(($) => $.mobile.activation.createPassword)}
           </Button>
+          <Text variant="bodyMedium">{t(($) => $.mobile.activation.passwordHelp)}</Text>
+          <Button disabled={pending} mode="text" onPress={restart}>
+            {t(($) => $.mobile.activation.restart)}
+          </Button>
         </>
       )}
       {/* Only when there is one: a hidden HelperText stays in the tree with opacity 0, where a screen reader still finds it. */}
@@ -203,13 +216,16 @@ export function ActivationScreen({
   );
 }
 
-/** The one-time password: where it went, its six digits (pasted or filled by the system) and "Reenviar código" after a minute. */
+/**
+ * The one-time password: where it went, its six digits (pasted or filled by the system), "Reenviar código" after a minute, and the way back to the code.
+ */
 function OtpStep({
   started,
   otp,
   onChange,
   onVerify,
   onResend,
+  onRestart,
   pending,
   clock,
   resendAt,
@@ -219,6 +235,7 @@ function OtpStep({
   onChange: (value: string) => void;
   onVerify: () => void;
   onResend: () => void;
+  onRestart: () => void;
   pending: boolean;
   clock: number;
   resendAt: number;
@@ -263,6 +280,9 @@ function OtpStep({
           : t(($) => $.mobile.activation.resend)}
       </Button>
       <Text variant="bodyMedium">{t(($) => $.mobile.activation.notYours)}</Text>
+      <Button disabled={pending} mode="text" onPress={onRestart}>
+        {t(($) => $.mobile.activation.restart)}
+      </Button>
     </>
   );
 }

@@ -361,8 +361,9 @@ Cualquiera de las dos cambia 07 §1.11 (PR de documentación) y lleva un ADR. 9f
   - Si salió un OTP, la pantalla dice a dónde: "al celular terminado en 21" o "a a•••@example.com", con la máscara que da Identity (9d-1). El campo de 6 dígitos usa `textContentType="oneTimeCode"` y `autoComplete="sms-otp"`, acepta lo pegado y descarta lo que no es dígito. "Reenviar código" se habilita a los 60 s con su cuenta regresiva y vuelve a llamar a `start`.
   - `POST …/verify-otp` devuelve el boleto verificado. Sin OTP (una cuenta sin canal, 9d-1), `start` ya lo devuelve verificado y la pantalla pasa directo.
 - **La contraseña** se crea en "Activa tu cuenta" de Identity (9d-3): la app abre la autorización OIDC con PKCE de siempre en el navegador del sistema, con `login_hint=activation:{boleto}` (`Session.signIn(loginHint)`). El código de autorización vuelve con la sesión, como en el inicio de sesión (05 §8.4 paso 3).
-  - Si la persona cierra el navegador o la página no abre, la pantalla se queda en ese paso con "Crear mi contraseña" para intentarlo otra vez: el boleto dura 15 minutos.
-- **Los errores** se anuncian (`accessibilityLiveRegion`): un código, un número o un OTP que no sirven reciben el mismo mensaje (422, SEC-027); demasiados intentos (429) piden esperar; cualquier otra falla, una red caída incluida, dice "Necesitas conexión para activar tu cuenta.".
+  - Si la persona cierra el navegador o la página no abre, la pantalla se queda en ese paso con "Crear mi contraseña" para intentarlo otra vez: el boleto dura 15 minutos, y la pantalla lo dice.
+  - **"Volver a escribir el código"**, en el paso del OTP y en el de la contraseña, regresa al primer paso con el código y el número como se teclearon. Sirve cuando el boleto venció (Identity vuelve a mostrar la página sin boleto y la app no puede saberlo), cuando el OTP fue a un canal que ya no es de la persona o cuando el navegador nunca abrió. Volver a pulsar "Continuar" pide un boleto nuevo.
+- **Los errores** se anuncian (`accessibilityLiveRegion`): un código o un número que no sirven reciben el mismo mensaje, sin decir cuál falló ni por qué (422, SEC-027); un OTP que no sirve tiene su propio mensaje; demasiados intentos (429) piden esperar; cualquier otra falla, una red caída incluida, dice "Necesitas conexión para activar tu cuenta.".
 - **El MINOR de la parte 9f-1** (Eduard0corona/ChecadorDigital#201): la prueba de los repetidos dentro del archivo ya no lleva el prefijo `RF_ADM_007_CA2_`. CA2 pide que importar dos veces el mismo archivo no duplique trabajadores, y eso solo lo prueba la confirmación contra SQL Server. Si la prueba lo llevara, el gate TST-090 daría CA2 por cubierto antes de tiempo. `RF_ADM_007_CA2_` queda para la prueba de integración de 9g, que importará el mismo archivo dos veces; hasta entonces RF-ADM-007 no entra a `tools/gates/implemented-rf.txt`.
 
 ### Decisiones y `SUPUESTO:` (parte 9j-1)
@@ -376,7 +377,7 @@ Cualquiera de las dos cambia 07 §1.11 (PR de documentación) y lleva un ADR. 9f
 ### Trazabilidad (parte 9j-1)
 
 - RF-ADM-008 CA1 y UX-001 (código y número, OTP enviado al celular, "Reenviar código" a los 60 s, el boleto verificado como `login_hint` y la sesión activa): `app.test.tsx` › "RF_ADM_008_CA1 checks the code and the number, verifies the password sent to the mobile and opens the page of the password with the verified ticket".
-- UX-001 (OTP al correo, sin OTP, errores 422/429/red, OTP incorrecto sin contar intentos, navegador cerrado, "Ya tengo cuenta"): el resto del `describe` "UX-001…" de `app.test.tsx`.
+- UX-001 (OTP al correo, sin OTP, errores 422/429/red, OTP incorrecto sin contar intentos, navegador cerrado, volver al código desde la contraseña o el OTP, "Ya tengo cuenta"): el resto del `describe` "UX-001…" de `app.test.tsx`.
 - 05 §8.4 y ADR-IMP-005 (las rutas, el cuerpo JSON sin caché, el QR `JACT1:{código}:{número}` para 9j-2, el `login_hint`): `activation.test.ts` y `oidc.test.ts` › "sends the activation of an account to the authorization as its login_hint (9d-3, 9j-1)".
 
 ### Cambios a docs propuestos (parte 9j-1)
