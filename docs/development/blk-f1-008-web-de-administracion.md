@@ -1,6 +1,6 @@
 # BLK-F1-008 — Web de administración de la organización
 
-> **Estado (5-dic-2026):** en curso. Las partes 8a, 8b, 8c-1, 8c-2, 8d y 8e-1 están fusionadas (Eduard0corona/ChecadorDigital#174, Eduard0corona/ChecadorDigital#176, Eduard0corona/ChecadorDigital#177, Eduard0corona/ChecadorDigital#178, Eduard0corona/ChecadorDigital#179 y Eduard0corona/ChecadorDigital#180); la 8e-2 está en este PR.
+> **Estado (5-dic-2026):** en curso. Las partes 8a, 8b, 8c-1, 8c-2, 8d, 8e-1 y 8e-2 están fusionadas (Eduard0corona/ChecadorDigital#174, Eduard0corona/ChecadorDigital#176, Eduard0corona/ChecadorDigital#177, Eduard0corona/ChecadorDigital#178, Eduard0corona/ChecadorDigital#179, Eduard0corona/ChecadorDigital#180 y Eduard0corona/ChecadorDigital#181); la 8e-3 está en este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-007. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-007.
 >
@@ -14,8 +14,8 @@
 > 4. **8d** (Eduard0corona/ChecadorDigital#179; §5): UX-092, los datos y la zona de un centro con sus razones sociales (RF-ADM-003 CA1), y el enlace a su "Red de la oficina".
 > 5. **8e**: UX-094, en tres PR:
 >    - **8e-1** (Eduard0corona/ChecadorDigital#180; §6): el árbol de áreas, su alta, su cambio, su movimiento y su desactivación (RF-ADM-005);
->    - **8e-2** (este PR; §7): los equipos con su responsable y sus miembros con vigencia (RF-ADM-005, D38);
->    - **8e-3**: los jefes directos con vigencia e historial (RF-ADM-009, el ciclo).
+>    - **8e-2** (Eduard0corona/ChecadorDigital#181; §7): los equipos con su responsable y sus miembros con vigencia (RF-ADM-005, D38);
+>    - **8e-3** (este PR; §8): los jefes directos con vigencia e historial (RF-ADM-009, el ciclo).
 > 6. **8f**: los trabajadores, en dos PR:
 >    - **8f-1**: UX-077, la lista y el alta (RF-ADM-006 CA1 y CA2);
 >    - **8f-2**: UX-078, la ficha.
@@ -239,8 +239,35 @@ UX-094 tiene una pestaña **Equipos** con "nombre, responsable, miembros". RF-AD
 | 07 (`Organization.View` para leer, `Organization.Manage` para escribir y para los miembros) | `App.tsx` | `Teams.test.tsx`: el formulario y los miembros muestran "Sin acceso" al auditor, que no lee `/members`. |
 | El MINOR de Eduard0corona/ChecadorDigital#180 (WCAG 2.2, 2.5.3: el nombre accesible empieza con el texto visible) | `DepartmentsPage` | `Departments.test.tsx`: el enlace "Agregar debajo" se llama "Agregar debajo de Ventas", así que el control por voz lo encuentra por lo que muestra. |
 
+## 8. Los jefes directos (parte 8e-3)
+
+UX-094 tiene una pestaña **Jefes** con una "tabla trabajador → jefe con asignación masiva" y el error de ciclo "No se puede: Bruno ya es jefe de Ana". RF-ADM-009 pide un solo jefe directo vigente por trabajador, con historial (D38), y que la cadena nunca cierre un ciclo (CA1): si B es jefe de A, A no puede ser jefe de B. Quien no tiene jefe envía sus solicitudes a RH. La API es la de BLK-F1-002 (07 API-Admin-Organization): `GET` y `POST /employees/{employeeId}/manager`, con HR y ADM (`Organization.Manage`). El `POST` cierra la asignación anterior el día antes de la nueva y detecta los ciclos.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| La pestaña | `StructureTabs` | "Jefes" aparece junto a "Áreas" y "Equipos" solo para quien tiene `Organization.Manage` sobre otros, porque leer los jefes es leer a los trabajadores. La ruta `/configuracion/estructura/jefes` pide el mismo permiso: al auditor le muestra "Sin acceso" sin pedir nada a la API. |
+| El trabajador | `ManagersPage` | La persona busca al trabajador por nombre o número con `WorkerSearch` (solo los resúmenes de los activos, nunca `GET /employees/{id}`). La página dice quién es el jefe vigente y desde qué día, o que no tiene y que sus solicitudes van a RH. La tabla muestra los jefes anteriores con su primer día, su último día y su estado. Si un jefe está fuera del alcance de la persona, la API no da su nombre (`managerDisplayName` nulo), y la página dice "Fuera de tu alcance" sin nombrarlo. |
+| El cambio | `AssignForm` | La persona busca al nuevo jefe con un segundo `WorkerSearch`, con sus propias etiquetas ("Buscar al nuevo jefe"), y elige el primer día, que por defecto es hoy según el reloj del servidor. El formulario rechaza sin enviar a la misma persona, al jefe vigente y un día posterior a hoy. Lo demás lo decide la API: un 422 `ManagerCycleDetected` va en el campo del jefe con los dos nombres ("No se puede: Beto Ruiz ya es jefe de Ana López…"); un 409 `EffectiveDateConflict` va en el de la fecha; un 409 `ManagerTreeBusy` pide intentar de nuevo en unos segundos; y un 403, un 404 o un 409 `InvalidStateTransition` (alguien dado de baja) se dicen con palabras. El cambio va con su `Idempotency-Key`, que cubre al trabajador, al jefe y al día: un reintento del mismo cambio lleva la misma llave y otro cambio lleva otra. Al guardar, la página vuelve a leer el historial y lo dice con un mensaje de estado. |
+| Lo compartido | `WorkerSearch`, `membershipStatus` | `WorkerSearch` acepta `labels` para nombrar la búsqueda y sus resultados cuando una página tiene dos. El estado de cada jefe usa `membershipStatus` de los grupos de políticas. |
+
+### Decisiones y `SUPUESTO:` (parte 8e-3)
+
+- `SUPUESTO:` **Un trabajador a la vez.** La API no tiene una lista de los jefes de todos los trabajadores ni una asignación masiva, así que la pestaña no puede mostrar la tabla trabajador → jefe de UX-094: se busca a una persona y se ven sus jefes. Queda como propuesta (abajo).
+- `SUPUESTO:` **El cambio va hoy o antes.** La API rechaza un día futuro (`EffectiveDateConflict`), así que el formulario ya no lo envía, y la ayuda del campo dice que un cambio para un día futuro se registra ese día.
+- **El ciclo se dice con nombres.** El mensaje sigue el de UX-094 con los nombres que la persona eligió. Agrega "directo o en la cadena de jefes", porque la API también lo rechaza cuando el trabajador es jefe del jefe del nuevo jefe.
+
+### Trazabilidad (parte 8e-3)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| RF-ADM-009 CA1 (el ciclo) | `AssignForm` | `Managers.test.tsx`: `RF_ADM_009_CA1_refuses_as_manager_of_a_worker_someone_the_worker_already_manages_and_says_why` (Beto es jefe de Ana; asignar a Ana como jefa de Beto muestra el mensaje con los dos nombres y no cambia nada). |
+| RF-ADM-009 y D38 (un jefe vigente con historial; sin jefe va a RH) | `ManagersPage` | El jefe vigente con su primer día, el anterior con su último día y "Terminada", el jefe fuera del alcance sin nombre; sin jefe dice que va a RH; el jefe vigente fuera del alcance; la página lee solo los resúmenes y `/manager`. |
+| 07 `POST /employees/{employeeId}/manager` | `AssignForm` | El cambio desde hoy con el borrador exacto y su llave, y el historial que termina al anterior; el reintento con la misma llave y otro cambio con otra; la misma persona, el jefe vigente, sin jefe y un día futuro no se envían; `EffectiveDateConflict`, `ManagerTreeBusy`, 403 e `InvalidStateTransition` con palabras. |
+| 07 (`Organization.Manage` para leer y cambiar jefes) | `App.tsx`, `StructureTabs` | "Jefes" es una pestaña de Estructura para RH, con `aria-current`; el auditor no la ve, y la ruta le muestra "Sin acceso" sin leer `/manager`. |
+
 ## Cambios a docs propuestos
 
 - **05 §15.1 (i18n):** decir que las llaves se escriben con selectores tipados (`enableSelector: 'optimize'`) y que un mapa de etiquetas guarda `keyFromSelector`.
 - **09 UX-092 (zona horaria):** dar la etiqueta de cada una de las 12 zonas de México, no solo seis ejemplos. La web usa hoy la región de cada zona en `zone1970.tab` con el nombre IANA entre paréntesis (8d).
 - **09 UX-094 (Departamentos):** decir que, mientras los reportes no guarden la historia del árbol, mover un área aplica desde hoy y no pide fecha (8e-1; BLK-F1-002 ya lo propuso para 07).
+- **09 UX-094 (Jefes) y 07:** una lectura de los jefes vigentes de varios trabajadores (por área, equipo o página de la lista) para la tabla trabajador → jefe, y una asignación masiva que acepte o rechace cada fila por separado. Mientras no existan, la pestaña trabaja con un trabajador a la vez (8e-3).

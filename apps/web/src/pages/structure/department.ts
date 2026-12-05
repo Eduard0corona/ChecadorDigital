@@ -12,6 +12,9 @@ import { pageParams, PAGE_SIZE, usePages } from '../schedules/paging';
 /** Where the structure of the organization is shown (UX-094), starting with its tree of departments. */
 export const STRUCTURE = '/configuracion/estructura';
 
+/** Where the direct managers of a worker are read and changed (UX-094, "Jefes"). */
+export const MANAGERS = `${STRUCTURE}/jefes`;
+
 /** Where a new department is created, at the root or under the parent given. */
 export const newDepartmentPath = (parentId?: string) =>
   parentId === undefined

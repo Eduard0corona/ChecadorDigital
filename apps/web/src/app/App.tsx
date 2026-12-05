@@ -39,6 +39,7 @@ import { DepartmentFormPage } from '../pages/structure/DepartmentFormPage';
 import { DepartmentsPage } from '../pages/structure/DepartmentsPage';
 import { AddTeamMemberPage } from '../pages/structure/AddTeamMemberPage';
 import { EndTeamMemberPage } from '../pages/structure/EndTeamMemberPage';
+import { ManagersPage } from '../pages/structure/ManagersPage';
 import { TeamFormPage } from '../pages/structure/TeamFormPage';
 import { TeamMembersPage } from '../pages/structure/TeamMembersPage';
 import { TeamsPage } from '../pages/structure/TeamsPage';
@@ -198,6 +199,15 @@ export const routes: RouteObject[] = [
         element: (
           <RequirePermission permission="Organization.Manage">
             <TeamFormPage />
+          </RequirePermission>
+        ),
+      },
+      // The direct managers of a worker: reading them asks for Organization.Manage (07: GET /employees/{id}/manager).
+      {
+        path: 'configuracion/estructura/jefes',
+        element: (
+          <RequirePermission permission="Organization.Manage">
+            <ManagersPage />
           </RequirePermission>
         ),
       },
