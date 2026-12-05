@@ -16,7 +16,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useOnline } from '../app/online';
-import { nextActions, startOfLocalDay, uuidv7, webPunch } from '../app/punch';
+import { isEstimatedTime, nextActions, startOfLocalDay, uuidv7, webPunch } from '../app/punch';
 import { PunchReceipt } from './PunchReceipt';
 
 const typeLabels = {
@@ -306,7 +306,11 @@ export function PunchPanel({
     });
   };
 
-  const time = (punch: PunchSummary) => formatTime(punch.occurredAt, punch.local.captureTimeZone);
+  // "09:00", or "09:00 (estimada)" for an estimated time (RN-007): the last punch may come from the app offline (RF-MAR-004, any channel).
+  const time = (punch: PunchSummary) => {
+    const local = formatTime(punch.occurredAt, punch.local.captureTimeZone);
+    return isEstimatedTime(punch) ? t('time.estimated', { time: local }) : local;
+  };
 
   // "En tu centro se marca en el kiosco, no desde la web." (RF-VER-010 CA1); a rule always offers some channel (BLK-F1-005), the general text otherwise.
   const whereToPunch = (day: MyPunchContext) => {
@@ -318,6 +322,7 @@ export function PunchPanel({
   const typeOf = (punch: PunchSummary) =>
     isPunchAction(punch.type) ? t(typeLabels[punch.type]) : punch.type;
   const items = (today.data?.items ?? []).filter((item) => isPunchAction(item.type));
+  const lastStatus = latest === undefined ? undefined : statusLabels[latest.status];
 
   return (
     <section
@@ -402,12 +407,18 @@ export function PunchPanel({
         // UX-010 7: "Último registro: Entrada 08:57 · Válido · Folio J-7K3P-9Q2D" → its receipt (UX-012 as a receipt).
         <div className="flex flex-col gap-2">
           <p className="text-body">
-            {t('page.punch.last', {
-              type: typeOf(latest),
-              time: time(latest),
-              status: t(statusLabels[latest.status] ?? 'punch.status.valid'),
-              folio: latest.folio,
-            })}
+            {lastStatus === undefined
+              ? t('page.punch.lastWithoutStatus', {
+                  type: typeOf(latest),
+                  time: time(latest),
+                  folio: latest.folio,
+                })
+              : t('page.punch.last', {
+                  type: typeOf(latest),
+                  time: time(latest),
+                  status: t(lastStatus),
+                  folio: latest.folio,
+                })}
           </p>
           <Button
             aria-controls={receiptOpen ? receiptId : undefined}
@@ -461,6 +472,7 @@ export function PunchPanel({
                 <span>{typeOf(item)}</span>
                 <TimeWithZone
                   captureZone={item.local.captureTimeZone}
+                  estimated={isEstimatedTime(item)}
                   instantUtc={item.occurredAt}
                 />
               </li>

@@ -3,6 +3,7 @@ import { formatDate } from '@jornada/i18n';
 import { StatusBadge, TimeWithZone, type StatusBadgeProps } from '@jornada/ui-web';
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
+import { isEstimatedTime } from '../app/punch';
 
 // The title of UX-012 by the type of the punch ("Entrada registrada"); under review it reads "Entrada registrada — en revisión".
 const titles = {
@@ -48,7 +49,8 @@ const isKnown = (
 
 /**
  * UX-012 in the web of the worker (09 §3.4 `[WT]`; BLK-F1-007 part 7e-1): what was recorded and in what state, as a receipt the person can read again.
- * The title by the type and the state, the time of the server in the zone of capture (`TimeWithZone`) with its date, and the `ReceiptCard` of 09
+ * The title by the type and the state, the official time in the zone of capture (`TimeWithZone`) with its date, labelled "estimada" when it is one
+ * (RN-007: the receipt of the last punch may be of a punch of the app offline), and the `ReceiptCard` of 09
  * §2.4: the place, the methods with their result, the state, the folio and the fingerprint of 8 characters. Never a coordinate or an address: the
  * place is the network or the municipality the API already gives.
  */
@@ -74,7 +76,11 @@ export function PunchReceipt({ punch, id }: { punch: PunchSummary; id?: string }
           : (title ?? formatDate(punch.occurredAt, zone))}
       </h3>
       <p className="text-title font-semibold tabular-nums">
-        <TimeWithZone captureZone={zone} instantUtc={punch.occurredAt} />
+        <TimeWithZone
+          captureZone={zone}
+          estimated={isEstimatedTime(punch)}
+          instantUtc={punch.occurredAt}
+        />
       </p>
       <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-2 text-body">
         <dt className="text-muted-foreground">{t('receipt.date')}</dt>

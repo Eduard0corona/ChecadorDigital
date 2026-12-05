@@ -258,4 +258,47 @@ describe('the portal of the worker, /mi (RF-MAR-016, UX-010 [WT])', () => {
     expect(show).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('region', { name: 'Entrada registrada' })).not.toBeInTheDocument();
   });
+
+  it('labels "estimada" the time of a last punch the app captured offline, in its line, its receipt and the list of the day (RN-007, AI-01 §4.5)', async () => {
+    renderDay(day('Remote', 'App', 'Web'), [
+      punch('ClockIn', '2027-01-15T15:00:00.000Z', {
+        occurredAtSource: 'MonotonicEstimate',
+        timeEvidenceStatus: 'AnchoredEstimate',
+        isEstimated: true,
+        timeBound: { notBefore: '2027-01-15T14:00:00.000Z', notAfter: '2027-01-15T15:01:00.000Z' },
+      }),
+    ]);
+
+    expect(
+      await screen.findByText(
+        'Último registro: Entrada 09:00 (estimada) · Válido · Folio J-7K3P9-Q2D4M',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Trabajando desde 09:00 (estimada)')).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('list', { name: 'Tus registros de hoy' })).getByText(
+        '09:00 (estimada)',
+      ),
+    ).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Ver comprobante' }));
+
+    const receipt = screen.getByRole('region', { name: 'Entrada registrada' });
+    expect(within(receipt).getByText('09:00 (estimada)')).toBeInTheDocument();
+  });
+
+  it('does not call valid a last punch whose state the web does not know: the line and its receipt leave the state out', async () => {
+    renderDay(day('OnSite', 'App', 'Web'), [
+      punch('ClockIn', '2027-01-15T15:00:00.000Z', { status: 'SomethingNew' }),
+    ]);
+
+    expect(
+      await screen.findByText('Último registro: Entrada 09:00 · Folio J-7K3P9-Q2D4M'),
+    ).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Ver comprobante' }));
+
+    const receipt = screen.getByRole('region', { name: 'Entrada registrada' });
+    expect(terms(receipt)).not.toContainEqual(expect.stringMatching(/^Estado:/));
+  });
 });

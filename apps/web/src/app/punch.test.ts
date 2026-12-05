@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { nextActions, startOfLocalDay, uuidv7, wallClock, webPunch } from './punch';
+import {
+  isEstimatedTime,
+  nextActions,
+  startOfLocalDay,
+  uuidv7,
+  wallClock,
+  webPunch,
+} from './punch';
 
 const zeros = (bytes: Uint8Array<ArrayBuffer>) => bytes.fill(0);
 const ones = (bytes: Uint8Array<ArrayBuffer>) => bytes.fill(0xff);
@@ -74,5 +81,18 @@ describe('nextActions (RF-MAR-004: only the actions of the sequence)', () => {
       state,
       actions,
     });
+  });
+});
+
+describe('isEstimatedTime (RN-007, Presentación: every time that is not ServerObserved says "estimada")', () => {
+  it.each([
+    ['ServerObserved', false, false, 'a punch online: the server observed its time'],
+    ['AnchoredEstimate', true, true, 'offline with a usable anchor: still an estimate'],
+    ['UnanchoredEstimate', true, true, 'offline without an anchor'],
+    ['AnchoredEstimate', false, true, 'the state alone is enough'],
+    ['ServerObserved', true, true, 'and so is the flag alone'],
+    ['SomethingNew', false, true, 'a state the web does not know is never shown as observed'],
+  ])('%s with isEstimated %s → %s (%s)', (timeEvidenceStatus, isEstimated, estimated) => {
+    expect(isEstimatedTime({ timeEvidenceStatus, isEstimated })).toBe(estimated);
   });
 });

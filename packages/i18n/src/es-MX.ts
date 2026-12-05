@@ -136,6 +136,8 @@ export const esMX = {
   },
   time: {
     referenceZone: '{{time}} hora base',
+    // RN-007 (Presentación): every time whose state is not ServerObserved (offline, estimated) says so wherever it is shown.
+    estimated: '{{time}} (estimada)',
   },
   dialog: {
     cancel: 'Cancelar',
@@ -266,6 +268,8 @@ export const esMX = {
       // UX-010 2 (the context of the day) and 7 (the last punch, whatever the day, and its receipt).
       remoteToday: 'Hoy trabajas desde casa.',
       last: 'Último registro: {{type}} {{time}} · {{status}} · Folio {{folio}}',
+      // A state the web does not know yet is not named rather than called valid (07 PunchStatus is closed today).
+      lastWithoutStatus: 'Último registro: {{type}} {{time}} · Folio {{folio}}',
       showReceipt: 'Ver comprobante',
     },
     // UX-121, minimal (BLK-F1-001): the versions of the catalogue, a new draft and its two approvals.
