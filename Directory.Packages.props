@@ -86,9 +86,9 @@
     <!-- Tiempo del dominio: Instant, LocalDate, zonas IANA (ADR-015, 05 §12). Apache-2.0. -->
     <PackageVersion Include="NodaTime" Version="3.3.7" />
     <!-- IServiceCollection y TryAdd* para AddJornadaTime y AddJornadaApplication (línea .NET 10). MIT. -->
-    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="11.0.0" />
     <!-- ILogger y LoggerMessage generado para el sumidero de auditoría por omisión, que solo registra el tipo del comando. MIT. -->
-    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="11.0.0" />
     <!--
       Atributos y taxonomía de clasificación de datos de SharedKernel ([PersonalData], [SensitiveData], [PseudonymizedId]; SEC-047, PRV-002):
       DataClassificationAttribute y DataClassification. Es la única dependencia de clasificación que ve un módulo; los redactores se
@@ -102,8 +102,8 @@
     -->
     <PackageVersion Include="Microsoft.Extensions.Telemetry.Abstractions" Version="10.11.0" />
     <!-- Solo pruebas: contenedor real de DI y AddLogging para ejercitar el despachador y sus decorators de punta a punta. MIT. -->
-    <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.15" />
-    <PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="11.0.0" />
+    <PackageVersion Include="Microsoft.Extensions.Logging" Version="11.0.0" />
     <!-- Solo pruebas: FakeTimeProvider para avanzar el reloj de forma determinista (ADR-015). MIT. -->
     <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="10.11.0" />
     <!-- Solo pruebas: FakeLogger para comprobar qué registra el sumidero de auditoría (SEC-047). MIT. -->
