@@ -172,6 +172,7 @@ export const esMX = {
     regulatoryCatalog: 'Catálogo normativo',
     schedules: 'Horarios',
     policies: 'Políticas',
+    officeNetwork: 'Red de la oficina',
   },
   page: {
     home: {
@@ -813,6 +814,93 @@ export const esMX = {
               body: 'El trabajador ya no está en el grupo: alguien terminó su membresía. Vuelve a la lista de miembros.',
             },
           },
+        },
+      },
+    },
+    // UX-092, the section "Red de la oficina" (RF-VER-009, BLK-F1-007 part 7b-2): the networks from which a web punch counts as made at the office.
+    network: {
+      title: 'Red de la oficina',
+      intro:
+        'Un marcaje web que llega desde una de estas redes cuenta como hecho en la oficina. Desde otra red se registra igual y queda «En revisión»: nunca se descarta. Una red de toda la organización vale para todos; la de un centro, para quienes trabajan ahí ese día.',
+      add: 'Agregar red',
+      added: 'Agregaste la red {{cidr}}.',
+      deactivated:
+        'Desactivaste la red {{cidr}}. Los marcajes que ya coincidieron con ella la conservan.',
+      showInactive: 'Mostrar también las redes desactivadas',
+      wholeTenant: 'Toda la organización',
+      list: {
+        caption: 'Redes desde las que cuenta un marcaje web',
+        cidr: 'Red',
+        label: 'Descripción',
+        scope: 'Dónde cuenta',
+        from: 'Desde',
+        to: 'Último día',
+        noEnd: 'Sin fin',
+        status: 'Estado',
+        actions: 'Acciones',
+        deactivate: 'Desactivar',
+        deactivateLabel: 'Desactivar la red {{cidr}} ({{label}})',
+        unknownSite: 'Centro sin nombre visible',
+        more: 'Cargar más',
+      },
+      statuses: {
+        Active: 'Activa',
+        Inactive: 'Desactivada',
+      },
+      empty: {
+        title: 'Todavía no hay redes',
+        body: 'Sin redes, un marcaje web que pide «Red permitida (IP)» queda «En revisión».',
+      },
+      // 05 §8.3, 07 §2.2: adding or deactivating a network asks for a recent authentication; the sign-in comes back here.
+      reauth: {
+        title: 'Confirma tu identidad',
+        body: 'Agregar o desactivar una red pide que hayas iniciado sesión hace poco. Confirma tu identidad y vuelve a esta página.',
+        expired:
+          'Tu confirmación de identidad venció antes de guardar, así que no se cambió nada. Confírmala de nuevo y vuelve a intentarlo.',
+        action: 'Confirmar mi identidad',
+      },
+      deactivate: {
+        title: 'Desactivar la red {{cidr}}',
+        body: 'Desde ese momento ningún marcaje coincide con «{{label}}». Los marcajes que ya coincidieron la conservan, y la red no se borra.',
+        confirm: 'Desactivar red',
+        cancel: 'Cancelar',
+        changed:
+          'Alguien cambió esta red mientras la veías, así que no se desactivó. La lista ya muestra la versión actual.',
+        notFound: 'Esa red ya no existe. La lista ya se volvió a leer.',
+      },
+      form: {
+        title: 'Agregar una red',
+        intro:
+          'Escribe la red en notación CIDR, como la da tu proveedor de Internet. Una red no se edita: para cambiarla, agrega la nueva y desactiva la anterior.',
+        cidr: 'Red (CIDR)',
+        cidrHelp:
+          'Por ejemplo, 201.150.10.0/24 o 2001:db8:10::/48. De /8 en IPv4 y de /16 en IPv6 en adelante.',
+        cidrError: 'Escribe la red con su prefijo, por ejemplo 201.150.10.0/24.',
+        cidrTaken:
+          'Esa red ya está activa en el mismo lugar en días que se cruzan con estos. Desactiva la anterior o elige otros días.',
+        label: 'Descripción',
+        labelHelp: 'Para reconocerla, por ejemplo «Oficina piso 3».',
+        labelError: 'Escribe una descripción de 1 a 100 caracteres.',
+        scope: 'Dónde cuenta',
+        scopes: {
+          Tenant: 'En toda la organización',
+          WorkSite: 'En un centro de trabajo',
+        },
+        workSite: 'Centro de trabajo',
+        workSitePlaceholder: 'Elige un centro',
+        workSiteError: 'Elige el centro de trabajo.',
+        workSiteInactive: 'Ese centro está inactivo: no se le agregan redes.',
+        workSiteNotFound: 'Ese centro ya no existe. Elige otro.',
+        validFrom: 'Primer día',
+        validFromError: 'Elige el primer día en que cuenta la red.',
+        lastDay: 'Último día (opcional)',
+        lastDayHelp: 'Déjalo vacío si la red no tiene fin.',
+        lastDayError: 'El último día no puede ser antes del primero.',
+        submit: 'Agregar red',
+        cancel: 'Cancelar',
+        forbidden: {
+          title: 'No puedes agregar redes',
+          body: 'Agregar y desactivar redes es del administrador de la organización.',
         },
       },
     },

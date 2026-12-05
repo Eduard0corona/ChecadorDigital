@@ -5,6 +5,8 @@ import { I18nextProvider } from 'react-i18next';
 import { RouterProvider, type RouteObject, type createBrowserRouter } from 'react-router';
 import type { ReactNode } from 'react';
 import { NotFoundPage, HomePage, RequirePermission, SectionPage } from '../pages/pages';
+import { NewAllowedIpRangePage } from '../pages/network/NewAllowedIpRangePage';
+import { OfficeNetworkPage } from '../pages/network/OfficeNetworkPage';
 import { ReferencePage } from '../pages/reference/ReferencePage';
 import { AddPolicyGroupMemberPage } from '../pages/policies/AddPolicyGroupMemberPage';
 import { EffectivePolicyPage } from '../pages/policies/EffectivePolicyPage';
@@ -33,6 +35,7 @@ const sectionPages: Partial<Record<string, ReactNode>> = {
   '/plataforma/catalogo-normativo': <RegulatoryCatalogPage />,
   '/configuracion/horarios': <SchedulesPage />,
   '/configuracion/politicas': <VerificationRulesPage />,
+  '/configuracion/red': <OfficeNetworkPage />,
 };
 
 /** The routes of the web: the shell with its session, the start page, one route per section of the menu, and the 404 of the app. */
@@ -169,6 +172,14 @@ export const routes: RouteObject[] = [
             <RequirePermission permission="Organization.Manage">
               <EndPolicyGroupMemberPage />
             </RequirePermission>
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/red/nueva',
+        element: (
+          <RequirePermission permission="AllowedIpRange.Manage">
+            <NewAllowedIpRangePage />
           </RequirePermission>
         ),
       },
