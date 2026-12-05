@@ -7,6 +7,8 @@ using System.Text.Json.Nodes;
 using Jornada.IntegrationTests.Support;
 using Jornada.Verifier;
 using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using NodaTime;
 using Shouldly;
 using static Jornada.IntegrationTests.PunchPipelineTests;
@@ -24,15 +26,19 @@ public sealed class PunchAnnotationTests(SqlServerFixture sql)
 
     private static readonly Guid TenantA = TestDatabase.TenantA.Value;
 
+    private static readonly Instant Nine = Instant.FromUtc(2027, 1, 15, 15, 0);
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
     public async Task D30_the_worker_adds_a_note_to_their_punch_which_stays_untouched_and_its_commitment_enters_their_chain()
     {
+        // The clock of the API is the one the test moves, so the note and its entry share the instant the handler read once.
+        var clock = new FieldEncryptionTests.MutableClock(Nine);
         await using var identity = await IdentityServer.StartAsync(sql);
-        await using var api = await ApiServer.StartAsync(identity);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
         var (employee, client) = await WorkerAsync(identity, api);
-        var (status, body) = await PostAsync(client, Envelope(Guid.CreateVersion7(), "ClockIn", WallClock(SystemClock.Instance.GetCurrentInstant())));
+        var (status, body) = await PostAsync(client, Envelope(Guid.CreateVersion7(), "ClockIn", WallClock(clock.Now)));
         status.ShouldBe(HttpStatusCode.Created, body.ToJsonString());
         var punchId = Guid.Parse((string)body["punch"]!["punchId"]!);
         var punchBefore = await RowAsync(identity.Database, "SELECT * FROM [time].Punch WHERE Id = @id;", punchId);
@@ -41,12 +47,13 @@ public sealed class PunchAnnotationTests(SqlServerFixture sql)
 
         // The note: 201 with its id, its punch, its text and when it was saved.
         var key = Guid.NewGuid();
+        clock.Now = Nine + Duration.FromMinutes(5);
         var (created, note) = await AnnotateAsync(client, punchId, Text, key);
         created.ShouldBe(HttpStatusCode.Created, note.ToJsonString());
         var annotationId = Guid.Parse((string)note["annotationId"]!);
         ((string?)note["punchId"]).ShouldBe(punchId.ToString());
         ((string?)note["text"]).ShouldBe(Text);
-        ((string?)note["recordedAt"]).ShouldEndWith("Z");
+        ((string?)note["recordedAt"]).ShouldBe("2027-01-15T15:05:00.000Z");
 
         // The same key again answers the same note (07 §1.4) and keeps nothing more.
         var (replayed, again) = await AnnotateAsync(client, punchId, Text, key);
@@ -79,6 +86,7 @@ public sealed class PunchAnnotationTests(SqlServerFixture sql)
         // The entry: after the punch, under its employer, with the commitment and never the text; the chain verifies (jornada-verify).
         var chain = await LedgerTests.ReadChainAsync(identity.Database, employee);
         chain.Entries.Count.ShouldBe(2);
+        ((DateTime)annotation["RecordedAtUtc"]!).ShouldBe(clock.Now.ToDateTimeUtc());
         chain.Columns[1].ShouldBe(("PunchAnnotationAdded", annotationId, (Guid)punchBefore["EmployerId"]!, (DateTime)annotation["RecordedAtUtc"]!));
         JsonNode.DeepEquals(BodyOf(chain.Entries[1]), new JsonObject
         {
@@ -111,7 +119,8 @@ public sealed class PunchAnnotationTests(SqlServerFixture sql)
             }
         }
 
-        // A second note; the administrator reads both, oldest first.
+        // A second note, later; the administrator reads both, oldest first.
+        clock.Now = Nine + Duration.FromMinutes(7);
         var (_, second) = await AnnotateAsync(client, punchId, "Ya lo hablé con mi jefe.", Guid.NewGuid());
         using var admin = await PersonAsync(identity, api, "TenantAdmin", "Tenant");
         var (read, list) = await GetAsync(admin, $"/api/v1/punches/{punchId}/annotations");
