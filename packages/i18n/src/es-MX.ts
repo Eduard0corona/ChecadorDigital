@@ -880,7 +880,7 @@ export const esMX = {
         action: 'Probar mi IP actual',
         address: 'El servidor ve tu conexión desde',
         matches:
-          'Está en estas redes activas. Un marcaje web desde aquí nombraría la primera, si ese día cuenta:',
+          'Está en estas redes activas. Un marcaje web desde aquí nombraría la primera que sea de su centro o de toda la organización, si ese día cuenta:',
         since: 'desde el {{from}}',
         between: 'del {{from}} al {{to}}',
         none: 'No está en ninguna red activa: un marcaje web que pide «Red permitida (IP)» desde aquí quedaría «En revisión».',

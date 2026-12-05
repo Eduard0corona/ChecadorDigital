@@ -288,8 +288,8 @@ public sealed class AllowedIpRangeEndpointsTests(SqlServerFixture sql)
         var (hr, _) = await PersonAsync(identity, gateway, Roles.HrGeneralist);
         using (hr)
         {
-            // From the office: the range of the work site first, the one a web punch would name, then the wider one of the organization, with its days;
-            // never the deactivated one.
+            // From the office: the range of the work site first, the one a web punch of a worker of that site would name, then the wider one of the
+            // organization, with its days; never the deactivated one.
             var fromOffice = await CurrentAddressAsync(hr, "203.0.113.9, 201.150.10.45, 10.40.0.5");
             fromOffice.Status.ShouldBe(HttpStatusCode.OK, fromOffice.Body.ToJsonString());
             fromOffice.CacheControl.ShouldBe("no-store", "the address of a person is not kept by any cache");

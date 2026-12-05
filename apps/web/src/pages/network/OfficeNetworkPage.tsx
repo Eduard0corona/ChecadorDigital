@@ -1,6 +1,7 @@
 import {
   allowedIpRangesDeactivate,
   allowedIpRangesList,
+  getAllowedIpRangesCurrentAddressQueryKey,
   getAllowedIpRangesCurrentAddressQueryOptions,
   getAllowedIpRangesListQueryKey,
   type AllowedIpRangeView,
@@ -14,6 +15,7 @@ import {
   useQuery,
   useQueryClient,
   type InfiniteData,
+  type QueryClient,
 } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
 import { Network, Plus } from 'lucide-react';
@@ -259,8 +261,9 @@ export function OfficeNetworkPage() {
 
 /**
  * "Probar mi IP actual" (UX-092, RF-VER-009; BLK-F1-007 part 7c-2): from where the API sees this browser, which is the address a web punch from here
- * would have, and the active networks that hold it, the first the one that punch would name. It asks only when the person presses the button: the
- * address is theirs, so it is neither read before nor kept afterwards (the API answers `no-store`, and the query keeps nothing once it is unused).
+ * would have, and the active networks that hold it, the first the one that punch would name for a worker of its work site on a day it counts (the
+ * answer reads the networks of every work site and every day). It asks only when the person presses the button: the address is theirs, so it is
+ * neither read before nor kept afterwards (the API answers `no-store`, and the query keeps nothing once it is unused).
  */
 function CurrentAddress() {
   const { t } = useTranslation();
@@ -351,6 +354,18 @@ function Probed({ view }: { view: CurrentAddressView }) {
   );
 }
 
+/**
+ * After a deactivation, or after one that found the network changed or gone: the list is read again, and the answer of "Probar mi IP actual" goes
+ * back to nothing. Its key is not under the key of the list and it asks only on a press, so an invalidation would neither reach it nor read it
+ * again, and it would keep naming a network that no longer counts. The person presses the button again to see the networks as they are now.
+ */
+async function readNetworksAgain(queryClient: QueryClient) {
+  await Promise.all([
+    queryClient.resetQueries({ queryKey: getAllowedIpRangesCurrentAddressQueryKey() }),
+    queryClient.invalidateQueries({ queryKey: getAllowedIpRangesListQueryKey() }),
+  ]);
+}
+
 /** What the API answered to a deactivation that the panel shows in its place. */
 type Failure =
   | { kind: 'reauth' }
@@ -386,7 +401,7 @@ function Deactivate({
     mutationFn: (chosen) =>
       allowedIpRangesDeactivate(chosen.id, { headers: { 'If-Match': chosen.etag } }),
     onSuccess: async (done) => {
-      await queryClient.invalidateQueries({ queryKey: getAllowedIpRangesListQueryKey() });
+      await readNetworksAgain(queryClient);
       onDone(done.cidr);
     },
     onError: async (error) => {
@@ -398,7 +413,7 @@ function Deactivate({
 
       if (error.status === 412 || error.status === 404) {
         setFailure({ kind: error.status === 412 ? 'changed' : 'notFound' });
-        await queryClient.invalidateQueries({ queryKey: getAllowedIpRangesListQueryKey() });
+        await readNetworksAgain(queryClient);
         return;
       }
 
