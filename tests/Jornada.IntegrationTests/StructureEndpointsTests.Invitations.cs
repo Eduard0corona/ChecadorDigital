@@ -78,8 +78,8 @@ public sealed partial class StructureEndpointsTests
         // Printing again (even with the same Idempotency-Key, which this action does not take: the response is the codes) gives a new code each time;
         // the codes before stop working, and the worker keeps one invitation, with one more reminder each time.
         var key = Guid.NewGuid().ToString();
-        var again = await PrintAsync(hr, key, ana);
-        var third = await PrintAsync(hr, key, ana);
+        var again = await PrintWithKeyAsync(hr, key, ana);
+        var third = await PrintWithKeyAsync(hr, key, ana);
         again.Status.ShouldBe(HttpStatusCode.OK, again.Body.ToJsonString());
         third.Status.ShouldBe(HttpStatusCode.OK, third.Body.ToJsonString());
         var codes = new[] { sheets[1], again.Body["items"]![0]!.AsObject(), third.Body["items"]![0]!.AsObject() }.Select(static sheet => (string)sheet["code"]!).ToList();
@@ -238,9 +238,11 @@ public sealed partial class StructureEndpointsTests
 
     /// <summary>Prints the codes of the workers (with a fresh <c>Idempotency-Key</c>, which the action ignores) and returns the status, body and Cache-Control.</summary>
     private static Task<(HttpStatusCode Status, JsonObject Body, string? CacheControl)> PrintAsync(HttpClient client, params string[] employeeIds) =>
-        PrintAsync(client, Guid.NewGuid().ToString(), employeeIds);
+        PrintWithKeyAsync(client, Guid.NewGuid().ToString(), employeeIds);
 
-    private static async Task<(HttpStatusCode Status, JsonObject Body, string? CacheControl)> PrintAsync(HttpClient client, string key, params string[] employeeIds)
+    // Another name, not an overload: with (client, key, params ids) next to (client, params ids), C# binds PrintAsync(client, a, b) to the key overload
+    // and takes the first worker for the key.
+    private static async Task<(HttpStatusCode Status, JsonObject Body, string? CacheControl)> PrintWithKeyAsync(HttpClient client, string key, params string[] employeeIds)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, Print)
         {
