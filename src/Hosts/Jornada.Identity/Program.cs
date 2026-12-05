@@ -13,6 +13,9 @@ builder.WebHost.ConfigureKestrel(kestrel => kestrel.AddServerHeader = false);
 
 builder.AddServiceDefaults();
 
+// Who calls (ADR-IMP-001, SEC-020): the address of the client and the public name, read only through the hops of App Service and Application Gateway.
+builder.Services.AddJornadaForwardedRequest(builder.Configuration);
+
 // The store of the tzdb versions that TzdbUpdateJob published (05 §12, Tzdb:ContainerUri); without it, the embedded tzdb.
 builder.Services.AddJornadaTzdb(builder.Configuration);
 builder.Services.AddJornadaIdentityServer(builder.Configuration, builder.Environment);
@@ -23,7 +26,10 @@ var app = builder.Build();
 // The tzdb of this instance (05 §12): the newest one published, checked again here, before anything reads a zone; otherwise the embedded one.
 await app.Services.LoadJornadaTzdbAsync();
 
-// Security headers, HSTS and the limit of sign-in attempts first. OpenIddict handles the protocol endpoints inside the authentication middleware; the
+// The client and the public name first: HSTS, the limit of sign-in attempts per IP and the issuer of the protocol read them (ADR-IMP-001).
+app.UseJornadaForwardedRequest();
+
+// Security headers, HSTS and the limit of sign-in attempts next. OpenIddict handles the protocol endpoints inside the authentication middleware; the
 // passthrough endpoints and the pages run after it.
 app.UseJornadaSessionPages();
 app.UseAuthentication();

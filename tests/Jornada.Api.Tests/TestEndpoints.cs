@@ -43,6 +43,13 @@ internal static class TestEndpoints
 
         group.MapGet("/ok", () => TypedResults.Ok("pong"));
 
+        // Who the host thinks called (ADR-IMP-001): the address, the scheme, the host and the headers of the proxies still on the request.
+        group.MapGet("/caller", (HttpContext http) => TypedResults.Ok(new Caller(
+            http.Connection.RemoteIpAddress?.ToString(),
+            http.Request.Scheme,
+            http.Request.Host.Value,
+            [.. Jornada.ServiceDefaults.ForwardedRequest.ProxyHeaders.Where(http.Request.Headers.ContainsKey)])));
+
         // The quota of the online punches (07 §1.7), with the person that the header TestPersonHeader puts in the request (see StartupFilter).
         group.MapGet("/rate-limited", () => TypedResults.Ok("pong")).RequireRateLimiting(RateLimitPolicies.PunchOnline);
 
@@ -133,6 +140,9 @@ internal static class TestEndpoints
     internal sealed record EchoBody(string Name);
 
     internal sealed record IdempotentRun(string Name, int Run);
+
+    /// <summary>The answer of <c>/caller</c>.</summary>
+    internal sealed record Caller(string? Address, string Scheme, string? Host, IReadOnlyList<string> ProxyHeaders);
 
     /// <summary>Lets a test endpoint do what the commit of a command does to its Idempotency-Key.</summary>
     internal interface ICommitSimulator

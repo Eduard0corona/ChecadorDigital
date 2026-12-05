@@ -24,6 +24,15 @@
 
 La configuración de las apps (punto 2 y 3) llega con cd-backend (BLK-F0-009); este ADR fija el contrato que la infraestructura de BLK-F0-008 parte 8b-2 ya cumple.
 
+## Implementación (BLK-F1-007 parte 7a)
+
+- El punto 2 lo cumple `ForwardedRequestMiddleware` (`Jornada.ServiceDefaults`), el primero del *pipeline* de `Jornada.Api` y `Jornada.Identity`. Lo configura la sección `ClientAddress`: `FrontEnd = AppService` y `GatewayNetworks` con el prefijo de `snet-agw`, que el Bicep da a las apps cuando hay gateway. Sin configuración, Kestrel atiende directo y no se cree ninguna cabecera.
+- Cuando los saltos no dicen quién llamó, el cliente queda desconocido; la IP interna de la plataforma nunca lo representa.
+- **El esquema no se lee de `X-Forwarded-Proto`.** Detrás de App Service siempre es `https`: el *front-end* solo deja pasar HTTPS (`httpsOnly`) y el gateway solo enruta sus *listeners* HTTPS. Así ninguna cabecera decide el esquema.
+- `X-Original-Host` se acepta solo como un nombre DNS y solo cuando el salto anterior es del gateway.
+- Después de leerlas, el middleware quita las cabeceras de los proxies de la solicitud.
+- Siguen pendientes la comprobación del formato en staging y `AllowedHosts`.
+
 ## Alternativas consideradas
 
 | Alternativa | Por qué no (por ahora) |

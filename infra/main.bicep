@@ -379,6 +379,7 @@ module appService 'modules/appservice.bicep' = {
     workspaceResourceId: monitoring.outputs.workspaceResourceId
     keyVaultUri: keyVault.outputs.uri
     tzdbContainerUri: '${storage.outputs.blobEndpoint}tzdb'
+    gatewaySubnetAddressPrefix: deployGateway ? network.outputs.gatewaySubnetAddressPrefix : ''
     tags: allTags
   }
 }
