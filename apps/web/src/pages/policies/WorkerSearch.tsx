@@ -17,7 +17,8 @@ export interface WorkerChoice {
 /**
  * A worker found by the start of their name or their whole number among the active ones (07: GET /employees with `search` and `status=Active`): only
  * the summaries of the list, never `GET /employees/{id}`. The worker chosen stays in the results while the person searches another name, so the choice
- * is never hidden. Inside a form, `radio` registers the choice as a field; otherwise `selected` says which one is chosen.
+ * is never hidden. Inside a form, `radio` registers the choice as a field; otherwise `selected` says which one is chosen. `labels` names the search and
+ * its results when a page has two searches.
  */
 export function WorkerSearch({
   ids,
@@ -25,12 +26,14 @@ export function WorkerSearch({
   onSelect,
   error,
   radio,
+  labels,
 }: {
   ids: { search: string; results: string };
   selected: string;
   onSelect: (choice: WorkerChoice) => void;
   error?: string;
   radio?: UseFormRegisterReturn;
+  labels?: { search: string; results: string };
 }) {
   const { t } = useTranslation();
   const [search, setSearch] = useState('');
@@ -65,7 +68,7 @@ export function WorkerSearch({
       <FormField
         description={t(($) => $.page.policies.workerSearch.searchHelp)}
         id={ids.search}
-        label={t(($) => $.page.policies.workerSearch.search)}
+        label={labels?.search ?? t(($) => $.page.policies.workerSearch.search)}
       >
         {(control) => (
           <input
@@ -88,7 +91,7 @@ export function WorkerSearch({
         tabIndex={-1}
       >
         <legend className="mb-2 text-label font-medium">
-          {t(($) => $.page.policies.workerSearch.results)}
+          {labels?.results ?? t(($) => $.page.policies.workerSearch.results)}
         </legend>
         {choices.map((choice) => (
           <label className="flex min-h-touch items-center gap-2" key={choice.id}>

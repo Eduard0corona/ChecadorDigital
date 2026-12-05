@@ -1183,7 +1183,8 @@ export const esMX = {
         },
       },
     },
-    // UX-094, the structure of the organization (RF-ADM-005, BLK-F1-008 parts 8e-1 and 8e-2): the tree of departments and the teams.
+    // UX-094, the structure of the organization (RF-ADM-005 and RF-ADM-009, BLK-F1-008 parts 8e-1 to 8e-3): the tree of departments, the teams and
+    // the direct managers.
     structure: {
       title: 'Estructura',
       intro:
@@ -1192,6 +1193,7 @@ export const esMX = {
         label: 'Secciones de Estructura',
         departments: 'Áreas',
         teams: 'Equipos',
+        managers: 'Jefes',
       },
       departments: {
         title: 'Áreas',
@@ -1411,6 +1413,64 @@ export const esMX = {
           },
         },
       },
+      // The direct managers (RF-ADM-009, D38): one in force per worker, with history; the chain never closes a cycle (CA1).
+      managers: {
+        title: 'Jefes directos',
+        intro:
+          'Busca a un trabajador para ver quién es su jefe directo, desde cuándo y quiénes lo fueron antes, y para cambiarlo. Cada trabajador tiene un solo jefe directo a la vez; quien no tiene jefe envía sus solicitudes a RH.',
+        worker: 'Jefes directos de {{name}}',
+        current: 'Su jefe directo es {{name}} desde el {{date}}.',
+        currentHidden: 'Tiene un jefe directo fuera de tu alcance desde el {{date}}.',
+        none: 'No tiene jefe directo: sus solicitudes van a RH.',
+        assigned: 'Desde el {{date}}, {{manager}} es jefe directo de {{name}}.',
+        history: {
+          caption: 'Jefes directos de {{name}} con los días de cada uno',
+          manager: 'Jefe directo',
+          from: 'Desde',
+          lastDay: 'Último día',
+          noEnd: 'Sin fin',
+          status: 'Estado',
+          hidden: 'Fuera de tu alcance',
+        },
+        statuses: {
+          Upcoming: 'Por empezar',
+          Active: 'Vigente',
+          Ended: 'Terminada',
+        },
+        form: {
+          title: 'Cambiar el jefe directo',
+          intro:
+            'Busca al nuevo jefe y elige desde qué día lo es. El jefe vigente deja de serlo el día anterior, y el historial no se reescribe.',
+          search: 'Buscar al nuevo jefe',
+          results: 'Personas encontradas',
+          managerError: 'Elige al nuevo jefe de la búsqueda.',
+          self: 'Nadie es su propio jefe directo: elige a otra persona.',
+          same: 'Esa persona ya es su jefe directo.',
+          cycle:
+            'No se puede: {{worker}} ya es jefe de {{manager}}, directo o en la cadena de jefes.',
+          validFrom: 'Primer día con el nuevo jefe',
+          validFromHelp: 'Hoy o antes: un cambio para un día futuro se registra ese día.',
+          validFromError: 'Elige el primer día con el nuevo jefe, hoy o antes.',
+          dateConflict:
+            'Ese día no es posible: el cambio va hoy o antes, después del primer día del jefe vigente, y en un día en que los dos trabajan sin interrupción.',
+          submit: 'Cambiar jefe',
+          busy: 'Otro cambio de jefes está en curso. Intenta de nuevo en unos segundos.',
+          refused: {
+            forbidden: {
+              title: 'Fuera de tu alcance',
+              body: 'El trabajador o el jefe están fuera de tu alcance.',
+            },
+            notFound: {
+              title: 'Ya no existe',
+              body: 'El trabajador o el jefe ya no existe. Búscalo de nuevo.',
+            },
+            terminated: {
+              title: 'No se puede cambiar',
+              body: 'El trabajador o el jefe está dado de baja.',
+            },
+          },
+        },
+      },
     },
     // UX-092, the section "Red de la oficina" (RF-VER-009, BLK-F1-007 part 7b-2): the networks from which a web punch counts as made at the office.
     network: {
@@ -1526,7 +1586,7 @@ export const esMX = {
       sites:
         'Los centros de trabajo con su domicilio, su zona horaria y las razones sociales que operan ahí.',
       network: 'Las redes de la oficina desde las que un registro en la web queda verificado.',
-      structure: 'El árbol de áreas de tu organización y sus equipos.',
+      structure: 'El árbol de áreas de tu organización, sus equipos y los jefes directos.',
       schedules: 'Las plantillas de horario y a quién se asigna cada una.',
       policies:
         'Las reglas de verificación, los grupos de políticas y la política de cada persona.',
