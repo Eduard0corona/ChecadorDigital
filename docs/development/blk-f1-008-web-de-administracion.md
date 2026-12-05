@@ -1,6 +1,6 @@
 # BLK-F1-008 — Web de administración de la organización
 
-> **Estado (5-dic-2026):** en curso. Las partes 8a, 8b, 8c-1, 8c-2 y 8d están fusionadas (Eduard0corona/ChecadorDigital#174, Eduard0corona/ChecadorDigital#176, Eduard0corona/ChecadorDigital#177, Eduard0corona/ChecadorDigital#178 y Eduard0corona/ChecadorDigital#179); la 8e-1 y la 8e-2 van en los PR que siguen.
+> **Estado (5-dic-2026):** en curso. Las partes 8a, 8b, 8c-1, 8c-2, 8d y 8e-1 están fusionadas (Eduard0corona/ChecadorDigital#174, Eduard0corona/ChecadorDigital#176, Eduard0corona/ChecadorDigital#177, Eduard0corona/ChecadorDigital#178, Eduard0corona/ChecadorDigital#179 y Eduard0corona/ChecadorDigital#180); la 8e-2 está en este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-007. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-007.
 >
@@ -13,8 +13,8 @@
 >    - **8c-2** (Eduard0corona/ChecadorDigital#178; §4): los registros patronales del IMSS de cada una.
 > 4. **8d** (Eduard0corona/ChecadorDigital#179; §5): UX-092, los datos y la zona de un centro con sus razones sociales (RF-ADM-003 CA1), y el enlace a su "Red de la oficina".
 > 5. **8e**: UX-094, en tres PR:
->    - **8e-1** (§6): el árbol de áreas, su alta, su cambio, su movimiento y su desactivación (RF-ADM-005);
->    - **8e-2** (§7): los equipos con su responsable y sus miembros con vigencia (RF-ADM-005, D38);
+>    - **8e-1** (Eduard0corona/ChecadorDigital#180; §6): el árbol de áreas, su alta, su cambio, su movimiento y su desactivación (RF-ADM-005);
+>    - **8e-2** (este PR; §7): los equipos con su responsable y sus miembros con vigencia (RF-ADM-005, D38);
 >    - **8e-3**: los jefes directos con vigencia e historial (RF-ADM-009, el ciclo).
 > 6. **8f**: los trabajadores, en dos PR:
 >    - **8f-1**: UX-077, la lista y el alta (RF-ADM-006 CA1 y CA2);
@@ -237,6 +237,7 @@ UX-094 tiene una pestaña **Equipos** con "nombre, responsable, miembros". RF-AD
 | RF-ADM-005 (crear y cambiar un equipo) | `TeamFormPage` | `RF_ADM_005_creates_a_team_with_a_leader_found_by_name_with_its_Idempotency_Key` (el borrador exacto, la llave y la búsqueda solo en los resúmenes de activos); el alta sin responsable; sin nombre no se envía; el cambio conserva al responsable actual con `If-Match`; quitar al responsable; la baja y el 404 del responsable nuevo en su campo; un 412 vuelve a leer el equipo; un 403 dice el alcance. |
 | RF-ADM-005 y D38 (miembros con vigencia, en varios equipos) | `TeamMembersPage`, `AddTeamMemberPage`, `EndTeamMemberPage` | Las membresías con sus días y su estado, desde la lista de equipos; el equipo inactivo no ofrece agregar; agregar desde hoy con su llave y el mensaje en la lista; `EffectiveDateConflict` en la fecha y el equipo inactivo con palabras; terminar en el último día (la API recibe el día siguiente) con su llave; sin membresía vigente lo dice. |
 | 07 (`Organization.View` para leer, `Organization.Manage` para escribir y para los miembros) | `App.tsx` | `Teams.test.tsx`: el formulario y los miembros muestran "Sin acceso" al auditor, que no lee `/members`. |
+| El MINOR de Eduard0corona/ChecadorDigital#180 (WCAG 2.2, 2.5.3: el nombre accesible empieza con el texto visible) | `DepartmentsPage` | `Departments.test.tsx`: el enlace "Agregar debajo" se llama "Agregar debajo de Ventas", así que el control por voz lo encuentra por lo que muestra. |
 
 ## Cambios a docs propuestos
 

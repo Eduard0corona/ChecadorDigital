@@ -1208,7 +1208,7 @@ export const esMX = {
         code: 'Clave {{code}}',
         inactive: 'Desactivada',
         addChild: 'Agregar debajo',
-        addChildLabel: 'Agregar un área debajo de {{name}}',
+        addChildLabel: 'Agregar debajo de {{name}}',
         edit: 'Editar',
         editLabel: 'Editar {{name}}',
         move: 'Mover',
