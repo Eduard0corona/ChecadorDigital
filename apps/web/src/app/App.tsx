@@ -35,6 +35,8 @@ import { NewAssignmentPage } from '../pages/schedules/NewAssignmentPage';
 import { NewSchedulePage } from '../pages/schedules/NewSchedulePage';
 import { SchedulesPage } from '../pages/schedules/SchedulesPage';
 import { SettingsPage } from '../pages/settings/SettingsPage';
+import { NewPersonPage } from '../pages/people/NewPersonPage';
+import { PeoplePage } from '../pages/people/PeoplePage';
 import { DepartmentFormPage } from '../pages/structure/DepartmentFormPage';
 import { DepartmentsPage } from '../pages/structure/DepartmentsPage';
 import { AddTeamMemberPage } from '../pages/structure/AddTeamMemberPage';
@@ -55,6 +57,7 @@ export const referenceEnabled =
 /** The sections of the menu whose screens exist; the others show that they arrive with later blocks. */
 const sectionPages: Partial<Record<string, ReactNode>> = {
   '/mi': <MyDayPage />,
+  '/personas': <PeoplePage />,
   '/plataforma/catalogo-normativo': <RegulatoryCatalogPage />,
   '/configuracion': <SettingsPage />,
 };
@@ -80,6 +83,15 @@ export const routes: RouteObject[] = [
               </RequirePermission>
             ),
         })),
+      // A new worker (UX-077): registering asks for the permission of the list of workers (07: POST /employees, "HR, ADM").
+      {
+        path: 'personas/nuevo',
+        element: (
+          <RequirePermission permission="Organization.Manage">
+            <NewPersonPage />
+          </RequirePermission>
+        ),
+      },
       // The screens of the settings (`settings.ts`), each with the permission that reads it: the page of the settings offers them to whoever configures
       // them, and a link still opens them to whoever reads them.
       {

@@ -1,0 +1,745 @@
+import type {
+  DepartmentView,
+  EmployeeSummary,
+  EmployeeView,
+  EmployerView,
+  WorkSiteView,
+} from '@jornada/api-client';
+import { createI18n } from '@jornada/i18n';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { createMemoryRouter } from 'react-router';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { App, createQueryClient, routes } from '../../app/App';
+import { serverToday } from '../policies/group';
+import { isValidCurp, isValidEmployeeNumber, isValidPhone, phoneOf } from './person';
+
+/** A session of the tenant with the permissions given, all held over others. */
+const tenantSession = (permissions: string[]) => ({
+  userId: '0190a000-0000-7000-8000-000000000001',
+  tenantId: 't',
+  authenticatedAt: null,
+  methods: ['pwd', 'mfa'],
+  reauthValidUntil: null,
+  roles: permissions.includes('Organization.Manage') ? ['HR'] : ['Auditor'],
+  permissions,
+  permissionsOverOthers: permissions,
+});
+const auditor = tenantSession(['Organization.View']);
+const hr = tenantSession(['Organization.View', 'Organization.Manage']);
+
+const address = {
+  street: 'Av. Juárez',
+  exteriorNumber: '1',
+  interiorNumber: null,
+  neighborhood: 'Centro',
+  postalCode: '64000',
+  municipality: 'Monterrey',
+  locality: null,
+  stateCode: '19',
+};
+
+const employer = (id: string, legalName: string, status = 'Active'): EmployerView => ({
+  id,
+  legalName,
+  rfc: 'ACM010101AB1',
+  personType: 'Moral',
+  taxRegime: '601',
+  fiscalAddress: address,
+  legalRepresentativeName: null,
+  companySizeBand: null,
+  scianCode: null,
+  jurisdiction: 'Federal',
+  registrationMandatoryFrom: null,
+  status,
+  etag: `"etag-${id}"`,
+});
+
+const site = (
+  id: string,
+  name: string,
+  employerIds: string[],
+  status = 'Active',
+): WorkSiteView => ({
+  id,
+  code: id.toUpperCase(),
+  name,
+  kind: 'Office',
+  address,
+  municipalityCode: null,
+  latitude: null,
+  longitude: null,
+  timeZone: 'America/Monterrey',
+  employerIds,
+  status,
+  etag: `"etag-${id}"`,
+});
+
+const department = (
+  id: string,
+  name: string,
+  parentId: string | null = null,
+  status = 'Active',
+): DepartmentView => ({ id, code: id.toUpperCase(), name, parentId, status, etag: `"etag-${id}"` });
+
+const employers = [
+  employer('andina', 'Comercial Andina'),
+  employer('norte', 'Servicios del Norte'),
+  employer('vieja', 'Razón Antigua', 'Inactive'),
+];
+const sites = [
+  site('mty', 'Planta Monterrey', ['andina']),
+  site('gdl', 'Oficina Guadalajara', ['andina', 'norte']),
+  site('cerrado', 'Bodega cerrada', ['andina'], 'Inactive'),
+];
+const departments = [
+  department('ops', 'Operaciones'),
+  department('alm', 'Almacén', 'ops'),
+  department('old', 'Área cerrada', null, 'Inactive'),
+];
+
+const summary = (
+  id: string,
+  displayName: string,
+  overrides: Partial<EmployeeSummary> = {},
+): EmployeeSummary => ({
+  id,
+  displayName,
+  givenNames: displayName.split(' ')[0] ?? '',
+  familyName: displayName.split(' ')[1] ?? '',
+  secondFamilyName: null,
+  employeeNumber: null,
+  employerId: 'andina',
+  workSiteId: 'mty',
+  departmentId: null,
+  position: null,
+  usesKioskOnly: false,
+  status: 'Active',
+  ...overrides,
+});
+
+const people = () => [
+  summary('emp-ana', 'Ana López', {
+    employeeNumber: '0042',
+    departmentId: 'alm',
+    position: 'Supervisora',
+  }),
+  summary('emp-beto', 'Beto Ruiz', { workSiteId: 'otro', usesKioskOnly: true }),
+  summary('emp-carla', 'Carla Díaz', { status: 'Terminated', workSiteId: 'gdl' }),
+];
+
+interface Sent {
+  method: string;
+  path: string;
+  search: URLSearchParams;
+  body: unknown;
+  headers: Headers;
+}
+
+interface Reply {
+  status: number;
+  body?: unknown;
+}
+
+const problem = (status: number, code: string, errors?: Record<string, string[]>): Reply => ({
+  status,
+  body: { status, code, traceId: '7f3k2qxa00000000', errors },
+});
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * The app at a path against a fake API of the workers, the employers, the work sites and the departments: the list filters the workers as the API
+ * does (the start of a name or a whole number, the status and the work site), a page of `pageSize` at a time; a registration answers the reply of
+ * `create` or what the API answers.
+ */
+function renderPeople(
+  path: string,
+  session: ReturnType<typeof tenantSession>,
+  options: {
+    stored?: EmployeeSummary[];
+    pageSize?: number;
+    create?: (body: unknown) => Reply | undefined;
+    workSites?: () => Reply | undefined;
+  } = {},
+) {
+  const sent: Sent[] = [];
+  const stored = options.stored ?? people();
+  const pageSize = options.pageSize ?? 200;
+  vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+    const method = init.method ?? 'GET';
+    const parsed = new URL(url, 'https://web.test');
+    const body = typeof init.body === 'string' ? (JSON.parse(init.body) as unknown) : null;
+    sent.push({
+      method,
+      path: parsed.pathname,
+      search: parsed.searchParams,
+      body,
+      headers: new Headers(init.headers),
+    });
+    const reply = (answer: Reply) => {
+      const json = answer.body === undefined ? null : JSON.stringify(answer.body);
+      return Promise.resolve(
+        new Response(json, {
+          status: answer.status,
+          headers:
+            json === null
+              ? {}
+              : {
+                  'content-type':
+                    answer.status < 400 ? 'application/json' : 'application/problem+json',
+                },
+        }),
+      );
+    };
+    const all = (items: unknown[]) => reply({ status: 200, body: { items, nextCursor: null } });
+
+    if (parsed.pathname === '/api/v1/bff/session') {
+      return reply({ status: 200, body: session });
+    }
+
+    if (parsed.pathname === '/api/v1/employers' && method === 'GET') {
+      return all(employers);
+    }
+
+    if (parsed.pathname === '/api/v1/work-sites' && method === 'GET') {
+      const answer = options.workSites?.();
+      return answer === undefined ? all(sites) : reply(answer);
+    }
+
+    if (parsed.pathname === '/api/v1/departments' && method === 'GET') {
+      return all(departments);
+    }
+
+    if (parsed.pathname === '/api/v1/employees' && method === 'GET') {
+      const search = parsed.searchParams.get('search');
+      const status = parsed.searchParams.get('status');
+      const workSiteId = parsed.searchParams.get('workSiteId');
+      const matches = stored.filter(
+        (item) =>
+          (search === null ||
+            item.displayName.split(' ').some((part) => part.startsWith(search)) ||
+            item.employeeNumber === search) &&
+          (status === null || item.status === status) &&
+          (workSiteId === null || item.workSiteId === workSiteId),
+      );
+      const start = Number(parsed.searchParams.get('cursor') ?? '0');
+      const end = start + pageSize;
+      return reply({
+        status: 200,
+        body: {
+          items: matches.slice(start, end),
+          nextCursor: end < matches.length ? String(end) : null,
+        },
+      });
+    }
+
+    if (parsed.pathname === '/api/v1/employees' && method === 'POST') {
+      const answer = options.create?.(body);
+      if (answer !== undefined) {
+        return reply(answer);
+      }
+
+      const draft = body as {
+        person: { givenNames: string; familyName: string; usesKioskOnly: boolean };
+      };
+      const saved = {
+        id: 'emp-nuevo',
+        displayName: `${draft.person.givenNames} ${draft.person.familyName}`,
+        usesKioskOnly: draft.person.usesKioskOnly,
+        etag: '"etag-1"',
+      } as unknown as EmployeeView;
+      return reply({ status: 201, body: saved });
+    }
+
+    return reply(problem(404, 'NotFound'));
+  });
+  const router = createMemoryRouter(routes, { initialEntries: [path] });
+  render(<App i18n={createI18n()} queryClient={createQueryClient()} router={router} />);
+  return { sent, router };
+}
+
+const requests = (sent: Sent[], method: string, path: string) =>
+  sent.filter((request) => request.method === method && request.path === path);
+
+const cells = (row: HTMLElement) =>
+  within(row)
+    .getAllByRole('cell')
+    .map((cell) => cell.textContent);
+
+/** Waits until the control named by the label carries the message as part of its description: the error of its field. */
+async function expectFieldError(label: RegExp, message: string) {
+  await waitFor(() => {
+    expect(screen.getByLabelText(label)).toHaveAccessibleDescription(
+      expect.stringContaining(message),
+    );
+  });
+}
+
+const PEOPLE = '/personas';
+const NEW = '/personas/nuevo';
+
+/** Fills the fields every new worker needs, with email so the kiosk is not asked. */
+async function fillRequired(user: ReturnType<typeof userEvent.setup>) {
+  await user.type(await screen.findByLabelText(/^Nombre o nombres/), 'Diana');
+  await user.type(screen.getByLabelText(/^Primer apellido/), 'Soto');
+  await user.selectOptions(
+    await screen.findByLabelText(/^Razón social/),
+    await screen.findByRole('option', { name: 'Comercial Andina' }),
+  );
+  await user.type(screen.getByLabelText(/^Número de empleado/), 'a-77');
+  await user.selectOptions(screen.getByLabelText(/^Centro de trabajo/), 'Planta Monterrey');
+}
+
+beforeEach(() => {
+  // jsdom lays nothing out: the area of the list measures what a browser would.
+  vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(480);
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(900);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('UX-077, the workers', () => {
+  it('RF_ADM_006_lists_the_current_workers_with_their_number_work_site_department_position_and_how_they_mark', async () => {
+    const { sent } = renderPeople(PEOPLE, hr);
+
+    await waitFor(() => {
+      expect(cells(screen.getByRole('row', { name: /Ana López/ }))).toEqual([
+        '0042',
+        'Ana López',
+        'Planta Monterrey',
+        'Almacén',
+        'Supervisora',
+        'App y kiosco',
+        'Vigente',
+      ]);
+    });
+    // A work site no longer listed is said in words, never with its identifier; a worker without a number, department or position says so.
+    expect(cells(screen.getByRole('row', { name: /Beto Ruiz/ }))).toEqual([
+      'Sin dato',
+      'Beto Ruiz',
+      'Centro no disponible',
+      'Sin dato',
+      'Sin dato',
+      'Solo kiosco',
+      'Vigente',
+    ]);
+    // The list starts with the current workers.
+    expect(screen.queryByRole('row', { name: /Carla Díaz/ })).not.toBeInTheDocument();
+    expect(requests(sent, 'GET', '/api/v1/employees')[0]?.search.get('status')).toBe('Active');
+    // The list reads only the summaries, never one worker (whose record carries the CURP, the RFC and the NSS).
+    expect(sent.some((request) => request.path.startsWith('/api/v1/employees/'))).toBe(false);
+    expect(screen.getByRole('link', { name: 'Nuevo trabajador' })).toHaveAttribute('href', NEW);
+  });
+
+  it('says that the work sites could not be read instead of calling them unavailable, and reads them again on retry', async () => {
+    const user = userEvent.setup();
+    let failing = true;
+    renderPeople(PEOPLE, hr, {
+      workSites: () =>
+        failing ? { status: 500, body: { status: 500, code: 'Unexpected' } } : undefined,
+    });
+
+    // An error of the server is retried twice (`createQueryClient`) before it shows.
+    const alert = await screen.findByRole('alert', {}, { timeout: 5000 });
+    expect(
+      within(alert).getByRole('heading', { name: 'No se pudieron leer los centros o las áreas' }),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(cells(screen.getByRole('row', { name: /Ana López/ }))[2]).toBe('Sin leer');
+    });
+    expect(cells(screen.getByRole('row', { name: /Beto Ruiz/ }))[2]).toBe('Sin leer');
+
+    failing = false;
+    await user.click(within(alert).getByRole('button', { name: 'Reintentar' }));
+    await waitFor(() => {
+      expect(cells(screen.getByRole('row', { name: /Ana López/ }))[2]).toBe('Planta Monterrey');
+    });
+    expect(cells(screen.getByRole('row', { name: /Beto Ruiz/ }))[2]).toBe('Centro no disponible');
+    expect(
+      screen.queryByRole('heading', { name: 'No se pudieron leer los centros o las áreas' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('filters by the start of a name or a whole number, the status and the work site', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderPeople(PEOPLE, hr);
+
+    await screen.findByRole('row', { name: /Ana López/ });
+    await user.selectOptions(screen.getByLabelText('Situación'), 'Todos');
+    expect(await screen.findByRole('row', { name: /Carla Díaz/ })).toBeVisible();
+    expect(cells(screen.getByRole('row', { name: /Carla Díaz/ })).at(-1)).toBe('Baja');
+    expect(requests(sent, 'GET', '/api/v1/employees').at(-1)?.search.has('status')).toBe(false);
+
+    await user.selectOptions(screen.getByLabelText('Situación'), 'De baja');
+    await waitFor(() => {
+      expect(screen.queryByRole('row', { name: /Ana López/ })).not.toBeInTheDocument();
+    });
+    expect(requests(sent, 'GET', '/api/v1/employees').at(-1)?.search.get('status')).toBe(
+      'Terminated',
+    );
+
+    await user.selectOptions(screen.getByLabelText('Situación'), 'Vigentes');
+    await user.selectOptions(screen.getByLabelText('Centro de trabajo'), 'Planta Monterrey');
+    await waitFor(() => {
+      expect(screen.queryByRole('row', { name: /Beto Ruiz/ })).not.toBeInTheDocument();
+    });
+    expect(requests(sent, 'GET', '/api/v1/employees').at(-1)?.search.get('workSiteId')).toBe('mty');
+
+    await user.selectOptions(screen.getByLabelText('Centro de trabajo'), 'Todos los centros');
+    await user.type(screen.getByRole('searchbox', { name: 'Buscar' }), '0042');
+    await waitFor(() => {
+      expect(requests(sent, 'GET', '/api/v1/employees').at(-1)?.search.get('search')).toBe('0042');
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('row', { name: /Beto Ruiz/ })).not.toBeInTheDocument();
+    });
+    expect(screen.getByRole('row', { name: /Ana López/ })).toBeVisible();
+  });
+
+  it('says that nobody matches the filters, and that there are no current workers yet', async () => {
+    const user = userEvent.setup();
+    renderPeople(PEOPLE, hr, {
+      stored: [summary('emp-carla', 'Carla Díaz', { status: 'Terminated' })],
+    });
+
+    expect(await screen.findByText('No hay trabajadores vigentes')).toBeVisible();
+    await user.type(screen.getByRole('searchbox', { name: 'Buscar' }), 'Zoe');
+    expect(await screen.findByText('Nadie coincide')).toBeVisible();
+  });
+
+  it('reads the next page when the person asks for it', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderPeople(PEOPLE, hr, { pageSize: 1 });
+
+    await screen.findByRole('row', { name: /Ana López/ });
+    expect(screen.queryByRole('row', { name: /Beto Ruiz/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cargar más' }));
+
+    expect(await screen.findByRole('row', { name: /Beto Ruiz/ })).toBeVisible();
+    expect(requests(sent, 'GET', '/api/v1/employees').at(-1)?.search.get('cursor')).toBe('1');
+  });
+
+  it('never opens the workers nor the form to whoever only reads the structure', async () => {
+    const { sent } = renderPeople(PEOPLE, auditor);
+
+    expect(await screen.findByRole('heading', { name: 'Sin acceso' })).toBeInTheDocument();
+    expect(requests(sent, 'GET', '/api/v1/employees')).toEqual([]);
+  });
+
+  it('never opens the form of a new worker to whoever only reads the structure', async () => {
+    renderPeople(NEW, auditor);
+
+    expect(await screen.findByRole('heading', { name: 'Sin acceso' })).toBeInTheDocument();
+  });
+});
+
+describe('UX-077, a new worker', () => {
+  it('RF_ADM_006_registers_a_worker_with_their_relation_and_adscription_with_its_Idempotency_Key', async () => {
+    const user = userEvent.setup();
+    const { sent, router } = renderPeople(PEOPLE, hr);
+
+    await user.click(await screen.findByRole('link', { name: 'Nuevo trabajador' }));
+    expect(await screen.findByRole('heading', { name: 'Nuevo trabajador' })).toBeVisible();
+    await user.type(screen.getByLabelText(/^Nombre o nombres/), 'Diana');
+    await user.type(screen.getByLabelText(/^Primer apellido/), 'Soto');
+    await user.type(screen.getByLabelText(/^Segundo apellido/), 'Paz');
+    await user.type(screen.getByLabelText(/^CURP/), 'hegg560427mvzrrl04');
+    await user.type(screen.getByLabelText(/^Correo/), 'diana@andina.mx');
+    await user.type(screen.getByLabelText(/^Celular/), '55 1234 5678');
+    // The work sites are those of the employer: none before it is chosen.
+    expect(screen.getByLabelText(/^Centro de trabajo/)).toBeDisabled();
+    await user.selectOptions(
+      screen.getByLabelText(/^Razón social/),
+      await screen.findByRole('option', { name: 'Servicios del Norte' }),
+    );
+    const workSite = screen.getByLabelText(/^Centro de trabajo/);
+    expect(
+      within(workSite)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['Elige un centro', 'Oficina Guadalajara']);
+    await user.type(screen.getByLabelText(/^Número de empleado/), 'n-001');
+    fireEvent.change(screen.getByLabelText(/^Fecha de ingreso/), {
+      target: { value: '2024-02-01' },
+    });
+    fireEvent.change(screen.getByLabelText(/^Antigüedad reconocida/), {
+      target: { value: '2023-06-01' },
+    });
+    await user.selectOptions(screen.getByLabelText(/^Periodicidad de pago/), 'Quincenal');
+    await user.click(screen.getByRole('checkbox', { name: 'Es un puesto de confianza' }));
+    await user.selectOptions(workSite, 'Oficina Guadalajara');
+    const area = screen.getByLabelText(/^Área/);
+    expect(
+      within(area)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['Sin área', 'Operaciones', 'Operaciones › Almacén']);
+    await user.selectOptions(area, 'Operaciones › Almacén');
+    await user.type(screen.getByLabelText(/^Puesto/), 'Almacenista');
+    await user.click(screen.getByRole('button', { name: 'Registrar trabajador' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Registraste a Diana Soto.');
+    expect(router.state.location.pathname).toBe(PEOPLE);
+    const [create] = requests(sent, 'POST', '/api/v1/employees');
+    expect(create?.body).toEqual({
+      person: {
+        givenNames: 'Diana',
+        familyName: 'Soto',
+        secondFamilyName: 'Paz',
+        displayName: null,
+        email: 'diana@andina.mx',
+        phone: '+525512345678',
+        usesKioskOnly: false,
+        curp: 'HEGG560427MVZRRL04',
+        rfc: null,
+        nss: null,
+        age16Date: null,
+        majorityDate: null,
+        overtimeRestricted: null,
+      },
+      employment: {
+        employerId: 'norte',
+        employeeNumber: 'N-001',
+        hireDate: '2024-02-01',
+        seniorityDate: '2023-06-01',
+        isTrustedPosition: true,
+        payPeriodFrequency: 'Semimonthly',
+      },
+      assignment: { workSiteId: 'gdl', departmentId: 'alm', position: 'Almacenista' },
+    });
+    expect(create?.headers.get('Idempotency-Key')).toMatch(UUID);
+  });
+
+  it('RF_ADM_006_CA1_registers_a_worker_without_email_nor_phone_only_after_confirming_the_kiosk_and_warns_why', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderPeople(NEW, hr);
+
+    await user.type(await screen.findByLabelText(/^Nombre o nombres/), 'Diana');
+    await user.type(screen.getByLabelText(/^Primer apellido/), 'Soto');
+    await user.selectOptions(
+      screen.getByLabelText(/^Razón social/),
+      await screen.findByRole('option', { name: 'Comercial Andina' }),
+    );
+    await user.type(screen.getByLabelText(/^Número de empleado/), 'A-77');
+    await user.selectOptions(screen.getByLabelText(/^Centro de trabajo/), 'Planta Monterrey');
+    expect(
+      screen.getByText(/Sin correo ni celular no podrá activar la app ni recibir avisos/),
+    ).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Registrar trabajador' }));
+
+    const summaryBox = await screen.findByRole('alert');
+    expect(within(summaryBox).getByRole('link')).toHaveTextContent(
+      'Sin correo ni celular, confirma que solo marcará en un kiosco.',
+    );
+    expect(requests(sent, 'POST', '/api/v1/employees')).toEqual([]);
+
+    await user.click(screen.getByRole('checkbox', { name: 'Solo marcará en un kiosco' }));
+    await user.click(screen.getByRole('button', { name: 'Registrar trabajador' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Registraste a Diana Soto. Sin correo ni celular, solo marcará en un kiosco',
+    );
+    const [create] = requests(sent, 'POST', '/api/v1/employees');
+    expect(create?.body).toMatchObject({
+      person: { email: null, phone: null, usesKioskOnly: true },
+    });
+  });
+
+  it('asks nothing about the kiosk when the worker has an email, and sends them as not kiosk only', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderPeople(NEW, hr);
+
+    await fillRequired(user);
+    await user.click(screen.getByRole('checkbox', { name: 'Solo marcará en un kiosco' }));
+    await user.type(screen.getByLabelText(/^Correo/), 'diana@andina.mx');
+    expect(
+      screen.queryByRole('checkbox', { name: 'Solo marcará en un kiosco' }),
+    ).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Registrar trabajador' }));
+
+    await screen.findByRole('status');
+    expect(requests(sent, 'POST', '/api/v1/employees')[0]?.body).toMatchObject({
+      person: { email: 'diana@andina.mx', usesKioskOnly: false },
+      employment: { employeeNumber: 'A-77', hireDate: serverToday(), payPeriodFrequency: 'Weekly' },
+      assignment: { workSiteId: 'mty', departmentId: null, position: null },
+    });
+  });
+
+  it('RF_ADM_006_CA2_says_in_its_field_that_the_employee_number_is_already_used_in_the_employer', async () => {
+    const user = userEvent.setup();
+    const { router } = renderPeople(NEW, hr, {
+      create: () => problem(409, 'DuplicateEmployeeNumber'),
+    });
+
+    await fillRequired(user);
+    await user.type(screen.getByLabelText(/^Correo/), 'diana@andina.mx');
+    await user.click(screen.getByRole('button', { name: 'Registrar trabajador' }));
+
+    await expectFieldError(
+      /^Número de empleado/,
+      'Ya hay un trabajador con ese número en esta razón social.',
+    );
+    expect(screen.getByLabelText(/^Número de empleado/)).toHaveFocus();
+    expect(router.state.location.pathname).toBe(NEW);
+  });
+
+  it('sends nothing while a required field is missing or a value has the wrong form', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderPeople(NEW, hr);
+
+    await user.type(await screen.findByLabelText(/^CURP/), 'HEGG560427MVZRRL05');
+    await user.type(screen.getByLabelText(/^Correo/), 'diana@');
+    await user.type(screen.getByLabelText(/^Celular/), '12345');
+    await user.type(screen.getByLabelText(/^Número de empleado/), 'a b');
+    fireEvent.change(screen.getByLabelText(/^Día en que cumple 16/), {
+      target: { value: '2999-01-01' },
+    });
+    await user.click(screen.getByRole('button', { name: 'Registrar trabajador' }));
+
+    const summaryBox = await screen.findByRole('alert');
+    expect(
+      within(summaryBox)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual([
+      'Escribe el nombre (hasta 100 caracteres).',
+      'Escribe el primer apellido (hasta 100 caracteres).',
+      'La CURP lleva 18 caracteres en mayúsculas, con una fecha que exista y su dígito verificador.',
+      'Escribe un correo válido, por ejemplo nombre@empresa.mx.',
+      'Escribe los 10 dígitos del celular, o el número con + y la lada del país.',
+      'Quien aún no cumple 16 tampoco cumple 18: escribe también ese día.',
+      'Elige la razón social.',
+      'El número de empleado lleva de 1 a 32 mayúsculas, dígitos, -, _, . o /.',
+      'Elige el centro de trabajo.',
+    ]);
+    expect(requests(sent, 'POST', '/api/v1/employees')).toEqual([]);
+  });
+
+  it('refuses a day of 18 that already passed and a seniority after the hire date', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderPeople(NEW, hr);
+
+    await fillRequired(user);
+    await user.type(screen.getByLabelText(/^Correo/), 'diana@andina.mx');
+    fireEvent.change(screen.getByLabelText(/^Día en que cumple 18/), {
+      target: { value: '2001-01-01' },
+    });
+    fireEvent.change(screen.getByLabelText(/^Fecha de ingreso/), {
+      target: { value: '2024-02-01' },
+    });
+    fireEvent.change(screen.getByLabelText(/^Antigüedad reconocida/), {
+      target: { value: '2024-03-01' },
+    });
+    await user.click(screen.getByRole('button', { name: 'Registrar trabajador' }));
+
+    const summaryBox = await screen.findByRole('alert');
+    expect(
+      within(summaryBox)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual([
+      'El día en que cumple 18 va después de hoy.',
+      'La antigüedad reconocida no empieza después del ingreso.',
+    ]);
+    expect(requests(sent, 'POST', '/api/v1/employees')).toEqual([]);
+  });
+
+  it('puts what the API refuses in its field, and what has no field among the messages', async () => {
+    const user = userEvent.setup();
+    let reply: ReturnType<typeof problem> = problem(409, 'DuplicateEmployeeCurp');
+    renderPeople(NEW, hr, { create: () => reply });
+
+    await fillRequired(user);
+    await user.type(screen.getByLabelText(/^Correo/), 'diana@andina.mx');
+    await user.type(screen.getByLabelText(/^CURP/), 'HEGG560427MVZRRL04');
+    await user.click(screen.getByRole('button', { name: 'Registrar trabajador' }));
+    await expectFieldError(
+      /^CURP/,
+      'Ya hay un trabajador con esa CURP en tu organización. Si regresa a trabajar, se registra como reingreso.',
+    );
+
+    reply = problem(409, 'EmployerNotAtWorkSite');
+    await user.click(screen.getByRole('button', { name: 'Registrar trabajador' }));
+    await expectFieldError(
+      /^Centro de trabajo/,
+      'La razón social no opera en ese centro. Agrégala al centro o elige otro.',
+    );
+
+    reply = problem(400, 'ValidationFailed', {
+      'person.email': ['El correo no es una dirección válida.'],
+      'person.displayName': ['El nombre y el apellido pasan de 100 caracteres.'],
+      'person.nss': ['El número de seguridad social lleva 11 dígitos.'],
+    });
+    await user.click(screen.getByRole('button', { name: 'Registrar trabajador' }));
+    await expectFieldError(/^Correo/, 'El correo no es una dirección válida.');
+    await expectFieldError(/^Primer apellido/, 'El nombre y el apellido pasan de 100 caracteres.');
+    expect(screen.getByText('El número de seguridad social lleva 11 dígitos.')).toBeVisible();
+  });
+
+  it('says that the employer, work site or department became inactive, and that it is out of scope', async () => {
+    const user = userEvent.setup();
+    let reply: ReturnType<typeof problem> = problem(409, 'ReferenceInactive');
+    const { sent } = renderPeople(NEW, hr, { create: () => reply });
+
+    await fillRequired(user);
+    await user.type(screen.getByLabelText(/^Correo/), 'diana@andina.mx');
+    const before = requests(sent, 'GET', '/api/v1/work-sites').length;
+    await user.click(screen.getByRole('button', { name: 'Registrar trabajador' }));
+    expect(
+      await screen.findByText(
+        'La razón social, el centro o el área se desactivaron mientras llenabas el formulario. Elige otros.',
+      ),
+    ).toBeVisible();
+    await waitFor(() => {
+      expect(requests(sent, 'GET', '/api/v1/work-sites').length).toBeGreaterThan(before);
+    });
+
+    reply = problem(403, 'Forbidden');
+    await user.click(screen.getByRole('button', { name: 'Registrar trabajador' }));
+    expect(await screen.findByRole('heading', { name: 'Fuera de tu alcance' })).toBeVisible();
+  });
+});
+
+describe('the rules of the data of a worker (the same as the API)', () => {
+  it.each([
+    ['HEGG560427MVZRRL04', true],
+    ['GOMR800229HDFRRN02', true],
+    ['LOAM000229MSRPNRA1', true],
+    ['PEGJ991231XNEXRZ00', true],
+    ['HEGG560427MVZRRL05', false],
+    ['hegg560427mvzrrl04', false],
+    ['HEGG561327MVZRRL04', false],
+    ['GOMR810229HDFRRN02', false],
+    ['LOAM010229MSRPNRA1', false],
+    ['HEGG560427MXXRRL04', false],
+    ['HEGG560427MVZARL04', false],
+    ['', false],
+  ])('a CURP %s is valid: %s', (curp, valid) => {
+    expect(isValidCurp(curp)).toBe(valid);
+  });
+
+  it.each([
+    ['55 1234 5678', '+525512345678', true],
+    ['(55) 1234-5678', '+525512345678', true],
+    ['+1 415 555 0123', '+14155550123', true],
+    ['12345', '12345', false],
+    ['+5255123', '+5255123', false],
+  ])('a phone %s is kept as %s, valid: %s', (text, phone, valid) => {
+    expect(phoneOf(text)).toBe(phone);
+    expect(isValidPhone(phoneOf(text))).toBe(valid);
+  });
+
+  it.each([
+    ['0042', true],
+    ['A-77/B.2_C', true],
+    ['-1', false],
+    ['a1', false],
+    ['A'.repeat(33), false],
+  ])('an employee number %s is valid: %s', (number, valid) => {
+    expect(isValidEmployeeNumber(number)).toBe(valid);
+  });
+});

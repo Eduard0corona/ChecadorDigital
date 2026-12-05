@@ -1578,6 +1578,155 @@ export const esMX = {
         },
       },
     },
+    // UX-077, the workers (RF-ADM-006, BLK-F1-008 part 8f-1): the list with its filters and the registration of a new worker.
+    people: {
+      title: 'Personas',
+      intro:
+        'Los trabajadores de tu alcance, por apellido. Busca por el inicio de un nombre o apellido, o por el número de empleado completo.',
+      add: 'Nuevo trabajador',
+      created: 'Registraste a {{name}}.',
+      namesError: {
+        title: 'No se pudieron leer los centros o las áreas',
+        body: 'Los trabajadores se muestran sin el nombre de su centro o de su área. Intenta de nuevo.',
+      },
+      createdKiosk:
+        'Registraste a {{name}}. Sin correo ni celular, solo marcará en un kiosco con la credencial o el PIN que le entregue RH.',
+      filters: {
+        label: 'Filtrar trabajadores',
+        search: 'Buscar',
+        searchHelp:
+          'El inicio de un nombre o apellido, o el número de empleado completo. La CURP, el RFC y el NSS no se buscan aquí.',
+        status: 'Situación',
+        statuses: {
+          Active: 'Vigentes',
+          Terminated: 'De baja',
+          all: 'Todos',
+        },
+        workSite: 'Centro de trabajo',
+        allSites: 'Todos los centros',
+      },
+      list: {
+        caption: 'Trabajadores de tu alcance',
+        number: 'Número',
+        name: 'Nombre',
+        workSite: 'Centro',
+        department: 'Área',
+        position: 'Puesto',
+        channel: 'Cómo marca',
+        status: 'Situación',
+        none: 'Sin dato',
+        unknownSite: 'Centro no disponible',
+        unknownDepartment: 'Área no disponible',
+        loadingName: 'Cargando…',
+        unreadName: 'Sin leer',
+        more: 'Cargar más',
+      },
+      channels: {
+        app: 'App y kiosco',
+        kiosk: 'Solo kiosco',
+      },
+      statuses: {
+        Active: 'Vigente',
+        Terminated: 'Baja',
+      },
+      empty: {
+        title: 'No hay trabajadores vigentes',
+        body: 'Registra uno con «Nuevo trabajador». Quienes están de baja aparecen al elegir «De baja» o «Todos».',
+      },
+      noMatch: {
+        title: 'Nadie coincide',
+        body: 'Prueba con otro nombre, otro número u otros filtros.',
+      },
+      form: {
+        title: 'Nuevo trabajador',
+        intro:
+          'Los datos mínimos para llevar su asistencia: quién es, cómo se le contacta, para qué razón social trabaja y dónde.',
+        person: 'Datos personales',
+        givenNames: 'Nombre o nombres',
+        givenNamesError: 'Escribe el nombre (hasta 100 caracteres).',
+        familyName: 'Primer apellido',
+        familyNameError: 'Escribe el primer apellido (hasta 100 caracteres).',
+        secondFamilyName: 'Segundo apellido (opcional)',
+        secondFamilyNameError: 'El segundo apellido lleva hasta 100 caracteres.',
+        displayNameError:
+          'El nombre y el primer apellido juntos pasan de 100 caracteres: acórtalos.',
+        curp: 'CURP (opcional)',
+        curpHelp: 'Se guarda cifrada y nunca aparece en la lista ni en la búsqueda.',
+        curpError:
+          'La CURP lleva 18 caracteres en mayúsculas, con una fecha que exista y su dígito verificador.',
+        curpTaken:
+          'Ya hay un trabajador con esa CURP en tu organización. Si regresa a trabajar, se registra como reingreso.',
+        contact: 'Contacto',
+        contactHelp:
+          'Con correo o celular, el trabajador puede activar la app. Sin ninguno de los dos, solo marca en un kiosco.',
+        email: 'Correo (opcional)',
+        emailError: 'Escribe un correo válido, por ejemplo nombre@empresa.mx.',
+        phone: 'Celular (opcional)',
+        phoneHelp: '10 dígitos, o con + y la lada del país si no es de México.',
+        phoneError: 'Escribe los 10 dígitos del celular, o el número con + y la lada del país.',
+        kioskOnly: 'Solo marcará en un kiosco',
+        kioskWarning:
+          'Sin correo ni celular no podrá activar la app ni recibir avisos: solo marcará en un kiosco, con la credencial o el PIN que le entregue RH.',
+        kioskError: 'Sin correo ni celular, confirma que solo marcará en un kiosco.',
+        minor: 'Si aún no cumple 18 años',
+        minorHelp:
+          'Solo para quien todavía no los cumple. No se guarda la fecha de nacimiento: solo los días en que cumple 16 y 18.',
+        age16Date: 'Día en que cumple 16 (opcional)',
+        age16DateError: 'El día en que cumple 16 va después de hoy.',
+        majorityDate: 'Día en que cumple 18 (opcional)',
+        majorityDateError: 'El día en que cumple 18 va después de hoy.',
+        majorityNeeded: 'Quien aún no cumple 16 tampoco cumple 18: escribe también ese día.',
+        majorityOrder: 'El día en que cumple 18 va después del día en que cumple 16.',
+        employment: 'Relación laboral',
+        employer: 'Razón social',
+        employerPlaceholder: 'Elige una razón social',
+        employerError: 'Elige la razón social.',
+        noEmployers:
+          'No hay razones sociales activas. Da de alta una antes de registrar trabajadores.',
+        employeeNumber: 'Número de empleado',
+        employeeNumberHelp:
+          'Hasta 32 mayúsculas, dígitos, -, _, . o /. No se repite en la misma razón social.',
+        employeeNumberError:
+          'El número de empleado lleva de 1 a 32 mayúsculas, dígitos, -, _, . o /.',
+        employeeNumberTaken: 'Ya hay un trabajador con ese número en esta razón social.',
+        hireDate: 'Fecha de ingreso',
+        hireDateError: 'Elige la fecha de ingreso.',
+        seniorityDate: 'Antigüedad reconocida desde (opcional)',
+        seniorityDateHelp:
+          'Si se le reconoce antigüedad de antes del ingreso. Vacía, cuenta desde el ingreso.',
+        seniorityDateError: 'La antigüedad reconocida no empieza después del ingreso.',
+        payPeriod: 'Periodicidad de pago',
+        payPeriods: {
+          Weekly: 'Semanal',
+          Biweekly14: 'Catorcenal',
+          Semimonthly: 'Quincenal',
+          Monthly: 'Mensual',
+        },
+        trusted: 'Es un puesto de confianza',
+        assignment: 'Adscripción',
+        workSite: 'Centro de trabajo',
+        workSitePlaceholder: 'Elige un centro',
+        workSiteHelp: 'Los centros activos donde opera la razón social elegida.',
+        workSiteError: 'Elige el centro de trabajo.',
+        employerFirst: 'Elige primero la razón social.',
+        noSites:
+          'La razón social no opera en ningún centro activo. Agrégala a un centro en Centros de trabajo.',
+        notAtSite: 'La razón social no opera en ese centro. Agrégala al centro o elige otro.',
+        department: 'Área (opcional)',
+        noDepartment: 'Sin área',
+        position: 'Puesto (opcional)',
+        positionError: 'El puesto lleva hasta 120 caracteres.',
+        submit: 'Registrar trabajador',
+        cancel: 'Cancelar',
+        inactive:
+          'La razón social, el centro o el área se desactivaron mientras llenabas el formulario. Elige otros.',
+        notFound: 'La razón social, el centro o el área ya no existen. Vuelve a elegirlos.',
+        forbidden: {
+          title: 'Fuera de tu alcance',
+          body: 'No puedes registrar trabajadores en esa razón social, ese centro o esa área.',
+        },
+      },
+    },
     // The page of the settings (09 §3.5, BLK-F1-008 part 8b): the screens the person configures, each with what it is for.
     settings: {
       title: 'Configuración',

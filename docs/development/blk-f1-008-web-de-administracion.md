@@ -17,7 +17,7 @@
 >    - **8e-2** (Eduard0corona/ChecadorDigital#181; §7): los equipos con su responsable y sus miembros con vigencia (RF-ADM-005, D38);
 >    - **8e-3** (este PR; §8): los jefes directos con vigencia e historial (RF-ADM-009, el ciclo).
 > 6. **8f**: los trabajadores, en dos PR:
->    - **8f-1**: UX-077, la lista y el alta (RF-ADM-006 CA1 y CA2);
+>    - **8f-1** (§9): UX-077, la lista y el alta (RF-ADM-006 CA1 y CA2);
 >    - **8f-2**: UX-078, la ficha.
 > 7. **8g**: los roles, en dos PR:
 >    - **8g-1**: `GET /users` con las personas del tenant, su estado, su MFA y su trabajador vinculado;
@@ -265,9 +265,41 @@ UX-094 tiene una pestaña **Jefes** con una "tabla trabajador → jefe con asign
 | 07 `POST /employees/{employeeId}/manager` | `AssignForm` | El cambio desde hoy con el borrador exacto y su llave, y el historial que termina al anterior; el reintento con la misma llave y otro cambio con otra; la misma persona, el jefe vigente, sin jefe y un día futuro no se envían; `EffectiveDateConflict`, `ManagerTreeBusy`, 403 e `InvalidStateTransition` con palabras. |
 | 07 (`Organization.Manage` para leer y cambiar jefes) | `App.tsx`, `StructureTabs` | "Jefes" es una pestaña de Estructura para RH, con `aria-current`; el auditor no la ve, y la ruta le muestra "Sin acceso" sin leer `/manager`. |
 
+## 9. Los trabajadores (parte 8f-1)
+
+UX-077 es la sección **Personas**: una tabla de trabajadores con filtros, "Nuevo trabajador" y, en otra pestaña, la activación. RF-ADM-006 pide los datos mínimos de un trabajador: número, nombres, apellidos, CURP opcional, correo o celular, razón social, centro, área, puesto, ingreso, antigüedad y los días en que cumple 16 y 18 si aún no los cumple (D36). Sus dos CA: sin correo ni celular se permite solo con canal kiosco y se advierte (CA1), y un número de empleado repetido en la razón social se rechaza (CA2). La API es la de BLK-F1-002 (07 API-Admin-Organization): `GET /employees` con `search`, `status` y `workSiteId`, y `POST /employees` con la persona, la relación laboral y la adscripción, ambos con `Organization.Manage` (HR y ADM).
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| La lista | `PeoplePage` en `/personas` | La entrada del menú ya pedía `Organization.Manage` (8b); la ruta muestra la tabla en lugar de "Esta sección todavía no está lista". Muestra los trabajadores del alcance de la persona por apellido, por páginas, con su número, nombre, centro, área, puesto, cómo marca ("App y kiosco" o "Solo kiosco") y su situación. Los nombres del centro y del área salen de `GET /work-sites` y `GET /departments`. Viajan en la fila y no en las columnas, para que la tabla no vuelva a montar sus celdas cuando llegan. Un centro o un área que ya no está en la lista dice "no disponible", sin mostrar el identificador. Mientras los nombres se leen dice "Cargando…", y si su lectura falla dice "Sin leer" y un aviso ofrece reintentar, como en los centros (8d). |
+| Los filtros | `PeoplePage` | La búsqueda por el inicio de un nombre o apellido, o por el número completo (`search`; la API nunca busca la CURP, el RFC ni el NSS, que no viajan en la URL). La situación: "Vigentes" por defecto, "De baja" o "Todos" (sin `status`). Y el centro (`workSiteId`). Sin resultados, la página dice que no hay trabajadores vigentes o que nadie coincide con los filtros. |
+| El alta | `NewPersonPage` en `/personas/nuevo` | Pide `Organization.Manage`. Agrupa los campos en datos personales, contacto, menor de edad, relación laboral y adscripción. La razón social se elige entre las activas. El centro, entre los activos donde opera esa razón social, porque la API rechaza otro (409 `EmployerNotAtWorkSite`, O-3), y elegir otra razón social vacía el centro. El área se elige del árbol de áreas activas, con su ruta ("Operaciones › Almacén"). El ingreso empieza en hoy según el reloj del servidor y la periodicidad en "Semanal". Va con su `Idempotency-Key`. Al registrar, vuelve a la lista con un mensaje, que en un trabajador solo de kiosco lo repite. |
+| CA1 (sin correo ni celular) | `NewPersonPage` | Mientras no hay correo ni celular, el formulario muestra la advertencia ("no podrá activar la app ni recibir avisos: solo marcará en un kiosco") y la casilla "Solo marcará en un kiosco". Sin marcarla no se envía. Con correo o celular la casilla desaparece y el borrador lleva `usesKioskOnly: false`, porque la API rechaza las dos cosas juntas. |
+| CA2 y lo demás que decide la API | `NewPersonPage` | `DuplicateEmployeeNumber` va en el número, `DuplicateEmployeeCurp` en la CURP (con la indicación del reingreso) y `EmployerNotAtWorkSite` en el centro. Un 400 se reparte por campo según la ruta (`person.`, `employment.`, `assignment.`; `person.displayName` va con el primer apellido) y lo que no tiene campo queda en los mensajes. `ReferenceInactive` y 404 dicen que algo se desactivó o ya no existe, y vuelven a leer las razones sociales, los centros y las áreas. Un 403 dice que está fuera del alcance. |
+| Las reglas compartidas | `person.ts` | `isValidCurp` es la regla de la API (`EmployeeVocabulary.IsCurp`): la forma de RENAPO, una fecha que exista con el siglo del carácter 17 y el dígito verificador. `isValidEmployeeNumber` y `isValidPhone` también son las de la API. `phoneOf` quita espacios, guiones, puntos y paréntesis, y a diez dígitos les antepone +52. El correo se revisa sin rigor (`isPlausibleEmail`), porque la API lo vuelve a revisar con su parser y su error llega al campo. |
+
+### Decisiones y `SUPUESTO:` (parte 8f-1)
+
+- `SUPUESTO:` **La tabla muestra lo que da el resumen de la API.** UX-077 pide también el jefe, la modalidad, la cuenta (invitado, activo, sin activar) y el convenio de cada trabajador. El resumen de `GET /employees` no los trae, y leerlos uno por uno haría una consulta por fila. La cuenta y el convenio llegan con BLK-F1-009 y con el bloque del convenio. El jefe y la modalidad quedan como propuesta (abajo).
+- `SUPUESTO:` **Sin acciones masivas, sin "Importar" y sin la pestaña Activación.** Invitar, reenviar e imprimir credenciales son de BLK-F1-009. Importar es UX-079, que no está en este bloque. Asignar horario, política o grupo a varios ya se hace desde Horarios y Políticas.
+- **El alta no pide el RFC, el NSS ni la restricción de horas extra.** UX-078 pone en los datos mínimos solo la CURP. La restricción de horas extra es un dato sensible (06: embarazo o lactancia, art. 166), así que el borrador la manda en `null` (la API guarda `false`). Los tres van en la ficha (8f-2).
+- **Los días de 16 y 18 años se piden solo para quien aún no los cumple** (D36): el formulario rechaza un día que ya pasó, uno de 16 sin el de 18 y uno de 18 que no va después del de 16. La API los vuelve a revisar con el día de la zona del centro.
+- `SUPUESTO:` **El límite de trabajadores del plan (RF-PLT-003 CA1) no se muestra.** La API todavía no lo aplica. Cuando lo haga, su error se dirá en el formulario.
+
+### Trazabilidad (parte 8f-1)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| RF-ADM-006 (la lista y los filtros) | `PeoplePage` | `People.test.tsx`: `RF_ADM_006_lists_the_current_workers_with_their_number_work_site_department_position_and_how_they_mark` (las celdas, "Sin dato", "Centro no disponible", "Solo kiosco", solo vigentes por defecto, solo los resúmenes); los filtros de situación, centro y búsqueda por número, con sus parámetros; vacío y sin coincidencias; con `GET /work-sites` en 500 la tabla dice "Sin leer" y reintentar trae los nombres; la página siguiente con su cursor; el auditor ve "Sin acceso" sin leer `/employees`. |
+| RF-ADM-006 (el alta) | `NewPersonPage`, `person.ts` | `RF_ADM_006_registers_a_worker_with_their_relation_and_adscription_with_its_Idempotency_Key` (el borrador exacto: CURP y número en mayúsculas, celular en E.164, los centros de la razón social y el árbol de áreas); los campos obligatorios y los mal formados no se envían; el día de 18 ya pasado y la antigüedad después del ingreso; la CURP repetida, el centro rechazado y los errores 400 por campo y en los mensajes; `ReferenceInactive` vuelve a leer las opciones; 403; las tablas de `isValidCurp` (los casos de la API), `phoneOf` e `isValidEmployeeNumber`. |
+| RF-ADM-006 CA1 | `NewPersonPage` | `RF_ADM_006_CA1_registers_a_worker_without_email_nor_phone_only_after_confirming_the_kiosk_and_warns_why` (la advertencia, sin confirmar no se envía, confirmado va con `usesKioskOnly: true` y el mensaje lo repite); con correo la casilla desaparece y va `false`. |
+| RF-ADM-006 CA2 | `NewPersonPage` | `RF_ADM_006_CA2_says_in_its_field_that_the_employee_number_is_already_used_in_the_employer` (el 409 en el campo del número, con el foco ahí y sin salir del formulario). |
+| 07 (`Organization.Manage` para leer y registrar trabajadores) | `App.tsx` | El auditor ve "Sin acceso" en la lista y en el alta. |
+
 ## Cambios a docs propuestos
 
 - **05 §15.1 (i18n):** decir que las llaves se escriben con selectores tipados (`enableSelector: 'optimize'`) y que un mapa de etiquetas guarda `keyFromSelector`.
 - **09 UX-092 (zona horaria):** dar la etiqueta de cada una de las 12 zonas de México, no solo seis ejemplos. La web usa hoy la región de cada zona en `zone1970.tab` con el nombre IANA entre paréntesis (8d).
 - **09 UX-094 (Departamentos):** decir que, mientras los reportes no guarden la historia del árbol, mover un área aplica desde hoy y no pide fecha (8e-1; BLK-F1-002 ya lo propuso para 07).
 - **09 UX-094 (Jefes) y 07:** una lectura de los jefes vigentes de varios trabajadores (por área, equipo o página de la lista) para la tabla trabajador → jefe, y una asignación masiva que acepte o rechace cada fila por separado. Mientras no existan, la pestaña trabaja con un trabajador a la vez (8e-3).
+- **07 `EmployeeSummary` (UX-077):** agregar el jefe directo vigente y la modalidad del día al resumen de `GET /employees` (o una lectura por página), para que la tabla de Personas los muestre sin una consulta por fila (8f-1).
