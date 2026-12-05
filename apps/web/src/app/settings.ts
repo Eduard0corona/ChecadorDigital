@@ -3,6 +3,7 @@ import {
   Building2,
   CalendarDays,
   FolderTree,
+  ListChecks,
   MapPin,
   Network,
   ShieldCheck,
@@ -30,6 +31,14 @@ export interface SettingsScreen {
  * leads to a new network of its own.
  */
 export const settingsScreens: readonly SettingsScreen[] = [
+  {
+    path: '/configuracion/asistente',
+    label: keyFromSelector(($) => $.nav.assistant),
+    description: keyFromSelector(($) => $.page.settings.assistant),
+    icon: ListChecks,
+    // UX-090 is of the administrator: its first step, the employer, asks for Employer.Manage, which only the administrator holds.
+    permission: 'Employer.Manage',
+  },
   {
     path: '/configuracion/razones-sociales',
     label: keyFromSelector(($) => $.nav.employers),

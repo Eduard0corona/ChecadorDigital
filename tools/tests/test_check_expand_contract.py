@@ -970,7 +970,9 @@ class GitCliTests(TempRepoTestCase):
 
     def test_a_view_whose_definition_the_gate_cannot_read_leaves_every_contract_unverifiable(self):
         """The review of Eduard0corona/ChecadorDigital#189: a view the base maps, defined in a constant or with an interpolated
-        name, reads columns the gate cannot see; until its definition is written inline, no contract counts as covered."""
+        name, reads columns the gate cannot see; until its definition is written inline, no contract counts as covered. The
+        review of Eduard0corona/ChecadorDigital#190: nor while part of it is out of sight (holes of an interpolated string, or a
+        `+` next to a constant); and a literal split in the middle of a word counts joined."""
         hidden = """
         modelBuilder.Entity("Jornada.Modules.Sample.Hidden", b =>
             {
@@ -987,16 +989,75 @@ class GitCliTests(TempRepoTestCase):
             header='    internal static class Scripts\n    {\n        public const string ViewSql = "CREATE VIEW [sample].[Hidden] AS SELECT Ghost AS Shown FROM [sample].[Thing]";\n    }\n\n',
         )
         interpolated = migration('migrationBuilder.Sql($"CREATE VIEW [{Schema}].[Hidden] AS SELECT Ghost AS Shown FROM [sample].[Thing]");', name="Hidden")
+        holes = migration('migrationBuilder.Sql($"CREATE VIEW [sample].[Hidden] AS SELECT {Columns} AS Shown FROM [sample].[Other]");', name="Hidden")
+        concatenated = migration(
+            'migrationBuilder.Sql("CREATE VIEW [sample].[Hidden] AS SELECT " + Columns + " AS Shown FROM [sample].[Other]");', name="Hidden"
+        )
+        split = migration('migrationBuilder.Sql("CREATE VIEW [sample].[Hidden] AS SELECT Leg" + "acy AS Shown FROM [sample].[Other]");', name="Hidden")
         inline = migration('migrationBuilder.Sql("CREATE VIEW [sample].[Hidden] AS SELECT Ghost AS Shown FROM [sample].[Thing]");', name="Hidden")
         up = 'migrationBuilder.DropColumn(name: "Legacy", schema: "sample", table: "Other");'
         cases = [
             (constant, 1, "NO VERIFICABLE: el código N-1 lee la vista sample.hidden"),
             (interpolated, 1, "NO VERIFICABLE: el código N-1 lee la vista sample.hidden"),
+            (holes, 1, "NO VERIFICABLE: el código N-1 lee la vista sample.hidden"),
+            (concatenated, 1, "NO VERIFICABLE: el código N-1 lee la vista sample.hidden"),
+            (split, 1, f"todavía nombra «Legacy» ({MIGRATIONS}/20261201095000_Hidden.cs, vista sample.hidden)"),
             (inline, 0, ""),
         ]
         for definition, code, expected in cases:
             with self.subTest(code=code, expected=expected, definition=definition[-160:]):
                 write(self.root, f"{MIGRATIONS}/20261201095000_Hidden.cs", definition)
+                self.base_with(snapshot(THING, hidden))
+                self.add("20261215090000_Contract", up, header=CONTRACT)
+                proc = self.gate()
+                self.assertExit(proc, code)
+                self.assertIn(expected, self.out(proc))
+
+    def test_a_view_redefined_out_of_sight_after_an_inline_definition_leaves_every_contract_unverifiable(self):
+        """The review of Eduard0corona/ChecadorDigital#190: an inline definition stops being the one in force when a later
+        migration names the view again outside Down() (in a constant, or with an interpolated name); the gate cannot read
+        that one, so no contract counts as covered. A later inline definition is the one in force."""
+        hidden = """
+        modelBuilder.Entity("Jornada.Modules.Sample.Hidden", b =>
+            {
+                b.Property<string>("Shown")
+                    .HasColumnType("nvarchar(200)");
+
+                b.ToTable((string)null);
+
+                b.ToView("Hidden", "sample");
+            });
+        """
+        first = migration('migrationBuilder.Sql("CREATE VIEW [sample].[Hidden] AS SELECT Legacy AS Shown FROM [sample].[Other]");',
+                          'migrationBuilder.Sql("DROP VIEW [sample].[Hidden]");', name="Hidden")
+        constant = migration(
+            "migrationBuilder.Sql(Scripts.ViewSql);", name="HiddenAgain",
+            header='    internal static class Scripts\n    {\n        public const string ViewSql = "CREATE OR ALTER VIEW [sample].[Hidden] AS SELECT Ghost AS Shown FROM [sample].[Thing]";\n    }\n\n',
+        )
+        interpolated = migration(
+            'migrationBuilder.Sql($"CREATE OR ALTER VIEW [{Schema}].[Hidden] AS SELECT Ghost AS Shown FROM [sample].[Thing]");', name="HiddenAgain"
+        )
+        inline = migration(
+            'migrationBuilder.Sql("CREATE OR ALTER VIEW [sample].[Hidden] AS SELECT Ghost AS Shown FROM [sample].[Thing]");', name="HiddenAgain"
+        )
+        undone = migration('migrationBuilder.DropColumn(name: "Spare", schema: "sample", table: "Thing");',
+                           'migrationBuilder.Sql("CREATE OR ALTER VIEW [sample].[Hidden] AS SELECT Ghost AS Shown FROM [sample].[Thing]");',
+                           name="HiddenAgain")
+        cases = [
+            (constant, 'migrationBuilder.DropColumn(name: "Ghost", schema: "sample", table: "Thing");', 1,
+             "NO VERIFICABLE: el código N-1 lee la vista sample.hidden"),
+            (interpolated, 'migrationBuilder.DropColumn(name: "Ghost", schema: "sample", table: "Thing");', 1,
+             "NO VERIFICABLE: el código N-1 lee la vista sample.hidden"),
+            (inline, 'migrationBuilder.DropColumn(name: "Ghost", schema: "sample", table: "Thing");', 1,
+             f"todavía nombra «Ghost» ({MIGRATIONS}/20261201095500_HiddenAgain.cs, vista sample.hidden)"),
+            (inline, 'migrationBuilder.DropColumn(name: "Legacy", schema: "sample", table: "Other");', 0, ""),
+            (undone, 'migrationBuilder.DropColumn(name: "Legacy", schema: "sample", table: "Other");', 1,
+             f"todavía nombra «Legacy» ({MIGRATIONS}/20261201095000_Hidden.cs, vista sample.hidden)"),
+        ]
+        for later, up, code, expected in cases:
+            with self.subTest(up=up, code=code, later=later[-200:]):
+                write(self.root, f"{MIGRATIONS}/20261201095000_Hidden.cs", first)
+                write(self.root, f"{MIGRATIONS}/20261201095500_HiddenAgain.cs", later)
                 self.base_with(snapshot(THING, hidden))
                 self.add("20261215090000_Contract", up, header=CONTRACT)
                 proc = self.gate()

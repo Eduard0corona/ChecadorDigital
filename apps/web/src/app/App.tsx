@@ -4,6 +4,7 @@ import type { i18n } from 'i18next';
 import { I18nextProvider } from 'react-i18next';
 import { RouterProvider, type RouteObject, type createBrowserRouter } from 'react-router';
 import type { ReactNode } from 'react';
+import { AssistantPage } from '../pages/assistant/AssistantPage';
 import { EmployerFormPage } from '../pages/employers/EmployerFormPage';
 import { EmployerRegistrationsPage } from '../pages/employers/EmployerRegistrationsPage';
 import { EmployersPage } from '../pages/employers/EmployersPage';
@@ -160,6 +161,14 @@ export const routes: RouteObject[] = [
       },
       // The screens of the settings (`settings.ts`), each with the permission that reads it: the page of the settings offers them to whoever configures
       // them, and a link still opens them to whoever reads them.
+      {
+        path: 'configuracion/asistente',
+        element: (
+          <RequirePermission permission="Employer.Manage">
+            <AssistantPage />
+          </RequirePermission>
+        ),
+      },
       {
         path: 'configuracion/razones-sociales',
         element: (
