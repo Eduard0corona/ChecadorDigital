@@ -1,6 +1,6 @@
 # BLK-F1-009 — Importación CSV, invitación y activación
 
-> **Estado (5-dic-2026):** en curso. Las partes 9a, 9b, 9d-1, 9d-2, 9d-3, 9d-4, 9c, 9f-1 y 9j-1 están en `main` (Eduard0corona/ChecadorDigital#193, Eduard0corona/ChecadorDigital#194, Eduard0corona/ChecadorDigital#195, Eduard0corona/ChecadorDigital#196, Eduard0corona/ChecadorDigital#197, Eduard0corona/ChecadorDigital#198, Eduard0corona/ChecadorDigital#199, Eduard0corona/ChecadorDigital#201 y Eduard0corona/ChecadorDigital#202), y la parte 9j-2 es este PR.
+> **Estado (5-dic-2026):** en curso. Las partes 9a, 9b, 9d-1, 9d-2, 9d-3, 9d-4, 9c, 9f-1, 9j-1 y 9j-2 están en `main` (Eduard0corona/ChecadorDigital#193, Eduard0corona/ChecadorDigital#194, Eduard0corona/ChecadorDigital#195, Eduard0corona/ChecadorDigital#196, Eduard0corona/ChecadorDigital#197, Eduard0corona/ChecadorDigital#198, Eduard0corona/ChecadorDigital#199, Eduard0corona/ChecadorDigital#201, Eduard0corona/ChecadorDigital#202 y Eduard0corona/ChecadorDigital#203), y la parte 9i-1 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-008. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-008.
 >
@@ -19,10 +19,12 @@
    - **9f-1** (§8): el lector del CSV de trabajadores: la codificación y el separador, el encabezado contra la plantilla, cada fila convertida y validada con sus errores por fila y columna, y la fecha de nacimiento convertida en los días de 16 y 18 (TST-088). Puro, sin base de datos.
    - **9f-2**: `org.ImportJob` y `org.ImportJobRow`, la subida del archivo, la validación asíncrona con las claves resueltas (razón social, centro, área, jefe), `GET /imports/{id}` y sus errores. Espera la decisión del dueño sobre la subida (§8, "La subida del archivo").
    - **9g**: confirmar (`ValidOnly` o `AllOrNothing`), las altas y actualizaciones por número de empleado, y la prueba de 6,500 filas sintéticas.
-> 7. **9h** y **9i**: la web: UX-079 (importar) y, en UX-077, invitar, reenviar y el estado de cada trabajador.
+> 7. **9h** y **9i**: la web: UX-079 (importar) y, en UX-077, invitar, reenviar y el estado de cada trabajador:
+   - **9i-1** (este PR; §11): la pestaña "Activación" de UX-077 como página propia, `/personas/invitaciones`: quién no ha activado, cuántos días lleva y volver a imprimir su invitación, uno por uno o todos (RF-ADM-008 CA2).
+   - Quedan para después: "Reenviar a todos" por correo o SMS, que llega con 9e y 9k; el embudo (invitados → abrieron → activos), que necesita saber quién abrió; la columna "Cuenta" en la lista de trabajadores, que necesita el estado de la invitación en el resumen del trabajador; y UX-079 (9h), que espera a 9f-2.
 > 8. **9j**: la app, UX-001, en dos partes:
    - **9j-1** (§9): activar con el código y el número tecleados, el OTP en la app y la página "Activa tu cuenta" en el navegador del sistema con el boleto verificado.
-   - **9j-2** (este PR; §10): "Escanear código impreso" con la cámara, con el permiso pedido en contexto y sin micrófono (TST-077).
+   - **9j-2** (§10): "Escanear código impreso" con la cámara, con el permiso pedido en contexto y sin micrófono (TST-077).
    - Quedan para después: el enlace `…/activar/{código}`, que necesita el dominio de la app y sus archivos de verificación (`apple-app-site-association`, `assetlinks.json`), y el flujo de Maestro "activar con código QR", que llega con las pruebas en dispositivos de BLK-F0-011.
 > 9. **9k**: el SMS por `ISmsSender` detrás de bandera. Espera al proveedor (05 Q-02).
 
@@ -412,3 +414,28 @@ Cualquiera de las dos cambia 07 §1.11 (PR de documentación) y lleva un ADR. 9f
 
 - 09 UX-001: el QR de la hoja lleva el código y el número (`JACT1:{código}:{número}`), y leerlo empieza la activación sin "Continuar".
 - 09 UX-001 "Notas": el enlace universal `…/activar/{código}` necesita el número de empleado o un QR con los dos datos; se define cuando exista el dominio de la app.
+
+## 11. Quién no ha activado (parte 9i-1)
+
+- **La página "Invitaciones"** (`/personas/invitaciones`, `InvitationsPage`, con `Organization.Manage`) es la pestaña "Activación" de UX-077. Se llega desde Personas con el botón "Invitaciones", junto a "Nuevo trabajador".
+- **Lo que muestra por omisión** es la lista de RF-ADM-008 CA2: las invitaciones sin activar enviadas hace 3 días o más, la más antigua primero (el orden de `GET /invitations`, 9b), de 200 en 200 con "Cargar más". Cada fila lleva el nombre (con enlace a su ficha), el estado, el tiempo sin activar en días completos, el medio, cuándo se envió, cuándo vence y cuántos recordatorios lleva.
+- **Los filtros** son el estado (sin activar, vencidas, activadas, canceladas o todas) y los días desde el envío (cualquier día, 3, 7, 14 o 30 o más). Van tal cual a la API (`status` y `olderThanDays`), que respeta el alcance de la persona y nunca devuelve un código. Sin resultados, la página dice quién aparecería ahí o, con otros filtros, que nada coincide.
+- **Volver a imprimir**: se puede elegir una invitación sin activar o vencida, una por una o con "Elegir a todos (n)" sobre las que hay en pantalla. "Volver a imprimir" lleva a los elegidos a la página de las hojas de 9c, que avisa que las hojas nuevas anulan las anteriores y emite los códigos solo con su botón. Una invitación activada o cancelada dice "No aplica": la activada ya no hace falta y la cancelada ya fue reemplazada. Se imprimen hasta 100 a la vez, como en Personas.
+- **Los días** se cuentan con el reloj del servidor (`serverNow`, el encabezado `Date` de la API), el mismo que responde `olderThanDays`. Así, la fila y el filtro no se contradicen aunque el reloj del equipo esté mal.
+
+### Decisiones y `SUPUESTO:` (parte 9i-1)
+
+- `SUPUESTO:` la pestaña "Activación" de UX-077 es una página propia con su dirección, enlazada desde Personas, y no una pestaña dentro de la lista. Así se puede guardar y compartir, y la lista de trabajadores no carga dos tablas.
+- `SUPUESTO:` mientras no haya correo (9e) ni SMS (9k), "Reenviar a todos (30)" de UX-077 se cumple volviendo a imprimir: hoy todas las invitaciones son impresas. Cuando llegue 9e, la página agrega "Reenviar" para las de correo, con `POST /invitations/resend`.
+- `SUPUESTO:` el filtro de días ofrece 0, 3, 7, 14 y 30 en lugar de un número libre. La API acepta de 0 a 366, y una lista corta basta para "sin activar después de N días" (RF-ADM-008) sin validar lo que se teclea.
+- `SUPUESTO:` el embudo de UX-077 (invitados → abrieron → activos) queda fuera: la invitación no registra cuándo se abrió. Se propone medirlo con el inicio de la activación de 9d-1 (el boleto), sin datos personales.
+
+### Trazabilidad (parte 9i-1)
+
+- RF-ADM-008 CA2 (la lista de sin activar a los 3 días y volver a imprimir en lote): `People.test.tsx` › "RF-ADM-008 CA2, the invitations without activation" (`RF_ADM_008_CA2_lists_who_has_not_activated_after_3_days…` y `RF_ADM_008_CA2_filters_by_status_and_days…`), más "Cargar más" con la selección conservada, el error con reintento y el permiso.
+- TST-111 de punta a punta, con axe en la página: `web-admin.spec.ts`, paso 7 (la invitación recién impresa aparece con "0 días" y se puede elegir).
+
+### Cambios a docs propuestos (parte 9i-1)
+
+- 09 UX-077: la pestaña "Activación" es la página `/personas/invitaciones`. Mientras solo haya invitaciones impresas, "Reenviar a todos" es "Elegir a todos" y "Volver a imprimir". El embudo espera a que se registre quién abrió la invitación.
+- 02 RF-ADM-008: "sin activar después de N días" se filtra con N = 3, 7, 14 o 30.

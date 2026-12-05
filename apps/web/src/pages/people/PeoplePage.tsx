@@ -15,7 +15,7 @@ import {
 } from '@jornada/ui-web';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
-import { Plus, QrCode, Users } from 'lucide-react';
+import { MailCheck, Plus, QrCode, Users } from 'lucide-react';
 import { useDeferredValue, useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate } from 'react-router';
@@ -24,6 +24,7 @@ import { LoadingRows } from '../schedules/SchedulesPage';
 import { pageParams, PAGE_SIZE } from '../schedules/paging';
 import { useAllDepartments } from '../structure/department';
 import {
+  INVITATIONS,
   MAX_PRINTED,
   PRINT_INVITATIONS,
   canInvite,
@@ -262,12 +263,20 @@ export function PeoplePage() {
         <h1 className="text-title font-semibold" id={headingId}>
           {t(($) => $.page.people.title)}
         </h1>
-        <Button asChild>
-          <Link to={NEW_PERSON}>
-            <Plus aria-hidden="true" />
-            {t(($) => $.page.people.add)}
-          </Link>
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button asChild variant="outline">
+            <Link to={INVITATIONS}>
+              <MailCheck aria-hidden="true" />
+              {t(($) => $.page.people.invitations.list.title)}
+            </Link>
+          </Button>
+          <Button asChild>
+            <Link to={NEW_PERSON}>
+              <Plus aria-hidden="true" />
+              {t(($) => $.page.people.add)}
+            </Link>
+          </Button>
+        </div>
       </div>
       <p className="max-w-prose text-muted-foreground">{t(($) => $.page.people.intro)}</p>
       {saved !== null && (

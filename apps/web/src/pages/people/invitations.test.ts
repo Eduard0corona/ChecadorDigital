@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { chosenWorkersOf } from './invitations';
+import type { InvitationView } from '@jornada/api-client';
+import { canReprint, chosenWorkersOf, daysWaiting, isInvitationStatus } from './invitations';
 import { qrPath } from './QrCode';
 
 /** Whether the module at a row and column (of the symbol, without the quiet zone) is drawn. */
@@ -65,5 +66,45 @@ describe('the workers chosen for the sheets', () => {
     ['a worker that is not an object', { workers: ['emp-a'] }],
   ])('are none with %s', (_case, state) => {
     expect(chosenWorkersOf(state)).toBeNull();
+  });
+});
+
+describe('the invitations without activation', () => {
+  const sentAt = '2026-12-01T15:00:00Z';
+  const invitation = (status: string): InvitationView => ({
+    id: 'inv-1',
+    employeeId: 'emp-ana',
+    displayName: 'Ana López',
+    channel: 'Printed',
+    status,
+    sentAt,
+    expiresAt: '2026-12-08T15:00:00Z',
+    activatedAt: null,
+    reminderCount: 0,
+  });
+
+  it.each([
+    ['Sent', true],
+    ['Expired', true],
+    ['Activated', false],
+    ['Revoked', false],
+    ['Unknown', false],
+  ])('an invitation %s can be printed again: %s', (status, expected) => {
+    expect(canReprint(invitation(status))).toBe(expected);
+  });
+
+  it.each([
+    ['2026-12-01T14:00:00Z', 0],
+    ['2026-12-02T14:59:59Z', 0],
+    ['2026-12-02T15:00:00Z', 1],
+    ['2026-12-05T20:00:00Z', 4],
+  ])('at %s it has waited %i whole days', (now, days) => {
+    expect(daysWaiting(invitation('Sent'), Date.parse(now))).toBe(days);
+  });
+
+  it('knows only the statuses of the API', () => {
+    expect(['Sent', 'Expired', 'Activated', 'Revoked', 'sent', ''].map(isInvitationStatus)).toEqual(
+      [true, true, true, true, false, false],
+    );
   });
 });

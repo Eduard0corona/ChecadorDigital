@@ -184,6 +184,21 @@ test('el administrador configura la organización desde la web: asistente, razó
   await expectAccessible(page);
   await capture(page, 'admin-hojas-de-activacion');
 
+  // The invitation just printed waits for its activation (RF-ADM-008 CA2, part 9i-1): with any day, it is listed with the days it has waited and can be
+  // printed again from there.
+  await page.goto('/personas/invitaciones');
+  await expect(page.getByRole('heading', { level: 1, name: 'Invitaciones' })).toBeVisible();
+  await page.getByLabel('Enviadas hace').selectOption({ label: 'Cualquier día' });
+  const waiting = page.getByRole('row', { name: new RegExp(invitedName) });
+  await expect(waiting).toContainText('0 días');
+  await expect(waiting).toContainText('Hoja impresa');
+  await expect(
+    waiting.getByRole('checkbox', {
+      name: `Elegir a ${invitedName} para volver a imprimir su invitación`,
+    }),
+  ).toBeVisible();
+  await expectAccessible(page);
+
   // 8. A role over the whole organization for the account without roles (RF-ADM-011): the sign-in of step 1 is the recent authentication it asks for.
   await page.goto('/configuracion/roles');
   await expect(page.getByRole('heading', { level: 1, name: 'Roles y usuarios' })).toBeVisible();
