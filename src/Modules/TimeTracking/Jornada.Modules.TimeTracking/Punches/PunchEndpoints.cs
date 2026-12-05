@@ -28,9 +28,9 @@ internal static class PunchEndpoints
     // x-rf names the requirements each operation serves (07 §7); those whose every criterion has its test are in tools/gates/implemented-rf.txt (TST-090).
     private static readonly ContractExtensions RecordContract = new(["RF-MAR-001", "RF-MAR-005"], ["SEC-002", "SEC-003", "SEC-011", "SEC-028", "SEC-029"], []);
 
-    private static readonly ContractExtensions ListMineContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
+    private static readonly ContractExtensions ListMineContract = new(["RF-MAR-013"], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
 
-    private static readonly ContractExtensions DetailContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
+    private static readonly ContractExtensions DetailContract = new(["RF-MAR-012"], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
 
     private static readonly ContractExtensions ReceiptContract = new(["RF-MAR-012"], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
 
