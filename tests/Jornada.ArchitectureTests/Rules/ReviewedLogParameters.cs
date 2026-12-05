@@ -134,5 +134,15 @@ internal static class ReviewedLogParameters
             "Jornada.Infrastructure.TimeZones.TzdbUpdateSchedule.LogNotRegistered",
             "exceptionType",
             "The CLR type name of the exception (a class name of .NET or of the Azure SDK); the message, which may carry addresses of the account, is not logged."),
+        new(
+            "Jornada.Modules.Platform",
+            "Jornada.Modules.Platform.Anonymizers.AnonymizerNetworksJob.LogRejected",
+            "reason",
+            "Why the public file of ip2asn was rejected: a text of the code (Ip2AsnFile, BoundedReadStream, the job) with a line number and the limits, or the message of .NET for a gzip that is not one; never a value of the file, and the file has no data of a person."),
+        new(
+            "Jornada.Modules.Platform",
+            "Jornada.Modules.Platform.Anonymizers.AnonymizerNetworksSchedule.LogNotRegistered",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET, of SqlClient or of Hangfire); the message, which may carry the name of the server, is not logged."),
     ];
 }

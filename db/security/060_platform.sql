@@ -119,3 +119,14 @@ BEGIN
     EXEC (N'CREATE OR ALTER VIEW plat.TenantName AS SELECT Id, DisplayName FROM plat.Tenant;');
     GRANT SELECT ON plat.TenantName TO jornada_identity_role;
 END;
+
+-- plat.AnonymizerNetwork (05 §7.6, F12; BLK-F1-007 parte 7d): la base local de las redes de proveedores de nube, hosting, VPN y relevos, sin tenant ni
+-- datos personales (es la tabla pública de ruteo de Internet).
+--   jornada_app_role: SELECT, lo que lee el marcaje web (IAnonymizerNetworks) para la señal AnonymizerIp y PunchNetwork.IsAnonymizer.
+--   jornada_worker_role: además DELETE e INSERT, lo que pide el job mensual (AnonymizerNetworksJob) para reemplazar todas las filas en una transacción con
+--   SqlBulkCopy y CHECK_CONSTRAINTS. Sin UPDATE ni ALTER: nadie edita una fila, y la carga masiva con las restricciones activas no pide ALTER.
+IF OBJECT_ID(N'plat.AnonymizerNetwork', N'U') IS NOT NULL
+BEGIN
+    GRANT SELECT ON plat.AnonymizerNetwork TO jornada_app_role;
+    GRANT DELETE, INSERT ON plat.AnonymizerNetwork TO jornada_worker_role;
+END;

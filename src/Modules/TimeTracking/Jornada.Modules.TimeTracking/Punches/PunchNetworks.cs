@@ -36,14 +36,19 @@ internal static class PunchNetworks
     public const int RetentionYears = 1;
 
     /// <summary>A new row for <paramref name="punch"/>, with a new random salt.</summary>
-    public static PunchNetwork New(Guid punch, IPAddress address, string? userAgent, DateTime capturedAtUtc) => new()
+    /// <param name="punch">The punch.</param>
+    /// <param name="address">The address of the client.</param>
+    /// <param name="userAgent">The <c>User-Agent</c> of the browser.</param>
+    /// <param name="isAnonymizer">Whether the address is in the local base of the networks of anonymizers (F12, BLK-F1-007 part 7d).</param>
+    /// <param name="capturedAtUtc">When the server received the punch.</param>
+    public static PunchNetwork New(Guid punch, IPAddress address, string? userAgent, bool isAnonymizer, DateTime capturedAtUtc) => new()
     {
         PunchId = punch,
         CapturedAtUtc = capturedAtUtc,
         IpAddress = Bytes(address),
         IpSalt = RandomNumberGenerator.GetBytes(SaltLength),
         UserAgent = UserAgentOf(userAgent),
-        IsAnonymizer = false,
+        IsAnonymizer = isAnonymizer,
         RetainUntilUtc = capturedAtUtc.AddYears(RetentionYears),
     };
 

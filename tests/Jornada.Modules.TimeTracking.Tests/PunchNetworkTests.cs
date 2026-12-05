@@ -11,7 +11,7 @@ namespace Jornada.Modules.TimeTracking.Tests;
 
 /// <summary>
 /// The network of a web punch (RF-MAR-016 CA1, RF-VER-009, 05 §5.3 and §7.6; BLK-F1-007 part 7c): its address and <i>user-agent</i> in a row of their own,
-/// the commitment of the address, and the check of the method <c>WebIp</c>.
+/// the commitment of the address, the check of the method <c>WebIp</c>, and the signal of an anonymizer behind an address that failed it (part 7d).
 /// </summary>
 public sealed class PunchNetworkTests
 {
@@ -23,18 +23,46 @@ public sealed class PunchNetworkTests
     {
         var punch = Guid.CreateVersion7();
 
-        var network = PunchNetworks.New(punch, IPAddress.Parse("::ffff:201.150.10.45"), "Mozilla/5.0 (X11; Linux x86_64)", ReceivedAt);
-        var again = PunchNetworks.New(punch, IPAddress.Parse("201.150.10.45"), null, ReceivedAt);
+        var network = PunchNetworks.New(punch, IPAddress.Parse("::ffff:201.150.10.45"), "Mozilla/5.0 (X11; Linux x86_64)", isAnonymizer: false, ReceivedAt);
+        var again = PunchNetworks.New(punch, IPAddress.Parse("201.150.10.45"), null, isAnonymizer: true, ReceivedAt);
 
         network.PunchId.ShouldBe(punch);
         network.CapturedAtUtc.ShouldBe(ReceivedAt);
         network.IpAddress.ShouldBe(new byte[] { 201, 150, 10, 45 }, "an IPv4 address mapped in IPv6 is kept as its IPv4 address");
         network.UserAgent.ShouldBe("Mozilla/5.0 (X11; Linux x86_64)");
-        network.IsAnonymizer.ShouldBeFalse("until the local base of part 7d");
+        network.IsAnonymizer.ShouldBeFalse();
+        again.IsAnonymizer.ShouldBeTrue("what the local base of part 7d said");
         network.RetainUntilUtc.ShouldBe(new DateTime(2028, 1, 15, 15, 2, 11, 482, DateTimeKind.Utc), "R-IP: one year");
         network.IpSalt.Length.ShouldBe(32);
         again.IpSalt.ShouldNotBe(network.IpSalt, "a new random salt for each row");
         again.UserAgent.ShouldBe(string.Empty, "a browser that sent none");
+    }
+
+    [Theory]
+    [Trait("TST", "TST-064")]
+    [InlineData(true, "IpNotAllowed", true)]
+    [InlineData(true, "Pass", false)]
+    [InlineData(true, "Indeterminate", false)]
+    [InlineData(true, null, false)]
+    [InlineData(false, "IpNotAllowed", false)]
+    [InlineData(false, "Pass", false)]
+    [InlineData(false, null, false)]
+    public void RF_VER_009_an_anonymizer_is_a_signal_only_behind_an_address_that_failed_WebIp(bool anonymizer, string? result, bool signal)
+    {
+        // RF-VER-009 CA2: "si la IP es de un anonimizador se agrega la señal AnonymizerIp", for an address out of the allowed ranges. An address in a range
+        // is one the organization chose (F12: its corporate VPN), and a rule without WebIp (null) does not restrict the network.
+        var check = result is null ? null : new IpCheck(Enum.Parse<IpCheckResult>(result), result == "Pass" ? Guid.CreateVersion7() : null);
+
+        var detected = SyncDetectors.AnonymizerIp(anonymizer, check);
+
+        if (signal)
+        {
+            detected.ShouldBe(new RiskSignal(RiskSignalCode.AnonymizerIp, Severity.Medium), "06 §3.6.1: Medium, Sync");
+        }
+        else
+        {
+            detected.ShouldBeNull();
+        }
     }
 
     [Theory]

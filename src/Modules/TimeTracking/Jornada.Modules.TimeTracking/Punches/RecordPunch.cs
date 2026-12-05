@@ -4,6 +4,7 @@ using Jornada.Application.Authorization;
 using Jornada.Modules.Integrity.Contracts.Ledger;
 using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.Organization.Contracts.Verification;
+using Jornada.Modules.Platform.Contracts.Network;
 using Jornada.Modules.Scheduling.Contracts;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
 using Jornada.Modules.TimeTracking.Domain;
@@ -178,12 +179,13 @@ internal sealed class RecordPunchValidator : IValidator<RecordPunchCommand>
 /// an attempt in: <c>PunchNotRecorded</c> without one;</item>
 /// <item>the evaluators of the methods of the rule (<see cref="IMethodEvaluator"/>: <c>WebIp</c> from BLK-F1-007, <see cref="WebIpEvaluator"/>) and the
 /// result of the rule (<see cref="PunchVerification"/>);</item>
-/// <item>the synchronous signals: near duplicate (RN-023), sequence (RN-022, with the open workday of RN-005), clock skew (RN-008), and those of the
-/// registered detectors (<see cref="IRiskSignalDetector"/>);</item>
+/// <item>the synchronous signals: near duplicate (RN-023), sequence (RN-022, with the open workday of RN-005), clock skew (RN-008), an anonymizer behind an
+/// address that failed <c>WebIp</c> (RF-VER-009 CA2, F12, with the local base of <see cref="IAnonymizerNetworks"/>), and those of the registered detectors
+/// (<see cref="IRiskSignalDetector"/>);</item>
 /// <item>the initial status (RN-144): <c>Valid</c> or <c>UnderReview</c>, never discarded (D18);</item>
 /// <item>the entry <c>PunchRecorded</c> of the chain of the worker, the canonical <c>Punch</c> with its <c>LedgerSeq</c>, its <c>PunchView</c>, the
 /// <c>PunchNote</c> of its comment when the envelope has one (only its commitment is in the punch and in the entry), the <c>PunchNetwork</c> with the
-/// address of the client and the <i>user-agent</i> when the proxies said who called (RF-MAR-016 CA1; only the commitment of the address is in the punch and
+/// address of the client, the <i>user-agent</i> and whether the address is of an anonymizer when the proxies said who called (RF-MAR-016 CA1; only the commitment of the address is in the punch and
 /// in the entry, with the range it matched when the rule asked for <c>WebIp</c>), the <c>EmployeePunchState</c> of the worker, and the events
 /// <c>PunchRecordedV1</c> and <c>WorkdayInputsChangedV1</c>. An attempt and a rejected submission do not keep the comment: only
 /// the hash of their envelope, which covers it.</item>
@@ -198,6 +200,7 @@ internal sealed class RecordPunchHandler(
     IIntegrityLedger ledger,
     ICanonicalJson canonicalJson,
     IOutbox outbox,
+    IAnonymizerNetworks anonymizers,
     IEnumerable<IMethodEvaluator> evaluators,
     IEnumerable<IRiskSignalDetector> detectors,
     IClock clock,
@@ -308,8 +311,12 @@ internal sealed class RecordPunchHandler(
         }
 
         var state = await context.EmployeePunchStates.SingleOrDefaultAsync(row => row.EmployeeId == employee, cancellationToken).ConfigureAwait(false);
+
+        // F12 (05 §7.6): whether the address is of a cloud, hosting, VPN or relay provider, from the local base (no call outside); the network of the punch
+        // keeps it, and with an address that fails WebIp it is the signal AnonymizerIp (RF-VER-009 CA2).
+        var anonymizer = command.Network.Address is { } client && await anonymizers.IsAnonymizerAsync(client, cancellationToken).ConfigureAwait(false);
         var path = await EvaluateAsync(
-                employee, PunchCodes.TypeOf(punch.PunchType), trustedAt, punch.DeviceWallClock, day, state, command.Network.Address, cancellationToken)
+                employee, PunchCodes.TypeOf(punch.PunchType), trustedAt, punch.DeviceWallClock, day, state, command.Network.Address, anonymizer, cancellationToken)
             .ConfigureAwait(false);
 
         punch.EmployerId = day.Where.EmployerId;
@@ -337,7 +344,7 @@ internal sealed class RecordPunchHandler(
         PunchNetwork? network = null;
         if (command.Network.Address is { } address)
         {
-            network = PunchNetworks.New(punch.Id, address, command.Network.UserAgent, receivedAt);
+            network = PunchNetworks.New(punch.Id, address, command.Network.UserAgent, anonymizer, receivedAt);
             punch.IpCommitment = PunchNetworks.Commitment(network.IpSalt, address);
         }
 
@@ -451,6 +458,7 @@ internal sealed class RecordPunchHandler(
         PunchDay day,
         EmployeePunchState? state,
         IPAddress? clientAddress,
+        bool anonymizer,
         CancellationToken cancellationToken)
     {
         var policies = day.Where.Policies;
@@ -480,7 +488,13 @@ internal sealed class RecordPunchHandler(
         var verification = PunchVerification.Of(required, evaluated);
         List<RiskSignal> signals =
         [
-            .. new[] { nearDuplicate, SyncDetectors.OutOfSequence(step.Verdict), SyncDetectors.ClockSkewExceeded(clock, trustedAt, policies.ClockSkewThreshold) }
+            .. new[]
+                {
+                    nearDuplicate,
+                    SyncDetectors.OutOfSequence(step.Verdict),
+                    SyncDetectors.ClockSkewExceeded(clock, trustedAt, policies.ClockSkewThreshold),
+                    SyncDetectors.AnonymizerIp(anonymizer, ipCheck),
+                }
                 .OfType<RiskSignal>(),
             .. detectors.SelectMany(detector => detector.Detect(facts)),
         ];
