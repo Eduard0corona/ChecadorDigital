@@ -8,7 +8,8 @@ namespace Jornada.Modules.TimeTracking.Persistence;
 
 /// <summary>
 /// The context of the <c>time</c> schema (06 §3.6), with the tenant filter and row-level security of <see cref="TenantDbContext"/>: <c>time.Punch</c> (with the
-/// provisional rows of the walking skeleton, 10 BLK-F0-012, beside the canonical ones of BLK-F1-006), the attempts, the two projections of the punch path and the rejected submissions.
+/// provisional rows of the walking skeleton, 10 BLK-F0-012, beside the canonical ones of BLK-F1-006), the attempts, the two projections of the punch path, the rejected submissions,
+/// and the notes of the workers about their punches with their text (D30).
 /// </summary>
 internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbContext> options, ITenantContext tenantContext, UnitOfWorkConnection? unitOfWork = null)
     : TenantDbContext(options, tenantContext, unitOfWork)
@@ -23,6 +24,10 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
 
     internal DbSet<EmployeePunchState> EmployeePunchStates => Set<EmployeePunchState>();
 
+    internal DbSet<PunchNote> PunchNotes => Set<PunchNote>();
+
+    internal DbSet<PunchAnnotation> PunchAnnotations => Set<PunchAnnotation>();
+
     /// <inheritdoc />
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {
@@ -33,6 +38,8 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
         ConfigurePunchView(modelBuilder);
         ConfigureEmployeePunchState(modelBuilder);
         ConfigureRejectedSubmission(modelBuilder);
+        ConfigurePunchNote(modelBuilder);
+        ConfigurePunchAnnotation(modelBuilder);
     }
 
     // The columns of 06 ENT-Punch that the online punch path writes: all null on a provisional row, all set on a canonical one (the clock skew too, when
@@ -222,6 +229,63 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
             entity.Property(static rejected => rejected.Id).ValueGeneratedNever();
             entity.Property(static rejected => rejected.Reason).HasMaxLength(32).IsUnicode(false).UseCollation(BinaryCollation);
             entity.Property(static rejected => rejected.EnvelopeSha256).HasMaxLength(32).IsFixedLength();
+        });
+
+    // 06 ENT-PunchNote: the free text, apart from its fact. A note keeps its text and its salt together until the retention suppresses both (then it says
+    // when), and its commitment always.
+    private static void ConfigurePunchNote(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<PunchNote>(entity =>
+        {
+            entity.ToTable("PunchNote", static table =>
+            {
+                table.HasCheckConstraint("CK_PunchNote_Kind", $"[Kind] IN ({Quoted(PunchNoteKinds.All)})");
+                table.HasCheckConstraint(
+                    "CK_PunchNote_Suppression",
+                    "([Text] IS NOT NULL AND [Salt] IS NOT NULL AND [SuppressedAtUtc] IS NULL) OR ([Text] IS NULL AND [Salt] IS NULL AND [SuppressedAtUtc] IS NOT NULL)");
+                table.HasCheckConstraint("CK_PunchNote_Text", "[Text] IS NULL OR DATALENGTH([Text]) > 0");
+            });
+
+            entity.HasKey(static note => note.Id).IsClustered(false);
+            entity.HasIndex(static note => new { note.TenantId, note.SubjectId, note.CreatedAtUtc, note.Id })
+                .HasDatabaseName("CIX_PunchNote")
+                .IsUnique()
+                .IsClustered();
+
+            entity.Property(static note => note.Id).ValueGeneratedNever();
+            entity.Property(static note => note.Kind).HasMaxLength(24).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static note => note.Text).HasMaxLength(PunchNoteKinds.TextMaxLength);
+            entity.Property(static note => note.Salt).HasMaxLength(32).IsFixedLength();
+            entity.Property(static note => note.Commitment).HasMaxLength(32).IsFixedLength();
+        });
+
+    // 06 ENT-PunchAnnotation: append-only, read by its punch (the detail of the punch and of the day). Its punch and its note exist (foreign keys, as the
+    // reference DDL of 06 §10 does for the tables beside the punch), and a note is the text of one annotation only.
+    private static void ConfigurePunchAnnotation(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<PunchAnnotation>(entity =>
+        {
+            entity.ToTable("PunchAnnotation", static table =>
+            {
+                table.HasCheckConstraint("CK_PunchAnnotation_ActorKind", $"[ActorKind] IN ({Quoted(PunchVocabulary.ActorKinds)})");
+                table.HasCheckConstraint("CK_PunchAnnotation_User", "[ActorKind] <> 'User' OR [ActorUserId] IS NOT NULL");
+                table.HasCheckConstraint("CK_PunchAnnotation_LedgerSeq", "[LedgerSeq] >= 1");
+            });
+
+            entity.HasKey(static annotation => annotation.Id).IsClustered(false);
+            entity.HasIndex(static annotation => new { annotation.TenantId, annotation.PunchId, annotation.RecordedAtUtc, annotation.Id })
+                .HasDatabaseName("CIX_PunchAnnotation")
+                .IsUnique()
+                .IsClustered();
+            entity.HasIndex(static annotation => annotation.NoteId).HasDatabaseName("UQ_PunchAnnotation_NoteId").IsUnique();
+            entity.HasOne<Punch>().WithMany().HasForeignKey(static annotation => annotation.PunchId)
+                .HasConstraintName("FK_PunchAnnotation_Punch")
+                .OnDelete(DeleteBehavior.NoAction);
+            entity.HasOne<PunchNote>().WithOne().HasForeignKey<PunchAnnotation>(static annotation => annotation.NoteId)
+                .HasConstraintName("FK_PunchAnnotation_PunchNote")
+                .OnDelete(DeleteBehavior.NoAction);
+
+            entity.Property(static annotation => annotation.Id).ValueGeneratedNever();
+            entity.Property(static annotation => annotation.Commitment).HasMaxLength(32).IsFixedLength();
+            entity.Property(static annotation => annotation.ActorKind).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
         });
 
     // Binary collation: the codes and the zones are compared exactly, as the code does ('clockin' is not 'ClockIn').
