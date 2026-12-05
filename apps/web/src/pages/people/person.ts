@@ -18,6 +18,9 @@ export const personPath = (employeeId: string) => `${PEOPLE}/${encodeURIComponen
 export const workPath = (employeeId: string) => `${personPath(employeeId)}/laboral`;
 /** Where the adscription of a worker changes from a day (UX-078, "Laboral"). */
 export const assignmentChangePath = (employeeId: string) => `${workPath(employeeId)}/adscripcion`;
+/** The movements of a worker (UX-078, "Movimientos"): the termination, and where it is registered. */
+export const movesPath = (employeeId: string) => `${personPath(employeeId)}/movimientos`;
+export const terminationPath = (employeeId: string) => `${movesPath(employeeId)}/baja`;
 
 /**
  * The record of a worker with their personal data, their labour relation and their adscription of today (07: GET /employees/{employeeId}, with
@@ -55,6 +58,44 @@ export function assignmentSavedOf(state: unknown): string | null {
     ? (assignment as AssignmentSavedState['assignment']).from
     : null;
 }
+
+/** What the termination leaves to the record when it registers one: the last day worked, for the message of "Movimientos". */
+export interface TerminatedState {
+  terminated: { lastDay: string };
+}
+
+export function terminatedOf(state: unknown): string | null {
+  if (typeof state !== 'object' || state === null) {
+    return null;
+  }
+
+  const terminated = (state as { terminated?: unknown }).terminated;
+  return typeof terminated === 'object' &&
+    terminated !== null &&
+    typeof (terminated as { lastDay?: unknown }).lastDay === 'string'
+    ? (terminated as TerminatedState['terminated']).lastDay
+    : null;
+}
+
+/**
+ * The reasons of a termination (`EmployeeVocabulary.TerminationReasons`, BLK-F1-002 §5): plain categories for the reports, never the legal
+ * qualification of a dismissal. `EmployerTransfer` is written by the system when a transfer closes a relation, so it is never offered.
+ */
+export const TERMINATION_REASONS = [
+  'Resignation',
+  'Dismissal',
+  'MutualAgreement',
+  'EndOfTerm',
+  'Retirement',
+  'Death',
+  'Other',
+] as const;
+export type TerminationReason = (typeof TERMINATION_REASONS)[number];
+/** The reason the system writes in a relation that a transfer to another employer closed. */
+export const EMPLOYER_TRANSFER = 'EmployerTransfer';
+
+export const isTerminationReason = (value: string): value is TerminationReason =>
+  (TERMINATION_REASONS as readonly string[]).includes(value);
 
 /** The permission of reading and registering workers (07: GET and POST /employees, "HR, ADM"). */
 export const MANAGE_PERMISSION = 'Organization.Manage';

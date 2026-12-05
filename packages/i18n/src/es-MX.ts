@@ -1744,6 +1744,7 @@ export const esMX = {
           label: 'Secciones de la ficha',
           data: 'Datos',
           work: 'Laboral',
+          moves: 'Movimientos',
         },
         loading: 'Cargando…',
         unread: 'No se pudo leer',
@@ -1822,6 +1823,17 @@ export const esMX = {
             },
           },
         },
+        moves: {
+          termination: 'Baja',
+          intro:
+            'La baja cierra la relación laboral el último día laborado. Sus datos y su historial se conservan.',
+          terminate: 'Dar de baja',
+          lastDay: 'Último día laborado',
+          programmed: 'Último día laborado (baja programada)',
+          reason: 'Motivo',
+          transfer: 'Transferencia a otra razón social',
+          terminated: 'Se registró la baja: su último día laborado es el {{date}}.',
+        },
       },
       // The change of the adscription of a worker (UX-078, "Laboral"), with its effective date.
       assignment: {
@@ -1846,6 +1858,53 @@ export const esMX = {
           'El centro o el área se desactivaron mientras llenabas el formulario. Elige otros.',
         nothingOpen: 'Este trabajador no tiene una adscripción vigente que cambiar.',
         submit: 'Cambiar adscripción',
+        cancel: 'Cancelar',
+      },
+      // The termination of a worker (UX-078, "Movimientos"; RF-ADM-015), with its last day worked and its reason.
+      termination: {
+        back: 'Volver a Movimientos',
+        title: 'Dar de baja a {{name}}',
+        titleNoName: 'Dar de baja',
+        intro:
+          'Elige el último día laborado y el motivo. La relación laboral termina ese día; desde el día siguiente el trabajador ya no está activo.',
+        lastDay: 'Último día laborado',
+        lastDayHelp:
+          'El {{date}} o después: el ingreso o el inicio de la adscripción vigente. Puede ser un día que todavía no llega.',
+        lastDayError: 'Escribe el último día laborado.',
+        lastDayBefore:
+          'La baja va el {{date}} o después: el ingreso o el inicio de la adscripción vigente. El historial no se reescribe.',
+        reason: 'Motivo',
+        reasonHelp: 'Una categoría para los reportes, no la calificación legal de la baja.',
+        reasonPlaceholder: 'Elige el motivo',
+        reasonError: 'Elige el motivo de la baja.',
+        reasons: {
+          Resignation: 'Renuncia',
+          Dismissal: 'Despido',
+          MutualAgreement: 'Mutuo acuerdo',
+          EndOfTerm: 'Fin de contrato por tiempo u obra determinados',
+          Retirement: 'Jubilación o pensión',
+          Death: 'Fallecimiento',
+          Other: 'Otro',
+        },
+        consequences: {
+          title: 'Qué pasa con la baja',
+          pickDay: 'Elige el último día laborado para ver qué pasa y desde cuándo.',
+          punch: 'Desde el {{date}} ya no puede marcar: no tiene relación laboral vigente.',
+          ends: 'Su adscripción, sus equipos y su jefe directo terminan el {{date}}.',
+          reports:
+            'Quienes lo tienen como jefe directo se quedan sin jefe desde el {{date}}: asígnales otro en Jefes.',
+          kept: 'Sus datos, sus marcajes y su historial se conservan.',
+          final:
+            'Una baja registrada no se mueve ni se repite: revisa el día y el motivo antes de darla.',
+        },
+        dateConflict:
+          'La adscripción cambió mientras tanto: la baja va el día de inicio de la vigente o después. Revisa el día con los datos actualizados.',
+        alreadyMeanwhile:
+          'Alguien registró la baja de este trabajador mientras llenabas el formulario. Vuelve a Movimientos para verla.',
+        already: 'Este trabajador ya tiene baja: su último día laborado es el {{date}}.',
+        noEmployment: 'Este trabajador no tiene relación laboral que dar de baja.',
+        busy: 'Otro cambio de jefes está en curso. Intenta de nuevo en unos segundos.',
+        submit: 'Dar de baja',
         cancel: 'Cancelar',
       },
     },

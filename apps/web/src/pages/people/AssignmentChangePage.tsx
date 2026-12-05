@@ -22,7 +22,7 @@ import {
 } from '@jornada/ui-web';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
-import { useId, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -96,6 +96,9 @@ export function AssignmentChangePage() {
   const { employeeId = '' } = useParams();
   const employee = useEmployee(employeeId);
   const history = useAssignments(employeeId);
+  // A 409 `EffectiveDateConflict` reads the history again; if someone changed it, the adscription open is another and the form mounts again for it.
+  // What the person sent stays here, outside the form, so the new form keeps it and says on its day why it was refused.
+  const [conflict, setConflict] = useState<ChangeValues | null>(null);
 
   if (employee.isPending || history.isPending) {
     return (
@@ -144,12 +147,37 @@ export function AssignmentChangePage() {
 
   return (
     <Page employeeId={employeeId} name={worker.displayName}>
-      <ChangeForm employee={worker} key={open.id} open={open} />
+      <ChangeForm
+        conflict={conflict}
+        employee={worker}
+        key={open.id}
+        onConflict={setConflict}
+        open={open}
+      />
     </Page>
   );
 }
 
-function ChangeForm({ employee, open }: { employee: EmployeeView; open: AssignmentView }) {
+/** The values of the form of a change, as the person writes them. */
+interface ChangeValues {
+  validFrom: string;
+  workSiteId: string;
+  departmentId: string;
+  position: string;
+}
+
+function ChangeForm({
+  employee,
+  open,
+  conflict,
+  onConflict,
+}: {
+  employee: EmployeeView;
+  open: AssignmentView;
+  /** What the person sent when the API answered 409 `EffectiveDateConflict`, kept by the page across a new reading of the history. */
+  conflict: ChangeValues | null;
+  onConflict: (values: ChangeValues) => void;
+}) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -224,13 +252,23 @@ function ChangeForm({ employee, open }: { employee: EmployeeView; open: Assignme
   const form = useForm<z.input<typeof schema>, unknown, z.output<typeof schema>>({
     resolver: zodResolver(schema),
     mode: 'onTouched',
-    defaultValues: {
+    defaultValues: conflict ?? {
       validFrom: today > firstDay ? today : firstDay,
       workSiteId: open.workSiteId,
       departmentId: open.departmentId ?? '',
       position: open.position ?? '',
     },
   });
+  // The day the API refused, on its field: when the answer arrives, and again when a new reading of the history mounts this form for another adscription.
+  useEffect(() => {
+    if (conflict !== null) {
+      form.setError(
+        'validFrom',
+        { message: t(($) => $.page.people.assignment.dateConflict) },
+        { shouldFocus: true },
+      );
+    }
+  }, [conflict, form, t]);
   // The selects show the value of the form: one registered before its options arrive would otherwise show the placeholder while the form keeps the
   // adscription in force, and the screen and what is sent would differ.
   const chosenSite = useWatch({ control: form.control, name: 'workSiteId' });
@@ -267,11 +305,7 @@ function ChangeForm({ employee, open }: { employee: EmployeeView; open: Assignme
     },
     onError: async (error) => {
       if (error.code === 'EffectiveDateConflict') {
-        form.setError(
-          'validFrom',
-          { message: t(($) => $.page.people.assignment.dateConflict) },
-          { shouldFocus: true },
-        );
+        onConflict({ ...form.getValues() });
         // Someone changed the adscription meanwhile: reading it again gives the first day the next change goes after.
         await Promise.all([
           queryClient.invalidateQueries({

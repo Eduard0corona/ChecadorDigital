@@ -1,6 +1,6 @@
 # BLK-F1-008 — Web de administración de la organización
 
-> **Estado (5-dic-2026):** en curso. Las partes 8a, 8b, 8c-1, 8c-2, 8d, 8e-1, 8e-2, 8e-3, 8f-1 y 8f-2 están fusionadas (Eduard0corona/ChecadorDigital#174, Eduard0corona/ChecadorDigital#176, Eduard0corona/ChecadorDigital#177, Eduard0corona/ChecadorDigital#178, Eduard0corona/ChecadorDigital#179, Eduard0corona/ChecadorDigital#180, Eduard0corona/ChecadorDigital#181, Eduard0corona/ChecadorDigital#182, Eduard0corona/ChecadorDigital#183 y Eduard0corona/ChecadorDigital#184); la 8f-3 está en este PR.
+> **Estado (5-dic-2026):** en curso. Las partes 8a, 8b, 8c-1, 8c-2, 8d, 8e-1, 8e-2, 8e-3, 8f-1, 8f-2 y 8f-3 están fusionadas (Eduard0corona/ChecadorDigital#174, Eduard0corona/ChecadorDigital#176, Eduard0corona/ChecadorDigital#177, Eduard0corona/ChecadorDigital#178, Eduard0corona/ChecadorDigital#179, Eduard0corona/ChecadorDigital#180, Eduard0corona/ChecadorDigital#181, Eduard0corona/ChecadorDigital#182, Eduard0corona/ChecadorDigital#183, Eduard0corona/ChecadorDigital#184 y Eduard0corona/ChecadorDigital#185); la 8f-4 está en este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-007. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-007.
 >
@@ -16,11 +16,12 @@
 >    - **8e-1** (Eduard0corona/ChecadorDigital#180; §6): el árbol de áreas, su alta, su cambio, su movimiento y su desactivación (RF-ADM-005);
 >    - **8e-2** (Eduard0corona/ChecadorDigital#181; §7): los equipos con su responsable y sus miembros con vigencia (RF-ADM-005, D38);
 >    - **8e-3** (Eduard0corona/ChecadorDigital#182; §8): los jefes directos con vigencia e historial (RF-ADM-009, el ciclo).
-> 6. **8f**: los trabajadores, en cuatro PR:
+> 6. **8f**: los trabajadores, en cinco PR:
 >    - **8f-1** (Eduard0corona/ChecadorDigital#183; §9): UX-077, la lista y el alta (RF-ADM-006 CA1 y CA2);
 >    - **8f-2** (Eduard0corona/ChecadorDigital#184; §10): UX-078, la ficha con sus pestañas Datos y Laboral (esta solo lee);
->    - **8f-3** (este PR; §11): en Laboral, el historial de adscripciones y el cambio de adscripción con fecha efectiva (`POST /employees/{employeeId}/assignments`);
->    - **8f-4**: la pestaña Movimientos: la baja con sus consecuencias (RF-ADM-015), la transferencia y el reingreso.
+>    - **8f-3** (Eduard0corona/ChecadorDigital#185; §11): en Laboral, el historial de adscripciones y el cambio de adscripción con fecha efectiva (`POST /employees/{employeeId}/assignments`);
+>    - **8f-4** (este PR; §12): la pestaña Movimientos y la baja con sus consecuencias (RF-ADM-015);
+>    - **8f-5**: en Movimientos, la transferencia a otra razón social y el reingreso.
 > 7. **8g**: los roles, en dos PR:
 >    - **8g-1**: `GET /users` con las personas del tenant, su estado, su MFA y su trabajador vinculado;
 >    - **8g-2**: UX-098, roles y usuarios (RF-ADM-011).
@@ -334,27 +335,56 @@ UX-078 pide "cambios con fecha efectiva (nunca sobrescribir historial)". Esta pa
 
 | Qué | Dónde | Cómo |
 |---|---|---|
-| El historial | `AssignmentHistory` en `PersonWork` | Una tabla bajo la adscripción de hoy, con su `caption` ("Adscripciones de Ana López con los días de cada una"): desde, último día (el día antes del `validTo` exclusivo, o "Sin fin"), centro, área, puesto y situación ("Por empezar", "Vigente" o "Terminada", según el día de hoy en la zona del servidor). Los nombres del centro y del área se leen por su identificador, como en 8f-2. Mientras llega dice "Cargando…"; si la lectura falla, ofrece reintentar. |
-| El enlace | `PersonWork` | "Cambiar adscripción" aparece con un trabajador activo que tiene relación laboral y adscripción de hoy. A uno dado de baja no se le ofrece: su adscripción se cierra con la baja (8f-4). |
-| El cambio | `AssignmentChangePage` en `/personas/:employeeId/laboral/adscripcion` | Pide `Organization.Manage`. Parte de la adscripción abierta (la del historial sin `validTo`, que puede ser una que todavía no empieza) y pide desde qué día, el centro, el área y el puesto. El día debe ir después del primer día de la abierta (07: `EffectiveDateConflict`) y no después del último día laborado si hay baja programada; puede ser un día que todavía no llega. Una adscripción igual a la abierta no se envía. El centro se elige entre los activos donde opera la razón social del trabajador (O-3: la API responde `EmployerNotAtWorkSite` a otro) y el área entre las activas, con su ruta. Los `<select>` muestran el valor del formulario aunque sus opciones lleguen después, así que la pantalla y el envío coinciden. Va con su `Idempotency-Key`. Con éxito vuelve a Laboral, dice desde qué día cambió y vuelve a leer la ficha, el historial y la lista de Personas. |
-| Los errores | `AssignmentChangePage` | `EffectiveDateConflict` va en el día y vuelve a leer el historial (otra persona pudo cambiarlo). `EmployerNotAtWorkSite` va en el centro. `ReferenceInactive` lo dice arriba y vuelve a leer centros y áreas; el que ya no se ofrece sale del formulario y su campo lo dice (`useLeaveGoneChoice`). Un 400 va por campo; 404 dice que el trabajador no existe y 403 que está fuera del alcance. |
+| El historial | `AssignmentHistory` en `PersonWork` | Una tabla bajo la adscripción de hoy, con su `caption` ("Adscripciones de Ana López con los días de cada una"): desde, último día (el día antes del `validTo` exclusivo, o "Sin fin"), centro, área, puesto y situación ("Por empezar", "Vigente" o "Terminada", según el día de hoy en la zona IANA del centro de esa fila, con el reloj del servidor: la zona con la que la API decide la adscripción de hoy, así que cerca de la medianoche el historial y la adscripción de arriba no se contradicen). Los nombres del centro y del área se leen por su identificador, como en 8f-2. Mientras llega dice "Cargando…"; si la lectura falla, ofrece reintentar. |
+| El enlace | `PersonWork` | "Cambiar adscripción" aparece con un trabajador activo que tiene relación laboral, adscripción de hoy y una adscripción abierta en el historial. La baja cierra la abierta en cuanto se registra (`TerminateAsync`), aunque el último día laborado todavía no llegue, así que a quien tiene una baja programada o ya salió no se le ofrece (8f-4). |
+| El cambio | `AssignmentChangePage` en `/personas/:employeeId/laboral/adscripcion` | Pide `Organization.Manage`. Parte de la adscripción abierta (la del historial sin `validTo`, que puede ser una que todavía no empieza) y pide desde qué día, el centro, el área y el puesto. El día debe ir después del primer día de la abierta (07: `EffectiveDateConflict`); puede ser un día que todavía no llega. La regla de no ir después del último día laborado es defensiva, igual que en `ReassignAsync`: con una baja registrada ya no hay adscripción abierta que cambiar. Una adscripción igual a la abierta no se envía. El centro se elige entre los activos donde opera la razón social del trabajador (O-3: la API responde `EmployerNotAtWorkSite` a otro) y el área entre las activas, con su ruta. Los `<select>` muestran el valor del formulario aunque sus opciones lleguen después, así que la pantalla y el envío coinciden. Va con su `Idempotency-Key`. Con éxito vuelve a Laboral, dice desde qué día cambió y vuelve a leer la ficha, el historial y la lista de Personas. |
+| Los errores | `AssignmentChangePage` | `EffectiveDateConflict` va en el día y vuelve a leer el historial (otra persona pudo cambiarlo). Si lo cambió, la abierta es otra y el formulario se vuelve a montar para ella; lo que la persona escribió y el aviso del día se conservan, porque la página los guarda fuera del formulario. `EmployerNotAtWorkSite` va en el centro. `ReferenceInactive` lo dice arriba y vuelve a leer centros y áreas; el que ya no se ofrece sale del formulario y su campo lo dice (`useLeaveGoneChoice`). Un 400 va por campo; 404 dice que el trabajador no existe y 403 que está fuera del alcance. |
 | Sin adscripción abierta | `AssignmentChangePage` | A un trabajador dado de baja, sin relación laboral o sin adscripción abierta, la página le dice que no hay adscripción vigente que cambiar y no ofrece el formulario. |
 
 ### Decisiones y `SUPUESTO:` (parte 8f-3)
 
 - **El cambio parte de la adscripción abierta, no de la de hoy.** Si ya hay un cambio programado, el siguiente va después de ese: es lo que la API acepta, y así el historial se lee en orden.
 - `SUPUESTO:` **El historial se lee entero en una tabla**, sin páginas: 07 lo devuelve completo (`AssignmentHistory`) y un trabajador tiene pocas adscripciones.
-- **El jefe directo no se cambia aquí:** tiene su propia vigencia en Jefes (8e-3, D38), y la razón social solo cambia con una transferencia (8f-4).
-- **"Hoy" es el día del servidor** (`serverToday`), como en Jefes y en Políticas: la situación de cada fila y el día que el formulario propone no dependen del reloj del navegador.
+- **El jefe directo no se cambia aquí:** tiene su propia vigencia en Jefes (8e-3, D38), y la razón social solo cambia con una transferencia (8f-5).
+- **"Hoy" sigue el reloj del servidor**, nunca el del navegador. La situación de cada fila del historial usa la zona del centro de esa fila, como la API (invariante 8, como señaló la revisión); mientras se lee el centro dice "Cargando…" y, si no se puede leer, usa la zona del navegador. El día que el formulario propone es el del servidor (`serverToday`), como en Jefes y en Políticas; la API lo vuelve a revisar.
 
 ### Trazabilidad (parte 8f-3)
 
 | Requisito | Código | Prueba |
 |---|---|---|
-| UX-078 (cambios con fecha efectiva; el historial no se sobrescribe) | `AssignmentChangePage`, `AssignmentHistory` | `PersonRecord.test.tsx`: el cambio de centro y puesto desde un día que todavía no llega, con su llave y el borrador exacto; el historial muestra la vigente cerrada el día anterior y la nueva "Por empezar"; un día que no va después del primero de la vigente y una adscripción igual no se envían. |
+| UX-078 (cambios con fecha efectiva; el historial no se sobrescribe) | `AssignmentChangePage`, `AssignmentHistory` | `PersonRecord.test.tsx`: el cambio de centro y puesto desde un día que todavía no llega, con su llave y el borrador exacto; el historial muestra la vigente cerrada el día anterior y la nueva "Por empezar"; a las 05:30 UTC del 6-dic, en un centro de Monterrey, la que empieza ese día sigue "Por empezar" y la anterior "Vigente"; un día que no va después del primero de la vigente y una adscripción igual no se envían. |
 | O-3 y RF-ADM-006 (el centro donde opera la razón social) | `AssignmentChangePage` | `PersonRecord.test.tsx`: solo los centros activos de la razón social del trabajador; `EmployerNotAtWorkSite` en el centro. |
-| Los errores de la API | `AssignmentChangePage` | `PersonRecord.test.tsx`: `EffectiveDateConflict` en el día y el historial se vuelve a leer; un 400 por campo; 403 fuera del alcance; tras `ReferenceInactive` el centro desactivado sale del formulario, el campo lo dice y el siguiente envío lleva el que se eligió. |
-| La baja y el permiso | `PersonWork`, `AssignmentChangePage`, `App.tsx` | `PersonRecord.test.tsx`: sin enlace para un trabajador dado de baja, y su página dice que no hay adscripción que cambiar; el auditor ve "Sin acceso" sin leer `/employees`. |
+| Los errores de la API | `AssignmentChangePage` | `PersonRecord.test.tsx`: `EffectiveDateConflict` en el día y el historial se vuelve a leer; si otra persona cambió el historial, el formulario conserva el centro, el puesto y el aviso del día; un 400 por campo; 403 fuera del alcance; tras `ReferenceInactive` el centro desactivado sale del formulario, el campo lo dice y el siguiente envío lleva el que se eligió. |
+| La baja y el permiso | `PersonWork`, `AssignmentChangePage`, `App.tsx` | `PersonRecord.test.tsx`: sin enlace para un trabajador dado de baja ni para uno con la baja programada (su adscripción ya está cerrada), y su página dice que no hay adscripción que cambiar; el auditor ve "Sin acceso" sin leer `/employees`. |
+
+## 12. La baja (parte 8f-4)
+
+UX-078 pone en **Movimientos** la baja, la transferencia y el reingreso, y pide para la baja "diálogo con fecha efectiva y motivo, y lista de consecuencias" (RF-ADM-015). Esta parte trae la pestaña y la baja; la transferencia y el reingreso son la 8f-5. La API es la de BLK-F1-002 (§5): `POST /employees/{employeeId}/terminate` con el último día laborado y el motivo.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| La pestaña | `PersonMoves` en `/personas/:employeeId/movimientos` | La tercera pestaña de la ficha, con `Organization.Manage`. Con una relación vigente explica la baja y ofrece "Dar de baja". Con una relación cerrada dice el último día laborado y el motivo; si ese día todavía no pasa, dice que la baja está programada (el trabajador sigue activo hasta entonces, BLK-F1-002 §5). Una relación que cerró una transferencia dice "Transferencia a otra razón social". |
+| La baja | `TerminationPage` en `…/movimientos/baja` | Pide el último día laborado y el motivo. El día va el del ingreso o el del inicio de la adscripción sin fin, o después (07: `EffectiveDateConflict`; el historial no se reescribe), y puede ser un día que todavía no llega. El motivo es uno del catálogo de la API (`TerminationReasons`): Renuncia, Despido, Mutuo acuerdo, Fin de contrato por tiempo u obra determinados, Jubilación o pensión, Fallecimiento u Otro; la pantalla dice que es una categoría para reportes, no la calificación legal. Va con su `Idempotency-Key`. Con éxito vuelve a Movimientos, dice el último día y vuelve a leer todo lo que la baja cambia: el trabajador, la lista, sus adscripciones, los jefes y los equipos. |
+| Las consecuencias | `Consequences` | Antes de enviar, y con los días del último día elegido: desde el día siguiente ya no marca (RF-ADM-015 CA1, `GetPunchContext`); su adscripción, sus equipos y su jefe directo terminan ese día; quienes lo tienen como jefe se quedan sin jefe desde el día siguiente y hay que asignarles otro en Jefes; sus datos, marcajes e historial se conservan; y una baja registrada no se mueve ni se repite. |
+| Los errores | `TerminationPage` | `EffectiveDateConflict` va en el día y vuelve a leer las adscripciones. `InvalidStateTransition` dice que alguien registró la baja mientras tanto. `ManagerTreeBusy` pide intentar de nuevo. Un 400 va por campo; 404 dice que el trabajador no existe y 403 que está fuera del alcance. A un trabajador que ya tiene baja, o sin relación laboral, la página se lo dice y no ofrece el formulario. |
+
+### Decisiones y `SUPUESTO:` (parte 8f-4)
+
+- `SUPUESTO:` **La lista de consecuencias dice solo lo que el sistema hace hoy.** UX-078 también lista la entrada a la app y al kiosco, el celular que se desvincula, las solicitudes futuras que se cancelan, las vacaciones proporcionales y la constancia de jornada. Llegan con sus bloques (BLK-F1-002 §5: identidad y dispositivos desde BLK-F1-009, F2 y los reportes), y cada uno agrega su línea cuando exista. Decir hoy que pasan sería falso. Cambio a docs propuesto.
+- **La baja es una página, no un diálogo.** UX-078 dice "diálogo"; la página da el mismo paso (día, motivo y consecuencias antes de confirmar) con su dirección y el botón Atrás, como el cambio de adscripción. El botón de enviar es el de acción destructiva.
+- **El día no viene propuesto.** El último día laborado tiene efecto legal: la persona lo escribe, y las consecuencias aparecen con sus días hasta que el día es válido.
+- **El día más temprano es el ingreso o el inicio de la adscripción sin fin, el más tardío de los dos.** Es lo que la API acepta; un cambio de adscripción programado nunca se borra (BLK-F1-002 §5).
+- `SUPUESTO:` **Corregir o cancelar una baja queda fuera**, como en la API (BLK-F1-002 §5: "queda para cuando una pantalla lo pida"). La pantalla lo advierte antes de enviar.
+- **RF-ADM-015 todavía no se registra en el gate:** su CA1 se prueba en el marcaje (BLK-F1-002 2e-4) y su CA2 necesita las exportaciones (BLK-F1-029). Ninguna prueba lleva el prefijo `RF_ADM_015_CAn_`.
+
+### Trazabilidad (parte 8f-4)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| RF-ADM-015 (la baja con fecha y motivo) | `TerminationPage`, `PersonMoves` | `PersonRecord.test.tsx`: la baja desde Movimientos con su llave y el borrador exacto, las consecuencias con sus días, y la ficha que vuelve a leerse como "Baja" con el día y el motivo; una baja futura queda programada y el trabajador sigue vigente; un día antes de la adscripción sin fin y una baja sin motivo no se envían. |
+| UX-078 (lista de consecuencias) | `Consequences` | `PersonRecord.test.tsx`: sin día dice que se elija; con día, las cinco líneas con el día siguiente y el último día. |
+| Los errores de la API | `TerminationPage` | `PersonRecord.test.tsx`: `EffectiveDateConflict` en el día y las adscripciones se vuelven a leer; `ManagerTreeBusy`; un 400 por campo; `InvalidStateTransition`; 403 fuera del alcance. |
+| La baja ya registrada y el permiso | `PersonMoves`, `TerminationPage`, `App.tsx` | `PersonRecord.test.tsx`: el último día y el motivo sin "Dar de baja", y su página dice que ya tiene baja; la relación cerrada por una transferencia; el auditor ve "Sin acceso" sin leer `/employees`. |
 
 ## Cambios a docs propuestos
 
@@ -362,4 +392,5 @@ UX-078 pide "cambios con fecha efectiva (nunca sobrescribir historial)". Esta pa
 - **09 UX-092 (zona horaria):** dar la etiqueta de cada una de las 12 zonas de México, no solo seis ejemplos. La web usa hoy la región de cada zona en `zone1970.tab` con el nombre IANA entre paréntesis (8d).
 - **09 UX-094 (Departamentos):** decir que, mientras los reportes no guarden la historia del árbol, mover un área aplica desde hoy y no pide fecha (8e-1; BLK-F1-002 ya lo propuso para 07).
 - **09 UX-094 (Jefes) y 07:** una lectura de los jefes vigentes de varios trabajadores (por área, equipo o página de la lista) para la tabla trabajador → jefe, y una asignación masiva que acepte o rechace cada fila por separado. Mientras no existan, la pestaña trabaja con un trabajador a la vez (8e-3).
+- **09 UX-078 (Acciones de baja):** decir que la lista de consecuencias muestra solo las que ya existen, y que cada bloque agrega la suya (la entrada a la app y al kiosco, el celular, las solicitudes futuras, las vacaciones proporcionales y la constancia de jornada) (8f-4).
 - **07 `EmployeeSummary` (UX-077):** agregar el jefe directo vigente y la modalidad del día al resumen de `GET /employees` (o una lectura por página), para que la tabla de Personas los muestre sin una consulta por fila (8f-1).

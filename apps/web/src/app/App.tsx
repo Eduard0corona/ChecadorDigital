@@ -39,6 +39,7 @@ import { NewPersonPage } from '../pages/people/NewPersonPage';
 import { PeoplePage } from '../pages/people/PeoplePage';
 import { AssignmentChangePage } from '../pages/people/AssignmentChangePage';
 import { PersonPage } from '../pages/people/PersonPage';
+import { TerminationPage } from '../pages/people/TerminationPage';
 import { DepartmentFormPage } from '../pages/structure/DepartmentFormPage';
 import { DepartmentsPage } from '../pages/structure/DepartmentsPage';
 import { AddTeamMemberPage } from '../pages/structure/AddTeamMemberPage';
@@ -117,6 +118,23 @@ export const routes: RouteObject[] = [
         element: (
           <RequirePermission permission="Organization.Manage">
             <AssignmentChangePage />
+          </RequirePermission>
+        ),
+      },
+      // The movements of a worker (UX-078): the termination with its last day worked and its reason (07: POST /employees/{employeeId}/terminate, "HR, ADM").
+      {
+        path: 'personas/:employeeId/movimientos',
+        element: (
+          <RequirePermission permission="Organization.Manage">
+            <PersonPage tab="moves" />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'personas/:employeeId/movimientos/baja',
+        element: (
+          <RequirePermission permission="Organization.Manage">
+            <TerminationPage />
           </RequirePermission>
         ),
       },
