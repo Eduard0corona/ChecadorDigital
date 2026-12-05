@@ -47,9 +47,10 @@ puede comprobar) y cada operación debe estar fuera de él:
   - un Sql(...) destructivo nunca: el contract usa la operación de EF equivalente, que sí se puede comprobar.
 Además, el SQL escrito a mano de la base no debe nombrarlo: los literales de cadena del C# de src/ fuera de las
 migraciones (las clases *Reader, 05 §3.4 regla 5) y los scripts .sql de db/; y la definición vigente de cada vista que
-mapea un ModelSnapshot de la base (`ToView`): el último `CREATE [OR ALTER] VIEW` de esa vista en las migraciones de la
-base, fuera de Down(), porque el código N-1 lee la vista y la vista lee esas columnas. Para una columna, cuenta el archivo
-que nombra la columna y su tabla. Y una operación cuyo nombre, tabla o esquema no es un literal no se puede comprobar.
+mapea un ModelSnapshot de la base (`ToView`): todos los literales del método (Up o un auxiliar, nunca Down()) con el
+último `CREATE [OR ALTER] VIEW` de esa vista en las migraciones de la base, porque el código N-1 lee la vista y la vista
+lee esas columnas. Una vista mapeada cuya definición no está así (en una constante, con el nombre interpolado o fuera de
+las migraciones) deja todo contract NO VERIFICABLE. Para una columna, cuenta el archivo que nombra la columna y su tabla. Y una operación cuyo nombre, tabla o esquema no es un literal no se puede comprobar.
 Así, el PR que quita la propiedad del modelo y el que borra la columna no pueden ser el mismo. Lo que el contract
 cubre sale como AVISO; lo que no, falla. Una declaración inválida también falla.
 
@@ -1027,13 +1028,17 @@ def mapped_views(root: Path, ref: str) -> set[tuple[str, str]]:
     return views
 
 
-def view_definitions(root: Path, ref: str, views: set[tuple[str, str]]) -> dict[tuple[str, str], tuple[str, str]]:
-    """La definición vigente en la base de cada vista de `views`, con su nombre y la ruta de su migración: el último
-    `CREATE [OR ALTER] VIEW` que la crea en las migraciones (la de mayor identificador y, dentro de ella, el último), fuera de
-    `Down()`, que deshace. hand_written_uses no lee las migraciones, y el snapshot no ata a la vista las columnas que lee de
-    otras tablas."""
+def view_definitions(
+    root: Path, ref: str, views: set[tuple[str, str]]
+) -> tuple[dict[tuple[str, str], tuple[str, str]], list[str]]:
+    """La definición vigente en la base de cada vista de `views`, con la ruta de su migración: todos los literales del método
+    con el último `CREATE [OR ALTER] VIEW` que la crea en las migraciones (la de mayor identificador y, dentro de ella, el
+    último), fuera de `Down()`, que deshace. Todos los literales, porque el SQL puede venir partido (`"…" + "…"`).
+    hand_written_uses no lee las migraciones, y el snapshot no ata a la vista las columnas que lee de otras tablas.
+    Devuelve también las vistas de `views` sin una definición así (en una constante, con el nombre interpolado o fuera de
+    las migraciones), que el gate no puede comprobar."""
     if not views:
-        return {}
+        return {}, []
     listed = git(root, "grep", "-l", "-i", "-w", "-F", "-e", "VIEW", ref, "--", ":(glob)**/Migrations/**", check=False)
     if listed.returncode not in (0, 1):
         raise ToolError("`git grep` falló al buscar la definición de las vistas en la base")
@@ -1045,15 +1050,15 @@ def view_definitions(root: Path, ref: str, views: set[tuple[str, str]]) -> dict[
         for method, _, body in builder_methods(lex(show(root, ref, path))[0]):
             if method == "Down":
                 continue
-            for token in body:
-                if token.kind != "str":
-                    continue
-                for create in CREATE_VIEW_RE.finditer(token.value):
+            literals = [token.value for token in body if token.kind == "str"]
+            for literal in literals:
+                for create in CREATE_VIEW_RE.finditer(literal):
                     schema = _sql_name(create.group("schema")) if create.group("schema") else "dbo"
                     view = (schema.lower(), _sql_name(create.group("name")).lower())
                     if view in views and (view not in found or match.group("id") >= found[view][0]):
-                        found[view] = (match.group("id"), path, token.value)
-    return {view: (path, text) for view, (_, path, text) in found.items()}
+                        found[view] = (match.group("id"), path, "\n".join(literals))
+    missing = sorted(f"{schema}.{name}" for schema, name in views - found.keys())
+    return {view: (path, text) for view, (_, path, text) in found.items()}, missing
 
 
 def view_uses(definitions: dict[tuple[str, str], tuple[str, str]], name: str, table: str | None) -> list[str]:
@@ -1169,15 +1174,26 @@ def main(argv: list[str] | None = None) -> int:
         root = resolve_root(args.root)
         base = check_ref("--base", args.base)
         head = check_ref("--head", args.head)
-        views: dict[tuple[str, str], tuple[str, str]] = {}
-        views_read = False
+        views: tuple[dict[tuple[str, str], tuple[str, str]], list[str]] | None = None
+
+        def read_views() -> tuple[dict[tuple[str, str], tuple[str, str]], list[str]]:
+            # Las vistas de la base se leen una vez, y solo si un contract llega a comprobarlas.
+            nonlocal views
+            if views is None:
+                views = view_definitions(root, base, mapped_views(root, base))
+            return views
 
         def uses(name: str, table: str | None) -> list[str]:
-            # Las vistas de la base se leen una vez, y solo si un contract llega a esta comprobación.
-            nonlocal views, views_read
-            if not views_read:
-                views, views_read = view_definitions(root, base, mapped_views(root, base)), True
-            return hand_written_uses(root, base, name, table) + view_uses(views, name, table)
+            return hand_written_uses(root, base, name, table) + view_uses(read_views()[0], name, table)
+
+        def unread_views() -> str | None:
+            missing = read_views()[1]
+            if not missing:
+                return None
+            return (
+                f"NO VERIFICABLE: el código N-1 lee la vista {', '.join(missing)}, y el gate no encontró su definición en las "
+                "migraciones de la base (un CREATE VIEW en literales de cadena dentro de Up o de un auxiliar), así que no sabe qué columnas lee"
+            )
 
         for status, path in changed_paths(root, base, head):
             match = MIGRATION_PATH_RE.match(path)
@@ -1210,7 +1226,7 @@ def main(argv: list[str] | None = None) -> int:
                     continue
                 model = base_model(root, base, match.group("dir")) if found else None
                 for operation in found:
-                    gap = contract_gap(operation, model, uses)
+                    gap = contract_gap(operation, model, uses) or unread_views()
                     if gap:
                         problems += 1
                         print(f"{path}:{operation.line}: {operation.what} en Up(): el contract no lo cubre: {gap}.")

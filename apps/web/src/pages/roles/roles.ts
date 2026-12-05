@@ -1,3 +1,5 @@
+import { serverNow } from '@jornada/api-client';
+import { localDateOf } from '@jornada/ui-web';
 import { useTranslation } from 'react-i18next';
 import { useWorkSites } from '../employers/EmployerRegistrationsPage';
 import { useAllEmployers } from '../sites/WorkSitesPage';
@@ -39,6 +41,31 @@ export const SCOPE_TYPES = [
 export type ScopeType = (typeof SCOPE_TYPES)[number];
 export const isScopeType = (value: string): value is ScopeType =>
   (SCOPE_TYPES as readonly string[]).includes(value);
+
+/** The scopes each role takes (`RoleAssignmentRules.Scopes` of the API), in the order the form offers them. */
+export const ROLE_SCOPES: Readonly<Record<RoleCode, readonly ScopeType[]>> = {
+  Employee: ['Self'],
+  HrGeneralist: ['Tenant', 'Employer', 'WorkSite', 'Department', 'Team'],
+  TenantAdmin: ['Tenant'],
+  Payroll: ['Tenant', 'Employer'],
+  Auditor: ['Tenant', 'Employer', 'WorkSite'],
+  DeviceAdmin: ['Tenant', 'WorkSite'],
+  ExecutiveViewer: ['Tenant', 'Employer', 'WorkSite', 'Department'],
+};
+
+/** The role that always carries a last day (05 §8.5: the access of an auditor ends). */
+export const BOUNDED_ROLE: RoleCode = 'Auditor';
+
+/** Whether a scope names a unit (an employer, a work site, a department or a team) and not the whole tenant or the own records. */
+export const hasUnit = (scope: ScopeType) => scope !== 'Tenant' && scope !== 'Self';
+
+/** The zone where the days of the roles start and end (`AssignedRolesReader.ValidityZone` of the API). */
+export const ROLES_ZONE = 'America/Mexico_City';
+
+/** Today in the zone of the roles by the clock of the server: the first day a new role may take (the API refuses an earlier one). */
+export function rolesToday(): string {
+  return localDateOf(new Date(serverNow()).toISOString(), ROLES_ZONE);
+}
 
 /** The states of the membership of a person in the tenant (`MembershipStatus`), in the order of the filter. */
 export const MEMBERSHIP_STATUSES = ['Active', 'Invited', 'Suspended', 'Revoked'] as const;

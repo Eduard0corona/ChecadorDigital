@@ -1,6 +1,6 @@
 # BLK-F1-008 — Web de administración de la organización
 
-> **Estado (5-dic-2026):** en curso. Las partes 8a, 8b, 8c-1, 8c-2, 8d, 8e-1, 8e-2, 8e-3, 8f-1, 8f-2, 8f-3, 8f-4, 8f-5 y 8g-1 están fusionadas (Eduard0corona/ChecadorDigital#174, Eduard0corona/ChecadorDigital#176, Eduard0corona/ChecadorDigital#177, Eduard0corona/ChecadorDigital#178, Eduard0corona/ChecadorDigital#179, Eduard0corona/ChecadorDigital#180, Eduard0corona/ChecadorDigital#181, Eduard0corona/ChecadorDigital#182, Eduard0corona/ChecadorDigital#183, Eduard0corona/ChecadorDigital#184, Eduard0corona/ChecadorDigital#185, Eduard0corona/ChecadorDigital#186, Eduard0corona/ChecadorDigital#187 y Eduard0corona/ChecadorDigital#188); la 8g-2 está en este PR.
+> **Estado (5-dic-2026):** en curso. Las partes 8a, 8b, 8c-1, 8c-2, 8d, 8e-1, 8e-2, 8e-3, 8f-1, 8f-2, 8f-3, 8f-4, 8f-5, 8g-1 y 8g-2 están fusionadas (Eduard0corona/ChecadorDigital#174, Eduard0corona/ChecadorDigital#176, Eduard0corona/ChecadorDigital#177, Eduard0corona/ChecadorDigital#178, Eduard0corona/ChecadorDigital#179, Eduard0corona/ChecadorDigital#180, Eduard0corona/ChecadorDigital#181, Eduard0corona/ChecadorDigital#182, Eduard0corona/ChecadorDigital#183, Eduard0corona/ChecadorDigital#184, Eduard0corona/ChecadorDigital#185, Eduard0corona/ChecadorDigital#186, Eduard0corona/ChecadorDigital#187, Eduard0corona/ChecadorDigital#188 y Eduard0corona/ChecadorDigital#189); la 8g-3 está en este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-007. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-007.
 >
@@ -24,8 +24,8 @@
 >    - **8f-5** (Eduard0corona/ChecadorDigital#187; §13): en Movimientos, la transferencia a otra razón social y el reingreso (RF-ADM-015).
 > 7. **8g**: los roles, en tres PR:
 >    - **8g-1** (Eduard0corona/ChecadorDigital#188; §14): `GET /users` con las personas del tenant, su estado, su MFA, su trabajador vinculado y sus roles vigentes o programados;
->    - **8g-2** (este PR; §15): UX-098, la pestaña Usuarios con los roles como chips y la ficha de una persona con su historial;
->    - **8g-3**: UX-098, asignar un rol con alcance y vigencia y revocarlo (RF-ADM-011).
+>    - **8g-2** (Eduard0corona/ChecadorDigital#189; §15): UX-098, la pestaña Usuarios con los roles como chips y la ficha de una persona con su historial;
+>    - **8g-3** (este PR; §16): UX-098, asignar un rol con alcance y vigencia y revocarlo (RF-ADM-011).
 > 8. **8h**: UX-090, el asistente mínimo con la lista del cliente (RF-ADM-001 CA2). Invitar espera a BLK-F1-009.
 > 9. **8i**: la siembra de un administrador, la E2E "crear razón social → centro → trabajador → asignar jefe y rol" con axe y las capturas; cierra el bloque.
 
@@ -479,6 +479,41 @@ UX-098 (Roles y usuarios) tiene la pestaña **Usuarios**: cada persona con sus r
 | 07 (`Role.Manage` para leer los roles) | `settings.ts`, `App.tsx` | El administrador ve la entrada en Configuración; RH no la ve y recibe "Sin acceso" sin pedir nada a la API. |
 | RF-ADM-011 (las páginas de personas y el último día de un rol) | `TenantMembers.ListAsync`, `UserViews.RolesAsync` | `UserEndpointsTests.RF_ADM_011_the_pages_go_past_people_with_the_same_name_by_their_id_and_a_role_that_ends_today_is_still_a_chip` (integración). |
 | 11 §5.5 punto 3 (expand/contract) | `tools/check_expand_contract.py` (`mapped_views`, `view_definitions`, `view_uses`) | `test_a_contract_fails_while_a_view_the_base_maps_still_reads_it` (autoprueba de los gates). |
+
+## 16. Asignar y revocar roles (parte 8g-3)
+
+UX-098 cierra con los cambios: asignar un rol a una persona con su alcance y su vigencia, y revocarlo (RF-ADM-011). La API es la de BLK-F1-002 2e-2 (07 API-Admin-Policies): `POST /role-assignments` y `POST /role-assignments/{assignmentId}/revoke`, los dos con `Idempotency-Key` y con una autenticación reciente (`x-reauth`, 05 §8.3).
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Asignar | `AssignRoleForm` en la ficha de roles (`UserRolesPage`) | La persona elige el rol; el alcance ofrece solo los que ese rol toma (`ROLE_SCOPES`, el espejo de `RoleAssignmentRules.Scopes`), y un rol con un solo alcance (Administrador, Trabajador) lo toma solo. Si el alcance nombra una unidad, pide la razón social, el centro, el área (con su ruta) o el equipo, solo entre los activos. El primer día es hoy por defecto y no va antes de hoy en la zona de los roles (`rolesToday`); el último es opcional, salvo para el auditor (05 §8.5), y no va antes del primero. Va con su `Idempotency-Key`. Con éxito, la página dice "Asignaste Nómina · Toda la organización a Beto Ruiz" (y "desde el…" si es programado), vuelve a leer a la persona, su historial y la lista, y el formulario empieza de nuevo. |
+| Revocar | `RevokeRole` | El historial tiene "Revocar" en cada asignación vigente o programada (con el rol y el alcance en su nombre accesible). El botón abre una confirmación que toma el foco: "¿Revocar RH · Centro Planta Norte?", con lo que pasa ("desde este momento deja de dar acceso, digan lo que digan sus fechas; queda en el historial"). Confirmar envía la revocación con su `Idempotency-Key`; con éxito, la página lo dice y vuelve a leer. |
+| La reautenticación | `ReauthNotice` (de la red de la oficina, con los textos de los roles) | Sin una autenticación reciente (`useRecentAuthentication`, con el reloj del servidor), el formulario y la confirmación muestran "Confirma tu identidad para cambiar roles" y el botón que vuelve a esta página después de confirmar. Si la API responde 401 `ReauthenticationRequired`, el aviso dice que venció y que no se cambió nada. |
+| Los errores | `AssignRoleForm`, `RevokeRole` | 409 `RoleAssignmentsBusy`: otro cambio de roles está en curso, que intente en unos segundos. Al asignar, 409 `EffectiveDateConflict` va en el primer día ("ya tiene ese rol con ese alcance en alguno de esos días, o el primer día ya pasó") y vuelve a leer los roles; 404 dice que la persona ya no pertenece o la unidad ya no existe, y vuelve a leer las unidades; un 400 va por campo. Al revocar, 409 `InvalidStateTransition` dice que ya está revocada o terminó (y, si es de administrador, que puede ser el último vigente con acceso), y 404 que ya no existe; los dos vuelven a leer el historial. 403 se dice en su lugar. |
+| Quien salió | `UserRolesPage` | A una persona con la membresía revocada no se le ofrece el formulario: la API responde 404, porque nunca volverá a entrar. Su historial y la revocación de lo que aún tuviera siguen a la vista. |
+
+### Decisiones y `SUPUESTO:` (parte 8g-3)
+
+- **Los alcances de cada rol se repiten en la web** (`ROLE_SCOPES`) para no ofrecer lo que la API rechaza. Si 02 §5.2 cambia, cambian los dos; la API decide de todos modos (400 por campo).
+- **"Hoy" para un rol es el día en America/Mexico_City** con el reloj del servidor, la zona con la que la API decide la vigencia. Así el formulario no propone un día que la API rechace por la hora del navegador.
+- **El aviso de reautenticación se comparte** con la red de la oficina: el mismo componente con otros textos, en lugar de una tercera copia.
+- `SUPUESTO:` **El mensaje del último administrador no se separa** del de "ya revocada": la API responde el mismo `InvalidStateTransition` a los dos. Para un rol de administrador la página menciona las dos causas, sin afirmar cuál fue.
+- **Sin acciones masivas ni plantillas de roles:** UX-098 no las pide para el MVP; un rol a la vez deja claro el alcance y la vigencia de cada uno.
+- **Un rol programado que también termina muestra sus dos días** (MINOR de la revisión de Eduard0corona/ChecadorDigital#189). El chip decía solo "desde el…", así que un auditor del 10 de enero al 10 de febrero parecía un acceso sin fin hasta abrir el historial. Ahora dice "del 10/01/2027 al 10/02/2027" (`RoleChips`, `page.roles.chip.between`).
+- **El gate no da por revisada una vista que no pudo leer** (MINOR de la revisión de Eduard0corona/ChecadorDigital#189). La definición de una vista son ahora todos los literales del método que la crea, así que un SQL partido con `+` cuenta completo. Una vista que un snapshot de la base mapea, pero cuya definición no está en literales dentro de `Up` o de un auxiliar (en una constante o con el nombre interpolado), deja todo contract como NO VERIFICABLE, porque el gate no sabe qué columnas lee.
+- **Una operación que salió bien olvida su llave si el formulario sigue en la página** (MAJOR de la revisión de este PR). La llave se guardaba por cuerpo, así que asignar un rol, revocarlo y asignarlo igual el mismo día reusaba la llave, la API repetía su 201 guardado (24 h) y la página decía "Asignaste…" sin crear nada. `useIdempotencyKey` tiene ahora un `reset()`, y lo llaman los formularios que no salen de la página después del éxito: asignar un rol y cambiar de jefe directo. Los demás navegan, y la revocación y la baja de un registro patronal desmontan su componente.
+
+### Trazabilidad (parte 8g-3)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| RF-ADM-011 (asignar con alcance y vigencia) | `AssignRoleForm`, `roles.ts` | `Roles.test.tsx`: `RF_ADM_011_assigns_a_role_with_its_scope_and_days_with_a_recent_authentication_and_its_Idempotency_Key` (los alcances que ofrece RH, solo el centro activo, el borrador exacto, la llave, el mensaje y la persona leída de nuevo); un rol programado sin unidad ni último día; solo los alcances de cada rol, la unidad, el primer día desde hoy, el último día del auditor y que no vaya antes del primero. |
+| RF-ADM-011 (revocar, el historial se conserva) | `RevokeRole`, `UserRolesPage` | `RF_ADM_011_revokes_a_role_after_confirming_it_and_keeps_it_in_the_history` (la confirmación con el foco, la llave, el mensaje y el historial leído de nuevo); "Revocar" solo en lo vigente o programado; la revocación rechazada (ya revocada, el último administrador) vuelve a leer el historial. |
+| 07 §2.2 `x-reauth` y 05 §8.3 | `ReauthNotice` | Sin autenticación reciente se pide confirmar la identidad, de vuelta a la misma página, y no se ofrece confirmar la revocación; el 401 dice que venció y que no se cambió nada. |
+| 07 (los errores de `/role-assignments`) | `AssignRoleForm` | `RoleAssignmentsBusy`, `EffectiveDateConflict` y 404, con los roles leídos de nuevo; a quien salió no se le ofrece el formulario. |
+| UX-098 (chips con alcance y vigencia) | `RoleChips` | `Roles.test.tsx`: un rol programado que también termina muestra sus dos días; uno sin último día, solo el primero. |
+| 07 §1.4 (`Idempotency-Key`, una por operación) | `useIdempotencyKey` (`reset`), `AssignRoleForm`, `ManagersPage` | `idempotency.test.ts` (la misma llave para el mismo cuerpo, otra para otro cuerpo, y otra para el mismo cuerpo después de `reset`); `Roles.test.tsx`: asignar, revocar y volver a asignar el mismo rol manda dos llaves distintas. |
+| 11 §5.5 punto 3 (expand/contract) | `tools/check_expand_contract.py` (`view_definitions`) | `test_a_contract_fails_while_a_view_the_base_maps_still_reads_it` (el SQL partido con `+`) y `test_a_view_whose_definition_the_gate_cannot_read_leaves_every_contract_unverifiable` (en una constante, interpolada y en línea). |
 
 ## Cambios a docs propuestos
 

@@ -922,7 +922,8 @@ class GitCliTests(TempRepoTestCase):
     def test_a_contract_fails_while_a_view_the_base_maps_still_reads_it(self):
         """The review of Eduard0corona/ChecadorDigital#188: the code N-1 reads a view (`ToView`) and the view reads columns of other
         tables, in SQL that lives in a migration. Only the definition in force counts: not the one Down() restores, not an older
-        one, and not that of a view the base does not map."""
+        one, and not that of a view the base does not map. The review of Eduard0corona/ChecadorDigital#189: SQL split with `+`
+        counts whole."""
         first = "CREATE OR ALTER VIEW [sample].[Directory] AS SELECT t.Id, t.OldCode, t.LegacyCode AS Shown FROM [sample].[Thing] AS t"
         second = (
             "CREATE OR ALTER VIEW [sample].[Directory] AS SELECT t.Id, t.LegacyCode AS Shown FROM [sample].[Thing] AS t "
@@ -934,6 +935,9 @@ class GitCliTests(TempRepoTestCase):
               migration(f'migrationBuilder.Sql("""\n    {second}\n    """);', f'migrationBuilder.Sql("{first}");', name="DirectoryAgain"))
         write(self.root, f"{MIGRATIONS}/20261201095800_Unmapped.cs",
               migration('migrationBuilder.Sql("CREATE VIEW sample.Unused AS SELECT Ghost FROM sample.Thing");', name="Unmapped"))
+        write(self.root, f"{MIGRATIONS}/20261201095900_Joined.cs",
+              migration('migrationBuilder.Sql("CREATE OR ALTER VIEW [sample].[Joined] AS SELECT j.Id, j.Code " + "FROM [sample].[Linked] AS j");',
+                        name="Joined"))
         directory = """
         modelBuilder.Entity("Jornada.Modules.Sample.Directory", b =>
             {
@@ -945,18 +949,55 @@ class GitCliTests(TempRepoTestCase):
                 b.ToView("Directory", "sample");
             });
         """
-        self.base_with(snapshot(THING, directory))
+        self.base_with(snapshot(THING, directory, directory.replace("Directory", "Joined")))
         again = f"{MIGRATIONS}/20261201095500_DirectoryAgain.cs, vista sample.directory"
         cases = [
             ('migrationBuilder.DropColumn(name: "LegacyCode", schema: "sample", table: "Thing");', 1,
              f"el SQL escrito a mano de la base todavía nombra «LegacyCode» ({again})"),
             ('migrationBuilder.DropTable(name: "Gone", schema: "sample");', 1, f"todavía nombra «Gone» ({again})"),
+            ('migrationBuilder.DropTable(name: "Linked", schema: "sample");', 1,
+             f"todavía nombra «Linked» ({MIGRATIONS}/20261201095900_Joined.cs, vista sample.joined)"),
             ('migrationBuilder.DropColumn(name: "OldCode", schema: "sample", table: "Thing");', 0, ""),
             ('migrationBuilder.DropColumn(name: "Ghost", schema: "sample", table: "Thing");', 0, ""),
             ('migrationBuilder.DropColumn(name: "LegacyCode", schema: "sample", table: "Other");', 0, ""),
         ]
         for up, code, expected in cases:
             with self.subTest(up=up):
+                self.add("20261215090000_Contract", up, header=CONTRACT)
+                proc = self.gate()
+                self.assertExit(proc, code)
+                self.assertIn(expected, self.out(proc))
+
+    def test_a_view_whose_definition_the_gate_cannot_read_leaves_every_contract_unverifiable(self):
+        """The review of Eduard0corona/ChecadorDigital#189: a view the base maps, defined in a constant or with an interpolated
+        name, reads columns the gate cannot see; until its definition is written inline, no contract counts as covered."""
+        hidden = """
+        modelBuilder.Entity("Jornada.Modules.Sample.Hidden", b =>
+            {
+                b.Property<string>("Shown")
+                    .HasColumnType("nvarchar(200)");
+
+                b.ToTable((string)null);
+
+                b.ToView("Hidden", "sample");
+            });
+        """
+        constant = migration(
+            "migrationBuilder.Sql(Scripts.ViewSql);", name="Hidden",
+            header='    internal static class Scripts\n    {\n        public const string ViewSql = "CREATE VIEW [sample].[Hidden] AS SELECT Ghost AS Shown FROM [sample].[Thing]";\n    }\n\n',
+        )
+        interpolated = migration('migrationBuilder.Sql($"CREATE VIEW [{Schema}].[Hidden] AS SELECT Ghost AS Shown FROM [sample].[Thing]");', name="Hidden")
+        inline = migration('migrationBuilder.Sql("CREATE VIEW [sample].[Hidden] AS SELECT Ghost AS Shown FROM [sample].[Thing]");', name="Hidden")
+        up = 'migrationBuilder.DropColumn(name: "Legacy", schema: "sample", table: "Other");'
+        cases = [
+            (constant, 1, "NO VERIFICABLE: el código N-1 lee la vista sample.hidden"),
+            (interpolated, 1, "NO VERIFICABLE: el código N-1 lee la vista sample.hidden"),
+            (inline, 0, ""),
+        ]
+        for definition, code, expected in cases:
+            with self.subTest(code=code, expected=expected, definition=definition[-160:]):
+                write(self.root, f"{MIGRATIONS}/20261201095000_Hidden.cs", definition)
+                self.base_with(snapshot(THING, hidden))
                 self.add("20261215090000_Contract", up, header=CONTRACT)
                 proc = self.gate()
                 self.assertExit(proc, code)

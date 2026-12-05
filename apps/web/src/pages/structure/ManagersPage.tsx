@@ -286,6 +286,8 @@ function AssignForm({
         withIdempotencyKey(keyFor({ employeeId: worker.id, ...draft })),
       ),
     onSuccess: async (saved) => {
+      // The form stays on the page: the same manager from the same day sent again is another operation, with its own key.
+      keyFor.reset();
       await queryClient.invalidateQueries({ queryKey: getEmployeeManagerListQueryKey(worker.id) });
       form.reset({ managerEmployeeId: '', validFrom: today });
       setManager(null);
