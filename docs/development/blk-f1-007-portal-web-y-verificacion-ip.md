@@ -1,14 +1,14 @@
 # BLK-F1-007 — Portal web del trabajador y verificación web+IP
 
-> **Estado (5-dic-2026):** en curso. La parte 7a es este PR.
+> **Estado (5-dic-2026):** en curso. La parte 7a (#166) está fusionada; la 7b-1 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-006. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-006.
 >
 > El bloque (10 BLK-F1-007) es la primera rebanada vertical real: un trabajador de oficina o remoto marca desde el navegador, con verificación por red. Se entrega en partes, cada una en su PR:
 >
-> 1. **7a** (este PR; §1): quién llama. Un componente propio lee la IP del cliente, el esquema y el nombre público solo a través de los saltos del *front-end* de App Service y de Application Gateway (ADR-IMP-001, SEC-020). Se usa en `Jornada.Api` y `Jornada.Identity`, y el Bicep le da a las apps la subred `snet-agw`.
+> 1. **7a** (#166; §1): quién llama. Un componente propio lee la IP del cliente, el esquema y el nombre público solo a través de los saltos del *front-end* de App Service y de Application Gateway (ADR-IMP-001, SEC-020). Se usa en `Jornada.Api` y `Jornada.Identity`, y el Bicep le da a las apps la subred `snet-agw`.
 > 2. **7b**: los rangos permitidos, en dos PR:
->    - **7b-1** (§2): `org.AllowedIpRange` con `GET`/`POST /allowed-ip-ranges` y `POST /{id}/deactivate`, por tenant y por centro de trabajo.
+>    - **7b-1** (este PR; §2): `org.AllowedIpRange` con `GET`/`POST /allowed-ip-ranges` y `POST /{id}/deactivate`, por tenant y por centro de trabajo.
 >    - **7b-2**: la sección "Red de la oficina" de UX-092 en la web, con "Probar mi IP actual".
 > 3. **7c**: `WebIpEvaluator` y la red del marcaje. Incluye la consulta de los rangos del trabajador en su día, `time.PunchNetwork` (IP y *user-agent*, 1 año), `AllowedIpRangeId` e `IpCommitment` en `Punch`, y `ipCheck` e `ipCommitment` en la entrada `PunchRecorded`. Cubre RF-MAR-016 CA1, RF-VER-009 CA1 y CA2, y las dos primeras partes de TST-064. También mide el p95 informativo de `POST /punches` con Testcontainers que 10 BLK-F1-006 pide (MINOR de #165).
 > 4. **7d**: los anonimizadores. Una base local de ASN de nube y VPN, con su carga mensual por job y sin llamadas externas al marcar, y el detector síncrono `AnonymizerIp` (TST-064, tercera parte; F12). Su fuente y su licencia son la `PREGUNTA ABIERTA` Q1.
@@ -96,3 +96,5 @@ ADR-IMP-001 punto 2: en staging y prod la solicitud pasa por dos saltos antes de
 - 05 §7.6: cambiar "`ForwardedHeadersOptions` confiando solo en la subred de Application Gateway (`KnownNetworks`)" por la lectura de dos saltos de ADR-IMP-001. El plan (10 BLK-F1-007) dice lo mismo.
 - 08 SEC-047: agregar la IP a lo que se enmascara, como ya dicen 05 §16 y TST-076.
 - 09 UX-012: quitar la fila "No se registró (solo con política Bloquear)", que contradice D18 y C-02.
+- 07 `/allowed-ip-ranges`: decir quién lee los rangos (aquí, `Organization.View`) y agregar `DuplicateAllowedIpRange` (409) al catálogo de errores (7b-1).
+- 06 ENT-AllowedIpRange: fijar el prefijo mínimo (/8 en IPv4 y /16 en IPv6) y que `Cidr` se guarda en su texto canónico (7b-1).
