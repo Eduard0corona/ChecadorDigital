@@ -182,19 +182,23 @@ public sealed class AllowedIpRangeEndpointsTests(SqlServerFixture sql)
 
             // The table keeps each row one network, whatever writes it.
             await using var connection = await identity.Database.OpenAsync(TestDatabase.TenantA);
-            // An IPv6 row with addresses of 4 bytes, a level and its work site that disagree, and a family that is not one.
+            // An IPv6 row with addresses of 4 bytes, a level and its work site that disagree, a family that is not one, an empty period (the range would
+            // never count, and the period decides whether a web punch matches it), and a status and a level that are not ones. Each row breaks one CHECK.
             foreach (var (values, constraint) in new[]
             {
-                ("'Tenant', NULL, 6, 0xC9960A00, 0xC9960AFF", "CK_AllowedIpRange_Range"),
-                ("'Tenant', NEWID(), 4, 0xC9960A00, 0xC9960AFF", "CK_AllowedIpRange_ScopeId"),
-                ("'WorkSite', NULL, 4, 0xC9960A00, 0xC9960AFF", "CK_AllowedIpRange_ScopeId"),
-                ("'Tenant', NULL, 5, 0xC9960A00, 0xC9960AFF", "CK_AllowedIpRange_Family"),
+                ("'Tenant', NULL, 6, 0xC9960A00, 0xC9960AFF, NULL, 'Active'", "CK_AllowedIpRange_Range"),
+                ("'Tenant', NEWID(), 4, 0xC9960A00, 0xC9960AFF, NULL, 'Active'", "CK_AllowedIpRange_ScopeId"),
+                ("'WorkSite', NULL, 4, 0xC9960A00, 0xC9960AFF, NULL, 'Active'", "CK_AllowedIpRange_ScopeId"),
+                ("'Tenant', NULL, 5, 0xC9960A00, 0xC9960AFF, NULL, 'Active'", "CK_AllowedIpRange_Family"),
+                ("'Tenant', NULL, 4, 0xC9960A00, 0xC9960AFF, '2027-01-01', 'Active'", "CK_AllowedIpRange_Validity"),
+                ("'Tenant', NULL, 4, 0xC9960A00, 0xC9960AFF, NULL, 'Closed'", "CK_AllowedIpRange_Status"),
+                ("'Building', NEWID(), 4, 0xC9960A00, 0xC9960AFF, NULL, 'Active'", "CK_AllowedIpRange_ScopeType"),
             })
             {
                 await using var insert = connection.CreateCommand();
                 insert.CommandText = $"""
-                    INSERT INTO org.AllowedIpRange (Id, TenantId, ScopeType, ScopeId, Family, RangeStart, RangeEnd, Cidr, Label, ValidFrom, Status)
-                    VALUES (NEWID(), @tenant, {values}, '201.150.10.0/24', N'Fila', '2027-01-01', 'Active');
+                    INSERT INTO org.AllowedIpRange (Id, TenantId, ScopeType, ScopeId, Family, RangeStart, RangeEnd, ValidTo, Status, Cidr, Label, ValidFrom)
+                    VALUES (NEWID(), @tenant, {values}, '201.150.10.0/24', N'Fila', '2027-01-01');
                     """;
                 insert.Parameters.AddWithValue("@tenant", TenantA);
                 (await Should.ThrowAsync<SqlException>(() => insert.ExecuteNonQueryAsync(Token))).Message.ShouldContain(constraint, Case.Sensitive, values);
