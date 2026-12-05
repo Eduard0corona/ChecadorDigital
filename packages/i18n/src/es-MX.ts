@@ -2033,6 +2033,8 @@ export const esMX = {
           forbidden:
             'Uno de los trabajadores ya no está en tu alcance. Vuelve a Personas y elige de nuevo.',
           concurrent: 'Otra impresión de estas invitaciones terminó antes. Vuelve a intentarlo.',
+          rejected:
+            'La selección no se pudo imprimir tal como está. Vuelve a Personas y elige de nuevo.',
           sheet: {
             label: 'Invitación de {{name}}',
             heading: 'Activa tu cuenta de Jornada',

@@ -312,6 +312,9 @@ El diseño está en [ADR-IMP-005](../adr/ADR-IMP-005-canje-del-codigo-de-activac
   - un número repetido en la misma razón social, o una CURP repetida, es error de la fila posterior: un archivo nunca da dos trabajadores (CA2);
   - las claves (razón social, centro, área, jefe) se quedan como texto: se resuelven contra la organización en 9f-2.
 - **La fecha de nacimiento** (`fecha_nacimiento`, TST-088, D36) se convierte en el día en que cumple 16 y el día en que cumple 18, solo si aún no los cumple, con el "hoy" de la organización. La fila nunca la guarda.
+- **Los dos MINOR de la parte 9c** (Eduard0corona/ChecadorDigital#199):
+  - una impresión rechazada dice "ya no existe" solo con un 404; un 401 dice que la sesión terminó y cualquier otro rechazo sin código conocido (un 400, por ejemplo) dice que la selección no se pudo imprimir y pide elegir de nuevo, sin culpar a un trabajador;
+  - una prueba con 101 trabajadores elegibles: con 100 elegidos el botón sirve y no hay aviso; con 101 se apaga y dice "quita 1 de la selección"; al quitar uno vuelve a servir.
 
 ### Decisiones y `SUPUESTO:` (parte 9f-1)
 

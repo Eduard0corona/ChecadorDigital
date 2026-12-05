@@ -907,6 +907,48 @@ describe('RF-ADM-008, the printed invitations', () => {
     ).toBeInTheDocument();
   });
 
+  it('RF_ADM_008_prints_up_to_100_at_a_time_and_says_how_many_to_take_out_beyond_that', async () => {
+    // jsdom lays nothing out: an area as tall as the 101 rows shows them all at once.
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(101 * 48);
+    const stored = Array.from({ length: 101 }, (_, index) =>
+      summary(`emp-${String(index)}`, `Persona${String(index)} Prueba`, {
+        employeeNumber: String(index).padStart(4, '0'),
+      }),
+    );
+    renderPeople(PEOPLE, hr, { stored });
+
+    const boxes = await screen.findAllByRole('checkbox', { name: /para imprimir su invitación/ });
+    expect(boxes).toHaveLength(101);
+    const [first, ...others] = boxes;
+    const last = others.at(-1);
+    if (first === undefined || last === undefined) {
+      throw new Error('The list draws no checkbox.');
+    }
+
+    for (const box of boxes.slice(0, 100)) {
+      fireEvent.click(box);
+    }
+
+    // The same limit as the API (07, POST /invitations/print): 100 can still be printed.
+    expect(screen.getByText('100 trabajadores elegidos')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Imprimir invitaciones' })).toBeEnabled();
+    expect(screen.queryByText(/Se imprimen hasta 100 a la vez/)).not.toBeInTheDocument();
+
+    fireEvent.click(last);
+
+    expect(screen.getByText('101 trabajadores elegidos')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Imprimir invitaciones' })).toBeDisabled();
+    expect(
+      screen.getByText('Se imprimen hasta 100 a la vez: quita 1 de la selección.'),
+    ).toBeInTheDocument();
+
+    fireEvent.click(first);
+
+    expect(screen.getByRole('button', { name: 'Imprimir invitaciones' })).toBeEnabled();
+    expect(screen.queryByText(/Se imprimen hasta 100 a la vez/)).not.toBeInTheDocument();
+    // 101 rows drawn again on every choice take a few seconds in jsdom.
+  }, 20_000);
+
   it('RF_ADM_008_generates_one_sheet_per_worker_with_its_code_its_QR_its_number_and_when_it_expires_and_prints_them', async () => {
     const user = userEvent.setup();
     const print = vi.spyOn(window, 'print').mockImplementation(() => undefined);
@@ -1029,6 +1071,16 @@ describe('RF-ADM-008, the printed invitations', () => {
       'a worker who no longer exists',
       { status: 404, body: { status: 404, code: 'NotFound', employeeId: 'emp-otro' } },
       'Uno de los trabajadores ya no existe.',
+    ],
+    [
+      'a session that ended',
+      { status: 401, body: { status: 401, code: 'Unauthenticated' } },
+      'Tu sesión terminó. Vuelve a entrar para continuar.',
+    ],
+    [
+      'a selection the API refuses as it is',
+      { status: 400, body: { status: 400, code: 'ValidationFailed' } },
+      'La selección no se pudo imprimir tal como está.',
     ],
   ])(
     'RF_ADM_008_a_print_refused_for_%s_says_why_and_issues_no_sheet',
