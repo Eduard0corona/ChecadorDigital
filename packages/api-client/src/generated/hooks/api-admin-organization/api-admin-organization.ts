@@ -25,6 +25,10 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AllowedIpRangeDraft,
+  AllowedIpRangePage,
+  AllowedIpRangeView,
+  AllowedIpRangesListParams,
   AssignmentChangeDraft,
   AssignmentHistory,
   AssignmentView,
@@ -126,7 +130,264 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   return result;
 };
 
-export const getDepartmentsListUrl = (params?: DepartmentsListParams,) => {
+export const getAllowedIpRangesListUrl = (params?: AllowedIpRangesListParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/allowed-ip-ranges?${stringifiedParams}` : `/api/v1/allowed-ip-ranges`
+}
+
+/**
+ * @summary Rangos IP desde los que cuenta un marcaje web, por descripción
+ */
+export const allowedIpRangesList = async (params?: AllowedIpRangesListParams, options?: Parameters<typeof apiFetch>[1]): Promise<AllowedIpRangePage> => {
+
+  return apiFetch<AllowedIpRangePage>(getAllowedIpRangesListUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getAllowedIpRangesListQueryKey = (params?: AllowedIpRangesListParams,) => {
+    return [
+    `/api/v1/allowed-ip-ranges`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getAllowedIpRangesListQueryOptions = <TData = Awaited<ReturnType<typeof allowedIpRangesList>>, TError = ErrorType<ProblemDetails>>(params?: AllowedIpRangesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof allowedIpRangesList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getAllowedIpRangesListQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof allowedIpRangesList>>> = ({ signal }) => allowedIpRangesList(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof allowedIpRangesList>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type AllowedIpRangesListQueryResult = NonNullable<Awaited<ReturnType<typeof allowedIpRangesList>>>
+export type AllowedIpRangesListQueryError = ErrorType<ProblemDetails>
+
+
+/** @summary Rangos IP desde los que cuenta un marcaje web, por descripción */
+export function useAllowedIpRangesList<TData = Awaited<ReturnType<typeof allowedIpRangesList>>, TError = ErrorType<ProblemDetails>>(
+ params: undefined |  AllowedIpRangesListParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof allowedIpRangesList>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof allowedIpRangesList>>,
+          TError,
+          Awaited<ReturnType<typeof allowedIpRangesList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Rangos IP desde los que cuenta un marcaje web, por descripción */
+export function useAllowedIpRangesList<TData = Awaited<ReturnType<typeof allowedIpRangesList>>, TError = ErrorType<ProblemDetails>>(
+ params?: AllowedIpRangesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof allowedIpRangesList>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof allowedIpRangesList>>,
+          TError,
+          Awaited<ReturnType<typeof allowedIpRangesList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Rangos IP desde los que cuenta un marcaje web, por descripción */
+export function useAllowedIpRangesList<TData = Awaited<ReturnType<typeof allowedIpRangesList>>, TError = ErrorType<ProblemDetails>>(
+ params?: AllowedIpRangesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof allowedIpRangesList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Rangos IP desde los que cuenta un marcaje web, por descripción */
+export function useAllowedIpRangesList<TData = Awaited<ReturnType<typeof allowedIpRangesList>>, TError = ErrorType<ProblemDetails>>(
+ params?: AllowedIpRangesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof allowedIpRangesList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getAllowedIpRangesListQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getAllowedIpRangesCreateUrl = () => {
+
+
+
+
+  return `/api/v1/allowed-ip-ranges`
+}
+
+/**
+ * Un marcaje web que llega desde el rango cuenta como hecho en la red de la oficina (método WebIp, RF-VER-009). Desde otra red, el marcaje se registra igual y queda en revisión (D18). El rango no se edita: para cambiarlo se agrega uno nuevo y se desactiva el anterior. Pide una autenticación reciente.
+ * @summary Agregar un rango IP de toda la organización o de un centro de trabajo
+ */
+export const allowedIpRangesCreate = async (allowedIpRangeDraft: AllowedIpRangeDraft, options?: Parameters<typeof apiFetch>[1]): Promise<AllowedIpRangeView> => {
+
+  return apiFetch<AllowedIpRangeView>(getAllowedIpRangesCreateUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(allowedIpRangeDraft)
+  }
+);}
+
+
+
+
+
+export const getAllowedIpRangesCreateMutationKey = () => ['allowedIpRangesCreate'] as const;
+
+export const getAllowedIpRangesCreateMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof allowedIpRangesCreate>>, TError,AllowedIpRangesCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof allowedIpRangesCreate>>, TError,AllowedIpRangesCreateMutationVariables, TContext> => {
+
+const mutationKey = getAllowedIpRangesCreateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof allowedIpRangesCreate>>, AllowedIpRangesCreateMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  allowedIpRangesCreate(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AllowedIpRangesCreateMutationResult = NonNullable<Awaited<ReturnType<typeof allowedIpRangesCreate>>>
+    export type AllowedIpRangesCreateMutationBody = BodyType<AllowedIpRangeDraft>
+    export type AllowedIpRangesCreateMutationError = ErrorType<ProblemDetails>
+    export type AllowedIpRangesCreateMutationVariables = {data: BodyType<AllowedIpRangeDraft>}
+
+    /**
+ * Un marcaje web que llega desde el rango cuenta como hecho en la red de la oficina (método WebIp, RF-VER-009). Desde otra red, el marcaje se registra igual y queda en revisión (D18). El rango no se edita: para cambiarlo se agrega uno nuevo y se desactiva el anterior. Pide una autenticación reciente.
+ * @summary Agregar un rango IP de toda la organización o de un centro de trabajo
+ */
+export const useAllowedIpRangesCreate = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof allowedIpRangesCreate>>, TError,AllowedIpRangesCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof allowedIpRangesCreate>>,
+        TError,
+        AllowedIpRangesCreateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAllowedIpRangesCreateMutationOptions(options), queryClient);
+    }
+    export const getAllowedIpRangesDeactivateUrl = (rangeId: string,) => {
+
+
+
+
+  return `/api/v1/allowed-ip-ranges/${rangeId}/deactivate`
+}
+
+/**
+ * Desde ese momento ningún marcaje coincide con el rango. Los marcajes que ya coincidieron lo conservan. Pide una autenticación reciente.
+ * @summary Desactivar un rango IP (nunca se elimina)
+ */
+export const allowedIpRangesDeactivate = async (rangeId: string, options?: Parameters<typeof apiFetch>[1]): Promise<AllowedIpRangeView> => {
+
+  return apiFetch<AllowedIpRangeView>(getAllowedIpRangesDeactivateUrl(rangeId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getAllowedIpRangesDeactivateMutationKey = () => ['allowedIpRangesDeactivate'] as const;
+
+export const getAllowedIpRangesDeactivateMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof allowedIpRangesDeactivate>>, TError,AllowedIpRangesDeactivateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof allowedIpRangesDeactivate>>, TError,AllowedIpRangesDeactivateMutationVariables, TContext> => {
+
+const mutationKey = getAllowedIpRangesDeactivateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof allowedIpRangesDeactivate>>, AllowedIpRangesDeactivateMutationVariables> = (props) => {
+          const {rangeId} = props ?? {};
+
+          return  allowedIpRangesDeactivate(rangeId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AllowedIpRangesDeactivateMutationResult = NonNullable<Awaited<ReturnType<typeof allowedIpRangesDeactivate>>>
+
+    export type AllowedIpRangesDeactivateMutationError = ErrorType<ProblemDetails>
+    export type AllowedIpRangesDeactivateMutationVariables = {rangeId: string}
+
+    /**
+ * Desde ese momento ningún marcaje coincide con el rango. Los marcajes que ya coincidieron lo conservan. Pide una autenticación reciente.
+ * @summary Desactivar un rango IP (nunca se elimina)
+ */
+export const useAllowedIpRangesDeactivate = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof allowedIpRangesDeactivate>>, TError,AllowedIpRangesDeactivateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof allowedIpRangesDeactivate>>,
+        TError,
+        AllowedIpRangesDeactivateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAllowedIpRangesDeactivateMutationOptions(options), queryClient);
+    }
+    export const getDepartmentsListUrl = (params?: DepartmentsListParams,) => {
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {

@@ -63,6 +63,7 @@ public sealed class TestDatabase : IAsyncDisposable
         new TableRule("org.ManagerAssignment", TableClass.Mutable),
         new TableRule("org.ManagerClosure", TableClass.Mutable),
         new TableRule("org.VerificationRule", TableClass.Mutable),
+        new TableRule("org.AllowedIpRange", TableClass.Mutable),
         new TableRule("org.PolicyGroup", TableClass.Mutable),
         new TableRule("org.PolicyGroupMembership", TableClass.Mutable),
         new TableRule("org.PolicyValue", TableClass.ContentImmutable, MutableColumns: ["ValidTo", "UpdatedAtUtc", "UpdatedByUserId"]),

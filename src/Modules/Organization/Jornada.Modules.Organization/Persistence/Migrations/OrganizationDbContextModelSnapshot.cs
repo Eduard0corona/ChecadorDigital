@@ -23,6 +23,108 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.AllowedIpRange", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Cidr")
+                        .IsRequired()
+                        .HasMaxLength(43)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(43)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte>("Family")
+                        .HasColumnType("tinyint");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<byte[]>("RangeEnd")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("varbinary(16)");
+
+                    b.Property<byte[]>("RangeStart")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("varbinary(16)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<Guid?>("ScopeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ScopeType")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .HasDefaultValue("Active")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly>("ValidFrom")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("ValidTo")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "ScopeType", "ScopeId", "Status")
+                        .HasDatabaseName("IX_AllowedIpRange_TenantId_ScopeType_ScopeId_Status");
+
+                    b.ToTable("AllowedIpRange", "org", t =>
+                        {
+                            t.HasCheckConstraint("CK_AllowedIpRange_Family", "[Family] IN (4, 6)");
+
+                            t.HasCheckConstraint("CK_AllowedIpRange_Range", "DATALENGTH([RangeStart]) = CASE [Family] WHEN 4 THEN 4 ELSE 16 END AND DATALENGTH([RangeEnd]) = DATALENGTH([RangeStart]) AND [RangeStart] <= [RangeEnd]");
+
+                            t.HasCheckConstraint("CK_AllowedIpRange_ScopeId", "([ScopeType] = 'Tenant' AND [ScopeId] IS NULL) OR ([ScopeType] <> 'Tenant' AND [ScopeId] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_AllowedIpRange_ScopeType", "[ScopeType] IN ('Tenant', 'WorkSite')");
+
+                            t.HasCheckConstraint("CK_AllowedIpRange_Status", "[Status] IN ('Active', 'Inactive')");
+
+                            t.HasCheckConstraint("CK_AllowedIpRange_Validity", "[ValidTo] IS NULL OR [ValidTo] > [ValidFrom]");
+                        });
+                });
+
             modelBuilder.Entity("Jornada.Modules.Organization.Persistence.Department", b =>
                 {
                     b.Property<Guid>("Id")

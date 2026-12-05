@@ -15,7 +15,7 @@ namespace Jornada.SharedKernel.Authorization;
 public static class PermissionMatrix
 {
     /// <summary>The version of the matrix; it goes up with every change of a grant.</summary>
-    public const int Version = 3;
+    public const int Version = 4;
 
     /// <summary>Every permission with its group and the roles that hold it.</summary>
     public static IReadOnlyList<PermissionDefinition> Definitions { get; } = Build();
@@ -119,6 +119,8 @@ public static class PermissionMatrix
         Writes(OrganizationManage, "API-Admin-Organization", O(HrGeneralist), A(TenantAdmin)),
         // The employers and their registrations: ADM (HR R), the row of /employers in 07.
         Writes(EmployerManage, "API-Admin-Organization", A(TenantAdmin)),
+        // The allowed ranges of a web punch: "ADM (reauth)", the row of /allowed-ip-ranges in 07 (BLK-F1-007).
+        Writes(AllowedIpRangeManage, "API-Admin-Organization", A(TenantAdmin)),
 
         // API-Kiosks: O R (credenciales: O) · A · O (device administrator) · R.
         Reads(KioskView, "API-Kiosks", O(HrGeneralist), A(TenantAdmin), O(DeviceAdmin), Support()),

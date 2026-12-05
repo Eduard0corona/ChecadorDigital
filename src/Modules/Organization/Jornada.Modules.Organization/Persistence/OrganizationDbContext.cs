@@ -1,6 +1,7 @@
 using Jornada.Application;
 using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Persistence;
+using Jornada.Modules.Organization.Domain.Network;
 using Jornada.Modules.Organization.Domain.Policies;
 using Jornada.Modules.Organization.Employees;
 using Jornada.SharedKernel.Authorization;
@@ -59,6 +60,8 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
 
     internal DbSet<PolicyValue> PolicyValues => Set<PolicyValue>();
 
+    internal DbSet<AllowedIpRange> AllowedIpRanges => Set<AllowedIpRange>();
+
     /// <inheritdoc />
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {
@@ -92,6 +95,7 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
         ConfigureTeamMembers(modelBuilder);
         ConfigureManagers(modelBuilder);
         ConfigurePolicies(modelBuilder);
+        ConfigureNetwork(modelBuilder);
     }
 
     /// <summary>Employers, their registrations with the IMSS, work sites and the employers of each work site (06 §3.3 and the DDL of §10.1).</summary>
@@ -572,6 +576,44 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
                 .HasDatabaseName("UQ_PolicyValue_TenantId_Policy_Key_ScopeType_ScopeId_ValidFrom");
             entity.HasIndex(static value => new { value.TenantId, value.Policy, value.Key, value.ScopeType, value.ScopeId }).IsUnique()
                 .HasFilter("[ValidTo] IS NULL").HasDatabaseName("UQ_PolicyValue_TenantId_Policy_Key_ScopeType_ScopeId_Open");
+        });
+    }
+
+    /// <summary>
+    /// The allowed ranges of a web punch (06 ENT-AllowedIpRange, BLK-F1-007 part 7b). The CHECKs keep each row one network: its level with or without a
+    /// work site, its family, its two addresses of 4 or 16 bytes in order, and its period. Without a foreign key to the work site, because the level says
+    /// what <c>ScopeId</c> names, as in the values of a policy.
+    /// </summary>
+    private static void ConfigureNetwork(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<AllowedIpRange>(entity =>
+        {
+            entity.ToTable("AllowedIpRange", static table =>
+            {
+                table.HasCheckConstraint("CK_AllowedIpRange_ScopeType", $"[ScopeType] IN ({Quoted(Enum.GetNames<IpRangeScope>())})");
+                table.HasCheckConstraint(
+                    "CK_AllowedIpRange_ScopeId",
+                    "([ScopeType] = 'Tenant' AND [ScopeId] IS NULL) OR ([ScopeType] <> 'Tenant' AND [ScopeId] IS NOT NULL)");
+                table.HasCheckConstraint("CK_AllowedIpRange_Family", "[Family] IN (4, 6)");
+                table.HasCheckConstraint(
+                    "CK_AllowedIpRange_Range",
+                    "DATALENGTH([RangeStart]) = CASE [Family] WHEN 4 THEN 4 ELSE 16 END AND DATALENGTH([RangeEnd]) = DATALENGTH([RangeStart]) "
+                    + "AND [RangeStart] <= [RangeEnd]");
+                table.HasCheckConstraint("CK_AllowedIpRange_Validity", "[ValidTo] IS NULL OR [ValidTo] > [ValidFrom]");
+                table.HasCheckConstraint("CK_AllowedIpRange_Status", "[Status] IN ('Active', 'Inactive')");
+            });
+            entity.HasKey(static range => range.Id);
+            entity.Property(static range => range.ScopeType).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static range => range.Cidr).HasMaxLength(IpRange.MaxLength).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static range => range.RangeStart).HasMaxLength(16);
+            entity.Property(static range => range.RangeEnd).HasMaxLength(16);
+            entity.Property(static range => range.Label).HasMaxLength(100);
+            entity.Property(static range => range.Status).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation).HasDefaultValue("Active");
+            entity.Property(static range => range.CreatedAtUtc).HasColumnType("datetime2(3)").HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.Property(static range => range.UpdatedAtUtc).HasColumnType("datetime2(3)");
+            entity.Property(static range => range.RowVersion).IsRowVersion();
+            entity.HasIndex(static range => new { range.TenantId, range.ScopeType, range.ScopeId, range.Status })
+                .HasDatabaseName("IX_AllowedIpRange_TenantId_ScopeType_ScopeId_Status");
         });
     }
 

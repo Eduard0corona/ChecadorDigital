@@ -515,6 +515,17 @@ internal static class OperationFixtures
 
         // The effective policy of a worker hired and placed since 2026-01-01 (part 5d-2): without a date, today.
         ["EffectivePolicy_Get"] = new() { Seed = static (database, tenant) => EmployeeAsync(database, tenant) },
+
+        // API-Admin-Organization (BLK-F1-007 part 7b): the allowed IP ranges. Each new range is a network of its own in a work site of the tenant (the
+        // same active network at the same level is a 409); a second deactivation answers the same range.
+        ["AllowedIpRanges_List"] = new(),
+        ["AllowedIpRanges_Create"] = new()
+        {
+            Seed = static (database, tenant) => WorkSiteAsync(database, tenant),
+            Body = static (_, ids) => new { cidr = RandomNetwork(), label = "TST-050", scopeType = "WorkSite", scopeId = ids["workSiteId"], validFrom = "2027-01-01" },
+            Headers = static _ => Idempotent(),
+        },
+        ["AllowedIpRanges_Deactivate"] = new() { Seed = static (database, tenant) => AllowedIpRangeAsync(database, tenant), Headers = static ids => IfMatch(ids) },
     };
 
     /// <summary>The priority of the seeded groups and of the bodies.</summary>
@@ -671,6 +682,34 @@ internal static class OperationFixtures
             [Etag] = EntityTags.Format(version),
         };
     }
+
+    /// <summary>An active range of the whole tenant, with its version.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> AllowedIpRangeAsync(TestDatabase database, TenantId tenant)
+    {
+        var id = Guid.CreateVersion7();
+        var third = System.Random.Shared.Next(0, 256);
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO org.AllowedIpRange (Id, TenantId, ScopeType, Cidr, Family, RangeStart, RangeEnd, Label, ValidFrom, Status)
+            OUTPUT inserted.RowVersion
+            VALUES (@id, @tenant, 'Tenant', @cidr, 4, @start, @end, N'TST-050', '2027-01-01', 'Active');
+            """;
+        command.Parameters.AddWithValue("@id", id);
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@cidr", $"198.51.{third}.0/24");
+        command.Parameters.AddWithValue("@start", new byte[] { 198, 51, (byte)third, 0 });
+        command.Parameters.AddWithValue("@end", new byte[] { 198, 51, (byte)third, 255 });
+        var version = (byte[])(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+        return new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["rangeId"] = id.ToString(),
+            [Etag] = EntityTags.Format(version),
+        };
+    }
+
+    /// <summary>A /24 of its own for each new range: two equal active networks at the same level are a 409.</summary>
+    private static string RandomNetwork() => $"10.{System.Random.Shared.Next(0, 256)}.{System.Random.Shared.Next(0, 256)}.0/24";
 
     private static async Task<IReadOnlyDictionary<string, string>> PolicyGroupAsync(TestDatabase database, TenantId tenant)
     {

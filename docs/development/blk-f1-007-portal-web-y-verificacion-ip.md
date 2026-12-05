@@ -8,7 +8,7 @@
 >
 > 1. **7a** (este PR; §1): quién llama. Un componente propio lee la IP del cliente, el esquema y el nombre público solo a través de los saltos del *front-end* de App Service y de Application Gateway (ADR-IMP-001, SEC-020). Se usa en `Jornada.Api` y `Jornada.Identity`, y el Bicep le da a las apps la subred `snet-agw`.
 > 2. **7b**: los rangos permitidos, en dos PR:
->    - **7b-1**: `org.AllowedIpRange` con `GET`/`POST /allowed-ip-ranges` y `POST /{id}/deactivate`, por tenant y por centro de trabajo.
+>    - **7b-1** (§2): `org.AllowedIpRange` con `GET`/`POST /allowed-ip-ranges` y `POST /{id}/deactivate`, por tenant y por centro de trabajo.
 >    - **7b-2**: la sección "Red de la oficina" de UX-092 en la web, con "Probar mi IP actual".
 > 3. **7c**: `WebIpEvaluator` y la red del marcaje. Incluye la consulta de los rangos del trabajador en su día, `time.PunchNetwork` (IP y *user-agent*, 1 año), `AllowedIpRangeId` e `IpCommitment` en `Punch`, y `ipCheck` e `ipCommitment` en la entrada `PunchRecorded`. Cubre RF-MAR-016 CA1, RF-VER-009 CA1 y CA2, y las dos primeras partes de TST-064. También mide el p95 informativo de `POST /punches` con Testcontainers que 10 BLK-F1-006 pide (MINOR de #165).
 > 4. **7d**: los anonimizadores. Una base local de ASN de nube y VPN, con su carga mensual por job y sin llamadas externas al marcar, y el detector síncrono `AnonymizerIp` (TST-064, tercera parte; F12). Su fuente y su licencia son la `PREGUNTA ABIERTA` Q1.
@@ -48,6 +48,41 @@ ADR-IMP-001 punto 2: en staging y prod la solicitud pasa por dos saltos antes de
 |---|---|---|
 | SEC-020 (IP solo de proxies confiables), ADR-IMP-001 | `ForwardedRequest.Resolve`, `ClientAddressPolicy` | `Jornada.ServiceDefaults.Tests/ForwardedRequestTests` (unitarias): la entrada antes del gateway, la entrada falsa del cliente que se descarta, varias cabeceras, IPv6 y puertos, la solicitud que no vino por el gateway, la ausencia de gateway, los saltos que no dicen quién llamó, el nombre público, el modo directo y la configuración inválida. |
 | SEC-020 en el host real | `UseJornadaForwardedRequest` en `Program` | `Jornada.Api.Tests/ForwardedRequestTests`: con el host como en staging (`BehindGatewayApiFactory`), el cliente, `https`, el nombre público, las cabeceras quitadas y HSTS después del middleware. Sin gateway, la última entrada. Sin entrada válida, ningún cliente. En desarrollo, ninguna cabecera se cree. |
+
+## 2. Los rangos permitidos (parte 7b-1)
+
+05 §7.6: "`AllowedIpRange` (CIDR IPv4/IPv6) por tenant y centro". 07 tiene una sola fila para el recurso: `GET`/`POST` y `POST /{id}/deactivate` en `/allowed-ip-ranges`, "CIDR por tenant o centro", "ADM (reauth)", K / E, RF-VER-009. Esta parte guarda los rangos; el marcaje los usa desde 7c.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| El rango | `IpRange` (`Domain/Network`) | Lee un CIDR escrito exactamente, IPv4 o IPv6, y da su texto canónico (IPv6 comprimido y en minúsculas), su familia y su primera y última dirección (06 `RangeStart`/`RangeEnd`). Rechaza, con el motivo en español: una dirección sin prefijo; una IPv4 que no son cuatro números (`10.1/16`, que .NET leería como `10.0.0.1`); bits después del prefijo (`201.150.10.45/24`, que `IPNetwork.TryParse` aceptaría en silencio como `201.150.10.0/24`); una IPv4 mapeada en IPv6; una zona de enlace (`%eth0`); y prefijos más cortos que /8 en IPv4 o /16 en IPv6. |
+| La tabla | `org.AllowedIpRange`, migración `AllowedIpRanges` | Las columnas de 06 ENT-AllowedIpRange con el bloque `[C]` y su índice `(TenantId, ScopeType, ScopeId, Status)`. Clase `Mutable` en `table-classes.json`, con RLS por introspección como toda tabla con `TenantId`. Los CHECK mantienen cada fila como una red: el nivel con o sin centro, la familia 4 o 6, las dos direcciones de 4 o 16 bytes y en orden, el periodo `[ValidFrom, ValidTo)` (06 §1.4) y el estado. Sin llave foránea al centro, como los valores de política, porque el nivel dice qué nombra `ScopeId`. |
+| Los endpoints | `AllowedIpRangeEndpoints` (API-Admin-Organization) | `GET /allowed-ip-ranges` por descripción, con cursor y los filtros `status`, `scopeType` y `scopeId`. `POST` con `Idempotency-Key` y autenticación reciente: 201 con `ETag`. `POST /{id}/deactivate` con `If-Match` y autenticación reciente; un rango ya inactivo responde igual, sin escribir nada. |
+| El permiso | `AllowedIpRange.Manage` en `PermissionMatrix` (versión 4) | Solo el administrador (A), como `Employer.Manage`. |
+| Las reglas | `AllowedIpRangeRules`, `CreateAllowedIpRangeHandler` | Un centro debe existir en la organización (404, también si es de otro tenant) y estar activo (409 `ReferenceInactive`). La misma red activa en el mismo nivel con un periodo que se cruza da 409 `DuplicateAllowedIpRange`, sin repetir datos de la otra fila. |
+| La bitácora | `OrganizationAudit.AllowedIpRange` | `AllowedIpRangeCreated` y `AllowedIpRangeDeactivated` con el nivel, el centro, la red, la descripción, el periodo y el estado. Las dos direcciones repiten la red en bytes y quedan fuera. Una red de la empresa no es un dato personal. |
+| El contrato | `openapi/v1.json`, `packages/api-client` | Regenerados. TST-050 tiene los *fixtures* de las tres operaciones. |
+
+### Decisiones y `SUPUESTO:` (parte 7b-1)
+
+- `SUPUESTO:` **Los rangos se leen con `Organization.View`**, como los centros a los que pertenecen: RH, el administrador, el auditor y soporte. Ningún documento dice quién los lee: 07 dice solo "ADM (reauth)", la matriz de 07 §2.3 da lectura del grupo a RH, AUD y SUP, y UX-092 da lectura al administrador de dispositivos. Un rango no guarda nada personal, y RH necesita saber por qué un marcaje quedó en revisión. La lectura del administrador de dispositivos llega con UX-093 si la pide.
+- `SUPUESTO:` **Un permiso nuevo para escribirlos, `AllowedIpRange.Manage`**, porque `Organization.Manage` también es de RH y 07 dice "ADM". Sigue el precedente de `Employer.Manage` (07 §2.3: "la matriz fina (permiso por endpoint) vive en `PermissionMatrix`").
+- `SUPUESTO:` **De /8 en IPv4 y de /16 en IPv6.** Ningún documento fija un mínimo. Un rango más amplio abarca casi todo Internet y vaciaría la verificación.
+- `SUPUESTO:` **`DuplicateAllowedIpRange` (409)** para la misma red activa en el mismo nivel y en un periodo que se cruza. 07 no tiene código para el caso; sigue a `DuplicateWorkSiteCode`. Las redes que se traslapan sin ser la misma sí se permiten: un marcaje coincide con cualquiera. La comprobación no toma bloqueo: dos rangos iguales escritos al mismo instante solo repiten una red.
+- **El rango no se edita.** 07 no tiene `PUT`: para cambiarlo se agrega uno nuevo y se desactiva el anterior. Así el rango con el que coincidió un marcaje conserva su texto (06 `Punch.AllowedIpRangeId`).
+- **El periodo es de días**, `[ValidFrom, ValidTo)` como toda vigencia de negocio (06 §1.4). `validFrom` es obligatorio, como en los valores de política. En qué zona se compara el día del marcaje lo decide 7c, que es quien lo usa.
+- **`Location` apunta a `/allowed-ip-ranges/{id}`**, que no tiene `GET` en 07, igual que los registros patronales. El `ETag` del rango viene en la respuesta y en cada elemento de la lista, que es lo que pide la desactivación.
+- **La consulta del marcaje pasa a 7c**, que es quien la usa. Así esta parte no deja código sin consumidor.
+
+### Trazabilidad (parte 7b-1)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| RF-VER-009 (los rangos), 05 §7.6 | `IpRange` | `Jornada.Modules.Organization.Tests/Network/IpRangeTests` (unitarias): el texto canónico con su primera y última dirección en IPv4 e IPv6, y cada forma rechazada con su motivo. |
+| RF-VER-009, 07 `/allowed-ip-ranges` | `AllowedIpRangeEndpoints`, `CreateAllowedIpRangeHandler`, `DeactivateAllowedIpRangeHandler`, `ListAllowedIpRangesHandler` | `AllowedIpRangeEndpointsTests.RF_VER_009_an_administrator_adds_…` (integración): un rango de centro y uno de toda la organización, las direcciones de la fila, la lectura de RH y su 403 al escribir, la lista por descripción con filtros y cursor, el duplicado, la desactivación con `If-Match` y su repetición, y la bitácora. `RF_VER_009_a_range_is_refused_…`: los errores por campo, el centro de otro tenant o inexistente (404), el inactivo (409) y los CHECK de la tabla. |
+| SEC-003 | RLS de `org.AllowedIpRange` | `AllowedIpRangeEndpointsTests.SEC_003_…`: el rango de otro tenant no se lista ni se desactiva (404). TST-050: las tres operaciones en las suites de roles y de aislamiento. |
+| SEC-024 (reautenticación) | `RequireRecentAuthentication` | `AllowedIpRangeEndpointsTests.SEC_024_…`: once minutos después, crear y desactivar dan 401 `ReauthenticationRequired`; leer no. |
+| La matriz | `PermissionMatrix` | `PermissionMatrixTranscriptionTests`: `AllowedIpRange.Manage` solo del administrador. |
 
 ## Preguntas abiertas
 

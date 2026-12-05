@@ -9,6 +9,102 @@ import * as zod from 'zod';
 
 
 /**
+ * @summary Rangos IP desde los que cuenta un marcaje web, por descripción
+ */
+export const allowedIpRangesListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const AllowedIpRangesListQueryParams = zod.object({
+  "status": zod.string().optional(),
+  "scopeType": zod.string().optional(),
+  "scopeId": zod.uuid().optional(),
+  "limit": zod.union([zod.int(),zod.stringFormat('int32', allowedIpRangesListQueryLimitRegExpTwo)]).optional(),
+  "cursor": zod.string().optional()
+})
+
+export const allowedIpRangesListResponseItemsItemFamilyRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const AllowedIpRangesListResponse = zod.object({
+  "items": zod.array(zod.object({
+  "id": zod.uuid(),
+  "scopeType": zod.string(),
+  "scopeId": zod.uuid().nullable(),
+  "cidr": zod.string(),
+  "family": zod.union([zod.int(),zod.stringFormat('int32', allowedIpRangesListResponseItemsItemFamilyRegExpTwo)]),
+  "label": zod.string(),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable(),
+  "status": zod.string(),
+  "etag": zod.string()
+})),
+  "nextCursor": zod.string().nullable()
+})
+
+/**
+ * Un marcaje web que llega desde el rango cuenta como hecho en la red de la oficina (método WebIp, RF-VER-009). Desde otra red, el marcaje se registra igual y queda en revisión (D18). El rango no se edita: para cambiarlo se agrega uno nuevo y se desactiva el anterior. Pide una autenticación reciente.
+ * @summary Agregar un rango IP de toda la organización o de un centro de trabajo
+ */
+export const AllowedIpRangesCreateHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const AllowedIpRangesCreateBody = zod.object({
+  "cidr": zod.string().nullable(),
+  "label": zod.string().nullable(),
+  "scopeType": zod.string().nullable(),
+  "scopeId": zod.uuid().nullable(),
+  "validFrom": zod.string().nullable(),
+  "validTo": zod.string().nullish()
+})
+
+export const allowedIpRangesCreateResponseFamilyRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const AllowedIpRangesCreateResponse = zod.object({
+  "id": zod.uuid(),
+  "scopeType": zod.string(),
+  "scopeId": zod.uuid().nullable(),
+  "cidr": zod.string(),
+  "family": zod.union([zod.int(),zod.stringFormat('int32', allowedIpRangesCreateResponseFamilyRegExpTwo)]),
+  "label": zod.string(),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable(),
+  "status": zod.string(),
+  "etag": zod.string()
+})
+
+/**
+ * Desde ese momento ningún marcaje coincide con el rango. Los marcajes que ya coincidieron lo conservan. Pide una autenticación reciente.
+ * @summary Desactivar un rango IP (nunca se elimina)
+ */
+export const AllowedIpRangesDeactivateParams = zod.object({
+  "rangeId": zod.uuid()
+})
+
+export const AllowedIpRangesDeactivateHeader = zod.object({
+  "If-Match": zod.string().describe('La ETag de la última lectura del recurso. Si cambió desde entonces, 412 ConcurrencyConflict: vuelve a leerlo y aplica el cambio sobre la versión nueva.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const allowedIpRangesDeactivateResponseFamilyRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const AllowedIpRangesDeactivateResponse = zod.object({
+  "id": zod.uuid(),
+  "scopeType": zod.string(),
+  "scopeId": zod.uuid().nullable(),
+  "cidr": zod.string(),
+  "family": zod.union([zod.int(),zod.stringFormat('int32', allowedIpRangesDeactivateResponseFamilyRegExpTwo)]),
+  "label": zod.string(),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable(),
+  "status": zod.string(),
+  "etag": zod.string()
+})
+
+/**
  * @summary Áreas de la organización, por nombre (el padre de cada una arma el árbol)
  */
 export const departmentsListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');

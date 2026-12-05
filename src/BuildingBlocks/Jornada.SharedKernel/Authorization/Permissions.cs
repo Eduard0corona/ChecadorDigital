@@ -99,6 +99,13 @@ public static class Permissions
     /// </summary>
     public static readonly PermissionCode EmployerManage = new("Employer.Manage");
 
+    /// <summary>
+    /// API-Admin-Organization: create and deactivate the allowed ranges of a web punch, of the organization or of a work site (07: <c>/allowed-ip-ranges</c>,
+    /// "ADM (reauth)"; BLK-F1-007): the administrator only, with a recent authentication. <c>SUPUESTO</c>: they are read with <see cref="OrganizationView"/>,
+    /// like the work sites they belong to, because a range holds nothing personal and human resources need to know why a punch is under review.
+    /// </summary>
+    public static readonly PermissionCode AllowedIpRangeManage = new("AllowedIpRange.Manage");
+
     /// <summary>API-Kiosks: see kiosks.</summary>
     public static readonly PermissionCode KioskView = new("Kiosk.View");
 
