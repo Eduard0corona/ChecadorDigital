@@ -73,10 +73,13 @@ public sealed class ActivationCodeSchemaTests(SqlServerFixture sql)
                     .ShouldBe(230, "never the hash nor the attempts, which are the identity host's: " + column);
             }
 
-            foreach (var column in (string[])["RedeemedAtUtc", "Attempts", "CodeHash", "ExpiresAtUtc", "EmployeeId"])
+            // Literals, never the column itself: SET x = x would read x, and the 230 of the missing SELECT would hide a granted UPDATE.
+            foreach (var (column, value) in (IEnumerable<(string, string)>)[
+                ("RedeemedAtUtc", "SYSUTCDATETIME()"), ("Attempts", "0"), ("CodeHash", "0x" + new string('B', 64)), ("ExpiresAtUtc", "SYSUTCDATETIME()"),
+                ("EmployeeId", $"'{employee}'"), ("Channel", "'Email'"), ("TenantId", $"'{tenant}'")])
             {
                 (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(
-                    connection, $"UPDATE [identity].ActivationCode SET {column} = {column} WHERE Id = '{code}';"))).Number
+                    connection, $"UPDATE [identity].ActivationCode SET {column} = {value} WHERE Id = '{code}';"))).Number
                     .ShouldBe(230, "the API only revokes: " + column);
             }
 
