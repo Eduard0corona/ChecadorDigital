@@ -1,6 +1,6 @@
 # BLK-F1-009 — Importación CSV, invitación y activación
 
-> **Estado (5-dic-2026):** en curso. Las partes 9a, 9b y 9d-1 están en `main` (Eduard0corona/ChecadorDigital#193, Eduard0corona/ChecadorDigital#194 y Eduard0corona/ChecadorDigital#195); la parte 9d-2 va antes que esta, y la parte 9d-3 es este PR.
+> **Estado (5-dic-2026):** en curso. Las partes 9a, 9b, 9d-1 y 9d-2 están en `main` (Eduard0corona/ChecadorDigital#193, Eduard0corona/ChecadorDigital#194, Eduard0corona/ChecadorDigital#195 y Eduard0corona/ChecadorDigital#196), y la parte 9d-3 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-008. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-008.
 >
