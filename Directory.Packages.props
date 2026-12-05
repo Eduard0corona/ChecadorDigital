@@ -85,6 +85,12 @@
   <ItemGroup Label="BuildingBlocks (BLK-F0-003)">
     <!-- Tiempo del dominio: Instant, LocalDate, zonas IANA (ADR-015, 05 §12). Apache-2.0. -->
     <PackageVersion Include="NodaTime" Version="3.3.7" />
+    <!--
+      Geometría plana de las geocercas (05 §7.2, BLK-F1-010): validez de un polígono, punto en polígono y punto más cercano del borde, sobre la proyección UTM
+      de la zona que calcula el propio módulo (sin ProjNet, que es LGPL-2.1-or-later). Solo Organization la referencia. BSD-3-Clause; publicada el
+      2025-03-12; sin dependencias en netstandard2.1. Es la versión que pide el proveedor espacial de EF Core 10 que usará org.GeofenceVersion (parte 10b-1).
+    -->
+    <PackageVersion Include="NetTopologySuite" Version="2.6.0" />
     <!-- IServiceCollection y TryAdd* para AddJornadaTime y AddJornadaApplication (línea .NET 10). MIT. -->
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.15" />
     <!-- ILogger y LoggerMessage generado para el sumidero de auditoría por omisión, que solo registra el tipo del comando. MIT. -->
