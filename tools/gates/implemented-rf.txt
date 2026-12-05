@@ -46,3 +46,8 @@ RF-MAR-016 BLK-F1-007
 # BLK-F1-007 (partes 7c-1 y 7d): el marcaje web con restricción por IP. Desde un rango permitido es válido con WebIp (CA1); fuera de los rangos queda
 # en revisión con IpNotAllowed, y desde un anonimizador lleva además la señal AnonymizerIp (CA2).
 RF-VER-009 BLK-F1-007
+
+# BLK-F1-002 (parte 2a) y BLK-F1-008 (partes 8c-1 y 8c-2): las razones sociales. Un RFC con formato inválido no se guarda: la API responde 400 y la web
+# no lo envía (CA1). Una razón social solo se desactiva, nunca se elimina, y de una inactiva no cuelga nada nuevo (CA2). Sus registros patronales del
+# IMSS se agregan y se desactivan en la web (8c-2). El logotipo para PDF no está en la API de BLK-F1-002.
+RF-ADM-002 BLK-F1-008

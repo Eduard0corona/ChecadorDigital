@@ -232,10 +232,21 @@ describe('UX-091, the employers', () => {
           .map((cell) => cell.textContent),
       ),
     ).toEqual([
-      ['Comercial Andina', 'ACM010101AB1', 'Moral', 'Federal', 'Activa'],
-      ['Servicios del Norte', 'GODE561231GR8', 'Física', 'Local', 'Desactivada'],
+      ['Comercial Andina', 'ACM010101AB1', 'Moral', 'Federal', 'Activa', 'Registros patronales'],
+      [
+        'Servicios del Norte',
+        'GODE561231GR8',
+        'Física',
+        'Local',
+        'Desactivada',
+        'Registros patronales',
+      ],
     ]);
+    expect(
+      screen.getByRole('link', { name: 'Registros patronales de Servicios del Norte' }),
+    ).toHaveAttribute('href', '/configuracion/razones-sociales/b/registros-patronales');
     expect(screen.queryByRole('link', { name: 'Nueva razón social' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /^Editar/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Desactivar/ })).not.toBeInTheDocument();
   });
 

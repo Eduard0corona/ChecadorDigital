@@ -896,8 +896,7 @@ export const esMX = {
         },
       },
     },
-    // UX-092, the section "Red de la oficina" (RF-VER-009, BLK-F1-007 part 7b-2): the networks from which a web punch counts as made at the office.
-    // UX-091, the employers (razones sociales) of the tenant (RF-ADM-002; BLK-F1-008 part 8c-1).
+    // UX-091, the employers (razones sociales) of the tenant (RF-ADM-002; BLK-F1-008 parts 8c-1 and 8c-2, their registrations with the IMSS).
     employers: {
       title: 'Razones sociales',
       intro:
@@ -922,6 +921,8 @@ export const esMX = {
         editLabel: 'Editar {{name}}',
         deactivate: 'Desactivar',
         deactivateLabel: 'Desactivar {{name}}',
+        registrations: 'Registros patronales',
+        registrationsLabel: 'Registros patronales de {{name}}',
         more: 'Mostrar más',
       },
       personTypes: { Moral: 'Moral', Physical: 'Física' },
@@ -993,7 +994,70 @@ export const esMX = {
           body: 'Agregar, cambiar y desactivar razones sociales es del administrador de la organización.',
         },
       },
+      registrations: {
+        title: 'Registros patronales de {{name}}',
+        intro:
+          'Los registros patronales del IMSS de esta razón social. Un registro es de toda la razón social o de uno de los centros de trabajo donde opera.',
+        back: 'Volver a razones sociales',
+        add: 'Agregar registro patronal',
+        added: 'Se agregó el registro patronal {{number}}.',
+        deactivated: 'Se desactivó el registro patronal {{number}}. Conserva su historial.',
+        inactiveEmployer:
+          'Esta razón social está desactivada: ya no se le agregan registros patronales.',
+        empty: {
+          title: 'Aún no hay registros patronales',
+          body: 'Los registros patronales del IMSS de esta razón social aparecen aquí cuando se agregan.',
+        },
+        list: {
+          caption: 'Registros patronales de la razón social',
+          number: 'Registro patronal',
+          workSite: 'Centro de trabajo',
+          wholeEmployer: 'Toda la razón social',
+          unknownSite: 'Centro no disponible',
+          status: 'Estado',
+          actions: 'Acciones',
+          deactivate: 'Desactivar',
+          deactivateLabel: 'Desactivar el registro patronal {{number}}',
+          more: 'Mostrar más',
+        },
+        statuses: { Active: 'Activo', Inactive: 'Desactivado' },
+        deactivate: {
+          title: '¿Desactivar el registro patronal {{number}}?',
+          body: 'Un registro patronal nunca se elimina: queda desactivado y conserva su historial.',
+          confirm: 'Desactivar',
+          cancel: 'Cancelar',
+          notFound: 'Este registro patronal ya no existe.',
+          forbidden: {
+            title: 'No puedes desactivar registros patronales',
+            body: 'Agregar y desactivar registros patronales es del administrador de la organización.',
+          },
+        },
+        form: {
+          title: 'Nuevo registro patronal de {{name}}',
+          intro:
+            'El registro patronal como aparece en la tarjeta de identificación patronal del IMSS.',
+          number: 'Registro patronal',
+          numberHelp: '11 caracteres: una letra o un dígito, y diez dígitos.',
+          numberError:
+            'El registro patronal lleva 11 caracteres: una letra o un dígito, y diez dígitos.',
+          numberTaken: 'Ya existe un registro patronal con ese número en tu organización.',
+          workSite: 'Centro de trabajo (opcional)',
+          workSiteHelp:
+            'Elige un centro solo si el registro es de ese centro. Aparecen los centros activos donde opera la razón social.',
+          wholeEmployer: 'Toda la razón social',
+          submit: 'Guardar',
+          cancel: 'Cancelar',
+          inactive:
+            'La razón social o el centro de trabajo están desactivados: ya no se les agregan registros patronales.',
+          notFound: 'Esta razón social ya no existe.',
+          forbidden: {
+            title: 'No puedes agregar registros patronales',
+            body: 'Agregar y desactivar registros patronales es del administrador de la organización.',
+          },
+        },
+      },
     },
+    // UX-092, the section "Red de la oficina" (RF-VER-009, BLK-F1-007 part 7b-2): the networks from which a web punch counts as made at the office.
     network: {
       title: 'Red de la oficina',
       intro:

@@ -5,7 +5,9 @@ import { I18nextProvider } from 'react-i18next';
 import { RouterProvider, type RouteObject, type createBrowserRouter } from 'react-router';
 import type { ReactNode } from 'react';
 import { EmployerFormPage } from '../pages/employers/EmployerFormPage';
+import { EmployerRegistrationsPage } from '../pages/employers/EmployerRegistrationsPage';
 import { EmployersPage } from '../pages/employers/EmployersPage';
+import { NewEmployerRegistrationPage } from '../pages/employers/NewEmployerRegistrationPage';
 import { MyDayPage } from '../pages/my/MyDayPage';
 import {
   NotFoundPage,
@@ -91,6 +93,22 @@ export const routes: RouteObject[] = [
         element: (
           <RequirePermission permission="Employer.Manage">
             <EmployerFormPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/razones-sociales/:employerId/registros-patronales',
+        element: (
+          <RequirePermission permission="Organization.View">
+            <EmployerRegistrationsPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/razones-sociales/:employerId/registros-patronales/nuevo',
+        element: (
+          <RequirePermission permission="Employer.Manage">
+            <NewEmployerRegistrationPage />
           </RequirePermission>
         ),
       },
