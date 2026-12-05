@@ -113,7 +113,7 @@
     <!-- Generador de OpenAPI 3.1 en tiempo de ejecución (AddOpenApi("v1")) de Jornada.Api, línea .NET 10 (05 §14.1, ADR-017). MIT. -->
     <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" />
     <!-- Escribe el documento OpenAPI en openapi/v1.json durante el build (GenerateDocumentsOnBuild). MIT. -->
-    <PackageVersion Include="Microsoft.Extensions.ApiDescription.Server" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Extensions.ApiDescription.Server" Version="11.0.0" />
     <!-- Solo pruebas: WebApplicationFactory para ejercitar el host Api completo en memoria. MIT. -->
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.15" />
     <!-- Host genérico de Jornada.DbMigrator (consola sin ASP.NET Core): ciclo de vida, configuración y logging. MIT. -->
