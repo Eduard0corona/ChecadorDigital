@@ -158,6 +158,31 @@ public sealed partial class StructureEndpointsTests
     }
 
     [Fact]
+    public async Task SEC_027_starts_at_the_same_time_from_many_addresses_never_send_more_passwords_than_the_attempts_of_the_code_leave_to_type()
+    {
+        var sms = new CapturingSmsSender();
+        await using var identity = await IdentityServer.StartAsync(sql, services => services.AddSingleton<ISmsSender>(sms));
+        await using var api = await ApiServer.StartAsync(identity);
+        using var hr = await PersonAsync(identity, api, Roles.HrGeneralist);
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+        var (alfa, centro) = await StructureAsync(admin, "CPR990101AB1", "CDMX-01");
+        var ana = await WorkerIdAsync(hr, Named(Worker("E-001", alfa, centro, phone: "+525512345678"), "Ana", "Zamora"));
+        var (code, number) = await PrintedCodeAsync(hr, ana);
+
+        // Eight starts at once with the same sheet, each from its own address and so with its own quota of auth-sensitive: the conditional UPDATE lets
+        // exactly 4 send a password, which leaves the fifth attempt to type one, and no more SMS go out to the worker.
+        var answers = await Task.WhenAll(Enumerable.Range(0, 8).Select(async index =>
+        {
+            using var app = ActivationClient(identity, $"198.51.100.{10 + index}");
+            return (await PostActivationAsync(app, StartActivation, new { code, employeeNumber = number })).Status;
+        }));
+        answers.Count(static answer => answer == HttpStatusCode.OK).ShouldBe(4);
+        answers.Count(static answer => answer == HttpStatusCode.UnprocessableEntity).ShouldBe(4);
+        (await ActivationAttemptsAsync(identity.Database, ana)).ShouldBe(4);
+        sms.Codes.Count.ShouldBe(4);
+    }
+
+    [Fact]
     public async Task RF_ADM_008_a_code_that_came_by_email_proves_that_channel_and_a_mobile_whose_sms_does_not_deliver_gets_the_password_by_email()
     {
         var sms = new CapturingSmsSender { Delivers = false };
@@ -356,6 +381,34 @@ public sealed partial class StructureEndpointsTests
         // Once expired, nothing; nor for a code that does not exist.
         (await ContactAsync(host, codeId, now.AddDays(8))).ShouldBeNull();
         (await ContactAsync(host, Guid.NewGuid(), now)).ShouldBeNull();
+
+        // Nor for a revoked or a redeemed code, nor for a worker no longer active (blocked or dissociated). These predicates are the limit of SEC-004,
+        // and only this test exercises them: ActivationFlow discards such a code before it calls the procedure. Each one is undone afterwards, and the
+        // code gives its worker again (control).
+        foreach (var (what, end, undo) in (IEnumerable<(string, string, string)>)[
+            ("revoked", $"UPDATE [identity].ActivationCode SET RevokedAtUtc = SYSUTCDATETIME() WHERE Id = '{codeId}';",
+                $"UPDATE [identity].ActivationCode SET RevokedAtUtc = NULL WHERE Id = '{codeId}';"),
+            ("redeemed", $"UPDATE [identity].ActivationCode SET RedeemedAtUtc = SYSUTCDATETIME() WHERE Id = '{codeId}';",
+                $"UPDATE [identity].ActivationCode SET RedeemedAtUtc = NULL WHERE Id = '{codeId}';"),
+            ("blocked", $"UPDATE org.Employee SET DataLifecycleState = 'Blocked' WHERE Id = '{ana}';",
+                $"UPDATE org.Employee SET DataLifecycleState = 'Active' WHERE Id = '{ana}';"),
+            ("dissociated", $"UPDATE org.Employee SET DataLifecycleState = 'Dissociated', DissociatedAtUtc = SYSUTCDATETIME() WHERE Id = '{ana}';",
+                $"UPDATE org.Employee SET DataLifecycleState = 'Active', DissociatedAtUtc = NULL WHERE Id = '{ana}';"),
+        ])
+        {
+            await using (var owner = await identity.Database.OpenAsync(TestDatabase.TenantA))
+            {
+                (await AppendOnlyTests.ExecuteAsync(owner, end)).ShouldBe(1, what);
+            }
+
+            (await ContactAsync(host, codeId, now)).ShouldBeNull(what);
+            await using (var owner = await identity.Database.OpenAsync(TestDatabase.TenantA))
+            {
+                (await AppendOnlyTests.ExecuteAsync(owner, undo)).ShouldBe(1, what);
+            }
+
+            (await ContactAsync(host, codeId, now)).ShouldNotBeNull("control: " + what);
+        }
 
         // org itself stays closed to the identity host, and the procedure to the API (229: permission denied).
         foreach (var statement in new[] { "SELECT TOP (1) Email FROM org.Employee;", "SELECT TOP (1) EmployeeNumber FROM org.Employment;" })

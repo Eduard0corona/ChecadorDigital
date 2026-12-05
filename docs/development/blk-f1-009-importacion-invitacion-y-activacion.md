@@ -163,9 +163,11 @@ El diseño está en [ADR-IMP-005](../adr/ADR-IMP-005-canje-del-codigo-de-activac
 - **E2E:** la cuenta del trabajador de la siembra ya no enrola TOTP.
   - `web-sign-in.spec.ts` comprueba que entra solo con contraseña (`amr` sin `mfa`), cierra sesión y vuelve a entrar.
   - El enrolamiento, con sus 10 códigos de recuperación y axe en cada página, y el segundo inicio con el código de la app pasan a `web-admin.spec.ts`, con la cuenta de `TenantAdmin`.
-- **Los dos MINOR de la parte 9d-1** (Eduard0corona/ChecadorDigital#195):
+- **Los cuatro MINOR de la parte 9d-1** (Eduard0corona/ChecadorDigital#195):
   - `start` envía un OTP solo mientras quede un intento para teclearlo: el `UPDATE` condicionado del envío exige menos de 4 intentos, y el del tecleo menos de 5. Antes, el quinto envío gastaba el último intento en un OTP que ya no servía.
   - Pruebas nuevas: la vida del boleto (5 minutos con OTP pendiente, 15 ya verificado) con un `TimeProvider` falso, y ocho OTP equivocados a la vez que nunca cuentan más allá del quinto intento.
+  - Ocho `start` a la vez con la misma hoja, cada uno desde su IP (y así con su propia cuota): solo 4 envían OTP, `Attempts` queda en 4 y salen 4 SMS.
+  - `[identity].ActivationContact` no responde por un código revocado ni canjeado, ni por un trabajador bloqueado o disociado. Son los predicados que limitan SEC-004, y `ActivationFlow` descarta esos códigos antes de llamar al procedimiento, así que solo esta prueba los ejerce.
 
 ### Decisiones y `SUPUESTO:` (parte 9d-2)
 
@@ -185,6 +187,8 @@ El diseño está en [ADR-IMP-005](../adr/ADR-IMP-005-canje-del-codigo-de-activac
   - el jefe directo;
   - otra membresía, activa o suspendida.
 - SEC-004 (Identity solo ejecuta el procedimiento, no lee `org` y no deja el tenant en la sesión; la API no lo ejecuta): `StructureEndpointsTests.SEC_004_the_identity_host_learns_whether_an_account_needs_a_second_factor_through_its_procedure_and_never_reads_the_roles`.
+- SEC-027 (los 5 intentos con peticiones a la vez): `StructureEndpointsTests.SEC_027_wrong_passwords_typed_at_the_same_time_never_count_past_the_5_attempts_of_the_code` y `StructureEndpointsTests.SEC_027_starts_at_the_same_time_from_many_addresses_never_send_more_passwords_than_the_attempts_of_the_code_leave_to_type`.
+- SEC-004 (el contacto solo por un código abierto de un trabajador activo): `StructureEndpointsTests.SEC_004_the_identity_host_reads_the_worker_of_an_open_code_through_its_procedure_and_never_org_itself`.
 - SEC-024 y TST-111 de punta a punta: `web-sign-in.spec.ts` (trabajador sin factor) y `web-admin.spec.ts` (enrolamiento, códigos de recuperación y segundo inicio con el código de la app, con axe).
 
 ### Cambios a docs propuestos (parte 9d-2)
