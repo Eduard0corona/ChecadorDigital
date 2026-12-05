@@ -590,6 +590,7 @@ Esta parte completa lo que la web y las pruebas le debían a los requisitos del 
 | Los gates | `tools/gates/implemented-rf.txt`, `implemented-sec.txt` | RF-MAR-001, RF-MAR-005 y RF-MAR-017 en el de RF, y SEC-011 en el de SEC, con `BLK-F1-006`. |
 | `x-rf` y comentarios | `PunchEndpoints`, `TimeTrackingModule`, `TimeTrackingSchemaMigration`, `PunchEndpointsTests`, `OperationFixtures` | Los `x-rf` de los endpoints del marcaje nombran los RF que cubren, y los comentarios que todavía describían el esqueleto caminante (BLK-F0-012) describen el marcaje en línea. |
 | El contrato | `openapi/v1.json`, `packages/api-client` | Regenerados (`MyPunchContext.duplicateWindowSeconds`). |
+| El MINOR de #163 | `PunchCommentTests` | Un sustituto suelto escapado en el JSON (`"\uD83D"`), como lo manda un cliente. System.Text.Json lo rechaza al leer el cuerpo, antes del validador: 400 `ValidationFailed`, nunca 500, sin el texto y sin guardar nada. |
 
 ### Decisiones y `SUPUESTO:` (parte 6i-2)
 
@@ -601,6 +602,7 @@ Esta parte completa lo que la web y las pruebas le debían a los requisitos del 
 - **SEC-011 se prueba con un reloj dos horas adelantado.** La hora oficial es la del servidor, que queda en el comprobante. La hora del dispositivo se guarda tal como llegó, con su desfase de 7,200 s, y el desfase es una señal `Info` que no cambia el estado en línea (RN-008).
 - **"Agregar comentario" en UX-012 y la tarjeta completa del comprobante en la web** llegan con BLK-F1-007, junto con las pantallas del marcaje. Este bloque deja la API (6h-1, 6h-2) y el cliente generado.
 - **No se registran** RF-MAR-002, RF-MAR-003 y RF-MAR-004 (la app y el offline), RF-MAR-012 (su CA2 necesita los cambios de estado y las notificaciones de BLK-F1-018) ni RF-MAR-013 (sus CA necesitan las correcciones y el historial offline de la app).
+- **Un sustituto suelto escapado no llega al validador** (MINOR de #163). System.Text.Json no puede leerlo como texto y rechaza el cuerpo, igual que un JSON mal formado o un miembro desconocido. La respuesta es el 400 genérico, sin `errors`, porque el marco no da el campo. Que todos los cuerpos ilegibles nombren su campo sería un cambio de toda la API (07 §1.3), no de este bloque. El validador sigue rechazando un sustituto suelto que le llegue en un texto.
 - **El esquema sigue en *expand*.** Las filas provisionales del esqueleto y las columnas nulas de `time.Punch` quedan hasta la fase *contract*, que espera la respuesta de Q1.
 
 ### Trazabilidad (parte 6i-2)
@@ -614,6 +616,7 @@ Esta parte completa lo que la web y las pruebas le debían a los requisitos del 
 | RF-MAR-005 CA2 (casi duplicado en la web) | `GetMyPunchContext`, `PunchPanel` | `PunchPanel.test.tsx` `RF_MAR_005_CA2_a_punch_of_the_same_type_within_the_window_…` y la tabla `takes the window of RN-023 of the person from the context`: una ventana más corta que ya pasó, una que no ha pasado y una apagada.<br>`StructureEndpointsTests.PunchPolicies` (integración): el contexto da la ventana de la política del trabajador; `StructureEndpointsTests.PunchContext`: `null` sin relación vigente. |
 | RF-MAR-017 CA1 | 6f-4 | `PunchReadTests.RF_MAR_017_CA1_…` (de 6f-4, con el nombre de 6i-2). |
 | RF-MAR-017 CA2 (alteración en la base) | `ChainVerifier` (BLK-F1-003) | `PunchPipelineTests.RF_MAR_017_CA2_a_punch_altered_in_the_database_breaks_the_chain_…` (integración): cuatro marcajes; la cadena se rompe en la entrada 2 con `EntryHashMismatch`, con un solo quiebre, y el marcaje de esa entrada es el alterado. |
+| RF-MAR-001 (sustituto suelto en el JSON), MINOR de #163 | System.Text.Json al enlazar el cuerpo, `ProblemDetailsNormalizer` | `PunchCommentTests.A_comment_that_does_not_fit_…` (integración): 400 `ValidationFailed` sin el texto, y sin marcaje, nota ni entrada. |
 | SEC-011, RN-008 (en línea) | `RecordPunchHandler`, `SyncDetectors.ClockSkewExceeded` | `PunchPipelineTests.SEC_011_RN_008_a_clock_two_hours_ahead_is_kept_…` (integración): la hora oficial es la del servidor y la del comprobante, la del dispositivo se guarda exacta con su desfase de 7,200 s, y la señal es `Info` con el marcaje `Valid`. |
 
 Registra en los gates RF-MAR-001, RF-MAR-005, RF-MAR-017 (TST-090) y SEC-011 (TST-093).
@@ -694,3 +697,4 @@ Registra en los gates RF-MAR-001, RF-MAR-005, RF-MAR-017 (TST-090) y SEC-011 (TS
 - 07 §3 `GET /me/punch-context` y el fragmento OpenAPI: agregar `duplicateWindowSeconds`, la ventana de RN-023 del trabajador (o `null` sin relación vigente), para que la web no envíe un casi duplicado (RF-MAR-005 CA2) (6i-2).
 - 09 UX-012 "En revisión": fijar el texto de cada categoría de 07 `StatusReasonCategory` (6i-2).
 - 02 RF-MAR-001 CA1: decir cómo se mide el "≤ 2 s" (el p95 de las pruebas de carga de 05 §20, no una prueba funcional) (6i-2).
+- 07 §1.3: decir que un cuerpo que no se puede leer (JSON mal formado, un miembro desconocido o un sustituto suelto escapado) responde 400 `ValidationFailed` sin `errors`, o fijar que nombre el campo (6i-2, MINOR de #163).
