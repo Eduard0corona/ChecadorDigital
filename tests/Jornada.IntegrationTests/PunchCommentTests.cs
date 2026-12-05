@@ -126,7 +126,8 @@ public sealed class PunchCommentTests(SqlServerFixture sql)
 
         (await CountAsync(identity.Database, "SELECT COUNT(*) FROM [time].Punch WHERE EmployeeId = @id;", employee)).ShouldBe(0);
         (await CountAsync(identity.Database, "SELECT COUNT(*) FROM [time].PunchNote WHERE EmployeeId = @id;", employee)).ShouldBe(0);
-        (await LedgerTests.ReadChainAsync(identity.Database, employee)).Entries.ShouldBeEmpty();
+        (await CountAsync(identity.Database, "SELECT COUNT(*) FROM integ.LedgerEntry WHERE EmployeeId = @id;", employee))
+            .ShouldBe(0, "no entry, so the chain of the worker has not even started");
 
         // 280 code units fit.
         var (fits, punch) = await PostAsync(client, WithComment(Envelope(Guid.CreateVersion7(), "ClockIn", WallClock(Nine)), string.Concat(Enumerable.Repeat("🚪", 140))));
