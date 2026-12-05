@@ -1833,6 +1833,22 @@ export const esMX = {
           reason: 'Motivo',
           transfer: 'Transferencia a otra razón social',
           terminated: 'Se registró la baja: su último día laborado es el {{date}}.',
+          transferring: {
+            title: 'Transferencia',
+            intro:
+              'Pasa al trabajador a otra razón social desde un día: la relación con la actual termina el día anterior y empieza una nueva con la otra. Para cambiar solo el centro, el área o el puesto, usa "Cambiar adscripción" en Laboral.',
+            action: 'Transferir a otra razón social',
+          },
+          rehiring: {
+            title: 'Reingreso',
+            intro:
+              'Si el trabajador regresa, el reingreso abre una relación laboral nueva después del último día laborado. La anterior y su historial se conservan.',
+            action: 'Registrar reingreso',
+          },
+          moved: {
+            rehire: 'Se registró el reingreso desde el {{date}}.',
+            transfer: 'Se registró la transferencia desde el {{date}}.',
+          },
         },
       },
       // The change of the adscription of a worker (UX-078, "Laboral"), with its effective date.
@@ -1906,6 +1922,70 @@ export const esMX = {
         busy: 'Otro cambio de jefes está en curso. Intenta de nuevo en unos segundos.',
         submit: 'Dar de baja',
         cancel: 'Cancelar',
+      },
+      // The rehire of a worker and their transfer to another employer (UX-078, "Movimientos"; RF-ADM-015): a new relation from a day.
+      move: {
+        back: 'Volver a Movimientos',
+        cancel: 'Cancelar',
+        noEmployment: 'Este trabajador no tiene relación laboral.',
+        notFound:
+          'El trabajador, la razón social, el centro o el área ya no existen. Vuelve a Movimientos.',
+        rehire: {
+          title: 'Reingreso de {{name}}',
+          titleNoName: 'Reingreso',
+          intro:
+            'Su último día laborado fue el {{date}}. El reingreso abre una relación laboral nueva con su adscripción; la anterior y su historial no cambian.',
+          inForce:
+            'Este trabajador tiene una relación laboral vigente: un reingreso sigue a una baja. Para pasarlo a otra razón social, usa la transferencia.',
+          date: 'Fecha de reingreso',
+          dateHelp:
+            'Después del {{date}}, el último día laborado. Puede ser un día que todavía no llega.',
+          dateError: 'Escribe la fecha de reingreso.',
+          dateAfter: 'El reingreso va después del {{date}}, el último día laborado.',
+          dateConflict:
+            'La baja cambió mientras tanto: el reingreso va después del último día laborado. Revisa el día con los datos actualizados.',
+          employer: 'Razón social',
+          employeeNumberHelp:
+            'El de antes, si regresa a la misma razón social y nadie más lo usa. Hasta 32 mayúsculas, dígitos, -, _, . o /.',
+          seniorityHelp:
+            'RH decide si reconoce la antigüedad de antes. Vacía, cuenta desde el reingreso.',
+          noEmployers:
+            'No hay razones sociales activas: activa una antes de registrar el reingreso.',
+          submit: 'Registrar reingreso',
+          stateChanged:
+            'Alguien registró otro movimiento de este trabajador mientras llenabas el formulario: ya tiene una relación laboral vigente. Vuelve a Movimientos para verla.',
+        },
+        transfer: {
+          title: 'Transferir a {{name}} a otra razón social',
+          titleNoName: 'Transferir a otra razón social',
+          intro:
+            'Hoy trabaja para {{employer}}. La relación con ella termina el día anterior a la fecha efectiva y empieza una nueva con la razón social que elijas: los días de antes quedan con la actual.',
+          current: 'su razón social actual',
+          ended:
+            'La relación laboral de este trabajador ya terminó o tiene baja programada: un regreso es un reingreso, no una transferencia.',
+          noAdscription: 'Este trabajador no tiene una adscripción vigente que transferir.',
+          date: 'Fecha efectiva',
+          dateHelp:
+            'Después del {{date}}, cuando empezó la adscripción vigente. Puede ser un día que todavía no llega.',
+          dateError: 'Escribe la fecha efectiva.',
+          dateAfter:
+            'La transferencia va después del {{date}}, el primer día de la adscripción vigente: el historial no se reescribe.',
+          dateConflict:
+            'La adscripción cambió mientras tanto: la transferencia va después del inicio de la vigente. Revisa el día con los datos actualizados.',
+          employer: 'Razón social nueva',
+          employeeNumberHelp:
+            'El número en la razón social nueva. Hasta 32 mayúsculas, dígitos, -, _, . o /.',
+          keepSeniority: 'Antigüedad',
+          keepSeniorityHelp: 'RH decide si la relación nueva conserva la antigüedad de la actual.',
+          keep: 'Conserva la antigüedad de la relación actual',
+          restart: 'Empieza su antigüedad en la fecha efectiva',
+          keepSeniorityError: 'Elige si conserva la antigüedad.',
+          noEmployers:
+            'No hay otra razón social activa a la cual transferirlo. Para cambiar solo el centro, usa "Cambiar adscripción" en Laboral.',
+          submit: 'Transferir',
+          stateChanged:
+            'Alguien registró la baja de este trabajador mientras llenabas el formulario: ya no se puede transferir. Vuelve a Movimientos para verla.',
+        },
       },
     },
     // The page of the settings (09 §3.5, BLK-F1-008 part 8b): the screens the person configures, each with what it is for.

@@ -21,6 +21,8 @@ export const assignmentChangePath = (employeeId: string) => `${workPath(employee
 /** The movements of a worker (UX-078, "Movimientos"): the termination, and where it is registered. */
 export const movesPath = (employeeId: string) => `${personPath(employeeId)}/movimientos`;
 export const terminationPath = (employeeId: string) => `${movesPath(employeeId)}/baja`;
+export const transferPath = (employeeId: string) => `${movesPath(employeeId)}/transferencia`;
+export const rehirePath = (employeeId: string) => `${movesPath(employeeId)}/reingreso`;
 
 /**
  * The record of a worker with their personal data, their labour relation and their adscription of today (07: GET /employees/{employeeId}, with
@@ -74,6 +76,27 @@ export function terminatedOf(state: unknown): string | null {
     terminated !== null &&
     typeof (terminated as { lastDay?: unknown }).lastDay === 'string'
     ? (terminated as TerminatedState['terminated']).lastDay
+    : null;
+}
+
+/** What a rehire or a transfer leaves to the record when it saves one: which move it was and the first day of the new relation. */
+export interface MovedState {
+  moved: { move: 'rehire' | 'transfer'; from: string };
+}
+
+export function movedOf(state: unknown): MovedState['moved'] | null {
+  if (typeof state !== 'object' || state === null) {
+    return null;
+  }
+
+  const moved = (state as { moved?: unknown }).moved;
+  if (typeof moved !== 'object' || moved === null) {
+    return null;
+  }
+
+  const { move, from } = moved as { move?: unknown; from?: unknown };
+  return (move === 'rehire' || move === 'transfer') && typeof from === 'string'
+    ? { move, from }
     : null;
 }
 

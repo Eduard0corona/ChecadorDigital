@@ -11,6 +11,7 @@ import { statusLabel } from './PeoplePage';
 import {
   PEOPLE,
   assignmentSavedOf,
+  movedOf,
   movesPath,
   personPath,
   terminatedOf,
@@ -51,10 +52,12 @@ export function PersonPage({ tab }: { tab: 'data' | 'work' | 'moves' }) {
   const headingId = useId();
   const employee = useEmployee(employeeId);
   const [saved, setSaved] = useState<string | null>(null);
-  // The change of an adscription comes back to "Laboral" with its first day, and a termination to "Movimientos" with its last day worked.
+  // The change of an adscription comes back to "Laboral" with its first day, a termination to "Movimientos" with its last day worked, and a rehire
+  // or a transfer to "Movimientos" with the first day of the new relation.
   const state: unknown = useLocation().state;
   const changed = assignmentSavedOf(state);
   const terminated = terminatedOf(state);
+  const moved = movedOf(state);
 
   if (employee.isPending) {
     return (
@@ -135,6 +138,13 @@ export function PersonPage({ tab }: { tab: 'data' | 'work' | 'moves' }) {
         <p className="rounded-card border border-border p-4" role="status">
           {t(($) => $.page.people.record.moves.terminated, {
             date: formatLocalDate(terminated),
+          })}
+        </p>
+      )}
+      {tab === 'moves' && moved !== null && (
+        <p className="rounded-card border border-border p-4" role="status">
+          {t(($) => $.page.people.record.moves.moved[moved.move], {
+            date: formatLocalDate(moved.from),
           })}
         </p>
       )}
