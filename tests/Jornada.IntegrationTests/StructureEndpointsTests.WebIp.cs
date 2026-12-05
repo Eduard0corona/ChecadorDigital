@@ -68,7 +68,7 @@ public sealed partial class StructureEndpointsTests
         (await NetworkAsync(identity.Database, outsideId)).Address.ShouldBe(IPAddress.Parse("198.51.100.7"), "the client the gateway appended, not the one it wrote");
         (await PunchColumnsAsync(identity.Database, outsideId)).Range.ShouldBeNull("in no allowed range");
         var outsideEntry = PunchPipelineTests.BodyOf((await LedgerTests.ReadChainAsync(identity.Database, Guid.Parse(ana))).Entries.Single());
-        outsideEntry["ipCheck"]!.ToJsonString().ShouldBe("""{"result":"IpNotAllowed","rangeId":null}""");
+        outsideEntry["ipCheck"]!.ToJsonString().ShouldBe("""{"rangeId":null,"result":"IpNotAllowed"}""");
 
         // TST-064 part 2: Bruno punches from the office, through the gateway: WebIp passes with the range of the work site, and the punch is valid.
         using var brunoClient = await ClientAsync(identity, october, await WorkerPersonAsync(identity, bruno, workMode: null));
@@ -92,7 +92,7 @@ public sealed partial class StructureEndpointsTests
         punch.Commitment.ShouldBe(commitment, "HMAC-SHA256(salt, UTF-8(address)), ADR-004");
         var chain = await LedgerTests.ReadChainAsync(identity.Database, Guid.Parse(bruno));
         var entry = PunchPipelineTests.BodyOf(chain.Entries.Single());
-        entry["ipCheck"]!.ToJsonString().ShouldBe($$"""{"result":"Pass","rangeId":"{{office}}"}""");
+        entry["ipCheck"]!.ToJsonString().ShouldBe($$"""{"rangeId":"{{office}}","result":"Pass"}""");
         ((string?)entry["ipCommitment"]).ShouldBe(Base64Url.EncodeToString(commitment));
         Encoding.UTF8.GetString(chain.Entries[0].CanonicalBytes.Span).ShouldNotContain("201.150.10.45", Case.Sensitive, "the chain keeps the commitment, never the address");
         ChainVerifier.Verify(TenantA, Guid.Parse(bruno), chain.Entries, chain.Head).IsValid.ShouldBeTrue();
