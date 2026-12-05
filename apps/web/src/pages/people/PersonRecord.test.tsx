@@ -7,6 +7,7 @@ import type {
   EmployerView,
   ManagerAssignmentView,
   PersonDraft,
+  TerminationDraft,
   WorkSiteView,
 } from '@jornada/api-client';
 import { createI18n } from '@jornada/i18n';
@@ -178,6 +179,7 @@ function renderRecord(
     change?: (draft: AssignmentChangeDraft) => Reply | undefined;
     workSites?: () => WorkSiteView[];
     departments?: () => DepartmentView[];
+    terminate?: (draft: TerminationDraft) => Reply | undefined;
   } = {},
 ) {
   const sent: Sent[] = [];
@@ -287,6 +289,39 @@ function renderRecord(
       }
 
       return reply({ status: 201, body: created });
+    }
+
+    if (parsed.pathname === '/api/v1/employees/emp-ana/terminate' && method === 'POST') {
+      const draft = body as TerminationDraft;
+      const refused = options.terminate?.(draft);
+      if (refused !== undefined) {
+        return reply(refused);
+      }
+
+      // As the API does: the relation ends on the last day, and the open adscription the day after.
+      const last = draft.terminationDate ?? '';
+      const open = history.findIndex((item) => item.validTo === null);
+      const opened = history[open];
+      const closed = opened === undefined ? null : { ...opened, validTo: addDays(last, 1) };
+      if (closed !== null) {
+        history[open] = closed;
+      }
+
+      const employment = {
+        ...(stored.employment ?? EMPLOYMENT),
+        terminationDate: last,
+        terminationReasonCode: draft.reasonCode,
+      };
+      const gone = last < serverToday();
+      version += 1;
+      stored = {
+        ...stored,
+        employment,
+        status: gone ? 'Terminated' : 'Active',
+        assignment: gone ? null : stored.assignment,
+        etag: `"etag-${String(version)}"`,
+      };
+      return reply({ status: 200, body: { employment, assignment: closed } });
     }
 
     if (parsed.pathname === '/api/v1/employers/andina' && method === 'GET') {
@@ -944,6 +979,197 @@ describe('UX-078, the change of the adscription of a worker', () => {
 
   it('the auditor sees no access to the change, without reading the worker', async () => {
     const { sent } = renderRecord(CHANGE, auditor);
+    expect(await screen.findByText(/No tienes acceso/)).toBeInTheDocument();
+    expect(sent.some((request) => request.path.startsWith('/api/v1/employees'))).toBe(false);
+  });
+});
+
+const MOVES = '/personas/emp-ana/movimientos';
+const TERMINATE = '/personas/emp-ana/movimientos/baja';
+
+const terminations = (sent: Sent[]) =>
+  sent.filter(
+    (request) =>
+      request.method === 'POST' && request.path === '/api/v1/employees/emp-ana/terminate',
+  );
+
+describe('UX-078, the termination of a worker (RF-ADM-015)', () => {
+  it('registers the termination from "Movimientos" with its last day and reason, says what follows with its days, and shows it', async () => {
+    const user = userEvent.setup();
+    const last = addDays(serverToday(), -20);
+    const { sent, router } = renderRecord(MOVES, hr);
+
+    expect(await screen.findByRole('link', { name: 'Movimientos' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    await user.click(screen.getByRole('link', { name: 'Dar de baja' }));
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Dar de baja a Ana López' }),
+    ).toBeInTheDocument();
+    const consequences = screen.getByRole('region', { name: 'Qué pasa con la baja' });
+    expect(consequences).toHaveTextContent(
+      'Elige el último día laborado para ver qué pasa y desde cuándo.',
+    );
+
+    await user.type(screen.getByLabelText(/^Último día laborado/), last);
+    await user.selectOptions(screen.getByLabelText(/^Motivo/), 'Renuncia');
+    expect(
+      within(consequences)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual([
+      `Desde el ${formatLocalDate(addDays(last, 1))} ya no puede marcar: no tiene relación laboral vigente.`,
+      `Su adscripción, sus equipos y su jefe directo terminan el ${formatLocalDate(last)}.`,
+      `Quienes lo tienen como jefe directo se quedan sin jefe desde el ${formatLocalDate(addDays(last, 1))}: asígnales otro en Jefes.`,
+      'Sus datos, sus marcajes y su historial se conservan.',
+      'Una baja registrada no se mueve ni se repite: revisa el día y el motivo antes de darla.',
+    ]);
+    await user.click(screen.getByRole('button', { name: 'Dar de baja' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      `Se registró la baja: su último día laborado es el ${formatLocalDate(last)}.`,
+    );
+    expect(router.state.location.pathname).toBe(MOVES);
+    const [post] = terminations(sent);
+    expect(post?.body).toEqual({ terminationDate: last, reasonCode: 'Resignation' });
+    expect(post?.headers.get('Idempotency-Key')).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+    );
+    // The record is read again: the worker is terminated, with the day and the reason, and nothing more to terminate.
+    expect(await screen.findByText('Número 0042 · Baja')).toBeInTheDocument();
+    expect(screen.getByText(formatLocalDate(last))).toBeInTheDocument();
+    expect(screen.getByText('Renuncia')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Dar de baja' })).not.toBeInTheDocument();
+  });
+
+  it('programs a termination on a day still to come: the worker stays active and "Movimientos" says so', async () => {
+    const user = userEvent.setup();
+    const last = addDays(serverToday(), 10);
+    renderRecord(TERMINATE, hr);
+
+    await user.type(await screen.findByLabelText(/^Último día laborado/), last);
+    await user.selectOptions(
+      screen.getByLabelText(/^Motivo/),
+      'Fin de contrato por tiempo u obra determinados',
+    );
+    await user.click(screen.getByRole('button', { name: 'Dar de baja' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(formatLocalDate(last));
+    expect(await screen.findByText('Último día laborado (baja programada)')).toBeInTheDocument();
+    expect(screen.getByText('Número 0042 · Vigente')).toBeInTheDocument();
+  });
+
+  it('does not send a day before the start of the adscription without end, nor a termination without reason', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderRecord(TERMINATE, hr, {
+      assignments: [
+        { ...ASSIGNMENT, validTo: '2025-06-01' },
+        { ...ASSIGNMENT, id: 'asg-2', position: 'Gerente', validFrom: '2025-06-01' },
+      ],
+    });
+
+    await user.type(await screen.findByLabelText(/^Último día laborado/), '2025-05-31');
+    await user.click(screen.getByRole('button', { name: 'Dar de baja' }));
+
+    await expectFieldError(
+      /^Último día laborado/,
+      'La baja va el 01/06/2025 o después: el ingreso o el inicio de la adscripción vigente.',
+    );
+    await expectFieldError(/^Motivo/, 'Elige el motivo de la baja.');
+    expect(screen.getByRole('region', { name: 'Qué pasa con la baja' })).toHaveTextContent(
+      'Elige el último día laborado',
+    );
+    expect(terminations(sent)).toHaveLength(0);
+  });
+
+  it('shows on its field a day the API refuses, says that the managers are busy or that someone registered it meanwhile, and the errors of its fields', async () => {
+    const user = userEvent.setup();
+    const answers: Reply[] = [
+      problem(409, 'EffectiveDateConflict'),
+      problem(409, 'ManagerTreeBusy'),
+      problem(400, 'ValidationFailed', { reasonCode: ['El motivo de la baja es uno de: …'] }),
+      problem(409, 'InvalidStateTransition'),
+      problem(403, 'Forbidden'),
+    ];
+    const { sent } = renderRecord(TERMINATE, hr, { terminate: () => answers.shift() });
+    const reads = () =>
+      sent.filter((request) => request.path === '/api/v1/employees/emp-ana/assignments').length;
+
+    await user.type(await screen.findByLabelText(/^Último día laborado/), '2026-11-15');
+    await user.selectOptions(screen.getByLabelText(/^Motivo/), 'Renuncia');
+    const before = reads();
+    await user.click(screen.getByRole('button', { name: 'Dar de baja' }));
+    await expectFieldError(/^Último día laborado/, 'La adscripción cambió mientras tanto');
+    // The adscriptions are read again, for the first day a termination may go on.
+    await waitFor(() => {
+      expect(reads()).toBeGreaterThan(before);
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Dar de baja' }));
+    expect(
+      await screen.findByText(
+        'Otro cambio de jefes está en curso. Intenta de nuevo en unos segundos.',
+      ),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Dar de baja' }));
+    await expectFieldError(/^Motivo/, 'El motivo de la baja es uno de: …');
+
+    await user.click(screen.getByRole('button', { name: 'Dar de baja' }));
+    expect(
+      await screen.findByText(
+        'Alguien registró la baja de este trabajador mientras llenabas el formulario. Vuelve a Movimientos para verla.',
+      ),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Dar de baja' }));
+    expect(await screen.findByRole('heading', { name: 'Fuera de tu alcance' })).toBeVisible();
+    expect(terminations(sent)).toHaveLength(5);
+  });
+
+  it('shows the last day and the reason of a worker already terminated, offers no termination, and its page says so', async () => {
+    const terminated = ana({
+      status: 'Terminated',
+      employment: {
+        ...EMPLOYMENT,
+        terminationDate: '2026-11-15',
+        terminationReasonCode: 'Dismissal',
+      },
+      assignment: null,
+    });
+    const { sent, router } = renderRecord(MOVES, hr, { employee: terminated });
+
+    expect(await screen.findByText('Despido')).toBeInTheDocument();
+    expect(screen.getByText('Último día laborado')).toBeInTheDocument();
+    expect(screen.getByText('15/11/2026')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Dar de baja' })).not.toBeInTheDocument();
+
+    await router.navigate(TERMINATE);
+    expect(
+      await screen.findByText(
+        'Este trabajador ya tiene baja: su último día laborado es el 15/11/2026.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Dar de baja' })).not.toBeInTheDocument();
+    expect(terminations(sent)).toHaveLength(0);
+  });
+
+  it('says that a relation closed by a transfer ended for that reason', async () => {
+    renderRecord(MOVES, hr, {
+      employee: ana({
+        employment: {
+          ...EMPLOYMENT,
+          terminationDate: '2026-11-30',
+          terminationReasonCode: 'EmployerTransfer',
+        },
+      }),
+    });
+    expect(await screen.findByText('Transferencia a otra razón social')).toBeInTheDocument();
+  });
+
+  it('the auditor sees no access to the termination, without reading the worker', async () => {
+    const { sent } = renderRecord(TERMINATE, auditor);
     expect(await screen.findByText(/No tienes acceso/)).toBeInTheDocument();
     expect(sent.some((request) => request.path.startsWith('/api/v1/employees'))).toBe(false);
   });

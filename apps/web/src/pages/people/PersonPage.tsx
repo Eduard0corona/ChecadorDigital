@@ -5,9 +5,18 @@ import { useTranslation } from 'react-i18next';
 import { Link, NavLink, useLocation, useParams } from 'react-router';
 import { LoadingRows } from '../schedules/SchedulesPage';
 import { PersonDataForm } from './PersonDataForm';
+import { PersonMoves } from './PersonMoves';
 import { PersonWork } from './PersonWork';
 import { statusLabel } from './PeoplePage';
-import { PEOPLE, assignmentSavedOf, personPath, useEmployee, workPath } from './person';
+import {
+  PEOPLE,
+  assignmentSavedOf,
+  movesPath,
+  personPath,
+  terminatedOf,
+  useEmployee,
+  workPath,
+} from './person';
 
 /** The look of a tab: the current one is underlined (and `aria-current="page"`, which NavLink sets). */
 const tabClasses = ({ isActive }: { isActive: boolean }) =>
@@ -33,17 +42,19 @@ function BackToPeople() {
 
 /**
  * UX-078, the record of a worker: their name, number and status, and the tabs that exist so far, "Datos" (the personal data, which the person may
- * change) and "Laboral" (the labour relation, the adscription of today and the direct manager). Reading it asks for Organization.Manage (07: GET
+ * change), "Laboral" (the labour relation, the adscriptions and the direct manager) and "Movimientos" (the termination). Reading it asks for Organization.Manage (07: GET
  * /employees/{employeeId}, "HR, ADM"), and the API keeps to the scope of the person. The other tabs of UX-078 arrive with the blocks that give them.
  */
-export function PersonPage({ tab }: { tab: 'data' | 'work' }) {
+export function PersonPage({ tab }: { tab: 'data' | 'work' | 'moves' }) {
   const { t } = useTranslation();
   const { employeeId = '' } = useParams();
   const headingId = useId();
   const employee = useEmployee(employeeId);
   const [saved, setSaved] = useState<string | null>(null);
-  // The change of an adscription comes back to "Laboral" with its first day.
-  const changed = assignmentSavedOf(useLocation().state);
+  // The change of an adscription comes back to "Laboral" with its first day, and a termination to "Movimientos" with its last day worked.
+  const state: unknown = useLocation().state;
+  const changed = assignmentSavedOf(state);
+  const terminated = terminatedOf(state);
 
   if (employee.isPending) {
     return (
@@ -106,6 +117,9 @@ export function PersonPage({ tab }: { tab: 'data' | 'work' }) {
         <NavLink className={tabClasses} to={workPath(person.id)}>
           {t(($) => $.page.people.record.tabs.work)}
         </NavLink>
+        <NavLink className={tabClasses} to={movesPath(person.id)}>
+          {t(($) => $.page.people.record.tabs.moves)}
+        </NavLink>
       </nav>
       {saved !== null && (
         <p className="rounded-card border border-border p-4" role="status">
@@ -115,6 +129,13 @@ export function PersonPage({ tab }: { tab: 'data' | 'work' }) {
       {tab === 'work' && changed !== null && (
         <p className="rounded-card border border-border p-4" role="status">
           {t(($) => $.page.people.record.work.changed, { date: formatLocalDate(changed) })}
+        </p>
+      )}
+      {tab === 'moves' && terminated !== null && (
+        <p className="rounded-card border border-border p-4" role="status">
+          {t(($) => $.page.people.record.moves.terminated, {
+            date: formatLocalDate(terminated),
+          })}
         </p>
       )}
       {tab === 'data' ? (
@@ -127,8 +148,10 @@ export function PersonPage({ tab }: { tab: 'data' | 'work' }) {
           }}
           onSaved={setSaved}
         />
-      ) : (
+      ) : tab === 'work' ? (
         <PersonWork employee={person} />
+      ) : (
+        <PersonMoves employee={person} />
       )}
     </section>
   );
