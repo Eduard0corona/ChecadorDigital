@@ -19,7 +19,7 @@ type Translate = ReturnType<typeof useTranslation>['t'];
 
 /**
  * The zone of the dates of the sheets: the one of the browser that prints them, where human resources hands them over. The answer of the API does not
- * bring the zone of each worker; the zone is named on the sheet ("hora del centro"), so the time is never ambiguous (05 §2.4).
+ * bring the zone of each worker; the zone is named on the sheet with its long name, so the time is never ambiguous (05 §2.4).
  */
 function sheetZone(): { zone: string; name: string } {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -58,15 +58,22 @@ function refusal(t: Translate, error: ApiProblem, workers: ChosenWorker[]): stri
 }
 
 /** The sheet of one worker: what the app asks for (the code, or its QR, and the number), when it expires, and the three steps. */
-function Sheet({ sheet, zone }: { sheet: PrintedInvitation; zone: { zone: string; name: string } }) {
+function Sheet({
+  sheet,
+  zone,
+}: {
+  sheet: PrintedInvitation;
+  zone: { zone: string; name: string };
+}) {
   const { t } = useTranslation();
-  const headingId = useId();
   return (
     <article
-      aria-labelledby={headingId}
+      aria-label={t(($) => $.page.people.invitations.sheets.sheet.label, {
+        name: sheet.displayName,
+      })}
       className="flex break-inside-avoid flex-col gap-4 rounded-card border border-border p-6 print:break-after-page print:rounded-none print:border-0"
     >
-      <h2 className="text-title font-semibold" id={headingId}>
+      <h2 className="text-title font-semibold">
         {t(($) => $.page.people.invitations.sheets.sheet.heading)}
       </h2>
       <p className="text-title">{sheet.displayName}</p>
@@ -118,6 +125,7 @@ function Sheet({ sheet, zone }: { sheet: PrintedInvitation; zone: { zone: string
 export function InvitationSheetsPage() {
   const { t } = useTranslation();
   const headingId = useId();
+  const whoId = useId();
   const workers = chosenWorkersOf(useLocation().state);
   const print = useMutation<PrintedInvitations, ApiProblem, string[]>({
     mutationFn: (employeeIds) => invitationsPrint({ employeeIds }),
@@ -191,8 +199,10 @@ export function InvitationSheetsPage() {
       <p className="rounded-card border border-border p-4">
         {t(($) => $.page.people.invitations.sheets.warning)}
       </p>
-      <h2 className="font-semibold">{t(($) => $.page.people.invitations.sheets.who)}</h2>
-      <ul className="flex list-disc flex-col gap-1 pl-6">
+      <h2 className="font-semibold" id={whoId}>
+        {t(($) => $.page.people.invitations.sheets.who)}
+      </h2>
+      <ul aria-labelledby={whoId} className="flex list-disc flex-col gap-1 pl-6">
         {workers.map((worker) => (
           <li key={worker.id}>{worker.name}</li>
         ))}

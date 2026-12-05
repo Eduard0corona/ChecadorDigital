@@ -2023,11 +2023,11 @@ export const esMX = {
           done: 'Listo',
           failed: 'No se generó ninguna hoja',
           kioskOnly:
-            '{{name}} marca solo en el kiosco, sin correo ni celular: no tiene cuenta que activar. Quítalo de la selección y vuelve a intentarlo.',
+            '{{name}} marca solo en el kiosco, sin correo ni celular: no tiene cuenta que activar. Quita a esta persona de la selección y vuelve a intentarlo.',
           terminated:
-            '{{name}} está dado de baja: no recibe invitación. Quítalo de la selección y vuelve a intentarlo.',
+            '{{name}} tiene la baja registrada: no recibe invitación. Quita a esta persona de la selección y vuelve a intentarlo.',
           activated:
-            '{{name}} ya activó su cuenta: no necesita invitación. Quítalo de la selección y vuelve a intentarlo.',
+            '{{name}} ya activó su cuenta: no necesita invitación. Quita a esta persona de la selección y vuelve a intentarlo.',
           someone: 'Uno de los trabajadores',
           notFound: 'Uno de los trabajadores ya no existe. Vuelve a Personas y elige de nuevo.',
           forbidden:

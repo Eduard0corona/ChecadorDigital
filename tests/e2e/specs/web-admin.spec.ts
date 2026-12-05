@@ -9,7 +9,8 @@ import { identityUrl } from '../support/urls';
  * BLK-F1-008, "terminado cuando": the administrator configures the organization from the web, end to end and with axe on each page (TST-111). The account of
  * tests/Jornada.E2E.Seed, TenantAdmin of the tenant without a second factor, signs in and enrols its authenticator app (SEC-024). Then the assistant
  * (UX-090, minimal) shows what the tenant already holds; the administrator registers an employer (RF-ADM-002), a work site where it operates
- * (RF-ADM-003) and a worker of the kiosk only (RF-ADM-006 CA1), makes that worker the direct manager of the worker of the seed (RF-ADM-009) and assigns a
+ * (RF-ADM-003) and a worker of the kiosk only (RF-ADM-006 CA1), makes that worker the direct manager of the worker of the seed (RF-ADM-009), registers a
+ * worker with an e-mail and prints their activation sheet (RF-ADM-008, BLK-F1-009 part 9c) and assigns a
  * role over the whole organization to the account without roles of the seed, within the window of its recent authentication (RF-ADM-011, 05 §8.3). At
  * the end it signs out and signs in again with the code of its app (SEC-024; since BLK-F1-009 part 9d-2 the worker of web-sign-in.spec.ts has no second
  * factor, so this account covers the second step). Each screen leaves its capture for the PR (test data, no real person). The names, the RFC, the code and the number are new on every run: the database of a
@@ -29,11 +30,11 @@ interface Session {
   methods: string[];
 }
 
-test('el administrador configura la organización desde la web: asistente, razón social, centro, trabajador, jefe directo y rol, con axe en cada pantalla @SEC-024 @TST-111 @RF-ADM-001 @RF-ADM-002 @RF-ADM-003 @RF-ADM-006 @RF-ADM-009 @RF-ADM-011', async ({
+test('el administrador configura la organización desde la web: asistente, razón social, centro, trabajador, jefe directo, hoja de activación y rol, con axe en cada pantalla @SEC-024 @TST-111 @RF-ADM-001 @RF-ADM-002 @RF-ADM-003 @RF-ADM-006 @RF-ADM-008 @RF-ADM-009 @RF-ADM-011', async ({
   page,
 }) => {
-  // Seven screens, each with axe and its capture, and a second sign-in: more than the minute of one sign-in.
-  test.setTimeout(240_000);
+  // Nine screens, each with axe and its capture, and a second sign-in: more than the minute of one sign-in.
+  test.setTimeout(300_000);
   const run = word(6);
   const employer = `Comercializadora ${run}`;
   const rfc = `ETE000101${letters(3)}`;
@@ -147,7 +148,43 @@ test('el administrador configura la organización desde la web: asistente, razó
   await expectAccessible(page);
   await capture(page, 'admin-jefe-directo');
 
-  // 7. A role over the whole organization for the account without roles (RF-ADM-011): the sign-in of step 1 is the recent authentication it asks for.
+  // 7. A worker with an e-mail, hired today, and their printed invitation (RF-ADM-008, BLK-F1-009 part 9c): chosen in the list by their whole number,
+  // the page lists who and warns before issuing (new sheets replace the ones before), and the sheet carries the code, its QR and the number.
+  const invited = { given: 'Invitada', family: word(7) };
+  const invitedName = `${invited.given} ${invited.family}`;
+  const invitedNumber = `E2E-I${letters(6)}`;
+  await page.goto('/personas/nuevo');
+  await page.getByLabel(/^Nombre o nombres/).fill(invited.given);
+  await page.getByLabel(/^Primer apellido/).fill(invited.family);
+  await page.getByLabel(/^Razón social/).selectOption({ label: employer });
+  await page.getByLabel(/^Número de empleado/).fill(invitedNumber);
+  await page.getByLabel(/^Centro de trabajo/).selectOption({ label: site });
+  await page.getByLabel(/^Correo/).fill(`${invited.family.toLowerCase()}@example.com`);
+  await page.getByRole('button', { name: 'Registrar trabajador' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Registraste a' })).toContainText(
+    `Registraste a ${invitedName}.`,
+  );
+  await page.getByRole('searchbox', { name: 'Buscar' }).fill(invitedNumber);
+  await page
+    .getByRole('checkbox', { name: `Elegir a ${invitedName} para imprimir su invitación` })
+    .check();
+  await expect(page.getByText('1 trabajador elegido')).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole('button', { name: 'Imprimir invitaciones' }).click();
+  await expect(page).toHaveURL(/\/personas\/invitaciones\/imprimir$/);
+  await expect(page.getByRole('list', { name: 'Para quién' })).toHaveText(invitedName);
+  await expectAccessible(page);
+  await page.getByRole('button', { name: 'Generar las hojas' }).click();
+  const sheet = page.getByRole('article', { name: `Invitación de ${invitedName}` });
+  await expect(
+    sheet.getByRole('img', { name: `Código QR de activación de ${invitedName}` }),
+  ).toBeVisible();
+  await expect(sheet.getByText(invitedNumber, { exact: true })).toBeVisible();
+  await expect(sheet.getByText(/^Vence el /)).toBeVisible();
+  await expectAccessible(page);
+  await capture(page, 'admin-hojas-de-activacion');
+
+  // 8. A role over the whole organization for the account without roles (RF-ADM-011): the sign-in of step 1 is the recent authentication it asks for.
   await page.goto('/configuracion/roles');
   await expect(page.getByRole('heading', { level: 1, name: 'Roles y usuarios' })).toBeVisible();
   await page.getByRole('link', { name: 'Cuenta sin rol E2E' }).click();
@@ -162,7 +199,7 @@ test('el administrador configura la organización desde la web: asistente, razó
   await expectAccessible(page);
   await capture(page, 'admin-rol');
 
-  // 8. The sign-out (SEC-044: with X-CSRF) and the provider's, then a second sign-in: the password and then the code of the app, never the one that
+  // 9. The sign-out (SEC-044: with X-CSRF) and the provider's, then a second sign-in: the password and then the code of the app, never the one that
   // enrolled it (SEC-027), with axe on the second step (TST-111).
   const logout = await call(page, 'POST', '/api/v1/bff/logout', { 'X-CSRF': '1' });
   expect(logout.status).toBe(200);
