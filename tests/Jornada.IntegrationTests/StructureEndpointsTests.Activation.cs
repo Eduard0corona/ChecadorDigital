@@ -1,0 +1,381 @@
+extern alias Identity;
+
+using System.Data;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Identity::Jornada.Identity.Security;
+using Jornada.Infrastructure.Identity.Activation;
+using Jornada.IntegrationTests.Support;
+using Jornada.SharedKernel.Authorization;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.DependencyInjection;
+using Shouldly;
+
+namespace Jornada.IntegrationTests;
+
+/// <summary>
+/// The start of the redemption of an activation code at the identity host (BLK-F1-009 part 9d-1; RF-ADM-008, 05 §8.4, SEC-027, SEC-004; ADR-IMP-005):
+/// the code printed by the API and the employee number open an activation; a printed code asks for a one-time password through a channel that delivers,
+/// and every password sent or typed spends one of the 5 attempts of the code; every failure answers the same; the host reads the worker only through its
+/// procedure, and only for an open code.
+/// </summary>
+public sealed partial class StructureEndpointsTests
+{
+    private const string StartActivation = "/api/activation/start";
+
+    private const string VerifyActivationOtp = "/api/activation/verify-otp";
+
+    [Fact]
+    public async Task RF_ADM_008_a_printed_code_with_its_number_starts_the_activation_and_without_a_channel_that_delivers_the_code_is_the_proof()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity);
+        using var hr = await PersonAsync(identity, api, Roles.HrGeneralist);
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+        var (alfa, centro) = await StructureAsync(admin, "CPR990101AB1", "CDMX-01");
+        var ana = await WorkerIdAsync(hr, Named(Worker("E-001", alfa, centro, email: "ana@example.com", phone: "+525512345678"), "Ana", "Zamora"));
+        var (code, number) = await PrintedCodeAsync(hr, ana);
+        using var app = ActivationClient(identity, "203.0.113.10");
+
+        // As typed from the paper: in lower case and without the dash. The e-mail and the SMS of the identity host deliver nothing yet, so no password goes
+        // out: the code with the number is the proof (05 §8.4, the worker without a phone).
+        var (status, started, cacheControl) = await PostActivationAsync(app, StartActivation, new { code = code.Replace("-", string.Empty, StringComparison.Ordinal).ToLowerInvariant(), employeeNumber = number });
+        status.ShouldBe(HttpStatusCode.OK, started.ToJsonString());
+        cacheControl.ShouldBe("no-store");
+        ((string?)started["activationId"]).ShouldNotBeNullOrEmpty();
+        started["otpChannel"].ShouldBeNull();
+        started["otpDestination"].ShouldBeNull();
+
+        // Nothing of the worker travels back, and no attempt was spent.
+        started.ToJsonString().ShouldNotContain("example.com");
+        started.ToJsonString().ShouldNotContain("Ana");
+        (await ActivationAttemptsAsync(identity.Database, ana)).ShouldBe(0);
+
+        // The ticket is a verified one: verify-otp, which takes only a pending ticket, refuses it.
+        var (verify, _, _) = await PostActivationAsync(app, VerifyActivationOtp, new { activationId = (string)started["activationId"]!, otp = "000000" });
+        verify.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await ActivationAttemptsAsync(identity.Database, ana)).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task RF_ADM_008_SEC_027_a_printed_code_asks_for_a_one_time_password_and_each_one_sent_or_typed_spends_one_of_its_5_attempts()
+    {
+        var sms = new CapturingSmsSender();
+        var mail = new CapturingEmailSender();
+        await using var identity = await IdentityServer.StartAsync(sql, services =>
+        {
+            services.AddSingleton<ISmsSender>(sms);
+            services.AddSingleton<IIdentityEmailSender>(mail);
+        });
+        await using var api = await ApiServer.StartAsync(identity);
+        using var hr = await PersonAsync(identity, api, Roles.HrGeneralist);
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+        var (alfa, centro) = await StructureAsync(admin, "CPR990101AB1", "CDMX-01");
+        var ana = await WorkerIdAsync(hr, Named(Worker("E-001", alfa, centro, email: "ana@example.com", phone: "+525512345678"), "Ana", "Zamora"));
+        var beto = await WorkerIdAsync(hr, Named(Worker("E-002", alfa, centro, email: "beto@example.com"), "Beto", "Arias"));
+        var (anaCode, anaNumber) = await PrintedCodeAsync(hr, ana);
+        var (betoCode, betoNumber) = await PrintedCodeAsync(hr, beto);
+        using var app = ActivationClient(identity, "203.0.113.20");
+
+        // The mobile first: the password goes there, and the answer shows only its last two digits. Sending it spends an attempt.
+        var (status, started, _) = await PostActivationAsync(app, StartActivation, new { code = anaCode, employeeNumber = anaNumber });
+        status.ShouldBe(HttpStatusCode.OK, started.ToJsonString());
+        ((string?)started["otpChannel"]).ShouldBe("Sms");
+        ((string?)started["otpDestination"]).ShouldBe("••78");
+        var sent = sms.Codes.ShouldHaveSingleItem();
+        sent.PhoneNumber.ShouldBe("+525512345678");
+        Regex.IsMatch(sent.Code, "^[0-9]{6}$").ShouldBeTrue(sent.Code);
+        mail.Codes.ShouldBeEmpty();
+        (await ActivationAttemptsAsync(identity.Database, ana)).ShouldBe(1);
+        var pending = (string)started["activationId"]!;
+
+        // A wrong password is refused and spends an attempt; the right one (as typed, with a space) gives a verified ticket, which verify-otp refuses.
+        var wrong = sent.Code == "000000" ? "111111" : "000000";
+        (await PostActivationAsync(app, VerifyActivationOtp, new { activationId = pending, otp = wrong })).Status.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await ActivationAttemptsAsync(identity.Database, ana)).ShouldBe(2);
+        var (verified, proven, _) = await PostActivationAsync(app, VerifyActivationOtp, new { activationId = pending, otp = sent.Code[..3] + " " + sent.Code[3..] });
+        verified.ShouldBe(HttpStatusCode.OK, proven.ToJsonString());
+        ((string)proven["activationId"]!).ShouldNotBe(pending);
+        (await ActivationAttemptsAsync(identity.Database, ana)).ShouldBe(3);
+        (await PostActivationAsync(app, VerifyActivationOtp, new { activationId = (string)proven["activationId"]!, otp = sent.Code })).Status
+            .ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await ActivationAttemptsAsync(identity.Database, ana)).ShouldBe(3, "a ticket of another stage is refused before counting");
+
+        // Two more passwords sent reach the fifth attempt; from then on the code opens nothing, not even with the right password of its last ticket.
+        (await PostActivationAsync(app, StartActivation, new { code = anaCode, employeeNumber = anaNumber })).Status.ShouldBe(HttpStatusCode.OK);
+        var (_, last, _) = await PostActivationAsync(app, StartActivation, new { code = anaCode, employeeNumber = anaNumber });
+        (await ActivationAttemptsAsync(identity.Database, ana)).ShouldBe(5);
+        (await PostActivationAsync(app, StartActivation, new { code = anaCode, employeeNumber = anaNumber })).Status.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await PostActivationAsync(app, VerifyActivationOtp, new { activationId = (string)last["activationId"]!, otp = sms.Codes[^1].Code })).Status
+            .ShouldBe(HttpStatusCode.UnprocessableEntity);
+        sms.Codes.Count.ShouldBe(3);
+        (await ActivationAttemptsAsync(identity.Database, ana)).ShouldBe(5);
+
+        // Only an e-mail: the password goes there, and the answer shows its first letter and its domain.
+        var (betoStatus, betoStarted, _) = await PostActivationAsync(app, StartActivation, new { code = betoCode, employeeNumber = betoNumber });
+        betoStatus.ShouldBe(HttpStatusCode.OK, betoStarted.ToJsonString());
+        ((string?)betoStarted["otpChannel"]).ShouldBe("Email");
+        ((string?)betoStarted["otpDestination"]).ShouldBe("b•••@example.com");
+        mail.Codes.ShouldHaveSingleItem().Email.ShouldBe("beto@example.com");
+    }
+
+    [Fact]
+    public async Task RF_ADM_008_a_code_that_came_by_email_proves_that_channel_and_a_mobile_whose_sms_does_not_deliver_gets_the_password_by_email()
+    {
+        var sms = new CapturingSmsSender { Delivers = false };
+        var mail = new CapturingEmailSender();
+        await using var identity = await IdentityServer.StartAsync(sql, services =>
+        {
+            services.AddSingleton<ISmsSender>(sms);
+            services.AddSingleton<IIdentityEmailSender>(mail);
+        });
+        await using var api = await ApiServer.StartAsync(identity);
+        using var hr = await PersonAsync(identity, api, Roles.HrGeneralist);
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+        var (alfa, centro) = await StructureAsync(admin, "CPR990101AB1", "CDMX-01");
+        var ana = await WorkerIdAsync(hr, Named(Worker("E-001", alfa, centro, email: "ana@example.com", phone: "+525512345678"), "Ana", "Zamora"));
+        var carla = await WorkerIdAsync(hr, Named(Worker("E-003", alfa, centro, email: "carla@example.com"), "Carla", "Mena"));
+        var (anaCode, anaNumber) = await PrintedCodeAsync(hr, ana);
+        using var app = ActivationClient(identity, "203.0.113.30");
+
+        // The SMS does not deliver: the password of the printed code goes to the e-mail, never to a mobile that would not get it.
+        var (status, started, _) = await PostActivationAsync(app, StartActivation, new { code = anaCode, employeeNumber = anaNumber });
+        status.ShouldBe(HttpStatusCode.OK, started.ToJsonString());
+        ((string?)started["otpChannel"]).ShouldBe("Email");
+        sms.Codes.ShouldBeEmpty();
+        mail.Codes.ShouldHaveSingleItem().Email.ShouldBe("ana@example.com");
+
+        // A code that arrived by e-mail (the invitation of part 9e: here its row, as the worker will insert it) already proves the e-mail: no password.
+        var emailed = ActivationCodes.Generate();
+        var hasher = identity.Factory.Services.GetRequiredService<ActivationCodeHasher>();
+        await using (var connection = await identity.Database.OpenAsync())
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                INSERT INTO [identity].ActivationCode (Id, TenantId, EmployeeId, CodeHash, Channel, ExpiresAtUtc, Attempts)
+                VALUES (NEWID(), @tenant, @employee, @hash, 'Email', DATEADD(DAY, 7, SYSUTCDATETIME()), 0);
+                """;
+            command.Parameters.AddWithValue("@tenant", TenantA);
+            command.Parameters.AddWithValue("@employee", Guid.Parse(carla));
+            command.Parameters.Add("@hash", SqlDbType.Binary, 32).Value = hasher.Hash(emailed, "E-003");
+            await command.ExecuteNonQueryAsync(Token);
+        }
+
+        var (emailedStatus, emailedStarted, _) = await PostActivationAsync(app, StartActivation, new { code = ActivationCodes.Display(emailed), employeeNumber = "e-003" });
+        emailedStatus.ShouldBe(HttpStatusCode.OK, emailedStarted.ToJsonString());
+        emailedStarted["otpChannel"].ShouldBeNull();
+        mail.Codes.Count.ShouldBe(1, "no password for a code that came by e-mail");
+        (await ActivationAttemptsAsync(identity.Database, carla)).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task RF_ADM_008_SEC_027_a_wrong_number_or_code_a_revoked_expired_redeemed_or_spent_code_and_a_worker_who_left_get_the_same_answer()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity);
+        using var hr = await PersonAsync(identity, api, Roles.HrGeneralist);
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+        var (alfa, centro) = await StructureAsync(admin, "CPR990101AB1", "CDMX-01");
+        var workers = new Dictionary<string, string>();
+        foreach (var (name, number) in new[] { ("ana", "E-001"), ("beto", "E-002"), ("carla", "E-003"), ("dario", "E-004"), ("eva", "E-005"), ("fer", "E-006"), ("gus", "E-007") })
+        {
+            workers[name] = await WorkerIdAsync(hr, Named(Worker(number, alfa, centro, email: name + "@example.com"), name, "Prueba"));
+        }
+
+        var codes = new Dictionary<string, (string Code, string Number)>();
+        foreach (var (name, id) in workers)
+        {
+            codes[name] = await PrintedCodeAsync(hr, id);
+        }
+
+        // Beto's code is replaced, Carla's expired, Darío's redeemed and Eva's spent; Fer left the company and Gus now marks only at the kiosk.
+        var replaced = codes["beto"];
+        codes["beto"] = await PrintedCodeAsync(hr, workers["beto"]);
+        await using (var connection = await identity.Database.OpenAsync())
+        {
+            await AppendOnlyTests.ExecuteAsync(connection, $"""
+                UPDATE [identity].ActivationCode SET ExpiresAtUtc = DATEADD(MINUTE, -1, SYSUTCDATETIME()) WHERE EmployeeId = '{workers["carla"]}';
+                UPDATE [identity].ActivationCode SET RedeemedAtUtc = SYSUTCDATETIME() WHERE EmployeeId = '{workers["dario"]}';
+                UPDATE [identity].ActivationCode SET Attempts = 5 WHERE EmployeeId = '{workers["eva"]}';
+                """);
+        }
+
+        await ExecuteAsync(identity.Database, $"""
+            UPDATE org.Employment SET TerminationDate = HireDate, TerminationReasonCode = 'Resignation' WHERE EmployeeId = '{workers["fer"]}';
+            UPDATE org.Employee SET UsesKioskOnly = 1, Email = NULL, Phone = NULL WHERE Id = '{workers["gus"]}';
+            """);
+
+        using var app = ActivationClient(identity, "203.0.113.40");
+        var refused = new List<(string Case, HttpStatusCode Status, JsonObject Body, string? ContentType)>();
+        async Task RefuseAsync(string name, string path, object body)
+        {
+            using var response = await app.PostAsJsonAsync(path, body, Token);
+            var text = await response.Content.ReadAsStringAsync(Token);
+            refused.Add((name, response.StatusCode, JsonNode.Parse(text)!.AsObject(), response.Content.Headers.ContentType?.MediaType));
+        }
+
+        await RefuseAsync("wrong number", StartActivation, new { code = codes["ana"].Code, employeeNumber = "E-002" });
+        await RefuseAsync("not a code", StartActivation, new { code = "hola", employeeNumber = "E-001" });
+        await RefuseAsync("nothing", StartActivation, new { });
+        await RefuseAsync("replaced", StartActivation, new { code = replaced.Code, employeeNumber = replaced.Number });
+        await RefuseAsync("expired", StartActivation, new { code = codes["carla"].Code, employeeNumber = codes["carla"].Number });
+        await RefuseAsync("redeemed", StartActivation, new { code = codes["dario"].Code, employeeNumber = codes["dario"].Number });
+        await RefuseAsync("spent", StartActivation, new { code = codes["eva"].Code, employeeNumber = codes["eva"].Number });
+        await RefuseAsync("left", StartActivation, new { code = codes["fer"].Code, employeeNumber = codes["fer"].Number });
+        await RefuseAsync("kiosk only", StartActivation, new { code = codes["gus"].Code, employeeNumber = codes["gus"].Number });
+        await RefuseAsync("forged ticket", VerifyActivationOtp, new { activationId = "CfDJ8-no-es-un-boleto", otp = "123456" });
+
+        // One answer for all: the same problem, without a word of which part was wrong.
+        foreach (var (name, status, body, contentType) in refused)
+        {
+            status.ShouldBe(HttpStatusCode.UnprocessableEntity, name);
+            contentType.ShouldBe("application/problem+json", name);
+            ((string?)body["code"]).ShouldBe("ActivationCodeInvalid", name);
+            ((string?)body["type"]).ShouldBe("https://errors.jornada.mx/ActivationCodeInvalid", name);
+            ((string?)body["title"]).ShouldBe((string?)refused[0].Body["title"], name);
+            ((string?)body["detail"]).ShouldBe((string?)refused[0].Body["detail"], name);
+        }
+
+        // The refusals spent nothing: Ana's code, with her number, still opens, and so does Beto's new one.
+        (await PostActivationAsync(app, StartActivation, new { code = codes["ana"].Code, employeeNumber = codes["ana"].Number })).Status.ShouldBe(HttpStatusCode.OK);
+        (await PostActivationAsync(app, StartActivation, new { code = codes["beto"].Code, employeeNumber = codes["beto"].Number })).Status.ShouldBe(HttpStatusCode.OK);
+        (await ActivationAttemptsAsync(identity.Database, workers["ana"])).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task SEC_027_the_activation_takes_10_requests_per_15_minutes_from_one_IP_across_both_endpoints()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        using var first = ActivationClient(identity, "198.51.100.7");
+        using var second = ActivationClient(identity, "198.51.100.8");
+
+        for (var attempt = 0; attempt < 10; attempt++)
+        {
+            var path = attempt % 2 == 0 ? StartActivation : VerifyActivationOtp;
+            (await PostActivationAsync(first, path, new { code = "ABCD-EFGH", employeeNumber = "E-001", activationId = "x", otp = "123456" })).Status
+                .ShouldBe(HttpStatusCode.UnprocessableEntity, $"attempt {attempt + 1}");
+        }
+
+        (await PostActivationAsync(first, StartActivation, new { code = "ABCD-EFGH", employeeNumber = "E-001" })).Status.ShouldBe(HttpStatusCode.TooManyRequests);
+        (await PostActivationAsync(first, VerifyActivationOtp, new { activationId = "x", otp = "123456" })).Status.ShouldBe(HttpStatusCode.TooManyRequests);
+        (await PostActivationAsync(second, StartActivation, new { code = "ABCD-EFGH", employeeNumber = "E-001" })).Status
+            .ShouldBe(HttpStatusCode.UnprocessableEntity, "the limit is per IP");
+    }
+
+    [Fact]
+    public async Task SEC_004_the_identity_host_reads_the_worker_of_an_open_code_through_its_procedure_and_never_org_itself()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity);
+        using var hr = await PersonAsync(identity, api, Roles.HrGeneralist);
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+        var (alfa, centro) = await StructureAsync(admin, "CPR990101AB1", "CDMX-01");
+        var ana = await WorkerIdAsync(hr, Named(Worker("E-001", alfa, centro, email: "ana@example.com", phone: "+525512345678"), "Ana", "Zamora"));
+        await PrintedCodeAsync(hr, ana);
+        Guid codeId;
+        await using (var owner = await identity.Database.OpenAsync())
+        {
+            await using var command = owner.CreateCommand();
+            command.CommandText = "SELECT Id FROM [identity].ActivationCode WHERE EmployeeId = @employee AND RevokedAtUtc IS NULL;";
+            command.Parameters.AddWithValue("@employee", Guid.Parse(ana));
+            codeId = (Guid)(await command.ExecuteScalarAsync(Token))!;
+        }
+
+        await using var host = new SqlConnection(identity.ConnectionString);
+        await host.OpenAsync(Token);
+
+        // The open code gives its worker (name, e-mail, mobile, still employed), and the session keeps no tenant afterwards.
+        var now = TimeProvider.System.GetUtcNow().UtcDateTime;
+        var contact = (await ContactAsync(host, codeId, now)).ShouldNotBeNull();
+        contact.ShouldBe(("Ana Zamora", "ana@example.com", "+525512345678", true));
+        await using (var context = host.CreateCommand())
+        {
+            context.CommandText = "SELECT SESSION_CONTEXT(N'TenantId');";
+            (await context.ExecuteScalarAsync(Token)).ShouldBe(DBNull.Value);
+        }
+
+        // Once expired, nothing; nor for a code that does not exist.
+        (await ContactAsync(host, codeId, now.AddDays(8))).ShouldBeNull();
+        (await ContactAsync(host, Guid.NewGuid(), now)).ShouldBeNull();
+
+        // org itself stays closed to the identity host, and the procedure to the API (229: permission denied).
+        foreach (var statement in new[] { "SELECT TOP (1) Email FROM org.Employee;", "SELECT TOP (1) EmployeeNumber FROM org.Employment;" })
+        {
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(host, statement))).Number.ShouldBe(229, statement);
+        }
+
+        await using var app = new SqlConnection(api.ConnectionString);
+        await app.OpenAsync(Token);
+        (await Should.ThrowAsync<SqlException>(() => ContactAsync(app, codeId, now))).Number.ShouldBe(229);
+    }
+
+    [Fact]
+    public async Task SEC_004_outside_development_the_identity_host_without_the_pepper_of_the_activation_codes_refuses_to_start()
+    {
+        var settings = IdentityServer.OutsideDevelopmentSettings();
+        settings["Activation:CodePepper"] = null;
+        await using var identity = await IdentityServer.StartAsync(sql, configuration: settings, environment: "Production");
+
+        var failure = Should.Throw<Exception>(() => identity.CreateBrowser());
+        failure.ToString().ShouldContain("Activation:CodePepper");
+    }
+
+    /// <summary>Prints the code of one worker through the API, as human resources do, and returns it with the employee number of the sheet.</summary>
+    private static async Task<(string Code, string Number)> PrintedCodeAsync(HttpClient hr, string employeeId)
+    {
+        var (status, body, _) = await PrintAsync(hr, employeeId);
+        status.ShouldBe(HttpStatusCode.OK, body.ToJsonString());
+        var sheet = body["items"]!.AsArray().ShouldHaveSingleItem()!.AsObject();
+        return ((string)sheet["code"]!, (string)sheet["employeeNumber"]!);
+    }
+
+    /// <summary>The app as the identity host sees it: no cookies, from its own address (the limit of <c>auth-sensitive</c> is per IP).</summary>
+    private static HttpClient ActivationClient(IdentityServer identity, string ip)
+    {
+        var client = identity.Factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost"),
+            AllowAutoRedirect = false,
+            HandleCookies = false,
+        });
+        client.DefaultRequestHeaders.Add(IdentityServer.ClientIpHeader, ip);
+        return client;
+    }
+
+    private static async Task<(HttpStatusCode Status, JsonObject Body, string? CacheControl)> PostActivationAsync(HttpClient client, string path, object body)
+    {
+        using var response = await client.PostAsJsonAsync(path, body, Token);
+        var text = await response.Content.ReadAsStringAsync(Token);
+        return (response.StatusCode, text.Length == 0 ? [] : JsonNode.Parse(text)!.AsObject(), response.Headers.CacheControl?.ToString());
+    }
+
+    /// <summary>The one-time passwords sent and typed for the open code of the worker (the last issued).</summary>
+    private static async Task<int> ActivationAttemptsAsync(TestDatabase database, string employeeId)
+    {
+        await using var connection = await database.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT TOP (1) Attempts FROM [identity].ActivationCode WHERE EmployeeId = @employee ORDER BY Id DESC;";
+        command.Parameters.AddWithValue("@employee", Guid.Parse(employeeId));
+        return Convert.ToInt32(await command.ExecuteScalarAsync(Token), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>Runs <c>[identity].ActivationContact</c> on a connection, as the identity host does.</summary>
+    private static async Task<(string Name, string? Email, string? Phone, bool Employed)?> ContactAsync(SqlConnection connection, Guid codeId, DateTime atUtc)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = "[identity].ActivationContact";
+        command.CommandType = CommandType.StoredProcedure;
+        command.Parameters.AddWithValue("@ActivationCodeId", codeId);
+        command.Parameters.Add("@AtUtc", SqlDbType.DateTime2).Value = atUtc;
+        await using var reader = await command.ExecuteReaderAsync(Token);
+        if (!await reader.ReadAsync(Token))
+        {
+            return null;
+        }
+
+        return (reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2), reader.GetBoolean(3));
+    }
+}

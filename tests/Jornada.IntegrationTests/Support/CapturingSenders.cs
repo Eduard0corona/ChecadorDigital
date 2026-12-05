@@ -17,6 +17,9 @@ internal sealed class CapturingEmailSender : IIdentityEmailSender
     /// <summary>The sign-in codes.</summary>
     public IReadOnlyList<(string Email, string Code)> Codes => [.. _codes];
 
+    /// <summary>Whether the identity host may count on it (a test turns it off to see a channel that does not deliver).</summary>
+    public bool Delivers { get; init; } = true;
+
     public Task SendPasswordResetAsync(string email, Uri link, CancellationToken cancellationToken)
     {
         _links.Enqueue((email, link));
@@ -37,6 +40,9 @@ internal sealed class CapturingSmsSender : ISmsSender
 
     /// <summary>The sign-in codes.</summary>
     public IReadOnlyList<(string PhoneNumber, string Code)> Codes => [.. _codes];
+
+    /// <summary>Whether the identity host may count on it (a test turns it off to see a channel that does not deliver).</summary>
+    public bool Delivers { get; init; } = true;
 
     public Task SendSignInCodeAsync(string phoneNumber, string code, CancellationToken cancellationToken)
     {

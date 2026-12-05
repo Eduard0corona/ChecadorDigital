@@ -35,11 +35,13 @@ internal sealed class IdentityServer : IAsyncDisposable
 
     private const string SignInPath = "/test/sign-in";
 
-    private IdentityServer(TestDatabase database, WebApplicationFactory<Identity::Program> factory, string bffSecret)
+    private IdentityServer(TestDatabase database, WebApplicationFactory<Identity::Program> factory, string bffSecret, string connectionString, string activationPepper)
     {
         Database = database;
         Factory = factory;
         BffSecret = bffSecret;
+        ConnectionString = connectionString;
+        ActivationPepper = activationPepper;
     }
 
     public TestDatabase Database { get; }
@@ -47,6 +49,12 @@ internal sealed class IdentityServer : IAsyncDisposable
     public WebApplicationFactory<Identity::Program> Factory { get; }
 
     public string BffSecret { get; }
+
+    /// <summary>The connection of the host: a SQL login that only has <c>jornada_identity_role</c>.</summary>
+    public string ConnectionString { get; }
+
+    /// <summary>The pepper of the activation codes of this host (<c>Activation:CodePepper</c>): the API of the same test issues its codes with it.</summary>
+    public string ActivationPepper { get; }
 
     public static async Task<IdentityServer> StartAsync(
         SqlServerFixture sql, Action<IServiceCollection>? configure = null, IDictionary<string, string?>? configuration = null, string? environment = null,
@@ -61,9 +69,13 @@ internal sealed class IdentityServer : IAsyncDisposable
         (await OidcClientRegistration.ApplyAsync(database.ConnectionString, clients, TestContext.Current.CancellationToken)).ShouldBe(2);
 
         var hostConnectionString = await CreateIdentityLoginAsync(database);
+        var activationPepper = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
         var factory = new WebApplicationFactory<Identity::Program>().WithWebHostBuilder(host =>
         {
             host.UseSetting("ConnectionStrings:Sql", hostConnectionString);
+
+            // The same pepper as the API of the test (ApiServer), as the two deployed hosts read it from the same secret: a code issued there is found here.
+            host.UseSetting("Activation:CodePepper", activationPepper);
             if (environment is not null)
             {
                 host.UseEnvironment(environment);
@@ -80,7 +92,7 @@ internal sealed class IdentityServer : IAsyncDisposable
                 configure?.Invoke(services);
             });
         });
-        return new IdentityServer(database, factory, bffSecret);
+        return new IdentityServer(database, factory, bffSecret, hostConnectionString, activationPepper);
     }
 
     /// <summary>

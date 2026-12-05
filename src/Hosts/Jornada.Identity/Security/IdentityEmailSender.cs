@@ -6,10 +6,16 @@ namespace Jornada.Identity.Security;
 /// </summary>
 internal interface IIdentityEmailSender
 {
+    /// <summary>
+    /// Whether a message reaches the person. The activation sends its one-time password only through a channel that delivers (ADR-IMP-005): a code
+    /// nobody receives would leave the worker without a way in.
+    /// </summary>
+    bool Delivers { get; }
+
     /// <summary>Sends the link to choose a new password.</summary>
     Task SendPasswordResetAsync(string email, Uri link, CancellationToken cancellationToken);
 
-    /// <summary>Sends a one-time sign-in code.</summary>
+    /// <summary>Sends a one-time code: to sign in, or to confirm the e-mail when activating the account (05 §8.4).</summary>
     Task SendSignInCodeAsync(string email, string code, CancellationToken cancellationToken);
 }
 
@@ -19,6 +25,8 @@ internal interface IIdentityEmailSender
 /// </summary>
 internal sealed class UnsentIdentityEmailSender : IIdentityEmailSender
 {
+    public bool Delivers => false;
+
     public Task SendPasswordResetAsync(string email, Uri link, CancellationToken cancellationToken) => Task.CompletedTask;
 
     public Task SendSignInCodeAsync(string email, string code, CancellationToken cancellationToken) => Task.CompletedTask;

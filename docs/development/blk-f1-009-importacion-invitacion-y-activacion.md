@@ -1,15 +1,18 @@
 # BLK-F1-009 — Importación CSV, invitación y activación
 
-> **Estado (5-dic-2026):** en curso. La parte 9a está en `main` (Eduard0corona/ChecadorDigital#193); la parte 9b es este PR.
+> **Estado (5-dic-2026):** en curso. Las partes 9a y 9b están en `main` (Eduard0corona/ChecadorDigital#193 y Eduard0corona/ChecadorDigital#194); la parte 9d-1 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-008. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-008.
 >
 > El bloque (10 BLK-F1-009) busca "dar de alta la plantilla de un piloto en minutos y activar trabajadores con o sin correo": RF-ADM-006, RF-ADM-007 y RF-ADM-008 con el flujo de 05 §8.4, sobre la organización de BLK-F1-002, la identidad de BLK-F0-006 y la app de BLK-F0-011. Se entrega en partes, cada una en su PR:
 >
 > 1. **9a** (§1): el esquema de la invitación y del código de activación, el generador y la normalización del código, y su HMAC con la pimienta de la plataforma.
-> 2. **9b** (este PR; §2): la emisión de códigos en `Jornada.Api` (la pimienta validada al arrancar, falla cerrada), imprimir los códigos de un lote de trabajadores (`POST /invitations/print`) y el seguimiento (`GET /invitations`).
+> 2. **9b** (§2): la emisión de códigos en `Jornada.Api` (la pimienta validada al arrancar, falla cerrada), imprimir los códigos de un lote de trabajadores (`POST /invitations/print`) y el seguimiento (`GET /invitations`).
 > 3. **9c**: las hojas en PDF por lote con el código y su QR, a partir de la respuesta de 9b. Si se generan en el servidor (QuestPDF, condición SUPUESTO A-07, más una librería de QR) o en la web al imprimir se decide con la pantalla de invitaciones (9i).
-> 4. **9d**: el canje en `Jornada.Identity`: las páginas de activación, la validación del código, el OTP (5 min, ≤ 5 intentos, SEC-027), la creación de la cuenta y la membresía, y `MembershipActivatedV1` para que la invitación pase a `Activated`.
+> 4. **9d**: el canje en `Jornada.Identity`, con el diseño de ADR-IMP-005, en tres partes:
+   - **9d-1** (este PR; §3): el contacto del trabajador por procedimiento, el boleto de activación y las rutas `POST /api/activation/start` y `POST /api/activation/verify-otp` (OTP de 5 min, ≤ 5 intentos, SEC-027).
+   - **9d-2**: el MFA por rol. Hoy toda cuenta exige TOTP (`EveryAccountRequiresMfa`); una cuenta solo de trabajador entra con su contraseña o con código (05 §8.4 paso 3), y el MFA queda para los roles que lo exigen (SEC-021). Identity leerá los roles con otro procedimiento acotado.
+   - **9d-3**: la página de activación (`login_hint=activation:{boleto}`), el método de acceso, la cuenta y la membresía con su `EmployeeId`, el canje con un `UPDATE` condicionado y `MembershipActivatedV1` para que la invitación pase a `Activated` y el trabajador reciba el rol `Employee`.
 > 5. **9e**: la invitación por correo con ACS (contenido mínimo, D22 y D26): `POST /employees/{employeeId}/invitations` con `Idempotency-Key` y `POST /invitations/resend`; el *worker* genera el código al enviar, así que nunca queda en claro en una respuesta guardada.
 > 6. **9f** y **9g**: la importación CSV (`org.ImportJob`, RF-ADM-007): subir, validar por fila, reporte de errores e importación parcial o todo-o-nada; la prueba de 6,500 filas sintéticas.
 > 7. **9h** y **9i**: la web: UX-079 (importar) y, en UX-077, invitar, reenviar y el estado de cada trabajador.
@@ -41,11 +44,11 @@ Valen para todas las partes; cada una se aplica en la parte que la usa.
 - `SUPUESTO:` el IX `(TenantId, EmployeeId)` de `identity.ActivationCode` no está en 06; sirve a la revocación de los códigos abiertos de un trabajador.
 - `SUPUESTO:` una sola invitación `Sent` por trabajador (UQ filtrado) y un código por invitación (UQ). 06 no lo dice; reenviar reemplaza el código de la invitación abierta, cuenta un recordatorio (RF-ADM-008 CA2) y revoca el anterior. Las cerradas son el historial.
 - `SUPUESTO:` la tabla `identity.ActivationCode` tiene `Channel` (06 lo lista) aunque la invitación también lo tenga: Identity decide con él si envía OTP sin leer `org`.
-- La retención R-OPS (30 días tras vencer) llega con el canje (9d), cuando haya filas reales que purgar.
+- La retención R-OPS (30 días tras vencer) llega con el canje (9d-3), cuando haya filas reales que purgar.
 
 ### Tensiones abiertas
 
-- **El contacto del trabajador en el canje (9d).** 05 §8.4 paso 2: "si hay teléfono, envía OTP por SMS", y para entrar después con contraseña la cuenta necesita un identificador (correo o celular). Ambos viven en `org.Employee` (datos personales, en claro bajo RLS; 06 ENT-Employee), y `Jornada.Identity` no lee `org`. 05 §4.4 le da a Identity "`SELECT` sobre vistas mínimas de `org` vía procedimiento". Opciones: (a) la API copia el contacto a `identity` al emitir el código (deja un dato personal ahí antes de activar); (b) un procedimiento que Identity ejecuta y que solo responde por el trabajador de un código abierto; (c) la persona teclea su correo o celular y se confirma con un código. Se decide en 9d con un ADR; mientras, el SMS queda detrás de bandera (05 Q-02). *(Corrige la versión de 9a, que decía que el teléfono está cifrado: 06 lo marca como dato personal, no cifrado.)*
+- **El contacto del trabajador en el canje (9d).** 05 §8.4 paso 2: "si hay teléfono, envía OTP por SMS", y para entrar después con contraseña la cuenta necesita un identificador (correo o celular). Ambos viven en `org.Employee` (datos personales, en claro bajo RLS; 06 ENT-Employee), y `Jornada.Identity` no lee `org`. 05 §4.4 le da a Identity "`SELECT` sobre vistas mínimas de `org` vía procedimiento". Opciones: (a) la API copia el contacto a `identity` al emitir el código (deja un dato personal ahí antes de activar); (b) un procedimiento que Identity ejecuta y que solo responde por el trabajador de un código abierto; (c) la persona teclea su correo o celular y se confirma con un código. Se decide en 9d con un ADR; mientras, el SMS queda detrás de bandera (05 Q-02). **Resuelta en 9d-1 con la opción (b): ADR-IMP-005, §3.** *(Corrige la versión de 9a, que decía que el teléfono está cifrado: 06 lo marca como dato personal, no cifrado.)*
 
 ### Trazabilidad (parte 9a)
 
@@ -90,3 +93,47 @@ Valen para todas las partes; cada una se aplica en la parte que la usa.
 
 - 07 (tabla de Organización): `POST /invitations/print` sin `K` para el código impreso/QR (la respuesta lleva los códigos en claro), y `POST /employees/{employeeId}/invitations` con `K` para correo y SMS, cuya respuesta (202) no lleva código.
 - 05 §8.4: el contenido del QR de activación (`JACT1:{código}:{número}`).
+
+## 3. El inicio de la activación (parte 9d-1)
+
+El diseño está en [ADR-IMP-005](../adr/ADR-IMP-005-canje-del-codigo-de-activacion.md) (propuesto; lo decide el dueño).
+
+- **El contacto del trabajador** (`db/security/055_identity_activation.sql`): `[identity].ActivationContact(@ActivationCodeId, @AtUtc)` solo responde por un código abierto a esa hora. Fija su `TenantId` en `SESSION_CONTEXT`, lee de `org.Employee` el nombre, el correo, el celular y si tiene una relación laboral sin baja (solo si no es solo de kiosco y está `Active`), y borra el contexto al terminar, también si falla. `jornada_identity_role` recibe solo `EXECUTE`. El script corre después de las migraciones de todos los esquemas y no hace nada si falta alguna de sus tablas, así que la base de las pruebas que solo migra plataforma e identidad sigue arrancando.
+- **`ActivationContactReader`** ejecuta el procedimiento en la conexión de `JornadaIdentityDbContext` (único SQL a mano del *host*, en un `*Reader`, regla 5 de 05 §3.4). `ActivationContact.ToString()` omite el correo y el celular.
+- **El boleto** (`ActivationTickets`): una carga de Data Protection con propósito `Jornada.Identity.Activation.v1`: el código, la etapa, la hora de emisión (`TimeProvider`) y, con OTP pendiente, el canal y el SHA-256 del OTP ligado al código. Vence a los 5 minutos con OTP pendiente y a los 15 ya verificado; cualquier alteración, etapa equivocada, vencimiento o cadena de más de 2,048 caracteres lo invalida.
+- **`ActivationFlow`**:
+  - `start` normaliza el código y el número, busca la fila por su HMAC y exige que siga abierta, con intentos y con un trabajador en activo.
+  - Un código que llegó por correo o SMS ya prueba ese canal y devuelve el boleto verificado.
+  - Uno impreso envía un OTP de 6 dígitos (`RandomNumberGenerator`) por SMS si hay celular y el SMS entrega; si no, por correo si hay correo y el correo entrega; si ninguno entrega, el código es la prueba.
+  - `verify-otp` cuenta el intento antes de comparar (en tiempo constante) y devuelve el boleto verificado.
+  - Cada OTP enviado o tecleado suma uno a `Attempts` con un `UPDATE` condicionado; con 5, el código ya no activa nada.
+- **Las rutas** (`ActivationEndpoints`): `POST /api/activation/start` y `POST /api/activation/verify-otp`, anónimas, con `Cache-Control: no-store` y la política `auth-sensitive` (10 por 15 minutos por IP, compartida por las dos rutas). Cualquier fallo responde el mismo `422 ActivationCodeInvalid` (07 §1.3), con el mismo cuerpo.
+- **Los remitentes declaran si entregan** (`IIdentityEmailSender.Delivers` e `ISmsSender.Delivers`); los de hoy (`Unsent…`) dicen que no, así que en los ambientes reales un código impreso no envía OTP hasta que haya proveedor (ACS, D42; SMS, 05 Q-02).
+- **La pimienta en Identity**: `AddActivationCodeHashing` (antes privada de la emisión) valida `Activation:CodePepper` al arrancar con las mismas reglas que la API; fuera de Development, `Test` y `Testing` el *host* no arranca sin ella. Las pruebas de integración le pasan la misma pimienta a los dos *hosts*.
+
+### Decisiones y `SUPUESTO:` (parte 9d-1)
+
+- `SUPUESTO:` el contacto se lee con un procedimiento acotado al código abierto (ADR-IMP-005, decisión 1), la opción (b) de las tensiones abiertas de 9a. El nombre del procedimiento y su esquema (`identity`) no están en 05 §4.4.
+- `SUPUESTO:` el OTP solo va a un canal que el código no haya probado ya y que entregue (ADR-IMP-005, decisión 3). 05 §8.4 paso 2 dice "si hay teléfono, envía OTP por SMS"; sin un SMS que entregue, el correo hace sus veces, y sin ninguno el código y el número son la prueba, como para el trabajador sin teléfono.
+- `SUPUESTO:` SEC-027 ("≤ 5 intentos") cuenta los OTP enviados **y** los tecleados sobre `ActivationCode.Attempts`, para acotar los SMS que alguien con el papel puede provocar. Un número de empleado equivocado no encuentra fila (el HMAC lo incluye), así que no se puede contar por código: lo limita `auth-sensitive` por IP.
+- `SUPUESTO:` el `{id}` del `login_hint=activation:{id}` de 07 es el boleto verificado (`activationId`), no el ID de la fila: así la página de 9d-3 no consulta estado y el ID nunca sale del servidor.
+- `SUPUESTO:` las respuestas, que 07 no define: `start` → `{ activationId, otpChannel, otpDestination }` (canal `Sms` o `Email`, o `null` sin OTP; el destino como `••78` o `b•••@example.com`) y `verify-otp` → `{ activationId }`.
+- `SUPUESTO:` `auth-sensitive` también en `verify-otp`. 07 lo marca solo como "Anónimo"; el límite compartido evita alternar rutas para duplicar los intentos por IP.
+- `SUPUESTO:` el OTP reutiliza `SendSignInCodeAsync` de los remitentes del inicio de sesión con código (BLK-F0-006): el mensaje es el mismo ("tu código es…") y los dos expiran a los 5 minutos.
+- El boleto lleva su hora y la valida con `TimeProvider`, en lugar de `ITimeLimitedDataProtector`, que vence con el reloj del sistema (ADR-IMP-005, alternativas).
+
+### Trazabilidad (parte 9d-1)
+
+- RF-ADM-008 (código impreso sin canal que entregue): `StructureEndpointsTests.RF_ADM_008_a_printed_code_with_its_number_starts_the_activation_and_without_a_channel_that_delivers_the_code_is_the_proof`.
+- RF-ADM-008 y SEC-027 (OTP de 5 min, ≤ 5 intentos que cuentan envíos y tecleos): `StructureEndpointsTests.RF_ADM_008_SEC_027_a_printed_code_asks_for_a_one_time_password_and_each_one_sent_or_typed_spends_one_of_its_5_attempts`.
+- RF-ADM-008 (el canal del código y el respaldo por correo): `StructureEndpointsTests.RF_ADM_008_a_code_that_came_by_email_proves_that_channel_and_a_mobile_whose_sms_does_not_deliver_gets_the_password_by_email`.
+- SEC-027 (mensajes genéricos sin enumeración): `StructureEndpointsTests.RF_ADM_008_SEC_027_a_wrong_number_or_code_a_revoked_expired_redeemed_or_spent_code_and_a_worker_who_left_get_the_same_answer`.
+- 07 §1.7 (`auth-sensitive`): `StructureEndpointsTests.SEC_027_the_activation_takes_10_requests_per_15_minutes_from_one_IP_across_both_endpoints`.
+- SEC-004 (Identity solo ve al trabajador de un código abierto y nunca `org`): `StructureEndpointsTests.SEC_004_the_identity_host_reads_the_worker_of_an_open_code_through_its_procedure_and_never_org_itself`.
+- Pimienta que falla cerrada en Identity: `StructureEndpointsTests.SEC_004_outside_development_the_identity_host_without_the_pepper_of_the_activation_codes_refuses_to_start`.
+
+### Cambios a docs propuestos (parte 9d-1)
+
+- 05 §8.4 paso 2: el OTP va al celular si el SMS entrega, si no al correo; un código recibido por correo o SMS no pide OTP; sin canal que entregue, el código y el número son la prueba. Los intentos de SEC-027 cuentan envíos y tecleos.
+- 05 §4.4: el procedimiento `[identity].ActivationContact`, acotado al código abierto, como la "vista mínima de `org` vía procedimiento" del canje.
+- 07 API-Session: las respuestas de `start` y `verify-otp`, `auth-sensitive` en las dos rutas y el `{id}` del `login_hint` como boleto opaco.
