@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Jornada.Identity.Activation;
 using Jornada.Identity.Security;
 using Jornada.Infrastructure.Identity;
 using Microsoft.AspNetCore;
@@ -29,6 +30,9 @@ internal static class OidcEndpoints
     /// </summary>
     internal const string SecurityStampClaim = "jornada_stamp";
 
+    /// <summary>The prefix of the <c>login_hint</c> with which the app opens the authorization after the redemption (05 §8.4 step 3).</summary>
+    internal const string ActivationHintPrefix = "activation:";
+
     public static IEndpointRouteBuilder MapJornadaOidcEndpoints(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapMethods("/" + OidcPaths.Authorize, [HttpMethods.Get, HttpMethods.Post], AuthorizeAsync);
@@ -42,9 +46,28 @@ internal static class OidcEndpoints
     /// tenant of the token: the <c>tenant_hint</c> of the client if the person is an active member, else the only active membership; several and no hint
     /// send the person to choose.
     /// </summary>
-    internal static async Task<IResult> AuthorizeAsync(HttpContext context, UserManager<JornadaUser> users, TenantMemberships memberships, IMfaPolicy mfa)
+    internal static async Task<IResult> AuthorizeAsync(
+        HttpContext context, UserManager<JornadaUser> users, TenantMemberships memberships, IMfaPolicy mfa, ActivationAccounts activations)
     {
         var request = context.GetOpenIddictServerRequest() ?? throw new InvalidOperationException("The OpenID Connect request cannot be retrieved.");
+
+        // 05 §8.4 step 3: the app opens the authorization with login_hint=activation:{ticket}. A verified ticket that can still activate goes to the page that
+        // creates the account, whatever session the browser has (the account to sign in is the one of the ticket); the return URL drops the hint, so the
+        // authorization goes on with the new session. A ticket that can no longer activate is only a hint, and the sign-in goes on as usual.
+        if (request.LoginHint is { } hint && hint.StartsWith(ActivationHintPrefix, StringComparison.Ordinal)
+            && hint[ActivationHintPrefix.Length..] is { Length: > 0 } ticket
+            && await activations.GreetAsync(ticket, context.RequestAborted).ConfigureAwait(false) is not null)
+        {
+            if (request.HasPromptValue(PromptValues.None))
+            {
+                return Forbid(Errors.InteractionRequired, "The user must activate the account.");
+            }
+
+            PendingActivation.Begin(context, ticket);
+            return Results.Redirect(SessionPaths.Activate
+                + QueryString.Create("ReturnUrl", ReturnUrl(context.Request, removeFreshAuthentication: true, removeLoginHint: true)));
+        }
+
         var session = await context.AuthenticateAsync(IdentityConstants.ApplicationScheme).ConfigureAwait(false);
 
         // SUPUESTO: any max_age asks for a fresh authentication (05 §8.3 only uses max_age=0); it never under-authenticates. Both parameters are removed from
@@ -222,10 +245,11 @@ internal static class OidcEndpoints
     };
 
     // The authorization request again (query or form), for the browser to come back with once it has a session or a tenant.
-    private static string ReturnUrl(HttpRequest request, bool removeFreshAuthentication)
+    private static string ReturnUrl(HttpRequest request, bool removeFreshAuthentication, bool removeLoginHint = false)
     {
         var parameters = (request.HasFormContentType ? request.Form.AsEnumerable() : request.Query.AsEnumerable())
             .Where(parameter => !removeFreshAuthentication || parameter.Key != Parameters.MaxAge)
+            .Where(parameter => !removeLoginHint || parameter.Key != Parameters.LoginHint)
             .Select(parameter => removeFreshAuthentication && parameter.Key == Parameters.Prompt
                 ? new KeyValuePair<string, StringValues>(parameter.Key, string.Join(' ', parameter.Value.ToString().Split(' ').Where(static value => value != PromptValues.Login)))
                 : parameter)

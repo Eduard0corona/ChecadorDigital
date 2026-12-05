@@ -45,6 +45,9 @@ internal static class SessionPaths
     /// <summary>The new password, from the link.</summary>
     public const string ResetPassword = "/Account/ResetPassword";
 
+    /// <summary>The activation of an account with a verified ticket (05 §8.4 step 3): the authorization endpoint sends here a <c>login_hint=activation:…</c>.</summary>
+    public const string Activate = "/Account/Activate";
+
     /// <summary>Choice of tenant: the authorization endpoint sends here a person with several memberships and no <c>tenant_hint</c>.</summary>
     public const string SelectTenant = "/Account/SelectTenant";
 }
