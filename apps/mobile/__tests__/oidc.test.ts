@@ -83,6 +83,22 @@ describe('Jornada.Identity from the app (05 §8.2)', () => {
     });
   });
 
+  it('sends the activation of an account to the authorization as its login_hint (9d-3, 9j-1)', async () => {
+    mockPromptAsync.mockResolvedValue({ type: 'success', params: { code: 'code-1' } });
+    mocked.exchangeCodeAsync.mockResolvedValue(tokenResponse(1));
+
+    await createOidcClient(config, () => 1_000).signIn('activation:ticket-1');
+
+    expect(mockRequests[0]).toEqual({
+      clientId: MOBILE_CLIENT_ID,
+      redirectUri: config.redirectUri,
+      scopes: SCOPES,
+      responseType: 'code',
+      usePKCE: true,
+      extraParams: { login_hint: 'activation:ticket-1' },
+    });
+  });
+
   it.each(['cancel', 'dismiss'])('answers null when the browser ends with %s', async (type) => {
     mockPromptAsync.mockResolvedValue({ type });
 

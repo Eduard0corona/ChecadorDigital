@@ -1,6 +1,6 @@
 # BLK-F1-009 — Importación CSV, invitación y activación
 
-> **Estado (5-dic-2026):** en curso. Las partes 9a, 9b, 9d-1, 9d-2, 9d-3, 9d-4 y 9c están en `main` (Eduard0corona/ChecadorDigital#193, Eduard0corona/ChecadorDigital#194, Eduard0corona/ChecadorDigital#195, Eduard0corona/ChecadorDigital#196, Eduard0corona/ChecadorDigital#197, Eduard0corona/ChecadorDigital#198 y Eduard0corona/ChecadorDigital#199), y la parte 9f-1 es este PR.
+> **Estado (5-dic-2026):** en curso. Las partes 9a, 9b, 9d-1, 9d-2, 9d-3, 9d-4, 9c y 9f-1 están en `main` (Eduard0corona/ChecadorDigital#193, Eduard0corona/ChecadorDigital#194, Eduard0corona/ChecadorDigital#195, Eduard0corona/ChecadorDigital#196, Eduard0corona/ChecadorDigital#197, Eduard0corona/ChecadorDigital#198, Eduard0corona/ChecadorDigital#199 y Eduard0corona/ChecadorDigital#201), y la parte 9j-1 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-008. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-008.
 >
@@ -16,11 +16,13 @@
    - **9d-4** (§6): el consumidor de `MembershipActivatedV1` en Organización: la invitación pasa a `Activated` y el trabajador recibe el rol `Employee` con alcance `Self`. Va justo después de 9d-3 y antes de cualquier despliegue: sin él, el *worker* no conoce el tipo y lo reintentaría hasta marcarlo como veneno.
 > 5. **9e**: la invitación por correo con ACS (contenido mínimo, D22 y D26): `POST /employees/{employeeId}/invitations` con `Idempotency-Key` y `POST /invitations/resend`; el *worker* genera el código al enviar, así que nunca queda en claro en una respuesta guardada.
 > 6. **9f** y **9g**: la importación CSV (`org.ImportJob`, RF-ADM-007), en tres partes:
-   - **9f-1** (este PR; §8): el lector del CSV de trabajadores: la codificación y el separador, el encabezado contra la plantilla, cada fila convertida y validada con sus errores por fila y columna, y la fecha de nacimiento convertida en los días de 16 y 18 (TST-088). Puro, sin base de datos.
+   - **9f-1** (§8): el lector del CSV de trabajadores: la codificación y el separador, el encabezado contra la plantilla, cada fila convertida y validada con sus errores por fila y columna, y la fecha de nacimiento convertida en los días de 16 y 18 (TST-088). Puro, sin base de datos.
    - **9f-2**: `org.ImportJob` y `org.ImportJobRow`, la subida del archivo, la validación asíncrona con las claves resueltas (razón social, centro, área, jefe), `GET /imports/{id}` y sus errores. Espera la decisión del dueño sobre la subida (§8, "La subida del archivo").
    - **9g**: confirmar (`ValidOnly` o `AllOrNothing`), las altas y actualizaciones por número de empleado, y la prueba de 6,500 filas sintéticas.
 > 7. **9h** y **9i**: la web: UX-079 (importar) y, en UX-077, invitar, reenviar y el estado de cada trabajador.
-> 8. **9j**: la app: UX-001 (activar con el código o su QR) y el flujo de Maestro "activar con código QR".
+> 8. **9j**: la app, UX-001, en dos partes:
+   - **9j-1** (este PR; §9): activar con el código y el número tecleados, el OTP en la app y la página "Activa tu cuenta" en el navegador del sistema con el boleto verificado.
+   - **9j-2**: "Escanear código impreso" con la cámara (el permiso pedido en contexto, TST-077), el enlace `…/activar/{código}` y el flujo de Maestro "activar con código QR".
 > 9. **9k**: el SMS por `ISmsSender` detrás de bandera. Espera al proveedor (05 Q-02).
 
 ## Decisiones del bloque
@@ -343,7 +345,7 @@ Cualquiera de las dos cambia 07 §1.11 (PR de documentación) y lleva un ADR. 9f
 ### Trazabilidad (parte 9f-1)
 
 - RF-ADM-007 CA1 (500 filas con 12 errores, con fila, columna y motivo, y el resto válidas): `EmployeeImportReaderTests.RF_ADM_007_CA1_a_file_of_500_rows_with_12_errors_shows_the_12_with_their_row_column_and_reason_and_the_rest_are_valid`.
-- RF-ADM-007 CA2 (un número o una CURP repetidos nunca dan dos trabajadores): `…RF_ADM_007_CA2_a_number_or_a_curp_repeated_in_the_file_is_an_error_of_the_later_row_and_never_two_workers`.
+- RF-ADM-007 (un número o una CURP repetidos en el archivo nunca dan dos trabajadores): `…RF_ADM_007_a_number_or_a_curp_repeated_in_the_file_is_an_error_of_the_later_row_and_never_two_workers`.
 - TST-088 (solo los días de 16 y 18; la fecha de nacimiento en ninguna fila): `…TST_088_a_date_of_birth_in_the_file_becomes_only_the_days_of_16_and_18_and_is_never_kept`.
 - RF-ADM-007 (codificación, separador, comillas, encabezado, límites, conversiones, mensajes sin valores, 20,000 filas en segundos): el resto de `EmployeeImportReaderTests`.
 
@@ -351,3 +353,33 @@ Cualquiera de las dos cambia 07 §1.11 (PR de documentación) y lleva un ADR. 9f
 
 - 07 §1.11 y 05 (Blob): la subida de importaciones según la decisión del dueño (A o B, arriba).
 - 02 RF-ADM-007 o 09 UX-079: las columnas de la plantilla de trabajadores y sus formatos aceptados (fechas, celular, periodicidad, "sí"/"no").
+
+## 9. La activación en la app (parte 9j-1)
+
+- **"Activar mi cuenta"** en la pantalla de inicio de sesión abre UX-001 (`ActivationScreen`), con "Paso 1 de 5" y "Activa tu cuenta" (09 F-01). "Ya tengo cuenta" regresa al inicio de sesión.
+- **El código y el número** se teclean como vienen en la hoja (9c) o en el mensaje: el código acepta su guion y minúsculas, y Identity lo normaliza (9a). `POST {issuer}/api/activation/start` los valida (`createActivationClient`, `src/auth/activation.ts`).
+  - Si salió un OTP, la pantalla dice a dónde: "al celular terminado en 21" o "a a•••@example.com", con la máscara que da Identity (9d-1). El campo de 6 dígitos usa `textContentType="oneTimeCode"` y `autoComplete="sms-otp"`, acepta lo pegado y descarta lo que no es dígito. "Reenviar código" se habilita a los 60 s con su cuenta regresiva y vuelve a llamar a `start`.
+  - `POST …/verify-otp` devuelve el boleto verificado. Sin OTP (una cuenta sin canal, 9d-1), `start` ya lo devuelve verificado y la pantalla pasa directo.
+- **La contraseña** se crea en "Activa tu cuenta" de Identity (9d-3): la app abre la autorización OIDC con PKCE de siempre en el navegador del sistema, con `login_hint=activation:{boleto}` (`Session.signIn(loginHint)`). El código de autorización vuelve con la sesión, como en el inicio de sesión (05 §8.4 paso 3).
+  - Si la persona cierra el navegador o la página no abre, la pantalla se queda en ese paso con "Crear mi contraseña" para intentarlo otra vez: el boleto dura 15 minutos.
+- **Los errores** se anuncian (`accessibilityLiveRegion`): un código, un número o un OTP que no sirven reciben el mismo mensaje (422, SEC-027); demasiados intentos (429) piden esperar; cualquier otra falla, una red caída incluida, dice "Necesitas conexión para activar tu cuenta.".
+- **El MINOR de la parte 9f-1** (Eduard0corona/ChecadorDigital#201): la prueba de los repetidos dentro del archivo ya no lleva el prefijo `RF_ADM_007_CA2_`. CA2 pide que importar dos veces el mismo archivo no duplique trabajadores, y eso solo lo prueba la confirmación contra SQL Server. Si la prueba lo llevara, el gate TST-090 daría CA2 por cubierto antes de tiempo. `RF_ADM_007_CA2_` queda para la prueba de integración de 9g, que importará el mismo archivo dos veces; hasta entonces RF-ADM-007 no entra a `tools/gates/implemented-rf.txt`.
+
+### Decisiones y `SUPUESTO:` (parte 9j-1)
+
+- `SUPUESTO:` UX-001 pide también el número de empleado. El código solo no identifica al trabajador: su hash lleva el número (9a), y la hoja impresa trae los dos (9c).
+- `SUPUESTO:` un mismo mensaje para el código vencido, el usado, el incorrecto o el de un trabajador dado de baja, en lugar de los mensajes por estado de UX-001: Identity responde igual en todos los casos (SEC-027). Por lo mismo, la pantalla no dice cuántos intentos quedan ("Te quedan 3 intentos").
+- `SUPUESTO:` sin el logotipo de la empresa en el paso 1: antes de activar no hay sesión ni empresa conocida, y mostrarlo exigiría una lectura anónima por código.
+- `SUPUESTO:` al terminar, la app muestra la sesión activa. Los pasos 2 a 5 de F-01 (aviso, convenio, permisos y foto, listo) llegan con sus bloques; el método de acceso de la activación es la contraseña (9d-3), y la passkey de la app queda para después.
+- `SUPUESTO:` la app sin configuración de servidor no muestra "Activar mi cuenta" (`activation: null`), igual que el inicio de sesión.
+
+### Trazabilidad (parte 9j-1)
+
+- RF-ADM-008 CA1 y UX-001 (código y número, OTP enviado al celular, "Reenviar código" a los 60 s, el boleto verificado como `login_hint` y la sesión activa): `app.test.tsx` › "RF_ADM_008_CA1 checks the code and the number, verifies the password sent to the mobile and opens the page of the password with the verified ticket".
+- UX-001 (OTP al correo, sin OTP, errores 422/429/red, OTP incorrecto sin contar intentos, navegador cerrado, "Ya tengo cuenta"): el resto del `describe` "UX-001…" de `app.test.tsx`.
+- 05 §8.4 y ADR-IMP-005 (las rutas, el cuerpo JSON sin caché, el QR `JACT1:{código}:{número}` para 9j-2, el `login_hint`): `activation.test.ts` y `oidc.test.ts` › "sends the activation of an account to the authorization as its login_hint (9d-3, 9j-1)".
+
+### Cambios a docs propuestos (parte 9j-1)
+
+- 09 UX-001: el campo "Número de empleado", el mensaje único de SEC-027 en lugar de los mensajes por estado y de "Te quedan 3 intentos", y el paso 1 sin logotipo.
+- 09 UX-001 "Notas": el OTP vive en la app con la API JSON de Identity (05 §8.4, 07 API-Session, ADR-IMP-005), no en la página alojada; la página alojada es la de la contraseña.

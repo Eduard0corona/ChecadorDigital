@@ -1,5 +1,6 @@
 import { createNativeTransport, setApiTransport } from '@jornada/api-client';
 import type { QueryClient } from '@tanstack/react-query';
+import { createActivationClient, type ActivationClient } from './auth/activation';
 import { createOidcClient } from './auth/oidc';
 import { Session } from './auth/session';
 import { secureTokenStore } from './auth/tokenStore';
@@ -7,9 +8,13 @@ import type { AppConfig } from './config';
 import { createQueryClient } from './queryClient';
 import { createUpgradeSignal, type UpgradeSignal } from './upgrade';
 
-/** What the screens share: the session (null when the build has no configuration), the signal of the mandatory update and the cache. */
+/**
+ * What the screens share: the session and the activation of an account (both null when the build has no configuration), the signal of the mandatory
+ * update and the cache.
+ */
 export interface AppServices {
   session: Session | null;
+  activation: ActivationClient | null;
   upgrade: UpgradeSignal;
   queryClient: QueryClient;
 }
@@ -22,7 +27,7 @@ export function createServices(config: AppConfig | null): AppServices {
   const upgrade = createUpgradeSignal();
   const queryClient = createQueryClient(upgrade);
   if (config === null) {
-    return { session: null, upgrade, queryClient };
+    return { session: null, activation: null, upgrade, queryClient };
   }
 
   const now = () => Date.now();
@@ -35,5 +40,6 @@ export function createServices(config: AppConfig | null): AppServices {
       refresh: (refused) => session.refresh(refused),
     }),
   );
-  return { session, upgrade, queryClient };
+  const activation = createActivationClient(config.issuer, (input, init) => fetch(input, init));
+  return { session, activation, upgrade, queryClient };
 }

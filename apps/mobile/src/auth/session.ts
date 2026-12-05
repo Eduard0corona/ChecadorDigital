@@ -9,8 +9,11 @@ export interface Tokens {
 
 /** The identity host as the session sees it (src/auth/oidc.ts talks to Jornada.Identity; a test gives its own). */
 export interface OidcClient {
-  /** Code + PKCE in the browser of the system; null when the person closed it without signing in. */
-  signIn: () => Promise<Tokens | null>;
+  /**
+   * Code + PKCE in the browser of the system; null when the person closed it without signing in. A `loginHint` goes to the authorization as
+   * `login_hint` (the activation of an account sends `activation:{ticket}`, 9d-3).
+   */
+  signIn: (loginHint?: string) => Promise<Tokens | null>;
   /** A new pair from the refresh token; `SessionExpiredError` when the identity host no longer accepts it. */
   refresh: (refreshToken: string) => Promise<Tokens>;
   /** Revokes the refresh token (and with it the authorization) at the identity host. */
@@ -89,9 +92,9 @@ export class Session {
     return this.#starting;
   }
 
-  /** Signs in with the browser of the system; false when the person closed it. */
-  async signIn(): Promise<boolean> {
-    const tokens = await this.oidc.signIn();
+  /** Signs in with the browser of the system, with the `login_hint` of an activation when there is one; false when the person closed it. */
+  async signIn(loginHint?: string): Promise<boolean> {
+    const tokens = await this.oidc.signIn(loginHint);
     if (tokens === null) {
       return false;
     }

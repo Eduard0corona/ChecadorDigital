@@ -40,7 +40,7 @@ export function createOidcClient(config: AppConfig, now: () => number): OidcClie
   });
 
   return {
-    async signIn() {
+    async signIn(loginHint) {
       const document = await discover();
       const request = new AuthRequest({
         clientId: MOBILE_CLIENT_ID,
@@ -48,6 +48,7 @@ export function createOidcClient(config: AppConfig, now: () => number): OidcClie
         scopes: SCOPES,
         responseType: ResponseType.Code,
         usePKCE: true,
+        ...(loginHint === undefined ? {} : { extraParams: { login_hint: loginHint } }),
       });
       const result = await request.promptAsync(document, { preferEphemeralSession: true });
       if (result.type === 'error') {

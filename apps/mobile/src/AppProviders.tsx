@@ -1,5 +1,6 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createContext, useContext, useEffect, useSyncExternalStore, type ReactNode } from 'react';
+import type { ActivationClient } from './auth/activation';
 import type { Session, SessionStatus } from './auth/session';
 import type { AppServices } from './services';
 
@@ -51,6 +52,11 @@ function useServices(): AppServices {
 /** The session, or null when the build has no configuration. */
 export function useSession(): Session | null {
   return useServices().session;
+}
+
+/** The activation of an account at the identity host, or null when the build has no configuration. */
+export function useActivation(): ActivationClient | null {
+  return useServices().activation;
 }
 
 /** The state of the session, `unconfigured` when the build has none. */
