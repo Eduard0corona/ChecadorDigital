@@ -185,15 +185,18 @@ public sealed class PunchPipelineTests(SqlServerFixture sql)
         exit["LedgerSeq"].ShouldBe(2L);
 
         // The owner of the database (a DBA in an emergency, TST-041) disables the protection and moves the exit of 13:00 to 12:00, in the punch and in its
-        // entry, so the row and its entry agree. The bytes of the entry stay canonical; only the chain notices.
+        // entry, so the row and its entry agree. Online the official time is the receipt (RN-007, CK_Punch_ServerReceipt), so both move, in the row and in
+        // the body. The bytes of the entry stay canonical; only the chain notices.
         await using (var connection = await identity.Database.OpenAsync(TestDatabase.TenantA))
         {
             await AppendOnlyTests.ExecuteAsync(connection, $"""
                 DISABLE TRIGGER [time].TR_Punch_AppendOnly ON [time].Punch;
                 DISABLE TRIGGER integ.TR_LedgerEntry_AppendOnly ON integ.LedgerEntry;
-                UPDATE [time].Punch SET TrustedOccurredAtUtc = DATEADD(HOUR, -1, TrustedOccurredAtUtc) WHERE Id = '{punches[1]}';
+                UPDATE [time].Punch SET TrustedOccurredAtUtc = DATEADD(HOUR, -1, TrustedOccurredAtUtc), ReceivedAtUtc = DATEADD(HOUR, -1, ReceivedAtUtc) WHERE Id = '{punches[1]}';
                 UPDATE integ.LedgerEntry
-                SET CanonicalBytes = CAST(REPLACE(CAST(CanonicalBytes AS varchar(8000)) COLLATE Latin1_General_100_BIN2, '"occurredAt":"2027-01-15T19:00:00.000Z"', '"occurredAt":"2027-01-15T18:00:00.000Z"') AS varbinary(8000))
+                SET CanonicalBytes = CAST(REPLACE(REPLACE(CAST(CanonicalBytes AS varchar(8000)) COLLATE Latin1_General_100_BIN2,
+                    '"occurredAt":"2027-01-15T19:00:00.000Z"', '"occurredAt":"2027-01-15T18:00:00.000Z"'),
+                    '"receivedAt":"2027-01-15T19:00:00.000Z"', '"receivedAt":"2027-01-15T18:00:00.000Z"') AS varbinary(8000))
                 WHERE EmployeeId = '{employee}' AND Seq = 2;
                 ENABLE TRIGGER integ.TR_LedgerEntry_AppendOnly ON integ.LedgerEntry;
                 ENABLE TRIGGER [time].TR_Punch_AppendOnly ON [time].Punch;
@@ -204,6 +207,8 @@ public sealed class PunchPipelineTests(SqlServerFixture sql)
         // inconsistent one: the entries before it still verify.
         var after = await LedgerTests.ReadChainAsync(identity.Database, employee);
         BodyOf(after.Entries[1])["occurredAt"]!.GetValue<string>().ShouldBe("2027-01-15T18:00:00.000Z", "the alteration took");
+        BodyOf(after.Entries[1])["receivedAt"]!.GetValue<string>().ShouldBe("2027-01-15T18:00:00.000Z", "the alteration took");
+        ((DateTime)(await PunchRowAsync(identity.Database, punches[1]))["TrustedOccurredAtUtc"]!).ShouldBe(new DateTime(2027, 1, 15, 18, 0, 0, DateTimeKind.Utc));
         var verification = ChainVerifier.Verify(TenantA, employee, after.Entries, after.Head);
         verification.IsValid.ShouldBeFalse();
         verification.Break.ShouldBe(ChainBreak.EntryHashMismatch);
