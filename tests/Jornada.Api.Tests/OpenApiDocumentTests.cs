@@ -79,6 +79,35 @@ public sealed class OpenApiDocumentTests(ApiFactory factory) : IClassFixture<Api
     }
 
     [Fact]
+    public async Task The_online_punch_declares_its_rate_limit_policy_and_every_policy_its_429()
+    {
+        // 07 fragment, POST /api/v1/punches: "x-rate-limit-policy: punch-online" and "'429': RateLimited", whose Retry-After is an integer of at least 1
+        // (BLK-F1-006 part 6g-2).
+        var document = JsonNode.Parse(await File.ReadAllTextAsync(VersionedPath, TestContext.Current.CancellationToken))!.AsObject();
+        var punch = document["paths"]!["/api/v1/punches"]!["post"]!;
+        ((string?)punch["x-rate-limit-policy"]).ShouldBe("punch-online");
+        var retryAfter = punch["responses"]!["429"]!["headers"]!["Retry-After"]!["schema"]!;
+        ((string?)retryAfter["type"]).ShouldBe("integer");
+        ((int?)retryAfter["minimum"]).ShouldBe(1);
+        ((string?)punch["responses"]!["429"]!["content"]!["application/problem+json"]!["schema"]!["$ref"]).ShouldBe("#/components/schemas/ProblemDetails");
+
+        // A policy is one of 07 §1.7 and comes with its 429; a 429 comes only with a policy.
+        string[] policies = ["punch-online", "punch-sync", "tenant-write", "read", "reports", "exports", "auth-sensitive"];
+        var operations = document["paths"]!.AsObject().SelectMany(static path => path.Value!.AsObject().Select(operation => (Path: path.Key, Operation: operation.Value!.AsObject()))).ToList();
+        foreach (var (path, operation) in operations)
+        {
+            var name = (string?)operation["operationId"] ?? path;
+            var policy = (string?)operation["x-rate-limit-policy"];
+            var rejected = operation["responses"]?["429"] is not null;
+            rejected.ShouldBe(policy is not null, name);
+            if (policy is not null)
+            {
+                policies.ShouldContain(policy, name);
+            }
+        }
+    }
+
+    [Fact]
     public async Task The_document_is_OpenAPI_3_1_with_title_and_version()
     {
         var document = JsonNode.Parse(await File.ReadAllTextAsync(VersionedPath, TestContext.Current.CancellationToken))!;

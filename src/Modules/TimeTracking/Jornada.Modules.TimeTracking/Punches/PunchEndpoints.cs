@@ -18,7 +18,8 @@ namespace Jornada.Modules.TimeTracking.Punches;
 /// <c>Punch.View</c>), the search of the punches in reach (<c>GET /api/v1/punches</c>, <c>Punch.View</c>) and the receipt for the worker (<c>GET /api/v1/punches/{punchId}/receipt</c>, <c>Punch.ViewReceipt</c>). A punch is never edited
 /// nor deleted: <c>PUT</c>, <c>PATCH</c> and <c>DELETE</c> on it answer 405 and stay in the audit log (RF-MAR-017). Also the context of the
 /// punch of the person (<c>GET /api/v1/me/punch-context</c>, <c>Punch.ViewOwn</c>, the permission of API-Me; BLK-F1-005), minimal: the work mode of the
-/// day and its channels.
+/// day and its channels. The online punch counts against the quota <c>punch-online</c> of 07 §1.7: over it, a 429 <c>RateLimited</c> with
+/// <c>Retry-After</c>, and nothing is recorded.
 /// </summary>
 internal static class PunchEndpoints
 {
@@ -55,6 +56,7 @@ internal static class PunchEndpoints
                 "donde guardarlo: responde 409 PunchNotRecorded con reason InactiveEmployment, sin attemptId. Si otro marcaje del mismo trabajador o con la " +
                 "misma llave tarda demasiado en registrarse, responde 409 PunchBusy sin registrar nada, y el cliente reenvía el mismo sobre.")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.PunchRecord), RecordContract)
+            .RequireRateLimiting(RateLimitPolicies.PunchOnline)
             .Produces<PunchSubmissionResult>(StatusCodes.Status201Created)
             .Produces<PunchSubmissionResult>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)

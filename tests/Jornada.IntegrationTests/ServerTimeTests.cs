@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
+using Jornada.Modules.Organization.Contracts;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using NodaTime;
@@ -45,6 +47,20 @@ public sealed class ServerTimeTests(SqlServerFixture sql)
         clock.Now = Now;
         (await TimeAsync(worker)).ShouldBe(Expected(120, 24));
         (await TimeAsync(admin)).ShouldBe(Expected(200, 48));
+
+        // The level of the tenant is of the tenant of the request only. Every session names a tenant, so outside one (a job of the platform) it is read
+        // with the contract itself: the filter of EF and the RLS find no row of tenant A, and the values are the defaults.
+        await using (var scope = api.Factory.Services.CreateAsyncScope())
+        {
+            var organization = scope.ServiceProvider.GetRequiredService<IOrganizationQueries>();
+            var outside = await organization.GetTenantPunchPoliciesAsync(Now, Token);
+            (outside.ClockSkewThreshold, outside.OfflineMaxWindow).ShouldBe((Duration.FromSeconds(300), Duration.FromHours(72)));
+            using (TenantScope.Begin(TestDatabase.TenantA))
+            {
+                var inside = await organization.GetTenantPunchPoliciesAsync(Now, Token);
+                (inside.ClockSkewThreshold, inside.OfflineMaxWindow).ShouldBe((Duration.FromSeconds(200), Duration.FromHours(48)));
+            }
+        }
 
         // Without a session: 401, as any other operation of the API.
         using var anonymous = api.CreateClient();

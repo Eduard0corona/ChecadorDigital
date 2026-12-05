@@ -109,3 +109,19 @@ public sealed class ProductionWithoutKeyApiFactory : ApiFactory
     {
     }
 }
+
+/// <summary>The real host in Development plus <see cref="TestEndpoints"/>, with a quota of the online punches of two a minute and a burst of two.</summary>
+public class RateLimitedApiFactory : ApiFactory
+{
+    public RateLimitedApiFactory()
+        : base("Development", withTestEndpoints: true, pseudonymizationKey: null)
+    {
+    }
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        base.ConfigureWebHost(builder);
+        builder.UseSetting("RateLimiting:PunchOnline:PermitsPerMinute", "2");
+        builder.UseSetting("RateLimiting:PunchOnline:Burst", "2");
+    }
+}
