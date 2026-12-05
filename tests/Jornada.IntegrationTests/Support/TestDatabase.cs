@@ -68,6 +68,8 @@ public sealed class TestDatabase : IAsyncDisposable
         new TableRule("org.PolicyGroupMembership", TableClass.Mutable),
         new TableRule("org.PolicyValue", TableClass.ContentImmutable, MutableColumns: ["ValidTo", "UpdatedAtUtc", "UpdatedByUserId"]),
         new TableRule("org.Invitation", TableClass.Mutable),
+        new TableRule("org.Geofence", TableClass.Mutable),
+        new TableRule("org.GeofenceVersion", TableClass.ContentImmutable, MutableColumns: ["ValidToUtc"]),
         new TableRule("sched.WorkSchedule", TableClass.Mutable),
         new TableRule("sched.WorkScheduleVersion", TableClass.ContentImmutable, MutableColumns: ["ValidTo"]),
         new TableRule("sched.HolidayCalendar", TableClass.Mutable),

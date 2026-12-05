@@ -28,6 +28,7 @@ internal static class OrganizationAudit
         public const string PolicyValue = nameof(Persistence.PolicyValue);
         public const string AllowedIpRange = nameof(Persistence.AllowedIpRange);
         public const string Invitation = nameof(Persistence.Invitation);
+        public const string Geofence = nameof(Persistence.Geofence);
 
         /// <summary>A worker: every change of their personal data and of their rows of history (relation, adscription, manager, teams, groups of policies) is theirs.</summary>
         public const string Employee = nameof(Persistence.Employee);
@@ -84,6 +85,11 @@ internal static class OrganizationAudit
 
         /// <summary>The worker activated their account with the code of the invitation (<c>MembershipActivatedV1</c>, RF-ADM-008).</summary>
         public const string InvitationActivated = nameof(InvitationActivated);
+        public const string GeofenceCreated = nameof(GeofenceCreated);
+
+        /// <summary>A new version of a geofence, or its new name (08 F17 names it: <c>GeofenceChanged</c>, with the value before and after, SEC-045).</summary>
+        public const string GeofenceChanged = nameof(GeofenceChanged);
+        public const string GeofenceDeactivated = nameof(GeofenceDeactivated);
     }
 
     /// <summary>The columns every audited row of <c>org</c> keeps out of the audit log: the key, the tenant, the stamps and the version (06 §1.4 <c>[C]</c>).</summary>
@@ -163,6 +169,16 @@ internal static class OrganizationAudit
         .Plain(nameof(Persistence.PolicyGroup.Priority))
         .Plain(nameof(Persistence.PolicyGroup.MembershipMode))
         .Plain(nameof(Persistence.PolicyGroup.Status))
+        .Unaudited(Common);
+
+    /// <summary>
+    /// A geofence (06 ENT-Geofence): the zone of a work site, nothing personal. Its shape lives in its versions, which the commands add to the entry as the
+    /// field <c>version</c> (<c>GeofenceRules.AuditVersion</c>).
+    /// </summary>
+    public static AuditedFields<Geofence> Geofence { get; } = new AuditedFields<Geofence>()
+        .Plain(nameof(Persistence.Geofence.WorkSiteId))
+        .Plain(nameof(Persistence.Geofence.Name))
+        .Plain(nameof(Persistence.Geofence.Status))
         .Unaudited(Common);
 
     /// <summary>

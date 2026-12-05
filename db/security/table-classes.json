@@ -57,6 +57,15 @@
     "org.Employment": {
       "class": "Mutable"
     },
+    "org.Geofence": {
+      "class": "Mutable"
+    },
+    "org.GeofenceVersion": {
+      "class": "ContentImmutable",
+      "mutableColumns": [
+        "ValidToUtc"
+      ]
+    },
     "org.Invitation": {
       "class": "Mutable"
     },

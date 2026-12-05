@@ -8,6 +8,7 @@ using Jornada.Modules.Organization.Domain.Policies;
 using Jornada.Modules.Organization.Employees;
 using Jornada.SharedKernel.Authorization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 
 namespace Jornada.Modules.Organization.Persistence;
 
@@ -16,8 +17,12 @@ namespace Jornada.Modules.Organization.Persistence;
 /// scope (06 ENT-RoleAssignment) and the structure of the organization of BLK-F1-002: employers, their registrations and work sites (part 2a), the tree
 /// of departments and the teams (part 2b), and the workers with their labour relations and adscriptions (part 2d).
 /// </summary>
+/// <remarks>
+/// The context maps <c>geography</c> itself (<see cref="WithGeography"/>), wherever it is created: the hosts, the DbMigrator, <c>dotnet ef</c> and the
+/// tests that build its model with a bare <c>UseSqlServer</c> all get the same model.
+/// </remarks>
 internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbContext> options, ITenantContext tenantContext, UnitOfWorkConnection? unitOfWork = null)
-    : TenantDbContext(options, tenantContext, unitOfWork)
+    : TenantDbContext(WithGeography(options), tenantContext, unitOfWork)
 {
     /// <summary>
     /// The roles that an assignment may name: the catalogue of <c>plat.Role</c> without the derived roles (06), and without the roles of the platform and of
@@ -66,6 +71,22 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
 
     internal DbSet<Invitation> Invitations => Set<Invitation>();
 
+    internal DbSet<Geofence> Geofences => Set<Geofence>();
+
+    internal DbSet<GeofenceVersion> GeofenceVersions => Set<GeofenceVersion>();
+
+    /// <summary>
+    /// The options with the <c>geography</c> type of SQL Server (NetTopologySuite, BLK-F1-010 part 10b-1: <c>org.GeofenceVersion.Area</c>). Adding it twice
+    /// changes nothing.
+    /// </summary>
+    internal static DbContextOptions<OrganizationDbContext> WithGeography(DbContextOptions<OrganizationDbContext> options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        var builder = new DbContextOptionsBuilder<OrganizationDbContext>(options);
+        new SqlServerDbContextOptionsBuilder(builder).UseNetTopologySuite();
+        return builder.Options;
+    }
+
     /// <inheritdoc />
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {
@@ -101,6 +122,7 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
         ConfigurePolicies(modelBuilder);
         ConfigureNetwork(modelBuilder);
         ConfigureInvitations(modelBuilder);
+        ConfigureGeofences(modelBuilder);
     }
 
     /// <summary>Employers, their registrations with the IMSS, work sites and the employers of each work site (06 §3.3 and the DDL of §10.1).</summary>
@@ -668,6 +690,81 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
 
             // A code belongs to one invitation.
             entity.HasIndex(static invitation => new { invitation.TenantId, invitation.ActivationCodeId }, "UQ_Invitation_TenantId_ActivationCodeId").IsUnique();
+        });
+    }
+
+    /// <summary>The name of a geofence (06 ENT-Geofence: <c>nvarchar(100)</c>).</summary>
+    public const int GeofenceNameMaxLength = 100;
+
+    /// <summary>The smallest radius the table admits (06 ENT-GeofenceVersion: <c>CK ≥ 30</c>); the API asks for 50 (RF-VER-002).</summary>
+    public const int GeofenceMinRadiusM = 30;
+
+    /// <summary>The SRID of the <c>geography</c> of the geofences: WGS84 (EPSG:4326), the datum of the GPS and of GeoJSON (RFC 7946).</summary>
+    public const int Wgs84Srid = 4326;
+
+    /// <summary>
+    /// The geofences of a work site and their versions (06 ENT-Geofence, ENT-GeofenceVersion; BLK-F1-010 part 10b-1). The CHECKs keep each version one
+    /// shape: a circle with its center and radius and nothing else, or a polygon without them; its GeoJSON a JSON document; its period in order. At most one
+    /// version of a geofence is open, and the name is unique among the active geofences of a work site (<c>SUPUESTO</c>, as the codes of the work sites).
+    /// The spatial index of <c>Area</c> is written by the migration: EF Core does not model it.
+    /// </summary>
+    private static void ConfigureGeofences(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Geofence>(entity =>
+        {
+            entity.ToTable("Geofence", static table => table.HasCheckConstraint("CK_Geofence_Status", "[Status] IN ('Active', 'Inactive')"));
+            entity.HasKey(static geofence => geofence.Id);
+            entity.Property(static geofence => geofence.Name).HasMaxLength(GeofenceNameMaxLength);
+            entity.Property(static geofence => geofence.Status).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation).HasDefaultValue("Active");
+            entity.Property(static geofence => geofence.CreatedAtUtc).HasColumnType("datetime2(3)").HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.Property(static geofence => geofence.UpdatedAtUtc).HasColumnType("datetime2(3)");
+            entity.Property(static geofence => geofence.RowVersion).IsRowVersion();
+            entity.HasOne<WorkSite>().WithMany().HasForeignKey(static geofence => geofence.WorkSiteId).OnDelete(DeleteBehavior.NoAction)
+                .HasConstraintName("FK_Geofence_WorkSite");
+
+            // The geofences of a work site by name (GET /work-sites/{id}/geofences), and one active name per work site.
+            entity.HasIndex(static geofence => new { geofence.TenantId, geofence.WorkSiteId, geofence.Name }, "IX_Geofence_TenantId_WorkSiteId_Name");
+            entity.HasIndex(static geofence => new { geofence.TenantId, geofence.WorkSiteId, geofence.Name }, "UQ_Geofence_TenantId_WorkSiteId_Name_Active")
+                .IsUnique().HasFilter("[Status] = 'Active'");
+        });
+
+        modelBuilder.Entity<GeofenceVersion>(entity =>
+        {
+            entity.ToTable("GeofenceVersion", static table =>
+            {
+                table.HasCheckConstraint("CK_GeofenceVersion_Shape", "[Shape] IN ('Circle', 'Polygon')");
+                table.HasCheckConstraint(
+                    "CK_GeofenceVersion_Circle",
+                    "([Shape] = 'Circle' AND [CenterLatitude] IS NOT NULL AND [CenterLongitude] IS NOT NULL AND [RadiusM] IS NOT NULL) "
+                    + "OR ([Shape] = 'Polygon' AND [CenterLatitude] IS NULL AND [CenterLongitude] IS NULL AND [RadiusM] IS NULL)");
+                table.HasCheckConstraint("CK_GeofenceVersion_RadiusM", $"[RadiusM] IS NULL OR [RadiusM] >= {GeofenceMinRadiusM}");
+                table.HasCheckConstraint(
+                    "CK_GeofenceVersion_Center",
+                    "[CenterLatitude] IS NULL OR ([CenterLatitude] BETWEEN -90 AND 90 AND [CenterLongitude] BETWEEN -180 AND 180)");
+                table.HasCheckConstraint("CK_GeofenceVersion_GeoJson", "ISJSON([GeoJson], OBJECT) = 1");
+                table.HasCheckConstraint("CK_GeofenceVersion_Validity", "[ValidToUtc] IS NULL OR [ValidToUtc] >= [ValidFromUtc]");
+
+                // The protection of a content-immutable table (db/security, 06 §5.1): EF must not use OUTPUT without INTO in its statements.
+                table.HasTrigger("TR_GeofenceVersion_ContentImmutable");
+            });
+            entity.HasKey(static version => version.Id);
+            entity.Property(static version => version.Shape).HasMaxLength(8).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static version => version.CenterLatitude).HasPrecision(9, 6);
+            entity.Property(static version => version.CenterLongitude).HasPrecision(9, 6);
+            entity.Property(static version => version.Area).HasColumnType("geography");
+            entity.Property(static version => version.GeoJson).IsRequired();
+            entity.Property(static version => version.ValidFromUtc).HasColumnType("datetime2(3)");
+            entity.Property(static version => version.ValidToUtc).HasColumnType("datetime2(3)");
+            entity.Property(static version => version.CreatedAtUtc).HasColumnType("datetime2(3)").HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.HasOne<Geofence>().WithMany().HasForeignKey(static version => version.GeofenceId).OnDelete(DeleteBehavior.NoAction)
+                .HasConstraintName("FK_GeofenceVersion_Geofence");
+
+            // 06: IX (TenantId, GeofenceId, ValidFromUtc), the history of a geofence and the version in force at a moment; and one open version.
+            entity.HasIndex(static version => new { version.TenantId, version.GeofenceId, version.ValidFromUtc })
+                .IncludeProperties(static version => new { version.ValidToUtc })
+                .HasDatabaseName("IX_GeofenceVersion_TenantId_GeofenceId_ValidFromUtc");
+            entity.HasIndex(static version => new { version.TenantId, version.GeofenceId }).IsUnique().HasFilter("[ValidToUtc] IS NULL")
+                .HasDatabaseName("UQ_GeofenceVersion_TenantId_GeofenceId_Open");
         });
     }
 

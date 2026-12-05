@@ -6,6 +6,7 @@ using Jornada.Modules.Organization.Authorization;
 using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.Organization.Contracts.IntegrationEvents;
 using Jornada.Modules.Organization.Employees;
+using Jornada.Modules.Organization.Geofences;
 using Jornada.Modules.Organization.Invitations;
 using Jornada.Modules.Organization.Persistence;
 using Jornada.Modules.Organization.Network;
@@ -85,6 +86,6 @@ public static class OrganizationModule
         ArgumentNullException.ThrowIfNull(endpoints);
 
         return endpoints.MapStructureEndpoints().MapEmployeeEndpoints().MapRoleAssignmentEndpoints().MapUserEndpoints().MapVerificationRuleEndpoints().MapPolicyGroupEndpoints()
-            .MapPolicyValueEndpoints().MapAllowedIpRangeEndpoints().MapInvitationEndpoints();
+            .MapPolicyValueEndpoints().MapAllowedIpRangeEndpoints().MapInvitationEndpoints().MapGeofenceEndpoints();
     }
 }
