@@ -25,7 +25,7 @@ public sealed partial class GeofenceEndpointsTests
     private static readonly InstantPattern Rfc3339 = InstantPattern.CreateWithInvariantCulture("uuuu'-'MM'-'dd'T'HH':'mm':'ss'.'fff'Z'");
 
     // The center of the circles, and a point 0.004° east of it: about 401.5 m on the ellipsoid, so 251.5 m outside a circle of 150 m (250 at 10 m)
-    // and 48.5 m inside one of 450 m (−50 at 10 m).
+    // and 48.5 m inside one of 450 m (inside counts as 0, D34).
     private const decimal CenterLatitude = 25.6866m;
     private const decimal CenterLongitude = -100.3161m;
     private const decimal EastLongitude = -100.3121m;
@@ -53,15 +53,15 @@ public sealed partial class GeofenceEndpointsTests
             var firstId = (string)first["id"]!;
             var firstFrom = (string)first["validFrom"]!;
 
-            // At its center, 150 m deep; 0.004° east, 250 m outside (RF-VER-002 CA2: "Fuera, a 250 m del borde").
+            // At its center, inside (0, D34); 0.004° east, 250 m outside (RF-VER-002 CA2: "Fuera, a 250 m del borde").
             var center = await SimulateAsync(hr, site, CenterLatitude, CenterLongitude, 10);
-            Expect(center, GeofenceResults.Inside, firstId, -150);
+            Expect(center, GeofenceResults.Inside, firstId, 0);
             ((string?)center["geofenceId"], (string?)center["geofenceName"]).ShouldBe((buildingId, "Edificio"));
             Expect(await SimulateAsync(hr, site, CenterLatitude, EastLongitude, 10), GeofenceResults.Outside, firstId, 250);
 
             // A reading coarser than max_accuracy_m cannot say outside; it says inside only when its whole circle fits (RN-142).
             Expect(await SimulateAsync(hr, site, CenterLatitude, EastLongitude, 150), GeofenceResults.Indeterminate, firstId, 250);
-            Expect(await SimulateAsync(hr, site, CenterLatitude, CenterLongitude, 120), GeofenceResults.Inside, firstId, -150);
+            Expect(await SimulateAsync(hr, site, CenterLatitude, CenterLongitude, 120), GeofenceResults.Inside, firstId, 0);
 
             // RF-ADM-004 CA2: a new radius is a new version; an instant before it is evaluated with the one of its moment.
             var wider = await SendAsync(hr, HttpMethod.Put, $"{Geofences}/{buildingId}", Circle("Edificio", CenterLongitude, CenterLatitude, 450), building.Etag);
@@ -69,7 +69,7 @@ public sealed partial class GeofenceEndpointsTests
             var second = wider.Body["currentVersion"]!.AsObject();
             var secondId = (string)second["id"]!;
             var secondFrom = (string)second["validFrom"]!;
-            Expect(await SimulateAsync(hr, site, CenterLatitude, EastLongitude, 10), GeofenceResults.Inside, secondId, -50);
+            Expect(await SimulateAsync(hr, site, CenterLatitude, EastLongitude, 10), GeofenceResults.Inside, secondId, 0);
             Expect(await SimulateAsync(hr, site, CenterLatitude, EastLongitude, 10, firstFrom), GeofenceResults.Outside, firstId, 250);
 
             // An instant before any version: nothing was in force yet.
@@ -81,7 +81,7 @@ public sealed partial class GeofenceEndpointsTests
             var deactivated = await SendAsync(hr, HttpMethod.Post, $"{Geofences}/{buildingId}/deactivate", ifMatch: wider.Etag);
             deactivated.Status.ShouldBe(HttpStatusCode.OK, deactivated.Body.ToJsonString());
             Expect(await SimulateAsync(hr, site, CenterLatitude, EastLongitude, 10), GeofenceResults.Indeterminate, null, null);
-            Expect(await SimulateAsync(hr, site, CenterLatitude, EastLongitude, 10, secondFrom), GeofenceResults.Inside, secondId, -50);
+            Expect(await SimulateAsync(hr, site, CenterLatitude, EastLongitude, 10, secondFrom), GeofenceResults.Inside, secondId, 0);
 
             // The query of the punch gives the same as the simulation, with the geofence and both roundings of D34.
             var at = Rfc3339.Parse(firstFrom).GetValueOrThrow();
@@ -93,7 +93,7 @@ public sealed partial class GeofenceEndpointsTests
             outcome.ShouldBe(new GeofenceOutcome(GeofenceResults.Outside, Guid.Parse(buildingId), Guid.Parse(firstId), 250, 300));
             var inside = await queries.EvaluateGeofencesAsync(
                 site, at, new GeofenceReading((double)CenterLatitude, (double)CenterLongitude, 10), maxAccuracyM: 100, marginM: 0, Token);
-            inside.ShouldBe(new GeofenceOutcome(GeofenceResults.Inside, Guid.Parse(buildingId), Guid.Parse(firstId), -150, 0));
+            inside.ShouldBe(new GeofenceOutcome(GeofenceResults.Inside, Guid.Parse(buildingId), Guid.Parse(firstId), 0, 0));
             (await queries.EvaluateGeofencesAsync(
                     Guid.CreateVersion7(), at, new GeofenceReading((double)CenterLatitude, (double)CenterLongitude, 10), maxAccuracyM: 100, marginM: 0, Token))
                 .ShouldBe(new GeofenceOutcome(GeofenceResults.Indeterminate, null, null, null, null), "a work site of no one has no geofence");

@@ -147,7 +147,7 @@ public sealed class Tst050Tests(SqlServerFixture sql)
                 "PolicyGroups_Get", "PolicyGroups_Update", "PolicyGroups_Impact", "PolicyGroupMembers_List", "PolicyGroupMembers_Add", "PolicyGroupMembers_End",
                 "Policies_List", "Policies_Set", "Policies_Impact", "EffectivePolicy_Get",
                 "AllowedIpRanges_List", "AllowedIpRanges_Create", "AllowedIpRanges_Deactivate", "Users_Get", "Invitations_Print",
-                "Geofences_List", "Geofences_Create", "Geofences_Update", "Geofences_Deactivate", "Geofences_Versions",
+                "Geofences_List", "Geofences_Create", "Geofences_Update", "Geofences_Deactivate", "Geofences_Versions", "Geofences_Evaluate",
             ],
             ignoreOrder: true);
 

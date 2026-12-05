@@ -71,8 +71,8 @@ internal sealed record GeofenceSimulation(Guid? WorkSiteId, decimal? Lat, decima
 /// <param name="GeofenceName">Its name; null without a geofence.</param>
 /// <param name="VersionId">Its version in force at <paramref name="At"/>; null without a geofence.</param>
 /// <param name="DistanceM">
-/// The signed distance to its edge rounded to 10 m, as a reviewer sees it (D34): negative inside, positive outside ("Fuera, a 120 m del borde"). Null
-/// without a geofence.
+/// The distance outside its edge rounded to 10 m, as a reviewer sees it (D34): 0 inside or on the edge, positive outside ("Fuera, a 120 m del
+/// borde"). Null without a geofence.
 /// </param>
 /// <param name="At">The instant evaluated (07 <c>Instant</c>).</param>
 /// <param name="MaxAccuracyM"><c>Verification.max_accuracy_m</c> used: of the work site, of the organization or the default (RN-220).</param>

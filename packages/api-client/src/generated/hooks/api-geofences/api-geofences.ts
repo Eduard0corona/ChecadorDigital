@@ -88,7 +88,7 @@ export const getGeofencesEvaluateUrl = () => {
 }
 
 /**
- * Lo que RN-142 diría de un marcaje en ese punto con esa precisión, contra las versiones de las geocercas del centro vigentes en at (ahora si falta), con max_accuracy_m y margin_m del centro o de la organización. distanceM es la distancia al borde redondeada a 10 m, negativa dentro. Solo calcula: no guarda nada, así que no pide Idempotency-Key ni una autenticación reciente.
+ * Lo que RN-142 diría de un marcaje en ese punto con esa precisión, contra las versiones de las geocercas del centro vigentes en at (ahora si falta), con max_accuracy_m y margin_m del centro o de la organización. distanceM es la distancia fuera del borde redondeada a 10 m, 0 dentro. Solo calcula: no guarda nada, así que no pide Idempotency-Key ni una autenticación reciente.
  * @summary Simular un marcaje en un punto de un centro de trabajo ("Dentro" / "Fuera, a 120 m del borde")
  */
 export const geofencesEvaluate = async (geofenceSimulation: GeofenceSimulation, options?: Parameters<typeof apiFetch>[1]): Promise<GeofenceSimulationView> => {
@@ -141,7 +141,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type GeofencesEvaluateMutationVariables = {data: BodyType<GeofenceSimulation>}
 
     /**
- * Lo que RN-142 diría de un marcaje en ese punto con esa precisión, contra las versiones de las geocercas del centro vigentes en at (ahora si falta), con max_accuracy_m y margin_m del centro o de la organización. distanceM es la distancia al borde redondeada a 10 m, negativa dentro. Solo calcula: no guarda nada, así que no pide Idempotency-Key ni una autenticación reciente.
+ * Lo que RN-142 diría de un marcaje en ese punto con esa precisión, contra las versiones de las geocercas del centro vigentes en at (ahora si falta), con max_accuracy_m y margin_m del centro o de la organización. distanceM es la distancia fuera del borde redondeada a 10 m, 0 dentro. Solo calcula: no guarda nada, así que no pide Idempotency-Key ni una autenticación reciente.
  * @summary Simular un marcaje en un punto de un centro de trabajo ("Dentro" / "Fuera, a 120 m del borde")
  */
 export const useGeofencesEvaluate = <TError = ErrorType<ProblemDetails>,

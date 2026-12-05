@@ -46,7 +46,7 @@ public sealed record GeofenceReading
 /// <param name="GeofenceId">The geofence of the version evaluated; null when no geofence of the work site was in force.</param>
 /// <param name="GeofenceVersionId">The version evaluated (06 ENT-Punch <c>GeofenceVersionId</c>); null when none was in force.</param>
 /// <param name="ReviewerDistanceM">
-/// The signed distance to its edge, rounded to 10 m: negative inside (D34, what the reviewer sees in <c>PunchLocation</c>). Null without a version.
+/// The distance outside its edge, rounded to 10 m: 0 inside or on the edge (D34, what the reviewer sees in <c>PunchLocation</c>). Null without a version.
 /// </param>
 /// <param name="RecordDistanceM">
 /// The distance outside its edge rounded to 100 m, 0 when <c>Inside</c> (D34, the one of <c>Punch</c> and of the chain). Null without a version.
