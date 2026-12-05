@@ -5,8 +5,12 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Jornada.Application;
+using Jornada.Infrastructure.Identity;
 using Jornada.Infrastructure.Identity.Activation;
+using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
+using Jornada.SharedKernel;
 using Jornada.SharedKernel.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
@@ -163,6 +167,56 @@ public sealed partial class StructureEndpointsTests
         ((string?)activeProblem["employeeId"]).ShouldBe(ana);
         activeProblem.ToJsonString().ShouldNotContain("Ana Zamora", Case.Sensitive);
         (await ActivationRowsAsync(identity.Database, ana)).Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task RF_ADM_008_a_print_that_fails_after_issuing_leaves_the_codes_as_they_were_and_the_issuer_works_only_inside_a_command()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity);
+        using var hr = await PersonAsync(identity, api, Roles.HrGeneralist);
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+        var (alfa, centro) = await StructureAsync(admin, "CPR990101AB1", "CDMX-01");
+        var ana = await WorkerIdAsync(hr, Named(Worker("E-001", alfa, centro, email: "ana@example.com"), "Ana", "Zamora"));
+        (await PrintAsync(hr, ana)).Status.ShouldBe(HttpStatusCode.OK);
+        var before = (await ActivationRowsAsync(identity.Database, ana)).ShouldHaveSingleItem();
+
+        // The invitation of Ana fails to save after the issuer revoked her code and inserted another, in the same command: everything rolls back, so the
+        // sheet she has still works and no code that nobody received is left.
+        await ExecuteAsync(identity.Database, $"""
+            CREATE TRIGGER org.TR_Test_RefuseInvitation ON org.Invitation AFTER INSERT, UPDATE AS
+            IF EXISTS (SELECT 1 FROM inserted WHERE EmployeeId = '{ana}') THROW 50000, N'Falla provocada por la prueba.', 1;
+            """);
+        (await PrintAsync(hr, ana)).Status.ShouldBe(HttpStatusCode.InternalServerError);
+        var after = (await ActivationRowsAsync(identity.Database, ana)).ShouldHaveSingleItem("the new code rolled back with the invitation");
+        after.CodeHash.ShouldBe(before.CodeHash);
+        after.RevokedAtUtc.ShouldBeNull("the revocation rolled back too");
+        await ExecuteAsync(identity.Database, "DROP TRIGGER org.TR_Test_RefuseInvitation;");
+        (await PrintAsync(hr, ana)).Status.ShouldBe(HttpStatusCode.OK);
+        (await ActivationRowsAsync(identity.Database, ana)).Count.ShouldBe(2);
+
+        // The guards of the issuer: a tenant in the scope, a command in progress and an instant in UTC. A refused issue writes nothing.
+        var employee = Guid.Parse(ana);
+        var now = TimeProvider.System.GetUtcNow().UtcDateTime;
+        await using (var scope = api.Factory.Services.CreateAsyncScope())
+        {
+            var issuer = scope.ServiceProvider.GetRequiredService<IActivationCodeIssuer>();
+            (await Should.ThrowAsync<InvalidOperationException>(() => issuer.IssueAsync(employee, "E-001", ActivationChannel.Printed, now, Token)))
+                .Message.ShouldContain("scope of a tenant");
+            using var tenant = TenantScope.Begin(TestDatabase.TenantA);
+            (await Should.ThrowAsync<InvalidOperationException>(() => issuer.IssueAsync(employee, "E-001", ActivationChannel.Printed, now, Token)))
+                .Message.ShouldContain("transaction of a command");
+            var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+            await Should.ThrowAsync<ArgumentException>(() => unitOfWork.ExecuteInTransactionAsync(
+                async cancellationToken =>
+                {
+                    await issuer.IssueAsync(employee, "E-001", ActivationChannel.Printed, DateTime.SpecifyKind(now, DateTimeKind.Unspecified), cancellationToken);
+                    return Result.Success(0);
+                },
+                Token));
+        }
+
+        (await ActivationRowsAsync(identity.Database, ana)).Count.ShouldBe(2, "a refused issue writes nothing");
     }
 
     [Fact]

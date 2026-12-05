@@ -113,6 +113,7 @@ El diseño está en [ADR-IMP-005](../adr/ADR-IMP-005-canje-del-codigo-de-activac
 - **Lo que quedó de la revisión de 9b** (Eduard0corona/ChecadorDigital#194):
   - La hoja lleva el número de empleado de la relación **vigente hoy** en la zona del centro de su adscripción (de su ingreso a su último día, ambos incluidos): el que el trabajador usa en el kiosco. El número de un traslado programado todavía no es suyo, y su código vence antes. Quien empieza después (ingreso o reingreso futuro) no tiene relación vigente: su hoja lleva la que empieza. Una baja, aunque sea en un día futuro, sigue deteniendo el lote.
   - `GET /invitations`: una invitación `Sent` cuyo código ya venció se filtra y se muestra como `Expired`, porque nada escribe ese estado (el código solo deja de servir). `status=Sent` ya no la incluye y `status=Expired` la devuelve.
+  - Una prueba del "todo o nada" de la impresión: si la invitación falla después de emitir, el código anterior sigue vigente y no queda ninguno nuevo. También prueba las guardas del emisor (sin tenant, fuera de un comando, hora que no es UTC).
 
 ### Decisiones y `SUPUESTO:` (parte 9d-1)
 
@@ -136,6 +137,7 @@ El diseño está en [ADR-IMP-005](../adr/ADR-IMP-005-canje-del-codigo-de-activac
 - Pimienta que falla cerrada en Identity: `StructureEndpointsTests.SEC_004_outside_development_the_identity_host_without_the_pepper_of_the_activation_codes_refuses_to_start`.
 - RF-ADM-008 (el número vigente hoy, con un traslado programado y un ingreso futuro): `StructureEndpointsTests.RF_ADM_008_the_sheet_carries_the_employee_number_in_force_today_never_the_one_of_a_transfer_on_a_later_day`.
 - RF-ADM-008 CA2 (una invitación vencida se lee `Expired`): `StructureEndpointsTests.RF_ADM_008_CA2_the_follow_up_filters_by_state_and_by_the_days_without_activating_and_pages`.
+- RF-ADM-008 (el código y la invitación se confirman juntos; guardas del emisor): `StructureEndpointsTests.RF_ADM_008_a_print_that_fails_after_issuing_leaves_the_codes_as_they_were_and_the_issuer_works_only_inside_a_command`.
 
 ### Cambios a docs propuestos (parte 9d-1)
 
