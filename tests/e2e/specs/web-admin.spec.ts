@@ -188,9 +188,29 @@ test('el administrador configura la organización desde la web: asistente, razó
   // printed again from there.
   await page.goto('/personas/invitaciones');
   await expect(page.getByRole('heading', { level: 1, name: 'Invitaciones' })).toBeVisible();
-  await page.getByLabel('Enviadas hace').selectOption({ label: 'Cualquier día' });
-  const waiting = page.getByRole('row', { name: new RegExp(invitedName) });
-  await expect(waiting).toContainText('0 días');
+  await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.request().method() === 'GET' &&
+        new URL(response.url()).pathname.endsWith('/invitations'),
+    ),
+    page.getByLabel('Enviadas hace').selectOption({ label: 'Cualquier día' }),
+  ]);
+  // The list goes from the oldest invitation to the newest, 200 at a time, and only the rows in view are in the DOM (DataTable): in a local database
+  // that keeps the invitations of earlier runs the new one is the last row of the last page, so every page is loaded and the table scrolled to its end.
+  const invitations = page.getByRole('table', { name: 'Invitaciones de tu alcance' });
+  await expect(invitations).toBeVisible();
+  const more = page.getByRole('button', { name: 'Cargar más' });
+  while (await more.isVisible()) {
+    await more.click();
+    await expect(more).not.toHaveAttribute('aria-busy', 'true');
+  }
+  await invitations.locator('xpath=..').evaluate((scroller) => {
+    scroller.scrollTop = scroller.scrollHeight;
+  });
+  const waiting = invitations.getByRole('row', { name: new RegExp(invitedName) });
+  // The whole cell: "10 días" or "30 días" would not do.
+  await expect(waiting.getByRole('cell', { name: '0 días', exact: true })).toBeVisible();
   await expect(waiting).toContainText('Hoja impresa');
   await expect(
     waiting.getByRole('checkbox', {
