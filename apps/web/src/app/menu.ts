@@ -6,6 +6,7 @@ import {
   ClipboardCheck,
   House,
   Landmark,
+  Network,
   Settings,
   ShieldCheck,
   Users,
@@ -23,6 +24,7 @@ export type NavKey =
   | 'nav.settings'
   | 'nav.schedules'
   | 'nav.policies'
+  | 'nav.officeNetwork'
   | 'nav.regulatoryCatalog';
 
 /** A section of the menu of the web of HR and administration (09 §3.5) and the permission that shows it. */
@@ -72,6 +74,15 @@ export const menu: readonly MenuItem[] = [
     label: 'nav.policies',
     icon: ShieldCheck,
     permission: 'Policy.View',
+  },
+  // UX-092, the section "Red de la oficina" (BLK-F1-007), with its own entry until the page of the settings lists its screens. 09 gives UX-092 to the
+  // administrator of the tenant, who alone adds and deactivates the networks (07: "ADM (reauth)"), so the entry asks for AllowedIpRange.Manage; the API
+  // lets HR, the auditor and support read them with Organization.View (BLK-F1-007 part 7b-1).
+  {
+    path: '/configuracion/red',
+    label: 'nav.officeNetwork',
+    icon: Network,
+    permission: 'AllowedIpRange.Manage',
   },
   // The console of the platform (09 §3.6): the regulatory catalogue, UX-121. Platform.View is held only by the roles of the platform, whose reach is
   // the platform itself, never the workers (SEC-028).

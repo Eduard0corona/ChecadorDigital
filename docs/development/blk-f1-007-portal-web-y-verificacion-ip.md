@@ -1,6 +1,6 @@
 # BLK-F1-007 — Portal web del trabajador y verificación web+IP
 
-> **Estado (5-dic-2026):** en curso. La parte 7a (#166) está fusionada; la 7b-1 es este PR.
+> **Estado (5-dic-2026):** en curso. Las partes 7a (#166) y 7b-1 (#167) están fusionadas; la 7b-2 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-006. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-006.
 >
@@ -8,11 +8,11 @@
 >
 > 1. **7a** (#166; §1): quién llama. Un componente propio lee la IP del cliente, el esquema y el nombre público solo a través de los saltos del *front-end* de App Service y de Application Gateway (ADR-IMP-001, SEC-020). Se usa en `Jornada.Api` y `Jornada.Identity`, y el Bicep le da a las apps la subred `snet-agw`.
 > 2. **7b**: los rangos permitidos, en dos PR:
->    - **7b-1** (este PR; §2): `org.AllowedIpRange` con `GET`/`POST /allowed-ip-ranges` y `POST /{id}/deactivate`, por tenant y por centro de trabajo.
->    - **7b-2**: la sección "Red de la oficina" de UX-092 en la web, con "Probar mi IP actual".
-> 3. **7c**: `WebIpEvaluator` y la red del marcaje. Incluye la consulta de los rangos del trabajador en su día, `time.PunchNetwork` (IP y *user-agent*, 1 año), `AllowedIpRangeId` e `IpCommitment` en `Punch`, y `ipCheck` e `ipCommitment` en la entrada `PunchRecorded`. Cubre RF-MAR-016 CA1, RF-VER-009 CA1 y CA2, y las dos primeras partes de TST-064. También mide el p95 informativo de `POST /punches` con Testcontainers que 10 BLK-F1-006 pide (MINOR de #165).
+>    - **7b-1** (#167; §2): `org.AllowedIpRange` con `GET`/`POST /allowed-ip-ranges` y `POST /{id}/deactivate`, por tenant y por centro de trabajo.
+>    - **7b-2** (este PR; §3): la sección "Red de la oficina" de UX-092 en la web.
+> 3. **7c**: `WebIpEvaluator` y la red del marcaje. Incluye la consulta de los rangos del trabajador en su día, `time.PunchNetwork` (IP y *user-agent*, 1 año), `AllowedIpRangeId` e `IpCommitment` en `Punch`, y `ipCheck` e `ipCommitment` en la entrada `PunchRecorded`. Agrega "Probar mi IP actual" a la "Red de la oficina" (UX-092). Cubre RF-MAR-016 CA1, RF-VER-009 CA1 y CA2, y las dos primeras partes de TST-064. También mide el p95 informativo de `POST /punches` con Testcontainers que 10 BLK-F1-006 pide (MINOR de #165).
 > 4. **7d**: los anonimizadores. Una base local de ASN de nube y VPN, con su carga mensual por job y sin llamadas externas al marcar, y el detector síncrono `AnonymizerIp` (TST-064, tercera parte; F12). Su fuente y su licencia son la `PREGUNTA ABIERTA` Q1.
-> 5. **7e**: el portal del trabajador en `/mi` (UX-010 y UX-012 en `[WT]`; RF-MAR-016 CA2), la prueba E2E "registrar entrada y salida web" con axe, y el registro en los gates.
+> 5. **7e**: el portal del trabajador en `/mi` (UX-010 y UX-012 en `[WT]`; RF-MAR-016 CA2), la prueba E2E "registrar entrada y salida web" con axe (también en `/configuracion/red`), y el registro en los gates.
 
 ## Decisiones del bloque
 
@@ -85,6 +85,38 @@ ADR-IMP-001 punto 2: en staging y prod la solicitud pasa por dos saltos antes de
 | SEC-024 (reautenticación) | `RequireRecentAuthentication` | `AllowedIpRangeEndpointsTests.SEC_024_…`: once minutos después, crear y desactivar dan 401 `ReauthenticationRequired`; leer no. |
 | La matriz | `PermissionMatrix` | `PermissionMatrixTranscriptionTests`: `AllowedIpRange.Manage` solo del administrador. |
 
+## 3. La red de la oficina en la web (parte 7b-2)
+
+UX-092 ("Centros, geocercas e IP") tiene la pestaña **Red de la oficina**: "rangos CIDR IPv4/IPv6 con descripción". El plan pone esa sección en este bloque ("CRUD de `AllowedIpRange` por tenant y centro (sección IP de UX-092)"). El resto de UX-092 (datos del centro, zonas y kioscos) es de BLK-F1-008 y BLK-F1-010.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| La lista | `OfficeNetworkPage` (`/configuracion/red`) | Las redes activas por descripción, con la red, dónde cuenta (toda la organización o el nombre del centro), el primer y el último día y el estado. "Mostrar también las redes desactivadas" quita el filtro `status=Active`. Lee página por página con "Cargar más", como los horarios. |
+| El alta | `NewAllowedIpRangePage` (`/configuracion/red/nueva`) | La red en CIDR, la descripción, dónde cuenta (un `select` con los centros activos cuando es un centro), el primer día y el último día opcional (la API guarda el día siguiente, 06 §1.4). Con `Idempotency-Key`. El formulario solo pide algo con prefijo: la forma exacta la decide la API (7b-1), y su motivo aparece en el campo. |
+| La desactivación | `OfficeNetworkPage`, panel `Deactivate` | "Desactivar" en una red activa abre una confirmación en la misma página, que toma el foco y dice qué pasa: ningún marcaje coincide desde ese momento y los que ya coincidieron la conservan. Se envía con el `ETag` que trajo la lista (`If-Match`). Un 412 o un 404 vuelven a leer la lista y lo dicen. |
+| La reautenticación | `ReauthNotice` | Sin una autenticación reciente, el alta y la desactivación piden confirmar la identidad antes de capturar (05 §8.3), y vuelven a la misma página. Un 401 de la API lo vuelve a pedir y dice que no se guardó nada. |
+| El menú | `menu.ts`, `App.tsx` | "Red de la oficina" con `AllowedIpRange.Manage`. Las dos rutas piden ese permiso (`RequirePermission`), aunque la API es la barrera. |
+| Los textos | `@jornada/i18n` (`page.network.*`, `nav.officeNetwork`) | Los motivos propios del formulario: la misma red ya activa en ese lugar (`DuplicateAllowedIpRange`), y el centro inactivo (`ReferenceInactive`) o que ya no existe (404). |
+
+### Decisiones y `SUPUESTO:` (parte 7b-2)
+
+- `SUPUESTO:` **La sección tiene su entrada en el menú (`/configuracion/red`) y cubre toda la organización y cada centro.** UX-092 la pone como pestaña de un centro, pero la web todavía no tiene la página del centro (BLK-F1-008), y UX-092 no tiene lugar para las redes de toda la organización (`ScopeType = Tenant`), que 05 §7.6 y 07 sí tienen. Cuando llegue la página del centro, su pestaña puede mostrar esta lista filtrada por `scopeId`. Así ya se hizo con los horarios y las políticas.
+- `SUPUESTO:` **La entrada pide `AllowedIpRange.Manage`, del administrador.** UX-092 es del administrador del tenant, y 09 §3.5 deja al auditor sin Configuración. RH, el auditor y soporte leen las redes en la API (`Organization.View`, 7b-1) aunque no tengan esta pantalla. El "DeviceAdmin: lectura" de UX-092 llega con UX-093.
+- **"Probar mi IP actual" pasa a 7c.** Decir si la IP coincide con una red es el trabajo de `WebIpEvaluator`, que llega en 7c. Además, 07 no tiene ruta para eso, así que 7c la propone como `SUPUESTO:`.
+- **La desactivación se confirma en la misma página, no en una página aparte.** 07 no tiene `GET /allowed-ip-ranges/{id}`, así que una página aparte no tendría de dónde leer la red ni su `ETag` al recargar. La lista ya los trae.
+- **Sin advertencia de alcance en el alta.** RF-VER-009 no la pide: una red de toda la organización es una decisión del administrador. La API ya rechaza las redes más amplias que /8 o /16.
+- **axe en `/configuracion/red`** llega con la E2E de 7e. Las partes web anteriores (UX-095 y UX-096) tampoco tienen E2E propia todavía.
+
+### Trazabilidad (parte 7b-2)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| RF-VER-009, UX-092 (la lista) | `OfficeNetworkPage` | `OfficeNetwork.test.tsx`: `RF_VER_009_lists_the_active_networks_…` (la red, el lugar con el nombre del centro, los días y el estado), las desactivadas a pedido y sin acción, y la lista vacía. |
+| RF-VER-009, UX-092 (el alta) | `NewAllowedIpRangePage` | `RF_VER_009_adds_a_network_of_a_work_site_…` (el cuerpo con el día siguiente al último y la `Idempotency-Key`, solo los centros activos, y el mensaje en la lista), la red de toda la organización sin fin, lo que se comprueba antes de enviar, `RF_VER_009_shows_the_reason_of_the_API_…` y los tres motivos propios. |
+| RF-VER-009 (la desactivación), 07 §1.6 | `Deactivate` | `RF_VER_009_deactivates_a_network_with_its_version_…` (`If-Match`, el foco y la lista sin la red), el 412 que vuelve a leer la lista. |
+| SEC-024, 05 §8.3 (reautenticación) | `ReauthNotice` | Sin una autenticación reciente, el alta y la desactivación la piden antes de capturar y vuelven a la página. Un 401 la vuelve a pedir. |
+| 09 §3.5 (menú por permiso) | `menu.ts`, `RequirePermission` | La entrada solo para quien tiene `AllowedIpRange.Manage`. Para RH, la lista y el formulario dicen "Sin acceso". |
+
 ## Preguntas abiertas
 
 - **Q1 (7d): de dónde sale la base local de ASN y con qué licencia.** 05 §7.6 dice "base local de ASN de nube/VPN (actualización mensual, sin llamadas externas)", pero 05 no tiene el job ni la fuente, y ningún documento fija su licencia. Opciones:
@@ -99,3 +131,4 @@ ADR-IMP-001 punto 2: en staging y prod la solicitud pasa por dos saltos antes de
 - 09 UX-012: quitar la fila "No se registró (solo con política Bloquear)", que contradice D18 y C-02.
 - 07 `/allowed-ip-ranges`: decir quién lee los rangos (aquí, `Organization.View`) y agregar `DuplicateAllowedIpRange` (409) al catálogo de errores (7b-1).
 - 06 ENT-AllowedIpRange: fijar el prefijo mínimo (/8 en IPv4 y /16 en IPv6) y que `Cidr` se guarda en su texto canónico (7b-1).
+- 09 UX-092: decir dónde se capturan las redes de toda la organización y quién lee la sección, y agregar "Probar mi IP actual" a 07 (7b-2).
