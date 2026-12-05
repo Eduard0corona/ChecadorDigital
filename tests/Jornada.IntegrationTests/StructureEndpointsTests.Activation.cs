@@ -104,14 +104,20 @@ public sealed partial class StructureEndpointsTests
             .ShouldBe(HttpStatusCode.UnprocessableEntity);
         (await ActivationAttemptsAsync(identity.Database, ana)).ShouldBe(3, "a ticket of another stage is refused before counting");
 
-        // Two more passwords sent reach the fifth attempt; from then on the code opens nothing, not even with the right password of its last ticket.
-        (await PostActivationAsync(app, StartActivation, new { code = anaCode, employeeNumber = anaNumber })).Status.ShouldBe(HttpStatusCode.OK);
-        var (_, last, _) = await PostActivationAsync(app, StartActivation, new { code = anaCode, employeeNumber = anaNumber });
-        (await ActivationAttemptsAsync(identity.Database, ana)).ShouldBe(5);
+        // One more password sent reaches the fourth attempt. Another would spend the fifth and leave none to type it, so none is sent; the last one still
+        // works once, and from the fifth attempt on the code opens nothing, not even with that right password again.
+        var (lastStatus, last, _) = await PostActivationAsync(app, StartActivation, new { code = anaCode, employeeNumber = anaNumber });
+        lastStatus.ShouldBe(HttpStatusCode.OK, last.ToJsonString());
+        (await ActivationAttemptsAsync(identity.Database, ana)).ShouldBe(4);
         (await PostActivationAsync(app, StartActivation, new { code = anaCode, employeeNumber = anaNumber })).Status.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        sms.Codes.Count.ShouldBe(2, "no password is sent that could not be typed");
+        (await ActivationAttemptsAsync(identity.Database, ana)).ShouldBe(4);
+        (await PostActivationAsync(app, VerifyActivationOtp, new { activationId = (string)last["activationId"]!, otp = sms.Codes[^1].Code })).Status
+            .ShouldBe(HttpStatusCode.OK);
+        (await ActivationAttemptsAsync(identity.Database, ana)).ShouldBe(5);
         (await PostActivationAsync(app, VerifyActivationOtp, new { activationId = (string)last["activationId"]!, otp = sms.Codes[^1].Code })).Status
             .ShouldBe(HttpStatusCode.UnprocessableEntity);
-        sms.Codes.Count.ShouldBe(3);
+        (await PostActivationAsync(app, StartActivation, new { code = anaCode, employeeNumber = anaNumber })).Status.ShouldBe(HttpStatusCode.UnprocessableEntity);
         (await ActivationAttemptsAsync(identity.Database, ana)).ShouldBe(5);
 
         // Only an e-mail: the password goes there, and the answer shows its first letter and its domain.
@@ -120,6 +126,60 @@ public sealed partial class StructureEndpointsTests
         ((string?)betoStarted["otpChannel"]).ShouldBe("Email");
         ((string?)betoStarted["otpDestination"]).ShouldBe("b•••@example.com");
         mail.Codes.ShouldHaveSingleItem().Email.ShouldBe("beto@example.com");
+    }
+
+    [Fact]
+    public async Task SEC_027_wrong_passwords_typed_at_the_same_time_never_count_past_the_5_attempts_of_the_code()
+    {
+        var sms = new CapturingSmsSender();
+        await using var identity = await IdentityServer.StartAsync(sql, services => services.AddSingleton<ISmsSender>(sms));
+        await using var api = await ApiServer.StartAsync(identity);
+        using var hr = await PersonAsync(identity, api, Roles.HrGeneralist);
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+        var (alfa, centro) = await StructureAsync(admin, "CPR990101AB1", "CDMX-01");
+        var ana = await WorkerIdAsync(hr, Named(Worker("E-001", alfa, centro, phone: "+525512345678"), "Ana", "Zamora"));
+        var (code, number) = await PrintedCodeAsync(hr, ana);
+        using var app = ActivationClient(identity, "203.0.113.50");
+        var (status, started, _) = await PostActivationAsync(app, StartActivation, new { code, employeeNumber = number });
+        status.ShouldBe(HttpStatusCode.OK, started.ToJsonString());
+        var pending = (string)started["activationId"]!;
+        var right = sms.Codes.ShouldHaveSingleItem().Code;
+        var wrong = right == "000000" ? "111111" : "000000";
+
+        // Eight wrong passwords at once on a code with 4 attempts left: the conditional UPDATE lets exactly 4 count, and none goes past the fifth.
+        var answers = await Task.WhenAll(Enumerable.Range(0, 8)
+            .Select(async _ => (await PostActivationAsync(app, VerifyActivationOtp, new { activationId = pending, otp = wrong })).Status));
+        answers.ShouldAllBe(answer => answer == HttpStatusCode.UnprocessableEntity);
+        (await ActivationAttemptsAsync(identity.Database, ana)).ShouldBe(5);
+
+        // The code is spent: the right password no longer opens it, and it counts nothing more.
+        (await PostActivationAsync(app, VerifyActivationOtp, new { activationId = pending, otp = right })).Status.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await ActivationAttemptsAsync(identity.Database, ana)).ShouldBe(5);
+    }
+
+    [Fact]
+    public async Task SEC_027_starts_at_the_same_time_from_many_addresses_never_send_more_passwords_than_the_attempts_of_the_code_leave_to_type()
+    {
+        var sms = new CapturingSmsSender();
+        await using var identity = await IdentityServer.StartAsync(sql, services => services.AddSingleton<ISmsSender>(sms));
+        await using var api = await ApiServer.StartAsync(identity);
+        using var hr = await PersonAsync(identity, api, Roles.HrGeneralist);
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+        var (alfa, centro) = await StructureAsync(admin, "CPR990101AB1", "CDMX-01");
+        var ana = await WorkerIdAsync(hr, Named(Worker("E-001", alfa, centro, phone: "+525512345678"), "Ana", "Zamora"));
+        var (code, number) = await PrintedCodeAsync(hr, ana);
+
+        // Eight starts at once with the same sheet, each from its own address and so with its own quota of auth-sensitive: the conditional UPDATE lets
+        // exactly 4 send a password, which leaves the fifth attempt to type one, and no more SMS go out to the worker.
+        var answers = await Task.WhenAll(Enumerable.Range(0, 8).Select(async index =>
+        {
+            using var app = ActivationClient(identity, $"198.51.100.{10 + index}");
+            return (await PostActivationAsync(app, StartActivation, new { code, employeeNumber = number })).Status;
+        }));
+        answers.Count(static answer => answer == HttpStatusCode.OK).ShouldBe(4);
+        answers.Count(static answer => answer == HttpStatusCode.UnprocessableEntity).ShouldBe(4);
+        (await ActivationAttemptsAsync(identity.Database, ana)).ShouldBe(4);
+        sms.Codes.Count.ShouldBe(4);
     }
 
     [Fact]
@@ -322,6 +382,34 @@ public sealed partial class StructureEndpointsTests
         (await ContactAsync(host, codeId, now.AddDays(8))).ShouldBeNull();
         (await ContactAsync(host, Guid.NewGuid(), now)).ShouldBeNull();
 
+        // Nor for a revoked or a redeemed code, nor for a worker no longer active (blocked or dissociated). These predicates are the limit of SEC-004,
+        // and only this test exercises them: ActivationFlow discards such a code before it calls the procedure. Each one is undone afterwards, and the
+        // code gives its worker again (control).
+        foreach (var (what, end, undo) in (IEnumerable<(string, string, string)>)[
+            ("revoked", $"UPDATE [identity].ActivationCode SET RevokedAtUtc = SYSUTCDATETIME() WHERE Id = '{codeId}';",
+                $"UPDATE [identity].ActivationCode SET RevokedAtUtc = NULL WHERE Id = '{codeId}';"),
+            ("redeemed", $"UPDATE [identity].ActivationCode SET RedeemedAtUtc = SYSUTCDATETIME() WHERE Id = '{codeId}';",
+                $"UPDATE [identity].ActivationCode SET RedeemedAtUtc = NULL WHERE Id = '{codeId}';"),
+            ("blocked", $"UPDATE org.Employee SET DataLifecycleState = 'Blocked' WHERE Id = '{ana}';",
+                $"UPDATE org.Employee SET DataLifecycleState = 'Active' WHERE Id = '{ana}';"),
+            ("dissociated", $"UPDATE org.Employee SET DataLifecycleState = 'Dissociated', DissociatedAtUtc = SYSUTCDATETIME() WHERE Id = '{ana}';",
+                $"UPDATE org.Employee SET DataLifecycleState = 'Active', DissociatedAtUtc = NULL WHERE Id = '{ana}';"),
+        ])
+        {
+            await using (var owner = await identity.Database.OpenAsync(TestDatabase.TenantA))
+            {
+                (await AppendOnlyTests.ExecuteAsync(owner, end)).ShouldBe(1, what);
+            }
+
+            (await ContactAsync(host, codeId, now)).ShouldBeNull(what);
+            await using (var owner = await identity.Database.OpenAsync(TestDatabase.TenantA))
+            {
+                (await AppendOnlyTests.ExecuteAsync(owner, undo)).ShouldBe(1, what);
+            }
+
+            (await ContactAsync(host, codeId, now)).ShouldNotBeNull("control: " + what);
+        }
+
         // org itself stays closed to the identity host, and the procedure to the API (229: permission denied).
         foreach (var statement in new[] { "SELECT TOP (1) Email FROM org.Employee;", "SELECT TOP (1) EmployeeNumber FROM org.Employment;" })
         {
@@ -373,12 +461,15 @@ public sealed partial class StructureEndpointsTests
         return (response.StatusCode, text.Length == 0 ? [] : JsonNode.Parse(text)!.AsObject(), response.Headers.CacheControl?.ToString());
     }
 
-    /// <summary>The one-time passwords sent and typed for the open code of the worker (the last issued).</summary>
+    /// <summary>
+    /// The one-time passwords sent and typed for the code of the worker issued last: the one that expires last (every code lives 7 days from its issue),
+    /// never by its id, which SQL Server does not order by time (a uniqueidentifier compares its random bytes first).
+    /// </summary>
     private static async Task<int> ActivationAttemptsAsync(TestDatabase database, string employeeId)
     {
         await using var connection = await database.OpenAsync();
         await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT TOP (1) Attempts FROM [identity].ActivationCode WHERE EmployeeId = @employee ORDER BY Id DESC;";
+        command.CommandText = "SELECT TOP (1) Attempts FROM [identity].ActivationCode WHERE EmployeeId = @employee ORDER BY ExpiresAtUtc DESC;";
         command.Parameters.AddWithValue("@employee", Guid.Parse(employeeId));
         return Convert.ToInt32(await command.ExecuteScalarAsync(Token), System.Globalization.CultureInfo.InvariantCulture);
     }

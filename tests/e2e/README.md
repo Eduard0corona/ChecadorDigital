@@ -1,12 +1,14 @@
 # Pruebas E2E web (`@jornada/e2e`)
 
-Playwright + `@axe-core/playwright` (11 §2, TST-111) contra `Jornada.Identity` y `Jornada.Api` reales. Hoy cubren el
-inicio de sesión web con MFA de BLK-F0-006: contraseña, alta de la app autenticadora, códigos de recuperación, sesión
-del BFF, `X-CSRF`, cierre de sesión con revocación y un segundo inicio con el código. axe corre en cada página de
-identidad (sin violaciones _serious_ ni _critical_). Desde BLK-F0-012 la cuenta, que la siembra deja con el rol de trabajador, marca su entrada desde
-el inicio de la web y la ve en sus registros de hoy. Desde BLK-F1-008 (parte 8i) una segunda cuenta, la del administrador, configura la organización
-desde la web (`specs/web-admin.spec.ts`): el asistente, una razón social, un centro, un trabajador, su jefe directo y un rol para una tercera cuenta
-sin roles, con axe y una captura de cada pantalla.
+Playwright + `@axe-core/playwright` (11 §2, TST-111) contra `Jornada.Identity` y `Jornada.Api` reales. Cubren el
+inicio de sesión web de BLK-F0-006: contraseña, sesión del BFF, `X-CSRF`, cierre de sesión con revocación y un segundo
+inicio. axe corre en cada página de identidad (sin violaciones _serious_ ni _critical_). Desde BLK-F0-012 la cuenta, que
+la siembra deja con el rol de trabajador, marca su entrada desde el inicio de la web y la ve en sus registros de hoy.
+Desde BLK-F1-008 (parte 8i) una segunda cuenta, la del administrador, configura la organización desde la web
+(`specs/web-admin.spec.ts`): el asistente, una razón social, un centro, un trabajador, su jefe directo y un rol para una
+tercera cuenta sin roles, con axe y una captura de cada pantalla. Desde BLK-F1-009 (parte 9d-2) el segundo factor es por
+rol (SEC-024): el trabajador entra solo con su contraseña, y el administrador da de alta la app autenticadora, ve sus
+códigos de recuperación y vuelve a entrar con el código de la app.
 
 `pnpm -r typecheck` y `pnpm -r lint` las revisan junto con el resto del _workspace_. `pnpm -r test` no las corre,
 porque necesitan los _hosts_: en CI corren en el job `e2e` de `ci-frontend.yml`.

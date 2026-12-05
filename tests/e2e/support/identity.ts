@@ -1,5 +1,6 @@
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { expectAccessible } from './axe';
 import { stepOf, totp } from './totp';
 
 /** A variable of the environment the specs need (tests/e2e/README.md lists them). */
@@ -28,21 +29,31 @@ export async function signInWithPassword(
   await page.getByRole('button', { name: 'Entrar' }).click();
 }
 
+/** The authenticator app enrolled by {@link enrolAuthenticator}: its key, and the code that enrolled it (never valid again, SEC-027). */
+export interface EnrolledAuthenticator {
+  key: string;
+  code: string;
+}
+
 /**
- * The enrolment of the authenticator app that follows the first password of an account without a second factor (SEC-024), through its recovery codes:
- * the code of the app for the key the page shows, then "continuar". It returns the key, for a later sign-in.
+ * The enrolment of the authenticator app that follows the first password of an account that must have a second factor and has none (SEC-024), with axe
+ * on each page (TST-111): the code of the app for the key the page shows, then its 10 recovery codes, shown once, then "continuar".
  */
-export async function enrolAuthenticator(page: Page): Promise<string> {
+export async function enrolAuthenticator(page: Page): Promise<EnrolledAuthenticator> {
   await expect(
     page.getByRole('heading', { name: 'Configura la verificación en dos pasos' }),
   ).toBeVisible();
+  await expectAccessible(page);
   const key = (await page.locator('#key').textContent()) ?? '';
   expect(key, 'la clave del autenticador').toMatch(/^[a-z2-7 ]{16,}$/);
-  await page.getByLabel('Código de verificación').fill(totp(key, stepOf(Date.now())));
+  const code = totp(key, stepOf(Date.now()));
+  await page.getByLabel('Código de verificación').fill(code);
   await page.getByRole('button', { name: 'Activar' }).click();
   await expect(
     page.getByRole('heading', { name: 'Guarda tus códigos de recuperación' }),
   ).toBeVisible();
+  await expect(page.locator('ul.codes li')).toHaveCount(10);
+  await expectAccessible(page);
   await page.getByRole('link', { name: 'Ya los guardé, continuar' }).click();
-  return key;
+  return { key, code };
 }

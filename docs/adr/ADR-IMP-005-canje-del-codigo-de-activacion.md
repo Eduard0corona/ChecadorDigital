@@ -21,7 +21,7 @@
 2. **El estado entre `start`, `verify-otp` y el *login* viaja en un boleto de activación.**
    - Es una carga de Data Protection (propósito `Jornada.Identity.Activation.v1`): el código, la etapa (OTP pendiente o verificado), cuándo se emitió (con `TimeProvider`) y, en la etapa OTP, el canal y el hash del OTP.
    - Dura 5 minutos con OTP pendiente (SEC-027) y 15 minutos ya verificado. El cliente solo ve una cadena opaca, cifrada y autenticada.
-   - No hay tabla ni sesión en el servidor. El canje es de un solo uso: la creación de la cuenta (parte 9d-3) marca `RedeemedAtUtc` con un `UPDATE` condicionado, así que un boleto usado dos veces crea una sola cuenta.
+   - No hay tabla ni sesión en el servidor. El canje es de un solo uso: la creación de la cuenta (parte 9d-3) marca `RedeemedAtUtc` con un `UPDATE` condicionado dentro de un procedimiento con permisos del dueño, así que un boleto usado dos veces crea una sola cuenta. Identity no puede hacer ese `UPDATE` por su cuenta (decisión 1: solo actualiza `Attempts`).
 3. **El OTP solo va a un canal que el código no haya probado ya:**
    - un código recibido por correo prueba el correo, y uno recibido por SMS prueba el celular; ninguno de los dos pide OTP;
    - un código impreso pide OTP por SMS si hay celular y el SMS se entrega; si no, por correo si hay correo y el correo se entrega;
