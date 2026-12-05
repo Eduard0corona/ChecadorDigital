@@ -59,7 +59,7 @@ export function Shell() {
       <div className="flex min-h-screen flex-col md:flex-row">
         <nav
           aria-label={t(($) => $.app.mainMenu)}
-          className="border-b border-border bg-muted md:w-64 md:border-r md:border-b-0"
+          className="border-b border-border bg-muted md:w-64 md:border-r md:border-b-0 print:hidden"
         >
           <p className="px-4 py-4 text-title font-semibold">{t(($) => $.app.name)}</p>
           <ul className="flex flex-wrap gap-1 px-2 pb-2 md:flex-col">
@@ -85,12 +85,13 @@ export function Shell() {
         <div className="flex flex-1 flex-col">
           <header
             aria-label={t(($) => $.app.userMenu)}
-            className="flex items-center justify-end gap-2 border-b border-border px-4 py-2"
+            className="flex items-center justify-end gap-2 border-b border-border px-4 py-2 print:hidden"
           >
             <ThemeSwitch />
             <SignOut />
           </header>
-          <main className="flex-1 p-4 md:p-8" id="content" tabIndex={-1}>
+          {/* Printed, a page is only its content (the invitations of BLK-F1-009 part 9c): no menu, no header, no margin of its own. */}
+          <main className="flex-1 p-4 md:p-8 print:p-0" id="content" tabIndex={-1}>
             <Outlet />
           </main>
         </div>

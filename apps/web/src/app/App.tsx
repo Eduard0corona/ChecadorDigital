@@ -36,6 +36,7 @@ import { NewAssignmentPage } from '../pages/schedules/NewAssignmentPage';
 import { NewSchedulePage } from '../pages/schedules/NewSchedulePage';
 import { SchedulesPage } from '../pages/schedules/SchedulesPage';
 import { SettingsPage } from '../pages/settings/SettingsPage';
+import { InvitationSheetsPage } from '../pages/people/InvitationSheetsPage';
 import { NewPersonPage } from '../pages/people/NewPersonPage';
 import { PeoplePage } from '../pages/people/PeoplePage';
 import { UserRolesPage } from '../pages/roles/UserRolesPage';
@@ -96,6 +97,15 @@ export const routes: RouteObject[] = [
         element: (
           <RequirePermission permission="Organization.Manage">
             <NewPersonPage />
+          </RequirePermission>
+        ),
+      },
+      // The printed invitations of the workers chosen in the list (BLK-F1-009 part 9c; 07: POST /invitations/print, "HR, ADM").
+      {
+        path: 'personas/invitaciones/imprimir',
+        element: (
+          <RequirePermission permission="Organization.Manage">
+            <InvitationSheetsPage />
           </RequirePermission>
         ),
       },

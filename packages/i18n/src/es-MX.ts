@@ -1991,6 +1991,63 @@ export const esMX = {
             'Alguien registró la baja de este trabajador mientras llenabas el formulario: ya no se puede transferir. Vuelve a Movimientos para verla.',
         },
       },
+      // The printed invitations (BLK-F1-009 part 9c; RF-ADM-008, 05 §8.4): choose workers in the list, issue their codes and print one sheet each with
+      // the code and its QR. The codes exist only on the page that shows them.
+      invitations: {
+        chooseColumn: 'Elegir',
+        choose: 'Elegir a {{name}} para imprimir su invitación',
+        notApplicable: 'No aplica',
+        selected: '{{count}} trabajador elegido',
+        selected_other: '{{count}} trabajadores elegidos',
+        print: 'Imprimir invitaciones',
+        clear: 'Quitar selección',
+        tooMany: 'Se imprimen hasta {{max}} a la vez: quita {{extra}} de la selección.',
+        sheets: {
+          title: 'Imprimir invitaciones',
+          intro:
+            'Cada hoja lleva un código de activación nuevo, personal y de un solo uso, que vence en 7 días. El trabajador lo escanea o lo escribe en la app Jornada para activar su cuenta.',
+          warning:
+            'Si ya habías impreso hojas para estas personas, esas dejan de servir en cuanto generes las nuevas.',
+          who: 'Para quién',
+          generate: 'Generar las hojas',
+          generating: 'Generando…',
+          nobody: {
+            title: 'No elegiste a nadie',
+            body: 'Elige en Personas a quién imprimir su invitación.',
+          },
+          back: 'Volver a Personas',
+          ready: 'Lista la hoja de {{count}} trabajador.',
+          ready_other: 'Listas las hojas de {{count}} trabajadores.',
+          once: 'Los códigos se muestran solo ahora: si sales de esta página sin imprimir, tendrás que generar otros.',
+          printNow: 'Imprimir',
+          done: 'Listo',
+          failed: 'No se generó ninguna hoja',
+          kioskOnly:
+            '{{name}} marca solo en el kiosco, sin correo ni celular: no tiene cuenta que activar. Quítalo de la selección y vuelve a intentarlo.',
+          terminated:
+            '{{name}} está dado de baja: no recibe invitación. Quítalo de la selección y vuelve a intentarlo.',
+          activated:
+            '{{name}} ya activó su cuenta: no necesita invitación. Quítalo de la selección y vuelve a intentarlo.',
+          someone: 'Uno de los trabajadores',
+          notFound: 'Uno de los trabajadores ya no existe. Vuelve a Personas y elige de nuevo.',
+          forbidden:
+            'Uno de los trabajadores ya no está en tu alcance. Vuelve a Personas y elige de nuevo.',
+          concurrent: 'Otra impresión de estas invitaciones terminó antes. Vuelve a intentarlo.',
+          sheet: {
+            label: 'Invitación de {{name}}',
+            heading: 'Activa tu cuenta de Jornada',
+            employeeNumber: 'Número de empleado',
+            code: 'Código de activación',
+            qr: 'Código QR de activación de {{name}}',
+            expires: 'Vence el {{date}} a las {{time}} ({{zone}}).',
+            step1: 'Instala la app Jornada en tu celular.',
+            step2:
+              'Toca «Activar con código» y escanea este código QR, o escribe el código y tu número de empleado.',
+            step3: 'Sigue los pasos para confirmar que eres tú y elegir cómo entrar.',
+            personal: 'Este código es personal y sirve una sola vez. No lo compartas.',
+          },
+        },
+      },
     },
     // The page of the settings (09 §3.5, BLK-F1-008 part 8b): the screens the person configures, each with what it is for.
     // UX-098, "Roles y usuarios" (RF-ADM-011, BLK-F1-008 part 8g-2): the people of the tenant with their roles as chips, and the roles of one person
