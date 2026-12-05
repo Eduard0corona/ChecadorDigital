@@ -154,7 +154,7 @@ jobs:
       # La cabeza del PR con su historial: los comentarios en línea van sobre las líneas de la cabeza, y el diff parte
       # de su base de fusión con main, la que muestra GitHub.
       - name: Checkout repository
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
