@@ -51,3 +51,7 @@ RF-VER-009 BLK-F1-007
 # no lo envía (CA1). Una razón social solo se desactiva, nunca se elimina, y de una inactiva no cuelga nada nuevo (CA2). Sus registros patronales del
 # IMSS se agregan y se desactivan en la web (8c-2). El logotipo para PDF no está en la API de BLK-F1-002.
 RF-ADM-002 BLK-F1-008
+
+# BLK-F1-010 (parte 10b-1): las geocercas de un centro. Un polígono de 8 vértices se guarda con su geography y su GeoJSON y se muestra en el centro
+# (CA1); un cambio de radio es una versión nueva y la anterior se conserva con su periodo, para los marcajes evaluados con ella (CA2).
+RF-ADM-004 BLK-F1-010

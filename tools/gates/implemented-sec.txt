@@ -53,3 +53,7 @@ PRV-016 BLK-F1-005
 # BLK-F1-007 parte 7a: la IP del cliente sale solo de los saltos confiables del front-end de App Service y de Application Gateway (ADR-IMP-001); la que
 # escribe el navegador se descarta.
 SEC-020 BLK-F1-007
+
+# BLK-F1-010 parte 10b-1: RH cambia una geocerca y la bitácora dice quién, cuándo, la versión anterior y la nueva, con su hash encadenado desde el
+# génesis hasta la cabeza del tenant (el criterio de 08 SEC-045).
+SEC-045 BLK-F1-010
