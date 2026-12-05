@@ -6,6 +6,10 @@
  * OpenAPI spec version: 1.0.0
  */
 
+export * from './allowedIpRangeDraft';
+export * from './allowedIpRangePage';
+export * from './allowedIpRangesListParams';
+export * from './allowedIpRangeView';
 export * from './assignmentChangeDraft';
 export * from './assignmentDraft';
 export * from './assignmentHistory';

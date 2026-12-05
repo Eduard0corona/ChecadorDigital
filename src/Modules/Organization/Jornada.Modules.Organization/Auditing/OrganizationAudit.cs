@@ -26,6 +26,7 @@ internal static class OrganizationAudit
         public const string VerificationRule = nameof(Persistence.VerificationRule);
         public const string PolicyGroup = nameof(Persistence.PolicyGroup);
         public const string PolicyValue = nameof(Persistence.PolicyValue);
+        public const string AllowedIpRange = nameof(Persistence.AllowedIpRange);
 
         /// <summary>A worker: every change of their personal data and of their rows of history (relation, adscription, manager, teams, groups of policies) is theirs.</summary>
         public const string Employee = nameof(Persistence.Employee);
@@ -74,6 +75,8 @@ internal static class OrganizationAudit
 
         /// <summary>The value before it, closed on the first day of the new one.</summary>
         public const string PolicyValueEnded = nameof(PolicyValueEnded);
+        public const string AllowedIpRangeCreated = nameof(AllowedIpRangeCreated);
+        public const string AllowedIpRangeDeactivated = nameof(AllowedIpRangeDeactivated);
     }
 
     /// <summary>The columns every audited row of <c>org</c> keeps out of the audit log: the key, the tenant, the stamps and the version (06 §1.4 <c>[C]</c>).</summary>
@@ -154,6 +157,20 @@ internal static class OrganizationAudit
         .Plain(nameof(Persistence.PolicyGroup.MembershipMode))
         .Plain(nameof(Persistence.PolicyGroup.Status))
         .Unaudited(Common);
+
+    /// <summary>
+    /// An allowed range of a web punch (06 ENT-AllowedIpRange): a network of the company and its label, nothing personal. Its two addresses repeat the
+    /// network in bytes, so only the text goes.
+    /// </summary>
+    public static AuditedFields<AllowedIpRange> AllowedIpRange { get; } = new AuditedFields<AllowedIpRange>()
+        .Plain(nameof(Persistence.AllowedIpRange.ScopeType))
+        .Plain(nameof(Persistence.AllowedIpRange.ScopeId))
+        .Plain(nameof(Persistence.AllowedIpRange.Cidr))
+        .Plain(nameof(Persistence.AllowedIpRange.Label))
+        .Plain(nameof(Persistence.AllowedIpRange.ValidFrom))
+        .Plain(nameof(Persistence.AllowedIpRange.ValidTo))
+        .Plain(nameof(Persistence.AllowedIpRange.Status))
+        .Unaudited([.. Common, nameof(Persistence.AllowedIpRange.Family), nameof(Persistence.AllowedIpRange.RangeStart), nameof(Persistence.AllowedIpRange.RangeEnd)]);
 
     /// <summary>
     /// A value of a policy (06 ENT-PolicyValue): the key, the level and the value are configuration; a worker of an <c>Employee</c> level is their

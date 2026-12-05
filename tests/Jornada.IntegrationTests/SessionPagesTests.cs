@@ -256,6 +256,51 @@ public sealed class SessionPagesTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task SEC_027_behind_the_gateway_the_limit_per_ip_counts_the_client_the_gateway_appended_and_the_protocol_sees_the_public_https_name()
+    {
+        // ADR-IMP-001, SEC-020: the settings App Service gives the host in staging (infra/modules/appservice.bicep), the front end and snet-agw in front.
+        await using var server = await IdentityServer.StartAsync(sql, configuration: new Dictionary<string, string?>
+        {
+            ["ClientAddress:FrontEnd"] = "AppService",
+            ["ClientAddress:GatewayNetworks:0"] = "10.40.0.0/24",
+        });
+
+        // Every request reaches the container from the internal address of App Service; the client wrote an address of the office, the gateway appended
+        // the real one and the front end the address of the gateway.
+        HttpClient ThroughGateway(string client, Uri origin)
+        {
+            var browser = server.CreateBrowser(origin);
+            browser.DefaultRequestHeaders.Add(IdentityServer.ClientIpHeader, "169.254.129.3");
+            browser.DefaultRequestHeaders.Add("X-Forwarded-For", "201.150.10.45, " + client + ", 10.40.0.5");
+            browser.DefaultRequestHeaders.Add("X-Original-Host", "id.jornada.test");
+            return browser;
+        }
+
+        var publicOrigin = new Uri("https://id.jornada.test");
+        using var first = ThroughGateway("198.51.100.7", publicOrigin);
+        for (var attempt = 0; attempt < SessionPagesSetup.AttemptsPerIpAndMinute; attempt++)
+        {
+            using var failed = await IdentityServer.SubmitAsync(first, SessionPaths.Login, Credentials("nadie" + attempt + "@example.test", Password));
+            failed.StatusCode.ShouldBe(HttpStatusCode.OK, "attempt " + attempt);
+        }
+
+        using var next = await IdentityServer.SubmitAsync(first, SessionPaths.Login, Credentials("otra@example.test", Password));
+        next.StatusCode.ShouldBe(HttpStatusCode.TooManyRequests, "the client the gateway appended spent its 20 attempts");
+
+        using var second = ThroughGateway("198.51.100.8", publicOrigin);
+        using var otherClient = await IdentityServer.SubmitAsync(second, SessionPaths.Login, Credentials("otra@example.test", Password));
+        otherClient.StatusCode.ShouldBe(HttpStatusCode.OK, "another client behind the same gateway and the same front end has its own count, not theirs");
+
+        // App Service hands the request to the container in plain HTTP: OpenIddict refuses HTTP, so the document answers only because the request is HTTPS
+        // by then, and its issuer (Development has none configured) is the public name the gateway sent.
+        using var container = ThroughGateway("198.51.100.8", new Uri("http://app-jornada-identity-staging.azurewebsites.net"));
+        using var discovery = await container.GetAsync("/.well-known/openid-configuration", TestContext.Current.CancellationToken);
+        discovery.StatusCode.ShouldBe(HttpStatusCode.OK);
+        using var document = System.Text.Json.JsonDocument.Parse(await discovery.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        document.RootElement.GetProperty("issuer").GetString().ShouldBe("https://id.jornada.test/");
+    }
+
+    [Fact]
     public async Task SEC_027_every_failed_sign_in_costs_one_password_verification_so_timing_never_tells_an_account_exists()
     {
         var hasher = new CountingPasswordHasher();

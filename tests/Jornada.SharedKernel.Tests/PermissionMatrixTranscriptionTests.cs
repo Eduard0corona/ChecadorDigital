@@ -40,7 +40,7 @@ public sealed class PermissionMatrixTranscriptionTests
         { "API-Approvals", [ApprovalDecide, ApprovalReassign], "— T O A — — — — — — —" },
         { "API-Team", [TeamView], "— T O A — — — — — — R" },
         // 07 §2.3 gives the group one row; the row of /employers in API-Admin-Organization keeps their changes for the administrator (ADM, HR R).
-        { "API-Admin-Organization", [OrganizationView, OrganizationManage, EmployerManage], "— — O A — O·R — — — — R" },
+        { "API-Admin-Organization", [OrganizationView, OrganizationManage, EmployerManage, AllowedIpRangeManage], "— — O A — O·R — — — — R" },
 
         // 07: HR "O R (credenciales: O)": it changes the credentials, so the column is not read only.
         { "API-Kiosks", [KioskView, KioskManage, KioskManageCredentials], "— — O A — — O — — — R" },
@@ -118,8 +118,10 @@ public sealed class PermissionMatrixTranscriptionTests
         { ApprovalDecide, "Manager Delegate HrGeneralist TenantAdmin" },
         { ApprovalReassign, "HrGeneralist TenantAdmin" },
 
-        // API-Admin-Organization: "ADM (HR R)" for the employers and their registrations; the work sites and the tree, "ADM, HR (O)".
+        // API-Admin-Organization: "ADM (HR R)" for the employers and their registrations; "ADM (reauth)" for the allowed IP ranges; the work sites and the
+        // tree, "ADM, HR (O)".
         { EmployerManage, "TenantAdmin" },
+        { AllowedIpRangeManage, "TenantAdmin" },
         { OrganizationManage, "HrGeneralist TenantAdmin" },
 
         // API-Admin-Policies: "ADM (reauth)" for the rules of verification; the schedules and the holidays, "HR, ADM".

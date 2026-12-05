@@ -39,6 +39,7 @@ public sealed class AuditedFieldsTests
         Check(context, OrganizationAudit.EmployeeAssignment);
         Check(context, OrganizationAudit.ManagerAssignment);
         Check(context, OrganizationAudit.TeamMembership);
+        Check(context, OrganizationAudit.AllowedIpRange);
 
         static void Check<TEntity>(OrganizationDbContext context, AuditedFields<TEntity> fields)
             where TEntity : class
