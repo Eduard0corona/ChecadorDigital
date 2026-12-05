@@ -11,8 +11,10 @@ using Shouldly;
 namespace Jornada.IntegrationTests;
 
 /// <summary>
-/// The provisional punch of the walking skeleton end to end (10 BLK-F0-012): real tokens and web sessions of Jornada.Identity, the roles of
-/// <c>org.RoleAssignment</c>, the endpoints of the TimeTracking module in Jornada.Api and <c>time.Punch</c> under row-level security, append-only.
+/// The online punch end to end (BLK-F1-006, which replaced the walking skeleton of 10 BLK-F0-012): real tokens and web sessions of Jornada.Identity,
+/// the roles of <c>org.RoleAssignment</c>, the endpoints of the TimeTracking module in Jornada.Api and <c>time.Punch</c> under row-level security,
+/// append-only. Some tests still seed a provisional row of the walking skeleton (<see cref="TestDatabase.AddPunchAsync"/>), which the schema keeps until
+/// the contract phase.
 /// </summary>
 public sealed class PunchEndpointsTests(SqlServerFixture sql)
 {
@@ -36,7 +38,8 @@ public sealed class PunchEndpointsTests(SqlServerFixture sql)
         await ApiServer.SignInOnTheWebAsync(browser, webIdp, worker, "/api/v1/bff/login?tenantHint=" + TenantA);
         var key = Guid.CreateVersion7();
 
-        // The clock of the browser is two hours ahead: it is kept, never used as the official time (SEC-011, RN-007).
+        // The clock of the browser is on another day than the server: it is kept, never used as the official time (SEC-011, RN-007). Two hours ahead, with
+        // its skew and ClockSkewExceeded: PunchPipelineTests.SEC_011_RN_008_….
         var before = Truncated(TimeProvider.System.GetUtcNow());
         using var request = new HttpRequestMessage(HttpMethod.Post, Punches) { Content = JsonContent.Create(Punch(key, wallClock: "2027-01-15T11:02:30.000-06:00")) };
         request.Headers.Add("X-CSRF", "1");
@@ -98,7 +101,7 @@ public sealed class PunchEndpointsTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task The_same_key_and_envelope_answer_the_original_punch_and_any_difference_answers_409_without_its_data()
+    public async Task RF_MAR_005_CA1_the_same_key_and_envelope_answer_the_original_punch_with_its_folio_and_any_difference_answers_409_without_its_data()
     {
         await using var identity = await IdentityServer.StartAsync(sql);
         await using var api = await ApiServer.StartAsync(identity);
@@ -111,12 +114,15 @@ public sealed class PunchEndpointsTests(SqlServerFixture sql)
         var first = await PostAsync(client, Punch(key));
         first.Status.ShouldBe(HttpStatusCode.Created);
         var original = (string?)first.Body["punch"]!["punchId"];
+        var folio = (string?)first.Body["punch"]!["folio"];
 
-        // RN-023 (a): a retry of the same worker with the same envelope gets the original punch and nothing new is recorded.
+        // RN-023 (a): a retry of the same worker with the same envelope gets the original punch, the same folio, and nothing new is recorded. The web has
+        // no device; the device of RN-023 enters with the app (TST-095, BLK-F1-013).
         var retry = await PostAsync(client, Punch(key));
         retry.Status.ShouldBe(HttpStatusCode.OK);
         ((string?)retry.Body["outcome"]).ShouldBe("Duplicate");
         ((string?)retry.Body["punch"]!["punchId"]).ShouldBe(original);
+        ((string?)retry.Body["punch"]!["folio"]).ShouldBe(folio, "the same folio (RF-MAR-005 CA1)");
         ((string?)retry.Body["punch"]!["occurredAt"]).ShouldBe((string?)first.Body["punch"]!["occurredAt"], "the time of the original, not of the retry");
 
         // RN-023 (b): another envelope, or another worker, with the same key: 409 and not one datum of the original.
@@ -135,6 +141,7 @@ public sealed class PunchEndpointsTests(SqlServerFixture sql)
             conflict.Status.ShouldBe(HttpStatusCode.Conflict, why);
             ((string?)conflict.Body["code"]).ShouldBe("ClientPunchIdConflict", why);
             conflict.Body.ToJsonString().ShouldNotContain(original!, customMessage: why);
+            conflict.Body.ToJsonString().ShouldNotContain(folio!, customMessage: why);
             conflict.Body.ToJsonString().ShouldNotContain(worker.ToString(), customMessage: why);
         }
 

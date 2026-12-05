@@ -124,6 +124,20 @@ public sealed class PunchCommentTests(SqlServerFixture sql)
             problem["errors"]!.AsObject().Select(static error => error.Key).ShouldContain("envelope.comment", why);
         }
 
+        // A lone surrogate as a client really sends it, a JSON escape (MINOR of #163): System.Text.Json refuses it while it binds the body, before the
+        // validator, like any body it cannot read. So the answer is the generic 400, never a 500, without the text and with nothing kept. The validator
+        // still refuses a lone surrogate that reaches it in a string (the unit tests of the comment).
+        var lone = WithComment(Envelope(Guid.CreateVersion7(), "ClockIn", WallClock(Nine)), "LONE-SURROGATE").ToJsonString()
+            .Replace("LONE-SURROGATE", "antes \\uD83D después", StringComparison.Ordinal);
+        using (var content = new StringContent(lone, Encoding.UTF8, "application/json"))
+        using (var response = await client.PostAsync(new Uri("/api/v1/punches", UriKind.Relative), content, Token))
+        {
+            var answer = await response.Content.ReadAsStringAsync(Token);
+            response.StatusCode.ShouldBe(HttpStatusCode.BadRequest, answer);
+            ((string?)JsonNode.Parse(answer)!["code"]).ShouldBe("ValidationFailed", answer);
+            answer.ShouldNotContain("antes", customMessage: "the text never comes back");
+        }
+
         (await CountAsync(identity.Database, "SELECT COUNT(*) FROM [time].Punch WHERE EmployeeId = @id;", employee)).ShouldBe(0);
         (await CountAsync(identity.Database, "SELECT COUNT(*) FROM [time].PunchNote WHERE EmployeeId = @id;", employee)).ShouldBe(0);
         (await CountAsync(identity.Database, "SELECT COUNT(*) FROM integ.LedgerEntry WHERE EmployeeId = @id;", employee))

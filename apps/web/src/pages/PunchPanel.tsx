@@ -33,6 +33,19 @@ const alreadyRecordedLabels = {
 
 const isPunchAction = (type: string): type is PunchAction => type in typeLabels;
 
+// Why a punch is "en revisión", by the category of 07 `StatusReasonCategory` that the worker sees (RN-143).
+const reviewReasonLabels = {
+  LocationNotVerified: 'page.punch.underReviewReason.locationNotVerified',
+  TimeNotVerified: 'page.punch.underReviewReason.timeNotVerified',
+  DeviceNotVerified: 'page.punch.underReviewReason.deviceNotVerified',
+  IdentityNotVerified: 'page.punch.underReviewReason.identityNotVerified',
+  OutOfSequence: 'page.punch.underReviewReason.outOfSequence',
+  ManualReview: 'page.punch.underReviewReason.manualReview',
+} as const;
+
+const isReviewReason = (category: string | null): category is keyof typeof reviewReasonLabels =>
+  category !== null && category in reviewReasonLabels;
+
 // Where the worker punches when the browser is not a channel of the day (09 F-02), by the work mode of `/me/punch-context` and each other channel.
 const whereLabels = {
   OnSite: 'page.punch.whereToPunch.onSite',
@@ -63,8 +76,9 @@ const either = new Intl.ListFormat('es-MX', { type: 'disjunction' });
 const mayHaveArrived = (error: ApiProblem) => error.isNetworkError || error.status >= 500;
 
 /**
- * RN-023: in the client, a punch of the same type within `P.Attendance.duplicate_window_seconds` after another accepted one is not created.
- * SUPUESTO: the default of 03 §12.3 (60 s) until BLK-F1-005 serves the effective policy of the person.
+ * RN-023: in the client, a punch of the same type within `P.Attendance.duplicate_window_seconds` after another accepted one is not created. The window
+ * of the person comes with `/me/punch-context` (`duplicateWindowSeconds`, from their policies); this is the default of 03 §12.3 (60 s), used only while
+ * the context has not answered it (it loads or it failed).
  */
 export const DUPLICATE_WINDOW_MS = 60_000;
 
@@ -109,7 +123,7 @@ type Outcome =
 type Refusal = { kind: 'notActive' } | { kind: 'channel'; detail: string | null } | null;
 
 /**
- * UX-010 in the web of the worker, as far as the walking skeleton goes (BLK-F0-012; BLK-F1-007 brings the portal): the state of the day, the next
+ * UX-010 in the web of the worker, minimal until BLK-F1-007 brings the portal (BLK-F0-012, on the punch API of BLK-F1-006): the state of the day, the next
  * valid punch with `PunchButton` and the punches of today. The official time is the one of the server (RN-007); the panel shows it in the zone of capture.
  *
  * A channel the rule of the day does not offer has no button (RF-VER-011, RN-141; 09 F-02): when `/me/punch-context` says that the browser is not a
@@ -123,7 +137,7 @@ type Refusal = { kind: 'notActive' } | { kind: 'channel'; detail: string | null 
  * - a 4xx says only that its own request recorded nothing: when an earlier attempt of the same body may have arrived, the body is still kept as lost;
  * - after an error the lists are read again, so a lost punch that did arrive is seen as recorded;
  * - the buttons stay disabled from the tap until the state of the person is read again;
- * - a punch of the same type within the window of RN-023 after another accepted one is not sent.
+ * - a punch of the same type within the window of RN-023 of the person (from `/me/punch-context`) after another accepted one is not sent.
  * Only a 4xx to a body none of whose attempts may have arrived lets the next tap mint a new key.
  */
 export function PunchPanel({
@@ -255,7 +269,12 @@ export function PunchPanel({
 
     const now = environment.now();
     const previous = acceptedAt[action];
-    if (previous && environment.monotonic() - previous.at < DUPLICATE_WINDOW_MS) {
+    // The document types an integer as a number or its digits (System.Text.Json may read either); the API answers a number.
+    const windowMs =
+      context.data?.duplicateWindowSeconds != null
+        ? Number(context.data.duplicateWindowSeconds) * 1000
+        : DUPLICATE_WINDOW_MS;
+    if (previous && environment.monotonic() - previous.at < windowMs) {
       setOutcome({ kind: 'duplicate', action, punch: previous.punch });
       return;
     }
@@ -332,9 +351,25 @@ export function PunchPanel({
           )}
         </>
       )}
-      <div aria-live="polite" className="text-body" role="status">
-        {shown?.kind === 'recorded' &&
-          t('page.punch.recorded', { type: typeOf(shown.punch), time: time(shown.punch) })}
+      <div aria-live="polite" className="flex flex-col gap-1 text-body" role="status">
+        {shown?.kind === 'recorded' && shown.punch.status === 'UnderReview' ? (
+          // Never a silent doubt (09 §1, D18): "Registrado — en revisión", why, and that it counts meanwhile (RF-MAR-001 CA2).
+          <>
+            <p>
+              {t('page.punch.recordedUnderReview', {
+                type: typeOf(shown.punch),
+                time: time(shown.punch),
+              })}
+            </p>
+            {isReviewReason(shown.punch.statusReasonCategory) && (
+              <p>{t(reviewReasonLabels[shown.punch.statusReasonCategory])}</p>
+            )}
+            <p className="text-muted-foreground">{t('page.punch.underReviewCounts')}</p>
+          </>
+        ) : (
+          shown?.kind === 'recorded' &&
+          t('page.punch.recorded', { type: typeOf(shown.punch), time: time(shown.punch) })
+        )}
         {shown?.kind === 'duplicate' &&
           t(alreadyRecordedLabels[shown.action], { time: time(shown.punch) })}
       </div>

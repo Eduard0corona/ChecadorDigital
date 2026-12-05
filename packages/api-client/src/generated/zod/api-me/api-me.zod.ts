@@ -9,15 +9,19 @@ import * as zod from 'zod';
 
 
 /**
- * Se lee igual que al registrar un marcaje (RN-141, RF-VER-010): la fecha en la zona del centro, la modalidad efectiva de ese día y los canales de la regla de verificación del trabajador en esa modalidad. La web solo ofrece su botón si Web es uno de ellos (09 F-02). Sin expediente vinculado o sin relación laboral vigente responde status InactiveEmployment sin día. No incluye todavía los métodos por tipo, las geocercas, el horario, la ventana offline ni el umbral de reloj de 07, que llegan con la app.
+ * Se lee igual que al registrar un marcaje (RN-141, RF-VER-010): la fecha en la zona del centro, la modalidad efectiva de ese día y los canales de la regla de verificación del trabajador en esa modalidad. La web solo ofrece su botón si Web es uno de ellos (09 F-02). Lleva también duplicateWindowSeconds, la ventana de su política en la que el cliente no crea otro marcaje del mismo tipo después de uno aceptado (RN-023, RF-MAR-005). Sin expediente vinculado o sin relación laboral vigente responde status InactiveEmployment sin día. No incluye todavía los métodos por tipo, las geocercas, el horario, la ventana offline ni el umbral de reloj de 07, que llegan con la app.
  * @summary Dónde y cómo marca hoy el trabajador: la modalidad del día y los canales que permite su regla de verificación
  */
+export const meGetPunchContextResponseDuplicateWindowSecondsRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
 export const MeGetPunchContextResponse = zod.object({
   "status": zod.string(),
   "serverInstant": zod.string(),
   "date": zod.string().nullable(),
   "timeZone": zod.string().nullable(),
   "workMode": zod.string().nullable(),
-  "channels": zod.array(zod.string())
+  "channels": zod.array(zod.string()),
+  "duplicateWindowSeconds": zod.union([zod.int(),zod.stringFormat('int32', meGetPunchContextResponseDuplicateWindowSecondsRegExpTwo)]).nullable()
 })
 

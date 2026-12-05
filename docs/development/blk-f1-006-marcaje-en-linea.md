@@ -1,6 +1,6 @@
 # BLK-F1-006 — Marcaje en línea: API núcleo
 
-> **Estado (5-dic-2026):** en curso. Las partes 6a (#151), 6b (#152), 6c (#153), 6d (#154), 6e (#155), 6f-1 (#156), 6f-2 (#157), 6f-3 (#158), 6f-4 (#159), 6g-1 (#160), 6g-2 (#161), 6h-1 (#162) y 6h-2 (#163) están fusionadas; la 6i-1 es este PR.
+> **Estado (5-dic-2026):** completo con este PR. Las partes 6a (#151), 6b (#152), 6c (#153), 6d (#154), 6e (#155), 6f-1 (#156), 6f-2 (#157), 6f-3 (#158), 6f-4 (#159), 6g-1 (#160), 6g-2 (#161), 6h-1 (#162), 6h-2 (#163) y 6i-1 (#164) están fusionadas; la 6i-2 es este PR y cierra el bloque. Lo que queda fuera está en §15.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-005. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-005.
 >
@@ -23,15 +23,15 @@
 >    - **6h-1** (#162; §12): `PunchNote` y `PunchAnnotation`, con `POST` y `GET /punches/{punchId}/annotations` y la entrada `PunchAnnotationAdded`. Incluye el MINOR de #161.
 >    - **6h-2** (#163; §13): el comentario al marcar, con su `PunchNote` y el `CommentCommitment` de `Punch`.
 > 9. **6i**: el cierre, en dos PR.
->    - **6i-1** (este PR; §14): `PunchStatusChange` con la máquina de RN-180, los CHECK que la guardan en la tabla y el cuerpo de `PunchStatusChanged`.
->    - **6i-2**: el borrado del código provisional, el cliente de la API y los gates.
+>    - **6i-1** (#164; §14): `PunchStatusChange` con la máquina de RN-180, los CHECK que la guardan en la tabla y el cuerpo de `PunchStatusChanged`.
+>    - **6i-2** (este PR; §15): la ventana de RN-023 de la persona en la web, el marcaje "en revisión" en la web, las pruebas por CA, el registro en los gates y los comentarios del esqueleto ya reemplazado. El esqueleto ya no escribe marcajes desde 6d; sus filas y las columnas nulas quedan hasta la fase *contract* (Q1).
 
 ## Decisiones del bloque
 
 Valen para todas las partes; cada una se aplica en la parte que la usa.
 
 - **Guardar y rechazar es un resultado exitoso.** `SqlUnitOfWork` revierte todo `Result` fallido. Un intento (`PunchAttempt`) o un envío rechazado (`RejectedSubmission`) se guarda en un resultado exitoso, y el endpoint lo traduce a 409. Así no se pierde (D18: nunca descartar un marcaje real).
-- **No se registran en los gates requisitos con CA que el bloque no puede cumplir todavía.** Son RF-MAR-002 CA2, RF-MAR-003, RF-MAR-004 CA1 y CA2 (la app llega con BLK-F1-011 y el offline con BLK-F1-013) y RF-MAR-012 CA2. Cada parte registra solo lo que prueba por completo.
+- **No se registran en los gates requisitos con CA que el bloque no puede cumplir todavía.** Son RF-MAR-002 CA2, RF-MAR-003, RF-MAR-004 CA1 y CA2 (la app llega con BLK-F1-011 y el offline con BLK-F1-013) y RF-MAR-012 CA2. Cada parte registra solo lo que prueba por completo. 6i-2 registra RF-MAR-001, RF-MAR-005 y SEC-011 (§15). RF-MAR-017 espera a BLK-F1-015: su CA2 pide detectar un marcaje alterado solo en su fila.
 
 ## 1. Núcleo puro (parte 6a)
 
@@ -184,9 +184,9 @@ No registra requisitos en los gates: la parte no tiene endpoints. RF-MAR-001 a 0
 
 | Requisito | Código | Prueba |
 |---|---|---|
-| RF-MAR-001, 05 §7.1, 06 §5.3 (marcaje web encadenado) | `RecordPunchHandler`, `PunchLedger.PunchRecordedBody` | `PunchPipelineTests.RF_MAR_001_a_web_punch_is_chained_and_recorded_with_its_view_the_state_of_the_worker_and_its_events`: la fila canónica (folio, desfase de 28 s, zona del día y no la del navegador, modalidad, verificación, estado y `LedgerSeq`), las 29 propiedades de la entrada, `jornada-verify` en verde, la vista, el estado y los dos eventos |
+| RF-MAR-001, 05 §7.1, 06 §5.3 (marcaje web encadenado) | `RecordPunchHandler`, `PunchLedger.PunchRecordedBody` | `PunchPipelineTests.RF_MAR_001_CA1_a_valid_web_entry_is_chained_opens_the_workday_and_answers_its_receipt_with_its_view_and_its_events` (nombre de 6i-2): la fila canónica (folio, desfase de 28 s, zona del día y no la del navegador, modalidad, verificación, estado y `LedgerSeq`), las 29 propiedades de la entrada, `jornada-verify` en verde, la vista, el estado y los dos eventos |
 | RF-MAR-004 CA2, RN-022, RN-023, RN-005 | `OpenWorkday`, `PunchSequence`, `SyncDetectors` | `PunchPipelineTests.RF_MAR_004_…`: la secuencia, un marcaje fuera de secuencia y un casi duplicado en revisión, y una entrada después de que venció la jornada abierta (16 h y 1 min) que empieza otra en secuencia; la cadena completa verifica |
-| RN-008 (en línea) | `SyncDetectors.ClockSkewExceeded` | `PunchPipelineTests.RN_008_…`: un desfase de 600 s es una señal `Info` y el marcaje sigue `Valid` |
+| RN-008 (en línea) | `SyncDetectors.ClockSkewExceeded` | `PunchPipelineTests.SEC_011_RN_008_…` (nombre de 6i-2): un desfase es una señal `Info` y el marcaje sigue `Valid`. Desde 6i-2, con un reloj dos horas adelantado (SEC-011) |
 | RN-023 (sobre canónico) | `PunchLedger.WebEnvelope`, `SameEnvelope` | `PunchPipelineTests.RN_023_…`: el reenvío con la llave en mayúsculas responde 200 y no encadena nada; la misma llave con otro contenido da 409 y no registra nada. `PunchEndpointsTests`: la carrera con la misma llave y las solicitudes concurrentes |
 | `PunchBusy` | `PunchLocks` | `PunchPipelineTests.A_punch_that_waits_too_long_for_another_one_of_the_same_worker_records_nothing_and_is_told_to_try_again` |
 | RN-005 | `OpenWorkday` | `OpenWorkdayTests`: el mínimo de las dos cotas, la entrada después del turno, el marcaje después del vencimiento, el vencimiento que fija, conserva o borra cada paso, la entrada después de una salida olvidada |
@@ -394,11 +394,11 @@ Ningún rol, tampoco el administrador, edita ni borra un marcaje: los cambios va
 
 | Requisito | Código | Prueba |
 |---|---|---|
-| RF-MAR-017 CA1 (405 y bitácora) | `RefuseEditAsync`, `RecordPunchEditAttemptHandler` | `PunchReadTests.RF_MAR_017_no_role_edits_or_deletes_a_punch_…`: el administrador, RH y el trabajador, con `PUT`, `PATCH` y `DELETE`, reciben 405 `PunchEditNotAllowed` con `Allow: GET`, también para un id que no existe. Sin sesión, 401. El marcaje queda igual, y la bitácora tiene una entrada por intento con su método. `PunchEditAttemptTests`: la entrada y los métodos que no son de edición. |
+| RF-MAR-017 CA1 (405 y bitácora) | `RefuseEditAsync`, `RecordPunchEditAttemptHandler` | `PunchReadTests.RF_MAR_017_CA1_no_role_edits_or_deletes_a_punch_…` (nombre de 6i-2): el administrador, RH y el trabajador, con `PUT`, `PATCH` y `DELETE`, reciben 405 `PunchEditNotAllowed` con `Allow: GET`, también para un id que no existe. Sin sesión, 401. El marcaje queda igual, y la bitácora tiene una entrada por intento con su método. `PunchEditAttemptTests`: la entrada y los métodos que no son de edición. |
 | 07 §1.3 (405 con código) | `ErrorType.MethodNotAllowed`, `ProblemMapping` | `ProblemCatalogTests`, `ProblemDetailsContractTests` y `ErrorTests`: la categoría da 405, su código y su título. |
 | SEC-028 (cada endpoint declara cómo se autoriza) | `RequireAuthorization()` | `PermissionConventionTests.SEC_028_…` en el host real. |
 
-No registra requisitos nuevos en los gates. RF-MAR-017 CA2 (un marcaje alterado en la base rompe la cadena) espera la verificación de integridad que compara el marcaje con su entrada.
+No registra requisitos nuevos en los gates. RF-MAR-017 CA2 (un marcaje alterado en la base rompe la cadena) espera la verificación de integridad que compara el marcaje con su entrada. 6i-2 lo prueba con la cadena (§15).
 
 ## 10. La hora del servidor (parte 6g-1)
 
@@ -563,6 +563,7 @@ RN-180: después de la recepción, el estado de un marcaje solo cambia por un ev
 - `SUPUESTO:` **Cada motivo tiene su tipo de actor**: una persona valida, reabre o cierra la corrección que invalida (`User`), y el sistema revalida o escala (`System`). RN-180 da la columna "Actor", y la tabla la guarda con un CHECK.
 - `SUPUESTO:` **Validar no exige nota.** 07 dice "con comentario" en `/punches/{punchId}/validate`, pero RN-180 solo pide motivo al reabrir. La nota es opcional al validar y obligatoria al reabrir.
 - **La vista guarda el motivo del cambio cuando el estado no es "en revisión".** `PunchView.StatusReasonCode` guarda la categoría que ve el trabajador mientras el marcaje está en revisión (6f-1). Ese mismo campo guardará el motivo de 06 cuando el marcaje quede válido o invalidado. Lo escribe quien cambie el estado, con su bloque.
+- **Dos cambios simultáneos sobre el mismo marcaje quedan para quien los escriba** (riesgo que señaló la revisión de #164). La tabla valida cada fila por separado y no impide dos filas con el mismo `FromStatus` para un marcaje. Hoy nadie escribe cambios (Q7). BLK-F1-018 y BLK-F1-019 deben serializarlos, por ejemplo con el bloqueo por trabajador que ya serializa su cadena, y leer el estado vigente dentro de ese bloqueo antes de pedirle a la máquina la transición.
 - **El vector dorado del verificador usa el motivo `ReviewedByManager`**, que no es de 06. El verificador no lee el cuerpo, así que la cadena verifica igual. El vector no se cambia, porque sus hashes son parte de la prueba de BLK-F1-003; la tabla rechaza ese motivo (`PunchStatusChangeSchemaTests`).
 
 ### Trazabilidad (parte 6i-1)
@@ -578,13 +579,57 @@ RN-180: después de la recepción, el estado de un marcaje solo cambia por un ev
 
 No registra requisitos nuevos en los gates.
 
+## 15. El cierre del bloque (parte 6i-2)
+
+Esta parte completa lo que la web y las pruebas le debían a los requisitos del bloque, y los registra en los gates. No agrega tablas, migraciones ni endpoints: `GET /me/punch-context` gana un campo.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| La ventana de RN-023 en la web | `MyPunchContext.DuplicateWindowSeconds`, `GetMyPunchContext`, `PunchPanel` | `GET /me/punch-context` lleva `duplicateWindowSeconds`, el valor vigente de `P.Attendance.duplicate_window_seconds` del trabajador en su día (6b). Es `null` sin relación laboral vigente. El panel no envía otro marcaje del mismo tipo dentro de esa ventana después de uno aceptado, y dice cuándo quedó el anterior (RF-MAR-005 CA2). Con `0`, la política la apagó y el panel no detiene nada. |
+| "En revisión" en la web | `PunchPanel`, `es-MX` `page.punch` | Un marcaje que la API responde `UnderReview` ya no dice "Listo". Dice "Registrado — en revisión", el motivo por su categoría (`statusReasonCategory`, RN-143) en palabras sencillas y que cuenta para la jornada mientras se revisa, sin que la persona tenga que hacer nada (09 UX-012, D18). |
+| Pruebas por CA | `PunchPipelineTests`, `StructureEndpointsTests.PunchChannel`, `PunchEndpointsTests`, `PunchReadTests.Edit`, `PunchPanel.test.tsx` | Cada CA de los requisitos que se registran tiene una prueba con su nombre (TST-090). Ver la tabla de trazabilidad. |
+| Los gates | `tools/gates/implemented-rf.txt`, `implemented-sec.txt` | RF-MAR-001 y RF-MAR-005 en el de RF, y SEC-011 en el de SEC, con `BLK-F1-006`. RF-MAR-017 queda fuera hasta BLK-F1-015 (ver las decisiones). |
+| `x-rf` y comentarios | `PunchEndpoints`, `TimeTrackingModule`, `TimeTrackingSchemaMigration`, `PunchEndpointsTests`, `OperationFixtures` | Los `x-rf` de los endpoints del marcaje nombran los RF que cubren, como el catálogo de 07 §3: el detalle también `RF-MAR-012` y el historial propio `RF-MAR-013` (MINOR de #165), y los comentarios que todavía describían el esqueleto caminante (BLK-F0-012) describen el marcaje en línea. |
+| El contrato | `openapi/v1.json`, `packages/api-client` | Regenerados (`MyPunchContext.duplicateWindowSeconds`). |
+| El MINOR de #163 | `PunchCommentTests` | Un sustituto suelto escapado en el JSON (`"\uD83D"`), como lo manda un cliente. System.Text.Json lo rechaza al leer el cuerpo, antes del validador: 400 `ValidationFailed`, nunca 500, sin el texto y sin guardar nada. |
+
+### Decisiones y `SUPUESTO:` (parte 6i-2)
+
+- `SUPUESTO:` **Los textos de cada categoría.** 09 no da el texto de cada motivo de UX-012 "En revisión". La web usa uno por categoría de 07 `StatusReasonCategory`, sin nombrar la señal ni la heurística (RN-143). Por ejemplo, "No pudimos confirmar dónde estabas." para `LocationNotVerified` y "RH lo revisará." para `ManualReview`.
+- **Los 60 s quedan como respaldo.** Si el contexto todavía no responde o falla, el panel usa los 60 s de 03 §12.3. El servidor guarda el marcaje de todos modos (RN-023, P-4), así que el respaldo solo cambia lo que la web deja enviar.
+- **No se mide la latencia de 2 s de RF-MAR-001 CA1** en la prueba. Una prueba de integración con Testcontainers no es una medida de rendimiento. La prueba cubre el resto del CA: el marcaje queda encadenado, abre la jornada y su comprobante responde. El p95 se mide con las pruebas de carga con k6 (05 §20, 11 §1.3), no en este bloque.
+- **La parte del dispositivo de RF-MAR-005 CA1** (el mismo `ClientPunchId` desde otro dispositivo) llega con la app (BLK-F1-011) y con TST-095 en BLK-F1-013. La web no tiene dispositivo, así que la prueba compara el trabajador y el sobre.
+- **RF-MAR-017 CA2 se prueba con el verificador interno.** El dueño de la base apaga los disparadores *append-only*, altera la hora de un marcaje y la de su entrada, y los vuelve a encender. `ChainVerifier.Verify` rompe la cadena del trabajador en esa entrada (`EntryHashMismatch`), y el marcaje de esa entrada es el alterado. Comparar cada fila con su entrada sin alterar la entrada (TST-041) llega con `VerifyIntegrityJob` en BLK-F1-015.
+- **RF-MAR-017 no se registra en el gate** (MAJOR de #165). Su CA2 dice "un marcaje alterado directamente en la base de datos": alterar solo la fila de `time.Punch` no rompe la cadena, y hoy nada lo detecta hasta `VerifyIntegrityJob`. 10 §3.2 pide a este bloque solo el CA1. BLK-F1-015 registra RF-MAR-017 con la prueba de la fila alterada sola. Las dos pruebas de hoy se quedan: el CA1 completo y la parte del CA2 que la cadena ya detecta.
+- **SEC-011 se prueba con un reloj dos horas adelantado.** La hora oficial es la del servidor, que queda en el comprobante. La hora del dispositivo se guarda tal como llegó, con su desfase de 7,200 s, y el desfase es una señal `Info` que no cambia el estado en línea (RN-008).
+- **"Agregar comentario" en UX-012 y la tarjeta completa del comprobante en la web** llegan con BLK-F1-007, junto con las pantallas del marcaje. Este bloque deja la API (6h-1, 6h-2) y el cliente generado.
+- **No se registran** RF-MAR-002, RF-MAR-003 y RF-MAR-004 (la app y el offline), RF-MAR-012 (su CA2 necesita los cambios de estado y las notificaciones de BLK-F1-018) ni RF-MAR-013 (sus CA necesitan las correcciones y el historial offline de la app).
+- **Un sustituto suelto escapado no llega al validador** (MINOR de #163). System.Text.Json no puede leerlo como texto y rechaza el cuerpo, igual que un JSON mal formado o un miembro desconocido. La respuesta es el 400 genérico, sin `errors`, porque el marco no da el campo. Que todos los cuerpos ilegibles nombren su campo sería un cambio de toda la API (07 §1.3), no de este bloque. El validador sigue rechazando un sustituto suelto que le llegue en un texto.
+- **El esquema sigue en *expand*.** Las filas provisionales del esqueleto y las columnas nulas de `time.Punch` quedan hasta la fase *contract*, que espera la respuesta de Q1.
+
+### Trazabilidad (parte 6i-2)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| RF-MAR-001 CA1 (marcaje válido) | `RecordPunchHandler`, `GetPunchReceiptQuery` | `PunchPipelineTests.RF_MAR_001_CA1_a_valid_web_entry_is_chained_opens_the_workday_and_answers_its_receipt_…` (integración): la fila canónica, la entrada, `jornada-verify` en verde, la jornada abierta, y el comprobante con su folio, su hora, el método `Web`, el estado `Valid` y su huella. |
+| RF-MAR-001 CA2 (verificación fallida) | `RecordPunchHandler`, `ReviewCategory`, `PunchPanel` | `StructureEndpointsTests.RF_MAR_001_CA2_a_web_punch_whose_verification_fails_is_recorded_under_review_…` (integración): una regla que exige `WebIp` sin evaluador da 201 `UnderReview` con `LocationNotVerified`, el resultado `Fail` con el método `Indeterminate`, y RH lo encuentra en `GET /punches?status=UnderReview`.<br>`PunchPanel.test.tsx` `RF_MAR_001_CA2_a_punch_recorded_under_review_says_so_…`: "Registrado — en revisión", el motivo y que cuenta mientras se revisa. |
+| RF-MAR-001 CA3 (intento) | 6e | `PunchAttemptTests.RF_MAR_001_CA3_…` (de 6e). |
+| RF-MAR-005 CA1 (reenvío idempotente) | `RecordPunchHandler` | `PunchEndpointsTests.RF_MAR_005_CA1_the_same_key_and_envelope_answer_the_original_punch_with_its_folio_…` (integración): el reenvío responde el mismo marcaje con su folio, y cualquier diferencia da 409 sin el folio ni otro dato del original. |
+| RF-MAR-005 CA2 (casi duplicado en la web) | `GetMyPunchContext`, `PunchPanel` | `PunchPanel.test.tsx` `RF_MAR_005_CA2_a_punch_of_the_same_type_within_the_window_…` y la tabla `takes the window of RN-023 of the person from the context`: una ventana más corta que ya pasó, una que no ha pasado y una apagada.<br>`StructureEndpointsTests.PunchPolicies` (integración): el contexto da la ventana de la política del trabajador; `StructureEndpointsTests.PunchContext`: `null` sin relación vigente. |
+| RF-MAR-017 CA1 | 6f-4 | `PunchReadTests.RF_MAR_017_CA1_…` (de 6f-4, con el nombre de 6i-2). |
+| RF-MAR-017 CA2 (alteración en la base; parcial, sin registrar) | `ChainVerifier` (BLK-F1-003) | `PunchPipelineTests.RF_MAR_017_CA2_a_punch_altered_in_the_database_breaks_the_chain_…` (integración): cuatro marcajes; la cadena se rompe en la entrada 2 con `EntryHashMismatch`, con un solo quiebre, y el marcaje de esa entrada es el alterado. |
+| RF-MAR-001 (sustituto suelto en el JSON), MINOR de #163 | System.Text.Json al enlazar el cuerpo, `ProblemDetailsNormalizer` | `PunchCommentTests.A_comment_that_does_not_fit_…` (integración): 400 `ValidationFailed` sin el texto, y sin marcaje, nota ni entrada. |
+| SEC-011, RN-008 (en línea) | `RecordPunchHandler`, `SyncDetectors.ClockSkewExceeded` | `PunchPipelineTests.SEC_011_RN_008_a_clock_two_hours_ahead_is_kept_…` (integración): la hora oficial es la del servidor y la del comprobante, la del dispositivo se guarda exacta con su desfase de 7,200 s, y la señal es `Info` con el marcaje `Valid`. |
+
+Registra en los gates RF-MAR-001 y RF-MAR-005 (TST-090) y SEC-011 (TST-093). RF-MAR-017 queda para BLK-F1-015.
+
 ## Preguntas abiertas
 
 - `PREGUNTA ABIERTA` **Q1 (decisión del dueño, para 6c): cómo reemplazar la tabla provisional `time.Punch`.** 6c tomó la opción A por defecto.
   - **A (por defecto si no hay respuesta):** expandirla en su lugar. Las columnas nuevas son nulables, con un CHECK que exige "todo canónico o todo provisional", y el gate de expand/contract no se toca.
   - **B:** borrarla y crearla de nuevo, con una dispensa del gate. Es más limpia, y en `dev` no hay datos reales.
 - Q2 a Q11 se resuelven en la parte que las usa, con `SUPUESTO:` si 03, 06 y 07 no alcanzan.
-  - Q2: la ventana de 60 s; el servidor guarda los dos marcajes (RN-023, P-4).
+  - Q2: la ventana de 60 s; el servidor guarda los dos marcajes (RN-023, P-4). Resuelta en 6i-2: la web toma la ventana de la política de la persona, y los 60 s solo valen mientras el contexto no responde (§15).
   - Q3: `ChannelNotAllowed` como `PunchAttempt`. Resuelta en 6e: sí, como dicen 06 y 07 (`SUPUESTO:`).
   - Q4: `RejectedSubmission` ahora (TST-094) o con BLK-F1-013. Resuelta en 6e: ahora, con lo que llena la web.
   - Q5: el ejemplo de folio de 02 frente al formato de 06.
@@ -651,3 +696,7 @@ No registra requisitos nuevos en los gates.
 - 06 ENT-PunchAttempt: decir si un intento conserva el comentario de su sobre (hoy no tiene su compromiso) (6h-2).
 - 03 RN-180: agregar la fila de `AsyncSignalEscalation` (`Valid` → `UnderReview`, del sistema, 05 §7.1 paso 9) y decir quién es el actor de cada motivo (6i-1).
 - 06 ENT-PunchStatusChange: decir que la nota es de tipo `ReviewComment`, que reabrir la exige y validar no (07 dice "con comentario"), y qué referencia lleva cada motivo (6i-1).
+- 07 §3 `GET /me/punch-context` y el fragmento OpenAPI: agregar `duplicateWindowSeconds`, la ventana de RN-023 del trabajador (o `null` sin relación vigente), para que la web no envíe un casi duplicado (RF-MAR-005 CA2) (6i-2).
+- 09 UX-012 "En revisión": fijar el texto de cada categoría de 07 `StatusReasonCategory` (6i-2).
+- 02 RF-MAR-001 CA1: decir cómo se mide el "≤ 2 s" (el p95 de las pruebas de carga de 05 §20, no una prueba funcional) (6i-2).
+- 07 §1.3: decir que un cuerpo que no se puede leer (JSON mal formado, un miembro desconocido o un sustituto suelto escapado) responde 400 `ValidationFailed` sin `errors`, o fijar que nombre el campo (6i-2, MINOR de #163).

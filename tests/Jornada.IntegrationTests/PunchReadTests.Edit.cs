@@ -18,7 +18,7 @@ namespace Jornada.IntegrationTests;
 public sealed partial class PunchReadTests
 {
     [Fact]
-    public async Task RF_MAR_017_no_role_edits_or_deletes_a_punch_the_api_answers_405_and_the_attempt_stays_in_the_audit_log()
+    public async Task RF_MAR_017_CA1_no_role_edits_or_deletes_a_punch_the_api_answers_405_and_the_attempt_stays_in_the_audit_log()
     {
         var clock = new FieldEncryptionTests.MutableClock(Nine);
         await using var identity = await IdentityServer.StartAsync(sql);

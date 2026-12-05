@@ -219,9 +219,9 @@ internal sealed record PunchReceipt(
     string Fingerprint);
 
 /// <summary>
-/// The answer of <c>GET /me/punch-context</c> (07 API-Me), as far as the web needs it: the work mode of the day and its channels (RF-VER-010, RN-141).
-/// SUPUESTO: 07 gives this endpoint no schema; the rest of its row (the methods of the rule by type, the geofences, the schedule of today and tomorrow,
-/// the offline window, the clock threshold and the next action) comes with the app (BLK-F1-012), which is who needs it.
+/// The answer of <c>GET /me/punch-context</c> (07 API-Me), as far as the web needs it: the work mode of the day, its channels (RF-VER-010, RN-141) and the
+/// window of RN-023 in the client. SUPUESTO: 07 gives this endpoint no schema; the rest of its row (the methods of the rule by type, the geofences, the
+/// schedule of today and tomorrow, the offline window, the clock threshold and the next action) comes with the app (BLK-F1-012), which is who needs it.
 /// </summary>
 /// <param name="Status"><c>Active</c>, or <c>InactiveEmployment</c> without a labour relation in force now (the reason of 07 §4); then no day.</param>
 /// <param name="ServerInstant">The instant of the server the day is read at (RFC 3339 UTC with milliseconds).</param>
@@ -232,4 +232,9 @@ internal sealed record PunchReceipt(
 /// The channels the rule of verification offers in that mode (<c>App</c>, <c>Kiosk</c>, <c>Web</c>), once each and in that order; empty without a relation
 /// in force. The web offers its button only when <c>Web</c> is here.
 /// </param>
-internal sealed record MyPunchContext(string Status, string ServerInstant, string? Date, string? TimeZone, string? WorkMode, IReadOnlyList<string> Channels);
+/// <param name="DuplicateWindowSeconds">
+/// <c>P.Attendance.duplicate_window_seconds</c> of the worker now (RN-023, 0 to 60): the client does not create a punch of the same type within it after
+/// another accepted one (RF-MAR-005 CA2). The server keeps one that arrives anyway, with <c>NearDuplicate</c>. Null without a relation in force.
+/// </param>
+internal sealed record MyPunchContext(
+    string Status, string ServerInstant, string? Date, string? TimeZone, string? WorkMode, IReadOnlyList<string> Channels, int? DuplicateWindowSeconds);

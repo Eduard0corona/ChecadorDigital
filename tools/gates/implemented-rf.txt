@@ -29,3 +29,12 @@ RF-TUR-006 BLK-F1-004
 # BLK-F1-005 (partes 5e-1 y 5e-2): la regla de verificación por nivel. La regla efectiva con su origen (CA3), el marcaje web que la regla del centro
 # no permite (CA1) y la regla de la modalidad del día de un híbrido (CA2). La parte 5g sustituye en la web el botón de un canal no permitido.
 RF-VER-010 BLK-F1-005
+
+# BLK-F1-006 (partes 6d a 6i-2): el marcaje en línea. RF-MAR-001: la entrada válida abre la jornada y responde su comprobante (CA1); con la
+# verificación fallida queda en revisión con su motivo, la web lo dice y RH la encuentra entre los marcajes en revisión (CA2); sin relación laboral
+# vigente se guarda el intento (CA3). Los 2 s del CA1 no se miden en una prueba. RF-MAR-005: la misma llave y el mismo sobre responden el original
+# con su folio, y cualquier diferencia da 409 sin sus datos (CA1; el dispositivo entra con la app, BLK-F1-013); la web no envía otro del mismo tipo
+# dentro de la ventana de la política (CA2). RF-MAR-017 no se registra todavía: su CA1 (405 y bitácora) ya tiene prueba, pero su CA2 pide detectar un
+# marcaje alterado solo en su fila, y eso llega con VerifyIntegrityJob (TST-041, BLK-F1-015), que lo registra con esa prueba.
+RF-MAR-001 BLK-F1-006
+RF-MAR-005 BLK-F1-006

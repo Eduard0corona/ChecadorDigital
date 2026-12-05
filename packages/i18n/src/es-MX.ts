@@ -179,7 +179,7 @@ export const esMX = {
       emptyTitle: 'Todavía no hay nada que mostrar',
       emptyBody: 'Aquí verás el resumen de tu empresa cuando empiece a registrarse la jornada.',
     },
-    // UX-010 in the web of the worker, as far as the walking skeleton goes (BLK-F0-012): the state of the day, the next punch and today's punches.
+    // UX-010 in the web of the worker, minimal until BLK-F1-007 brings the portal: the state of the day, the next punch and today's punches.
     punch: {
       title: 'Registrar mi jornada',
       offShift: 'Fuera de jornada',
@@ -187,6 +187,18 @@ export const esMX = {
       onBreakSince: 'En comida desde {{time}}',
       methodHint: 'Desde este navegador',
       recorded: 'Listo: {{type}} a las {{time}}.',
+      // 09 §1 principle 3 and UX-012 (RF-MAR-001 CA2, D18): a punch recorded "en revisión" says so, why in plain words (the category of RN-143, never
+      // the method or the signal) and that it counts meanwhile. SUPUESTO: the words of each category; 09 gives only the example of the zone.
+      recordedUnderReview: 'Registrado — en revisión: {{type}} a las {{time}}.',
+      underReviewReason: {
+        locationNotVerified: 'No pudimos confirmar dónde estabas.',
+        timeNotVerified: 'No pudimos confirmar la hora de tu dispositivo.',
+        deviceNotVerified: 'No pudimos confirmar tu dispositivo.',
+        identityNotVerified: 'No pudimos confirmar que eras tú.',
+        outOfSequence: 'Este registro no sigue el orden de tu día.',
+        manualReview: 'RH lo revisará.',
+      },
+      underReviewCounts: 'Cuenta para tu jornada mientras se revisa. No tienes que hacer nada.',
       // RN-023: the same type again within the window, not sent (UX-010: "Ya registraste tu entrada a las 08:57").
       alreadyRecorded: {
         clockIn: 'Ya registraste tu entrada a las {{time}}.',
