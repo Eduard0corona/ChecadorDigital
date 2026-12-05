@@ -39,7 +39,8 @@ public sealed class PunchStatusMachineTests
     [Theory]
     [MemberData(nameof(EveryStatusAndReason))]
     public void RN_180_each_status_changes_only_for_the_events_of_its_row_and_invalidated_is_terminal(string from, string reason, string? to) =>
-        PunchStatusMachine.Next(Enum.Parse<PunchStatus>(from), Enum.Parse<PunchStatusChangeReason>(reason))?.ToString().ShouldBe(to);
+        // In parentheses, so ShouldBe also runs on null: a transition that answers none, and none that answers one, both fail (MAJOR of #164).
+        (PunchStatusMachine.Next(Enum.Parse<PunchStatus>(from), Enum.Parse<PunchStatusChangeReason>(reason))?.ToString()).ShouldBe(to);
 
     [Fact]
     public void RN_180_no_transition_leaves_a_status_as_it_was_nor_starts_a_punch()
