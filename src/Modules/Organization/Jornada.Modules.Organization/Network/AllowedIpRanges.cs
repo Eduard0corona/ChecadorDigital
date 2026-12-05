@@ -290,6 +290,12 @@ internal sealed class ListAllowedIpRangesHandler(OrganizationDbContext context) 
 
         if (query.ScopeId is { } scopeId)
         {
+            // Only a work site has ranges of its own: one that does not exist or is of another tenant is a 404 (07 §1.3, §2.2), never an empty page.
+            if (!await context.WorkSites.AsNoTracking().AnyAsync(row => row.Id == scopeId, cancellationToken).ConfigureAwait(false))
+            {
+                return WorkSiteRules.NotFound();
+            }
+
             ranges = ranges.Where(range => range.ScopeId == scopeId);
         }
 

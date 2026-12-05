@@ -518,7 +518,10 @@ internal static class OperationFixtures
 
         // API-Admin-Organization (BLK-F1-007 part 7b): the allowed IP ranges. Each new range is a network of its own in a work site of the tenant (the
         // same active network at the same level is a 409); a second deactivation answers the same range.
-        ["AllowedIpRanges_List"] = new(),
+        ["AllowedIpRanges_List"] = new()
+        {
+            Seed = static async (database, tenant) => new Dictionary<string, string>(StringComparer.Ordinal) { ["scopeId"] = (await WorkSiteAsync(database, tenant))["workSiteId"] },
+        },
         ["AllowedIpRanges_Create"] = new()
         {
             Seed = static (database, tenant) => WorkSiteAsync(database, tenant),

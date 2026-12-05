@@ -146,6 +146,7 @@ export const getAllowedIpRangesListUrl = (params?: AllowedIpRangesListParams,) =
 }
 
 /**
+ * Con scopeId, solo los de ese centro de trabajo; un centro que no existe es 404.
  * @summary Rangos IP desde los que cuenta un marcaje web, por descripción
  */
 export const allowedIpRangesList = async (params?: AllowedIpRangesListParams, options?: Parameters<typeof apiFetch>[1]): Promise<AllowedIpRangePage> => {
@@ -192,7 +193,10 @@ export type AllowedIpRangesListQueryResult = NonNullable<Awaited<ReturnType<type
 export type AllowedIpRangesListQueryError = ErrorType<ProblemDetails>
 
 
-/** @summary Rangos IP desde los que cuenta un marcaje web, por descripción */
+/**
+ * Con scopeId, solo los de ese centro de trabajo; un centro que no existe es 404.
+ * @summary Rangos IP desde los que cuenta un marcaje web, por descripción
+ */
 export function useAllowedIpRangesList<TData = Awaited<ReturnType<typeof allowedIpRangesList>>, TError = ErrorType<ProblemDetails>>(
  params: undefined |  AllowedIpRangesListParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof allowedIpRangesList>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -203,7 +207,10 @@ export function useAllowedIpRangesList<TData = Awaited<ReturnType<typeof allowed
       >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/** @summary Rangos IP desde los que cuenta un marcaje web, por descripción */
+/**
+ * Con scopeId, solo los de ese centro de trabajo; un centro que no existe es 404.
+ * @summary Rangos IP desde los que cuenta un marcaje web, por descripción
+ */
 export function useAllowedIpRangesList<TData = Awaited<ReturnType<typeof allowedIpRangesList>>, TError = ErrorType<ProblemDetails>>(
  params?: AllowedIpRangesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof allowedIpRangesList>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -214,12 +221,18 @@ export function useAllowedIpRangesList<TData = Awaited<ReturnType<typeof allowed
       >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/** @summary Rangos IP desde los que cuenta un marcaje web, por descripción */
+/**
+ * Con scopeId, solo los de ese centro de trabajo; un centro que no existe es 404.
+ * @summary Rangos IP desde los que cuenta un marcaje web, por descripción
+ */
 export function useAllowedIpRangesList<TData = Awaited<ReturnType<typeof allowedIpRangesList>>, TError = ErrorType<ProblemDetails>>(
  params?: AllowedIpRangesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof allowedIpRangesList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/** @summary Rangos IP desde los que cuenta un marcaje web, por descripción */
+/**
+ * Con scopeId, solo los de ese centro de trabajo; un centro que no existe es 404.
+ * @summary Rangos IP desde los que cuenta un marcaje web, por descripción
+ */
 export function useAllowedIpRangesList<TData = Awaited<ReturnType<typeof allowedIpRangesList>>, TError = ErrorType<ProblemDetails>>(
  params?: AllowedIpRangesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof allowedIpRangesList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient

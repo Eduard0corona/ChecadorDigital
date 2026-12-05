@@ -168,6 +168,9 @@ public sealed class AllowedIpRangeEndpointsTests(SqlServerFixture sql)
                 .ShouldBe(HttpStatusCode.NotFound);
             (await SendAsync(admin, HttpMethod.Post, Ranges, Draft("198.51.100.0/24", "Ninguno", "WorkSite", Guid.CreateVersion7(), "2027-01-01"))).Status
                 .ShouldBe(HttpStatusCode.NotFound);
+            // The list of the ranges of one such work site is not found either: it never answers an empty page for an id of another tenant.
+            (await SendAsync(admin, HttpMethod.Get, $"{Ranges}?scopeType=WorkSite&scopeId={other}")).Status.ShouldBe(HttpStatusCode.NotFound);
+            (await SendAsync(admin, HttpMethod.Get, $"{Ranges}?scopeId={Guid.CreateVersion7()}")).Status.ShouldBe(HttpStatusCode.NotFound);
             var closed = await SendAsync(admin, HttpMethod.Post, Ranges, Draft("198.51.100.0/24", "Cerrado", "WorkSite", inactive, "2027-01-01"));
             closed.Status.ShouldBe(HttpStatusCode.Conflict, closed.Body.ToJsonString());
             ((string?)closed.Body["code"]).ShouldBe("ReferenceInactive");

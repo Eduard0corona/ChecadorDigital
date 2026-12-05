@@ -27,9 +27,11 @@ internal static class AllowedIpRangeEndpoints
 
         group.MapGet("/allowed-ip-ranges", ListAsync).WithName("AllowedIpRanges_List")
             .WithSummary("Rangos IP desde los que cuenta un marcaje web, por descripción")
+            .WithDescription("Con scopeId, solo los de ese centro de trabajo; un centro que no existe es 404.")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.OrganizationView), RangeRead)
             .Produces<AllowedIpRangePage>()
-            .ProducesProblem(StatusCodes.Status400BadRequest);
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound);
         group.MapPost("/allowed-ip-ranges", CreateAsync).WithName("AllowedIpRanges_Create")
             .WithSummary("Agregar un rango IP de toda la organización o de un centro de trabajo")
             .WithDescription(

@@ -146,7 +146,7 @@ public sealed class Tst050Tests(SqlServerFixture sql)
                 "VerificationRules_Get", "VerificationRules_Update",
                 "PolicyGroups_Get", "PolicyGroups_Update", "PolicyGroups_Impact", "PolicyGroupMembers_List", "PolicyGroupMembers_Add", "PolicyGroupMembers_End",
                 "Policies_List", "Policies_Set", "Policies_Impact", "EffectivePolicy_Get",
-                "AllowedIpRanges_Create", "AllowedIpRanges_Deactivate",
+                "AllowedIpRanges_List", "AllowedIpRanges_Create", "AllowedIpRanges_Deactivate",
             ],
             ignoreOrder: true);
 

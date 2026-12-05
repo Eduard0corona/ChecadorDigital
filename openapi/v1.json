@@ -12,6 +12,7 @@
           "API-Admin-Organization"
         ],
         "summary": "Rangos IP desde los que cuenta un marcaje web, por descripción",
+        "description": "Con scopeId, solo los de ese centro de trabajo; un centro que no existe es 404.",
         "operationId": "AllowedIpRanges_List",
         "parameters": [
           {
@@ -69,6 +70,16 @@
           },
           "400": {
             "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
             "content": {
               "application/problem+json": {
                 "schema": {

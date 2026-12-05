@@ -9,6 +9,7 @@ import * as zod from 'zod';
 
 
 /**
+ * Con scopeId, solo los de ese centro de trabajo; un centro que no existe es 404.
  * @summary Rangos IP desde los que cuenta un marcaje web, por descripción
  */
 export const allowedIpRangesListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
