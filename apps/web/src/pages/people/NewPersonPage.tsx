@@ -17,7 +17,6 @@ import {
   zodResolver,
 } from '@jornada/ui-web';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { CircleAlert } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
@@ -36,16 +35,11 @@ import {
   PAY_PERIODS,
   PEOPLE,
   POSITION_MAX,
-  isPlausibleEmail,
-  isValidCurp,
   isValidEmployeeNumber,
-  isValidPhone,
-  phoneOf,
   type PersonSavedState,
 } from './person';
-
-/** A date as an `<input type="date">` gives it. */
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
+import { KioskConfirmation } from './KioskConfirmation';
+import { DATE, checkPerson, orNull, personShape } from './personFields';
 
 /** The fields of the form, in the order they are shown (and listed in the summary of errors). */
 const FIELDS = [
@@ -90,9 +84,6 @@ function fieldOf(path: string): Field | null {
 /** What the API answered to a registration that the form shows in its place. */
 type Failure = { kind: 'inactive' } | { kind: 'notFound' } | { kind: 'other'; problem: ApiProblem };
 
-/** A text the person may leave empty, as the API takes it: null when empty. */
-const orNull = (text: string) => (text === '' ? null : text);
-
 /**
  * UX-077, "Nuevo trabajador" (RF-ADM-006): the minimal data of a worker with their labour relation and their adscription (07: POST /employees with its
  * Idempotency-Key). Without email nor phone the worker marks only at a kiosk, and the form asks the person to confirm it (CA1); an employee number
@@ -119,59 +110,11 @@ export function NewPersonPage() {
   );
 
   const schema = useMemo(() => {
-    const name = (required: boolean, message: string) =>
-      z
-        .string()
-        .trim()
-        .max(NAME_MAX, message)
-        .refine((value) => !required || value !== '', message);
     const optionalDate = (message: string) =>
       z.string().refine((value) => value === '' || DATE.test(value), message);
     return z
       .object({
-        givenNames: name(
-          true,
-          t(($) => $.page.people.form.givenNamesError),
-        ),
-        familyName: name(
-          true,
-          t(($) => $.page.people.form.familyNameError),
-        ),
-        secondFamilyName: name(
-          false,
-          t(($) => $.page.people.form.secondFamilyNameError),
-        ),
-        curp: z
-          .string()
-          .trim()
-          .toUpperCase()
-          .refine(
-            (value) => value === '' || isValidCurp(value),
-            t(($) => $.page.people.form.curpError),
-          ),
-        email: z
-          .string()
-          .trim()
-          .refine(
-            (value) => value === '' || isPlausibleEmail(value),
-            t(($) => $.page.people.form.emailError),
-          ),
-        phone: z
-          .string()
-          .transform(phoneOf)
-          .refine(
-            (value) => value === '' || isValidPhone(value),
-            t(($) => $.page.people.form.phoneError),
-          ),
-        usesKioskOnly: z.boolean(),
-        age16Date: optionalDate(t(($) => $.page.people.form.age16DateError)).refine(
-          (value) => value === '' || value > today,
-          t(($) => $.page.people.form.age16DateError),
-        ),
-        majorityDate: optionalDate(t(($) => $.page.people.form.majorityDateError)).refine(
-          (value) => value === '' || value > today,
-          t(($) => $.page.people.form.majorityDateError),
-        ),
+        ...personShape(t, today),
         employerId: z.string().min(
           1,
           t(($) => $.page.people.form.employerError),
@@ -205,41 +148,7 @@ export function NewPersonPage() {
           ),
       })
       .superRefine((values, context) => {
-        // RF-ADM-006 CA1: without email nor phone the worker is registered for the kiosk only, and the person confirms it.
-        if (values.email === '' && values.phone === '' && !values.usesKioskOnly) {
-          context.addIssue({
-            code: 'custom',
-            path: ['usesKioskOnly'],
-            message: t(($) => $.page.people.form.kioskError),
-          });
-        }
-
-        if (`${values.givenNames} ${values.familyName}`.length > NAME_MAX) {
-          context.addIssue({
-            code: 'custom',
-            path: ['familyName'],
-            message: t(($) => $.page.people.form.displayNameError),
-          });
-        }
-
-        // D36: who has not turned 16 has not turned 18 either, and turns 18 after 16.
-        if (values.age16Date !== '' && values.majorityDate === '') {
-          context.addIssue({
-            code: 'custom',
-            path: ['majorityDate'],
-            message: t(($) => $.page.people.form.majorityNeeded),
-          });
-        } else if (
-          values.age16Date !== '' &&
-          values.majorityDate !== '' &&
-          values.majorityDate <= values.age16Date
-        ) {
-          context.addIssue({
-            code: 'custom',
-            path: ['majorityDate'],
-            message: t(($) => $.page.people.form.majorityOrder),
-          });
-        }
+        checkPerson(values, context, t);
 
         if (
           values.seniorityDate !== '' &&
@@ -423,8 +332,6 @@ export function NewPersonPage() {
       )}
     </FormField>
   );
-  const kioskId = idOf('usesKioskOnly');
-  const kioskError = errors.usesKioskOnly?.message;
 
   return (
     <section aria-labelledby={headingId} className="flex max-w-3xl flex-col gap-4">
@@ -560,36 +467,11 @@ export function NewPersonPage() {
           </div>
           {/* RF-ADM-006 CA1: without email nor phone, the warning and the confirmation that the worker marks only at a kiosk. */}
           {!reachable && (
-            <div
-              className="flex flex-col gap-2 rounded-card border border-border p-4"
-              id={kioskId}
-              tabIndex={-1}
-            >
-              <p className="max-w-prose" id={`${kioskId}-warning`}>
-                {t(($) => $.page.people.form.kioskWarning)}
-              </p>
-              <label className="flex min-h-touch items-center gap-2">
-                <input
-                  aria-describedby={[`${kioskId}-warning`, kioskError ? `${kioskId}-error` : '']
-                    .filter(Boolean)
-                    .join(' ')}
-                  aria-invalid={kioskError ? true : undefined}
-                  className="size-5"
-                  type="checkbox"
-                  {...form.register('usesKioskOnly')}
-                />
-                {t(($) => $.page.people.form.kioskOnly)}
-              </label>
-              {kioskError && (
-                <p
-                  className="flex items-center gap-1 text-label text-status-danger"
-                  id={`${kioskId}-error`}
-                >
-                  <CircleAlert aria-hidden="true" className="size-4" />
-                  {kioskError}
-                </p>
-              )}
-            </div>
+            <KioskConfirmation
+              error={errors.usesKioskOnly?.message}
+              id={idOf('usesKioskOnly')}
+              registration={form.register('usesKioskOnly')}
+            />
           )}
         </fieldset>
         <fieldset aria-describedby="trabajador-menor-ayuda" className="flex flex-col gap-4">

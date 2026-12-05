@@ -23,7 +23,7 @@ import { useWorkSites } from '../employers/EmployerRegistrationsPage';
 import { LoadingRows } from '../schedules/SchedulesPage';
 import { pageParams, PAGE_SIZE } from '../schedules/paging';
 import { useAllDepartments } from '../structure/department';
-import { NEW_PERSON, STATUSES, isStatus, personSavedOf, type Status } from './person';
+import { NEW_PERSON, STATUSES, isStatus, personPath, personSavedOf, type Status } from './person';
 
 type Translate = ReturnType<typeof useTranslation>['t'];
 
@@ -42,7 +42,7 @@ interface Filters {
 }
 
 /** The status of a worker in words; one this web does not know yet is shown as the API names it. */
-function statusLabel(t: Translate, status: string): string {
+export function statusLabel(t: Translate, status: string): string {
   return isStatus(status) ? t(($) => $.page.people.statuses[status]) : status;
 }
 
@@ -157,7 +157,15 @@ export function PeoplePage() {
       {
         header: t(($) => $.page.people.list.name),
         id: 'name',
-        cell: ({ row }) => row.original.person.displayName,
+        // The way to the record of the worker (UX-078).
+        cell: ({ row }) => (
+          <Link
+            className="text-primary underline underline-offset-4"
+            to={personPath(row.original.person.id)}
+          >
+            {row.original.person.displayName}
+          </Link>
+        ),
       },
       {
         header: t(($) => $.page.people.list.workSite),

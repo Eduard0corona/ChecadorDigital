@@ -1,6 +1,29 @@
+import {
+  employeesGet,
+  getEmployeesGetQueryKey,
+  type ApiProblem,
+  type EmployeeView,
+} from '@jornada/api-client';
+import { useQuery } from '@tanstack/react-query';
+
 /** Where the workers are listed (UX-077) and where a new one is registered. */
 export const PEOPLE = '/personas';
 export const NEW_PERSON = `${PEOPLE}/nuevo`;
+
+/** The record of a worker (UX-078): its personal data, and its labour data in the tab "Laboral". */
+export const personPath = (employeeId: string) => `${PEOPLE}/${encodeURIComponent(employeeId)}`;
+export const workPath = (employeeId: string) => `${personPath(employeeId)}/laboral`;
+
+/**
+ * The record of a worker with their personal data, their labour relation and their adscription of today (07: GET /employees/{employeeId}, with
+ * Organization.Manage and the scope of the person). It carries the CURP, the RFC and the NSS in the clear, so only the record reads it, never a list.
+ */
+export function useEmployee(employeeId: string) {
+  return useQuery<EmployeeView, ApiProblem>({
+    queryKey: getEmployeesGetQueryKey(employeeId),
+    queryFn: ({ signal }) => employeesGet(employeeId, { signal }),
+  });
+}
 
 /** The permission of reading and registering workers (07: GET and POST /employees, "HR, ADM"). */
 export const MANAGE_PERMISSION = 'Organization.Manage';
@@ -24,6 +47,11 @@ const EMPLOYEE_NUMBER = /^[A-Z0-9][A-Z0-9_./-]{0,31}$/;
 
 /** Whether an employee number has the form the API accepts (`EmployeeVocabulary.EmployeeNumber`): 1 to 32 capitals, digits, -, _, . or /. */
 export const isValidEmployeeNumber = (number: string) => EMPLOYEE_NUMBER.test(number);
+
+const NSS = /^[0-9]{11}$/;
+
+/** Whether an NSS has the form the API accepts (`EmployeeVocabulary.NssDigits`): eleven digits; the check digit is the IMSS's to verify. */
+export const isValidNss = (nss: string) => NSS.test(nss);
 
 const PHONE = /^\+[1-9][0-9]{7,14}$/;
 

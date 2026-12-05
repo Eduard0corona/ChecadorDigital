@@ -58,7 +58,7 @@ interface Assigned {
 }
 
 /** The direct managers of a worker, by their first day (07: GET /employees/{employeeId}/manager). */
-function useManagers(employeeId: string) {
+export function useManagers(employeeId: string) {
   return useQuery<Awaited<ReturnType<typeof employeeManagerList>>, ApiProblem>({
     queryKey: getEmployeeManagerListQueryKey(employeeId),
     queryFn: ({ signal }) => employeeManagerList(employeeId, { signal }),
