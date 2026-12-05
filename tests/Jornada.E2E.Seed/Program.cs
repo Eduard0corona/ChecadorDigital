@@ -8,11 +8,14 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
-// The account of the E2E tests (BLK-F0-006, part 3c), in a development database: removed if it exists, then created with its password and an active
-// membership in the tenant, and without a second factor, so the test enrols one (SEC-024). It holds the role of worker in that tenant (org.RoleAssignment,
-// scope Self), so it may record a punch (BLK-F0-012), and its membership is linked to a worker of the tenant with a labour relation and an adscription in
-// force, so its punch has a context (BLK-F1-002 part 2e-4: without them it is not recorded). Configuration: ConnectionStrings:Sql, E2E:Email, E2E:Password
-// and E2E:Tenant (environment variables E2E__Email and so on). Nothing it receives is written to the output.
+// The accounts of the E2E tests (BLK-F0-006, part 3c), in a development database: removed if they exist, then created with an active membership in the
+// tenant. The account of the worker has its password and no second factor, so the test enrols one (SEC-024). It holds the role of worker in that tenant
+// (org.RoleAssignment, scope Self), so it may record a punch (BLK-F0-012), and its membership is linked to a worker of the tenant with a labour relation
+// and an adscription in force, so its punch has a context (BLK-F1-002 part 2e-4: without them it is not recorded). The account of the administrator
+// (BLK-F1-008 part 8i) has its password, no second factor either and the role TenantAdmin over the tenant, without a worker: what the assisted onboarding
+// leaves (RF-PLT-001, BLK-F1-002 part 2f). A third account, without a password nor roles, is the person to whom the administrator assigns one; it never
+// signs in, so the worker stays only a worker. Configuration: ConnectionStrings:Sql, E2E:Email, E2E:Password, E2E:AdminEmail, E2E:AdminPassword,
+// E2E:TargetEmail and E2E:Tenant (environment variables E2E__Email and so on). Nothing it receives is written to the output.
 var builder = Host.CreateApplicationBuilder(args);
 if (!builder.Environment.IsDevelopment())
 {
@@ -29,20 +32,28 @@ using var host = builder.Build();
 var configuration = host.Services.GetRequiredService<IConfiguration>();
 var email = Required(configuration, "E2E:Email");
 var password = Required(configuration, "E2E:Password");
+var adminEmail = Required(configuration, "E2E:AdminEmail");
+var adminPassword = Required(configuration, "E2E:AdminPassword");
+var targetEmail = Required(configuration, "E2E:TargetEmail");
 var tenant = Guid.Parse(Required(configuration, "E2E:Tenant"));
 
 await using var scope = host.Services.CreateAsyncScope();
 var users = scope.ServiceProvider.GetRequiredService<UserManager<JornadaUser>>();
 var db = scope.ServiceProvider.GetRequiredService<JornadaIdentityDbContext>();
 var connectionString = Required(configuration, "ConnectionStrings:Sql");
-if (await users.FindByEmailAsync(email).ConfigureAwait(false) is { } existing)
+foreach (var account in new[] { email, adminEmail, targetEmail })
 {
-    // Its roles in the tenant (org.RoleAssignment is mutable), the memberships (their key to the account is Restrict), then the account with its tokens,
-    // factor and passkeys. Its punches stay: time.Punch is append-only, and a new account never sees them (another worker, of another employee record:
-    // the old record and its relation stay too, the history of the structure is kept).
-    await ExecuteInTenantAsync(connectionString, tenant, "DELETE FROM org.RoleAssignment WHERE UserId = @user;", ("@user", existing.Id)).ConfigureAwait(false);
-    await db.Memberships.Where(membership => membership.UserId == existing.Id).ExecuteDeleteAsync().ConfigureAwait(false);
-    Check(await users.DeleteAsync(existing).ConfigureAwait(false));
+    if (await users.FindByEmailAsync(account).ConfigureAwait(false) is { } existing)
+    {
+        // Its roles in the tenant and the ones it granted (org.RoleAssignment is mutable: the administrator of a previous run granted one to the third
+        // account), the memberships (their key to the account is Restrict), then the account with its tokens, factor and passkeys. Its punches stay:
+        // time.Punch is append-only, and a new account never sees them (another worker, of another employee record: the old record and its relation stay
+        // too, the history of the structure is kept). So do the workers, employers and work sites the administrator registered: a new run registers others.
+        await ExecuteInTenantAsync(
+            connectionString, tenant, "DELETE FROM org.RoleAssignment WHERE UserId = @user OR GrantedByUserId = @user;", ("@user", existing.Id)).ConfigureAwait(false);
+        await db.Memberships.Where(membership => membership.UserId == existing.Id).ExecuteDeleteAsync().ConfigureAwait(false);
+        Check(await users.DeleteAsync(existing).ConfigureAwait(false));
+    }
 }
 
 // The worker (06 ENT-Employee, ENT-Employment, ENT-EmployeeAssignment), hired since 2000-01-01 without end at the work site of the E2E tests in Mexico City
@@ -91,7 +102,32 @@ await ExecuteInTenantAsync(connectionString, tenant, """
     INSERT INTO org.RoleAssignment (Id, TenantId, UserId, Role, ScopeType, ScopeId, ValidFrom, ValidTo, GrantedByUserId, CreatedAtUtc)
     VALUES (NEWID(), @tenant, @user, 'Employee', 'Self', NULL, '2000-01-01', NULL, @user, SYSUTCDATETIME());
     """, ("@user", id)).ConfigureAwait(false);
-Console.WriteLine("E2E account ready.");
+
+// The administrator (BLK-F1-008 part 8i): TenantAdmin over the whole tenant (scope Tenant), valid from 2000-01-01 without end, as the assisted onboarding
+// grants it; its membership has no worker.
+var admin = Guid.CreateVersion7();
+Check(await users.CreateAsync(
+    new JornadaUser
+    {
+        Id = admin, UserName = "e2e" + admin.ToString("N"), Email = adminEmail, EmailConfirmed = true, DisplayName = "Administración E2E", Status = UserStatus.Active,
+    },
+    adminPassword).ConfigureAwait(false));
+
+// The person to whom the administrator assigns a role: an active membership without a worker and without roles, and an account without a password.
+var target = Guid.CreateVersion7();
+Check(await users.CreateAsync(
+    new JornadaUser
+    {
+        Id = target, UserName = "e2e" + target.ToString("N"), Email = targetEmail, EmailConfirmed = true, DisplayName = "Cuenta sin rol E2E", Status = UserStatus.Active,
+    }).ConfigureAwait(false));
+db.Memberships.Add(new TenantMembership { UserId = admin, TenantId = tenant, Status = MembershipStatus.Active });
+db.Memberships.Add(new TenantMembership { UserId = target, TenantId = tenant, Status = MembershipStatus.Active });
+await db.SaveChangesAsync().ConfigureAwait(false);
+await ExecuteInTenantAsync(connectionString, tenant, """
+    INSERT INTO org.RoleAssignment (Id, TenantId, UserId, Role, ScopeType, ScopeId, ValidFrom, ValidTo, GrantedByUserId, CreatedAtUtc)
+    VALUES (NEWID(), @tenant, @user, 'TenantAdmin', 'Tenant', NULL, '2000-01-01', NULL, @user, SYSUTCDATETIME());
+    """, ("@user", admin)).ConfigureAwait(false);
+Console.WriteLine("E2E accounts ready.");
 return 0;
 
 // Plain SQL in the tenant (row-level security, 06 §4.1): the contexts of org.RoleAssignment and of the structure are internal to the Organization module.
@@ -117,6 +153,6 @@ static void Check(IdentityResult result)
 {
     if (!result.Succeeded)
     {
-        throw new InvalidOperationException("The E2E account could not be saved: " + string.Join(", ", result.Errors.Select(static error => error.Code)));
+        throw new InvalidOperationException("An E2E account could not be saved: " + string.Join(", ", result.Errors.Select(static error => error.Code)));
     }
 }

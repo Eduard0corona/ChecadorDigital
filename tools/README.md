@@ -165,7 +165,10 @@ El motivo es obligatorio.
 
 **Tampoco debe nombrarlo el SQL escrito a mano de la base.** El código N-1 usa columnas también desde el SQL de sus clases `*Reader` (05 §3.4 regla 5), y los scripts de `db/` corren en cada despliegue. Por eso un contract falla si, en la base, lo nombran:
 - los literales de cadena del C# de `src/` fuera de las carpetas `Migrations`;
-- o los `.sql` de `db/`.
+- los `.sql` de `db/`;
+- o la definición vigente de una vista que mapea un *snapshot* de la base (`ToView`): el último `CREATE [OR ALTER] VIEW` de esa vista en las migraciones de la base, fuera de `Down()`. El código N-1 lee la vista, y la vista lee esas columnas.
+
+El gate solo da por leída la definición de una vista si cada `Sql(...)` del método que la crea recibe un literal o varios unidos por `+` (sin huecos interpolados) y ningún literal con `VIEW` queda fuera de esos argumentos. Si la definición está en una constante, la arma otra llamada (`string.Concat`, `string.Format`, una variable) o una migración posterior vuelve a nombrar la vista de una forma que el gate no lee, todo contract sale NO VERIFICABLE.
 
 La búsqueda es por palabra entera y sin distinguir mayúsculas. `[LastError]` y `outbox.OutboxMessage` cuentan, pero `@LastError` o `IX_X_LastError` no. Para una columna, solo cuenta un archivo que también nombre su tabla. Por último, una operación cuyo nombre, tabla o esquema no es un literal no se puede comprobar.
 

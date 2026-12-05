@@ -1118,7 +1118,7 @@ export const esMX = {
         edit: 'Editar',
         editLabel: 'Editar {{name}}',
         network: 'Agregar red de la oficina',
-        networkLabel: 'Agregar una red de la oficina a {{name}}',
+        networkLabel: 'Agregar red de la oficina a {{name}}',
         deactivate: 'Desactivar',
         deactivateLabel: 'Desactivar {{name}}',
         more: 'Mostrar más',

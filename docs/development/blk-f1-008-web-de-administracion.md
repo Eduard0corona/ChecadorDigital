@@ -1,6 +1,6 @@
 # BLK-F1-008 — Web de administración de la organización
 
-> **Estado (5-dic-2026):** en curso. Las partes 8a, 8b, 8c-1, 8c-2, 8d, 8e-1, 8e-2, 8e-3, 8f-1, 8f-2, 8f-3, 8f-4, 8f-5, 8g-1, 8g-2 y 8g-3 están fusionadas (Eduard0corona/ChecadorDigital#174, Eduard0corona/ChecadorDigital#176, Eduard0corona/ChecadorDigital#177, Eduard0corona/ChecadorDigital#178, Eduard0corona/ChecadorDigital#179, Eduard0corona/ChecadorDigital#180, Eduard0corona/ChecadorDigital#181, Eduard0corona/ChecadorDigital#182, Eduard0corona/ChecadorDigital#183, Eduard0corona/ChecadorDigital#184, Eduard0corona/ChecadorDigital#185, Eduard0corona/ChecadorDigital#186, Eduard0corona/ChecadorDigital#187, Eduard0corona/ChecadorDigital#188, Eduard0corona/ChecadorDigital#189 y Eduard0corona/ChecadorDigital#190); la 8h está en este PR.
+> **Estado (5-dic-2026):** completo. Las partes 8a, 8b, 8c-1, 8c-2, 8d, 8e-1, 8e-2, 8e-3, 8f-1, 8f-2, 8f-3, 8f-4, 8f-5, 8g-1, 8g-2, 8g-3 y 8h están fusionadas (Eduard0corona/ChecadorDigital#174, Eduard0corona/ChecadorDigital#176, Eduard0corona/ChecadorDigital#177, Eduard0corona/ChecadorDigital#178, Eduard0corona/ChecadorDigital#179, Eduard0corona/ChecadorDigital#180, Eduard0corona/ChecadorDigital#181, Eduard0corona/ChecadorDigital#182, Eduard0corona/ChecadorDigital#183, Eduard0corona/ChecadorDigital#184, Eduard0corona/ChecadorDigital#185, Eduard0corona/ChecadorDigital#186, Eduard0corona/ChecadorDigital#187, Eduard0corona/ChecadorDigital#188, Eduard0corona/ChecadorDigital#189, Eduard0corona/ChecadorDigital#190 y Eduard0corona/ChecadorDigital#191); la 8i es este PR y cierra el bloque.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-007. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-007.
 >
@@ -26,8 +26,8 @@
 >    - **8g-1** (Eduard0corona/ChecadorDigital#188; §14): `GET /users` con las personas del tenant, su estado, su MFA, su trabajador vinculado y sus roles vigentes o programados;
 >    - **8g-2** (Eduard0corona/ChecadorDigital#189; §15): UX-098, la pestaña Usuarios con los roles como chips y la ficha de una persona con su historial;
 >    - **8g-3** (Eduard0corona/ChecadorDigital#190; §16): UX-098, asignar un rol con alcance y vigencia y revocarlo (RF-ADM-011).
-> 8. **8h** (este PR; §17): UX-090, el asistente mínimo con la lista del cliente (RF-ADM-001 CA2). Invitar espera a BLK-F1-009.
-> 9. **8i**: la siembra de un administrador, la E2E "crear razón social → centro → trabajador → asignar jefe y rol" con axe y las capturas; cierra el bloque.
+> 8. **8h** (Eduard0corona/ChecadorDigital#191; §17): UX-090, el asistente mínimo con la lista del cliente (RF-ADM-001 CA2). Invitar espera a BLK-F1-009.
+> 9. **8i** (este PR; §18): la siembra de un administrador, la E2E "crear razón social → centro → trabajador → asignar jefe y rol" con axe y las capturas; cierra el bloque.
 
 ## Decisiones del bloque
 
@@ -548,6 +548,37 @@ UX-090 en su versión mínima (10 BLK-F1-008: "razón social → centro → hora
 | 09 §3.5 (Configuración, por permiso) y UX-090 (del TenantAdmin) | `settings.ts`, `App.tsx` | Es la primera pantalla que Configuración le ofrece al administrador; a RH no se le ofrece y la ruta le dice "Sin acceso". `App.test.tsx`: el orden de las pantallas del administrador. |
 | 11 §5.5 punto 3 (expand/contract) | `tools/check_expand_contract.py` (`_method_text`, `view_definitions`) | `test_a_view_whose_definition_the_gate_cannot_read_leaves_every_contract_unverifiable`: los huecos de una cadena interpolada y la concatenación con una constante dejan la vista NO VERIFICABLE; el literal partido a media palabra se lee junto y el contract falla. |
 | 11 §5.5 punto 3 (la definición vigente de una vista) | `tools/check_expand_contract.py` (`view_definitions`) | `test_a_view_redefined_out_of_sight_after_an_inline_definition_leaves_every_contract_unverifiable`: en línea y después en una constante o con el nombre interpolado sale NO VERIFICABLE; en línea y después en línea cuenta la nueva; una redefinición solo en `Down()` no cuenta. |
+
+## 18. La prueba E2E del administrador (parte 8i)
+
+El "terminado cuando" de 10 BLK-F1-008: la E2E de Playwright "crear razón social → centro → trabajador → asignar jefe y rol", con axe en cada pantalla (TST-111) y las capturas en el PR. Corre en el job `e2e` de `ci-frontend.yml` contra `Jornada.Identity` y `Jornada.Api` reales, como la del marcaje web. No agrega API ni pantallas.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| La siembra | `tests/Jornada.E2E.Seed` | Además de la cuenta del trabajador, crea la del administrador: `TenantAdmin` sobre el tenant (alcance `Tenant`), sin trabajador vinculado y sin segundo factor, como la deja el alta asistida (RF-PLT-001). También crea una cuenta sin contraseña ni roles, "Cuenta sin rol E2E", a la que el administrador asigna uno; nunca inicia sesión. Al volver a correr borra las tres cuentas, con sus roles y con los que dieron (`UserId = @user OR GrantedByUserId = @user`). |
+| CI | `ci-frontend.yml` | `E2E_ADMIN_EMAIL` y `E2E_TARGET_EMAIL` (de `example.test`) y una contraseña del administrador generada en cada corrida y enmascarada, como las demás. El paso "Cuentas de la prueba" se las pasa a la siembra. |
+| La prueba | `tests/e2e/specs/web-admin.spec.ts` | 1) Inicio de sesión con la contraseña y alta de la app autenticadora (SEC-024). 2) El asistente desde Configuración: 2 de 5, por la razón social y el centro que dejó la siembra, y el convenio pendiente con su aviso (RF-ADM-001 CA2). 3) Una razón social moral con su RFC y su domicilio fiscal (RF-ADM-002). 4) Un centro de esa razón social, con la zona que sugiere su entidad (RF-ADM-003). 5) Un trabajador de esa razón social en ese centro, sin correo ni celular, después de confirmar el kiosco (RF-ADM-006 CA1). 6) Ese trabajador queda como jefe directo del trabajador de la siembra desde hoy (RF-ADM-009). 7) El rol RH sobre toda la organización para la cuenta sin rol, dentro de la ventana de la autenticación reciente del paso 1 (RF-ADM-011, 05 §8.3). Pasa axe en cada pantalla y deja una captura de cada una en `test-results/screenshots/admin-*.png`. |
+| Ayudas compartidas | `tests/e2e/support/identity.ts` | `required`, `escape`, `signInWithPassword` y `enrolAuthenticator`. La prueba del marcaje web usa las tres primeras en lugar de sus copias locales. |
+
+### Decisiones (parte 8i)
+
+- **Datos nuevos en cada corrida.** La razón social, el RFC, la clave del centro, el nombre y el número del trabajador llevan letras al azar. En CI la base es nueva en cada corrida, pero en local se conservan los datos anteriores (06: lo registrado no se borra), y un RFC o una clave repetidos detendrían la prueba.
+- **El trabajador de la siembra recibe al jefe; no es el jefe.** Tener jefe directo no cambia sus roles ni lo que ve en `/mi`, así que la prueba del marcaje web sigue igual corra antes o después.
+- **La persona del rol no es la del marcaje.** Si el administrador le asignara RH al trabajador de la siembra, su inicio dejaría de llevarlo a `/mi` y la prueba del marcaje dependería del orden de los archivos. Por eso la siembra crea una cuenta solo para recibir el rol.
+- **El horario base no se crea en esta prueba.** El "terminado cuando" no lo pide, la pantalla de horarios (UX-095) ya tiene sus pruebas de BLK-F1-004, y el asistente se revisa con lo que ya hay: 2 de 5.
+- **Lo que axe encontró en la web real se corrige aquí.** En la lista de centros, el enlace visible "Agregar red de la oficina" se llamaba "Agregar una red de la oficina a {centro}" para los lectores de pantalla. WCAG 2.5.3 (axe `label-content-name-mismatch`, grave) pide que el nombre accesible contenga el texto visible, para que quien usa control por voz pueda decir lo que ve. Ahora se llama "Agregar red de la oficina a {centro}".
+- **Un minuto no alcanza.** Siete pantallas con axe y captura pasan del minuto de `playwright.config.ts`; esta prueba pide tres (`test.setTimeout(180_000)`). Sigue con un solo navegador (`workers: 1`).
+- **El gate solo da por leída una vista si cada `Sql(...)` del método recibe literales** (MINOR de la revisión de Eduard0corona/ChecadorDigital#191). La regla de `_string` se aplica a la llamada: cada `<receiver>.Sql(...)` recibe un literal o varios unidos por `+`, y ningún literal con `VIEW` queda fuera de esos argumentos. Así no cuentan como leídos `string.Concat`, `string.Format`, `.Replace`, una variable, un `StringBuilder` ni un auxiliar con más parámetros que recibe el `CREATE VIEW`; la vista queda sin leer y todo contract sale NO VERIFICABLE (`_method_text`).
+
+### Trazabilidad (parte 8i)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| 10 BLK-F1-008 "terminado cuando" (E2E crear razón social → centro → trabajador → asignar jefe y rol; axe; capturas en el PR) | `web-admin.spec.ts`, `Jornada.E2E.Seed`, `ci-frontend.yml` | La E2E del administrador en el job `e2e`; las capturas suben con el artefacto `capturas-web`. |
+| SEC-024 (segundo factor de toda cuenta con contraseña) | `support/identity.ts` (`enrolAuthenticator`) | El administrador sin segundo factor da de alta la app antes de tener sesión, y la sesión lleva `pwd`, `otp` y `mfa`. |
+| TST-111 (axe en la E2E web) | `support/axe.ts` | Sin violaciones graves ni críticas en el asistente, los tres formularios con sus listas al guardar, Jefes y la ficha de roles. |
+| RF-ADM-001 CA2, RF-ADM-002, RF-ADM-003, RF-ADM-006 CA1, RF-ADM-009 y RF-ADM-011, de punta a punta | las pantallas de las partes 8c a 8h | Cada paso de la E2E con su mensaje de éxito. Sus pruebas unitarias siguen siendo las de cada parte. |
+| 11 §5.5 punto 3 (expand/contract) | `tools/check_expand_contract.py` (`_method_text`) | `test_a_view_whose_definition_the_gate_cannot_read_leaves_every_contract_unverifiable`: `string.Concat`, `string.Format`, una variable, una constante después de la definición en línea en el mismo `Up` y un `CREATE VIEW` que se pasa a un auxiliar dejan la vista NO VERIFICABLE. |
 
 ## Cambios a docs propuestos
 

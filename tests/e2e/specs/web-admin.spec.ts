@@ -1,0 +1,198 @@
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expectAccessible } from '../support/axe';
+import { enrolAuthenticator, escape, required, signInWithPassword } from '../support/identity';
+import { identityUrl } from '../support/urls';
+
+/**
+ * BLK-F1-008, "terminado cuando": the administrator configures the organization from the web, end to end and with axe on each page (TST-111). The account of
+ * tests/Jornada.E2E.Seed, TenantAdmin of the tenant without a second factor, signs in and enrols its authenticator app (SEC-024). Then the assistant
+ * (UX-090, minimal) shows what the tenant already holds; the administrator registers an employer (RF-ADM-002), a work site where it operates
+ * (RF-ADM-003) and a worker of the kiosk only (RF-ADM-006 CA1), makes that worker the direct manager of the worker of the seed (RF-ADM-009) and assigns a
+ * role over the whole organization to the account without roles of the seed, within the window of its recent authentication (RF-ADM-011, 05 §8.3). Each
+ * screen leaves its capture for the PR (test data, no real person). The names, the RFC, the code and the number are new on every run: the database of a
+ * local run keeps the ones before.
+ */
+const email = required('E2E_ADMIN_EMAIL');
+const password = required('E2E_ADMIN_PASSWORD');
+const tenant = required('E2E_TENANT');
+const sessionPath = '/api/v1/bff/session';
+const loginPath = `/api/v1/bff/login?returnUrl=${encodeURIComponent(sessionPath)}`;
+
+interface Session {
+  tenantId: string;
+  roles: string[];
+  methods: string[];
+}
+
+test('el administrador configura la organización desde la web: asistente, razón social, centro, trabajador, jefe directo y rol, con axe en cada pantalla @SEC-024 @TST-111 @RF-ADM-001 @RF-ADM-002 @RF-ADM-003 @RF-ADM-006 @RF-ADM-009 @RF-ADM-011', async ({
+  page,
+}) => {
+  // Seven screens, each with axe and its capture: more than the minute of one sign-in.
+  test.setTimeout(180_000);
+  const run = word(6);
+  const employer = `Comercializadora ${run}`;
+  const rfc = `ETE000101${letters(3)}`;
+  const site = `Planta ${run}`;
+  const manager = { given: 'Jefa', family: word(7) };
+  const managerName = `${manager.given} ${manager.family}`;
+
+  // 1. The sign-in of the administrator: the password, then the enrolment of the app (SEC-024), and back at the API with its session.
+  await page.goto(loginPath);
+  await expect(page).toHaveURL(new RegExp(`^${escape(identityUrl)}/Account/Login`));
+  await signInWithPassword(page, email, password);
+  await enrolAuthenticator(page);
+  await expect(page).toHaveURL(new RegExp(`${escape(sessionPath)}$`));
+  const session = await readSession(page);
+  expect(session.tenantId).toBe(tenant);
+  expect(session.roles).toContain('TenantAdmin');
+  expect(session.methods).toEqual(expect.arrayContaining(['pwd', 'otp', 'mfa']));
+
+  // 2. The assistant, the first screen the settings offer to the administrator: the seed left an employer and a work site, so two of five are done,
+  // and the agreement stays pending with what the record loses as evidence (RF-ADM-001 CA2).
+  await page.goto('/configuracion');
+  await page
+    .getByRole('navigation', { name: 'Pantallas de configuración' })
+    .getByRole('link', { name: /^Asistente/ })
+    .click();
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Asistente de configuración' }),
+  ).toBeVisible();
+  const ready = page.getByRole('progressbar', { name: 'Listo para operar' });
+  await expect(ready).toHaveAttribute('value', '2');
+  await expect(ready).toHaveAttribute('max', '5');
+  const steps = page.getByRole('list', { name: 'Pasos para operar' });
+  await expect(steps.getByText('Pendiente: convenio')).toBeVisible();
+  await expect(
+    steps.getByText(
+      'Sin convenio aceptado, el registro pierde fuerza como prueba (art. 132 fr. XXXIV).',
+    ),
+  ).toBeVisible();
+  await expectAccessible(page);
+  await capture(page, 'admin-asistente');
+
+  // 3. An employer (RF-ADM-002): a person "moral" with its RFC and its fiscal address.
+  await page.goto('/configuracion/razones-sociales/nueva');
+  await page.getByLabel(/^Razón social/).fill(employer);
+  await page.getByLabel(/^RFC/).fill(rfc);
+  await fillAddress(page);
+  await expectAccessible(page);
+  await capture(page, 'admin-razon-social');
+  await page.getByRole('button', { name: 'Guardar' }).click();
+  await expect(page.getByText(`Se agregó la razón social ${employer}.`)).toBeVisible();
+  await expect(page).toHaveURL(/\/configuracion\/razones-sociales$/);
+  await expectAccessible(page);
+
+  // 4. A work site where that employer operates (RF-ADM-003): its zone is the one its state suggests (America/Mexico_City).
+  await page.goto('/configuracion/centros/nuevo');
+  await page.getByLabel(/^Nombre/).fill(site);
+  await page.getByLabel(/^Clave/).fill(`E2E-${letters(4)}`);
+  await page.getByLabel(/^Tipo/).selectOption({ label: 'Planta' });
+  await fillAddress(page);
+  await page.getByRole('checkbox', { name: employer }).check();
+  await expect(page.getByLabel(/^Zona horaria/).locator('option:checked')).toContainText(
+    'America/Mexico_City',
+  );
+  await expectAccessible(page);
+  await capture(page, 'admin-centro');
+  await page.getByRole('button', { name: 'Guardar' }).click();
+  await expect(page.getByText(`Se agregó el centro de trabajo ${site}.`)).toBeVisible();
+  await expect(page).toHaveURL(/\/configuracion\/centros$/);
+  await expectAccessible(page);
+
+  // 5. A worker of that employer at that work site, hired today, without an email nor a phone: only after confirming the kiosk (RF-ADM-006 CA1).
+  await page.goto('/personas/nuevo');
+  await page.getByLabel(/^Nombre o nombres/).fill(manager.given);
+  await page.getByLabel(/^Primer apellido/).fill(manager.family);
+  await page.getByLabel(/^Razón social/).selectOption({ label: employer });
+  await page.getByLabel(/^Número de empleado/).fill(`E2E-J${letters(6)}`);
+  await page.getByLabel(/^Centro de trabajo/).selectOption({ label: site });
+  await page.getByRole('checkbox', { name: 'Solo marcará en un kiosco' }).check();
+  await expectAccessible(page);
+  await capture(page, 'admin-trabajador');
+  await page.getByRole('button', { name: 'Registrar trabajador' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Registraste a' })).toContainText(
+    `Registraste a ${managerName}.`,
+  );
+  await expect(page).toHaveURL(/\/personas$/);
+  await expectAccessible(page);
+
+  // 6. That worker becomes the direct manager of the worker of the seed from today (RF-ADM-009; 07: POST /employees/{employeeId}/manager).
+  await page.goto('/configuracion/estructura/jefes');
+  await page.getByRole('searchbox', { name: 'Buscar trabajador' }).fill('Persona');
+  await page
+    .getByRole('group', { name: 'Trabajadores encontrados' })
+    .getByRole('radio', { name: /^Persona E2E, número / })
+    .check();
+  await expect(page.getByText('No tiene jefe directo: sus solicitudes van a RH.')).toBeVisible();
+  await page.getByRole('searchbox', { name: 'Buscar al nuevo jefe' }).fill(manager.family);
+  await page
+    .getByRole('group', { name: 'Personas encontradas' })
+    .getByRole('radio', { name: new RegExp(`^${escape(managerName)}, número `) })
+    .check();
+  await page.getByRole('button', { name: 'Cambiar jefe' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'es jefe directo de' })).toHaveText(
+    new RegExp(
+      `^Desde el .+, ${escape(managerName)} es jefe directo de Persona E2E, número [A-Z0-9-]+\\.$`,
+    ),
+  );
+  await expect(
+    page.getByText(new RegExp(`^Su jefe directo es ${escape(managerName)} desde el `)),
+  ).toBeVisible();
+  await expectAccessible(page);
+  await capture(page, 'admin-jefe-directo');
+
+  // 7. A role over the whole organization for the account without roles (RF-ADM-011): the sign-in of step 1 is the recent authentication it asks for.
+  await page.goto('/configuracion/roles');
+  await expect(page.getByRole('heading', { level: 1, name: 'Roles y usuarios' })).toBeVisible();
+  await page.getByRole('link', { name: 'Cuenta sin rol E2E' }).click();
+  await expect(page.getByRole('heading', { level: 2, name: 'Asignar un rol' })).toBeVisible();
+  await page.getByLabel(/^Rol\b/).selectOption({ label: 'RH' });
+  await page.getByLabel(/^Alcance/).selectOption({ label: 'Toda la organización' });
+  await expectAccessible(page);
+  await page.getByRole('button', { name: 'Asignar rol' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Asignaste' })).toHaveText(
+    'Asignaste RH · Toda la organización a Cuenta sin rol E2E.',
+  );
+  await expectAccessible(page);
+  await capture(page, 'admin-rol');
+});
+
+/** The session of the BFF, read as the SPA reads it: same origin, with the cookie (SameSite=Strict). */
+async function readSession(page: Page): Promise<Session> {
+  const response = await page.evaluate(async (path) => {
+    const answer = await fetch(path, { credentials: 'same-origin' });
+    return { status: answer.status, body: await answer.text() };
+  }, sessionPath);
+  expect(response.status).toBe(200);
+  return JSON.parse(response.body) as Session;
+}
+
+/** The fiscal address of the forms of employer and work site (06: AddressJson), in Mexico City. */
+async function fillAddress(page: Page): Promise<void> {
+  await page.getByLabel(/^Calle/).fill('Av. Insurgentes Sur');
+  await page.getByLabel(/^Número exterior/).fill('1000');
+  await page.getByLabel(/^Colonia/).fill('Del Valle');
+  await page.getByLabel(/^Código postal/).fill('03100');
+  await page.getByLabel(/^Municipio o alcaldía/).fill('Benito Juárez');
+  await page.getByLabel(/^Entidad federativa/).selectOption({ label: 'Ciudad de México' });
+}
+
+/** The capture of the page for the PR (CI uploads test-results/screenshots). */
+async function capture(page: Page, name: string): Promise<void> {
+  await page.screenshot({ path: `test-results/screenshots/${name}.png`, fullPage: true });
+}
+
+/** Capital letters at random. */
+function letters(count: number): string {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  return Array.from({ length: count }, () => alphabet.charAt(Math.floor(Math.random() * 26))).join(
+    '',
+  );
+}
+
+/** A word at random, capitalized ("Kxqpzr"). */
+function word(count: number): string {
+  const text = letters(count);
+  return text.charAt(0) + text.slice(1).toLowerCase();
+}

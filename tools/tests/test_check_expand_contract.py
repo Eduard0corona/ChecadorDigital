@@ -972,7 +972,8 @@ class GitCliTests(TempRepoTestCase):
         """The review of Eduard0corona/ChecadorDigital#189: a view the base maps, defined in a constant or with an interpolated
         name, reads columns the gate cannot see; until its definition is written inline, no contract counts as covered. The
         review of Eduard0corona/ChecadorDigital#190: nor while part of it is out of sight (holes of an interpolated string, or a
-        `+` next to a constant); and a literal split in the middle of a word counts joined."""
+        `+` next to a constant); and a literal split in the middle of a word counts joined. The review of
+        Eduard0corona/ChecadorDigital#191: nor when another call or a variable builds the text of the Sql(...)."""
         hidden = """
         modelBuilder.Entity("Jornada.Modules.Sample.Hidden", b =>
             {
@@ -994,6 +995,24 @@ class GitCliTests(TempRepoTestCase):
             'migrationBuilder.Sql("CREATE VIEW [sample].[Hidden] AS SELECT " + Columns + " AS Shown FROM [sample].[Other]");', name="Hidden"
         )
         split = migration('migrationBuilder.Sql("CREATE VIEW [sample].[Hidden] AS SELECT Leg" + "acy AS Shown FROM [sample].[Other]");', name="Hidden")
+        joined = migration(
+            'migrationBuilder.Sql(string.Concat("CREATE VIEW [sample].[Hidden] AS SELECT ", Columns, " AS Shown FROM [sample].[Other]"));', name="Hidden"
+        )
+        formatted = migration(
+            'migrationBuilder.Sql(string.Format("CREATE VIEW [sample].[Hidden] AS SELECT {0} AS Shown FROM [sample].[Other]", Columns));', name="Hidden"
+        )
+        variable = migration(
+            'var sql = "CREATE VIEW [sample].[Hidden] AS SELECT Ghost AS Shown FROM [sample].[Thing]";\nmigrationBuilder.Sql(sql);', name="Hidden"
+        )
+        # Each rule on its own: a Sql(...) of a constant after the inline definition in the same Up (no literal with VIEW is
+        # left out of a Sql(...)), and the CREATE VIEW handed to a helper that builds the SQL (no Sql(...) in Up at all).
+        redefined = migration(
+            'migrationBuilder.Sql("CREATE VIEW [sample].[Hidden] AS SELECT Ghost AS Shown FROM [sample].[Thing]");\nmigrationBuilder.Sql(Scripts.Again);',
+            name="Hidden",
+        )
+        helper = migration(
+            'Views.Create(migrationBuilder, "CREATE VIEW [sample].[Hidden] AS SELECT Ghost AS Shown FROM [sample].[Thing]");', name="Hidden"
+        )
         inline = migration('migrationBuilder.Sql("CREATE VIEW [sample].[Hidden] AS SELECT Ghost AS Shown FROM [sample].[Thing]");', name="Hidden")
         up = 'migrationBuilder.DropColumn(name: "Legacy", schema: "sample", table: "Other");'
         cases = [
@@ -1002,6 +1021,11 @@ class GitCliTests(TempRepoTestCase):
             (holes, 1, "NO VERIFICABLE: el código N-1 lee la vista sample.hidden"),
             (concatenated, 1, "NO VERIFICABLE: el código N-1 lee la vista sample.hidden"),
             (split, 1, f"todavía nombra «Legacy» ({MIGRATIONS}/20261201095000_Hidden.cs, vista sample.hidden)"),
+            (joined, 1, "NO VERIFICABLE: el código N-1 lee la vista sample.hidden"),
+            (formatted, 1, "NO VERIFICABLE: el código N-1 lee la vista sample.hidden"),
+            (variable, 1, "NO VERIFICABLE: el código N-1 lee la vista sample.hidden"),
+            (redefined, 1, "NO VERIFICABLE: el código N-1 lee la vista sample.hidden"),
+            (helper, 1, "NO VERIFICABLE: el código N-1 lee la vista sample.hidden"),
             (inline, 0, ""),
         ]
         for definition, code, expected in cases:

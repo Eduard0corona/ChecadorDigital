@@ -370,11 +370,11 @@ describe('UX-092, the work sites', () => {
 
     expect(
       await screen.findByRole('link', {
-        name: 'Agregar una red de la oficina a Planta Hermosillo',
+        name: 'Agregar red de la oficina a Planta Hermosillo',
       }),
     ).toHaveAttribute('href', '/configuracion/red/nueva?centro=hmo');
     expect(
-      screen.queryByRole('link', { name: 'Agregar una red de la oficina a Oficina CDMX' }),
+      screen.queryByRole('link', { name: 'Agregar red de la oficina a Oficina CDMX' }),
     ).not.toBeInTheDocument();
   });
 
