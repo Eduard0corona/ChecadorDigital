@@ -36,6 +36,7 @@ const ana: EmployeeSummary = {
   position: null,
   usesKioskOnly: false,
   status: 'Active',
+  invitation: null,
 };
 
 const item = (

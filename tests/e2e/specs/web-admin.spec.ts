@@ -198,6 +198,12 @@ test('el administrador configura la organización desde la web: asistente, razó
     }),
   ).toBeVisible();
   await expectAccessible(page);
+  // And Personas says where their account stands (UX-077 "cuenta", part 9i-2).
+  await page.goto('/personas');
+  await page.getByRole('searchbox', { name: 'Buscar' }).fill(invitedNumber);
+  await expect(page.getByRole('row', { name: new RegExp(invitedName) })).toContainText(
+    'Invitación enviada',
+  );
 
   // 8. A role over the whole organization for the account without roles (RF-ADM-011): the sign-in of step 1 is the recent authentication it asks for.
   await page.goto('/configuracion/roles');

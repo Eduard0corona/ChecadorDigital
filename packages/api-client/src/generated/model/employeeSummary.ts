@@ -5,6 +5,7 @@
  * API REST de Jornada, registro electrónico de jornada. Versionada por ruta (/api/v1); los errores usan Problem Details (RFC 9457) con códigos estables.
  * OpenAPI spec version: 1.0.0
  */
+import type { EmployeeInvitationSummary } from './employeeInvitationSummary';
 
 export interface EmployeeSummary {
   id: string;
@@ -25,4 +26,5 @@ export interface EmployeeSummary {
   position: string | null;
   usesKioskOnly: boolean;
   status: string;
+  invitation: null | EmployeeInvitationSummary;
 }

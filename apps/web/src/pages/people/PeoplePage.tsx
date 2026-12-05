@@ -1,6 +1,7 @@
 import {
   employeesList,
   getEmployeesListQueryKey,
+  serverNow,
   type ApiProblem,
   type EmployeeSummary,
   type EmployeesListParams,
@@ -27,7 +28,9 @@ import {
   INVITATIONS,
   MAX_PRINTED,
   PRINT_INVITATIONS,
+  accountState,
   canInvite,
+  type AccountState,
   type PrintInvitationsState,
 } from './invitations';
 import { NEW_PERSON, STATUSES, isStatus, personPath, personSavedOf, type Status } from './person';
@@ -42,6 +45,7 @@ interface PersonRow {
   person: EmployeeSummary;
   workSite: string;
   department: string;
+  account: AccountState;
   chosen: boolean;
   toggle: () => void;
 }
@@ -56,6 +60,18 @@ interface Filters {
 /** The status of a worker in words; one this web does not know yet is shown as the API names it. */
 export function statusLabel(t: Translate, status: string): string {
   return isStatus(status) ? t(($) => $.page.people.statuses[status]) : status;
+}
+
+/** Where the account of a worker stands, in words (UX-077 "cuenta"). */
+function accountLabel(t: Translate, account: AccountState): string {
+  switch (account.kind) {
+    case 'late':
+      return t(($) => $.page.people.accounts.late, { count: account.days });
+    case 'other':
+      return account.status;
+    default:
+      return t(($) => $.page.people.accounts[account.kind]);
+  }
 }
 
 /**
@@ -148,6 +164,8 @@ export function PeoplePage() {
       ? t(($) => $.page.people.list.loadingName)
       : unknown;
   };
+  // The days of an invitation by the clock of the server, the same one that answers `olderThanDays` in the list of invitations.
+  const now = serverNow();
   const rows: PersonRow[] =
     list.data?.pages
       .flatMap((page) => page.items)
@@ -165,6 +183,7 @@ export function PeoplePage() {
           person.departmentId,
           t(($) => $.page.people.list.unknownDepartment),
         ),
+        account: accountState(person, now),
         chosen: chosen.has(person.id),
         toggle: () => {
           toggle(person);
@@ -250,6 +269,11 @@ export function PeoplePage() {
         header: t(($) => $.page.people.list.status),
         id: 'status',
         cell: ({ row }) => statusLabel(t, row.original.person.status),
+      },
+      {
+        header: t(($) => $.page.people.accounts.column),
+        id: 'account',
+        cell: ({ row }) => accountLabel(t, row.original.account),
       },
     ],
     [t],

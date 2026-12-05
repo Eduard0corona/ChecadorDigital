@@ -35,6 +35,7 @@ export * from './effectiveHolidayView';
 export * from './effectivePolicyGetParams';
 export * from './effectivePolicyItem';
 export * from './effectivePolicyView';
+export * from './employeeInvitationSummary';
 export * from './employeePage';
 export * from './employeesListParams';
 export * from './employeeSummary';

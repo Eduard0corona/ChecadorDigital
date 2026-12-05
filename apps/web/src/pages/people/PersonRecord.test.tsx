@@ -146,6 +146,7 @@ const summaryOf = (employee: EmployeeView): EmployeeSummary => ({
   position: 'Supervisora',
   usesKioskOnly: employee.usesKioskOnly,
   status: employee.status,
+  invitation: null,
 });
 
 interface Sent {

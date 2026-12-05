@@ -25,6 +25,7 @@ import { LoadingRows } from '../schedules/SchedulesPage';
 import { pageParams, PAGE_SIZE } from '../schedules/paging';
 import {
   INVITATION_STATUSES,
+  LATE_AFTER_DAYS,
   MAX_PRINTED,
   PRINT_INVITATIONS,
   WAITING_DAYS,
@@ -112,7 +113,7 @@ export function InvitationsPage() {
   const navigate = useNavigate();
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const [status, setStatus] = useState<InvitationStatus | 'all'>('Sent');
-  const [olderThanDays, setOlderThanDays] = useState(3);
+  const [olderThanDays, setOlderThanDays] = useState<number>(LATE_AFTER_DAYS);
   const list = useInvitations({ status, olderThanDays });
   // The chosen workers by id, with their name for the page of the sheets, in the order they were chosen.
   const [chosen, setChosen] = useState<ReadonlyMap<string, string>>(() => new Map());
@@ -213,7 +214,7 @@ export function InvitationsPage() {
     [t, zone],
   );
   const extra = chosen.size - MAX_PRINTED;
-  const filtered = status !== 'Sent' || olderThanDays !== 3;
+  const filtered = status !== 'Sent' || olderThanDays !== LATE_AFTER_DAYS;
 
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-4">

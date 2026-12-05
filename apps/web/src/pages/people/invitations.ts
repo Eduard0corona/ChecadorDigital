@@ -18,6 +18,9 @@ export const isInvitationStatus = (value: string): value is InvitationStatus =>
 /** The days since the sending the filter offers (07 `olderThanDays`; 0 is any): RF-ADM-008 CA2 reads "sin activar a los 3 días". */
 export const WAITING_DAYS = [0, 3, 7, 14, 30] as const;
 
+/** The days after which an invitation still waiting is late (RF-ADM-008 CA2): the default of the list of invitations and of the column "Cuenta". */
+export const LATE_AFTER_DAYS = 3;
+
 /** Whether an invitation can be printed again: one still waiting or whose code expired. An activated one needs none, and a cancelled one was replaced. */
 export const canReprint = (invitation: InvitationView) =>
   invitation.status === 'Sent' || invitation.status === 'Expired';
@@ -25,7 +28,7 @@ export const canReprint = (invitation: InvitationView) =>
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** The whole days since the invitation was sent, at the instant given (the clock of the server), never fewer than 0. */
-export const daysWaiting = (invitation: InvitationView, now: number) =>
+export const daysWaiting = (invitation: { sentAt: string }, now: number) =>
   Math.max(0, Math.floor((now - Date.parse(invitation.sentAt)) / DAY_MS));
 
 /** 07 POST /invitations/print: from 1 to 100 workers a print (part 9b). */
@@ -44,10 +47,53 @@ export interface PrintInvitationsState {
 
 /**
  * Whether a worker of the list can get a printed invitation: one in force who does not mark only at a kiosk (RF-ADM-006 CA1: without e-mail nor
- * mobile there is no account to activate). The API refuses the others, and one who already activated, which the list does not know yet.
+ * mobile there is no account to activate) and has not activated their account yet. The API refuses the others too.
  */
 export const canInvite = (person: EmployeeSummary) =>
-  person.status === 'Active' && !person.usesKioskOnly;
+  person.status === 'Active' && !person.usesKioskOnly && person.invitation?.status !== 'Activated';
+
+/**
+ * Where the account of a worker stands (UX-077 "cuenta"; part 9i-2): who left or marks only at a kiosk first, then their invitation, the latest that
+ * counts as the API chooses it. One still waiting is late after `LATE_AFTER_DAYS` whole days by the clock of the server; a state this web does not
+ * know yet travels as the API names it.
+ */
+export type AccountState =
+  | {
+      kind:
+        'terminated' | 'kioskOnly' | 'notInvited' | 'active' | 'invited' | 'expired' | 'revoked';
+    }
+  | { kind: 'late'; days: number }
+  | { kind: 'other'; status: string };
+
+export function accountState(person: EmployeeSummary, now: number): AccountState {
+  if (person.status === 'Terminated') {
+    return { kind: 'terminated' };
+  }
+
+  if (person.usesKioskOnly) {
+    return { kind: 'kioskOnly' };
+  }
+
+  const invitation = person.invitation;
+  if (invitation === null) {
+    return { kind: 'notInvited' };
+  }
+
+  switch (invitation.status) {
+    case 'Activated':
+      return { kind: 'active' };
+    case 'Expired':
+      return { kind: 'expired' };
+    case 'Revoked':
+      return { kind: 'revoked' };
+    case 'Sent': {
+      const days = daysWaiting(invitation, now);
+      return days >= LATE_AFTER_DAYS ? { kind: 'late', days } : { kind: 'invited' };
+    }
+    default:
+      return { kind: 'other', status: invitation.status };
+  }
+}
 
 /** The chosen workers of the state of the route, or null when it brings none (the page was opened by its address). */
 export function chosenWorkersOf(state: unknown): ChosenWorker[] | null {

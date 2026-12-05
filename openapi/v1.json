@@ -14406,6 +14406,21 @@
           }
         }
       },
+      "EmployeeInvitationSummary": {
+        "required": [
+          "status",
+          "sentAt"
+        ],
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "sentAt": {
+            "type": "string"
+          }
+        }
+      },
       "EmployeePage": {
         "required": [
           "items",
@@ -14440,7 +14455,8 @@
           "departmentId",
           "position",
           "usesKioskOnly",
-          "status"
+          "status",
+          "invitation"
         ],
         "type": "object",
         "properties": {
@@ -14501,6 +14517,16 @@
           },
           "status": {
             "type": "string"
+          },
+          "invitation": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EmployeeInvitationSummary"
+              }
+            ]
           }
         }
       },
