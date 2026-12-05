@@ -3,7 +3,6 @@ import { Button, formatLocalDate } from '@jornada/ui-web';
 import { useId, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
-import { serverToday } from '../policies/group';
 import {
   EMPLOYER_TRANSFER,
   isTerminationReason,
@@ -55,12 +54,12 @@ function Offer({ intro, action, to }: { intro: string; action: string; to: strin
 
 /**
  * UX-078, "Movimientos": the termination, the transfer to another employer and the rehire of a worker (RF-ADM-015). A relation in force offers
- * its termination and its transfer; a closed one says its last day worked and its reason (one closed on a day still to come says the termination is
- * programmed: the worker stays active until then, BLK-F1-002 §5) and offers the rehire, which follows a termination.
+ * its termination and its transfer; a closed one says its last day worked and its reason and offers the rehire, which follows a termination. While the
+ * API still counts the worker active (its day in the zone of their work site, BLK-F1-002 §5) the termination is programmed: the status of the API says
+ * so, never the day of the browser.
  */
 export function PersonMoves({ employee }: { employee: EmployeeView }) {
   const { t } = useTranslation();
-  const today = serverToday();
   const { employment } = employee;
   if (employment === null) {
     return (
@@ -97,7 +96,7 @@ export function PersonMoves({ employee }: { employee: EmployeeView }) {
         <dl className="flex flex-col gap-2">
           <div className="flex flex-col gap-1 sm:flex-row sm:gap-4">
             <dt className="text-muted-foreground sm:w-56 sm:shrink-0">
-              {employment.terminationDate >= today
+              {employee.status === 'Active'
                 ? t(($) => $.page.people.record.moves.programmed)
                 : t(($) => $.page.people.record.moves.lastDay)}
             </dt>

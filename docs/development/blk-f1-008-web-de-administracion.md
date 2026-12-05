@@ -1,6 +1,6 @@
 # BLK-F1-008 — Web de administración de la organización
 
-> **Estado (5-dic-2026):** en curso. Las partes 8a, 8b, 8c-1, 8c-2, 8d, 8e-1, 8e-2, 8e-3, 8f-1, 8f-2 y 8f-3 están fusionadas (Eduard0corona/ChecadorDigital#174, Eduard0corona/ChecadorDigital#176, Eduard0corona/ChecadorDigital#177, Eduard0corona/ChecadorDigital#178, Eduard0corona/ChecadorDigital#179, Eduard0corona/ChecadorDigital#180, Eduard0corona/ChecadorDigital#181, Eduard0corona/ChecadorDigital#182, Eduard0corona/ChecadorDigital#183, Eduard0corona/ChecadorDigital#184 y Eduard0corona/ChecadorDigital#185); la 8f-4 está en este PR.
+> **Estado (5-dic-2026):** en curso. Las partes 8a, 8b, 8c-1, 8c-2, 8d, 8e-1, 8e-2, 8e-3, 8f-1, 8f-2, 8f-3 y 8f-4 están fusionadas (Eduard0corona/ChecadorDigital#174, Eduard0corona/ChecadorDigital#176, Eduard0corona/ChecadorDigital#177, Eduard0corona/ChecadorDigital#178, Eduard0corona/ChecadorDigital#179, Eduard0corona/ChecadorDigital#180, Eduard0corona/ChecadorDigital#181, Eduard0corona/ChecadorDigital#182, Eduard0corona/ChecadorDigital#183, Eduard0corona/ChecadorDigital#184, Eduard0corona/ChecadorDigital#185 y Eduard0corona/ChecadorDigital#186); la 8f-5 está en este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-007. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-007.
 >
@@ -20,8 +20,8 @@
 >    - **8f-1** (Eduard0corona/ChecadorDigital#183; §9): UX-077, la lista y el alta (RF-ADM-006 CA1 y CA2);
 >    - **8f-2** (Eduard0corona/ChecadorDigital#184; §10): UX-078, la ficha con sus pestañas Datos y Laboral (esta solo lee);
 >    - **8f-3** (Eduard0corona/ChecadorDigital#185; §11): en Laboral, el historial de adscripciones y el cambio de adscripción con fecha efectiva (`POST /employees/{employeeId}/assignments`);
->    - **8f-4** (este PR; §12): la pestaña Movimientos y la baja con sus consecuencias (RF-ADM-015);
->    - **8f-5** (§13): en Movimientos, la transferencia a otra razón social y el reingreso (RF-ADM-015).
+>    - **8f-4** (Eduard0corona/ChecadorDigital#186; §12): la pestaña Movimientos y la baja con sus consecuencias (RF-ADM-015);
+>    - **8f-5** (este PR; §13): en Movimientos, la transferencia a otra razón social y el reingreso (RF-ADM-015).
 > 7. **8g**: los roles, en dos PR:
 >    - **8g-1**: `GET /users` con las personas del tenant, su estado, su MFA y su trabajador vinculado;
 >    - **8g-2**: UX-098, roles y usuarios (RF-ADM-011).
@@ -363,9 +363,9 @@ UX-078 pone en **Movimientos** la baja, la transferencia y el reingreso, y pide 
 
 | Qué | Dónde | Cómo |
 |---|---|---|
-| La pestaña | `PersonMoves` en `/personas/:employeeId/movimientos` | La tercera pestaña de la ficha, con `Organization.Manage`. Con una relación vigente explica la baja y ofrece "Dar de baja". Con una relación cerrada dice el último día laborado y el motivo; si ese día todavía no pasa, dice que la baja está programada (el trabajador sigue activo hasta entonces, BLK-F1-002 §5). Una relación que cerró una transferencia dice "Transferencia a otra razón social". |
+| La pestaña | `PersonMoves` en `/personas/:employeeId/movimientos` | La tercera pestaña de la ficha, con `Organization.Manage`. Con una relación vigente explica la baja y ofrece "Dar de baja". Con una relación cerrada dice el último día laborado y el motivo; mientras la API todavía cuenta al trabajador activo, dice que la baja está programada (el trabajador sigue activo hasta ese día en la zona de su centro, BLK-F1-002 §5). Lo decide el estado que da la API, no el día del navegador (MINOR 4811221335 de Eduard0corona/ChecadorDigital#186, en la parte 8f-5). Una relación que cerró una transferencia dice "Transferencia a otra razón social". |
 | La baja | `TerminationPage` en `…/movimientos/baja` | Pide el último día laborado y el motivo. El día va el del ingreso o el del inicio de la adscripción sin fin, o después (07: `EffectiveDateConflict`; el historial no se reescribe), y puede ser un día que todavía no llega. El motivo es uno del catálogo de la API (`TerminationReasons`): Renuncia, Despido, Mutuo acuerdo, Fin de contrato por tiempo u obra determinados, Jubilación o pensión, Fallecimiento u Otro; la pantalla dice que es una categoría para reportes, no la calificación legal. Va con su `Idempotency-Key`. Con éxito vuelve a Movimientos, dice el último día y vuelve a leer todo lo que la baja cambia: el trabajador, la lista, sus adscripciones, los jefes y los equipos. |
-| Las consecuencias | `Consequences` | Antes de enviar, y con los días del último día elegido: desde el día siguiente ya no marca (RF-ADM-015 CA1, `GetPunchContext`); su adscripción, sus equipos y su jefe directo terminan ese día; quienes lo tienen como jefe se quedan sin jefe desde el día siguiente y hay que asignarles otro en Jefes; sus datos, marcajes e historial se conservan; y una baja registrada no se mueve ni se repite. |
+| Las consecuencias | `Consequences` | Antes de enviar, y con los días del último día elegido: desde el día siguiente ya no marca (RF-ADM-015 CA1, `GetPunchContext`); su adscripción, sus equipos, sus grupos de políticas y su jefe directo terminan ese día; una entrada programada a un equipo o a un grupo después de ese día se descarta, porque nunca aplicó (`EndMembershipsAsync`); quienes lo tienen como jefe se quedan sin jefe desde el día siguiente y hay que asignarles otro en Jefes; sus datos, sus marcajes y el historial de lo que ya aplicó se conservan; y una baja registrada no se mueve ni se repite. Los grupos de políticas y las entradas descartadas se agregaron en la parte 8f-5 (MINOR 4811216945 de Eduard0corona/ChecadorDigital#186). |
 | Los errores | `TerminationPage` | `EffectiveDateConflict` va en el día y vuelve a leer las adscripciones. `InvalidStateTransition` dice que alguien registró la baja mientras tanto. `ManagerTreeBusy` pide intentar de nuevo. Un 400 va por campo; 404 dice que el trabajador no existe y 403 que está fuera del alcance. A un trabajador que ya tiene baja, o sin relación laboral, la página se lo dice y no ofrece el formulario. |
 
 ### Decisiones y `SUPUESTO:` (parte 8f-4)
@@ -382,9 +382,9 @@ UX-078 pone en **Movimientos** la baja, la transferencia y el reingreso, y pide 
 | Requisito | Código | Prueba |
 |---|---|---|
 | RF-ADM-015 (la baja con fecha y motivo) | `TerminationPage`, `PersonMoves` | `PersonRecord.test.tsx`: la baja desde Movimientos con su llave y el borrador exacto, las consecuencias con sus días, y la ficha que vuelve a leerse como "Baja" con el día y el motivo; una baja futura queda programada y el trabajador sigue vigente; un día antes de la adscripción sin fin y una baja sin motivo no se envían. |
-| UX-078 (lista de consecuencias) | `Consequences` | `PersonRecord.test.tsx`: sin día dice que se elija; con día, las cinco líneas con el día siguiente y el último día. |
+| UX-078 (lista de consecuencias) | `Consequences` | `PersonRecord.test.tsx`: sin día dice que se elija; con día, las seis líneas con el día siguiente y el último día. |
 | Los errores de la API | `TerminationPage` | `PersonRecord.test.tsx`: `EffectiveDateConflict` en el día y las adscripciones se vuelven a leer; `ManagerTreeBusy`; un 400 por campo; `InvalidStateTransition`; 403 fuera del alcance. |
-| La baja ya registrada y el permiso | `PersonMoves`, `TerminationPage`, `App.tsx` | `PersonRecord.test.tsx`: el último día y el motivo sin "Dar de baja", y su página dice que ya tiene baja; la relación cerrada por una transferencia; el auditor ve "Sin acceso" sin leer `/employees`. |
+| La baja ya registrada y el permiso | `PersonMoves`, `TerminationPage`, `App.tsx` | `PersonRecord.test.tsx`: el último día y el motivo sin "Dar de baja", y su página dice que ya tiene baja; la relación cerrada por una transferencia; el auditor ve "Sin acceso" sin leer `/employees`. A las 05:30 UTC del 6-dic, con el último día el 5-dic, la pestaña dice "baja programada" si la API cuenta al trabajador activo y "Último día laborado" si no (parte 8f-5). |
 
 ## 13. La transferencia y el reingreso (parte 8f-5)
 

@@ -1202,9 +1202,10 @@ describe('UX-078, the termination of a worker (RF-ADM-015)', () => {
         .map((item) => item.textContent),
     ).toEqual([
       `Desde el ${formatLocalDate(addDays(last, 1))} ya no puede marcar: no tiene relación laboral vigente.`,
-      `Su adscripción, sus equipos y su jefe directo terminan el ${formatLocalDate(last)}.`,
+      `Su adscripción, sus equipos, sus grupos de políticas y su jefe directo terminan el ${formatLocalDate(last)}.`,
+      'Si tenía programado entrar a un equipo o a un grupo de políticas después de ese día, esa entrada se descarta: nunca aplicó.',
       `Quienes lo tienen como jefe directo se quedan sin jefe desde el ${formatLocalDate(addDays(last, 1))}: asígnales otro en Jefes.`,
-      'Sus datos, sus marcajes y su historial se conservan.',
+      'Sus datos, sus marcajes y el historial de lo que ya aplicó se conservan.',
       'Una baja registrada no se mueve ni se repite: revisa el día y el motivo antes de darla.',
     ]);
     await user.click(screen.getByRole('button', { name: 'Dar de baja' }));
@@ -1734,6 +1735,37 @@ describe('UX-078, the rehire of a worker (RF-ADM-015)', () => {
       REHIRE,
     );
   });
+
+  it.each([
+    ['Active', 'Último día laborado (baja programada)'],
+    ['Terminated', 'Último día laborado'],
+  ] as const)(
+    'with the API saying %s, the last day reads "%s", whatever the day of the browser',
+    async (status, label) => {
+      // 05:30 UTC of 6-dic: the browser (UTC) is on 6-dic, and Monterrey (UTC-6), where the work site is, still on 5-dic, the last day. The API decides
+      // whether the worker is still active with the day of the work site; the tab follows it.
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-12-06T05:30:00Z'));
+      try {
+        renderRecord(MOVES, hr, {
+          employee: ana({
+            status,
+            employment: {
+              ...EMPLOYMENT,
+              terminationDate: '2026-12-05',
+              terminationReasonCode: 'Resignation',
+            },
+            assignment: status === 'Active' ? ASSIGNMENT : null,
+          }),
+          assignments: [{ ...ASSIGNMENT, validTo: '2026-12-06' }],
+        });
+        expect(await screen.findByText(label)).toBeInTheDocument();
+        expect(screen.getByText(formatLocalDate('2026-12-05'))).toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it('the auditor sees no access to the transfer nor to the rehire, without reading the worker', async () => {
     const { sent, router } = renderRecord(REHIRE, auditor);

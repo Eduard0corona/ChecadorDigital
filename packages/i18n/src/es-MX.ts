@@ -1906,10 +1906,12 @@ export const esMX = {
           title: 'Qué pasa con la baja',
           pickDay: 'Elige el último día laborado para ver qué pasa y desde cuándo.',
           punch: 'Desde el {{date}} ya no puede marcar: no tiene relación laboral vigente.',
-          ends: 'Su adscripción, sus equipos y su jefe directo terminan el {{date}}.',
+          ends: 'Su adscripción, sus equipos, sus grupos de políticas y su jefe directo terminan el {{date}}.',
+          scheduled:
+            'Si tenía programado entrar a un equipo o a un grupo de políticas después de ese día, esa entrada se descarta: nunca aplicó.',
           reports:
             'Quienes lo tienen como jefe directo se quedan sin jefe desde el {{date}}: asígnales otro en Jefes.',
-          kept: 'Sus datos, sus marcajes y su historial se conservan.',
+          kept: 'Sus datos, sus marcajes y el historial de lo que ya aplicó se conservan.',
           final:
             'Una baja registrada no se mueve ni se repite: revisa el día y el motivo antes de darla.',
         },
