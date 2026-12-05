@@ -132,7 +132,9 @@ test('el administrador configura la organización desde la web: asistente, razó
     .check();
   await page.getByRole('button', { name: 'Cambiar jefe' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'es jefe directo de' })).toHaveText(
-    new RegExp(`^Desde el .+, ${escape(managerName)} es jefe directo de Persona E2E\\.$`),
+    new RegExp(
+      `^Desde el .+, ${escape(managerName)} es jefe directo de Persona E2E, número [A-Z0-9-]+\\.$`,
+    ),
   );
   await expect(
     page.getByText(new RegExp(`^Su jefe directo es ${escape(managerName)} desde el `)),
