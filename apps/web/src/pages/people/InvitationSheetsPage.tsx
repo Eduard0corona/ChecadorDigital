@@ -59,9 +59,17 @@ function refusal(t: Translate, error: ApiProblem, workers: ChosenWorker[]): stri
     return t(($) => $.page.people.invitations.sheets.concurrent);
   }
 
-  return error.status === 403
-    ? t(($) => $.page.people.invitations.sheets.forbidden)
-    : t(($) => $.page.people.invitations.sheets.notFound);
+  if (error.status === 401) {
+    return t(($) => $.state.sessionExpired);
+  }
+
+  if (error.status === 403) {
+    return t(($) => $.page.people.invitations.sheets.forbidden);
+  }
+
+  return error.status === 404
+    ? t(($) => $.page.people.invitations.sheets.notFound)
+    : t(($) => $.page.people.invitations.sheets.rejected);
 }
 
 /** The sheet of one worker: what the app asks for (the code, or its QR, and the number), when it expires, and the three steps. */
