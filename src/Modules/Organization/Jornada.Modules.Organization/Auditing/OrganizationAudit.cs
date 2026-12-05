@@ -81,6 +81,9 @@ internal static class OrganizationAudit
 
         /// <summary>An invitation sent or printed, the first time or again with a new code (RF-ADM-008).</summary>
         public const string InvitationSent = nameof(InvitationSent);
+
+        /// <summary>The worker activated their account with the code of the invitation (<c>MembershipActivatedV1</c>, RF-ADM-008).</summary>
+        public const string InvitationActivated = nameof(InvitationActivated);
     }
 
     /// <summary>The columns every audited row of <c>org</c> keeps out of the audit log: the key, the tenant, the stamps and the version (06 §1.4 <c>[C]</c>).</summary>

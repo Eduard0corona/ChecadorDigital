@@ -1,6 +1,6 @@
 # BLK-F1-009 — Importación CSV, invitación y activación
 
-> **Estado (5-dic-2026):** en curso. Las partes 9a, 9b, 9d-1 y 9d-2 están en `main` (Eduard0corona/ChecadorDigital#193, Eduard0corona/ChecadorDigital#194, Eduard0corona/ChecadorDigital#195 y Eduard0corona/ChecadorDigital#196), y la parte 9d-3 es este PR.
+> **Estado (5-dic-2026):** en curso. Las partes 9a, 9b, 9d-1, 9d-2 y 9d-3 están en `main` (Eduard0corona/ChecadorDigital#193, Eduard0corona/ChecadorDigital#194, Eduard0corona/ChecadorDigital#195, Eduard0corona/ChecadorDigital#196 y Eduard0corona/ChecadorDigital#197), y la parte 9d-4 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-008. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-008.
 >
@@ -12,8 +12,8 @@
 > 4. **9d**: el canje en `Jornada.Identity`, con el diseño de ADR-IMP-005, en tres partes:
    - **9d-1** (§3): el contacto del trabajador por procedimiento, el boleto de activación y las rutas `POST /api/activation/start` y `POST /api/activation/verify-otp` (OTP de 5 min, ≤ 5 intentos, SEC-027).
    - **9d-2** (§4): el MFA por rol. Antes toda cuenta exigía TOTP (`EveryAccountRequiresMfa`); una cuenta solo de trabajador entra con su contraseña o con código (05 §8.4 paso 3), y el MFA queda para los roles que lo exigen (SEC-024). Identity lee los roles con otro procedimiento acotado.
-   - **9d-3** (este PR; §5): la página de activación (`login_hint=activation:{boleto}`), la contraseña, la cuenta y la membresía con su `EmployeeId`, y el canje con un `UPDATE` condicionado en un procedimiento con permisos del dueño (Identity no puede marcar `RedeemedAtUtc` por su cuenta), que publica `MembershipActivatedV1`.
-   - **9d-4**: el consumidor de `MembershipActivatedV1` en Organización: la invitación pasa a `Activated` y el trabajador recibe el rol `Employee` con alcance `Self`. Va justo después de 9d-3 y antes de cualquier despliegue: hasta entonces el *worker* no conoce el tipo y lo reintentaría hasta marcarlo como veneno.
+   - **9d-3** (§5): la página de activación (`login_hint=activation:{boleto}`), la contraseña, la cuenta y la membresía con su `EmployeeId`, y el canje con un `UPDATE` condicionado en un procedimiento con permisos del dueño (Identity no puede marcar `RedeemedAtUtc` por su cuenta), que publica `MembershipActivatedV1`.
+   - **9d-4** (este PR; §6): el consumidor de `MembershipActivatedV1` en Organización: la invitación pasa a `Activated` y el trabajador recibe el rol `Employee` con alcance `Self`. Va justo después de 9d-3 y antes de cualquier despliegue: sin él, el *worker* no conoce el tipo y lo reintentaría hasta marcarlo como veneno.
 > 5. **9e**: la invitación por correo con ACS (contenido mínimo, D22 y D26): `POST /employees/{employeeId}/invitations` con `Idempotency-Key` y `POST /invitations/resend`; el *worker* genera el código al enviar, así que nunca queda en claro en una respuesta guardada.
 > 6. **9f** y **9g**: la importación CSV (`org.ImportJob`, RF-ADM-007): subir, validar por fila, reporte de errores e importación parcial o todo-o-nada; la prueba de 6,500 filas sintéticas.
 > 7. **9h** y **9i**: la web: UX-079 (importar) y, en UX-077, invitar, reenviar y el estado de cada trabajador.
@@ -234,3 +234,33 @@ El diseño está en [ADR-IMP-005](../adr/ADR-IMP-005-canje-del-codigo-de-activac
 
 - 05 §4.4: el procedimiento `[identity].RedeemActivationCode` como la única escritura de Identity fuera de su esquema (el mensaje `MembershipActivatedV1` del canje).
 - 05 §8.4 paso 3 y 07 API-Session: la página de activación detrás de `login_hint=activation:{boleto}`, la contraseña como método de la activación y el mensaje cuando el correo o el celular ya tienen cuenta.
+
+## 6. La activación en la organización (parte 9d-4)
+
+- **`MembershipActivatedV1(UserId, EmployeeId)`** vive en `Jornada.Modules.Organization.Contracts.IntegrationEvents`: solo IDs (05 §3.5), con los mismos nombres que escribe el procedimiento de 9d-3. El tenant viaja en el sobre del mensaje.
+- **`MembershipActivatedConsumer`** se registra en `AddOrganizationModule`. Solo el *worker* lo ejecuta; la API solo lo registra, como todo *host* que agrega el módulo. Manda `RecordActivationCommand`, que entra en la transacción de la entrega; si falla, lanza y la entrega se reintenta.
+- **`RecordActivationHandler`** corre bajo el candado de los roles del tenant (el mismo de `POST /role-assignments`):
+  - la invitación `Sent` del trabajador pasa a `Activated`, con `ActivatedAtUtc` en el momento del canje;
+  - la cuenta recibe `Employee` con alcance `Self` desde hoy, salvo que ya tenga uno vigente;
+  - la bitácora guarda `InvitationActivated` y `RoleGranted`, hechos por el sistema.
+- **Una segunda entrega** del mismo mensaje no cambia nada: la bandeja de entrada (*inbox*) la salta.
+- **El rol tarda en verse:** la API guarda los roles de una persona hasta 60 segundos. Si la app pregunta antes de que el *worker* entregue el mensaje, el rol aparece en la siguiente lectura después de ese plazo.
+
+### Decisiones y `SUPUESTO:` (parte 9d-4)
+
+- `SUPUESTO:` el contrato vive en Organización, su único consumidor: quien lo publica es un *host* sin proyecto de contratos, y el mensaje lo escribe un procedimiento en SQL.
+- `SUPUESTO:` el rol lo otorga (`GrantedByUserId`) quien envió la invitación por última vez, su RH; sin invitación, la propia cuenta. Las filas que cambian quedan con la cuenta como autora, porque su activación las cambió.
+- `SUPUESTO:` el consumidor no vuelve a comprobar la membresía: Identity publicó el mensaje en la transacción que la creó, activa y con el trabajador. El *worker* no tiene el puerto de membresías (`ITenantMembers` falla cerrado ahí).
+
+### Trazabilidad (parte 9d-4)
+
+- RF-ADM-008 CA2 (estado `Activated`), 07 §5.2 (`MembershipActivatedV1` → Organización) y 05 §4.6 (el rol `Employee` sobre sí mismo): `StructureEndpointsTests.RF_ADM_008_CA2_the_worker_turns_an_activation_into_an_activated_invitation_and_the_role_Employee_once`. Cubre:
+  - la activación de punta a punta y el despachador real del *outbox*;
+  - la invitación activada y la de otro trabajador intacta;
+  - el rol `Self` otorgado por quien imprimió el código, visible en `/me/session`;
+  - la bitácora del sistema sin nombres;
+  - la segunda entrega sin efecto y la reimpresión rechazada.
+
+### Cambios a docs propuestos (parte 9d-4)
+
+- 07 §5.2: `MembershipActivatedV1` también da a la cuenta el rol `Employee` (`Self`), y su contrato vive en los de Organización.

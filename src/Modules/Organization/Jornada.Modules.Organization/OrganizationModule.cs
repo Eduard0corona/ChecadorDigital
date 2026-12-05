@@ -4,6 +4,7 @@ using Jornada.Infrastructure.Identity.Activation;
 using Jornada.Modules.Organization.Access;
 using Jornada.Modules.Organization.Authorization;
 using Jornada.Modules.Organization.Contracts;
+using Jornada.Modules.Organization.Contracts.IntegrationEvents;
 using Jornada.Modules.Organization.Employees;
 using Jornada.Modules.Organization.Invitations;
 using Jornada.Modules.Organization.Persistence;
@@ -47,9 +48,13 @@ public static class OrganizationModule
         services.AddScoped<IManagerReachPolicy, DirectReportsPolicy>();
         services.AddScoped<IOrganizationQueries, OrganizationQueries>();
 
-        // The people of the tenant come from the schema identity, which only the host that reads it provides (Jornada.Api). Elsewhere (the worker, which
-        // never assigns a role) nobody is a member: it fails closed, and the container still resolves the handlers of the module.
+        // The people of the tenant come from the schema identity, which only the host that reads it provides (Jornada.Api). Elsewhere (the worker, whose
+        // only grant is the role Employee of an activation, which needs no lookup) nobody is a member: it fails closed, and the container still resolves
+        // the handlers of the module.
         services.TryAddScoped<ITenantMembers, NoTenantMembers>();
+
+        // An activation (BLK-F1-009 part 9d-4): the worker delivers it; the API only registers it, like every host that adds the module.
+        services.AddIntegrationEventConsumer<MembershipActivatedV1, MembershipActivatedConsumer>();
 
         // The activation codes go to identity.ActivationCode with the pepper of the platform, which only the host that issues them has (Jornada.Api,
         // AddActivationCodeIssuing). Elsewhere issuing one fails closed, and the container still resolves the handlers of the module.
