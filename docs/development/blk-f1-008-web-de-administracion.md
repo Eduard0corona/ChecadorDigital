@@ -19,7 +19,7 @@
 > 6. **8f**: los trabajadores, en cuatro PR:
 >    - **8f-1** (Eduard0corona/ChecadorDigital#183; §9): UX-077, la lista y el alta (RF-ADM-006 CA1 y CA2);
 >    - **8f-2** (este PR; §10): UX-078, la ficha con sus pestañas Datos y Laboral (esta solo lee);
->    - **8f-3**: en Laboral, el historial de adscripciones y el cambio de adscripción con fecha efectiva (`POST /employees/{employeeId}/assignments`);
+>    - **8f-3** (§11): en Laboral, el historial de adscripciones y el cambio de adscripción con fecha efectiva (`POST /employees/{employeeId}/assignments`);
 >    - **8f-4**: la pestaña Movimientos: la baja con sus consecuencias (RF-ADM-015), la transferencia y el reingreso.
 > 7. **8g**: los roles, en dos PR:
 >    - **8g-1**: `GET /users` con las personas del tenant, su estado, su MFA y su trabajador vinculado;
@@ -327,6 +327,34 @@ UX-078 reúne "todo lo de una persona en un lugar, con historial por fecha efect
 | RF-ADM-006 CA1 (al editar) | `PersonDataForm`, `KioskConfirmation` | `RF_ADM_006_CA1_asks_to_confirm_the_kiosk_when_the_email_and_the_phone_are_removed`. |
 | UX-078 Laboral (D36, D38) | `PersonWork` | `PersonRecord.test.tsx`: la relación laboral, la adscripción de hoy y el jefe vigente con el enlace a Jefes; la baja con su último día, sin jefe y sin área; un nombre que no se pudo leer ofrece volver a leer solo ese dato. |
 | 07 (`Organization.Manage` para la ficha) | `App.tsx` | El auditor ve "Sin acceso" sin leer `/employees`. |
+
+## 11. El historial y el cambio de adscripción (parte 8f-3)
+
+UX-078 pide "cambios con fecha efectiva (nunca sobrescribir historial)". Esta parte agrega a Laboral el historial de adscripciones y el cambio de adscripción. La API es la de BLK-F1-002 (07 API-Admin-Organization): `GET` y `POST /employees/{employeeId}/assignments`. El `POST` cierra la adscripción abierta el día anterior al nuevo (su `validTo` es el nuevo `validFrom`, exclusivo) y abre la nueva; ninguna se reescribe.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| El historial | `AssignmentHistory` en `PersonWork` | Una tabla bajo la adscripción de hoy, con su `caption` ("Adscripciones de Ana López con los días de cada una"): desde, último día (el día antes del `validTo` exclusivo, o "Sin fin"), centro, área, puesto y situación ("Por empezar", "Vigente" o "Terminada", según el día de hoy en la zona del servidor). Los nombres del centro y del área se leen por su identificador, como en 8f-2. Mientras llega dice "Cargando…"; si la lectura falla, ofrece reintentar. |
+| El enlace | `PersonWork` | "Cambiar adscripción" aparece con un trabajador activo que tiene relación laboral y adscripción de hoy. A uno dado de baja no se le ofrece: su adscripción se cierra con la baja (8f-4). |
+| El cambio | `AssignmentChangePage` en `/personas/:employeeId/laboral/adscripcion` | Pide `Organization.Manage`. Parte de la adscripción abierta (la del historial sin `validTo`, que puede ser una que todavía no empieza) y pide desde qué día, el centro, el área y el puesto. El día debe ir después del primer día de la abierta (07: `EffectiveDateConflict`) y no después del último día laborado si hay baja programada; puede ser un día que todavía no llega. Una adscripción igual a la abierta no se envía. El centro se elige entre los activos donde opera la razón social del trabajador (O-3: la API responde `EmployerNotAtWorkSite` a otro) y el área entre las activas, con su ruta. Los `<select>` muestran el valor del formulario aunque sus opciones lleguen después, así que la pantalla y el envío coinciden. Va con su `Idempotency-Key`. Con éxito vuelve a Laboral, dice desde qué día cambió y vuelve a leer la ficha, el historial y la lista de Personas. |
+| Los errores | `AssignmentChangePage` | `EffectiveDateConflict` va en el día y vuelve a leer el historial (otra persona pudo cambiarlo). `EmployerNotAtWorkSite` va en el centro. `ReferenceInactive` lo dice arriba y vuelve a leer centros y áreas; el que ya no se ofrece sale del formulario y su campo lo dice (`useLeaveGoneChoice`). Un 400 va por campo; 404 dice que el trabajador no existe y 403 que está fuera del alcance. |
+| Sin adscripción abierta | `AssignmentChangePage` | A un trabajador dado de baja, sin relación laboral o sin adscripción abierta, la página le dice que no hay adscripción vigente que cambiar y no ofrece el formulario. |
+
+### Decisiones y `SUPUESTO:` (parte 8f-3)
+
+- **El cambio parte de la adscripción abierta, no de la de hoy.** Si ya hay un cambio programado, el siguiente va después de ese: es lo que la API acepta, y así el historial se lee en orden.
+- `SUPUESTO:` **El historial se lee entero en una tabla**, sin páginas: 07 lo devuelve completo (`AssignmentHistory`) y un trabajador tiene pocas adscripciones.
+- **El jefe directo no se cambia aquí:** tiene su propia vigencia en Jefes (8e-3, D38), y la razón social solo cambia con una transferencia (8f-4).
+- **"Hoy" es el día del servidor** (`serverToday`), como en Jefes y en Políticas: la situación de cada fila y el día que el formulario propone no dependen del reloj del navegador.
+
+### Trazabilidad (parte 8f-3)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| UX-078 (cambios con fecha efectiva; el historial no se sobrescribe) | `AssignmentChangePage`, `AssignmentHistory` | `PersonRecord.test.tsx`: el cambio de centro y puesto desde un día que todavía no llega, con su llave y el borrador exacto; el historial muestra la vigente cerrada el día anterior y la nueva "Por empezar"; un día que no va después del primero de la vigente y una adscripción igual no se envían. |
+| O-3 y RF-ADM-006 (el centro donde opera la razón social) | `AssignmentChangePage` | `PersonRecord.test.tsx`: solo los centros activos de la razón social del trabajador; `EmployerNotAtWorkSite` en el centro. |
+| Los errores de la API | `AssignmentChangePage` | `PersonRecord.test.tsx`: `EffectiveDateConflict` en el día y el historial se vuelve a leer; un 400 por campo; 403 fuera del alcance; tras `ReferenceInactive` el centro desactivado sale del formulario, el campo lo dice y el siguiente envío lleva el que se eligió. |
+| La baja y el permiso | `PersonWork`, `AssignmentChangePage`, `App.tsx` | `PersonRecord.test.tsx`: sin enlace para un trabajador dado de baja, y su página dice que no hay adscripción que cambiar; el auditor ve "Sin acceso" sin leer `/employees`. |
 
 ## Cambios a docs propuestos
 

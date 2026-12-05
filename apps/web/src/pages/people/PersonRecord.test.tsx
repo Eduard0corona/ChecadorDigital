@@ -1,4 +1,6 @@
 import type {
+  AssignmentChangeDraft,
+  AssignmentView,
   DepartmentView,
   EmployeeSummary,
   EmployeeView,
@@ -172,11 +174,19 @@ function renderRecord(
     managers?: ManagerAssignmentView[];
     update?: (draft: PersonDraft, headers: Headers) => Reply | undefined;
     read?: (path: string) => Reply | undefined;
+    assignments?: AssignmentView[];
+    change?: (draft: AssignmentChangeDraft) => Reply | undefined;
+    workSites?: () => WorkSiteView[];
+    departments?: () => DepartmentView[];
   } = {},
 ) {
   const sent: Sent[] = [];
   let stored = options.employee ?? ana();
   let version = 1;
+  const history: AssignmentView[] =
+    options.assignments ?? (stored.assignment === null ? [] : [{ ...stored.assignment }]);
+  const sitesNow = () => options.workSites?.() ?? [monterrey];
+  const departmentsNow = () => options.departments?.() ?? [warehouse];
   vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
     const method = init.method ?? 'GET';
     const parsed = new URL(url, 'https://web.test');
@@ -244,16 +254,55 @@ function renderRecord(
       return reply({ status: 200, body: { items: options.managers ?? [] } });
     }
 
+    if (parsed.pathname === '/api/v1/employees/emp-ana/assignments' && method === 'GET') {
+      return reply({ status: 200, body: { items: history } });
+    }
+
+    if (parsed.pathname === '/api/v1/employees/emp-ana/assignments' && method === 'POST') {
+      const draft = body as AssignmentChangeDraft;
+      const refused = options.change?.(draft);
+      if (refused !== undefined) {
+        return reply(refused);
+      }
+
+      // As the API does: the open adscription ends where the new one starts.
+      const open = history.findIndex((item) => item.validTo === null);
+      const from = draft.validFrom ?? '';
+      const opened = history[open];
+      if (opened !== undefined) {
+        history[open] = { ...opened, validTo: from };
+      }
+
+      const created: AssignmentView = {
+        id: `asg-${String(history.length + 1)}`,
+        workSiteId: draft.workSiteId ?? '',
+        departmentId: draft.departmentId,
+        position: draft.position,
+        validFrom: from,
+        validTo: null,
+      };
+      history.push(created);
+      if (from <= serverToday()) {
+        stored = { ...stored, assignment: created };
+      }
+
+      return reply({ status: 201, body: created });
+    }
+
     if (parsed.pathname === '/api/v1/employers/andina' && method === 'GET') {
       return reply({ status: 200, body: andina });
     }
 
-    if (parsed.pathname === '/api/v1/work-sites/mty' && method === 'GET') {
-      return reply({ status: 200, body: monterrey });
+    const siteId = /^\/api\/v1\/work-sites\/([^/]+)$/.exec(parsed.pathname)?.[1];
+    const site = sitesNow().find((item) => item.id === siteId);
+    if (site !== undefined && method === 'GET') {
+      return reply({ status: 200, body: site });
     }
 
-    if (parsed.pathname === '/api/v1/departments/alm' && method === 'GET') {
-      return reply({ status: 200, body: warehouse });
+    const departmentId = /^\/api\/v1\/departments\/([^/]+)$/.exec(parsed.pathname)?.[1];
+    const department = departmentsNow().find((item) => item.id === departmentId);
+    if (department !== undefined && method === 'GET') {
+      return reply({ status: 200, body: department });
     }
 
     if (parsed.pathname === '/api/v1/employees' && method === 'GET') {
@@ -261,11 +310,11 @@ function renderRecord(
     }
 
     if (parsed.pathname === '/api/v1/work-sites' && method === 'GET') {
-      return reply({ status: 200, body: { items: [monterrey], nextCursor: null } });
+      return reply({ status: 200, body: { items: sitesNow(), nextCursor: null } });
     }
 
     if (parsed.pathname === '/api/v1/departments' && method === 'GET') {
-      return reply({ status: 200, body: { items: [warehouse], nextCursor: null } });
+      return reply({ status: 200, body: { items: departmentsNow(), nextCursor: null } });
     }
 
     return reply(problem(404, 'NotFound'));
@@ -630,9 +679,248 @@ describe('UX-078, the labour data of a worker', () => {
     });
     expect(term('Centro de trabajo')).not.toContain('mty');
     failing = false;
-    await user.click(screen.getByRole('button', { name: 'Volver a leer Centro de trabajo' }));
+    // The adscription of today has its own way to read the name again (the history has another for each row).
+    const siteTerm = screen.getByText('Centro de trabajo', { selector: 'dt' }).nextElementSibling;
+    await user.click(
+      within(siteTerm as HTMLElement).getByRole('button', {
+        name: 'Volver a leer Centro de trabajo',
+      }),
+    );
     await waitFor(() => {
       expect(term('Centro de trabajo')).toBe('Planta Monterrey');
     });
+  });
+});
+
+const guadalajara: WorkSiteView = {
+  ...monterrey,
+  id: 'gdl',
+  code: 'GDL',
+  name: 'Oficina Guadalajara',
+  etag: '"etag-gdl"',
+};
+
+/** The work sites of the change: two where Comercial Andina operates, one of another employer and one inactive. */
+const changeSites = () => [
+  monterrey,
+  guadalajara,
+  { ...monterrey, id: 'otra', name: 'Planta de otra razón social', employerIds: ['otra'] },
+  { ...monterrey, id: 'cerrada', name: 'Bodega cerrada', status: 'Inactive' },
+];
+
+const CHANGE = '/personas/emp-ana/laboral/adscripcion';
+
+const posts = (sent: Sent[]) =>
+  sent.filter(
+    (request) =>
+      request.method === 'POST' && request.path === '/api/v1/employees/emp-ana/assignments',
+  );
+
+describe('UX-078, the change of the adscription of a worker', () => {
+  it('changes the work site and the position from a day still to come, with its key, and shows the history', async () => {
+    const user = userEvent.setup();
+    const today = serverToday();
+    const from = addDays(today, 10);
+    const { sent, router } = renderRecord(WORK, hr, { workSites: changeSites });
+
+    const history = await screen.findByRole('table', {
+      name: 'Adscripciones de Ana López con los días de cada una',
+    });
+    await waitFor(() => {
+      expect(within(history).getAllByRole('row')).toHaveLength(2);
+    });
+    expect(within(history).getByText('Vigente')).toBeInTheDocument();
+    await user.click(screen.getByRole('link', { name: 'Cambiar adscripción' }));
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Cambiar la adscripción de Ana López' }),
+    ).toBeInTheDocument();
+    const site = screen.getByLabelText(/^Centro de trabajo/);
+    await waitFor(() => {
+      expect(
+        within(site)
+          .getAllByRole('option')
+          .map((option) => option.textContent),
+      ).toEqual(['Elige un centro', 'Oficina Guadalajara', 'Planta Monterrey']);
+    });
+    expect(site).toHaveValue('mty');
+    expect(screen.getByLabelText(/^Área/)).toHaveValue('alm');
+    expect(screen.getByLabelText(/^Puesto/)).toHaveValue('Supervisora');
+    const day = screen.getByLabelText(/^Desde/);
+    expect(day).toHaveValue(today);
+
+    await user.clear(day);
+    await user.type(day, from);
+    await user.selectOptions(site, 'Oficina Guadalajara');
+    const position = screen.getByLabelText(/^Puesto/);
+    await user.clear(position);
+    await user.type(position, 'Gerente');
+    await user.click(screen.getByRole('button', { name: 'Cambiar adscripción' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      `Se cambió la adscripción desde el ${formatLocalDate(from)}.`,
+    );
+    expect(router.state.location.pathname).toBe(WORK);
+    const [post] = posts(sent);
+    expect(post?.body).toEqual({
+      validFrom: from,
+      workSiteId: 'gdl',
+      departmentId: 'alm',
+      position: 'Gerente',
+    });
+    expect(post?.headers.get('Idempotency-Key')).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+    );
+    // The history is read again: the one in force ends the day before, and the new one is still to come.
+    const after = screen.getByRole('table', {
+      name: 'Adscripciones de Ana López con los días de cada una',
+    });
+    await waitFor(() => {
+      expect(within(after).getAllByRole('row')).toHaveLength(3);
+    });
+    expect(within(after).getByText(formatLocalDate(addDays(from, -1)))).toBeInTheDocument();
+    expect(within(after).getByText('Por empezar')).toBeInTheDocument();
+  });
+
+  it('does not send a day that is not after the first day of the adscription in force, nor the same adscription', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderRecord(CHANGE, hr, { workSites: changeSites });
+
+    const day = await screen.findByLabelText(/^Desde/);
+    await user.clear(day);
+    await user.type(day, '2024-03-01');
+    await user.click(screen.getByRole('button', { name: 'Cambiar adscripción' }));
+
+    await expectFieldError(
+      /^Desde/,
+      'La adscripción nueva empieza después del 01/03/2024, el primer día de la vigente: el historial no se reescribe.',
+    );
+    await expectFieldError(
+      /^Centro de trabajo/,
+      'La adscripción nueva es igual a la vigente: cambia el centro, el área o el puesto.',
+    );
+    expect(posts(sent)).toHaveLength(0);
+  });
+
+  it('shows on their fields the date the API refuses and a work site where the employer does not operate, and the errors of its fields', async () => {
+    const user = userEvent.setup();
+    const answers: Reply[] = [
+      problem(409, 'EffectiveDateConflict'),
+      problem(409, 'EmployerNotAtWorkSite'),
+      problem(400, 'ValidationFailed', { position: ['El puesto lleva hasta 120 caracteres.'] }),
+      problem(403, 'Forbidden'),
+    ];
+    const { sent } = renderRecord(CHANGE, hr, {
+      workSites: changeSites,
+      change: () => answers.shift(),
+    });
+
+    await user.selectOptions(
+      await screen.findByLabelText(/^Centro de trabajo/),
+      await screen.findByRole('option', { name: 'Oficina Guadalajara' }),
+    );
+    const reads = () =>
+      sent.filter((request) => request.path === '/api/v1/employees/emp-ana/assignments').length;
+    const before = reads();
+    await user.click(screen.getByRole('button', { name: 'Cambiar adscripción' }));
+    await expectFieldError(
+      /^Desde/,
+      'Alguien cambió la adscripción mientras tanto, o la fecha queda fuera de la relación laboral.',
+    );
+    // The history is read again, for the first day the next change goes after.
+    await waitFor(() => {
+      expect(reads()).toBeGreaterThan(before + 1);
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Cambiar adscripción' }));
+    await expectFieldError(
+      /^Centro de trabajo/,
+      'La razón social no opera en ese centro. Agrégala al centro o elige otro.',
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Cambiar adscripción' }));
+    await expectFieldError(/^Puesto/, 'El puesto lleva hasta 120 caracteres.');
+
+    await user.click(screen.getByRole('button', { name: 'Cambiar adscripción' }));
+    expect(await screen.findByRole('heading', { name: 'Fuera de tu alcance' })).toBeVisible();
+  });
+
+  it('leaves the work site that became inactive while the form was open, says so, and sends the one chosen next', async () => {
+    const user = userEvent.setup();
+    let inactive = false;
+    const { sent } = renderRecord(CHANGE, hr, {
+      workSites: () =>
+        inactive
+          ? changeSites().map((item) =>
+              item.id === 'gdl' ? { ...item, status: 'Inactive' } : item,
+            )
+          : changeSites(),
+      change: (draft) => {
+        if (draft.workSiteId !== 'gdl') {
+          return undefined;
+        }
+
+        inactive = true;
+        return problem(409, 'ReferenceInactive');
+      },
+    });
+
+    const site = await screen.findByLabelText(/^Centro de trabajo/);
+    await user.selectOptions(
+      site,
+      await screen.findByRole('option', { name: 'Oficina Guadalajara' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Cambiar adscripción' }));
+    expect(
+      await screen.findByText(
+        'El centro o el área se desactivaron mientras llenabas el formulario. Elige otros.',
+      ),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(site).toHaveValue('');
+    });
+    await expectFieldError(/^Centro de trabajo/, 'El centro que elegiste ya no se ofrece');
+
+    await user.clear(screen.getByLabelText(/^Puesto/));
+    await user.type(screen.getByLabelText(/^Puesto/), 'Gerente');
+    await user.selectOptions(site, 'Planta Monterrey');
+    await user.click(screen.getByRole('button', { name: 'Cambiar adscripción' }));
+    await waitFor(() => {
+      expect(posts(sent)).toHaveLength(2);
+    });
+    expect(
+      posts(sent).map((request) => (request.body as AssignmentChangeDraft).workSiteId),
+    ).toEqual(['gdl', 'mty']);
+  });
+
+  it('offers no change to a worker who is no longer active, and the auditor has no access to it', async () => {
+    renderRecord(WORK, hr, {
+      employee: ana({
+        status: 'Terminated',
+        employment: { ...EMPLOYMENT, terminationDate: '2026-11-15' },
+      }),
+    });
+    await screen.findByText('Número 0042 · Baja');
+    expect(screen.queryByRole('link', { name: 'Cambiar adscripción' })).not.toBeInTheDocument();
+  });
+
+  it('says that a worker no longer active has no adscription to change when its form is opened', async () => {
+    const { sent } = renderRecord(CHANGE, hr, {
+      employee: ana({
+        status: 'Terminated',
+        employment: { ...EMPLOYMENT, terminationDate: '2026-11-15' },
+      }),
+    });
+    expect(
+      await screen.findByText('Este trabajador no tiene una adscripción vigente que cambiar.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cambiar adscripción' })).not.toBeInTheDocument();
+    expect(posts(sent)).toHaveLength(0);
+  });
+
+  it('the auditor sees no access to the change, without reading the worker', async () => {
+    const { sent } = renderRecord(CHANGE, auditor);
+    expect(await screen.findByText(/No tienes acceso/)).toBeInTheDocument();
+    expect(sent.some((request) => request.path.startsWith('/api/v1/employees'))).toBe(false);
   });
 });

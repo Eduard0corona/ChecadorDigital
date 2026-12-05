@@ -1,7 +1,10 @@
 import {
+  employeeAssignmentsList,
   employeesGet,
+  getEmployeeAssignmentsListQueryKey,
   getEmployeesGetQueryKey,
   type ApiProblem,
+  type AssignmentHistory,
   type EmployeeView,
 } from '@jornada/api-client';
 import { useQuery } from '@tanstack/react-query';
@@ -13,6 +16,8 @@ export const NEW_PERSON = `${PEOPLE}/nuevo`;
 /** The record of a worker (UX-078): its personal data, and its labour data in the tab "Laboral". */
 export const personPath = (employeeId: string) => `${PEOPLE}/${encodeURIComponent(employeeId)}`;
 export const workPath = (employeeId: string) => `${personPath(employeeId)}/laboral`;
+/** Where the adscription of a worker changes from a day (UX-078, "Laboral"). */
+export const assignmentChangePath = (employeeId: string) => `${workPath(employeeId)}/adscripcion`;
 
 /**
  * The record of a worker with their personal data, their labour relation and their adscription of today (07: GET /employees/{employeeId}, with
@@ -23,6 +28,32 @@ export function useEmployee(employeeId: string) {
     queryKey: getEmployeesGetQueryKey(employeeId),
     queryFn: ({ signal }) => employeesGet(employeeId, { signal }),
   });
+}
+
+/** The adscriptions of a worker by their first day, each with its work site, department, position and days (07: GET /employees/{employeeId}/assignments). */
+export function useAssignments(employeeId: string) {
+  return useQuery<AssignmentHistory, ApiProblem>({
+    queryKey: getEmployeeAssignmentsListQueryKey(employeeId),
+    queryFn: ({ signal }) => employeeAssignmentsList(employeeId, { signal }),
+  });
+}
+
+/** What the change of an adscription leaves to the record when it saves one: its first day, for the message of "Laboral". */
+export interface AssignmentSavedState {
+  assignment: { from: string };
+}
+
+export function assignmentSavedOf(state: unknown): string | null {
+  if (typeof state !== 'object' || state === null) {
+    return null;
+  }
+
+  const assignment = (state as { assignment?: unknown }).assignment;
+  return typeof assignment === 'object' &&
+    assignment !== null &&
+    typeof (assignment as { from?: unknown }).from === 'string'
+    ? (assignment as AssignmentSavedState['assignment']).from
+    : null;
 }
 
 /** The permission of reading and registering workers (07: GET and POST /employees, "HR, ADM"). */

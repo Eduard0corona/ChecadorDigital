@@ -1806,7 +1806,47 @@ export const esMX = {
           noManager: 'Sin jefe directo',
           managerHidden: 'Fuera de tu alcance',
           changeManager: 'Cambiar en Jefes',
+          changeAssignment: 'Cambiar adscripción',
+          changed: 'Se cambió la adscripción desde el {{date}}.',
+          history: {
+            title: 'Historial de adscripciones',
+            caption: 'Adscripciones de {{name}} con los días de cada una',
+            from: 'Desde',
+            lastDay: 'Último día',
+            noEnd: 'Sin fin',
+            status: 'Estado',
+            statuses: {
+              Upcoming: 'Por empezar',
+              Active: 'Vigente',
+              Ended: 'Terminada',
+            },
+          },
         },
+      },
+      // The change of the adscription of a worker (UX-078, "Laboral"), with its effective date.
+      assignment: {
+        back: 'Volver a Laboral',
+        title: 'Cambiar la adscripción de {{name}}',
+        titleNoName: 'Cambiar la adscripción',
+        intro:
+          'Elige desde qué día cambia el centro, el área o el puesto. La adscripción vigente termina el día anterior y su historial no se reescribe.',
+        validFrom: 'Desde',
+        validFromHelp:
+          'Después del {{date}}, cuando empezó la adscripción vigente. Puede ser un día que todavía no llega.',
+        validFromError: 'Escribe el día en que empieza la adscripción nueva.',
+        validFromAfter:
+          'La adscripción nueva empieza después del {{date}}, el primer día de la vigente: el historial no se reescribe.',
+        validFromTermination:
+          'La adscripción nueva empieza a más tardar el {{date}}, el último día laborado.',
+        unchanged:
+          'La adscripción nueva es igual a la vigente: cambia el centro, el área o el puesto.',
+        dateConflict:
+          'Alguien cambió la adscripción mientras tanto, o la fecha queda fuera de la relación laboral. Revisa el día con el historial actualizado.',
+        inactive:
+          'El centro o el área se desactivaron mientras llenabas el formulario. Elige otros.',
+        nothingOpen: 'Este trabajador no tiene una adscripción vigente que cambiar.',
+        submit: 'Cambiar adscripción',
+        cancel: 'Cancelar',
       },
     },
     // The page of the settings (09 §3.5, BLK-F1-008 part 8b): the screens the person configures, each with what it is for.

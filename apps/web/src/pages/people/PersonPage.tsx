@@ -1,13 +1,13 @@
-import { cn, ErrorState } from '@jornada/ui-web';
+import { cn, ErrorState, formatLocalDate } from '@jornada/ui-web';
 import { ArrowLeft } from 'lucide-react';
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, NavLink, useParams } from 'react-router';
+import { Link, NavLink, useLocation, useParams } from 'react-router';
 import { LoadingRows } from '../schedules/SchedulesPage';
 import { PersonDataForm } from './PersonDataForm';
 import { PersonWork } from './PersonWork';
 import { statusLabel } from './PeoplePage';
-import { PEOPLE, personPath, useEmployee, workPath } from './person';
+import { PEOPLE, assignmentSavedOf, personPath, useEmployee, workPath } from './person';
 
 /** The look of a tab: the current one is underlined (and `aria-current="page"`, which NavLink sets). */
 const tabClasses = ({ isActive }: { isActive: boolean }) =>
@@ -42,6 +42,8 @@ export function PersonPage({ tab }: { tab: 'data' | 'work' }) {
   const headingId = useId();
   const employee = useEmployee(employeeId);
   const [saved, setSaved] = useState<string | null>(null);
+  // The change of an adscription comes back to "Laboral" with its first day.
+  const changed = assignmentSavedOf(useLocation().state);
 
   if (employee.isPending) {
     return (
@@ -108,6 +110,11 @@ export function PersonPage({ tab }: { tab: 'data' | 'work' }) {
       {saved !== null && (
         <p className="rounded-card border border-border p-4" role="status">
           {t(($) => $.page.people.record.data.saved, { name: saved })}
+        </p>
+      )}
+      {tab === 'work' && changed !== null && (
+        <p className="rounded-card border border-border p-4" role="status">
+          {t(($) => $.page.people.record.work.changed, { date: formatLocalDate(changed) })}
         </p>
       )}
       {tab === 'data' ? (
