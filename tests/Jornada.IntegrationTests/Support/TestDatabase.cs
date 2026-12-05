@@ -74,7 +74,9 @@ public sealed class TestDatabase : IAsyncDisposable
         new TableRule("sched.HybridPattern", TableClass.Mutable),
         new TableRule("sched.WorkModeAssignment", TableClass.ContentImmutable, MutableColumns: ["ValidTo", "UpdatedAtUtc", "UpdatedByUserId"]),
         new TableRule("time.Punch", TableClass.AppendOnly),
+        new TableRule("time.PunchAnnotation", TableClass.AppendOnly),
         new TableRule("time.PunchAttempt", TableClass.AppendOnly),
+        new TableRule("time.PunchNote", TableClass.Suppressible),
         new TableRule("time.PunchView", TableClass.Projection),
         new TableRule("time.RejectedSubmission", TableClass.AppendOnly, RetentionDelete: true),
         new TableRule(
