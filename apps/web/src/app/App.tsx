@@ -37,6 +37,7 @@ import { SchedulesPage } from '../pages/schedules/SchedulesPage';
 import { SettingsPage } from '../pages/settings/SettingsPage';
 import { NewPersonPage } from '../pages/people/NewPersonPage';
 import { PeoplePage } from '../pages/people/PeoplePage';
+import { AssignmentChangePage } from '../pages/people/AssignmentChangePage';
 import { PersonPage } from '../pages/people/PersonPage';
 import { DepartmentFormPage } from '../pages/structure/DepartmentFormPage';
 import { DepartmentsPage } from '../pages/structure/DepartmentsPage';
@@ -107,6 +108,15 @@ export const routes: RouteObject[] = [
         element: (
           <RequirePermission permission="Organization.Manage">
             <PersonPage tab="work" />
+          </RequirePermission>
+        ),
+      },
+      // The change of the adscription of a worker from a day (07: POST /employees/{employeeId}/assignments, "HR, ADM").
+      {
+        path: 'personas/:employeeId/laboral/adscripcion',
+        element: (
+          <RequirePermission permission="Organization.Manage">
+            <AssignmentChangePage />
           </RequirePermission>
         ),
       },

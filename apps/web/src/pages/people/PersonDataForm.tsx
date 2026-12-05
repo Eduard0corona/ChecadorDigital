@@ -23,7 +23,7 @@ import { isValidRfc } from '../employers/employer';
 import { serverToday } from '../policies/group';
 import { Messages } from '../schedules/NewSchedulePage';
 import { KioskConfirmation } from './KioskConfirmation';
-import { NAME_MAX, isValidNss } from './person';
+import { NAME_MAX, isValidNss, phoneOf } from './person';
 import { checkPerson, orNull, personShape } from './personFields';
 
 /** The fields of the form, in the order they are shown (and listed in the summary of errors). */
@@ -133,7 +133,8 @@ export function PersonDataForm({
     },
   });
   const [email, phone] = useWatch({ control: form.control, name: ['email', 'phone'] });
-  const reachable = email.trim() !== '' || phone.trim() !== '';
+  // The same values the schema checks, as in the registration: a phone of signs alone is no phone, and the kiosk confirmation stays (RF-ADM-006 CA1).
+  const reachable = email.trim() !== '' || phoneOf(phone) !== '';
 
   const save = useMutation<EmployeeView, ApiProblem, PersonDraft>({
     mutationFn: (draft) =>

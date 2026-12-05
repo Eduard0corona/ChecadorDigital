@@ -1,15 +1,19 @@
-import type { ApiProblem, EmployeeView } from '@jornada/api-client';
-import { Button, formatLocalDate } from '@jornada/ui-web';
+import type { ApiProblem, AssignmentView, EmployeeView } from '@jornada/api-client';
+import { Button, DataTable, ErrorState, formatLocalDate } from '@jornada/ui-web';
 import type { UseQueryResult } from '@tanstack/react-query';
-import { useId, type ReactNode } from 'react';
+import type { ColumnDef } from '@tanstack/react-table';
+import { useId, useMemo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { useEmployer } from '../employers/employer';
 import { serverToday } from '../policies/group';
+import { membershipStatus } from '../policies/PolicyGroupMembersPage';
+import { lastDayOf } from '../schedules/AssignmentsPage';
+import { LoadingRows } from '../schedules/SchedulesPage';
 import { useWorkSite } from '../sites/site';
 import { useDepartment } from '../structure/department';
 import { useManagers } from '../structure/ManagersPage';
-import { PAY_PERIODS, type PayPeriod } from './person';
+import { PAY_PERIODS, assignmentChangePath, useAssignments, type PayPeriod } from './person';
 
 /** Where the direct managers of a worker are changed (UX-094, "Jefes"). */
 const MANAGERS = '/configuracion/estructura/jefes';
@@ -75,7 +79,7 @@ function EmployerName({ employerId }: { employerId: string }) {
   );
 }
 
-function WorkSiteName({ workSiteId }: { workSiteId: string }) {
+export function WorkSiteName({ workSiteId }: { workSiteId: string }) {
   const { t } = useTranslation();
   return (
     <Named
@@ -86,7 +90,7 @@ function WorkSiteName({ workSiteId }: { workSiteId: string }) {
   );
 }
 
-function DepartmentName({ departmentId }: { departmentId: string }) {
+export function DepartmentName({ departmentId }: { departmentId: string }) {
   const { t } = useTranslation();
   return (
     <Named
@@ -120,6 +124,94 @@ function Manager({ employeeId }: { employeeId: string }) {
         {t(($) => $.page.people.record.work.changeManager)}
       </Link>
     </span>
+  );
+}
+
+/**
+ * The adscriptions of a worker by their first day (07: GET /employees/{employeeId}/assignments): each with its work site, department, position, first
+ * and last day, and whether it is over, in force or still to come. A change never rewrites one: it closes the one in force and opens another.
+ */
+function AssignmentHistory({ employee }: { employee: EmployeeView }) {
+  const { t } = useTranslation();
+  const headingId = useId();
+  const history = useAssignments(employee.id);
+  const today = serverToday();
+  const columns = useMemo<ColumnDef<AssignmentView>[]>(
+    () => [
+      {
+        header: t(($) => $.page.people.record.work.history.from),
+        id: 'from',
+        cell: ({ row }) => (
+          <span className="tabular-nums">{formatLocalDate(row.original.validFrom)}</span>
+        ),
+      },
+      {
+        header: t(($) => $.page.people.record.work.history.lastDay),
+        id: 'lastDay',
+        cell: ({ row }) =>
+          row.original.validTo === null ? (
+            t(($) => $.page.people.record.work.history.noEnd)
+          ) : (
+            <span className="tabular-nums">{formatLocalDate(lastDayOf(row.original.validTo))}</span>
+          ),
+      },
+      {
+        header: t(($) => $.page.people.record.work.workSite),
+        id: 'workSite',
+        cell: ({ row }) => <WorkSiteName workSiteId={row.original.workSiteId} />,
+      },
+      {
+        header: t(($) => $.page.people.record.work.department),
+        id: 'department',
+        cell: ({ row }) =>
+          row.original.departmentId === null ? (
+            t(($) => $.page.people.record.work.noDepartment)
+          ) : (
+            <DepartmentName departmentId={row.original.departmentId} />
+          ),
+      },
+      {
+        header: t(($) => $.page.people.record.work.position),
+        id: 'position',
+        cell: ({ row }) => row.original.position ?? t(($) => $.page.people.record.work.noPosition),
+      },
+      {
+        header: t(($) => $.page.people.record.work.history.status),
+        id: 'status',
+        cell: ({ row }) =>
+          t(
+            ($) =>
+              $.page.people.record.work.history.statuses[membershipStatus(row.original, today)],
+          ),
+      },
+    ],
+    [t, today],
+  );
+
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-3">
+      <h3 className="text-label font-semibold" id={headingId}>
+        {t(($) => $.page.people.record.work.history.title)}
+      </h3>
+      {history.isPending && <LoadingRows />}
+      {history.isError && (
+        <ErrorState
+          onRetry={() => void history.refetch()}
+          supportCode={history.error.supportCode}
+        />
+      )}
+      {history.isSuccess && (
+        <DataTable
+          caption={t(($) => $.page.people.record.work.history.caption, {
+            name: employee.displayName,
+          })}
+          columns={columns}
+          data={history.data.items}
+          getRowId={(item) => item.id}
+          height={240}
+        />
+      )}
+    </section>
   );
 }
 
@@ -185,9 +277,18 @@ export function PersonWork({ employee }: { employee: EmployeeView }) {
         )}
       </section>
       <section aria-labelledby={assignmentId} className="flex flex-col gap-3">
-        <h2 className="text-heading font-semibold" id={assignmentId}>
-          {t(($) => $.page.people.record.work.assignment)}
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-heading font-semibold" id={assignmentId}>
+            {t(($) => $.page.people.record.work.assignment)}
+          </h2>
+          {employee.status === 'Active' && employment !== null && assignment !== null && (
+            <Button asChild variant="outline">
+              <Link to={assignmentChangePath(employee.id)}>
+                {t(($) => $.page.people.record.work.changeAssignment)}
+              </Link>
+            </Button>
+          )}
+        </div>
         <dl className="flex flex-col gap-2">
           {assignment === null ? (
             <Term label={t(($) => $.page.people.record.work.workSite)}>
@@ -217,6 +318,7 @@ export function PersonWork({ employee }: { employee: EmployeeView }) {
             <Manager employeeId={employee.id} />
           </Term>
         </dl>
+        <AssignmentHistory employee={employee} />
       </section>
     </div>
   );
