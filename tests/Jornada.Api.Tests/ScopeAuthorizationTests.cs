@@ -384,6 +384,11 @@ public sealed class ScopeAuthorizationTests(ApiFactory factory) : IClassFixture<
             Questions++;
             return ValueTask.FromResult(user == Person ? employee : null);
         }
+
+        public ValueTask<TenantMember?> FindAsync(UserId user, CancellationToken cancellationToken) => ValueTask.FromResult<TenantMember?>(null);
+
+        public ValueTask<IReadOnlyList<TenantMember>> ListAsync(TenantMemberQuery query, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<TenantMember>>([]);
     }
 
     /// <summary>The reach of a manager in the tenant, counting how often it is read.</summary>

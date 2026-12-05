@@ -63,13 +63,14 @@ public static class OrganizationModule
     /// <summary>
     /// Maps the module endpoints under their own <c>MapGroup</c> (05 §3.3): API-Admin-Organization, today the structure (employers, their registrations
     /// with the IMSS, work sites, departments and teams), the workers with their adscriptions and the roles of the people (BLK-F1-002), and the allowed
-    /// IP ranges of a web punch (BLK-F1-007); and the rules of verification of API-Admin-Policies (BLK-F1-005). Returns the same builder to allow chaining.
+    /// IP ranges of a web punch (BLK-F1-007); and the rules of verification of API-Admin-Policies (BLK-F1-005), with the people of the tenant for the
+    /// administrator of its roles (BLK-F1-008). Returns the same builder to allow chaining.
     /// </summary>
     public static IEndpointRouteBuilder MapOrganizationEndpoints(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        return endpoints.MapStructureEndpoints().MapEmployeeEndpoints().MapRoleAssignmentEndpoints().MapVerificationRuleEndpoints().MapPolicyGroupEndpoints()
+        return endpoints.MapStructureEndpoints().MapEmployeeEndpoints().MapRoleAssignmentEndpoints().MapUserEndpoints().MapVerificationRuleEndpoints().MapPolicyGroupEndpoints()
             .MapPolicyValueEndpoints().MapAllowedIpRangeEndpoints();
     }
 }

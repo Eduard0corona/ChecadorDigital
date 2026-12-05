@@ -20,7 +20,36 @@ public interface ITenantMembers
     /// </summary>
     /// <exception cref="InvalidOperationException">There is no tenant in the current scope.</exception>
     ValueTask<EmployeeId?> GetEmployeeAsync(UserId user, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The person in the tenant as the administrator of its roles sees them (UX-098): their name, the state of their membership, their employee record and
+    /// whether their account has a second factor; null when they never belonged to the tenant.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">There is no tenant in the current scope.</exception>
+    ValueTask<TenantMember?> FindAsync(UserId user, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The people of the tenant by name, then by id (a stable order for a cursor), from the one after <see cref="TenantMemberQuery.After"/>; at most
+    /// <see cref="TenantMemberQuery.Take"/> of them.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">There is no tenant in the current scope.</exception>
+    ValueTask<IReadOnlyList<TenantMember>> ListAsync(TenantMemberQuery query, CancellationToken cancellationToken);
 }
+
+/// <summary>A person of the tenant (UX-098). Their name is personal data: it goes to the administrator of the roles, never to a log or an event.</summary>
+/// <param name="User">The person.</param>
+/// <param name="DisplayName">The name shown in the UI.</param>
+/// <param name="Status">The state of their membership in the tenant (never <see cref="TenantMemberStatus.None"/>).</param>
+/// <param name="HasMfa">Whether their account has a second factor: an authenticator app or a passkey (05 §8.3).</param>
+/// <param name="Employee">Their employee record in the tenant, linked by the activation (RF-ADM-008), whatever the state of the membership.</param>
+public sealed record TenantMember(UserId User, string DisplayName, TenantMemberStatus Status, bool HasMfa, EmployeeId? Employee);
+
+/// <summary>A page of the people of the tenant.</summary>
+/// <param name="Search">The start of the name or of one of its words; null for everyone.</param>
+/// <param name="Status">Only the people whose membership is in this state; null for every state.</param>
+/// <param name="After">The name and the id of the last person of the previous page; null for the first page.</param>
+/// <param name="Take">How many people at most.</param>
+public sealed record TenantMemberQuery(string? Search, TenantMemberStatus? Status, (string Name, UserId User)? After, int Take);
 
 /// <summary>The state of the membership of a person in a tenant (06 §3.2).</summary>
 public enum TenantMemberStatus

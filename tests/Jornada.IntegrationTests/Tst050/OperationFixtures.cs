@@ -148,6 +148,8 @@ internal static class OperationFixtures
         // API-Admin-Policies, the roles of the people (BLK-F1-002 part 2e-2): the person is a member of the tenant (identity.TenantMembership), and an
         // assignment or a revocation applies once, so the second credential repeats the key and gets the same answer.
         ["RoleAssignments_List"] = new() { Seed = static (database, tenant) => MemberAsync(database, tenant) },
+        ["Users_List"] = new() { Seed = static (database, tenant) => MemberAsync(database, tenant) },
+        ["Users_Get"] = new() { Seed = static (database, tenant) => MemberAsync(database, tenant) },
         ["RoleAssignments_Create"] = new()
         {
             Seed = static (database, tenant) => MemberAndEmployerAsync(database, tenant),

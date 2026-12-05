@@ -1,6 +1,6 @@
 # BLK-F1-008 — Web de administración de la organización
 
-> **Estado (5-dic-2026):** en curso. Las partes 8a, 8b, 8c-1, 8c-2, 8d, 8e-1, 8e-2, 8e-3, 8f-1, 8f-2, 8f-3 y 8f-4 están fusionadas (Eduard0corona/ChecadorDigital#174, Eduard0corona/ChecadorDigital#176, Eduard0corona/ChecadorDigital#177, Eduard0corona/ChecadorDigital#178, Eduard0corona/ChecadorDigital#179, Eduard0corona/ChecadorDigital#180, Eduard0corona/ChecadorDigital#181, Eduard0corona/ChecadorDigital#182, Eduard0corona/ChecadorDigital#183, Eduard0corona/ChecadorDigital#184, Eduard0corona/ChecadorDigital#185 y Eduard0corona/ChecadorDigital#186); la 8f-5 está en este PR.
+> **Estado (5-dic-2026):** en curso. Las partes 8a, 8b, 8c-1, 8c-2, 8d, 8e-1, 8e-2, 8e-3, 8f-1, 8f-2, 8f-3, 8f-4 y 8f-5 están fusionadas (Eduard0corona/ChecadorDigital#174, Eduard0corona/ChecadorDigital#176, Eduard0corona/ChecadorDigital#177, Eduard0corona/ChecadorDigital#178, Eduard0corona/ChecadorDigital#179, Eduard0corona/ChecadorDigital#180, Eduard0corona/ChecadorDigital#181, Eduard0corona/ChecadorDigital#182, Eduard0corona/ChecadorDigital#183, Eduard0corona/ChecadorDigital#184, Eduard0corona/ChecadorDigital#185, Eduard0corona/ChecadorDigital#186 y Eduard0corona/ChecadorDigital#187); la 8g-1 está en este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-007. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-007.
 >
@@ -21,10 +21,11 @@
 >    - **8f-2** (Eduard0corona/ChecadorDigital#184; §10): UX-078, la ficha con sus pestañas Datos y Laboral (esta solo lee);
 >    - **8f-3** (Eduard0corona/ChecadorDigital#185; §11): en Laboral, el historial de adscripciones y el cambio de adscripción con fecha efectiva (`POST /employees/{employeeId}/assignments`);
 >    - **8f-4** (Eduard0corona/ChecadorDigital#186; §12): la pestaña Movimientos y la baja con sus consecuencias (RF-ADM-015);
->    - **8f-5** (este PR; §13): en Movimientos, la transferencia a otra razón social y el reingreso (RF-ADM-015).
-> 7. **8g**: los roles, en dos PR:
->    - **8g-1**: `GET /users` con las personas del tenant, su estado, su MFA y su trabajador vinculado;
->    - **8g-2**: UX-098, roles y usuarios (RF-ADM-011).
+>    - **8f-5** (Eduard0corona/ChecadorDigital#187; §13): en Movimientos, la transferencia a otra razón social y el reingreso (RF-ADM-015).
+> 7. **8g**: los roles, en tres PR:
+>    - **8g-1** (este PR; §14): `GET /users` con las personas del tenant, su estado, su MFA, su trabajador vinculado y sus roles vigentes o programados;
+>    - **8g-2**: UX-098, la pestaña Usuarios con los roles como chips y la ficha de una persona con su historial;
+>    - **8g-3**: UX-098, asignar un rol con alcance y vigencia y revocarlo (RF-ADM-011).
 > 8. **8h**: UX-090, el asistente mínimo con la lista del cliente (RF-ADM-001 CA2). Invitar espera a BLK-F1-009.
 > 9. **8i**: la siembra de un administrador, la E2E "crear razón social → centro → trabajador → asignar jefe y rol" con axe y las capturas; cierra el bloque.
 
@@ -417,6 +418,36 @@ UX-078 completa **Movimientos** con la transferencia y el reingreso (RF-ADM-015:
 | Los errores de la API | `MoveForm` | `PersonRecord.test.tsx`: en la transferencia, el número repetido, el centro de otra razón social, `EffectiveDateConflict` con las adscripciones vueltas a leer, un 400 de `keepSeniority` e `InvalidStateTransition`; en el reingreso, `EffectiveDateConflict`, los 400 con `employment.*` y `assignment.*`, `ReferenceInactive` con las listas vueltas a leer, e `InvalidStateTransition`. |
 | Cada movimiento con su estado, y el permiso | `MovePage`, `App.tsx` | `PersonRecord.test.tsx`: la transferencia de una relación cerrada y el reingreso de una vigente se rechazan sin formulario, y Movimientos no los ofrece; sin otra razón social activa la transferencia lo dice; el auditor ve "Sin acceso" en las dos sin leer `/employees`. |
 
+## 14. Las personas del tenant para los roles (parte 8g-1)
+
+UX-098 (Roles y usuarios) pide la pestaña **Usuarios**: cada persona con sus roles como chips con alcance y vigencia, y el estado de su MFA (RF-ADM-011). La API de roles (`/role-assignments`, BLK-F1-002 2e-2) nombra a una persona solo por su `userId`, y la API no tenía cómo listar a las personas del tenant ni sus roles de una vez: las cuentas viven en el esquema `identity`, que solo escribe `jornada_identity` y del que la API leía solo las membresías (05 §4.4). Esta parte agrega esa lectura y solo toca el backend y el cliente generado; la pantalla llega en 8g-2.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| La vista | `identity.TenantMemberDirectory` (migración `TenantMemberDirectory`, `TenantMemberDirectoryEntry`) | Une `TenantMembership` con `User`. Da solo el tenant, la persona, su nombre visible, el estado de su membresía, su trabajador vinculado y si su cuenta tiene un segundo factor (`TwoFactorEnabled` o una passkey en `UserPasskey`). Nunca da el correo, el celular, la contraseña, el sello de seguridad ni las llaves. |
+| El permiso en la base | `db/security/050_identity.sql` | `jornada_app_role` recibe solo `SELECT` sobre la vista. La vista y las tablas tienen el mismo dueño, así que el encadenamiento de propiedad le deja leerla sin `SELECT` sobre `User` ni `UserPasskey`. Leer esas tablas sigue negado (229), igual que escribir a través de la vista. El Worker también la lee, porque `jornada_worker_role` es miembro de `jornada_app_role` (`020_roles.sql`: el Worker hace todo lo que hace la API), y tampoco lee `User`. |
+| El puerto | `ITenantMembers.FindAsync` y `ListAsync` (`TenantMembers` en Jornada.Api) | Filtran por el tenant del alcance, porque `identity` no tiene RLS (06 §4.2). La búsqueda toma el inicio del nombre o el de una de sus palabras, y un comodín de `LIKE` cuenta como un carácter más. El orden es por nombre y luego por id, con el cursor de nombre (`NameCursor`). |
+| Los roles de cada persona | `UserViews.RolesAsync` | Una consulta por página a `org.RoleAssignment` (con RLS) trae las asignaciones vigentes o programadas de las personas de la página: no revocadas, sin último día o con uno de hoy en adelante. Van en `roles` con la misma vista de `/role-assignments`. Las terminadas y las revocadas quedan solo en `/role-assignments`, para la revisión de accesos. |
+| Los endpoints | `GET /users` y `GET /users/{userId}` (`UserEndpoints`, API-Admin-Policies) | Piden `Role.Manage`, como `/role-assignments` (ADM). Los parámetros son `search`, `status` (Invited, Active, Suspended o Revoked), `limit` y `cursor`. Sin `status` vienen todas las personas, también quien salió, para la revisión de accesos. Una persona que nunca perteneció al tenant da 404 (07 §2.4). |
+| El cliente | `packages/api-client` | Orval regenera `usersList`, `usersGet` y sus esquemas (`UserView`, `UserPage`). |
+
+### Decisiones y `SUPUESTO:` (parte 8g-1)
+
+- `SUPUESTO:` **07 no tiene `/users`.** Es la lectura que UX-098 necesita para nombrar a las personas de `/role-assignments`. Queda propuesta para API-Admin-Policies con `UserView` (`id`, `displayName`, `status`, `hasMfa`, `employeeId`, `roles`).
+- `SUPUESTO:` **La API lee una vista de `identity`.** 05 §4.4 dice que la API lee solo las membresías. La vista da lo mínimo para administrar roles, nunca el contacto ni las credenciales, y su permiso es solo de lectura. Queda propuesta para 05 §4.4.
+- **El nombre es el de la cuenta** (`identity.User.DisplayName`), uno por persona en todos sus tenants. El del trabajador vive en su ficha, y quien no es trabajador (un auditor externo) también tiene cuenta.
+- **Los roles vigentes y programados van en la persona.** UX-098 los muestra como chips en la tabla, y leerlos con `GET /role-assignments?userId=` haría una consulta por fila. El historial completo sigue en `/role-assignments`.
+- **Quien salió sigue en la lista**, con su estado: la revisión de accesos de UX-098 necesita nombrar a quien tuvo un rol.
+
+### Trazabilidad (parte 8g-1)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| RF-ADM-011 (las personas a quienes se asigna un rol, con su MFA) | `ListUsersHandler`, `GetUserHandler`, `TenantMembers` | `UserEndpointsTests`: `RF_ADM_011_the_administrator_of_the_roles_lists_the_people_of_the_tenant_by_name_never_their_contact`. Cubre el orden por nombre y la ausencia de la persona de otro tenant. Revisa los campos exactos, sin correo ni celular, el trabajador vinculado, el segundo factor y los roles: el vigente y el programado sí, el terminado y el revocado no. También la búsqueda por inicio de palabra, el comodín, el filtro de estado, el cursor y sus filtros, los 400, quien salió con su nombre y el 404 de otro tenant. |
+| 07 (`Role.Manage` para leer a las personas) | `UserEndpoints` | `Only_who_manages_the_roles_lists_the_people`: RH y el trabajador reciben 403, también sobre su propia fila. |
+| SEC-004 y 05 §4.4 (la API lee lo mínimo de `identity`) | la vista, `050_identity.sql` | `IdentitySchemaTests`: `SEC_004_only_the_identity_role_writes_the_schema_and_the_api_reads_just_the_memberships_and_the_directory` (la API lee la vista y no `User`, `UserPasskey` ni la escritura; el Worker la hereda de la API y tampoco lee `User`), y `The_directory_of_a_tenant_gives_the_name_the_membership_the_employee_and_the_second_factor_never_the_contact` (las columnas exactas y el segundo factor por app o por passkey). |
+| TST-050 (aislamiento y matriz de roles) | `OperationFixtures` | `Users_List` y `Users_Get`. |
+
 ## Cambios a docs propuestos
 
 - **05 §15.1 (i18n):** decir que las llaves se escriben con selectores tipados (`enableSelector: 'optimize'`) y que un mapa de etiquetas guarda `keyFromSelector`.
@@ -426,3 +457,5 @@ UX-078 completa **Movimientos** con la transferencia y el reingreso (RF-ADM-015:
 - **09 UX-078 (Acciones de baja):** decir que la lista de consecuencias muestra solo las que ya existen, y que cada bloque agrega la suya (la entrada a la app y al kiosco, el celular, las solicitudes futuras, las vacaciones proporcionales y la constancia de jornada) (8f-4).
 - **09 UX-078 (Movimientos):** decir que la transferencia es a otra razón social, y que un cambio de centro, área o puesto en la misma razón social es el cambio de adscripción de Laboral (8f-5).
 - **07 `EmployeeSummary` (UX-077):** agregar el jefe directo vigente y la modalidad del día al resumen de `GET /employees` (o una lectura por página), para que la tabla de Personas los muestre sin una consulta por fila (8f-1).
+- **07 API-Admin-Policies (UX-098):** agregar `GET /users` y `GET /users/{userId}` con `UserView` (`id`, `displayName`, `status`, `hasMfa`, `employeeId` y `roles`, las asignaciones vigentes o programadas), `Role.Manage`, búsqueda por el inicio del nombre o de una palabra, `status` y cursor. Nunca el correo ni el celular (8g-1).
+- **05 §4.4 (accesos de la API a `identity`):** decir que la API lee, además de las membresías, la vista `identity.TenantMemberDirectory` con solo `SELECT`: el nombre visible, el estado de la membresía, el trabajador vinculado y si hay segundo factor (8g-1).

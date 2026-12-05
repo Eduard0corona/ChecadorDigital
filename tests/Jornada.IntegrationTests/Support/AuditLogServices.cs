@@ -34,6 +34,11 @@ internal static class AuditLogServices
         public ValueTask<TenantMemberStatus> GetStatusAsync(UserId user, CancellationToken cancellationToken) => ValueTask.FromResult(TenantMemberStatus.None);
 
         public ValueTask<EmployeeId?> GetEmployeeAsync(UserId user, CancellationToken cancellationToken) => ValueTask.FromResult<EmployeeId?>(null);
+
+        public ValueTask<TenantMember?> FindAsync(UserId user, CancellationToken cancellationToken) => ValueTask.FromResult<TenantMember?>(null);
+
+        public ValueTask<IReadOnlyList<TenantMember>> ListAsync(TenantMemberQuery query, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<TenantMember>>([]);
     }
 
     /// <summary>A scope filter that reaches no one.</summary>

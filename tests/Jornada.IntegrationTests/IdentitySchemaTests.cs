@@ -9,7 +9,7 @@ namespace Jornada.IntegrationTests;
 /// <summary>
 /// The schema <c>identity</c> (06 §3.2, BLK-F0-006) as the migrator leaves it: the users of ASP.NET Core Identity with passkeys, the memberships and the
 /// stores of OpenIddict; exempt from row-level security (06 §4.2) and from the classification gate; instants in <c>datetime2(3)</c>; only
-/// <c>jornada_identity</c> writes it and the API reads just the memberships (05 §4.4).
+/// <c>jornada_identity</c> writes it, and the API reads just the memberships and the directory of the people of a tenant (05 §4.4, UX-098).
 /// </summary>
 public sealed class IdentitySchemaTests(SqlServerFixture sql)
 {
@@ -118,7 +118,7 @@ public sealed class IdentitySchemaTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task SEC_004_only_the_identity_role_writes_the_schema_and_the_api_reads_just_the_memberships()
+    public async Task SEC_004_only_the_identity_role_writes_the_schema_and_the_api_reads_just_the_memberships_and_the_directory()
     {
         await using var database = await TestDatabase.CreateAsync(sql, withIdentity: true);
         await using var connection = await database.OpenAsync();
@@ -150,8 +150,17 @@ public sealed class IdentitySchemaTests(SqlServerFixture sql)
         await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_api"))
         {
             (await AppendOnlyTests.ExecuteAsync(connection, "SELECT TOP (1) UserId FROM [identity].TenantMembership;")).ShouldBe(-1, "the BFF lists the tenants of the session");
+            (await AppendOnlyTests.ExecuteAsync(connection, "SELECT TOP (1) DisplayName, HasMfa FROM [identity].TenantMemberDirectory;"))
+                .ShouldBe(-1, "the administrator of the roles lists the people of the tenant (UX-098)");
             (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "SELECT TOP (1) Email FROM [identity].[User];"))).Number
                 .ShouldBe(229, "the API never reads the accounts");
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "SELECT TOP (1) DisplayName FROM [identity].[User];"))).Number
+                .ShouldBe(229, "not even the name, outside the view");
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "SELECT TOP (1) UserId FROM [identity].UserPasskey;"))).Number
+                .ShouldBe(229, "nor the passkeys");
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(
+                connection, "UPDATE [identity].TenantMemberDirectory SET DisplayName = DisplayName WHERE 1 = 0;"))).Number
+                .ShouldBe(229, "nor writes through the view");
             (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "UPDATE [identity].TenantMembership SET Status = Status WHERE 1 = 0;"))).Number
                 .ShouldBe(229, "nor writes the memberships");
         }
@@ -159,7 +168,64 @@ public sealed class IdentitySchemaTests(SqlServerFixture sql)
         await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_worker"))
         {
             (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "SELECT TOP (1) Email FROM [identity].[User];"))).Number.ShouldBe(229);
+            (await AppendOnlyTests.ExecuteAsync(connection, "SELECT TOP (1) UserId FROM [identity].TenantMemberDirectory;"))
+                .ShouldBe(-1, "the worker does all that the API does (020_roles.sql), the directory included, never the contact");
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "SELECT TOP (1) PhoneNumber FROM [identity].[User];"))).Number
+                .ShouldBe(229, "nor the phone");
         }
+    }
+
+    [Fact]
+    public async Task The_directory_of_a_tenant_gives_the_name_the_membership_the_employee_and_the_second_factor_never_the_contact()
+    {
+        await using var database = await TestDatabase.CreateAsync(sql, withIdentity: true);
+        await using var connection = await database.OpenAsync();
+        (await NamesAsync(connection, "SELECT c.name FROM sys.columns AS c WHERE c.object_id = OBJECT_ID(N'[identity].TenantMemberDirectory');")).ShouldBe(
+            ["TenantId", "UserId", "DisplayName", "Status", "EmployeeId", "HasMfa"],
+            ignoreOrder: true,
+            "never the e-mail, the phone, the password, the security stamp or the keys");
+
+        var tenant = Guid.NewGuid();
+        var employee = Guid.NewGuid();
+        var (plain, authenticator, passkey, elsewhere) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        await AppendOnlyTests.ExecuteAsync(connection, $"""
+            INSERT INTO [identity].[User] (Id, DisplayName, Email, Status, EmailConfirmed, PhoneNumberConfirmed, TwoFactorEnabled, LockoutEnabled, AccessFailedCount)
+            VALUES ('{plain}', N'Ana López', N'ana@example.test', 'Active', 1, 0, 0, 1, 0),
+                   ('{authenticator}', N'Beto Ruiz', NULL, 'Active', 0, 0, 1, 1, 0),
+                   ('{passkey}', N'Carla Díaz', NULL, 'Active', 0, 0, 0, 1, 0),
+                   ('{elsewhere}', N'Dora Gil', NULL, 'Active', 0, 0, 1, 1, 0);
+            INSERT INTO [identity].UserPasskey (CredentialId, UserId, Data) VALUES (0x0102, '{passkey}', N'data');
+            INSERT INTO [identity].TenantMembership (UserId, TenantId, EmployeeId, Status)
+            VALUES ('{plain}', '{tenant}', '{employee}', 'Active'),
+                   ('{authenticator}', '{tenant}', NULL, 'Suspended'),
+                   ('{passkey}', '{tenant}', NULL, 'Invited'),
+                   ('{elsewhere}', NEWID(), NULL, 'Active');
+            """);
+
+        (await NamesAsync(connection, $"""
+            SELECT CONCAT(DisplayName, N'|', Status, N'|', COALESCE(CONVERT(nvarchar(36), EmployeeId), N'-'), N'|', HasMfa)
+            FROM [identity].TenantMemberDirectory WHERE TenantId = '{tenant}' ORDER BY DisplayName;
+            """)).ShouldBe(
+            [
+                $"Ana López|Active|{employee.ToString().ToUpperInvariant()}|0",
+                "Beto Ruiz|Suspended|-|1",
+                "Carla Díaz|Invited|-|1",
+            ],
+            "an authenticator app or a passkey is a second factor; a person of another tenant is not in this one");
+    }
+
+    private static async Task<List<string>> NamesAsync(SqlConnection connection, string sqlText)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = sqlText;
+        var names = new List<string>();
+        await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
+        while (await reader.ReadAsync(TestContext.Current.CancellationToken))
+        {
+            names.Add(reader.GetString(0));
+        }
+
+        return names;
     }
 
     private static async Task<List<string>> TablesAsync(SqlConnection connection)

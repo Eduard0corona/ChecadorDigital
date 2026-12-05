@@ -723,6 +723,73 @@ export const ScheduleAssignmentsEndResponse = zod.object({
 })
 
 /**
+ * search busca el inicio del nombre o de una de sus palabras. status es Invited, Active, Suspended o Revoked; sin él vienen todas, también quien ya salió, para la revisión de accesos. roles trae las asignaciones vigentes o programadas; las terminadas y las revocadas están en /role-assignments. Nunca el correo ni el celular.
+ * @summary Personas del tenant, por nombre, con el estado de su membresía, su segundo factor y sus roles vigentes o programados
+ */
+export const usersListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const UsersListQueryParams = zod.object({
+  "search": zod.string().optional(),
+  "status": zod.string().optional(),
+  "limit": zod.union([zod.int(),zod.stringFormat('int32', usersListQueryLimitRegExpTwo)]).optional(),
+  "cursor": zod.string().optional()
+})
+
+export const UsersListResponse = zod.object({
+  "items": zod.array(zod.object({
+  "id": zod.uuid(),
+  "displayName": zod.string(),
+  "status": zod.string(),
+  "hasMfa": zod.boolean(),
+  "employeeId": zod.uuid().nullable(),
+  "roles": zod.array(zod.object({
+  "id": zod.uuid(),
+  "userId": zod.uuid(),
+  "role": zod.string(),
+  "scopeType": zod.string(),
+  "scopeId": zod.uuid().nullable(),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable(),
+  "status": zod.string(),
+  "grantedByUserId": zod.uuid(),
+  "revokedAt": zod.string().nullable(),
+  "revokedByUserId": zod.uuid().nullable()
+}))
+})),
+  "nextCursor": zod.string().nullable()
+})
+
+/**
+ * 404 si la persona nunca perteneció al tenant.
+ * @summary Una persona del tenant
+ */
+export const UsersGetParams = zod.object({
+  "userId": zod.uuid()
+})
+
+export const UsersGetResponse = zod.object({
+  "id": zod.uuid(),
+  "displayName": zod.string(),
+  "status": zod.string(),
+  "hasMfa": zod.boolean(),
+  "employeeId": zod.uuid().nullable(),
+  "roles": zod.array(zod.object({
+  "id": zod.uuid(),
+  "userId": zod.uuid(),
+  "role": zod.string(),
+  "scopeType": zod.string(),
+  "scopeId": zod.uuid().nullable(),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable(),
+  "status": zod.string(),
+  "grantedByUserId": zod.uuid(),
+  "revokedAt": zod.string().nullable(),
+  "revokedByUserId": zod.uuid().nullable()
+}))
+})
+
+/**
  * @summary Reglas de verificación de la organización, por nombre
  */
 export const verificationRulesListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');

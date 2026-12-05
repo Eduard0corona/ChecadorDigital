@@ -7,8 +7,9 @@ using Microsoft.EntityFrameworkCore;
 namespace Jornada.Api.Session;
 
 /// <summary>
-/// <see cref="ITenantMembers"/> over <c>identity.TenantMembership</c>, which <c>jornada_app_role</c> may read (<c>db/security/050_identity.sql</c>). The
-/// schema has no row-level security (06 §4.2), so the tenant of the scope is an explicit filter of the query.
+/// <see cref="ITenantMembers"/> over <c>identity.TenantMembership</c> and the view <c>identity.TenantMemberDirectory</c>, the two objects of the schema that
+/// <c>jornada_app_role</c> may read (<c>db/security/050_identity.sql</c>). The schema has no row-level security (06 §4.2), so the tenant of the scope is an
+/// explicit filter of every query.
 /// </summary>
 internal sealed class TenantMembers(JornadaIdentityDbContext db, ITenantContext tenantContext) : ITenantMembers
 {
@@ -46,4 +47,76 @@ internal sealed class TenantMembers(JornadaIdentityDbContext db, ITenantContext 
             _ => throw new InvalidOperationException("A person has one membership per tenant (its key)."),
         };
     }
+
+    public async ValueTask<TenantMember?> FindAsync(UserId user, CancellationToken cancellationToken)
+    {
+        var tenant = Tenant();
+        var entries = await db.MemberDirectory.AsNoTracking()
+            .Where(entry => entry.TenantId == tenant && entry.UserId == user.Value)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return entries switch
+        {
+            [] => null,
+            [var entry] => Member(entry),
+            _ => throw new InvalidOperationException("A person has one membership per tenant (its key)."),
+        };
+    }
+
+    public async ValueTask<IReadOnlyList<TenantMember>> ListAsync(TenantMemberQuery query, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        var tenant = Tenant();
+        var entries = db.MemberDirectory.AsNoTracking().Where(entry => entry.TenantId == tenant);
+        if (query.Status is { } status)
+        {
+            var stored = Stored(status);
+            entries = entries.Where(entry => entry.Status == stored);
+        }
+
+        if (query.Search is { Length: > 0 } search)
+        {
+            // The start of the name or of one of its words. EF sends the text as a parameter and escapes the wildcards of LIKE in it.
+            var word = " " + search;
+            entries = entries.Where(entry => entry.DisplayName.StartsWith(search) || entry.DisplayName.Contains(word));
+        }
+
+        if (query.After is var (name, after))
+        {
+            var id = after.Value;
+            entries = entries.Where(entry => entry.DisplayName.CompareTo(name) > 0 || (entry.DisplayName == name && entry.UserId > id));
+        }
+
+        var page = await entries
+            .OrderBy(static entry => entry.DisplayName)
+            .ThenBy(static entry => entry.UserId)
+            .Take(query.Take)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return [.. page.Select(Member)];
+    }
+
+    private Guid Tenant() =>
+        (tenantContext.TenantId ?? throw new InvalidOperationException("The members of a tenant are read inside the scope of a tenant.")).Value;
+
+    private static TenantMember Member(TenantMemberDirectoryEntry entry) =>
+        new(UserId.From(entry.UserId), entry.DisplayName, Status(entry.Status), entry.HasMfa, entry.EmployeeId is { } employee ? EmployeeId.From(employee) : null);
+
+    private static TenantMemberStatus Status(MembershipStatus status) => status switch
+    {
+        MembershipStatus.Invited => TenantMemberStatus.Invited,
+        MembershipStatus.Active => TenantMemberStatus.Active,
+        MembershipStatus.Suspended => TenantMemberStatus.Suspended,
+        MembershipStatus.Revoked => TenantMemberStatus.Revoked,
+        _ => throw new InvalidOperationException("A membership is invited, active, suspended or revoked (CK_TenantMembership_Status)."),
+    };
+
+    private static MembershipStatus Stored(TenantMemberStatus status) => status switch
+    {
+        TenantMemberStatus.Invited => MembershipStatus.Invited,
+        TenantMemberStatus.Active => MembershipStatus.Active,
+        TenantMemberStatus.Suspended => MembershipStatus.Suspended,
+        TenantMemberStatus.Revoked => MembershipStatus.Revoked,
+        _ => throw new ArgumentOutOfRangeException(nameof(status), status, "A membership is invited, active, suspended or revoked."),
+    };
 }
