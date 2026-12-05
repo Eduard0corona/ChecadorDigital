@@ -58,7 +58,7 @@ interface Assigned {
 }
 
 /** The direct managers of a worker, by their first day (07: GET /employees/{employeeId}/manager). */
-function useManagers(employeeId: string) {
+export function useManagers(employeeId: string) {
   return useQuery<Awaited<ReturnType<typeof employeeManagerList>>, ApiProblem>({
     queryKey: getEmployeeManagerListQueryKey(employeeId),
     queryFn: ({ signal }) => employeeManagerList(employeeId, { signal }),
@@ -296,8 +296,11 @@ function AssignForm({
       });
     },
     onError: (error) => {
-      // A 409 depends on the history, which may be older than the one stored (another person changed it): it is read again.
-      if (error.status === 409 && error.code !== 'ManagerTreeBusy') {
+      // A 409 and the 422 of the cycle depend on the history, which may be older than the one stored (another person changed it): it is read again.
+      if (
+        (error.status === 409 && error.code !== 'ManagerTreeBusy') ||
+        error.code === 'ManagerCycleDetected'
+      ) {
         void queryClient.invalidateQueries({ queryKey: getEmployeeManagerListQueryKey(worker.id) });
       }
 

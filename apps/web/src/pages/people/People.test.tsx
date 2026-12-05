@@ -549,6 +549,30 @@ describe('UX-077, a new worker', () => {
     });
   });
 
+  it('RF_ADM_006_CA1_still_asks_about_the_kiosk_when_the_phone_has_signs_alone_as_the_api_reads_it', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderPeople(NEW, hr);
+
+    await fillRequired(user);
+    await user.type(screen.getByLabelText(/^Celular/), '(-)');
+    expect(screen.getByRole('checkbox', { name: 'Solo marcará en un kiosco' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Registrar trabajador' }));
+
+    const summaryBox = await screen.findByRole('alert');
+    expect(within(summaryBox).getByRole('link')).toHaveTextContent(
+      'Sin correo ni celular, confirma que solo marcará en un kiosco.',
+    );
+    expect(requests(sent, 'POST', '/api/v1/employees')).toEqual([]);
+
+    await user.click(screen.getByRole('checkbox', { name: 'Solo marcará en un kiosco' }));
+    await user.click(screen.getByRole('button', { name: 'Registrar trabajador' }));
+
+    await screen.findByRole('status');
+    expect(requests(sent, 'POST', '/api/v1/employees')[0]?.body).toMatchObject({
+      person: { email: null, phone: null, usesKioskOnly: true },
+    });
+  });
+
   it('asks nothing about the kiosk when the worker has an email, and sends them as not kiosk only', async () => {
     const user = userEvent.setup();
     const { sent } = renderPeople(NEW, hr);

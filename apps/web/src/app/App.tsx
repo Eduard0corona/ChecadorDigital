@@ -37,6 +37,7 @@ import { SchedulesPage } from '../pages/schedules/SchedulesPage';
 import { SettingsPage } from '../pages/settings/SettingsPage';
 import { NewPersonPage } from '../pages/people/NewPersonPage';
 import { PeoplePage } from '../pages/people/PeoplePage';
+import { PersonPage } from '../pages/people/PersonPage';
 import { DepartmentFormPage } from '../pages/structure/DepartmentFormPage';
 import { DepartmentsPage } from '../pages/structure/DepartmentsPage';
 import { AddTeamMemberPage } from '../pages/structure/AddTeamMemberPage';
@@ -89,6 +90,23 @@ export const routes: RouteObject[] = [
         element: (
           <RequirePermission permission="Organization.Manage">
             <NewPersonPage />
+          </RequirePermission>
+        ),
+      },
+      // The record of a worker (UX-078): reading it asks for the same permission (07: GET /employees/{employeeId}, "HR, ADM").
+      {
+        path: 'personas/:employeeId',
+        element: (
+          <RequirePermission permission="Organization.Manage">
+            <PersonPage tab="data" />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'personas/:employeeId/laboral',
+        element: (
+          <RequirePermission permission="Organization.Manage">
+            <PersonPage tab="work" />
           </RequirePermission>
         ),
       },

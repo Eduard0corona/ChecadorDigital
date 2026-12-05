@@ -1,0 +1,128 @@
+import { cn, ErrorState } from '@jornada/ui-web';
+import { ArrowLeft } from 'lucide-react';
+import { useId, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Link, NavLink, useParams } from 'react-router';
+import { LoadingRows } from '../schedules/SchedulesPage';
+import { PersonDataForm } from './PersonDataForm';
+import { PersonWork } from './PersonWork';
+import { statusLabel } from './PeoplePage';
+import { PEOPLE, personPath, useEmployee, workPath } from './person';
+
+/** The look of a tab: the current one is underlined (and `aria-current="page"`, which NavLink sets). */
+const tabClasses = ({ isActive }: { isActive: boolean }) =>
+  cn(
+    '-mb-px flex min-h-touch items-center border-b-2 px-3 text-body hover:bg-accent',
+    isActive ? 'border-primary font-semibold text-primary' : 'border-transparent',
+  );
+
+function BackToPeople() {
+  const { t } = useTranslation();
+  return (
+    <div>
+      <Link
+        className="inline-flex min-h-touch items-center gap-1 text-primary underline underline-offset-4"
+        to={PEOPLE}
+      >
+        <ArrowLeft aria-hidden="true" className="size-4" />
+        {t(($) => $.page.people.record.back)}
+      </Link>
+    </div>
+  );
+}
+
+/**
+ * UX-078, the record of a worker: their name, number and status, and the tabs that exist so far, "Datos" (the personal data, which the person may
+ * change) and "Laboral" (the labour relation, the adscription of today and the direct manager). Reading it asks for Organization.Manage (07: GET
+ * /employees/{employeeId}, "HR, ADM"), and the API keeps to the scope of the person. The other tabs of UX-078 arrive with the blocks that give them.
+ */
+export function PersonPage({ tab }: { tab: 'data' | 'work' }) {
+  const { t } = useTranslation();
+  const { employeeId = '' } = useParams();
+  const headingId = useId();
+  const employee = useEmployee(employeeId);
+  const [saved, setSaved] = useState<string | null>(null);
+
+  if (employee.isPending) {
+    return (
+      <section className="flex max-w-3xl flex-col gap-4">
+        <BackToPeople />
+        <LoadingRows />
+      </section>
+    );
+  }
+
+  if (employee.isError) {
+    return (
+      <section className="flex max-w-3xl flex-col gap-4">
+        <BackToPeople />
+        {employee.error.status === 404 ? (
+          <p className="rounded-card border border-border p-4" role="alert">
+            {t(($) => $.page.people.record.notFound)}
+          </p>
+        ) : employee.error.status === 403 ? (
+          <ErrorState
+            body={t(($) => $.page.people.record.forbidden.body)}
+            supportCode={employee.error.supportCode}
+            title={t(($) => $.page.people.record.forbidden.title)}
+          />
+        ) : (
+          <ErrorState
+            onRetry={() => void employee.refetch()}
+            supportCode={employee.error.supportCode}
+          />
+        )}
+      </section>
+    );
+  }
+
+  const person = employee.data;
+  return (
+    <section aria-labelledby={headingId} className="flex max-w-3xl flex-col gap-4">
+      <BackToPeople />
+      <div className="flex flex-col gap-1">
+        <h1 className="text-title font-semibold" id={headingId}>
+          {person.displayName}
+        </h1>
+        <p className="text-muted-foreground">
+          {person.employment === null
+            ? t(($) => $.page.people.record.noEmployment)
+            : t(($) => $.page.people.record.number, {
+                number: person.employment.employeeNumber,
+              })}
+          {' · '}
+          {statusLabel(t, person.status)}
+        </p>
+      </div>
+      <nav
+        aria-label={t(($) => $.page.people.record.tabs.label)}
+        className="flex gap-2 border-b border-border"
+      >
+        <NavLink className={tabClasses} end to={personPath(person.id)}>
+          {t(($) => $.page.people.record.tabs.data)}
+        </NavLink>
+        <NavLink className={tabClasses} to={workPath(person.id)}>
+          {t(($) => $.page.people.record.tabs.work)}
+        </NavLink>
+      </nav>
+      {saved !== null && (
+        <p className="rounded-card border border-border p-4" role="status">
+          {t(($) => $.page.people.record.data.saved, { name: saved })}
+        </p>
+      )}
+      {tab === 'data' ? (
+        // A new version of the worker is a new form: what the person had written was about the version before.
+        <PersonDataForm
+          employee={person}
+          key={person.etag}
+          onEdit={() => {
+            setSaved(null);
+          }}
+          onSaved={setSaved}
+        />
+      ) : (
+        <PersonWork employee={person} />
+      )}
+    </section>
+  );
+}
