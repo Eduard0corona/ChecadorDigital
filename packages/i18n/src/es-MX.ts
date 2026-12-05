@@ -2054,6 +2054,7 @@ export const esMX = {
       chip: {
         from: 'desde el {{date}}',
         until: 'hasta el {{date}}',
+        between: 'del {{from}} al {{to}}',
       },
       noRoles: 'Sin roles',
       membership: {

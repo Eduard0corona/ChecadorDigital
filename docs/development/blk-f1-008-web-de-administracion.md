@@ -499,6 +499,8 @@ UX-098 cierra con los cambios: asignar un rol a una persona con su alcance y su 
 - **El aviso de reautenticación se comparte** con la red de la oficina: el mismo componente con otros textos, en lugar de una tercera copia.
 - `SUPUESTO:` **El mensaje del último administrador no se separa** del de "ya revocada": la API responde el mismo `InvalidStateTransition` a los dos. Para un rol de administrador la página menciona las dos causas, sin afirmar cuál fue.
 - **Sin acciones masivas ni plantillas de roles:** UX-098 no las pide para el MVP; un rol a la vez deja claro el alcance y la vigencia de cada uno.
+- **Un rol programado que también termina muestra sus dos días** (MINOR de la revisión de Eduard0corona/ChecadorDigital#189). El chip decía solo "desde el…", así que un auditor del 10 de enero al 10 de febrero parecía un acceso sin fin hasta abrir el historial. Ahora dice "del 10/01/2027 al 10/02/2027" (`RoleChips`, `page.roles.chip.between`).
+- **El gate no da por revisada una vista que no pudo leer** (MINOR de la revisión de Eduard0corona/ChecadorDigital#189). La definición de una vista son ahora todos los literales del método que la crea, así que un SQL partido con `+` cuenta completo. Una vista que un snapshot de la base mapea, pero cuya definición no está en literales dentro de `Up` o de un auxiliar (en una constante o con el nombre interpolado), deja todo contract como NO VERIFICABLE, porque el gate no sabe qué columnas lee.
 
 ### Trazabilidad (parte 8g-3)
 
@@ -508,6 +510,8 @@ UX-098 cierra con los cambios: asignar un rol a una persona con su alcance y su 
 | RF-ADM-011 (revocar, el historial se conserva) | `RevokeRole`, `UserRolesPage` | `RF_ADM_011_revokes_a_role_after_confirming_it_and_keeps_it_in_the_history` (la confirmación con el foco, la llave, el mensaje y el historial leído de nuevo); "Revocar" solo en lo vigente o programado; la revocación rechazada (ya revocada, el último administrador) vuelve a leer el historial. |
 | 07 §2.2 `x-reauth` y 05 §8.3 | `ReauthNotice` | Sin autenticación reciente se pide confirmar la identidad, de vuelta a la misma página, y no se ofrece confirmar la revocación; el 401 dice que venció y que no se cambió nada. |
 | 07 (los errores de `/role-assignments`) | `AssignRoleForm` | `RoleAssignmentsBusy`, `EffectiveDateConflict` y 404, con los roles leídos de nuevo; a quien salió no se le ofrece el formulario. |
+| UX-098 (chips con alcance y vigencia) | `RoleChips` | `Roles.test.tsx`: un rol programado que también termina muestra sus dos días; uno sin último día, solo el primero. |
+| 11 §5.5 punto 3 (expand/contract) | `tools/check_expand_contract.py` (`view_definitions`) | `test_a_contract_fails_while_a_view_the_base_maps_still_reads_it` (el SQL partido con `+`) y `test_a_view_whose_definition_the_gate_cannot_read_leaves_every_contract_unverifiable` (en una constante, interpolada y en línea). |
 
 ## Cambios a docs propuestos
 

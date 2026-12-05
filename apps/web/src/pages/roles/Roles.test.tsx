@@ -3,10 +3,12 @@ import { createI18n } from '@jornada/i18n';
 import { formatLocalDate } from '@jornada/ui-web';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { I18nextProvider } from 'react-i18next';
 import { createMemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App, createQueryClient, routes } from '../../app/App';
 import { browser } from '../../app/browser';
+import { RoleChips } from './RoleChips';
 import { rolesToday } from './roles';
 
 /** A session of the tenant with the permissions given, all held over others. */
@@ -334,6 +336,34 @@ describe('UX-098, the people and their roles (RF-ADM-011)', () => {
     expect(first?.search.get('status')).toBe('Active');
     expect(first?.search.get('limit')).toBe('200');
     expect(first?.search.has('search')).toBe(false);
+  });
+
+  it('shows both days of a role still to come that also ends, so a temporary access never looks endless', () => {
+    render(
+      <I18nextProvider i18n={createI18n()}>
+        <RoleChips
+          roles={[
+            role(
+              'r-temp',
+              'user-beto',
+              'Auditor',
+              'Tenant',
+              null,
+              '2027-01-10',
+              '2027-02-10',
+              'Scheduled',
+            ),
+            role('r-open', 'user-beto', 'Payroll', 'Tenant', null, '2027-01-10', null, 'Scheduled'),
+          ]}
+          scopeLabel={() => 'Toda la organización'}
+        />
+      </I18nextProvider>,
+    );
+
+    expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      `Auditor · Toda la organización · del ${formatLocalDate('2027-01-10')} al ${formatLocalDate('2027-02-10')}`,
+      `Nómina · Toda la organización · desde el ${formatLocalDate('2027-01-10')}`,
+    ]);
   });
 
   it('filters the people by the start of a name and by the state of their account', async () => {
