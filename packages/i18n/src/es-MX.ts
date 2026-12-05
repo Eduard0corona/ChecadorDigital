@@ -208,6 +208,7 @@ export const esMX = {
     sites: 'Centros de trabajo',
     structure: 'Estructura',
     roles: 'Roles y usuarios',
+    assistant: 'Asistente',
   },
   // The states of Mexico by their INEGI code ("01" to "32"), as the SAT and the IMSS write an address (BLK-F1-008 part 8c-1).
   geo: {
@@ -2175,9 +2176,58 @@ export const esMX = {
         },
       },
     },
+    // UX-090, minimal (BLK-F1-008 part 8h): the steps to operate and the list "Listo para operar" (RF-ADM-001 CA2).
+    assistant: {
+      title: 'Asistente de configuración',
+      intro:
+        'Lo mínimo para que tu organización empiece a registrar jornadas. Cada paso se guarda en su pantalla; vuelve aquí cuando quieras para ver lo que falta.',
+      ready: 'Listo para operar',
+      readyValue: '{{percent}} · {{done}} de {{total}}',
+      steps: 'Pasos para operar',
+      status: {
+        done: 'Listo',
+        pending: 'Pendiente',
+        loading: 'Revisando…',
+        error: 'No se pudo revisar',
+      },
+      retry: 'Reintentar',
+      employer: {
+        title: 'Una razón social',
+        done: 'Ya hay al menos una razón social activa.',
+        pending: 'Da de alta el patrón con su RFC y su domicilio fiscal.',
+        add: 'Agregar una razón social',
+        see: 'Ver las razones sociales',
+      },
+      site: {
+        title: 'Un centro de trabajo',
+        done: 'Ya hay al menos un centro de trabajo activo.',
+        pending:
+          'Agrega dónde se trabaja, con su zona horaria y las razones sociales que operan ahí.',
+        add: 'Agregar un centro de trabajo',
+        see: 'Ver los centros de trabajo',
+      },
+      schedule: {
+        title: 'Un horario base',
+        done: 'Ya hay al menos una plantilla de horario activa.',
+        pending: 'Crea la plantilla de horario que tendrá la mayoría de tus trabajadores.',
+        add: 'Crear un horario',
+        see: 'Ver los horarios',
+      },
+      agreement: {
+        title: 'El convenio publicado',
+        pending: 'Pendiente: convenio',
+        body: 'Sin convenio aceptado, el registro pierde fuerza como prueba (art. 132 fr. XXXIV).',
+      },
+      invite: {
+        title: 'Los trabajadores invitados',
+        body: 'Todavía no hay invitaciones; mientras, puedes capturar a tus trabajadores en Personas.',
+        add: 'Capturar un trabajador',
+      },
+    },
     settings: {
       title: 'Configuración',
       screens: 'Pantallas de configuración',
+      assistant: 'Lo mínimo para empezar a registrar jornadas y lo que todavía falta.',
       employers: 'Los patrones de tu organización con su RFC y su domicilio fiscal.',
       sites:
         'Los centros de trabajo con su domicilio, su zona horaria y las razones sociales que operan ahí.',

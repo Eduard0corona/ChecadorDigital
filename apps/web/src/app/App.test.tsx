@@ -182,6 +182,7 @@ describe('the menu (09 §3.5)', () => {
         ]),
       ).map((screen) => screen.path),
     ).toEqual([
+      '/configuracion/asistente',
       '/configuracion/razones-sociales',
       '/configuracion/centros',
       '/configuracion/red',
