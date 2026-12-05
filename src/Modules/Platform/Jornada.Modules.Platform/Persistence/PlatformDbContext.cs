@@ -1,22 +1,26 @@
 using Jornada.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 
 namespace Jornada.Modules.Platform.Persistence;
 
 /// <summary>
 /// The context of the <c>plat</c> schema (06 §3.1). The schema has no tenant, so it is a plain context, exempt from row-level security (06 §4.2): the
 /// catalogue of roles (06 ENT-Role) and the regulatory catalogue (06 ENT-RegulatoryParameterSet, -Parameter, -StatutoryHoliday, -AuthorityExportTemplate,
-/// BLK-F1-001), the tenants (06 ENT-Tenant, BLK-F1-002 part 2f) and the local base of the networks of anonymizers (05 §7.6, BLK-F1-007 part 7d); the
-/// plans join with their block. Its migrations live with it and the DbMigrator applies them first (06 §9.1). The legal catalogue is never seeded with
+/// BLK-F1-001), the tenants (06 ENT-Tenant, BLK-F1-002 part 2f), the local base of the networks of anonymizers (05 §7.6, BLK-F1-007 part 7d) and the
+/// municipalities of the local reverse geocoding (06 ENT-Municipality, BLK-F1-010 part 10c-2); the plans join with their block. Its migrations live with it and the DbMigrator applies them first (06 §9.1). The legal catalogue is never seeded with
 /// <c>HasData</c>: it changes by validity, so <c>db/seed/plat</c> merges it (06 §9.1).
 /// </summary>
 internal sealed class PlatformDbContext : DbContext
 {
+    /// <summary>The SRID of the <c>geography</c> of the boundaries: WGS84 (EPSG:4326), the datum of the GPS and of GeoJSON (RFC 7946).</summary>
+    internal const int Wgs84 = 4326;
+
     /// <summary>A context of the scope: over the shared connection, it joins the transaction of the command (the writes of the platform, BLK-F1-001).</summary>
     /// <param name="options">The options.</param>
     /// <param name="unitOfWork">The connection and transaction of the scope, or <c>null</c> for a context used on its own (the migrator, the catalogue reader).</param>
     public PlatformDbContext(DbContextOptions<PlatformDbContext> options, UnitOfWorkConnection? unitOfWork = null)
-        : base(options)
+        : base(WithGeography(options))
     {
         unitOfWork?.Enlist(this);
     }
@@ -36,6 +40,20 @@ internal sealed class PlatformDbContext : DbContext
     internal DbSet<TenantRecord> Tenants => Set<TenantRecord>();
 
     internal DbSet<AnonymizerNetworkRecord> AnonymizerNetworks => Set<AnonymizerNetworkRecord>();
+
+    internal DbSet<MunicipalityRecord> Municipalities => Set<MunicipalityRecord>();
+
+    /// <summary>
+    /// The options with the <c>geography</c> type of SQL Server (NetTopologySuite, BLK-F1-010 part 10c-2: <c>plat.Municipality.Boundary</c>), wherever the
+    /// context is created: the hosts, the DbMigrator and <c>dotnet ef</c>. Adding it twice changes nothing.
+    /// </summary>
+    internal static DbContextOptions<PlatformDbContext> WithGeography(DbContextOptions<PlatformDbContext> options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        var builder = new DbContextOptionsBuilder<PlatformDbContext>(options);
+        new SqlServerDbContextOptionsBuilder(builder).UseNetTopologySuite();
+        return builder.Options;
+    }
 
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -61,7 +79,28 @@ internal sealed class PlatformDbContext : DbContext
         ConfigureRegulatoryCatalog(modelBuilder);
         ConfigureTenants(modelBuilder);
         ConfigureAnonymizerNetworks(modelBuilder);
+        ConfigureMunicipalities(modelBuilder);
     }
+
+    // 06 ENT-Municipality (05 §7.2, BLK-F1-010 part 10c-2): the municipalities of the Marco Geoestadístico of INEGI with their boundary. The code holds the
+    // state, so the state is its first two digits; the spatial index of the boundary (06: "índice espacial") is in the migration, because EF Core does
+    // not model it, and it needs the clustered key PK_Municipality.
+    private static void ConfigureMunicipalities(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<MunicipalityRecord>(entity =>
+        {
+            entity.ToTable("Municipality", static table =>
+            {
+                table.HasCheckConstraint("CK_Municipality_Code", "[Code] LIKE '[0-3][0-9][0-9][0-9][0-9]'");
+                table.HasCheckConstraint("CK_Municipality_StateCode", "[StateCode] = LEFT([Code], 2) AND [StateCode] BETWEEN '01' AND '32'");
+            });
+            entity.HasKey(static municipality => municipality.Code).HasName("PK_Municipality");
+            entity.Property(static municipality => municipality.Code).HasMaxLength(5).IsFixedLength().IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static municipality => municipality.StateCode).HasMaxLength(2).IsFixedLength().IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static municipality => municipality.Name).HasMaxLength(150);
+            entity.Property(static municipality => municipality.StateAbbrev).HasMaxLength(8).IsUnicode(false);
+            entity.Property(static municipality => municipality.TimeZone).HasMaxLength(64).IsUnicode(false);
+            entity.Property(static municipality => municipality.Boundary).HasColumnType("geography");
+        });
 
     // 05 §7.6 (BLK-F1-007 part 7d): the local base of the networks of cloud, hosting, VPN and relay providers. The key is where a range starts in its family,
     // which is also the order of the lookup (the last range that starts at or before the address, then whether it ends at or after it); the ranges of a

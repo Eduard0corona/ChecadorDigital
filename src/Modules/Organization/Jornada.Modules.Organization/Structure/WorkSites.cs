@@ -5,6 +5,7 @@ using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Http;
 using Jornada.Modules.Organization.Auditing;
 using Jornada.Modules.Organization.Persistence;
+using Jornada.Modules.Platform.Contracts.Geography;
 using Jornada.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using NodaTime;
@@ -117,11 +118,32 @@ internal static class WorkSiteRules
         return errors;
     }
 
-    /// <summary>The zone of the work site: the one captured, or the one of its municipality and its state (RF-ADM-003 CA1).</summary>
-    public static string Zone(WorkSiteDraft draft) => draft.TimeZone ?? MexicanTimeZones.Suggest(draft.Address!.StateCode, draft.MunicipalityCode)!;
+    /// <summary>
+    /// The zone of the work site: the one captured, or the one of <paramref name="municipalityCode"/> and its state (RF-ADM-003 CA1, "sugerida por
+    /// ubicación").
+    /// </summary>
+    public static string Zone(WorkSiteDraft draft, string? municipalityCode) =>
+        draft.TimeZone ?? MexicanTimeZones.Suggest(draft.Address!.StateCode, municipalityCode)!;
 
-    /// <summary>Writes the draft on the row.</summary>
-    public static void Apply(WorkSite site, WorkSiteDraft draft)
+    /// <summary>
+    /// The municipality of the work site: the one captured; without it, the one its coordinates fall in, by the local reverse geocoding (05 §7.2,
+    /// BLK-F1-010 part 10c-2), when it is of the state of the address; otherwise none. The coordinates never leave the database.
+    /// </summary>
+    public static async Task<string?> MunicipalityAsync(IMunicipalityLocator locator, WorkSiteDraft draft, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(locator);
+        ArgumentNullException.ThrowIfNull(draft);
+        if (draft.MunicipalityCode is not null || draft.Latitude is not { } latitude || draft.Longitude is not { } longitude)
+        {
+            return draft.MunicipalityCode;
+        }
+
+        var located = await locator.LocateAsync(latitude, longitude, cancellationToken).ConfigureAwait(false);
+        return located is not null && located.StateCode == draft.Address!.StateCode ? located.Code : null;
+    }
+
+    /// <summary>Writes the draft on the row, with its municipality (<see cref="MunicipalityAsync"/>).</summary>
+    public static void Apply(WorkSite site, WorkSiteDraft draft, string? municipalityCode)
     {
         site.Code = draft.Code!;
         site.Name = draft.Name!;
@@ -132,10 +154,10 @@ internal static class WorkSiteRules
             site.AddressJson = address;
         }
 
-        site.MunicipalityCode = draft.MunicipalityCode;
+        site.MunicipalityCode = municipalityCode;
         site.Latitude = draft.Latitude;
         site.Longitude = draft.Longitude;
-        site.TimeZone = Zone(draft);
+        site.TimeZone = Zone(draft, municipalityCode);
     }
 
     /// <summary>
@@ -218,7 +240,7 @@ internal sealed class ListWorkSitesValidator : IValidator<ListWorkSitesQuery>
 /// Writes the work site with its employers from today. The caller must reach every employer (or the whole tenant): a human resources scoped to one
 /// employer opens work sites of that employer only.
 /// </summary>
-internal sealed class CreateWorkSiteHandler(OrganizationDbContext context, IAuditTrail audit, TimeProvider timeProvider, IClock clock)
+internal sealed class CreateWorkSiteHandler(OrganizationDbContext context, IAuditTrail audit, TimeProvider timeProvider, IClock clock, IMunicipalityLocator locator)
     : ICommandHandler<CreateWorkSiteCommand, WorkSiteView>
 {
     public async Task<Result<WorkSiteView>> Handle(CreateWorkSiteCommand command, CancellationToken cancellationToken)
@@ -250,7 +272,7 @@ internal sealed class CreateWorkSiteHandler(OrganizationDbContext context, IAudi
             CreatedAtUtc = now.UtcDateTime,
             CreatedByUserId = command.Author,
         };
-        WorkSiteRules.Apply(site, draft);
+        WorkSiteRules.Apply(site, draft, await WorkSiteRules.MunicipalityAsync(locator, draft, cancellationToken).ConfigureAwait(false));
         var today = WorkSiteRules.Today(clock, site.TimeZone).ToDateOnly();
         context.WorkSites.Add(site);
         context.WorkSiteEmployers.AddRange(employerIds.Select(employer => new WorkSiteEmployer { WorkSiteId = id, EmployerId = employer, ValidFrom = today }));
@@ -278,7 +300,7 @@ internal sealed class CreateWorkSiteHandler(OrganizationDbContext context, IAudi
 /// Replaces the data of the work site on the version the client read (412 otherwise). The caller must reach the work site as it is, and every employer
 /// that starts or stops operating at it. An employer that stops today and started today never operated there: its link goes away.
 /// </summary>
-internal sealed class UpdateWorkSiteHandler(OrganizationDbContext context, IAuditTrail audit, TimeProvider timeProvider, IClock clock)
+internal sealed class UpdateWorkSiteHandler(OrganizationDbContext context, IAuditTrail audit, TimeProvider timeProvider, IClock clock, IMunicipalityLocator locator)
     : ICommandHandler<UpdateWorkSiteCommand, WorkSiteView>
 {
     public async Task<Result<WorkSiteView>> Handle(UpdateWorkSiteCommand command, CancellationToken cancellationToken)
@@ -321,7 +343,7 @@ internal sealed class UpdateWorkSiteHandler(OrganizationDbContext context, IAudi
             return WorkSiteRules.CodeTaken();
         }
 
-        WorkSiteRules.Apply(site, draft);
+        WorkSiteRules.Apply(site, draft, await WorkSiteRules.MunicipalityAsync(locator, draft, cancellationToken).ConfigureAwait(false));
         var today = WorkSiteRules.Today(clock, site.TimeZone).ToDateOnly();
         foreach (var link in links.Where(link => link.ValidTo is null && !wanted.Contains(link.EmployerId)))
         {

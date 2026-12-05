@@ -1528,7 +1528,7 @@ export const WorkSitesListResponse = zod.object({
 })
 
 /**
- * Sin zona horaria se sugiere la del municipio (municipalityCode) o, sin él, la de la entidad del domicilio (un domicilio en Sonora da America/Hermosillo, RF-ADM-003 CA1; el municipio 08037, Juárez, da America/Ciudad_Juarez); RH puede cambiarla.
+ * Sin municipalityCode, el municipio es aquel donde caen la latitud y la longitud, si es de la entidad del domicilio (geocodificación local, sin servicios externos). Sin zona horaria se sugiere la del municipio o, sin él, la de la entidad del domicilio (un domicilio en Sonora da America/Hermosillo, RF-ADM-003 CA1; el municipio 08037, Juárez, da America/Ciudad_Juarez); RH puede cambiarla.
  * @summary Registrar un centro de trabajo con las razones sociales que operan ahí
  */
 export const WorkSitesCreateHeader = zod.object({

@@ -1,8 +1,10 @@
 using System.Net;
 using Jornada.Infrastructure.Persistence;
 using Jornada.Modules.Platform.Anonymizers;
+using Jornada.Modules.Platform.Contracts.Geography;
 using Jornada.Modules.Platform.Contracts.Network;
 using Jornada.Modules.Platform.Contracts.Regulatory;
+using Jornada.Modules.Platform.Geography;
 using Jornada.Modules.Platform.Persistence;
 using Jornada.Modules.Platform.Regulatory;
 using Jornada.Modules.Platform.Tenants;
@@ -49,6 +51,7 @@ public static class PlatformModule
         services.TryAddSingleton<IRegistrationRules>(static provider => new RegistrationRules(provider.GetRequiredService<ILegalParameters>()));
         services.TryAddSingleton<IShortCodeSource, RandomShortCodeSource>();
         services.TryAddScoped<IAnonymizerNetworks, SqlAnonymizerNetworks>();
+        services.TryAddScoped<IMunicipalityLocator, SqlMunicipalityLocator>();
         return services.AddJornadaApplication(typeof(PlatformModule).Assembly);
     }
 
