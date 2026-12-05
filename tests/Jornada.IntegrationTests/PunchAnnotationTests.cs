@@ -41,8 +41,8 @@ public sealed class PunchAnnotationTests(SqlServerFixture sql)
         var (status, body) = await PostAsync(client, Envelope(Guid.CreateVersion7(), "ClockIn", WallClock(clock.Now)));
         status.ShouldBe(HttpStatusCode.Created, body.ToJsonString());
         var punchId = Guid.Parse((string)body["punch"]!["punchId"]!);
-        var punchBefore = await RowAsync(identity.Database, "SELECT * FROM [time].Punch WHERE Id = @id;", punchId);
-        var viewBefore = await RowAsync(identity.Database, "SELECT * FROM [time].PunchView WHERE PunchId = @id;", punchId);
+        var punchBefore = Comparable(await RowAsync(identity.Database, "SELECT * FROM [time].Punch WHERE Id = @id;", punchId));
+        var viewBefore = Comparable(await RowAsync(identity.Database, "SELECT * FROM [time].PunchView WHERE PunchId = @id;", punchId));
         var eventsBefore = (await EventsAsync(identity.Database)).Count;
 
         // The note: 201 with its id, its punch, its text and when it was saved.
@@ -98,8 +98,8 @@ public sealed class PunchAnnotationTests(SqlServerFixture sql)
         ChainVerifier.Verify(TenantA, employee, chain.Entries, chain.Head).IsValid.ShouldBeTrue();
 
         // The punch, its view and the events are as they were: the note changes no fact and no calculation.
-        (await RowAsync(identity.Database, "SELECT * FROM [time].Punch WHERE Id = @id;", punchId)).ShouldBe(punchBefore);
-        (await RowAsync(identity.Database, "SELECT * FROM [time].PunchView WHERE PunchId = @id;", punchId)).ShouldBe(viewBefore);
+        Comparable(await RowAsync(identity.Database, "SELECT * FROM [time].Punch WHERE Id = @id;", punchId)).ShouldBe(punchBefore);
+        Comparable(await RowAsync(identity.Database, "SELECT * FROM [time].PunchView WHERE PunchId = @id;", punchId)).ShouldBe(viewBefore);
         (await EventsAsync(identity.Database)).Count.ShouldBe(eventsBefore);
 
         // 06 §5.1: the application inserts both and changes neither; only the retention suppresses the text (PunchNote is suppressible).
@@ -178,6 +178,10 @@ public sealed class PunchAnnotationTests(SqlServerFixture sql)
         (await GetAsync(admin, $"/api/v1/punches/{Guid.CreateVersion7()}/annotations")).Status.ShouldBe(HttpStatusCode.NotFound);
         (await GetAsync(client, $"/api/v1/punches/{punchId}/annotations")).Status.ShouldBe(HttpStatusCode.Forbidden);
     }
+
+    // A row whose binary columns (the hash of the envelope, the row version) compare by their bytes, not by the array each read returns.
+    private static Dictionary<string, object?> Comparable(Dictionary<string, object?> row) =>
+        row.ToDictionary(static column => column.Key, static column => column.Value is byte[] bytes ? Convert.ToHexString(bytes) : column.Value);
 
     private static async Task<(HttpStatusCode Status, JsonObject Body)> AnnotateAsync(HttpClient client, Guid punchId, string text, Guid key)
     {
