@@ -1,6 +1,6 @@
 # BLK-F1-009 — Importación CSV, invitación y activación
 
-> **Estado (5-dic-2026):** en curso. Las partes 9a, 9b, 9d-1, 9d-2, 9d-3, 9d-4, 9c y 9f-1 están en `main` (Eduard0corona/ChecadorDigital#193, Eduard0corona/ChecadorDigital#194, Eduard0corona/ChecadorDigital#195, Eduard0corona/ChecadorDigital#196, Eduard0corona/ChecadorDigital#197, Eduard0corona/ChecadorDigital#198, Eduard0corona/ChecadorDigital#199 y Eduard0corona/ChecadorDigital#201), y la parte 9j-1 es este PR.
+> **Estado (5-dic-2026):** en curso. Las partes 9a, 9b, 9d-1, 9d-2, 9d-3, 9d-4, 9c, 9f-1 y 9j-1 están en `main` (Eduard0corona/ChecadorDigital#193, Eduard0corona/ChecadorDigital#194, Eduard0corona/ChecadorDigital#195, Eduard0corona/ChecadorDigital#196, Eduard0corona/ChecadorDigital#197, Eduard0corona/ChecadorDigital#198, Eduard0corona/ChecadorDigital#199, Eduard0corona/ChecadorDigital#201 y Eduard0corona/ChecadorDigital#202), y la parte 9j-2 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-008. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-008.
 >
@@ -21,8 +21,9 @@
    - **9g**: confirmar (`ValidOnly` o `AllOrNothing`), las altas y actualizaciones por número de empleado, y la prueba de 6,500 filas sintéticas.
 > 7. **9h** y **9i**: la web: UX-079 (importar) y, en UX-077, invitar, reenviar y el estado de cada trabajador.
 > 8. **9j**: la app, UX-001, en dos partes:
-   - **9j-1** (este PR; §9): activar con el código y el número tecleados, el OTP en la app y la página "Activa tu cuenta" en el navegador del sistema con el boleto verificado.
-   - **9j-2**: "Escanear código impreso" con la cámara (el permiso pedido en contexto, TST-077), el enlace `…/activar/{código}` y el flujo de Maestro "activar con código QR".
+   - **9j-1** (§9): activar con el código y el número tecleados, el OTP en la app y la página "Activa tu cuenta" en el navegador del sistema con el boleto verificado.
+   - **9j-2** (este PR; §10): "Escanear código impreso" con la cámara, con el permiso pedido en contexto y sin micrófono (TST-077).
+   - Quedan para después: el enlace `…/activar/{código}`, que necesita el dominio de la app y sus archivos de verificación (`apple-app-site-association`, `assetlinks.json`), y el flujo de Maestro "activar con código QR", que llega con las pruebas en dispositivos de BLK-F0-011.
 > 9. **9k**: el SMS por `ISmsSender` detrás de bandera. Espera al proveedor (05 Q-02).
 
 ## Decisiones del bloque
@@ -384,3 +385,30 @@ Cualquiera de las dos cambia 07 §1.11 (PR de documentación) y lleva un ADR. 9f
 
 - 09 UX-001: el campo "Número de empleado", el mensaje único de SEC-027 en lugar de los mensajes por estado y de "Te quedan 3 intentos", y el paso 1 sin logotipo.
 - 09 UX-001 "Notas": el OTP vive en la app con la API JSON de Identity (05 §8.4, 07 API-Session, ADR-IMP-005), no en la página alojada; la página alojada es la de la contraseña.
+
+## 10. Escanear la hoja impresa (parte 9j-2)
+
+- **"Escanear código impreso"** en el paso del código (UX-001) abre `InvitationQrScanner`. Lee el QR de la hoja de 9c (`JACT1:{código}:{número}`, `parseInvitationQr` de 9j-1), llena el código y el número, y empieza la activación como si la persona los hubiera tecleado.
+- **El permiso se pide en contexto** (09 F-01): primero la pantalla dice para qué es la cámara ("Solo la usa en esta pantalla y no guarda fotos"), y solo "Permitir la cámara" le pregunta al sistema.
+  - Si la persona dice que no, la cámara no se muestra y "Escribir el código" regresa al campo: la cámara nunca es una barrera.
+  - Si la negó para siempre, la pantalla lo dice y ofrece "Abrir Ajustes". Al volver a la app, el permiso se lee otra vez.
+- **El escáner** es el del sistema que trae `expo-camera` (`CameraView` con `barcodeTypes: ['qr']`), sin biblioteca propia. Solo la primera hoja leída cuenta, aunque el escáner la reporte varias veces. Un QR que no es de una hoja dice "Ese código QR no es de una hoja de activación de Jornada." y sigue leyendo.
+- **Permisos de la app** (TST-077): `android.permission.CAMERA` entra a `ALLOWED_ANDROID_PERMISSIONS` con su justificación. El *plugin* de `expo-camera` va sin micrófono (`microphonePermission: false`, `recordAudioAndroid: false`), así que ni `NSMicrophoneUsageDescription` ni `RECORD_AUDIO` llegan a la configuración resuelta. `check:permissions` lo comprueba contra la configuración real.
+- **Dependencia nueva:** `expo-camera` ~58.0.14 (MIT, la del SDK 58, publicada el 28-oct-2026). Su única dependencia, `barcode-detector` (MIT), es el *polyfill* de su variante web, que la app no construye. Queda fija en 3.2.4 con `overrides` porque 3.2.5 tenía 11 días; las dos se justifican en `pnpm-workspace.yaml`.
+
+### Decisiones y `SUPUESTO:` (parte 9j-2)
+
+- `SUPUESTO:` el QR leído empieza la activación de inmediato, sin pedir "Continuar": es lo mismo que teclear los dos datos y oprimir el botón, y la persona ve el siguiente paso (el OTP) o el error en la misma pantalla.
+- `SUPUESTO:` el texto del permiso de iOS (`NSCameraUsageDescription`) habla solo del QR. Cuando llegue la foto de evidencia (D27), su bloque lo amplía.
+- `SUPUESTO:` el enlace universal `…/activar/{código}` de UX-001 queda fuera de esta parte. Ese enlace solo trae el código y no el número, así que la pantalla tendría que pedir el número de todos modos; además necesita el dominio de la app.
+
+### Trazabilidad (parte 9j-2)
+
+- RF-ADM-008 CA1 y UX-001 "Escanear código impreso" (para qué es la cámara, el permiso pedido solo al oprimir, un QR ajeno, la hoja leída una sola vez y la activación con su código y número): `app.test.tsx` › "RF_ADM_008_CA1 says what the camera is for, asks for it only then, and starts the activation with the code and the number of the QR".
+- El permiso ya dado, negado o negado para siempre (con "Abrir Ajustes" y "Escribir el código"): el resto del `describe` "UX-001, the QR of the printed sheet" de `app.test.tsx`.
+- TST-077 (la cámara permitida y justificada; sin micrófono): `permissions.test.ts` y `check:permissions` en el CI.
+
+### Cambios a docs propuestos (parte 9j-2)
+
+- 09 UX-001: el QR de la hoja lleva el código y el número (`JACT1:{código}:{número}`), y leerlo empieza la activación sin "Continuar".
+- 09 UX-001 "Notas": el enlace universal `…/activar/{código}` necesita el número de empleado o un QR con los dos datos; se define cuando exista el dominio de la app.

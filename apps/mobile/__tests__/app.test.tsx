@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { createNativeTransport, setApiTransport, type ApiTransport } from '@jornada/api-client';
 import type { QueryClient } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import type * as ReactModule from 'react';
 import { I18nextProvider } from 'react-i18next';
+import type * as ReactNativeModule from 'react-native';
+import { Linking } from 'react-native';
 import { PaperProvider } from 'react-native-paper';
 import IndexScreen from '../app/index';
 import { AppProviders } from '../src/AppProviders';
@@ -25,6 +28,50 @@ jest.mock(
   () =>
     jest.requireActual<{ default: unknown }>('react-native-safe-area-context/jest/mock').default,
 );
+
+/** The camera of 9j-2 as the test sets it: what the system answers now and after asking, how many times it asked, and the last scanner shown. */
+interface MockPermission {
+  granted: boolean;
+  canAskAgain: boolean;
+}
+const mockCamera: {
+  initial: MockPermission;
+  answer: MockPermission;
+  requests: number;
+  scan: ((result: { data: string }) => void) | null;
+} = {
+  initial: { granted: false, canAskAgain: true },
+  answer: { granted: true, canAskAgain: true },
+  requests: 0,
+  scan: null,
+};
+
+// expo-camera without the native side: the permission in React state, as the hook of Expo keeps it, and a scanner the test makes read a QR.
+jest.mock('expo-camera', () => {
+  const React = jest.requireActual<typeof ReactModule>('react');
+  const { View } = jest.requireActual<typeof ReactNativeModule>('react-native');
+  return {
+    useCameraPermissions: () => {
+      const [permission, setPermission] = React.useState<MockPermission | null>(mockCamera.initial);
+      const request = () => {
+        mockCamera.requests += 1;
+        setPermission(mockCamera.answer);
+        return Promise.resolve(mockCamera.answer);
+      };
+      return [permission, request, () => Promise.resolve(permission)];
+    },
+    CameraView: ({
+      accessibilityLabel,
+      onBarcodeScanned,
+    }: {
+      accessibilityLabel: string;
+      onBarcodeScanned: (result: { data: string }) => void;
+    }) => {
+      mockCamera.scan = onBarcodeScanned;
+      return React.createElement(View, { accessibilityLabel });
+    },
+  };
+});
 
 const tokens: Tokens = {
   accessToken: 'access-1',
@@ -447,5 +494,114 @@ describe('UX-001, the activation of an account with the code of the invitation (
     await fireEvent.press(screen.getByRole('button', { name: 'Ya tengo cuenta' }));
 
     expect(await screen.findByRole('button', { name: 'Iniciar sesión' })).toBeOnTheScreen();
+  });
+});
+
+describe('UX-001, the QR of the printed sheet (RF-ADM-008; 9j-2)', () => {
+  afterEach(() => {
+    mockCamera.initial = { granted: false, canAskAgain: true };
+    mockCamera.answer = { granted: true, canAskAgain: true };
+    mockCamera.requests = 0;
+    mockCamera.scan = null;
+  });
+
+  async function openScanner() {
+    await fireEvent.press(await screen.findByRole('button', { name: 'Activar mi cuenta' }));
+    await fireEvent.press(screen.getByRole('button', { name: /Escanear código impreso/ }));
+  }
+
+  async function scan(data: string) {
+    await act(() => {
+      mockCamera.scan?.({ data });
+    });
+  }
+
+  it('RF_ADM_008_CA1 says what the camera is for, asks for it only then, and starts the activation with the code and the number of the QR', async () => {
+    const { app, activation } = services({});
+    await renderApp(app);
+
+    await openScanner();
+
+    expect(
+      screen.getByText(
+        'Para leer el código QR de tu hoja, Jornada necesita la cámara. Solo la usa en esta pantalla y no guarda fotos.',
+      ),
+    ).toBeOnTheScreen();
+    expect(mockCamera.requests).toBe(0);
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Permitir la cámara' }));
+
+    expect(mockCamera.requests).toBe(1);
+    expect(await screen.findByLabelText('Cámara para leer el código QR')).toBeOnTheScreen();
+    expect(
+      screen.getByText('Apunta la cámara al código QR de tu hoja de activación.'),
+    ).toBeOnTheScreen();
+
+    await scan('https://example.com/promo');
+    expect(
+      await screen.findByText('Ese código QR no es de una hoja de activación de Jornada.'),
+    ).toBeOnTheScreen();
+    expect(activation.start).not.toHaveBeenCalled();
+
+    const sheet = mockCamera.scan;
+    await scan('JACT1:7K3M9QPX:E-001');
+    // The scanner reports the same sheet again before the screen changes: only the first one counts.
+    await act(() => {
+      sheet?.({ data: 'JACT1:7K3M9QPX:E-001' });
+    });
+
+    expect(
+      await screen.findByText('Te enviamos un código al celular terminado en 21.'),
+    ).toBeOnTheScreen();
+    expect(activation.start).toHaveBeenCalledTimes(1);
+    expect(activation.start).toHaveBeenCalledWith({ code: '7K3M9QPX', employeeNumber: 'E-001' });
+  });
+
+  it('shows the camera at once when the person already allowed it', async () => {
+    mockCamera.initial = { granted: true, canAskAgain: true };
+    const { app } = services({});
+    await renderApp(app);
+
+    await openScanner();
+
+    expect(screen.getByLabelText('Cámara para leer el código QR')).toBeOnTheScreen();
+    expect(mockCamera.requests).toBe(0);
+  });
+
+  it('sends to the settings when the camera was refused for good, and lets the person type the code instead', async () => {
+    mockCamera.initial = { granted: false, canAskAgain: false };
+    const openSettings = jest.spyOn(Linking, 'openSettings').mockResolvedValue(undefined);
+    const { app } = services({});
+    await renderApp(app);
+
+    await openScanner();
+
+    expect(
+      screen.getByText(
+        'La cámara está desactivada para Jornada. Actívala en Ajustes o escribe el código de tu hoja.',
+      ),
+    ).toBeOnTheScreen();
+    expect(screen.queryByLabelText('Cámara para leer el código QR')).not.toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Abrir Ajustes' }));
+    expect(openSettings).toHaveBeenCalledTimes(1);
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Escribir el código' }));
+
+    expect(screen.getByLabelText('Código de invitación')).toBeOnTheScreen();
+    expect(mockCamera.requests).toBe(0);
+    openSettings.mockRestore();
+  });
+
+  it('keeps the camera off when the person says no, and the code can still be typed', async () => {
+    mockCamera.answer = { granted: false, canAskAgain: true };
+    const { app } = services({});
+    await renderApp(app);
+
+    await openScanner();
+    await fireEvent.press(screen.getByRole('button', { name: 'Permitir la cámara' }));
+
+    expect(screen.queryByLabelText('Cámara para leer el código QR')).not.toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Escribir el código' }));
+    expect(screen.getByLabelText('Código de invitación')).toBeOnTheScreen();
   });
 });

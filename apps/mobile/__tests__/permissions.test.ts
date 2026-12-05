@@ -45,6 +45,7 @@ describe('TST-077: the permissions of the app (PRV-014)', () => {
     const resolved = config([
       { name: 'android.permission.INTERNET' },
       { name: 'android.permission.VIBRATE' },
+      { name: 'android.permission.CAMERA' },
       { name: 'android.permission.ACCESS_BACKGROUND_LOCATION', remove: true },
       { name: 'android.permission.RECORD_AUDIO', remove: true },
     ]);

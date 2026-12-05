@@ -192,6 +192,17 @@ export const esMX = {
       intro: 'Escribe el código que te dio RH o que llegó en tu mensaje, y tu número de empleado.',
       code: 'Código de invitación',
       codeHelp: 'Son 8 caracteres, como aparecen en tu hoja.',
+      scan: 'Escanear código impreso',
+      scanHint: 'Apunta la cámara al código QR de tu hoja de activación.',
+      camera: 'Cámara para leer el código QR',
+      cameraWhy:
+        'Para leer el código QR de tu hoja, Jornada necesita la cámara. Solo la usa en esta pantalla y no guarda fotos.',
+      allowCamera: 'Permitir la cámara',
+      cameraDenied:
+        'La cámara está desactivada para Jornada. Actívala en Ajustes o escribe el código de tu hoja.',
+      openSettings: 'Abrir Ajustes',
+      notInvitationQr: 'Ese código QR no es de una hoja de activación de Jornada.',
+      typeCode: 'Escribir el código',
       employeeNumber: 'Número de empleado',
       continue: 'Continuar',
       invalid:
