@@ -7,12 +7,12 @@ namespace Jornada.IntegrationTests.Support;
 
 /// <summary>
 /// One SQL Server 2022 container for the whole assembly (Testcontainers), with a new empty database per test, so tests run in parallel without seeing each
-/// other's rows. The cumulative update is pinned and is the one of compose.yaml (change both together).
+/// other's rows. The cumulative update is pinned and is the one of compose.yaml and of the E2E job of ci-frontend.yml (change the three together).
 /// </summary>
 public sealed class SqlServerFixture : IAsyncLifetime
 {
     /// <summary>The image: SQL Server 2022, the cumulative update of compose.yaml.</summary>
-    public const string Image = "mcr.microsoft.com/mssql/server:2022-CU28-ubuntu-22.04";
+    public const string Image = "mcr.microsoft.com/mssql/server:2022-CU27-GDR2-ubuntu-22.04";
 
     private readonly MsSqlContainer _container = new MsSqlBuilder(Image).Build();
 
