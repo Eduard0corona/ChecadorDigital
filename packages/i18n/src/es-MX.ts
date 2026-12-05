@@ -187,6 +187,18 @@ export const esMX = {
       onBreakSince: 'En comida desde {{time}}',
       methodHint: 'Desde este navegador',
       recorded: 'Listo: {{type}} a las {{time}}.',
+      // 09 §1 principle 3 and UX-012 (RF-MAR-001 CA2, D18): a punch recorded "en revisión" says so, why in plain words (the category of RN-143, never
+      // the method or the signal) and that it counts meanwhile. SUPUESTO: the words of each category; 09 gives only the example of the zone.
+      recordedUnderReview: 'Registrado — en revisión: {{type}} a las {{time}}.',
+      underReviewReason: {
+        locationNotVerified: 'No pudimos confirmar dónde estabas.',
+        timeNotVerified: 'No pudimos confirmar la hora de tu dispositivo.',
+        deviceNotVerified: 'No pudimos confirmar tu dispositivo.',
+        identityNotVerified: 'No pudimos confirmar que eras tú.',
+        outOfSequence: 'Este registro no sigue el orden de tu día.',
+        manualReview: 'RH lo revisará.',
+      },
+      underReviewCounts: 'Cuenta para tu jornada mientras se revisa. No tienes que hacer nada.',
       // RN-023: the same type again within the window, not sent (UX-010: "Ya registraste tu entrada a las 08:57").
       alreadyRecorded: {
         clockIn: 'Ya registraste tu entrada a las {{time}}.',

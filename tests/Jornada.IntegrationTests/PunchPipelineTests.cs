@@ -37,7 +37,7 @@ public sealed class PunchPipelineTests(SqlServerFixture sql)
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task RF_MAR_001_a_web_punch_is_chained_and_recorded_with_its_view_the_state_of_the_worker_and_its_events()
+    public async Task RF_MAR_001_CA1_a_valid_web_entry_is_chained_opens_the_workday_and_answers_its_receipt_with_its_view_and_its_events()
     {
         var clock = new FieldEncryptionTests.MutableClock(Nine);
         await using var identity = await IdentityServer.StartAsync(sql);
@@ -151,6 +151,14 @@ public sealed class PunchPipelineTests(SqlServerFixture sql)
         var page = JsonNode.Parse(await history.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))!;
         page["items"]!.AsArray().Count.ShouldBe(1);
         JsonNode.DeepEquals(page["items"]![0], summary).ShouldBeTrue(page.ToJsonString());
+
+        // RF-MAR-001 CA1 "se muestra el comprobante (RF-MAR-012)": the receipt of the worker carries the folio, the time, the method, the status and the
+        // fingerprint.
+        using var receiptResponse = await client.GetAsync(new Uri($"/api/v1/punches/{punchId}/receipt", UriKind.Relative), Token);
+        receiptResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var receipt = JsonNode.Parse(await receiptResponse.Content.ReadAsStringAsync(Token))!.AsObject();
+        ((string?)receipt["folio"], (string?)receipt["occurredAt"], (string?)receipt["method"], (string?)receipt["status"], (string?)receipt["fingerprint"])
+            .ShouldBe(((string)row["Folio"]!, "2027-01-15T15:00:00.000Z", "Web", "Valid", LedgerV1.Fingerprint(chain.Entries[0].EntryHash.Span)), receipt.ToJsonString());
     }
 
     [Fact]

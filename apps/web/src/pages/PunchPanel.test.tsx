@@ -75,11 +75,20 @@ interface Sent {
 }
 
 type Answer =
-  'accept' | 'lose' | 'arriveAndLose' | 'gateway' | 'conflict' | 'notActive' | 'channel' | 'hold';
+  | 'accept'
+  | 'review'
+  | 'lose'
+  | 'arriveAndLose'
+  | 'gateway'
+  | 'conflict'
+  | 'notActive'
+  | 'channel'
+  | 'hold';
 
 /**
  * The panel against a fake API that keeps the punches of the person, newest first: GET answers them (from `fromInstant`, up to `limit`), a POST
  * answers by the next item of `answers`, idempotent by the key as the API: 'accept' records it a second after the last one (or answers the original);
+ * 'review' records it the same way "en revisión" because the place was not verified (RN-144);
  * 'gateway' records it the same way and answers 502; 'arriveAndLose' records it and never answers; 'lose' never answers; 'conflict' answers 409
  * ClientPunchIdConflict; 'notActive' answers 409 PunchNotRecorded; 'channel' answers it with the reason ChannelNotAllowed; 'hold' waits for `release`.
  * `GET /me/punch-context` answers `context`, or a 500 when it is 'error'. The panel runs in `panelEnvironment`.
@@ -137,7 +146,7 @@ function renderPanel(
 
     const answer = answers.shift();
     // Idempotent by the key, as the API (RN-023): the same key answers the original punch (200 Duplicate) instead of recording another.
-    const accept = () => {
+    const accept = (review = false) => {
       const key = body?.envelope.clientPunchId ?? '';
       const original = byKey.get(key);
       if (original !== undefined) {
@@ -155,6 +164,7 @@ function renderPanel(
           new Date(Date.parse(last) + 1_000).toISOString(),
         ),
         clientPunchId: key,
+        ...(review ? { status: 'UnderReview', statusReasonCategory: 'LocationNotVerified' } : {}),
       };
       items.unshift(punch);
       byKey.set(key, punch);
@@ -166,6 +176,8 @@ function renderPanel(
     switch (answer) {
       case 'accept':
         return Promise.resolve(accept());
+      case 'review':
+        return Promise.resolve(accept(true));
       case 'lose':
         return Promise.reject(new TypeError('Failed to fetch'));
       case 'arriveAndLose':
@@ -528,6 +540,23 @@ describe('PunchPanel (UX-010 in the web, BLK-F0-012)', () => {
       }
     },
   );
+
+  it('RF_MAR_001_CA2_a_punch_recorded_under_review_says_so_with_its_reason_in_plain_words_and_that_it_counts_meanwhile', async () => {
+    renderPanel([], ['review']);
+    await enabled(/Registrar entrada/);
+
+    await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
+    const status = await screen.findByRole('status');
+    await waitFor(() => {
+      expect(status).toHaveTextContent('Registrado — en revisión: Entrada a las 09:02.');
+    });
+    expect(status).toHaveTextContent('No pudimos confirmar dónde estabas.');
+    expect(status).toHaveTextContent(
+      'Cuenta para tu jornada mientras se revisa. No tienes que hacer nada.',
+    );
+    expect(status).not.toHaveTextContent('Listo');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
 
   it('disables the button from the tap until the answer, so a second tap sends nothing (RF-MAR-005)', async () => {
     const { posts, release } = renderPanel([], ['hold']);

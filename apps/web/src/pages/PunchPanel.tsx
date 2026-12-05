@@ -33,6 +33,19 @@ const alreadyRecordedLabels = {
 
 const isPunchAction = (type: string): type is PunchAction => type in typeLabels;
 
+// Why a punch is "en revisión", by the category of 07 `StatusReasonCategory` that the worker sees (RN-143).
+const reviewReasonLabels = {
+  LocationNotVerified: 'page.punch.underReviewReason.locationNotVerified',
+  TimeNotVerified: 'page.punch.underReviewReason.timeNotVerified',
+  DeviceNotVerified: 'page.punch.underReviewReason.deviceNotVerified',
+  IdentityNotVerified: 'page.punch.underReviewReason.identityNotVerified',
+  OutOfSequence: 'page.punch.underReviewReason.outOfSequence',
+  ManualReview: 'page.punch.underReviewReason.manualReview',
+} as const;
+
+const isReviewReason = (category: string | null): category is keyof typeof reviewReasonLabels =>
+  category !== null && category in reviewReasonLabels;
+
 // Where the worker punches when the browser is not a channel of the day (09 F-02), by the work mode of `/me/punch-context` and each other channel.
 const whereLabels = {
   OnSite: 'page.punch.whereToPunch.onSite',
@@ -338,9 +351,25 @@ export function PunchPanel({
           )}
         </>
       )}
-      <div aria-live="polite" className="text-body" role="status">
-        {shown?.kind === 'recorded' &&
-          t('page.punch.recorded', { type: typeOf(shown.punch), time: time(shown.punch) })}
+      <div aria-live="polite" className="flex flex-col gap-1 text-body" role="status">
+        {shown?.kind === 'recorded' && shown.punch.status === 'UnderReview' ? (
+          // Never a silent doubt (09 §1, D18): "Registrado — en revisión", why, and that it counts meanwhile (RF-MAR-001 CA2).
+          <>
+            <p>
+              {t('page.punch.recordedUnderReview', {
+                type: typeOf(shown.punch),
+                time: time(shown.punch),
+              })}
+            </p>
+            {isReviewReason(shown.punch.statusReasonCategory) && (
+              <p>{t(reviewReasonLabels[shown.punch.statusReasonCategory])}</p>
+            )}
+            <p className="text-muted-foreground">{t('page.punch.underReviewCounts')}</p>
+          </>
+        ) : (
+          shown?.kind === 'recorded' &&
+          t('page.punch.recorded', { type: typeOf(shown.punch), time: time(shown.punch) })
+        )}
         {shown?.kind === 'duplicate' &&
           t(alreadyRecordedLabels[shown.action], { time: time(shown.punch) })}
       </div>

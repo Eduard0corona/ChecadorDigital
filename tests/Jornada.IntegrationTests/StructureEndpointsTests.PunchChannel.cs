@@ -142,6 +142,45 @@ public sealed partial class StructureEndpointsTests
         }
     }
 
+    [Fact]
+    public async Task RF_MAR_001_CA2_a_web_punch_whose_verification_fails_is_recorded_under_review_with_its_reason_and_reaches_the_punches_HR_reviews()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity);
+        using var hr = await PersonAsync(identity, api, Roles.HrGeneralist);
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+        var (alfa, oficina) = await StructureAsync(admin, "CPR990101AB1", "CDMX-01");
+        var ana = await WorkerIdAsync(hr, Worker("E-001", alfa, oficina, kioskOnly: true));
+
+        // From 1-oct the tenant lets its workers punch on site from the browser, on the network of the office. No evaluator checks the network yet
+        // (WebIpEvaluator arrives with BLK-F1-007): the method is Indeterminate, the rule fails (RN-141, RN-142), and a failed rule never refuses the punch
+        // (D18: the only action on a failure is to send it to review).
+        var rule = await ChannelRuleIdAsync(admin, "Red de la oficina", """{"allowedChannels":["Web"],"default":{"allOf":[{"anyOf":["WebIp"]}]}}""");
+        var (saved, value, _) = await SendAsync(admin, HttpMethod.Put, $"{Policies}/Verification/rule_id", Value("Tenant", null, "2026-10-01", rule));
+        saved.ShouldBe(HttpStatusCode.OK, value.ToJsonString());
+
+        var person = await WorkerPersonAsync(identity, ana, workMode: null);
+        await using var october = await StartAtAsync(identity, MidOctober);
+        using var client = await ClientAsync(identity, october, person);
+        await ShouldPunchFromAsync(client, "OnSite", "Web");
+        var key = Guid.CreateVersion7();
+        var (status, body, _) = await SendAsync(client, HttpMethod.Post, PunchesPath, WebPunch(key));
+
+        // Recorded "en revisión" with the category of its reason, which the worker sees (RN-143: the category, not the method).
+        status.ShouldBe(HttpStatusCode.Created, body.ToJsonString());
+        var punch = body["punch"]!.AsObject();
+        ((string?)punch["status"], (string?)punch["statusReasonCategory"]).ShouldBe(("UnderReview", "LocationNotVerified"), punch.ToJsonString());
+        ((string?)punch["verification"]!["outcome"]).ShouldBe("Fail", punch.ToJsonString());
+        JsonNode.DeepEquals(punch["verification"]!["methods"], JsonNode.Parse("""[{"method":"WebIp","result":"Indeterminate"}]""")).ShouldBeTrue(punch.ToJsonString());
+        (await PunchCountAsync(identity.Database, key)).ShouldBe(1, "a real punch is never discarded (D18)");
+
+        // HR finds it among the punches "en revisión" of its reach, with its reason: the review (RF-VER-014) reads them so with BLK-F1-018.
+        var (searched, page, _) = await SendAsync(hr, HttpMethod.Get, $"{PunchesPath}?status=UnderReview");
+        searched.ShouldBe(HttpStatusCode.OK, page.ToJsonString());
+        var found = page["items"]!.AsArray().Single(item => (string?)item!["punchId"] == (string?)punch["punchId"])!;
+        ((string?)found["status"], (string?)found["statusReasonCategory"]).ShouldBe(("UnderReview", "LocationNotVerified"), page.ToJsonString());
+    }
+
     /// <summary>
     /// What <c>GET /me/punch-context</c> tells the person now (RN-141): a labour relation in force, the work mode of the day and the channels of their rule
     /// in it, once each and in the order of 06. The page offers its button only when the browser is one of them (RF-VER-011, 09 F-02).
