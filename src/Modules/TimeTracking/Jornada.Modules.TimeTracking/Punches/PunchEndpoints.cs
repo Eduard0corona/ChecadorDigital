@@ -19,7 +19,9 @@ namespace Jornada.Modules.TimeTracking.Punches;
 /// nor deleted: <c>PUT</c>, <c>PATCH</c> and <c>DELETE</c> on it answer 405 and stay in the audit log (RF-MAR-017). Also the context of the
 /// punch of the person (<c>GET /api/v1/me/punch-context</c>, <c>Punch.ViewOwn</c>, the permission of API-Me; BLK-F1-005), minimal: the work mode of the
 /// day and its channels. The online punch counts against the quota <c>punch-online</c> of 07 §1.7: over it, a 429 <c>RateLimited</c> with
-/// <c>Retry-After</c>, and nothing is recorded.
+/// <c>Retry-After</c>, and nothing is recorded. And the notes of the worker about their punches (D30): add one
+/// (<c>POST /api/v1/punches/{punchId}/annotations</c>, <c>Punch.Record</c>, only the own punches) and read them
+/// (<c>GET /api/v1/punches/{punchId}/annotations</c>, <c>Punch.View</c>).
 /// </summary>
 internal static class PunchEndpoints
 {
@@ -36,6 +38,10 @@ internal static class PunchEndpoints
     private static readonly ContractExtensions SearchContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
 
     private static readonly ContractExtensions ContextContract = new(["RF-VER-010"], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
+
+    private static readonly ContractExtensions AnnotateContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
+
+    private static readonly ContractExtensions AnnotationsContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
 
     public static IEndpointRouteBuilder MapPunchEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -101,6 +107,28 @@ internal static class PunchEndpoints
             .Produces<PunchReceipt>()
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        // D30 (07 §3): the note of the worker about a punch, a new fact beside it. 07 gives it to EMP and the matrix has no permission of its own: the
+        // permission to record punches (S for every person), and only for a punch of the own worker.
+        api.MapPost("/punches/{punchId:guid}/annotations", AnnotateAsync).WithName("PunchAnnotations_Create")
+            .WithSummary("Agregar una nota a un marcaje propio, sin modificarlo (D30)")
+            .WithDescription(
+                "La nota del trabajador sobre uno de sus marcajes, de hasta 1,000 caracteres. El marcaje no cambia: la nota queda junto a él, con su " +
+                "compromiso en la cadena del trabajador (PunchAnnotationAdded). Solo de tus marcajes: el de otra persona, o uno que no existe, da 404. " +
+                "Pide Idempotency-Key: reenviar la misma llave devuelve la misma nota.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.PunchRecord), AnnotateContract)
+            .RequireIdempotencyKey()
+            .Produces<PunchAnnotationView>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+        api.MapGet("/punches/{punchId:guid}/annotations", ListAnnotationsAsync).WithName("PunchAnnotations_List")
+            .WithSummary("Notas del trabajador sobre un marcaje (D30)")
+            .WithDescription(
+                "Las notas del marcaje, de la más antigua a la más reciente. Una nota cuyo texto ya suprimió la retención trae text en null; su " +
+                "compromiso sigue en la cadena. Un marcaje fuera de tu alcance, o que no existe, da 404.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.PunchView), AnnotationsContract)
+            .Produces<PunchAnnotationList>()
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         // RF-MAR-017 CA1 (07 §1.3 and §3): "No existen PUT/PATCH/DELETE sobre /punches/{id}". They are out of the contract, answer 405 to anyone with a
         // session (any role, also an administrator), and the attempt goes to the audit log. No permission: it only needs a person (the policy by default).
         api.MapMethods("/punches/{punchId:guid}", RecordPunchEditAttemptHandler.EditMethods, RefuseEditAsync)
@@ -154,6 +182,23 @@ internal static class PunchEndpoints
     {
         var scope = await scopes.ResolveAsync(user, Permissions.PunchViewReceipt, cancellationToken).ConfigureAwait(false);
         var result = await dispatcher.Query(new GetPunchReceiptQuery(scope, punchId), cancellationToken).ConfigureAwait(false);
+        return result.ToHttpResult();
+    }
+
+    private static async Task<IResult> AnnotateAsync(
+        Guid punchId, PunchAnnotationRequest request, ClaimsPrincipal user, IDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var result = await dispatcher.Send(new AnnotatePunchCommand(Person(user), punchId, request.Text), cancellationToken).ConfigureAwait(false);
+        return result.IsFailure
+            ? result.Error!.ToProblem()
+            : TypedResults.Created($"/api/v1/punches/{punchId}/annotations", result.Value);
+    }
+
+    private static async Task<IResult> ListAnnotationsAsync(
+        Guid punchId, ClaimsPrincipal user, IScopeResolver scopes, IDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var scope = await scopes.ResolveAsync(user, Permissions.PunchView, cancellationToken).ConfigureAwait(false);
+        var result = await dispatcher.Query(new ListPunchAnnotationsQuery(scope, punchId), cancellationToken).ConfigureAwait(false);
         return result.ToHttpResult();
     }
 

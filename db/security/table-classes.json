@@ -140,8 +140,14 @@
     "time.Punch": {
       "class": "AppendOnly"
     },
+    "time.PunchAnnotation": {
+      "class": "AppendOnly"
+    },
     "time.PunchAttempt": {
       "class": "AppendOnly"
+    },
+    "time.PunchNote": {
+      "class": "Suppressible"
     },
     "time.PunchView": {
       "class": "Projection"

@@ -26,6 +26,9 @@ import type {
 
 import type {
   ProblemDetails,
+  PunchAnnotationList,
+  PunchAnnotationRequest,
+  PunchAnnotationView,
   PunchDetail,
   PunchPage,
   PunchReceipt,
@@ -503,6 +506,195 @@ export function usePunchesGet<TData = Awaited<ReturnType<typeof punchesGet>>, TE
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getPunchesGetQueryOptions(punchId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getPunchAnnotationsCreateUrl = (punchId: string,) => {
+
+
+
+
+  return `/api/v1/punches/${punchId}/annotations`
+}
+
+/**
+ * La nota del trabajador sobre uno de sus marcajes, de hasta 1,000 caracteres. El marcaje no cambia: la nota queda junto a él, con su compromiso en la cadena del trabajador (PunchAnnotationAdded). Solo de tus marcajes: el de otra persona, o uno que no existe, da 404. Pide Idempotency-Key: reenviar la misma llave devuelve la misma nota.
+ * @summary Agregar una nota a un marcaje propio, sin modificarlo (D30)
+ */
+export const punchAnnotationsCreate = async (punchId: string,
+    punchAnnotationRequest: PunchAnnotationRequest, options?: Parameters<typeof apiFetch>[1]): Promise<PunchAnnotationView> => {
+
+  return apiFetch<PunchAnnotationView>(getPunchAnnotationsCreateUrl(punchId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(punchAnnotationRequest)
+  }
+);}
+
+
+
+
+
+export const getPunchAnnotationsCreateMutationKey = () => ['punchAnnotationsCreate'] as const;
+
+export const getPunchAnnotationsCreateMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof punchAnnotationsCreate>>, TError,PunchAnnotationsCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof punchAnnotationsCreate>>, TError,PunchAnnotationsCreateMutationVariables, TContext> => {
+
+const mutationKey = getPunchAnnotationsCreateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof punchAnnotationsCreate>>, PunchAnnotationsCreateMutationVariables> = (props) => {
+          const {punchId,data} = props ?? {};
+
+          return  punchAnnotationsCreate(punchId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PunchAnnotationsCreateMutationResult = NonNullable<Awaited<ReturnType<typeof punchAnnotationsCreate>>>
+    export type PunchAnnotationsCreateMutationBody = BodyType<PunchAnnotationRequest>
+    export type PunchAnnotationsCreateMutationError = ErrorType<ProblemDetails>
+    export type PunchAnnotationsCreateMutationVariables = {punchId: string;data: BodyType<PunchAnnotationRequest>}
+
+    /**
+ * La nota del trabajador sobre uno de sus marcajes, de hasta 1,000 caracteres. El marcaje no cambia: la nota queda junto a él, con su compromiso en la cadena del trabajador (PunchAnnotationAdded). Solo de tus marcajes: el de otra persona, o uno que no existe, da 404. Pide Idempotency-Key: reenviar la misma llave devuelve la misma nota.
+ * @summary Agregar una nota a un marcaje propio, sin modificarlo (D30)
+ */
+export const usePunchAnnotationsCreate = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof punchAnnotationsCreate>>, TError,PunchAnnotationsCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof punchAnnotationsCreate>>,
+        TError,
+        PunchAnnotationsCreateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPunchAnnotationsCreateMutationOptions(options), queryClient);
+    }
+    export const getPunchAnnotationsListUrl = (punchId: string,) => {
+
+
+
+
+  return `/api/v1/punches/${punchId}/annotations`
+}
+
+/**
+ * Las notas del marcaje, de la más antigua a la más reciente. Una nota cuyo texto ya suprimió la retención trae text en null; su compromiso sigue en la cadena. Un marcaje fuera de tu alcance, o que no existe, da 404.
+ * @summary Notas del trabajador sobre un marcaje (D30)
+ */
+export const punchAnnotationsList = async (punchId: string, options?: Parameters<typeof apiFetch>[1]): Promise<PunchAnnotationList> => {
+
+  return apiFetch<PunchAnnotationList>(getPunchAnnotationsListUrl(punchId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getPunchAnnotationsListQueryKey = (punchId: string,) => {
+    return [
+    `/api/v1/punches/${punchId}/annotations`
+    ] as const;
+    }
+
+
+export const getPunchAnnotationsListQueryOptions = <TData = Awaited<ReturnType<typeof punchAnnotationsList>>, TError = ErrorType<ProblemDetails>>(punchId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof punchAnnotationsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getPunchAnnotationsListQueryKey(punchId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof punchAnnotationsList>>> = ({ signal }) => punchAnnotationsList(punchId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: punchId !== null && punchId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof punchAnnotationsList>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type PunchAnnotationsListQueryResult = NonNullable<Awaited<ReturnType<typeof punchAnnotationsList>>>
+export type PunchAnnotationsListQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * Las notas del marcaje, de la más antigua a la más reciente. Una nota cuyo texto ya suprimió la retención trae text en null; su compromiso sigue en la cadena. Un marcaje fuera de tu alcance, o que no existe, da 404.
+ * @summary Notas del trabajador sobre un marcaje (D30)
+ */
+export function usePunchAnnotationsList<TData = Awaited<ReturnType<typeof punchAnnotationsList>>, TError = ErrorType<ProblemDetails>>(
+ punchId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof punchAnnotationsList>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof punchAnnotationsList>>,
+          TError,
+          Awaited<ReturnType<typeof punchAnnotationsList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Las notas del marcaje, de la más antigua a la más reciente. Una nota cuyo texto ya suprimió la retención trae text en null; su compromiso sigue en la cadena. Un marcaje fuera de tu alcance, o que no existe, da 404.
+ * @summary Notas del trabajador sobre un marcaje (D30)
+ */
+export function usePunchAnnotationsList<TData = Awaited<ReturnType<typeof punchAnnotationsList>>, TError = ErrorType<ProblemDetails>>(
+ punchId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof punchAnnotationsList>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof punchAnnotationsList>>,
+          TError,
+          Awaited<ReturnType<typeof punchAnnotationsList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Las notas del marcaje, de la más antigua a la más reciente. Una nota cuyo texto ya suprimió la retención trae text en null; su compromiso sigue en la cadena. Un marcaje fuera de tu alcance, o que no existe, da 404.
+ * @summary Notas del trabajador sobre un marcaje (D30)
+ */
+export function usePunchAnnotationsList<TData = Awaited<ReturnType<typeof punchAnnotationsList>>, TError = ErrorType<ProblemDetails>>(
+ punchId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof punchAnnotationsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Las notas del marcaje, de la más antigua a la más reciente. Una nota cuyo texto ya suprimió la retención trae text en null; su compromiso sigue en la cadena. Un marcaje fuera de tu alcance, o que no existe, da 404.
+ * @summary Notas del trabajador sobre un marcaje (D30)
+ */
+export function usePunchAnnotationsList<TData = Awaited<ReturnType<typeof punchAnnotationsList>>, TError = ErrorType<ProblemDetails>>(
+ punchId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof punchAnnotationsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getPunchAnnotationsListQueryOptions(punchId,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

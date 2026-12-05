@@ -30,9 +30,10 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
                 "[api].[IdempotencyRecord]", "[compl].[AuditEntry]", "[compl].[AuditEntryNetwork]", "[compl].[TenantDataKey]", "[integ].[AuditChainHead]",
                 "[integ].[ChainHead]", "[integ].[LedgerEntry]", "[sample].[SampleCorrection]", "[sample].[SampleEvent]", "[sample].[SampleRecord]",
                 "[time].[Punch]", "[time].[PunchAttempt]", "[time].[PunchView]", "[time].[EmployeePunchState]", "[time].[RejectedSubmission]",
+                "[time].[PunchNote]", "[time].[PunchAnnotation]",
             ],
             ignoreOrder: true,
-            "control: the tables of the sample module, of the api schema, the data keys (BLK-F1-002), the punches (BLK-F0-012), the chains and the audit log (BLK-F1-003), and the attempts, the projections of the punch and the rejected submissions (BLK-F1-006)");
+            "control: the tables of the sample module, of the api schema, the data keys (BLK-F1-002), the punches (BLK-F0-012), the chains and the audit log (BLK-F1-003), and the attempts, the projections of the punch, the rejected submissions and the notes of the worker (BLK-F1-006)");
         foreach (var table in tables)
         {
             (await TenantsInAsync(connectionA, table)).ShouldBe([TestDatabase.TenantA.Value], $"{table} with the session of A shows its rows and none of another tenant");
@@ -110,6 +111,10 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
                 OpenWorkdayExpiresAtUtc, UpdatedAtUtc)
             VALUES (@tenant, NEWID(), NEWID(), 'ClockIn', SYSUTCDATETIME(), 'Working', DATEADD(HOUR, 16, SYSUTCDATETIME()), SYSUTCDATETIME());
             """, TestDatabase.TenantB.Value))).Number.ShouldBe(33504, "a state of another tenant");
+        (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, """
+            INSERT INTO [time].PunchNote (Id, TenantId, EmployeeId, Kind, SubjectId, Text, Salt, Commitment, AuthorUserId, CreatedAtUtc)
+            VALUES (NEWID(), @tenant, NEWID(), 'PunchAnnotation', NEWID(), N'foreign', CRYPT_GEN_RANDOM(32), CRYPT_GEN_RANDOM(32), NEWID(), SYSUTCDATETIME());
+            """, TestDatabase.TenantB.Value))).Number.ShouldBe(33504, "a note of another tenant");
         (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "UPDATE [time].PunchView SET TenantId = @tenant;", TestDatabase.TenantB.Value)))
             .Number.ShouldBe(33504, "a view moved to another tenant");
         (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, "UPDATE [time].EmployeePunchState SET TenantId = @tenant;", TestDatabase.TenantB.Value)))

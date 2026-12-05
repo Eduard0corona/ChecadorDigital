@@ -1,0 +1,68 @@
+using Jornada.SharedKernel;
+
+namespace Jornada.Modules.TimeTracking.Persistence;
+
+/// <summary>
+/// A row of <c>time.PunchNote</c> (06 ENT-PunchNote): free text of the module, apart from the facts it is about (05 §13.3), so the retention can suppress it
+/// while the fact and its commitment stay. Suppressible (06 §5.1): the application only inserts it; only <c>jornada_retention_role</c> updates or deletes
+/// it. Its <see cref="Commitment"/> is <c>HMAC-SHA256(Salt, UTF-8(Text))</c> (05 §5.3, ADR-004), and enters the chain through the fact (for a note of the
+/// worker, <c>PunchAnnotationAdded</c>): while the text and the salt exist they prove it is the original; once both are suppressed it stays irreversible.
+/// Part 6h-1 writes the note of the worker (<c>PunchAnnotation</c>, D30); the other kinds come with their blocks.
+/// </summary>
+internal sealed class PunchNote : ITenantOwned
+{
+    /// <summary>UUIDv7 of the server.</summary>
+    public Guid Id { get; set; }
+
+    public TenantId TenantId { get; set; }
+
+    /// <summary>The worker whose punch or correction it is about.</summary>
+    public EmployeeId EmployeeId { get; set; }
+
+    /// <summary>
+    /// 06: <c>PunchComment</c>, <c>PunchAnnotation</c>, <c>CorrectionReason</c>, <c>CorrectionResponse</c>, <c>ReviewComment</c> or
+    /// <c>EmployerResolution</c>.
+    /// </summary>
+    public string Kind { get; set; } = string.Empty;
+
+    /// <summary>The punch or the correction it is about.</summary>
+    public Guid SubjectId { get; set; }
+
+    /// <summary>The text, exactly as written (06: nvc(1000)); null once the retention suppressed it.</summary>
+    public string? Text { get; set; }
+
+    /// <summary>The random salt of the commitment (32 bytes); null once suppressed, with the text.</summary>
+    public byte[]? Salt { get; set; }
+
+    /// <summary><c>HMAC-SHA256(Salt, UTF-8(Text))</c>; kept after the suppression.</summary>
+    public byte[] Commitment { get; set; } = [];
+
+    /// <summary>The authenticated person who wrote it.</summary>
+    public UserId AuthorUserId { get; set; }
+
+    /// <summary>When it was saved, by the trusted clock of the server.</summary>
+    public DateTime CreatedAtUtc { get; set; }
+
+    /// <summary>
+    /// When the retention suppresses it. Null until the end of the relation fixes it: a note of a punch follows the punch (R-LAB, 06 §8: the relation and
+    /// one year after its end).
+    /// </summary>
+    public DateTime? RetainUntilUtc { get; set; }
+
+    /// <summary>When the retention suppressed its text and its salt; null while they exist.</summary>
+    public DateTime? SuppressedAtUtc { get; set; }
+}
+
+/// <summary>The kinds of <see cref="PunchNote"/> (06 ENT-PunchNote <c>Kind</c>).</summary>
+internal static class PunchNoteKinds
+{
+    /// <summary>The note of the worker about a punch (D30), through <c>time.PunchAnnotation</c>.</summary>
+    public const string PunchAnnotation = "PunchAnnotation";
+
+    /// <summary>The six kinds of 06, in its order.</summary>
+    public static IReadOnlyList<string> All { get; } =
+        ["PunchComment", PunchAnnotation, "CorrectionReason", "CorrectionResponse", "ReviewComment", "EmployerResolution"];
+
+    /// <summary>The longest text a note keeps (06: nvc(1000); 07 §3: "≤ 1,000 caracteres").</summary>
+    public const int TextMaxLength = 1000;
+}

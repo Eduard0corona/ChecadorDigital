@@ -11,7 +11,9 @@ namespace Jornada.Api.RateLimiting;
 /// <remarks>
 /// SUPUESTO: the two headers follow the latest draft, as structured fields: <c>RateLimit-Policy: "punch-online";q=12;w=60</c> (the quota of the window,
 /// in seconds) and <c>RateLimit: "punch-online";r=0;t=5</c> (none left, and the seconds until there is one). The draft is not an RFC yet, so its format
-/// can change. They go only on the 429, as 07 §1.7 says.
+/// can change.
+/// SUPUESTO: they go only on the 429. 07 §1.7 names them with the 429 and does not say whether they also go on the responses that pass; the draft allows
+/// them on any response (MINOR of #161).
 /// </remarks>
 internal static class RateLimitResponse
 {

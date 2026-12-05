@@ -74,7 +74,9 @@ public sealed class TestDatabase : IAsyncDisposable
         new TableRule("sched.HybridPattern", TableClass.Mutable),
         new TableRule("sched.WorkModeAssignment", TableClass.ContentImmutable, MutableColumns: ["ValidTo", "UpdatedAtUtc", "UpdatedByUserId"]),
         new TableRule("time.Punch", TableClass.AppendOnly),
+        new TableRule("time.PunchAnnotation", TableClass.AppendOnly),
         new TableRule("time.PunchAttempt", TableClass.AppendOnly),
+        new TableRule("time.PunchNote", TableClass.Suppressible),
         new TableRule("time.PunchView", TableClass.Projection),
         new TableRule("time.RejectedSubmission", TableClass.AppendOnly, RetentionDelete: true),
         new TableRule(
@@ -234,8 +236,9 @@ public sealed class TestDatabase : IAsyncDisposable
 
     /// <summary>
     /// Records, for a tenant and with plain SQL as the owner of the database through row-level security, the rows of BLK-F1-006 beside a punch (06 §3.6): its
-    /// <c>time.PunchView</c>, the <c>time.EmployeePunchState</c> of its worker, an attempt of the same worker (<c>time.PunchAttempt</c>) and a submission of
-    /// that worker rejected for its key (<c>time.RejectedSubmission</c>).
+    /// <c>time.PunchView</c>, the <c>time.EmployeePunchState</c> of its worker, an attempt of the same worker (<c>time.PunchAttempt</c>), a submission of
+    /// that worker rejected for its key (<c>time.RejectedSubmission</c>) and a note of the worker about the punch (<c>time.PunchNote</c> and its
+    /// <c>time.PunchAnnotation</c>).
     /// </summary>
     public static async Task AddPunchCompanionsAsync(string connectionString, TenantId tenant, Guid employee, Guid punch)
     {
@@ -257,12 +260,18 @@ public sealed class TestDatabase : IAsyncDisposable
                 HASHBYTES('SHA2_256', CONVERT(varchar(36), @clientPunchId)), 2, @now, @employee, 'User');
             INSERT INTO [time].RejectedSubmission (Id, TenantId, ReceivedAtUtc, Reason, ClaimedEmployeeId, ClientPunchId, EnvelopeSha256)
             VALUES (NEWID(), @tenant, @now, 'ClientPunchIdConflict', @employee, @clientPunchId, HASHBYTES('SHA2_256', CONVERT(varchar(36), @employee)));
+            DECLARE @commitment binary(32) = CRYPT_GEN_RANDOM(32);
+            INSERT INTO [time].PunchNote (Id, TenantId, EmployeeId, Kind, SubjectId, Text, Salt, Commitment, AuthorUserId, CreatedAtUtc)
+            VALUES (@note, @tenant, @employee, 'PunchAnnotation', @punch, N'Nota sembrada', CRYPT_GEN_RANDOM(32), @commitment, @employee, @now);
+            INSERT INTO [time].PunchAnnotation (Id, TenantId, PunchId, EmployeeId, NoteId, Commitment, LedgerSeq, RecordedAtUtc, ActorUserId, ActorKind)
+            VALUES (NEWID(), @tenant, @punch, @employee, @note, @commitment, 3, @now, @employee, 'User');
             """;
         command.Parameters.AddWithValue("@tenant", tenant.Value);
         command.Parameters.AddWithValue("@employee", employee);
         command.Parameters.AddWithValue("@punch", punch);
         command.Parameters.AddWithValue("@attempt", Guid.CreateVersion7());
         command.Parameters.AddWithValue("@clientPunchId", Guid.CreateVersion7());
+        command.Parameters.AddWithValue("@note", Guid.CreateVersion7());
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
     }
 

@@ -270,6 +270,47 @@ export const PunchesGetResponse = zod.object({
 })
 
 /**
+ * La nota del trabajador sobre uno de sus marcajes, de hasta 1,000 caracteres. El marcaje no cambia: la nota queda junto a él, con su compromiso en la cadena del trabajador (PunchAnnotationAdded). Solo de tus marcajes: el de otra persona, o uno que no existe, da 404. Pide Idempotency-Key: reenviar la misma llave devuelve la misma nota.
+ * @summary Agregar una nota a un marcaje propio, sin modificarlo (D30)
+ */
+export const PunchAnnotationsCreateParams = zod.object({
+  "punchId": zod.uuid()
+})
+
+export const PunchAnnotationsCreateHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const PunchAnnotationsCreateBody = zod.object({
+  "text": zod.string().nullable()
+})
+
+export const PunchAnnotationsCreateResponse = zod.object({
+  "annotationId": zod.uuid(),
+  "punchId": zod.uuid(),
+  "text": zod.string().nullable(),
+  "recordedAt": zod.string()
+})
+
+/**
+ * Las notas del marcaje, de la más antigua a la más reciente. Una nota cuyo texto ya suprimió la retención trae text en null; su compromiso sigue en la cadena. Un marcaje fuera de tu alcance, o que no existe, da 404.
+ * @summary Notas del trabajador sobre un marcaje (D30)
+ */
+export const PunchAnnotationsListParams = zod.object({
+  "punchId": zod.uuid()
+})
+
+export const PunchAnnotationsListResponse = zod.object({
+  "items": zod.array(zod.object({
+  "annotationId": zod.uuid(),
+  "punchId": zod.uuid(),
+  "text": zod.string().nullable(),
+  "recordedAt": zod.string()
+}))
+})
+
+/**
  * Lo que el trabajador conserva de su marcaje: el folio, la hora oficial en la zona de referencia y en la de captura, el centro, los métodos con los que se verificó, el estado vigente y la huella de su entrada en la cadena. Solo de tus marcajes: el de otra persona, o uno que no existe, da 404.
  * @summary Comprobante de un marcaje propio (RF-MAR-012)
  */
