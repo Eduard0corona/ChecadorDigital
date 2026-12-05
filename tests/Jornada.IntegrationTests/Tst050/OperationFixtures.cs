@@ -109,6 +109,18 @@ internal static class OperationFixtures
             CallerIsAWorker = true,
         },
 
+        // API-Punches, the notes of the worker (part 6h-1, D30): a note goes on an own punch only, so the isolation suite records one of the caller; each
+        // call is a new note, with a fresh key. The reads follow Punch.View, as the detail.
+        ["PunchAnnotations_Create"] = new()
+        {
+            Seed = static (database, tenant) => CanonicalPunchAsync(database, tenant),
+            SeedOwned = static (database, tenant, employee) => OwnPunchAsync(database, tenant, employee),
+            Body = static (_, _) => new { text = "Nota de TST-050." },
+            Headers = static _ => Idempotent(),
+            CallerIsAWorker = true,
+        },
+        ["PunchAnnotations_List"] = new() { Seed = static (database, tenant) => CanonicalPunchAsync(database, tenant) },
+
         // API-Me (BLK-F1-005 part 5g-1): the context of the punch of the person; without an employee record, InactiveEmployment and no day.
         ["Me_GetPunchContext"] = new(),
 

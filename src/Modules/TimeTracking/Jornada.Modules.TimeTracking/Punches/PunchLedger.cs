@@ -1,3 +1,4 @@
+using System.Buffers.Text;
 using System.Text.Json.Nodes;
 using Jornada.Modules.TimeTracking.Domain;
 using Jornada.Modules.TimeTracking.Persistence;
@@ -7,8 +8,9 @@ namespace Jornada.Modules.TimeTracking.Punches;
 
 /// <summary>
 /// The canonical forms of a web punch: the object of its envelope, whose SHA-256 is <c>EnvelopeSha256</c> (RN-023), and the body of its entry
-/// <c>PunchRecorded</c>, or <c>PunchAttemptRecorded</c> for an attempt, in the chain of the worker (06 §5.3, <c>jornada-ledger/v1</c>). Both are hashed
-/// over their JCS by Integrity (<c>ICanonicalJson</c>, <c>IIntegrityLedger</c>).
+/// <c>PunchRecorded</c>, or <c>PunchAttemptRecorded</c> for an attempt, in the chain of the worker (06 §5.3, <c>jornada-ledger/v1</c>); and the body of
+/// <c>PunchAnnotationAdded</c>, the note of the worker about a punch (D30). Integrity hashes each one over its JCS (<c>ICanonicalJson</c>,
+/// <c>IIntegrityLedger</c>).
 /// </summary>
 internal static class PunchLedger
 {
@@ -104,6 +106,22 @@ internal static class PunchLedger
             ["occurredAt"] = Utc(attempt.TrustedOccurredAtUtc),
             ["reason"] = attempt.Reason,
             ["envelopeSha256"] = Convert.ToHexStringLower(attempt.EnvelopeSha256),
+        };
+    }
+
+    /// <summary>
+    /// The body of <c>PunchAnnotationAdded</c> (06 §5.3): the punch, the annotation and the commitment of its note in base64url without padding, as every
+    /// binary of the canonical form (05 §5.3). Never the text: it lives in <c>time.PunchNote</c>, which the retention can suppress.
+    /// </summary>
+    /// <param name="annotation">The annotation, with its commitment.</param>
+    public static JsonObject PunchAnnotationAddedBody(PunchAnnotation annotation)
+    {
+        ArgumentNullException.ThrowIfNull(annotation);
+        return new JsonObject
+        {
+            ["punchId"] = annotation.PunchId.ToString("D"),
+            ["annotationId"] = annotation.Id.ToString("D"),
+            ["noteCommitment"] = Base64Url.EncodeToString(annotation.Commitment),
         };
     }
 
