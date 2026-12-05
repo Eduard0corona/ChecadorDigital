@@ -81,7 +81,7 @@ public sealed partial class StructureEndpointsTests
         (await RequiresMfaAsync(identity, brunoUser)).ShouldBeFalse();
 
         // A worker who leads a team is a direct manager, a derived role over data of others (D38): Ana becomes the manager of Bruno and needs the factor.
-        (await SendAsync(hr, HttpMethod.Post, ManagerOf(bruno), Manager(ana, "2026-01-01"))).Status.ShouldBe(HttpStatusCode.Created);
+        (await SendAsync(hr, HttpMethod.Post, ManagerOf(bruno), Manager(ana, "2026-03-01"))).Status.ShouldBe(HttpStatusCode.Created);
         (await RequiresMfaAsync(identity, anaUser)).ShouldBeTrue();
         (await RequiresMfaAsync(identity, brunoUser)).ShouldBeFalse();
 
