@@ -106,12 +106,12 @@ function Page({
     <section aria-labelledby={headingId} className="flex max-w-3xl flex-col gap-4">
       <h1 className="text-title font-semibold" id={headingId}>
         {kind === 'new'
-          ? t('page.policies.form.newTitle')
+          ? t(($) => $.page.policies.form.newTitle)
           : name === undefined
-            ? t('page.policies.list.edit')
-            : t('page.policies.form.editTitle', { name })}
+            ? t(($) => $.page.policies.list.edit)
+            : t(($) => $.page.policies.form.editTitle, { name })}
       </h1>
-      <p className="max-w-prose text-muted-foreground">{t('page.policies.form.intro')}</p>
+      <p className="max-w-prose text-muted-foreground">{t(($) => $.page.policies.form.intro)}</p>
       {children}
     </section>
   );
@@ -126,9 +126,9 @@ function ReauthNotice({ expired = false }: { expired?: boolean }) {
       className="flex flex-col gap-3 rounded-card border border-border p-4"
       role={expired ? 'alert' : undefined}
     >
-      <h2 className="font-semibold">{t('page.policies.reauth.title')}</h2>
+      <h2 className="font-semibold">{t(($) => $.page.policies.reauth.title)}</h2>
       <p className="max-w-prose">
-        {expired ? t('page.policies.reauth.expired') : t('page.policies.reauth.body')}
+        {expired ? t(($) => $.page.policies.reauth.expired) : t(($) => $.page.policies.reauth.body)}
       </p>
       <div>
         <Button
@@ -137,7 +137,7 @@ function ReauthNotice({ expired = false }: { expired?: boolean }) {
           }}
           type="button"
         >
-          {t('page.policies.reauth.action')}
+          {t(($) => $.page.policies.reauth.action)}
         </Button>
       </div>
     </div>
@@ -170,7 +170,7 @@ function EditRule({ ruleId }: { ruleId: string }) {
         )}
         <div>
           <Link className="text-primary underline underline-offset-4" to={LIST}>
-            {t('page.policies.form.cancel')}
+            {t(($) => $.page.policies.form.cancel)}
           </Link>
         </div>
       </Page>
@@ -185,7 +185,7 @@ function NotFound() {
   const { t } = useTranslation();
   return (
     <p className="rounded-card border border-border p-4" role="alert">
-      {t('page.policies.form.notFound')}
+      {t(($) => $.page.policies.form.notFound)}
     </p>
   );
 }
@@ -228,7 +228,7 @@ function RuleForm({ rule }: { rule?: VerificationRuleView }) {
           context.addIssue({
             code: 'custom',
             path: ['channels'],
-            message: t('page.policies.form.channelsError'),
+            message: t(($) => $.page.policies.form.channelsError),
           });
         }
 
@@ -237,7 +237,7 @@ function RuleForm({ rule }: { rule?: VerificationRuleView }) {
             context.addIssue({
               code: 'custom',
               path: ['rows', index],
-              message: t('page.policies.form.rowError'),
+              message: t(($) => $.page.policies.form.rowError),
             });
           }
         });
@@ -246,8 +246,14 @@ function RuleForm({ rule }: { rule?: VerificationRuleView }) {
       name: z
         .string()
         .trim()
-        .min(1, t('page.policies.form.nameError'))
-        .max(100, t('page.policies.form.nameError')),
+        .min(
+          1,
+          t(($) => $.page.policies.form.nameError),
+        )
+        .max(
+          100,
+          t(($) => $.page.policies.form.nameError),
+        ),
       modes: z.object({ OnSite: mode, Remote: mode, Field: mode }),
     });
   }, [t]);
@@ -289,7 +295,7 @@ function RuleForm({ rule }: { rule?: VerificationRuleView }) {
       if (error.code === 'DuplicateVerificationRuleName') {
         form.setError(
           'name',
-          { message: t('page.policies.form.nameTaken') },
+          { message: t(($) => $.page.policies.form.nameTaken) },
           { shouldFocus: true },
         );
         return;
@@ -319,7 +325,7 @@ function RuleForm({ rule }: { rule?: VerificationRuleView }) {
           ...(errors.name?.message ? [{ id: ids.name, message: errors.name.message }] : []),
           ...MODES.flatMap((mode) => {
             const modeErrors = errors.modes?.[mode];
-            const label = t(`page.policies.modes.${mode}`);
+            const label = t(($) => $.page.policies.modes[mode]);
             const rows = form.getValues(`modes.${mode}.rows`).flatMap((_, index) => {
               const message = modeErrors?.rows?.[index]?.message;
               return message
@@ -362,7 +368,7 @@ function RuleForm({ rule }: { rule?: VerificationRuleView }) {
         <FormField
           error={errors.name?.message}
           id={ids.name}
-          label={t('page.policies.form.name')}
+          label={t(($) => $.page.policies.form.name)}
           required
         >
           {(control) => (
@@ -386,21 +392,23 @@ function RuleForm({ rule }: { rule?: VerificationRuleView }) {
           />
         ))}
 
-        <p className="max-w-prose text-muted-foreground">{t('page.policies.form.failure')}</p>
+        <p className="max-w-prose text-muted-foreground">
+          {t(($) => $.page.policies.form.failure)}
+        </p>
         <Messages messages={server.general} />
 
         <div className="flex flex-wrap gap-2">
           <Button aria-busy={save.isPending} disabled={save.isPending} type="submit">
-            {t('page.policies.form.submit')}
+            {t(($) => $.page.policies.form.submit)}
           </Button>
           <Button asChild variant="outline">
-            <Link to={LIST}>{t('page.policies.form.cancel')}</Link>
+            <Link to={LIST}>{t(($) => $.page.policies.form.cancel)}</Link>
           </Button>
         </div>
         {failure?.kind === 'reauth' && <ReauthNotice expired />}
         {failure?.kind === 'changed' && rule !== undefined && (
           <div className="flex flex-col gap-3 rounded-card border border-border p-4" role="alert">
-            <p>{t('page.policies.form.changed')}</p>
+            <p>{t(($) => $.page.policies.form.changed)}</p>
             <div>
               <Button
                 onClick={() => {
@@ -412,7 +420,7 @@ function RuleForm({ rule }: { rule?: VerificationRuleView }) {
                 type="button"
                 variant="outline"
               >
-                {t('page.policies.form.reload')}
+                {t(($) => $.page.policies.form.reload)}
               </Button>
             </div>
           </div>
@@ -445,12 +453,12 @@ function ModeFieldset({
   return (
     <fieldset className="flex flex-col gap-4 rounded-card border border-border p-4">
       <legend className="px-1">
-        <h2 className="font-semibold">{t(`page.policies.modes.${mode}`)}</h2>
+        <h2 className="font-semibold">{t(($) => $.page.policies.modes[mode])}</h2>
       </legend>
       <div className="flex flex-col gap-4" id={ids.mode(mode)} tabIndex={-1}>
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-1 text-label font-medium">
-            {t('page.policies.form.channels')}
+            {t(($) => $.page.policies.form.channels)}
           </legend>
           <div className="flex flex-wrap gap-4">
             {CHANNELS.map((channel) => (
@@ -467,7 +475,7 @@ function ModeFieldset({
                   type="checkbox"
                   {...form.register(`modes.${mode}.channels.${channel}`)}
                 />
-                {t(`page.policies.channels.${channel}`)}
+                {t(($) => $.page.policies.channels[channel])}
               </label>
             ))}
           </div>
@@ -478,9 +486,11 @@ function ModeFieldset({
         </fieldset>
 
         <fieldset className="flex flex-col gap-3">
-          <legend className="mb-1 text-label font-medium">{t('page.policies.form.methods')}</legend>
+          <legend className="mb-1 text-label font-medium">
+            {t(($) => $.page.policies.form.methods)}
+          </legend>
           {rows.fields.length === 0 && (
-            <p className="text-muted-foreground">{t('page.policies.form.noRows')}</p>
+            <p className="text-muted-foreground">{t(($) => $.page.policies.form.noRows)}</p>
           )}
           {rows.fields.map((field, index) => {
             const number = String(index + 1);
@@ -492,7 +502,7 @@ function ModeFieldset({
                 key={field.id}
               >
                 <legend className="px-1 text-label">
-                  {t('page.policies.form.row', { number })}
+                  {t(($) => $.page.policies.form.row, { number })}
                 </legend>
                 <div className="flex flex-wrap gap-4">
                   {METHODS.map((method) => (
@@ -509,7 +519,7 @@ function ModeFieldset({
                         type="checkbox"
                         {...form.register(methodField(mode, index, method))}
                       />
-                      {t(`page.policies.methods.${method}`)}
+                      {t(($) => $.page.policies.methods[method])}
                     </label>
                   ))}
                 </div>
@@ -523,7 +533,7 @@ function ModeFieldset({
                     variant="outline"
                   >
                     <Trash2 aria-hidden="true" />
-                    {t('page.policies.form.removeRow', { number })}
+                    {t(($) => $.page.policies.form.removeRow, { number })}
                   </Button>
                 </div>
               </fieldset>
@@ -539,11 +549,11 @@ function ModeFieldset({
               variant="outline"
             >
               <Plus aria-hidden="true" />
-              {t('page.policies.form.addRow')}
+              {t(($) => $.page.policies.form.addRow)}
             </Button>
             {rows.fields.length >= MAX_ROWS && (
               <p className="text-muted-foreground">
-                {t('page.policies.form.maxRows', { count: MAX_ROWS })}
+                {t(($) => $.page.policies.form.maxRows, { count: MAX_ROWS })}
               </p>
             )}
           </div>
@@ -551,9 +561,9 @@ function ModeFieldset({
 
         {variantList.length > 0 && (
           <p className="text-muted-foreground">
-            {t('page.policies.form.variants', {
+            {t(($) => $.page.policies.form.variants, {
               types: both.format(
-                variantList.map((type) => t(`page.policies.form.punchTypes.${type}`)),
+                variantList.map((type) => t(($) => $.page.policies.form.punchTypes[type])),
               ),
             })}
           </p>

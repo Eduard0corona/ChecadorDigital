@@ -28,7 +28,7 @@ export function Shell() {
   if (session.isPending || unauthenticated) {
     return (
       <p className="p-8 text-muted-foreground" role="status">
-        {t('app.loadingSession')}
+        {t(($) => $.app.loadingSession)}
       </p>
     );
   }
@@ -54,14 +54,14 @@ export function Shell() {
         className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:rounded-field focus:bg-background focus:p-2"
         href="#content"
       >
-        {t('app.skipToContent')}
+        {t(($) => $.app.skipToContent)}
       </a>
       <div className="flex min-h-screen flex-col md:flex-row">
         <nav
-          aria-label={t('app.mainMenu')}
+          aria-label={t(($) => $.app.mainMenu)}
           className="border-b border-border bg-muted md:w-64 md:border-r md:border-b-0"
         >
-          <p className="px-4 py-4 text-title font-semibold">{t('app.name')}</p>
+          <p className="px-4 py-4 text-title font-semibold">{t(($) => $.app.name)}</p>
           <ul className="flex flex-wrap gap-1 px-2 pb-2 md:flex-col">
             {items.map((item) => (
               <li key={item.path}>
@@ -84,7 +84,7 @@ export function Shell() {
         </nav>
         <div className="flex flex-1 flex-col">
           <header
-            aria-label={t('app.userMenu')}
+            aria-label={t(($) => $.app.userMenu)}
             className="flex items-center justify-end gap-2 border-b border-border px-4 py-2"
           >
             <ThemeSwitch />
@@ -111,7 +111,7 @@ function ThemeSwitch() {
   return (
     <Button aria-pressed={theme === 'dark'} onClick={toggle} variant="ghost">
       <Moon aria-hidden="true" />
-      {t('app.theme.dark')}
+      {t(($) => $.app.theme.dark)}
     </Button>
   );
 }
@@ -134,7 +134,7 @@ function SignOut() {
       variant="outline"
     >
       <LogOut aria-hidden="true" />
-      {t('app.signOut')}
+      {t(($) => $.app.signOut)}
     </Button>
   );
 }

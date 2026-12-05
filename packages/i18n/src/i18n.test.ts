@@ -1,30 +1,50 @@
 import { describe, expect, it } from 'vitest';
+import { keyFromSelector } from 'i18next';
 import { createI18n, esMX, formatDate, formatDuration, formatTime } from './index';
 
 describe('the es-MX resources', () => {
   it('say the labels of the states of 09 §2.5', () => {
     const i18n = createI18n();
-    expect(i18n.t('punch.status.valid')).toBe('Válido');
-    expect(i18n.t('punch.status.underReview')).toBe('En revisión');
-    expect(i18n.t('workday.flag.disputed')).toBe('En disputa');
-    expect(i18n.t('correction.status.employerResolved')).toBe('Aplicada sin acuerdo (en disputa)');
-    expect(i18n.t('timesheet.ack.agreed')).toBe('Conforme');
+    expect(i18n.t(($) => $.punch.status.valid)).toBe('Válido');
+    expect(i18n.t(($) => $.punch.status.underReview)).toBe('En revisión');
+    expect(i18n.t(($) => $.workday.flag.disputed)).toBe('En disputa');
+    expect(i18n.t(($) => $.correction.status.employerResolved)).toBe(
+      'Aplicada sin acuerdo (en disputa)',
+    );
+    expect(i18n.t(($) => $.timesheet.ack.agreed)).toBe('Conforme');
   });
 
   it('say "Esperando tu respuesta" to the worker and "Esperando al trabajador" to HR', () => {
     const i18n = createI18n();
-    expect(i18n.t('correction.status.pendingEmployee')).toBe('Esperando al trabajador');
-    expect(i18n.t('correction.status.pendingEmployee', { context: 'self' })).toBe(
+    expect(i18n.t(($) => $.correction.status.pendingEmployee)).toBe('Esperando al trabajador');
+    expect(i18n.t(($) => $.correction.status.pendingEmployee, { context: 'self' })).toBe(
       'Esperando tu respuesta',
     );
   });
 
   it('interpolate without escaping (React escapes what it renders)', () => {
     const i18n = createI18n();
-    expect(i18n.t('state.error.supportCode', { code: '7F3K-2QXA' })).toBe('Código: 7F3K-2QXA');
-    expect(i18n.t('state.offline.cached', { date: '12/11', time: '18:05' })).toBe(
+    expect(i18n.t(($) => $.state.error.supportCode, { code: '7F3K-2QXA' })).toBe(
+      'Código: 7F3K-2QXA',
+    );
+    expect(i18n.t(($) => $.state.offline.cached, { date: '12/11', time: '18:05' })).toBe(
       'Sin conexión. Te mostramos lo guardado el 12/11 a las 18:05.',
     );
+  });
+
+  it('type each key and its variables through selectors (RNF-015; BLK-F1-008 part 8a)', () => {
+    const i18n = createI18n();
+    // A key that is not in the catalogue does not compile; at run time i18next answers with the key itself.
+    /* eslint-disable @typescript-eslint/no-unsafe-return -- the selector reads a key that does not exist, on purpose. */
+    // @ts-expect-error -- `vaild` is not a key of `punch.status`.
+    expect(i18n.t(($) => $.punch.status.vaild)).toBe('punch.status.vaild');
+    /* eslint-enable @typescript-eslint/no-unsafe-return */
+    // @ts-expect-error -- `state.error.supportCode` needs `code`, not `folio`.
+    expect(i18n.t(($) => $.state.error.supportCode, { folio: 'x' })).toBe('Código: {{code}}');
+    // A label kept in a map is the dotted key of its selector, and `t` reads it with its variables.
+    const label = keyFromSelector(($) => $.state.error.supportCode);
+    expect(label).toBe('state.error.supportCode');
+    expect(i18n.t(label, { code: '7F3K-2QXA' })).toBe('Código: 7F3K-2QXA');
   });
 
   it('are ready at once and never shared between instances', () => {

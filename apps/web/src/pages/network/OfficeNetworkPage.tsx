@@ -53,7 +53,7 @@ type Translate = ReturnType<typeof useTranslation>['t'];
 /** The state of a network in words; one this web does not know yet is shown as the API names it. */
 function statusLabel(t: Translate, status: string): string {
   return status === 'Active' || status === 'Inactive'
-    ? t(`page.network.statuses.${status}`)
+    ? t(($) => $.page.network.statuses[status])
     : status;
 }
 
@@ -101,31 +101,35 @@ export function OfficeNetworkPage() {
   const nameOf = useTargetNames(targets);
   const scopeOf = (range: AllowedIpRangeView): TargetName =>
     range.scopeType === 'Tenant'
-      ? t('page.network.wholeTenant')
+      ? t(($) => $.page.network.wholeTenant)
       : nameOf({ targetType: range.scopeType, targetId: range.scopeId });
   const message =
     deactivated !== null
-      ? t('page.network.deactivated', { cidr: deactivated })
+      ? t(($) => $.page.network.deactivated, { cidr: deactivated })
       : added !== null
-        ? t('page.network.added', { cidr: added })
+        ? t(($) => $.page.network.added, { cidr: added })
         : null;
 
   const columns: ColumnDef<AllowedIpRangeView>[] = [
     {
-      header: t('page.network.list.cidr'),
+      header: t(($) => $.page.network.list.cidr),
       id: 'cidr',
       cell: ({ row }) => <span className="font-mono">{row.original.cidr}</span>,
     },
-    { header: t('page.network.list.label'), id: 'label', cell: ({ row }) => row.original.label },
     {
-      header: t('page.network.list.scope'),
+      header: t(($) => $.page.network.list.label),
+      id: 'label',
+      cell: ({ row }) => row.original.label,
+    },
+    {
+      header: t(($) => $.page.network.list.scope),
       id: 'scope',
       cell: ({ row }) => (
-        <Name name={scopeOf(row.original)} unknown={t('page.network.list.unknownSite')} />
+        <Name name={scopeOf(row.original)} unknown={t(($) => $.page.network.list.unknownSite)} />
       ),
     },
     {
-      header: t('page.network.list.from'),
+      header: t(($) => $.page.network.list.from),
       id: 'from',
       cell: ({ row }) => (
         <span className="whitespace-nowrap tabular-nums">
@@ -134,30 +138,30 @@ export function OfficeNetworkPage() {
       ),
     },
     {
-      header: t('page.network.list.to'),
+      header: t(($) => $.page.network.list.to),
       id: 'to',
       cell: ({ row }) => (
         <span className="whitespace-nowrap tabular-nums">
           {row.original.validTo === null
-            ? t('page.network.list.noEnd')
+            ? t(($) => $.page.network.list.noEnd)
             : formatLocalDate(lastDayOf(row.original.validTo))}
         </span>
       ),
     },
     {
-      header: t('page.network.list.status'),
+      header: t(($) => $.page.network.list.status),
       id: 'status',
       cell: ({ row }) => statusLabel(t, row.original.status),
     },
     ...(canManage
       ? [
           {
-            header: t('page.network.list.actions'),
+            header: t(($) => $.page.network.list.actions),
             id: 'actions',
             cell: ({ row }: { row: { original: AllowedIpRangeView } }) =>
               row.original.status === 'Active' ? (
                 <Button
-                  aria-label={t('page.network.list.deactivateLabel', {
+                  aria-label={t(($) => $.page.network.list.deactivateLabel, {
                     cidr: row.original.cidr,
                     label: row.original.label,
                   })}
@@ -168,7 +172,7 @@ export function OfficeNetworkPage() {
                   type="button"
                   variant="link"
                 >
-                  {t('page.network.list.deactivate')}
+                  {t(($) => $.page.network.list.deactivate)}
                 </Button>
               ) : null,
           } satisfies ColumnDef<AllowedIpRangeView>,
@@ -180,18 +184,18 @@ export function OfficeNetworkPage() {
     <section aria-labelledby={headingId} className="flex flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <h1 className="text-title font-semibold" id={headingId}>
-          {t('page.network.title')}
+          {t(($) => $.page.network.title)}
         </h1>
         {canManage && (
           <Button asChild>
             <Link to={`${LIST}/nueva`}>
               <Plus aria-hidden="true" />
-              {t('page.network.add')}
+              {t(($) => $.page.network.add)}
             </Link>
           </Button>
         )}
       </div>
-      <p className="max-w-prose text-muted-foreground">{t('page.network.intro')}</p>
+      <p className="max-w-prose text-muted-foreground">{t(($) => $.page.network.intro)}</p>
       <CurrentAddress />
       {message !== null && (
         <p className="rounded-card border border-border p-4" role="status">
@@ -220,7 +224,7 @@ export function OfficeNetworkPage() {
           }}
           type="checkbox"
         />
-        {t('page.network.showInactive')}
+        {t(($) => $.page.network.showInactive)}
       </label>
       {list.isPending && <LoadingRows />}
       {list.isError && (
@@ -228,14 +232,14 @@ export function OfficeNetworkPage() {
       )}
       {list.isSuccess && ranges.length === 0 && (
         <EmptyState
-          body={t('page.network.empty.body')}
+          body={t(($) => $.page.network.empty.body)}
           icon={Network}
-          title={t('page.network.empty.title')}
+          title={t(($) => $.page.network.empty.title)}
         />
       )}
       {list.isSuccess && ranges.length > 0 && (
         <DataTable
-          caption={t('page.network.list.caption')}
+          caption={t(($) => $.page.network.list.caption)}
           columns={columns}
           data={ranges}
           getRowId={(range) => range.id}
@@ -251,7 +255,7 @@ export function OfficeNetworkPage() {
             type="button"
             variant="outline"
           >
-            {t('page.network.list.more')}
+            {t(($) => $.page.network.list.more)}
           </Button>
         </div>
       )}
@@ -281,9 +285,9 @@ function CurrentAddress() {
       className="flex flex-col gap-3 rounded-card border border-border p-4"
     >
       <h2 className="font-semibold" id={headingId}>
-        {t('page.network.probe.title')}
+        {t(($) => $.page.network.probe.title)}
       </h2>
-      <p className="max-w-prose text-muted-foreground">{t('page.network.probe.intro')}</p>
+      <p className="max-w-prose text-muted-foreground">{t(($) => $.page.network.probe.intro)}</p>
       <div>
         <Button
           aria-busy={probe.isFetching}
@@ -292,7 +296,7 @@ function CurrentAddress() {
           type="button"
           variant="outline"
         >
-          {t('page.network.probe.action')}
+          {t(($) => $.page.network.probe.action)}
         </Button>
       </div>
       {/* A live region, not role="status": the page already has one for what was added or deactivated. */}
@@ -313,35 +317,35 @@ function Probed({ view }: { view: CurrentAddressView }) {
   );
   const nameOf = useTargetNames(targets);
   if (view.address === null) {
-    return <p className="max-w-prose">{t('page.network.probe.unknown')}</p>;
+    return <p className="max-w-prose">{t(($) => $.page.network.probe.unknown)}</p>;
   }
 
   return (
     <div className="flex flex-col gap-2">
       <p>
-        {t('page.network.probe.address')} <span className="font-mono">{view.address}</span>
+        {t(($) => $.page.network.probe.address)} <span className="font-mono">{view.address}</span>
       </p>
       {view.matches.length === 0 ? (
-        <p className="max-w-prose">{t('page.network.probe.none')}</p>
+        <p className="max-w-prose">{t(($) => $.page.network.probe.none)}</p>
       ) : (
         <>
-          <p className="max-w-prose">{t('page.network.probe.matches')}</p>
+          <p className="max-w-prose">{t(($) => $.page.network.probe.matches)}</p>
           <ol className="list-decimal pl-6">
             {view.matches.map((range) => (
               <li key={range.id}>
                 {range.label} (<span className="font-mono">{range.cidr}</span>),{' '}
                 {range.scopeType === 'Tenant' ? (
-                  t('page.network.wholeTenant')
+                  t(($) => $.page.network.wholeTenant)
                 ) : (
                   <Name
                     name={nameOf({ targetType: range.scopeType, targetId: range.scopeId })}
-                    unknown={t('page.network.list.unknownSite')}
+                    unknown={t(($) => $.page.network.list.unknownSite)}
                   />
                 )}
                 ,{' '}
                 {range.validTo === null
-                  ? t('page.network.probe.since', { from: formatLocalDate(range.validFrom) })
-                  : t('page.network.probe.between', {
+                  ? t(($) => $.page.network.probe.since, { from: formatLocalDate(range.validFrom) })
+                  : t(($) => $.page.network.probe.between, {
                       from: formatLocalDate(range.validFrom),
                       to: formatLocalDate(lastDayOf(range.validTo)),
                     })}
@@ -427,25 +431,27 @@ function Deactivate({
       className="flex flex-col gap-3 rounded-card border border-border p-4"
     >
       <h2 className="font-semibold" id={headingId} ref={heading} tabIndex={-1}>
-        {t('page.network.deactivate.title', { cidr: range.cidr })}
+        {t(($) => $.page.network.deactivate.title, { cidr: range.cidr })}
       </h2>
       {!recent || failure?.kind === 'reauth' ? (
         <ReauthNotice expired={failure?.kind === 'reauth'} />
       ) : (
         <>
-          <p className="max-w-prose">{t('page.network.deactivate.body', { label: range.label })}</p>
+          <p className="max-w-prose">
+            {t(($) => $.page.network.deactivate.body, { label: range.label })}
+          </p>
           {failure?.kind === 'changed' && (
-            <p role="alert">{t('page.network.deactivate.changed')}</p>
+            <p role="alert">{t(($) => $.page.network.deactivate.changed)}</p>
           )}
           {failure?.kind === 'notFound' && (
-            <p role="alert">{t('page.network.deactivate.notFound')}</p>
+            <p role="alert">{t(($) => $.page.network.deactivate.notFound)}</p>
           )}
           {failure?.kind === 'other' &&
             (failure.problem.status === 403 ? (
               <ErrorState
-                body={t('page.network.deactivate.forbidden.body')}
+                body={t(($) => $.page.network.deactivate.forbidden.body)}
                 supportCode={failure.problem.supportCode}
-                title={t('page.network.deactivate.forbidden.title')}
+                title={t(($) => $.page.network.deactivate.forbidden.title)}
               />
             ) : (
               <ErrorState supportCode={failure.problem.supportCode} />
@@ -466,11 +472,11 @@ function Deactivate({
               }}
               type="button"
             >
-              {t('page.network.deactivate.confirm')}
+              {t(($) => $.page.network.deactivate.confirm)}
             </Button>
           )}
         <Button onClick={onCancel} type="button" variant="outline">
-          {t('page.network.deactivate.cancel')}
+          {t(($) => $.page.network.deactivate.cancel)}
         </Button>
       </div>
     </section>
@@ -481,7 +487,7 @@ function Deactivate({
 function Name({ name, unknown }: { name: TargetName; unknown: string }) {
   const { t } = useTranslation();
   if (name === undefined) {
-    return <span className="text-muted-foreground">{t('state.loading')}</span>;
+    return <span className="text-muted-foreground">{t(($) => $.state.loading)}</span>;
   }
 
   return name === null ? <span className="text-muted-foreground">{unknown}</span> : <>{name}</>;

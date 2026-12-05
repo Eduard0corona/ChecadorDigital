@@ -1,3 +1,4 @@
+import { keyFromSelector, type SelectorKey } from 'i18next';
 import {
   getMeGetPunchContextQueryKey,
   getPunchesListMineQueryKey,
@@ -27,38 +28,36 @@ import {
 import { PunchReceipt } from './PunchReceipt';
 
 const typeLabels = {
-  ClockIn: 'punch.type.clockIn',
-  ClockOut: 'punch.type.clockOut',
-  BreakStart: 'punch.type.breakStart',
-  BreakEnd: 'punch.type.breakEnd',
+  ClockIn: keyFromSelector(($) => $.punch.type.clockIn),
+  ClockOut: keyFromSelector(($) => $.punch.type.clockOut),
+  BreakStart: keyFromSelector(($) => $.punch.type.breakStart),
+  BreakEnd: keyFromSelector(($) => $.punch.type.breakEnd),
 } as const;
 
 const alreadyRecordedLabels = {
-  ClockIn: 'page.punch.alreadyRecorded.clockIn',
-  ClockOut: 'page.punch.alreadyRecorded.clockOut',
-  BreakStart: 'page.punch.alreadyRecorded.breakStart',
-  BreakEnd: 'page.punch.alreadyRecorded.breakEnd',
+  ClockIn: keyFromSelector(($) => $.page.punch.alreadyRecorded.clockIn),
+  ClockOut: keyFromSelector(($) => $.page.punch.alreadyRecorded.clockOut),
+  BreakStart: keyFromSelector(($) => $.page.punch.alreadyRecorded.breakStart),
+  BreakEnd: keyFromSelector(($) => $.page.punch.alreadyRecorded.breakEnd),
 } as const;
 
 const isPunchAction = (type: string): type is PunchAction => type in typeLabels;
 
 // The word of each state of a punch (09 §2.5), for the line of the last punch.
-const statusLabels: Partial<
-  Record<string, 'punch.status.valid' | 'punch.status.underReview' | 'punch.status.invalidated'>
-> = {
-  Valid: 'punch.status.valid',
-  UnderReview: 'punch.status.underReview',
-  Invalidated: 'punch.status.invalidated',
+const statusLabels: Partial<Record<string, SelectorKey>> = {
+  Valid: keyFromSelector(($) => $.punch.status.valid),
+  UnderReview: keyFromSelector(($) => $.punch.status.underReview),
+  Invalidated: keyFromSelector(($) => $.punch.status.invalidated),
 };
 
 // Why a punch is "en revisión", by the category of 07 `StatusReasonCategory` that the worker sees (RN-143).
 const reviewReasonLabels = {
-  LocationNotVerified: 'page.punch.underReviewReason.locationNotVerified',
-  TimeNotVerified: 'page.punch.underReviewReason.timeNotVerified',
-  DeviceNotVerified: 'page.punch.underReviewReason.deviceNotVerified',
-  IdentityNotVerified: 'page.punch.underReviewReason.identityNotVerified',
-  OutOfSequence: 'page.punch.underReviewReason.outOfSequence',
-  ManualReview: 'page.punch.underReviewReason.manualReview',
+  LocationNotVerified: keyFromSelector(($) => $.page.punch.underReviewReason.locationNotVerified),
+  TimeNotVerified: keyFromSelector(($) => $.page.punch.underReviewReason.timeNotVerified),
+  DeviceNotVerified: keyFromSelector(($) => $.page.punch.underReviewReason.deviceNotVerified),
+  IdentityNotVerified: keyFromSelector(($) => $.page.punch.underReviewReason.identityNotVerified),
+  OutOfSequence: keyFromSelector(($) => $.page.punch.underReviewReason.outOfSequence),
+  ManualReview: keyFromSelector(($) => $.page.punch.underReviewReason.manualReview),
 } as const;
 
 const isReviewReason = (category: string | null): category is keyof typeof reviewReasonLabels =>
@@ -66,15 +65,15 @@ const isReviewReason = (category: string | null): category is keyof typeof revie
 
 // Where the worker punches when the browser is not a channel of the day (09 F-02), by the work mode of `/me/punch-context` and each other channel.
 const whereLabels = {
-  OnSite: 'page.punch.whereToPunch.onSite',
-  Remote: 'page.punch.whereToPunch.remote',
-  Field: 'page.punch.whereToPunch.field',
+  OnSite: keyFromSelector(($) => $.page.punch.whereToPunch.onSite),
+  Remote: keyFromSelector(($) => $.page.punch.whereToPunch.remote),
+  Field: keyFromSelector(($) => $.page.punch.whereToPunch.field),
 } as const;
 
 const channelLabels = {
-  App: 'page.punch.channel.app',
-  Kiosk: 'page.punch.channel.kiosk',
-  SupervisorAssisted: 'page.punch.channel.supervisorAssisted',
+  App: keyFromSelector(($) => $.page.punch.channel.app),
+  Kiosk: keyFromSelector(($) => $.page.punch.channel.kiosk),
+  SupervisorAssisted: keyFromSelector(($) => $.page.punch.channel.supervisorAssisted),
 } as const;
 
 const isWorkMode = (mode: string | null): mode is keyof typeof whereLabels =>
@@ -323,7 +322,7 @@ export function PunchPanel({
   // "09:00", or "09:00 (estimada)" for an estimated time (RN-007): the last punch may come from the app offline (RF-MAR-004, any channel).
   const time = (punch: PunchSummary) => {
     const local = formatTime(punch.occurredAt, punch.local.captureTimeZone);
-    return isEstimatedTime(punch) ? t('time.estimated', { time: local }) : local;
+    return isEstimatedTime(punch) ? t(($) => $.time.estimated, { time: local }) : local;
   };
 
   // "En tu centro se marca en el kiosco, no desde la web." (RF-VER-010 CA1); a rule always offers some channel (BLK-F1-005), the general text otherwise.
@@ -331,7 +330,7 @@ export function PunchPanel({
     const others = day.channels.filter(isOtherChannel).map((channel) => t(channelLabels[channel]));
     return isWorkMode(day.workMode) && others.length > 0
       ? t(whereLabels[day.workMode], { how: either.format(others) })
-      : t('page.punch.channelNotAllowed');
+      : t(($) => $.page.punch.channelNotAllowed);
   };
   const typeOf = (punch: PunchSummary) =>
     isPunchAction(punch.type) ? t(typeLabels[punch.type]) : punch.type;
@@ -344,11 +343,11 @@ export function PunchPanel({
       className="mb-8 flex flex-col gap-4 rounded-card border border-border p-6"
     >
       <h2 className="text-title font-semibold" id="punch-title">
-        {t('page.punch.title')}
+        {t(($) => $.page.punch.title)}
       </h2>
       {latestQuery.isError && latestQuery.data === undefined ? (
         <div className="flex flex-col gap-2" role="alert">
-          <p className="text-body">{t('page.punch.stateError')}</p>
+          <p className="text-body">{t(($) => $.page.punch.stateError)}</p>
           <Button
             className="self-start"
             onClick={() => {
@@ -356,27 +355,32 @@ export function PunchPanel({
             }}
             variant="outline"
           >
-            {t('state.error.retry')}
+            {t(($) => $.state.error.retry)}
           </Button>
         </div>
       ) : (
         <>
           <p className="text-body">
             {latest === undefined || state === 'offShift'
-              ? t('page.punch.offShift')
-              : t(state === 'working' ? 'page.punch.workingSince' : 'page.punch.onBreakSince', {
-                  time: time(latest),
-                })}
+              ? t(($) => $.page.punch.offShift)
+              : t(
+                  state === 'working'
+                    ? keyFromSelector(($) => $.page.punch.workingSince)
+                    : keyFromSelector(($) => $.page.punch.onBreakSince),
+                  {
+                    time: time(latest),
+                  },
+                )}
           </p>
           {elsewhere !== null ? (
             <p className="text-body">{whereToPunch(elsewhere)}</p>
           ) : captureOnly ? (
-            <p className="text-body">{t('page.punch.captureRequired')}</p>
+            <p className="text-body">{t(($) => $.page.punch.captureRequired)}</p>
           ) : (
             <div className="flex flex-col gap-3">
               {!online && (
                 <p className="text-body" role="alert">
-                  {t('page.punch.offline')}
+                  {t(($) => $.page.punch.offline)}
                 </p>
               )}
               {offered.map((action, index) => (
@@ -384,7 +388,7 @@ export function PunchPanel({
                   action={action}
                   disabled={latestQuery.isPending || context.isPending || busy || !online}
                   key={action}
-                  methodHint={index === 0 ? t('page.punch.methodHint') : undefined}
+                  methodHint={index === 0 ? t(($) => $.page.punch.methodHint) : undefined}
                   onPress={() => {
                     press(action);
                   }}
@@ -401,7 +405,7 @@ export function PunchPanel({
           // Never a silent doubt (09 §1, D18): "Registrado — en revisión", why, and that it counts meanwhile (RF-MAR-001 CA2).
           <>
             <p>
-              {t('page.punch.recordedUnderReview', {
+              {t(($) => $.page.punch.recordedUnderReview, {
                 type: typeOf(shown.punch),
                 time: time(shown.punch),
               })}
@@ -409,11 +413,11 @@ export function PunchPanel({
             {isReviewReason(shown.punch.statusReasonCategory) && (
               <p>{t(reviewReasonLabels[shown.punch.statusReasonCategory])}</p>
             )}
-            <p className="text-muted-foreground">{t('page.punch.underReviewCounts')}</p>
+            <p className="text-muted-foreground">{t(($) => $.page.punch.underReviewCounts)}</p>
           </>
         ) : (
           shown?.kind === 'recorded' &&
-          t('page.punch.recorded', { type: typeOf(shown.punch), time: time(shown.punch) })
+          t(($) => $.page.punch.recorded, { type: typeOf(shown.punch), time: time(shown.punch) })
         )}
         {shown?.kind === 'duplicate' &&
           t(alreadyRecordedLabels[shown.action], { time: time(shown.punch) })}
@@ -424,12 +428,12 @@ export function PunchPanel({
         <div className="flex flex-col gap-2">
           <p className="text-body">
             {lastStatus === undefined
-              ? t('page.punch.lastWithoutStatus', {
+              ? t(($) => $.page.punch.lastWithoutStatus, {
                   type: typeOf(latest),
                   time: time(latest),
                   folio: latest.folio,
                 })
-              : t('page.punch.last', {
+              : t(($) => $.page.punch.last, {
                   type: typeOf(latest),
                   time: time(latest),
                   status: t(lastStatus),
@@ -445,41 +449,41 @@ export function PunchPanel({
             }}
             variant="outline"
           >
-            {t('page.punch.showReceipt')}
+            {t(($) => $.page.punch.showReceipt)}
           </Button>
           {receiptOpen && <PunchReceipt id={receiptId} punch={latest} />}
         </div>
       )}
       {shown?.kind === 'lost' && (
         <p className="text-body" role="alert">
-          {t('page.punch.lost')}
+          {t(($) => $.page.punch.lost)}
         </p>
       )}
       {shown?.kind === 'rejected' && (
         <div className="flex flex-col gap-1" role="alert">
           <p className="text-body">
             {shown.refusal?.kind === 'channel'
-              ? (shown.refusal.detail ?? t('page.punch.channelNotAllowed'))
+              ? (shown.refusal.detail ?? t(($) => $.page.punch.channelNotAllowed))
               : t(
                   shown.refusal?.kind === 'notActive'
-                    ? 'page.punch.notActive'
-                    : 'page.punch.rejected',
+                    ? keyFromSelector(($) => $.page.punch.notActive)
+                    : keyFromSelector(($) => $.page.punch.rejected),
                 )}
           </p>
           {shown.supportCode && (
             <p className="text-note tabular-nums text-muted-foreground">
-              {t('state.error.supportCode', { code: shown.supportCode })}
+              {t(($) => $.state.error.supportCode, { code: shown.supportCode })}
             </p>
           )}
         </div>
       )}
-      <h3 className="text-body font-semibold">{t('page.punch.todayTitle')}</h3>
+      <h3 className="text-body font-semibold">{t(($) => $.page.punch.todayTitle)}</h3>
       {today.isError ? (
-        <p className="text-body text-muted-foreground">{t('page.punch.todayError')}</p>
+        <p className="text-body text-muted-foreground">{t(($) => $.page.punch.todayError)}</p>
       ) : items.length === 0 ? (
-        <p className="text-body text-muted-foreground">{t('page.punch.todayEmpty')}</p>
+        <p className="text-body text-muted-foreground">{t(($) => $.page.punch.todayEmpty)}</p>
       ) : (
-        <ol aria-label={t('page.punch.todayTitle')} className="flex flex-col gap-2">
+        <ol aria-label={t(($) => $.page.punch.todayTitle)} className="flex flex-col gap-2">
           {items.map((item) => {
             const Icon = punchIcons[item.type as PunchAction];
             return (

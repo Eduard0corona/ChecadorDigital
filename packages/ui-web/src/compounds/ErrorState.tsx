@@ -28,16 +28,18 @@ export function ErrorState({ supportCode, onRetry, title, body, className }: Err
       role="alert"
     >
       <CircleX aria-hidden="true" className="size-10 text-status-danger" />
-      <h2 className="text-title font-semibold">{title ?? t('state.error.title')}</h2>
-      <p className="max-w-prose text-body text-muted-foreground">{body ?? t('state.error.body')}</p>
+      <h2 className="text-title font-semibold">{title ?? t(($) => $.state.error.title)}</h2>
+      <p className="max-w-prose text-body text-muted-foreground">
+        {body ?? t(($) => $.state.error.body)}
+      </p>
       {supportCode && (
         <p className="text-note tabular-nums text-muted-foreground">
-          {t('state.error.supportCode', { code: supportCode })}
+          {t(($) => $.state.error.supportCode, { code: supportCode })}
         </p>
       )}
       {onRetry && (
         <Button onClick={onRetry} variant="outline">
-          {t('state.error.retry')}
+          {t(($) => $.state.error.retry)}
         </Button>
       )}
     </section>

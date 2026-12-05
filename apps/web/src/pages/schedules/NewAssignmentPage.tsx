@@ -82,8 +82,14 @@ export function NewAssignmentPage() {
         .object({
           targetType: z.enum(ASSIGNABLE_LEVELS),
           targetId: z.string(),
-          workScheduleId: z.string().min(1, t('page.schedules.assignments.form.scheduleError')),
-          validFrom: z.string().regex(DATE, t('page.schedules.assignments.form.validFromError')),
+          workScheduleId: z.string().min(
+            1,
+            t(($) => $.page.schedules.assignments.form.scheduleError),
+          ),
+          validFrom: z.string().regex(
+            DATE,
+            t(($) => $.page.schedules.assignments.form.validFromError),
+          ),
           lastDay: z.string(),
         })
         .superRefine((values, context) => {
@@ -91,7 +97,7 @@ export function NewAssignmentPage() {
             context.addIssue({
               code: 'custom',
               path: ['targetId'],
-              message: t('page.schedules.assignments.form.targetError'),
+              message: t(($) => $.page.schedules.assignments.form.targetError),
             });
           }
 
@@ -103,7 +109,7 @@ export function NewAssignmentPage() {
             context.addIssue({
               code: 'custom',
               path: ['lastDay'],
-              message: t('page.schedules.assignments.form.lastDayError'),
+              message: t(($) => $.page.schedules.assignments.form.lastDayError),
             });
           }
         }),
@@ -145,7 +151,7 @@ export function NewAssignmentPage() {
       label:
         worker.employeeNumber === null
           ? worker.displayName
-          : t('page.schedules.assignments.form.employee', {
+          : t(($) => $.page.schedules.assignments.form.employee, {
               name: worker.displayName,
               number: worker.employeeNumber,
             }),
@@ -160,7 +166,7 @@ export function NewAssignmentPage() {
 
   const targetName = (values: z.output<typeof schema>): string => {
     if (values.targetType === 'Tenant') {
-      return t('page.schedules.assignments.wholeTenant');
+      return t(($) => $.page.schedules.assignments.wholeTenant);
     }
 
     const choices = values.targetType === 'Employee' ? workerChoices : (structure?.choices ?? []);
@@ -212,10 +218,10 @@ export function NewAssignmentPage() {
   return (
     <section aria-labelledby={headingId} className="flex max-w-3xl flex-col gap-4">
       <h1 className="text-title font-semibold" id={headingId}>
-        {t('page.schedules.assignments.form.title')}
+        {t(($) => $.page.schedules.assignments.form.title)}
       </h1>
       <p className="max-w-prose text-muted-foreground">
-        {t('page.schedules.assignments.form.intro')}
+        {t(($) => $.page.schedules.assignments.form.intro)}
       </p>
       <FormErrorSummary errors={summary} />
       <form
@@ -239,7 +245,7 @@ export function NewAssignmentPage() {
           <FormField
             error={errors.targetType?.message}
             id={ids.targetType}
-            label={t('page.schedules.assignments.form.level')}
+            label={t(($) => $.page.schedules.assignments.form.level)}
             required
           >
             {(control) => {
@@ -271,7 +277,7 @@ export function NewAssignmentPage() {
             <FormField
               error={targetError}
               id={ids.targetId}
-              label={t('page.schedules.assignments.form.target')}
+              label={t(($) => $.page.schedules.assignments.form.target)}
               required
             >
               {(control) => (
@@ -281,7 +287,9 @@ export function NewAssignmentPage() {
                   {...control}
                   {...form.register('targetId')}
                 >
-                  <option value="">{t('page.schedules.assignments.form.targetPlaceholder')}</option>
+                  <option value="">
+                    {t(($) => $.page.schedules.assignments.form.targetPlaceholder)}
+                  </option>
                   {structure.choices.map((choice) => (
                     <option key={choice.id} value={choice.id}>
                       {choice.label}
@@ -302,9 +310,9 @@ export function NewAssignmentPage() {
         {level === 'Employee' && (
           <div className="flex flex-col gap-4">
             <FormField
-              description={t('page.schedules.assignments.form.searchHelp')}
+              description={t(($) => $.page.schedules.assignments.form.searchHelp)}
               id={ids.search}
-              label={t('page.schedules.assignments.form.search')}
+              label={t(($) => $.page.schedules.assignments.form.search)}
             >
               {(control) => (
                 <input
@@ -327,7 +335,7 @@ export function NewAssignmentPage() {
               tabIndex={-1}
             >
               <legend className="mb-2 text-label font-medium">
-                {t('page.schedules.assignments.form.results')}
+                {t(($) => $.page.schedules.assignments.form.results)}
               </legend>
               {workerChoices.map((choice) => {
                 const registered = form.register('targetId');
@@ -349,7 +357,7 @@ export function NewAssignmentPage() {
               })}
               {workers.isSuccess && workerChoices.length === 0 && (
                 <p className="text-muted-foreground">
-                  {t('page.schedules.assignments.form.noResults')}
+                  {t(($) => $.page.schedules.assignments.form.noResults)}
                 </p>
               )}
               {targetError && (
@@ -376,7 +384,7 @@ export function NewAssignmentPage() {
             className="sm:col-span-2"
             error={errors.workScheduleId?.message}
             id={ids.workScheduleId}
-            label={t('page.schedules.assignments.form.schedule')}
+            label={t(($) => $.page.schedules.assignments.form.schedule)}
             required
           >
             {(control) => (
@@ -386,7 +394,9 @@ export function NewAssignmentPage() {
                 {...control}
                 {...form.register('workScheduleId')}
               >
-                <option value="">{t('page.schedules.assignments.form.targetPlaceholder')}</option>
+                <option value="">
+                  {t(($) => $.page.schedules.assignments.form.targetPlaceholder)}
+                </option>
                 {active.map((schedule) => (
                   <option key={schedule.id} value={schedule.id}>
                     {`${schedule.code} · ${schedule.name}`}
@@ -398,7 +408,7 @@ export function NewAssignmentPage() {
           <FormField
             error={errors.validFrom?.message}
             id={ids.validFrom}
-            label={t('page.schedules.assignments.form.validFrom')}
+            label={t(($) => $.page.schedules.assignments.form.validFrom)}
             required
           >
             {(control) => (
@@ -411,10 +421,10 @@ export function NewAssignmentPage() {
             )}
           </FormField>
           <FormField
-            description={t('page.schedules.assignments.form.lastDayHelp')}
+            description={t(($) => $.page.schedules.assignments.form.lastDayHelp)}
             error={errors.lastDay?.message}
             id={ids.lastDay}
-            label={t('page.schedules.assignments.form.lastDay')}
+            label={t(($) => $.page.schedules.assignments.form.lastDay)}
           >
             {(control) => (
               <input
@@ -435,11 +445,11 @@ export function NewAssignmentPage() {
 
         <div className="flex flex-wrap gap-2">
           <Button aria-busy={create.isPending} disabled={create.isPending} type="submit">
-            {t('page.schedules.assignments.form.submit')}
+            {t(($) => $.page.schedules.assignments.form.submit)}
           </Button>
           <Button asChild variant="outline">
             <Link to="/configuracion/horarios/asignaciones">
-              {t('page.schedules.assignments.form.cancel')}
+              {t(($) => $.page.schedules.assignments.form.cancel)}
             </Link>
           </Button>
         </div>
@@ -466,9 +476,9 @@ function Failure({ failure }: { failure: ApiProblem }) {
     <ErrorState supportCode={failure.supportCode} />
   ) : (
     <ErrorState
-      body={t(`page.schedules.assignments.form.${known}.body`)}
+      body={t(($) => $.page.schedules.assignments.form[known].body)}
       supportCode={failure.supportCode}
-      title={t(`page.schedules.assignments.form.${known}.title`)}
+      title={t(($) => $.page.schedules.assignments.form[known].title)}
     />
   );
 }

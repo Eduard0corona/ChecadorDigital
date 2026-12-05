@@ -24,18 +24,18 @@ export function HomeScreen({ session }: { session: Session }) {
   return (
     <Screen>
       <Text accessibilityRole="header" variant="headlineMedium">
-        {t('app.name')}
+        {t(($) => $.app.name)}
       </Text>
       {me.isPending ? (
-        <ActivityIndicator accessibilityLabel={t('app.loadingSession')} />
+        <ActivityIndicator accessibilityLabel={t(($) => $.app.loadingSession)} />
       ) : me.isError ? (
         <>
           <Text accessibilityRole="alert" variant="bodyLarge">
-            {t('mobile.home.sessionError')}
+            {t(($) => $.mobile.home.sessionError)}
           </Text>
           {me.error.supportCode !== null && (
             <Text variant="bodySmall">
-              {t('state.error.supportCode', { code: me.error.supportCode })}
+              {t(($) => $.state.error.supportCode, { code: me.error.supportCode })}
             </Text>
           )}
           <Button
@@ -44,17 +44,17 @@ export function HomeScreen({ session }: { session: Session }) {
               void me.refetch();
             }}
           >
-            {t('state.error.retry')}
+            {t(($) => $.state.error.retry)}
           </Button>
         </>
       ) : (
         <>
-          <Text variant="bodyLarge">{t('mobile.home.signedIn')}</Text>
-          <Text variant="bodyMedium">{t('mobile.home.body')}</Text>
+          <Text variant="bodyLarge">{t(($) => $.mobile.home.signedIn)}</Text>
+          <Text variant="bodyMedium">{t(($) => $.mobile.home.body)}</Text>
         </>
       )}
       <Button disabled={signingOut} loading={signingOut} mode="text" onPress={signOut}>
-        {t('app.signOut')}
+        {t(($) => $.app.signOut)}
       </Button>
     </Screen>
   );

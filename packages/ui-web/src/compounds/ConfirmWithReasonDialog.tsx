@@ -122,7 +122,7 @@ export function ConfirmWithReasonDialog({
             }}
           >
             <label className="text-label font-medium" htmlFor={fieldId}>
-              {t('dialog.reason.label')} {t('form.required')}
+              {t(($) => $.dialog.reason.label)} {t(($) => $.form.required)}
             </label>
             <textarea
               aria-describedby={countId}
@@ -139,11 +139,11 @@ export function ConfirmWithReasonDialog({
               className="text-note tabular-nums text-muted-foreground"
               id={countId}
             >
-              {t('dialog.reason.count', { count: length, min: minChars })}
+              {t(($) => $.dialog.reason.count, { count: length, min: minChars })}
             </p>
             <div className="mt-2 flex justify-end gap-2">
               <Button disabled={pending} onClick={close} variant="outline">
-                {t('dialog.cancel')}
+                {t(($) => $.dialog.cancel)}
               </Button>
               <Button
                 aria-busy={pending}

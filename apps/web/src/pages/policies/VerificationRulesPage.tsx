@@ -42,21 +42,21 @@ const both = new Intl.ListFormat('es-MX', { type: 'conjunction' });
 /** The channels of a mode in words ("App, Web"). */
 export function channelsText(t: Translate, mode: ModeValues): string {
   return CHANNELS.filter((channel) => mode.channels[channel])
-    .map((channel) => t(`page.policies.channels.${channel}`))
+    .map((channel) => t(($) => $.page.policies.channels[channel]))
     .join(', ');
 }
 
 /** The rows of a mode in words: one method of each row ("o") and every row ("y"); a mode without rows asks for none. */
 export function methodsText(t: Translate, mode: ModeValues): string {
   if (mode.rows.length === 0) {
-    return t('page.policies.list.noMethod');
+    return t(($) => $.page.policies.list.noMethod);
   }
 
   return both.format(
     mode.rows.map((row) =>
       either.format(
         METHODS.filter((method) => row[method]).map((method) =>
-          t(`page.policies.methods.${method}`),
+          t(($) => $.page.policies.methods[method]),
         ),
       ),
     ),
@@ -66,7 +66,7 @@ export function methodsText(t: Translate, mode: ModeValues): string {
 /** The state of a rule in words; one this web does not know yet is shown as the API names it. */
 function statusLabel(t: Translate, status: string): string {
   return status === 'Active' || status === 'Inactive'
-    ? t(`page.policies.statuses.${status}`)
+    ? t(($) => $.page.policies.statuses[status])
     : status;
 }
 
@@ -104,14 +104,14 @@ export function VerificationRulesPage() {
   const rules = list.data?.pages.flatMap((page) => page.items) ?? [];
   const columns = useMemo<ColumnDef<VerificationRuleView>[]>(
     () => [
-      { header: t('page.policies.list.name'), accessorKey: 'name' },
+      { header: t(($) => $.page.policies.list.name), accessorKey: 'name' },
       {
-        header: t('page.policies.list.version'),
+        header: t(($) => $.page.policies.list.version),
         id: 'version',
         cell: ({ row }) => <span className="tabular-nums">{String(row.original.version)}</span>,
       },
       ...MODES.map((mode: Mode): ColumnDef<VerificationRuleView> => ({
-        header: t(`page.policies.modes.${mode}`),
+        header: t(($) => $.page.policies.modes[mode]),
         id: mode,
         cell: ({ row }) => {
           const values = valuesOf(row.original.name, row.original.expression).values.modes[mode];
@@ -124,22 +124,22 @@ export function VerificationRulesPage() {
         },
       })),
       {
-        header: t('page.policies.list.status'),
+        header: t(($) => $.page.policies.list.status),
         id: 'status',
         cell: ({ row }) => statusLabel(t, row.original.status),
       },
       ...(canConfigure
         ? [
             {
-              header: () => <span className="sr-only">{t('page.policies.list.edit')}</span>,
+              header: () => <span className="sr-only">{t(($) => $.page.policies.list.edit)}</span>,
               id: 'edit',
               cell: ({ row }) => (
                 <Link
-                  aria-label={t('page.policies.list.editRule', { name: row.original.name })}
+                  aria-label={t(($) => $.page.policies.list.editRule, { name: row.original.name })}
                   className="text-primary underline underline-offset-4"
                   to={`/configuracion/politicas/reglas/${encodeURIComponent(row.original.id)}`}
                 >
-                  {t('page.policies.list.edit')}
+                  {t(($) => $.page.policies.list.edit)}
                 </Link>
               ),
             } satisfies ColumnDef<VerificationRuleView>,
@@ -153,22 +153,22 @@ export function VerificationRulesPage() {
     <section aria-labelledby={headingId} className="flex flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <h1 className="text-title font-semibold" id={headingId}>
-          {t('page.policies.title')}
+          {t(($) => $.page.policies.title)}
         </h1>
         {canConfigure && (
           <Button asChild>
             <Link to="/configuracion/politicas/reglas/nueva">
               <Plus aria-hidden="true" />
-              {t('page.policies.newRule')}
+              {t(($) => $.page.policies.newRule)}
             </Link>
           </Button>
         )}
       </div>
       <PoliciesTabs />
-      <p className="max-w-prose text-muted-foreground">{t('page.policies.intro')}</p>
+      <p className="max-w-prose text-muted-foreground">{t(($) => $.page.policies.intro)}</p>
       {saved !== null && (
         <p className="rounded-card border border-border p-4" role="status">
-          {t('page.policies.saved', { name: saved })}
+          {t(($) => $.page.policies.saved, { name: saved })}
         </p>
       )}
       {list.isPending && <LoadingRows />}
@@ -177,14 +177,14 @@ export function VerificationRulesPage() {
       )}
       {list.isSuccess && rules.length === 0 && (
         <EmptyState
-          body={t('page.policies.empty.body')}
+          body={t(($) => $.page.policies.empty.body)}
           icon={ShieldCheck}
-          title={t('page.policies.empty.title')}
+          title={t(($) => $.page.policies.empty.title)}
         />
       )}
       {list.isSuccess && rules.length > 0 && (
         <DataTable
-          caption={t('page.policies.list.caption')}
+          caption={t(($) => $.page.policies.list.caption)}
           columns={columns}
           data={rules}
           getRowId={(rule) => rule.id}
@@ -201,7 +201,7 @@ export function VerificationRulesPage() {
             type="button"
             variant="outline"
           >
-            {t('page.policies.list.more')}
+            {t(($) => $.page.policies.list.more)}
           </Button>
         </div>
       )}

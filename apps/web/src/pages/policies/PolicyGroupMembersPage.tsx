@@ -89,14 +89,14 @@ export function GroupPage({
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-4">
       <h1 className="text-title font-semibold" id={headingId}>
-        {group.isSuccess ? title(group.data.name) : t('page.policies.members.group')}
+        {group.isSuccess ? title(group.data.name) : t(($) => $.page.policies.members.group)}
       </h1>
       {group.isPending && <LoadingRows />}
       {group.isError && (
         <>
           {group.error.status === 404 ? (
             <p className="rounded-card border border-border p-4" role="alert">
-              {t('page.policies.groups.form.notFound')}
+              {t(($) => $.page.policies.groups.form.notFound)}
             </p>
           ) : (
             <ErrorState
@@ -106,7 +106,7 @@ export function GroupPage({
           )}
           <div>
             <Link className="text-primary underline underline-offset-4" to={GROUPS}>
-              {t('page.policies.members.backToGroups')}
+              {t(($) => $.page.policies.members.backToGroups)}
             </Link>
           </div>
         </>
@@ -124,7 +124,10 @@ export function PolicyGroupMembersPage() {
   const { t } = useTranslation();
   const { groupId = '' } = useParams();
   return (
-    <GroupPage groupId={groupId} title={(name) => t('page.policies.members.title', { name })}>
+    <GroupPage
+      groupId={groupId}
+      title={(name) => t(($) => $.page.policies.members.title, { name })}
+    >
       {(group) => <Members group={group} />}
     </GroupPage>
   );
@@ -139,45 +142,47 @@ function Members({ group }: { group: PolicyGroupView }) {
   const today = serverToday();
   const columns = useMemo<ColumnDef<PolicyGroupMemberView>[]>(
     () => [
-      { header: t('page.policies.members.list.name'), accessorKey: 'displayName' },
+      { header: t(($) => $.page.policies.members.list.name), accessorKey: 'displayName' },
       {
-        header: t('page.policies.members.list.from'),
+        header: t(($) => $.page.policies.members.list.from),
         id: 'from',
         cell: ({ row }) => (
           <span className="tabular-nums">{formatLocalDate(row.original.validFrom)}</span>
         ),
       },
       {
-        header: t('page.policies.members.list.lastDay'),
+        header: t(($) => $.page.policies.members.list.lastDay),
         id: 'lastDay',
         cell: ({ row }) =>
           row.original.validTo === null ? (
-            t('page.policies.members.list.noEnd')
+            t(($) => $.page.policies.members.list.noEnd)
           ) : (
             <span className="tabular-nums">{formatLocalDate(lastDayOf(row.original.validTo))}</span>
           ),
       },
       {
-        header: t('page.policies.members.list.status'),
+        header: t(($) => $.page.policies.members.list.status),
         id: 'status',
         cell: ({ row }) =>
-          t(`page.policies.members.statuses.${membershipStatus(row.original, today)}`),
+          t(($) => $.page.policies.members.statuses[membershipStatus(row.original, today)]),
       },
       ...(canConfigure
         ? [
             {
-              header: () => <span className="sr-only">{t('page.policies.members.list.end')}</span>,
+              header: () => (
+                <span className="sr-only">{t(($) => $.page.policies.members.list.end)}</span>
+              ),
               id: 'end',
               cell: ({ row }) =>
                 row.original.validTo === null ? (
                   <Link
-                    aria-label={t('page.policies.members.list.endMember', {
+                    aria-label={t(($) => $.page.policies.members.list.endMember, {
                       name: row.original.displayName,
                     })}
                     className="text-primary underline underline-offset-4"
                     to={`${membersPath(group.id)}/${encodeURIComponent(row.original.employeeId)}/terminar`}
                   >
-                    {t('page.policies.members.list.end')}
+                    {t(($) => $.page.policies.members.list.end)}
                   </Link>
                 ) : null,
             } satisfies ColumnDef<PolicyGroupMemberView>,
@@ -190,29 +195,31 @@ function Members({ group }: { group: PolicyGroupView }) {
   return (
     <>
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <p className="max-w-prose text-muted-foreground">{t('page.policies.members.intro')}</p>
+        <p className="max-w-prose text-muted-foreground">
+          {t(($) => $.page.policies.members.intro)}
+        </p>
         {canConfigure && group.status === 'Active' && (
           <Button asChild>
             <Link to={`${membersPath(group.id)}/nuevo`}>
               <UserPlus aria-hidden="true" />
-              {t('page.policies.members.add')}
+              {t(($) => $.page.policies.members.add)}
             </Link>
           </Button>
         )}
       </div>
       {canConfigure && group.status !== 'Active' && (
         <p className="rounded-card border border-border p-4">
-          {t('page.policies.members.inactive')}
+          {t(($) => $.page.policies.members.inactive)}
         </p>
       )}
       {message !== null && (
         <p className="rounded-card border border-border p-4" role="status">
           {'added' in message
-            ? t('page.policies.members.added', {
+            ? t(($) => $.page.policies.members.added, {
                 name: message.added.name,
                 date: formatLocalDate(message.added.from),
               })
-            : t('page.policies.members.ended', {
+            : t(($) => $.page.policies.members.ended, {
                 name: message.ended.name,
                 date: formatLocalDate(message.ended.lastDay),
               })}
@@ -224,14 +231,14 @@ function Members({ group }: { group: PolicyGroupView }) {
       )}
       {list.isSuccess && members.length === 0 && (
         <EmptyState
-          body={t('page.policies.members.empty.body')}
+          body={t(($) => $.page.policies.members.empty.body)}
           icon={UsersRound}
-          title={t('page.policies.members.empty.title')}
+          title={t(($) => $.page.policies.members.empty.title)}
         />
       )}
       {list.isSuccess && members.length > 0 && (
         <DataTable
-          caption={t('page.policies.members.list.caption', { name: group.name })}
+          caption={t(($) => $.page.policies.members.list.caption, { name: group.name })}
           columns={columns}
           data={members}
           getRowId={(member) => `${member.employeeId}:${member.validFrom}`}
@@ -247,13 +254,13 @@ function Members({ group }: { group: PolicyGroupView }) {
             type="button"
             variant="outline"
           >
-            {t('page.policies.members.list.more')}
+            {t(($) => $.page.policies.members.list.more)}
           </Button>
         </div>
       )}
       <div>
         <Link className="text-primary underline underline-offset-4" to={GROUPS}>
-          {t('page.policies.members.backToGroups')}
+          {t(($) => $.page.policies.members.backToGroups)}
         </Link>
       </div>
     </>

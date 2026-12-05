@@ -1,3 +1,4 @@
+import { keyFromSelector, type SelectorKey } from 'i18next';
 import {
   BookMarked,
   CalendarClock,
@@ -14,20 +15,8 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 
-/** The keys of the labels of the menu (in @jornada/i18n, `nav.*`). */
-export type NavKey =
-  | 'nav.home'
-  | 'nav.myDay'
-  | 'nav.attendance'
-  | 'nav.people'
-  | 'nav.payPeriods'
-  | 'nav.reports'
-  | 'nav.authority'
-  | 'nav.settings'
-  | 'nav.schedules'
-  | 'nav.policies'
-  | 'nav.officeNetwork'
-  | 'nav.regulatoryCatalog';
+/** The key of the label of an entry of the menu (`nav.*` in @jornada/i18n), from `keyFromSelector`, which checks it against the catalogue. */
+export type NavKey = SelectorKey;
 
 /** A section of the menu of the web of HR and administration (09 §3.5) and the permission that shows it. */
 export interface MenuItem {
@@ -49,23 +38,48 @@ export interface MenuItem {
  * the data of a section anyway (05 §8.5): the menu is never the barrier.
  */
 export const menu: readonly MenuItem[] = [
-  { path: '/', label: 'nav.home', icon: House },
+  { path: '/', label: keyFromSelector(($) => $.nav.home), icon: House },
   // The portal of the worker in the web (09 §3.4 `[WT]`, UX-010; BLK-F1-007 part 7e-1): whoever records their own punches (Punch.Record, the role of
   // worker) registers their day here, whatever else the session may do.
-  { path: '/mi', label: 'nav.myDay', icon: Timer, ownPermission: 'Punch.Record' },
+  {
+    path: '/mi',
+    label: keyFromSelector(($) => $.nav.myDay),
+    icon: Timer,
+    ownPermission: 'Punch.Record',
+  },
   {
     path: '/asistencia',
-    label: 'nav.attendance',
+    label: keyFromSelector(($) => $.nav.attendance),
     icon: ClipboardCheck,
     permission: 'PunchReview.View',
   },
-  { path: '/personas', label: 'nav.people', icon: Users, permission: 'Organization.View' },
-  { path: '/periodos', label: 'nav.payPeriods', icon: CalendarClock, permission: 'PayPeriod.View' },
-  { path: '/reportes', label: 'nav.reports', icon: ChartColumn, permission: 'Report.View' },
-  { path: '/autoridad', label: 'nav.authority', icon: Landmark, permission: 'Export.Authority' },
+  {
+    path: '/personas',
+    label: keyFromSelector(($) => $.nav.people),
+    icon: Users,
+    permission: 'Organization.View',
+  },
+  {
+    path: '/periodos',
+    label: keyFromSelector(($) => $.nav.payPeriods),
+    icon: CalendarClock,
+    permission: 'PayPeriod.View',
+  },
+  {
+    path: '/reportes',
+    label: keyFromSelector(($) => $.nav.reports),
+    icon: ChartColumn,
+    permission: 'Report.View',
+  },
+  {
+    path: '/autoridad',
+    label: keyFromSelector(($) => $.nav.authority),
+    icon: Landmark,
+    permission: 'Export.Authority',
+  },
   {
     path: '/configuracion',
-    label: 'nav.settings',
+    label: keyFromSelector(($) => $.nav.settings),
     icon: Settings,
     permission: 'Organization.Manage',
   },
@@ -73,7 +87,7 @@ export const menu: readonly MenuItem[] = [
   // schedule are read with Policy.View and written with Policy.Manage (07), both over the whole tenant.
   {
     path: '/configuracion/horarios',
-    label: 'nav.schedules',
+    label: keyFromSelector(($) => $.nav.schedules),
     icon: CalendarDays,
     permission: 'Policy.View',
   },
@@ -81,7 +95,7 @@ export const menu: readonly MenuItem[] = [
   // Policy.Configure (ADM, with a recent authentication), both over the whole tenant.
   {
     path: '/configuracion/politicas',
-    label: 'nav.policies',
+    label: keyFromSelector(($) => $.nav.policies),
     icon: ShieldCheck,
     permission: 'Policy.View',
   },
@@ -90,7 +104,7 @@ export const menu: readonly MenuItem[] = [
   // lets HR, the auditor and support read them with Organization.View (BLK-F1-007 part 7b-1).
   {
     path: '/configuracion/red',
-    label: 'nav.officeNetwork',
+    label: keyFromSelector(($) => $.nav.officeNetwork),
     icon: Network,
     permission: 'AllowedIpRange.Manage',
   },
@@ -98,7 +112,7 @@ export const menu: readonly MenuItem[] = [
   // the platform itself, never the workers (SEC-028).
   {
     path: '/plataforma/catalogo-normativo',
-    label: 'nav.regulatoryCatalog',
+    label: keyFromSelector(($) => $.nav.regulatoryCatalog),
     icon: BookMarked,
     permission: 'Platform.View',
   },

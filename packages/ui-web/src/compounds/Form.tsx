@@ -41,7 +41,7 @@ export function FormField({
     <div className={cn('flex flex-col gap-1', className)}>
       <label className="text-label font-medium" htmlFor={id}>
         {label}
-        {required && <span className="text-muted-foreground"> {t('form.required')}</span>}
+        {required && <span className="text-muted-foreground"> {t(($) => $.form.required)}</span>}
       </label>
       {description && (
         <p className="text-note text-muted-foreground" id={descriptionId}>
@@ -76,7 +76,7 @@ export function FormErrorSummary({ errors }: FormErrorSummaryProps) {
       className="rounded-card border border-status-danger bg-status-danger-background p-4 text-status-danger"
       role="alert"
     >
-      <p className="font-semibold">{t('validation.summary', { count: errors.length })}</p>
+      <p className="font-semibold">{t(($) => $.validation.summary, { count: errors.length })}</p>
       <ul className="mt-2 list-disc pl-6">
         {errors.map((error) => (
           <li key={error.id}>
