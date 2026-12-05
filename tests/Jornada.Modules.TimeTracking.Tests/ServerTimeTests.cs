@@ -20,16 +20,21 @@ public sealed class ServerTimeTests
     private static readonly PunchPolicies TenantLevel = new(
         Duration.FromSeconds(60), Duration.FromSeconds(200), RiskSeverities.Medium, 50, Duration.FromHours(4), Duration.FromHours(16), Duration.FromHours(48));
 
+    // The defaults of 03 §12.3, which the real query reads outside a tenant (ServerTimeTests of the integration tests).
+    private static readonly PunchPolicies Defaults = new(
+        Duration.FromSeconds(60), Duration.FromSeconds(300), RiskSeverities.Medium, 50, Duration.FromHours(4), Duration.FromHours(16), Duration.FromHours(72));
+
     [Fact]
     public async Task Outside_a_tenant_nobody_is_a_member_the_values_are_those_of_the_tenant_level()
     {
-        // A session without a tenant (the platform): the members of a tenant are never read, and the tenant level reads nothing (the defaults).
+        // Without a tenant (a job of the platform; every session names one): the members of a tenant are never read, and the tenant level is read, which
+        // outside a tenant has no row of any tenant (the filter of EF and the RLS). This structure answers the defaults there, as the real query does.
         var members = new Members(employee: null);
-        var organization = new Organization();
+        var organization = new Organization(inTenant: false);
 
         var time = await HandleAsync(tenant: null, members, organization, UserId.From(Guid.CreateVersion7()));
 
-        time.ShouldBe(new ServerTime("2027-01-15T15:00:04.210Z", 200, 48, TimeToken: null));
+        time.ShouldBe(new ServerTime("2027-01-15T15:00:04.210Z", 300, 72, TimeToken: null));
         members.Reads.ShouldBe(0);
         organization.ContextReads.ShouldBe(0);
     }
@@ -88,8 +93,8 @@ public sealed class ServerTimeTests
         }
     }
 
-    /// <summary>A structure where no worker has a relation in force, and whose tenant sets 200 s and 48 h.</summary>
-    private sealed class Organization : IOrganizationQueries
+    /// <summary>A structure where no worker has a relation in force, and whose tenant sets 200 s and 48 h; outside a tenant, the defaults.</summary>
+    private sealed class Organization(bool inTenant = true) : IOrganizationQueries
     {
         public int ContextReads { get; private set; }
 
@@ -105,7 +110,7 @@ public sealed class ServerTimeTests
         public ValueTask<PunchPolicies> GetTenantPunchPoliciesAsync(Instant instant, CancellationToken cancellationToken)
         {
             Instants.Add(instant);
-            return ValueTask.FromResult(TenantLevel);
+            return ValueTask.FromResult(inTenant ? TenantLevel : Defaults);
         }
 
         public ValueTask<WorkSiteEmployers?> GetWorkSiteEmployersAsync(Guid workSite, CancellationToken cancellationToken) => throw new NotSupportedException();

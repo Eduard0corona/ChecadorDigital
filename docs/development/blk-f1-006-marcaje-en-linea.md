@@ -454,6 +454,7 @@ Un marcaje en línea cuenta contra la cuota `punch-online` de 07 §1.7: 12 por m
 - **Un reenvío del mismo sobre también cuenta.** La cuota se aplica antes de leer el cuerpo, así que no distingue un reenvío idempotente de un marcaje nuevo. Con 6 seguidos y 12 por minuto, un cliente que respeta `Retry-After` no pierde marcajes.
 - **`GET /time` sigue sin política.** El fragmento de 07 le declara un `429`, pero no le pone `x-rate-limit-policy`, y la tabla de §1.7 no lo nombra. Queda sin cuota hasta que 07 diga cuál le toca; el WAF limita por IP antes (SEC-055). Va a los cambios a docs propuestos.
 - **La cuenta es por instancia** (05 §14.7, MVP). Con varias instancias detrás del balanceador, una persona podría pasar la cuota en proporción. En el MVP no hay un almacén compartido de contadores.
+- **Sin tenant, `GET /time` da los valores de 03 §12.3 (MINOR de #160).** La revisión de 6g-1 notó que la prueba unitaria sin tenant no distinguía ese caso, porque el *fake* respondía el nivel del tenant. Ahora el *fake* responde los valores por defecto fuera de un tenant, como la consulta real. Toda sesión trae un tenant, así que la prueba de integración no pide `GET /time` sin tenant: llama `IOrganizationQueries.GetTenantPunchPoliciesAsync` fuera de un tenant (300 s y 72 h) y dentro del tenant A (200 s y 48 h).
 
 ### Trazabilidad (parte 6g-2)
 
@@ -461,6 +462,7 @@ Un marcaje en línea cuenta contra la cuota `punch-online` de 07 §1.7: 12 por m
 |---|---|---|
 | 07 §1.7 `punch-online` en `POST /punches` | `PunchOnlinePolicy`, `PunchOnlineLimits`, `RateLimitResponse`, `PunchEndpoints` | `PunchRateLimitTests.Past_the_burst_a_punch_gets_429_…` (integración):<br>- con 1 por minuto y ráfaga de 2, el tercer marcaje recibe 429 `RateLimited` con `Retry-After`, `RateLimit-Policy` y `RateLimit`;<br>- no registra nada: dos marcajes y dos entradas en la cadena;<br>- otro trabajador del tenant sigue marcando.<br>`RateLimitingTests` (el host real con un *endpoint* de prueba): los límites por defecto; la partición por persona y tenant; el 429 con su cuerpo y sus cabeceras; sin persona no se cuenta; los límites de la configuración y los inválidos que detienen el arranque. |
 | 07 §1.3 `RateLimited` | Las *status code pages* (`ProblemMapping`) | `RateLimitingTests.Past_the_burst_…`: `application/problem+json` con `code` `RateLimited`. |
+| 07 `GET /time` sin tenant (03 §12.3; MINOR de #160) | `GetServerTimeHandler`, `GetTenantPunchPoliciesAsync` | `ServerTimeTests.Outside_a_tenant_…` (unitaria): los valores por defecto, sin leer miembros. `ServerTimeTests` (integración): la consulta fuera de un tenant da los de 03 §12.3, y dentro del tenant, los suyos. |
 | 07 fragmento (`x-rate-limit-policy`, `429`) | `RateLimitOperationTransformer` | `OpenApiDocumentTests.The_online_punch_declares_its_rate_limit_policy_…`: la política y el `429` de `POST /punches`; toda política es de 07 §1.7 y trae su `429`. |
 
 No registra requisitos nuevos en los gates.
