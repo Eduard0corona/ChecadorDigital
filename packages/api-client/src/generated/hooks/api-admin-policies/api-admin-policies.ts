@@ -58,6 +58,9 @@ import type {
   ScheduleAssignmentPage,
   ScheduleAssignmentView,
   ScheduleAssignmentsListParams,
+  UserPage,
+  UserView,
+  UsersListParams,
   VerificationRuleDraft,
   VerificationRulePage,
   VerificationRuleView,
@@ -2395,7 +2398,240 @@ export const useScheduleAssignmentsEnd = <TError = ErrorType<ProblemDetails>,
       > => {
       return useMutation(getScheduleAssignmentsEndMutationOptions(options), queryClient);
     }
-    export const getVerificationRulesListUrl = (params?: VerificationRulesListParams,) => {
+    export const getUsersListUrl = (params?: UsersListParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/users?${stringifiedParams}` : `/api/v1/users`
+}
+
+/**
+ * search busca el inicio del nombre o de una de sus palabras. status es Invited, Active, Suspended o Revoked; sin él vienen todas, también quien ya salió, para la revisión de accesos. roles trae las asignaciones vigentes o programadas; las terminadas y las revocadas están en /role-assignments. Nunca el correo ni el celular.
+ * @summary Personas del tenant, por nombre, con el estado de su membresía, su segundo factor y sus roles vigentes o programados
+ */
+export const usersList = async (params?: UsersListParams, options?: Parameters<typeof apiFetch>[1]): Promise<UserPage> => {
+
+  return apiFetch<UserPage>(getUsersListUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getUsersListQueryKey = (params?: UsersListParams,) => {
+    return [
+    `/api/v1/users`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getUsersListQueryOptions = <TData = Awaited<ReturnType<typeof usersList>>, TError = ErrorType<ProblemDetails>>(params?: UsersListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof usersList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getUsersListQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof usersList>>> = ({ signal }) => usersList(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof usersList>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type UsersListQueryResult = NonNullable<Awaited<ReturnType<typeof usersList>>>
+export type UsersListQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * search busca el inicio del nombre o de una de sus palabras. status es Invited, Active, Suspended o Revoked; sin él vienen todas, también quien ya salió, para la revisión de accesos. roles trae las asignaciones vigentes o programadas; las terminadas y las revocadas están en /role-assignments. Nunca el correo ni el celular.
+ * @summary Personas del tenant, por nombre, con el estado de su membresía, su segundo factor y sus roles vigentes o programados
+ */
+export function useUsersList<TData = Awaited<ReturnType<typeof usersList>>, TError = ErrorType<ProblemDetails>>(
+ params: undefined |  UsersListParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof usersList>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof usersList>>,
+          TError,
+          Awaited<ReturnType<typeof usersList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * search busca el inicio del nombre o de una de sus palabras. status es Invited, Active, Suspended o Revoked; sin él vienen todas, también quien ya salió, para la revisión de accesos. roles trae las asignaciones vigentes o programadas; las terminadas y las revocadas están en /role-assignments. Nunca el correo ni el celular.
+ * @summary Personas del tenant, por nombre, con el estado de su membresía, su segundo factor y sus roles vigentes o programados
+ */
+export function useUsersList<TData = Awaited<ReturnType<typeof usersList>>, TError = ErrorType<ProblemDetails>>(
+ params?: UsersListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof usersList>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof usersList>>,
+          TError,
+          Awaited<ReturnType<typeof usersList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * search busca el inicio del nombre o de una de sus palabras. status es Invited, Active, Suspended o Revoked; sin él vienen todas, también quien ya salió, para la revisión de accesos. roles trae las asignaciones vigentes o programadas; las terminadas y las revocadas están en /role-assignments. Nunca el correo ni el celular.
+ * @summary Personas del tenant, por nombre, con el estado de su membresía, su segundo factor y sus roles vigentes o programados
+ */
+export function useUsersList<TData = Awaited<ReturnType<typeof usersList>>, TError = ErrorType<ProblemDetails>>(
+ params?: UsersListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof usersList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * search busca el inicio del nombre o de una de sus palabras. status es Invited, Active, Suspended o Revoked; sin él vienen todas, también quien ya salió, para la revisión de accesos. roles trae las asignaciones vigentes o programadas; las terminadas y las revocadas están en /role-assignments. Nunca el correo ni el celular.
+ * @summary Personas del tenant, por nombre, con el estado de su membresía, su segundo factor y sus roles vigentes o programados
+ */
+export function useUsersList<TData = Awaited<ReturnType<typeof usersList>>, TError = ErrorType<ProblemDetails>>(
+ params?: UsersListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof usersList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getUsersListQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getUsersGetUrl = (userId: string,) => {
+
+
+
+
+  return `/api/v1/users/${userId}`
+}
+
+/**
+ * 404 si la persona nunca perteneció al tenant.
+ * @summary Una persona del tenant
+ */
+export const usersGet = async (userId: string, options?: Parameters<typeof apiFetch>[1]): Promise<UserView> => {
+
+  return apiFetch<UserView>(getUsersGetUrl(userId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getUsersGetQueryKey = (userId: string,) => {
+    return [
+    `/api/v1/users/${userId}`
+    ] as const;
+    }
+
+
+export const getUsersGetQueryOptions = <TData = Awaited<ReturnType<typeof usersGet>>, TError = ErrorType<ProblemDetails>>(userId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof usersGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getUsersGetQueryKey(userId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof usersGet>>> = ({ signal }) => usersGet(userId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: userId !== null && userId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof usersGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type UsersGetQueryResult = NonNullable<Awaited<ReturnType<typeof usersGet>>>
+export type UsersGetQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * 404 si la persona nunca perteneció al tenant.
+ * @summary Una persona del tenant
+ */
+export function useUsersGet<TData = Awaited<ReturnType<typeof usersGet>>, TError = ErrorType<ProblemDetails>>(
+ userId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof usersGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof usersGet>>,
+          TError,
+          Awaited<ReturnType<typeof usersGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * 404 si la persona nunca perteneció al tenant.
+ * @summary Una persona del tenant
+ */
+export function useUsersGet<TData = Awaited<ReturnType<typeof usersGet>>, TError = ErrorType<ProblemDetails>>(
+ userId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof usersGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof usersGet>>,
+          TError,
+          Awaited<ReturnType<typeof usersGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * 404 si la persona nunca perteneció al tenant.
+ * @summary Una persona del tenant
+ */
+export function useUsersGet<TData = Awaited<ReturnType<typeof usersGet>>, TError = ErrorType<ProblemDetails>>(
+ userId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof usersGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * 404 si la persona nunca perteneció al tenant.
+ * @summary Una persona del tenant
+ */
+export function useUsersGet<TData = Awaited<ReturnType<typeof usersGet>>, TError = ErrorType<ProblemDetails>>(
+ userId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof usersGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getUsersGetQueryOptions(userId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getVerificationRulesListUrl = (params?: VerificationRulesListParams,) => {
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {

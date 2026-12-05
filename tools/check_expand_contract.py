@@ -713,20 +713,23 @@ def _columns(tokens: list[Token], receiver: str) -> dict[str, MappedColumn]:
 
 @dataclass
 class _Block:
-    """Un bloque de configuración de una entidad (o de un tipo *owned* anidado): su propio `ToTable`, su base y sus columnas."""
+    """Un bloque de configuración de una entidad (o de un tipo *owned* anidado): su propio `ToTable` (o su `ToView`), su base
+    y sus columnas."""
     table: tuple[str, str] | None
     base_type: str | None
     columns: dict[str, MappedColumn]
     owned: list["_Block"]
     unread: set[str] = field(default_factory=set)
+    view: tuple[str, str] | None = None  # el `ToView` de una entidad sin tabla
 
 
-# Las llamadas sobre el receptor de un bloque del snapshot que el gate entiende. Cualquier otra (SplitToTable, ToView,
+# Las llamadas sobre el receptor de un bloque del snapshot que el gate entiende. Cualquier otra (SplitToTable, ToFunction,
 # HasData…) puede mapear columnas que el gate no ve: los contracts sobre esa tabla salen NO VERIFICABLE.
 SNAPSHOT_CALLS = frozenset({
     "Property", "PrimitiveCollection", "ComplexProperty", "ComplexCollection", "OwnsOne", "OwnsMany", "ToTable", "ToJson",
     "HasBaseType", "HasKey", "HasIndex", "HasAlternateKey", "HasNoKey", "HasOne", "HasMany", "WithOwner", "Navigation",
     "HasDiscriminator", "HasAnnotation", "HasComment", "UseTphMappingStrategy", "UseTptMappingStrategy", "UseTpcMappingStrategy",
+    "ToView",
 })
 
 
@@ -766,6 +769,14 @@ def _block(tokens: list[Token], receiver: str, default_schema: str, names: tuple
             if strings and strings[0]:
                 schema = strings[1] if len(strings) > 1 and strings[1] else default_schema
                 block.table = (schema.lower(), strings[0].lower())
+        elif token.value == "ToView" and block.view is None:
+            # Una entidad sobre una vista (`ToTable((string)null)` y `ToView("Vista", "esquema")`): sus columnas son las de la
+            # vista, que el gate guarda con el nombre de la vista como si fuera una tabla; así un contract que la nombre sigue
+            # cubierto. Las columnas de las tablas que la vista lee ya las mapean las entidades de esas tablas.
+            strings = _call_strings(tokens, opening)
+            if strings and strings[0]:
+                schema = strings[1] if len(strings) > 1 and strings[1] else default_schema
+                block.view = (schema.lower(), strings[0].lower())
         elif token.value == "HasBaseType" and block.base_type is None:
             block.base_type = (_call_strings(tokens, opening) or [None])[0]
         elif token.value == "ToJson":
@@ -836,7 +847,7 @@ def read_model(source: str) -> Model:
             place(owned, table)
 
     for entity, block in blocks:
-        place(block, block.table or (tables.get(entity) if entity else None))
+        place(block, block.table or (tables.get(entity) if entity else None) or block.view)
     return model
 
 

@@ -91,6 +91,11 @@ public sealed class ServerTimeTests
             Reads++;
             return ValueTask.FromResult(employee);
         }
+
+        public ValueTask<TenantMember?> FindAsync(UserId user, CancellationToken cancellationToken) => ValueTask.FromResult<TenantMember?>(null);
+
+        public ValueTask<IReadOnlyList<TenantMember>> ListAsync(TenantMemberQuery query, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<TenantMember>>([]);
     }
 
     /// <summary>A structure where no worker has a relation in force, and whose tenant sets 200 s and 48 h; outside a tenant, the defaults.</summary>

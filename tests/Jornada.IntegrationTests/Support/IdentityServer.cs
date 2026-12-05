@@ -106,7 +106,12 @@ internal sealed class IdentityServer : IAsyncDisposable
 
     /// <summary>Creates an account; <paramref name="confirmed"/> marks its e-mail and mobile as proven (as the activation will, BLK-F1-009).</summary>
     public async Task<Guid> CreateUserAsync(
-        UserStatus status = UserStatus.Active, string? email = null, string? password = null, string? phoneNumber = null, bool confirmed = false)
+        UserStatus status = UserStatus.Active,
+        string? email = null,
+        string? password = null,
+        string? phoneNumber = null,
+        bool confirmed = false,
+        string displayName = "Persona de prueba")
     {
         await using var scope = Factory.Services.CreateAsyncScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<JornadaUser>>();
@@ -119,7 +124,7 @@ internal sealed class IdentityServer : IAsyncDisposable
             PhoneNumber = phoneNumber,
             EmailConfirmed = confirmed && email is not null,
             PhoneNumberConfirmed = confirmed && phoneNumber is not null,
-            DisplayName = "Persona de prueba",
+            DisplayName = displayName,
             Status = status,
         };
         var result = password is null ? await users.CreateAsync(user) : await users.CreateAsync(user, password);

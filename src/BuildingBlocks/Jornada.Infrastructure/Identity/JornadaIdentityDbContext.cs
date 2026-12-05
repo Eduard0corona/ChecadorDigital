@@ -16,6 +16,9 @@ public sealed class JornadaIdentityDbContext(DbContextOptions<JornadaIdentityDbC
     /// <summary>The schema.</summary>
     public const string Schema = "identity";
 
+    /// <summary>The view of the people of each tenant, which the API may read (UX-098).</summary>
+    public const string TenantMemberDirectoryView = "TenantMemberDirectory";
+
     // The schema version comes from IdentityOptions in the services of the application. The migrator and the design-time tools build the context without
     // them, so the context brings its own: version 3, with passkeys (.NET 10). A host registers it with AddIdentityCore (Stores.SchemaVersion).
     private static readonly IServiceProvider SchemaVersion3 = new ServiceCollection()
@@ -24,6 +27,9 @@ public sealed class JornadaIdentityDbContext(DbContextOptions<JornadaIdentityDbC
 
     /// <summary>The memberships of the users to tenants.</summary>
     public DbSet<TenantMembership> Memberships => Set<TenantMembership>();
+
+    /// <summary>The people of each tenant as the administrator of its roles sees them (the view <c>identity.TenantMemberDirectory</c>).</summary>
+    public DbSet<TenantMemberDirectoryEntry> MemberDirectory => Set<TenantMemberDirectoryEntry>();
 
     /// <inheritdoc />
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
@@ -105,6 +111,15 @@ public sealed class JornadaIdentityDbContext(DbContextOptions<JornadaIdentityDbC
             membership.Property(m => m.Status).HasConversion<string>().HasMaxLength(16).IsUnicode(false);
             membership.HasIndex(m => new { m.TenantId, m.EmployeeId }).IsUnique().HasFilter("[EmployeeId] IS NOT NULL");
             membership.HasOne<JornadaUser>().WithMany().HasForeignKey(m => m.UserId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // A view, created by its migration (TenantMemberDirectory): the model reads it and never creates it.
+        builder.Entity<TenantMemberDirectoryEntry>(entry =>
+        {
+            entry.ToView(TenantMemberDirectoryView);
+            entry.HasNoKey();
+            entry.Property(e => e.DisplayName).HasMaxLength(200);
+            entry.Property(e => e.Status).HasConversion<string>().HasMaxLength(16).IsUnicode(false);
         });
 
         // The stores of OpenIddict 7 (06 §3.2, ENT-OpenIddictStore), in the same schema.

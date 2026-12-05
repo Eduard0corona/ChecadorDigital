@@ -118,6 +118,36 @@ namespace Jornada.Infrastructure.Identity.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Jornada.Infrastructure.Identity.TenantMemberDirectoryEntry", b =>
+                {
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<Guid?>("EmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("HasMfa")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.ToTable((string)null);
+
+                    b.ToView("TenantMemberDirectory", "identity");
+                });
+
             modelBuilder.Entity("Jornada.Infrastructure.Identity.TenantMembership", b =>
                 {
                     b.Property<Guid>("UserId")
