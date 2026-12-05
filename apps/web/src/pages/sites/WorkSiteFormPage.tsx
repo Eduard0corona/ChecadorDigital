@@ -1,4 +1,5 @@
 import {
+  getEmployersListQueryKey,
   getWorkSitesGetQueryKey,
   getWorkSitesListQueryKey,
   workSitesCreate,
@@ -242,6 +243,8 @@ function SiteForm({ site }: { site?: WorkSiteView }) {
 
       if (error.code === 'ReferenceInactive') {
         setFailure({ kind: 'inactive' });
+        // An employer became inactive after the form read them: reading them again drops it from the choices.
+        void queryClient.invalidateQueries({ queryKey: getEmployersListQueryKey() });
         return;
       }
 

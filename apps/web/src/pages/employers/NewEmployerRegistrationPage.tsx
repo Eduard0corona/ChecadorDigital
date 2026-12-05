@@ -1,6 +1,8 @@
 import {
   employerRegistrationsCreate,
   getEmployerRegistrationsListQueryKey,
+  getEmployersGetQueryKey,
+  getWorkSitesListQueryKey,
   type ApiProblem,
   type EmployerRegistrationDraft,
   type EmployerRegistrationView,
@@ -137,6 +139,10 @@ function RegistrationForm({ employer }: { employer: EmployerView }) {
 
       if (error.code === 'ReferenceInactive') {
         setFailure({ kind: 'inactive' });
+        // The employer or the work site became inactive after they were read: reading them again drops the site from the choices and, for the
+        // employer, the way to a new registration from the list.
+        void queryClient.invalidateQueries({ queryKey: getEmployersGetQueryKey(employer.id) });
+        void queryClient.invalidateQueries({ queryKey: getWorkSitesListQueryKey() });
         return;
       }
 

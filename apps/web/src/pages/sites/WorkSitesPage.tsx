@@ -86,6 +86,15 @@ export function WorkSitesPage() {
     [employers.items],
   );
   const sites = list.data?.pages.flatMap((page) => page.items) ?? [];
+  // A name not known yet says why instead of showing an identifier: the employers are still being read, their reading failed (the error above
+  // offers to read them again), or the employer is no longer listed.
+  const employerOf = (employerId: string) =>
+    employerNames.get(employerId) ??
+    (employers.query.isError
+      ? t(($) => $.page.sites.list.unreadEmployer)
+      : employers.query.isPending || employers.query.hasNextPage
+        ? t(($) => $.page.sites.list.loadingEmployer)
+        : t(($) => $.page.sites.list.unknownEmployer));
   const message =
     deactivated !== null
       ? t(($) => $.page.sites.deactivated, { name: deactivated })
@@ -115,11 +124,7 @@ export function WorkSitesPage() {
     {
       header: t(($) => $.page.sites.list.employers),
       id: 'employers',
-      // While the employers are read, or for one no longer listed, the cell says so instead of showing an identifier.
-      cell: ({ row }) =>
-        row.original.employerIds
-          .map((id) => employerNames.get(id) ?? t(($) => $.page.sites.list.unknownEmployer))
-          .join(', '),
+      cell: ({ row }) => row.original.employerIds.map(employerOf).join(', '),
     },
     {
       header: t(($) => $.page.sites.list.status),
@@ -209,6 +214,14 @@ export function WorkSitesPage() {
             setDeactivated(name);
           }}
           site={chosen}
+        />
+      )}
+      {employers.query.isError && (
+        <ErrorState
+          body={t(($) => $.page.sites.employersError.body)}
+          onRetry={() => void employers.query.refetch()}
+          supportCode={employers.query.error.supportCode}
+          title={t(($) => $.page.sites.employersError.title)}
         />
       )}
       {list.isPending && <LoadingRows />}

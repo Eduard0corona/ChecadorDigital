@@ -1022,6 +1022,10 @@ export const esMX = {
         deactivated: 'Se desactivó el registro patronal {{number}}. Conserva su historial.',
         inactiveEmployer:
           'Esta razón social está desactivada: ya no se le agregan registros patronales.',
+        sitesError: {
+          title: 'No se pudieron leer los centros de trabajo',
+          body: 'Los registros se muestran sin el nombre de su centro. Intenta de nuevo.',
+        },
         empty: {
           title: 'Aún no hay registros patronales',
           body: 'Los registros patronales del IMSS de esta razón social aparecen aquí cuando se agregan.',
@@ -1032,6 +1036,8 @@ export const esMX = {
           workSite: 'Centro de trabajo',
           wholeEmployer: 'Toda la razón social',
           unknownSite: 'Centro no disponible',
+          loadingSite: 'Cargando el centro…',
+          unreadSite: 'Centro sin leer',
           status: 'Estado',
           actions: 'Acciones',
           deactivate: 'Desactivar',
@@ -1084,6 +1090,10 @@ export const esMX = {
       created: 'Se agregó el centro de trabajo {{name}}.',
       saved: 'Se guardaron los cambios de {{name}}.',
       deactivated: 'Se desactivó el centro de trabajo {{name}}. Conserva su historial.',
+      employersError: {
+        title: 'No se pudieron leer las razones sociales',
+        body: 'Los centros se muestran sin el nombre de sus razones sociales. Intenta de nuevo.',
+      },
       empty: {
         title: 'Aún no hay centros de trabajo',
         body: 'Agrega el primero con su domicilio y las razones sociales que operan ahí.',
@@ -1096,6 +1106,8 @@ export const esMX = {
         timeZone: 'Zona horaria',
         employers: 'Razones sociales',
         unknownEmployer: 'Razón social no disponible',
+        loadingEmployer: 'Cargando la razón social…',
+        unreadEmployer: 'Razón social sin leer',
         status: 'Estado',
         actions: 'Acciones',
         edit: 'Editar',

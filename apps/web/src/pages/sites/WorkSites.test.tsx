@@ -109,6 +109,7 @@ function renderSites(
   options: {
     save?: (method: string, draft: WorkSiteDraft) => Reply | undefined;
     deactivate?: () => Reply | undefined;
+    employers?: () => Reply | undefined;
   } = {},
 ) {
   const sent: Sent[] = [];
@@ -139,7 +140,9 @@ function renderSites(
     }
 
     if (parsed.pathname === '/api/v1/employers' && method === 'GET') {
-      return reply({ status: 200, body: { items: employers, nextCursor: null } });
+      return reply(
+        options.employers?.() ?? { status: 200, body: { items: employers, nextCursor: null } },
+      );
     }
 
     if (parsed.pathname === '/api/v1/work-sites' && method === 'GET') {
@@ -206,6 +209,9 @@ function renderSites(
 }
 
 const writes = (sent: Sent[]) => sent.filter((request) => request.method !== 'GET');
+
+const reads = (sent: Sent[], path: string) =>
+  sent.filter((request) => request.method === 'GET' && request.path === path).length;
 
 /** Fills the form of a new work site with valid data in the state given, and ticks the employer given. */
 async function fillNew(user: UserEvent, state: string, employerName = 'Comercial Andina') {
@@ -305,6 +311,35 @@ describe('UX-092, the work sites', () => {
     expect(screen.queryByRole('link', { name: 'Nuevo centro de trabajo' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /^Editar/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Desactivar/ })).not.toBeInTheDocument();
+  });
+
+  it('says that the employers could not be read instead of calling them unavailable, and reads them again on retry', async () => {
+    const user = userEvent.setup();
+    let failing = true;
+    renderSites(SITES, auditor, [site('hmo', 'Planta Hermosillo', { employerIds: ['andina'] })], {
+      employers: () =>
+        failing ? { status: 500, body: { status: 500, code: 'Unexpected' } } : undefined,
+    });
+
+    // An error of the server is retried twice (`createQueryClient`) before it shows.
+    const alert = await screen.findByRole('alert', {}, { timeout: 5000 });
+    expect(
+      within(alert).getByRole('heading', { name: 'No se pudieron leer las razones sociales' }),
+    ).toBeInTheDocument();
+    const table = await screen.findByRole('table', {
+      name: 'Centros de trabajo de la organización',
+    });
+    expect(within(table).getByText('Razón social sin leer')).toBeInTheDocument();
+    expect(within(table).queryByText('Razón social no disponible')).not.toBeInTheDocument();
+
+    failing = false;
+    await user.click(within(alert).getByRole('button', { name: 'Reintentar' }));
+    await waitFor(() => {
+      expect(within(table).getByText('Comercial Andina')).toBeInTheDocument();
+    });
+    expect(
+      screen.queryByRole('heading', { name: 'No se pudieron leer las razones sociales' }),
+    ).not.toBeInTheDocument();
   });
 
   it('is offered on the page of the settings to whoever manages the organization', async () => {
@@ -457,7 +492,7 @@ describe('UX-092, the work sites', () => {
   it('shows on its field the code already taken and the error the API gives to the address, and says when an employer is inactive', async () => {
     const user = userEvent.setup();
     let calls = 0;
-    renderSites(`${SITES}/nuevo`, hr, [], {
+    const { sent } = renderSites(`${SITES}/nuevo`, hr, [], {
       save: () => {
         calls += 1;
         if (calls === 1) {
@@ -490,12 +525,17 @@ describe('UX-092, the work sites', () => {
     expect(await screen.findAllByText('El código postal lleva cinco dígitos.')).not.toHaveLength(0);
     expect(screen.getByLabelText(/^Código postal/)).toHaveAttribute('aria-invalid', 'true');
 
+    const employerReads = reads(sent, '/api/v1/employers');
     await user.click(screen.getByRole('button', { name: 'Guardar' }));
     expect(
       await screen.findByText(
         'Una de las razones sociales o el centro están desactivados: ninguna razón social empieza a operar ahí.',
       ),
     ).toBeInTheDocument();
+    // The employers are read again, so the one that became inactive stops being offered.
+    await waitFor(() => {
+      expect(reads(sent, '/api/v1/employers')).toBeGreaterThan(employerReads);
+    });
   });
 
   it('changes a work site with its ETag and keeps its zone, its coordinates, its municipality and an inactive employer it already had', async () => {

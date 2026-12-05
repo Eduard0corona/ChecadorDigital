@@ -145,8 +145,20 @@ function Registrations({ employer }: { employer: EmployerView }) {
       return t(($) => $.page.employers.registrations.list.wholeEmployer);
     }
 
-    // While the sites are read, or when one is no longer listed, the cell says so instead of showing an identifier.
-    return siteNames.get(workSiteId) ?? t(($) => $.page.employers.registrations.list.unknownSite);
+    // A name not known yet says why instead of showing an identifier: the sites are still being read, their reading failed (the error above offers to
+    // read them again), or the site is no longer listed.
+    const name = siteNames.get(workSiteId);
+    if (name !== undefined) {
+      return name;
+    }
+
+    if (sites.query.isError) {
+      return t(($) => $.page.employers.registrations.list.unreadSite);
+    }
+
+    return sites.query.isPending || sites.query.hasNextPage
+      ? t(($) => $.page.employers.registrations.list.loadingSite)
+      : t(($) => $.page.employers.registrations.list.unknownSite);
   };
 
   const columns: ColumnDef<EmployerRegistrationView>[] = [
@@ -231,6 +243,14 @@ function Registrations({ employer }: { employer: EmployerView }) {
             setDeactivated(number);
           }}
           registration={chosen}
+        />
+      )}
+      {sites.query.isError && (
+        <ErrorState
+          body={t(($) => $.page.employers.registrations.sitesError.body)}
+          onRetry={() => void sites.query.refetch()}
+          supportCode={sites.query.error.supportCode}
+          title={t(($) => $.page.employers.registrations.sitesError.title)}
         />
       )}
       {list.isPending && <LoadingRows />}
