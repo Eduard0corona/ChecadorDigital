@@ -101,6 +101,25 @@ public sealed class ProductionApiFactory : ApiFactory
     }
 }
 
+/// <summary>
+/// The real host as in staging and prod (ADR-IMP-001): Production, behind the front end of App Service and Application Gateway (<c>snet-agw</c>
+/// 10.40.0.0/24, infra/modules/network.bicep), plus <see cref="TestEndpoints"/>.
+/// </summary>
+public sealed class BehindGatewayApiFactory : ApiFactory
+{
+    public BehindGatewayApiFactory()
+        : base("Production", withTestEndpoints: true, pseudonymizationKey: Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)))
+    {
+    }
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        base.ConfigureWebHost(builder);
+        builder.UseSetting("ClientAddress:FrontEnd", "AppService");
+        builder.UseSetting("ClientAddress:GatewayNetworks:0", "10.40.0.0/24");
+    }
+}
+
 /// <summary>The real host as in Production with NO pseudonymization key: it must refuse to start.</summary>
 public sealed class ProductionWithoutKeyApiFactory : ApiFactory
 {

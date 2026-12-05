@@ -15,8 +15,9 @@ namespace Jornada.Api.Auth;
 /// behind an endpoint that declares its permission.
 /// </para>
 /// <para>
-/// The IP is that of the connection. Behind the Application Gateway it becomes the IP of the client once the forwarded headers trust only its subnet
-/// (05 §7.6, SEC-020, BLK-F1-007); until then no host is deployed behind it.
+/// The IP is that of the connection, which <c>ForwardedRequestMiddleware</c> made the client: the entry Application Gateway appended, believed only when
+/// the front end of App Service says the request came from <c>snet-agw</c> (ADR-IMP-001, 05 §7.6, SEC-020, BLK-F1-007 part 7a). Null when the hops do not
+/// say it.
 /// </para>
 /// </remarks>
 internal sealed class HttpAuditActorAccessor(IHttpContextAccessor httpContextAccessor) : IAuditActorAccessor

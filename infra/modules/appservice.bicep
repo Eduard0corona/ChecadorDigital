@@ -59,6 +59,9 @@ param keyVaultUri string
 @description('El URI del contenedor tzdb de la cuenta de Storage (05 §12): el Worker publica ahí cada versión validada y cada app carga la más nueva al iniciar.')
 param tzdbContainerUri string
 
+@description('El prefijo de snet-agw cuando hay Application Gateway (staging y prod); vacío sin él (dev). Las apps solo creen X-Forwarded-For y X-Original-Host cuando el salto anterior al front-end de App Service es de esta subred (ADR-IMP-001, SEC-020).')
+param gatewaySubnetAddressPrefix string
+
 @description('Etiquetas de los recursos.')
 param tags object
 
@@ -156,6 +159,14 @@ var tenantKeySettings = {
   Encryption__KeyVaultUri: keyVaultUri
 }
 
+// Quién llama (ADR-IMP-001, SEC-020): el front-end de App Service es el único camino al contenedor y agrega al final de
+// X-Forwarded-For la IP que se le conectó; con Application Gateway, esa IP es de snet-agw y la anterior es la del cliente.
+var clientAddressSettings = union({
+  ClientAddress__FrontEnd: 'AppService'
+}, empty(gatewaySubnetAddressPrefix) ? {} : {
+  ClientAddress__GatewayNetworks__0: gatewaySubnetAddressPrefix
+})
+
 var appSettings = [
   for app in apps: union({
     // Nunca Development ni Test en Azure: esos entornos usan llaves efímeras y la autoridad local.
@@ -174,7 +185,7 @@ var appSettings = [
     OTEL_RESOURCE_ATTRIBUTES: 'deployment.environment.name=${environmentName}'
     // Solo Entra ID: la app entra a SQL con su identidad (usuario contenido de 05 §4.4), sin contraseña.
     ConnectionStrings__Sql: 'Server=tcp:${sqlHost},1433;Database=${sqlDatabaseName};Authentication=Active Directory Managed Identity;User Id=${app.identity.clientId};Encrypt=True;TrustServerCertificate=False;Connect Timeout=30'
-  }, app.usesTenantKeys ? tenantKeySettings : {})
+  }, clientAddressSettings, app.usesTenantKeys ? tenantKeySettings : {})
 ]
 
 // La connection string no es un secreto: sin Entra ID no permite enviar telemetría.

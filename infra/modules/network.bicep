@@ -15,6 +15,9 @@ param workspaceResourceId string
 @description('Etiquetas de los recursos.')
 param tags object
 
+// snet-agw, la subred de Application Gateway: la primera /24 de la VNet.
+var gatewaySubnetAddressPrefix = cidrSubnet(addressPrefix, 24, 0)
+
 // Una zona por servicio con private endpoint (05 §18.3), en este orden: las salidas las toman por índice. Las zonas DNS
 // privadas son recursos globales: guardan nombres de registros, no datos.
 var privateDnsZones = [
@@ -140,7 +143,7 @@ module virtualNetwork 'br/public:avm/res/network/virtual-network:0.10.2' = {
       {
         // Application Gateway WAF_v2 (staging y prod, BLK-F0-008 parte 8b).
         name: 'snet-agw'
-        addressPrefix: cidrSubnet(addressPrefix, 24, 0)
+        addressPrefix: gatewaySubnetAddressPrefix
         networkSecurityGroupResourceId: networkSecurityGroups[0].outputs.resourceId
       }
       {
@@ -195,6 +198,9 @@ output appSubnetResourceId string = virtualNetwork.outputs.subnetResourceIds[1]
 
 @description('Subred de Application Gateway.')
 output gatewaySubnetResourceId string = virtualNetwork.outputs.subnetResourceIds[0]
+
+@description('El prefijo de snet-agw: las apps solo creen las cabeceras reenviadas cuando el salto anterior al front-end de App Service es de esta subred (ADR-IMP-001, SEC-020).')
+output gatewaySubnetAddressPrefix string = gatewaySubnetAddressPrefix
 
 @description('Zonas DNS privadas por servicio.')
 output privateDnsZoneResourceIds object = {

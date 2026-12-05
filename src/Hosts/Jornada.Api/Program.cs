@@ -24,6 +24,9 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 builder.WebHost.ConfigureKestrel(kestrel => kestrel.AddServerHeader = false);
 
 builder.AddServiceDefaults();
+
+// Who calls (ADR-IMP-001, SEC-020): the address of the client and the public name, read only through the hops of App Service and Application Gateway.
+builder.Services.AddJornadaForwardedRequest(builder.Configuration);
 builder.Services.AddJornadaTransportSecurity();
 builder.Services.AddJornadaTime();
 
@@ -62,6 +65,9 @@ var app = builder.Build();
 
 // The tzdb of this instance (05 §12): the newest one published, checked again here, before anything reads a zone; otherwise the embedded one.
 await app.Services.LoadJornadaTzdbAsync();
+
+// The client, the scheme and the public name first (ADR-IMP-001): HSTS, the rate limits, the audit log and the check of the IP of a web punch read them.
+app.UseJornadaForwardedRequest();
 
 // SEC-031: HSTS outside Development, before anything that answers, so the errors carry it too. SEC-044: the strict CSP and the other security
 // headers on every answer, errors included.
