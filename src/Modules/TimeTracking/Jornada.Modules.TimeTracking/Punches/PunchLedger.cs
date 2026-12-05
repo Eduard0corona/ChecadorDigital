@@ -9,7 +9,7 @@ namespace Jornada.Modules.TimeTracking.Punches;
 /// <summary>
 /// The canonical forms of a web punch: the object of its envelope, whose SHA-256 is <c>EnvelopeSha256</c> (RN-023), and the body of its entry
 /// <c>PunchRecorded</c>, or <c>PunchAttemptRecorded</c> for an attempt, in the chain of the worker (06 §5.3, <c>jornada-ledger/v1</c>); and the body of
-/// <c>PunchAnnotationAdded</c>, the note of the worker about a punch (D30). Integrity hashes each one over its JCS (<c>ICanonicalJson</c>,
+/// <c>PunchAnnotationAdded</c>, the note of the worker about a punch (D30), and of <c>PunchStatusChanged</c>, a change of its status (RN-180). Integrity hashes each one over its JCS (<c>ICanonicalJson</c>,
 /// <c>IIntegrityLedger</c>).
 /// </summary>
 internal static class PunchLedger
@@ -129,6 +129,31 @@ internal static class PunchLedger
             ["punchId"] = annotation.PunchId.ToString("D"),
             ["annotationId"] = annotation.Id.ToString("D"),
             ["noteCommitment"] = Base64Url.EncodeToString(annotation.Commitment),
+        };
+    }
+
+    /// <summary>
+    /// The body of <c>PunchStatusChanged</c> (06 §5.3), read from the row of the change: the punch, the two statuses and the reason (RN-180), its
+    /// reference or null, and the commitment of its note in base64url without padding (05 §5.3), or null without a note. Never the text of the note.
+    /// </summary>
+    /// <param name="change">The change.</param>
+    /// <param name="noteCommitment">The commitment of its note (<see cref="PunchNote.Commitment"/>); null when it has none.</param>
+    public static JsonObject PunchStatusChangedBody(PunchStatusChange change, byte[]? noteCommitment)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        if ((change.NoteId is null) != (noteCommitment is null))
+        {
+            throw new ArgumentException("A change with a note carries the commitment of that note, and one without a note carries none.", nameof(noteCommitment));
+        }
+
+        return new JsonObject
+        {
+            ["punchId"] = change.PunchId.ToString("D"),
+            ["from"] = change.FromStatus,
+            ["to"] = change.ToStatus,
+            ["reason"] = change.Reason,
+            ["referenceId"] = change.ReferenceId?.ToString("D"),
+            ["noteCommitment"] = noteCommitment is null ? null : Base64Url.EncodeToString(noteCommitment),
         };
     }
 

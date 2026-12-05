@@ -1,6 +1,6 @@
 # BLK-F1-006 — Marcaje en línea: API núcleo
 
-> **Estado (5-dic-2026):** en curso. Las partes 6a (#151), 6b (#152), 6c (#153), 6d (#154), 6e (#155), 6f-1 (#156), 6f-2 (#157), 6f-3 (#158), 6f-4 (#159), 6g-1 (#160), 6g-2 (#161) y 6h-1 (#162) están fusionadas; la 6h-2 es este PR.
+> **Estado (5-dic-2026):** en curso. Las partes 6a (#151), 6b (#152), 6c (#153), 6d (#154), 6e (#155), 6f-1 (#156), 6f-2 (#157), 6f-3 (#158), 6f-4 (#159), 6g-1 (#160), 6g-2 (#161), 6h-1 (#162) y 6h-2 (#163) están fusionadas; la 6i-1 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-005. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-005.
 >
@@ -21,8 +21,10 @@
 >    - **6g-2** (#161; §11): la cuota `punch-online` de 07 §1.7 en `POST /punches`, con su 429 `RateLimited`.
 > 8. **6h**: las notas de D30, en dos PR.
 >    - **6h-1** (#162; §12): `PunchNote` y `PunchAnnotation`, con `POST` y `GET /punches/{punchId}/annotations` y la entrada `PunchAnnotationAdded`. Incluye el MINOR de #161.
->    - **6h-2** (este PR; §13): el comentario al marcar, con su `PunchNote` y el `CommentCommitment` de `Punch`.
-> 9. **6i**: el cierre. `PunchStatusChange` (RN-180), el borrado del código provisional, el cliente de la API y los gates.
+>    - **6h-2** (#163; §13): el comentario al marcar, con su `PunchNote` y el `CommentCommitment` de `Punch`.
+> 9. **6i**: el cierre, en dos PR.
+>    - **6i-1** (este PR; §14): `PunchStatusChange` con la máquina de RN-180, los CHECK que la guardan en la tabla y el cuerpo de `PunchStatusChanged`.
+>    - **6i-2**: el borrado del código provisional, el cliente de la API y los gates.
 
 ## Decisiones del bloque
 
@@ -543,6 +545,39 @@ RF-MAR-001: el marcaje lleva un comentario opcional de hasta 280 caracteres (07 
 
 No registra requisitos nuevos en los gates.
 
+## 14. Los cambios de estado de un marcaje (parte 6i-1)
+
+RN-180: después de la recepción, el estado de un marcaje solo cambia por un evento *append-only* con su actor, su hora confiable y su motivo (03 §10). La recepción misma no es un cambio: da el estado inicial (RN-144), que el marcaje conserva. Esta parte deja la tabla de 06 ENT-PunchStatusChange, la máquina de RN-180 y el cuerpo de la entrada `PunchStatusChanged`. Nada de este bloque cambia todavía un estado (§ Decisiones).
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| La máquina | `Domain/PunchStatusMachine.cs` | Pura. Las seis transiciones de RN-180: `UnderReview` → `Valid` por `ReviewValidated` o `AutoRevalidated`; `UnderReview` o `Valid` → `Invalidated` por `InvalidatedByCorrection`; `Valid` → `UnderReview` por `ReviewReopened` o `AsyncSignalEscalation`. `Invalidated` es terminal. Dice también quién hace cada cambio (una persona o el sistema), cuáles no puede hacer el propio trabajador (RN-170), cuál lleva nota (reabrir) y cuáles su referencia (la aprobación de una revalidación, la corrección de una invalidación). |
+| La tabla | `PunchStatusChange`, `TimeTrackingDbContext`, migración `PunchStatusChanges` | Las columnas de 06 con el bloque `[E]`. Agrupada por `(TenantId, PunchId, RecordedAtUtc, Id)`, que es la historia de un marcaje y cubre el IX `(TenantId, PunchId)` de 06. Llaves foráneas al marcaje y a la nota; una nota es el texto de un solo cambio. *Append-only* en `table-classes.json` (06 §5.1). Solo *expand*: una tabla nueva. |
+| Los CHECK | `PunchStatusChangeVocabulary` | Se escriben desde la máquina, así que la tabla y el dominio guardan la misma RN-180: solo sus transiciones, cada motivo con su tipo de actor (`User` o `System`), la referencia y la nota que necesita, y `LedgerSeq ≥ 1`. Que la persona no sea el trabajador del marcaje solo lo revisa el dominio (06: "validación en dominio"). |
+| La cadena | `PunchLedger.PunchStatusChangedBody` | Los seis campos de 06 §5.3: `punchId`, `from`, `to`, `reason`, `referenceId` (o `null`) y `noteCommitment` en base64url sin relleno (o `null`). Nunca el texto de la nota. |
+
+### Decisiones y `SUPUESTO:` (parte 6i-1)
+
+- `SUPUESTO:` **Quien escribe los cambios llega con sus bloques** (Q7). En BLK-F1-006 nada cambia el estado de un marcaje: validar y reabrir son de BLK-F1-018 (`/punches/{punchId}/validate`, `/punch-reviews`), la revalidación sigue a RN-145, la invalidación a las correcciones de BLK-F1-019, y la escalada a los detectores asíncronos de BLK-F1-018. BLK-F1-018 también lista `ENT-PunchStatusChange` y RN-180. Esta parte fija lo que todos ellos comparten: la tabla, la máquina y la forma canónica de la entrada, que es parte de `jornada-ledger/v1`.
+- `SUPUESTO:` **`AsyncSignalEscalation` va de `Valid` a `UnderReview`.** RN-180 no tiene su fila, pero 05 §7.1 paso 9 dice que una señal asíncrona que cambia el estado emite `PunchStatusChanged`, y el único estado que una señal puede cambiar es el válido (RN-144). Una señal sobre un marcaje que ya está en revisión no cambia el estado, así que no deja un cambio.
+- `SUPUESTO:` **Cada motivo tiene su tipo de actor**: una persona valida, reabre o cierra la corrección que invalida (`User`), y el sistema revalida o escala (`System`). RN-180 da la columna "Actor", y la tabla la guarda con un CHECK.
+- `SUPUESTO:` **Validar no exige nota.** 07 dice "con comentario" en `/punches/{punchId}/validate`, pero RN-180 solo pide motivo al reabrir. La nota es opcional al validar y obligatoria al reabrir.
+- **La vista guarda el motivo del cambio cuando el estado no es "en revisión".** `PunchView.StatusReasonCode` guarda la categoría que ve el trabajador mientras el marcaje está en revisión (6f-1). Ese mismo campo guardará el motivo de 06 cuando el marcaje quede válido o invalidado. Lo escribe quien cambie el estado, con su bloque.
+- **El vector dorado del verificador usa el motivo `ReviewedByManager`**, que no es de 06. El verificador no lee el cuerpo, así que la cadena verifica igual. El vector no se cambia, porque sus hashes son parte de la prueba de BLK-F1-003; la tabla rechaza ese motivo (`PunchStatusChangeSchemaTests`).
+
+### Trazabilidad (parte 6i-1)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| RN-180 (máquina de `Punch`) | `PunchStatusMachine` | `PunchStatusMachineTests` (unitarias): los 15 pares de estado y motivo, sin transición que deje el estado igual ni que salga de `Invalidated`; quién hace cada cambio, cuál lleva nota y cuál referencia. |
+| RN-170 (el revisor no es el trabajador) | `PunchStatusMachine.ByReviewer` | `PunchStatusMachineTests.RN_180_and_RN_170_…` (unitaria). |
+| 06 ENT-PunchStatusChange, RN-180 en la tabla | `PunchStatusChange`, `PunchStatusChangeVocabulary`, migración | `PunchStatusChangeSchemaTests.RN_180_the_table_takes_each_transition_…` (integración): las seis transiciones entran; cualquier otro cambio, un actor equivocado, la falta de referencia o de nota, un marcaje o una nota que no existen dan 547; una nota es de un solo cambio.<br>`PunchStatusMachineTests.The_check_constraints_…` (unitaria): los CHECK salen de la máquina. |
+| TST-046 sobre la tabla nueva, SEC-005 | `table-classes.json` | `PunchStatusChangeSchemaTests.SEC_005_a_change_of_status_is_append_only_…` (integración): los roles de la aplicación insertan y no actualizan ni borran (229); el disparador detiene al dueño (51000). |
+| SEC-002 (aislamiento) | RLS del migrador | `TenantIsolationTests`: la tabla está en la lista, con filas de los dos tenants. |
+| 06 §5.3 `PunchStatusChanged` | `PunchLedger.PunchStatusChangedBody` | `PunchStatusMachineTests.The_body_of_PunchStatusChanged_…` (unitaria): los seis campos, el compromiso en base64url y una nota siempre con su compromiso. |
+
+No registra requisitos nuevos en los gates.
+
 ## Preguntas abiertas
 
 - `PREGUNTA ABIERTA` **Q1 (decisión del dueño, para 6c): cómo reemplazar la tabla provisional `time.Punch`.** 6c tomó la opción A por defecto.
@@ -554,7 +589,7 @@ No registra requisitos nuevos en los gates.
   - Q4: `RejectedSubmission` ahora (TST-094) o con BLK-F1-013. Resuelta en 6e: ahora, con lo que llena la web.
   - Q5: el ejemplo de folio de 02 frente al formato de 06.
   - Q6: `EmployeePunchState` como estado mutable. Resuelta en 6c: suprimible, con `appUpdateColumns` y `WorkState` (`SUPUESTO:`).
-  - Q7: `PunchStatusChange` ahora o con BLK-F1-018.
+  - Q7: `PunchStatusChange` ahora o con BLK-F1-018. Resuelta en 6i-1: la tabla, la máquina y el cuerpo de la entrada ahora; quien escribe los cambios llega con BLK-F1-018 y BLK-F1-019 (`SUPUESTO:`, §14).
   - Q8: la razón social de un intento sin relación laboral. Resuelta en 6e: la de la relación más cercana (`SUPUESTO:`, §5).
   - Q9: la salida sin entrada, resuelta en 6a.
   - Q10: la tabla `RiskSignal` con BLK-F1-018.
@@ -614,3 +649,5 @@ No registra requisitos nuevos en los gates.
 - 05 §5.3 y 06 ENT-Punch `EnvelopeSha256`: según lo que decida Q14, decir si el hash del sobre cubre los valores suprimibles (el comentario y, con la app, las coordenadas) o sus compromisos (6h-2).
 - 07 y D18: decir qué pasa con un sobre firmado (offline, BLK-F1-011) cuyo comentario no es válido. El marcaje no debe perderse, y el sobre firmado no se puede corregir (6h-2).
 - 06 ENT-PunchAttempt: decir si un intento conserva el comentario de su sobre (hoy no tiene su compromiso) (6h-2).
+- 03 RN-180: agregar la fila de `AsyncSignalEscalation` (`Valid` → `UnderReview`, del sistema, 05 §7.1 paso 9) y decir quién es el actor de cada motivo (6i-1).
+- 06 ENT-PunchStatusChange: decir que la nota es de tipo `ReviewComment`, que reabrir la exige y validar no (07 dice "con comentario"), y qué referencia lleva cada motivo (6i-1).

@@ -149,6 +149,9 @@
     "time.PunchNote": {
       "class": "Suppressible"
     },
+    "time.PunchStatusChange": {
+      "class": "AppendOnly"
+    },
     "time.PunchView": {
       "class": "Projection"
     },
