@@ -4655,6 +4655,8 @@
           {
             "name": "If-Match",
             "in": "header",
+            "description": "La ETag de la última lectura del recurso. Si cambió desde entonces, 412 ConcurrencyConflict: vuelve a leerlo y aplica el cambio sobre la versión nueva.",
+            "required": true,
             "schema": {
               "type": "string"
             }
@@ -4732,6 +4734,26 @@
               }
             }
           },
+          "412": {
+            "description": "ConcurrencyConflict: el recurso cambió desde la lectura cuya ETag se envió en If-Match.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "PreconditionRequired: falta la cabecera If-Match.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Sin sesión o token inválido (code Unauthenticated).",
             "content": {
@@ -4789,6 +4811,8 @@
           {
             "name": "If-Match",
             "in": "header",
+            "description": "La ETag de la última lectura del recurso. Si cambió desde entonces, 412 ConcurrencyConflict: vuelve a leerlo y aplica el cambio sobre la versión nueva.",
+            "required": true,
             "schema": {
               "type": "string"
             }
@@ -4828,6 +4852,26 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "ConcurrencyConflict: el recurso cambió desde la lectura cuya ETag se envió en If-Match.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "PreconditionRequired: falta la cabecera If-Match.",
             "content": {
               "application/problem+json": {
                 "schema": {

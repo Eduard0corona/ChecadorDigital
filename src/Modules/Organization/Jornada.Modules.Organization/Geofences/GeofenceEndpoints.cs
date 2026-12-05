@@ -55,7 +55,6 @@ internal static class GeofenceEndpoints
             .WithMetadata(new RequiredPermissionMetadata(Permissions.GeofenceManage), GeofenceWrite)
             .RequireRecentAuthentication()
             .RequireIfMatch()
-            .ReturnsEntityTag()
             .Produces<GeofenceView>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status403Forbidden)
@@ -67,7 +66,6 @@ internal static class GeofenceEndpoints
             .WithMetadata(new RequiredPermissionMetadata(Permissions.GeofenceManage), GeofenceWrite)
             .RequireRecentAuthentication()
             .RequireIfMatch()
-            .ReturnsEntityTag()
             .Produces<GeofenceView>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);

@@ -424,8 +424,8 @@ public sealed class GeofenceEndpointsTests(SqlServerFixture sql)
     {
         var now = SystemClock.Instance.GetCurrentInstant();
         await using var identity = await IdentityServer.StartAsync(sql);
-        var site = await WorkSiteAsync(identity, TenantA, "Active");
         await using var api = await StartAtAsync(identity, now);
+        var site = await WorkSiteAsync(identity, TenantA, "Active");
         var user = await identity.CreateUserAsync();
         await identity.AddMembershipAsync(user, TenantA);
         await ApiServer.GrantAsync(identity.Database, TenantA, user, Roles.HrGeneralist.Code);

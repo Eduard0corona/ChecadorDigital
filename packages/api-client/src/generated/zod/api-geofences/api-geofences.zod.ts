@@ -17,7 +17,7 @@ export const GeofencesUpdateParams = zod.object({
 })
 
 export const GeofencesUpdateHeader = zod.object({
-  "If-Match": zod.string().optional(),
+  "If-Match": zod.string().describe('La ETag de la última lectura del recurso. Si cambió desde entonces, 412 ConcurrencyConflict: vuelve a leerlo y aplica el cambio sobre la versión nueva.'),
   "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
 })
 
@@ -77,7 +77,7 @@ export const GeofencesDeactivateParams = zod.object({
 })
 
 export const GeofencesDeactivateHeader = zod.object({
-  "If-Match": zod.string().optional(),
+  "If-Match": zod.string().describe('La ETag de la última lectura del recurso. Si cambió desde entonces, 412 ConcurrencyConflict: vuelve a leerlo y aplica el cambio sobre la versión nueva.'),
   "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
 })
 
