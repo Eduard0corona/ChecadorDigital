@@ -123,6 +123,7 @@ export * from './scheduleAssignmentPage';
 export * from './scheduleAssignmentsListParams';
 export * from './scheduleAssignmentView';
 export * from './scheduleWarningView';
+export * from './serverTime';
 export * from './sessionResponse';
 export * from './signalView';
 export * from './statutoryHolidayDraft';

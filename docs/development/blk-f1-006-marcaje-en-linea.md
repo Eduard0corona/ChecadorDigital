@@ -1,6 +1,6 @@
 # BLK-F1-006 — Marcaje en línea: API núcleo
 
-> **Estado (4-dic-2026):** en curso. Las partes 6a (#151), 6b (#152), 6c (#153), 6d (#154), 6e (#155), 6f-1 (#156), 6f-2 (#157) y 6f-3 (#158) están fusionadas; la 6f-4 es este PR.
+> **Estado (4-dic-2026):** en curso. Las partes 6a (#151), 6b (#152), 6c (#153), 6d (#154), 6e (#155), 6f-1 (#156), 6f-2 (#157), 6f-3 (#158) y 6f-4 (#159) están fusionadas; la 6g-1 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-005. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-005.
 >
@@ -15,8 +15,10 @@
 >    - **6f-1** (#156; §6): el `PunchSummary` completo de 07 (folio, estado con la categoría de su motivo, verificación, centro y huella), en `POST /punches` y en `/me/punches`, que se lee desde `PunchView`.
 >    - **6f-2** (#157; §7): `GET /punches/{id}` (`PunchDetail`, con el alcance del que pregunta) y su comprobante (`PunchReceipt`). Incluye el MINOR de #156.
 >    - **6f-3** (#158; §8): la búsqueda de RH y jefes (`GET /punches`, también por folio). Incluye los dos MINOR de #157.
->    - **6f-4** (este PR; §9): `PUT`, `PATCH` y `DELETE` sobre `/punches/{id}` responden 405 `PunchEditNotAllowed` y el intento queda en la auditoría (RF-MAR-017 CA1). Incluye los dos MINOR de #158.
-> 7. **6g**: `GET /time` y la partición de *rate limiting* "marcaje en línea" (07 §1.7).
+>    - **6f-4** (#159; §9): `PUT`, `PATCH` y `DELETE` sobre `/punches/{id}` responden 405 `PunchEditNotAllowed` y el intento queda en la auditoría (RF-MAR-017 CA1). Incluye los dos MINOR de #158.
+> 7. **6g**: la hora del servidor y el *rate limiting*, en dos PR.
+>    - **6g-1** (este PR; §10): `GET /time` con el instante del servidor, el umbral del reloj y la ventana offline de la persona.
+>    - **6g-2**: la partición de *rate limiting* "marcaje en línea" (07 §1.7).
 > 8. **6h**: las notas de D30. La tabla `PunchNote` con el compromiso del comentario (`CommentCommitment` de `Punch`) y las anotaciones.
 > 9. **6i**: el cierre. `PunchStatusChange` (RN-180), el borrado del código provisional, el cliente de la API y los gates.
 
@@ -394,6 +396,41 @@ Ningún rol, tampoco el administrador, edita ni borra un marcaje: los cambios va
 
 No registra requisitos nuevos en los gates. RF-MAR-017 CA2 (un marcaje alterado en la base rompe la cadena) espera la verificación de integridad que compara el marcaje con su entrada.
 
+## 10. La hora del servidor (parte 6g-1)
+
+El dispositivo calcula su hora confiable a partir de la hora del servidor (RN-007, 05 §6.5). `GET /time` se la da con milisegundos. También da el umbral de desfase del reloj y la ventana offline que aplican a la persona.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| `GET /time` (`System_GetTime`, API-System) | `Time/ServerTimeEndpoints.cs`, `GetServerTimeQuery` | Responde el `ServerTime` de 07: `serverInstant` en UTC con milisegundos (se cortan, nunca se redondean hacia arriba), `maxClockSkewSeconds`, `offlineMaxWindowHours` y `timeToken`. |
+| `Cache-Control: no-store` | `NoStore()`, `NoStoreOperationTransformer` | Un metadato del endpoint pone la cabecera antes del handler, y el documento OpenAPI la declara en el 200 (`const: no-store`), como el fragmento de 07. |
+| Quién | `RequireAuthorization()` | Cualquier persona con sesión, de cualquier rol (07 §2.3, fila API-System). No declara permiso. Sin sesión, 401. |
+| Los valores de la persona | `GetServerTimeHandler` | Un trabajador con relación laboral vigente recibe los valores de su ubicación, como los lee un marcaje suyo (RN-220, `GetPunchContextAsync`). Cualquier otra persona (sin expediente, sin relación vigente o sin tenant) recibe los del nivel del tenant, o los de 03 §12.3 si el tenant no los fija. |
+| `offline_max_window_hours` en el contexto del marcaje | `PunchPolicies.OfflineMaxWindow`, `PunchPolicyValues` | Es el séptimo valor y se lee junto con los otros seis. También lo usará la señal `OfflineDelayExceeded` de BLK-F1-013. |
+| El nivel del tenant | `IOrganizationQueries.GetTenantPunchPoliciesAsync`, `PolicyPlacement.Nobody` | Lee en una consulta los valores del tenant de las llaves del marcaje. Con la ubicación de nadie en particular, solo alcanzan los del nivel del tenant. Fuera de un tenant, el filtro de EF y el RLS no leen nada y quedan los valores por defecto. |
+| Cliente | `packages/api-client` | Se regenera con `System_GetTime` y `ServerTime`. La web no lo usa; la app lo usará con BLK-F1-012. |
+| TST-050 | `OperationFixtures` | La operación no tiene ids, así que entra en la matriz de roles de las operaciones de cualquier sesión. |
+
+### Decisiones y `SUPUESTO:` (parte 6g-1)
+
+- `SUPUESTO:` **`timeToken` es `null` para todos por ahora.** Autentica el instante para un dispositivo vinculado (07 §4.7). Los dispositivos llegan con BLK-F1-011 y sus marcajes offline con BLK-F1-013, que agrega la llave `time-token-v{n}` en Key Vault y el desfase medido (`EmployeeDevice.LastClockOffsetMs`). Para la web, 07 ya dice `null`.
+- `SUPUESTO:` **`x-roles` sin el kiosco.** 07 §2.3 también le da `time` al kiosco, pero el kiosco todavía no tiene credenciales propias (`kioskClientCredentials`). Entra con su bloque.
+- `SUPUESTO:` **Sin relación vigente, el nivel del tenant se lee en la fecha de la zona de referencia del país** (`America/Mexico_City`, como el catálogo normativo). Un valor del tenant no tiene un centro que le dé zona. La diferencia solo se nota el día en que empieza un valor del tenant, en las horas en que las zonas de México están en fechas distintas.
+- **Sin 426.** 07 dice que `/time` nunca responde 426 por versión de app (RNF-028). Hoy la API no revisa `X-App-Version` en ninguna ruta. Cuando lo haga, `/time` y `/sync/*` quedan fuera.
+- **Sin 429 todavía.** La partición de *rate limiting* llega con 6g-2.
+- **Los milisegundos se cortan.** El texto que el cliente copia a `lastSync` es el instante exacto que usó el servidor (07 §4.7).
+
+### Trazabilidad (parte 6g-1)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| 07 API-System `GET /time`, `ServerTime` (RN-007, 05 §6.5) | `ServerTimeEndpoints`, `GetServerTimeHandler` | `ServerTimeTests.The_time_of_the_server_has_milliseconds_…` (integración):<br>- el instante con milisegundos y `no-store`;<br>- sin valores del tenant, los de 03 §12.3;<br>- con valores del tenant y del trabajador, cada persona recibe los de su nivel más específico;<br>- sin sesión, 401.<br>`ServerTimeTests` (unitarias): sin tenant no se leen miembros; sin expediente o sin relación vigente, el nivel del tenant al mismo instante. |
+| RN-008, D25 (`offline_max_window_hours`) | `PunchPolicyValues`, `PolicyPlacement.Nobody` | `PunchPolicyValuesTests`: el valor por defecto, el nivel más específico y el nivel del tenant para nadie en particular. `StructureEndpointsTests.The_context_of_a_punch_carries_…`: el valor de un centro en el contexto del marcaje. |
+| 07 fragmento (`Cache-Control: no-store`) | `NoStoreOperationTransformer` | `OpenApiDocumentTests.The_time_of_the_server_declares_that_no_cache_keeps_it`. |
+| SEC-028, SEC-029 | `RequireAuthorization()`, `OperationFixtures` | `PermissionConventionTests.SEC_028_…`; `Tst050Tests`: matriz de roles. |
+
+No registra requisitos nuevos en los gates. SEC-014 (el `lastSync` autenticado con `timeToken`) espera BLK-F1-013.
+
 ## Preguntas abiertas
 
 - `PREGUNTA ABIERTA` **Q1 (decisión del dueño, para 6c): cómo reemplazar la tabla provisional `time.Punch`.** 6c tomó la opción A por defecto.
@@ -448,3 +485,5 @@ No registra requisitos nuevos en los gates. RF-MAR-017 CA2 (un marcaje alterado 
 - 07 §3 `GET /punches`: decir que `from` y `to` son fechas de jornada en la zona de referencia de cada marcaje, que `status` se repite para varios estados y que un centro fuera del alcance responde una página vacía (6f-3).
 - 07 §1.3 `PunchEditNotAllowed`: decir que lleva `Allow: GET`, que responde igual exista o no el marcaje, y que la bitácora guarda el método en `ScopeJson` sin el cuerpo (6f-4).
 - 06 ENT-AuditEntry `PunchEditAttempted`: decir qué hace con un intento de una sesión sin tenant (la plataforma), que hoy no tiene bitácora propia (6f-4).
+- 07 §3 `GET /time`: decir de qué nivel salen `maxClockSkewSeconds` y `offlineMaxWindowHours`: los del trabajador con relación vigente y, para cualquier otra persona, los del tenant en la fecha de la zona de referencia (6g-1).
+- 07 §2.3, fila API-System: decir que el kiosco recibe `time` con sus credenciales de cliente, y hasta entonces queda fuera de `x-roles` (6g-1).

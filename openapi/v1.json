@@ -10685,6 +10685,72 @@
         ]
       }
     },
+    "/api/v1/time": {
+      "get": {
+        "tags": [
+          "API-System"
+        ],
+        "summary": "Hora del servidor (no responde 426 por versión de app)",
+        "description": "El instante del servidor con milisegundos, para que el dispositivo calcule su hora confiable (RN-007): el cliente corrige con la mitad del tiempo de ida y vuelta. Trae también el umbral de desfase del reloj y la ventana offline que aplican a la persona: los de su trabajador si tiene relación laboral vigente, como los lee un marcaje suyo, y si no, los del tenant o los de la plataforma. Nunca se guarda en caché (Cache-Control: no-store). timeToken es null para la web.",
+        "operationId": "System_GetTime",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "description": "La respuesta no se guarda en ninguna caché.",
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerTime"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [ ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-028"
+        ],
+        "x-roles": [
+          "EMP",
+          "MGR",
+          "HR",
+          "ADM",
+          "PAY",
+          "AUD",
+          "DEV",
+          "EXE",
+          "PLA",
+          "SUP"
+        ]
+      }
+    },
     "/api/v1/verification-rules": {
       "get": {
         "tags": [
@@ -16003,6 +16069,42 @@
           }
         }
       },
+      "ServerTime": {
+        "required": [
+          "serverInstant",
+          "maxClockSkewSeconds",
+          "offlineMaxWindowHours",
+          "timeToken"
+        ],
+        "type": "object",
+        "properties": {
+          "serverInstant": {
+            "type": "string"
+          },
+          "maxClockSkewSeconds": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "offlineMaxWindowHours": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "timeToken": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "SessionResponse": {
         "required": [
           "userId",
@@ -17298,6 +17400,9 @@
     },
     {
       "name": "API-Session"
+    },
+    {
+      "name": "API-System"
     }
   ]
 }

@@ -1,6 +1,7 @@
 using Jornada.Infrastructure;
 using Jornada.Modules.TimeTracking.Persistence;
 using Jornada.Modules.TimeTracking.Punches;
+using Jornada.Modules.TimeTracking.Time;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -42,12 +43,13 @@ public static class TimeTrackingModule
 
     /// <summary>
     /// Maps the module endpoints on the group of the host, which enforces the permission each one declares (05 §3.3): today the provisional punch of the
-    /// walking skeleton (<c>POST /api/v1/punches</c>, <c>GET /api/v1/me/punches</c>), which BLK-F1-006 replaces. Returns the same builder to allow chaining.
+    /// walking skeleton (<c>POST /api/v1/punches</c>, <c>GET /api/v1/me/punches</c>), which BLK-F1-006 replaces, and the time of the server
+    /// (<c>GET /api/v1/time</c>). Returns the same builder to allow chaining.
     /// </summary>
     public static IEndpointRouteBuilder MapTimeTrackingEndpoints(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        return endpoints.MapPunchEndpoints();
+        return endpoints.MapPunchEndpoints().MapServerTimeEndpoints();
     }
 }

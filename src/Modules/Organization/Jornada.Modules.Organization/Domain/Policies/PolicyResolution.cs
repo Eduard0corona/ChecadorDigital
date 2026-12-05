@@ -32,7 +32,14 @@ internal sealed record PolicyPlacement(
     Guid EmployerId,
     Guid WorkSiteId,
     IReadOnlyCollection<Guid> TeamIds,
-    IReadOnlyCollection<PolicyGroupRank> Groups);
+    IReadOnlyCollection<PolicyGroupRank> Groups)
+{
+    /// <summary>
+    /// Nobody in particular: no worker, employer, work site, team nor group, so only the values of the tenant reach it (the level of the tenant of RN-220,
+    /// for a person without a labour relation in force). <see cref="Guid.Empty"/> is the id of no row.
+    /// </summary>
+    public static PolicyPlacement Nobody { get; } = new(Guid.Empty, Guid.Empty, Guid.Empty, [], []);
+}
 
 /// <summary>The value of a key for a worker on a date, and where it comes from (RN-220).</summary>
 /// <param name="Value">The value.</param>
