@@ -1,6 +1,8 @@
 using Jornada.Application;
 using Jornada.Application.Authorization;
+using Jornada.Infrastructure.Identity;
 using Jornada.Infrastructure.Persistence;
+using Jornada.Modules.Organization.Domain.Invitations;
 using Jornada.Modules.Organization.Domain.Network;
 using Jornada.Modules.Organization.Domain.Policies;
 using Jornada.Modules.Organization.Employees;
@@ -62,6 +64,8 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
 
     internal DbSet<AllowedIpRange> AllowedIpRanges => Set<AllowedIpRange>();
 
+    internal DbSet<Invitation> Invitations => Set<Invitation>();
+
     /// <inheritdoc />
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {
@@ -96,6 +100,7 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
         ConfigureManagers(modelBuilder);
         ConfigurePolicies(modelBuilder);
         ConfigureNetwork(modelBuilder);
+        ConfigureInvitations(modelBuilder);
     }
 
     /// <summary>Employers, their registrations with the IMSS, work sites and the employers of each work site (06 §3.3 and the DDL of §10.1).</summary>
@@ -614,6 +619,55 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
             entity.Property(static range => range.RowVersion).IsRowVersion();
             entity.HasIndex(static range => new { range.TenantId, range.ScopeType, range.ScopeId, range.Status })
                 .HasDatabaseName("IX_AllowedIpRange_TenantId_ScopeType_ScopeId_Status");
+        });
+    }
+
+    /// <summary>
+    /// The invitations of the workers (06 ENT-Invitation, BLK-F1-009 part 9a). The CHECKs keep each row one invitation: its channel and state, the 7 days
+    /// of its code after the sending, the moment of activation only once activated, and the reminders never negative. The code is named without a foreign
+    /// key, because it lives in <c>identity</c>.
+    /// </summary>
+    private static void ConfigureInvitations(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Invitation>(entity =>
+        {
+            entity.ToTable("Invitation", static table =>
+            {
+                table.HasCheckConstraint("CK_Invitation_Channel", $"[Channel] IN ({Quoted(Enum.GetNames<ActivationChannel>())})");
+                table.HasCheckConstraint("CK_Invitation_Status", $"[Status] IN ({Quoted(Enum.GetNames<InvitationStatus>())})");
+                table.HasCheckConstraint("CK_Invitation_Expires", "[ExpiresAtUtc] > [SentAtUtc]");
+                table.HasCheckConstraint(
+                    "CK_Invitation_Activated",
+                    "([Status] = 'Activated' AND [ActivatedAtUtc] IS NOT NULL) OR ([Status] <> 'Activated' AND [ActivatedAtUtc] IS NULL)");
+                table.HasCheckConstraint("CK_Invitation_ReminderCount", "[ReminderCount] >= 0");
+            });
+            entity.HasKey(static invitation => invitation.Id);
+
+            // Binary collation: the values are compared exactly, as the code does ('sent' is not 'Sent').
+            entity.Property(static invitation => invitation.Channel).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static invitation => invitation.Status).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static invitation => invitation.SentAtUtc).HasColumnType("datetime2(3)");
+            entity.Property(static invitation => invitation.ExpiresAtUtc).HasColumnType("datetime2(3)");
+            entity.Property(static invitation => invitation.ActivatedAtUtc).HasColumnType("datetime2(3)");
+            entity.Property(static invitation => invitation.CreatedAtUtc).HasColumnType("datetime2(3)").HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.Property(static invitation => invitation.UpdatedAtUtc).HasColumnType("datetime2(3)");
+            entity.Property(static invitation => invitation.RowVersion).IsRowVersion();
+            entity.HasOne<Employee>().WithMany().HasForeignKey(static invitation => invitation.EmployeeId).OnDelete(DeleteBehavior.NoAction)
+                .HasConstraintName("FK_Invitation_Employee");
+
+            // The workers without activating after N days, with the end of their code (06: IX (TenantId, Status, ExpiresAtUtc); RF-ADM-008 CA2).
+            entity.HasIndex(static invitation => new { invitation.TenantId, invitation.Status, invitation.ExpiresAtUtc })
+                .HasDatabaseName("IX_Invitation_TenantId_Status_ExpiresAtUtc");
+
+            // The invitations of a worker, and at most one open (SUPUESTO: a new sending replaces the open one, and the activation of the worker closes
+            // the only one it can be).
+            // Two indexes over the same columns, hence named: EF would otherwise take the second for the first.
+            entity.HasIndex(static invitation => new { invitation.TenantId, invitation.EmployeeId }, "IX_Invitation_TenantId_EmployeeId");
+            entity.HasIndex(static invitation => new { invitation.TenantId, invitation.EmployeeId }, "UQ_Invitation_TenantId_EmployeeId_Sent").IsUnique()
+                .HasFilter("[Status] = 'Sent'");
+
+            // A code belongs to one invitation.
+            entity.HasIndex(static invitation => new { invitation.TenantId, invitation.ActivationCodeId }, "UQ_Invitation_TenantId_ActivationCodeId").IsUnique();
         });
     }
 

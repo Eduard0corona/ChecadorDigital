@@ -15,7 +15,7 @@ using Microsoft.Extensions.Logging;
 // (BLK-F1-008 part 8i) has its password, no second factor either and the role TenantAdmin over the tenant, without a worker: what the assisted onboarding
 // leaves (RF-PLT-001, BLK-F1-002 part 2f). A third account, without a password nor roles, is the person to whom the administrator assigns one; it never
 // signs in, so the worker stays only a worker. Configuration: ConnectionStrings:Sql, E2E:Email, E2E:Password, E2E:AdminEmail, E2E:AdminPassword,
-// E2E:TargetEmail and E2E:Tenant (environment variables E2E__Email and so on). Nothing it receives is written to the output.
+// E2E:TargetEmail, E2E:Tenant and E2E:EmployeeNumber (environment variables E2E__Email and so on). Nothing it receives is written to the output.
 var builder = Host.CreateApplicationBuilder(args);
 if (!builder.Environment.IsDevelopment())
 {
@@ -36,6 +36,7 @@ var adminEmail = Required(configuration, "E2E:AdminEmail");
 var adminPassword = Required(configuration, "E2E:AdminPassword");
 var targetEmail = Required(configuration, "E2E:TargetEmail");
 var tenant = Guid.Parse(Required(configuration, "E2E:Tenant"));
+var employeeNumber = Required(configuration, "E2E:EmployeeNumber");
 
 await using var scope = host.Services.CreateAsyncScope();
 var users = scope.ServiceProvider.GetRequiredService<UserManager<JornadaUser>>();
@@ -57,7 +58,8 @@ foreach (var account in new[] { email, adminEmail, targetEmail })
 }
 
 // The worker (06 ENT-Employee, ENT-Employment, ENT-EmployeeAssignment), hired since 2000-01-01 without end at the work site of the E2E tests in Mexico City
-// under its employer, both created once per tenant: what HR registers in the product (RF-ADM-004, RF-ADM-006). Its number is new on every run. Without
+// under its employer, both created once per tenant: what HR registers in the product (RF-ADM-004, RF-ADM-006). Its number is E2E:EmployeeNumber, new on
+// every run, so the tests find this worker by it and never one of a previous run (they stay: the history of the structure is kept). Without
 // an email or a phone of the record (encrypted, 06 §6) the record is of the kiosk only (CK_Employee_Channel); its account signs in with its own email.
 // Remote since the same day (06 ENT-WorkModeAssignment): the rule of verification by default lets a remote worker punch from the browser, and an on-site
 // one only from the app (02 §4.1; BLK-F1-005 part 5e-2), and the E2E tests punch from the browser.
@@ -88,7 +90,7 @@ await ExecuteInTenantAsync(connectionString, tenant, """
     INSERT INTO org.EmployeeAssignment (Id, TenantId, EmployeeId, WorkSiteId, ValidFrom, CreatedAtUtc) VALUES (NEWID(), @tenant, @employee, @site, '2000-01-01', @now);
     INSERT INTO sched.WorkModeAssignment (Id, TenantId, EmployeeId, WorkMode, ValidFrom, CreatedAtUtc) VALUES (NEWID(), @tenant, @employee, 'Remote', '2000-01-01', @now);
     COMMIT;
-    """, ("@employee", employee), ("@number", "E2E-" + employee.ToString("N")[^8..].ToUpperInvariant())).ConfigureAwait(false);
+    """, ("@employee", employee), ("@number", employeeNumber)).ConfigureAwait(false);
 
 var id = Guid.CreateVersion7();
 Check(await users.CreateAsync(

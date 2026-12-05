@@ -93,7 +93,7 @@ Al final, en **Settings → Secrets and variables → Actions → Variables**, c
 
 Key Vault, Azure SQL y Storage solo aceptan conexiones por private endpoint (SEC-038), y Azure Policy niega abrirles el acceso público. Ni un runner de GitHub ni tu equipo llegan a ellos. Hace falta un camino a la VNet para cuatro cosas:
 - importar el certificado TLS;
-- guardar los secretos de las apps (por ejemplo, la llave de seudonimización);
+- guardar los secretos de las apps (por ejemplo, la llave de seudonimización y, desde BLK-F1-009, la pimienta de los códigos de activación `Activation:CodePepper`, base64 de 32 bytes o más, la misma para `Jornada.Api` y `Jornada.Identity`);
 - crear los usuarios contenidos de SQL (`CREATE USER … FROM EXTERNAL PROVIDER WITH OBJECT_ID`, con la salida `databasePrincipalObjectIds`);
 - correr `Jornada.DbMigrator` en cada despliegue (BLK-F0-009).
 
