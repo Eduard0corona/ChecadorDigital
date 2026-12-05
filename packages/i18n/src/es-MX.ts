@@ -1201,8 +1201,9 @@ export const esMX = {
         address: 'Domicilio',
         timeZone: 'Zona horaria',
         timeZoneHelp:
-          'Con ella se cuentan las jornadas y los días del centro. Si no eliges una, se usa la sugerida por la entidad.',
+          'Con ella se cuentan las jornadas y los días del centro. Si no eliges una, se usa la sugerida por el municipio o la entidad.',
         suggested: 'La sugerida por la entidad: {{zone}}',
+        suggestedByMunicipality: 'La sugerida por el municipio: {{zone}}',
         suggestedPending: 'La sugerida por la entidad (elige la entidad)',
         zone: '{{name}} ({{zone}})',
         employers: 'Razones sociales que operan aquí',

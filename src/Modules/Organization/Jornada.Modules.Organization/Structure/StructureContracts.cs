@@ -91,7 +91,8 @@ internal sealed record EmployerRegistrationPage(IReadOnlyList<EmployerRegistrati
 /// <param name="Latitude">Its latitude, inside Mexico; with <paramref name="Longitude"/> or neither.</param>
 /// <param name="Longitude">Its longitude, inside Mexico.</param>
 /// <param name="TimeZone">
-/// Its IANA zone. When absent, the zone of its state is suggested (RF-ADM-003 CA1: an address in Hermosillo gives <c>America/Hermosillo</c>).
+/// Its IANA zone. When absent, the zone of its municipality and its state is suggested (RF-ADM-003 CA1: an address in Hermosillo gives
+/// <c>America/Hermosillo</c>; the municipality of Juárez, <c>America/Ciudad_Juarez</c>, unlike the rest of Chihuahua).
 /// </param>
 /// <param name="EmployerIds">The employers that operate at it (O-3): at least one.</param>
 internal sealed record WorkSiteDraft(
