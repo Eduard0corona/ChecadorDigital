@@ -239,7 +239,7 @@ RF-ADM-003 CA2: "Dado un centro sin geocerca y una regla que la exige, entonces 
 - `SUPUESTO:` un valor vigente hoy se evalúa hoy y uno que empieza después, en su primer día. Un centro sin trabajadores solo avisa cuando su propio nivel nombra la regla: el valor de la organización no "llega" a un centro vacío hasta que alguien trabaja ahí.
 - `SUPUESTO:` un centro tiene geocerca cuando alguna de sus geocercas está activa: una geocerca activa siempre tiene una versión abierta (§3). Los centros inactivos no avisan.
 - `SUPUESTO:` el aviso vive en Organización junto a la regla y sus valores. No cambia el marcaje ni la regla por defecto de la plataforma.
-- RF-ADM-003 no entra todavía a `tools/gates/implemented-rf.txt`: su CA1 (la zona sugerida por el domicilio) llega con la referencia local de 10c.
+- RF-ADM-003 entra a `tools/gates/implemented-rf.txt`: su CA1 (la zona `America/Hermosillo` sugerida por un domicilio de Sonora) tiene pruebas desde BLK-F1-002, y con CA2 quedan cubiertos los dos. La referencia local de 10c afina la sugerencia por municipio y por coordenadas sin cambiar ese criterio.
 
 **Trazabilidad:**
 

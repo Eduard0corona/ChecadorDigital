@@ -55,3 +55,7 @@ RF-ADM-002 BLK-F1-008
 # BLK-F1-010: RF-ADM-004 (las geocercas de un centro) no se registra todavía. La API ya guarda un polígono de 8 vértices con su geography y su GeoJSON,
 # y un cambio de radio es una versión nueva que conserva la anterior (parte 10b-1), pero su CA1 pide verlo en el mapa del centro (parte 10g) y su CA2,
 # que un marcaje conserve el resultado evaluado con la versión de su momento (parte 10d-2). Se registra con esas pruebas, como RF-MAR-017.
+
+# BLK-F1-010 (parte 10b-3): al guardar una regla que pide la ubicación en la zona, o al asignarla, se advierte cada centro al que llega sin geocerca
+# activa (CA2). CA1 (la zona sugerida en Hermosillo) tiene sus pruebas desde BLK-F1-002.
+RF-ADM-003 BLK-F1-010
