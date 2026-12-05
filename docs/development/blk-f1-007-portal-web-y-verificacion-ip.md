@@ -1,6 +1,6 @@
 # BLK-F1-007 — Portal web del trabajador y verificación web+IP
 
-> **Estado (5-dic-2026):** en curso. Las partes 7a (#166), 7b-1 (#167), 7b-2 (#168) y 7c-1 están fusionadas; la 7c-2 es este PR.
+> **Estado (5-dic-2026):** en curso. Las partes 7a (#166), 7b-1 (#167), 7b-2 (#168) y 7c-1 (#169) están fusionadas; la 7c-2 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-006. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-006.
 >
@@ -11,7 +11,7 @@
 >    - **7b-1** (#167; §2): `org.AllowedIpRange` con `GET`/`POST /allowed-ip-ranges` y `POST /{id}/deactivate`, por tenant y por centro de trabajo.
 >    - **7b-2** (#168; §3): la sección "Red de la oficina" de UX-092 en la web.
 > 3. **7c**: el marcaje con la red, en dos PR:
->    - **7c-1** (§4): `WebIpEvaluator` y la red del marcaje. Incluye la consulta de los rangos del trabajador en su día, `time.PunchNetwork` (IP y *user-agent*, 1 año), `AllowedIpRangeId` e `IpCommitment` en `Punch`, y `ipCheck` e `ipCommitment` en la entrada `PunchRecorded`. Cubre RF-MAR-016 CA1, RF-VER-009 CA1 y CA2, y las dos primeras partes de TST-064.
+>    - **7c-1** (#169; §4): `WebIpEvaluator` y la red del marcaje. Incluye la consulta de los rangos del trabajador en su día, `time.PunchNetwork` (IP y *user-agent*, 1 año), `AllowedIpRangeId` e `IpCommitment` en `Punch`, y `ipCheck` e `ipCommitment` en la entrada `PunchRecorded`. Cubre RF-MAR-016 CA1, RF-VER-009 CA1 y CA2, y las dos primeras partes de TST-064.
 >    - **7c-2** (este PR; §5): "Probar mi IP actual" en la "Red de la oficina" (la IP que ve el servidor y los rangos que la contienen), y el p95 informativo de `POST /punches` con Testcontainers que 10 BLK-F1-006 pide (MINOR de #165).
 > 4. **7d**: los anonimizadores. Una base local de ASN de nube y VPN, con su carga mensual por job y sin llamadas externas al marcar, y el detector síncrono `AnonymizerIp` (TST-064, tercera parte; F12). Su fuente y su licencia son la `PREGUNTA ABIERTA` Q1.
 > 5. **7e**: el portal del trabajador en `/mi` (UX-010 y UX-012 en `[WT]`; RF-MAR-016 CA2), la prueba E2E "registrar entrada y salida web" con axe (también en `/configuracion/red`), y el registro en los gates.
@@ -181,6 +181,7 @@ UX-092 ("Centros, geocercas e IP") tiene la pestaña **Red de la oficina**: "ran
 | UX-092 ("Probar mi IP actual"), RF-VER-009, SEC-020, SEC-003 | `CurrentAddressHandler`, `AllowedIpRanges_CurrentAddress` | `AllowedIpRangeEndpointsTests.RF_VER_009_the_current_address_is_the_one_a_web_punch_from_here_would_have_…` (integración, TST-064): sin *front-end* la dirección es nula; detrás del gateway es la del cliente y no la que escribió el navegador, con los rangos que la contienen en orden y `no-store`; IPv6 en su texto canónico; un rango de otro tenant que la contiene no aparece; un rango desactivado nunca coincide.<br>TST-050: la operación en las suites de roles y de aislamiento. |
 | UX-092 (la web) | `OfficeNetworkPage` | `OfficeNetwork.test.tsx`, "Probar mi IP actual": nada se pide antes del clic; los rangos en orden con el nombre del centro y su periodo; ninguna red; sin dirección; el error con su código de soporte y una segunda pregunta. |
 | RNF-004 (p95, informativo; MINOR de #165) | ruta de `POST /punches` | `PunchLatencyTests.RNF_004_the_p95_of_an_online_web_punch_is_measured_with_Testcontainers` (integración). |
+| 06 ENT-PunchNetwork, TST-046 (MINOR de #169) | migración `PunchNetworkAndIpCheck`, `table-classes.json` | `PunchSchemaTests.SEC_005_the_network_of_a_punch_is_one_per_punch_…` (integración): `CK_PunchNetwork_IpAddress` (6 bytes y vacía), `CK_PunchNetwork_Retention`, `FK_PunchNetwork_Punch` y `UQ_PunchNetwork_PunchId`, cada uno con una fila que solo rompe ese; la app inserta y recibe 229 al actualizar o borrar, y el rol de retención borra (R-IP). |
 
 ## Preguntas abiertas
 
