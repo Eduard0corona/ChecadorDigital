@@ -96,10 +96,11 @@ public sealed class InvitationSchemaTests(SqlServerFixture sql)
 
     private static async Task<Guid> AddEmployeeAsync(SqlConnection connection)
     {
+        // For the kiosk only, without email nor phone (CK_Employee_Channel): the schema of the invitation does not look at how the worker is reached.
         var employee = Guid.NewGuid();
         await AppendOnlyTests.ExecuteAsync(connection, $"""
             INSERT INTO org.Employee (Id, TenantId, GivenNames, FamilyName, DisplayName, UsesKioskOnly, OvertimeRestricted, DataLifecycleState)
-            VALUES ('{employee}', @tenant, N'Persona', N'Prueba', N'Persona', 0, 0, 'Active');
+            VALUES ('{employee}', @tenant, N'Persona', N'Prueba', N'Persona', 1, 0, 'Active');
             """);
         return employee;
     }
