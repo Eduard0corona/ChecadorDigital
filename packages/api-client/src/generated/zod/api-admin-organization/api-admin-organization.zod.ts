@@ -1050,6 +1050,63 @@ export const EmployerRegistrationsDeactivateResponse = zod.object({
 })
 
 /**
+ * status es Sent, Activated, Expired o Revoked; olderThanDays deja las enviadas hace al menos esos días (RF-ADM-008 CA2: sin activar a los 3 días). Nunca el código.
+ * @summary Invitaciones de los trabajadores de tu alcance, el envío más antiguo primero
+ */
+export const invitationsListQueryOlderThanDaysRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const invitationsListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const InvitationsListQueryParams = zod.object({
+  "status": zod.string().optional(),
+  "olderThanDays": zod.union([zod.int(),zod.stringFormat('int32', invitationsListQueryOlderThanDaysRegExpTwo)]).optional(),
+  "limit": zod.union([zod.int(),zod.stringFormat('int32', invitationsListQueryLimitRegExpTwo)]).optional(),
+  "cursor": zod.string().optional()
+})
+
+export const invitationsListResponseItemsItemReminderCountRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const InvitationsListResponse = zod.object({
+  "items": zod.array(zod.object({
+  "id": zod.uuid(),
+  "employeeId": zod.uuid(),
+  "displayName": zod.string(),
+  "channel": zod.string(),
+  "status": zod.string(),
+  "sentAt": zod.string(),
+  "expiresAt": zod.string(),
+  "activatedAt": zod.string().nullable(),
+  "reminderCount": zod.union([zod.int(),zod.stringFormat('int32', invitationsListResponseItemsItemReminderCountRegExpTwo)])
+})),
+  "nextCursor": zod.string().nullable()
+})
+
+/**
+ * Cada trabajador recibe un código nuevo de 7 días con su QR y el anterior deja de servir; su invitación abierta lo sigue y cuenta un recordatorio, o se abre una. Todos o ninguno. Sin Idempotency-Key: la respuesta lleva los códigos en claro y no se guarda; repetirla imprime códigos nuevos. Un trabajador solo de kiosco no tiene cuenta que activar (422 EmployeeKioskOnly).
+ * @summary Imprimir el código de activación de hasta 100 trabajadores
+ */
+export const InvitationsPrintHeader = zod.object({
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const InvitationsPrintBody = zod.object({
+  "employeeIds": zod.array(zod.uuid()).nullable()
+})
+
+export const InvitationsPrintResponse = zod.object({
+  "items": zod.array(zod.object({
+  "invitationId": zod.uuid(),
+  "employeeId": zod.uuid(),
+  "displayName": zod.string(),
+  "employeeNumber": zod.string(),
+  "code": zod.string(),
+  "qrPayload": zod.string(),
+  "expiresAt": zod.string()
+}))
+})
+
+/**
  * @summary Grupos de políticas de la organización, por nombre
  */
 export const policyGroupsListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');

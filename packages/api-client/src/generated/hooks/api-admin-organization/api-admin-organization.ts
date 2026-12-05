@@ -53,6 +53,8 @@ import type {
   EmployerView,
   EmployersListParams,
   EmploymentChangeView,
+  InvitationPage,
+  InvitationsListParams,
   ManagerAssignmentView,
   ManagerDraft,
   ManagerHistory,
@@ -69,6 +71,8 @@ import type {
   PolicyGroupPage,
   PolicyGroupView,
   PolicyGroupsListParams,
+  PrintInvitationsDraft,
+  PrintedInvitations,
   ProblemDetails,
   RehireDraft,
   TeamDraft,
@@ -2795,6 +2799,201 @@ export const useEmployerRegistrationsDeactivate = <TError = ErrorType<ProblemDet
         TContext
       > => {
       return useMutation(getEmployerRegistrationsDeactivateMutationOptions(options), queryClient);
+    }
+    export const getInvitationsListUrl = (params?: InvitationsListParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/invitations?${stringifiedParams}` : `/api/v1/invitations`
+}
+
+/**
+ * status es Sent, Activated, Expired o Revoked; olderThanDays deja las enviadas hace al menos esos días (RF-ADM-008 CA2: sin activar a los 3 días). Nunca el código.
+ * @summary Invitaciones de los trabajadores de tu alcance, el envío más antiguo primero
+ */
+export const invitationsList = async (params?: InvitationsListParams, options?: Parameters<typeof apiFetch>[1]): Promise<InvitationPage> => {
+
+  return apiFetch<InvitationPage>(getInvitationsListUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getInvitationsListQueryKey = (params?: InvitationsListParams,) => {
+    return [
+    `/api/v1/invitations`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getInvitationsListQueryOptions = <TData = Awaited<ReturnType<typeof invitationsList>>, TError = ErrorType<ProblemDetails>>(params?: InvitationsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof invitationsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getInvitationsListQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof invitationsList>>> = ({ signal }) => invitationsList(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof invitationsList>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type InvitationsListQueryResult = NonNullable<Awaited<ReturnType<typeof invitationsList>>>
+export type InvitationsListQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * status es Sent, Activated, Expired o Revoked; olderThanDays deja las enviadas hace al menos esos días (RF-ADM-008 CA2: sin activar a los 3 días). Nunca el código.
+ * @summary Invitaciones de los trabajadores de tu alcance, el envío más antiguo primero
+ */
+export function useInvitationsList<TData = Awaited<ReturnType<typeof invitationsList>>, TError = ErrorType<ProblemDetails>>(
+ params: undefined |  InvitationsListParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof invitationsList>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof invitationsList>>,
+          TError,
+          Awaited<ReturnType<typeof invitationsList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * status es Sent, Activated, Expired o Revoked; olderThanDays deja las enviadas hace al menos esos días (RF-ADM-008 CA2: sin activar a los 3 días). Nunca el código.
+ * @summary Invitaciones de los trabajadores de tu alcance, el envío más antiguo primero
+ */
+export function useInvitationsList<TData = Awaited<ReturnType<typeof invitationsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: InvitationsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof invitationsList>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof invitationsList>>,
+          TError,
+          Awaited<ReturnType<typeof invitationsList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * status es Sent, Activated, Expired o Revoked; olderThanDays deja las enviadas hace al menos esos días (RF-ADM-008 CA2: sin activar a los 3 días). Nunca el código.
+ * @summary Invitaciones de los trabajadores de tu alcance, el envío más antiguo primero
+ */
+export function useInvitationsList<TData = Awaited<ReturnType<typeof invitationsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: InvitationsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof invitationsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * status es Sent, Activated, Expired o Revoked; olderThanDays deja las enviadas hace al menos esos días (RF-ADM-008 CA2: sin activar a los 3 días). Nunca el código.
+ * @summary Invitaciones de los trabajadores de tu alcance, el envío más antiguo primero
+ */
+export function useInvitationsList<TData = Awaited<ReturnType<typeof invitationsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: InvitationsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof invitationsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getInvitationsListQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getInvitationsPrintUrl = () => {
+
+
+
+
+  return `/api/v1/invitations/print`
+}
+
+/**
+ * Cada trabajador recibe un código nuevo de 7 días con su QR y el anterior deja de servir; su invitación abierta lo sigue y cuenta un recordatorio, o se abre una. Todos o ninguno. Sin Idempotency-Key: la respuesta lleva los códigos en claro y no se guarda; repetirla imprime códigos nuevos. Un trabajador solo de kiosco no tiene cuenta que activar (422 EmployeeKioskOnly).
+ * @summary Imprimir el código de activación de hasta 100 trabajadores
+ */
+export const invitationsPrint = async (printInvitationsDraft: PrintInvitationsDraft, options?: Parameters<typeof apiFetch>[1]): Promise<PrintedInvitations> => {
+
+  return apiFetch<PrintedInvitations>(getInvitationsPrintUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(printInvitationsDraft)
+  }
+);}
+
+
+
+
+
+export const getInvitationsPrintMutationKey = () => ['invitationsPrint'] as const;
+
+export const getInvitationsPrintMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof invitationsPrint>>, TError,InvitationsPrintMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof invitationsPrint>>, TError,InvitationsPrintMutationVariables, TContext> => {
+
+const mutationKey = getInvitationsPrintMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof invitationsPrint>>, InvitationsPrintMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  invitationsPrint(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type InvitationsPrintMutationResult = NonNullable<Awaited<ReturnType<typeof invitationsPrint>>>
+    export type InvitationsPrintMutationBody = BodyType<PrintInvitationsDraft>
+    export type InvitationsPrintMutationError = ErrorType<ProblemDetails>
+    export type InvitationsPrintMutationVariables = {data: BodyType<PrintInvitationsDraft>}
+
+    /**
+ * Cada trabajador recibe un código nuevo de 7 días con su QR y el anterior deja de servir; su invitación abierta lo sigue y cuenta un recordatorio, o se abre una. Todos o ninguno. Sin Idempotency-Key: la respuesta lleva los códigos en claro y no se guarda; repetirla imprime códigos nuevos. Un trabajador solo de kiosco no tiene cuenta que activar (422 EmployeeKioskOnly).
+ * @summary Imprimir el código de activación de hasta 100 trabajadores
+ */
+export const useInvitationsPrint = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof invitationsPrint>>, TError,InvitationsPrintMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof invitationsPrint>>,
+        TError,
+        InvitationsPrintMutationVariables,
+        TContext
+      > => {
+      return useMutation(getInvitationsPrintMutationOptions(options), queryClient);
     }
     export const getPolicyGroupsListUrl = (params?: PolicyGroupsListParams,) => {
   const normalizedParams = new URLSearchParams();

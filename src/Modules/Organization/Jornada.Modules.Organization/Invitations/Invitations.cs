@@ -1,0 +1,298 @@
+using System.Globalization;
+using Jornada.Application;
+using Jornada.Application.Auditing;
+using Jornada.Application.Authorization;
+using Jornada.Infrastructure.Http;
+using Jornada.Infrastructure.Identity;
+using Jornada.Infrastructure.Identity.Activation;
+using Jornada.Modules.Organization.Auditing;
+using Jornada.Modules.Organization.Domain.Invitations;
+using Jornada.Modules.Organization.Employees;
+using Jornada.Modules.Organization.Persistence;
+using Jornada.Modules.Organization.Structure;
+using Jornada.SharedKernel;
+using Microsoft.EntityFrameworkCore;
+using NodaTime;
+using NodaTime.Text;
+using static Jornada.Modules.Organization.Employees.EmployeeVocabulary;
+
+namespace Jornada.Modules.Organization.Invitations;
+
+/// <summary>
+/// Human resources print the activation codes of workers (RF-ADM-008, 05 §8.4: "código de activación impreso/QR"; BLK-F1-009 part 9b): each worker gets
+/// a new code of 7 days, the one they had stops working, and their invitation follows it. The code exists in clear only in the response.
+/// </summary>
+/// <param name="Author">Who prints them.</param>
+/// <param name="Scope">The organizational scope of the caller with <c>Organization.Manage</c>.</param>
+/// <param name="Draft">The workers.</param>
+internal sealed record PrintInvitationsCommand(UserId Author, EmployeeScope Scope, PrintInvitationsDraft Draft) : ICommand<PrintedInvitations>;
+
+/// <summary>The invitations of the workers of the scope (<c>GET /invitations</c>, RF-ADM-008 CA2).</summary>
+/// <param name="Scope">The organizational scope of the caller with <c>Organization.Manage</c>.</param>
+/// <param name="Status">Only the invitations in this state.</param>
+/// <param name="OlderThanDays">Only those sent at least this many days ago (CA2: "sin activar a los 3 días").</param>
+/// <param name="Limit">The size of the page (1 to 200; 50 by default).</param>
+/// <param name="Cursor">The <c>nextCursor</c> of the previous page.</param>
+internal sealed record ListInvitationsQuery(EmployeeScope Scope, string? Status, int? OlderThanDays, int? Limit, string? Cursor) : IQuery<InvitationPage>;
+
+/// <summary>The words of the invitations and the view of one.</summary>
+internal static class InvitationRules
+{
+    /// <summary>The most workers printed at once: a sheet per worker, and every one of them a transaction of the command.</summary>
+    public const int MaxPrinted = 100;
+
+    /// <summary>The longest wait a filter asks about (a year): enough for any follow-up, short enough for the arithmetic of the instants.</summary>
+    public const int MaxOlderThanDays = 366;
+
+    /// <summary>The prefix of the content of the QR (version 1), like <c>JQR1</c> of the rotating QR of the kiosk (05 §5).</summary>
+    public const string QrPrefix = "JACT1";
+
+    /// <summary>422: a worker of the kiosk only has no account to activate (RF-ADM-006 CA1, 05 §8.4).</summary>
+    public const string KioskOnlyCode = "EmployeeKioskOnly";
+
+    private static readonly InstantPattern Rfc3339 = InstantPattern.CreateWithInvariantCulture("uuuu'-'MM'-'dd'T'HH':'mm':'ss'.'fff'Z'");
+
+    /// <summary>The states, as the API names them.</summary>
+    public static readonly string[] Statuses = Enum.GetNames<InvitationStatus>();
+
+    /// <summary>An instant of the store (UTC) in RFC 3339.</summary>
+    public static string Text(DateTime utc) => Rfc3339.Format(Instant.FromDateTimeUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc)));
+
+    /// <summary>The content of the QR of a code: what the app needs to fill both fields, and nothing else (no tenant: the hash finds it).</summary>
+    public static string QrPayload(string code, string employeeNumber) => $"{QrPrefix}:{code}:{employeeNumber}";
+
+    public static InvitationView View(Invitation row, string displayName) => new(
+        row.Id,
+        row.EmployeeId,
+        displayName,
+        row.Channel,
+        row.Status,
+        Text(row.SentAtUtc),
+        Text(row.ExpiresAtUtc),
+        row.ActivatedAtUtc is { } activated ? Text(activated) : null,
+        row.ReminderCount);
+}
+
+internal sealed class PrintInvitationsValidator : IValidator<PrintInvitationsCommand>
+{
+    public IReadOnlyList<Error> Validate(PrintInvitationsCommand instance)
+    {
+        ArgumentNullException.ThrowIfNull(instance);
+        if (instance.Draft?.EmployeeIds is not { } ids || ids.Count == 0)
+        {
+            return [EmployerRules.Invalid("employeeIds", "Falta a quién imprimir: de 1 a 100 trabajadores.")];
+        }
+
+        if (ids.Count > InvitationRules.MaxPrinted)
+        {
+            return [EmployerRules.Invalid("employeeIds", $"Se imprimen hasta {InvitationRules.MaxPrinted} trabajadores a la vez.")];
+        }
+
+        if (ids.Contains(Guid.Empty) || ids.Distinct().Count() != ids.Count)
+        {
+            return [EmployerRules.Invalid("employeeIds", "Cada trabajador va una vez y con su id.")];
+        }
+
+        return [];
+    }
+}
+
+/// <summary>
+/// Prints the codes of the workers, all or none, under the lock of each worker (06 §1.4): each one exists (404) and is in the scope of the caller (403);
+/// none is of the kiosk only (422 <c>EmployeeKioskOnly</c>), has a termination or already activated their account (409). For each one: the open codes are
+/// revoked and a new one is issued; the open invitation follows the new code, with its 7 days and one more reminder, or a new invitation opens. Then the
+/// audit log records each invitation.
+/// </summary>
+/// <remarks>
+/// SUPUESTO (07 lists <c>POST /employees/{employeeId}/invitations</c> with <c>Idempotency-Key</c>): printing has no <c>Idempotency-Key</c>, because the
+/// store of the keys keeps the response for 24 hours (07 §1.4) and the response is the codes in clear. A repeat prints new codes and the sheets of the
+/// first one stop working; the worker still has one open invitation (its filtered unique key).
+/// </remarks>
+internal sealed class PrintInvitationsHandler(
+    OrganizationDbContext context, IEmployeeScopeFilter scopeFilter, IActivationCodeIssuer issuer, IAuditTrail audit, TimeProvider timeProvider)
+    : ICommandHandler<PrintInvitationsCommand, PrintedInvitations>
+{
+    private const string Channel = nameof(ActivationChannel.Printed);
+    private const string Sent = nameof(InvitationStatus.Sent);
+
+    public async Task<Result<PrintedInvitations>> Handle(PrintInvitationsCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        var ids = command.Draft.EmployeeIds!;
+
+        // The locks in one order, so two prints of the same workers never wait on each other in a cycle.
+        foreach (var id in ids.Order())
+        {
+            if (!await EmploymentMoves.LockAsync(context, id, cancellationToken).ConfigureAwait(false))
+            {
+                return EmployeeRules.NotFound();
+            }
+        }
+
+        foreach (var id in ids)
+        {
+            if (!await command.Scope.IncludesAsync(EmployeeId.From(id), scopeFilter, cancellationToken).ConfigureAwait(false))
+            {
+                return EmployeeRules.OutOfScope();
+            }
+        }
+
+        var workers = await context.Employees.AsNoTracking().Where(row => ids.Contains(row.Id))
+            .Select(static row => new { row.Id, row.DisplayName, row.UsesKioskOnly })
+            .ToDictionaryAsync(static row => row.Id, cancellationToken).ConfigureAwait(false);
+        if (workers.Values.FirstOrDefault(static row => row.UsesKioskOnly) is { } kiosk)
+        {
+            return Error.BusinessRule(
+                InvitationRules.KioskOnlyCode, $"{kiosk.DisplayName} marca solo en el kiosco, sin correo ni celular: no tiene cuenta que activar.");
+        }
+
+        var employments = (await context.Employments.AsNoTracking().Where(row => ids.Contains(row.EmployeeId)).ToListAsync(cancellationToken).ConfigureAwait(false))
+            .GroupBy(static row => row.EmployeeId)
+            .ToDictionary(static group => group.Key, static group => group.MaxBy(static row => row.HireDate)!);
+        if (ids.FirstOrDefault(id => employments[id].TerminationDate is not null) is var terminated && terminated != Guid.Empty)
+        {
+            return Error.Conflict(InvalidStateTransition, $"{workers[terminated].DisplayName} está dado de baja: no recibe código de activación.");
+        }
+
+        var invitations = await context.Invitations.Where(row => ids.Contains(row.EmployeeId)).ToListAsync(cancellationToken).ConfigureAwait(false);
+        if (invitations.Find(static row => row.Status == nameof(InvitationStatus.Activated)) is { } activated)
+        {
+            return Error.Conflict(InvalidStateTransition, $"{workers[activated.EmployeeId].DisplayName} ya activó su cuenta.");
+        }
+
+        var now = timeProvider.GetUtcNow();
+        var printed = new List<PrintedInvitation>(ids.Count);
+        var rows = new List<Invitation>(ids.Count);
+        foreach (var id in ids)
+        {
+            if (!ActivationCodes.TryNormalizeEmployeeNumber(employments[id].EmployeeNumber, out var number) || number != employments[id].EmployeeNumber)
+            {
+                throw new InvalidOperationException("An employee number outside the rule of CK_Employment_EmployeeNumber.");
+            }
+
+            var issued = await issuer.IssueAsync(id, number, ActivationChannel.Printed, now.UtcDateTime, cancellationToken).ConfigureAwait(false);
+            var invitation = invitations.Find(row => row.EmployeeId == id && row.Status == Sent);
+            if (invitation is null)
+            {
+                invitation = new Invitation
+                {
+                    Id = Guid.CreateVersion7(now),
+                    EmployeeId = id,
+                    Status = Sent,
+                    CreatedAtUtc = now.UtcDateTime,
+                    CreatedByUserId = command.Author,
+                };
+                context.Invitations.Add(invitation);
+            }
+            else
+            {
+                invitation.ReminderCount++;
+                StructureWrites.Stamp(context, invitation, command.Author, timeProvider);
+            }
+
+            invitation.Channel = Channel;
+            invitation.ActivationCodeId = issued.Id;
+            invitation.SentAtUtc = now.UtcDateTime;
+            invitation.ExpiresAtUtc = issued.ExpiresAtUtc;
+            rows.Add(invitation);
+            printed.Add(new PrintedInvitation(
+                invitation.Id,
+                id,
+                workers[id].DisplayName,
+                number,
+                ActivationCodes.Display(issued.Code),
+                InvitationRules.QrPayload(issued.Code, number),
+                InvitationRules.Text(issued.ExpiresAtUtc)));
+        }
+
+        var changes = rows.Select(row => (row, OrganizationAudit.Invitation.Changes(context.Entry(row)))).ToList();
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (DbUpdateException exception) when (StructureWrites.IsDuplicateKey(exception))
+        {
+            // The locks of the workers serialize the prints; the filtered unique key of the open invitations is the second barrier.
+            return Error.Conflict(InvalidStateTransition, "Otro envío de la invitación de uno de los trabajadores terminó antes: vuelve a imprimir.");
+        }
+
+        foreach (var (row, rowChanges) in changes)
+        {
+            await audit.RecordAsync(OrganizationAudit.Actions.InvitationSent, OrganizationAudit.Entities.Invitation, row.Id, rowChanges, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        return new PrintedInvitations(printed);
+    }
+}
+
+internal sealed class ListInvitationsValidator : IValidator<ListInvitationsQuery>
+{
+    public IReadOnlyList<Error> Validate(ListInvitationsQuery instance)
+    {
+        ArgumentNullException.ThrowIfNull(instance);
+        var errors = StructureQueries.PageErrors(status: null, instance.Limit, instance.Cursor, ListInvitationsHandler.Filters(instance));
+        if (instance.Status is { } status && !InvitationRules.Statuses.Contains(status, StringComparer.Ordinal))
+        {
+            errors.Add(EmployerRules.Invalid("status", "El estado de una invitación es Sent, Activated, Expired o Revoked."));
+        }
+
+        if (instance.OlderThanDays is < 0 or > InvitationRules.MaxOlderThanDays)
+        {
+            errors.Add(EmployerRules.Invalid("olderThanDays", $"Los días desde el envío van de 0 a {InvitationRules.MaxOlderThanDays}."));
+        }
+
+        return errors;
+    }
+}
+
+/// <summary>
+/// The invitations of the workers of the scope, the oldest sending first (the ones to remind), then by id; with the name of each worker. The scope
+/// applies to the worker of each invitation, and row-level security to the tenant.
+/// </summary>
+internal sealed class ListInvitationsHandler(OrganizationDbContext context, IEmployeeScopeFilter scopeFilter, TimeProvider timeProvider)
+    : IQueryHandler<ListInvitationsQuery, InvitationPage>
+{
+    /// <summary>The filters of the list, as its cursor keeps them.</summary>
+    public static string Filters(ListInvitationsQuery query) =>
+        StructureQueries.Filters(("status", query.Status), ("olderThanDays", query.OlderThanDays?.ToString(CultureInfo.InvariantCulture)));
+
+    public async Task<Result<InvitationPage>> Handle(ListInvitationsQuery query, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        var limit = query.Limit ?? NameCursor.DefaultLimit;
+        var filters = Filters(query);
+        var invitations = context.Invitations.AsNoTracking().WhereInScope(query.Scope, scopeFilter, static row => EmployeeId.From(row.EmployeeId));
+        if (query.Status is { } status)
+        {
+            invitations = invitations.Where(row => row.Status == status);
+        }
+
+        if (query.OlderThanDays is { } days)
+        {
+            var sentBy = timeProvider.GetUtcNow().UtcDateTime.AddDays(-days);
+            invitations = invitations.Where(row => row.SentAtUtc <= sentBy);
+        }
+
+        if (NameCursor.Decode(query.Cursor, filters) is { } after)
+        {
+            var sentAt = DateTime.ParseExact(after.Name, "O", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
+            invitations = invitations.Where(row => row.SentAtUtc > sentAt || (row.SentAtUtc == sentAt && row.Id > after.Id));
+        }
+
+        // The join goes before the order and the page, so the order is the one of the outer query and not of a subquery that SQL may reorder.
+        var page = await invitations
+            .Join(context.Employees, static row => row.EmployeeId, static employee => employee.Id, static (row, employee) => new { row, employee.DisplayName })
+            .OrderBy(static item => item.row.SentAtUtc)
+            .ThenBy(static item => item.row.Id)
+            .Take(limit + 1)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var items = page.Take(limit).Select(static item => InvitationRules.View(item.row, item.DisplayName)).ToList();
+        var next = page.Count > limit
+            ? new NameCursor(DateTime.SpecifyKind(page[limit - 1].row.SentAtUtc, DateTimeKind.Utc).ToString("O", CultureInfo.InvariantCulture), page[limit - 1].row.Id)
+                .Encode(filters)
+            : null;
+        return new InvitationPage(items, next);
+    }
+}

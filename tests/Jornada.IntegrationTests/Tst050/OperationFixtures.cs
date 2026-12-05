@@ -532,6 +532,15 @@ internal static class OperationFixtures
         },
         ["AllowedIpRanges_Deactivate"] = new() { Seed = static (database, tenant) => AllowedIpRangeAsync(database, tenant), Headers = static ids => IfMatch(ids) },
         ["AllowedIpRanges_CurrentAddress"] = new(),
+
+        // The invitations of BLK-F1-009 part 9b: a worker with an email (one of the kiosk only gets no code), printed again by each role that may; the
+        // print takes no Idempotency-Key, because its response is the codes.
+        ["Invitations_List"] = new(),
+        ["Invitations_Print"] = new()
+        {
+            Seed = static (database, tenant) => InvitedEmployeeAsync(database, tenant),
+            Body = static (_, ids) => new { employeeIds = new[] { ids[EmployeeIds] } },
+        },
     };
 
     /// <summary>The priority of the seeded groups and of the bodies.</summary>
@@ -800,6 +809,8 @@ internal static class OperationFixtures
     /// <summary>The ids of the employers of the body of a work site, by their path in the body.</summary>
     private const string EmployerIds = "employerIds[]";
 
+    private const string EmployeeIds = "employeeIds[]";
+
     // Values of a seed that are not ids: the version of the row for If-Match, and the unique keys a PUT repeats.
     private const string Etag = "etag";
     private const string SeededRfc = "rfc";
@@ -1063,6 +1074,19 @@ internal static class OperationFixtures
     /// A worker of the tenant for the kiosk only, hired on 1-jan-2026 by an employer that operates at an active work site where they are adscribed, and an
     /// active department; with the version of the worker. The ids go by the names of the path, the query and the bodies that take them.
     /// </summary>
+    /// <summary>A worker of <see cref="EmployeeAsync"/> who is reached by email, so they have an account to activate.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> InvitedEmployeeAsync(TestDatabase database, TenantId tenant)
+    {
+        var ids = new Dictionary<string, string>(await EmployeeAsync(database, tenant), StringComparer.Ordinal);
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE org.Employee SET UsesKioskOnly = 0, Email = N'tst050@example.com' WHERE Id = @id;";
+        command.Parameters.AddWithValue("@id", Guid.Parse(ids["employeeId"]));
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        ids[EmployeeIds] = ids["employeeId"];
+        return ids;
+    }
+
     private static async Task<IReadOnlyDictionary<string, string>> EmployeeAsync(TestDatabase database, TenantId tenant)
     {
         var site = await WorkSiteAsync(database, tenant);

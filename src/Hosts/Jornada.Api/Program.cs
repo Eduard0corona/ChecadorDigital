@@ -45,6 +45,9 @@ builder.Services.AddJornadaIdempotency();
 // The envelope encryption of the sensitive columns (ADR-004): the KEK of each tenant in Key Vault (Encryption:KeyVaultUri), local KEKs only in Development.
 builder.Services.AddJornadaEncryption(builder.Configuration, builder.Environment);
 
+// The activation codes of the workers (05 §8.4, BLK-F1-009): the pepper of Activation:CodePepper, validated at start (fails closed outside Development).
+builder.Services.AddActivationCodeIssuing();
+
 // The access tokens of Jornada.Identity and the BFF of the web (05 §8.1–§8.2), and the session endpoints of the person (07 §3).
 builder.Services.AddJornadaApiAuthentication(builder.Configuration, builder.Environment);
 
