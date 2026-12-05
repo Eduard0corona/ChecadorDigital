@@ -524,6 +524,100 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Jornada.Modules.TimeTracking.Persistence.PunchStatusChange", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ActorKind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid?>("ActorUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("FromStatus")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<long>("LedgerSeq")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid?>("NoteId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("OnBehalfOfUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("PunchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("ReferenceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ToStatus")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.HasKey("Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasIndex("NoteId")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_PunchStatusChange_NoteId")
+                        .HasFilter("[NoteId] IS NOT NULL");
+
+                    b.HasIndex("PunchId");
+
+                    b.HasIndex("TenantId", "PunchId", "RecordedAtUtc", "Id")
+                        .IsUnique()
+                        .HasDatabaseName("CIX_PunchStatusChange");
+
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("TenantId", "PunchId", "RecordedAtUtc", "Id"));
+
+                    b.ToTable("PunchStatusChange", "time", t =>
+                        {
+                            t.HasCheckConstraint("CK_PunchStatusChange_ActorKind", "([Reason] IN ('ReviewValidated', 'ReviewReopened', 'InvalidatedByCorrection') AND [ActorKind] = 'User') OR ([Reason] IN ('AutoRevalidated', 'AsyncSignalEscalation') AND [ActorKind] = 'System')");
+
+                            t.HasCheckConstraint("CK_PunchStatusChange_LedgerSeq", "[LedgerSeq] >= 1");
+
+                            t.HasCheckConstraint("CK_PunchStatusChange_Note", "[Reason] NOT IN ('ReviewReopened') OR [NoteId] IS NOT NULL");
+
+                            t.HasCheckConstraint("CK_PunchStatusChange_Reference", "[Reason] NOT IN ('AutoRevalidated', 'InvalidatedByCorrection') OR [ReferenceId] IS NOT NULL");
+
+                            t.HasCheckConstraint("CK_PunchStatusChange_Transition", "([FromStatus] = 'UnderReview' AND [Reason] = 'ReviewValidated' AND [ToStatus] = 'Valid') OR ([FromStatus] = 'UnderReview' AND [Reason] = 'AutoRevalidated' AND [ToStatus] = 'Valid') OR ([FromStatus] = 'UnderReview' AND [Reason] = 'InvalidatedByCorrection' AND [ToStatus] = 'Invalidated') OR ([FromStatus] = 'Valid' AND [Reason] = 'InvalidatedByCorrection' AND [ToStatus] = 'Invalidated') OR ([FromStatus] = 'Valid' AND [Reason] = 'ReviewReopened' AND [ToStatus] = 'UnderReview') OR ([FromStatus] = 'Valid' AND [Reason] = 'AsyncSignalEscalation' AND [ToStatus] = 'UnderReview')");
+
+                            t.HasCheckConstraint("CK_PunchStatusChange_User", "[ActorKind] <> 'User' OR [ActorUserId] IS NOT NULL");
+                        });
+                });
+
             modelBuilder.Entity("Jornada.Modules.TimeTracking.Persistence.PunchView", b =>
                 {
                     b.Property<Guid>("PunchId")
@@ -686,6 +780,22 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired()
                         .HasConstraintName("FK_PunchAnnotation_Punch");
+                });
+
+            modelBuilder.Entity("Jornada.Modules.TimeTracking.Persistence.PunchStatusChange", b =>
+                {
+                    b.HasOne("Jornada.Modules.TimeTracking.Persistence.PunchNote", null)
+                        .WithOne()
+                        .HasForeignKey("Jornada.Modules.TimeTracking.Persistence.PunchStatusChange", "NoteId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_PunchStatusChange_PunchNote");
+
+                    b.HasOne("Jornada.Modules.TimeTracking.Persistence.Punch", null)
+                        .WithMany()
+                        .HasForeignKey("PunchId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_PunchStatusChange_Punch");
                 });
 #pragma warning restore 612, 618
         }

@@ -9,7 +9,7 @@ namespace Jornada.Modules.TimeTracking.Persistence;
 /// <summary>
 /// The context of the <c>time</c> schema (06 §3.6), with the tenant filter and row-level security of <see cref="TenantDbContext"/>: <c>time.Punch</c> (with the
 /// provisional rows of the walking skeleton, 10 BLK-F0-012, beside the canonical ones of BLK-F1-006), the attempts, the two projections of the punch path, the rejected submissions,
-/// and the notes of the workers about their punches with their text (D30).
+/// the notes of the workers about their punches with their text (D30), and the changes of the status of a punch after its receipt (RN-180).
 /// </summary>
 internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbContext> options, ITenantContext tenantContext, UnitOfWorkConnection? unitOfWork = null)
     : TenantDbContext(options, tenantContext, unitOfWork)
@@ -28,6 +28,8 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
 
     internal DbSet<PunchAnnotation> PunchAnnotations => Set<PunchAnnotation>();
 
+    internal DbSet<PunchStatusChange> PunchStatusChanges => Set<PunchStatusChange>();
+
     /// <inheritdoc />
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {
@@ -40,6 +42,7 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
         ConfigureRejectedSubmission(modelBuilder);
         ConfigurePunchNote(modelBuilder);
         ConfigurePunchAnnotation(modelBuilder);
+        ConfigurePunchStatusChange(modelBuilder);
     }
 
     // The columns of 06 ENT-Punch that the online punch path writes: all null on a provisional row, all set on a canonical one (the clock skew too, when
@@ -300,6 +303,42 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
     private static readonly string FolioPattern = $"J-{string.Concat(Enumerable.Repeat(CrockfordClass, 5))}-{string.Concat(Enumerable.Repeat(CrockfordClass, 5))}";
 
     private const string CrockfordClass = "[0-9A-HJKMNP-TV-Z]";
+
+    // 06 ENT-PunchStatusChange: append-only, read by its punch (its history, oldest first). The database keeps RN-180 as well as the domain: only its
+    // transitions, each one by its kind of actor, with the reference and the note it needs. Whether the person is the worker (RN-170) needs the identity of
+    // the worker, so only the domain checks it (06: "validación en dominio").
+    private static void ConfigurePunchStatusChange(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<PunchStatusChange>(entity =>
+        {
+            entity.ToTable("PunchStatusChange", static table =>
+            {
+                table.HasCheckConstraint("CK_PunchStatusChange_Transition", PunchStatusChangeVocabulary.TransitionCheck);
+                table.HasCheckConstraint("CK_PunchStatusChange_ActorKind", PunchStatusChangeVocabulary.ActorKindCheck);
+                table.HasCheckConstraint("CK_PunchStatusChange_User", "[ActorKind] <> 'User' OR [ActorUserId] IS NOT NULL");
+                table.HasCheckConstraint("CK_PunchStatusChange_Reference", PunchStatusChangeVocabulary.ReferenceCheck);
+                table.HasCheckConstraint("CK_PunchStatusChange_Note", PunchStatusChangeVocabulary.NoteCheck);
+                table.HasCheckConstraint("CK_PunchStatusChange_LedgerSeq", "[LedgerSeq] >= 1");
+            });
+
+            entity.HasKey(static change => change.Id).IsClustered(false);
+            entity.HasIndex(static change => new { change.TenantId, change.PunchId, change.RecordedAtUtc, change.Id })
+                .HasDatabaseName("CIX_PunchStatusChange")
+                .IsUnique()
+                .IsClustered();
+            entity.HasIndex(static change => change.NoteId).HasDatabaseName("UQ_PunchStatusChange_NoteId").IsUnique().HasFilter("[NoteId] IS NOT NULL");
+            entity.HasOne<Punch>().WithMany().HasForeignKey(static change => change.PunchId)
+                .HasConstraintName("FK_PunchStatusChange_Punch")
+                .OnDelete(DeleteBehavior.NoAction);
+            entity.HasOne<PunchNote>().WithOne().HasForeignKey<PunchStatusChange>(static change => change.NoteId)
+                .HasConstraintName("FK_PunchStatusChange_PunchNote")
+                .OnDelete(DeleteBehavior.NoAction);
+
+            entity.Property(static change => change.Id).ValueGeneratedNever();
+            entity.Property(static change => change.FromStatus).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static change => change.ToStatus).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static change => change.Reason).HasMaxLength(32).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static change => change.ActorKind).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+        });
 
     private static string Quoted(IEnumerable<string> values) => string.Join(", ", values.Select(static value => $"'{value}'"));
 }
