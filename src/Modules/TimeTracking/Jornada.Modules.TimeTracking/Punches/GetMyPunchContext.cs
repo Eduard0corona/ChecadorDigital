@@ -11,8 +11,9 @@ namespace Jornada.Modules.TimeTracking.Punches;
 /// <summary>
 /// Where and how the person punches now (07 API-Me, <c>GET /me/punch-context</c>; RF-VER-010, RN-141): the work mode of the day and the channels the rule
 /// of verification offers in it, read as <c>POST /punches</c> reads them (<see cref="PunchDays"/>). The web shows no button for a channel the rule does not
-/// offer and says where to punch instead (09 F-02, RF-VER-011: "Un canal no permitido no ofrece el botón"). It also gives the window in which the web does
-/// not send a second punch of the same type (RN-023, RF-MAR-005 CA2), from the policies of the worker on that day.
+/// offer and says where to punch instead (09 F-02, RF-VER-011: "Un canal no permitido no ofrece el botón"), and none for a type of punch whose methods a
+/// browser cannot pass, from the methods of the rule by type (09 §3.2; BLK-F1-007 part 7e-2). It also gives the window in which the web does not send a
+/// second punch of the same type (RN-023, RF-MAR-005 CA2), from the policies of the worker on that day.
 /// </summary>
 /// <param name="Person">The authenticated person; the worker is their employee record (<see cref="ITenantMembers.GetEmployeeAsync"/>).</param>
 internal sealed record GetMyPunchContextQuery(UserId Person) : IQuery<MyPunchContext>;
@@ -37,7 +38,14 @@ internal sealed class GetMyPunchContextHandler(ITenantMembers members, IOrganiza
             || await PunchDays.ReadAsync(organization, scheduling, employee, now, cancellationToken).ConfigureAwait(false) is not { } day)
         {
             return new MyPunchContext(
-                RecordPunchHandler.InactiveEmployment, serverInstant, Date: null, TimeZone: null, WorkMode: null, Channels: [], DuplicateWindowSeconds: null);
+                RecordPunchHandler.InactiveEmployment,
+                serverInstant,
+                Date: null,
+                TimeZone: null,
+                WorkMode: null,
+                Channels: [],
+                DuplicateWindowSeconds: null,
+                Methods: null);
         }
 
         return new MyPunchContext(
@@ -47,6 +55,7 @@ internal sealed class GetMyPunchContextHandler(ITenantMembers members, IOrganiza
             day.Where.TimeZone,
             day.Mode.ToString(),
             [.. day.Channels.Select(static channel => channel.ToString())],
-            (int)day.Where.Policies.DuplicateWindow.TotalSeconds);
+            (int)day.Where.Policies.DuplicateWindow.TotalSeconds,
+            PunchTypeMethods.Of(day.Where.VerificationRule.Definition.For(day.Mode)));
     }
 }

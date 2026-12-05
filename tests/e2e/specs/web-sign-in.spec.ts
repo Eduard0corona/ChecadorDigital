@@ -9,9 +9,10 @@ import { identityUrl } from '../support/urls';
  * (05 §8.2) to the pages of Jornada.Identity: password, enrolment of the authenticator app (SEC-024: every account that
  * signs in with a password needs a second factor), the recovery codes, and back to the API with the session cookie.
  * Then the sign-out (SEC-026: revokes the refresh token; SEC-044: needs X-CSRF) and a second sign-in with the code of
- * the app. Every page of the identity provider passes axe (TST-111). Then the walking skeleton (BLK-F0-012): the account, a worker, records its entry
- * from the start page of the web and sees it. Then the web app with that session (BLK-F0-010): its reference page passes axe in light and dark, at
- * 360 px and 1280 px, and leaves its captures for the PR.
+ * the app. Every page of the identity provider passes axe (TST-111). Then the portal of the worker (BLK-F0-012, BLK-F1-007): the account, only a worker,
+ * lands on "Mi jornada" from the start page, records its entry and its exit from the web, sees the receipt of each and its punches of today, and the page
+ * passes axe at each step. Then the web app with that session (BLK-F0-010): its reference page passes axe in light and dark, at 360 px and 1280 px, and
+ * leaves its captures for the PR.
  */
 const email = required('E2E_EMAIL');
 const password = required('E2E_PASSWORD');
@@ -25,7 +26,7 @@ interface Session {
   methods: string[];
 }
 
-test('inicio de sesión web con MFA: alta del autenticador, códigos de recuperación, sesión, cierre, segundo inicio con el código y marcaje web @SEC-024 @SEC-026 @SEC-044 @TST-111', async ({
+test('inicio de sesión web con MFA: alta del autenticador, códigos de recuperación, sesión, cierre, segundo inicio con el código, y registrar entrada y salida web @SEC-024 @SEC-026 @SEC-044 @TST-111 @RF-MAR-016', async ({
   page,
 }) => {
   await page.goto(sessionPath);
@@ -115,13 +116,17 @@ test('inicio de sesión web con MFA: alta del autenticador, códigos de recupera
   expect(second.userId).toBe(first.userId);
   expect(second.methods).toEqual(expect.arrayContaining(['pwd', 'otp', 'mfa']));
 
-  // 8. BLK-F0-012, the walking skeleton: the worker records the entry from the start page of the web (PunchButton), through the BFF, into time.Punch
-  // under row-level security, with the time of the server (RN-007), and sees it among the punches of today. The page passes axe before and after.
+  // 8. BLK-F0-012 and BLK-F1-007, "registrar entrada y salida web": the account is only a worker, so the start page takes it to its portal (/mi, 09
+  // §3.2), which says that today it works from home. It records the entry (PunchButton), through the BFF, into time.Punch under row-level security, with
+  // the time of the server (RN-007), and sees its receipt (UX-012) and its punches of today; then the exit. The page passes axe at each step.
   // The clock of the browser goes three hours behind the runner and the API, which share one: only the receipt by the server falls within seconds of
   // the click (RN-007, D50: the wall clock of the device is kept, never the official time). Behind and not ahead, so the local "today" of the browser
   // always begins before the punch, at any hour of the run.
   await page.clock.setSystemTime(Date.now() - 3 * 3_600_000);
   await page.goto('/');
+  await expect(page).toHaveURL(/\/mi$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Mi jornada' })).toBeVisible();
+  await expect(page.getByText('Hoy trabajas desde casa.')).toBeVisible();
   const panel = page.getByRole('region', { name: 'Registrar mi jornada' });
   await expect(panel.getByText('Fuera de jornada')).toBeVisible();
   await expect(panel.getByText('Todavía no registras nada hoy.')).toBeVisible();
@@ -134,6 +139,9 @@ test('inicio de sesión web con MFA: alta del autenticador, códigos de recupera
   ).toHaveCount(1);
   await expect(panel.getByText(/^Trabajando desde \d{2}:\d{2}$/)).toBeVisible();
   await expect(panel.getByRole('button', { name: /Registrar salida/ })).toBeEnabled();
+  const entry = panel.getByRole('region', { name: 'Entrada registrada' });
+  await expect(entry.getByText('Válido')).toBeVisible();
+  await expect(entry.getByText(/^J-[0-9A-Z]{5}-[0-9A-Z]{5}$/)).toBeVisible();
   await expectAccessible(page);
   await page.screenshot({ path: 'test-results/screenshots/marcaje-web.png', fullPage: true });
   const mine = await call(page, 'GET', '/api/v1/me/punches');
@@ -171,6 +179,24 @@ test('inicio de sesión web con MFA: alta del autenticador, códigos de recupera
   }).format(new Date(punches[0]?.occurredAt ?? ''));
   await expect(panel.getByRole('status')).toHaveText(`Listo: Entrada a las ${official}.`);
   await expect(panel.getByText(`Trabajando desde ${official}`)).toBeVisible();
+
+  // The exit, from the same page: its receipt replaces the one of the entry, the day ends and its two punches are listed; the page passes axe.
+  await panel.getByRole('button', { name: /Registrar salida/ }).click();
+  await expect(panel.getByRole('status')).toHaveText(/^Listo: Salida a las \d{2}:\d{2}\.$/);
+  await expect(panel.getByRole('region', { name: 'Salida registrada' })).toBeVisible();
+  await expect(panel.getByText('Fuera de jornada')).toBeVisible();
+  await expect(
+    panel.getByRole('list', { name: 'Tus registros de hoy' }).getByRole('listitem'),
+  ).toHaveCount(2);
+  await expectAccessible(page);
+  await page.screenshot({
+    path: 'test-results/screenshots/marcaje-web-salida.png',
+    fullPage: true,
+  });
+  const both = await call(page, 'GET', '/api/v1/me/punches');
+  expect(
+    (JSON.parse(both.body) as { items: { type: string }[] }).items.map((item) => item.type),
+  ).toEqual(['ClockOut', 'ClockIn']);
 
   // 9. The web (BLK-F0-010) with that session: the reference page in light and dark, at 360 px and 1280 px, passes axe, and its captures go to
   // the PR (CI uploads test-results/screenshots). The build of CI has the page (VITE_REFERENCE_PAGE); production does not.

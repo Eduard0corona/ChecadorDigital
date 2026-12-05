@@ -114,6 +114,7 @@ export * from './punchReceipt';
 export * from './punchSubmission';
 export * from './punchSubmissionResult';
 export * from './punchSummary';
+export * from './punchTypeMethods';
 export * from './regulatoryParameterDraft';
 export * from './regulatoryParameterSetDetail';
 export * from './regulatoryParameterSetDraft';

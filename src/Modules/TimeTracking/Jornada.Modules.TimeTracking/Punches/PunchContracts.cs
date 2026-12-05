@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Jornada.Modules.Organization.Contracts.Verification;
 
 namespace Jornada.Modules.TimeTracking.Punches;
 
@@ -219,9 +220,9 @@ internal sealed record PunchReceipt(
     string Fingerprint);
 
 /// <summary>
-/// The answer of <c>GET /me/punch-context</c> (07 API-Me), as far as the web needs it: the work mode of the day, its channels (RF-VER-010, RN-141) and the
-/// window of RN-023 in the client. SUPUESTO: 07 gives this endpoint no schema; the rest of its row (the methods of the rule by type, the geofences, the
-/// schedule of today and tomorrow, the offline window, the clock threshold and the next action) comes with the app (BLK-F1-012), which is who needs it.
+/// The answer of <c>GET /me/punch-context</c> (07 API-Me), as far as the web needs it: the work mode of the day, its channels and the methods of its rule
+/// by type (RF-VER-010, RN-141), and the window of RN-023 in the client. SUPUESTO: 07 gives this endpoint no schema; the rest of its row (the geofences,
+/// the schedule of today and tomorrow, the offline window, the clock threshold and the next action) comes with the app (BLK-F1-012), which is who needs it.
 /// </summary>
 /// <param name="Status"><c>Active</c>, or <c>InactiveEmployment</c> without a labour relation in force now (the reason of 07 §4); then no day.</param>
 /// <param name="ServerInstant">The instant of the server the day is read at (RFC 3339 UTC with milliseconds).</param>
@@ -236,5 +237,47 @@ internal sealed record PunchReceipt(
 /// <c>P.Attendance.duplicate_window_seconds</c> of the worker now (RN-023, 0 to 60): the client does not create a punch of the same type within it after
 /// another accepted one (RF-MAR-005 CA2). The server keeps one that arrives anyway, with <c>NearDuplicate</c>. Null without a relation in force.
 /// </param>
+/// <param name="Methods">
+/// The methods the rule asks of each type of punch in that mode (07 "regla de verificación efectiva por tipo"); null without a relation in force. The web
+/// offers no button for a type it cannot verify (09 §3.2: a browser takes no QR and no photo).
+/// </param>
 internal sealed record MyPunchContext(
-    string Status, string ServerInstant, string? Date, string? TimeZone, string? WorkMode, IReadOnlyList<string> Channels, int? DuplicateWindowSeconds);
+    string Status,
+    string ServerInstant,
+    string? Date,
+    string? TimeZone,
+    string? WorkMode,
+    IReadOnlyList<string> Channels,
+    int? DuplicateWindowSeconds,
+    PunchTypeMethods? Methods);
+
+/// <summary>
+/// The methods a rule of verification asks of each type of punch on one day (RN-141: <c>Required = AND de grupos; grupo = OR de métodos</c>): every group
+/// must pass, and a group passes when one of its methods does (<c>RotatingQr</c>, <c>Geofence</c>, <c>FreeLocation</c>, <c>WebIp</c>,
+/// <c>SelfieEvidence</c>). An empty list asks for nothing.
+/// </summary>
+/// <param name="ClockIn">The groups of the start of the workday.</param>
+/// <param name="ClockOut">The groups of its end.</param>
+/// <param name="BreakStart">The groups of the start of a break.</param>
+/// <param name="BreakEnd">The groups of its end.</param>
+internal sealed record PunchTypeMethods(
+    IReadOnlyList<IReadOnlyList<string>> ClockIn,
+    IReadOnlyList<IReadOnlyList<string>> ClockOut,
+    IReadOnlyList<IReadOnlyList<string>> BreakStart,
+    IReadOnlyList<IReadOnlyList<string>> BreakEnd)
+{
+    /// <summary>The groups of every type of punch of <paramref name="rule"/>, each method by its name.</summary>
+    /// <param name="rule">What the rule asks in the mode of the day.</param>
+    public static PunchTypeMethods Of(ModeRequirement rule)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+        return new(
+            Groups(rule, RulePunchType.ClockIn),
+            Groups(rule, RulePunchType.ClockOut),
+            Groups(rule, RulePunchType.BreakStart),
+            Groups(rule, RulePunchType.BreakEnd));
+    }
+
+    private static IReadOnlyList<IReadOnlyList<string>> Groups(ModeRequirement rule, RulePunchType type) =>
+        [.. rule.For(type).AllOf.Select(static IReadOnlyList<string> (group) => [.. group.Select(static method => method.ToString())])];
+}

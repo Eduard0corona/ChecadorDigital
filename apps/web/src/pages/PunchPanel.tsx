@@ -16,7 +16,14 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useOnline } from '../app/online';
-import { isEstimatedTime, nextActions, startOfLocalDay, uuidv7, webPunch } from '../app/punch';
+import {
+  browserCanPass,
+  isEstimatedTime,
+  nextActions,
+  startOfLocalDay,
+  uuidv7,
+  webPunch,
+} from '../app/punch';
 import { PunchReceipt } from './PunchReceipt';
 
 const typeLabels = {
@@ -143,8 +150,9 @@ type Refusal = { kind: 'notActive' } | { kind: 'channel'; detail: string | null 
  *
  * A channel the rule of the day does not offer has no button (RF-VER-011, RN-141; 09 F-02): when `/me/punch-context` says that the browser is not a
  * channel of today, the panel says where to punch instead (RF-VER-010 CA1). Only that answer hides the buttons: while it loads, when it fails, or for an
- * account that is not active (whose refusal keeps the attempt, RF-MAR-001 CA3), the buttons stay and the server decides. A lost punch keeps its button
- * whatever the context says, because sending that same body again is always safe.
+ * account that is not active (whose refusal keeps the attempt, RF-MAR-001 CA3), the buttons stay and the server decides. A type of punch whose rule asks
+ * for a QR or a photo, which a browser does not take, has no button either, and when none is left the panel says to use the app or the kiosk (09 §3.2).
+ * A lost punch keeps its button whatever the context says, because sending that same body again is always safe.
  *
  * A punch is never recorded twice by the web (RN-023, RF-MAR-005):
  * - a tap mints one key (`clientPunchId`); an answer that is lost (the network or a 5xx) is retried with the same body, and after the retries the
@@ -276,6 +284,12 @@ export function PunchPanel({
       ? context.data
       : null;
 
+  // The punches the browser can make: a type whose rule asks for a QR or a photo has no button (09 §3.2), unless it is the lost punch, whose same body is
+  // always safe to send again. When none is left, the panel says to use the app or the kiosk instead.
+  const rule = lost === null && context.data?.status === 'Active' ? context.data.methods : null;
+  const offered = rule ? actions.filter((action) => browserCanPass(rule, action)) : actions;
+  const captureOnly = elsewhere === null && actions.length > 0 && offered.length === 0;
+
   const press = (action: PunchAction) => {
     // The punch whose answer was lost goes again with the same key; any other waits until it is settled.
     if (lost !== null) {
@@ -356,6 +370,8 @@ export function PunchPanel({
           </p>
           {elsewhere !== null ? (
             <p className="text-body">{whereToPunch(elsewhere)}</p>
+          ) : captureOnly ? (
+            <p className="text-body">{t('page.punch.captureRequired')}</p>
           ) : (
             <div className="flex flex-col gap-3">
               {!online && (
@@ -363,7 +379,7 @@ export function PunchPanel({
                   {t('page.punch.offline')}
                 </p>
               )}
-              {actions.map((action, index) => (
+              {offered.map((action, index) => (
                 <PunchButton
                   action={action}
                   disabled={latestQuery.isPending || context.isPending || busy || !online}

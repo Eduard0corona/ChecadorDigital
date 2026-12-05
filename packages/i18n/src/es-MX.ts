@@ -265,6 +265,8 @@ export const esMX = {
       todayError: 'No pudimos cargar tus registros de hoy.',
       // UX-010 `[WT]`: the web keeps no queue offline, so without a network the button is disabled and says to use the app.
       offline: 'Sin conexión. Usa la app para registrar sin internet.',
+      // 09 §3.2: the rule of the day asks for a QR or a photo, which a browser does not take.
+      captureRequired: 'Desde la computadora no puedes registrar. Usa la app o el kiosco.',
       // UX-010 2 (the context of the day) and 7 (the last punch, whatever the day, and its receipt).
       remoteToday: 'Hoy trabajas desde casa.',
       last: 'Último registro: {{type}} {{time}} · {{status}} · Folio {{folio}}',

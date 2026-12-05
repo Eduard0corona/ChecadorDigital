@@ -58,6 +58,7 @@ const webDay: MyPunchContext = {
   workMode: 'OnSite',
   channels: ['App', 'Web'],
   duplicateWindowSeconds: 60,
+  methods: null,
 };
 
 const dayFrom = (workMode: string, ...channels: string[]): MyPunchContext => ({
@@ -586,6 +587,41 @@ describe('PunchPanel (UX-010 in the web, BLK-F0-012)', () => {
     expect(posts()).toHaveLength(0);
   });
 
+  it('offers no button when the rule of the day asks for a photo at the entry, and says to use the app or the kiosk (09 §3.2)', async () => {
+    const { posts } = renderPanel([], [], {
+      ...webDay,
+      methods: { clockIn: [['SelfieEvidence']], clockOut: [], breakStart: [], breakEnd: [] },
+    });
+
+    expect(
+      await screen.findByText('Desde la computadora no puedes registrar. Usa la app o el kiosco.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Registrar/ })).not.toBeInTheDocument();
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('offers the button when every group of the rule has a method the browser can try: "QR o red de la oficina" (09 §3.2, RN-141)', async () => {
+    renderPanel([], [], {
+      ...webDay,
+      methods: { clockIn: [['RotatingQr', 'WebIp']], clockOut: [], breakStart: [], breakEnd: [] },
+    });
+
+    await enabled(/Registrar entrada/);
+    expect(
+      screen.queryByText('Desde la computadora no puedes registrar. Usa la app o el kiosco.'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('hides only the punch the browser cannot make: a photo at the start of a break leaves the exit (09 §3.2)', async () => {
+    renderPanel([summary('p1', 'ClockIn', '2027-01-15T15:00:00.000Z')], [], {
+      ...webDay,
+      methods: { clockIn: [], clockOut: [], breakStart: [['SelfieEvidence']], breakEnd: [] },
+    });
+
+    await enabled(/Registrar salida/);
+    expect(screen.queryByRole('button', { name: /Iniciar comida/ })).not.toBeInTheDocument();
+  });
+
   it.each([
     [dayFrom('Remote', 'App'), 'En teletrabajo se marca desde la app, no desde la web.'],
     [
@@ -611,6 +647,7 @@ describe('PunchPanel (UX-010 in the web, BLK-F0-012)', () => {
         workMode: null,
         channels: [],
         duplicateWindowSeconds: null,
+        methods: null,
       },
     ],
   ])('keeps the button when %s: the server decides (RN-141)', async (_, day) => {

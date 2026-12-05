@@ -47,6 +47,11 @@ public sealed partial class StructureEndpointsTests
             // before the tap.
             using var plant = await ClientAsync(identity, october, operador);
             await ShouldPunchFromAsync(plant, "OnSite", "Kiosk");
+
+            // With the methods of its rule by type (07 "regla de verificación efectiva por tipo"): a selfie for every punch, which a browser does not
+            // take (09 §3.2, BLK-F1-007 part 7e-2).
+            await ShouldAskAsync(
+                plant, """{"clockIn":[["SelfieEvidence"]],"clockOut":[["SelfieEvidence"]],"breakStart":[["SelfieEvidence"]],"breakEnd":[["SelfieEvidence"]]}""");
             var refused = Guid.CreateVersion7();
             var (status, problem, _) = await SendAsync(plant, HttpMethod.Post, PunchesPath, WebPunch(refused));
             status.ShouldBe(HttpStatusCode.Conflict, problem.ToJsonString());
@@ -64,6 +69,7 @@ public sealed partial class StructureEndpointsTests
             // At the office the rule of the tenant governs: the browser is a channel.
             using var office = await ClientAsync(identity, october, oficinista);
             await ShouldPunchFromAsync(office, "OnSite", "App", "Web");
+            await ShouldAskAsync(office, """{"clockIn":[],"clockOut":[],"breakStart":[],"breakEnd":[]}""");
             var (recorded, body, _) = await SendAsync(office, HttpMethod.Post, PunchesPath, WebPunch(Guid.CreateVersion7()));
             recorded.ShouldBe(HttpStatusCode.Created, body.ToJsonString());
         }
@@ -192,6 +198,14 @@ public sealed partial class StructureEndpointsTests
         status.ShouldBe(HttpStatusCode.OK, context.ToJsonString());
         ((string?)context["status"], (string?)context["workMode"]).ShouldBe(("Active", workMode), context.ToJsonString());
         context["channels"]!.AsArray().Select(static channel => (string?)channel).ShouldBe(channels, context.ToJsonString());
+    }
+
+    /// <summary>The methods of the rule of the person now by type of punch, as <c>GET /me/punch-context</c> gives them (07, RN-141; BLK-F1-007 part 7e-2).</summary>
+    private static async Task ShouldAskAsync(HttpClient client, string methods)
+    {
+        var (status, context, _) = await SendAsync(client, HttpMethod.Get, MyPunchContextPath);
+        status.ShouldBe(HttpStatusCode.OK, context.ToJsonString());
+        context["methods"].ShouldNotBeNull(context.ToJsonString()).ToJsonString().ShouldBe(methods);
     }
 
     /// <summary>A rule of verification with <paramref name="onSite"/> on site, and remote and in the field as the rule by default (02 §4.1).</summary>

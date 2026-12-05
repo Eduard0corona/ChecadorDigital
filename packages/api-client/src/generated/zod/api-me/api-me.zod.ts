@@ -22,6 +22,12 @@ export const MeGetPunchContextResponse = zod.object({
   "timeZone": zod.string().nullable(),
   "workMode": zod.string().nullable(),
   "channels": zod.array(zod.string()),
-  "duplicateWindowSeconds": zod.union([zod.int(),zod.stringFormat('int32', meGetPunchContextResponseDuplicateWindowSecondsRegExpTwo)]).nullable()
+  "duplicateWindowSeconds": zod.union([zod.int(),zod.stringFormat('int32', meGetPunchContextResponseDuplicateWindowSecondsRegExpTwo)]).nullable(),
+  "methods": zod.union([zod.null(),zod.object({
+  "clockIn": zod.array(zod.array(zod.string())),
+  "clockOut": zod.array(zod.array(zod.string())),
+  "breakStart": zod.array(zod.array(zod.string())),
+  "breakEnd": zod.array(zod.array(zod.string()))
+})])
 })
 
