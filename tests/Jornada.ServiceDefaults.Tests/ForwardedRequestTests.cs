@@ -112,6 +112,30 @@ public sealed class ForwardedRequestTests
         context.Request.Headers.UserAgent.ToString().ShouldBe("Mozilla/5.0", "only the headers of the proxies go");
     }
 
+    [Theory]
+    [InlineData(null, "no header")]
+    [InlineData("10.40.0.5", "a hop of the gateway without the entry before it")]
+    public async Task SEC_020_behind_the_front_end_the_middleware_never_leaves_the_internal_address_of_the_platform_as_the_client(string? forwardedFor, string why)
+    {
+        // The connection of App Service: its internal address, never the client (the test host of a whole app gives none, so this is where it is seen).
+        var context = new DefaultHttpContext();
+        context.Connection.RemoteIpAddress = IPAddress.Parse("169.254.129.3");
+        context.Request.Scheme = "http";
+        context.Request.Host = new HostString("app-jornada-api-staging.azurewebsites.net");
+        if (forwardedFor is not null)
+        {
+            context.Request.Headers["X-Forwarded-For"] = forwardedFor;
+        }
+
+        var middleware = new ForwardedRequestMiddleware(static _ => Task.CompletedTask, Gateway);
+
+        await middleware.InvokeAsync(context);
+
+        context.Connection.RemoteIpAddress.ShouldBeNull(why);
+        context.Request.Scheme.ShouldBe("https", why);
+        context.Request.Host.ShouldBe(new HostString("app-jornada-api-staging.azurewebsites.net"), why);
+    }
+
     [Fact]
     public async Task SEC_020_with_nothing_in_front_the_middleware_keeps_the_connection_and_still_removes_the_headers_of_the_proxies()
     {
