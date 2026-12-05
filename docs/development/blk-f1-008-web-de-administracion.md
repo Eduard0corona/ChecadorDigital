@@ -438,7 +438,7 @@ UX-098 (Roles y usuarios) pide la pestaña **Usuarios**: cada persona con sus ro
 - **El nombre es el de la cuenta** (`identity.User.DisplayName`), uno por persona en todos sus tenants. El del trabajador vive en su ficha, y quien no es trabajador (un auditor externo) también tiene cuenta.
 - **Los roles vigentes y programados van en la persona.** UX-098 los muestra como chips en la tabla, y leerlos con `GET /role-assignments?userId=` haría una consulta por fila. El historial completo sigue en `/role-assignments`.
 - **Quien salió sigue en la lista**, con su estado: la revisión de accesos de UX-098 necesita nombrar a quien tuvo un rol.
-- **El gate expand/contract lee `ToView`.** La entidad de la vista es la primera del repo sobre una vista (`ToTable((string)null)` y `ToView`), y `tools/check_expand_contract.py` no la conocía: su autoprueba exige que cada snapshot real se lea sin llamadas desconocidas. Ahora guarda las columnas de esa entidad con el nombre de la vista, como si fuera una tabla: un contract que nombre la vista sigue cubierto, y las columnas de las tablas que la vista lee ya las mapean sus propias entidades. Prueba: `test_an_entity_on_a_view_keeps_its_columns_under_the_view`.
+- **El gate expand/contract lee `ToView`.** La entidad de la vista es la primera del repo sobre una vista (`ToTable((string)null)` y `ToView`), y `tools/check_expand_contract.py` no la conocía: su autoprueba exige que cada snapshot real se lea sin llamadas desconocidas. Ahora guarda las columnas de esa entidad con el nombre de la vista, como si fuera una tabla: un contract que nombre la vista sigue cubierto. Las columnas de las tablas que la vista lee las sigue desde la 8g-2 (§15). Prueba: `test_an_entity_on_a_view_keeps_its_columns_under_the_view`.
 
 ### Trazabilidad (parte 8g-1)
 
@@ -467,6 +467,8 @@ UX-098 (Roles y usuarios) tiene la pestaña **Usuarios**: cada persona con sus r
 - **El día de la revocación se muestra en la zona de los roles** (America/Mexico_City, `AssignedRolesReader.ValidityZone`), la misma con la que la API decide si un rol está vigente. Así "Revocado el" coincide con el estado.
 - **El historial se ordena en la web.** `/role-assignments` no promete un orden; la ficha las ordena por primer día y luego por id, de la más reciente a la más antigua.
 - **La ficha solo lee.** Asignar con alcance y vigencia y revocar piden reautenticación y llegan con la 8g-3.
+- **El gate expand/contract sigue las columnas que lee una vista** (MINOR de la revisión de Eduard0corona/ChecadorDigital#188). Leer `ToView` volvió verificables los contracts de `identity`, pero el gate no veía que la vista lee `User.DisplayName`, `User.TwoFactorEnabled` y `UserPasskey`: su SQL está en una migración, que la búsqueda de SQL escrito a mano no lee, y la vista no tiene `SCHEMABINDING`. Ahora, para cada vista que mapea un snapshot de la base, el gate toma su definición vigente (el último `CREATE [OR ALTER] VIEW` en las migraciones de la base, fuera de `Down()`) y la trata como SQL escrito a mano: un `DropColumn` o un `DropTable` de lo que nombra no pasa como contract. Prueba: `test_a_contract_fails_while_a_view_the_base_maps_still_reads_it`.
+- **El cursor de `/users` se prueba con homónimos** (MINOR de la revisión de Eduard0corona/ChecadorDigital#188). Tres personas con el mismo nombre, recorridas de una en una: cada corte cae entre dos nombres iguales, y la unión de las páginas trae a cada una una sola vez, en el orden de `uniqueidentifier` de SQL Server. La misma prueba fija que un rol cuyo último día es hoy sigue siendo un chip, y que uno que terminó ayer ya es historial.
 
 ### Trazabilidad (parte 8g-2)
 
@@ -475,6 +477,8 @@ UX-098 (Roles y usuarios) tiene la pestaña **Usuarios**: cada persona con sus r
 | RF-ADM-011 (las personas con sus roles y su segundo factor) | `UsersPage`, `RoleChips`, `useScopeLabel` | `Roles.test.tsx`: `RF_ADM_011_lists_the_people_with_their_roles_as_chips_with_their_scope_and_days_and_their_second_factor`; los filtros con sus parámetros; vacío y sin coincidencias; un nombre que no se pudo leer y reintentar; la página siguiente. |
 | RF-ADM-011 (el historial de una persona) | `UserRolesPage` | `RF_ADM_011_shows_the_roles_of_a_person_and_their_history_with_the_ended_and_the_revoked_ones`; sin trabajador y sin roles; el 404. |
 | 07 (`Role.Manage` para leer los roles) | `settings.ts`, `App.tsx` | El administrador ve la entrada en Configuración; RH no la ve y recibe "Sin acceso" sin pedir nada a la API. |
+| RF-ADM-011 (las páginas de personas y el último día de un rol) | `TenantMembers.ListAsync`, `UserViews.RolesAsync` | `UserEndpointsTests.RF_ADM_011_the_pages_go_past_people_with_the_same_name_by_their_id_and_a_role_that_ends_today_is_still_a_chip` (integración). |
+| 11 §5.5 punto 3 (expand/contract) | `tools/check_expand_contract.py` (`mapped_views`, `view_definitions`, `view_uses`) | `test_a_contract_fails_while_a_view_the_base_maps_still_reads_it` (autoprueba de los gates). |
 
 ## Cambios a docs propuestos
 

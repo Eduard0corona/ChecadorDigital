@@ -587,8 +587,10 @@ class ModelTests(unittest.TestCase):
         self.assertIsNotNone(model.column("reports", "Directory", "Shown"))
         self.assertTrue(model.has_table("reports", "Directory"))
         self.assertIsNone(model.column("sample", "Other", "Shown"))
-        identity = (REPO_ROOT / "src/BuildingBlocks/Jornada.Infrastructure/Identity/Migrations/JornadaIdentityDbContextModelSnapshot.cs").read_text(encoding="utf-8-sig")
-        self.assertIsNotNone(tool.read_model(identity).column("identity", "TenantMemberDirectory", "HasMfa"))
+        self.assertEqual(model.views, {("reports", "directory")})
+        identity = tool.read_model((REPO_ROOT / "src/BuildingBlocks/Jornada.Infrastructure/Identity/Migrations/JornadaIdentityDbContextModelSnapshot.cs").read_text(encoding="utf-8-sig"))
+        self.assertIsNotNone(identity.column("identity", "TenantMemberDirectory", "HasMfa"))
+        self.assertEqual(identity.views, {("identity", "tenantmemberdirectory")})
 
 
 MIGRATIONS = "src/Modules/Sample/Jornada.Modules.Sample/Persistence/Migrations"
@@ -916,6 +918,49 @@ class GitCliTests(TempRepoTestCase):
         self.add("20261215090000_DropLegacy", 'migrationBuilder.DropColumn(name: "LegacyCode", schema: "sample", table: "Thing");', header=CONTRACT)
         proc = self.gate()
         self.assertExit(proc, 0)
+
+    def test_a_contract_fails_while_a_view_the_base_maps_still_reads_it(self):
+        """The review of Eduard0corona/ChecadorDigital#188: the code N-1 reads a view (`ToView`) and the view reads columns of other
+        tables, in SQL that lives in a migration. Only the definition in force counts: not the one Down() restores, not an older
+        one, and not that of a view the base does not map."""
+        first = "CREATE OR ALTER VIEW [sample].[Directory] AS SELECT t.Id, t.OldCode, t.LegacyCode AS Shown FROM [sample].[Thing] AS t"
+        second = (
+            "CREATE OR ALTER VIEW [sample].[Directory] AS SELECT t.Id, t.LegacyCode AS Shown FROM [sample].[Thing] AS t "
+            "INNER JOIN [sample].[Gone] AS g ON g.Id = t.Id"
+        )
+        write(self.root, f"{MIGRATIONS}/20261201095000_Directory.cs",
+              migration(f'migrationBuilder.Sql("{first}");', 'migrationBuilder.Sql("DROP VIEW IF EXISTS [sample].[Directory]");', name="Directory"))
+        write(self.root, f"{MIGRATIONS}/20261201095500_DirectoryAgain.cs",
+              migration(f'migrationBuilder.Sql("""\n    {second}\n    """);', f'migrationBuilder.Sql("{first}");', name="DirectoryAgain"))
+        write(self.root, f"{MIGRATIONS}/20261201095800_Unmapped.cs",
+              migration('migrationBuilder.Sql("CREATE VIEW sample.Unused AS SELECT Ghost FROM sample.Thing");', name="Unmapped"))
+        directory = """
+        modelBuilder.Entity("Jornada.Modules.Sample.Directory", b =>
+            {
+                b.Property<string>("Shown")
+                    .HasColumnType("nvarchar(200)");
+
+                b.ToTable((string)null);
+
+                b.ToView("Directory", "sample");
+            });
+        """
+        self.base_with(snapshot(THING, directory))
+        again = f"{MIGRATIONS}/20261201095500_DirectoryAgain.cs, vista sample.directory"
+        cases = [
+            ('migrationBuilder.DropColumn(name: "LegacyCode", schema: "sample", table: "Thing");', 1,
+             f"el SQL escrito a mano de la base todavía nombra «LegacyCode» ({again})"),
+            ('migrationBuilder.DropTable(name: "Gone", schema: "sample");', 1, f"todavía nombra «Gone» ({again})"),
+            ('migrationBuilder.DropColumn(name: "OldCode", schema: "sample", table: "Thing");', 0, ""),
+            ('migrationBuilder.DropColumn(name: "Ghost", schema: "sample", table: "Thing");', 0, ""),
+            ('migrationBuilder.DropColumn(name: "LegacyCode", schema: "sample", table: "Other");', 0, ""),
+        ]
+        for up, code, expected in cases:
+            with self.subTest(up=up):
+                self.add("20261215090000_Contract", up, header=CONTRACT)
+                proc = self.gate()
+                self.assertExit(proc, code)
+                self.assertIn(expected, self.out(proc))
 
     def test_a_table_the_snapshot_configures_with_unknown_calls_cannot_be_checked(self):
         split = THING.replace('        b.ToTable("Thing", "sample");', '        b.ToTable("Thing", "sample");\n\n        b.SplitToTable("ThingDetails", "sample", s => { s.Property("Note"); });')
