@@ -78,26 +78,26 @@ export function SchedulesPage() {
   const columns = useMemo<ColumnDef<WorkScheduleSummary>[]>(
     () => [
       {
-        header: t('page.schedules.list.code'),
+        header: t(($) => $.page.schedules.list.code),
         accessorKey: 'code',
         cell: ({ row }) => <span className="whitespace-nowrap">{row.original.code}</span>,
       },
-      { header: t('page.schedules.list.name'), accessorKey: 'name' },
+      { header: t(($) => $.page.schedules.list.name), accessorKey: 'name' },
       {
-        header: t('page.schedules.list.kind'),
+        header: t(($) => $.page.schedules.list.kind),
         id: 'kind',
         cell: ({ row }) => kindLabel(t, row.original.kind),
       },
       {
-        header: t('page.schedules.list.workdayType'),
+        header: t(($) => $.page.schedules.list.workdayType),
         id: 'workdayType',
         cell: ({ row }) =>
           row.original.kind === 'Unscheduled'
-            ? t('page.schedules.list.noWorkday')
+            ? t(($) => $.page.schedules.list.noWorkday)
             : workdayTypeLabel(t, row.original.lastVersion.scheduledWorkdayType),
       },
       {
-        header: t('page.schedules.list.weekly'),
+        header: t(($) => $.page.schedules.list.weekly),
         id: 'weekly',
         cell: ({ row }) => (
           <span className="whitespace-nowrap tabular-nums">
@@ -106,13 +106,15 @@ export function SchedulesPage() {
         ),
       },
       {
-        header: t('page.schedules.list.validFrom'),
+        header: t(($) => $.page.schedules.list.validFrom),
         id: 'validFrom',
         cell: ({ row }) => (
           <span className="flex flex-wrap items-center gap-2 whitespace-nowrap">
             {formatLocalDate(row.original.lastVersion.validFrom)}
             {row.original.lastVersion.warnings.length > 0 && (
-              <span className="text-muted-foreground">{t('page.schedules.list.warnings')}</span>
+              <span className="text-muted-foreground">
+                {t(($) => $.page.schedules.list.warnings)}
+              </span>
             )}
           </span>
         ),
@@ -125,31 +127,31 @@ export function SchedulesPage() {
     <section aria-labelledby={headingId} className="flex flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <h1 className="text-title font-semibold" id={headingId}>
-          {t('page.schedules.title')}
+          {t(($) => $.page.schedules.title)}
         </h1>
         {canManage && (
           <Button asChild>
             <Link to="/configuracion/horarios/nuevo">
               <Plus aria-hidden="true" />
-              {t('page.schedules.newSchedule')}
+              {t(($) => $.page.schedules.newSchedule)}
             </Link>
           </Button>
         )}
       </div>
       <SchedulesTabs />
-      <p className="max-w-prose text-muted-foreground">{t('page.schedules.intro')}</p>
+      <p className="max-w-prose text-muted-foreground">{t(($) => $.page.schedules.intro)}</p>
       {created !== null && (
         <div
           className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-border p-4"
           role="status"
         >
-          <p>{t('page.schedules.created', { code: created.code })}</p>
+          <p>{t(($) => $.page.schedules.created, { code: created.code })}</p>
           {canManage && (
             <Link
               className="text-primary underline underline-offset-4"
               to={`/configuracion/horarios/asignaciones/nueva?plantilla=${encodeURIComponent(created.id)}`}
             >
-              {t('page.schedules.assignCreated')}
+              {t(($) => $.page.schedules.assignCreated)}
             </Link>
           )}
         </div>
@@ -160,14 +162,14 @@ export function SchedulesPage() {
       )}
       {list.isSuccess && schedules.length === 0 && (
         <EmptyState
-          body={canManage ? t('page.schedules.empty.body') : undefined}
+          body={canManage ? t(($) => $.page.schedules.empty.body) : undefined}
           icon={CalendarDays}
-          title={t('page.schedules.empty.title')}
+          title={t(($) => $.page.schedules.empty.title)}
         />
       )}
       {list.isSuccess && schedules.length > 0 && (
         <DataTable
-          caption={t('page.schedules.list.caption')}
+          caption={t(($) => $.page.schedules.list.caption)}
           columns={columns}
           data={schedules}
           getRowId={(schedule) => schedule.id}
@@ -183,7 +185,7 @@ export function SchedulesPage() {
             type="button"
             variant="outline"
           >
-            {t('page.schedules.list.more')}
+            {t(($) => $.page.schedules.list.more)}
           </Button>
         </div>
       )}
@@ -200,7 +202,7 @@ export function kindLabel(t: Translate, kind: string): string {
     case 'WeeklyVariable':
     case 'Flexible':
     case 'Unscheduled':
-      return t(`page.schedules.kinds.${kind}`);
+      return t(($) => $.page.schedules.kinds[kind]);
     default:
       return kind;
   }
@@ -212,7 +214,7 @@ export function workdayTypeLabel(t: Translate, type: string): string {
     case 'Day':
     case 'Night':
     case 'Mixed':
-      return t(`page.schedules.workdayTypes.${type}`);
+      return t(($) => $.page.schedules.workdayTypes[type]);
     default:
       return type;
   }
@@ -224,7 +226,7 @@ export function LoadingRows() {
   return (
     <div aria-busy="true" className="flex flex-col gap-2 rounded-card border border-border p-4">
       <p className="sr-only" role="status">
-        {t('state.loading')}
+        {t(($) => $.state.loading)}
       </p>
       {Array.from({ length: 4 }, (_, index) => (
         <div className="h-8 animate-pulse rounded-field bg-muted" key={index} />

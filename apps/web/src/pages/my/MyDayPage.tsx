@@ -19,10 +19,10 @@ export function MyDayPage({ environment }: { environment?: PunchEnvironment }) {
   const remote = context.data?.status === 'Active' && context.data.workMode === 'Remote';
   return (
     <>
-      <h1 className="mb-6 text-title font-semibold">{t('nav.myDay')}</h1>
+      <h1 className="mb-6 text-title font-semibold">{t(($) => $.nav.myDay)}</h1>
       {remote && (
         <p className="mb-4 rounded-card border border-border bg-muted p-4 text-body">
-          {t('page.punch.remoteToday')}
+          {t(($) => $.page.punch.remoteToday)}
         </p>
       )}
       <PunchPanel environment={environment} />

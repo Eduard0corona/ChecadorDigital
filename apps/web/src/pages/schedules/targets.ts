@@ -43,7 +43,7 @@ export function levelLabel(t: Translate, level: string): string {
     case 'Team':
     case 'Employee':
     case 'PolicyGroup':
-      return t(`page.schedules.assignments.levels.${level}`);
+      return t(($) => $.page.schedules.assignments.levels[level]);
     default:
       return level;
   }

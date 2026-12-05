@@ -52,7 +52,7 @@ const isPolicy = (policy: string): policy is Policy =>
 
 /** A policy in words; one this web does not know yet is shown as the API names it. */
 export function policyLabel(t: Translate, policy: string): string {
-  return isPolicy(policy) ? t(`page.policies.effective.policies.${policy}`) : policy;
+  return isPolicy(policy) ? t(($) => $.page.policies.effective.policies[policy]) : policy;
 }
 
 /**
@@ -61,11 +61,11 @@ export function policyLabel(t: Translate, policy: string): string {
  */
 export function valueText(t: Translate, value: unknown): string {
   if (value === null || value === undefined) {
-    return t('page.policies.effective.noValue');
+    return t(($) => $.page.policies.effective.noValue);
   }
 
   if (typeof value === 'boolean') {
-    return value ? t('page.policies.effective.yes') : t('page.policies.effective.no');
+    return value ? t(($) => $.page.policies.effective.yes) : t(($) => $.page.policies.effective.no);
   }
 
   if (typeof value === 'number') {
@@ -93,20 +93,20 @@ export function valueText(t: Translate, value: unknown): string {
 export function originText(t: Translate, item: EffectivePolicyItem, name: TargetName): string {
   switch (item.origin) {
     case 'Default':
-      return t('page.policies.effective.origins.Default');
+      return t(($) => $.page.policies.effective.origins.Default);
     case 'Law':
-      return t('page.policies.effective.origins.Law');
+      return t(($) => $.page.policies.effective.origins.Law);
     case 'Tenant':
-      return t('page.policies.effective.origins.Tenant');
+      return t(($) => $.page.policies.effective.origins.Tenant);
     case 'Employee':
-      return t('page.policies.effective.origins.Employee');
+      return t(($) => $.page.policies.effective.origins.Employee);
     default: {
       const level = levelLabel(t, item.origin);
       return name === undefined
-        ? t('page.policies.effective.origin', { level, name: t('state.loading') })
+        ? t(($) => $.page.policies.effective.origin, { level, name: t(($) => $.state.loading) })
         : name === null
           ? level
-          : t('page.policies.effective.origin', { level, name });
+          : t(($) => $.page.policies.effective.origin, { level, name });
     }
   }
 }
@@ -127,17 +127,19 @@ export function EffectivePolicyPage() {
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-4">
       <h1 className="text-title font-semibold" id={headingId}>
-        {t('page.policies.title')}
+        {t(($) => $.page.policies.title)}
       </h1>
       <PoliciesTabs />
-      <p className="max-w-prose text-muted-foreground">{t('page.policies.effective.intro')}</p>
+      <p className="max-w-prose text-muted-foreground">
+        {t(($) => $.page.policies.effective.intro)}
+      </p>
       <div className="grid max-w-3xl gap-4">
         <WorkerSearch ids={ids} onSelect={setWorker} selected={worker?.id ?? ''} />
         <div className="grid gap-4 sm:grid-cols-2">
           <FormField
-            error={validDate ? undefined : t('page.policies.effective.dateError')}
+            error={validDate ? undefined : t(($) => $.page.policies.effective.dateError)}
             id={ids.date}
-            label={t('page.policies.effective.date')}
+            label={t(($) => $.page.policies.effective.date)}
             required
           >
             {(control) => (
@@ -152,7 +154,7 @@ export function EffectivePolicyPage() {
               />
             )}
           </FormField>
-          <FormField id="efectiva-politica" label={t('page.policies.effective.policy')}>
+          <FormField id="efectiva-politica" label={t(($) => $.page.policies.effective.policy)}>
             {(control) => (
               <select
                 className={controlClasses}
@@ -162,7 +164,7 @@ export function EffectivePolicyPage() {
                 value={policy}
                 {...control}
               >
-                <option value="">{t('page.policies.effective.allPolicies')}</option>
+                <option value="">{t(($) => $.page.policies.effective.allPolicies)}</option>
                 {POLICIES.map((option) => (
                   <option key={option} value={option}>
                     {policyLabel(t, option)}
@@ -215,29 +217,29 @@ function Effective({
   });
   const ruleText = (value: unknown): string => {
     if (typeof value !== 'string') {
-      return t('page.policies.effective.defaultRule');
+      return t(($) => $.page.policies.effective.defaultRule);
     }
 
     const rule = rules.items.find((item) => item.id === value);
     return rule === undefined
       ? !rules.query.isError && (rules.query.isPending || rules.query.hasNextPage)
-        ? t('state.loading')
-        : t('page.policies.effective.unknownRule')
+        ? t(($) => $.state.loading)
+        : t(($) => $.page.policies.effective.unknownRule)
       : rule.name;
   };
   const columns: ColumnDef<EffectivePolicyItem>[] = [
     {
-      header: t('page.policies.effective.list.policy'),
+      header: t(($) => $.page.policies.effective.list.policy),
       id: 'policy',
       cell: ({ row }) => policyLabel(t, row.original.policy),
     },
     {
-      header: t('page.policies.effective.list.key'),
+      header: t(($) => $.page.policies.effective.list.key),
       id: 'key',
       cell: ({ row }) => <code className="text-note">{row.original.key}</code>,
     },
     {
-      header: t('page.policies.effective.list.value'),
+      header: t(($) => $.page.policies.effective.list.value),
       id: 'value',
       cell: ({ row }) =>
         row.original.key === RULE_KEY
@@ -245,7 +247,7 @@ function Effective({
           : valueText(t, row.original.value),
     },
     {
-      header: t('page.policies.effective.list.origin'),
+      header: t(($) => $.page.policies.effective.list.origin),
       id: 'origin',
       cell: ({ row }) =>
         originText(
@@ -257,13 +259,13 @@ function Effective({
         ),
     },
     {
-      header: t('page.policies.effective.list.note'),
+      header: t(($) => $.page.policies.effective.list.note),
       id: 'note',
       cell: ({ row }) =>
         [
-          row.original.ambiguous ? t('page.policies.effective.ambiguous') : null,
+          row.original.ambiguous ? t(($) => $.page.policies.effective.ambiguous) : null,
           row.original.supersededPolicyValueId !== null
-            ? t('page.policies.effective.superseded')
+            ? t(($) => $.page.policies.effective.superseded)
             : null,
         ]
           .filter((note) => note !== null)
@@ -280,11 +282,11 @@ function Effective({
       effective.error.status === 400 ? effective.error.problem.errors?.date : undefined;
     return effective.error.status === 404 ? (
       <p className="rounded-card border border-border p-4" role="alert">
-        {t('page.policies.effective.notFound')}
+        {t(($) => $.page.policies.effective.notFound)}
       </p>
     ) : dateErrors !== undefined && dateErrors.length > 0 ? (
       <p className="rounded-card border border-border p-4" role="alert">
-        {t('page.policies.effective.noEmployment', { date: formatLocalDate(date) })}
+        {t(($) => $.page.policies.effective.noEmployment, { date: formatLocalDate(date) })}
       </p>
     ) : (
       <ErrorState
@@ -298,18 +300,18 @@ function Effective({
   return (
     <>
       <h2 className="font-semibold">
-        {t('page.policies.effective.heading', {
+        {t(($) => $.page.policies.effective.heading, {
           name: worker.label,
           date: formatLocalDate(effective.data.date),
         })}
       </h2>
       {ambiguous > 0 && (
         <p className="rounded-card border border-border p-4" role="status">
-          {t('page.policies.effective.ambiguousSummary', { count: ambiguous })}
+          {t(($) => $.page.policies.effective.ambiguousSummary, { count: ambiguous })}
         </p>
       )}
       <DataTable
-        caption={t('page.policies.effective.list.caption', { name: worker.label })}
+        caption={t(($) => $.page.policies.effective.list.caption, { name: worker.label })}
         columns={columns}
         data={items}
         getRowId={(item) => `${item.policy}.${item.key}`}

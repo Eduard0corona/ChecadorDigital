@@ -29,16 +29,16 @@ export function SignInScreen({ session }: { session: Session }) {
   return (
     <Screen>
       <Text accessibilityRole="header" variant="headlineMedium">
-        {t('app.name')}
+        {t(($) => $.app.name)}
       </Text>
-      <Text variant="bodyLarge">{t('mobile.signIn.body')}</Text>
+      <Text variant="bodyLarge">{t(($) => $.mobile.signIn.body)}</Text>
       <Button disabled={pending} loading={pending} mode="contained" onPress={signIn}>
-        {t('app.signIn')}
+        {t(($) => $.app.signIn)}
       </Button>
       {/* Only when it failed: a hidden HelperText stays in the tree with opacity 0, where a screen reader still finds it. */}
       {failed && (
         <HelperText accessibilityLiveRegion="polite" type="error" visible>
-          {t('mobile.signIn.failed')}
+          {t(($) => $.mobile.signIn.failed)}
         </HelperText>
       )}
     </Screen>

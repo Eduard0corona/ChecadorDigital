@@ -735,4 +735,29 @@ describe('PunchPanel (UX-010 in the web, BLK-F0-012)', () => {
       await screen.findByText('En tu centro se marca en el kiosco, no desde la web.'),
     ).toBeInTheDocument();
   }, 20_000);
+
+  it('a lost punch keeps its button even when the rule of the day now asks for a photo at its type: the same body goes again (RN-023, MINOR of #173)', async () => {
+    const { posts, queryClient, setContext } = renderPanel([], ['lose', 'lose', 'lose', 'accept']);
+    await enabled(/Registrar entrada/);
+
+    await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
+    expect(await screen.findByRole('alert', {}, { timeout: 10_000 })).toHaveTextContent(
+      'no se duplicará',
+    );
+    setContext({
+      ...webDay,
+      methods: { clockIn: [['SelfieEvidence']], clockOut: [], breakStart: [], breakEnd: [] },
+    });
+    await act(() => queryClient.invalidateQueries());
+    await enabled(/Registrar entrada/);
+    expect(
+      screen.queryByText('Desde la computadora no puedes registrar. Usa la app o el kiosco.'),
+    ).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
+    expect(await screen.findByText('Listo: Entrada a las 09:02.')).toBeInTheDocument();
+    const keys = posts().map((request) => request.body?.envelope.clientPunchId);
+    expect(keys).toHaveLength(4);
+    expect(new Set(keys).size).toBe(1);
+  }, 20_000);
 });

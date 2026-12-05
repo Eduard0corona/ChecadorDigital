@@ -1,3 +1,4 @@
+import { keyFromSelector } from 'i18next';
 import type { MethodResult, PunchSummary } from '@jornada/api-client';
 import { formatDate } from '@jornada/i18n';
 import { StatusBadge, TimeWithZone, type StatusBadgeProps } from '@jornada/ui-web';
@@ -7,29 +8,29 @@ import { isEstimatedTime } from '../app/punch';
 
 // The title of UX-012 by the type of the punch ("Entrada registrada"); under review it reads "Entrada registrada — en revisión".
 const titles = {
-  ClockIn: 'receipt.title.clockIn',
-  ClockOut: 'receipt.title.clockOut',
-  BreakStart: 'receipt.title.breakStart',
-  BreakEnd: 'receipt.title.breakEnd',
+  ClockIn: keyFromSelector(($) => $.receipt.title.clockIn),
+  ClockOut: keyFromSelector(($) => $.receipt.title.clockOut),
+  BreakStart: keyFromSelector(($) => $.receipt.title.breakStart),
+  BreakEnd: keyFromSelector(($) => $.receipt.title.breakEnd),
 } as const;
 
 // The methods of 07 `MethodResult` the web names (with the words of the rules, UX-096) and their results; a method the web does not name yet (the
 // enumeration is extensible) is not shown. A geofence answers Inside or Outside, which read as confirmed or not.
 const methodLabels = {
-  Geofence: 'page.policies.methods.Geofence',
-  FreeLocation: 'page.policies.methods.FreeLocation',
-  RotatingQr: 'page.policies.methods.RotatingQr',
-  WebIp: 'page.policies.methods.WebIp',
-  SelfieEvidence: 'page.policies.methods.SelfieEvidence',
+  Geofence: keyFromSelector(($) => $.page.policies.methods.Geofence),
+  FreeLocation: keyFromSelector(($) => $.page.policies.methods.FreeLocation),
+  RotatingQr: keyFromSelector(($) => $.page.policies.methods.RotatingQr),
+  WebIp: keyFromSelector(($) => $.page.policies.methods.WebIp),
+  SelfieEvidence: keyFromSelector(($) => $.page.policies.methods.SelfieEvidence),
 } as const;
 
 const resultLabels = {
-  Pass: 'receipt.result.pass',
-  Inside: 'receipt.result.pass',
-  Fail: 'receipt.result.fail',
-  Outside: 'receipt.result.fail',
-  Indeterminate: 'receipt.result.indeterminate',
-  Pending: 'receipt.result.indeterminate',
+  Pass: keyFromSelector(($) => $.receipt.result.pass),
+  Inside: keyFromSelector(($) => $.receipt.result.pass),
+  Fail: keyFromSelector(($) => $.receipt.result.fail),
+  Outside: keyFromSelector(($) => $.receipt.result.fail),
+  Indeterminate: keyFromSelector(($) => $.receipt.result.indeterminate),
+  Pending: keyFromSelector(($) => $.receipt.result.indeterminate),
 } as const;
 
 const statusNames: Partial<Record<string, StatusBadgeProps['status']>> = {
@@ -72,7 +73,7 @@ export function PunchReceipt({ punch, id }: { punch: PunchSummary; id?: string }
     >
       <h3 className="text-body font-semibold" id={headingId}>
         {title !== null && punch.status === 'UnderReview'
-          ? t('receipt.reviewTitle', { title })
+          ? t(($) => $.receipt.reviewTitle, { title })
           : (title ?? formatDate(punch.occurredAt, zone))}
       </h3>
       <p className="text-title font-semibold tabular-nums">
@@ -83,23 +84,23 @@ export function PunchReceipt({ punch, id }: { punch: PunchSummary; id?: string }
         />
       </p>
       <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-2 text-body">
-        <dt className="text-muted-foreground">{t('receipt.date')}</dt>
+        <dt className="text-muted-foreground">{t(($) => $.receipt.date)}</dt>
         <dd>{formatDate(punch.occurredAt, zone)}</dd>
         {place !== null && (
           <>
-            <dt className="text-muted-foreground">{t('receipt.place')}</dt>
+            <dt className="text-muted-foreground">{t(($) => $.receipt.place)}</dt>
             <dd>{place}</dd>
           </>
         )}
-        <dt className="text-muted-foreground">{t('receipt.methods')}</dt>
+        <dt className="text-muted-foreground">{t(($) => $.receipt.methods)}</dt>
         <dd>
           {methods.length === 0 ? (
-            t('receipt.noMethods')
+            t(($) => $.receipt.noMethods)
           ) : (
             <ul>
               {methods.map((method) => (
                 <li key={method.method}>
-                  {t('receipt.method', {
+                  {t(($) => $.receipt.method, {
                     method: t(methodLabels[method.method]),
                     result: t(resultLabels[method.result]),
                   })}
@@ -110,15 +111,15 @@ export function PunchReceipt({ punch, id }: { punch: PunchSummary; id?: string }
         </dd>
         {status !== undefined && (
           <>
-            <dt className="text-muted-foreground">{t('receipt.status')}</dt>
+            <dt className="text-muted-foreground">{t(($) => $.receipt.status)}</dt>
             <dd>
               <StatusBadge size="sm" status={status} />
             </dd>
           </>
         )}
-        <dt className="text-muted-foreground">{t('receipt.folio')}</dt>
+        <dt className="text-muted-foreground">{t(($) => $.receipt.folio)}</dt>
         <dd className="font-mono">{punch.folio}</dd>
-        <dt className="text-muted-foreground">{t('receipt.fingerprint')}</dt>
+        <dt className="text-muted-foreground">{t(($) => $.receipt.fingerprint)}</dt>
         <dd className="font-mono">{punch.fingerprint}</dd>
       </dl>
     </section>
@@ -139,9 +140,9 @@ function usePlace(punch: PunchSummary): string | null {
 
   return t(
     network === 'Pass'
-      ? 'receipt.officeNetwork'
+      ? keyFromSelector(($) => $.receipt.officeNetwork)
       : network === 'Fail'
-        ? 'receipt.outsideNetwork'
-        : 'receipt.unknownNetwork',
+        ? keyFromSelector(($) => $.receipt.outsideNetwork)
+        : keyFromSelector(($) => $.receipt.unknownNetwork),
   );
 }

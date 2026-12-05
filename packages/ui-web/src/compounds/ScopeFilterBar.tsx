@@ -22,7 +22,7 @@ export function ScopeFilterBar({ dimensions, value, onChange }: ScopeFilterBarPr
   const prefix = useId();
   return (
     <fieldset className="flex flex-wrap items-end gap-4">
-      <legend className="sr-only">{t('filters.label')}</legend>
+      <legend className="sr-only">{t(($) => $.filters.label)}</legend>
       {dimensions.map((dimension) => (
         <div className="flex flex-col gap-1" key={dimension.key}>
           <label className="text-label font-medium" htmlFor={`${prefix}-${dimension.key}`}>
@@ -36,7 +36,7 @@ export function ScopeFilterBar({ dimensions, value, onChange }: ScopeFilterBarPr
             }}
             value={value[dimension.key] ?? ''}
           >
-            <option value="">{t('filters.all')}</option>
+            <option value="">{t(($) => $.filters.all)}</option>
             {dimension.options.map((option) => (
               <option key={option.value} value={option.value}>
                 {option.label}

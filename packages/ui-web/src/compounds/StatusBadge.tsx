@@ -10,7 +10,7 @@ import {
   SearchCheck,
   type LucideIcon,
 } from 'lucide-react';
-import type { Resources } from '@jornada/i18n';
+import { keyFromSelector, type SelectorKey } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { cn } from '../lib/cn';
 
@@ -26,35 +26,22 @@ export const statusIcons: Record<StatusName, LucideIcon> = {
   danger: CircleX,
 };
 
-type KeysOf<T, Prefix extends string> = Exclude<
-  { [K in keyof T & string]: `${Prefix}.${K}` }[keyof T & string],
-  `${string}_${string}`
->;
-
 /**
- * The keys of the labels of states (09 §2.5): of punches, days, corrections, requests, notices, weekly summaries, agreements and versions of the
- * regulatory catalogue.
+ * The key of the label of a state (09 §2.5): of punches, days, corrections, requests, notices, weekly summaries, agreements and versions of the
+ * regulatory catalogue. It comes from `keyFromSelector`, which checks it against the catalogue (the selector API of i18next, BLK-F1-008 part 8a).
  */
-export type StatusLabelKey =
-  | KeysOf<Resources['punch']['status'], 'punch.status'>
-  | KeysOf<Resources['workday']['flag'], 'workday.flag'>
-  | KeysOf<Resources['correction']['status'], 'correction.status'>
-  | KeysOf<Resources['request']['status'], 'request.status'>
-  | KeysOf<Resources['notice']['status'], 'notice.status'>
-  | KeysOf<Resources['timesheet']['ack'], 'timesheet.ack'>
-  | KeysOf<Resources['agreement']['status'], 'agreement.status'>
-  | KeysOf<Resources['regulatory']['status'], 'regulatory.status'>;
+export type StatusLabelKey = SelectorKey;
 
 /** The label of each state by default (09 §2.5): the same word in the app, the web, the kiosk, the PDF and the export. */
 export const statusLabels: Record<StatusName, StatusLabelKey> = {
-  valid: 'punch.status.valid',
-  review: 'punch.status.underReview',
-  dispute: 'workday.flag.disputed',
-  pending: 'punch.status.pendingSync',
-  invalid: 'punch.status.invalidated',
-  corrected: 'workday.flag.corrected',
-  incomplete: 'workday.flag.incomplete',
-  danger: 'request.status.rejected',
+  valid: keyFromSelector(($) => $.punch.status.valid),
+  review: keyFromSelector(($) => $.punch.status.underReview),
+  dispute: keyFromSelector(($) => $.workday.flag.disputed),
+  pending: keyFromSelector(($) => $.punch.status.pendingSync),
+  invalid: keyFromSelector(($) => $.punch.status.invalidated),
+  corrected: keyFromSelector(($) => $.workday.flag.corrected),
+  incomplete: keyFromSelector(($) => $.workday.flag.incomplete),
+  danger: keyFromSelector(($) => $.request.status.rejected),
 };
 
 export interface StatusBadgeProps {

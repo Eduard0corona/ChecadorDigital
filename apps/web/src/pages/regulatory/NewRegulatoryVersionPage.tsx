@@ -85,20 +85,39 @@ export function NewRegulatoryVersionPage() {
   const schema = useMemo(
     () =>
       z.object({
-        code: z.string().trim().regex(CODE, t('page.regulatory.form.codeError')),
+        code: z
+          .string()
+          .trim()
+          .regex(
+            CODE,
+            t(($) => $.page.regulatory.form.codeError),
+          ),
         description: z
           .string()
           .trim()
-          .min(1, t('page.regulatory.form.descriptionError'))
-          .max(400, t('page.regulatory.form.descriptionError')),
+          .min(
+            1,
+            t(($) => $.page.regulatory.form.descriptionError),
+          )
+          .max(
+            400,
+            t(($) => $.page.regulatory.form.descriptionError),
+          ),
         sourceRef: z
           .string()
           .trim()
-          .min(1, t('page.regulatory.form.sourceRefError'))
-          .max(400, t('page.regulatory.form.sourceRefError')),
-        content: z
-          .string()
-          .refine((text) => parseContent(text) !== null, t('page.regulatory.form.contentError')),
+          .min(
+            1,
+            t(($) => $.page.regulatory.form.sourceRefError),
+          )
+          .max(
+            400,
+            t(($) => $.page.regulatory.form.sourceRefError),
+          ),
+        content: z.string().refine(
+          (text) => parseContent(text) !== null,
+          t(($) => $.page.regulatory.form.contentError),
+        ),
       }),
     [t],
   );
@@ -122,7 +141,7 @@ export function NewRegulatoryVersionPage() {
         if (error.code === 'RegulatoryParameterSetCodeTaken') {
           form.setError(
             'code',
-            { message: t('page.regulatory.form.codeTaken') },
+            { message: t(($) => $.page.regulatory.form.codeTaken) },
             { shouldFocus: true },
           );
           return;
@@ -153,9 +172,9 @@ export function NewRegulatoryVersionPage() {
   return (
     <section aria-labelledby={headingId} className="flex max-w-3xl flex-col gap-4">
       <h1 className="text-title font-semibold" id={headingId}>
-        {t('page.regulatory.form.title')}
+        {t(($) => $.page.regulatory.form.title)}
       </h1>
-      <p className="max-w-prose text-muted-foreground">{t('page.regulatory.form.intro')}</p>
+      <p className="max-w-prose text-muted-foreground">{t(($) => $.page.regulatory.form.intro)}</p>
       <FormErrorSummary errors={summary} />
       <form
         className="flex flex-col gap-4"
@@ -179,10 +198,10 @@ export function NewRegulatoryVersionPage() {
         }
       >
         <FormField
-          description={t('page.regulatory.form.codeHelp')}
+          description={t(($) => $.page.regulatory.form.codeHelp)}
           error={errors.code?.message}
           id={fieldIds.code}
-          label={t('page.regulatory.form.code')}
+          label={t(($) => $.page.regulatory.form.code)}
           required
         >
           {(control) => (
@@ -198,7 +217,7 @@ export function NewRegulatoryVersionPage() {
         <FormField
           error={errors.description?.message}
           id={fieldIds.description}
-          label={t('page.regulatory.form.description')}
+          label={t(($) => $.page.regulatory.form.description)}
           required
         >
           {(control) => (
@@ -206,10 +225,10 @@ export function NewRegulatoryVersionPage() {
           )}
         </FormField>
         <FormField
-          description={t('page.regulatory.form.sourceRefHelp')}
+          description={t(($) => $.page.regulatory.form.sourceRefHelp)}
           error={errors.sourceRef?.message}
           id={fieldIds.sourceRef}
-          label={t('page.regulatory.form.sourceRef')}
+          label={t(($) => $.page.regulatory.form.sourceRef)}
           required
         >
           {(control) => (
@@ -217,10 +236,10 @@ export function NewRegulatoryVersionPage() {
           )}
         </FormField>
         <FormField
-          description={t('page.regulatory.form.contentHelp')}
+          description={t(($) => $.page.regulatory.form.contentHelp)}
           error={errors.content?.message}
           id={fieldIds.content}
-          label={t('page.regulatory.form.content')}
+          label={t(($) => $.page.regulatory.form.content)}
           required
         >
           {(control) => (
@@ -234,10 +253,12 @@ export function NewRegulatoryVersionPage() {
         </FormField>
         <div className="flex flex-wrap gap-2">
           <Button aria-busy={create.isPending} disabled={create.isPending} type="submit">
-            {t('page.regulatory.form.submit')}
+            {t(($) => $.page.regulatory.form.submit)}
           </Button>
           <Button asChild variant="outline">
-            <Link to="/plataforma/catalogo-normativo">{t('page.regulatory.form.cancel')}</Link>
+            <Link to="/plataforma/catalogo-normativo">
+              {t(($) => $.page.regulatory.form.cancel)}
+            </Link>
           </Button>
         </div>
         {failure && <ErrorState supportCode={failure.supportCode} />}

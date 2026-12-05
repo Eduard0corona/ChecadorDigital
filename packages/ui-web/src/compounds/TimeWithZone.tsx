@@ -35,11 +35,11 @@ export function TimeWithZone({
   const reference = referenceZone ? formatTime(instantUtc, referenceZone, clock) : local;
   return (
     <time className={cn('tabular-nums', className)} dateTime={instantUtc}>
-      {estimated ? t('time.estimated', { time: local }) : local}
+      {estimated ? t(($) => $.time.estimated, { time: local }) : local}
       {reference !== local && (
         <span className="text-muted-foreground">
           {' '}
-          · {t('time.referenceZone', { time: reference })}
+          · {t(($) => $.time.referenceZone, { time: reference })}
         </span>
       )}
     </time>

@@ -53,10 +53,12 @@ function Page({ name, children }: { name?: string; children: ReactNode }) {
     <section aria-labelledby={headingId} className="flex max-w-3xl flex-col gap-4">
       <h1 className="text-title font-semibold" id={headingId}>
         {name === undefined
-          ? t('page.policies.groups.form.newTitle')
-          : t('page.policies.groups.form.editTitle', { name })}
+          ? t(($) => $.page.policies.groups.form.newTitle)
+          : t(($) => $.page.policies.groups.form.editTitle, { name })}
       </h1>
-      <p className="max-w-prose text-muted-foreground">{t('page.policies.groups.form.intro')}</p>
+      <p className="max-w-prose text-muted-foreground">
+        {t(($) => $.page.policies.groups.form.intro)}
+      </p>
       {children}
     </section>
   );
@@ -80,14 +82,14 @@ function EditGroup({ groupId }: { groupId: string }) {
       <section className="flex max-w-3xl flex-col gap-4">
         {group.error.status === 404 ? (
           <p className="rounded-card border border-border p-4" role="alert">
-            {t('page.policies.groups.form.notFound')}
+            {t(($) => $.page.policies.groups.form.notFound)}
           </p>
         ) : (
           <ErrorState onRetry={() => void group.refetch()} supportCode={group.error.supportCode} />
         )}
         <div>
           <Link className="text-primary underline underline-offset-4" to={LIST}>
-            {t('page.policies.groups.form.cancel')}
+            {t(($) => $.page.policies.groups.form.cancel)}
           </Link>
         </div>
       </section>
@@ -120,15 +122,24 @@ function GroupForm({ group }: { group?: PolicyGroupView }) {
         name: z
           .string()
           .trim()
-          .min(1, t('page.policies.groups.form.nameError'))
-          .max(200, t('page.policies.groups.form.nameError')),
+          .min(
+            1,
+            t(($) => $.page.policies.groups.form.nameError),
+          )
+          .max(
+            200,
+            t(($) => $.page.policies.groups.form.nameError),
+          ),
         priority: z
           .string()
           .trim()
-          .regex(/^\d{1,4}$/, t('page.policies.groups.form.priorityError'))
+          .regex(
+            /^\d{1,4}$/,
+            t(($) => $.page.policies.groups.form.priorityError),
+          )
           .refine(
             (value) => Number(value) <= MAX_PRIORITY,
-            t('page.policies.groups.form.priorityError'),
+            t(($) => $.page.policies.groups.form.priorityError),
           ),
       }),
     [t],
@@ -172,7 +183,7 @@ function GroupForm({ group }: { group?: PolicyGroupView }) {
       if (error.code === 'DuplicatePolicyGroupName') {
         form.setError(
           'name',
-          { message: t('page.policies.groups.form.nameTaken') },
+          { message: t(($) => $.page.policies.groups.form.nameTaken) },
           { shouldFocus: true },
         );
         return;
@@ -244,7 +255,7 @@ function GroupForm({ group }: { group?: PolicyGroupView }) {
           <FormField
             error={errors.name?.message}
             id={ids.name}
-            label={t('page.policies.groups.form.name')}
+            label={t(($) => $.page.policies.groups.form.name)}
             required
           >
             {(control) => (
@@ -258,10 +269,10 @@ function GroupForm({ group }: { group?: PolicyGroupView }) {
             )}
           </FormField>
           <FormField
-            description={t('page.policies.groups.form.priorityHelp')}
+            description={t(($) => $.page.policies.groups.form.priorityHelp)}
             error={errors.priority?.message}
             id={ids.priority}
-            label={t('page.policies.groups.form.priority')}
+            label={t(($) => $.page.policies.groups.form.priority)}
             required
           >
             {(control) => (
@@ -278,11 +289,11 @@ function GroupForm({ group }: { group?: PolicyGroupView }) {
 
         {confirmation !== null ? (
           <div className="flex flex-col gap-3 rounded-card border border-border p-4" role="alert">
-            <h2 className="font-semibold">{t('page.policies.groups.form.impact.title')}</h2>
+            <h2 className="font-semibold">{t(($) => $.page.policies.groups.form.impact.title)}</h2>
             <p>
               {confirmation.employees === 0
-                ? t('page.policies.groups.form.impact.none')
-                : t('page.policies.groups.form.impact.body', {
+                ? t(($) => $.page.policies.groups.form.impact.none)
+                : t(($) => $.page.policies.groups.form.impact.body, {
                     count: confirmation.employees,
                     employees: count.format(confirmation.employees),
                   })}
@@ -296,7 +307,7 @@ function GroupForm({ group }: { group?: PolicyGroupView }) {
                 }}
                 type="button"
               >
-                {t('page.policies.groups.form.impact.confirm')}
+                {t(($) => $.page.policies.groups.form.impact.confirm)}
               </Button>
               <Button
                 onClick={() => {
@@ -305,7 +316,7 @@ function GroupForm({ group }: { group?: PolicyGroupView }) {
                 type="button"
                 variant="outline"
               >
-                {t('page.policies.groups.form.impact.back')}
+                {t(($) => $.page.policies.groups.form.impact.back)}
               </Button>
             </div>
           </div>
@@ -316,16 +327,16 @@ function GroupForm({ group }: { group?: PolicyGroupView }) {
               disabled={save.isPending || impact.isPending}
               type="submit"
             >
-              {t('page.policies.groups.form.submit')}
+              {t(($) => $.page.policies.groups.form.submit)}
             </Button>
             <Button asChild variant="outline">
-              <Link to={LIST}>{t('page.policies.groups.form.cancel')}</Link>
+              <Link to={LIST}>{t(($) => $.page.policies.groups.form.cancel)}</Link>
             </Button>
           </div>
         )}
         {failure?.kind === 'changed' && group !== undefined && (
           <div className="flex flex-col gap-3 rounded-card border border-border p-4" role="alert">
-            <p>{t('page.policies.groups.form.changed')}</p>
+            <p>{t(($) => $.page.policies.groups.form.changed)}</p>
             <div>
               <Button
                 onClick={() => {
@@ -337,14 +348,14 @@ function GroupForm({ group }: { group?: PolicyGroupView }) {
                 type="button"
                 variant="outline"
               >
-                {t('page.policies.groups.form.reload')}
+                {t(($) => $.page.policies.groups.form.reload)}
               </Button>
             </div>
           </div>
         )}
         {failure?.kind === 'notFound' && (
           <p className="rounded-card border border-border p-4" role="alert">
-            {t('page.policies.groups.form.notFound')}
+            {t(($) => $.page.policies.groups.form.notFound)}
           </p>
         )}
         {failure?.kind === 'other' && <ErrorState supportCode={failure.problem.supportCode} />}

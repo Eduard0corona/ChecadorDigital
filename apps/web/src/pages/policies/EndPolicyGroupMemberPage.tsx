@@ -41,7 +41,7 @@ export function EndPolicyGroupMemberPage() {
   const { t } = useTranslation();
   const { groupId = '', employeeId = '' } = useParams();
   return (
-    <GroupPage groupId={groupId} title={() => t('page.policies.members.end.title')}>
+    <GroupPage groupId={groupId} title={() => t(($) => $.page.policies.members.end.title)}>
       {(group) => <OpenMembership employeeId={employeeId} group={group} />}
     </GroupPage>
   );
@@ -66,7 +66,7 @@ function OpenMembership({ group, employeeId }: { group: PolicyGroupView; employe
   const back = (
     <div>
       <Button asChild variant="outline">
-        <Link to={membersPath(group.id)}>{t('page.policies.members.end.cancel')}</Link>
+        <Link to={membersPath(group.id)}>{t(($) => $.page.policies.members.end.cancel)}</Link>
       </Button>
     </div>
   );
@@ -91,7 +91,7 @@ function OpenMembership({ group, employeeId }: { group: PolicyGroupView; employe
   return (
     <>
       <p className="rounded-card border border-border p-4" role="alert">
-        {t('page.policies.members.end.notMember')}
+        {t(($) => $.page.policies.members.end.notMember)}
       </p>
       {back}
     </>
@@ -109,10 +109,13 @@ function EndForm({ group, member }: { group: PolicyGroupView; member: PolicyGrou
       z.object({
         lastDay: z
           .string()
-          .regex(DATE, t('page.policies.members.end.lastDayError', { from }))
+          .regex(
+            DATE,
+            t(($) => $.page.policies.members.end.lastDayError, { from }),
+          )
           .refine(
             (day) => day >= member.validFrom,
-            t('page.policies.members.end.lastDayError', { from }),
+            t(($) => $.page.policies.members.end.lastDayError, { from }),
           ),
       }),
     [t, from, member.validFrom],
@@ -145,7 +148,7 @@ function EndForm({ group, member }: { group: PolicyGroupView; member: PolicyGrou
       if (error.code === 'EffectiveDateConflict') {
         form.setError(
           'lastDay',
-          { message: t('page.policies.members.end.conflict', { from }) },
+          { message: t(($) => $.page.policies.members.end.conflict, { from }) },
           { shouldFocus: true },
         );
         return;
@@ -173,9 +176,11 @@ function EndForm({ group, member }: { group: PolicyGroupView; member: PolicyGrou
             : null;
   return (
     <div className="flex max-w-3xl flex-col gap-4">
-      <p className="max-w-prose text-muted-foreground">{t('page.policies.members.end.intro')}</p>
+      <p className="max-w-prose text-muted-foreground">
+        {t(($) => $.page.policies.members.end.intro)}
+      </p>
       <p className="rounded-card border border-border p-4">
-        {t('page.policies.members.end.summary', {
+        {t(($) => $.page.policies.members.end.summary, {
           name: member.displayName,
           group: group.name,
           from,
@@ -193,10 +198,10 @@ function EndForm({ group, member }: { group: PolicyGroupView; member: PolicyGrou
       >
         <FormField
           className="sm:max-w-xs"
-          description={t('page.policies.members.end.lastDayHelp')}
+          description={t(($) => $.page.policies.members.end.lastDayHelp)}
           error={form.formState.errors.lastDay?.message}
           id={LAST_DAY_ID}
-          label={t('page.policies.members.end.lastDay')}
+          label={t(($) => $.page.policies.members.end.lastDay)}
           required
         >
           {(control) => (
@@ -211,10 +216,10 @@ function EndForm({ group, member }: { group: PolicyGroupView; member: PolicyGrou
         </FormField>
         <div className="flex flex-wrap gap-2">
           <Button aria-busy={end.isPending} disabled={end.isPending} type="submit">
-            {t('page.policies.members.end.submit')}
+            {t(($) => $.page.policies.members.end.submit)}
           </Button>
           <Button asChild variant="outline">
-            <Link to={membersPath(group.id)}>{t('page.policies.members.end.cancel')}</Link>
+            <Link to={membersPath(group.id)}>{t(($) => $.page.policies.members.end.cancel)}</Link>
           </Button>
         </div>
         {failure !== null &&
@@ -222,9 +227,9 @@ function EndForm({ group, member }: { group: PolicyGroupView; member: PolicyGrou
             <ErrorState supportCode={failure.supportCode} />
           ) : (
             <ErrorState
-              body={t(`page.policies.members.end.refused.${refusal}.body`)}
+              body={t(($) => $.page.policies.members.end.refused[refusal].body)}
               supportCode={failure.supportCode}
-              title={t(`page.policies.members.end.refused.${refusal}.title`)}
+              title={t(($) => $.page.policies.members.end.refused[refusal].title)}
             />
           ))}
       </form>

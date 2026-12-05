@@ -1,3 +1,4 @@
+import { keyFromSelector } from 'i18next';
 import { Coffee, LoaderCircle, LogIn, LogOut, Utensils, type LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '../lib/cn';
@@ -14,10 +15,10 @@ export const punchIcons: Record<PunchAction, LucideIcon> = {
 };
 
 const actionLabels = {
-  ClockIn: 'punch.action.clockIn',
-  ClockOut: 'punch.action.clockOut',
-  BreakStart: 'punch.action.breakStart',
-  BreakEnd: 'punch.action.breakEnd',
+  ClockIn: keyFromSelector(($) => $.punch.action.clockIn),
+  ClockOut: keyFromSelector(($) => $.punch.action.clockOut),
+  BreakStart: keyFromSelector(($) => $.punch.action.breakStart),
+  BreakEnd: keyFromSelector(($) => $.punch.action.breakEnd),
 } as const;
 
 export interface PunchButtonProps {
@@ -65,7 +66,7 @@ export function PunchButton({
     >
       <Icon aria-hidden="true" className={cn('size-7 shrink-0', pending && 'animate-spin')} />
       <span className="flex flex-col">
-        <span>{pending ? t('punch.recording') : t(actionLabels[action])}</span>
+        <span>{pending ? t(($) => $.punch.recording) : t(actionLabels[action])}</span>
         {methodHint && !pending && (
           <span className="text-label font-normal opacity-90">{methodHint}</span>
         )}

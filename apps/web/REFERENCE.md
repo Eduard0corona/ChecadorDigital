@@ -21,7 +21,8 @@ y, de punta a punta con axe y capturas, el paso 6 de [`tests/e2e/specs/web-sign-
    - **vacío**: `EmptyState` con ícono, por qué y qué hacer;
    - **error**: `ErrorState` con "Reintentar" y el código de soporte (`ApiProblem.supportCode`);
    - **sin permiso**: la página informativa de `RequirePermission`.
-4. **Ningún texto en el código** (RNF-015). Todo sale de `@jornada/i18n` con `t('…')`. La regla `jornada/no-literal-ui-text` revisa el texto JSX y
+4. **Ningún texto en el código** (RNF-015). Todo sale de `@jornada/i18n` con un selector, `t(($) => $.page.punch.title)`, que no compila si la llave
+   no existe o le falta una variable. Un mapa de etiquetas guarda `keyFromSelector(($) => $.punch.status.valid)` (tipo `SelectorKey`) y la pasa a `t`. La regla `jornada/no-literal-ui-text` revisa el texto JSX y
    las _props_ que una persona lee: `aria-label`, `title`, `placeholder`, `alt`, `label`, `body` y toda _prop_ `…Text`, `…Label`, `…Title`,
    `…Message`, `…Description`. Al crear un compuesto, nombra así sus _props_ de texto para que la regla las revise.
 

@@ -18,16 +18,19 @@ export function PoliciesTabs() {
   const { t } = useTranslation();
   const readsWorkers = useHoldsOverOthers('Organization.Manage');
   return (
-    <nav aria-label={t('page.policies.tabs.label')} className="flex gap-2 border-b border-border">
+    <nav
+      aria-label={t(($) => $.page.policies.tabs.label)}
+      className="flex gap-2 border-b border-border"
+    >
       <NavLink className={tabClasses} end to="/configuracion/politicas">
-        {t('page.policies.tabs.rules')}
+        {t(($) => $.page.policies.tabs.rules)}
       </NavLink>
       <NavLink className={tabClasses} to="/configuracion/politicas/grupos">
-        {t('page.policies.tabs.groups')}
+        {t(($) => $.page.policies.tabs.groups)}
       </NavLink>
       {readsWorkers && (
         <NavLink className={tabClasses} to="/configuracion/politicas/efectiva">
-          {t('page.policies.tabs.effective')}
+          {t(($) => $.page.policies.tabs.effective)}
         </NavLink>
       )}
     </nav>

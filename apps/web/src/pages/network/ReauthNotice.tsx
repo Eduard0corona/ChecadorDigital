@@ -12,9 +12,9 @@ export function ReauthNotice({ expired = false }: { expired?: boolean }) {
   const location = useLocation();
   return (
     <div className="flex flex-col gap-3" role={expired ? 'alert' : undefined}>
-      <h3 className="font-semibold">{t('page.network.reauth.title')}</h3>
+      <h3 className="font-semibold">{t(($) => $.page.network.reauth.title)}</h3>
       <p className="max-w-prose">
-        {expired ? t('page.network.reauth.expired') : t('page.network.reauth.body')}
+        {expired ? t(($) => $.page.network.reauth.expired) : t(($) => $.page.network.reauth.body)}
       </p>
       <div>
         <Button
@@ -23,7 +23,7 @@ export function ReauthNotice({ expired = false }: { expired?: boolean }) {
           }}
           type="button"
         >
-          {t('page.network.reauth.action')}
+          {t(($) => $.page.network.reauth.action)}
         </Button>
       </div>
     </div>

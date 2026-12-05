@@ -1,3 +1,4 @@
+import { keyFromSelector, type SelectorKey } from 'i18next';
 import {
   allowedIpRangesCreate,
   getAllowedIpRangesListQueryKey,
@@ -77,9 +78,9 @@ function Page({ children }: { children: ReactNode }) {
   return (
     <section aria-labelledby={headingId} className="flex max-w-3xl flex-col gap-4">
       <h1 className="text-title font-semibold" id={headingId}>
-        {t('page.network.form.title')}
+        {t(($) => $.page.network.form.title)}
       </h1>
-      <p className="max-w-prose text-muted-foreground">{t('page.network.form.intro')}</p>
+      <p className="max-w-prose text-muted-foreground">{t(($) => $.page.network.form.intro)}</p>
       {children}
     </section>
   );
@@ -107,17 +108,35 @@ function RangeForm() {
           cidr: z
             .string()
             .trim()
-            .min(1, t('page.network.form.cidrError'))
-            .max(CIDR_MAX, t('page.network.form.cidrError'))
-            .refine((cidr) => cidr.includes('/'), t('page.network.form.cidrError')),
+            .min(
+              1,
+              t(($) => $.page.network.form.cidrError),
+            )
+            .max(
+              CIDR_MAX,
+              t(($) => $.page.network.form.cidrError),
+            )
+            .refine(
+              (cidr) => cidr.includes('/'),
+              t(($) => $.page.network.form.cidrError),
+            ),
           label: z
             .string()
             .trim()
-            .min(1, t('page.network.form.labelError'))
-            .max(LABEL_MAX, t('page.network.form.labelError')),
+            .min(
+              1,
+              t(($) => $.page.network.form.labelError),
+            )
+            .max(
+              LABEL_MAX,
+              t(($) => $.page.network.form.labelError),
+            ),
           scopeType: z.enum(SCOPES),
           workSiteId: z.string(),
-          validFrom: z.string().regex(DATE, t('page.network.form.validFromError')),
+          validFrom: z.string().regex(
+            DATE,
+            t(($) => $.page.network.form.validFromError),
+          ),
           lastDay: z.string(),
         })
         .superRefine((values, context) => {
@@ -125,7 +144,7 @@ function RangeForm() {
             context.addIssue({
               code: 'custom',
               path: ['workSiteId'],
-              message: t('page.network.form.workSiteError'),
+              message: t(($) => $.page.network.form.workSiteError),
             });
           }
 
@@ -137,7 +156,7 @@ function RangeForm() {
             context.addIssue({
               code: 'custom',
               path: ['lastDay'],
-              message: t('page.network.form.lastDayError'),
+              message: t(($) => $.page.network.form.lastDayError),
             });
           }
         }),
@@ -231,10 +250,10 @@ function RangeForm() {
         }
       >
         <FormField
-          description={t('page.network.form.cidrHelp')}
+          description={t(($) => $.page.network.form.cidrHelp)}
           error={errors.cidr?.message}
           id={ids.cidr}
-          label={t('page.network.form.cidr')}
+          label={t(($) => $.page.network.form.cidr)}
           required
         >
           {(control) => (
@@ -250,10 +269,10 @@ function RangeForm() {
           )}
         </FormField>
         <FormField
-          description={t('page.network.form.labelHelp')}
+          description={t(($) => $.page.network.form.labelHelp)}
           error={errors.label?.message}
           id={ids.label}
-          label={t('page.network.form.label')}
+          label={t(($) => $.page.network.form.label)}
           required
         >
           {(control) => (
@@ -270,7 +289,7 @@ function RangeForm() {
           <FormField
             error={errors.scopeType?.message}
             id={ids.scopeType}
-            label={t('page.network.form.scope')}
+            label={t(($) => $.page.network.form.scope)}
             required
           >
             {(control) => {
@@ -288,7 +307,7 @@ function RangeForm() {
                 >
                   {SCOPES.map((scope) => (
                     <option key={scope} value={scope}>
-                      {t(`page.network.form.scopes.${scope}`)}
+                      {t(($) => $.page.network.form.scopes[scope])}
                     </option>
                   ))}
                 </select>
@@ -299,7 +318,7 @@ function RangeForm() {
             <FormField
               error={errors.workSiteId?.message}
               id={ids.workSiteId}
-              label={t('page.network.form.workSite')}
+              label={t(($) => $.page.network.form.workSite)}
               required
             >
               {(control) => (
@@ -309,7 +328,7 @@ function RangeForm() {
                   {...control}
                   {...form.register('workSiteId')}
                 >
-                  <option value="">{t('page.network.form.workSitePlaceholder')}</option>
+                  <option value="">{t(($) => $.page.network.form.workSitePlaceholder)}</option>
                   {workSites.choices.map((choice) => (
                     <option key={choice.id} value={choice.id}>
                       {choice.label}
@@ -330,7 +349,7 @@ function RangeForm() {
           <FormField
             error={errors.validFrom?.message}
             id={ids.validFrom}
-            label={t('page.network.form.validFrom')}
+            label={t(($) => $.page.network.form.validFrom)}
             required
           >
             {(control) => (
@@ -343,10 +362,10 @@ function RangeForm() {
             )}
           </FormField>
           <FormField
-            description={t('page.network.form.lastDayHelp')}
+            description={t(($) => $.page.network.form.lastDayHelp)}
             error={errors.lastDay?.message}
             id={ids.lastDay}
-            label={t('page.network.form.lastDay')}
+            label={t(($) => $.page.network.form.lastDay)}
           >
             {(control) => (
               <input
@@ -360,18 +379,18 @@ function RangeForm() {
         </div>
         <div className="flex flex-wrap gap-2">
           <Button aria-busy={create.isPending} disabled={create.isPending} type="submit">
-            {t('page.network.form.submit')}
+            {t(($) => $.page.network.form.submit)}
           </Button>
           <Button asChild variant="outline">
-            <Link to={LIST}>{t('page.network.form.cancel')}</Link>
+            <Link to={LIST}>{t(($) => $.page.network.form.cancel)}</Link>
           </Button>
         </div>
         {failure?.kind === 'other' &&
           (failure.problem.status === 403 ? (
             <ErrorState
-              body={t('page.network.form.forbidden.body')}
+              body={t(($) => $.page.network.form.forbidden.body)}
               supportCode={failure.problem.supportCode}
-              title={t('page.network.form.forbidden.title')}
+              title={t(($) => $.page.network.form.forbidden.title)}
             />
           ) : (
             <ErrorState supportCode={failure.problem.supportCode} />
@@ -387,19 +406,22 @@ function RangeForm() {
  */
 function ownMessage(error: ApiProblem): {
   field: Field;
-  message:
-    | 'page.network.form.cidrTaken'
-    | 'page.network.form.workSiteInactive'
-    | 'page.network.form.workSiteNotFound';
+  message: SelectorKey;
 } | null {
   switch (error.code) {
     case 'DuplicateAllowedIpRange':
-      return { field: 'cidr', message: 'page.network.form.cidrTaken' };
+      return { field: 'cidr', message: keyFromSelector(($) => $.page.network.form.cidrTaken) };
     case 'ReferenceInactive':
-      return { field: 'workSiteId', message: 'page.network.form.workSiteInactive' };
+      return {
+        field: 'workSiteId',
+        message: keyFromSelector(($) => $.page.network.form.workSiteInactive),
+      };
     default:
       return error.status === 404
-        ? { field: 'workSiteId', message: 'page.network.form.workSiteNotFound' }
+        ? {
+            field: 'workSiteId',
+            message: keyFromSelector(($) => $.page.network.form.workSiteNotFound),
+          }
         : null;
   }
 }

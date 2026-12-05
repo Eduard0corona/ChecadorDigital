@@ -46,13 +46,13 @@ export function EndAssignmentPage() {
   return (
     <section aria-labelledby={headingId} className="flex max-w-3xl flex-col gap-4">
       <h1 className="text-title font-semibold" id={headingId}>
-        {t('page.schedules.assignments.end.title')}
+        {t(($) => $.page.schedules.assignments.end.title)}
       </h1>
       {assignment.isPending && <LoadingRows />}
       {assignment.isError &&
         (assignment.error.status === 404 ? (
           <p className="rounded-card border border-border p-4" role="alert">
-            {t('page.schedules.assignments.end.notFound')}
+            {t(($) => $.page.schedules.assignments.end.notFound)}
           </p>
         ) : (
           <ErrorState
@@ -65,7 +65,7 @@ export function EndAssignmentPage() {
         <div>
           <Button asChild variant="outline">
             <Link to="/configuracion/horarios/asignaciones">
-              {t('page.schedules.assignments.end.cancel')}
+              {t(($) => $.page.schedules.assignments.end.cancel)}
             </Link>
           </Button>
         </div>
@@ -87,15 +87,15 @@ function EndForm({ assignment }: { assignment: ScheduleAssignmentView }) {
     schedule !== undefined
       ? `${schedule.code} · ${schedule.name}`
       : !schedules.query.isError && (schedules.query.isPending || schedules.query.hasNextPage)
-        ? t('state.loading')
-        : t('page.schedules.assignments.list.unknownSchedule');
+        ? t(($) => $.state.loading)
+        : t(($) => $.page.schedules.assignments.list.unknownSchedule);
   const name = assignment.targetType === 'Tenant' ? null : nameOf(assignment);
   const target =
     assignment.targetType === 'Tenant'
-      ? t('page.schedules.assignments.wholeTenant')
+      ? t(($) => $.page.schedules.assignments.wholeTenant)
       : name === undefined
-        ? t('state.loading')
-        : (name ?? t('page.schedules.assignments.list.unknownTarget'));
+        ? t(($) => $.state.loading)
+        : (name ?? t(($) => $.page.schedules.assignments.list.unknownTarget));
   const from = formatLocalDate(assignment.validFrom);
   const currentLastDay = assignment.validTo === null ? null : lastDayOf(assignment.validTo);
   const schema = useMemo(
@@ -103,10 +103,13 @@ function EndForm({ assignment }: { assignment: ScheduleAssignmentView }) {
       z.object({
         lastDay: z
           .string()
-          .regex(DATE, t('page.schedules.assignments.end.lastDayError', { from }))
+          .regex(
+            DATE,
+            t(($) => $.page.schedules.assignments.end.lastDayError, { from }),
+          )
           .refine(
             (day) => day >= assignment.validFrom,
-            t('page.schedules.assignments.end.lastDayError', { from }),
+            t(($) => $.page.schedules.assignments.end.lastDayError, { from }),
           ),
       }),
     [t, from, assignment.validFrom],
@@ -137,7 +140,7 @@ function EndForm({ assignment }: { assignment: ScheduleAssignmentView }) {
       if (error.code === 'EffectiveDateConflict') {
         form.setError(
           'lastDay',
-          { message: t('page.schedules.assignments.end.conflict') },
+          { message: t(($) => $.page.schedules.assignments.end.conflict) },
           { shouldFocus: true },
         );
         return;
@@ -157,11 +160,11 @@ function EndForm({ assignment }: { assignment: ScheduleAssignmentView }) {
   return (
     <>
       <p className="max-w-prose text-muted-foreground">
-        {t('page.schedules.assignments.end.intro')}
+        {t(($) => $.page.schedules.assignments.end.intro)}
       </p>
       <div className="flex flex-col gap-1 rounded-card border border-border p-4">
         <p>
-          {t('page.schedules.assignments.end.summary', {
+          {t(($) => $.page.schedules.assignments.end.summary, {
             schedule: scheduleName,
             target,
             from,
@@ -169,7 +172,7 @@ function EndForm({ assignment }: { assignment: ScheduleAssignmentView }) {
         </p>
         {currentLastDay !== null && (
           <p>
-            {t('page.schedules.assignments.end.currentEnd', {
+            {t(($) => $.page.schedules.assignments.end.currentEnd, {
               date: formatLocalDate(currentLastDay),
             })}
           </p>
@@ -189,7 +192,7 @@ function EndForm({ assignment }: { assignment: ScheduleAssignmentView }) {
           className="sm:max-w-xs"
           error={error}
           id={LAST_DAY_ID}
-          label={t('page.schedules.assignments.end.lastDay')}
+          label={t(($) => $.page.schedules.assignments.end.lastDay)}
           required
         >
           {(control) => (
@@ -204,26 +207,26 @@ function EndForm({ assignment }: { assignment: ScheduleAssignmentView }) {
         </FormField>
         <div className="flex flex-wrap gap-2">
           <Button aria-busy={end.isPending} disabled={end.isPending} type="submit">
-            {t('page.schedules.assignments.end.submit')}
+            {t(($) => $.page.schedules.assignments.end.submit)}
           </Button>
           <Button asChild variant="outline">
             <Link to="/configuracion/horarios/asignaciones">
-              {t('page.schedules.assignments.end.cancel')}
+              {t(($) => $.page.schedules.assignments.end.cancel)}
             </Link>
           </Button>
         </div>
         {failure &&
           (failure.status === 403 ? (
             <ErrorState
-              body={t('page.schedules.assignments.end.forbidden.body')}
+              body={t(($) => $.page.schedules.assignments.end.forbidden.body)}
               supportCode={failure.supportCode}
-              title={t('page.schedules.assignments.end.forbidden.title')}
+              title={t(($) => $.page.schedules.assignments.end.forbidden.title)}
             />
           ) : failure.code === 'ScheduleAssignmentsBusy' ? (
             <ErrorState
-              body={t('page.schedules.assignments.form.busy.body')}
+              body={t(($) => $.page.schedules.assignments.form.busy.body)}
               supportCode={failure.supportCode}
-              title={t('page.schedules.assignments.form.busy.title')}
+              title={t(($) => $.page.schedules.assignments.form.busy.title)}
             />
           ) : (
             <ErrorState supportCode={failure.supportCode} />

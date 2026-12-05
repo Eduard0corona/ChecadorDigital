@@ -46,7 +46,7 @@ export function WorkerSearch({
       label:
         worker.employeeNumber === null
           ? worker.displayName
-          : t('page.policies.workerSearch.employee', {
+          : t(($) => $.page.policies.workerSearch.employee, {
               name: worker.displayName,
               number: worker.employeeNumber,
             }),
@@ -63,9 +63,9 @@ export function WorkerSearch({
   return (
     <div className="flex flex-col gap-4">
       <FormField
-        description={t('page.policies.workerSearch.searchHelp')}
+        description={t(($) => $.page.policies.workerSearch.searchHelp)}
         id={ids.search}
-        label={t('page.policies.workerSearch.search')}
+        label={t(($) => $.page.policies.workerSearch.search)}
       >
         {(control) => (
           <input
@@ -88,7 +88,7 @@ export function WorkerSearch({
         tabIndex={-1}
       >
         <legend className="mb-2 text-label font-medium">
-          {t('page.policies.workerSearch.results')}
+          {t(($) => $.page.policies.workerSearch.results)}
         </legend>
         {choices.map((choice) => (
           <label className="flex min-h-touch items-center gap-2" key={choice.id}>
@@ -119,7 +119,9 @@ export function WorkerSearch({
           </label>
         ))}
         {workers.isSuccess && choices.length === 0 && (
-          <p className="text-muted-foreground">{t('page.policies.workerSearch.noResults')}</p>
+          <p className="text-muted-foreground">
+            {t(($) => $.page.policies.workerSearch.noResults)}
+          </p>
         )}
         {error && (
           <p

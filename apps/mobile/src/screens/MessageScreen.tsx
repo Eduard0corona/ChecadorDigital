@@ -7,7 +7,7 @@ export function LoadingScreen() {
   const { t } = useTranslation();
   return (
     <Screen>
-      <ActivityIndicator accessibilityLabel={t('app.loadingSession')} />
+      <ActivityIndicator accessibilityLabel={t(($) => $.app.loadingSession)} />
     </Screen>
   );
 }
@@ -18,9 +18,9 @@ export function UpdateRequiredScreen() {
   return (
     <Screen>
       <Text accessibilityRole="header" variant="headlineMedium">
-        {t('mobile.update.title')}
+        {t(($) => $.mobile.update.title)}
       </Text>
-      <Text variant="bodyLarge">{t('mobile.update.body')}</Text>
+      <Text variant="bodyLarge">{t(($) => $.mobile.update.body)}</Text>
     </Screen>
   );
 }
@@ -31,9 +31,9 @@ export function NotConfiguredScreen() {
   return (
     <Screen>
       <Text accessibilityRole="header" variant="headlineMedium">
-        {t('app.name')}
+        {t(($) => $.app.name)}
       </Text>
-      <Text variant="bodyLarge">{t('mobile.notConfigured')}</Text>
+      <Text variant="bodyLarge">{t(($) => $.mobile.notConfigured)}</Text>
     </Screen>
   );
 }

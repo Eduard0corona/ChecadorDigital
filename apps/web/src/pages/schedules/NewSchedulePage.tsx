@@ -88,7 +88,7 @@ export function NewSchedulePage() {
   const headingId = useId();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const dayLabel = (day: DayCode) => t(`page.schedules.days.${day}`);
+  const dayLabel = (day: DayCode) => t(($) => $.page.schedules.days[day]);
   const [failure, setFailure] = useState<ApiProblem | null>(null);
   const [warned, setWarned] = useState<{ messages: string[]; values: string } | null>(null);
   const [server, setServer] = useState<{ week: string[]; meal: string[] }>({ week: [], meal: [] });
@@ -97,13 +97,28 @@ export function NewSchedulePage() {
     () =>
       z
         .object({
-          code: z.string().trim().regex(CODE, t('page.schedules.form.codeError')),
+          code: z
+            .string()
+            .trim()
+            .regex(
+              CODE,
+              t(($) => $.page.schedules.form.codeError),
+            ),
           name: z
             .string()
             .trim()
-            .min(1, t('page.schedules.form.nameError'))
-            .max(200, t('page.schedules.form.nameError')),
-          validFrom: z.string().regex(DATE, t('page.schedules.form.validFromError')),
+            .min(
+              1,
+              t(($) => $.page.schedules.form.nameError),
+            )
+            .max(
+              200,
+              t(($) => $.page.schedules.form.nameError),
+            ),
+          validFrom: z.string().regex(
+            DATE,
+            t(($) => $.page.schedules.form.validFromError),
+          ),
           days: z.array(z.object({ works: z.boolean(), start: z.string(), end: z.string() })),
           meal: z.object({
             enabled: z.boolean(),
@@ -119,7 +134,7 @@ export function NewSchedulePage() {
             context.addIssue({
               code: 'custom',
               path: ['days', 0, 'works'],
-              message: t('page.schedules.form.week.noneError'),
+              message: t(($) => $.page.schedules.form.week.noneError),
             });
           }
 
@@ -129,7 +144,7 @@ export function NewSchedulePage() {
               context.addIssue({
                 code: 'custom',
                 path: ['days', index, 'start'],
-                message: t('page.schedules.form.week.timeError', { day: dayLabel(code) }),
+                message: t(($) => $.page.schedules.form.week.timeError, { day: dayLabel(code) }),
               });
             }
           });
@@ -141,7 +156,7 @@ export function NewSchedulePage() {
             context.addIssue({
               code: 'custom',
               path: ['meal', 'from'],
-              message: t('page.schedules.form.meal.windowError'),
+              message: t(($) => $.page.schedules.form.meal.windowError),
             });
           }
 
@@ -150,7 +165,7 @@ export function NewSchedulePage() {
             context.addIssue({
               code: 'custom',
               path: ['meal', 'minutes'],
-              message: t('page.schedules.form.meal.minutesError'),
+              message: t(($) => $.page.schedules.form.meal.minutesError),
             });
           }
         }),
@@ -183,7 +198,7 @@ export function NewSchedulePage() {
       if (error.code === 'DuplicateWorkScheduleCode') {
         form.setError(
           'code',
-          { message: t('page.schedules.form.codeTaken') },
+          { message: t(($) => $.page.schedules.form.codeTaken) },
           { shouldFocus: true },
         );
         return;
@@ -258,9 +273,9 @@ export function NewSchedulePage() {
   return (
     <section aria-labelledby={headingId} className="flex max-w-3xl flex-col gap-4">
       <h1 className="text-title font-semibold" id={headingId}>
-        {t('page.schedules.form.title')}
+        {t(($) => $.page.schedules.form.title)}
       </h1>
-      <p className="max-w-prose text-muted-foreground">{t('page.schedules.form.intro')}</p>
+      <p className="max-w-prose text-muted-foreground">{t(($) => $.page.schedules.form.intro)}</p>
       <FormErrorSummary errors={summary} />
       <form
         className="flex flex-col gap-6"
@@ -282,10 +297,10 @@ export function NewSchedulePage() {
       >
         <div className="grid gap-4 sm:grid-cols-2">
           <FormField
-            description={t('page.schedules.form.codeHelp')}
+            description={t(($) => $.page.schedules.form.codeHelp)}
             error={errors.code?.message}
             id={ids.code}
-            label={t('page.schedules.form.code')}
+            label={t(($) => $.page.schedules.form.code)}
             required
           >
             {(control) => (
@@ -301,7 +316,7 @@ export function NewSchedulePage() {
           <FormField
             error={errors.name?.message}
             id={ids.name}
-            label={t('page.schedules.form.name')}
+            label={t(($) => $.page.schedules.form.name)}
             required
           >
             {(control) => (
@@ -309,10 +324,10 @@ export function NewSchedulePage() {
             )}
           </FormField>
           <FormField
-            description={t('page.schedules.form.validFromHelp')}
+            description={t(($) => $.page.schedules.form.validFromHelp)}
             error={errors.validFrom?.message}
             id={ids.validFrom}
-            label={t('page.schedules.form.validFrom')}
+            label={t(($) => $.page.schedules.form.validFrom)}
             required
           >
             {(control) => (
@@ -328,24 +343,24 @@ export function NewSchedulePage() {
 
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-2 text-label font-medium">
-            {t('page.schedules.form.week.title')}
+            {t(($) => $.page.schedules.form.week.title)}
           </legend>
           <div className="overflow-x-auto" id={ids.week} tabIndex={-1}>
             <table className="w-full border-collapse text-left">
-              <caption className="sr-only">{t('page.schedules.form.week.caption')}</caption>
+              <caption className="sr-only">{t(($) => $.page.schedules.form.week.caption)}</caption>
               <thead>
                 <tr className="border-b border-border">
                   <th className="py-2 pr-4 font-medium" scope="col">
-                    {t('page.schedules.form.week.day')}
+                    {t(($) => $.page.schedules.form.week.day)}
                   </th>
                   <th className="py-2 pr-4 font-medium" scope="col">
-                    {t('page.schedules.form.week.works')}
+                    {t(($) => $.page.schedules.form.week.works)}
                   </th>
                   <th className="py-2 pr-4 font-medium" scope="col">
-                    {t('page.schedules.form.week.start')}
+                    {t(($) => $.page.schedules.form.week.start)}
                   </th>
                   <th className="py-2 font-medium" scope="col">
-                    {t('page.schedules.form.week.end')}
+                    {t(($) => $.page.schedules.form.week.end)}
                   </th>
                 </tr>
               </thead>
@@ -363,7 +378,9 @@ export function NewSchedulePage() {
                           aria-describedby={
                             weekMessages.length > 0 ? `${ids.week}-error` : undefined
                           }
-                          aria-label={t('page.schedules.form.week.worksLabel', { day: label })}
+                          aria-label={t(($) => $.page.schedules.form.week.worksLabel, {
+                            day: label,
+                          })}
                           className="size-5"
                           id={dayIds(day).works}
                           type="checkbox"
@@ -374,7 +391,9 @@ export function NewSchedulePage() {
                         <input
                           aria-describedby={invalid ? `${ids.week}-error` : undefined}
                           aria-invalid={invalid}
-                          aria-label={t('page.schedules.form.week.startLabel', { day: label })}
+                          aria-label={t(($) => $.page.schedules.form.week.startLabel, {
+                            day: label,
+                          })}
                           className={controlClasses}
                           id={dayIds(day).start}
                           type="time"
@@ -385,7 +404,7 @@ export function NewSchedulePage() {
                         <input
                           aria-describedby={invalid ? `${ids.week}-error` : undefined}
                           aria-invalid={invalid}
-                          aria-label={t('page.schedules.form.week.endLabel', { day: label })}
+                          aria-label={t(($) => $.page.schedules.form.week.endLabel, { day: label })}
                           className={controlClasses}
                           id={dayIds(day).end}
                           type="time"
@@ -400,15 +419,15 @@ export function NewSchedulePage() {
           </div>
           <p aria-live="polite" className="text-muted-foreground">
             {kindOf(days) === 'Fixed'
-              ? t('page.schedules.form.week.kindFixed')
-              : t('page.schedules.form.week.kindWeekly')}
+              ? t(($) => $.page.schedules.form.week.kindFixed)
+              : t(($) => $.page.schedules.form.week.kindWeekly)}
           </p>
           <Messages id={`${ids.week}-error`} messages={weekMessages} />
         </fieldset>
 
         <fieldset className="flex flex-col gap-4">
           <legend className="mb-2 text-label font-medium">
-            {t('page.schedules.form.meal.legend')}
+            {t(($) => $.page.schedules.form.meal.legend)}
           </legend>
           <label className="flex items-center gap-2" htmlFor={ids.mealEnabled}>
             <input
@@ -418,18 +437,18 @@ export function NewSchedulePage() {
               type="checkbox"
               {...form.register('meal.enabled')}
             />
-            {t('page.schedules.form.meal.enabled')}
+            {t(($) => $.page.schedules.form.meal.enabled)}
           </label>
           {mealEnabled && (
             <>
               <p className="text-note text-muted-foreground">
-                {t('page.schedules.form.meal.help')}
+                {t(($) => $.page.schedules.form.meal.help)}
               </p>
               <div className="grid gap-4 sm:grid-cols-3">
                 <FormField
                   error={errors.meal?.from?.message}
                   id={ids.mealFrom}
-                  label={t('page.schedules.form.meal.from')}
+                  label={t(($) => $.page.schedules.form.meal.from)}
                   required
                 >
                   {(control) => (
@@ -441,7 +460,7 @@ export function NewSchedulePage() {
                     />
                   )}
                 </FormField>
-                <FormField id={ids.mealTo} label={t('page.schedules.form.meal.to')} required>
+                <FormField id={ids.mealTo} label={t(($) => $.page.schedules.form.meal.to)} required>
                   {(control) => (
                     <input
                       aria-invalid={errors.meal?.from !== undefined}
@@ -455,7 +474,7 @@ export function NewSchedulePage() {
                 <FormField
                   error={errors.meal?.minutes?.message}
                   id={ids.mealMinutes}
-                  label={t('page.schedules.form.meal.minutes')}
+                  label={t(($) => $.page.schedules.form.meal.minutes)}
                   required
                 >
                   {(control) => (
@@ -475,7 +494,7 @@ export function NewSchedulePage() {
                   type="checkbox"
                   {...form.register('meal.computable')}
                 />
-                {t('page.schedules.form.meal.computable')}
+                {t(($) => $.page.schedules.form.meal.computable)}
               </label>
               <label className="flex items-center gap-2" htmlFor={ids.mealPunch}>
                 <input
@@ -484,7 +503,7 @@ export function NewSchedulePage() {
                   type="checkbox"
                   {...form.register('meal.punchRequired')}
                 />
-                {t('page.schedules.form.meal.punchRequired')}
+                {t(($) => $.page.schedules.form.meal.punchRequired)}
               </label>
             </>
           )}
@@ -498,14 +517,14 @@ export function NewSchedulePage() {
           >
             <p className="flex items-center gap-2 font-semibold">
               <TriangleAlert aria-hidden="true" className="size-5" />
-              {t('page.schedules.form.warnings.title')}
+              {t(($) => $.page.schedules.form.warnings.title)}
             </p>
             <ul className="list-disc pl-6">
               {warnings.map((warning) => (
                 <li key={warning}>{warning}</li>
               ))}
             </ul>
-            <p>{t('page.schedules.form.warnings.body')}</p>
+            <p>{t(($) => $.page.schedules.form.warnings.body)}</p>
             <div>
               <Button
                 aria-busy={create.isPending}
@@ -518,7 +537,7 @@ export function NewSchedulePage() {
                 type="button"
                 variant="outline"
               >
-                {t('page.schedules.form.warnings.accept')}
+                {t(($) => $.page.schedules.form.warnings.accept)}
               </Button>
             </div>
           </div>
@@ -526,19 +545,19 @@ export function NewSchedulePage() {
 
         <div className="flex flex-wrap gap-2">
           <Button aria-busy={create.isPending} disabled={create.isPending} type="submit">
-            {t('page.schedules.form.submit')}
+            {t(($) => $.page.schedules.form.submit)}
           </Button>
           <Button asChild variant="outline">
-            <Link to="/configuracion/horarios">{t('page.schedules.form.cancel')}</Link>
+            <Link to="/configuracion/horarios">{t(($) => $.page.schedules.form.cancel)}</Link>
           </Button>
         </div>
         {failure &&
           (failure.status === 403 ? (
             // 07: only a scope over the whole tenant creates a template, and the session does not say the scope of a permission (07 §3).
             <ErrorState
-              body={t('page.schedules.form.forbidden.body')}
+              body={t(($) => $.page.schedules.form.forbidden.body)}
               supportCode={failure.supportCode}
-              title={t('page.schedules.form.forbidden.title')}
+              title={t(($) => $.page.schedules.form.forbidden.title)}
             />
           ) : (
             <ErrorState supportCode={failure.supportCode} />

@@ -13,12 +13,15 @@ const tabClasses = ({ isActive }: { isActive: boolean }) =>
 export function SchedulesTabs() {
   const { t } = useTranslation();
   return (
-    <nav aria-label={t('page.schedules.tabs.label')} className="flex gap-2 border-b border-border">
+    <nav
+      aria-label={t(($) => $.page.schedules.tabs.label)}
+      className="flex gap-2 border-b border-border"
+    >
       <NavLink className={tabClasses} end to="/configuracion/horarios">
-        {t('page.schedules.tabs.templates')}
+        {t(($) => $.page.schedules.tabs.templates)}
       </NavLink>
       <NavLink className={tabClasses} to="/configuracion/horarios/asignaciones">
-        {t('page.schedules.tabs.assignments')}
+        {t(($) => $.page.schedules.tabs.assignments)}
       </NavLink>
     </nav>
   );

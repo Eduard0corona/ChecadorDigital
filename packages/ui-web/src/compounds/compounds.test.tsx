@@ -1,3 +1,4 @@
+import { keyFromSelector } from 'i18next';
 import { createI18n } from '@jornada/i18n';
 import { STATUS_NAMES, tokens } from '@jornada/tokens';
 import { render, screen } from '@testing-library/react';
@@ -38,7 +39,12 @@ describe('StatusBadge', () => {
   });
 
   it('takes another label with the color and icon of its state', () => {
-    renderWithI18n(<StatusBadge label="correction.status.employerResolved" status="dispute" />);
+    renderWithI18n(
+      <StatusBadge
+        label={keyFromSelector(($) => $.correction.status.employerResolved)}
+        status="dispute"
+      />,
+    );
 
     expect(screen.getByText('Aplicada sin acuerdo (en disputa)')).toBeInTheDocument();
   });

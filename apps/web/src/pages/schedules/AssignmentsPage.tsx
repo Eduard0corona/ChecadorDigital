@@ -43,14 +43,14 @@ function messageOf(state: unknown, t: ReturnType<typeof useTranslation>['t']): s
     typeof assigned.code === 'string' &&
     typeof assigned.target === 'string'
   ) {
-    return t('page.schedules.assignments.assigned', {
+    return t(($) => $.page.schedules.assignments.assigned, {
       code: assigned.code,
       target: assigned.target,
     });
   }
 
   if (isRecord(ended) && typeof ended.code === 'string' && typeof ended.lastDay === 'string') {
-    return t('page.schedules.assignments.ended', {
+    return t(($) => $.page.schedules.assignments.ended, {
       code: ended.code,
       date: formatLocalDate(ended.lastDay),
     });
@@ -114,36 +114,36 @@ export function AssignmentsPage() {
   };
   const targetOf = (assignment: ScheduleAssignmentView): TargetName =>
     assignment.targetType === 'Tenant'
-      ? t('page.schedules.assignments.levels.Tenant')
+      ? t(($) => $.page.schedules.assignments.levels.Tenant)
       : nameOf(assignment);
   const columns: ColumnDef<ScheduleAssignmentView>[] = [
     {
-      header: t('page.schedules.assignments.list.level'),
+      header: t(($) => $.page.schedules.assignments.list.level),
       id: 'level',
       cell: ({ row }) => levelLabel(t, row.original.targetType),
     },
     {
-      header: t('page.schedules.assignments.list.target'),
+      header: t(($) => $.page.schedules.assignments.list.target),
       id: 'target',
       cell: ({ row }) => (
         <Name
           name={targetOf(row.original)}
-          unknown={t('page.schedules.assignments.list.unknownTarget')}
+          unknown={t(($) => $.page.schedules.assignments.list.unknownTarget)}
         />
       ),
     },
     {
-      header: t('page.schedules.assignments.list.schedule'),
+      header: t(($) => $.page.schedules.assignments.list.schedule),
       id: 'schedule',
       cell: ({ row }) => (
         <Name
           name={scheduleOf(row.original.workScheduleId)}
-          unknown={t('page.schedules.assignments.list.unknownSchedule')}
+          unknown={t(($) => $.page.schedules.assignments.list.unknownSchedule)}
         />
       ),
     },
     {
-      header: t('page.schedules.assignments.list.from'),
+      header: t(($) => $.page.schedules.assignments.list.from),
       id: 'from',
       cell: ({ row }) => (
         <span className="whitespace-nowrap tabular-nums">
@@ -152,12 +152,12 @@ export function AssignmentsPage() {
       ),
     },
     {
-      header: t('page.schedules.assignments.list.to'),
+      header: t(($) => $.page.schedules.assignments.list.to),
       id: 'to',
       cell: ({ row }) => (
         <span className="whitespace-nowrap tabular-nums">
           {row.original.validTo === null
-            ? t('page.schedules.assignments.list.noEnd')
+            ? t(($) => $.page.schedules.assignments.list.noEnd)
             : formatLocalDate(lastDayOf(row.original.validTo))}
         </span>
       ),
@@ -165,21 +165,22 @@ export function AssignmentsPage() {
     ...(canManage
       ? [
           {
-            header: t('page.schedules.assignments.list.actions'),
+            header: t(($) => $.page.schedules.assignments.list.actions),
             id: 'actions',
             cell: ({ row }: { row: { original: ScheduleAssignmentView } }) => (
               <Link
-                aria-label={t('page.schedules.assignments.list.endLabel', {
+                aria-label={t(($) => $.page.schedules.assignments.list.endLabel, {
                   schedule:
                     scheduleOf(row.original.workScheduleId) ??
-                    t('page.schedules.assignments.list.unknownSchedule'),
+                    t(($) => $.page.schedules.assignments.list.unknownSchedule),
                   target:
-                    targetOf(row.original) ?? t('page.schedules.assignments.list.unknownTarget'),
+                    targetOf(row.original) ??
+                    t(($) => $.page.schedules.assignments.list.unknownTarget),
                 })}
                 className="text-primary underline underline-offset-4"
                 to={`/configuracion/horarios/asignaciones/${row.original.id}/terminar`}
               >
-                {t('page.schedules.assignments.list.end')}
+                {t(($) => $.page.schedules.assignments.list.end)}
               </Link>
             ),
           } satisfies ColumnDef<ScheduleAssignmentView>,
@@ -191,19 +192,21 @@ export function AssignmentsPage() {
     <section aria-labelledby={headingId} className="flex flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <h1 className="text-title font-semibold" id={headingId}>
-          {t('page.schedules.title')}
+          {t(($) => $.page.schedules.title)}
         </h1>
         {canManage && (
           <Button asChild>
             <Link to="/configuracion/horarios/asignaciones/nueva">
               <Plus aria-hidden="true" />
-              {t('page.schedules.assignments.newAssignment')}
+              {t(($) => $.page.schedules.assignments.newAssignment)}
             </Link>
           </Button>
         )}
       </div>
       <SchedulesTabs />
-      <p className="max-w-prose text-muted-foreground">{t('page.schedules.assignments.intro')}</p>
+      <p className="max-w-prose text-muted-foreground">
+        {t(($) => $.page.schedules.assignments.intro)}
+      </p>
       {message !== null && (
         <p className="rounded-card border border-border p-4" role="status">
           {message}
@@ -215,14 +218,14 @@ export function AssignmentsPage() {
       )}
       {list.isSuccess && assignments.length === 0 && (
         <EmptyState
-          body={canManage ? t('page.schedules.assignments.empty.body') : undefined}
+          body={canManage ? t(($) => $.page.schedules.assignments.empty.body) : undefined}
           icon={CalendarRange}
-          title={t('page.schedules.assignments.empty.title')}
+          title={t(($) => $.page.schedules.assignments.empty.title)}
         />
       )}
       {list.isSuccess && assignments.length > 0 && (
         <DataTable
-          caption={t('page.schedules.assignments.list.caption')}
+          caption={t(($) => $.page.schedules.assignments.list.caption)}
           columns={columns}
           data={assignments}
           getRowId={(assignment) => assignment.id}
@@ -238,7 +241,7 @@ export function AssignmentsPage() {
             type="button"
             variant="outline"
           >
-            {t('page.schedules.assignments.list.more')}
+            {t(($) => $.page.schedules.assignments.list.more)}
           </Button>
         </div>
       )}
@@ -250,7 +253,7 @@ export function AssignmentsPage() {
 function Name({ name, unknown }: { name: TargetName; unknown: string }) {
   const { t } = useTranslation();
   if (name === undefined) {
-    return <span className="text-muted-foreground">{t('state.loading')}</span>;
+    return <span className="text-muted-foreground">{t(($) => $.state.loading)}</span>;
   }
 
   return name === null ? <span className="text-muted-foreground">{unknown}</span> : <>{name}</>;

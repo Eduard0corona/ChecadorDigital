@@ -19,8 +19,12 @@ export function HomePage() {
 
   return (
     <>
-      <h1 className="mb-6 text-title font-semibold">{t('page.home.title')}</h1>
-      <EmptyState body={t('page.home.emptyBody')} icon={House} title={t('page.home.emptyTitle')} />
+      <h1 className="mb-6 text-title font-semibold">{t(($) => $.page.home.title)}</h1>
+      <EmptyState
+        body={t(($) => $.page.home.emptyBody)}
+        icon={House}
+        title={t(($) => $.page.home.emptyTitle)}
+      />
     </>
   );
 }
@@ -32,9 +36,9 @@ export function SectionPage({ label }: { label: NavKey }) {
     <>
       <h1 className="mb-6 text-title font-semibold">{t(label)}</h1>
       <EmptyState
-        body={t('page.section.comingBody')}
+        body={t(($) => $.page.section.comingBody)}
         icon={Construction}
-        title={t('page.section.comingTitle')}
+        title={t(($) => $.page.section.comingTitle)}
       />
     </>
   );
@@ -58,8 +62,8 @@ export function RequirePermission({
 
   return (
     <>
-      <h1 className="mb-6 text-title font-semibold">{t('page.forbidden.title')}</h1>
-      <EmptyState icon={Lock} title={t('state.forbidden')} />
+      <h1 className="mb-6 text-title font-semibold">{t(($) => $.page.forbidden.title)}</h1>
+      <EmptyState icon={Lock} title={t(($) => $.state.forbidden)} />
     </>
   );
 }
@@ -82,8 +86,8 @@ export function RequireOwnPermission({
 
   return (
     <>
-      <h1 className="mb-6 text-title font-semibold">{t('page.forbidden.title')}</h1>
-      <EmptyState icon={Lock} title={t('state.forbidden')} />
+      <h1 className="mb-6 text-title font-semibold">{t(($) => $.page.forbidden.title)}</h1>
+      <EmptyState icon={Lock} title={t(($) => $.state.forbidden)} />
     </>
   );
 }
@@ -94,12 +98,12 @@ export function NotFoundPage() {
     <EmptyState
       action={
         <Button asChild variant="outline">
-          <Link to="/">{t('page.notFound.action')}</Link>
+          <Link to="/">{t(($) => $.page.notFound.action)}</Link>
         </Button>
       }
-      body={t('page.notFound.body')}
+      body={t(($) => $.page.notFound.body)}
       icon={MapPinOff}
-      title={t('page.notFound.title')}
+      title={t(($) => $.page.notFound.title)}
     />
   );
 }

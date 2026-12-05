@@ -41,8 +41,8 @@ export function ReferencePage() {
   const { t } = useTranslation();
   return (
     <>
-      <h1 className="text-title font-semibold">{t('reference.title')}</h1>
-      <p className="mt-2 mb-8 max-w-prose text-muted-foreground">{t('reference.intro')}</p>
+      <h1 className="text-title font-semibold">{t(($) => $.reference.title)}</h1>
+      <p className="mt-2 mb-8 max-w-prose text-muted-foreground">{t(($) => $.reference.intro)}</p>
       <div className="grid gap-8 xl:grid-cols-[2fr_1fr]">
         <RecordsSection />
         <NoticeForm />
@@ -80,15 +80,15 @@ function RecordsSection() {
   const columns = useMemo<ColumnDef<SampleRecord>[]>(
     () => [
       {
-        header: t('reference.list.folio'),
+        header: t(($) => $.reference.list.folio),
         accessorKey: 'folio',
         cell: ({ row }) => (
           <span className="whitespace-nowrap tabular-nums">{row.original.folio}</span>
         ),
       },
-      { header: t('reference.list.worker'), accessorKey: 'worker' },
+      { header: t(($) => $.reference.list.worker), accessorKey: 'worker' },
       {
-        header: t('reference.list.time'),
+        header: t(($) => $.reference.list.time),
         id: 'time',
         cell: ({ row }) => (
           <TimeWithZone
@@ -99,7 +99,7 @@ function RecordsSection() {
         ),
       },
       {
-        header: t('reference.list.status'),
+        header: t(($) => $.reference.list.status),
         id: 'status',
         cell: ({ row }) => <StatusBadge size="sm" status={row.original.status} />,
       },
@@ -110,7 +110,7 @@ function RecordsSection() {
   return (
     <section aria-labelledby={headingId} className="flex min-w-0 flex-col gap-4">
       <h2 className="text-title font-semibold" id={headingId}>
-        {t('reference.list.title')}
+        {t(($) => $.reference.list.title)}
       </h2>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <PeriodPicker
@@ -121,8 +121,12 @@ function RecordsSection() {
         />
         <ScopeFilterBar
           dimensions={[
-            { key: 'employer', label: t('reference.filters.employer'), options: sampleEmployers },
-            { key: 'site', label: t('reference.filters.site'), options: sampleSites },
+            {
+              key: 'employer',
+              label: t(($) => $.reference.filters.employer),
+              options: sampleEmployers,
+            },
+            { key: 'site', label: t(($) => $.reference.filters.site), options: sampleSites },
           ]}
           onChange={setFilters}
           value={filters}
@@ -132,9 +136,9 @@ function RecordsSection() {
       {state === 'loading' && <LoadingRows />}
       {state === 'empty' && (
         <EmptyState
-          body={t('reference.empty.body')}
+          body={t(($) => $.reference.empty.body)}
           icon={CalendarSearch}
-          title={t('reference.empty.title')}
+          title={t(($) => $.reference.empty.title)}
         />
       )}
       {state === 'error' && (
@@ -147,14 +151,14 @@ function RecordsSection() {
       )}
       {state === 'data' && records.length === 0 && (
         <EmptyState
-          body={t('reference.empty.body')}
+          body={t(($) => $.reference.empty.body)}
           icon={CalendarSearch}
-          title={t('reference.empty.title')}
+          title={t(($) => $.reference.empty.title)}
         />
       )}
       {state === 'data' && records.length > 0 && (
         <DataTable
-          caption={t('reference.list.caption')}
+          caption={t(($) => $.reference.list.caption)}
           columns={columns}
           data={records}
           getRowId={(record) => record.id}
@@ -164,17 +168,17 @@ function RecordsSection() {
         />
       )}
       <section aria-live="polite" className="rounded-card border border-border p-4">
-        <h3 className="text-label font-semibold">{t('reference.detail.title')}</h3>
+        <h3 className="text-label font-semibold">{t(($) => $.reference.detail.title)}</h3>
         {selected === null ? (
-          <p className="mt-2 text-muted-foreground">{t('reference.detail.none')}</p>
+          <p className="mt-2 text-muted-foreground">{t(($) => $.reference.detail.none)}</p>
         ) : (
           <div className="mt-2 flex flex-col gap-3">
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
-              <dt className="text-muted-foreground">{t('reference.list.folio')}</dt>
+              <dt className="text-muted-foreground">{t(($) => $.reference.list.folio)}</dt>
               <dd className="tabular-nums">{selected.folio}</dd>
-              <dt className="text-muted-foreground">{t('reference.list.worker')}</dt>
+              <dt className="text-muted-foreground">{t(($) => $.reference.list.worker)}</dt>
               <dd>{selected.worker}</dd>
-              <dt className="text-muted-foreground">{t('reference.list.time')}</dt>
+              <dt className="text-muted-foreground">{t(($) => $.reference.list.time)}</dt>
               <dd>
                 <TimeWithZone
                   captureZone={selected.captureZone}
@@ -182,7 +186,7 @@ function RecordsSection() {
                   referenceZone={sampleReferenceZone}
                 />
               </dd>
-              <dt className="text-muted-foreground">{t('reference.list.status')}</dt>
+              <dt className="text-muted-foreground">{t(($) => $.reference.list.status)}</dt>
               <dd>
                 <StatusBadge status={selected.status} />
               </dd>
@@ -194,7 +198,7 @@ function RecordsSection() {
                 }}
                 variant="destructive"
               >
-                {t('reference.detail.reject')}
+                {t(($) => $.reference.detail.reject)}
               </Button>
             </div>
             {done?.id === selected.id && <p role="status">{done.message}</p>}
@@ -203,14 +207,14 @@ function RecordsSection() {
       </section>
       {selected && (
         <ConfirmWithReasonDialog
-          confirmLabel={t('reference.detail.reject')}
+          confirmLabel={t(($) => $.reference.detail.reject)}
           // One dialog per record: the reason written for one never appears on another.
           key={selected.id}
           minChars={20}
           onConfirm={() => {
             setDone({
               id: selected.id,
-              message: t('reference.detail.rejected', {
+              message: t(($) => $.reference.detail.rejected, {
                 folio: selected.folio,
                 action: 'A-2026-000042',
               }),
@@ -218,8 +222,8 @@ function RecordsSection() {
           }}
           onOpenChange={setRejecting}
           open={rejecting}
-          title={t('reference.detail.rejectTitle', { folio: selected.folio })}
-          warningText={t('reference.detail.rejectWarning')}
+          title={t(($) => $.reference.detail.rejectTitle, { folio: selected.folio })}
+          warningText={t(($) => $.reference.detail.rejectWarning)}
         />
       )}
     </section>
@@ -237,14 +241,14 @@ function StateSwitch({
   const { t } = useTranslation();
   const name = useId();
   const options: { state: ListState; label: string }[] = [
-    { state: 'data', label: t('reference.state.data') },
-    { state: 'loading', label: t('reference.state.loading') },
-    { state: 'empty', label: t('reference.state.empty') },
-    { state: 'error', label: t('reference.state.error') },
+    { state: 'data', label: t(($) => $.reference.state.data) },
+    { state: 'loading', label: t(($) => $.reference.state.loading) },
+    { state: 'empty', label: t(($) => $.reference.state.empty) },
+    { state: 'error', label: t(($) => $.reference.state.error) },
   ];
   return (
     <fieldset className="flex flex-wrap gap-4">
-      <legend className="mb-1 text-label font-medium">{t('reference.state.legend')}</legend>
+      <legend className="mb-1 text-label font-medium">{t(($) => $.reference.state.legend)}</legend>
       {options.map((option) => (
         <label className="flex min-h-touch items-center gap-2" key={option.state}>
           <input
@@ -268,7 +272,7 @@ function LoadingRows() {
   return (
     <div aria-busy="true" className="flex flex-col gap-2 rounded-card border border-border p-4">
       <p className="sr-only" role="status">
-        {t('state.loading')}
+        {t(($) => $.state.loading)}
       </p>
       {Array.from({ length: 6 }, (_, index) => (
         <div className="h-8 animate-pulse rounded-field bg-muted" key={index} />
@@ -286,11 +290,23 @@ function NoticeForm() {
     () =>
       z.object({
         minutes: z.coerce
-          .number({ error: t('reference.form.minutesError') })
-          .int(t('reference.form.minutesError'))
-          .min(1, t('reference.form.minutesError'))
-          .max(240, t('reference.form.minutesError')),
-        reason: z.string().trim().min(10, t('reference.form.reasonError')),
+          .number({ error: t(($) => $.reference.form.minutesError) })
+          .int(t(($) => $.reference.form.minutesError))
+          .min(
+            1,
+            t(($) => $.reference.form.minutesError),
+          )
+          .max(
+            240,
+            t(($) => $.reference.form.minutesError),
+          ),
+        reason: z
+          .string()
+          .trim()
+          .min(
+            10,
+            t(($) => $.reference.form.reasonError),
+          ),
       }),
     [t],
   );
@@ -315,7 +331,7 @@ function NoticeForm() {
   return (
     <section aria-labelledby={headingId} className="flex min-w-0 flex-col gap-4">
       <h2 className="text-title font-semibold" id={headingId}>
-        {t('reference.form.title')}
+        {t(($) => $.reference.form.title)}
       </h2>
       <FormErrorSummary errors={summary} />
       <form
@@ -323,16 +339,16 @@ function NoticeForm() {
         noValidate
         onSubmit={(event) =>
           void form.handleSubmit(() => {
-            setSent(t('reference.form.sent', { folio: 'AV-2026-000117' }));
+            setSent(t(($) => $.reference.form.sent, { folio: 'AV-2026-000117' }));
             form.reset();
           })(event)
         }
       >
         <FormField
-          description={t('reference.form.minutesHelp')}
+          description={t(($) => $.reference.form.minutesHelp)}
           error={errors.minutes?.message}
           id="aviso-minutos"
-          label={t('reference.form.minutes')}
+          label={t(($) => $.reference.form.minutes)}
           required
         >
           {(control) => (
@@ -348,7 +364,7 @@ function NoticeForm() {
         <FormField
           error={errors.reason?.message}
           id="aviso-motivo"
-          label={t('reference.form.reason')}
+          label={t(($) => $.reference.form.reason)}
           required
         >
           {(control) => (
@@ -360,7 +376,7 @@ function NoticeForm() {
           )}
         </FormField>
         <div>
-          <Button type="submit">{t('reference.form.submit')}</Button>
+          <Button type="submit">{t(($) => $.reference.form.submit)}</Button>
         </div>
         {sent && <p role="status">{sent}</p>}
       </form>

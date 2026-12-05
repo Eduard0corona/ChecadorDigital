@@ -41,13 +41,13 @@ type Translate = ReturnType<typeof useTranslation>['t'];
 
 /** The way members join a group in words; one this web does not know yet is shown as the API names it. */
 function membershipLabel(t: Translate, mode: string): string {
-  return mode === 'Manual' ? t('page.policies.groups.membershipModes.Manual') : mode;
+  return mode === 'Manual' ? t(($) => $.page.policies.groups.membershipModes.Manual) : mode;
 }
 
 /** The state of a group in words; one this web does not know yet is shown as the API names it. */
 function statusLabel(t: Translate, status: string): string {
   return status === 'Active' || status === 'Inactive'
-    ? t(`page.policies.groups.statuses.${status}`)
+    ? t(($) => $.page.policies.groups.statuses[status])
     : status;
 }
 
@@ -84,19 +84,19 @@ export function PolicyGroupsPage() {
   const groups = list.data?.pages.flatMap((page) => page.items) ?? [];
   const columns = useMemo<ColumnDef<PolicyGroupView>[]>(
     () => [
-      { header: t('page.policies.groups.list.name'), accessorKey: 'name' },
+      { header: t(($) => $.page.policies.groups.list.name), accessorKey: 'name' },
       {
-        header: t('page.policies.groups.list.priority'),
+        header: t(($) => $.page.policies.groups.list.priority),
         id: 'priority',
         cell: ({ row }) => <span className="tabular-nums">{String(row.original.priority)}</span>,
       },
       {
-        header: t('page.policies.groups.list.membership'),
+        header: t(($) => $.page.policies.groups.list.membership),
         id: 'membership',
         cell: ({ row }) => membershipLabel(t, row.original.membershipMode),
       },
       {
-        header: t('page.policies.groups.list.status'),
+        header: t(($) => $.page.policies.groups.list.status),
         id: 'status',
         cell: ({ row }) => statusLabel(t, row.original.status),
       },
@@ -104,16 +104,18 @@ export function PolicyGroupsPage() {
         ? [
             {
               header: () => (
-                <span className="sr-only">{t('page.policies.groups.list.members')}</span>
+                <span className="sr-only">{t(($) => $.page.policies.groups.list.members)}</span>
               ),
               id: 'members',
               cell: ({ row }) => (
                 <Link
-                  aria-label={t('page.policies.groups.list.membersOf', { name: row.original.name })}
+                  aria-label={t(($) => $.page.policies.groups.list.membersOf, {
+                    name: row.original.name,
+                  })}
                   className="text-primary underline underline-offset-4"
                   to={membersPath(row.original.id)}
                 >
-                  {t('page.policies.groups.list.members')}
+                  {t(($) => $.page.policies.groups.list.members)}
                 </Link>
               ),
             } satisfies ColumnDef<PolicyGroupView>,
@@ -122,15 +124,19 @@ export function PolicyGroupsPage() {
       ...(canConfigure
         ? [
             {
-              header: () => <span className="sr-only">{t('page.policies.groups.list.edit')}</span>,
+              header: () => (
+                <span className="sr-only">{t(($) => $.page.policies.groups.list.edit)}</span>
+              ),
               id: 'edit',
               cell: ({ row }) => (
                 <Link
-                  aria-label={t('page.policies.groups.list.editGroup', { name: row.original.name })}
+                  aria-label={t(($) => $.page.policies.groups.list.editGroup, {
+                    name: row.original.name,
+                  })}
                   className="text-primary underline underline-offset-4"
                   to={`${GROUPS}/${encodeURIComponent(row.original.id)}/editar`}
                 >
-                  {t('page.policies.groups.list.edit')}
+                  {t(($) => $.page.policies.groups.list.edit)}
                 </Link>
               ),
             } satisfies ColumnDef<PolicyGroupView>,
@@ -144,24 +150,24 @@ export function PolicyGroupsPage() {
     <section aria-labelledby={headingId} className="flex flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <h1 className="text-title font-semibold" id={headingId}>
-          {t('page.policies.title')}
+          {t(($) => $.page.policies.title)}
         </h1>
         {canConfigure && (
           <Button asChild>
             <Link to={`${GROUPS}/nuevo`}>
               <Plus aria-hidden="true" />
-              {t('page.policies.groups.newGroup')}
+              {t(($) => $.page.policies.groups.newGroup)}
             </Link>
           </Button>
         )}
       </div>
       <PoliciesTabs />
-      <p className="max-w-prose text-muted-foreground">{t('page.policies.groups.intro')}</p>
+      <p className="max-w-prose text-muted-foreground">{t(($) => $.page.policies.groups.intro)}</p>
       {saved !== null && (
         <p className="rounded-card border border-border p-4" role="status">
           {saved.created
-            ? t('page.policies.groups.created', { name: saved.name })
-            : t('page.policies.groups.saved', { name: saved.name })}
+            ? t(($) => $.page.policies.groups.created, { name: saved.name })
+            : t(($) => $.page.policies.groups.saved, { name: saved.name })}
         </p>
       )}
       {list.isPending && <LoadingRows />}
@@ -170,14 +176,14 @@ export function PolicyGroupsPage() {
       )}
       {list.isSuccess && groups.length === 0 && (
         <EmptyState
-          body={t('page.policies.groups.empty.body')}
+          body={t(($) => $.page.policies.groups.empty.body)}
           icon={UsersRound}
-          title={t('page.policies.groups.empty.title')}
+          title={t(($) => $.page.policies.groups.empty.title)}
         />
       )}
       {list.isSuccess && groups.length > 0 && (
         <DataTable
-          caption={t('page.policies.groups.list.caption')}
+          caption={t(($) => $.page.policies.groups.list.caption)}
           columns={columns}
           data={groups}
           getRowId={(group) => group.id}
@@ -193,7 +199,7 @@ export function PolicyGroupsPage() {
             type="button"
             variant="outline"
           >
-            {t('page.policies.groups.list.more')}
+            {t(($) => $.page.policies.groups.list.more)}
           </Button>
         </div>
       )}

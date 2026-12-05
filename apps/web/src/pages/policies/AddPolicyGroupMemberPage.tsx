@@ -64,7 +64,10 @@ export function AddPolicyGroupMemberPage() {
   const { t } = useTranslation();
   const { groupId = '' } = useParams();
   return (
-    <GroupPage groupId={groupId} title={(name) => t('page.policies.members.form.title', { name })}>
+    <GroupPage
+      groupId={groupId}
+      title={(name) => t(($) => $.page.policies.members.form.title, { name })}
+    >
       {(group) => <AddForm group={group} />}
     </GroupPage>
   );
@@ -79,8 +82,14 @@ function AddForm({ group }: { group: PolicyGroupView }) {
   const schema = useMemo(
     () =>
       z.object({
-        employeeId: z.string().min(1, t('page.policies.members.form.employeeError')),
-        validFrom: z.string().regex(DATE, t('page.policies.members.form.validFromError')),
+        employeeId: z.string().min(
+          1,
+          t(($) => $.page.policies.members.form.employeeError),
+        ),
+        validFrom: z.string().regex(
+          DATE,
+          t(($) => $.page.policies.members.form.validFromError),
+        ),
       }),
     [t],
   );
@@ -108,7 +117,7 @@ function AddForm({ group }: { group: PolicyGroupView }) {
       if (error.code === 'EffectiveDateConflict') {
         form.setError(
           'validFrom',
-          { message: t('page.policies.members.form.dateConflict') },
+          { message: t(($) => $.page.policies.members.form.dateConflict) },
           { shouldFocus: true },
         );
         return;
@@ -147,7 +156,9 @@ function AddForm({ group }: { group: PolicyGroupView }) {
 
   return (
     <div className="flex max-w-3xl flex-col gap-4">
-      <p className="max-w-prose text-muted-foreground">{t('page.policies.members.form.intro')}</p>
+      <p className="max-w-prose text-muted-foreground">
+        {t(($) => $.page.policies.members.form.intro)}
+      </p>
       <FormErrorSummary errors={summary} />
       <form
         className="flex flex-col gap-6"
@@ -169,10 +180,10 @@ function AddForm({ group }: { group: PolicyGroupView }) {
         />
         <FormField
           className="sm:max-w-xs"
-          description={t('page.policies.members.form.validFromHelp')}
+          description={t(($) => $.page.policies.members.form.validFromHelp)}
           error={errors.validFrom?.message}
           id={ids.validFrom}
-          label={t('page.policies.members.form.validFrom')}
+          label={t(($) => $.page.policies.members.form.validFrom)}
           required
         >
           {(control) => (
@@ -188,10 +199,10 @@ function AddForm({ group }: { group: PolicyGroupView }) {
 
         <div className="flex flex-wrap gap-2">
           <Button aria-busy={add.isPending} disabled={add.isPending} type="submit">
-            {t('page.policies.members.form.submit')}
+            {t(($) => $.page.policies.members.form.submit)}
           </Button>
           <Button asChild variant="outline">
-            <Link to={membersPath(group.id)}>{t('page.policies.members.form.cancel')}</Link>
+            <Link to={membersPath(group.id)}>{t(($) => $.page.policies.members.form.cancel)}</Link>
           </Button>
         </div>
         {failure !== null &&
@@ -199,9 +210,9 @@ function AddForm({ group }: { group: PolicyGroupView }) {
             <ErrorState supportCode={failure.supportCode} />
           ) : (
             <ErrorState
-              body={t(`page.policies.members.form.refused.${refusal}.body`)}
+              body={t(($) => $.page.policies.members.form.refused[refusal].body)}
               supportCode={failure.supportCode}
-              title={t(`page.policies.members.form.refused.${refusal}.title`)}
+              title={t(($) => $.page.policies.members.form.refused[refusal].title)}
             />
           ))}
       </form>

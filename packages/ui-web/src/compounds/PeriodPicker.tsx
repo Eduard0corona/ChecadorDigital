@@ -26,9 +26,13 @@ export function PeriodPicker({ granularity, value, onChange, weekStartDay }: Per
   };
 
   return (
-    <div aria-label={t('period.label')} className="inline-flex items-center gap-1" role="group">
+    <div
+      aria-label={t(($) => $.period.label)}
+      className="inline-flex items-center gap-1"
+      role="group"
+    >
       <Button
-        aria-label={t('period.previous')}
+        aria-label={t(($) => $.period.previous)}
         onClick={() => {
           move(-1);
         }}
@@ -40,7 +44,7 @@ export function PeriodPicker({ granularity, value, onChange, weekStartDay }: Per
         {labelOf(granularity, value, weekStartDay)}
       </span>
       <Button
-        aria-label={t('period.next')}
+        aria-label={t(($) => $.period.next)}
         onClick={() => {
           move(1);
         }}

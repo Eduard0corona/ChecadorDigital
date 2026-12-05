@@ -1,3 +1,4 @@
+import { keyFromSelector } from 'i18next';
 import {
   getRegulatoryParameterSetsGetQueryKey,
   getRegulatoryParameterSetsListQueryKey,
@@ -41,15 +42,18 @@ export function versionState(set: RegulatoryParameterSetSummary): {
 } {
   switch (set.status) {
     case 'Draft':
-      return { status: 'corrected', label: 'regulatory.status.draft' };
+      return { status: 'corrected', label: keyFromSelector(($) => $.regulatory.status.draft) };
     case 'PendingSecondApproval':
       return set.secondApprovedByUserId === null
-        ? { status: 'review', label: 'regulatory.status.awaitingSecondApproval' }
-        : { status: 'pending', label: 'regulatory.status.approved' };
+        ? {
+            status: 'review',
+            label: keyFromSelector(($) => $.regulatory.status.awaitingSecondApproval),
+          }
+        : { status: 'pending', label: keyFromSelector(($) => $.regulatory.status.approved) };
     case 'Published':
-      return { status: 'valid', label: 'regulatory.status.published' };
+      return { status: 'valid', label: keyFromSelector(($) => $.regulatory.status.published) };
     default:
-      return { status: 'invalid', label: 'regulatory.status.withdrawn' };
+      return { status: 'invalid', label: keyFromSelector(($) => $.regulatory.status.withdrawn) };
   }
 }
 
@@ -96,17 +100,19 @@ export function RegulatoryCatalogPage() {
   return (
     <>
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <h1 className="text-title font-semibold">{t('page.regulatory.title')}</h1>
+        <h1 className="text-title font-semibold">{t(($) => $.page.regulatory.title)}</h1>
         {canManage && (
           <Button asChild>
             <Link to="/plataforma/catalogo-normativo/nueva">
               <Plus aria-hidden="true" />
-              {t('page.regulatory.newVersion')}
+              {t(($) => $.page.regulatory.newVersion)}
             </Link>
           </Button>
         )}
       </div>
-      <p className="mt-2 mb-8 max-w-prose text-muted-foreground">{t('page.regulatory.intro')}</p>
+      <p className="mt-2 mb-8 max-w-prose text-muted-foreground">
+        {t(($) => $.page.regulatory.intro)}
+      </p>
       <div className="grid gap-8 xl:grid-cols-[1fr_1fr]">
         <VersionList
           onSelect={(id) => {
@@ -133,13 +139,13 @@ function VersionList({
   const columns = useMemo<ColumnDef<RegulatoryParameterSetSummary>[]>(
     () => [
       {
-        header: t('page.regulatory.list.code'),
+        header: t(($) => $.page.regulatory.list.code),
         accessorKey: 'code',
         cell: ({ row }) => <span className="whitespace-nowrap">{row.original.code}</span>,
       },
-      { header: t('page.regulatory.list.description'), accessorKey: 'description' },
+      { header: t(($) => $.page.regulatory.list.description), accessorKey: 'description' },
       {
-        header: t('page.regulatory.list.status'),
+        header: t(($) => $.page.regulatory.list.status),
         id: 'status',
         cell: ({ row }) => {
           const state = versionState(row.original);
@@ -147,14 +153,14 @@ function VersionList({
         },
       },
       {
-        header: t('page.regulatory.list.parameters'),
+        header: t(($) => $.page.regulatory.list.parameters),
         id: 'parameters',
         cell: ({ row }) => (
           <span className="tabular-nums">{String(row.original.parameterCount)}</span>
         ),
       },
       {
-        header: t('page.regulatory.list.holidays'),
+        header: t(($) => $.page.regulatory.list.holidays),
         id: 'holidays',
         cell: ({ row }) => (
           <span className="tabular-nums">{String(row.original.holidayCount)}</span>
@@ -167,7 +173,7 @@ function VersionList({
   return (
     <section aria-labelledby={headingId} className="flex min-w-0 flex-col gap-4">
       <h2 className="text-title font-semibold" id={headingId}>
-        {t('page.regulatory.list.title')}
+        {t(($) => $.page.regulatory.list.title)}
       </h2>
       {list.isPending && <LoadingRows />}
       {list.isError && (
@@ -175,14 +181,14 @@ function VersionList({
       )}
       {list.isSuccess && list.data.items.length === 0 && (
         <EmptyState
-          body={t('page.regulatory.empty.body')}
+          body={t(($) => $.page.regulatory.empty.body)}
           icon={BookMarked}
-          title={t('page.regulatory.empty.title')}
+          title={t(($) => $.page.regulatory.empty.title)}
         />
       )}
       {list.isSuccess && list.data.items.length > 0 && (
         <DataTable
-          caption={t('page.regulatory.list.caption')}
+          caption={t(($) => $.page.regulatory.list.caption)}
           columns={columns}
           data={list.data.items}
           getRowId={(set) => set.id}
@@ -224,15 +230,15 @@ function VersionDetail({
       {setId === null && (
         <>
           <h2 className="text-title font-semibold" id={headingId}>
-            {t('page.regulatory.detail.heading')}
+            {t(($) => $.page.regulatory.detail.heading)}
           </h2>
-          <p className="text-muted-foreground">{t('page.regulatory.detail.none')}</p>
+          <p className="text-muted-foreground">{t(($) => $.page.regulatory.detail.none)}</p>
         </>
       )}
       {setId !== null && detail.isPending && (
         <>
           <h2 className="sr-only" id={headingId}>
-            {t('state.loading')}
+            {t(($) => $.state.loading)}
           </h2>
           <LoadingRows />
         </>
@@ -240,10 +246,10 @@ function VersionDetail({
       {setId !== null && detail.isError && (
         <>
           <h2 className="sr-only" id={headingId}>
-            {t('state.error.title')}
+            {t(($) => $.state.error.title)}
           </h2>
           {detail.error.status === 404 ? (
-            <p className="text-muted-foreground">{t('page.regulatory.detail.notFound')}</p>
+            <p className="text-muted-foreground">{t(($) => $.page.regulatory.detail.notFound)}</p>
           ) : (
             <ErrorState
               onRetry={() => void detail.refetch()}
@@ -293,10 +299,18 @@ function VersionContent({
     ]);
   const onError = (error: ApiProblem) => {
     if (error.code === 'ConflictOfInterest') {
-      setOutcome({ setId: set.id, kind: 'refused', message: t('page.regulatory.detail.conflict') });
+      setOutcome({
+        setId: set.id,
+        kind: 'refused',
+        message: t(($) => $.page.regulatory.detail.conflict),
+      });
     } else if (error.code === 'InvalidStateTransition') {
       // Someone else approved or published it meanwhile: read it again, never assume what the other person did.
-      setOutcome({ setId: set.id, kind: 'refused', message: t('page.regulatory.detail.stale') });
+      setOutcome({
+        setId: set.id,
+        kind: 'refused',
+        message: t(($) => $.page.regulatory.detail.stale),
+      });
     } else {
       setOutcome({ setId: set.id, kind: 'failed', supportCode: error.supportCode });
     }
@@ -309,7 +323,7 @@ function VersionContent({
         setOutcome({
           setId: set.id,
           kind: 'done',
-          message: t('page.regulatory.detail.approved', { code: summary.code }),
+          message: t(($) => $.page.regulatory.detail.approved, { code: summary.code }),
         });
         void refresh();
       },
@@ -322,7 +336,7 @@ function VersionContent({
         setOutcome({
           setId: set.id,
           kind: 'done',
-          message: t('page.regulatory.detail.published', { code: summary.code }),
+          message: t(($) => $.page.regulatory.detail.published, { code: summary.code }),
         });
         void refresh();
       },
@@ -335,37 +349,39 @@ function VersionContent({
     <>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-title font-semibold" id={headingId}>
-          {t('page.regulatory.detail.title', { code: set.code })}
+          {t(($) => $.page.regulatory.detail.title, { code: set.code })}
         </h2>
         <StatusBadge label={state.label} status={state.status} />
       </div>
       <p>{set.description}</p>
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
-        <dt className="text-muted-foreground">{t('page.regulatory.detail.sourceRef')}</dt>
+        <dt className="text-muted-foreground">{t(($) => $.page.regulatory.detail.sourceRef)}</dt>
         <dd>{set.sourceRef}</dd>
-        <dt className="text-muted-foreground">{t('page.regulatory.detail.author')}</dt>
+        <dt className="text-muted-foreground">{t(($) => $.page.regulatory.detail.author)}</dt>
         <dd>
           {set.createdByUserId === null
-            ? t('page.regulatory.detail.authorSeed')
+            ? t(($) => $.page.regulatory.detail.authorSeed)
             : set.createdByUserId === userId
-              ? t('page.regulatory.detail.authorSelf')
-              : t('page.regulatory.detail.authorOther')}
+              ? t(($) => $.page.regulatory.detail.authorSelf)
+              : t(($) => $.page.regulatory.detail.authorOther)}
         </dd>
-        <dt className="text-muted-foreground">{t('page.regulatory.detail.approvals')}</dt>
+        <dt className="text-muted-foreground">{t(($) => $.page.regulatory.detail.approvals)}</dt>
         <dd className="tabular-nums">
-          {t('page.regulatory.detail.approvalsCount', { approved: approvals })}
+          {t(($) => $.page.regulatory.detail.approvalsCount, { approved: approvals })}
         </dd>
         {set.publishedAt !== null && (
           <>
-            <dt className="text-muted-foreground">{t('page.regulatory.detail.publishedAt')}</dt>
+            <dt className="text-muted-foreground">
+              {t(($) => $.page.regulatory.detail.publishedAt)}
+            </dt>
             <dd className="tabular-nums">
               {formatDate(set.publishedAt, zone)} {formatTime(set.publishedAt, zone)}
             </dd>
           </>
         )}
       </dl>
-      {actions.isAuthor && <p>{t('page.regulatory.detail.youAreAuthor')}</p>}
-      {actions.alreadyApproved && <p>{t('page.regulatory.detail.youApproved')}</p>}
+      {actions.isAuthor && <p>{t(($) => $.page.regulatory.detail.youAreAuthor)}</p>}
+      {actions.alreadyApproved && <p>{t(($) => $.page.regulatory.detail.youApproved)}</p>}
       {(actions.approve || actions.publish) && (
         <div className="flex flex-wrap gap-2">
           {actions.approve && (
@@ -377,7 +393,7 @@ function VersionContent({
                 approve.mutate({ setId: set.id });
               }}
             >
-              {t('page.regulatory.detail.approve')}
+              {t(($) => $.page.regulatory.detail.approve)}
             </Button>
           )}
           {actions.publish && (
@@ -389,7 +405,7 @@ function VersionContent({
                 publish.mutate({ setId: set.id });
               }}
             >
-              {t('page.regulatory.detail.publish')}
+              {t(($) => $.page.regulatory.detail.publish)}
             </Button>
           )}
         </div>
@@ -427,35 +443,37 @@ function ParameterRows({
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-2">
       <h3 className="text-label font-semibold" id={headingId}>
-        {t('page.regulatory.detail.parametersTitle')}
+        {t(($) => $.page.regulatory.detail.parametersTitle)}
       </h3>
       {parameters.length === 0 ? (
-        <p className="text-muted-foreground">{t('page.regulatory.detail.parametersEmpty')}</p>
+        <p className="text-muted-foreground">
+          {t(($) => $.page.regulatory.detail.parametersEmpty)}
+        </p>
       ) : (
         <div className="max-h-[480px] overflow-auto rounded-card border border-border">
           <table className="w-full border-collapse text-body-dense">
             <caption className="sr-only">
-              {t('page.regulatory.detail.parametersCaption', { code })}
+              {t(($) => $.page.regulatory.detail.parametersCaption, { code })}
             </caption>
             <thead className="sticky top-0 bg-muted">
               <tr>
                 <th className="px-3 py-2 text-left font-semibold" scope="col">
-                  {t('page.regulatory.detail.key')}
+                  {t(($) => $.page.regulatory.detail.key)}
                 </th>
                 <th className="px-3 py-2 text-left font-semibold" scope="col">
-                  {t('page.regulatory.detail.value')}
+                  {t(($) => $.page.regulatory.detail.value)}
                 </th>
                 <th className="px-3 py-2 text-left font-semibold" scope="col">
-                  {t('page.regulatory.detail.validity')}
+                  {t(($) => $.page.regulatory.detail.validity)}
                 </th>
                 <th className="px-3 py-2 text-left font-semibold" scope="col">
-                  {t('page.regulatory.detail.level')}
+                  {t(($) => $.page.regulatory.detail.level)}
                 </th>
                 <th className="px-3 py-2 text-left font-semibold" scope="col">
-                  {t('page.regulatory.detail.legalBasis')}
+                  {t(($) => $.page.regulatory.detail.legalBasis)}
                 </th>
                 <th className="px-3 py-2 text-left font-semibold" scope="col">
-                  {t('page.regulatory.detail.rowSource')}
+                  {t(($) => $.page.regulatory.detail.rowSource)}
                 </th>
               </tr>
             </thead>
@@ -470,10 +488,10 @@ function ParameterRows({
                   </td>
                   <td className="px-3 py-2 whitespace-nowrap tabular-nums">
                     {parameter.validTo === null
-                      ? t('page.regulatory.detail.validFrom', {
+                      ? t(($) => $.page.regulatory.detail.validFrom, {
                           from: formatLocalDate(parameter.validFrom),
                         })
-                      : t('page.regulatory.detail.validRange', {
+                      : t(($) => $.page.regulatory.detail.validRange, {
                           from: formatLocalDate(parameter.validFrom),
                           last: formatLocalDate(addDays(parameter.validTo, -1)),
                         })}
@@ -497,29 +515,29 @@ function HolidayRows({ code, holidays }: { code: string; holidays: StatutoryHoli
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-2">
       <h3 className="text-label font-semibold" id={headingId}>
-        {t('page.regulatory.detail.holidaysTitle')}
+        {t(($) => $.page.regulatory.detail.holidaysTitle)}
       </h3>
       {holidays.length === 0 ? (
-        <p className="text-muted-foreground">{t('page.regulatory.detail.holidaysEmpty')}</p>
+        <p className="text-muted-foreground">{t(($) => $.page.regulatory.detail.holidaysEmpty)}</p>
       ) : (
         <div className="max-h-[480px] overflow-auto rounded-card border border-border">
           <table className="w-full border-collapse text-body-dense">
             <caption className="sr-only">
-              {t('page.regulatory.detail.holidaysCaption', { code })}
+              {t(($) => $.page.regulatory.detail.holidaysCaption, { code })}
             </caption>
             <thead className="sticky top-0 bg-muted">
               <tr>
                 <th className="px-3 py-2 text-left font-semibold" scope="col">
-                  {t('page.regulatory.detail.date')}
+                  {t(($) => $.page.regulatory.detail.date)}
                 </th>
                 <th className="px-3 py-2 text-left font-semibold" scope="col">
-                  {t('page.regulatory.detail.holidayKey')}
+                  {t(($) => $.page.regulatory.detail.holidayKey)}
                 </th>
                 <th className="px-3 py-2 text-left font-semibold" scope="col">
-                  {t('page.regulatory.detail.scope')}
+                  {t(($) => $.page.regulatory.detail.scope)}
                 </th>
                 <th className="px-3 py-2 text-left font-semibold" scope="col">
-                  {t('page.regulatory.detail.legalBasis')}
+                  {t(($) => $.page.regulatory.detail.legalBasis)}
                 </th>
               </tr>
             </thead>
@@ -537,8 +555,10 @@ function HolidayRows({ code, holidays }: { code: string; holidays: StatutoryHoli
                   </td>
                   <td className="px-3 py-2">
                     {holiday.stateCode === null
-                      ? t('page.regulatory.detail.national')
-                      : t('page.regulatory.detail.stateElection', { state: holiday.stateCode })}
+                      ? t(($) => $.page.regulatory.detail.national)
+                      : t(($) => $.page.regulatory.detail.stateElection, {
+                          state: holiday.stateCode,
+                        })}
                   </td>
                   <td className="px-3 py-2">{holiday.legalBasis}</td>
                 </tr>
@@ -556,7 +576,7 @@ const levels = ['F', 'M', 'S', 'I'] as const;
 /** The level of 01 §5 in words (F fixed, M minimum, S pending of the STPS, I informative); an unknown one as it came. */
 function levelLabel(t: ReturnType<typeof useTranslation>['t'], level: string): string {
   const known = levels.find((candidate) => candidate === level);
-  return known === undefined ? level : t(`page.regulatory.detail.levels.${known}`);
+  return known === undefined ? level : t(($) => $.page.regulatory.detail.levels[known]);
 }
 
 /** The skeleton of 09 §2.5, announced as "Actualizando…". */
@@ -565,7 +585,7 @@ function LoadingRows() {
   return (
     <div aria-busy="true" className="flex flex-col gap-2 rounded-card border border-border p-4">
       <p className="sr-only" role="status">
-        {t('state.loading')}
+        {t(($) => $.state.loading)}
       </p>
       {Array.from({ length: 4 }, (_, index) => (
         <div className="h-8 animate-pulse rounded-field bg-muted" key={index} />
