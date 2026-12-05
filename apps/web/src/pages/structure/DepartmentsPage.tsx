@@ -379,6 +379,9 @@ function Move({
   const choices = flatten(tree).filter(
     (item) => item.department.status === 'Active' && !below.has(item.department.id),
   );
+  // A parent chosen that the tree read again no longer offers (it became inactive, as a 409 `ReferenceInactive` says) is not sent again: the select
+  // shows the first choice then, so the move goes with what the screen shows, and the field says why.
+  const chosen = choices.some((item) => item.department.id === parentId) ? parentId : '';
 
   const readAgain = () => queryClient.invalidateQueries({ queryKey: getDepartmentsListQueryKey() });
   const move = useMutation<DepartmentView, ApiProblem, string | null>({
@@ -425,7 +428,7 @@ function Move({
           event.preventDefault();
           setFailure(null);
           setFieldError(undefined);
-          move.mutate(parentId === '' ? null : parentId);
+          move.mutate(chosen === '' ? null : chosen);
         }}
       >
         <FormField
@@ -439,7 +442,7 @@ function Move({
               onChange={(event) => {
                 setParentId(event.target.value);
               }}
-              value={parentId}
+              value={chosen}
               {...control}
             >
               <option value="">{t(($) => $.page.structure.departments.root)}</option>

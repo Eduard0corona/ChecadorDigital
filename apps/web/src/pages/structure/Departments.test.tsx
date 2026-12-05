@@ -517,6 +517,47 @@ describe('UX-094, the departments of the structure', () => {
     ]);
   });
 
+  it('a move to a parent that became inactive meanwhile reads the tree again, and the next one goes with what the field shows', async () => {
+    const user = userEvent.setup();
+    const stored = departments();
+    const { sent } = renderStructure(STRUCTURE, hr, stored, {
+      move: (body) => {
+        if (body.parentId !== 'mkt') {
+          return undefined;
+        }
+
+        const index = stored.findIndex((item) => item.id === 'mkt');
+        stored[index] = department('mkt', 'Marketing', 'dir', 'Inactive');
+        return { status: 409, body: { status: 409, code: 'ReferenceInactive' } };
+      },
+    });
+
+    await user.click(await screen.findByRole('button', { name: 'Mover Ventas' }));
+    const panel = screen.getByRole('region', { name: 'Mover Ventas' });
+    const parent = within(panel).getByLabelText('Nueva área de arriba');
+    await user.selectOptions(parent, 'Dirección general › Marketing');
+    await user.click(within(panel).getByRole('button', { name: 'Mover' }));
+
+    expect(
+      await within(panel).findByText(
+        'El área de arriba que elegiste está desactivada: elige otra.',
+      ),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(within(parent).getAllByRole('option')).toHaveLength(2);
+    });
+    expect(parent).toHaveDisplayValue('Ninguna: queda como área principal');
+
+    await user.click(within(panel).getByRole('button', { name: 'Mover' }));
+    expect(
+      await screen.findByText('Se movió el área Ventas con todas las que cuelgan de ella.'),
+    ).toBeInTheDocument();
+    expect(writes(sent).map((request) => request.body)).toEqual([
+      { parentId: 'mkt' },
+      { parentId: null },
+    ]);
+  });
+
   it('a move that finds the department changed says so and reads the tree again', async () => {
     const user = userEvent.setup();
     const { sent } = renderStructure(STRUCTURE, hr, departments(), {
