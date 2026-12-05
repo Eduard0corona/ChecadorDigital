@@ -566,6 +566,7 @@ El "terminado cuando" de 10 BLK-F1-008: la E2E de Playwright "crear razón socia
 - **El trabajador de la siembra recibe al jefe; no es el jefe.** Tener jefe directo no cambia sus roles ni lo que ve en `/mi`, así que la prueba del marcaje web sigue igual corra antes o después.
 - **La persona del rol no es la del marcaje.** Si el administrador le asignara RH al trabajador de la siembra, su inicio dejaría de llevarlo a `/mi` y la prueba del marcaje dependería del orden de los archivos. Por eso la siembra crea una cuenta solo para recibir el rol.
 - **El horario base no se crea en esta prueba.** El "terminado cuando" no lo pide, la pantalla de horarios (UX-095) ya tiene sus pruebas de BLK-F1-004, y el asistente se revisa con lo que ya hay: 2 de 5.
+- **Lo que axe encontró en la web real se corrige aquí.** En la lista de centros, el enlace visible "Agregar red de la oficina" se llamaba "Agregar una red de la oficina a {centro}" para los lectores de pantalla. WCAG 2.5.3 (axe `label-content-name-mismatch`, grave) pide que el nombre accesible contenga el texto visible, para que quien usa control por voz pueda decir lo que ve. Ahora se llama "Agregar red de la oficina a {centro}".
 - **Un minuto no alcanza.** Siete pantallas con axe y captura pasan del minuto de `playwright.config.ts`; esta prueba pide tres (`test.setTimeout(180_000)`). Sigue con un solo navegador (`workers: 1`).
 
 ### Trazabilidad (parte 8i)
