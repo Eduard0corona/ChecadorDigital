@@ -37,6 +37,8 @@ import { SchedulesPage } from '../pages/schedules/SchedulesPage';
 import { SettingsPage } from '../pages/settings/SettingsPage';
 import { NewPersonPage } from '../pages/people/NewPersonPage';
 import { PeoplePage } from '../pages/people/PeoplePage';
+import { UserRolesPage } from '../pages/roles/UserRolesPage';
+import { UsersPage } from '../pages/roles/UsersPage';
 import { AssignmentChangePage } from '../pages/people/AssignmentChangePage';
 import { PersonPage } from '../pages/people/PersonPage';
 import { RehirePage, TransferPage } from '../pages/people/EmploymentMovePage';
@@ -325,6 +327,23 @@ export const routes: RouteObject[] = [
         element: (
           <RequirePermission permission="Policy.View">
             <VerificationRulesPage />
+          </RequirePermission>
+        ),
+      },
+      // UX-098, the people and their roles: reading them asks for Role.Manage (07: GET /users and GET /role-assignments, ADM).
+      {
+        path: 'configuracion/roles',
+        element: (
+          <RequirePermission permission="Role.Manage">
+            <UsersPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/roles/:userId',
+        element: (
+          <RequirePermission permission="Role.Manage">
+            <UserRolesPage />
           </RequirePermission>
         ),
       },

@@ -1,8 +1,13 @@
+using System.Data.SqlTypes;
 using System.Net;
 using System.Text.Json.Nodes;
 using Jornada.Infrastructure.Identity;
 using Jornada.IntegrationTests.Support;
 using Jornada.SharedKernel.Authorization;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using NodaTime;
+using NodaTime.Text;
 using Shouldly;
 
 namespace Jornada.IntegrationTests;
@@ -17,6 +22,8 @@ public sealed class UserEndpointsTests(SqlServerFixture sql)
     private const string Users = "/api/v1/users";
 
     private static readonly Guid TenantA = TestDatabase.TenantA.Value;
+
+    private static readonly DateTimeZone Zone = DateTimeZoneProviders.Tzdb["America/Mexico_City"];
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -99,6 +106,44 @@ public sealed class UserEndpointsTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task RF_ADM_011_the_pages_go_past_people_with_the_same_name_by_their_id_and_a_role_that_ends_today_is_still_a_chip()
+    {
+        // The API runs with its clock stopped, so its today is the one of the test even at midnight.
+        var now = SystemClock.Instance.GetCurrentInstant();
+        var today = now.InZone(Zone).Date;
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(new FixedClock(now))));
+        var (admin, adminId) = await PersonAsync(identity, api, Roles.TenantAdmin);
+        Guid[] namesakes = [await MemberAsync(identity, "Juan Pérez"), await MemberAsync(identity, "Juan Pérez"), await MemberAsync(identity, "Juan Pérez")];
+        var lastDay = await InsertRoleAsync(identity.Database, namesakes[0], "Auditor", "2020-01-01", Text(today));
+        await InsertRoleAsync(identity.Database, namesakes[1], "Auditor", "2020-01-01", Text(today.PlusDays(-1)));
+
+        // The same name: the id breaks the tie, in the order of uniqueidentifier in SQL Server (SqlGuid), as the cursor compares it.
+        var all = await GetAsync(admin, Users);
+        all.Status.ShouldBe(HttpStatusCode.OK, all.Body.ToJsonString());
+        var ordered = Ids(all.Body);
+        ordered.ShouldBe([.. namesakes.OrderBy(static id => new SqlGuid(id)), adminId]);
+        List<Guid> walked = [];
+        string? cursor = null;
+        do
+        {
+            var page = await GetAsync(admin, cursor is null ? $"{Users}?limit=1" : $"{Users}?limit=1&cursor={Uri.EscapeDataString(cursor)}");
+            page.Status.ShouldBe(HttpStatusCode.OK, page.Body.ToJsonString());
+            walked.AddRange(Ids(page.Body));
+            cursor = (string?)page.Body["nextCursor"];
+        }
+        while (cursor is not null && walked.Count <= ordered.Count);
+        walked.ShouldBe(ordered, "a cut between two equal names repeats no one and skips no one");
+
+        // The last day of a role counts whole: it is still a chip; one that ended yesterday is history.
+        var chip = RolesOf(all.Body, namesakes[0]).ShouldHaveSingleItem()!;
+        ((string?)chip["id"]).ShouldBe(lastDay.ToString());
+        ((string?)chip["validTo"]).ShouldBe(Text(today));
+        ((string?)chip["status"]).ShouldBe("Active");
+        RolesOf(all.Body, namesakes[1]).ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Only_who_manages_the_roles_lists_the_people()
     {
         await using var identity = await IdentityServer.StartAsync(sql);
@@ -112,6 +157,13 @@ public sealed class UserEndpointsTests(SqlServerFixture sql)
     }
 
     private static List<string?> Names(JsonObject page) => [.. page["items"]!.AsArray().Select(static item => (string?)item!["displayName"])];
+
+    private static List<Guid> Ids(JsonObject page) => [.. page["items"]!.AsArray().Select(static item => Guid.Parse((string)item!["id"]!))];
+
+    private static JsonArray RolesOf(JsonObject page, Guid user) =>
+        page["items"]!.AsArray().Single(item => (string?)item!["id"] == user.ToString())!["roles"]!.AsArray();
+
+    private static string Text(LocalDate date) => LocalDatePattern.Iso.Format(date);
 
     /// <summary>A member of tenant A without roles.</summary>
     private static async Task<Guid> MemberAsync(
@@ -164,5 +216,11 @@ public sealed class UserEndpointsTests(SqlServerFixture sql)
         using var response = await client.GetAsync(path, Token);
         var text = await response.Content.ReadAsStringAsync(Token);
         return (response.StatusCode, text.Length == 0 ? [] : JsonNode.Parse(text)!.AsObject());
+    }
+
+    /// <summary>A clock stopped at one instant, for what the API takes as now.</summary>
+    private sealed class FixedClock(Instant now) : IClock
+    {
+        public Instant GetCurrentInstant() => now;
     }
 }

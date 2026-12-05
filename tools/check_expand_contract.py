@@ -46,8 +46,10 @@ puede comprobar) y cada operación debe estar fuera de él:
   - un AddColumn NOT NULL sin valor por defecto: el modelo de la base no mapea esa tabla;
   - un Sql(...) destructivo nunca: el contract usa la operación de EF equivalente, que sí se puede comprobar.
 Además, el SQL escrito a mano de la base no debe nombrarlo: los literales de cadena del C# de src/ fuera de las
-migraciones (las clases *Reader, 05 §3.4 regla 5) y los scripts .sql de db/. Para una columna, cuenta el archivo que
-nombra la columna y su tabla. Y una operación cuyo nombre, tabla o esquema no es un literal no se puede comprobar.
+migraciones (las clases *Reader, 05 §3.4 regla 5) y los scripts .sql de db/; y la definición vigente de cada vista que
+mapea un ModelSnapshot de la base (`ToView`): el último `CREATE [OR ALTER] VIEW` de esa vista en las migraciones de la
+base, fuera de Down(), porque el código N-1 lee la vista y la vista lee esas columnas. Para una columna, cuenta el archivo
+que nombra la columna y su tabla. Y una operación cuyo nombre, tabla o esquema no es un literal no se puede comprobar.
 Así, el PR que quita la propiedad del modelo y el que borra la columna no pueden ser el mismo. Lo que el contract
 cubre sale como AVISO; lo que no, falla. Una declaración inválida también falla.
 
@@ -630,6 +632,8 @@ class Model:
     literals: set[str] = field(default_factory=set)
     # Las tablas que el snapshot configura con llamadas que el gate no lee (o "*" si no se sabe cuál), con esas llamadas.
     unread: dict[tuple[str, str] | str, set[str]] = field(default_factory=dict)
+    # Las vistas que mapea (`ToView`): el código N-1 las lee, y ellas leen columnas que su definición nombra (view_definitions).
+    views: set[tuple[str, str]] = field(default_factory=set)
 
     def merge(self, other: "Model") -> None:
         for key, columns in other.tables.items():
@@ -638,6 +642,7 @@ class Model:
             self.unread.setdefault(key, set()).update(calls)
         self.loose.update(other.loose)
         self.literals |= other.literals
+        self.views |= other.views
 
     def has_table(self, schema: str | None, table: str) -> bool:
         return (self._schema(schema), table.lower()) in self.tables or bool(self.loose)
@@ -772,7 +777,8 @@ def _block(tokens: list[Token], receiver: str, default_schema: str, names: tuple
         elif token.value == "ToView" and block.view is None:
             # Una entidad sobre una vista (`ToTable((string)null)` y `ToView("Vista", "esquema")`): sus columnas son las de la
             # vista, que el gate guarda con el nombre de la vista como si fuera una tabla; así un contract que la nombre sigue
-            # cubierto. Las columnas de las tablas que la vista lee ya las mapean las entidades de esas tablas.
+            # cubierto. Las columnas de las tablas que la vista lee no salen de aquí: las nombra su definición, que vive en
+            # una migración (view_definitions), y un contract las comprueba contra ella.
             strings = _call_strings(tokens, opening)
             if strings and strings[0]:
                 schema = strings[1] if len(strings) > 1 and strings[1] else default_schema
@@ -848,6 +854,8 @@ def read_model(source: str) -> Model:
 
     for entity, block in blocks:
         place(block, block.table or (tables.get(entity) if entity else None) or block.view)
+        if block.view:
+            model.views.add(block.view)
     return model
 
 
@@ -976,8 +984,7 @@ def hand_written_uses(root: Path, ref: str, name: str, table: str | None) -> lis
     if listed.returncode not in (0, 1):
         raise ToolError(f"`git grep` falló al buscar «{name}» en la base")
     found: list[str] = []
-    for line in listed.stdout.decode("utf-8", errors="replace").splitlines():
-        path = line.split(":", 1)[1] if line.startswith(f"{ref}:") else line
+    for path in _grep_paths(listed, ref):
         if not path.endswith((".cs", ".sql")):
             continue
         text = show(root, ref, path)
@@ -987,6 +994,78 @@ def hand_written_uses(root: Path, ref: str, name: str, table: str | None) -> lis
         ):
             found.append(path)
     return found
+
+
+def _grep_paths(listed: subprocess.CompletedProcess, ref: str) -> list[str]:
+    """Las rutas de la salida de `git grep -l <ref>`, que las escribe como `<ref>:<ruta>`."""
+    return [
+        line.split(":", 1)[1] if line.startswith(f"{ref}:") else line
+        for line in listed.stdout.decode("utf-8", errors="replace").splitlines()
+    ]
+
+
+# `CREATE VIEW` o `CREATE OR ALTER VIEW` y el nombre de la vista: `[esquema].[Vista]`, `esquema.Vista`, `"esquema"."Vista"` o
+# sin esquema.
+CREATE_VIEW_RE = re.compile(
+    r'\bCREATE\s+(?:OR\s+ALTER\s+)?VIEW\s+(?:(?P<schema>\[[^\]]+\]|"[^"]+"|\w+)\s*\.\s*)?(?P<name>\[[^\]]+\]|"[^"]+"|\w+)',
+    re.IGNORECASE,
+)
+
+
+def _sql_name(text: str) -> str:
+    return text[1:-1] if text[:1] in ("[", '"') else text
+
+
+def mapped_views(root: Path, ref: str) -> set[tuple[str, str]]:
+    """Las vistas que mapea algún `ModelSnapshot` de la base (`ToView`): el código N-1 las lee."""
+    listed = git(root, "grep", "-l", "-F", "-e", "ToView", ref, "--", ":(glob)**/*ModelSnapshot.cs", check=False)
+    if listed.returncode not in (0, 1):
+        raise ToolError("`git grep` falló al buscar las vistas que mapea la base")
+    views: set[tuple[str, str]] = set()
+    for path in _grep_paths(listed, ref):
+        views |= read_model(show(root, ref, path)).views
+    return views
+
+
+def view_definitions(root: Path, ref: str, views: set[tuple[str, str]]) -> dict[tuple[str, str], tuple[str, str]]:
+    """La definición vigente en la base de cada vista de `views`, con su nombre y la ruta de su migración: el último
+    `CREATE [OR ALTER] VIEW` que la crea en las migraciones (la de mayor identificador y, dentro de ella, el último), fuera de
+    `Down()`, que deshace. hand_written_uses no lee las migraciones, y el snapshot no ata a la vista las columnas que lee de
+    otras tablas."""
+    if not views:
+        return {}
+    listed = git(root, "grep", "-l", "-i", "-w", "-F", "-e", "VIEW", ref, "--", ":(glob)**/Migrations/**", check=False)
+    if listed.returncode not in (0, 1):
+        raise ToolError("`git grep` falló al buscar la definición de las vistas en la base")
+    found: dict[tuple[str, str], tuple[str, str, str]] = {}  # vista → (identificador de la migración, ruta, SQL)
+    for path in _grep_paths(listed, ref):
+        match = MIGRATION_PATH_RE.match(path)
+        if not match or match.group("designer"):
+            continue
+        for method, _, body in builder_methods(lex(show(root, ref, path))[0]):
+            if method == "Down":
+                continue
+            for token in body:
+                if token.kind != "str":
+                    continue
+                for create in CREATE_VIEW_RE.finditer(token.value):
+                    schema = _sql_name(create.group("schema")) if create.group("schema") else "dbo"
+                    view = (schema.lower(), _sql_name(create.group("name")).lower())
+                    if view in views and (view not in found or match.group("id") >= found[view][0]):
+                        found[view] = (match.group("id"), path, token.value)
+    return {view: (path, text) for view, (_, path, text) in found.items()}
+
+
+def view_uses(definitions: dict[tuple[str, str], tuple[str, str]], name: str, table: str | None) -> list[str]:
+    """Las migraciones con la definición vigente de una vista que nombra `name` (y, para una columna, también su tabla),
+    como hand_written_uses."""
+    if not name:
+        return []
+    return [
+        f"{path}, vista {schema}.{view}"
+        for (schema, view), (path, text) in sorted(definitions.items())
+        if _word(name).search(text) and (table is None or _word(table).search(text))
+    ]
 
 
 def base_model(root: Path, ref: str, directory: str) -> Model | None:
@@ -1090,6 +1169,16 @@ def main(argv: list[str] | None = None) -> int:
         root = resolve_root(args.root)
         base = check_ref("--base", args.base)
         head = check_ref("--head", args.head)
+        views: dict[tuple[str, str], tuple[str, str]] = {}
+        views_read = False
+
+        def uses(name: str, table: str | None) -> list[str]:
+            # Las vistas de la base se leen una vez, y solo si un contract llega a esta comprobación.
+            nonlocal views, views_read
+            if not views_read:
+                views, views_read = view_definitions(root, base, mapped_views(root, base)), True
+            return hand_written_uses(root, base, name, table) + view_uses(views, name, table)
+
         for status, path in changed_paths(root, base, head):
             match = MIGRATION_PATH_RE.match(path)
             if not match:
@@ -1121,7 +1210,7 @@ def main(argv: list[str] | None = None) -> int:
                     continue
                 model = base_model(root, base, match.group("dir")) if found else None
                 for operation in found:
-                    gap = contract_gap(operation, model, lambda name, table: hand_written_uses(root, base, name, table))
+                    gap = contract_gap(operation, model, uses)
                     if gap:
                         problems += 1
                         print(f"{path}:{operation.line}: {operation.what} en Up(): el contract no lo cubre: {gap}.")

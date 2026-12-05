@@ -6,6 +6,7 @@ import {
   MapPin,
   Network,
   ShieldCheck,
+  UserCog,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -72,6 +73,14 @@ export const settingsScreens: readonly SettingsScreen[] = [
     // Every write of the screen (the rules, the groups and their members, the values) asks for Policy.Configure, which only the administrator holds;
     // human resources read it with Policy.View.
     permission: 'Policy.Configure',
+  },
+  {
+    path: '/configuracion/roles',
+    label: keyFromSelector(($) => $.nav.roles),
+    description: keyFromSelector(($) => $.page.settings.roles),
+    icon: UserCog,
+    // UX-098: reading and changing the roles of the people asks for Role.Manage, which only the administrator holds.
+    permission: 'Role.Manage',
   },
 ];
 

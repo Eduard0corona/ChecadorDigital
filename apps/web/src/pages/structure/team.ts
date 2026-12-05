@@ -1,5 +1,13 @@
-import { getTeamsGetQueryKey, teamsGet, type ApiProblem, type TeamView } from '@jornada/api-client';
+import {
+  getTeamsGetQueryKey,
+  getTeamsListQueryKey,
+  teamsGet,
+  teamsList,
+  type ApiProblem,
+  type TeamView,
+} from '@jornada/api-client';
 import { useQuery } from '@tanstack/react-query';
+import { pageParams, PAGE_SIZE, usePages } from '../schedules/paging';
 import { STRUCTURE } from './department';
 
 /** Where the teams of the tenant are listed (UX-094). */
@@ -40,4 +48,12 @@ export function teamSavedOf(state: unknown): TeamSavedState['team'] | null {
     typeof (team as { created?: unknown }).created === 'boolean'
     ? (team as TeamSavedState['team'])
     : null;
+}
+
+/** Every team of the tenant (07: GET /teams, all its pages), for their names: the scope of a role of human resources may be a team (UX-098). */
+export function useAllTeams() {
+  return usePages<TeamView>({
+    queryKey: [...getTeamsListQueryKey({ limit: PAGE_SIZE }), 'all'],
+    fetchPage: (cursor, signal) => teamsList(pageParams({}, cursor), { signal }),
+  });
 }
