@@ -152,6 +152,7 @@ UX-092 ("Centros, geocercas e IP") tiene la pestaña **Red de la oficina**: "ran
 | TST-064 partes 1 y 2, SEC-020, RF-VER-009 CA1 y CA2 | `RecordPunchHandler` con `WebIpEvaluator` detrás del gateway | `StructureEndpointsTests.RF_VER_009_a_web_punch_from_the_office_network_…` (integración): el navegador que escribe la IP de la oficina antes de la suya queda "en revisión" con `IpNotAllowed` en la cadena; desde la oficina el marcaje es válido, nombra el rango del centro y no el del tenant, guarda la IP y el *user-agent* con su compromiso, la cadena verifica y no lleva la IP, y ninguna respuesta ni evento la lleva. |
 | 06 ENT-Punch, ENT-PunchNetwork | migración, `TimeTrackingDbContext` | `PunchSchemaTests`: los CHECK de las dos columnas nuevas. `TenantIsolationTests`: `time.PunchNetwork` bajo RLS para leer y escribir. |
 | MINOR de #167 (06 ENT-AllowedIpRange) | migración `AllowedIpRanges` | `AllowedIpRangeEndpointsTests.RF_VER_009_a_range_is_refused_…`: los seis CHECK de `org.AllowedIpRange`, cada uno con una fila que solo rompe ese; ahora también el periodo vacío (`ValidTo = ValidFrom`), un estado y un nivel que no existen. |
+| Los dos MINOR de #168 (UX-092, la desactivación) | `OfficeNetworkPage` (`Deactivate`) | `OfficeNetwork.test.tsx`: un 404 dice que la red ya no existe, quita el botón y vuelve a leer la lista; un 401 vuelve a pedir la identidad sin ofrecer otra vez el botón; un 403 dice "No puedes desactivar redes" con su propia llave (`page.network.deactivate.forbidden`), no la del alta. |
 
 ## Preguntas abiertas
 

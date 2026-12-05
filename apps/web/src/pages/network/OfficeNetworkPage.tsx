@@ -330,9 +330,9 @@ function Deactivate({
           {failure?.kind === 'other' &&
             (failure.problem.status === 403 ? (
               <ErrorState
-                body={t('page.network.form.forbidden.body')}
+                body={t('page.network.deactivate.forbidden.body')}
                 supportCode={failure.problem.supportCode}
-                title={t('page.network.form.forbidden.title')}
+                title={t('page.network.deactivate.forbidden.title')}
               />
             ) : (
               <ErrorState supportCode={failure.problem.supportCode} />
