@@ -239,9 +239,11 @@ public sealed partial class StructureEndpointsTests
             ((string?)body["detail"]).ShouldBe((string?)refused[0].Body["detail"], name);
         }
 
-        // The refusals spent nothing: Ana's code, with her number, still opens, and so does Beto's new one.
-        (await PostActivationAsync(app, StartActivation, new { code = codes["ana"].Code, employeeNumber = codes["ana"].Number })).Status.ShouldBe(HttpStatusCode.OK);
-        (await PostActivationAsync(app, StartActivation, new { code = codes["beto"].Code, employeeNumber = codes["beto"].Number })).Status.ShouldBe(HttpStatusCode.OK);
+        // The refusals spent nothing: Ana's code, with her number, still opens, and so does Beto's new one. From another address: the ten refusals used up
+        // the limit of auth-sensitive for this one (10 per 15 minutes per IP).
+        using var other = ActivationClient(identity, "203.0.113.41");
+        (await PostActivationAsync(other, StartActivation, new { code = codes["ana"].Code, employeeNumber = codes["ana"].Number })).Status.ShouldBe(HttpStatusCode.OK);
+        (await PostActivationAsync(other, StartActivation, new { code = codes["beto"].Code, employeeNumber = codes["beto"].Number })).Status.ShouldBe(HttpStatusCode.OK);
         (await ActivationAttemptsAsync(identity.Database, workers["ana"])).ShouldBe(0);
     }
 
