@@ -17,7 +17,7 @@
 | `AddJornadaPersistence`, `AddTenantDbContext<T>` | ídem | Registro en DI. La cadena de conexión `ConnectionStrings:Sql` se lee al primer uso. Los contextos nunca usan *pool*. Api y Worker ya lo registran. |
 | `db/security/010_rls.sql` | raíz | Función de predicado, y política regenerada por introspección en cada despliegue. |
 | `Jornada.DbMigrator` | `src/Hosts` | Orden de 06 §9.1: migraciones por módulo (`ISchemaMigration`; ninguna todavía), luego los scripts de `db/security` incrustados en una transacción, luego la compuerta de cobertura. Termina con código distinto de cero si falla. |
-| `Jornada.IntegrationTests` | `tests/` | SQL Server 2022 (CU28) en Testcontainers, con una base nueva por prueba. |
+| `Jornada.IntegrationTests` | `tests/` | SQL Server 2022 (CU27-GDR2) en Testcontainers, con una base nueva por prueba. |
 
 ## 2. Cómo se hizo
 
@@ -56,6 +56,7 @@ SEC-002 queda en `tools/gates/implemented-sec.txt`, con pruebas nombradas `SEC_0
 - **Las tablas de historia temporal o de ledger llevan solo el filtro.** SQL Server rechaza predicados de bloqueo sobre ellas (error 33510, reproducido) y tampoco admiten DML directo. Ver §8.
 - **La base de datos no la crea el migrador.** En Azure la crea la IaC (BLK-F0-008); en desarrollo, un comando del README.
 - **La imagen de SQL Server queda fijada en `2022-CU28-ubuntu-22.04`**, la misma en `compose.yaml` y en las pruebas, como la nota de BLK-F0-003 dejó pendiente.
+  - **Actualización (diciembre de 2026):** Microsoft retiró de MCR la CU28 (su etiqueta y su digest responden `manifest unknown`, y ya no aparece en la lista de etiquetas). La imagen pasa a `2022-CU27-GDR2-ubuntu-22.04` (16.0.4315.2, publicada el 22 de octubre de 2026), que es la misma a la que hoy apunta `2022-latest`. Se cambió en los tres lugares a la vez: `compose.yaml`, `SqlServerFixture` y el job de E2E de `ci-frontend.yml` (fijado por digest).
 
 ## 6. Limitaciones conocidas
 
