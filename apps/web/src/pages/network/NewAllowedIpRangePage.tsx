@@ -171,14 +171,15 @@ function RangeForm() {
       cidr: '',
       label: '',
       scopeType: site === null ? 'Tenant' : 'WorkSite',
-      workSiteId: site ?? '',
+      workSiteId: '',
       validFrom: '',
       lastDay: '',
     },
   });
   const scopeType = useWatch({ control: form.control, name: 'scopeType' });
   const workSites = useStructureChoices(scopeType === 'WorkSite' ? 'WorkSite' : '');
-  // A work site given by its list (`?centro=`) is chosen once its option exists: a select shows a value only among its options.
+  // A work site given by its list (`?centro=`) is chosen once its option exists: a select shows a value only among its options, and one never offered
+  // (inactive meanwhile, or an old link) stays out of the form, so the validation asks for one instead of sending an id the screen does not show.
   const siteChosen = useRef(false);
   const siteListed =
     site !== null && (workSites?.choices.some((choice) => choice.id === site) ?? false);
