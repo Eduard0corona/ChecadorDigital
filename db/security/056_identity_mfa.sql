@@ -14,6 +14,8 @@
 --   Vive aquí y no en una migración porque une tres esquemas de migraciones distintas: db/security corre después de todas (06 §9.1).
 --   Sin las tablas de org (una base de pruebas solo de identidad), el procedimiento pide MFA a todas las cuentas, como antes de esta parte; cuando org
 --   existe, la siguiente corrida de db/security lo reemplaza por el completo.
+--   Los códigos se comparan exactos: org.RoleAssignment.Role tiene intercalación binaria y plat.Role.Code la de la base, así que la comparación fija
+--   Latin1_General_100_BIN2 (sin ella SQL Server no puede resolver el conflicto). Un código escrito con otras mayúsculas no coincide y pide MFA.
 --   Cuando llegue la delegación de aprobaciones (rol derivado Delegate, 02 §5.2), este procedimiento también la cuenta.
 --   jornada_app_role y jornada_worker_role no lo ejecutan: la API carga los roles con su propio tenant (AssignedRolesReader).
 IF OBJECT_ID(N'[identity].TenantMembership', N'U') IS NOT NULL
@@ -48,7 +50,7 @@ BEGIN
             IF EXISTS (SELECT 1
                        FROM org.RoleAssignment AS a
                        WHERE a.UserId = @UserId AND a.RevokedAtUtc IS NULL AND (a.ValidTo IS NULL OR a.ValidTo >= @Since)
-                         AND NOT EXISTS (SELECT 1 FROM plat.Role AS r WHERE r.Code = a.Role AND r.RequiresMfa = 0))
+                         AND NOT EXISTS (SELECT 1 FROM plat.Role AS r WHERE r.Code COLLATE Latin1_General_100_BIN2 = a.Role AND r.RequiresMfa = 0))
                OR EXISTS (SELECT 1 FROM org.ManagerClosure AS c WHERE c.AncestorEmployeeId = @EmployeeId AND c.Depth = 1)
                 SET @RequiresMfa = 1;
 
