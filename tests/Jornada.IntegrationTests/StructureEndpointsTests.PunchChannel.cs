@@ -152,9 +152,10 @@ public sealed partial class StructureEndpointsTests
         var (alfa, oficina) = await StructureAsync(admin, "CPR990101AB1", "CDMX-01");
         var ana = await WorkerIdAsync(hr, Worker("E-001", alfa, oficina, kioskOnly: true));
 
-        // From 1-oct the tenant lets its workers punch on site from the browser, on the network of the office. No evaluator checks the network yet
-        // (WebIpEvaluator arrives with BLK-F1-007): the method is Indeterminate, the rule fails (RN-141, RN-142), and a failed rule never refuses the punch
-        // (D18: the only action on a failure is to send it to review).
+        // From 1-oct the tenant lets its workers punch on site from the browser, on the network of the office. This host has no front end that says who
+        // called (SEC-020: no proxy is trusted, and the test server has no address of its own), so WebIp has no address to check: the method is
+        // Indeterminate, the rule fails (RN-141, RN-142), and a failed rule never refuses the punch (D18: the only action on a failure is to send it to
+        // review). StructureEndpointsTests.WebIp checks the method with an address (TST-064).
         var rule = await ChannelRuleIdAsync(admin, "Red de la oficina", """{"allowedChannels":["Web"],"default":{"allOf":[{"anyOf":["WebIp"]}]}}""");
         var (saved, value, _) = await SendAsync(admin, HttpMethod.Put, $"{Policies}/Verification/rule_id", Value("Tenant", null, "2026-10-01", rule));
         saved.ShouldBe(HttpStatusCode.OK, value.ToJsonString());

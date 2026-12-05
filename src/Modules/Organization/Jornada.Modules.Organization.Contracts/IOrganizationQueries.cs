@@ -1,3 +1,4 @@
+using System.Net;
 using Jornada.SharedKernel;
 using NodaTime;
 
@@ -79,4 +80,16 @@ public interface IOrganizationQueries
     /// <param name="employee">The worker.</param>
     /// <param name="cancellationToken">Cancels the query.</param>
     ValueTask<EmployeePlacements?> GetEmployeePlacementsAsync(EmployeeId employee, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The allowed range (RF-VER-009, 05 §7.6, 06 ENT-AllowedIpRange) that a web punch from <paramref name="address"/> matches: an active range of the whole
+    /// organization or of <paramref name="workSite"/>, in force on <paramref name="day"/> (<c>[ValidFrom, ValidTo)</c>), whose first and last addresses
+    /// hold the address. When several do, the one of the work site before the one of the organization, then the narrowest, then the smallest id, so the
+    /// same punch always names the same range. Null when none does: the method <c>WebIp</c> gives <c>Fail(IpNotAllowed)</c> (RN-142).
+    /// </summary>
+    /// <param name="workSite">The work site of the punch (its adscription in force, <see cref="PunchContext.WorkSiteId"/>).</param>
+    /// <param name="day">The day of the punch in the zone of that work site (<see cref="PunchContext.Date"/>).</param>
+    /// <param name="address">The address of the client, as the trusted proxies gave it (SEC-020); an IPv4 address mapped in IPv6 is the IPv4 one.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    ValueTask<Guid?> FindAllowedIpRangeAsync(Guid workSite, LocalDate day, IPAddress address, CancellationToken cancellationToken);
 }

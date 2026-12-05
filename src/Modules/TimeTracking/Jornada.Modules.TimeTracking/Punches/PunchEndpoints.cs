@@ -223,9 +223,12 @@ internal static class PunchEndpoints
         return Error.MethodNotAllowed(RecordPunchEditAttemptHandler.PunchEditNotAllowed, RecordPunchEditAttemptHandler.Message).ToProblem();
     }
 
-    private static async Task<IResult> RecordAsync(PunchSubmission submission, ClaimsPrincipal user, IDispatcher dispatcher, CancellationToken cancellationToken)
+    private static async Task<IResult> RecordAsync(
+        PunchSubmission submission, ClaimsPrincipal user, HttpContext http, IDispatcher dispatcher, CancellationToken cancellationToken)
     {
-        var result = await dispatcher.Send(new RecordPunchCommand(Person(user), submission), cancellationToken).ConfigureAwait(false);
+        // SEC-020, ADR-IMP-001: the connection already carries the client the trusted proxies gave (ForwardedRequestMiddleware), or none.
+        var network = new ClientNetwork(http.Connection.RemoteIpAddress, http.Request.Headers.UserAgent.ToString());
+        var result = await dispatcher.Send(new RecordPunchCommand(Person(user), submission, network), cancellationToken).ConfigureAwait(false);
         if (result.IsFailure)
         {
             return result.Error!.ToProblem();

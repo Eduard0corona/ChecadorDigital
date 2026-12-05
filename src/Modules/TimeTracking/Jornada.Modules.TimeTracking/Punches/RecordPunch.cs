@@ -1,3 +1,4 @@
+using System.Net;
 using Jornada.Application;
 using Jornada.Application.Authorization;
 using Jornada.Modules.Integrity.Contracts.Ledger;
@@ -20,7 +21,8 @@ namespace Jornada.Modules.TimeTracking.Punches;
 /// </summary>
 /// <param name="Person">The authenticated person; the worker is their employee record (<see cref="ITenantMembers.GetEmployeeAsync"/>).</param>
 /// <param name="Submission">The request.</param>
-internal sealed record RecordPunchCommand(UserId Person, PunchSubmission Submission) : ICommand<PunchOutcome>;
+/// <param name="Network">The address of the client and the <i>user-agent</i> of the browser (RF-MAR-016 CA1, SEC-020).</param>
+internal sealed record RecordPunchCommand(UserId Person, PunchSubmission Submission, ClientNetwork Network) : ICommand<PunchOutcome>;
 
 /// <summary>
 /// What a web punch came to, each with the instant of the server when it answered. The three are a successful result, so what they keep commits with the
@@ -174,13 +176,16 @@ internal sealed class RecordPunchValidator : IValidator<RecordPunchCommand>
 /// mode of the day an attempt <c>ChannelNotAllowed</c> (RF-VER-010, RN-141): the <c>PunchAttempt</c>, its entry <c>PunchAttemptRecorded</c> and the event
 /// <c>PunchAttemptRecordedV1</c>, answered as <c>PunchNotRecorded</c> with its <c>attemptId</c>. A person without an employee record has no chain to keep
 /// an attempt in: <c>PunchNotRecorded</c> without one;</item>
-/// <item>the evaluators of the methods of the rule (<see cref="IMethodEvaluator"/>) and the result of the rule (<see cref="PunchVerification"/>);</item>
+/// <item>the evaluators of the methods of the rule (<see cref="IMethodEvaluator"/>: <c>WebIp</c> from BLK-F1-007, <see cref="WebIpEvaluator"/>) and the
+/// result of the rule (<see cref="PunchVerification"/>);</item>
 /// <item>the synchronous signals: near duplicate (RN-023), sequence (RN-022, with the open workday of RN-005), clock skew (RN-008), and those of the
 /// registered detectors (<see cref="IRiskSignalDetector"/>);</item>
 /// <item>the initial status (RN-144): <c>Valid</c> or <c>UnderReview</c>, never discarded (D18);</item>
 /// <item>the entry <c>PunchRecorded</c> of the chain of the worker, the canonical <c>Punch</c> with its <c>LedgerSeq</c>, its <c>PunchView</c>, the
-/// <c>PunchNote</c> of its comment when the envelope has one (only its commitment is in the punch and in the entry), the <c>EmployeePunchState</c> of the
-/// worker, and the events <c>PunchRecordedV1</c> and <c>WorkdayInputsChangedV1</c>. An attempt and a rejected submission do not keep the comment: only
+/// <c>PunchNote</c> of its comment when the envelope has one (only its commitment is in the punch and in the entry), the <c>PunchNetwork</c> with the
+/// address of the client and the <i>user-agent</i> when the proxies said who called (RF-MAR-016 CA1; only the commitment of the address is in the punch and
+/// in the entry, with the range it matched when the rule asked for <c>WebIp</c>), the <c>EmployeePunchState</c> of the worker, and the events
+/// <c>PunchRecordedV1</c> and <c>WorkdayInputsChangedV1</c>. An attempt and a rejected submission do not keep the comment: only
 /// the hash of their envelope, which covers it.</item>
 /// </list>
 /// </summary>
@@ -303,7 +308,8 @@ internal sealed class RecordPunchHandler(
         }
 
         var state = await context.EmployeePunchStates.SingleOrDefaultAsync(row => row.EmployeeId == employee, cancellationToken).ConfigureAwait(false);
-        var path = await EvaluateAsync(employee, PunchCodes.TypeOf(punch.PunchType), trustedAt, punch.DeviceWallClock, day, state, cancellationToken)
+        var path = await EvaluateAsync(
+                employee, PunchCodes.TypeOf(punch.PunchType), trustedAt, punch.DeviceWallClock, day, state, command.Network.Address, cancellationToken)
             .ConfigureAwait(false);
 
         punch.EmployerId = day.Where.EmployerId;
@@ -326,15 +332,31 @@ internal sealed class RecordPunchHandler(
             : null;
         punch.CommentCommitment = comment?.Commitment;
 
+        // 05 §7.6: the address in clear lives apart from the punch, in a row the retention deletes after a year (R-IP); the punch and its entry keep its
+        // commitment, and the range it matched when the rule asked for WebIp.
+        PunchNetwork? network = null;
+        if (command.Network.Address is { } address)
+        {
+            network = PunchNetworks.New(punch.Id, address, command.Network.UserAgent, receivedAt);
+            punch.IpCommitment = PunchNetworks.Commitment(network.IpSalt, address);
+        }
+
+        punch.AllowedIpRangeId = path.IpCheck?.RangeId;
+
         // 05 §5.5: the entry first, so the punch carries its seq; the entry, the punch and everything below commit together or not at all.
         var receipt = await ledger.AppendAsync(
-            new LedgerFact(employee, day.Where.EmployerId, LedgerEntryTypes.PunchRecorded, punch.Id, PunchLedger.PunchRecordedBody(punch, path.Verification, path.Signals)),
+            new LedgerFact(employee, day.Where.EmployerId, LedgerEntryTypes.PunchRecorded, punch.Id, PunchLedger.PunchRecordedBody(punch, path.Verification, path.Signals, path.IpCheck)),
             cancellationToken).ConfigureAwait(false);
         punch.LedgerSeq = receipt.Seq;
         context.Punches.Add(punch);
         if (comment is not null)
         {
             context.PunchNotes.Add(comment);
+        }
+
+        if (network is not null)
+        {
+            context.PunchNetworks.Add(network);
         }
 
         var view = context.PunchViews.Add(ViewOf(punch, path)).Entity;
@@ -428,6 +450,7 @@ internal sealed class RecordPunchHandler(
         DateTimeOffset? deviceWallClock,
         PunchDay day,
         EmployeePunchState? state,
+        IPAddress? clientAddress,
         CancellationToken cancellationToken)
     {
         var policies = day.Where.Policies;
@@ -442,13 +465,16 @@ internal sealed class RecordPunchHandler(
         var nearDuplicate = SyncDetectors.NearDuplicate(last, type, trustedAt, policies.DuplicateWindow);
         var step = PunchSequence.Step(arrival, type, nearDuplicate is not null);
         var clock = deviceWallClock is { } value ? OffsetDateTime.FromDateTimeOffset(value) : (OffsetDateTime?)null;
-        var facts = new PunchFacts(employee, PunchChannel.Web, type, trustedAt, clock, day, last, arrival);
+        var facts = new PunchFacts(employee, PunchChannel.Web, type, trustedAt, clock, day, last, arrival, clientAddress);
 
         var required = day.Where.VerificationRule.Definition.For(day.Mode, PunchCodes.RuleTypeOf(type));
         Dictionary<VerificationMethod, MethodOutcome> evaluated = [];
+        IpCheck? ipCheck = null;
         foreach (var evaluator in evaluators.Where(evaluator => required.Methods.Contains(evaluator.Method)))
         {
-            evaluated[evaluator.Method] = await evaluator.EvaluateAsync(facts, cancellationToken).ConfigureAwait(false);
+            var evaluation = await evaluator.EvaluateAsync(facts, cancellationToken).ConfigureAwait(false);
+            evaluated[evaluator.Method] = evaluation.Outcome;
+            ipCheck ??= evaluation.Ip;
         }
 
         var verification = PunchVerification.Of(required, evaluated);
@@ -468,7 +494,7 @@ internal sealed class RecordPunchHandler(
             signals,
             new ReviewThresholds(PunchCodes.SeverityOf(policies.ReviewMinSeverity), policies.RiskScoreThreshold, JustificationOnHigh: false));
         return decision is PunchDecision.Record record
-            ? new PunchPath(facts, step, expiresAt, verification, signals, record)
+            ? new PunchPath(facts, step, expiresAt, verification, ipCheck, signals, record)
             : throw new InvalidOperationException("Without a reject and with the employment in force, RN-144 records a punch.");
     }
 
@@ -568,7 +594,15 @@ internal sealed class RecordPunchHandler(
         return (await PunchViews.ReadAsync([new StoredPunch(existing, view)], organization, ledger, cancellationToken).ConfigureAwait(false))[0];
     }
 
-    /// <summary>Where the punch arrived, what its rule and its signals gave, and its initial status.</summary>
+    /// <summary>
+    /// Where the punch arrived, what its rule gave (with the check of the address when the rule asked for <c>WebIp</c>), its signals, and its initial status.
+    /// </summary>
     private sealed record PunchPath(
-        PunchFacts Facts, SequenceStep Step, Instant? ExpiresAt, PunchVerification Verification, IReadOnlyCollection<RiskSignal> Signals, PunchDecision.Record Decision);
+        PunchFacts Facts,
+        SequenceStep Step,
+        Instant? ExpiresAt,
+        PunchVerification Verification,
+        IpCheck? IpCheck,
+        IReadOnlyCollection<RiskSignal> Signals,
+        PunchDecision.Record Decision);
 }

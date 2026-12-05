@@ -71,7 +71,7 @@ public sealed class PunchCommentTests
         };
         var verification = PunchVerification.Of(new MethodRequirement([[VerificationMethod.WebIp]]), new Dictionary<VerificationMethod, MethodOutcome>());
 
-        var body = PunchLedger.PunchRecordedBody(punch, verification, []);
+        var body = PunchLedger.PunchRecordedBody(punch, verification, [], ipCheck: null);
 
         // 05 §5.3: every binary in base64url without padding (the URL alphabet: '-' and '_'), as locationCommitment in the golden vectors.
         ((string?)body["commentCommitment"]).ShouldBe("4OHi4-Tl5ufo6err7O3u7_Dx8vP09fb3-Pn6-_z9_v8");
@@ -84,6 +84,6 @@ public sealed class PunchCommentTests
 
     private static IEnumerable<(string Field, string Message)> Errors(string? comment) =>
         new RecordPunchValidator()
-            .Validate(new RecordPunchCommand(UserId.From(Guid.CreateVersion7()), new PunchSubmission(Envelope(comment), null)))
+            .Validate(new RecordPunchCommand(UserId.From(Guid.CreateVersion7()), new PunchSubmission(Envelope(comment), null), ClientNetwork.Unknown))
             .SelectMany(static error => error.FieldErrors!.Select(static field => (field.Key, field.Value.Single())));
 }
