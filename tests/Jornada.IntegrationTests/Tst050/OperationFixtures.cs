@@ -524,8 +524,8 @@ internal static class OperationFixtures
         },
         ["AllowedIpRanges_Create"] = new()
         {
-            Seed = static (database, tenant) => WorkSiteAsync(database, tenant),
-            Body = static (_, ids) => new { cidr = RandomNetwork(), label = "TST-050", scopeType = "WorkSite", scopeId = ids["workSiteId"], validFrom = "2027-01-01" },
+            Seed = static async (database, tenant) => new Dictionary<string, string>(StringComparer.Ordinal) { ["scopeId"] = (await WorkSiteAsync(database, tenant))["workSiteId"] },
+            Body = static (_, ids) => new { cidr = RandomNetwork(), label = "TST-050", scopeType = "WorkSite", scopeId = ids["scopeId"], validFrom = "2027-01-01" },
             Headers = static _ => Idempotent(),
         },
         ["AllowedIpRanges_Deactivate"] = new() { Seed = static (database, tenant) => AllowedIpRangeAsync(database, tenant), Headers = static ids => IfMatch(ids) },
