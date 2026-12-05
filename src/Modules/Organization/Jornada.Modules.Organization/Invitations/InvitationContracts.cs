@@ -31,7 +31,7 @@ internal sealed record PrintedInvitations(IReadOnlyList<PrintedInvitation> Items
 /// <param name="EmployeeId">The worker.</param>
 /// <param name="DisplayName">The name of the worker.</param>
 /// <param name="Channel"><c>Email</c>, <c>Sms</c> or <c>Printed</c>.</param>
-/// <param name="Status"><c>Sent</c>, <c>Activated</c>, <c>Expired</c> or <c>Revoked</c>.</param>
+/// <param name="Status"><c>Sent</c>, <c>Activated</c>, <c>Expired</c> or <c>Revoked</c>; a sent invitation whose code expired reads <c>Expired</c>.</param>
 /// <param name="SentAt">When it was last sent or printed (RFC 3339 UTC).</param>
 /// <param name="ExpiresAt">The end of the 7 days of its code (RFC 3339 UTC).</param>
 /// <param name="ActivatedAt">When the worker activated their account, or null.</param>

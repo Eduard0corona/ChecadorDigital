@@ -166,6 +166,46 @@ public sealed partial class StructureEndpointsTests
     }
 
     [Fact]
+    public async Task RF_ADM_008_the_sheet_carries_the_employee_number_in_force_today_never_the_one_of_a_transfer_on_a_later_day()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity);
+        using var hr = await PersonAsync(identity, api, Roles.HrGeneralist);
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+        var alfa = await EmployerAsync(admin, "CPR990101AB1");
+        var beta = await EmployerAsync(admin, "XYZ010101AAA");
+        var (centro, _) = await WorkSiteAsync(admin, "CDMX-01", alfa, beta);
+        var hasher = api.Factory.Services.GetRequiredService<ActivationCodeHasher>();
+        var today = DateOnly.FromDateTime(TimeProvider.System.GetUtcNow().UtcDateTime);
+        string Day(int days) => today.AddDays(days).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+        // Ana moves to another employer in 10 days, with another number: today she is still E-001 at the kiosk, and her code expires before the move.
+        var ana = await WorkerIdAsync(hr, Named(Worker("E-001", alfa, centro, email: "ana@example.com"), "Ana", "Zamora"));
+        var transfer = new JsonObject
+        {
+            ["effectiveDate"] = Day(10), ["employerId"] = beta, ["employeeNumber"] = "B-200", ["keepSeniority"] = true,
+            ["assignment"] = new JsonObject { ["workSiteId"] = centro },
+        };
+        var (moved, change, _) = await SendAsync(hr, HttpMethod.Post, $"{Employees}/{ana}/transfer", transfer);
+        moved.ShouldBe(HttpStatusCode.OK, change.ToJsonString());
+
+        // Bruno starts in 5 days: no relation is in force today, so his sheet carries the number of the one that starts.
+        var brunoDraft = Named(Worker("E-002", alfa, centro, email: "bruno@example.com"), "Bruno", "Arias");
+        brunoDraft["employment"]!["hireDate"] = Day(5);
+        var bruno = await WorkerIdAsync(hr, brunoDraft);
+
+        var (status, body, _) = await PrintAsync(hr, ana, bruno);
+        status.ShouldBe(HttpStatusCode.OK, body.ToJsonString());
+        foreach (var (sheet, number) in body["items"]!.AsArray().Select(static item => item!.AsObject()).Zip(["E-001", "E-002"]))
+        {
+            ((string)sheet["employeeNumber"]!).ShouldBe(number);
+            ActivationCodes.TryNormalize((string)sheet["code"]!, out var code).ShouldBeTrue();
+            ((string)sheet["qrPayload"]!).ShouldBe($"JACT1:{code}:{number}");
+            (await ActivationRowsAsync(identity.Database, (string)sheet["employeeId"]!)).ShouldHaveSingleItem().CodeHash.ShouldBe(hasher.Hash(code!, number));
+        }
+    }
+
+    [Fact]
     public async Task RF_ADM_008_SEC_029_printing_and_the_follow_up_need_Organization_Manage_and_stay_in_the_scope_of_the_caller()
     {
         await using var identity = await IdentityServer.StartAsync(sql);
@@ -244,6 +284,16 @@ public sealed partial class StructureEndpointsTests
             status.ShouldBe(HttpStatusCode.BadRequest, name);
             problem["errors"]!.AsObject().Select(static error => error.Key).ShouldBe(["cursor"], name);
         }
+
+        // Nothing writes Expired: a sent invitation whose code expired is filtered and shown as one. Ana's went out 8 days ago and ended yesterday.
+        await ExecuteAsync(identity.Database, $"""
+            UPDATE org.Invitation SET SentAtUtc = DATEADD(DAY, -4, SentAtUtc), ExpiresAtUtc = DATEADD(DAY, -4, ExpiresAtUtc) WHERE EmployeeId = '{ana}';
+            """);
+        (await EmployeeIdsAsync(hr, "?status=Sent")).ShouldBe([bruno, carla]);
+        (await EmployeeIdsAsync(hr, "?status=Sent&olderThanDays=3")).ShouldBeEmpty();
+        (await EmployeeIdsAsync(hr, "?status=Expired")).ShouldBe([ana]);
+        var (_, all, _) = await SendAsync(hr, HttpMethod.Get, Invitations);
+        all["items"]!.AsArray().Select(static view => ((string)view!["employeeId"]!, (string)view["status"]!)).ShouldBe([(ana, "Expired"), (bruno, "Sent"), (carla, "Sent")]);
 
         foreach (var (query, field) in new[]
         {

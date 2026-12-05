@@ -11,7 +11,7 @@
 > 3. **9c**: las hojas en PDF por lote con el código y su QR, a partir de la respuesta de 9b. Si se generan en el servidor (QuestPDF, condición SUPUESTO A-07, más una librería de QR) o en la web al imprimir se decide con la pantalla de invitaciones (9i).
 > 4. **9d**: el canje en `Jornada.Identity`, con el diseño de ADR-IMP-005, en tres partes:
    - **9d-1** (este PR; §3): el contacto del trabajador por procedimiento, el boleto de activación y las rutas `POST /api/activation/start` y `POST /api/activation/verify-otp` (OTP de 5 min, ≤ 5 intentos, SEC-027).
-   - **9d-2**: el MFA por rol. Hoy toda cuenta exige TOTP (`EveryAccountRequiresMfa`); una cuenta solo de trabajador entra con su contraseña o con código (05 §8.4 paso 3), y el MFA queda para los roles que lo exigen (SEC-021). Identity leerá los roles con otro procedimiento acotado.
+   - **9d-2**: el MFA por rol. Hoy toda cuenta exige TOTP (`EveryAccountRequiresMfa`); una cuenta solo de trabajador entra con su contraseña o con código (05 §8.4 paso 3), y el MFA queda para los roles que lo exigen (SEC-024). Identity leerá los roles con otro procedimiento acotado.
    - **9d-3**: la página de activación (`login_hint=activation:{boleto}`), el método de acceso, la cuenta y la membresía con su `EmployeeId`, el canje con un `UPDATE` condicionado y `MembershipActivatedV1` para que la invitación pase a `Activated` y el trabajador reciba el rol `Employee`.
 > 5. **9e**: la invitación por correo con ACS (contenido mínimo, D22 y D26): `POST /employees/{employeeId}/invitations` con `Idempotency-Key` y `POST /invitations/resend`; el *worker* genera el código al enviar, así que nunca queda en claro en una respuesta guardada.
 > 6. **9f** y **9g**: la importación CSV (`org.ImportJob`, RF-ADM-007): subir, validar por fila, reporte de errores e importación parcial o todo-o-nada; la prueba de 6,500 filas sintéticas.
@@ -110,6 +110,9 @@ El diseño está en [ADR-IMP-005](../adr/ADR-IMP-005-canje-del-codigo-de-activac
 - **Las rutas** (`ActivationEndpoints`): `POST /api/activation/start` y `POST /api/activation/verify-otp`, anónimas, con `Cache-Control: no-store` y la política `auth-sensitive` (10 por 15 minutos por IP, compartida por las dos rutas). Cualquier fallo responde el mismo `422 ActivationCodeInvalid` (07 §1.3), con el mismo cuerpo.
 - **Los remitentes declaran si entregan** (`IIdentityEmailSender.Delivers` e `ISmsSender.Delivers`); los de hoy (`Unsent…`) dicen que no, así que en los ambientes reales un código impreso no envía OTP hasta que haya proveedor (ACS, D42; SMS, 05 Q-02).
 - **La pimienta en Identity**: `AddActivationCodeHashing` (antes privada de la emisión) valida `Activation:CodePepper` al arrancar con las mismas reglas que la API; fuera de Development, `Test` y `Testing` el *host* no arranca sin ella. Las pruebas de integración le pasan la misma pimienta a los dos *hosts*.
+- **Lo que quedó de la revisión de 9b** (Eduard0corona/ChecadorDigital#194):
+  - La hoja lleva el número de empleado de la relación **vigente hoy** en la zona del centro de su adscripción (de su ingreso a su último día, ambos incluidos): el que el trabajador usa en el kiosco. El número de un traslado programado todavía no es suyo, y su código vence antes. Quien empieza después (ingreso o reingreso futuro) no tiene relación vigente: su hoja lleva la que empieza. Una baja, aunque sea en un día futuro, sigue deteniendo el lote.
+  - `GET /invitations`: una invitación `Sent` cuyo código ya venció se filtra y se muestra como `Expired`, porque nada escribe ese estado (el código solo deja de servir). `status=Sent` ya no la incluye y `status=Expired` la devuelve.
 
 ### Decisiones y `SUPUESTO:` (parte 9d-1)
 
@@ -131,6 +134,8 @@ El diseño está en [ADR-IMP-005](../adr/ADR-IMP-005-canje-del-codigo-de-activac
 - 07 §1.7 (`auth-sensitive`): `StructureEndpointsTests.SEC_027_the_activation_takes_10_requests_per_15_minutes_from_one_IP_across_both_endpoints`.
 - SEC-004 (Identity solo ve al trabajador de un código abierto y nunca `org`): `StructureEndpointsTests.SEC_004_the_identity_host_reads_the_worker_of_an_open_code_through_its_procedure_and_never_org_itself`.
 - Pimienta que falla cerrada en Identity: `StructureEndpointsTests.SEC_004_outside_development_the_identity_host_without_the_pepper_of_the_activation_codes_refuses_to_start`.
+- RF-ADM-008 (el número vigente hoy, con un traslado programado y un ingreso futuro): `StructureEndpointsTests.RF_ADM_008_the_sheet_carries_the_employee_number_in_force_today_never_the_one_of_a_transfer_on_a_later_day`.
+- RF-ADM-008 CA2 (una invitación vencida se lee `Expired`): `StructureEndpointsTests.RF_ADM_008_CA2_the_follow_up_filters_by_state_and_by_the_days_without_activating_and_pages`.
 
 ### Cambios a docs propuestos (parte 9d-1)
 
