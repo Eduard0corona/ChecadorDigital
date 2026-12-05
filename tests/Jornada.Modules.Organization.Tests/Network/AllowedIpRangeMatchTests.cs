@@ -42,6 +42,22 @@ public sealed class AllowedIpRangeMatchTests
         AllowedIpRangeMatch.Best(candidates.Reverse(), Address("201.150.10.45")).ShouldBe(Second, "whatever order the rows come in");
     }
 
+    [Fact]
+    public void RF_VER_009_the_ranges_that_hold_an_address_come_in_the_order_of_the_match_the_best_first()
+    {
+        var outside = Guid.Parse("00000000-0000-7000-8000-000000000004");
+        AllowedIpRangeCandidate[] candidates =
+        [
+            Candidate(First, IpRangeScope.Tenant, "201.150.0.0/16"),
+            Candidate(outside, IpRangeScope.WorkSite, "198.51.100.0/24"),
+            Candidate(Second, IpRangeScope.Tenant, "201.150.10.0/24"),
+            Candidate(Third, IpRangeScope.WorkSite, "201.0.0.0/8"),
+        ];
+
+        AllowedIpRangeMatch.Holding(candidates, Address("201.150.10.45")).Select(static candidate => candidate.Id).ShouldBe([Third, Second, First]);
+        AllowedIpRangeMatch.Holding(candidates, Address("192.0.2.1")).ShouldBeEmpty();
+    }
+
     [Theory]
     [InlineData("201.150.10.0", true, "the first address")]
     [InlineData("201.150.10.255", true, "the last address")]

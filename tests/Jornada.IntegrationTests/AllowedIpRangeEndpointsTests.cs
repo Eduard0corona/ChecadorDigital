@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Jornada.IntegrationTests.Support;
+using Jornada.ServiceDefaults;
 using Jornada.SharedKernel.Authorization;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.DependencyInjection;
@@ -255,6 +256,59 @@ public sealed class AllowedIpRangeEndpointsTests(SqlServerFixture sql)
         (await SendAsync(stale, HttpMethod.Get, Ranges)).Status.ShouldBe(HttpStatusCode.OK);
     }
 
+    [Fact]
+    [Trait("TST", "TST-064")]
+    public async Task RF_VER_009_the_current_address_is_the_one_a_web_punch_from_here_would_have_with_the_active_ranges_that_hold_it()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity);
+        var (admin, _) = await PersonAsync(identity, api, Roles.TenantAdmin);
+        var site = await WorkSiteAsync(identity, TenantA, "Active");
+        string office, corporate, vpn;
+        using (admin)
+        {
+            office = await CreatedIdAsync(admin, Draft("201.150.10.0/24", "Oficina piso 3", "WorkSite", site, "2027-01-01"));
+            corporate = await CreatedIdAsync(admin, Draft("201.150.0.0/16", "Red corporativa", "Tenant", null, "2027-01-01", "2028-01-01"));
+            vpn = await CreatedIdAsync(admin, Draft("2001:db8:10::/48", "VPN corporativa", "Tenant", null, "2027-01-01"));
+            await CreatedIdAsync(admin, Draft("198.51.100.0/24", "Sucursal", "Tenant", null, "2027-01-01"));
+            var old = await SendAsync(admin, HttpMethod.Post, Ranges, Draft("201.150.10.0/25", "Oficina anterior", "Tenant", null, "2026-01-01"));
+            old.Status.ShouldBe(HttpStatusCode.Created, old.Body.ToJsonString());
+            (await SendAsync(admin, HttpMethod.Post, $"{Ranges}/{(string)old.Body["id"]!}/deactivate", ifMatch: old.Etag)).Status.ShouldBe(HttpStatusCode.OK);
+
+            // Without a trusted front end (TestServer has no connection address), the server cannot tell who calls, and says so.
+            var unknown = await CurrentAddressAsync(admin, "201.150.10.45");
+            unknown.Status.ShouldBe(HttpStatusCode.OK, unknown.Body.ToJsonString());
+            unknown.Body.ToJsonString().ShouldBe("""{"address":null,"matches":[]}""");
+        }
+
+        // Behind Application Gateway (ADR-IMP-001), the address is the one the gateway appended, whatever the browser wrote before it (SEC-020).
+        await using var gateway = await ApiServer.StartAsync(identity, static services =>
+            services.Replace(ServiceDescriptor.Singleton(new ClientAddressPolicy(RequestFrontEnd.AppService, [IPNetwork.Parse("10.40.0.0/24")]))));
+        await RangeAsync(identity, TestDatabase.TenantB.Value);
+        var (hr, _) = await PersonAsync(identity, gateway, Roles.HrGeneralist);
+        using (hr)
+        {
+            // From the office: the range of the work site first, the one a web punch would name, then the wider one of the organization, with its days;
+            // never the deactivated one.
+            var fromOffice = await CurrentAddressAsync(hr, "203.0.113.9, 201.150.10.45, 10.40.0.5");
+            fromOffice.Status.ShouldBe(HttpStatusCode.OK, fromOffice.Body.ToJsonString());
+            fromOffice.CacheControl.ShouldBe("no-store", "the address of a person is not kept by any cache");
+            ((string?)fromOffice.Body["address"]).ShouldBe("201.150.10.45");
+            Ids(fromOffice.Body).ShouldBe([office, corporate]);
+            ((string?)fromOffice.Body["matches"]![1]!["validTo"]).ShouldBe("2028-01-01");
+
+            // IPv6 in its canonical text, and its own family only.
+            var fromVpn = await CurrentAddressAsync(hr, "2001:DB8:10:0::7, 10.40.0.5");
+            ((string?)fromVpn.Body["address"]).ShouldBe("2001:db8:10::7");
+            Ids(fromVpn.Body).ShouldBe([vpn]);
+
+            // From another network no range holds it, and the range of another tenant that would hold it is not even read (RLS).
+            var elsewhere = await CurrentAddressAsync(hr, "203.0.113.9, 10.40.0.5");
+            ((string?)elsewhere.Body["address"]).ShouldBe("203.0.113.9");
+            Ids(elsewhere.Body).ShouldBeEmpty();
+        }
+    }
+
     private static JsonObject Draft(string cidr, string label, string scopeType, Guid? scopeId, string validFrom, string? validTo = null)
     {
         var draft = new JsonObject { ["cidr"] = cidr, ["label"] = label, ["scopeType"] = scopeType, ["validFrom"] = validFrom };
@@ -306,6 +360,24 @@ public sealed class AllowedIpRangeEndpointsTests(SqlServerFixture sql)
         var version = (byte[])(await command.ExecuteScalarAsync(Token))!;
         return (id, Infrastructure.Http.EntityTags.Format(version));
     }
+
+    private static async Task<string> CreatedIdAsync(HttpClient admin, JsonObject draft)
+    {
+        var created = await SendAsync(admin, HttpMethod.Post, Ranges, draft);
+        created.Status.ShouldBe(HttpStatusCode.Created, created.Body.ToJsonString());
+        return (string)created.Body["id"]!;
+    }
+
+    /// <summary><c>GET /allowed-ip-ranges/current-address</c>, with <paramref name="forwardedFor"/> as the front end of App Service hands it over.</summary>
+    private static async Task<(HttpStatusCode Status, JsonObject Body, string? CacheControl)> CurrentAddressAsync(HttpClient client, string forwardedFor)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"{Ranges}/current-address");
+        request.Headers.TryAddWithoutValidation("X-Forwarded-For", forwardedFor);
+        using var response = await client.SendAsync(request, Token);
+        return (response.StatusCode, JsonNode.Parse(await response.Content.ReadAsStringAsync(Token))!.AsObject(), response.Headers.CacheControl?.ToString());
+    }
+
+    private static string[] Ids(JsonObject body) => [.. body["matches"]!.AsArray().Select(static range => (string)range!["id"]!)];
 
     private static Task<ApiServer> StartAtAsync(IdentityServer identity, Instant now) =>
         ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(new FixedClock(now))));

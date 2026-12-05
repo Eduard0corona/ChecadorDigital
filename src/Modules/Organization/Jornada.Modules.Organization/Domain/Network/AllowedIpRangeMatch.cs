@@ -30,7 +30,11 @@ internal static class AllowedIpRangeMatch
     public static byte Family(ReadOnlySpan<byte> address) => address.Length == 4 ? (byte)4 : (byte)6;
 
     /// <summary>The range of <paramref name="candidates"/> that holds <paramref name="address"/>, by the order of this class; null when none does.</summary>
-    public static Guid? Best(IEnumerable<AllowedIpRangeCandidate> candidates, byte[] address)
+    public static Guid? Best(IEnumerable<AllowedIpRangeCandidate> candidates, byte[] address) =>
+        Holding(candidates, address).Select(static candidate => (Guid?)candidate.Id).FirstOrDefault();
+
+    /// <summary>The ranges of <paramref name="candidates"/> that hold <paramref name="address"/>, by the order of this class: the best one first.</summary>
+    public static IEnumerable<AllowedIpRangeCandidate> Holding(IEnumerable<AllowedIpRangeCandidate> candidates, byte[] address)
     {
         ArgumentNullException.ThrowIfNull(candidates);
         ArgumentNullException.ThrowIfNull(address);
@@ -38,9 +42,7 @@ internal static class AllowedIpRangeMatch
             .Where(candidate => Holds(candidate, address))
             .OrderBy(static candidate => candidate.Scope == IpRangeScope.WorkSite ? 0 : 1)
             .ThenByDescending(static candidate => PrefixLength(candidate.Start, candidate.End))
-            .ThenBy(static candidate => candidate.Id)
-            .Select(static candidate => (Guid?)candidate.Id)
-            .FirstOrDefault();
+            .ThenBy(static candidate => candidate.Id);
     }
 
     /// <summary>Whether the range holds the address: the three of the same length, and the address between the first and the last one, byte by byte.</summary>

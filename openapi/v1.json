@@ -286,6 +286,79 @@
         "x-reauth": true
       }
     },
+    "/api/v1/allowed-ip-ranges/current-address": {
+      "get": {
+        "tags": [
+          "API-Admin-Organization"
+        ],
+        "summary": "Mi IP actual y los rangos activos que la contienen",
+        "description": "La dirección desde la que el servidor ve esta solicitud, la misma que tomaría de un marcaje web hecho desde aquí, y los rangos activos que la contienen, primero el que elegiría ese marcaje. address es null si el servidor no sabe quién llama. Nunca se guarda en caché (Cache-Control: no-store).",
+        "operationId": "AllowedIpRanges_CurrentAddress",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "description": "La respuesta no se guarda en ninguna caché.",
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurrentAddressView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-VER-009"
+        ],
+        "x-sec": [
+          "SEC-020",
+          "SEC-029"
+        ],
+        "x-permission": "Organization.View",
+        "x-roles": [
+          "HR",
+          "ADM",
+          "AUD",
+          "SUP"
+        ]
+      }
+    },
     "/api/v1/allowed-ip-ranges/{rangeId}/deactivate": {
       "post": {
         "tags": [
@@ -13587,6 +13660,27 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "CurrentAddressView": {
+        "required": [
+          "address",
+          "matches"
+        ],
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "matches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AllowedIpRangeView"
+            }
           }
         }
       },
