@@ -183,6 +183,36 @@ export const esMX = {
     signIn: {
       body: 'Entra con tu cuenta de la empresa para registrar tu jornada.',
       failed: 'No pudimos iniciar tu sesión. Revisa tu conexión e intenta de nuevo.',
+      activate: 'Activar mi cuenta',
+    },
+    // UX-001: the activation with the printed code or the invitation (RF-ADM-008, BLK-F1-009 part 9j-1). Step 1 of the 5 of F-01.
+    activation: {
+      step: 'Paso 1 de 5',
+      title: 'Activa tu cuenta',
+      intro: 'Escribe el código que te dio RH o que llegó en tu mensaje, y tu número de empleado.',
+      code: 'Código de invitación',
+      codeHelp: 'Son 8 caracteres, como aparecen en tu hoja.',
+      employeeNumber: 'Número de empleado',
+      continue: 'Continuar',
+      invalid:
+        'Revisa el código y tu número de empleado. Si venció o ya lo usaste, pide otro a RH.',
+      rateLimited: 'Hiciste demasiados intentos. Espera unos minutos y vuelve a intentarlo.',
+      offline: 'Necesitas conexión para activar tu cuenta.',
+      otpSentSms: 'Te enviamos un código al celular terminado en {{destination}}.',
+      otpSentEmail: 'Te enviamos un código a {{destination}}.',
+      otp: 'Código de 6 dígitos',
+      verify: 'Verificar',
+      otpInvalid: 'El código no es correcto o ya venció. Revisa el último que te enviamos.',
+      resend: 'Reenviar código',
+      resendIn: 'Reenviar código en {{seconds}} s',
+      notYours: '¿No es tu correo o tu celular? Habla con RH.',
+      password: 'Ahora crea tu contraseña en la página segura de Jornada.',
+      passwordHelp: 'Tienes 15 minutos. Si pasan, vuelve a escribir el código.',
+      createPassword: 'Crear mi contraseña',
+      passwordFailed:
+        'No pudimos abrir la página para crear tu contraseña. Revisa tu conexión e intenta de nuevo.',
+      back: 'Ya tengo cuenta',
+      restart: 'Volver a escribir el código',
     },
     update: {
       title: 'Actualiza la app',
@@ -2044,7 +2074,7 @@ export const esMX = {
             expires: 'Vence el {{date}} a las {{time}} ({{zone}}).',
             step1: 'Instala la app Jornada en tu celular.',
             step2:
-              'Toca «Activar con código» y escanea este código QR, o escribe el código y tu número de empleado.',
+              'Toca «Activar mi cuenta» y escanea este código QR, o escribe el código y tu número de empleado.',
             step3: 'Sigue los pasos para confirmar que eres tú y elegir cómo entrar.',
             personal: 'Este código es personal y sirve una sola vez. No lo compartas.',
           },

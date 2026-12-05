@@ -203,7 +203,7 @@ public sealed class EmployeeImportReaderTests
     }
 
     [Fact]
-    public void RF_ADM_007_CA2_a_number_or_a_curp_repeated_in_the_file_is_an_error_of_the_later_row_and_never_two_workers()
+    public void RF_ADM_007_a_number_or_a_curp_repeated_in_the_file_is_an_error_of_the_later_row_and_never_two_workers()
     {
         var file = Read(
             Header + ",curp\n"

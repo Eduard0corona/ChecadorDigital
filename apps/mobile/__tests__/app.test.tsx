@@ -6,6 +6,11 @@ import { I18nextProvider } from 'react-i18next';
 import { PaperProvider } from 'react-native-paper';
 import IndexScreen from '../app/index';
 import { AppProviders } from '../src/AppProviders';
+import {
+  ActivationInvalidError,
+  ActivationRateLimitedError,
+  type ActivationClient,
+} from '../src/auth/activation';
 import { Session, SessionExpiredError, type OidcClient, type Tokens } from '../src/auth/session';
 import type { TokenStore } from '../src/auth/tokenStore';
 import { i18n } from '../src/i18n';
@@ -68,6 +73,7 @@ function services(options: {
   oidc?: Partial<OidcClient>;
   stored?: string | null;
   api?: (url: string, init: RequestInit) => Promise<Response>;
+  activation?: Partial<ActivationClient>;
 }) {
   const oidc: OidcClient = {
     signIn: jest.fn<OidcClient['signIn']>(() => Promise.resolve(tokens)),
@@ -87,10 +93,22 @@ function services(options: {
         api(input instanceof Request ? input.url : input.toString(), init ?? {}),
     }),
   );
+  const activation: ActivationClient = {
+    start: jest.fn<ActivationClient['start']>(() =>
+      Promise.resolve({ activationId: 'pending-1', otpChannel: 'Sms', otpDestination: '••21' }),
+    ),
+    verifyOtp: jest.fn<ActivationClient['verifyOtp']>(() => Promise.resolve('verified-1')),
+    ...options.activation,
+  };
   const upgrade = createUpgradeSignal();
-  const app: AppServices = { session, upgrade, queryClient: createQueryClient(upgrade) };
+  const app: AppServices = {
+    session,
+    activation,
+    upgrade,
+    queryClient: createQueryClient(upgrade),
+  };
   caches.push(app.queryClient);
-  return { app, oidc, api, session };
+  return { app, oidc, api, session, activation };
 }
 
 async function renderApp(app: AppServices) {
@@ -121,7 +139,7 @@ describe('the app and its session (BLK-F0-011)', () => {
     const upgrade = createUpgradeSignal();
     const queryClient = createQueryClient(upgrade);
     caches.push(queryClient);
-    await renderApp({ session: null, upgrade, queryClient });
+    await renderApp({ session: null, activation: null, upgrade, queryClient });
 
     expect(
       await screen.findByText('Esta versión de la app no tiene configurado su servidor.'),
@@ -234,5 +252,200 @@ describe('the app and its session (BLK-F0-011)', () => {
 
     await fireEvent.press(screen.getByRole('button', { name: 'Reintentar' }));
     expect(await screen.findByText('Tu sesión está activa.')).toBeOnTheScreen();
+  });
+});
+
+describe('UX-001, the activation of an account with the code of the invitation (RF-ADM-008; 9j-1)', () => {
+  async function typeInvitation() {
+    await fireEvent.press(await screen.findByRole('button', { name: 'Activar mi cuenta' }));
+    expect(screen.getByText('Paso 1 de 5')).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'Activa tu cuenta' })).toBeOnTheScreen();
+    await fireEvent.changeText(screen.getByLabelText('Código de invitación'), '7k3m-9qpx');
+    await fireEvent.changeText(screen.getByLabelText('Número de empleado'), 'e-001');
+    await fireEvent.press(screen.getByRole('button', { name: 'Continuar' }));
+  }
+
+  it('RF_ADM_008_CA1 checks the code and the number, verifies the password sent to the mobile and opens the page of the password with the verified ticket', async () => {
+    const { app, oidc, activation } = services({});
+    await renderApp(app);
+
+    await typeInvitation();
+
+    expect(
+      await screen.findByText('Te enviamos un código al celular terminado en 21.'),
+    ).toBeOnTheScreen();
+    expect(activation.start).toHaveBeenCalledWith({ code: '7k3m-9qpx', employeeNumber: 'e-001' });
+    expect(screen.getByRole('button', { name: 'Reenviar código en 60 s' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Verificar' })).toBeDisabled();
+
+    await fireEvent.changeText(screen.getByLabelText('Código de 6 dígitos'), '12 34-56');
+    await fireEvent.press(screen.getByRole('button', { name: 'Verificar' }));
+
+    expect(await screen.findByText('Tu sesión está activa.')).toBeOnTheScreen();
+    expect(activation.verifyOtp).toHaveBeenCalledWith('pending-1', '123456');
+    expect(oidc.signIn).toHaveBeenCalledWith('activation:verified-1');
+  });
+
+  it('says to which e-mail the one-time password went', async () => {
+    const { app } = services({
+      activation: {
+        start: () =>
+          Promise.resolve({
+            activationId: 'pending-2',
+            otpChannel: 'Email',
+            otpDestination: 'a•••@example.com',
+          }),
+      },
+    });
+    await renderApp(app);
+
+    await typeInvitation();
+
+    expect(await screen.findByText('Te enviamos un código a a•••@example.com.')).toBeOnTheScreen();
+  });
+
+  it('goes straight to the page of the password when the code needs no one-time password', async () => {
+    const { app, oidc } = services({
+      activation: {
+        start: () =>
+          Promise.resolve({ activationId: 'verified-2', otpChannel: null, otpDestination: null }),
+      },
+    });
+    await renderApp(app);
+
+    await typeInvitation();
+
+    expect(await screen.findByText('Tu sesión está activa.')).toBeOnTheScreen();
+    expect(oidc.signIn).toHaveBeenCalledWith('activation:verified-2');
+  });
+
+  it.each([
+    [
+      new ActivationInvalidError(),
+      'Revisa el código y tu número de empleado. Si venció o ya lo usaste, pide otro a RH.',
+    ],
+    [
+      new ActivationRateLimitedError(),
+      'Hiciste demasiados intentos. Espera unos minutos y vuelve a intentarlo.',
+    ],
+    [new TypeError('Network request failed'), 'Necesitas conexión para activar tu cuenta.'],
+  ])('says why the code did not start the activation (%s)', async (error, message) => {
+    const { app, oidc } = services({ activation: { start: () => Promise.reject(error) } });
+    await renderApp(app);
+
+    await typeInvitation();
+
+    expect(await screen.findByText(message)).toBeOnTheScreen();
+    expect(screen.getByLabelText('Código de invitación')).toBeOnTheScreen();
+    expect(oidc.signIn).not.toHaveBeenCalled();
+  });
+
+  it('says that a wrong one-time password is wrong, without counting attempts it does not know (SEC-027)', async () => {
+    const { app, oidc } = services({
+      activation: { verifyOtp: () => Promise.reject(new ActivationInvalidError()) },
+    });
+    await renderApp(app);
+    await typeInvitation();
+    await screen.findByLabelText('Código de 6 dígitos');
+
+    await fireEvent.changeText(screen.getByLabelText('Código de 6 dígitos'), '000000');
+    await fireEvent.press(screen.getByRole('button', { name: 'Verificar' }));
+
+    expect(
+      await screen.findByText(
+        'El código no es correcto o ya venció. Revisa el último que te enviamos.',
+      ),
+    ).toBeOnTheScreen();
+    expect(oidc.signIn).not.toHaveBeenCalled();
+  });
+
+  it('stays on the step of the password when the person closes the browser, and opens it again', async () => {
+    const signIn = jest
+      .fn<OidcClient['signIn']>()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(tokens);
+    const { app } = services({
+      oidc: { signIn },
+      activation: {
+        start: () =>
+          Promise.resolve({ activationId: 'verified-3', otpChannel: null, otpDestination: null }),
+      },
+    });
+    await renderApp(app);
+
+    await typeInvitation();
+    const again = await screen.findByRole('button', { name: 'Crear mi contraseña' });
+    expect(
+      screen.getByText('Ahora crea tu contraseña en la página segura de Jornada.'),
+    ).toBeOnTheScreen();
+
+    await fireEvent.press(again);
+
+    expect(await screen.findByText('Tu sesión está activa.')).toBeOnTheScreen();
+    expect(signIn).toHaveBeenNthCalledWith(2, 'activation:verified-3');
+  });
+
+  it('goes back to the code when the ticket of the password expired, and starts again with a new one', async () => {
+    // A ticket older than 15 minutes is only a hint: the authorization goes on to the usual sign-in, which the person, without an account yet, closes.
+    const signIn = jest
+      .fn<OidcClient['signIn']>()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(tokens);
+    const start = jest
+      .fn<ActivationClient['start']>()
+      .mockResolvedValueOnce({ activationId: 'verified-4', otpChannel: null, otpDestination: null })
+      .mockResolvedValueOnce({
+        activationId: 'verified-5',
+        otpChannel: null,
+        otpDestination: null,
+      });
+    const { app } = services({ oidc: { signIn }, activation: { start } });
+    await renderApp(app);
+
+    await typeInvitation();
+    const again = await screen.findByRole('button', { name: 'Crear mi contraseña' });
+    expect(
+      screen.getByText('Tienes 15 minutos. Si pasan, vuelve a escribir el código.'),
+    ).toBeOnTheScreen();
+    await fireEvent.press(again);
+    await waitFor(() => {
+      expect(signIn).toHaveBeenCalledTimes(2);
+    });
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Volver a escribir el código' }));
+
+    expect(screen.getByLabelText('Código de invitación')).toHaveDisplayValue('7k3m-9qpx');
+    expect(screen.getByLabelText('Número de empleado')).toHaveDisplayValue('e-001');
+    await fireEvent.press(screen.getByRole('button', { name: 'Continuar' }));
+
+    expect(await screen.findByText('Tu sesión está activa.')).toBeOnTheScreen();
+    expect(start).toHaveBeenCalledTimes(2);
+    expect(signIn).toHaveBeenNthCalledWith(3, 'activation:verified-5');
+  });
+
+  it('goes back to the code from the one-time password, when it went to a channel that is not the person', async () => {
+    const { app, activation } = services({});
+    await renderApp(app);
+
+    await typeInvitation();
+    expect(
+      await screen.findByText('¿No es tu correo o tu celular? Habla con RH.'),
+    ).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Volver a escribir el código' }));
+
+    expect(screen.getByRole('button', { name: 'Continuar' })).toBeEnabled();
+    expect(screen.queryByLabelText('Código de 6 dígitos')).not.toBeOnTheScreen();
+    expect(activation.verifyOtp).not.toHaveBeenCalled();
+  });
+
+  it('goes back to the sign-in for whoever already has an account', async () => {
+    const { app } = services({});
+    await renderApp(app);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Activar mi cuenta' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Ya tengo cuenta' }));
+
+    expect(await screen.findByRole('button', { name: 'Iniciar sesión' })).toBeOnTheScreen();
   });
 });
