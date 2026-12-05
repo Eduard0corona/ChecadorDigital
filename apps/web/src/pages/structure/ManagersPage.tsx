@@ -296,8 +296,11 @@ function AssignForm({
       });
     },
     onError: (error) => {
-      // A 409 depends on the history, which may be older than the one stored (another person changed it): it is read again.
-      if (error.status === 409 && error.code !== 'ManagerTreeBusy') {
+      // A 409 and the 422 of the cycle depend on the history, which may be older than the one stored (another person changed it): it is read again.
+      if (
+        (error.status === 409 && error.code !== 'ManagerTreeBusy') ||
+        error.code === 'ManagerCycleDetected'
+      ) {
         void queryClient.invalidateQueries({ queryKey: getEmployeeManagerListQueryKey(worker.id) });
       }
 

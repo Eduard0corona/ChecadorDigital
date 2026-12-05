@@ -530,7 +530,7 @@ describe('UX-094, the change of the direct manager', () => {
     const user = userEvent.setup();
     let code = 'ManagerCycleDetected';
     const { sent } = renderManagers(MANAGERS, hr, {
-      assign: () => (code === '' ? undefined : problem(409, code)),
+      assign: () => problem(code === 'ManagerCycleDetected' ? 422 : 409, code),
     });
 
     await pickWorker(user, 'Beto Ruiz', 'Beto');

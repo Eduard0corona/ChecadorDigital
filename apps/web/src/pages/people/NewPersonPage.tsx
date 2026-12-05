@@ -36,6 +36,7 @@ import {
   PEOPLE,
   POSITION_MAX,
   isValidEmployeeNumber,
+  phoneOf,
   type PersonSavedState,
 } from './person';
 import { KioskConfirmation } from './KioskConfirmation';
@@ -191,7 +192,8 @@ export function NewPersonPage() {
     control: form.control,
     name: ['email', 'phone', 'employerId'],
   });
-  const reachable = email.trim() !== '' || phone.trim() !== '';
+  // The same values the schema checks: a phone of signs alone ("(", "-") is no phone, and the kiosk confirmation stays (RF-ADM-006 CA1).
+  const reachable = email.trim() !== '' || phoneOf(phone) !== '';
   // The active work sites where the employer chosen operates: the API refuses any other (409 EmployerNotAtWorkSite, O-3).
   const siteChoices = sites.items
     .filter((site) => site.status === 'Active' && site.employerIds.includes(employerId))
