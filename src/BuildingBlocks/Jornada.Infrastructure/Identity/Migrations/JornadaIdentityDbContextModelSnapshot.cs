@@ -23,6 +23,61 @@ namespace Jornada.Infrastructure.Identity.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("Jornada.Infrastructure.Identity.ActivationCode", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<short>("Attempts")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("Channel")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)");
+
+                    b.Property<byte[]>("CodeHash")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<DateTime?>("RedeemedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<DateTime?>("RevokedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CodeHash")
+                        .IsUnique();
+
+                    b.HasIndex("TenantId", "EmployeeId");
+
+                    b.ToTable("ActivationCode", "identity", t =>
+                        {
+                            t.HasCheckConstraint("CK_ActivationCode_Attempts", "[Attempts] >= 0");
+
+                            t.HasCheckConstraint("CK_ActivationCode_Channel", "[Channel] COLLATE Latin1_General_100_BIN2 IN ('Email', 'Sms', 'Printed')");
+
+                            t.HasCheckConstraint("CK_ActivationCode_Ended", "[RedeemedAtUtc] IS NULL OR [RevokedAtUtc] IS NULL");
+                        });
+                });
+
             modelBuilder.Entity("Jornada.Infrastructure.Identity.JornadaUser", b =>
                 {
                     b.Property<Guid>("Id")

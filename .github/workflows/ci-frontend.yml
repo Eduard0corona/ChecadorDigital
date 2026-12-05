@@ -118,6 +118,7 @@ jobs:
             echo "E2E_PASSWORD=$password"
             echo "E2E_ADMIN_PASSWORD=$admin"
             echo "E2E_TENANT=$(cat /proc/sys/kernel/random/uuid)"
+            echo "E2E_EMPLOYEE_NUMBER=E2E-$(openssl rand -hex 4 | tr 'a-f' 'A-F')"
             echo "ConnectionStrings__Sql=Server=127.0.0.1,1433;Database=jornada;User Id=sa;Password=$sa;TrustServerCertificate=True"
           } >> "$GITHUB_ENV"
 
@@ -197,7 +198,8 @@ jobs:
           DOTNET_ENVIRONMENT: Development
         run: |
           E2E__Email="$E2E_EMAIL" E2E__Password="$E2E_PASSWORD" E2E__AdminEmail="$E2E_ADMIN_EMAIL" E2E__AdminPassword="$E2E_ADMIN_PASSWORD" \
-            E2E__TargetEmail="$E2E_TARGET_EMAIL" E2E__Tenant="$E2E_TENANT" dotnet run --project tests/Jornada.E2E.Seed -c Release --no-build
+            E2E__TargetEmail="$E2E_TARGET_EMAIL" E2E__Tenant="$E2E_TENANT" E2E__EmployeeNumber="$E2E_EMPLOYEE_NUMBER" \
+            dotnet run --project tests/Jornada.E2E.Seed -c Release --no-build
 
       - name: Jornada.Identity y Jornada.Api
         run: |
