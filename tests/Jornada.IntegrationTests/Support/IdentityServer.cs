@@ -218,11 +218,12 @@ internal sealed class IdentityServer : IAsyncDisposable
         return [.. bytes];
     }
 
-    public async Task AddMembershipAsync(Guid userId, Guid tenantId, MembershipStatus status = MembershipStatus.Active)
+    /// <summary>Adds a membership of the account in the tenant, linked to its worker there when <paramref name="employeeId"/> is given.</summary>
+    public async Task AddMembershipAsync(Guid userId, Guid tenantId, MembershipStatus status = MembershipStatus.Active, Guid? employeeId = null)
     {
         await using var scope = Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<JornadaIdentityDbContext>();
-        db.Memberships.Add(new TenantMembership { UserId = userId, TenantId = tenantId, Status = status });
+        db.Memberships.Add(new TenantMembership { UserId = userId, TenantId = tenantId, Status = status, EmployeeId = employeeId });
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 

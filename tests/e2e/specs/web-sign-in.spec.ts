@@ -2,15 +2,14 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { expectAccessible } from '../support/axe';
 import { escape, required, signInWithPassword } from '../support/identity';
-import { stepOf, totp } from '../support/totp';
 import { identityUrl } from '../support/urls';
 
 /**
- * BLK-F0-006, "terminado cuando": the web sign-in with MFA, end to end. The browser goes through the BFF of Jornada.Api
- * (05 §8.2) to the pages of Jornada.Identity: password, enrolment of the authenticator app (SEC-024: every account that
- * signs in with a password needs a second factor), the recovery codes, and back to the API with the session cookie.
- * Then the sign-out (SEC-026: revokes the refresh token; SEC-044: needs X-CSRF) and a second sign-in with the code of
- * the app. Every page of the identity provider passes axe (TST-111). Then the portal of the worker (BLK-F0-012, BLK-F1-007): the account, only a worker,
+ * BLK-F0-006, "terminado cuando": the web sign-in of a worker, end to end. The browser goes through the BFF of Jornada.Api
+ * (05 §8.2) to the password page of Jornada.Identity and back to the API with the session cookie. The account is only a worker, so it is not asked for
+ * a second factor (SEC-024 by role, BLK-F1-009 part 9d-2: the enrolment, the recovery codes and the code of the app are in web-admin.spec.ts). Then the
+ * sign-out (SEC-026: revokes the refresh token; SEC-044: needs X-CSRF) and a second sign-in with the password. Every page of the identity provider passes
+ * axe (TST-111). Then the portal of the worker (BLK-F0-012, BLK-F1-007): the account, only a worker,
  * lands on "Mi jornada" from the start page, records its entry and its exit from the web, sees the receipt of each and its punches of today, and the page
  * passes axe at each step. Then the web app with that session (BLK-F0-010): its reference page passes axe in light and dark, at 360 px and 1280 px, and
  * leaves its captures for the PR.
@@ -27,7 +26,7 @@ interface Session {
   methods: string[];
 }
 
-test('inicio de sesión web con MFA: alta del autenticador, códigos de recuperación, sesión, cierre, segundo inicio con el código, y registrar entrada y salida web @SEC-024 @SEC-026 @SEC-044 @TST-111 @RF-MAR-016', async ({
+test('inicio de sesión web de un trabajador sin segundo factor: sesión, cierre, segundo inicio, y registrar entrada y salida web @SEC-024 @SEC-026 @SEC-044 @TST-111 @RF-MAR-016', async ({
   page,
 }) => {
   await page.goto(sessionPath);
@@ -39,31 +38,13 @@ test('inicio de sesión web con MFA: alta del autenticador, códigos de recupera
   await expectAccessible(page);
   await signInWithPassword(page, email, password);
 
-  // 2. No second factor yet: the enrolment of the app comes before any session (SEC-024).
-  await expect(
-    page.getByRole('heading', { name: 'Configura la verificación en dos pasos' }),
-  ).toBeVisible();
-  await expectAccessible(page);
-  const key = (await page.locator('#key').textContent()) ?? '';
-  expect(key, 'la clave del autenticador').toMatch(/^[a-z2-7 ]{16,}$/);
-  const enrolmentStep = stepOf(Date.now());
-  const enrolmentCode = totp(key, enrolmentStep);
-  await page.getByLabel('Código de verificación').fill(enrolmentCode);
-  await page.getByRole('button', { name: 'Activar' }).click();
-
-  // 3. The recovery codes, shown once.
-  await expect(
-    page.getByRole('heading', { name: 'Guarda tus códigos de recuperación' }),
-  ).toBeVisible();
-  await expect(page.locator('ul.codes li')).toHaveCount(10);
-  await expectAccessible(page);
-  await page.getByRole('link', { name: 'Ya los guardé, continuar' }).click();
-
-  // 4. Back at the API with the session in the cookie: one tenant, and the second factor in its methods.
+  // 2. SEC-024 by role: only a worker, so no second factor is asked; back at the API with the session in the cookie: one tenant, the password and no
+  // second factor in its methods.
   await expect(page).toHaveURL(new RegExp(`${escape(sessionPath)}$`));
   const first = await session(page);
   expect(first.tenantId).toBe(tenant);
-  expect(first.methods).toEqual(expect.arrayContaining(['pwd', 'otp', 'mfa']));
+  expect(first.methods).toContain('pwd');
+  expect(first.methods).not.toContain('mfa');
   // The cookie of the BFF by its exact name: on localhost both hosts share the cookie jar (cookies do not tell ports
   // apart), so the cookies of Jornada.Identity (__Host-jornada-id, -2fa, ...) are there too.
   const cookie = (await page.context().cookies()).find(
@@ -79,11 +60,11 @@ test('inicio de sesión web con MFA: alta del autenticador, códigos de recupera
     new URL(page.url()).hostname,
   );
 
-  // 5. SEC-044: a change with the cookie and without X-CSRF is refused, and the session goes on.
+  // 3. SEC-044: a change with the cookie and without X-CSRF is refused, and the session goes on.
   expect((await call(page, 'POST', '/api/v1/bff/logout')).status, 'sin X-CSRF: 400').toBe(400);
   expect((await call(page, 'GET', sessionPath)).status).toBe(200);
 
-  // 6. SEC-026: the sign-out revokes the refresh token and ends the cookie; then the provider's sign-out.
+  // 4. SEC-026: the sign-out revokes the refresh token and ends the cookie; then the provider's sign-out.
   const logout = await call(page, 'POST', '/api/v1/bff/logout', { 'X-CSRF': '1' });
   expect(logout.status).toBe(200);
   const ended = JSON.parse(logout.body) as {
@@ -98,26 +79,20 @@ test('inicio de sesión web con MFA: alta del autenticador, códigos de recupera
   await expectAccessible(page);
   await page.getByRole('button', { name: 'Cerrar sesión' }).click();
   // The end of the session comes back to the start page of the web (/api/v1/bff/signout-callback → /), whose shell sends whoever has no session to
-  // the sign-in with returnUrl=/. Wait until that navigation lands on Jornada.Identity: the one of step 7 starting before it could be replaced by it,
+  // the sign-in with returnUrl=/. Wait until that navigation lands on Jornada.Identity: the one of step 5 starting before it could be replaced by it,
   // and the second sign-in would then come back to / instead of to the session.
   await page.waitForURL(new RegExp(`^${escape(identityUrl)}/Account/Login`));
 
-  // 7. A second sign-in: the password and then the code of the app (never the code already used, SEC-027).
+  // 5. A second sign-in: the password alone, and the same account.
   await page.goto(loginPath);
   await expect(page).toHaveURL(new RegExp(`^${escape(identityUrl)}/Account/Login`));
   await signInWithPassword(page, email, password);
-  await expect(page.getByRole('heading', { name: 'Verificación en dos pasos' })).toBeVisible();
-  await expectAccessible(page);
-  const now = stepOf(Date.now());
-  const code = totp(key, now) === enrolmentCode ? totp(key, now + 1) : totp(key, now);
-  await page.getByLabel('Código de verificación').fill(code);
-  await page.getByRole('button', { name: 'Verificar' }).click();
   await expect(page).toHaveURL(new RegExp(`${escape(sessionPath)}$`));
   const second = await session(page);
   expect(second.userId).toBe(first.userId);
-  expect(second.methods).toEqual(expect.arrayContaining(['pwd', 'otp', 'mfa']));
+  expect(second.methods).not.toContain('mfa');
 
-  // 8. BLK-F0-012 and BLK-F1-007, "registrar entrada y salida web": the account is only a worker, so the start page takes it to its portal (/mi, 09
+  // 6. BLK-F0-012 and BLK-F1-007, "registrar entrada y salida web": the account is only a worker, so the start page takes it to its portal (/mi, 09
   // §3.2), which says that today it works from home. It records the entry (PunchButton), through the BFF, into time.Punch under row-level security, with
   // the time of the server (RN-007), and sees its receipt (UX-012) and its punches of today; then the exit. The page passes axe at each step.
   // The clock of the browser goes three hours behind the runner and the API, which share one: only the receipt by the server falls within seconds of
@@ -199,7 +174,7 @@ test('inicio de sesión web con MFA: alta del autenticador, códigos de recupera
     (JSON.parse(both.body) as { items: { type: string }[] }).items.map((item) => item.type),
   ).toEqual(['ClockOut', 'ClockIn']);
 
-  // 9. The web (BLK-F0-010) with that session: the reference page in light and dark, at 360 px and 1280 px, passes axe, and its captures go to
+  // 7. The web (BLK-F0-010) with that session: the reference page in light and dark, at 360 px and 1280 px, passes axe, and its captures go to
   // the PR (CI uploads test-results/screenshots). The build of CI has the page (VITE_REFERENCE_PAGE); production does not.
   // SEC-044: under the CSP of the host nothing inline is refused, on any page of the app (Chromium logs each refusal to the console).
   const refused: string[] = [];

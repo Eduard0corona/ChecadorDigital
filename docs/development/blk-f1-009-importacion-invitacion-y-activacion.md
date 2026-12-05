@@ -1,6 +1,6 @@
 # BLK-F1-009 — Importación CSV, invitación y activación
 
-> **Estado (5-dic-2026):** en curso. Las partes 9a y 9b están en `main` (Eduard0corona/ChecadorDigital#193 y Eduard0corona/ChecadorDigital#194); la parte 9d-1 es este PR.
+> **Estado (5-dic-2026):** en curso. Las partes 9a y 9b están en `main` (Eduard0corona/ChecadorDigital#193 y Eduard0corona/ChecadorDigital#194); la parte 9d-1 va antes que esta, y la parte 9d-2 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-008. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-008.
 >
@@ -10,8 +10,8 @@
 > 2. **9b** (§2): la emisión de códigos en `Jornada.Api` (la pimienta validada al arrancar, falla cerrada), imprimir los códigos de un lote de trabajadores (`POST /invitations/print`) y el seguimiento (`GET /invitations`).
 > 3. **9c**: las hojas en PDF por lote con el código y su QR, a partir de la respuesta de 9b. Si se generan en el servidor (QuestPDF, condición SUPUESTO A-07, más una librería de QR) o en la web al imprimir se decide con la pantalla de invitaciones (9i).
 > 4. **9d**: el canje en `Jornada.Identity`, con el diseño de ADR-IMP-005, en tres partes:
-   - **9d-1** (este PR; §3): el contacto del trabajador por procedimiento, el boleto de activación y las rutas `POST /api/activation/start` y `POST /api/activation/verify-otp` (OTP de 5 min, ≤ 5 intentos, SEC-027).
-   - **9d-2**: el MFA por rol. Hoy toda cuenta exige TOTP (`EveryAccountRequiresMfa`); una cuenta solo de trabajador entra con su contraseña o con código (05 §8.4 paso 3), y el MFA queda para los roles que lo exigen (SEC-024). Identity leerá los roles con otro procedimiento acotado.
+   - **9d-1** (§3): el contacto del trabajador por procedimiento, el boleto de activación y las rutas `POST /api/activation/start` y `POST /api/activation/verify-otp` (OTP de 5 min, ≤ 5 intentos, SEC-027).
+   - **9d-2** (este PR; §4): el MFA por rol. Antes toda cuenta exigía TOTP (`EveryAccountRequiresMfa`); una cuenta solo de trabajador entra con su contraseña o con código (05 §8.4 paso 3), y el MFA queda para los roles que lo exigen (SEC-024). Identity lee los roles con otro procedimiento acotado.
    - **9d-3**: la página de activación (`login_hint=activation:{boleto}`), el método de acceso, la cuenta y la membresía con su `EmployeeId`, el canje con un `UPDATE` condicionado y `MembershipActivatedV1` para que la invitación pase a `Activated` y el trabajador reciba el rol `Employee`.
 > 5. **9e**: la invitación por correo con ACS (contenido mínimo, D22 y D26): `POST /employees/{employeeId}/invitations` con `Idempotency-Key` y `POST /invitations/resend`; el *worker* genera el código al enviar, así que nunca queda en claro en una respuesta guardada.
 > 6. **9f** y **9g**: la importación CSV (`org.ImportJob`, RF-ADM-007): subir, validar por fila, reporte de errores e importación parcial o todo-o-nada; la prueba de 6,500 filas sintéticas.
@@ -148,3 +148,43 @@ El diseño está en [ADR-IMP-005](../adr/ADR-IMP-005-canje-del-codigo-de-activac
 - 05 §8.4 paso 2: el OTP va al celular si el SMS entrega, si no al correo; un código recibido por correo o SMS no pide OTP; sin canal que entregue, el código y el número son la prueba. Los intentos de SEC-027 cuentan envíos y tecleos.
 - 05 §4.4: el procedimiento `[identity].ActivationContact`, acotado al código abierto, como la "vista mínima de `org` vía procedimiento" del canje; y en `identity.ActivationCode`, Identity solo con `SELECT` y `UPDATE (Attempts)`.
 - 07 API-Session: las respuestas de `start` y `verify-otp`, `auth-sensitive` en las dos rutas y el `{id}` del `login_hint` como boleto opaco.
+
+## 4. El segundo factor por rol (parte 9d-2)
+
+- **`[identity].AccountRequiresMfa(@UserId, @AtUtc)`** (`db/security/056_identity_mfa.sql`) responde una fila con `RequiresMfa` y nada más. Pide el factor salvo que la cuenta sea solo de trabajador en todas sus membresías activas:
+  - sin membresías activas, o con una sin trabajador vinculado (personal de RH o de plataforma, o una cuenta sin activar), lo pide;
+  - en el tenant de cada membresía activa, lo pide si la persona tiene una asignación sin revocar y vigente cuyo rol no esté en `plat.Role` con `RequiresMfa = 0` (un código desconocido cuenta como que lo exige), o si su trabajador tiene un subordinado directo en `org.ManagerClosure` (el jefe directo, rol derivado).
+  - Fija el `TenantId` de cada membresía en `SESSION_CONTEXT`, lo borra al terminar (también si falla) y `jornada_identity_role` solo tiene `EXECUTE`. Sin las tablas de `org` (una base de pruebas solo de identidad), el script crea una versión que siempre lo pide; la siguiente corrida de `db/security` con `org` la reemplaza por la completa.
+- **`RoleBasedMfaPolicy`** sustituye a `EveryAccountRequiresMfa` en `Jornada.Identity` (con alcance por solicitud). Pregunta con `AccountMfaReader` (el `*Reader` del SQL a mano), y cualquier respuesta que no sea un "no" claro cuenta como "sí". La usan las tres consultas de siempre:
+  - el inicio con contraseña, que pide el enrolamiento o el segundo paso;
+  - la autorización: una sesión sin `mfa` de una cuenta que lo exige vuelve a iniciar sesión;
+  - el inicio con código, solo para cuentas que no lo exigen.
+- **La API no cambia:** sigue contando un rol de personal solo con `mfa` en `amr` (BLK-F0-007), así que un rol asignado después de iniciar sesión espera a una sesión con el factor.
+- **E2E:** la cuenta del trabajador de la siembra ya no enrola TOTP.
+  - `web-sign-in.spec.ts` comprueba que entra solo con contraseña (`amr` sin `mfa`), cierra sesión y vuelve a entrar.
+  - El enrolamiento, con sus 10 códigos de recuperación y axe en cada página, y el segundo inicio con el código de la app pasan a `web-admin.spec.ts`, con la cuenta de `TenantAdmin`.
+
+### Decisiones y `SUPUESTO:` (parte 9d-2)
+
+- `SUPUESTO:` el factor es por cuenta, no por tenant: quien es trabajador en un tenant y RH en otro lo necesita en los dos. La sesión de Identity es una para todos sus tenants (05 §8.1).
+- `SUPUESTO:` una membresía activa sin trabajador pide el factor aunque no tenga roles. Es personal (alta asistida, RF-PLT-001) o una cuenta que aún no se activa, y SEC-024 prefiere pedirlo de más.
+- `SUPUESTO:` una asignación cuenta desde que existe hasta un día después de su `ValidTo` (fecha UTC menos un día), sin leer la zona del tenant. Así cubre todas las zonas de México y solo puede pedir el factor de más. Una que empieza en el futuro ya lo pide.
+- `SUPUESTO:` el rol derivado `Delegate` (02 §5.2) todavía no existe en la base. Cuando llegue la delegación, este procedimiento también la contará (lo dice el script).
+- Cada inicio de sesión y cada autorización consultan el procedimiento, sin caché: son pocas filas por persona, y un rol revocado deja de pedir el factor en el siguiente inicio.
+
+### Trazabilidad (parte 9d-2)
+
+- SEC-024 (MFA para Jefe, RH, Admin, Auditor y Superadmin, no para el trabajador): `StructureEndpointsTests.SEC_024_only_a_worker_signs_in_without_a_second_factor_and_a_role_over_others_or_a_team_asks_for_it`. Cubre:
+  - la base solo de identidad;
+  - el trabajador que entra solo con contraseña hasta el código de autorización;
+  - la cuenta sin membresía y la membresía sin trabajador;
+  - el rol vigente, revocado, vencido, que vence hoy y futuro;
+  - el jefe directo;
+  - otra membresía, activa o suspendida.
+- SEC-004 (Identity solo ejecuta el procedimiento, no lee `org` y no deja el tenant en la sesión; la API no lo ejecuta): `StructureEndpointsTests.SEC_004_the_identity_host_learns_whether_an_account_needs_a_second_factor_through_its_procedure_and_never_reads_the_roles`.
+- SEC-024 y TST-111 de punta a punta: `web-sign-in.spec.ts` (trabajador sin factor) y `web-admin.spec.ts` (enrolamiento, códigos de recuperación y segundo inicio con el código de la app, con axe).
+
+### Cambios a docs propuestos (parte 9d-2)
+
+- 05 §4.4: el procedimiento `[identity].AccountRequiresMfa`, que responde un bit, como segunda "vista mínima de `org` vía procedimiento".
+- 08 SEC-024: el factor se exige por cuenta cuando cualquier membresía activa tiene un rol con datos de otros, es de un jefe directo o no tiene trabajador vinculado.

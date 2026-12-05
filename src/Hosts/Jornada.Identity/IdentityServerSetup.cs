@@ -99,7 +99,8 @@ internal static class IdentityServerSetup
 
         services.AddScoped<TenantMemberships>();
         services.AddScoped<AuthenticatorCodes>();
-        services.AddSingleton<IMfaPolicy, EveryAccountRequiresMfa>();
+        services.AddScoped<AccountMfaReader>();
+        services.AddScoped<IMfaPolicy, RoleBasedMfaPolicy>();
         services.AddScoped<SessionSignIn>();
 
         services.AddOpenIddict()

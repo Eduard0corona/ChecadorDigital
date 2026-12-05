@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { expectAccessible } from '../support/axe';
 import { enrolAuthenticator, escape, required, signInWithPassword } from '../support/identity';
+import { stepOf, totp } from '../support/totp';
 import { identityUrl } from '../support/urls';
 
 /**
@@ -9,8 +10,9 @@ import { identityUrl } from '../support/urls';
  * tests/Jornada.E2E.Seed, TenantAdmin of the tenant without a second factor, signs in and enrols its authenticator app (SEC-024). Then the assistant
  * (UX-090, minimal) shows what the tenant already holds; the administrator registers an employer (RF-ADM-002), a work site where it operates
  * (RF-ADM-003) and a worker of the kiosk only (RF-ADM-006 CA1), makes that worker the direct manager of the worker of the seed (RF-ADM-009) and assigns a
- * role over the whole organization to the account without roles of the seed, within the window of its recent authentication (RF-ADM-011, 05 §8.3). Each
- * screen leaves its capture for the PR (test data, no real person). The names, the RFC, the code and the number are new on every run: the database of a
+ * role over the whole organization to the account without roles of the seed, within the window of its recent authentication (RF-ADM-011, 05 §8.3). At
+ * the end it signs out and signs in again with the code of its app (SEC-024; since BLK-F1-009 part 9d-2 the worker of web-sign-in.spec.ts has no second
+ * factor, so this account covers the second step). Each screen leaves its capture for the PR (test data, no real person). The names, the RFC, the code and the number are new on every run: the database of a
  * local run keeps the ones before.
  */
 const email = required('E2E_ADMIN_EMAIL');
@@ -30,8 +32,8 @@ interface Session {
 test('el administrador configura la organización desde la web: asistente, razón social, centro, trabajador, jefe directo y rol, con axe en cada pantalla @SEC-024 @TST-111 @RF-ADM-001 @RF-ADM-002 @RF-ADM-003 @RF-ADM-006 @RF-ADM-009 @RF-ADM-011', async ({
   page,
 }) => {
-  // Seven screens, each with axe and its capture: more than the minute of one sign-in.
-  test.setTimeout(180_000);
+  // Seven screens, each with axe and its capture, and a second sign-in: more than the minute of one sign-in.
+  test.setTimeout(240_000);
   const run = word(6);
   const employer = `Comercializadora ${run}`;
   const rfc = `ETE000101${letters(3)}`;
@@ -39,11 +41,12 @@ test('el administrador configura la organización desde la web: asistente, razó
   const manager = { given: 'Jefa', family: word(7) };
   const managerName = `${manager.given} ${manager.family}`;
 
-  // 1. The sign-in of the administrator: the password, then the enrolment of the app (SEC-024), and back at the API with its session.
+  // 1. The sign-in of the administrator: the password, then the enrolment of the app and its recovery codes (SEC-024), and back at the API with its
+  // session.
   await page.goto(loginPath);
   await expect(page).toHaveURL(new RegExp(`^${escape(identityUrl)}/Account/Login`));
   await signInWithPassword(page, email, password);
-  await enrolAuthenticator(page);
+  const app = await enrolAuthenticator(page);
   await expect(page).toHaveURL(new RegExp(`${escape(sessionPath)}$`));
   const session = await readSession(page);
   expect(session.tenantId).toBe(tenant);
@@ -158,7 +161,52 @@ test('el administrador configura la organización desde la web: asistente, razó
   );
   await expectAccessible(page);
   await capture(page, 'admin-rol');
+
+  // 8. The sign-out (SEC-044: with X-CSRF) and the provider's, then a second sign-in: the password and then the code of the app, never the one that
+  // enrolled it (SEC-027), with axe on the second step (TST-111).
+  const logout = await call(page, 'POST', '/api/v1/bff/logout', { 'X-CSRF': '1' });
+  expect(logout.status).toBe(200);
+  const { endSessionUrl } = JSON.parse(logout.body) as { endSessionUrl: string | null };
+  expect(endSessionUrl).toMatch(new RegExp(`^${escape(identityUrl)}/`));
+  await page.goto(endSessionUrl ?? '');
+  await page.getByRole('button', { name: 'Cerrar sesión' }).click();
+  // The end of the session comes back to the start page of the web, whose shell sends whoever has no session to the sign-in: wait until it lands there,
+  // or that navigation could replace the next one.
+  await page.waitForURL(new RegExp(`^${escape(identityUrl)}/Account/Login`));
+  await page.goto(loginPath);
+  await expect(page).toHaveURL(new RegExp(`^${escape(identityUrl)}/Account/Login`));
+  await signInWithPassword(page, email, password);
+  await expect(page.getByRole('heading', { name: 'Verificación en dos pasos' })).toBeVisible();
+  await expectAccessible(page);
+  const now = stepOf(Date.now());
+  const code = totp(app.key, now) === app.code ? totp(app.key, now + 1) : totp(app.key, now);
+  await page.getByLabel('Código de verificación').fill(code);
+  await page.getByRole('button', { name: 'Verificar' }).click();
+  await expect(page).toHaveURL(new RegExp(`${escape(sessionPath)}$`));
+  const again = await readSession(page);
+  expect(again.tenantId).toBe(tenant);
+  expect(again.methods).toEqual(expect.arrayContaining(['pwd', 'otp', 'mfa']));
 });
+
+/** A request of the page itself, as the SPA makes it: same origin, with the cookie (SameSite=Strict). */
+async function call(
+  page: Page,
+  method: 'GET' | 'POST',
+  path: string,
+  headers: Record<string, string> = {},
+): Promise<{ status: number; body: string }> {
+  return page.evaluate(
+    async (request) => {
+      const response = await fetch(request.path, {
+        method: request.method,
+        headers: request.headers,
+        credentials: 'same-origin',
+      });
+      return { status: response.status, body: await response.text() };
+    },
+    { method, path, headers },
+  );
+}
 
 /** The session of the BFF, read as the SPA reads it: same origin, with the cookie (SameSite=Strict). */
 async function readSession(page: Page): Promise<Session> {

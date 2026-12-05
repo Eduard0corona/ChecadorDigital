@@ -9,13 +9,14 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 // The accounts of the E2E tests (BLK-F0-006, part 3c), in a development database: removed if they exist, then created with an active membership in the
-// tenant. The account of the worker has its password and no second factor, so the test enrols one (SEC-024). It holds the role of worker in that tenant
-// (org.RoleAssignment, scope Self), so it may record a punch (BLK-F0-012), and its membership is linked to a worker of the tenant with a labour relation
-// and an adscription in force, so its punch has a context (BLK-F1-002 part 2e-4: without them it is not recorded). The account of the administrator
-// (BLK-F1-008 part 8i) has its password, no second factor either and the role TenantAdmin over the tenant, without a worker: what the assisted onboarding
-// leaves (RF-PLT-001, BLK-F1-002 part 2f). A third account, without a password nor roles, is the person to whom the administrator assigns one; it never
-// signs in, so the worker stays only a worker. Configuration: ConnectionStrings:Sql, E2E:Email, E2E:Password, E2E:AdminEmail, E2E:AdminPassword,
-// E2E:TargetEmail, E2E:Tenant and E2E:EmployeeNumber (environment variables E2E__Email and so on). Nothing it receives is written to the output.
+// tenant. The account of the worker has its password and no second factor, and needs none: it is only a worker (SEC-024 by role, BLK-F1-009 part 9d-2).
+// It holds the role of worker in that tenant (org.RoleAssignment, scope Self), so it may record a punch (BLK-F0-012), and its membership is linked to a
+// worker of the tenant with a labour relation and an adscription in force, so its punch has a context (BLK-F1-002 part 2e-4: without them it is not
+// recorded). The account of the administrator (BLK-F1-008 part 8i) has its password, no second factor and the role TenantAdmin over the tenant, without a
+// worker: what the assisted onboarding leaves (RF-PLT-001, BLK-F1-002 part 2f), so the test enrols its app. A third account, without a password nor roles,
+// is the person to whom the administrator assigns one; it never signs in, so the worker stays only a worker. Configuration: ConnectionStrings:Sql,
+// E2E:Email, E2E:Password, E2E:AdminEmail, E2E:AdminPassword, E2E:TargetEmail, E2E:Tenant and E2E:EmployeeNumber (environment variables E2E__Email and so
+// on). Nothing it receives is written to the output.
 var builder = Host.CreateApplicationBuilder(args);
 if (!builder.Environment.IsDevelopment())
 {
