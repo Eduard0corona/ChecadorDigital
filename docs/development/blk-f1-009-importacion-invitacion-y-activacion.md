@@ -1,6 +1,6 @@
 # BLK-F1-009 — Importación CSV, invitación y activación
 
-> **Estado (5-dic-2026):** en curso. Las partes 9a y 9b están en `main` (Eduard0corona/ChecadorDigital#193 y Eduard0corona/ChecadorDigital#194); la parte 9d-1 va antes que esta, y la parte 9d-2 es este PR.
+> **Estado (5-dic-2026):** en curso. Las partes 9a, 9b y 9d-1 están en `main` (Eduard0corona/ChecadorDigital#193, Eduard0corona/ChecadorDigital#194 y Eduard0corona/ChecadorDigital#195), y la parte 9d-2 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-008. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-008.
 >
@@ -12,7 +12,7 @@
 > 4. **9d**: el canje en `Jornada.Identity`, con el diseño de ADR-IMP-005, en tres partes:
    - **9d-1** (§3): el contacto del trabajador por procedimiento, el boleto de activación y las rutas `POST /api/activation/start` y `POST /api/activation/verify-otp` (OTP de 5 min, ≤ 5 intentos, SEC-027).
    - **9d-2** (este PR; §4): el MFA por rol. Antes toda cuenta exigía TOTP (`EveryAccountRequiresMfa`); una cuenta solo de trabajador entra con su contraseña o con código (05 §8.4 paso 3), y el MFA queda para los roles que lo exigen (SEC-024). Identity lee los roles con otro procedimiento acotado.
-   - **9d-3**: la página de activación (`login_hint=activation:{boleto}`), el método de acceso, la cuenta y la membresía con su `EmployeeId`, el canje con un `UPDATE` condicionado y `MembershipActivatedV1` para que la invitación pase a `Activated` y el trabajador reciba el rol `Employee`.
+   - **9d-3**: la página de activación (`login_hint=activation:{boleto}`), el método de acceso, la cuenta y la membresía con su `EmployeeId`, el canje con un `UPDATE` condicionado en un procedimiento con permisos del dueño (Identity no puede marcar `RedeemedAtUtc` por su cuenta) y `MembershipActivatedV1` para que la invitación pase a `Activated` y el trabajador reciba el rol `Employee`.
 > 5. **9e**: la invitación por correo con ACS (contenido mínimo, D22 y D26): `POST /employees/{employeeId}/invitations` con `Idempotency-Key` y `POST /invitations/resend`; el *worker* genera el código al enviar, así que nunca queda en claro en una respuesta guardada.
 > 6. **9f** y **9g**: la importación CSV (`org.ImportJob`, RF-ADM-007): subir, validar por fila, reporte de errores e importación parcial o todo-o-nada; la prueba de 6,500 filas sintéticas.
 > 7. **9h** y **9i**: la web: UX-079 (importar) y, en UX-077, invitar, reenviar y el estado de cada trabajador.
@@ -168,6 +168,7 @@ El diseño está en [ADR-IMP-005](../adr/ADR-IMP-005-canje-del-codigo-de-activac
   - Pruebas nuevas: la vida del boleto (5 minutos con OTP pendiente, 15 ya verificado) con un `TimeProvider` falso, y ocho OTP equivocados a la vez que nunca cuentan más allá del quinto intento.
   - Ocho `start` a la vez con la misma hoja, cada uno desde su IP (y así con su propia cuota): solo 4 envían OTP, `Attempts` queda en 4 y salen 4 SMS.
   - `[identity].ActivationContact` no responde por un código revocado ni canjeado, ni por un trabajador bloqueado o disociado. Son los predicados que limitan SEC-004, y `ActivationFlow` descarta esos códigos antes de llamar al procedimiento, así que solo esta prueba los ejerce.
+  - Dos más de la segunda revisión: ADR-IMP-005 y el plan de 9d-3 ya no dicen que Identity marca `RedeemedAtUtc` (el canje es de un procedimiento, porque 050 se lo niega), y la prueba lee los intentos del código abierto más reciente por su vencimiento, no por un `Id` que SQL Server no ordena por fecha.
 
 ### Decisiones y `SUPUESTO:` (parte 9d-2)
 

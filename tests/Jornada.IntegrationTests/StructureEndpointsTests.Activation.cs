@@ -461,12 +461,15 @@ public sealed partial class StructureEndpointsTests
         return (response.StatusCode, text.Length == 0 ? [] : JsonNode.Parse(text)!.AsObject(), response.Headers.CacheControl?.ToString());
     }
 
-    /// <summary>The one-time passwords sent and typed for the open code of the worker (the last issued).</summary>
+    /// <summary>
+    /// The one-time passwords sent and typed for the code of the worker issued last: the one that expires last (every code lives 7 days from its issue),
+    /// never by its id, which SQL Server does not order by time (a uniqueidentifier compares its random bytes first).
+    /// </summary>
     private static async Task<int> ActivationAttemptsAsync(TestDatabase database, string employeeId)
     {
         await using var connection = await database.OpenAsync();
         await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT TOP (1) Attempts FROM [identity].ActivationCode WHERE EmployeeId = @employee ORDER BY Id DESC;";
+        command.CommandText = "SELECT TOP (1) Attempts FROM [identity].ActivationCode WHERE EmployeeId = @employee ORDER BY ExpiresAtUtc DESC;";
         command.Parameters.AddWithValue("@employee", Guid.Parse(employeeId));
         return Convert.ToInt32(await command.ExecuteScalarAsync(Token), System.Globalization.CultureInfo.InvariantCulture);
     }
