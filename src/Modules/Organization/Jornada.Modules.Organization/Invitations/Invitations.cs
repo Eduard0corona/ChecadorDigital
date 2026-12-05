@@ -61,18 +61,25 @@ internal static class InvitationRules
     /// <summary>The states, as the API names them.</summary>
     public static readonly string[] Statuses = Enum.GetNames<InvitationStatus>();
 
+    /// <summary>Whether an invitation in this state, with this end of its code, reads <c>Expired</c> at the instant.</summary>
+    public static bool IsExpired(string status, DateTime expiresAtUtc, DateTime nowUtc) => status == nameof(InvitationStatus.Sent) && expiresAtUtc <= nowUtc;
+
     /// <summary>An instant of the store (UTC) in RFC 3339.</summary>
     public static string Text(DateTime utc) => Rfc3339.Format(Instant.FromDateTimeUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc)));
 
     /// <summary>The content of the QR of a code: what the app needs to fill both fields, and nothing else (no tenant: the hash finds it).</summary>
     public static string QrPayload(string code, string employeeNumber) => $"{QrPrefix}:{code}:{employeeNumber}";
 
-    public static InvitationView View(Invitation row, string displayName) => new(
+    /// <summary>
+    /// The view of an invitation at an instant: a sent one whose code expired reads <c>Expired</c>, since nothing writes that state (the code only stops
+    /// working) and printing again opens the same invitation with new days.
+    /// </summary>
+    public static InvitationView View(Invitation row, string displayName, DateTime nowUtc) => new(
         row.Id,
         row.EmployeeId,
         displayName,
         row.Channel,
-        row.Status,
+        IsExpired(row.Status, row.ExpiresAtUtc, nowUtc) ? nameof(InvitationStatus.Expired) : row.Status,
         Text(row.SentAtUtc),
         Text(row.ExpiresAtUtc),
         row.ActivatedAtUtc is { } activated ? Text(activated) : null,
@@ -106,8 +113,8 @@ internal sealed class PrintInvitationsValidator : IValidator<PrintInvitationsCom
 /// <summary>
 /// Prints the codes of the workers, all or none, under the lock of each worker (06 §1.4): each one exists (404) and is in the scope of the caller (403);
 /// none is of the kiosk only (422 <c>EmployeeKioskOnly</c>), has a termination or already activated their account (409). For each one: the open codes are
-/// revoked and a new one is issued; the open invitation follows the new code, with its 7 days and one more reminder, or a new invitation opens. Then the
-/// audit log records each invitation.
+/// revoked and a new one is issued with the employee number in force today (<see cref="NumberInForce"/>); the open invitation follows the new code, with
+/// its 7 days and one more reminder, or a new invitation opens. Then the audit log records each invitation.
 /// </summary>
 /// <remarks>
 /// SUPUESTO (07 lists <c>POST /employees/{employeeId}/invitations</c> with <c>Idempotency-Key</c>): printing has no <c>Idempotency-Key</c>, because the
@@ -115,7 +122,7 @@ internal sealed class PrintInvitationsValidator : IValidator<PrintInvitationsCom
 /// first one stop working; the worker still has one open invitation (its filtered unique key).
 /// </remarks>
 internal sealed class PrintInvitationsHandler(
-    OrganizationDbContext context, IEmployeeScopeFilter scopeFilter, IActivationCodeIssuer issuer, IAuditTrail audit, TimeProvider timeProvider)
+    OrganizationDbContext context, IEmployeeScopeFilter scopeFilter, IActivationCodeIssuer issuer, IAuditTrail audit, TimeProvider timeProvider, IClock clock)
     : ICommandHandler<PrintInvitationsCommand, PrintedInvitations>
 {
     private const string Channel = nameof(ActivationChannel.Printed);
@@ -157,8 +164,10 @@ internal sealed class PrintInvitationsHandler(
 
         var employments = (await context.Employments.AsNoTracking().Where(row => ids.Contains(row.EmployeeId)).ToListAsync(cancellationToken).ConfigureAwait(false))
             .GroupBy(static row => row.EmployeeId)
-            .ToDictionary(static group => group.Key, static group => group.MaxBy(static row => row.HireDate)!);
-        if (ids.FirstOrDefault(id => employments[id].TerminationDate is not null) is var terminated && terminated != Guid.Empty)
+            .ToDictionary(static group => group.Key, static group => group.ToList());
+
+        // A termination ends the last relation (a transfer always opens another); one on a later day counts too: the worker is leaving.
+        if (ids.FirstOrDefault(id => employments[id].MaxBy(static row => row.HireDate)!.TerminationDate is not null) is var terminated && terminated != Guid.Empty)
         {
             return Error.Conflict(InvalidStateTransition, "Un trabajador del lote está dado de baja: no recibe código de activación.")
                 .WithReference(InvitationRules.EmployeeReference, terminated);
@@ -171,14 +180,16 @@ internal sealed class PrintInvitationsHandler(
             return Error.Conflict(InvalidStateTransition, "Un trabajador del lote ya activó su cuenta.").WithReference(InvitationRules.EmployeeReference, activated);
         }
 
+        var today = await TodayOfAsync(ids, cancellationToken).ConfigureAwait(false);
         var now = timeProvider.GetUtcNow();
         var printed = new List<PrintedInvitation>(ids.Count);
         var rows = new List<Invitation>(ids.Count);
         foreach (var id in ids)
         {
-            if (!ActivationCodes.TryNormalizeEmployeeNumber(employments[id].EmployeeNumber, out var number) || number != employments[id].EmployeeNumber)
+            var inForce = NumberInForce(employments[id], today[id]);
+            if (!ActivationCodes.TryNormalizeEmployeeNumber(inForce, out var number) || number != inForce)
             {
-                throw new InvalidOperationException("An employee number outside the rule of CK_Employment_EmployeeNumber.");
+                throw new InvalidOperationException("An employee number outside the rule of EmployeeVocabulary.EmployeeNumber().");
             }
 
             var issued = await issuer.IssueAsync(id, number, ActivationChannel.Printed, now.UtcDateTime, cancellationToken).ConfigureAwait(false);
@@ -235,6 +246,29 @@ internal sealed class PrintInvitationsHandler(
 
         return new PrintedInvitations(printed);
     }
+
+    /// <summary>
+    /// The employee number of the sheet: the one of the labour relation in force today (from its hire date to its last day, both included), the one the
+    /// worker uses at the kiosk; the number of a transfer on a later day is not theirs yet, and their code expires before it. A worker who starts later
+    /// (a hire or a rehire on a later day) has none in force: theirs is the relation that starts.
+    /// </summary>
+    internal static string NumberInForce(IReadOnlyList<Employment> employments, DateOnly today) =>
+        (employments.Where(row => row.HireDate <= today && (row.TerminationDate is not { } last || today <= last)).MaxBy(static row => row.HireDate)
+            ?? employments.MaxBy(static row => row.HireDate)!).EmployeeNumber;
+
+    /// <summary>Today for each worker in the zone of the work site of their adscription of today, as their view shows it, with one instant for all.</summary>
+    private async Task<Dictionary<Guid, DateOnly>> TodayOfAsync(IReadOnlyList<Guid> ids, CancellationToken cancellationToken)
+    {
+        var instant = new EmployeeData.FixedClock(clock.GetCurrentInstant());
+        var snapshots = await EmployeeData.TodayAsync(context, instant, ids, cancellationToken).ConfigureAwait(false);
+        var sites = ids.ToDictionary(
+            static id => id,
+            id => snapshots[id].Assignment?.WorkSiteId ?? throw new InvalidOperationException("A worker without an adscription: a worker is registered with one."));
+        var siteIds = sites.Values.Distinct().ToList();
+        var zones = await context.WorkSites.AsNoTracking().Where(site => siteIds.Contains(site.Id))
+            .ToDictionaryAsync(static site => site.Id, static site => site.TimeZone, cancellationToken).ConfigureAwait(false);
+        return ids.ToDictionary(static id => id, id => WorkSiteRules.Today(instant, zones[sites[id]]).ToDateOnly());
+    }
 }
 
 internal sealed class ListInvitationsValidator : IValidator<ListInvitationsQuery>
@@ -266,7 +300,8 @@ internal sealed class ListInvitationsValidator : IValidator<ListInvitationsQuery
 
 /// <summary>
 /// The invitations of the workers of the scope, the oldest sending first (the ones to remind), then by id; with the name of each worker. The scope
-/// applies to the worker of each invitation, and row-level security to the tenant.
+/// applies to the worker of each invitation, and row-level security to the tenant. A sent invitation whose code expired is filtered and shown as
+/// <c>Expired</c>, never as <c>Sent</c> (<see cref="InvitationRules.IsExpired"/>).
 /// </summary>
 internal sealed class ListInvitationsHandler(OrganizationDbContext context, IEmployeeScopeFilter scopeFilter, TimeProvider timeProvider)
     : IQueryHandler<ListInvitationsQuery, InvitationPage>
@@ -282,20 +317,27 @@ internal sealed class ListInvitationsHandler(OrganizationDbContext context, IEmp
     public static bool TryReadSentAt(string name, out DateTime sentAt) =>
         DateTime.TryParseExact(name, "O", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out sentAt) && sentAt.Kind == DateTimeKind.Utc;
 
+    private const string Sent = nameof(InvitationStatus.Sent);
+    private const string Expired = nameof(InvitationStatus.Expired);
+
     public async Task<Result<InvitationPage>> Handle(ListInvitationsQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
         var limit = query.Limit ?? NameCursor.DefaultLimit;
         var filters = Filters(query);
+        var now = timeProvider.GetUtcNow().UtcDateTime;
         var invitations = context.Invitations.AsNoTracking().WhereInScope(query.Scope, scopeFilter, static row => EmployeeId.From(row.EmployeeId));
-        if (query.Status is { } status)
+        invitations = query.Status switch
         {
-            invitations = invitations.Where(row => row.Status == status);
-        }
+            null => invitations,
+            Sent => invitations.Where(row => row.Status == Sent && row.ExpiresAtUtc > now),
+            Expired => invitations.Where(row => row.Status == Expired || (row.Status == Sent && row.ExpiresAtUtc <= now)),
+            var status => invitations.Where(row => row.Status == status),
+        };
 
         if (query.OlderThanDays is { } days)
         {
-            var sentBy = timeProvider.GetUtcNow().UtcDateTime.AddDays(-days);
+            var sentBy = now.AddDays(-days);
             invitations = invitations.Where(row => row.SentAtUtc <= sentBy);
         }
 
@@ -312,7 +354,7 @@ internal sealed class ListInvitationsHandler(OrganizationDbContext context, IEmp
             .Take(limit + 1)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
-        var items = page.Take(limit).Select(static item => InvitationRules.View(item.row, item.DisplayName)).ToList();
+        var items = page.Take(limit).Select(item => InvitationRules.View(item.row, item.DisplayName, now)).ToList();
         var next = page.Count > limit
             ? new NameCursor(DateTime.SpecifyKind(page[limit - 1].row.SentAtUtc, DateTimeKind.Utc).ToString("O", CultureInfo.InvariantCulture), page[limit - 1].row.Id)
                 .Encode(filters)

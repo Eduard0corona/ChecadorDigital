@@ -6,7 +6,7 @@ using Microsoft.Extensions.Options;
 
 namespace Microsoft.Extensions.DependencyInjection;
 
-/// <summary>Registration of the issue of activation codes (05 §8.4, RF-ADM-008; BLK-F1-009 part 9b).</summary>
+/// <summary>Registration of the issue (BLK-F1-009 part 9b) and the redemption (part 9d) of activation codes (05 §8.4, RF-ADM-008).</summary>
 public static class ActivationServiceCollectionExtensions
 {
     /// <summary>
@@ -19,15 +19,21 @@ public static class ActivationServiceCollectionExtensions
     public static IServiceCollection AddActivationCodeIssuing(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        services.AddActivationPepper();
+        services.AddActivationCodeHashing();
         services.AddDbContext<ActivationCodeDbContext>(static (provider, options) => options.UseSqlServer(provider.GetRequiredService<UnitOfWorkConnection>().Connection));
         services.AddScoped<IActivationCodeIssuer, ActivationCodeIssuer>();
         return services;
     }
 
-    /// <summary>The options of <c>Activation</c>, validated at the start of the host, and the <see cref="ActivationCodeHasher"/> with their pepper.</summary>
-    private static void AddActivationPepper(this IServiceCollection services)
+    /// <summary>
+    /// Registers the options of <c>Activation</c>, validated at the start of the host, and the <see cref="ActivationCodeHasher"/> with their pepper: what
+    /// the identity host needs to find the code a person brings (it fails closed outside Development and the tests, like the API).
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <returns>The same collection.</returns>
+    public static IServiceCollection AddActivationCodeHashing(this IServiceCollection services)
     {
+        ArgumentNullException.ThrowIfNull(services);
         services.AddOptions<ActivationOptions>().BindConfiguration(ActivationOptions.SectionName).ValidateOnStart();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IPostConfigureOptions<ActivationOptions>, ActivationOptionsSetup>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<ActivationOptions>, ActivationOptionsValidator>());
@@ -43,5 +49,6 @@ public static class ActivationServiceCollectionExtensions
                 System.Security.Cryptography.CryptographicOperations.ZeroMemory(pepper);
             }
         });
+        return services;
     }
 }

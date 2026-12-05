@@ -16,6 +16,13 @@
 --   concede solo de Id, TenantId, EmployeeId, RedeemedAtUtc y RevokedAtUtc. Nunca de CodeHash ni de Attempts: la Api no compara códigos ni cuenta
 --   intentos (eso es de Identity), y el mapeo de EF no genera valores en la base, así que el INSERT no lee nada de vuelta.
 --   jornada_worker_role hereda estos permisos porque es miembro de jornada_app_role (020_roles.sql).
+--   jornada_identity_role y ActivationCode (SEC-004, SEC-027; BLK-F1-009 9d-1): el GRANT del esquema se recorta a lo que Identity necesita, leer el
+--   código por su hash y contar sus intentos (UPDATE solo de Attempts). Sin INSERT ni DELETE y sin UPDATE de ninguna otra columna: un host comprometido no
+--   puede crear un código, ni reabrir uno vencido, canjeado o revocado, ni cambiar su trabajador o su tenant, y así tampoco puede usar
+--   [identity].ActivationContact (055) para leer el contacto de un trabajador que no tenga un código abierto emitido por la Api. El canje lo hará un
+--   procedimiento con permisos del dueño. DENY por columna (gana al GRANT del esquema) y no un DENY de tabla con GRANT de Attempts: que un GRANT de
+--   columna anule un DENY de tabla es una excepción de SQL Server que quita el modo de cumplimiento de criterios comunes. Lista cerrada de columnas: una columna nueva quedaría con el UPDATE del esquema, y la prueba SEC-004 de ActivationCodeSchemaTests
+--   exige que Attempts sea la única que Identity puede actualizar.
 IF SCHEMA_ID(N'identity') IS NOT NULL
     GRANT SELECT, INSERT, UPDATE, DELETE ON SCHEMA::[identity] TO jornada_identity_role;
 
@@ -33,4 +40,6 @@ BEGIN
     GRANT INSERT ON [identity].ActivationCode TO jornada_app_role;
     GRANT SELECT ON [identity].ActivationCode (Id, TenantId, EmployeeId, RedeemedAtUtc, RevokedAtUtc) TO jornada_app_role;
     GRANT UPDATE ON [identity].ActivationCode (RevokedAtUtc) TO jornada_app_role;
+    DENY INSERT, DELETE ON [identity].ActivationCode TO jornada_identity_role;
+    DENY UPDATE ON [identity].ActivationCode (Id, TenantId, EmployeeId, CodeHash, Channel, ExpiresAtUtc, RedeemedAtUtc, RevokedAtUtc) TO jornada_identity_role;
 END

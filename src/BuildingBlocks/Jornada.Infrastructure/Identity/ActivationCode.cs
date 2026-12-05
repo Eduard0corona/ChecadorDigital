@@ -32,7 +32,7 @@ public sealed class ActivationCode
     /// <summary>When human resources revoked it (a new code for the same worker, or a cancelled invitation).</summary>
     public DateTime? RevokedAtUtc { get; set; }
 
-    /// <summary>The failed verifications of its one-time password (SEC-027: at most 5).</summary>
+    /// <summary>The one-time passwords sent and typed for it (SEC-027: at most 5; ADR-IMP-005). At 5 the code no longer activates anything.</summary>
     public short Attempts { get; set; }
 }
 

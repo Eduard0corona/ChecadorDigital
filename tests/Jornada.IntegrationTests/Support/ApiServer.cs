@@ -29,9 +29,16 @@ internal sealed class ApiServer : IAsyncDisposable
     /// <summary>A test endpoint that answers the tenant scope of the request, to see what the pipeline chose (TST-053).</summary>
     public const string TenantProbePath = "/test/tenant-scope";
 
-    private ApiServer(WebApplicationFactory<Api::Program> factory) => Factory = factory;
+    private ApiServer(WebApplicationFactory<Api::Program> factory, string connectionString)
+    {
+        Factory = factory;
+        ConnectionString = connectionString;
+    }
 
     public WebApplicationFactory<Api::Program> Factory { get; }
+
+    /// <summary>The connection of the host: a SQL login that only has <c>jornada_app_role</c>.</summary>
+    public string ConnectionString { get; }
 
     public static async Task<ApiServer> StartAsync(IdentityServer identity, Action<IServiceCollection>? configure = null)
     {
@@ -56,6 +63,9 @@ internal sealed class ApiServer : IAsyncDisposable
             host.UseSetting("Identity:Authority", "https://localhost/");
             host.UseSetting(Api::Jornada.Api.Auth.BffAuthentication.ClientSecretKey, identity.BffSecret);
 
+            // The pepper of the activation codes of the identity host: the codes printed here are redeemed there (05 §8.4).
+            host.UseSetting("Activation:CodePepper", identity.ActivationPepper);
+
             // The quota of the online punches (07 §1.7) is for people, not for these tests, which punch many times in a row as one person (eight at once in
             // PunchEndpointsTests). PunchRateLimitTests sets its own limits to see the 429.
             host.UseSetting("RateLimiting:PunchOnline:PermitsPerMinute", "60000");
@@ -76,7 +86,7 @@ internal sealed class ApiServer : IAsyncDisposable
                 configure?.Invoke(services);
             });
         });
-        return new ApiServer(factory);
+        return new ApiServer(factory, connectionString);
     }
 
     /// <summary>A client of the API with the access token as Bearer (or none).</summary>

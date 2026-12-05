@@ -1070,10 +1070,6 @@ internal static class OperationFixtures
         assignment = new { workSiteId = ids["assignment.workSiteId"], departmentId = ids["assignment.departmentId"], position = "TST-050" },
     };
 
-    /// <summary>
-    /// A worker of the tenant for the kiosk only, hired on 1-jan-2026 by an employer that operates at an active work site where they are adscribed, and an
-    /// active department; with the version of the worker. The ids go by the names of the path, the query and the bodies that take them.
-    /// </summary>
     /// <summary>A worker of <see cref="EmployeeAsync"/> who is reached by email, so they have an account to activate.</summary>
     private static async Task<IReadOnlyDictionary<string, string>> InvitedEmployeeAsync(TestDatabase database, TenantId tenant)
     {
@@ -1087,6 +1083,10 @@ internal static class OperationFixtures
         return ids;
     }
 
+    /// <summary>
+    /// A worker of the tenant for the kiosk only, hired on 1-jan-2026 by an employer that operates at an active work site where they are adscribed, and an
+    /// active department; with the version of the worker. The ids go by the names of the path, the query and the bodies that take them.
+    /// </summary>
     private static async Task<IReadOnlyDictionary<string, string>> EmployeeAsync(TestDatabase database, TenantId tenant)
     {
         var site = await WorkSiteAsync(database, tenant);

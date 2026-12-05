@@ -1,11 +1,12 @@
 using Jornada.Identity;
+using Jornada.Identity.Activation;
 using Jornada.Identity.Oidc;
 using Jornada.Identity.Pages;
 using Jornada.Infrastructure.TimeZones;
 using Jornada.ServiceDefaults;
 
 // The identity provider (05 §8, ADR-008): ASP.NET Core Identity and the OpenIddict server over the identity schema, with the pages of the session
-// (Razor Pages es-MX: sign-in, second factor, choice of tenant). Activation codes arrive in BLK-F1-009.
+// (Razor Pages es-MX: sign-in, second factor, choice of tenant), and the redemption of the activation codes (BLK-F1-009, ADR-IMP-005).
 var builder = WebApplication.CreateBuilder(args);
 
 // The Server response header only advertises the web server (and version) to whoever scans the host.
@@ -20,6 +21,10 @@ builder.Services.AddJornadaForwardedRequest(builder.Configuration);
 builder.Services.AddJornadaTzdb(builder.Configuration);
 builder.Services.AddJornadaIdentityServer(builder.Configuration, builder.Environment);
 builder.Services.AddJornadaSessionPages(builder.Environment);
+
+// The activation codes that the API issues (05 §8.4): the same pepper, validated at the start (it fails closed outside Development and the tests).
+builder.Services.AddActivationCodeHashing();
+builder.Services.AddActivationEndpoints();
 
 var app = builder.Build();
 
@@ -36,6 +41,7 @@ app.UseAuthentication();
 
 app.MapDefaultEndpoints();
 app.MapJornadaOidcEndpoints();
+app.MapJornadaActivationEndpoints();
 app.MapJornadaSessionPages();
 
 app.Run();

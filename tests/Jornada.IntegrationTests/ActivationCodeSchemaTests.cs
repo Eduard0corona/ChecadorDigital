@@ -9,7 +9,7 @@ namespace Jornada.IntegrationTests;
 /// <summary>
 /// The table <c>identity.ActivationCode</c> as the migrator leaves it (06 ENT-ActivationCode, 05 §8.4, RF-ADM-008; BLK-F1-009 part 9a): a channel of its
 /// domain, a hash of 32 bytes that names one code, one way to end, and the permissions of 06 — the API inserts and revokes and never reads the hash nor
-/// the attempts, while the identity host does all of it.
+/// the attempts, while the identity host reads them and only counts their attempts.
 /// </summary>
 public sealed class ActivationCodeSchemaTests(SqlServerFixture sql)
 {
@@ -53,7 +53,7 @@ public sealed class ActivationCodeSchemaTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task SEC_004_the_api_inserts_and_revokes_codes_without_reading_their_hash_and_the_identity_host_redeems_them()
+    public async Task SEC_004_the_api_inserts_and_revokes_codes_without_reading_their_hash_and_the_identity_host_only_counts_their_attempts()
     {
         await using var database = await TestDatabase.CreateAsync(sql, withIdentity: true);
         await using var connection = await database.OpenAsync();
@@ -125,12 +125,34 @@ public sealed class ActivationCodeSchemaTests(SqlServerFixture sql)
         await AppendOnlyTests.ExecuteAsync(connection, Row(redeemable, tenant, employee, "CRYPT_GEN_RANDOM(32)", "Printed"));
         await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_identity"))
         {
-            (await AppendOnlyTests.ExecuteAsync(connection, $"SELECT CodeHash, Attempts, TenantId FROM [identity].ActivationCode WHERE Id = '{redeemable}';"))
+            (await AppendOnlyTests.ExecuteAsync(connection, $"SELECT * FROM [identity].ActivationCode WHERE Id = '{redeemable}';"))
                 .ShouldBe(-1, "the identity host finds the code by its hash and learns the tenant");
             (await AppendOnlyTests.ExecuteAsync(connection, $"UPDATE [identity].ActivationCode SET Attempts = Attempts + 1 WHERE Id = '{redeemable}';"))
                 .ShouldBe(1, "counts the failed one-time passwords");
-            (await AppendOnlyTests.ExecuteAsync(connection, $"UPDATE [identity].ActivationCode SET RedeemedAtUtc = SYSUTCDATETIME() WHERE Id = '{redeemable}';"))
-                .ShouldBe(1, "and redeems it");
+
+            // And nothing else, despite the grant on the schema: a compromised host can neither create a code, nor reopen an expired, redeemed or revoked
+            // one, nor move one to another worker or tenant, so it cannot make [identity].ActivationContact read the contact of a worker without an open
+            // code issued by the API.
+            foreach (var (column, value) in (IEnumerable<(string, string)>)[
+                ("ExpiresAtUtc", "DATEADD(year, 1, SYSUTCDATETIME())"), ("RedeemedAtUtc", "NULL"), ("RevokedAtUtc", "NULL"), ("EmployeeId", $"'{Guid.NewGuid()}'"),
+                ("TenantId", $"'{Guid.NewGuid()}'"), ("CodeHash", "0x" + new string('C', 64)), ("Channel", "'Email'"), ("Id", $"'{Guid.NewGuid()}'")])
+            {
+                (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(
+                    connection, $"UPDATE [identity].ActivationCode SET {column} = {value} WHERE Id = '{redeemable}';"))).Number
+                    .ShouldBe(230, "the identity host only counts attempts: " + column);
+            }
+
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, Row(Guid.NewGuid(), tenant, employee, "CRYPT_GEN_RANDOM(32)", "Printed"))))
+                .Number.ShouldBe(229, "nor issues codes, which is the API's");
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, $"DELETE FROM [identity].ActivationCode WHERE Id = '{redeemable}';")))
+                .Number.ShouldBe(229, "nor deletes them");
+
+            // Attempts is the only column it may update, whatever a later migration adds: a new column would get the UPDATE of the schema.
+            (await StringsAsync(connection, """
+                SELECT c.name FROM sys.columns AS c
+                WHERE c.object_id = OBJECT_ID(N'[identity].ActivationCode')
+                  AND HAS_PERMS_BY_NAME(N'[identity].ActivationCode', N'OBJECT', N'UPDATE', c.name, N'COLUMN') = 1;
+                """)).ShouldBe(["Attempts"], "db/security/050_identity.sql denies the UPDATE of every other column by name");
         }
     }
 
@@ -139,6 +161,20 @@ public sealed class ActivationCodeSchemaTests(SqlServerFixture sql)
         INSERT INTO [identity].ActivationCode (Id, TenantId, EmployeeId, CodeHash, Channel, ExpiresAtUtc, RedeemedAtUtc, RevokedAtUtc, Attempts)
         VALUES ('{id}', '{tenant}', '{employee}', {hash}, '{channel}', DATEADD(day, 7, SYSUTCDATETIME()), {redeemed}, {revoked}, {attempts});
         """;
+
+    private static async Task<List<string>> StringsAsync(SqlConnection connection, string sqlText)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = sqlText;
+        await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
+        var values = new List<string>();
+        while (await reader.ReadAsync(TestContext.Current.CancellationToken))
+        {
+            values.Add(reader.GetString(0));
+        }
+
+        return values;
+    }
 
     private static async Task<int> ScalarAsync(SqlConnection connection, string sqlText)
     {
