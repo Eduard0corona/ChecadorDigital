@@ -24,8 +24,8 @@ public sealed partial class StructureEndpointsTests
         var (alfa, centro) = await StructureAsync(admin, "CPR990101AB1", "CDMX-01");
         var (norte, _) = await WorkSiteAsync(admin, "MTY-01", alfa);
         var (sur, _) = await WorkSiteAsync(admin, "MID-01", alfa);
-        await WorkerIdAsync(hr, Worker("E-001", alfa, centro));
-        await WorkerIdAsync(hr, Worker("E-002", alfa, norte));
+        await WorkerIdAsync(hr, Worker("E-001", alfa, centro, kioskOnly: true));
+        await WorkerIdAsync(hr, Worker("E-002", alfa, norte, kioskOnly: true));
         var (fenced, fence, fenceTag) = await SendAsync(hr, HttpMethod.Post, $"{WorkSites}/{norte}/geofences", Building());
         fenced.ShouldBe(HttpStatusCode.Created, fence.ToJsonString());
 
