@@ -1,5 +1,5 @@
 import { keyFromSelector, type SelectorKey } from 'i18next';
-import { CalendarDays, Network, ShieldCheck, type LucideIcon } from 'lucide-react';
+import { Building2, CalendarDays, Network, ShieldCheck, type LucideIcon } from 'lucide-react';
 
 /** A screen of the settings (09 §3.5 "Configuración") that exists, and the permission that shows it on the page of the settings. */
 export interface SettingsScreen {
@@ -20,6 +20,13 @@ export interface SettingsScreen {
  * entry until the work sites arrive (BLK-F1-008 part 8d).
  */
 export const settingsScreens: readonly SettingsScreen[] = [
+  {
+    path: '/configuracion/razones-sociales',
+    label: keyFromSelector(($) => $.nav.employers),
+    description: keyFromSelector(($) => $.page.settings.employers),
+    icon: Building2,
+    permission: 'Employer.Manage',
+  },
   {
     path: '/configuracion/red',
     label: keyFromSelector(($) => $.nav.officeNetwork),

@@ -4,6 +4,8 @@ import type { i18n } from 'i18next';
 import { I18nextProvider } from 'react-i18next';
 import { RouterProvider, type RouteObject, type createBrowserRouter } from 'react-router';
 import type { ReactNode } from 'react';
+import { EmployerFormPage } from '../pages/employers/EmployerFormPage';
+import { EmployersPage } from '../pages/employers/EmployersPage';
 import { MyDayPage } from '../pages/my/MyDayPage';
 import {
   NotFoundPage,
@@ -68,6 +70,30 @@ export const routes: RouteObject[] = [
         })),
       // The screens of the settings (`settings.ts`), each with the permission that reads it: the page of the settings offers them to whoever configures
       // them, and a link still opens them to whoever reads them.
+      {
+        path: 'configuracion/razones-sociales',
+        element: (
+          <RequirePermission permission="Organization.View">
+            <EmployersPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/razones-sociales/nueva',
+        element: (
+          <RequirePermission permission="Employer.Manage">
+            <EmployerFormPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/razones-sociales/:employerId/editar',
+        element: (
+          <RequirePermission permission="Employer.Manage">
+            <EmployerFormPage />
+          </RequirePermission>
+        ),
+      },
       {
         path: 'configuracion/red',
         element: (
