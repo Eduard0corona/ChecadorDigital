@@ -162,6 +162,58 @@ public sealed class PunchPipelineTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task RF_MAR_017_CA2_a_punch_altered_in_the_database_breaks_the_chain_of_its_worker_at_its_entry_the_first_inconsistent_punch()
+    {
+        var clock = new FieldEncryptionTests.MutableClock(Nine);
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        var (employee, client) = await WorkerAsync(identity, api);
+
+        // A day of four punches: 09:00, 13:00, 14:00 and 18:00 in Mexico City.
+        var punches = new List<Guid>();
+        foreach (var (type, minutes) in new[] { ("ClockIn", 0), ("ClockOut", 240), ("ClockIn", 300), ("ClockOut", 540) })
+        {
+            clock.Now = Nine + Duration.FromMinutes(minutes);
+            var (status, body) = await PostAsync(client, Envelope(Guid.CreateVersion7(), type, WallClock(clock.Now)));
+            status.ShouldBe(HttpStatusCode.Created, body.ToJsonString());
+            punches.Add(Guid.Parse((string)body["punch"]!["punchId"]!));
+        }
+
+        var before = await LedgerTests.ReadChainAsync(identity.Database, employee);
+        ChainVerifier.Verify(TenantA, employee, before.Entries, before.Head).IsValid.ShouldBeTrue();
+        var exit = await PunchRowAsync(identity.Database, punches[1]);
+        exit["LedgerSeq"].ShouldBe(2L);
+
+        // The owner of the database (a DBA in an emergency, TST-041) disables the protection and moves the exit of 13:00 to 12:00, in the punch and in its
+        // entry, so the row and its entry agree. The bytes of the entry stay canonical; only the chain notices.
+        await using (var connection = await identity.Database.OpenAsync(TestDatabase.TenantA))
+        {
+            await AppendOnlyTests.ExecuteAsync(connection, $"""
+                DISABLE TRIGGER [time].TR_Punch_AppendOnly ON [time].Punch;
+                DISABLE TRIGGER integ.TR_LedgerEntry_AppendOnly ON integ.LedgerEntry;
+                UPDATE [time].Punch SET TrustedOccurredAtUtc = DATEADD(HOUR, -1, TrustedOccurredAtUtc) WHERE Id = '{punches[1]}';
+                UPDATE integ.LedgerEntry
+                SET CanonicalBytes = CAST(REPLACE(CAST(CanonicalBytes AS varchar(8000)) COLLATE Latin1_General_100_BIN2, '"occurredAt":"2027-01-15T19:00:00.000Z"', '"occurredAt":"2027-01-15T18:00:00.000Z"') AS varbinary(8000))
+                WHERE EmployeeId = '{employee}' AND Seq = 2;
+                ENABLE TRIGGER integ.TR_LedgerEntry_AppendOnly ON integ.LedgerEntry;
+                ENABLE TRIGGER [time].TR_Punch_AppendOnly ON [time].Punch;
+                """);
+        }
+
+        // The verification of integrity (the verifier of 05 §5.5, jornada-verify) reports the chain of the worker broken at the entry of that punch, the first
+        // inconsistent one: the entries before it still verify.
+        var after = await LedgerTests.ReadChainAsync(identity.Database, employee);
+        BodyOf(after.Entries[1])["occurredAt"]!.GetValue<string>().ShouldBe("2027-01-15T18:00:00.000Z", "the alteration took");
+        var verification = ChainVerifier.Verify(TenantA, employee, after.Entries, after.Head);
+        verification.IsValid.ShouldBeFalse();
+        verification.Break.ShouldBe(ChainBreak.EntryHashMismatch);
+        verification.BrokenAtSeq.ShouldBe(2);
+        verification.Count.ShouldBe(1);
+        var first = await RowAsync(identity.Database, "SELECT Id FROM [time].Punch WHERE LedgerSeq = @id AND EmployeeId = '" + employee + "';", verification.BrokenAtSeq!);
+        first["Id"].ShouldBe(punches[1], "the first inconsistent punch is the one altered");
+    }
+
+    [Fact]
     public async Task RF_MAR_004_a_punch_out_of_sequence_or_a_near_duplicate_goes_to_review_and_an_entry_after_the_open_workday_closed_starts_another()
     {
         var clock = new FieldEncryptionTests.MutableClock(Nine);
@@ -222,19 +274,23 @@ public sealed class PunchPipelineTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task RN_008_a_clock_skew_over_the_threshold_is_an_informative_signal_online_and_the_punch_stays_valid()
+    public async Task SEC_011_RN_008_a_clock_two_hours_ahead_is_kept_the_official_time_is_the_receipt_and_its_skew_is_an_informative_signal_online()
     {
         var clock = new FieldEncryptionTests.MutableClock(Nine);
         await using var identity = await IdentityServer.StartAsync(sql);
         await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
         var (employee, client) = await WorkerAsync(identity, api);
 
-        // Ten minutes ahead: over the 300 s of clock_skew_threshold_seconds.
-        var (status, body) = await PostAsync(client, Envelope(Guid.CreateVersion7(), "ClockIn", "2027-01-15T09:10:00.000-06:00"));
+        // SEC-011 D/C/E: the device is two hours ahead, far over the 300 s of clock_skew_threshold_seconds, and punches online.
+        var (status, body) = await PostAsync(client, Envelope(Guid.CreateVersion7(), "ClockIn", "2027-01-15T11:00:00.000-06:00"));
 
+        // The time of the server is the official one, the wall clock is kept as it came, and ClockSkewExceeded is recorded.
         status.ShouldBe(HttpStatusCode.Created, body.ToJsonString());
+        ((string?)body["punch"]!["occurredAt"]).ShouldBe("2027-01-15T15:00:00.000Z", "the receipt by the server (RN-007)");
         var row = await PunchRowAsync(identity.Database, Guid.Parse((string)body["punch"]!["punchId"]!));
-        row["ClockSkewSeconds"].ShouldBe(600);
+        row["TrustedOccurredAtUtc"].ShouldBe(Nine.ToDateTimeUtc());
+        ((DateTimeOffset)row["DeviceWallClock"]!).EqualsExact(new DateTimeOffset(2027, 1, 15, 11, 0, 0, TimeSpan.FromHours(-6))).ShouldBeTrue("kept, never the official time (D50)");
+        row["ClockSkewSeconds"].ShouldBe(7_200);
         row["InitialStatus"].ShouldBe("Valid", "Info online (06 §3.6.1): below review_min_severity");
         var view = await RowAsync(identity.Database, "SELECT * FROM [time].PunchView WHERE PunchId = @id;", row["Id"]!);
         view["MaxSeverity"].ShouldBe("Info");

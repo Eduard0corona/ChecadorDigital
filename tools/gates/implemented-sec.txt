@@ -42,6 +42,10 @@ SEC-029 BLK-F0-007
 # usan el mismo IFieldEncryptor cuando lleguen sus columnas.
 SEC-034 BLK-F1-002
 
+# BLK-F1-006 (partes 6d y 6i-2): hora autoritativa en línea. Un dispositivo dos horas adelantado marca en línea: la hora oficial es la recepción del
+# servidor, el reloj de pared se guarda como llegó, con su desviación, y se registra ClockSkewExceeded (informativa en línea, RN-008).
+SEC-011 BLK-F1-006
+
 # BLK-F1-005 parte 5e-1: un trabajador remoto nuevo, sin regla del tenant, recibe la regla por defecto de 02 §4.1, que en remoto no pide
 # método ni ubicación (no captura coordenadas) y en ninguna modalidad pide foto ni biometría.
 PRV-016 BLK-F1-005
