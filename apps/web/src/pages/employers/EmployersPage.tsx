@@ -22,6 +22,7 @@ import {
   editPath,
   isJurisdiction,
   isPersonType,
+  registrationsPath,
   savedOf,
 } from './employer';
 
@@ -108,42 +109,49 @@ export function EmployersPage() {
       id: 'status',
       cell: ({ row }) => statusLabel(t, row.original.status),
     },
-    ...(canManage
-      ? [
-          {
-            header: t(($) => $.page.employers.list.actions),
-            id: 'actions',
-            cell: ({ row }: { row: { original: EmployerView } }) => (
-              <div className="flex flex-wrap items-center gap-3">
-                <Link
-                  aria-label={t(($) => $.page.employers.list.editLabel, {
-                    name: row.original.legalName,
-                  })}
-                  className="text-primary underline underline-offset-4"
-                  to={editPath(row.original.id)}
-                >
-                  {t(($) => $.page.employers.list.edit)}
-                </Link>
-                {row.original.status === 'Active' && (
-                  <Button
-                    aria-label={t(($) => $.page.employers.list.deactivateLabel, {
-                      name: row.original.legalName,
-                    })}
-                    onClick={() => {
-                      setDeactivated(null);
-                      setChosen(row.original);
-                    }}
-                    type="button"
-                    variant="link"
-                  >
-                    {t(($) => $.page.employers.list.deactivate)}
-                  </Button>
-                )}
-              </div>
-            ),
-          } satisfies ColumnDef<EmployerView>,
-        ]
-      : []),
+    {
+      header: t(($) => $.page.employers.list.actions),
+      id: 'actions',
+      cell: ({ row }) => (
+        <div className="flex flex-wrap items-center gap-3">
+          <Link
+            aria-label={t(($) => $.page.employers.list.registrationsLabel, {
+              name: row.original.legalName,
+            })}
+            className="text-primary underline underline-offset-4"
+            to={registrationsPath(row.original.id)}
+          >
+            {t(($) => $.page.employers.list.registrations)}
+          </Link>
+          {canManage && (
+            <Link
+              aria-label={t(($) => $.page.employers.list.editLabel, {
+                name: row.original.legalName,
+              })}
+              className="text-primary underline underline-offset-4"
+              to={editPath(row.original.id)}
+            >
+              {t(($) => $.page.employers.list.edit)}
+            </Link>
+          )}
+          {canManage && row.original.status === 'Active' && (
+            <Button
+              aria-label={t(($) => $.page.employers.list.deactivateLabel, {
+                name: row.original.legalName,
+              })}
+              onClick={() => {
+                setDeactivated(null);
+                setChosen(row.original);
+              }}
+              type="button"
+              variant="link"
+            >
+              {t(($) => $.page.employers.list.deactivate)}
+            </Button>
+          )}
+        </div>
+      ),
+    },
   ];
 
   return (

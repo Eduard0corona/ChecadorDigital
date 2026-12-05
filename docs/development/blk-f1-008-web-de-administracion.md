@@ -1,6 +1,6 @@
 # BLK-F1-008 — Web de administración de la organización
 
-> **Estado (5-dic-2026):** en curso. Las partes 8a y 8b están fusionadas (Eduard0corona/ChecadorDigital#174 y Eduard0corona/ChecadorDigital#176); la 8c-1 está en este PR.
+> **Estado (5-dic-2026):** en curso. Las partes 8a, 8b y 8c-1 están fusionadas (Eduard0corona/ChecadorDigital#174, Eduard0corona/ChecadorDigital#176 y Eduard0corona/ChecadorDigital#177); la 8c-2 está en este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-007. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-007.
 >
@@ -9,8 +9,8 @@
 > 1. **8a** (Eduard0corona/ChecadorDigital#174; §1): los textos con selectores tipados (`enableSelector: 'optimize'`), para que el catálogo crezca con las pantallas del bloque.
 > 2. **8b** (Eduard0corona/ChecadorDigital#176; §2): la página de Configuración y el menú por permiso; `/personas` pide `Organization.Manage`, como `GET /employees`.
 > 3. **8c**: UX-091, en dos PR:
->    - **8c-1** (este PR; §3): las razones sociales, su alta, su cambio y su desactivación (RF-ADM-002 CA1 y CA2);
->    - **8c-2**: los registros patronales de cada una.
+>    - **8c-1** (Eduard0corona/ChecadorDigital#177; §3): las razones sociales, su alta, su cambio y su desactivación (RF-ADM-002 CA1 y CA2);
+>    - **8c-2** (este PR; §4): los registros patronales del IMSS de cada una.
 > 4. **8d**: UX-092, los datos y la zona de un centro con sus razones sociales (RF-ADM-003 CA1), y el enlace a su "Red de la oficina".
 > 5. **8e**: UX-094, el árbol de áreas, los equipos con sus miembros y los jefes directos (RF-ADM-005, el ciclo de RF-ADM-009).
 > 6. **8f**: los trabajadores, en dos PR:
@@ -110,6 +110,31 @@ UX-091 (RF-ADM-002) muestra las razones sociales del tenant. Para cada una se re
 | RF-ADM-002 CA2 (una razón social solo se desactiva) | `EmployersPage` (panel de desactivación) | `RF_ADM_002_CA2_an_employer_is_only_deactivated_never_deleted`: no hay acción de eliminar, y desactivar manda `POST …/deactivate` con `If-Match`. Un 412 vuelve a leer la lista. |
 | 07 (`Employer.Manage` para escribir, `Organization.View` para leer) | `App.tsx`, `EmployersPage` | RH ve la lista sin acciones y el formulario le muestra "Sin acceso". El administrador da de alta con el borrador exacto y su `Idempotency-Key`, y cambia con `If-Match` conservando el tamaño y el SCIAN. Un 412 al guardar avisa del cambio y ofrece recargar. |
 | 09 §3.5 (Configuración) | `settings.ts` | `Employers.test.tsx`: la página de Configuración ofrece Razones sociales al administrador. `App.test.tsx`: a RH le ofrece solo Horarios. |
+
+## 4. Los registros patronales (parte 8c-2)
+
+RF-ADM-002 pide que cada razón social tenga sus registros patronales del IMSS (1..n). La API de BLK-F1-002 los tiene en `GET` y `POST /employers/{employerId}/registrations` y en `POST …/registrations/{registrationId}/deactivate`. Un registro no se edita: solo se agrega o se desactiva.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| El enlace | `EmployersPage` | Cada razón social tiene en la lista el enlace "Registros patronales", también para quien solo lee. |
+| La lista | `EmployerRegistrationsPage` en `/configuracion/razones-sociales/:employerId/registros-patronales` | Muestra el número, el centro de trabajo (o "Toda la razón social") y el estado, por páginas, con `Organization.View`. El nombre del centro sale de `GET /work-sites`; si el centro ya no está en la lista, dice "Centro no disponible" y no muestra el identificador. Con `Employer.Manage` aparecen "Agregar registro patronal" y "Desactivar" en los activos. Una razón social inactiva no ofrece agregar y dice por qué. |
+| El alta | `NewEmployerRegistrationPage` en `…/registros-patronales/nuevo` | Pide `Employer.Manage`. Captura el número en mayúsculas y valida que tenga la forma que acepta la API: 11 caracteres, el primero una letra o un dígito y los otros diez dígitos. El centro es opcional, y la lista ofrece solo los centros activos donde opera la razón social, porque la API rechaza cualquier otro. Va con su `Idempotency-Key`. Un 409 `DuplicateRegistrationNumber` se muestra en el número; el error de la API sobre el centro, en el centro; y un 409 `ReferenceInactive` dice que la razón social o el centro están desactivados. |
+| La desactivación | El panel de `EmployerRegistrationsPage` | Explica que un registro nunca se elimina y desactiva con su `Idempotency-Key`. La API no pide `If-Match` (07: `K`), porque un registro no tiene nada que editar. Con 404 avisa y vuelve a leer la lista. |
+| El gate | `tools/gates/implemented-rf.txt` | Registra RF-ADM-002, con los dos CA probados en la API y en la web. |
+
+### Decisiones y `SUPUESTO:` (parte 8c-2)
+
+- `SUPUESTO:` **Los registros tienen su propia página y no van dentro del formulario de la razón social.** Se agregan y se desactivan uno por uno, sin la ETag de la razón social. Mezclarlos con el `PUT` de la razón social obligaría a guardar dos cosas con un solo botón.
+- `SUPUESTO:` **Los centros se leen todos** (todas las páginas de `GET /work-sites`, de 200 en 200). La misma lista da el nombre del centro de cada registro y las opciones del formulario. Se supone que un tenant tiene pocos centros; con muchos, la lectura completa se cambiaría por una búsqueda.
+- **El dígito verificador del registro no se recalcula,** como tampoco lo hace la API: lo verifica el IMSS.
+
+### Trazabilidad (parte 8c-2)
+
+| Requisito | Código | Prueba |
+|---|---|---|
+| RF-ADM-002 (registros patronales IMSS 1..n; con historial no se elimina) | `EmployerRegistrationsPage`, `NewEmployerRegistrationPage`, `isValidRegistrationNumber` | `EmployerRegistrations.test.tsx`: la lista con el centro, "Toda la razón social" y "Centro no disponible", sin escrituras para RH; el estado vacío y el alta solo para el administrador; la razón social inactiva no ofrece agregar; la desactivación manda `POST …/deactivate` con `Idempotency-Key` y nunca `DELETE`; un 404 vuelve a leer la lista; el formulario no se abre a RH; el alta manda el borrador exacto (número en mayúsculas, centro o `null`) con su llave y solo ofrece los centros activos de la razón social; un número mal formado no se envía; el número tomado, el centro rechazado y la razón social inactiva se muestran donde corresponde; y la tabla de `isValidRegistrationNumber`. |
+| RF-ADM-002 en el gate TST-090 | `tools/gates/implemented-rf.txt` | `check_rf_tests.py`: 2/2 CA con prueba nombrada. |
 
 ## Cambios a docs propuestos
 

@@ -13,6 +13,10 @@ export const EMPLOYERS = '/configuracion/razones-sociales';
 export const editPath = (employerId: string) =>
   `${EMPLOYERS}/${encodeURIComponent(employerId)}/editar`;
 
+/** Where the registrations of an employer with the IMSS are listed (UX-091). */
+export const registrationsPath = (employerId: string) =>
+  `${EMPLOYERS}/${encodeURIComponent(employerId)}/registros-patronales`;
+
 /** The permission of the writes on the employers (07: POST and PUT /employers and the deactivation, "ADM"); reading needs Organization.View. */
 export const MANAGE_PERMISSION = 'Employer.Manage';
 
@@ -107,7 +111,15 @@ export function isValidRfc(rfc: string, personType: PersonType): boolean {
   return HOMOCLAVE.test(rfc.slice(letters + 6));
 }
 
-/** An employer read from the API (07: GET /employers/{employerId}), for its form. */
+const REGISTRATION_NUMBER = /^[A-Z0-9]\d{10}$/;
+
+/**
+ * Whether a number of a registration with the IMSS has the form the API accepts (`StructureVocabulary.RegistrationNumber`): 11 characters, the first a
+ * letter or a digit and the other ten digits. The check digit is not recomputed: the IMSS verifies it. It expects the number in upper case.
+ */
+export const isValidRegistrationNumber = (number: string) => REGISTRATION_NUMBER.test(number);
+
+/** An employer read from the API (07: GET /employers/{employerId}), for its form and its registrations. */
 export function useEmployer(employerId: string) {
   return useQuery<EmployerView, ApiProblem>({
     queryKey: getEmployersGetQueryKey(employerId),
@@ -131,5 +143,23 @@ export function savedOf(state: unknown): EmployerSavedState['employer'] | null {
     typeof (employer as { name?: unknown }).name === 'string' &&
     typeof (employer as { created?: unknown }).created === 'boolean'
     ? (employer as EmployerSavedState['employer'])
+    : null;
+}
+
+/** What the form of a registration leaves to the list when it saves one: its number, for the message of the list. */
+export interface RegistrationSavedState {
+  registration: { number: string };
+}
+
+export function registrationSavedOf(state: unknown): string | null {
+  if (typeof state !== 'object' || state === null) {
+    return null;
+  }
+
+  const registration = (state as { registration?: unknown }).registration;
+  return typeof registration === 'object' &&
+    registration !== null &&
+    typeof (registration as { number?: unknown }).number === 'string'
+    ? (registration as RegistrationSavedState['registration']).number
     : null;
 }
