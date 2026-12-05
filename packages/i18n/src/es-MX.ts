@@ -1069,6 +1069,8 @@ export const esMX = {
           workSiteHelp:
             'Elige un centro solo si el registro es de ese centro. Aparecen los centros activos donde opera la razón social.',
           wholeEmployer: 'Toda la razón social',
+          workSiteGone:
+            'El centro que elegiste se desactivó: elige otro o deja toda la razón social.',
           submit: 'Guardar',
           cancel: 'Cancelar',
           inactive:
@@ -1162,6 +1164,8 @@ export const esMX = {
         employers: 'Razones sociales que operan aquí',
         employersHelp: 'Al menos una.',
         employersError: 'Elige al menos una razón social.',
+        employersGone:
+          'Se quitaron las razones sociales que se desactivaron: revisa las que operan aquí.',
         inactiveEmployer: '{{name}} (desactivada)',
         noEmployers: 'Primero agrega una razón social activa.',
         submit: 'Guardar',

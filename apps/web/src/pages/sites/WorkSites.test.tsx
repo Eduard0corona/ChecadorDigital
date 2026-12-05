@@ -538,6 +538,95 @@ describe('UX-092, the work sites', () => {
     });
   });
 
+  it('drops from what it sends an employer that became inactive while the form was open, and says so', async () => {
+    const user = userEvent.setup();
+    let inactive = false;
+    const { sent } = renderSites(`${SITES}/nuevo`, hr, [], {
+      save: (_method, draft) => {
+        if (draft.employerIds?.includes('norte') === true) {
+          inactive = true;
+          return { status: 409, body: { status: 409, code: 'ReferenceInactive' } };
+        }
+
+        return undefined;
+      },
+      employers: () => ({
+        status: 200,
+        body: {
+          items: inactive
+            ? [
+                employer('andina', 'Comercial Andina'),
+                employer('norte', 'Servicios del Norte', 'Inactive'),
+              ]
+            : employers,
+          nextCursor: null,
+        },
+      }),
+    });
+
+    await fillNew(user, 'Sonora');
+    await user.click(screen.getByRole('checkbox', { name: 'Servicios del Norte' }));
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    // Read again, the employer is no longer offered, and it leaves the value with its box.
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('checkbox', { name: /Servicios del Norte/ }),
+      ).not.toBeInTheDocument();
+    });
+    expect(
+      await screen.findAllByText(
+        'Se quitaron las razones sociales que se desactivaron: revisa las que operan aquí.',
+      ),
+    ).not.toHaveLength(0);
+    expect(screen.getByRole('checkbox', { name: 'Comercial Andina' })).toBeChecked();
+
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(
+      await screen.findByText('Se agregó el centro de trabajo Planta Hermosillo.'),
+    ).toBeInTheDocument();
+    const posts = writes(sent);
+    expect(posts).toHaveLength(2);
+    expect(posts[0]?.body).toMatchObject({ employerIds: ['andina', 'norte'] });
+    expect(posts[1]?.body).toMatchObject({ employerIds: ['andina'] });
+  });
+
+  it('keeps an employer of the work site whose page could not be read when another box changes', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderSites(
+      `${SITES}/hmo/editar`,
+      hr,
+      [site('hmo', 'Planta Hermosillo', { employerIds: ['andina', 'lejana'] })],
+      {
+        employers: () => ({
+          status: 200,
+          body: { items: employers, nextCursor: 'pagina-2' },
+        }),
+      },
+    );
+    // The second page of the employers fails, so `lejana` has no box.
+    vi.stubGlobal(
+      'fetch',
+      ((inner: typeof fetch) => (url: string, init: RequestInit) =>
+        new URL(url, 'https://web.test').searchParams.get('cursor') === 'pagina-2'
+          ? Promise.resolve(
+              new Response(JSON.stringify({ status: 403, code: 'Forbidden' }), {
+                status: 403,
+                headers: { 'content-type': 'application/problem+json' },
+              }),
+            )
+          : inner(url, init))(fetch),
+    );
+
+    await user.click(await screen.findByRole('checkbox', { name: 'Servicios del Norte' }));
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+
+    expect(
+      await screen.findByText('Se guardaron los cambios de Planta Hermosillo.'),
+    ).toBeInTheDocument();
+    const [put] = writes(sent);
+    expect(put?.body).toMatchObject({ employerIds: ['andina', 'lejana', 'norte'] });
+  });
+
   it('changes a work site with its ETag and keeps its zone, its coordinates, its municipality and an inactive employer it already had', async () => {
     const user = userEvent.setup();
     const { sent } = renderSites(`${SITES}/hmo/editar`, hr, [

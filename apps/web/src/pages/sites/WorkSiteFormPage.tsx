@@ -18,8 +18,8 @@ import {
 } from '@jornada/ui-web';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { CircleAlert } from 'lucide-react';
-import { useId, useMemo, useState, type ReactNode } from 'react';
-import { useForm, useWatch } from 'react-hook-form';
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { useController, useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router';
 import { z } from 'zod';
@@ -202,6 +202,43 @@ function SiteForm({ site }: { site?: WorkSiteView }) {
       employerIds: site?.employerIds ?? [],
     },
   });
+  // The employers are a controlled group: a box only adds or removes its own employer, so one of the site that has no box yet (on a page not read,
+  // or one that failed) stays as it is, and the PUT does not close its link.
+  const {
+    field: {
+      value: chosenEmployers,
+      onChange: setEmployers,
+      onBlur: blurEmployers,
+      name: employersName,
+      ref: employersRef,
+    },
+  } = useController({ control: form.control, name: 'employerIds' });
+  const toggleEmployer = (employerId: string, checked: boolean) => {
+    setEmployers(
+      checked
+        ? [...chosenEmployers, employerId]
+        : chosenEmployers.filter((chosen) => chosen !== employerId),
+    );
+  };
+  // Once every employer is read again, a chosen one that is no longer a choice (it became inactive, as a 409 `ReferenceInactive` says) leaves the
+  // value as it left the screen: otherwise the form would send it again and get the same 409, with no box to clear.
+  const employersRead =
+    employers.query.isSuccess && !employers.query.hasNextPage && !employers.query.isFetching;
+  const goneEmployers = employersRead
+    ? chosenEmployers
+        .filter((chosen) => !choices.some((employer) => employer.id === chosen))
+        .join(' ')
+    : '';
+  useEffect(() => {
+    if (goneEmployers !== '') {
+      const gone = goneEmployers.split(' ');
+      form.setValue(
+        'employerIds',
+        form.getValues('employerIds').filter((chosen) => !gone.includes(chosen)),
+      );
+      form.setError('employerIds', { message: t(($) => $.page.sites.form.employersGone) });
+    }
+  }, [goneEmployers, form, t]);
   const stateCode = useWatch({ control: form.control, name: 'stateCode' });
   const suggested = suggestedZone(stateCode);
   const zoneName = (zone: string) =>
@@ -396,6 +433,7 @@ function SiteForm({ site }: { site?: WorkSiteView }) {
             .join(' ')}
           className="flex flex-col gap-2"
           id={employersId}
+          ref={employersRef}
           tabIndex={-1}
         >
           <legend className="mb-1 text-label font-medium">
@@ -418,10 +456,15 @@ function SiteForm({ site }: { site?: WorkSiteView }) {
             {choices.map((employer) => (
               <label className="flex min-h-touch items-center gap-2" key={employer.id}>
                 <input
+                  checked={chosenEmployers.includes(employer.id)}
                   className="size-5"
+                  name={employersName}
+                  onBlur={blurEmployers}
+                  onChange={(event) => {
+                    toggleEmployer(employer.id, event.target.checked);
+                  }}
                   type="checkbox"
                   value={employer.id}
-                  {...form.register('employerIds')}
                 />
                 {employer.status === 'Active'
                   ? employer.legalName

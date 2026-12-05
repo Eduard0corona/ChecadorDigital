@@ -433,6 +433,57 @@ describe('UX-091, the registrations of an employer', () => {
     expect(post?.headers.get('Idempotency-Key')).toMatch(UUID);
   });
 
+  it('leaves the work site that became inactive while the form was open, and the next save goes with what the screen shows', async () => {
+    const user = userEvent.setup();
+    let inactive = false;
+    const { sent } = renderRegistrations(`${LIST}/nuevo`, admin, [], {
+      create: (draft) => {
+        if (draft.workSiteId === 'mty') {
+          inactive = true;
+          return { status: 409, body: { status: 409, code: 'ReferenceInactive' } };
+        }
+
+        return undefined;
+      },
+      workSites: () => ({
+        status: 200,
+        body: {
+          items: inactive
+            ? sites.map((item) => (item.id === 'mty' ? { ...item, status: 'Inactive' } : item))
+            : sites,
+          nextCursor: null,
+        },
+      }),
+    });
+
+    await user.type(await screen.findByLabelText(/^Registro patronal/), 'A1234567890');
+    const choices = screen.getByLabelText(/^Centro de trabajo/);
+    await waitFor(() => {
+      expect(within(choices).getAllByRole('option')).toHaveLength(3);
+    });
+    await user.selectOptions(choices, 'Planta Monterrey');
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+
+    await waitFor(() => {
+      expect(within(choices).getAllByRole('option')).toHaveLength(2);
+    });
+    expect(choices).toHaveValue('');
+    expect(choices).toHaveAccessibleDescription(
+      expect.stringContaining(
+        'El centro que elegiste se desactivó: elige otro o deja toda la razón social.',
+      ),
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(
+      await screen.findByText('Se agregó el registro patronal A1234567890.'),
+    ).toBeInTheDocument();
+    const posts = writes(sent);
+    expect(posts).toHaveLength(2);
+    expect(posts[0]?.body).toEqual({ registrationNumber: 'A1234567890', workSiteId: 'mty' });
+    expect(posts[1]?.body).toEqual({ registrationNumber: 'A1234567890', workSiteId: null });
+  });
+
   it('a registration of the whole employer goes without a work site', async () => {
     const user = userEvent.setup();
     const { sent } = renderRegistrations(`${LIST}/nuevo`, admin, []);
