@@ -239,32 +239,51 @@ public sealed partial class StructureEndpointsTests
             ((string?)body["detail"]).ShouldBe((string?)refused[0].Body["detail"], name);
         }
 
-        // The refusals spent nothing: Ana's code, with her number, still opens, and so does Beto's new one. From another address: the ten refusals used up
-        // the limit of auth-sensitive for this one (10 per 15 minutes per IP).
-        using var other = ActivationClient(identity, "203.0.113.41");
-        (await PostActivationAsync(other, StartActivation, new { code = codes["ana"].Code, employeeNumber = codes["ana"].Number })).Status.ShouldBe(HttpStatusCode.OK);
-        (await PostActivationAsync(other, StartActivation, new { code = codes["beto"].Code, employeeNumber = codes["beto"].Number })).Status.ShouldBe(HttpStatusCode.OK);
+        // The refusals spent nothing: Ana's code, with her number, still opens, and so does Beto's new one, from the same address (the quota of
+        // auth-sensitive is per IP and code, and each refusal was another code).
+        (await PostActivationAsync(app, StartActivation, new { code = codes["ana"].Code, employeeNumber = codes["ana"].Number })).Status.ShouldBe(HttpStatusCode.OK);
+        (await PostActivationAsync(app, StartActivation, new { code = codes["beto"].Code, employeeNumber = codes["beto"].Number })).Status.ShouldBe(HttpStatusCode.OK);
         (await ActivationAttemptsAsync(identity.Database, workers["ana"])).ShouldBe(0);
     }
 
     [Fact]
-    public async Task SEC_027_the_activation_takes_10_requests_per_15_minutes_from_one_IP_across_both_endpoints()
+    public async Task SEC_027_the_activation_takes_10_requests_per_15_minutes_per_IP_and_code_so_workers_behind_one_address_do_not_block_each_other()
     {
         await using var identity = await IdentityServer.StartAsync(sql);
         using var first = ActivationClient(identity, "198.51.100.7");
         using var second = ActivationClient(identity, "198.51.100.8");
+        var code = new { code = "ABCD-EFGH", employeeNumber = "E-001" };
 
         for (var attempt = 0; attempt < 10; attempt++)
         {
-            var path = attempt % 2 == 0 ? StartActivation : VerifyActivationOtp;
-            (await PostActivationAsync(first, path, new { code = "ABCD-EFGH", employeeNumber = "E-001", activationId = "x", otp = "123456" })).Status
+            (await PostActivationAsync(first, StartActivation, code)).Status.ShouldBe(HttpStatusCode.UnprocessableEntity, $"attempt {attempt + 1}");
+        }
+
+        // The eleventh start of that code from that address waits (07 §1.3 and §1.7: 429 RateLimited with Retry-After).
+        using (var limited = await first.PostAsJsonAsync(StartActivation, code, Token))
+        {
+            limited.StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
+            limited.Headers.RetryAfter.ShouldNotBeNull().Delta.ShouldNotBeNull().ShouldBeGreaterThanOrEqualTo(TimeSpan.FromSeconds(1));
+            limited.Headers.CacheControl.ShouldNotBeNull().NoStore.ShouldBeTrue();
+            ((string?)JsonNode.Parse(await limited.Content.ReadAsStringAsync(Token))!["code"]).ShouldBe("RateLimited");
+        }
+
+        // Another code from the same address (a coworker behind the same NAT; the same code with another number is another code), the same code from
+        // another address, and the other endpoint still answer.
+        (await PostActivationAsync(first, StartActivation, new { code = "ABCD-EFGJ", employeeNumber = "E-001" })).Status.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await PostActivationAsync(first, StartActivation, new { code = "ABCD-EFGH", employeeNumber = "E-002" })).Status.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await PostActivationAsync(second, StartActivation, code)).Status.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await PostActivationAsync(first, VerifyActivationOtp, new { activationId = "x", otp = "123456" })).Status.ShouldBe(HttpStatusCode.UnprocessableEntity);
+
+        // What is not a ticket (or not a code) shares one partition per address: ten of them spend it.
+        for (var attempt = 1; attempt < 10; attempt++)
+        {
+            (await PostActivationAsync(first, VerifyActivationOtp, new { activationId = "y" + attempt, otp = "123456" })).Status
                 .ShouldBe(HttpStatusCode.UnprocessableEntity, $"attempt {attempt + 1}");
         }
 
-        (await PostActivationAsync(first, StartActivation, new { code = "ABCD-EFGH", employeeNumber = "E-001" })).Status.ShouldBe(HttpStatusCode.TooManyRequests);
-        (await PostActivationAsync(first, VerifyActivationOtp, new { activationId = "x", otp = "123456" })).Status.ShouldBe(HttpStatusCode.TooManyRequests);
-        (await PostActivationAsync(second, StartActivation, new { code = "ABCD-EFGH", employeeNumber = "E-001" })).Status
-            .ShouldBe(HttpStatusCode.UnprocessableEntity, "the limit is per IP");
+        (await PostActivationAsync(first, VerifyActivationOtp, new { activationId = "z", otp = "123456" })).Status.ShouldBe(HttpStatusCode.TooManyRequests);
+        (await PostActivationAsync(second, VerifyActivationOtp, new { activationId = "z", otp = "123456" })).Status.ShouldBe(HttpStatusCode.UnprocessableEntity);
     }
 
     [Fact]
@@ -334,7 +353,7 @@ public sealed partial class StructureEndpointsTests
         return ((string)sheet["code"]!, (string)sheet["employeeNumber"]!);
     }
 
-    /// <summary>The app as the identity host sees it: no cookies, from its own address (the limit of <c>auth-sensitive</c> is per IP).</summary>
+    /// <summary>The app as the identity host sees it: no cookies, from its own address (the quota of <c>auth-sensitive</c> is per IP and code).</summary>
     private static HttpClient ActivationClient(IdentityServer identity, string ip)
     {
         var client = identity.Factory.CreateClient(new WebApplicationFactoryClientOptions

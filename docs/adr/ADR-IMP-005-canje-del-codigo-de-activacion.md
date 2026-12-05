@@ -24,12 +24,12 @@
 3. **El OTP solo va a un canal que el código no haya probado ya:**
    - un código recibido por correo prueba el correo, y uno recibido por SMS prueba el celular; ninguno de los dos pide OTP;
    - un código impreso pide OTP por SMS si hay celular y el SMS se entrega; si no, por correo si hay correo y el correo se entrega;
-   - si ningún canal entrega, el código y el número (con el límite por IP) son la prueba, como para el trabajador sin teléfono de 05 §8.4;
+   - si ningún canal entrega, el código y el número (con la cuota por IP y código) son la prueba, como para el trabajador sin teléfono de 05 §8.4;
    - cada remitente declara si entrega (`Delivers`); los de hoy dicen que no.
 4. **SEC-027 cuenta sobre `ActivationCode.Attempts`.** Cada envío de OTP y cada OTP tecleado gastan uno de 5, con un `UPDATE` condicionado (atómico), aunque haya varios boletos del mismo código. Con 5, el código muere y RH emite otro. Contar los envíos acota los SMS que alguien con el papel puede mandarle al trabajador.
 5. **Un intento fallido nunca dice por qué.** Un código desconocido, vencido, revocado, canjeado o sin intentos, un número equivocado o un trabajador dado de baja reciben el mismo `422 ActivationCodeInvalid`.
-   - Aplica la política `auth-sensitive` de 07 §1.7: 10 por 15 minutos por IP en las dos rutas.
-   - Un número equivocado no se puede contar por código: el hash incluye el número, así que no encuentra fila. Lo detienen los 40 bits del código, el número y el límite por IP.
+   - Aplica la cuota `auth-sensitive` de 07 §1.7: 10 por 15 minutos por IP y cuenta en cada ruta. La cuenta es el código: el HMAC del código y su número en `start`, el código del boleto en `verify-otp`. Una planta detrás de una sola IP activa a su gente sin bloquearse.
+   - Un número equivocado no se puede contar por código: el hash incluye el número, así que no encuentra fila. Lo detienen los 40 bits del código, el número, la cuota y el WAF por IP (SEC-055).
 
 ## Alternativas consideradas
 

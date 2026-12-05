@@ -1,6 +1,4 @@
-using System.Threading.RateLimiting;
 using Jornada.Identity.Security;
-using Microsoft.AspNetCore.RateLimiting;
 
 namespace Jornada.Identity.Activation;
 
@@ -28,12 +26,12 @@ internal sealed record VerifyActivationOtpRequest(string? ActivationId, string? 
 internal sealed record VerifyActivationOtpResponse(string ActivationId);
 
 /// <summary>
-/// The JSON endpoints of the activation (07 API-Session, 05 §8.4; ADR-IMP-005): anonymous, limited per IP by <c>auth-sensitive</c> (07 §1.7) and never
-/// cached. A failure is always the same <c>422 ActivationCodeInvalid</c>, whatever was wrong (SEC-027: generic messages, no enumeration).
+/// The JSON endpoints of the activation (07 API-Session, 05 §8.4; ADR-IMP-005): anonymous, limited per IP and code by <c>auth-sensitive</c> (07 §1.7;
+/// <see cref="ActivationAttemptLimiter"/>) and never cached. A failure is always the same <c>422 ActivationCodeInvalid</c>, whatever was wrong (SEC-027: generic messages, no enumeration).
 /// </summary>
 internal static class ActivationEndpoints
 {
-    /// <summary>The policy <c>auth-sensitive</c> of 07 §1.7 for the activation: 10 requests per 15 minutes per IP, across both endpoints.</summary>
+    /// <summary>The policy <c>auth-sensitive</c> of 07 §1.7 for the activation: 10 requests per 15 minutes per IP and code, on each endpoint.</summary>
     public const string AttemptsPolicy = "auth-sensitive";
 
     /// <summary>07 §1.7: 10 per 15 minutes.</summary>
@@ -48,38 +46,54 @@ internal static class ActivationEndpoints
     /// <summary>The code of the problem of every failure (07 §1.3).</summary>
     public const string InvalidCode = "ActivationCodeInvalid";
 
-    /// <summary>The limiter of <c>auth-sensitive</c>, one partition per IP (the WAF limits per IP before, SEC-055).</summary>
+    /// <summary>The code of the problem of a spent quota (07 §1.3).</summary>
+    public const string RateLimitedCode = "RateLimited";
+
+    /// <summary>
+    /// The flow and its quota. The quota is taken in the endpoint, once the body is read: its partition needs the code, which a rate-limiting policy,
+    /// partitioned before the body, cannot see.
+    /// </summary>
     public static IServiceCollection AddActivationEndpoints(this IServiceCollection services)
     {
         services.AddScoped<ActivationContactReader>();
         services.AddSingleton<ActivationTickets>();
+        services.AddSingleton<ActivationAttemptLimiter>();
         services.AddScoped<ActivationFlow>();
-        services.AddRateLimiter(options => options.AddPolicy(AttemptsPolicy, static context => RateLimitPartition.GetFixedWindowLimiter(
-            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-            static _ => new FixedWindowRateLimiterOptions { PermitLimit = PermitsPerWindow, Window = Window, QueueLimit = 0 })));
         return services;
     }
 
     public static IEndpointRouteBuilder MapJornadaActivationEndpoints(this IEndpointRouteBuilder endpoints)
     {
-        var group = endpoints.MapGroup(Prefix).RequireRateLimiting(AttemptsPolicy);
+        var group = endpoints.MapGroup(Prefix);
         group.MapPost("/start", StartAsync);
         group.MapPost("/verify-otp", VerifyOtpAsync);
         return endpoints;
     }
 
-    internal static async Task<IResult> StartAsync(HttpContext context, StartActivationRequest? request, ActivationFlow flow)
+    internal static async Task<IResult> StartAsync(HttpContext context, StartActivationRequest? request, ActivationFlow flow, ActivationAttemptLimiter limiter)
     {
         NoStore(context);
+        if (!limiter.TryAcquire(context.Connection.RemoteIpAddress, "start", flow.StartAccount(request?.Code, request?.EmployeeNumber), out var wait))
+        {
+            return Limited(context, wait);
+        }
+
         var started = await flow.StartAsync(request?.Code, request?.EmployeeNumber, context.RequestAborted).ConfigureAwait(false);
         return started is null
             ? Invalid()
             : Results.Ok(new StartActivationResponse(started.Ticket, started.OtpChannel?.ToString(), started.OtpDestination));
     }
 
-    internal static async Task<IResult> VerifyOtpAsync(HttpContext context, VerifyActivationOtpRequest? request, ActivationFlow flow)
+    internal static async Task<IResult> VerifyOtpAsync(
+        HttpContext context, VerifyActivationOtpRequest? request, ActivationFlow flow, ActivationTickets tickets, ActivationAttemptLimiter limiter)
     {
         NoStore(context);
+        var account = tickets.Read(request?.ActivationId, verified: false)?.CodeId.ToString("N") ?? ActivationAttemptLimiter.Malformed;
+        if (!limiter.TryAcquire(context.Connection.RemoteIpAddress, "verify-otp", account, out var wait))
+        {
+            return Limited(context, wait);
+        }
+
         var verified = await flow.VerifyOtpAsync(request?.ActivationId, request?.Otp, context.RequestAborted).ConfigureAwait(false);
         return verified is null ? Invalid() : Results.Ok(new VerifyActivationOtpResponse(verified));
     }
@@ -89,6 +103,18 @@ internal static class ActivationEndpoints
     {
         context.Response.Headers.CacheControl = "no-store";
         context.Response.Headers.Pragma = "no-cache";
+    }
+
+    // 07 §1.3 and §1.7: 429 RateLimited with Retry-After.
+    private static IResult Limited(HttpContext context, int retryAfterSeconds)
+    {
+        context.Response.Headers.RetryAfter = ActivationAttemptLimiter.RetryAfter(retryAfterSeconds);
+        return Results.Problem(
+            statusCode: StatusCodes.Status429TooManyRequests,
+            title: "Demasiados intentos",
+            detail: "Espera unos minutos y vuelve a intentarlo.",
+            type: "https://errors.jornada.mx/" + RateLimitedCode,
+            extensions: new Dictionary<string, object?> { ["code"] = RateLimitedCode });
     }
 
     private static IResult Invalid() => Results.Problem(

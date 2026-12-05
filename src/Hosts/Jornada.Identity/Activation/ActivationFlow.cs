@@ -30,6 +30,15 @@ internal sealed class ActivationFlow(
     /// <summary>SEC-027: the one-time passwords sent and typed for one code; at the fifth the code is spent, and human resources issues another.</summary>
     public const int MaxAttempts = SignInCodes.MaxAttempts;
 
+    /// <summary>
+    /// The account of a start for the quota <c>auth-sensitive</c> (<see cref="ActivationAttemptLimiter"/>): the HMAC of the code and its number, the same
+    /// one the row of the code keeps; <see cref="ActivationAttemptLimiter.Malformed"/> when they cannot be a code and a number.
+    /// </summary>
+    public string StartAccount(string? code, string? employeeNumber) =>
+        ActivationCodes.TryNormalize(code, out var canonical) && ActivationCodes.TryNormalizeEmployeeNumber(employeeNumber, out var number)
+            ? Convert.ToBase64String(hasher.Hash(canonical, number))
+            : ActivationAttemptLimiter.Malformed;
+
     /// <summary>Starts the activation of a code, or null when the code, the number or its worker cannot activate.</summary>
     public async Task<StartedActivation?> StartAsync(string? code, string? employeeNumber, CancellationToken cancellationToken)
     {
