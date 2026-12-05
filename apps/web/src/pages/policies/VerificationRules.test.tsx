@@ -170,11 +170,11 @@ afterEach(() => {
 });
 
 describe('the menu of the tenant (09 §3.5)', () => {
-  it('shows the policies to whoever reads them', async () => {
-    renderRules('/', reader, []);
+  it('offers the policies on the page of the settings to whoever configures them (Policy.Configure)', async () => {
+    renderRules('/configuracion', tenantSession(['Policy.View', 'Policy.Configure']), []);
 
-    const nav = await screen.findByRole('navigation', { name: 'Menú principal' });
-    expect(within(nav).getByRole('link', { name: 'Políticas' })).toHaveAttribute(
+    const screens = await screen.findByRole('navigation', { name: 'Pantallas de configuración' });
+    expect(within(screens).getByRole('link', { name: /Políticas/ })).toHaveAttribute(
       'href',
       '/configuracion/politicas',
     );

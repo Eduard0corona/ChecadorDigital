@@ -2,18 +2,16 @@ import { keyFromSelector, type SelectorKey } from 'i18next';
 import {
   BookMarked,
   CalendarClock,
-  CalendarDays,
   ChartColumn,
   ClipboardCheck,
   House,
   Landmark,
-  Network,
   Settings,
-  ShieldCheck,
   Timer,
   Users,
   type LucideIcon,
 } from 'lucide-react';
+import { settingsPermissions } from './settings';
 
 /** The key of the label of an entry of the menu (`nav.*` in @jornada/i18n), from `keyFromSelector`, which checks it against the catalogue. */
 export type NavKey = SelectorKey;
@@ -23,8 +21,11 @@ export interface MenuItem {
   path: string;
   label: NavKey;
   icon: LucideIcon;
-  /** A permission of the matrix (PermissionMatrix) held over others; none for the start page and for the portal of the worker. */
-  permission?: string;
+  /**
+   * A permission of the matrix (PermissionMatrix) held over others, or several of which any one is enough; none for the start page and for the portal
+   * of the worker.
+   */
+  permission?: string | readonly string[];
   /**
    * A permission of the matrix the person holds for themselves (`permissions` of the session): the portal of the worker in `/mi` (09 §3.4 `[WT]`), which
    * is about the person and never about others.
@@ -53,11 +54,13 @@ export const menu: readonly MenuItem[] = [
     icon: ClipboardCheck,
     permission: 'PunchReview.View',
   },
+  // The workers (UX-077): GET /employees asks for Organization.Manage (HR and the administrator), so the auditor and support, who read the structure
+  // with Organization.View, would open an empty section that answers 403 (BLK-F1-008 part 8b).
   {
     path: '/personas',
     label: keyFromSelector(($) => $.nav.people),
     icon: Users,
-    permission: 'Organization.View',
+    permission: 'Organization.Manage',
   },
   {
     path: '/periodos',
@@ -77,36 +80,13 @@ export const menu: readonly MenuItem[] = [
     icon: Landmark,
     permission: 'Export.Authority',
   },
+  // The settings (09 §3.5; BLK-F1-008 part 8b): one entry for whoever configures any of its screens (`settings.ts`), whose page lists them. The auditor
+  // and support read some of them through the API, but 09 §3.5 gives the auditor no Configuración.
   {
     path: '/configuracion',
     label: keyFromSelector(($) => $.nav.settings),
     icon: Settings,
-    permission: 'Organization.Manage',
-  },
-  // UX-095 (BLK-F1-004), a screen of the settings (09 §3.5) with its own entry until the page of the settings lists its screens: the templates of
-  // schedule are read with Policy.View and written with Policy.Manage (07), both over the whole tenant.
-  {
-    path: '/configuracion/horarios',
-    label: keyFromSelector(($) => $.nav.schedules),
-    icon: CalendarDays,
-    permission: 'Policy.View',
-  },
-  // UX-096 (BLK-F1-005), another screen of the settings with its own entry: the rules of verification are read with Policy.View and written with
-  // Policy.Configure (ADM, with a recent authentication), both over the whole tenant.
-  {
-    path: '/configuracion/politicas',
-    label: keyFromSelector(($) => $.nav.policies),
-    icon: ShieldCheck,
-    permission: 'Policy.View',
-  },
-  // UX-092, the section "Red de la oficina" (BLK-F1-007), with its own entry until the page of the settings lists its screens. 09 gives UX-092 to the
-  // administrator of the tenant, who alone adds and deactivates the networks (07: "ADM (reauth)"), so the entry asks for AllowedIpRange.Manage; the API
-  // lets HR, the auditor and support read them with Organization.View (BLK-F1-007 part 7b-1).
-  {
-    path: '/configuracion/red',
-    label: keyFromSelector(($) => $.nav.officeNetwork),
-    icon: Network,
-    permission: 'AllowedIpRange.Manage',
+    permission: settingsPermissions,
   },
   // The console of the platform (09 §3.6): the regulatory catalogue, UX-121. Platform.View is held only by the roles of the platform, whose reach is
   // the platform itself, never the workers (SEC-028).
@@ -142,6 +122,16 @@ export function menuFor(
       ? permissions.has(item.ownPermission)
       : item.permission === undefined
         ? !isOnlyWorker(permissionsOverOthers, permissions)
-        : permissionsOverOthers.has(item.permission),
+        : holdsAny(permissionsOverOthers, item.permission),
   );
+}
+
+/** Whether the permissions over others hold the one asked for, or any one of several. */
+export function holdsAny(
+  permissionsOverOthers: ReadonlySet<string>,
+  permission: string | readonly string[],
+): boolean {
+  return typeof permission === 'string'
+    ? permissionsOverOthers.has(permission)
+    : permission.some((code) => permissionsOverOthers.has(code));
 }

@@ -183,11 +183,11 @@ afterEach(() => {
 });
 
 describe('the menu of the tenant (09 §3.5)', () => {
-  it('shows the network of the office to the administrator', async () => {
-    renderNetwork('/', admin, []);
+  it('offers the network of the office on the page of the settings to the administrator', async () => {
+    renderNetwork('/configuracion', admin, []);
 
-    const nav = await screen.findByRole('navigation', { name: 'Menú principal' });
-    expect(within(nav).getByRole('link', { name: 'Red de la oficina' })).toHaveAttribute(
+    const screens = await screen.findByRole('navigation', { name: 'Pantallas de configuración' });
+    expect(within(screens).getByRole('link', { name: /Red de la oficina/ })).toHaveAttribute(
       'href',
       '/configuracion/red',
     );

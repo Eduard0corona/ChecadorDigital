@@ -30,6 +30,7 @@ import { EndAssignmentPage } from '../pages/schedules/EndAssignmentPage';
 import { NewAssignmentPage } from '../pages/schedules/NewAssignmentPage';
 import { NewSchedulePage } from '../pages/schedules/NewSchedulePage';
 import { SchedulesPage } from '../pages/schedules/SchedulesPage';
+import { SettingsPage } from '../pages/settings/SettingsPage';
 import { menu } from './menu';
 import { Shell } from './Shell';
 
@@ -41,9 +42,7 @@ export const referenceEnabled =
 const sectionPages: Partial<Record<string, ReactNode>> = {
   '/mi': <MyDayPage />,
   '/plataforma/catalogo-normativo': <RegulatoryCatalogPage />,
-  '/configuracion/horarios': <SchedulesPage />,
-  '/configuracion/politicas': <VerificationRulesPage />,
-  '/configuracion/red': <OfficeNetworkPage />,
+  '/configuracion': <SettingsPage />,
 };
 
 /** The routes of the web: the shell with its session, the start page, one route per section of the menu, and the 404 of the app. */
@@ -67,6 +66,32 @@ export const routes: RouteObject[] = [
               </RequirePermission>
             ),
         })),
+      // The screens of the settings (`settings.ts`), each with the permission that reads it: the page of the settings offers them to whoever configures
+      // them, and a link still opens them to whoever reads them.
+      {
+        path: 'configuracion/red',
+        element: (
+          <RequirePermission permission="AllowedIpRange.Manage">
+            <OfficeNetworkPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/horarios',
+        element: (
+          <RequirePermission permission="Policy.View">
+            <SchedulesPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/politicas',
+        element: (
+          <RequirePermission permission="Policy.View">
+            <VerificationRulesPage />
+          </RequirePermission>
+        ),
+      },
       {
         path: 'plataforma/catalogo-normativo/nueva',
         element: (

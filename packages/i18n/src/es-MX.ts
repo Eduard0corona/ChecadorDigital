@@ -964,6 +964,15 @@ export const esMX = {
         },
       },
     },
+    // The page of the settings (09 §3.5, BLK-F1-008 part 8b): the screens the person configures, each with what it is for.
+    settings: {
+      title: 'Configuración',
+      screens: 'Pantallas de configuración',
+      network: 'Las redes de la oficina desde las que un registro en la web queda verificado.',
+      schedules: 'Las plantillas de horario y a quién se asigna cada una.',
+      policies:
+        'Las reglas de verificación, los grupos de políticas y la política de cada persona.',
+    },
     section: {
       comingTitle: 'Esta sección todavía no está lista',
       comingBody: 'Llega con los siguientes pasos del producto.',
