@@ -15,6 +15,7 @@
    - Solo responde por un código sin canjear, sin revocar y sin vencer a `@AtUtc`.
    - Fija el `TenantId` del código en `SESSION_CONTEXT` y lee de `org.Employee` el nombre, el correo y el celular de ese trabajador, y si tiene una relación laboral abierta. Antes de terminar (también si falla), borra el contexto.
    - Identity recibe solo `EXECUTE` sobre el procedimiento, nunca `SELECT` sobre `org`. La API y el *worker* no lo reciben.
+   - El límite vale lo que vale la fila del código, así que Identity no puede crearla ni reabrirla: en `identity.ActivationCode` solo lee y actualiza `Attempts` (`DENY INSERT, DELETE` y `DENY UPDATE` de las demás columnas, en `050_identity.sql`). Los códigos los emite y los revoca la API.
    - Lo crea `db/security` (`055_identity_activation.sql`): corre después de las migraciones de todos los esquemas, y el procedimiento une dos esquemas de migraciones distintas.
    - El contacto no se guarda en `identity` mientras no exista la cuenta. Ya con cuenta, el correo y el celular son datos de la cuenta, como hoy.
 2. **El estado entre `start`, `verify-otp` y el *login* viaja en un boleto de activación.**
@@ -49,7 +50,7 @@
   - con proveedores reales de correo y SMS, el OTP se activa sin cambiar el flujo.
 - **Negativas:**
   - el procedimiento fija `SESSION_CONTEXT` en la conexión de Identity mientras corre. Lo borra al terminar, y sin permisos sobre `org` Identity no podría leer nada con él;
-  - el límite por código abierto es defensa en profundidad, no una barrera absoluta: Identity puede escribir `identity.ActivationCode`. Una instancia comprometida que conozca el ID de un trabajador podría insertar un código para él, pero vería solo a ese trabajador y dejaría la fila;
+  - una instancia comprometida de Identity ve el contacto de los trabajadores que tengan un código abierto emitido por la API (con su ID, que sale del boleto o de la tabla), mientras siga abierto: no puede emitir códigos ni reabrirlos;
   - las instancias de Identity comparten el anillo de llaves de Data Protection, como ya lo exigen sus cookies entre páginas;
   - mientras ningún canal entregue, un código impreso no confirma el correo ni el celular de la cuenta: el trabajador entra con contraseña hasta confirmarlos.
 
