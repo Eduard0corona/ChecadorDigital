@@ -830,23 +830,28 @@ describe('the rules of the data of a worker (the same as the API)', () => {
 const PRINT = '/personas/invitaciones/imprimir';
 
 /** The answer of POST /invitations/print for the workers asked, in their order: a code, its QR and when it expires (7 days). */
-const printed = (body: unknown): Reply => {
-  const ids = (body as { employeeIds: string[] }).employeeIds;
-  return {
-    status: 200,
-    body: {
-      items: ids.map((id, index) => ({
-        invitationId: `inv-${id}`,
-        employeeId: id,
-        displayName: id === 'emp-ana' ? 'Ana López' : 'Dora Paz',
-        employeeNumber: id === 'emp-ana' ? '0042' : '0077',
-        code: `K7Q2-M9XA-P${String(index)}`,
-        qrPayload: `JACT1:K7Q2M9XAP${String(index)}:${id === 'emp-ana' ? '0042' : '0077'}`,
-        expiresAt: '2026-12-12T15:00:00Z',
-      })),
-    },
+const printed = (body: unknown): Reply => printedExpiring('2026-12-12T15:00:00Z')(body);
+
+/** The answer of a print whose codes expire at expiresAt. */
+const printedExpiring =
+  (expiresAt: string) =>
+  (body: unknown): Reply => {
+    const ids = (body as { employeeIds: string[] }).employeeIds;
+    return {
+      status: 200,
+      body: {
+        items: ids.map((id, index) => ({
+          invitationId: `inv-${id}`,
+          employeeId: id,
+          displayName: id === 'emp-ana' ? 'Ana López' : 'Dora Paz',
+          employeeNumber: id === 'emp-ana' ? '0042' : '0077',
+          code: `K7Q2-M9XA-P${String(index)}`,
+          qrPayload: `JACT1:K7Q2M9XAP${String(index)}:${id === 'emp-ana' ? '0042' : '0077'}`,
+          expiresAt,
+        })),
+      },
+    };
   };
-};
 
 /** The page of the sheets with the workers as the list leaves them. */
 const chosenState = (...workers: [string, string][]) => ({
@@ -934,7 +939,9 @@ describe('RF-ADM-008, the printed invitations', () => {
       first.getByRole('img', { name: 'Código QR de activación de Ana López' }),
     ).toBeInTheDocument();
     // The time of the browser that prints, with its zone named: never ambiguous.
-    expect(first.getByText(/^Vence el 12\/12\/2026 a las 09:00 \(.+\)\.$/)).toBeInTheDocument();
+    expect(
+      first.getByText('Vence el 12/12/2026 a las 09:00 (hora estándar central).'),
+    ).toBeInTheDocument();
     expect(
       first.getByText('Este código es personal y sirve una sola vez. No lo compartas.'),
     ).toBeInTheDocument();
@@ -952,6 +959,29 @@ describe('RF-ADM-008, the printed invitations', () => {
     expect(router.state.location.pathname).toBe(PEOPLE);
     expect(screen.queryByText('K7Q2-M9XA-P0')).not.toBeInTheDocument();
   });
+
+  it.each([
+    ['2026-07-10T15:00:00Z', 'Vence el 10/07/2026 a las 08:00 (hora de verano del Pacífico).'],
+    ['2026-12-12T15:00:00Z', 'Vence el 12/12/2026 a las 07:00 (hora estándar del Pacífico).'],
+  ])(
+    'names the zone at the moment each sheet expires, so a zone with daylight saving time matches its hour (%s)',
+    async (expiresAt, expires) => {
+      const user = userEvent.setup();
+      const resolved = Intl.DateTimeFormat().resolvedOptions();
+      vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({
+        ...resolved,
+        timeZone: 'America/Tijuana',
+      });
+      renderPeople(chosenState(['emp-ana', 'Ana López']), hr, {
+        print: printedExpiring(expiresAt),
+      });
+
+      await user.click(await screen.findByRole('button', { name: 'Generar las hojas' }));
+
+      const sheet = within(await screen.findByRole('article', { name: 'Invitación de Ana López' }));
+      expect(sheet.getByText(expires)).toBeInTheDocument();
+    },
+  );
 
   it.each([
     [

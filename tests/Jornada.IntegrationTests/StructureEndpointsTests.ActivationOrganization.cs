@@ -45,12 +45,15 @@ public sealed partial class StructureEndpointsTests
         (await dispatcher.DispatchBatchAsync(Token)).ShouldBe(1);
 
         // The invitation is activated at the moment of the redemption (the RedeemedAtUtc of the code, which the procedure also wrote as the moment of the
-        // message), not when the worker delivered it; Bruno's is untouched.
+        // message), not when the worker delivered it; Bruno's is untouched, and so is his code: the activation revokes only the codes of who activated.
         var anaInvitation = await InvitationOfAsync(hr, ana);
         anaInvitation["status"]!.GetValue<string>().ShouldBe("Activated");
         var redeemed = (await CodesOfAsync(identity.Database, ana)).ShouldHaveSingleItem().RedeemedAtUtc.ShouldNotBeNull();
         anaInvitation["activatedAt"]!.GetValue<string>().ShouldBe(Rfc3339(redeemed));
         (await InvitationOfAsync(hr, bruno))["status"]!.GetValue<string>().ShouldBe("Sent");
+        var brunoCode = (await CodesOfAsync(identity.Database, bruno)).ShouldHaveSingleItem();
+        brunoCode.RedeemedAtUtc.ShouldBeNull();
+        brunoCode.RevokedAtUtc.ShouldBeNull();
 
         // The role Employee over herself, from today, granted by whoever printed her code; and she now sees it in her session.
         var assignments = await EmployeeAssignmentsAsync(identity.Database, anaUser);

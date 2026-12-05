@@ -19,15 +19,22 @@ type Translate = ReturnType<typeof useTranslation>['t'];
 
 /**
  * The zone of the dates of the sheets: the one of the browser that prints them, where human resources hands them over. The answer of the API does not
- * bring the zone of each worker; the zone is named on the sheet with its long name, so the time is never ambiguous (05 §2.4).
+ * bring the zone of each worker.
  */
-function sheetZone(): { zone: string; name: string } {
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const name =
+function sheetZone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
+/**
+ * The long name of a zone at an instant, so the time is never ambiguous (05 §2.4). At that instant, not at any other: a zone with daylight saving time
+ * (America/Tijuana, America/Matamoros…) has one name in summer and another in winter, and the name has to match the time written beside it.
+ */
+function zoneName(zone: string, instant: string): string {
+  return (
     new Intl.DateTimeFormat('es-MX', { timeZone: zone, timeZoneName: 'long' })
-      .formatToParts(new Date(0))
-      .find((part) => part.type === 'timeZoneName')?.value ?? zone;
-  return { zone, name };
+      .formatToParts(new Date(instant))
+      .find((part) => part.type === 'timeZoneName')?.value ?? zone
+  );
 }
 
 /** The message of a refused print (07 §1.3, part 9b): the worker who stopped it by their name, which the problem never carries (only their id). */
@@ -58,13 +65,7 @@ function refusal(t: Translate, error: ApiProblem, workers: ChosenWorker[]): stri
 }
 
 /** The sheet of one worker: what the app asks for (the code, or its QR, and the number), when it expires, and the three steps. */
-function Sheet({
-  sheet,
-  zone,
-}: {
-  sheet: PrintedInvitation;
-  zone: { zone: string; name: string };
-}) {
+function Sheet({ sheet, zone }: { sheet: PrintedInvitation; zone: string }) {
   const { t } = useTranslation();
   return (
     <article
@@ -100,9 +101,9 @@ function Sheet({
       </div>
       <p>
         {t(($) => $.page.people.invitations.sheets.sheet.expires, {
-          date: formatDate(sheet.expiresAt, zone.zone),
-          time: formatTime(sheet.expiresAt, zone.zone),
-          zone: zone.name,
+          date: formatDate(sheet.expiresAt, zone),
+          time: formatTime(sheet.expiresAt, zone),
+          zone: zoneName(zone, sheet.expiresAt),
         })}
       </p>
       <ol className="flex list-decimal flex-col gap-1 pl-6">

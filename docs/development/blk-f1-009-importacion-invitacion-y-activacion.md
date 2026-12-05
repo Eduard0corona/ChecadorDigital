@@ -277,7 +277,7 @@ El diseño está en [ADR-IMP-005](../adr/ADR-IMP-005-canje-del-codigo-de-activac
 ### Decisiones y `SUPUESTO:` (parte 9c)
 
 - `SUPUESTO:` las hojas se arman en la web y las imprime el navegador, no un PDF del servidor (QuestPDF). Los códigos ya llegan en claro a la web en la respuesta de 9b (`no-store`), así que el servidor no guarda ni arma otro archivo con ellos. Además, sin QuestPDF no hay que resolver su licencia (condición de A-07), y "Guardar como PDF" del navegador da el PDF por lote de 10 BLK-F1-009.
-- `SUPUESTO:` el vencimiento se escribe en la zona del navegador que imprime, con su nombre largo. La respuesta de 9b no trae la zona del centro de cada trabajador, y RH entrega las hojas donde las imprime.
+- `SUPUESTO:` el vencimiento se escribe en la zona del navegador que imprime, con su nombre largo en el instante del vencimiento (el de verano o el de invierno, según la fecha). La respuesta de 9b no trae la zona del centro de cada trabajador, y RH entrega las hojas donde las imprime.
 - `SUPUESTO:` los dos 409 de la impresión llevan `reason` (07 §4, como `PunchNotRecorded`): `EmployeeTerminated` y `AccountActivated`. El código sigue siendo `InvalidStateTransition`, así que ningún cliente que ya lo lea cambia.
 - `SUPUESTO:` la invitación activada conserva el código y el envío de su última hoja, así que su `ActivatedAtUtc` (el canje) puede quedar antes de su `SentAtUtc`. El código canjeado es el que tiene `RedeemedAtUtc` en `identity.ActivationCode`: el mensaje solo lleva la cuenta y el trabajador (07 §5.2).
 - Dependencia nueva: `qrcode-generator` 2.0.4 (MIT, sin dependencias, con sus tipos, publicada el 7-ago-2025), justificada en `pnpm-workspace.yaml`.
