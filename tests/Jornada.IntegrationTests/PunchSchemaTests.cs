@@ -157,6 +157,27 @@ public sealed class PunchSchemaTests(SqlServerFixture sql)
         (await AppendOnlyTests.ExecuteAsync(connection, CanonicalPunch(("LocationCommitment", "0x" + new string('0', 64)), ("MunicipalityCode", "'25006'"))))
             .ShouldBe(1, "control: a canonical punch with the commitment of its location and the municipality it fell in");
 
+        // BLK-F1-010 part 10d-2: the geofence of a canonical punch, named with its version and its distance at 100 m (0 inside), or Indeterminate without them.
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, ProvisionalPunchWith("GeofenceResult", "'Indeterminate'")))).Number
+            .ShouldBe(547, "a provisional punch with a geofence");
+        foreach (var (overrides, reason) in new (string Column, string Value)[][]
+        {
+            [("GeofenceResult", "'Near'")],
+            [("GeofenceResult", "'Outside'"), ("GeofenceVersionId", "NEWID()"), ("GeofenceDistanceM", "250")],
+            [("GeofenceResult", "'Outside'"), ("GeofenceVersionId", "NEWID()"), ("GeofenceDistanceM", "-100")],
+            [("GeofenceResult", "'Inside'"), ("GeofenceVersionId", "NEWID()"), ("GeofenceDistanceM", "100")],
+            [("GeofenceResult", "'Outside'")],
+            [("GeofenceResult", "'Outside'"), ("GeofenceVersionId", "NEWID()")],
+            [("GeofenceResult", "'Indeterminate'"), ("GeofenceDistanceM", "0")],
+            [("GeofenceVersionId", "NEWID()"), ("GeofenceDistanceM", "0")],
+        }.Select(static overrides => (overrides, string.Join(", ", overrides.Select(static column => $"{column.Column} = {column.Value}")))))
+        {
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, CanonicalPunch(overrides)))).Number.ShouldBe(547, reason);
+        }
+
+        (await AppendOnlyTests.ExecuteAsync(connection, CanonicalPunch(("GeofenceResult", "'Outside'"), ("GeofenceVersionId", "NEWID()"), ("GeofenceDistanceM", "300")))).ShouldBe(1, "control: outside by 300 m");
+        (await AppendOnlyTests.ExecuteAsync(connection, CanonicalPunch(("GeofenceResult", "'Indeterminate'")))).ShouldBe(1, "control: no reading, or no geofence in force");
+
         // The domains of the canonical columns.
         foreach (var (column, value) in new[]
         {
@@ -177,7 +198,7 @@ public sealed class PunchSchemaTests(SqlServerFixture sql)
         // A canonical punch is evidence like any other: not even the owner changes it.
         (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "UPDATE [time].Punch SET InitialStatus = 'UnderReview' WHERE Folio IS NOT NULL;")))
             .Number.ShouldBe(51000);
-        (await ScalarAsync(connection, "SELECT COUNT(*) FROM [time].Punch WHERE Folio IS NOT NULL;")).ShouldBe(5, "the five controls");
+        (await ScalarAsync(connection, "SELECT COUNT(*) FROM [time].Punch WHERE Folio IS NOT NULL;")).ShouldBe(7, "the seven controls");
         (await ScalarAsync(connection, "SELECT COUNT(*) FROM [time].Punch WHERE Folio IS NULL;")).ShouldBe(1);
     }
 

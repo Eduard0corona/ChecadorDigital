@@ -142,6 +142,18 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
                         .HasColumnType("varchar(13)")
                         .UseCollation("Latin1_General_100_BIN2");
 
+                    b.Property<int?>("GeofenceDistanceM")
+                        .HasColumnType("int");
+
+                    b.Property<string>("GeofenceResult")
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid?>("GeofenceVersionId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<short?>("InitialRiskScore")
                         .HasColumnType("smallint");
 
@@ -281,6 +293,12 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
                             t.HasCheckConstraint("CK_Punch_CommentCommitment", "[CommentCommitment] IS NULL OR [LedgerSeq] IS NOT NULL");
 
                             t.HasCheckConstraint("CK_Punch_Folio", "[Folio] IS NULL OR [Folio] LIKE 'J-[0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z]-[0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z]'");
+
+                            t.HasCheckConstraint("CK_Punch_Geofence", "([GeofenceResult] IS NULL AND [GeofenceVersionId] IS NULL AND [GeofenceDistanceM] IS NULL) OR ([LedgerSeq] IS NOT NULL AND (([GeofenceVersionId] IS NULL AND [GeofenceDistanceM] IS NULL AND [GeofenceResult] = 'Indeterminate') OR ([GeofenceResult] IS NOT NULL AND [GeofenceVersionId] IS NOT NULL AND [GeofenceDistanceM] IS NOT NULL AND ([GeofenceResult] <> 'Inside' OR [GeofenceDistanceM] = 0))))");
+
+                            t.HasCheckConstraint("CK_Punch_GeofenceDistance", "[GeofenceDistanceM] IS NULL OR ([GeofenceDistanceM] >= 0 AND [GeofenceDistanceM] % 100 = 0)");
+
+                            t.HasCheckConstraint("CK_Punch_GeofenceResult", "[GeofenceResult] IS NULL OR [GeofenceResult] IN ('Inside', 'Outside', 'Indeterminate')");
 
                             t.HasCheckConstraint("CK_Punch_InitialRiskScore", "[InitialRiskScore] IS NULL OR [InitialRiskScore] >= 0");
 

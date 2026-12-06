@@ -1,4 +1,5 @@
 using System.Net;
+using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.Organization.Contracts.Verification;
 using Jornada.Modules.TimeTracking.Domain;
 using Jornada.SharedKernel;
@@ -38,12 +39,13 @@ internal sealed record PunchFacts(
     LocationReading? Location = null);
 
 /// <summary>
-/// What a method gave for a punch: its result (RN-142), and what the chain keeps of the check of the method <c>WebIp</c> (<c>ipCheck</c>, 05 §7.6). The
-/// geofence and the QR add theirs with their blocks (BLK-F1-010, BLK-F1-023).
+/// What a method gave for a punch: its result (RN-142), and what the chain keeps of the check of the method <c>WebIp</c> (<c>ipCheck</c>, 05 §7.6) and of
+/// the method <c>Geofence</c> (<c>geofence</c>, 05 §5.3, D34). The QR adds its own with its block (BLK-F1-023).
 /// </summary>
 /// <param name="Outcome">The result of the method.</param>
 /// <param name="Ip">The check of the address; only from the evaluator of <c>WebIp</c>.</param>
-internal sealed record MethodEvaluation(MethodOutcome Outcome, IpCheck? Ip = null);
+/// <param name="Geofence">What the geofences of the work site said; only from the evaluator of <c>Geofence</c> (BLK-F1-010 part 10d-2).</param>
+internal sealed record MethodEvaluation(MethodOutcome Outcome, IpCheck? Ip = null, GeofenceOutcome? Geofence = null);
 
 /// <summary>
 /// The evaluator of one method of verification (05 §7.1 step 5: <c>GeofenceEvaluator</c>, <c>WebIpEvaluator</c>, <c>RotatingQrEvaluator</c>,

@@ -33,6 +33,7 @@ public static class TimeTrackingModule
         // 05 §7.1 step 5: the evaluators of the methods of verification, one per method (BLK-F1-007: WebIp).
         services.AddScoped<IMethodEvaluator, WebIpEvaluator>();
         services.AddScoped<IMethodEvaluator, FreeLocationEvaluator>();
+        services.AddScoped<IMethodEvaluator, GeofenceEvaluator>();
         return services.AddJornadaApplication(typeof(TimeTrackingModule).Assembly);
     }
 
