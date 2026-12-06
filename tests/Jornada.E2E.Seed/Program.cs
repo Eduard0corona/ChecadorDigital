@@ -63,7 +63,7 @@ foreach (var account in new[] { email, adminEmail, targetEmail })
 // every run, so the tests find this worker by it and never one of a previous run (they stay: the history of the structure is kept). Without
 // an email or a phone of the record (encrypted, 06 §6) the record is of the kiosk only (CK_Employee_Channel); its account signs in with its own email.
 // Remote since the same day (06 ENT-WorkModeAssignment): the rule of verification by default lets a remote worker punch from the browser, and an on-site
-// one only from the app (02 §4.1; BLK-F1-005 part 5e-2), and the E2E tests punch from the browser.
+// one only from the app (02 §4.1; BLK-F1-005 part 5e-2), and the E2E tests punch from the browser. Its own rule, below, keeps the browser.
 var employee = Guid.CreateVersion7();
 await ExecuteInTenantAsync(connectionString, tenant, """
     SET XACT_ABORT ON;
@@ -92,6 +92,28 @@ await ExecuteInTenantAsync(connectionString, tenant, """
     INSERT INTO sched.WorkModeAssignment (Id, TenantId, EmployeeId, WorkMode, ValidFrom, CreatedAtUtc) VALUES (NEWID(), @tenant, @employee, 'Remote', '2000-01-01', @now);
     COMMIT;
     """, ("@employee", employee), ("@number", employeeNumber)).ConfigureAwait(false);
+
+// Its rule of verification (06 ENT-VerificationRule, ENT-PolicyValue; BLK-F1-010 part 10h-2): the browser in every work mode, with a free reading of the
+// location at every punch (RF-VER-001, RN-142 FreeLocation), set on this worker alone (scope Employee, the most specific of the resolution), as an
+// administrator configures it explicitly for a remote worker (PRV-016). The rule is created once per tenant, by its name; the value is new on every run,
+// as the worker is. The E2E tests punch with the location the browser gives, and without it (RF-VER-001 CA3).
+await ExecuteInTenantAsync(connectionString, tenant, """
+    SET XACT_ABORT ON;
+    BEGIN TRANSACTION;
+    DECLARE @rule uniqueidentifier = (SELECT Id FROM org.VerificationRule WHERE Name = N'E2E: navegador con ubicación libre');
+    IF @rule IS NULL
+    BEGIN
+        SET @rule = NEWID();
+        INSERT INTO org.VerificationRule (Id, TenantId, Name, Version, ExpressionJson, FailureAction, Status, CreatedAtUtc)
+        VALUES (@rule, @tenant, N'E2E: navegador con ubicación libre', 1,
+            N'{"byWorkMode":{"OnSite":{"allowedChannels":["Web"],"default":{"allOf":[{"anyOf":["FreeLocation"]}]}},"Remote":{"allowedChannels":["Web"],"default":{"allOf":[{"anyOf":["FreeLocation"]}]}},"Field":{"allowedChannels":["Web"],"default":{"allOf":[{"anyOf":["FreeLocation"]}]}}}}',
+            'Flag', 'Active', SYSUTCDATETIME());
+    END;
+    INSERT INTO org.PolicyValue (Id, TenantId, Policy, [Key], ScopeType, ScopeId, ValueJson, ValidFrom, ValidTo, ChangeReason, CreatedAtUtc)
+    VALUES (NEWID(), @tenant, 'Verification', 'rule_id', 'Employee', @employee, N'"' + LOWER(CONVERT(nchar(36), @rule)) + N'"', '2000-01-01', NULL,
+        N'E2E: ubicación libre en cada registro web', SYSUTCDATETIME());
+    COMMIT;
+    """, ("@employee", employee)).ConfigureAwait(false);
 
 var id = Guid.CreateVersion7();
 Check(await users.CreateAsync(

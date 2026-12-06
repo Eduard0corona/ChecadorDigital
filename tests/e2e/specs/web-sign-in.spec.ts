@@ -10,7 +10,8 @@ import { identityUrl } from '../support/urls';
  * a second factor (SEC-024 by role, BLK-F1-009 part 9d-2: the enrolment, the recovery codes and the code of the app are in web-admin.spec.ts). Then the
  * sign-out (SEC-026: revokes the refresh token; SEC-044: needs X-CSRF) and a second sign-in with the password. Every page of the identity provider passes
  * axe (TST-111). Then the portal of the worker (BLK-F0-012, BLK-F1-007): the account, only a worker,
- * lands on "Mi jornada" from the start page, records its entry and its exit from the web, sees the receipt of each and its punches of today, and the page
+ * lands on "Mi jornada" from the start page, records its entry and its exit from the web (BLK-F1-010: the entry with the location the browser gives, the
+ * exit without it, "en revisión"), sees the receipt of each and its punches of today, and the page
  * passes axe at each step. Then the web app with that session (BLK-F0-010): its reference page passes axe in light and dark, at 360 px and 1280 px, and
  * leaves its captures for the PR.
  */
@@ -20,13 +21,20 @@ const tenant = required('E2E_TENANT');
 const sessionPath = '/api/v1/bff/session';
 const loginPath = `/api/v1/bff/login?returnUrl=${encodeURIComponent(sessionPath)}`;
 
+// BLK-F1-010 part 10h-2: the rule of the worker of the seed reads the location at every punch (FreeLocation). The browser gives one in the center of
+// Mexico City, as accurate as a phone outdoors (20 m, within the 100 m that the policy allows by default), until the test takes the permission away.
+test.use({
+  geolocation: { latitude: 19.432608, longitude: -99.133208, accuracy: 20 },
+  permissions: ['geolocation'],
+});
+
 interface Session {
   userId: string;
   tenantId: string;
   methods: string[];
 }
 
-test('inicio de sesión web de un trabajador sin segundo factor: sesión, cierre, segundo inicio, y registrar entrada y salida web @SEC-024 @SEC-026 @SEC-044 @TST-111 @RF-MAR-016', async ({
+test('inicio de sesión web de un trabajador sin segundo factor: sesión, cierre, segundo inicio, y registrar entrada y salida web, con y sin ubicación @SEC-024 @SEC-026 @SEC-044 @TST-111 @RF-MAR-016 @RF-VER-001', async ({
   page,
 }) => {
   await page.goto(sessionPath);
@@ -106,6 +114,12 @@ test('inicio de sesión web de un trabajador sin segundo factor: sesión, cierre
   const panel = page.getByRole('region', { name: 'Registrar mi jornada' });
   await expect(panel.getByText('Fuera de jornada')).toBeVisible();
   await expect(panel.getByText('Todavía no registras nada hoy.')).toBeVisible();
+  // RF-VER-001 and 09 UX-004 in the web: before the browser asks, the panel says what the location is for, and that nobody follows the person.
+  await expect(
+    panel.getByText(
+      'Al registrar, tu navegador te pedirá tu ubicación. La usamos solo en ese momento para dejar constancia de dónde registraste. No te seguimos durante el día.',
+    ),
+  ).toBeVisible();
   await expectAccessible(page);
   const before = Date.now();
   await panel.getByRole('button', { name: /Registrar entrada/ }).click();
@@ -130,6 +144,7 @@ test('inicio de sesión web de un trabajador sin segundo factor: sesión, cierre
         occurredAtSource: string;
         isEstimated: boolean;
         local: { captureTimeZone: string };
+        verification: { outcome: string };
       }[];
     }
   ).items;
@@ -139,6 +154,8 @@ test('inicio de sesión web de un trabajador sin segundo factor: sesión, cierre
     occurredAtSource: 'ServerReceipt',
     isEstimated: false,
     local: { captureTimeZone: 'America/Mexico_City' },
+    // The reading of the browser went with the punch, and the free location passed (RN-142 FreeLocation): valid, not "en revisión".
+    verification: { outcome: 'Pass' },
   });
   // The official time is the receipt by the server: within the seconds of the click, three hours away from the clock of the browser.
   expect(Math.abs(Date.parse(punches[0]?.occurredAt ?? '') - before)).toBeLessThan(60_000);
@@ -156,9 +173,20 @@ test('inicio de sesión web de un trabajador sin segundo factor: sesión, cierre
   await expect(panel.getByRole('status')).toHaveText(`Listo: Entrada a las ${official}.`);
   await expect(panel.getByText(`Trabajando desde ${official}`)).toBeVisible();
 
-  // The exit, from the same page: its receipt replaces the one of the entry, the day ends and its two punches are listed; the page passes axe.
+  // The exit, from the same page, after the person takes the permission of the location away (RF-VER-001 CA3, D18): the punch still goes, without the
+  // location, and is recorded "en revisión", with why the location is asked and how to give it. Its receipt replaces the one of the entry, the day ends
+  // and its two punches are listed; the page passes axe. A browser that never answers would end the reading at its 15 s, hence the wait.
+  await page.context().clearPermissions();
   await panel.getByRole('button', { name: /Registrar salida/ }).click();
-  await expect(panel.getByRole('status')).toHaveText(/^Listo: Salida a las \d{2}:\d{2}\.$/);
+  await expect(panel.getByRole('status')).toContainText(
+    /^Registrado — en revisión: Salida a las \d{2}:\d{2}\./,
+    { timeout: 30_000 },
+  );
+  await expect(panel.getByRole('status')).toContainText('No pudimos confirmar dónde estabas.');
+  await expect(panel.getByRole('alert')).toContainText('así que el registro se envió sin ella');
+  await expect(panel.getByRole('alert')).toContainText(
+    'Tu empresa pide dejar constancia de dónde registras.',
+  );
   await expect(panel.getByRole('region', { name: 'Salida registrada' })).toBeVisible();
   await expect(panel.getByText('Fuera de jornada')).toBeVisible();
   await expect(
