@@ -25,7 +25,7 @@ namespace Jornada.Modules.Attendance.Persistence.Migrations
                     WorkdayDate = table.Column<DateOnly>(type: "date", nullable: false),
                     MissingType = table.Column<string>(type: "varchar(16)", unicode: false, maxLength: 16, nullable: false, collation: "Latin1_General_100_BIN2"),
                     DetectedAtUtc = table.Column<DateTime>(type: "datetime2(3)", precision: 3, nullable: false),
-                    Status = table.Column<string>(type: "varchar(16)", unicode: false, maxLength: 16, nullable: false, defaultValue: "Open", collation: "Latin1_General_100_BIN2"),
+                    Status = table.Column<string>(type: "varchar(20)", unicode: false, maxLength: 20, nullable: false, defaultValue: "Open", collation: "Latin1_General_100_BIN2"),
                     EscalatedAtUtc = table.Column<DateTime>(type: "datetime2(3)", precision: 3, nullable: true),
                     CreatedAtUtc = table.Column<DateTime>(type: "datetime2(3)", precision: 3, nullable: false, defaultValueSql: "SYSUTCDATETIME()"),
                     CreatedByUserId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),

@@ -36,4 +36,10 @@ internal static class AttendanceVocabulary
 
     /// <summary><c>Status</c> of a missing punch.</summary>
     public static IReadOnlyList<string> MissingPunchStatuses { get; } = [Open, ResolvedByPunch, ResolvedByCorrection];
+
+    /// <summary>
+    /// The length of <c>Status</c>: vc(20), the length of <see cref="ResolvedByCorrection"/>, the longest of its values. 06 ENT-MissingPunch says vc(16),
+    /// which does not fit one of the values it lists (<c>SUPUESTO</c> of the note, §4).
+    /// </summary>
+    public const int MissingPunchStatusMaxLength = 20;
 }

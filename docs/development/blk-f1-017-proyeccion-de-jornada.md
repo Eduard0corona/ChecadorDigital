@@ -152,7 +152,7 @@ Revertir el PR. Nadie llama todavía al lector (lo usará el recálculo de 17c);
 | Contexto del esquema | `Attendance/Persistence/AttendanceDbContext.cs`, registrado en `AddAttendanceModule` con `AddTenantDbContext` | El filtro de tenant y la RLS de `TenantDbContext`, como los demás módulos. `AttendanceModule.MigrateAsync` aplica sus migraciones con el historial en `att.__EFMigrationsHistory`. |
 | `att.WorkdayRecord` | `Persistence/WorkdayRecord.cs` | Todas las columnas de 06 ENT-WorkdayRecord. PK agrupada `(TenantId, EmployeeId, WorkdayDate, Ordinal)` e índice `(TenantId, WorkdayDate) INCLUDE (EmployeeId, WorkSiteId, IsOpen, IsIncomplete, LateMinutes)` del tablero del día. Los valores de texto se comprueban contra los enumerados de los contratos (`DayKind`, `DayMode`, `WorkdayType`) con intercalación binaria. |
 | `att.RecalcQueue` | `Persistence/RecalcQueueEntry.cs` | PK agrupada `(TenantId, EmployeeId, WorkdayDate)`: los cambios de un trabajador y una fecha se juntan en una fila (05 §11.2). Índice `(TenantId, EnqueuedAtUtc) INCLUDE (LockedUntilUtc)` para tomar lotes por tenant. |
-| `att.MissingPunch` | `Persistence/MissingPunchRecord.cs` | Id determinista (lo calcula 17d), bloque `[C]`, `MissingType` con los tipos de `PunchTypeCode` y `Status` `Open`/`ResolvedByPunch`/`ResolvedByCorrection` (`Open` por omisión). Índice filtrado `(TenantId, Status, DetectedAtUtc) WHERE Status = 'Open'`. |
+| `att.MissingPunch` | `Persistence/MissingPunchRecord.cs` | Id determinista (lo calcula 17d), bloque `[C]`, `MissingType` con los tipos de `PunchTypeCode` y `Status` vc(20) `Open`/`ResolvedByPunch`/`ResolvedByCorrection` (`Open` por omisión). Índice filtrado `(TenantId, Status, DetectedAtUtc) WHERE Status = 'Open'`. |
 | Clases y permisos | `db/security/table-classes.json` | Las tres tablas son `Projection` (06 §5.1, "`att.*` restantes"): DML completo para `jornada_app_role`. La RLS las cubre sola por su columna `TenantId` (`010_rls.sql`). |
 | Migrador | `Jornada.DbMigrator/AttendanceSchemaMigration.cs` (orden 70) | Después de `time` y antes de `integ`, como pide 06 §9.1. |
 
@@ -160,6 +160,7 @@ Revertir el PR. Nadie llama todavía al lector (lo usará el recálculo de 17c);
 
 - `SUPUESTO:` **La tabla tiene desde ahora todas las columnas de 06, aunque el motor de BLK-F1-016 no calcula todas.** Los minutos de retardo, salida anticipada y permisos (BLK-F2-005), de ausencia (BLK-F2-010) y los ordinarios, excedentes, de emergencia, de descanso y de festivo (BLK-F2-011) valen 0 por omisión hasta que llegue su bloque. Así esos bloques no necesitan otra migración para la misma tabla.
 - `SUPUESTO:` **Además de lo que lista 06, la tabla comprueba invariantes del motor.** Ningún minuto es negativo. `EffectiveMinutes ≤ GrossMinutes` (RN-026). Los minutos provisionales y disputados son parte de `W_d` (RN-030, RN-162). Una jornada abierta tiene entrada (RN-005). Solo un festivo tiene a alguien designado para trabajarlo (art. 75, RN-041). Los JSON son válidos. `Ordinal`, `CalculationVersion` y `Revision` empiezan en 1. El motor ya cumple todo esto: `W_d` sale de los tramos y cada parte provisional o disputada es su intersección con `W_d`.
+- `SUPUESTO:` **`att.MissingPunch.Status` es vc(20), no vc(16) como dice 06.** 06 lista `ResolvedByCorrection` entre sus valores, y ese valor tiene 20 caracteres: con vc(16) no cabe. La columna toma la longitud del valor más largo.
 - **`att.RecalcQueue` lleva solo las columnas que lista 06**, sin `RowVersion`. Para no borrar una fecha que se volvió a encolar mientras se procesaba, el recálculo (17c) comparará `EnqueuedAtUtc` al borrar.
 - **Sin llaves foráneas a otros esquemas** (al trabajador, la razón social, el centro o el horario), igual que `sched` y `time`. Cada módulo es dueño de su esquema (05 §3.4).
 - **Sin índice por trabajador y fecha en `att.MissingPunch`.** 06 no lo pide; si la resolución de faltantes (17d) lo necesita, lo agrega en su migración.
@@ -185,6 +186,7 @@ Revertir el PR. Nadie llama todavía al lector (lo usará el recálculo de 17c);
 ### Cambios a docs propuestos
 
 - **06 §3.7 ENT-WorkdayRecord:** listar las comprobaciones que agrega esta parte, o decir que son del motor.
+- **06 §3.7 ENT-MissingPunch:** `Status` vc(20) (o un nombre de valor más corto que `ResolvedByCorrection`), porque vc(16) no cabe con ese valor.
 - **06 §3.7 ENT-RecalcQueue:** aclarar si lleva `RowVersion`. El encabezado de §3.7 dice que toda tabla de `att` que no es AO lo tiene, pero la lista de columnas de la cola no lo incluye.
 
 ### Rollback

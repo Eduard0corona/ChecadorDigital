@@ -127,7 +127,7 @@ internal sealed class AttendanceDbContext(DbContextOptions<AttendanceDbContext> 
                 .HasDatabaseName("IX_MissingPunch_Open")
                 .HasFilter($"[Status] = '{AttendanceVocabulary.Open}'");
             entity.Property(static missing => missing.MissingType).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
-            entity.Property(static missing => missing.Status).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation).HasDefaultValue(AttendanceVocabulary.Open);
+            entity.Property(static missing => missing.Status).HasMaxLength(AttendanceVocabulary.MissingPunchStatusMaxLength).IsUnicode(false).UseCollation(BinaryCollation).HasDefaultValue(AttendanceVocabulary.Open);
             entity.Property(static missing => missing.CreatedAtUtc).HasDefaultValueSql("SYSUTCDATETIME()");
             entity.Property(static missing => missing.RowVersion).IsRowVersion();
         });

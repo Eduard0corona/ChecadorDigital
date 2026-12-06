@@ -67,9 +67,9 @@ namespace Jornada.Modules.Attendance.Persistence.Migrations
                     b.Property<string>("Status")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
-                        .HasMaxLength(16)
+                        .HasMaxLength(20)
                         .IsUnicode(false)
-                        .HasColumnType("varchar(16)")
+                        .HasColumnType("varchar(20)")
                         .HasDefaultValue("Open")
                         .UseCollation("Latin1_General_100_BIN2");
 
