@@ -338,6 +338,51 @@ public sealed class WorkedTimeCalculatorTests
         time.EffectiveIntervals.ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData(false, 45, 0, 495)]
+    [InlineData(true, 0, 45, 540)]
+    public void RN_026_a_break_without_its_type_is_the_break_of_the_schedule_it_matches_and_counts_if_that_one_counts(
+        bool computable, int nonComputable, int computableMinutes, int effective)
+    {
+        // The meal of the schedule, 14:00–15:00, need not be punched: matched, it is not deducted again over the time worked after the break.
+        var meal = Meal with { Computable = computable };
+        var untyped = BreakStart($"{Monday}T14:00") with { BreakType = null };
+
+        var time = Compute([In($"{Monday}T09:00"), untyped, BreakEnd($"{Monday}T14:45"), Out($"{Monday}T18:00")], [meal]);
+
+        time.DeductedBreaks.ShouldBeEmpty();
+        time.NonComputableBreakMinutes.ShouldBe(nonComputable);
+        time.ComputableBreakMinutes.ShouldBe(computableMinutes);
+        time.EffectiveMinutes.ShouldBe(effective);
+        time.Alerts.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void RN_026_a_break_without_its_type_takes_a_break_of_the_schedule_of_any_type_and_its_overrun()
+    {
+        var rest = Planned(BreakKind.Rest, "11:00", "11:15", 15);
+        var untyped = BreakStart($"{Monday}T14:00") with { BreakType = null };
+
+        var time = Compute([In($"{Monday}T09:00"), untyped, BreakEnd($"{Monday}T15:10"), Out($"{Monday}T18:00")], [rest, Meal]);
+
+        // It overlaps the meal, not the rest: the rest was not punched and is deducted; the meal overruns by 10 minutes.
+        time.DeductedBreaks.ShouldHaveSingleItem().Break.ShouldBe(rest);
+        time.Alerts.ShouldBe([new BreakOverrun(untyped.PunchId, Meal, Duration.FromMinutes(10))]);
+        time.NonComputableBreakMinutes.ShouldBe(85);
+    }
+
+    [Fact]
+    public void RN_026_a_break_without_its_type_and_without_a_break_of_the_schedule_does_not_count()
+    {
+        var untyped = BreakStart($"{Monday}T14:00") with { BreakType = null };
+
+        var time = Compute([In($"{Monday}T09:00"), untyped, BreakEnd($"{Monday}T14:30"), Out($"{Monday}T18:00")], []);
+
+        time.NonComputableBreakMinutes.ShouldBe(30);
+        time.ComputableBreakMinutes.ShouldBe(0);
+        time.EffectiveMinutes.ShouldBe(510);
+    }
+
     [Fact]
     [Trait("INV", "INV-06")]
     public void INV_06_the_floor_to_minutes_is_taken_once_on_the_total()

@@ -36,6 +36,10 @@ internal static class WorkedTimeCalculator
         var closed = pairing.Segments.Where(static segment => segment.IsClosed).ToList();
         var worked = IntervalSet.Of(closed.Select(static segment => new Interval(segment.Start.At, segment.End!.At)));
 
+        var alerts = new List<BreakAlert>();
+        var matches = Match(pairing, plan.Breaks, rules.BreakOverrunGrace, alerts);
+        var matched = new HashSet<PlannedBreak>(matches.Values, ReferenceEqualityComparer.Instance);
+
         // RN-026: a break taken counts if its type counts in the schedule, or if it is a break to nurse.
         var computable = Duration.Zero;
         var taken = new List<Interval>();
@@ -46,7 +50,7 @@ internal static class WorkedTimeCalculator
             {
                 var interval = new Interval(breakTaken.Start.At, breakTaken.End!.At);
                 taken.Add(interval);
-                if (Counts(breakTaken.Start.BreakType!.Value, plan.Breaks))
+                if (Counts(breakTaken.Start.BreakType, matches.GetValueOrDefault(breakTaken.Start.PunchId), plan.Breaks))
                 {
                     computable += interval.Duration;
                 }
@@ -56,9 +60,6 @@ internal static class WorkedTimeCalculator
                 }
             }
         }
-
-        var alerts = new List<BreakAlert>();
-        var matched = Match(pairing, plan.Breaks, rules.BreakOverrunGrace, alerts);
 
         // RN-026: a break of the schedule not punched is deducted, min(ExpectedMinutes, |tramos ∩ Window|), only when it need not be punched and does not
         // count; it takes the time worked of its window that no break taken covers, from the start of its window, and two breaks never take the same time.
@@ -124,25 +125,33 @@ internal static class WorkedTimeCalculator
             alerts);
     }
 
-    /// <summary>Whether a type of break counts (RN-026): a break to nurse always; another if a break of that type counts in the schedule.</summary>
-    private static bool Counts(BreakKind type, IReadOnlyList<PlannedBreak> planned) =>
-        type == BreakKind.Lactation || planned.Any(candidate => candidate.Type == type && candidate.IsComputable);
+    /// <summary>
+    /// Whether a break taken counts (RN-026): a break to nurse always; another if a break of its type counts in the schedule. One without its type is the
+    /// break of the schedule it matched: it counts if that one counts, and without one it does not (its type is not invented).
+    /// </summary>
+    private static bool Counts(BreakKind? type, PlannedBreak? match, IReadOnlyList<PlannedBreak> planned) => type switch
+    {
+        null => match?.IsComputable ?? false,
+        BreakKind.Lactation => true,
+        { } kind => planned.Any(candidate => candidate.Type == kind && candidate.IsComputable),
+    };
 
     /// <summary>
-    /// Matches each break taken with at most one break of the schedule of its type: the one whose window it overlaps the most, then the one whose window
-    /// starts nearest, then the earliest. A matched break of the schedule was punched; a closed break taken that lasted more than it plus the grace is an
-    /// overrun (RN-026).
+    /// Matches each break taken with at most one break of the schedule of its type (of any type, if it has none): the one whose window it overlaps the
+    /// most, then the one whose window starts nearest, then the earliest. A matched break of the schedule was punched; a closed break taken that lasted more
+    /// than it plus the grace is an overrun (RN-026). The matches go by the id of the <c>BreakStart</c>.
     /// </summary>
-    private static HashSet<PlannedBreak> Match(Pairing pairing, IReadOnlyList<PlannedBreak> planned, Duration grace, List<BreakAlert> alerts)
+    private static Dictionary<Guid, PlannedBreak> Match(Pairing pairing, IReadOnlyList<PlannedBreak> planned, Duration grace, List<BreakAlert> alerts)
     {
+        var matches = new Dictionary<Guid, PlannedBreak>();
         var matched = new HashSet<PlannedBreak>(ReferenceEqualityComparer.Instance);
         foreach (var breakTaken in pairing.Segments.SelectMany(static segment => segment.Breaks))
         {
-            var type = breakTaken.Start.BreakType!.Value;
+            var type = breakTaken.Start.BreakType;
             var start = breakTaken.Start.At;
             var end = breakTaken.End?.At ?? start;
             var best = planned
-                .Where(candidate => candidate.Type == type && !matched.Contains(candidate))
+                .Where(candidate => (type is null || candidate.Type == type) && !matched.Contains(candidate))
                 .OrderByDescending(candidate => Overlap(start, end, candidate.Window))
                 .ThenBy(candidate => Distance(start, candidate.Window.Start))
                 .ThenBy(static candidate => candidate.Window.Start)
@@ -153,13 +162,14 @@ internal static class WorkedTimeCalculator
             }
 
             matched.Add(best);
+            matches.Add(breakTaken.Start.PunchId, best);
             if (breakTaken.IsClosed && breakTaken.Duration - best.Expected - grace is var over && over > Duration.Zero)
             {
                 alerts.Add(new BreakOverrun(breakTaken.Start.PunchId, best, over));
             }
         }
 
-        return matched;
+        return matches;
     }
 
     private static Duration Overlap(Instant start, Instant end, Interval window)

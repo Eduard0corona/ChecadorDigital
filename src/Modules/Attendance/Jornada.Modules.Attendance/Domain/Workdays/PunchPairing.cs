@@ -59,10 +59,11 @@ internal static class PunchPairing
                 throw new ArgumentException("A punch is ClockIn, BreakEnd, BreakStart or ClockOut.", nameof(punches));
             }
 
-            // 06 CK_Punch_BreakType: a BreakStart carries its type of break and no other punch does (RN-026 needs it to know if the break counts).
-            if ((punch.Type == PunchTypeCode.BreakStart) != punch.BreakType.HasValue || (punch.BreakType is { } kind && !Enum.IsDefined(kind)))
+            // CK_Punch_BreakType as the table keeps it (BLK-F1-006): only a BreakStart carries a type of break, one of the five, and it may carry none. A
+            // real punch stored without its type is never refused here (D18, P-4): RN-026 then takes the type of the break of the schedule it matches.
+            if ((punch.Type != PunchTypeCode.BreakStart && punch.BreakType.HasValue) || (punch.BreakType is { } kind && !Enum.IsDefined(kind)))
             {
-                throw new ArgumentException("A BreakStart carries one of the five types of break, and no other punch carries one.", nameof(punches));
+                throw new ArgumentException("Only a BreakStart carries a type of break, and it is one of the five.", nameof(punches));
             }
 
             // RN-020: a punch whose status in force is Invalidated never counts; one "en revisión" counts provisionally (RN-030).

@@ -15,7 +15,8 @@ namespace Jornada.Modules.Attendance.Domain.Workdays;
 /// <param name="Status">Its status in force (RN-180): <c>Invalidated</c> never counts (RN-020) and <c>UnderReview</c> counts provisionally (RN-030).</param>
 /// <param name="Corrected">Whether a correction changed its value in force or added it (RN-162, flag <c>Corrected</c>).</param>
 /// <param name="Disputed">Whether an <c>EmployerResolved</c> correction affects its value in force (RN-162, flag <c>Disputed</c>).</param>
-/// <param name="BreakType">The type of break: on a <c>BreakStart</c> always, on the other types never (06 <c>CK_Punch_BreakType</c>).</param>
+/// <param name="BreakType">The type of break: on a <c>BreakStart</c> when the worker gave it (the table and the API accept one without it), on the other
+/// types never (<c>CK_Punch_BreakType</c>).</param>
 internal sealed record WorkdayPunch(
     Guid PunchId,
     PunchTypeCode Type,

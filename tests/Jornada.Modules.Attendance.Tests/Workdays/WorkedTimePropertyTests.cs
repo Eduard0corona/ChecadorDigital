@@ -200,7 +200,7 @@ public sealed class WorkedTimePropertyTests
             }
 
             var status = random.Next(6) == 0 ? PunchStatusCode.UnderReview : PunchStatusCode.Valid;
-            BreakKind? breakType = type == PunchTypeCode.BreakStart ? (BreakKind)random.Next(5) : null;
+            BreakKind? breakType = type == PunchTypeCode.BreakStart && random.Next(6) != 0 ? (BreakKind)random.Next(5) : null;
             punches[k] = new WorkdayPunch(NewId(), type, instants[k], instants[k], status, Disputed: random.Next(8) == 0, BreakType: breakType);
         }
 
