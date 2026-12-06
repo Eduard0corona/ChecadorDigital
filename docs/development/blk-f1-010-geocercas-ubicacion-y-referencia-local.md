@@ -1,6 +1,6 @@
 # BLK-F1-010 — Geocercas, ubicación y referencia local
 
-> **Estado (6-dic-2026):** en curso. Las partes 10a-1, 10a-2, 10b-1, 10b-2, 10b-3, 10c-1, 10c-2, 10c-3, 10d-1, 10d-2, 10e, 10f-1, 10f-2, 10g-1, 10g-2 y 10g-3 están en `main` (Eduard0corona/ChecadorDigital#206, Eduard0corona/ChecadorDigital#207, Eduard0corona/ChecadorDigital#208, Eduard0corona/ChecadorDigital#209, Eduard0corona/ChecadorDigital#211, Eduard0corona/ChecadorDigital#212, Eduard0corona/ChecadorDigital#213, Eduard0corona/ChecadorDigital#214, Eduard0corona/ChecadorDigital#215, Eduard0corona/ChecadorDigital#216, Eduard0corona/ChecadorDigital#217, Eduard0corona/ChecadorDigital#218, Eduard0corona/ChecadorDigital#219, Eduard0corona/ChecadorDigital#220, Eduard0corona/ChecadorDigital#222 y Eduard0corona/ChecadorDigital#223); la parte 10h-1 es este PR.
+> **Estado (6-dic-2026):** en curso. Las partes 10a-1, 10a-2, 10b-1, 10b-2, 10b-3, 10c-1, 10c-2, 10c-3, 10d-1, 10d-2, 10e, 10f-1, 10f-2, 10g-1, 10g-2 y 10g-3 están en `main` (Eduard0corona/ChecadorDigital#206, Eduard0corona/ChecadorDigital#207, Eduard0corona/ChecadorDigital#208, Eduard0corona/ChecadorDigital#209, Eduard0corona/ChecadorDigital#211, Eduard0corona/ChecadorDigital#212, Eduard0corona/ChecadorDigital#213, Eduard0corona/ChecadorDigital#214, Eduard0corona/ChecadorDigital#215, Eduard0corona/ChecadorDigital#216, Eduard0corona/ChecadorDigital#217, Eduard0corona/ChecadorDigital#218, Eduard0corona/ChecadorDigital#219, Eduard0corona/ChecadorDigital#220, Eduard0corona/ChecadorDigital#222 y Eduard0corona/ChecadorDigital#223); la parte 10h-1 va en su PR, y la parte 10h-2 es este PR y cierra el bloque (§18).
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-009. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-009.
 >
@@ -29,8 +29,8 @@
 >    - **10g-2** (§15): el historial de versiones de una zona y «simular registro aquí», en el mapa o por coordenadas;
 >    - **10g-3** (§16): el punto del centro en el mapa o por coordenadas (con su municipio, §7) y el aviso de RF-ADM-003 CA2 al guardar una regla.
 > 8. **10h**: el portal `/mi` y el cierre, en dos PR:
->    - **10h-1** (este PR; §17): la lectura de ubicación del navegador al registrar en `/mi`, solo cuando la regla del día la pide, con su explicación previa y el aviso de RF-VER-001 CA3;
->    - **10h-2**: la E2E con geolocalización y axe, TST-097 (el mapa sin terceros) y el cierre del bloque.
+>    - **10h-1** (§17): la lectura de ubicación del navegador al registrar en `/mi`, solo cuando la regla del día la pide, con su explicación previa y el aviso de RF-VER-001 CA3;
+>    - **10h-2** (este PR; §18): la E2E con geolocalización y axe, TST-097 (el mapa sin terceros), la referencia del municipio en las respuestas del marcaje y el cierre del bloque.
 
 ## Decisiones del bloque
 
@@ -776,3 +776,43 @@ RF-VER-001 pide que el cliente tome la ubicación "solo al marcar", con una lect
 **Cambios a docs propuestos:**
 
 - 09 UX-004: la variante web de la explicación previa (texto bajo los botones del panel, sin hoja modal) y el aviso de CA3 después del resultado.
+
+## 18. La E2E, la referencia del municipio y el cierre (parte 10h-2)
+
+10 BLK-F1-010, "Terminado cuando": RF-VER-002 CA1–CA3 y RF-VER-003 CA1/CA2; TST-032 (la parte `Outside` → `UnderReview`); TST-061 (la bandera `mocked`); una prueba que demuestra cero llamadas HTTP salientes durante la geocodificación; y que el compromiso de ubicación se verifica con la sal. 11 TST-097 pide además que el mapa no hable con terceros. Esta parte completa lo que faltaba y registra los requisitos en el gate. No agrega tablas, migraciones ni endpoints.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| La referencia del municipio en las respuestas | `IMunicipalityLocator.FindAsync`, `SqlMunicipalityLocator`, `PunchViews`, `RecordPunch`, `GetPunch`, `ListMyPunches`, `SearchPunches` | RF-VER-003 CA1 dice que el marcaje en Culiacán es `Valid` "con «Culiacán, Sin.»", y 07 lo muestra en `municipality` del 201. Hasta 10h-1 el marcaje guardaba la clave del municipio (10d-1, §9), pero sus respuestas mandaban `municipality: null`. Ahora el 201, el reenvío del original, el detalle, el comprobante, el historial propio y la búsqueda de RH leen la referencia («Culiacán, Sin.») de la base local por su clave, con una consulta por página. Un marcaje sin lectura, o fuera de todo municipio, sigue en `null`. El comprobante de la web ya la mostraba cuando llegara (`PunchReceipt`, BLK-F1-007). |
+| Las zonas de un centro en la E2E, con TST-097 | `web-admin.spec.ts` (paso 8), `MapView` | El administrador abre las zonas de un centro: el mapa vacío con su atribución, el acercamiento, una zona nueva de 150 m vista en el mapa y guardada, y «Simular registro aquí» dentro de ella. axe en la página y en el formulario, con sus capturas. Desde ese paso, cualquier solicitud a un host que no sea el de la API falla la prueba, y al final el mapa pidió sus recursos a `/api/v1/map/`. La atribución de OpenStreetMap (ODbL) va como `customAttribution`, así que se ve aunque el mapa base no cargue (en la E2E no hay mapa base). La CSP del mapa la prueba 10f-2 (§13). |
+| El trabajador con y sin ubicación en la E2E | `web-sign-in.spec.ts`, `Jornada.E2E.Seed` | La siembra le da al trabajador una regla web con ubicación libre (por política de nivel `Employee`). Con la geolocalización del navegador permitida, el panel explica antes del toque y la entrada queda `Pass`. Con el permiso retirado, la salida se envía igual, queda «en revisión» y el aviso de RF-VER-001 CA3 explica por qué. axe en cada paso. |
+| El gate TST-090 | `tools/gates/implemented-rf.txt`, `StructureEndpointsTests.Location` | RF-VER-002 y RF-VER-003 se registran con `BLK-F1-010`. La prueba de Culiacán se llama `RF_VER_003_CA1_…` y comprueba la referencia y la zona en cada lectura. |
+
+### Decisiones y `SUPUESTO:` (parte 10h-2)
+
+- **RF-VER-001 no se registra en este bloque.** 10 le da a BLK-F1-010 "RF-VER-001 (servidor)" y a BLK-F1-012 "RF-VER-001 CA1–CA3" en su "Terminado cuando". El CA1 son los permisos del paquete de la app (TST-077 en el *build* de release), y la app todavía no lee la ubicación. Las pruebas de la web de CA2 y CA3 (10h-1, §17) ya llevan su nombre y contarán cuando BLK-F1-012 lo registre con la prueba del paquete.
+- `SUPUESTO:` **un código que la base ya no tiene da `municipality: null`**, sin error. La carga mensual reemplaza la base (10c-3, §8). Si el INEGI retira o renumera un municipio, el marcaje conserva su clave, que es la evidencia, y solo su referencia legible queda sin texto.
+- **La referencia se lee al responder; no se guarda en el marcaje.** 06 ENT-Punch guarda `MunicipalityCode`, no el texto. El nombre de un municipio no cambia lo que se evaluó, y la cadena guarda el compromiso y la zona de captura, no el nombre.
+- **La E2E del trabajador usa la ubicación libre, no una geocerca.** La siembra no dibuja zonas, y la libre basta para el camino del navegador: pedir, leer, enviar y, sin permiso, enviar sin lectura. La geocerca en el marcaje la prueba la integración (`StructureEndpointsTests.Geofence`, 10d-2).
+- **La CSP de TST-097 no se vuelve a probar en la E2E.** La prueba de 10f-2 revisa que la CSP del mapa solo permite el origen propio. La E2E prueba lo que la CSP no puede ver: que la página nunca intenta otro host.
+
+### Trazabilidad del cierre
+
+| Requisito del "Terminado cuando" | Prueba |
+|---|---|
+| RF-VER-002 CA1 (dentro, `Valid`) | `GeofenceRuleTests.RF_VER_002_CA1_inside_the_building` (10a-1); `StructureEndpointsTests.Geofence` › *inside its geofence a punch is valid…* (10d-2, integración) |
+| RF-VER-002 CA2 (fuera a 250 m del borde, `UnderReview`) y TST-032 (la parte `Outside` → `UnderReview`) | `GeofenceRuleTests.RF_VER_002_CA2_outside_by_250_m` (10a-1); `StructureEndpointsTests.Geofence` › *…outside or without a reading it goes to review with the distance of D34* (10d-2) |
+| RF-VER-002 CA3 (la versión vigente a la hora confiable) | `GeofenceRuleTests.RF_VER_002_CA3_the_version_in_force_at_the_trusted_time` (10a-1); `StructureEndpointsTests.RF_VER_002_CA3_the_punch_context_gives_the_geofences_in_force…` (10e) |
+| RF-VER-003 CA1 (Culiacán: `Valid`, «Culiacán, Sin.», `America/Mazatlan`) | `StructureEndpointsTests.RF_VER_003_CA1_a_free_location_in_Culiacan_is_valid_as_Culiacan_Sin_in_America_Mazatlan…` (esta parte, integración); `MunicipalityLocatorTests` › *a point is in the municipality whose boundary holds it…* y *the municipalities of the codes of recorded punches are found by code…* |
+| RF-VER-003 CA2 y TST-061 (simulada → `MockLocationDetected`, `UnderReview`) | `LocationReadingTests.RF_VER_003_CA2_a_simulated_free_location_passes_and_goes_to_review` (10a-2); `StructureEndpointsTests.RF_VER_003_CA1_…` (Bruno, con `mocked`, en revisión con las tres señales) |
+| Cero llamadas HTTP salientes al geocodificar | `MunicipalityLocatorTests.Locating_a_point_sends_no_HTTP_request_out_of_the_process` (10c-2) |
+| El compromiso se verifica con la sal | `StructureEndpointsTests.RF_VER_003_CA1_…`: HMAC-SHA256 con la sal de `time.PunchLocation` sobre el mensaje de 05 §5.3 da el `LocationCommitment` del marcaje y el `locationCommitment` de su entrada, y `jornada-verify` pasa (10d-1) |
+| TST-097 (mapas sin terceros, atribución visible) | `web-admin.spec.ts` paso 8 (esta parte); `MapView.test.tsx` (la atribución propia); la CSP del mapa en 10f-2 |
+| RF-VER-001 en la web (no se registra; ver arriba) | `location.test.ts`, `PunchPanel.test.tsx` (10h-1); `web-sign-in.spec.ts` con y sin permiso (esta parte) |
+
+Registra en el gate RF-VER-002 y RF-VER-003 (TST-090). RF-ADM-003 y RF-ADM-004 ya estaban registrados (10b-3 y 10g-1).
+
+**Cambios a docs propuestos:**
+
+- 07 `PunchSummary.municipality`: decir que es la referencia legible ("Culiacán, Sin.") de la base local, y `null` sin lectura o fuera de todo municipio.
+- 10 BLK-F1-012, "Terminado cuando": nombrar que las pruebas de la web de RF-VER-001 CA2 y CA3 (BLK-F1-010) cuentan junto con las de la app.
