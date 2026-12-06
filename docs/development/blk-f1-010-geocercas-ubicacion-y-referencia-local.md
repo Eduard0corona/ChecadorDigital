@@ -1,6 +1,6 @@
 # BLK-F1-010 — Geocercas, ubicación y referencia local
 
-> **Estado (6-dic-2026):** en curso. Las partes 10a-1, 10a-2, 10b-1, 10b-2, 10b-3, 10c-1, 10c-2, 10c-3, 10d-1, 10d-2 y 10e están en `main` (Eduard0corona/ChecadorDigital#206, Eduard0corona/ChecadorDigital#207, Eduard0corona/ChecadorDigital#208, Eduard0corona/ChecadorDigital#209, Eduard0corona/ChecadorDigital#211, Eduard0corona/ChecadorDigital#212, Eduard0corona/ChecadorDigital#213, Eduard0corona/ChecadorDigital#214, Eduard0corona/ChecadorDigital#215, Eduard0corona/ChecadorDigital#216 y Eduard0corona/ChecadorDigital#217); la parte 10f-1 va en su PR, y la parte 10f-2 es este PR.
+> **Estado (6-dic-2026):** en curso. Las partes 10a-1, 10a-2, 10b-1, 10b-2, 10b-3, 10c-1, 10c-2, 10c-3, 10d-1, 10d-2, 10e y 10f-1 están en `main` (Eduard0corona/ChecadorDigital#206, Eduard0corona/ChecadorDigital#207, Eduard0corona/ChecadorDigital#208, Eduard0corona/ChecadorDigital#209, Eduard0corona/ChecadorDigital#211, Eduard0corona/ChecadorDigital#212, Eduard0corona/ChecadorDigital#213, Eduard0corona/ChecadorDigital#214, Eduard0corona/ChecadorDigital#215, Eduard0corona/ChecadorDigital#216, Eduard0corona/ChecadorDigital#217 y Eduard0corona/ChecadorDigital#218); la parte 10f-2 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-009. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-009.
 >
@@ -593,6 +593,7 @@ ADR-022 pide un *wrapper* propio, `@jornada/map`, para que las pantallas no toqu
 - `SUPUESTO:` un círculo se dibuja sobre la esfera de radio medio (6,371,008.8 m, el de Terra Draw) y la API lo mide sobre el elipsoide (ADR-IMP-006). La diferencia en el radio es de hasta 0.5 %, unos 9 m a 2 km (ADR-IMP-006): el editor muestra lo que se guarda (el centro y el radio), y la regla de RN-142 usa el radio guardado, no el dibujo.
 - `SUPUESTO:` sin aviso propio cuando el mapa base no está publicado. El cliente de PMTiles no expone el estado de la respuesta (solo el mensaje `Bad response code: 404`), y la zona se puede dibujar, ajustar y guardar sin calles. El editor alternativo sin mapa de 10g sirve también ahí.
 - **Dibujar pide un puntero.** El editor alternativo por coordenadas y radio (UX-092, WCAG 2.5.7) es parte del formulario de 10g, no de este componente.
+- **MINOR de Eduard0corona/ChecadorDigital#218 (10f-1):** la guía [Mapa base](../operations/mapa-base.md) decía «los mapas de la web y de la app». La app no muestra mapas en el MVP (D31, ADR-022 §5), así que ahora dice «los mapas de la web», y la verificación usa una sesión de la web.
 
 **Trazabilidad:**
 
