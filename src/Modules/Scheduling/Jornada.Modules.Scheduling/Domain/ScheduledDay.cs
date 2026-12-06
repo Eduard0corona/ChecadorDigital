@@ -1,3 +1,4 @@
+using Jornada.Modules.Scheduling.Contracts;
 using Jornada.Modules.Scheduling.Contracts.Workdays;
 using NodaTime;
 
@@ -10,6 +11,7 @@ namespace Jornada.Modules.Scheduling.Domain;
 /// <param name="Date">The date of the day (the date of its first segment).</param>
 /// <param name="Zone">The reference zone.</param>
 /// <param name="Segments">The scheduled segments, in order.</param>
+/// <param name="Breaks">The breaks of the day in the order of the definition, with their windows as instants (RN-003, RN-026).</param>
 /// <param name="DeductedBreaks">The parts of the segments taken by the breaks that do not count, in order.</param>
 /// <param name="Effective">The segments minus those breaks: the intervals RN-045 classifies.</param>
 /// <param name="Scheduled"><c>S_d</c> = Σ segments − breaks that do not count, in real time (differences of UTC instants).</param>
@@ -18,6 +20,7 @@ internal sealed record ScheduledDay(
     LocalDate Date,
     DateTimeZone Zone,
     IReadOnlyList<Interval> Segments,
+    IReadOnlyList<ScheduledBreakOfDay> Breaks,
     IReadOnlyList<Interval> DeductedBreaks,
     IReadOnlyList<Interval> Effective,
     Duration Scheduled,

@@ -60,6 +60,9 @@ public sealed class DayContextTests(SqlServerFixture sql)
         (hours.ExpectedStart, hours.ExpectedEnd).ShouldBe((At("2027-03-08T17:00:00Z"), At("2027-03-09T02:00:00Z")));
         hours.Scheduled.ShouldBe(Duration.FromHours(8), "nine hours minus the meal that does not count (S_d)");
         hours.DeductedBreaks.ShouldBe([new Interval(At("2027-03-08T22:00:00Z"), At("2027-03-08T23:00:00Z"))]);
+        hours.Breaks.ShouldBe(
+            [new ScheduledBreakOfDay(BreakTypeCode.Meal, new Interval(At("2027-03-08T22:00:00Z"), At("2027-03-08T23:00:00Z")), Duration.FromHours(1), false, false)],
+            "each break of the template with its window in the zone of the day, for the calculation of the workday (BLK-F1-017)");
         monday.Schedule.Classification.ShouldNotBeNull().Type.ShouldBe(WorkdayType.Day);
         monday.Schedule.Holidays.ShouldBeEmpty();
 

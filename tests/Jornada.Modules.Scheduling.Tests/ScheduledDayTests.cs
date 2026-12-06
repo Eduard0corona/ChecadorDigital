@@ -1,3 +1,4 @@
+using Jornada.Modules.Scheduling.Contracts;
 using Jornada.Modules.Scheduling.Contracts.Workdays;
 using NodaTime;
 using static Jornada.Modules.Scheduling.Tests.Fixtures;
@@ -121,5 +122,63 @@ public sealed class ScheduledDayTests
         var early = Day("00:00", "08:00", """{"type":"Rest","window":["23:50","00:20"],"expectedMinutes":30}""").Resolve(Monday, MexicoCity);
         early.DeductedBreaks.ShouldBe([new Interval(Instant.FromUtc(2027, 1, 11, 6, 0), Instant.FromUtc(2027, 1, 11, 6, 20))]);
         early.Scheduled.ShouldBe(Duration.FromMinutes(460));
+    }
+    [Fact]
+    public void RN_026_each_break_comes_in_the_order_of_the_template_with_its_type_its_window_as_instants_its_minutes_and_whether_it_is_punched_and_counts()
+    {
+        // The meal comes first in the template and keeps that place, although the rest starts earlier: the template orders the breaks (BLK-F1-017).
+        var day = Day("09:00", "18:00", """
+            {"type":"Meal","window":["14:00","15:00"],"expectedMinutes":60,"punchRequired":true,"computable":false},
+            {"type":"Rest","window":["11:00","11:20"],"expectedMinutes":15,"punchRequired":false,"computable":true}
+            """).Resolve(Monday, MexicoCity);
+
+        day.Breaks.ShouldBe([
+            new ScheduledBreakOfDay(
+                BreakTypeCode.Meal, new Interval(Instant.FromUtc(2027, 1, 11, 20, 0), Instant.FromUtc(2027, 1, 11, 21, 0)), Duration.FromMinutes(60), true, false),
+            new ScheduledBreakOfDay(
+                BreakTypeCode.Rest, new Interval(Instant.FromUtc(2027, 1, 11, 17, 0), Instant.FromUtc(2027, 1, 11, 17, 20)), Duration.FromMinutes(15), false, true),
+        ]);
+        day.DeductedBreaks.ShouldBe([new Interval(Instant.FromUtc(2027, 1, 11, 20, 0), Instant.FromUtc(2027, 1, 11, 21, 0))]);
+    }
+
+    [Theory]
+    [InlineData("Meal", BreakTypeCode.Meal)]
+    [InlineData("Rest", BreakTypeCode.Rest)]
+    [InlineData("Personal", BreakTypeCode.Personal)]
+    [InlineData("Lactation", BreakTypeCode.Lactation)]
+    [InlineData("UncountedTravel", BreakTypeCode.UncountedTravel)]
+    public void RN_026_each_of_the_five_types_of_break_keeps_its_type(string type, BreakTypeCode code)
+    {
+        var computable = type == "Lactation" ? "true" : "false";
+        var day = Day("09:00", "18:00", "{\"type\":\"" + type + "\",\"window\":[\"12:00\",\"12:30\"],\"expectedMinutes\":30,\"computable\":" + computable + "}")
+            .Resolve(Monday, MexicoCity);
+
+        day.Breaks.Select(static scheduledBreak => scheduledBreak.Type).ShouldBe([code]);
+    }
+
+    [Fact]
+    public void RN_003_the_window_of_a_break_after_midnight_belongs_to_the_next_date_and_a_day_without_breaks_has_none()
+    {
+        var night = Day("22:00", "06:00", """{"type":"Meal","window":["02:00","02:30"],"expectedMinutes":30}""", continuous: true).Resolve(Monday, MexicoCity);
+        night.Breaks.Single().Window.ShouldBe(new Interval(Instant.FromUtc(2027, 1, 12, 8, 0), Instant.FromUtc(2027, 1, 12, 8, 30)));
+
+        Day("09:00", "17:00").Resolve(Monday, MexicoCity).Breaks.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("TST", "TST-003")]
+    public void RN_003_in_Ciudad_Juarez_the_window_of_a_break_takes_the_offset_of_its_own_wall_clock_minutes_on_the_night_the_clock_goes_back()
+    {
+        // 03 §15 CP-03: the clock goes back at 02:00 on Sunday 7-nov-2027. 00:30 is still MDT (−06) and 04:00 is already MST (−07).
+        var day = Day("22:00", "05:00", """
+            {"type":"Rest","window":["00:30","00:45"],"expectedMinutes":15,"computable":true},
+            {"type":"Meal","window":["04:00","04:30"],"expectedMinutes":30}
+            """).Resolve(new LocalDate(2027, 11, 6), Zone("America/Ciudad_Juarez"));
+
+        day.Breaks.Select(static scheduledBreak => scheduledBreak.Window).ShouldBe([
+            new Interval(Instant.FromUtc(2027, 11, 7, 6, 30), Instant.FromUtc(2027, 11, 7, 6, 45)),
+            new Interval(Instant.FromUtc(2027, 11, 7, 11, 0), Instant.FromUtc(2027, 11, 7, 11, 30)),
+        ]);
+        day.Scheduled.ShouldBe(Duration.FromMinutes(450), "eight real hours minus the meal that does not count");
     }
 }

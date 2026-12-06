@@ -1,3 +1,4 @@
+using Jornada.Modules.Scheduling.Contracts;
 using Jornada.Modules.Scheduling.Contracts.Workdays;
 using NodaTime;
 
@@ -26,8 +27,8 @@ internal sealed record DayDefinition(IReadOnlyList<WallSpan> Segments, IReadOnly
     }
 
     /// <summary>
-    /// The day on a date and in a reference zone (RN-040, RN-003): every wall-clock minute becomes an instant with <see cref="ReferenceTime"/>; each break
-    /// that does not count takes, from the start of its window, <c>min(expectedMinutes, |segments ∩ window|)</c> of real time (RN-026) out of what the
+    /// The day on a date and in a reference zone (RN-040, RN-003): every wall-clock minute becomes an instant with <see cref="ReferenceTime"/>, the windows
+    /// of the breaks included; each break that does not count takes, from the start of its window, <c>min(expectedMinutes, |segments ∩ window|)</c> of real time (RN-026) out of what the
     /// earlier breaks left, and <c>S_d</c> is what remains.
     /// </summary>
     public ScheduledDay Resolve(LocalDate date, DateTimeZone zone)
@@ -47,7 +48,13 @@ internal sealed record DayDefinition(IReadOnlyList<WallSpan> Segments, IReadOnly
             effective = IntervalSets.Subtract(effective, taken);
         }
 
+        List<ScheduledBreakOfDay> breaks = [.. Breaks.Select(scheduledBreak => new ScheduledBreakOfDay(
+            scheduledBreak.Type.ToCode(),
+            new Interval(At(scheduledBreak.Window.Start), At(scheduledBreak.Window.End)),
+            Duration.FromMinutes(scheduledBreak.ExpectedMinutes),
+            scheduledBreak.PunchRequired,
+            scheduledBreak.Computable))];
         var scheduled = effective.Aggregate(Duration.Zero, static (sum, interval) => sum + interval.Duration);
-        return new ScheduledDay(date, zone, segments, [.. deducted.OrderBy(static interval => interval.Start)], effective, scheduled, Continuous);
+        return new ScheduledDay(date, zone, segments, breaks, [.. deducted.OrderBy(static interval => interval.Start)], effective, scheduled, Continuous);
     }
 }
