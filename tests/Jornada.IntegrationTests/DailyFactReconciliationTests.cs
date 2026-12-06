@@ -118,7 +118,7 @@ public sealed class DailyFactReconciliationTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task RN_031_a_run_that_read_an_older_attendance_leaves_the_worker_as_a_newer_delivery_wrote_it_instead_of_writing_over_it()
+    public async Task RN_031_a_delivery_during_a_run_waits_for_the_worker_and_then_writes_the_attendance_of_its_moment()
     {
         var world = new WorkdayWorld { Punches = [Punch(ClockIn, PunchTypeCode.ClockIn, 9), Punch(ClockOut, PunchTypeCode.ClockOut, 18)], Now = At(20, 0) };
         RacingAttendanceQueries.Race race = null!;
@@ -126,26 +126,28 @@ public sealed class DailyFactReconciliationTests(SqlServerFixture sql)
         await RecalculateAsync(database, TestDatabase.TenantA);
         await ReconcileAsync(database, TestDatabase.TenantA);
 
-        // An exit at 17:00 is recalculated, but its delivery is late; the run reads that attendance and, before it writes, an exit at 19:00 is
-        // recalculated and delivered.
+        // An exit at 17:00 is recalculated, but its delivery is late; the run reads that attendance and, before it writes, the exit goes back to 18:00, the
+        // attendance the row already has, and that recalculation is delivered: it would change nothing, so only the lock of the run can make it wait.
         world.Punches = [Punch(ClockIn, PunchTypeCode.ClockIn, 9), Punch(ClockOut, PunchTypeCode.ClockOut, 17)];
         await RecalculateAsync(database, TestDatabase.TenantA);
+        Task delivery = Task.CompletedTask;
         race.Arm(async () =>
         {
-            world.Punches = [Punch(ClockIn, PunchTypeCode.ClockIn, 9), Punch(ClockOut, PunchTypeCode.ClockOut, 19)];
+            world.Punches = [Punch(ClockIn, PunchTypeCode.ClockIn, 9), Punch(ClockOut, PunchTypeCode.ClockOut, 18)];
             world.Now = At(21, 0);
             await RecalculateAsync(database, TestDatabase.TenantA);
-            using var tenantScope = TenantScope.Begin(TestDatabase.TenantA);
-            await using var scope = database.Services.CreateAsyncScope();
-            await scope.ServiceProvider.GetRequiredService<WorkdayRecalculatedConsumer>().HandleAsync(
-                new WorkdayRecalculatedV1(Ana, Wednesday, 3, WorkdayStates.None), new IntegrationEventContext(Guid.NewGuid(), TestDatabase.TenantA, At(21, 0)), Token);
+            delivery = Task.Run(
+                () => DailyFactDelivery.DeliverAsync(database.Services, TestDatabase.TenantA, new WorkdayRecalculatedV1(Ana, Wednesday, 3, WorkdayStates.None), Token),
+                Token);
+            (await Task.WhenAny(delivery, Task.Delay(TimeSpan.FromSeconds(1), Token))).ShouldNotBe(delivery, "the rows of the worker are held by the run");
         });
 
-        // The run read the rows before the attendance, so it collides on the version of Wednesday and leaves her as the delivery wrote her; the next run
-        // finds nothing to repair.
-        (await ReconcileAsync(database, TestDatabase.TenantA)).ShouldBe(new DailyFactReconciliation(0, 0, 0, 0, Raced: 1));
+        // The run writes the exit at 17:00 and commits; the delivery then reads that row and the attendance of now, and writes the exit at 18:00 again with
+        // the next version. The next run finds nothing to repair.
+        (await ReconcileAsync(database, TestDatabase.TenantA)).ShouldBe(new DailyFactReconciliation(0, Stale: 1, 0, 0, Raced: 0));
+        await delivery;
         var wednesday = (await FactsAsync(database, TestDatabase.TenantA)).Single(static fact => fact.WorkdayDate == Date);
-        (wednesday.FactVersion, wednesday.GrossMinutes, wednesday.UpdatedAtUtc).ShouldBe((2, 600, At(21, 0).ToDateTimeUtc()));
+        (wednesday.FactVersion, wednesday.GrossMinutes, wednesday.UpdatedAtUtc).ShouldBe((3, 540, At(21, 0).ToDateTimeUtc()));
         (await ReconcileAsync(database, TestDatabase.TenantA)).ShouldBe(new DailyFactReconciliation(0, 0, 0, 0, 0));
     }
 

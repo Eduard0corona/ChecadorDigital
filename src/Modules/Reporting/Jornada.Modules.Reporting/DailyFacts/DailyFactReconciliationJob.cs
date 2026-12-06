@@ -1,5 +1,6 @@
 using System.Diagnostics.Metrics;
 using Hangfire;
+using Jornada.Application;
 using Jornada.Infrastructure.Jobs;
 using Jornada.Modules.Attendance.Contracts;
 using Jornada.Modules.Organization.Contracts;
@@ -18,7 +19,7 @@ namespace Jornada.Modules.Reporting.DailyFacts;
 /// <param name="Stale">Rows that did not say what the attendance of their date says.</param>
 /// <param name="Orphan">Rows of dates without labour relation or adscription in force, deleted.</param>
 /// <param name="Dense">Rows of dates without workdays, created (04 S-01): no event writes them, so they are not discrepancies.</param>
-/// <param name="Raced">Workers left for the next night because a delivery rewrote one of their dates meanwhile.</param>
+/// <param name="Raced">Workers left for the next night because their transaction collided with a delivery anyway (on the key, on the version or as the victim of a deadlock).</param>
 internal sealed record DailyFactReconciliation(int Missing, int Stale, int Orphan, int Dense, int Raced);
 
 /// <summary>
@@ -30,8 +31,10 @@ internal sealed record DailyFactReconciliation(int Missing, int Stale, int Orpha
 /// <remarks>
 /// <para>
 /// It runs inside its tenant (<c>TenantJobFilter</c>), so it only sees and writes the rows of that tenant. It writes worker by worker, each in its own
-/// commit, reading their rows before their attendance. A delivery of <c>WorkdayRecalculatedV1</c> that rewrites a date of that worker meanwhile collides
-/// on the key or on <c>FactVersion</c>; then the worker is left as the delivery wrote it (the attendance of now) and the next night checks it again.
+/// transaction, reading their rows with <c>UPDLOCK, HOLDLOCK</c> before their attendance (<see cref="DailyFactWriter.ReadForUpdateAsync"/>): a delivery
+/// of <c>WorkdayRecalculatedV1</c> for one of those dates waits for the worker to commit and then writes the attendance of its moment, and the run waits
+/// for a delivery that holds one of them. If they still collide (on the key, on <c>FactVersion</c> or as the victim of a deadlock), the worker is left as
+/// the delivery wrote it and the next night checks it again.
 /// </para>
 /// <para>
 /// <c>SUPUESTO:</c> the hour and the date of the tenant are those of its default zone (06 §10.1 <c>plat.Tenant.DefaultTimeZone</c>), not those of each work
@@ -39,7 +42,12 @@ internal sealed record DailyFactReconciliation(int Missing, int Stale, int Orpha
 /// </para>
 /// </remarks>
 internal sealed partial class DailyFactReconciliationJob(
-    ReportingDbContext context, IOrganizationQueries organization, IAttendanceQueries attendance, IClock clock, ILogger<DailyFactReconciliationJob> logger)
+    ReportingDbContext context,
+    IUnitOfWork unitOfWork,
+    IOrganizationQueries organization,
+    IAttendanceQueries attendance,
+    IClock clock,
+    ILogger<DailyFactReconciliationJob> logger)
 {
     /// <summary>How many dates before <c>d</c> it reconciles (04 §2.7 step 6: <c>d−7..d</c>).</summary>
     public const int DaysBack = 7;
@@ -97,15 +105,35 @@ internal sealed partial class DailyFactReconciliationJob(
 
     private async Task<DailyFactReconciliation> ReconcileAsync(EmployeeId employee, DateInterval dates, DateTime nowUtc, CancellationToken cancellationToken)
     {
-        var first = dates.Start.ToDateOnly();
-        var last = dates.End.ToDateOnly();
+        try
+        {
+            var result = await unitOfWork.ExecuteInTransactionAsync<DailyFactReconciliation>(
+                async token => await WriteAsync(employee, dates, nowUtc, token).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+            return result.Value;
+        }
+        catch (DbUpdateException exception) when (exception is DbUpdateConcurrencyException || exception.InnerException is SqlException { Number: 2601 or 2627 or 1205 })
+        {
+            // A delivery of WorkdayRecalculatedV1 for a date of this worker collided with this transaction: the next night checks it again.
+            LogRaced(logger);
+            return new DailyFactReconciliation(0, 0, 0, 0, 1);
+        }
+        catch (SqlException exception) when (exception.Number == 1205)
+        {
+            // The victim of a deadlock while reading: the next night checks the worker again.
+            LogRaced(logger);
+            return new DailyFactReconciliation(0, 0, 0, 0, 1);
+        }
+        finally
+        {
+            context.ChangeTracker.Clear();
+        }
+    }
 
-        // The rows first, then the attendance (as the consumer): a delivery that rewrites one of these rows after this read leaves it at another version, so
-        // this run collides instead of writing an older attendance over it.
-        var facts = await context.DailyEmployeeFacts
-            .Where(row => row.EmployeeId == employee && row.WorkdayDate >= first && row.WorkdayDate <= last)
-            .ToDictionaryAsync(static row => row.WorkdayDate, cancellationToken)
-            .ConfigureAwait(false);
+    private async Task<DailyFactReconciliation> WriteAsync(EmployeeId employee, DateInterval dates, DateTime nowUtc, CancellationToken cancellationToken)
+    {
+        // The rows first, locked until the worker commits, then the attendance (as the consumer): a delivery of one of these dates waits for this
+        // transaction, and this one waits for a delivery that holds one of them.
+        var facts = await DailyFactWriter.ReadForUpdateAsync(context, employee, dates, cancellationToken).ConfigureAwait(false);
         var days = (await attendance.GetAttendanceDaysAsync(employee, dates, cancellationToken).ConfigureAwait(false)).ToDictionary(static day => day.Date);
 
         int missing = 0, stale = 0, orphan = 0, dense = 0;
@@ -129,21 +157,8 @@ internal sealed partial class DailyFactReconciliationJob(
             }
         }
 
-        try
-        {
-            await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            return new DailyFactReconciliation(missing, stale, orphan, dense, 0);
-        }
-        catch (DbUpdateException exception) when (exception is DbUpdateConcurrencyException || exception.InnerException is SqlException { Number: 2601 or 2627 })
-        {
-            // A delivery of WorkdayRecalculatedV1 rewrote a date of this worker meanwhile, with the attendance of now: the next night checks it again.
-            LogRaced(logger);
-            return new DailyFactReconciliation(0, 0, 0, 0, 1);
-        }
-        finally
-        {
-            context.ChangeTracker.Clear();
-        }
+        await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return new DailyFactReconciliation(missing, stale, orphan, dense, 0);
     }
 
     /// <summary>The zone of a tenant; <see cref="DefaultTimeZone"/> when the database of zones does not know it.</summary>
@@ -154,6 +169,6 @@ internal sealed partial class DailyFactReconciliationJob(
     private static DailyFactReconciliation Add(DailyFactReconciliation left, DailyFactReconciliation right) => new(
         left.Missing + right.Missing, left.Stale + right.Stale, left.Orphan + right.Orphan, left.Dense + right.Dense, left.Raced + right.Raced);
 
-    [LoggerMessage(EventId = 1708, Level = LogLevel.Information, Message = "A delivery rewrote the daily fact of a worker during the nightly reconciliation; the next night checks it again.")]
+    [LoggerMessage(EventId = 1708, Level = LogLevel.Information, Message = "The nightly reconciliation of the daily fact of a worker collided with a delivery; the next night checks it again.")]
     private static partial void LogRaced(ILogger logger);
 }

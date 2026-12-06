@@ -29,6 +29,35 @@ internal enum DailyFactChange
 /// </summary>
 internal static class DailyFactWriter
 {
+    /// <summary>
+    /// Reads the rows of the worker on <paramref name="dates"/> with <c>UPDLOCK, HOLDLOCK</c>, inside the open transaction of the caller (the one of the
+    /// inbox for a delivery, the one of each worker for the reconciliation): another writer of these dates waits for that transaction to end and then reads
+    /// the row and the attendance of that moment, even when this one writes nothing. A date without row keeps its key range locked, so two first writes of
+    /// the date wait for each other too (05 §9.1). <c>FactVersion</c> stays as the second guard.
+    /// </summary>
+    /// <param name="context">The context of the tenant, joined to the open transaction.</param>
+    /// <param name="employee">The worker.</param>
+    /// <param name="dates">The dates, both ends included.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The rows by date, tracked.</returns>
+    /// <exception cref="InvalidOperationException">No transaction is open: the locks would end with the read.</exception>
+    public static Task<Dictionary<DateOnly, DailyEmployeeFact>> ReadForUpdateAsync(
+        ReportingDbContext context, EmployeeId employee, DateInterval dates, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(dates);
+        if (context.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("The rows of the daily fact are read for update only inside a transaction, which keeps their locks until it ends.");
+        }
+
+        var first = dates.Start.ToDateOnly();
+        var last = dates.End.ToDateOnly();
+        return context.DailyEmployeeFacts
+            .FromSql($"SELECT * FROM [rep].[DailyEmployeeFact] WITH (UPDLOCK, HOLDLOCK) WHERE [EmployeeId] = {employee.Value} AND [WorkdayDate] BETWEEN {first} AND {last}")
+            .ToDictionaryAsync(static row => row.WorkdayDate, cancellationToken);
+    }
+
     /// <summary>Adds, rewrites or removes the row of the date in <paramref name="context"/>; the caller saves.</summary>
     /// <param name="context">The context of the tenant, which tracks <paramref name="fact"/>.</param>
     /// <param name="fact">The row of the date, or null.</param>

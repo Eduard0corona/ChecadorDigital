@@ -11,6 +11,7 @@ using Jornada.Modules.Platform.Contracts.Tenants;
 using Jornada.Modules.Reporting;
 using Jornada.Modules.Reporting.DailyFacts;
 using Jornada.Modules.Reporting.Persistence;
+using Jornada.Modules.Scheduling.Contracts.Workdays;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
 using Jornada.SharedKernel;
 using Microsoft.EntityFrameworkCore;
@@ -107,7 +108,7 @@ public sealed class ReportingDailyFactTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task RN_031_a_delivery_that_read_an_older_attendance_collides_instead_of_writing_it_over_the_row_of_a_newer_recalculation()
+    public async Task RN_031_a_delivery_of_a_date_waits_for_the_one_that_holds_its_row_and_then_writes_the_attendance_of_its_moment()
     {
         var world = new WorkdayWorld { Punches = [Punch(ClockIn, PunchTypeCode.ClockIn, 9), Punch(ClockOut, PunchTypeCode.ClockOut, 18)], Now = At(20, 0) };
         RacingAttendanceQueries.Race race = null!;
@@ -115,25 +116,48 @@ public sealed class ReportingDailyFactTests(SqlServerFixture sql)
         await RecalculateAsync(database, TestDatabase.TenantA, "PunchRecorded");
         await DeliverLastAsync(database, TestDatabase.TenantA);
 
-        // An exit at 17:00 is recalculated, and its delivery reads that attendance; before it writes, an exit at 19:00 is recalculated and delivered.
+        // An exit at 17:00 is recalculated, and its delivery reads that attendance; before it writes, the exit goes back to 18:00, the attendance the row
+        // already has, and that recalculation is delivered: the second delivery would change nothing, so only the lock of the first can make it wait.
         world.Punches = [Punch(ClockIn, PunchTypeCode.ClockIn, 9), Punch(ClockOut, PunchTypeCode.ClockOut, 17)];
         await RecalculateAsync(database, TestDatabase.TenantA, "PunchCorrected");
+        Task second = Task.CompletedTask;
         race.Arm(async () =>
         {
-            world.Punches = [Punch(ClockIn, PunchTypeCode.ClockIn, 9), Punch(ClockOut, PunchTypeCode.ClockOut, 19)];
+            world.Punches = [Punch(ClockIn, PunchTypeCode.ClockIn, 9), Punch(ClockOut, PunchTypeCode.ClockOut, 18)];
             world.Now = At(21, 0);
             await RecalculateAsync(database, TestDatabase.TenantA, "PunchCorrected");
-            await DeliverLastAsync(database, TestDatabase.TenantA);
+            second = Task.Run(() => DeliverLastAsync(database, TestDatabase.TenantA), Token);
+            (await Task.WhenAny(second, Task.Delay(TimeSpan.FromSeconds(1), Token))).ShouldNotBe(second, "the row of the date is held by the first delivery");
         });
 
-        // The late delivery collides on the version of the row (it read the row before the attendance), so the row keeps the exit at 19:00; delivered
-        // again, as the worker does, it reads that row and the attendance of now, and writes nothing.
-        await Should.ThrowAsync<DbUpdateConcurrencyException>(() => DeliverAsync(
-            database, TestDatabase.TenantA, new WorkdayRecalculatedV1(Ana, Wednesday, 2, WorkdayStates.None)));
-        var fact = (await FactsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
-        (fact.FactVersion, fact.GrossMinutes, fact.UpdatedAtUtc).ShouldBe((2, 600, At(21, 0).ToDateTimeUtc()));
+        // The first delivery writes the exit at 17:00 and commits; the second one then reads that row and the attendance of now, and writes the exit at 18:00
+        // again with the next version. Delivered again, it writes nothing.
         await DeliverAsync(database, TestDatabase.TenantA, new WorkdayRecalculatedV1(Ana, Wednesday, 2, WorkdayStates.None));
-        (await FactsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem().FactVersion.ShouldBe(2);
+        await second;
+        var fact = (await FactsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+        (fact.FactVersion, fact.GrossMinutes, fact.UpdatedAtUtc).ShouldBe((3, 540, At(21, 0).ToDateTimeUtc()));
+        await DeliverLastAsync(database, TestDatabase.TenantA);
+        (await FactsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem().FactVersion.ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task RN_031_a_holiday_reaches_the_daily_fact_as_its_calendar_says_whether_designated_to_work_or_not()
+    {
+        var world = new WorkdayWorld { Now = At(20, 0), Calendar = (DayKind.Holiday, true, true) };
+        await using var database = await CreateAsync(world);
+
+        // Designated to work: both flags on. Not designated: only the holiday, so the two flags never cross between the attendance and the row.
+        await DeliverAsync(database, TestDatabase.TenantA, new WorkdayRecalculatedV1(Ana, Wednesday, 0, WorkdayStates.None));
+        var designated = (await FactsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+        (designated.DayKind, designated.IsHoliday, designated.DesignatedToWork, designated.FactVersion).ShouldBe(("Holiday", true, true, 1));
+
+        world.Calendar = (DayKind.Holiday, true, false);
+        world.Now = At(21, 0);
+        var day = (await AttendanceAsync(database, TestDatabase.TenantA, new DateInterval(Wednesday, Wednesday))).ShouldHaveSingleItem();
+        (day.DayKind, day.IsHoliday, day.DesignatedToWork).ShouldBe(("Holiday", true, false));
+        await DeliverAsync(database, TestDatabase.TenantA, new WorkdayRecalculatedV1(Ana, Wednesday, 0, WorkdayStates.None));
+        var free = (await FactsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+        (free.DayKind, free.IsHoliday, free.DesignatedToWork, free.FactVersion).ShouldBe(("Holiday", true, false, 2));
     }
 
     [Fact]
@@ -190,7 +214,7 @@ public sealed class ReportingDailyFactTests(SqlServerFixture sql)
     public void RN_005_a_double_shift_adds_its_two_workdays_in_one_row_with_the_classification_and_the_versions_of_the_first()
     {
         var day = new AttendanceDay(
-            Ana, Wednesday, Employer, Site, null, "Workday", false, false, "Field", "America/Tijuana", 420,
+            Ana, Wednesday, Employer, Site, null, "Holiday", true, false, "Field", "America/Tijuana", 420,
             [
                 new CalculatedWorkday(1, 2, "rules-a", "Day", "Mixed", 300, 10, 20, 5, 270, 30, 0, WorkdayStates.Provisional | WorkdayStates.NoAgreement),
                 new CalculatedWorkday(2, 3, "rules-b", "Night", "Night", 240, 0, 0, 0, 240, 0, 60, WorkdayStates.Disputed | WorkdayStates.PostClose),
@@ -203,6 +227,7 @@ public sealed class ReportingDailyFactTests(SqlServerFixture sql)
         fact.ShouldSatisfyAllConditions(
             () => (fact.FactVersion, fact.WorkdayDate).ShouldBe((7, Date), "the key and the version are the consumer's"),
             () => (fact.EmployerId, fact.WorkSiteId, fact.DepartmentId).ShouldBe((Employer, Site, (Guid?)null)),
+            () => (fact.DayKind, fact.IsHoliday, fact.DesignatedToWork).ShouldBe(("Holiday", true, false), "a holiday not designated: the two flags never cross"),
             () => (fact.ReferenceTimeZone, fact.EffectiveWorkMode, fact.ScheduledMinutes).ShouldBe(("America/Tijuana", "Field", 420)),
             () => (fact.CalculationVersion, fact.RuleSetVersion, fact.WorkdayType, fact.ActualWorkdayType).ShouldBe(((int?)2, "rules-a", "Day", "Mixed")),
             () => (fact.GrossMinutes, fact.ComputableBreakMinutes, fact.NonComputableBreakMinutes, fact.EarlyArrivalExcludedMinutes).ShouldBe((540, 10, 20, 5)),
@@ -258,14 +283,8 @@ public sealed class ReportingDailyFactTests(SqlServerFixture sql)
         await DeliverAsync(database, tenant, PunchPipelineTests.Read<WorkdayRecalculatedV1>(message));
     }
 
-    private static async Task DeliverAsync(TestDatabase database, TenantId tenant, WorkdayRecalculatedV1 integrationEvent)
-    {
-        using var tenantScope = TenantScope.Begin(tenant);
-        await using var scope = database.Services.CreateAsyncScope();
-        var clock = scope.ServiceProvider.GetRequiredService<IClock>();
-        await scope.ServiceProvider.GetRequiredService<WorkdayRecalculatedConsumer>()
-            .HandleAsync(integrationEvent, new IntegrationEventContext(Guid.NewGuid(), tenant, clock.GetCurrentInstant()), Token);
-    }
+    private static Task DeliverAsync(TestDatabase database, TenantId tenant, WorkdayRecalculatedV1 integrationEvent) =>
+        DailyFactDelivery.DeliverAsync(database.Services, tenant, integrationEvent, Token);
 
     private static async Task<IReadOnlyList<AttendanceDay>> AttendanceAsync(TestDatabase database, TenantId tenant, DateInterval dates)
     {

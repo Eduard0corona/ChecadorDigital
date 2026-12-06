@@ -17,9 +17,10 @@ namespace Jornada.Modules.Reporting.DailyFacts;
 /// <item>A date of a worker placed on it writes its row: a new row with <c>FactVersion</c> 1, and an existing one takes the next version and the instant only
 /// when some measure changes, so a delivery that changes nothing writes nothing.</item>
 /// <item>A date without labour relation or adscription in force deletes its row (04 §2.2: the fact covers the dates of a relation in force).</item>
-/// <item>Two deliveries of the same date at once collide on the key or on <c>FactVersion</c>, its token of concurrency; the one that loses rolls back and
-/// is delivered again, and then reads the row the other wrote. It reads the row before the attendance, so a delivery that read an older attendance never
-/// writes it over the row of a newer one.</item>
+/// <item>It reads the row with <c>UPDLOCK, HOLDLOCK</c> before the attendance, inside the transaction of the delivery (the one of the inbox,
+/// <see cref="DailyFactWriter.ReadForUpdateAsync"/>): a second delivery of the date waits for the first to commit and then reads the row and the attendance
+/// of that moment, so a delivery that read an older attendance never writes it over a newer one, even when the newer one changes nothing. If they still
+/// collide on the key or on <c>FactVersion</c>, its token of concurrency, the one that loses rolls back and is delivered again.</item>
 /// </list>
 /// <c>SUPUESTO:</c> the version of the row grows only when some measure changes, not on each delivery (04 §2.7 says that it grows with each rewrite, and a
 /// delivery that changes nothing does not rewrite it).
@@ -36,13 +37,12 @@ internal sealed class WorkdayRecalculatedConsumer(ReportingDbContext context, IA
         var date = integrationEvent.WorkdayDate;
         var key = date.ToDateOnly();
 
-        // The row first, then the attendance: a recalculation that commits after this read of the row and is delivered first leaves the row at another
-        // version, so this delivery collides instead of writing an older attendance over it.
-        var fact = await context.DailyEmployeeFacts
-            .SingleOrDefaultAsync(row => row.EmployeeId == employee && row.WorkdayDate == key, cancellationToken)
-            .ConfigureAwait(false);
-        var days = await attendance.GetAttendanceDaysAsync(employee, new DateInterval(date, date), cancellationToken).ConfigureAwait(false);
-        DailyFactWriter.Write(context, fact, employee, date, days is [var day] ? day : null, DailyFactWriter.Utc(clock.GetCurrentInstant()));
+        // The row first, locked until the delivery commits, then the attendance: another delivery of the date waits here, and then reads what this one left
+        // and the attendance of its moment.
+        var dates = new DateInterval(date, date);
+        var facts = await DailyFactWriter.ReadForUpdateAsync(context, employee, dates, cancellationToken).ConfigureAwait(false);
+        var days = await attendance.GetAttendanceDaysAsync(employee, dates, cancellationToken).ConfigureAwait(false);
+        DailyFactWriter.Write(context, facts.GetValueOrDefault(key), employee, date, days is [var day] ? day : null, DailyFactWriter.Utc(clock.GetCurrentInstant()));
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 }
