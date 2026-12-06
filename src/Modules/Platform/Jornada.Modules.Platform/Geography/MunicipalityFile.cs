@@ -192,10 +192,28 @@ internal static class MunicipalityFile
         return true;
     }
 
+    /// <summary>
+    /// The text of a string of the line. <see cref="JsonDocument"/> checks neither the bytes of a string (UTF-8) nor its escapes (a lone <c>\uD800</c>) until
+    /// the text is read, and then throws <see cref="InvalidOperationException"/>: here it is the same rejection as a line that is not JSON in UTF-8, with the
+    /// alert, instead of a failure of the job (a <c>.dbf</c> in Latin-1 converted without its encoding leaves an "ñ" as the lone byte <c>0xF1</c>).
+    /// </summary>
+    private static string? Text(JsonElement value, int line)
+    {
+        try
+        {
+            return value.GetString();
+        }
+        catch (InvalidOperationException)
+        {
+            // The message of System.Text.Json does not quote the text, but this one names only the line, as the others.
+            throw Invalid(line, "it is not one JSON text in UTF-8");
+        }
+    }
+
     /// <summary>CVEGEO: five digits, the first two of a state from 01 to 32.</summary>
     private static string Code(JsonElement properties, int line)
     {
-        var code = properties.TryGetProperty("CVEGEO", out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        var code = properties.TryGetProperty("CVEGEO", out var value) && value.ValueKind == JsonValueKind.String ? Text(value, line) : null;
         return code is { Length: 5 } && code.All(char.IsAsciiDigit) && MexicanStates.Abbreviation(code[..2]) is not null
             ? code
             : throw Invalid(line, "CVEGEO is not the code of a municipality: five digits, the first two of a state from 01 to 32");
@@ -204,7 +222,7 @@ internal static class MunicipalityFile
     /// <summary>NOMGEO: a name of up to 150 characters, without control characters, in its composed form.</summary>
     private static string Name(JsonElement properties, int line)
     {
-        var name = properties.TryGetProperty("NOMGEO", out var value) && value.ValueKind == JsonValueKind.String ? value.GetString()?.Trim() : null;
+        var name = properties.TryGetProperty("NOMGEO", out var value) && value.ValueKind == JsonValueKind.String ? Text(value, line)?.Trim() : null;
         return name is { Length: > 0 and <= MaxNameLength } && !name.Any(char.IsControl)
             ? name.Normalize(NormalizationForm.FormC)
             : throw Invalid(line, $"NOMGEO is not the name of a municipality: from 1 to {MaxNameLength} characters, without control characters");

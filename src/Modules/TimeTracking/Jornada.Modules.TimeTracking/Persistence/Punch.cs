@@ -136,4 +136,18 @@ internal sealed class Punch : ITenantOwned
     /// <c>ipCommitment</c> of <c>PunchRecorded</c>. Null when the proxies did not say who called.
     /// </summary>
     public byte[]? IpCommitment { get; set; }
+
+    /// <summary>
+    /// The commitment of the reading of the location (06 ENT-Punch <c>LocationCommitment</c>, 05 §5.3): <c>HMAC-SHA256</c> with the salt of its
+    /// <see cref="PunchLocation"/>, which keeps the reading encrypted and the salt until the retention deletes them (D34). It enters the chain as the
+    /// <c>locationCommitment</c> of <c>PunchRecorded</c>. Null when the rule of the day asked for no location or the client sent none (BLK-F1-010 part 10d-1).
+    /// </summary>
+    public byte[]? LocationCommitment { get; set; }
+
+    /// <summary>
+    /// The municipality the reading of the location falls in (06 ENT-Punch <c>MunicipalityCode</c>, RF-VER-003), by the local base of the Marco
+    /// Geoestadístico (05 §7.2): the readable reference ("Culiacán, Sin.") that stays after the coordinates are suppressed. Null without a reading or
+    /// outside every municipality.
+    /// </summary>
+    public string? MunicipalityCode { get; set; }
 }

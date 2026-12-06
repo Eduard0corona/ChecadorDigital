@@ -11,9 +11,11 @@ namespace Jornada.Modules.TimeTracking.Punches;
 // The types say what the contract requires, so the document and the generated client publish it; a body that leaves something out still deserializes (to
 // null) and the validator answers it with the field.
 //
-// A member the web envelope does not take (evidence, segmentKind, deviceId, employeeId, deviceSeq or any other) is refused with 400 instead of ignored:
-// ignoring it would accept with 201 what is then lost, and would let the same key with another evidence pass as the same envelope (RN-023 b), because the
-// envelope is compared through the hash of what it takes. The comment is taken since part 6h-2: it enters that hash, and its text is kept as a note.
+// A member the web envelope does not take (segmentKind, deviceId, employeeId, deviceSeq, an evidence other than the location, or any other) is refused with
+// 400 instead of ignored: ignoring it would accept with 201 what is then lost, and would let the same key with another evidence pass as the same envelope
+// (RN-023 b), because the envelope is compared through the hash of what it takes. The comment is taken since part 6h-2: it enters that hash, and its text
+// is kept as a note. The location of the browser is taken since BLK-F1-010 part 10d-1: it enters that hash too, and is kept encrypted in
+// time.PunchLocation when the rule of the day asks for it.
 
 /// <summary><c>POST /punches</c> (07 <c>PunchSubmission</c>): the envelope and its signature, which the web never sends.</summary>
 /// <param name="Envelope">The envelope.</param>
@@ -30,9 +32,52 @@ internal sealed record PunchSubmission(PunchEnvelope Envelope, string? Signature
 /// <param name="BreakType">Only with <c>BreakStart</c>: <c>Meal</c>, <c>Rest</c>, <c>Personal</c>, <c>Lactation</c>, <c>UncountedTravel</c>.</param>
 /// <param name="AppVersion">The version of the client.</param>
 /// <param name="Comment">The optional comment of the worker, at most 280 characters (RF-MAR-001); null without one.</param>
+/// <param name="Evidence">
+/// What the client captured to verify the punch (07 <c>EnvelopeEvidence</c>); the web sends only its location, and only when the rule of the day asks for
+/// one (RF-VER-001: "si la regla no exige ubicación, no se pide"). Null, empty or with a null location: the same envelope without a location.
+/// </param>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record PunchEnvelope(
-    int V, Guid ClientPunchId, string Type, EnvelopeTime Time, string CaptureTz, string? BreakType = null, string? AppVersion = null, string? Comment = null);
+    int V,
+    Guid ClientPunchId,
+    string Type,
+    EnvelopeTime Time,
+    string CaptureTz,
+    string? BreakType = null,
+    string? AppVersion = null,
+    string? Comment = null,
+    EnvelopeEvidence? Evidence = null);
+
+/// <summary>
+/// The evidence of the web envelope (07 <c>EnvelopeEvidence</c>): only the location of the browser. The QR, the selfie and the identification at a kiosk
+/// are of the app and of the kiosk (BLK-F1-011 to 013, 023, 024), and a web envelope that carries one is refused.
+/// </summary>
+/// <param name="Location">The reading of the browser when the worker punched; null without one.</param>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record EnvelopeEvidence(LocationEvidence? Location = null);
+
+/// <summary>
+/// One reading of the location (07 <c>LocationEvidence</c>, RF-VER-001): the degrees as strings, so no floating point enters the canonical form. Personal
+/// data (PRV-015): never in a log, a message or an answer.
+/// </summary>
+/// <param name="Lat">The latitude, such as <c>19.4326080</c>: up to 2 digits, a point and 1 to 7 decimals.</param>
+/// <param name="Lon">The longitude, such as <c>-99.1332090</c>: up to 3 digits, a point and 1 to 7 decimals.</param>
+/// <param name="AccuracyM">The radius of confidence the device reported, from 0 to 100,000 metres.</param>
+/// <param name="FixAt">When the device took the reading, RFC 3339 UTC with milliseconds.</param>
+/// <param name="Mocked">The device said the location is simulated.</param>
+/// <param name="Approximate">The person allowed only an approximate location.</param>
+/// <remarks>
+/// The number and the two flags are required by the deserializer: left out, they would read as 0 and false, which are values a reading can have, so the
+/// body is refused with 400 like a member the envelope does not take. A missing string reads as null and the validator names its field.
+/// </remarks>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record LocationEvidence(
+    string Lat,
+    string Lon,
+    [property: JsonRequired] int AccuracyM,
+    string FixAt,
+    [property: JsonRequired] bool Mocked,
+    [property: JsonRequired] bool Approximate);
 
 /// <summary>The clock of the client (07 <c>EnvelopeTime</c>); the web sends the wall clock only.</summary>
 /// <param name="DeviceWallClock">RFC 3339 with its offset, such as <c>2027-01-15T09:02:30.000-06:00</c>. Kept, never used as the official time.</param>

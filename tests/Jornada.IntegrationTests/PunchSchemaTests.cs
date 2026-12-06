@@ -148,6 +148,14 @@ public sealed class PunchSchemaTests(SqlServerFixture sql)
             .ShouldBe(547, "a provisional punch with an allowed range");
         (await AppendOnlyTests.ExecuteAsync(connection, CanonicalPunch(("IpCommitment", "0x" + new string('0', 64)), ("AllowedIpRangeId", "NEWID()"))))
             .ShouldBe(1, "control: a canonical punch with the commitment of its address and the range it matched");
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, ProvisionalPunchWith("LocationCommitment", "0x" + new string('0', 64))))).Number
+            .ShouldBe(547, "a provisional punch with the commitment of a location (BLK-F1-010 part 10d-1)");
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, CanonicalPunch(("MunicipalityCode", "'25006'"))))).Number
+            .ShouldBe(547, "a municipality without the reading it comes from");
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, CanonicalPunch(("LocationCommitment", "0x" + new string('0', 64)), ("MunicipalityCode", "'2500A'"))))).Number
+            .ShouldBe(547, "a municipality is the five digits of its INEGI key");
+        (await AppendOnlyTests.ExecuteAsync(connection, CanonicalPunch(("LocationCommitment", "0x" + new string('0', 64)), ("MunicipalityCode", "'25006'"))))
+            .ShouldBe(1, "control: a canonical punch with the commitment of its location and the municipality it fell in");
 
         // The domains of the canonical columns.
         foreach (var (column, value) in new[]
@@ -169,7 +177,7 @@ public sealed class PunchSchemaTests(SqlServerFixture sql)
         // A canonical punch is evidence like any other: not even the owner changes it.
         (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "UPDATE [time].Punch SET InitialStatus = 'UnderReview' WHERE Folio IS NOT NULL;")))
             .Number.ShouldBe(51000);
-        (await ScalarAsync(connection, "SELECT COUNT(*) FROM [time].Punch WHERE Folio IS NOT NULL;")).ShouldBe(4, "the four controls");
+        (await ScalarAsync(connection, "SELECT COUNT(*) FROM [time].Punch WHERE Folio IS NOT NULL;")).ShouldBe(5, "the five controls");
         (await ScalarAsync(connection, "SELECT COUNT(*) FROM [time].Punch WHERE Folio IS NULL;")).ShouldBe(1);
     }
 
@@ -223,6 +231,64 @@ public sealed class PunchSchemaTests(SqlServerFixture sql)
         await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_retention"))
         {
             (await AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM [time].PunchNetwork;")).ShouldBe(3, "R-IP: the retention role deletes them");
+        }
+    }
+
+    [Fact]
+    [Trait("TST", "TST-046")]
+    public async Task D34_the_location_of_a_punch_is_one_per_punch_with_its_salt_and_key_and_only_the_retention_deletes_it()
+    {
+        // 06 ENT-PunchLocation (BLK-F1-010 part 10d-1): one row per punch, a cipher always with the salt of its commitment and the version of its key, a
+        // precision and a distance that are not negative, retained after its capture, and Suppressible (06 §5.1): the application only inserts, and only
+        // the retention role deletes it (R-GEO).
+        await using var database = await TestDatabase.CreateAsync(sql, withPunches: true);
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        Task<Guid> PunchAsync() => TestDatabase.AddPunchAsync(database.ConnectionString, TestDatabase.TenantA, Guid.CreateVersion7(), Guid.CreateVersion7());
+
+        var punch = await PunchAsync();
+        (await AppendOnlyTests.ExecuteAsync(connection, LocationOf(punch))).ShouldBe(1, "control: an encrypted reading");
+        (await AppendOnlyTests.ExecuteAsync(connection, LocationOf(await PunchAsync(), ("CoordinatesCipher", "NULL"), ("Salt", "NULL"), ("KeyVersion", "NULL"))))
+            .ShouldBe(1, "control: a reading whose cipher the retention already suppressed");
+        (await AppendOnlyTests.ExecuteAsync(connection, LocationOf(await PunchAsync(), ("DistanceToGeofenceM", "0")))).ShouldBe(1, "control: inside its geofence");
+
+        foreach (var (column, value, constraint) in new[]
+        {
+            ("Salt", "NULL", "CK_PunchLocation_Salt"),
+            ("KeyVersion", "NULL", "CK_PunchLocation_Salt"),
+            ("AccuracyM", "-1", "CK_PunchLocation_Accuracy"),
+            ("DistanceToGeofenceM", "-1", "CK_PunchLocation_DistanceToGeofence"),
+            ("RetainUntilUtc", "'2027-01-15T15:02:11.482'", "CK_PunchLocation_Retention"),
+        })
+        {
+            var fresh = await PunchAsync();
+            var refused = await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, LocationOf(fresh, (column, value))));
+            (refused.Number, refused.Message.Contains(constraint, StringComparison.Ordinal)).ShouldBe((547, true), $"{column} = {value}: {refused.Message}");
+        }
+
+        var orphan = await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, LocationOf(Guid.CreateVersion7())));
+        (orphan.Number, orphan.Message.Contains("FK_PunchLocation_Punch", StringComparison.Ordinal)).ShouldBe((547, true), orphan.Message);
+
+        // A second location for the same punch, from another tenant so that the key of the row is new: only UQ_PunchLocation_PunchId refuses it.
+        await using (var other = await database.OpenAsync(TestDatabase.TenantB))
+        {
+            var second = await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(other, LocationOf(punch, ("TenantId", $"'{TestDatabase.TenantB.Value}'"))));
+            (second.Number, second.Message.Contains("UQ_PunchLocation_PunchId", StringComparison.Ordinal)).ShouldBe((2601, true), second.Message);
+        }
+
+        await DatabasePermissionsTests.CreateUserInRoleAsync(connection, "test_api", "jornada_app_role");
+        await DatabasePermissionsTests.CreateUserInRoleAsync(connection, "test_retention", "jornada_retention_role");
+        await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_api"))
+        {
+            (await AppendOnlyTests.ExecuteAsync(connection, LocationOf(await PunchAsync()))).ShouldBe(1, "control: the punch path records a location");
+            foreach (var statement in new[] { "UPDATE [time].PunchLocation SET DistanceToGeofenceM = 0;", "DELETE FROM [time].PunchLocation;" })
+            {
+                (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, statement))).Number.ShouldBe(229, statement);
+            }
+        }
+
+        await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_retention"))
+        {
+            (await AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM [time].PunchLocation;")).ShouldBe(4, "R-GEO: the retention role deletes them");
         }
     }
 
@@ -366,6 +432,32 @@ public sealed class PunchSchemaTests(SqlServerFixture sql)
         }
 
         return $"INSERT INTO [time].PunchNetwork ({string.Join(", ", values.Keys)}) VALUES ({string.Join(", ", values.Values)});";
+    }
+
+    // The location of a web punch (10d-1): a cipher with its salt and the version of its key, a precision of 12 m and its retention of 90 days; each override
+    // replaces one column.
+    private static string LocationOf(Guid punch, params (string Column, string Value)[] overrides)
+    {
+        var values = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["TenantId"] = "@tenant",
+            ["PunchId"] = $"'{punch}'",
+            ["CapturedAtUtc"] = "'2027-01-15T15:02:11.482'",
+            ["CoordinatesCipher"] = "CRYPT_GEN_RANDOM(96)",
+            ["Salt"] = "CRYPT_GEN_RANDOM(32)",
+            ["KeyVersion"] = "1",
+            ["AccuracyM"] = "12",
+            ["IsMocked"] = "0",
+            ["IsApproximate"] = "0",
+            ["DistanceToGeofenceM"] = "NULL",
+            ["RetainUntilUtc"] = "'2027-04-15T15:02:11.482'",
+        };
+        foreach (var (column, value) in overrides)
+        {
+            values[column] = value;
+        }
+
+        return $"INSERT INTO [time].PunchLocation ({string.Join(", ", values.Keys)}) VALUES ({string.Join(", ", values.Values)});";
     }
 
     // An online attempt of a worker without employment in force, with its key of idempotency; each override replaces the SQL value of one column.

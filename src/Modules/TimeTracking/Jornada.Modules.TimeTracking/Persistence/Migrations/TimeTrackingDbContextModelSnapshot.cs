@@ -165,9 +165,21 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
                     b.Property<long?>("LedgerSeq")
                         .HasColumnType("bigint");
 
+                    b.Property<byte[]>("LocationCommitment")
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
                     b.Property<string>("MethodResultsJson")
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("MunicipalityCode")
+                        .HasMaxLength(5)
+                        .IsUnicode(false)
+                        .HasColumnType("char(5)")
+                        .IsFixedLength()
+                        .UseCollation("Latin1_General_100_BIN2");
 
                     b.Property<string>("PunchType")
                         .IsRequired()
@@ -278,7 +290,11 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_Punch_LedgerSeq", "[LedgerSeq] IS NULL OR [LedgerSeq] >= 1");
 
+                            t.HasCheckConstraint("CK_Punch_LocationCommitment", "[LocationCommitment] IS NULL OR [LedgerSeq] IS NOT NULL");
+
                             t.HasCheckConstraint("CK_Punch_MethodResultsJson", "[MethodResultsJson] IS NULL OR ISJSON([MethodResultsJson]) = 1");
+
+                            t.HasCheckConstraint("CK_Punch_MunicipalityCode", "[MunicipalityCode] IS NULL OR ([LocationCommitment] IS NOT NULL AND [MunicipalityCode] LIKE '[0-9][0-9][0-9][0-9][0-9]')");
 
                             t.HasCheckConstraint("CK_Punch_Online", "[CapturedOffline] = 0");
 
@@ -462,6 +478,81 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
                             t.HasCheckConstraint("CK_PunchAttempt_Reason", "[Reason] IN ('InactiveEmployment', 'QrSignatureInvalid', 'DeviceRevokedBeforeCapture', 'KioskRevokedBeforeCapture', 'ChannelNotAllowed')");
 
                             t.HasCheckConstraint("CK_PunchAttempt_User", "[ActorKind] <> 'User' OR [ActorUserId] IS NOT NULL");
+                        });
+                });
+
+            modelBuilder.Entity("Jornada.Modules.TimeTracking.Persistence.PunchLocation", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("PunchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int?>("AccuracyM")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CapturedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<byte[]>("CoordinatesCipher")
+                        .HasMaxLength(256)
+                        .HasColumnType("varbinary(256)");
+
+                    b.Property<int?>("DistanceToGeofenceM")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsApproximate")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsMocked")
+                        .HasColumnType("bit");
+
+                    b.Property<int?>("KeyVersion")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("RetainUntilUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<byte[]>("Salt")
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<DateTime?>("SuppressedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.HasKey("TenantId", "PunchId")
+                        .HasName("PK_PunchLocation");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("TenantId", "PunchId"), false);
+
+                    b.HasIndex("PunchId")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_PunchLocation_PunchId");
+
+                    b.HasIndex("TenantId", "RetainUntilUtc")
+                        .HasDatabaseName("IX_PunchLocation_TenantId_RetainUntilUtc")
+                        .HasFilter("[CoordinatesCipher] IS NOT NULL");
+
+                    b.HasIndex("TenantId", "CapturedAtUtc", "PunchId")
+                        .IsUnique()
+                        .HasDatabaseName("CIX_PunchLocation");
+
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("TenantId", "CapturedAtUtc", "PunchId"));
+
+                    b.ToTable("PunchLocation", "time", t =>
+                        {
+                            t.HasCheckConstraint("CK_PunchLocation_Accuracy", "[AccuracyM] IS NULL OR [AccuracyM] >= 0");
+
+                            t.HasCheckConstraint("CK_PunchLocation_DistanceToGeofence", "[DistanceToGeofenceM] IS NULL OR [DistanceToGeofenceM] >= 0");
+
+                            t.HasCheckConstraint("CK_PunchLocation_Retention", "[RetainUntilUtc] > [CapturedAtUtc]");
+
+                            t.HasCheckConstraint("CK_PunchLocation_Salt", "[CoordinatesCipher] IS NULL OR ([Salt] IS NOT NULL AND [KeyVersion] IS NOT NULL)");
                         });
                 });
 
@@ -850,6 +941,16 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired()
                         .HasConstraintName("FK_PunchAnnotation_Punch");
+                });
+
+            modelBuilder.Entity("Jornada.Modules.TimeTracking.Persistence.PunchLocation", b =>
+                {
+                    b.HasOne("Jornada.Modules.TimeTracking.Persistence.Punch", null)
+                        .WithOne()
+                        .HasForeignKey("Jornada.Modules.TimeTracking.Persistence.PunchLocation", "PunchId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_PunchLocation_Punch");
                 });
 
             modelBuilder.Entity("Jornada.Modules.TimeTracking.Persistence.PunchNetwork", b =>

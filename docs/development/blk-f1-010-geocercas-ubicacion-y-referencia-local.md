@@ -1,6 +1,6 @@
 # BLK-F1-010 — Geocercas, ubicación y referencia local
 
-> **Estado (6-dic-2026):** en curso. Las partes 10a-1, 10a-2, 10b-1, 10b-2, 10b-3, 10c-1 y 10c-2 están en `main` (Eduard0corona/ChecadorDigital#206, Eduard0corona/ChecadorDigital#207, Eduard0corona/ChecadorDigital#208, Eduard0corona/ChecadorDigital#209, Eduard0corona/ChecadorDigital#211, Eduard0corona/ChecadorDigital#212 y Eduard0corona/ChecadorDigital#213), y la parte 10c-3 es este PR.
+> **Estado (6-dic-2026):** en curso. Las partes 10a-1, 10a-2, 10b-1, 10b-2, 10b-3, 10c-1, 10c-2 y 10c-3 están en `main` (Eduard0corona/ChecadorDigital#206, Eduard0corona/ChecadorDigital#207, Eduard0corona/ChecadorDigital#208, Eduard0corona/ChecadorDigital#209, Eduard0corona/ChecadorDigital#211, Eduard0corona/ChecadorDigital#212, Eduard0corona/ChecadorDigital#213 y Eduard0corona/ChecadorDigital#214), y la parte 10d-1 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-009. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-009.
 >
@@ -16,9 +16,9 @@
 > 3. **10c**: la referencia local, en tres PR:
 >    - **10c-1** (§6): la zona sugerida por municipio. Los 31 municipios cuya zona no es la de su entidad, con su fuente, en la sugerencia de la API y de la web;
 >    - **10c-2** (§7): `plat.Municipality` (06 ENT-Municipality) con su `Boundary`, el localizador local por coordenadas (municipio, entidad y zona), el municipio de un centro por sus coordenadas y una prueba de que geocodificar no hace ninguna llamada de red;
->    - **10c-3** (este PR; §8): la carga mensual del Marco Geoestadístico del INEGI desde nuestro Blob, el acceso del Worker en Bicep y la guía de operación.
+>    - **10c-3** (§8): la carga mensual del Marco Geoestadístico del INEGI desde nuestro Blob, el acceso del Worker en Bicep y la guía de operación.
 > 4. **10d**: la ubicación en el marcaje, en dos PR:
->    - **10d-1**: el sobre acepta `evidence.location`; `time.PunchLocation` cifrada, con sal y `RetainUntilUtc` a 90 días; `locationCommitment` en la cadena; ubicación libre; zona de captura por municipio (RN-001);
+>    - **10d-1** (este PR; §9): el sobre acepta `evidence.location`; `time.PunchLocation` cifrada, con sal y `RetainUntilUtc` a 90 días; `locationCommitment` en la cadena; ubicación libre; zona de captura por municipio (RN-001);
 >    - **10d-2**: el evaluador de geocercas en el marcaje: `GeofenceResult`, la distancia a 100 m en `Punch` y en la cadena, y la distancia a 10 m en `PunchLocation` (D34).
 > 5. **10e**: `/me/punch-context` con la ubicación que pide la regla y las geocercas vigentes en GeoJSON.
 > 6. **10f**: el mapa (ADR-022), en dos PR: los mosaicos PMTiles servidos por rangos desde Mexico Central, y `@jornada/map` con su editor.
@@ -400,3 +400,54 @@ RF-ADM-003 pide la "zona IANA (sugerida por ubicación y editable)". Desde BLK-F
 
 - 06 ENT-Municipality: que la carga es mensual desde `basemaps/inegi/municipios.geojsons.gz` (GeoJSONSeq, EPSG:4326) y reemplaza la tabla completa en una transacción; que el Worker tiene `DELETE` e `INSERT`.
 - 05 §7.2: el nombre del blob y el formato que publica operación.
+
+## 9. La ubicación en el marcaje (parte 10d-1)
+
+El marcaje web acepta la lectura del navegador y la guarda como piden 05 §5.3 y D34. La geocerca en el marcaje llega con 10d-2.
+
+- **El sobre** (07 `PunchEnvelope.evidence`): la web toma solo `evidence.location` (07 `LocationEvidence`). Un QR, una selfie o una identificación de kiosco en un sobre web se rechazan con 400, como cualquier miembro que la web no toma.
+  - `lat`, `lon` y `fixAt` los valida `LocationReading` (§2). El mensaje nombra el campo (`envelope.evidence.location.lat`) y nunca repite el valor (PRV-015).
+  - `accuracyM`, `mocked` y `approximate` son obligatorios para el deserializador: si faltaran, se leerían como 0 y `false`, que son valores posibles.
+  - La lectura entra al hash del sobre (`EnvelopeSha256`) tal como llegó. La misma llave con otra lectura es `ClientPunchIdConflict` (RN-023 b). Sin ubicación (sin `evidence`, vacía o con `location` nula), el sobre es el de antes, y los hashes ya guardados no cambian.
+- **Solo si la regla la pide** (RF-VER-001: "si la regla no exige ubicación, no se pide"; PRV-015). La lectura se usa cuando la regla del día pide `Geofence` o `FreeLocation`. Si no, el camino del marcaje la descarta: no hay fila, ni compromiso, ni señales, ni municipio. Solo el hash del sobre la cubre.
+- **`FreeLocationEvaluator`** (RN-142 "Ubicación libre") conecta `FreeLocation` (§2) al marcaje: con lectura, `Pass`; sin lectura, `Fail`, y el marcaje queda "en revisión" (D18).
+- **Las señales** (RN-143): con una lectura que se usa, `MockLocationDetected`, `LowLocationAccuracy` (contra `P.Verification.max_accuracy_m` de la política del marcaje) y `ApproximateLocationOnly` (§2) entran a las señales del marcaje y de su entrada.
+- **`time.PunchLocation`** (06 ENT-PunchLocation), suprimible (`table-classes.json`: la app solo inserta y lee; solo `jornada_retention_role` borra):
+  - `CoordinatesCipher` es el mismo texto del compromiso (`lat=…|lon=…|acc=…|fix=…`), cifrado con `IFieldEncryptor`. El AAD es `tenantId|time.PunchLocation|CoordinatesCipher|punchId`;
+  - lleva una sal aleatoria de 32 bytes y la versión de la DEK (`KeyVersion`, la de la cabecera del cifrado, con `EncryptedValues.KeyVersionOf`);
+  - guarda la precisión, `IsMocked` e `IsApproximate`;
+  - `RetainUntilUtc` es la hora confiable más 90 días (R-GEO por omisión, D34). El job de retención lee el periodo vigente y respeta disputas y *legal hold* cuando llegue con su bloque;
+  - `DistanceToGeofenceM` queda nula hasta 10d-2;
+  - restricciones de 06 (`CK_PunchLocation_Salt`, `CK_PunchLocation_Accuracy`), más `CK_PunchLocation_DistanceToGeofence` y `CK_PunchLocation_Retention`. Índices: agrupado por `(TenantId, CapturedAtUtc, PunchId)`, el de retención filtrado por `CoordinatesCipher IS NOT NULL`, y la FK a `time.Punch`.
+- **`time.Punch`** gana `LocationCommitment` (`HMAC-SHA256(sal, mensaje)`) y `MunicipalityCode`.
+  - `CK_Punch_LocationCommitment`: el compromiso solo va en un marcaje canónico.
+  - `CK_Punch_MunicipalityCode`: el municipio solo va con una lectura y son cinco dígitos.
+- **La cadena**: `locationCommitment` de `PunchRecorded` es el compromiso en base64url sin relleno, como `commentCommitment` e `ipCommitment`. La entrada nunca lleva los grados, y `jornada-verify` la verifica.
+- **El municipio y la zona de captura** (RF-VER-003, RN-001): el localizador local de 10c-2 da el municipio donde cae la lectura, sin salir de la base. Con municipio, el marcaje guarda su clave y su zona es la `CaptureTimeZone` (en lugar de la del navegador). Fuera de todo municipio (el mar, el extranjero o la base vacía), se queda la zona del navegador.
+
+**Decisiones y supuestos de la parte:**
+
+- `SUPUESTO:` una lectura que la regla no pidió no se guarda: ni coordenadas, ni compromiso, ni señales. Es la minimización de PRV-015 y RF-VER-001. El navegador de 10e y 10h solo la pedirá cuando la regla la pida.
+- `SUPUESTO:` la zona del municipio manda también con una lectura simulada o aproximada (RN-001: "por coordenadas → zona"). Una lectura simulada ya manda el marcaje a revisión. La zona de captura solo cambia la hora local que se muestra; la jornada se calcula con la zona de referencia (RN-002).
+- `SUPUESTO:` `KeyVersion` guarda la versión de la DEK; su año va en la cabecera del cifrado (06 §6).
+
+**Trazabilidad:**
+
+| ID | Prueba |
+|---|---|
+| RF-VER-003, 05 §5.3, D34 (lectura cifrada con sal a 90 días, compromiso en el marcaje y en la cadena) | `StructureEndpointsTests` › `RF_VER_003_a_free_location_keeps_the_reading_encrypted_for_90_days_its_commitment_in_the_chain_and_the_zone_of_its_municipality` |
+| RN-001 (zona de captura por coordenadas) y RF-VER-003 (municipio) | la misma prueba (Culiacán → `America/Mazatlan`; el mar → la zona del navegador) |
+| TST-061 y RF-VER-001 CA2 (simulada, aproximada y gruesa: en revisión con sus tres señales) | la misma prueba (Bruno) |
+| RN-023 b (la misma llave con otra lectura) | la misma prueba |
+| RF-VER-001 y PRV-015 (sin lectura si la regla no la pide; una lectura mal formada se rechaza sin repetirla) | `StructureEndpointsTests` › `RF_VER_001_a_rule_that_asks_for_no_location_keeps_no_reading_and_a_malformed_one_is_refused_without_repeating_it` |
+| 07 `LocationEvidence` en el sobre, forma canónica, `FreeLocation`, fila y compromiso | `PunchLocationTests` |
+| TST-046, D34, 06 ENT-PunchLocation (una fila por marcaje, sal y llave con el cifrado, sus CK y su FK; solo la retención borra) y `CK_Punch_LocationCommitment`/`CK_Punch_MunicipalityCode` | `PunchSchemaTests` › `D34_the_location_of_a_punch_is_one_per_punch_with_its_salt_and_key_and_only_the_retention_deletes_it`, `A_punch_is_wholly_provisional_or_wholly_canonical` |
+| TST-049 (`time.PunchLocation` entre las tablas del tenant) | `TenantIsolationTests` |
+
+**Cambios a docs propuestos:**
+
+- 07 `PunchEnvelope` (web): `evidence` opcional, solo con `location`; sin ubicación, el sobre canónico la omite.
+- 06 ENT-PunchLocation: `CK_PunchLocation_DistanceToGeofence`, `CK_PunchLocation_Retention` y que `KeyVersion` es la versión de la DEK de la cabecera del cifrado.
+- 06 ENT-Punch: `CK_Punch_LocationCommitment` y `CK_Punch_MunicipalityCode`.
+- 03 RN-001: que la zona por coordenadas sale del municipio del Marco Geoestadístico, y fuera de todo municipio se usa la del dispositivo.
+

@@ -15793,6 +15793,22 @@
           }
         }
       },
+      "EnvelopeEvidence": {
+        "type": "object",
+        "properties": {
+          "location": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LocationEvidence"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "EnvelopeTime": {
         "required": [
           "deviceWallClock"
@@ -16782,6 +16798,43 @@
             "type": "string"
           }
         }
+      },
+      "LocationEvidence": {
+        "required": [
+          "lat",
+          "lon",
+          "accuracyM",
+          "fixAt",
+          "mocked",
+          "approximate"
+        ],
+        "type": "object",
+        "properties": {
+          "lat": {
+            "type": "string"
+          },
+          "lon": {
+            "type": "string"
+          },
+          "accuracyM": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "fixAt": {
+            "type": "string"
+          },
+          "mocked": {
+            "type": "boolean"
+          },
+          "approximate": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
       },
       "LogoutResponse": {
         "required": [
@@ -18004,6 +18057,16 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "evidence": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EnvelopeEvidence"
+              }
             ]
           }
         },
