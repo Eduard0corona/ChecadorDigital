@@ -20,7 +20,8 @@ namespace Jornada.IntegrationTests;
 /// The location of a web punch (BLK-F1-010 part 10d-1; RF-VER-001, RF-VER-003, RN-142, 05 §5.3 and §7.2, D34, PRV-015, RN-001): when the rule of the day
 /// asks for a location, the reading of the browser is kept encrypted in <c>time.PunchLocation</c> with the salt of its commitment for 90 days, the punch and
 /// its entry keep only the commitment, the punch keeps the municipality the reading falls in (from the local base: nothing leaves the database), and the
-/// zone of that municipality is the zone of the capture. When the rule asks for none, the reading is not kept at all.
+/// zone of that municipality is the zone of the capture. Its answers read the legible reference of that municipality ("Culiacán, Sin.", part 10h-2).
+/// When the rule asks for none, the reading is not kept at all.
 /// </summary>
 public sealed partial class StructureEndpointsTests
 {
@@ -28,7 +29,7 @@ public sealed partial class StructureEndpointsTests
     private const string Lon = "-107.3940120";
 
     [Fact]
-    public async Task RF_VER_003_a_free_location_keeps_the_reading_encrypted_for_90_days_its_commitment_in_the_chain_and_the_zone_of_its_municipality()
+    public async Task RF_VER_003_CA1_a_free_location_in_Culiacan_is_valid_as_Culiacan_Sin_in_America_Mazatlan_with_the_reading_encrypted_for_90_days_and_its_commitment_in_the_chain()
     {
         await using var identity = await IdentityServer.StartAsync(sql);
         await using var api = await ApiServer.StartAsync(identity);
@@ -64,6 +65,19 @@ public sealed partial class StructureEndpointsTests
         ((string?)punch["status"], (string?)punch["verification"]!["outcome"]).ShouldBe(("Valid", "Pass"), punch.ToJsonString());
         JsonNode.DeepEquals(punch["verification"]!["methods"], JsonNode.Parse("""[{"method":"FreeLocation","result":"Pass"}]""")).ShouldBeTrue(punch.ToJsonString());
         var id = Guid.Parse((string)punch["punchId"]!);
+
+        // RF-VER-003 CA1: Ramiro (here, Ana) in Culiacán is valid with "Culiacán, Sin." and the zone America/Mazatlan, in the answer, in the detail RH
+        // reads, in the receipt and in the history of the worker.
+        ((string?)punch["municipality"], (string?)punch["local"]!["captureTimeZone"]).ShouldBe(("Culiacán, Sin.", "America/Mazatlan"), punch.ToJsonString());
+        var (detailStatus, detail, _) = await SendAsync(hr, HttpMethod.Get, $"/api/v1/punches/{id}");
+        detailStatus.ShouldBe(HttpStatusCode.OK, detail.ToJsonString());
+        ((string?)detail["municipality"]).ShouldBe("Culiacán, Sin.", detail.ToJsonString());
+        var (receiptStatus, receipt, _) = await SendAsync(anaClient, HttpMethod.Get, $"/api/v1/punches/{id}/receipt");
+        receiptStatus.ShouldBe(HttpStatusCode.OK, receipt.ToJsonString());
+        ((string?)receipt["municipality"]).ShouldBe("Culiacán, Sin.", receipt.ToJsonString());
+        var (historyStatus, history, _) = await SendAsync(anaClient, HttpMethod.Get, "/api/v1/me/punches");
+        historyStatus.ShouldBe(HttpStatusCode.OK, history.ToJsonString());
+        ((string?)history["items"]![0]!["municipality"]).ShouldBe("Culiacán, Sin.", history.ToJsonString());
 
         // The reading lives encrypted apart from the punch, with the salt of its commitment, for 90 days (D34); the cipher opens only for its column and row.
         var location = await PunchPipelineTests.RowAsync(identity.Database, "SELECT * FROM [time].PunchLocation WHERE PunchId = @id;", id);
@@ -101,6 +115,7 @@ public sealed partial class StructureEndpointsTests
         var retry = await PunchPipelineTests.PostAsync(anaClient, envelope);
         retry.Status.ShouldBe(HttpStatusCode.OK, retry.Body.ToJsonString());
         ((string?)retry.Body["punch"]!["punchId"]).ShouldBe(id.ToString());
+        ((string?)retry.Body["punch"]!["municipality"]).ShouldBe("Culiacán, Sin.", "the original, as it was answered");
         var moved = await PunchPipelineTests.PostAsync(anaClient, Located(Guid.Parse((string)envelope["envelope"]!["clientPunchId"]!), Reading("24.8090651", Lon, 12)));
         moved.Status.ShouldBe(HttpStatusCode.Conflict, moved.Body.ToJsonString());
         ((string?)moved.Body["code"]).ShouldBe("ClientPunchIdConflict");
@@ -116,6 +131,7 @@ public sealed partial class StructureEndpointsTests
         var underReview = review["punch"]!.AsObject();
         ((string?)underReview["status"], (string?)underReview["statusReasonCategory"]).ShouldBe(("UnderReview", "LocationNotVerified"), underReview.ToJsonString());
         ((string?)underReview["verification"]!["outcome"]).ShouldBe("Pass", underReview.ToJsonString());
+        underReview["municipality"].ShouldBeNull("outside every municipality, no reference");
         var brunoId = Guid.Parse((string)underReview["punchId"]!);
         var brunoEntry = PunchPipelineTests.BodyOf((await LedgerTests.ReadChainAsync(identity.Database, Guid.Parse(bruno))).Entries.Single());
         brunoEntry["signals"]!.ToJsonString().ShouldBe("""["LowLocationAccuracy","ApproximateLocationOnly","MockLocationDetected"]""", "in the order of the catalogue");
@@ -126,7 +142,7 @@ public sealed partial class StructureEndpointsTests
         ((bool)seaLocation["IsMocked"]!, (bool)seaLocation["IsApproximate"]!, (int?)seaLocation["AccuracyM"]).ShouldBe((true, true, 5000));
 
         // No answer and no event carries the degrees of a worker (PRV-015, D12).
-        foreach (var answer in new[] { body, retry.Body, review })
+        foreach (var answer in new[] { body, detail, receipt, history, retry.Body, review })
         {
             answer.ToJsonString().ShouldNotContain("24.809", Case.Sensitive);
             answer.ToJsonString().ShouldNotContain("-108.0", Case.Sensitive);

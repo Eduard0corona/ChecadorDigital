@@ -15,6 +15,14 @@ public interface IMunicipalityLocator
     /// <param name="cancellationToken">Cancels the lookup.</param>
     /// <exception cref="ArgumentOutOfRangeException">A coordinate out of its range (the message never repeats it: the coordinates are personal data).</exception>
     ValueTask<MunicipalityReference?> LocateAsync(decimal latitude, decimal longitude, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The municipalities of the codes given, by code, for the legible reference of a punch already recorded (RF-VER-003 CA1, "Culiacán, Sin."). A code
+    /// the base no longer has is left out: the punch keeps its code, and its reference reads as unknown.
+    /// </summary>
+    /// <param name="codes">INEGI codes of five digits.</param>
+    /// <param name="cancellationToken">Cancels the lookup.</param>
+    ValueTask<IReadOnlyDictionary<string, MunicipalityReference>> FindAsync(IReadOnlyCollection<string> codes, CancellationToken cancellationToken);
 }
 
 /// <summary>A municipality of Mexico (06 ENT-Municipality), without its boundary.</summary>

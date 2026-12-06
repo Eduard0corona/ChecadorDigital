@@ -5,6 +5,7 @@ using Jornada.Application;
 using Jornada.Application.Authorization;
 using Jornada.Modules.Integrity.Contracts.Ledger;
 using Jornada.Modules.Organization.Contracts;
+using Jornada.Modules.Platform.Contracts.Geography;
 using Jornada.Modules.TimeTracking.Persistence;
 using Jornada.SharedKernel;
 using Microsoft.EntityFrameworkCore;
@@ -83,7 +84,8 @@ internal sealed class ListMyPunchesValidator : IValidator<ListMyPunchesQuery>
 /// Reads one page of the own punches, newest first, in the order of the clustered index of <c>time.PunchView</c> (worker, original time, id), each with its
 /// punch, the name of its work site and the fingerprint of its entry (<see cref="PunchViews.ReadAsync"/>).
 /// </summary>
-internal sealed class ListMyPunchesHandler(TimeTrackingDbContext context, ITenantMembers members, IOrganizationQueries organization, IIntegrityLedger ledger)
+internal sealed class ListMyPunchesHandler(
+    TimeTrackingDbContext context, ITenantMembers members, IOrganizationQueries organization, IMunicipalityLocator municipalities, IIntegrityLedger ledger)
     : IQueryHandler<ListMyPunchesQuery, PunchPage>
 {
     public const int MinLimit = 1;
@@ -130,7 +132,7 @@ internal sealed class ListMyPunchesHandler(TimeTrackingDbContext context, ITenan
             .ConfigureAwait(false);
         var items = page.Take(limit).Select(static row => new StoredPunch(row.punch, row.view)).ToList();
         var next = page.Count > limit ? PunchCursor.Encode(items[^1].Punch) : null;
-        return new PunchPage([.. await PunchViews.ReadAsync(items, organization, ledger, cancellationToken).ConfigureAwait(false)], next);
+        return new PunchPage([.. await PunchViews.ReadAsync(items, organization, municipalities, ledger, cancellationToken).ConfigureAwait(false)], next);
     }
 }
 

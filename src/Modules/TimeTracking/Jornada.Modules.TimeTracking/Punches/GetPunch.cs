@@ -4,6 +4,7 @@ using Jornada.Application;
 using Jornada.Application.Authorization;
 using Jornada.Modules.Integrity.Contracts.Ledger;
 using Jornada.Modules.Organization.Contracts;
+using Jornada.Modules.Platform.Contracts.Geography;
 using Jornada.Modules.TimeTracking.Domain;
 using Jornada.Modules.TimeTracking.Persistence;
 using Jornada.SharedKernel;
@@ -32,7 +33,7 @@ internal sealed record GetPunchReceiptQuery(EmployeeScope Scope, Guid PunchId) :
 
 /// <summary>Reads a canonical punch with its view, then its work site and its entry of the chain.</summary>
 internal sealed class GetPunchHandler(
-    TimeTrackingDbContext context, IEmployeeScopeFilter scopeFilter, IOrganizationQueries organization, IIntegrityLedger ledger)
+    TimeTrackingDbContext context, IEmployeeScopeFilter scopeFilter, IOrganizationQueries organization, IMunicipalityLocator municipalities, IIntegrityLedger ledger)
     : IQueryHandler<GetPunchQuery, PunchDetail>, IQueryHandler<GetPunchReceiptQuery, PunchReceipt>
 {
     public async Task<Result<PunchDetail>> Handle(GetPunchQuery query, CancellationToken cancellationToken)
@@ -43,7 +44,7 @@ internal sealed class GetPunchHandler(
             return NotFound();
         }
 
-        var (summary, fact) = await PunchViews.ReadOneAsync(row, organization, ledger, cancellationToken).ConfigureAwait(false);
+        var (summary, fact) = await PunchViews.ReadOneAsync(row, organization, municipalities, ledger, cancellationToken).ConfigureAwait(false);
         var reviewer = await query.ReviewScope.IncludesAsync(row.Punch.EmployeeId, scopeFilter, cancellationToken).ConfigureAwait(false);
         var (punch, view) = row;
         return new PunchDetail(
@@ -90,7 +91,7 @@ internal sealed class GetPunchHandler(
             return NotFound();
         }
 
-        var (summary, _) = await PunchViews.ReadOneAsync(row, organization, ledger, cancellationToken).ConfigureAwait(false);
+        var (summary, _) = await PunchViews.ReadOneAsync(row, organization, municipalities, ledger, cancellationToken).ConfigureAwait(false);
         return new PunchReceipt(
             summary.Folio,
             summary.Type,

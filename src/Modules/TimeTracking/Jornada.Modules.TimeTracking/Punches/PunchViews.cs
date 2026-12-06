@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Jornada.Modules.Integrity.Contracts.Ledger;
 using Jornada.Modules.Organization.Contracts;
+using Jornada.Modules.Platform.Contracts.Geography;
 using Jornada.Modules.TimeTracking.Persistence;
 using Jornada.SharedKernel;
 using NodaTime;
@@ -10,8 +11,8 @@ namespace Jornada.Modules.TimeTracking.Punches;
 
 /// <summary>
 /// How a stored punch is answered (07 <c>PunchSummary</c>): the instants of 07 (RFC 3339 UTC with milliseconds), the wall clock of the zones of reference
-/// and of capture (NodaTime, TZDB), the status in force of its <c>PunchView</c>, the name of its work site (Organization) and the fingerprint of its entry
-/// of the chain (Integrity).
+/// and of capture (NodaTime, TZDB), the status in force of its <c>PunchView</c>, the name of its work site (Organization), the legible reference of its
+/// municipality (Platform, RF-VER-003) and the fingerprint of its entry of the chain (Integrity).
 /// </summary>
 /// <remarks>
 /// Only a canonical punch is answered (BLK-F1-006 part 6d onwards): the provisional rows of the walking skeleton (10 BLK-F0-012) have no folio, no
@@ -30,15 +31,20 @@ internal static class PunchViews
     private static readonly EvidenceUpload NoEvidence = new(SelfieRequired: false, UploadPath: null);
 
     /// <summary>
-    /// The summaries of <paramref name="rows"/>, in their order: the names of their work sites and the fingerprints of their entries are read in one query
-    /// per kind (and per worker for the fingerprints).
+    /// The summaries of <paramref name="rows"/>, in their order: the names of their work sites, their municipalities and the fingerprints of their entries
+    /// are read in one query per kind (and per worker for the fingerprints).
     /// </summary>
     /// <exception cref="InvalidOperationException">A work site or an entry of the chain of a punch is missing: the data of the tenant is inconsistent.</exception>
     public static async Task<IReadOnlyList<PunchSummary>> ReadAsync(
-        IReadOnlyList<StoredPunch> rows, IOrganizationQueries organization, IIntegrityLedger ledger, CancellationToken cancellationToken)
+        IReadOnlyList<StoredPunch> rows,
+        IOrganizationQueries organization,
+        IMunicipalityLocator municipalities,
+        IIntegrityLedger ledger,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(rows);
         ArgumentNullException.ThrowIfNull(organization);
+        ArgumentNullException.ThrowIfNull(municipalities);
         ArgumentNullException.ThrowIfNull(ledger);
         if (rows.Count == 0)
         {
@@ -47,6 +53,8 @@ internal static class PunchViews
 
         var names = await organization.GetWorkSiteNamesAsync([.. rows.Select(static row => WorkSiteOf(row.Punch)).Distinct()], cancellationToken)
             .ConfigureAwait(false);
+        var places = await municipalities.FindAsync(
+            [.. rows.Select(static row => row.Punch.MunicipalityCode).OfType<string>().Distinct(StringComparer.Ordinal)], cancellationToken).ConfigureAwait(false);
         Dictionary<(EmployeeId Employee, long Seq), string> fingerprints = [];
         foreach (var worker in rows.GroupBy(static row => row.Punch.EmployeeId))
         {
@@ -66,7 +74,8 @@ internal static class PunchViews
                     : throw new InvalidOperationException("The work site of a punch is not a work site of its tenant."),
                 fingerprints.TryGetValue((row.Punch.EmployeeId, SeqOf(row.Punch)), out var fingerprint)
                     ? fingerprint
-                    : throw new InvalidOperationException("The entry of the chain of a punch is missing: an integrity incident (SEC-006).")))
+                    : throw new InvalidOperationException("The entry of the chain of a punch is missing: an integrity incident (SEC-006)."),
+                LabelOf(row.Punch, places)))
         ];
     }
 
@@ -77,10 +86,11 @@ internal static class PunchViews
     /// Its work site is missing, or its entry of the chain is missing or is not the <c>PunchRecorded</c> of this punch: an integrity incident (SEC-006).
     /// </exception>
     public static async Task<(PunchSummary Summary, ChainedFact Fact)> ReadOneAsync(
-        StoredPunch row, IOrganizationQueries organization, IIntegrityLedger ledger, CancellationToken cancellationToken)
+        StoredPunch row, IOrganizationQueries organization, IMunicipalityLocator municipalities, IIntegrityLedger ledger, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(row);
         ArgumentNullException.ThrowIfNull(organization);
+        ArgumentNullException.ThrowIfNull(municipalities);
         ArgumentNullException.ThrowIfNull(ledger);
         var workSite = WorkSiteOf(row.Punch);
         var names = await organization.GetWorkSiteNamesAsync([workSite], cancellationToken).ConfigureAwait(false);
@@ -93,11 +103,17 @@ internal static class PunchViews
             throw new InvalidOperationException("The entry of the chain of a punch is missing or is not its PunchRecorded: an integrity incident (SEC-006).");
         }
 
-        return (Summary(row, name, fact.Fingerprint), fact);
+        var places = row.Punch.MunicipalityCode is { } code
+            ? await municipalities.FindAsync([code], cancellationToken).ConfigureAwait(false)
+            : null;
+        return (Summary(row, name, fact.Fingerprint, LabelOf(row.Punch, places)), fact);
     }
 
-    /// <summary>The summary of a canonical punch with its view, the name of its work site and the fingerprint of its entry.</summary>
-    public static PunchSummary Summary(StoredPunch row, string workSiteName, string fingerprint)
+    /// <summary>
+    /// The summary of a canonical punch with its view, the name of its work site, the fingerprint of its entry and the legible reference of its municipality
+    /// ("Culiacán, Sin.", RF-VER-003), or null when no reading located it.
+    /// </summary>
+    public static PunchSummary Summary(StoredPunch row, string workSiteName, string fingerprint, string? municipality)
     {
         ArgumentNullException.ThrowIfNull(row);
         var (punch, view) = row;
@@ -123,10 +139,14 @@ internal static class PunchViews
             StatusReasonCategory: view.CurrentStatus == nameof(Domain.PunchStatus.UnderReview) ? view.StatusReasonCode : null,
             Verification: new VerificationSummary(Canonical(punch.VerificationOutcome), MethodsOf(Canonical(punch.MethodResultsJson))),
             WorkSite: new WorkSiteRef(WorkSiteOf(punch), workSiteName),
-            Municipality: null,
+            Municipality: municipality,
             Fingerprint: fingerprint,
             EvidenceUpload: NoEvidence);
     }
+
+    /// <summary>The legible reference of the municipality of a punch; null without one, or with a code the local base no longer has.</summary>
+    private static string? LabelOf(Punch punch, IReadOnlyDictionary<string, MunicipalityReference>? places) =>
+        punch.MunicipalityCode is { } code && places is not null && places.TryGetValue(code, out var place) ? place.Label : null;
 
     /// <summary><c>MethodResultsJson</c> (06 ENT-Punch, <c>[{"m":"WebIp","r":"Indeterminate"}]</c>) as 07 <c>MethodResult</c>, in its order.</summary>
     private static IReadOnlyList<MethodResult> MethodsOf(string json) =>

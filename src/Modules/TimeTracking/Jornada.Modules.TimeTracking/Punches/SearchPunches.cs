@@ -5,6 +5,7 @@ using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Http;
 using Jornada.Modules.Integrity.Contracts.Ledger;
 using Jornada.Modules.Organization.Contracts;
+using Jornada.Modules.Platform.Contracts.Geography;
 using Jornada.Modules.TimeTracking.Domain;
 using Jornada.Modules.TimeTracking.Persistence;
 using Jornada.SharedKernel;
@@ -93,7 +94,7 @@ internal sealed class SearchPunchesValidator : IValidator<SearchPunchesQuery>
 /// instants between its midnights, all in one predicate SQL Server evaluates with the keyset of the page.
 /// </remarks>
 internal sealed class SearchPunchesHandler(
-    TimeTrackingDbContext context, IEmployeeScopeFilter scopeFilter, IOrganizationQueries organization, IIntegrityLedger ledger)
+    TimeTrackingDbContext context, IEmployeeScopeFilter scopeFilter, IOrganizationQueries organization, IMunicipalityLocator municipalities, IIntegrityLedger ledger)
     : IQueryHandler<SearchPunchesQuery, PunchPage>
 {
     /// <summary>The statuses of 07 <c>PunchStatus</c> a punch can have in force (06 ENT-PunchView <c>CurrentStatus</c>).</summary>
@@ -183,7 +184,7 @@ internal sealed class SearchPunchesHandler(
         var next = page.Count > limit
             ? new NameCursor(items[^1].View.OriginalOccurredAtUtc.Ticks.ToString(CultureInfo.InvariantCulture), items[^1].View.PunchId).Encode(Filters(query))
             : null;
-        return new PunchPage([.. await PunchViews.ReadAsync(items, organization, ledger, cancellationToken).ConfigureAwait(false)], next);
+        return new PunchPage([.. await PunchViews.ReadAsync(items, organization, municipalities, ledger, cancellationToken).ConfigureAwait(false)], next);
     }
 
     /// <summary>The filters of the search as its cursor keeps them, in their canonical form: a cursor of another search is refused.</summary>

@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { I18nextProvider } from 'react-i18next';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MapView } from './MapView';
-import { basemapStyle } from './style';
+import { BASEMAP_ATTRIBUTION, basemapStyle } from './style';
 
 // jsdom has no WebGL: a map that records what it is asked.
 const fake = vi.hoisted(() => {
@@ -83,8 +83,15 @@ describe('MapView (ADR-022, D45; BLK-F1-010 part 10f-2)', () => {
     });
     expect(map?.controls).toEqual([
       { control: new fake.NavigationControl({ showCompass: false }), position: 'top-right' },
-      // Not compact: the credit of OpenStreetMap is always visible (ODbL, ADR-022 §2).
-      { control: new fake.AttributionControl({ compact: false }), position: 'bottom-right' },
+      // Not compact, and in the control itself: the credit of OpenStreetMap is always visible, even before (or without) the archive (ODbL, ADR-022 §2;
+      // TST-097), since MapLibre takes the attribution of a vector source from its TileJSON.
+      {
+        control: new fake.AttributionControl({
+          compact: false,
+          customAttribution: BASEMAP_ATTRIBUTION,
+        }),
+        position: 'bottom-right',
+      },
     ]);
   });
 
