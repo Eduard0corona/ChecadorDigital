@@ -31,7 +31,10 @@ jobs:
   backend:
     name: Backend (restore, build, pruebas)
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # Límite de seguridad, no el presupuesto: el presupuesto del PR es <= 15 min (p50, plan 10 §H0). Con 20 min, una corrida con
+    # todas sus pruebas en verde se cancelaba al terminar el paso "Pruebas": las de integración tardan de 11 a 18 min según el
+    # runner (dic-2026), en paralelo con las de Jornada.Repo.Tests, que compilan cada proyecto dos veces (ADR-015).
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
