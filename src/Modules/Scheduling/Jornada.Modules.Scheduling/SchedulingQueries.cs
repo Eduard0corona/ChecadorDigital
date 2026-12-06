@@ -63,6 +63,9 @@ internal sealed class SchedulingQueries(IOrganizationQueries organization, Effec
             [.. day.Holidays.Select(static holiday => new HolidayOfDay(holiday.Source, holiday.Kind, holiday.Key, holiday.HolidayCalendarId))],
             day.Scheduled is { } scheduled
                 ? new ScheduledHours(scheduled.Segments, scheduled.DeductedBreaks, scheduled.Effective, scheduled.Scheduled, scheduled.Continuous)
+                {
+                    Breaks = scheduled.Breaks,
+                }
                 : null,
             day.Classification);
 }

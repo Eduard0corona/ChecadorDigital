@@ -132,4 +132,18 @@ public sealed record ScheduledHours(
 
     /// <summary><c>ExpectedEnd</c>: the end of the last segment.</summary>
     public Instant ExpectedEnd => Segments[^1].End;
+
+    /// <summary>
+    /// The breaks of the schedule on that day (RN-026), in the order of the template, each with its window placed in the reference zone (RN-003): the
+    /// calculation of the workday (BLK-F1-017) matches the breaks punched against them and does not place the windows again.
+    /// </summary>
+    public IReadOnlyList<ScheduledBreakOfDay> Breaks { get; init; } = [];
 }
+
+/// <summary>A break of the schedule of a day (RN-026), with its window as UTC instants (RN-003).</summary>
+/// <param name="Type">Its type.</param>
+/// <param name="Window">Its window: each wall-clock minute of the template converted in the reference zone of the day, as the segments are.</param>
+/// <param name="Expected">Its expected minutes (<c>expectedMinutes</c>).</param>
+/// <param name="PunchRequired">Whether the worker punches it (<c>punchRequired</c>).</param>
+/// <param name="Computable">Whether it counts as time worked by the template (<c>computable</c>); a nursing break always counts (RN-026).</param>
+public sealed record ScheduledBreakOfDay(BreakTypeCode Type, Interval Window, Duration Expected, bool PunchRequired, bool Computable);
