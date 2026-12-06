@@ -36,6 +36,28 @@ public sealed class ScheduledDayTests
         nursing.DeductedBreaks.ShouldBeEmpty();
     }
 
+    [Theory]
+    [Trait("TST", "TST-001")]
+    [InlineData(true, 420)]
+    [InlineData(false, 390)]
+    public void CP_01_the_night_of_22_to_05_counts_its_meal_of_01_00_to_01_30_only_if_the_worker_cannot_leave(bool computable, int minutes)
+    {
+        // 03 §15 CP-01: S_d is 420 with the meal that counts and 390 with free exit (the variant of its fixture). The engine receives this S_d.
+        var meal = """{"type":"Meal","window":["01:00","01:30"],"expectedMinutes":30,"computable":""" + (computable ? "true" : "false") + "}";
+
+        Day("22:00", "05:00", meal).Resolve(new LocalDate(2027, 1, 18), MexicoCity).Scheduled.ShouldBe(Duration.FromMinutes(minutes));
+    }
+
+    [Theory]
+    [Trait("TST", "TST-003")]
+    [InlineData(2027, 11, 6, 480)]
+    [InlineData(2027, 3, 13, 360)]
+    public void CP_03_in_Ciudad_Juarez_the_night_of_22_to_05_before_a_change_of_offset_lasts_its_real_hours(int year, int month, int date, int minutes)
+    {
+        // 03 §15 CP-03: the clock goes back on Sunday 7 November 2027 and forward on Sunday 14 March, at 02:00, so the shift lasts 8 and 6 real hours.
+        Day("22:00", "05:00").Resolve(new LocalDate(year, month, date), Zone("America/Ciudad_Juarez")).Scheduled.ShouldBe(Duration.FromMinutes(minutes));
+    }
+
     [Fact]
     public void A_break_between_two_segments_deducts_nothing_as_in_the_example_of_06()
     {
