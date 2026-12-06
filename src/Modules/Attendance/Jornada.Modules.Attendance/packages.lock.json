@@ -17,6 +17,12 @@
       "jornada.modules.attendance.contracts": {
         "type": "Project"
       },
+      "jornada.modules.scheduling.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Jornada.SharedKernel": "[1.0.0, )"
+        }
+      },
       "jornada.modules.timetracking.contracts": {
         "type": "Project",
         "dependencies": {

@@ -5,7 +5,7 @@
     Un proyecto con tipos internal; lo único público es AttendanceModule. Sin endpoints ni handlers todavía: desde BLK-F1-016, el motor puro del cálculo de
     jornada en Domain/Workdays (sin E/S).
     Referencias permitidas (05 §3.4 regla 1): SharedKernel, Application y proyectos .Contracts (el propio y, desde BLK-F1-016, el de TimeTracking, por el
-    tipo y el estado de un marcaje).
+    tipo y el estado de un marcaje, y el de Scheduling, por las horas programadas de un día y la clasificación del art. 60).
     Nunca el proyecto interno de otro módulo.
     FrameworkReference de ASP.NET Core solo para IEndpointRouteBuilder (AttendanceModule.MapAttendanceEndpoints); Domain/ no lo usa (regla 2).
   -->
@@ -23,6 +23,7 @@
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Application\Jornada.Application.csproj" />
     <ProjectReference Include="..\Jornada.Modules.Attendance.Contracts\Jornada.Modules.Attendance.Contracts.csproj" />
     <ProjectReference Include="..\..\TimeTracking\Jornada.Modules.TimeTracking.Contracts\Jornada.Modules.TimeTracking.Contracts.csproj" />
+    <ProjectReference Include="..\..\Scheduling\Jornada.Modules.Scheduling.Contracts\Jornada.Modules.Scheduling.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>

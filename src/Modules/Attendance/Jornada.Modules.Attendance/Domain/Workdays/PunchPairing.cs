@@ -44,36 +44,7 @@ internal static class PunchPairing
             throw new ArgumentException("duplicate_window_seconds is not negative.", nameof(duplicateWindow));
         }
 
-        var counted = new List<WorkdayPunch>();
-        var ids = new HashSet<Guid>();
-        foreach (var punch in punches)
-        {
-            ArgumentNullException.ThrowIfNull(punch, nameof(punches));
-            if (!ids.Add(punch.PunchId))
-            {
-                throw new ArgumentException("Each punch appears once in the set of a workday.", nameof(punches));
-            }
-
-            if (!Enum.IsDefined(punch.Type))
-            {
-                throw new ArgumentException("A punch is ClockIn, BreakEnd, BreakStart or ClockOut.", nameof(punches));
-            }
-
-            // CK_Punch_BreakType as the table keeps it (BLK-F1-006): only a BreakStart carries a type of break, one of the five, and it may carry none. A
-            // real punch stored without its type is never refused here (D18, P-4): RN-026 then takes the type of the break of the schedule it matches.
-            if ((punch.Type != PunchTypeCode.BreakStart && punch.BreakType.HasValue) || (punch.BreakType is { } kind && !Enum.IsDefined(kind)))
-            {
-                throw new ArgumentException("Only a BreakStart carries a type of break, and it is one of the five.", nameof(punches));
-            }
-
-            // RN-020: a punch whose status in force is Invalidated never counts; one "en revisión" counts provisionally (RN-030).
-            if (punch.Status != PunchStatusCode.Invalidated)
-            {
-                counted.Add(punch);
-            }
-        }
-
-        counted.Sort(PunchOrder.Instance);
+        var counted = InForce(punches);
 
         var segments = new List<WorkSegment>();
         var anomalies = new List<PairingAnomaly>();
@@ -144,5 +115,52 @@ internal static class PunchPairing
         }
 
         return new Pairing(counted, segments, anomalies);
+    }
+
+    /// <summary>
+    /// The punches that count (RN-020: without the invalidated ones), in the order of RN-021, after checking the set: the pairing and the grouping in
+    /// workdays (RN-004, RN-005) start from it.
+    /// </summary>
+    /// <param name="punches">The punches with their value in force (RN-162), in any order.</param>
+    /// <exception cref="ArgumentException">
+    /// Two punches have the same id, a punch has a type that is not one of the four of 06 ENT-Punch, or a punch that is not a <c>BreakStart</c> has a
+    /// type of break or a type of break is not one of the five.
+    /// </exception>
+    internal static List<WorkdayPunch> InForce(IEnumerable<WorkdayPunch> punches)
+    {
+        ArgumentNullException.ThrowIfNull(punches);
+
+        var counted = new List<WorkdayPunch>();
+        var ids = new HashSet<Guid>();
+        foreach (var punch in punches)
+        {
+            ArgumentNullException.ThrowIfNull(punch, nameof(punches));
+            if (!ids.Add(punch.PunchId))
+            {
+                throw new ArgumentException("Each punch appears once in the set of a workday.", nameof(punches));
+            }
+
+            if (!Enum.IsDefined(punch.Type))
+            {
+                throw new ArgumentException("A punch is ClockIn, BreakEnd, BreakStart or ClockOut.", nameof(punches));
+            }
+
+            // CK_Punch_BreakType as the table keeps it (BLK-F1-006): only a BreakStart carries a type of break, one of the five, and it may carry none. A
+            // real punch stored without its type is never refused here (D18, P-4): RN-026 then takes the type of the break of the schedule it matches.
+            if ((punch.Type != PunchTypeCode.BreakStart && punch.BreakType.HasValue) || (punch.BreakType is { } kind && !Enum.IsDefined(kind)))
+            {
+                throw new ArgumentException("Only a BreakStart carries a type of break, and it is one of the five.", nameof(punches));
+            }
+
+            // RN-020: a punch whose status in force is Invalidated never counts; one "en revisión" counts provisionally (RN-030).
+            if (punch.Status != PunchStatusCode.Invalidated)
+            {
+                counted.Add(punch);
+            }
+        }
+
+        counted.Sort(PunchOrder.Instance);
+
+        return counted;
     }
 }
