@@ -130,6 +130,87 @@ public sealed partial class StructureEndpointsTests
         (await PunchPipelineTests.EventsAsync(identity.Database)).ShouldAllBe(static message => !message.PayloadJson.Contains("24.809") && !message.PayloadJson.Contains("107.39"));
     }
 
+    [Fact]
+    public async Task RF_ADM_004_CA2_after_a_change_of_radius_the_earlier_punches_keep_the_result_evaluated_with_the_geofence_of_their_moment()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity);
+        using var hr = await PersonAsync(identity, api, Roles.HrGeneralist);
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+        var (alfa, oficina) = await StructureAsync(admin, "CPR990101AB1", "CDMX-01");
+        var ana = await WorkerIdAsync(hr, Worker("E-001", alfa, oficina, kioskOnly: true));
+        var bruno = await WorkerIdAsync(hr, Worker("E-002", alfa, oficina, kioskOnly: true));
+        var rule = await ChannelRuleIdAsync(admin, "Geocerca", """{"allowedChannels":["Web"],"default":{"allOf":[{"anyOf":["Geofence"]}]}}""");
+        var (saved, value, _) = await SendAsync(admin, HttpMethod.Put, $"{Policies}/Verification/rule_id", Value("Tenant", null, "2026-10-01", rule));
+        saved.ShouldBe(HttpStatusCode.OK, value.ToJsonString());
+
+        // From 1-oct the building has a circle of 450 m around its center.
+        var geofence = Guid.CreateVersion7();
+        var wide = Guid.CreateVersion7();
+        var narrow = Guid.CreateVersion7();
+        await using (var connection = await identity.Database.OpenAsync(TestDatabase.TenantA))
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                INSERT INTO org.Geofence (Id, TenantId, WorkSiteId, Name) VALUES (@geofence, @tenant, @site, N'Edificio');
+                INSERT INTO org.GeofenceVersion (Id, TenantId, GeofenceId, Shape, CenterLatitude, CenterLongitude, RadiusM, Area, GeoJson, ValidFromUtc)
+                VALUES (@wide, @tenant, @geofence, 'Circle', 24.809065, -107.394012, 450, geography::Point(24.809065, -107.394012, 4326), '{}', '2026-10-01');
+                """;
+            command.Parameters.AddWithValue("@tenant", TenantA);
+            command.Parameters.AddWithValue("@site", Guid.Parse(oficina));
+            command.Parameters.AddWithValue("@geofence", geofence);
+            command.Parameters.AddWithValue("@wide", wide);
+            await command.ExecuteNonQueryAsync(Token);
+        }
+
+        // Mid-October Ana punches 404 m from the center: inside the 450 m, the punch valid and every distance 0.
+        await using var october = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(new FixedClock(MidOctober))));
+        using var anaClient = await ClientAsync(identity, october, await WorkerPersonAsync(identity, ana, workMode: null));
+        var (status, body) = await PunchPipelineTests.PostAsync(anaClient, Located(Guid.CreateVersion7(), Reading("24.8090650", "-107.3900120", 10)));
+        status.ShouldBe(HttpStatusCode.Created, body.ToJsonString());
+        var anaId = Guid.Parse((string)body["punch"]!["punchId"]!);
+        ((string?)body["punch"]!["status"]).ShouldBe("Valid", body.ToJsonString());
+        await ExpectGeofenceAsync(identity.Database, anaId, "Inside", wide, 0, 0);
+        var anaBefore = await LedgerTests.ReadChainAsync(identity.Database, Guid.Parse(ana));
+
+        // On 20-oct the radius changes to 150 m, as PUT /geofences/{id} writes it (RF-ADM-004 CA2 in GeofenceEndpointsTests): the version in force ends at
+        // that instant, once, and the new one starts there.
+        await using (var connection = await identity.Database.OpenAsync(TestDatabase.TenantA))
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                UPDATE org.GeofenceVersion SET ValidToUtc = '2026-10-20' WHERE Id = @wide;
+                INSERT INTO org.GeofenceVersion (Id, TenantId, GeofenceId, Shape, CenterLatitude, CenterLongitude, RadiusM, Area, GeoJson, ValidFromUtc)
+                VALUES (@narrow, @tenant, @geofence, 'Circle', 24.809065, -107.394012, 150, geography::Point(24.809065, -107.394012, 4326), '{}', '2026-10-20');
+                """;
+            command.Parameters.AddWithValue("@tenant", TenantA);
+            command.Parameters.AddWithValue("@geofence", geofence);
+            command.Parameters.AddWithValue("@wide", wide);
+            command.Parameters.AddWithValue("@narrow", narrow);
+            await command.ExecuteNonQueryAsync(Token);
+        }
+
+        // On 25-oct Bruno punches at the same point: the geofence of his moment is the 150 m one, so he is 254 m outside its edge, "en revisión" (D18).
+        await using var late = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(new FixedClock(Instant.FromUtc(2026, 10, 25, 15, 0)))));
+        using var brunoClient = await ClientAsync(identity, late, await WorkerPersonAsync(identity, bruno, workMode: null));
+        var (afterStatus, after) = await PunchPipelineTests.PostAsync(brunoClient, Located(Guid.CreateVersion7(), Reading("24.8090650", "-107.3900120", 10)));
+        afterStatus.ShouldBe(HttpStatusCode.Created, after.ToJsonString());
+        ((string?)after["punch"]!["status"]).ShouldBe("UnderReview", after.ToJsonString());
+        await ExpectGeofenceAsync(identity.Database, Guid.Parse((string)after["punch"]!["punchId"]!), "Outside", narrow, 300, 250);
+
+        // Ana's punch keeps what it was evaluated with: Inside, with the 450 m version and 0 m, in its row, in its detail and in its entry, untouched.
+        await ExpectGeofenceAsync(identity.Database, anaId, "Inside", wide, 0, 0);
+        var (detailStatus, detail, _) = await SendAsync(admin, HttpMethod.Get, $"/api/v1/punches/{anaId}");
+        detailStatus.ShouldBe(HttpStatusCode.OK, detail.ToJsonString());
+        ((string?)detail["status"]).ShouldBe("Valid", detail.ToJsonString());
+        JsonNode.DeepEquals(detail["verification"]!["methods"], JsonNode.Parse("""[{"method":"Geofence","result":"Inside"}]""")).ShouldBeTrue(detail.ToJsonString());
+        var anaAfter = await LedgerTests.ReadChainAsync(identity.Database, Guid.Parse(ana));
+        anaAfter.Entries.Single().ShouldBe(anaBefore.Entries.Single());
+        PunchPipelineTests.BodyOf(anaAfter.Entries.Single())["geofence"]!.ToJsonString()
+            .ShouldBe($$"""{"distanceM":0,"geofenceVersion":"{{wide:D}}","result":"Inside"}""");
+        ChainVerifier.Verify(TenantA, Guid.Parse(ana), anaAfter.Entries, anaAfter.Head).IsValid.ShouldBeTrue();
+    }
+
     // The columns of the geofence in the punch and in its reading, and the element of the method in MethodResultsJson (06: the distance at 100 m).
     private static async Task ExpectGeofenceAsync(TestDatabase database, Guid punch, string result, Guid version, int recordM, int reviewerM)
     {
