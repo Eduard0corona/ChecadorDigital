@@ -1,6 +1,6 @@
 # BLK-F1-017 — Proyección de jornada, recálculo y faltantes (Attendance)
 
-> **Estado (6-dic-2026):** en curso. Partes 17a-1, 17a-2, 17a-3, 17b, 17c-1, 17c-2 y 17d-1 en `main` ([Eduard0corona/ChecadorDigital#232](https://github.com/Eduard0corona/ChecadorDigital/pull/232), [Eduard0corona/ChecadorDigital#233](https://github.com/Eduard0corona/ChecadorDigital/pull/233), [Eduard0corona/ChecadorDigital#234](https://github.com/Eduard0corona/ChecadorDigital/pull/234), [Eduard0corona/ChecadorDigital#235](https://github.com/Eduard0corona/ChecadorDigital/pull/235), [Eduard0corona/ChecadorDigital#236](https://github.com/Eduard0corona/ChecadorDigital/pull/236), [Eduard0corona/ChecadorDigital#237](https://github.com/Eduard0corona/ChecadorDigital/pull/237) y [Eduard0corona/ChecadorDigital#238](https://github.com/Eduard0corona/ChecadorDigital/pull/238)); 17d-2 (detección de jornadas vencidas) en revisión.
+> **Estado (6-dic-2026):** en curso. Partes 17a-1, 17a-2, 17a-3, 17b, 17c-1, 17c-2, 17d-1 y 17d-2 en `main` ([Eduard0corona/ChecadorDigital#232](https://github.com/Eduard0corona/ChecadorDigital/pull/232), [Eduard0corona/ChecadorDigital#233](https://github.com/Eduard0corona/ChecadorDigital/pull/233), [Eduard0corona/ChecadorDigital#234](https://github.com/Eduard0corona/ChecadorDigital/pull/234), [Eduard0corona/ChecadorDigital#235](https://github.com/Eduard0corona/ChecadorDigital/pull/235), [Eduard0corona/ChecadorDigital#236](https://github.com/Eduard0corona/ChecadorDigital/pull/236), [Eduard0corona/ChecadorDigital#237](https://github.com/Eduard0corona/ChecadorDigital/pull/237), [Eduard0corona/ChecadorDigital#238](https://github.com/Eduard0corona/ChecadorDigital/pull/238) y [Eduard0corona/ChecadorDigital#239](https://github.com/Eduard0corona/ChecadorDigital/pull/239)); 17d-4 (prueba con los módulos reales, §9) en revisión.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que los bloques anteriores de F1, que se integran en serie. BLK-F1-011 a BLK-F1-015 siguen saltados: BLK-F1-011 necesita credenciales de Play Integrity y atestación nativa, y BLK-F1-015 una cuenta WORM real en *staging*. BLK-F1-017 depende solo de BLK-F1-016 y BLK-F0-005, que ya están en `main`.
 >
@@ -18,7 +18,7 @@
 >    - **17d-1** (§7): `att.MissingPunch` desde las anomalías del motor en cada recálculo, `MissingPunchDetectedV1` y la resolución por marcaje tardío.
 >    - **17d-2** (§8): `MissingPunchDetectionJob` cada 5 min por tenant (05 §9.2). Encola el recálculo de las jornadas abiertas cuyo límite ya pasó y sirve de red de seguridad de la cola (§6).
 >    - **17d-3**: el escalamiento al jefe tras `P.Attendance.missing_punch_escalation_days` (RN-025). Necesita la política en el contrato `WorkdayPolicies` y un evento que 07 §5.2 no tiene (§8).
->    - **17d-4**: la prueba con los módulos reales, de `RecordPunch` a la jornada y al faltante (RF-MAR-008 CA1, RF-MAR-010 CA1).
+>    - **17d-4** (§9): la prueba con los módulos reales, de `RecordPunch` a la jornada y al faltante (RF-MAR-008 CA1, RF-MAR-010 CA1).
 > 5. **17e — fuera de secuencia (RN-022, D18)**: el marcaje que el motor reporta `OutOfSequence` pasa a "en revisión" con un `PunchStatusChange` que registra TimeTracking. Es la parte de Attendance de TST-031 (b).
 > 6. **17f — hecho diario (04 §2.2, §2.7)**: `rep.DailyEmployeeFact` con las medidas del núcleo, el consumidor de `WorkdayRecalculatedV1` en Reporting (`FactVersion + 1`) y el barrido nocturno `d−7..d` que reconcilia y completa las filas densas.
 >
@@ -398,3 +398,37 @@ Revertir el PR. Sin migraciones. Las filas de `att.MissingPunch` son una proyecc
 ### Rollback
 
 Revertir el squash. La migración solo agrega una columna nula y un índice: el código anterior no los usa y se pueden quitar después con una migración propia. El recurrente `missing-punch-detection` queda en el almacén de Hangfire con un tipo que ya no existe; se quita con `RemoveIfExists` en el siguiente despliegue o borrando su registro del esquema `hangfire`. Las filas que haya dejado en `att.RecalcQueue` las toma el `RecalculateWorkdaysJob` como cualquier otra.
+
+## 9. Prueba con los módulos reales (parte 17d-4)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| De punta a punta | `tests/Jornada.IntegrationTests/WorkdayEndToEndTests.cs` | Los marcajes entran por la API (`POST /api/v1/punches`, `RecordPunch`), con la plantilla y la asignación de horario que un administrador crea por la API. El worker, compuesto sobre la misma base con los módulos reales (Platform, Organization, Compliance, Scheduling, TimeTracking, Attendance e Integrity), entrega el `WorkdayInputsChangedV1` al consumidor de Attendance, que encola las fechas. `RecalculateWorkdaysJob` las recalcula con el contexto del día de Scheduling, los marcajes vigentes de TimeTracking, las políticas de Organization y el catálogo legal de Platform. `MissingPunchDetectionJob` encola la jornada abierta cuando vence. |
+| Composición del worker | `WorkdayEndToEndTests.WorkerAsync` | Como `WorkerHost`, sin servidor de Hangfire: la prueba corre los jobs cuando quiere y registra los que el consumidor y la detección piden. Usa el login del dueño de la base, porque el login de la API (`jornada_app_role`) no puede reclamar el outbox. Migra antes el esquema `att`, que la API no tiene. El reloj de la prueba es a la vez el `IClock` de la API y del worker, y el `TimeProvider` con el que el outbox reclama sus mensajes. |
+| Plantilla que excede el art. 61 | `DayContextTests.TemplateAsync(…, acceptWarnings)` | El turno de 22:00 a 06:00 de RF-MAR-008 CA1 programa 8 h y el máximo nocturno es de 7 h, así que la API pide aceptar las advertencias de RN-047. La prueba las acepta como lo haría el administrador. |
+
+### Decisiones
+
+- **Sin `SUPUESTO:` nuevos.** La parte solo prueba lo que ya está en `main` y en 17d-1 y 17d-2.
+- **Q12 de BLK-F1-006 sigue abierta, y la prueba lo deja a la vista.** `PunchRecordedV1` y `ScheduleAssignmentChangedV1` no tienen consumidor: el worker no conoce su tipo, los deja en el outbox y los reintenta hasta volverlos *poison* con su alerta. `MissingPunchDetectedV1` (17d-1) queda igual hasta que Notifications lo consuma. La prueba solo exige que se entregue cada `WorkdayInputsChangedV1`.
+- **La parte offline de RF-MAR-008 CA1** sigue fuera: es de BLK-F1-013, saltado con BLK-F1-011 (encabezado de esta nota).
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| RF-MAR-010 CA1, RN-025 a, RN-005, P-2 (con horario hasta las 18:00 y umbral de 4 h, a las 22:00 sin salida hay `MissingPunch(ClockOut)` y la jornada queda incompleta sin horas estimadas; el sistema no crea la salida) | `WorkdayEndToEndTests.RF_MAR_010_CA1_an_entry_with_a_schedule_until_18_00_lacks_its_exit_at_22_00_and_its_workday_is_incomplete_without_estimated_hours` |
+| RF-MAR-008 CA1, RN-004 (turno de 22:00 a 06:00, entrada a las 21:55 y salida a las 06:03: una sola jornada con fecha del lunes, 8 h 08 min brutas, nocturna) | `WorkdayEndToEndTests.RF_MAR_008_CA1_a_shift_from_22_00_to_06_00_punched_at_21_55_and_06_03_is_one_night_workday_of_the_date_of_its_start_with_8_h_08_min_gross` |
+
+### Pruebas
+
+- `Jornada.IntegrationTests`: `WorkdayEndToEndTests` (2 nuevas), en local con SQL Server 2022 y en CI. `DayContextTests` comparte sus ayudas (`AdminAsync`, `TemplateAsync`, `PostIdAsync`), que pasan a `internal`.
+- Sin cambios de producción ni migraciones.
+
+### Cambios a docs propuestos
+
+- Ninguno nuevo. La respuesta a Q12 de BLK-F1-006 decide qué hace el worker con los eventos sin consumidor.
+
+### Rollback
+
+Revertir el squash. Solo agrega pruebas.

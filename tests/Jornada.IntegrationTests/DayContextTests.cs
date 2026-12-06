@@ -130,7 +130,8 @@ public sealed class DayContextTests(SqlServerFixture sql)
         return await scope.ServiceProvider.GetRequiredService<ISchedulingQueries>().GetDayContextAsync(EmployeeId.From(employee), date, Token);
     }
 
-    private static async Task<Guid> TemplateAsync(HttpClient admin, string code, string day)
+    /// <summary>A fixed template with the day given from Monday to Friday; <paramref name="acceptWarnings"/> accepts the warnings of RN-047 (art. 61).</summary>
+    internal static async Task<Guid> TemplateAsync(HttpClient admin, string code, string day, bool acceptWarnings = false)
     {
         var days = new JsonObject();
         foreach (var name in Weekdays)
@@ -138,13 +139,16 @@ public sealed class DayContextTests(SqlServerFixture sql)
             days[name] = JsonNode.Parse(day);
         }
 
-        return await PostIdAsync(
-            admin,
-            "/api/v1/work-schedules",
-            new JsonObject { ["code"] = code, ["name"] = $"Plantilla {code}", ["kind"] = "Fixed", ["validFrom"] = "2026-01-05", ["definition"] = new JsonObject { ["days"] = days } });
+        var body = new JsonObject { ["code"] = code, ["name"] = $"Plantilla {code}", ["kind"] = "Fixed", ["validFrom"] = "2026-01-05", ["definition"] = new JsonObject { ["days"] = days } };
+        if (acceptWarnings)
+        {
+            body["acceptWarnings"] = true;
+        }
+
+        return await PostIdAsync(admin, "/api/v1/work-schedules", body);
     }
 
-    private static async Task<Guid> PostIdAsync(HttpClient client, string path, JsonObject body)
+    internal static async Task<Guid> PostIdAsync(HttpClient client, string path, JsonObject body)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(body) };
         request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
@@ -154,7 +158,7 @@ public sealed class DayContextTests(SqlServerFixture sql)
         return Guid.Parse((string)JsonNode.Parse(text)!["id"]!);
     }
 
-    private static async Task<HttpClient> AdminAsync(IdentityServer identity, ApiServer api)
+    internal static async Task<HttpClient> AdminAsync(IdentityServer identity, ApiServer api)
     {
         var user = await identity.CreateUserAsync();
         await identity.AddMembershipAsync(user, TestDatabase.TenantA.Value);
