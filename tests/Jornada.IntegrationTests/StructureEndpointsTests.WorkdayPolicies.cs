@@ -41,7 +41,9 @@ public sealed partial class StructureEndpointsTests
         await SaveAsync("Attendance/open_workday_max_hours", Value("Employee", ana, "2026-10-01", 12));
         await SaveAsync("Attendance/duplicate_window_seconds", Value("Tenant", null, "2026-10-01", 30));
         await SaveAsync("Attendance/break_overrun_grace_minutes", Value("WorkSite", centro, "2026-10-01", 10));
-        await SaveAsync("Attendance/early_arrival_counts", Value("Employee", ana, "2026-10-01", false));
+        var notCounting = Value("Employee", ana, "2026-10-01", false);
+        notCounting["acceptLegalWarning"] = true; // RN-071: not counting the early arrival needs the legal warning accepted
+        await SaveAsync("Attendance/early_arrival_counts", notCounting);
 
         (await WorkdayPoliciesAsync(api, TestDatabase.TenantA, ana, october)).ShouldBe(new WorkdayPolicies(
             Duration.FromMinutes(180), Duration.FromHours(4), Duration.FromHours(2), Duration.FromHours(12), Duration.FromSeconds(30), Duration.FromMinutes(10), false));
