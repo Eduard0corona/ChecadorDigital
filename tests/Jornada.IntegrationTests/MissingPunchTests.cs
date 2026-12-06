@@ -113,6 +113,37 @@ public sealed class MissingPunchTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task RN_022_an_earlier_entry_that_syncs_late_takes_the_place_of_the_entry_and_the_missing_exit_moves_to_it_without_another_event()
+    {
+        var earlier = Guid.Parse("0199c000-0000-7000-8000-000000000104");
+        var world = new WorkdayWorld { Punches = [Punch(ClockIn, PunchTypeCode.ClockIn, 9)], Now = At(20, 30) };
+        await using var database = await CreateAsync(world);
+        await RecalculateAsync(database, TestDatabase.TenantA);
+        (await RowsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem().Id
+            .ShouldBe(MissingPunchIds.Of(TestDatabase.TenantA, Ana, Wednesday, PunchTypeCode.ClockOut, ClockIn));
+        await EscalateAsync(database, TestDatabase.TenantA, At(21, 0));
+
+        // The entry of 08:00 syncs late: it starts the segment and RN-022 leaves the one of 09:00 out of sequence. The exit is still missing, now about the
+        // entry of 08:00. It is the same missing punch: nothing resolved it, it keeps when it was detected and escalated, and the event does not go out again.
+        world.Punches = [Punch(earlier, PunchTypeCode.ClockIn, 8), Punch(ClockIn, PunchTypeCode.ClockIn, 9)];
+        world.Now = At(21, 30);
+        await RecalculateAsync(database, TestDatabase.TenantA);
+        var moved = (await RowsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+        (moved.Id, moved.MissingType, moved.Status, moved.DetectedAtUtc, moved.EscalatedAtUtc, moved.UpdatedAtUtc).ShouldBe((
+            MissingPunchIds.Of(TestDatabase.TenantA, Ana, Wednesday, PunchTypeCode.ClockOut, earlier), "ClockOut", AttendanceVocabulary.Open,
+            At(20, 30).ToDateTimeUtc(), (DateTime?)At(21, 0).ToDateTimeUtc(), (DateTime?)At(21, 30).ToDateTimeUtc()));
+        (await DetectedAsync(database)).Count.ShouldBe(1);
+
+        // Its exit syncs: now a punch filled it.
+        world.Punches = [Punch(earlier, PunchTypeCode.ClockIn, 8), Punch(ClockIn, PunchTypeCode.ClockIn, 9), Punch(ClockOut, PunchTypeCode.ClockOut, 18)];
+        world.Now = At(22, 0);
+        await RecalculateAsync(database, TestDatabase.TenantA);
+        var resolved = (await RowsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+        (resolved.Id, resolved.Status).ShouldBe((moved.Id, AttendanceVocabulary.ResolvedByPunch));
+        (await DetectedAsync(database)).Count.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task RN_025_an_open_row_whose_punch_left_the_date_or_whose_workday_is_open_again_is_deleted_and_a_resolved_one_stays()
     {
         var world = new WorkdayWorld { Punches = [Punch(ClockIn, PunchTypeCode.ClockIn, 9)], Now = At(21, 0) };

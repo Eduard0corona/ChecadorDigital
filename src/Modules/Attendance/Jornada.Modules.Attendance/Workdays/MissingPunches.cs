@@ -27,9 +27,13 @@ internal sealed record MissingPunchesOfDate(TenantId Tenant, EmployeeId Employee
 /// <item>One without its row opens it (<c>Open</c>, detected now) and publishes <see cref="MissingPunchDetectedV1"/>.</item>
 /// <item>One whose row was resolved opens it again, as detected now and not escalated, and publishes the event again: the punch that had filled it no
 /// longer counts.</item>
-/// <item>An open row whose missing punch no longer stands is <c>ResolvedByPunch</c> when the punch it is about is still in a workday of the date that is no
-/// longer open: a punch filled it (a late one that synced, or one of a correction). Otherwise the row is deleted: its punch left the date (another date
-/// took it, or it no longer counts) or its workday is open again, so nothing is missing and nothing was resolved.</item>
+/// <item>An open row whose missing punch no longer stands is <c>ResolvedByPunch</c> only when a punch filled it (<see cref="Filled"/>): its entry now has
+/// its exit, its break its end, or its exit its entry (a late punch that synced, or one of a correction).</item>
+/// <item>Otherwise, when an earlier punch that synced late took the place of its punch (RN-022 leaves that one out of sequence) and the workday lacks the
+/// same punch about the new one, the row moves to it (<see cref="MovedTo"/>): the new row keeps when it was detected and escalated, and the event does not
+/// go out again, because it is the same missing punch.</item>
+/// <item>Any other open row is deleted: its punch left the date (another date took it, or it no longer counts), its workday is open again, or the date
+/// became exempt (RN-241), so nothing is missing and nothing was resolved.</item>
 /// <item>A resolved row whose missing punch does not stand stays as it is.</item>
 /// </list>
 /// The system never creates the punch that is missing (P-2): it only records that it is.
@@ -42,8 +46,8 @@ internal sealed record MissingPunchesOfDate(TenantId Tenant, EmployeeId Employee
 internal static class MissingPunches
 {
     /// <summary>
-    /// Opens, resolves, deletes or opens again the rows of <paramref name="stored"/> (those of the date) as the anomalies of the workdays say, adds the rows
-    /// that are new to <paramref name="context"/> and the events to <paramref name="outbox"/>. Returns whether something changed; it does not save.
+    /// Opens, resolves, moves, deletes or opens again the rows of <paramref name="stored"/> (those of the date) as the anomalies of the workdays say, adds
+    /// the rows that are new to <paramref name="context"/> and the events to <paramref name="outbox"/>. Returns whether something changed; it does not save.
     /// </summary>
     public static bool Reconcile(AttendanceDbContext context, IOutbox outbox, MissingPunchesOfDate date, IReadOnlyList<MissingPunchRecord> stored, Instant now)
     {
@@ -55,6 +59,31 @@ internal static class MissingPunches
         var standing = Standing(date);
         var byId = stored.ToDictionary(static row => row.Id);
         var changed = false;
+
+        // First the open rows that no longer stand: resolved, moved to the missing punch of the punch that took the place of theirs, or deleted.
+        var moved = new Dictionary<Guid, MissingPunchRecord>();
+        foreach (var row in byId.Values.Where(row => row.Status == AttendanceVocabulary.Open && standing.All(missing => missing.Id != row.Id)).ToList())
+        {
+            if (Filled(date, row))
+            {
+                row.Status = AttendanceVocabulary.ResolvedByPunch;
+                row.UpdatedAtUtc = at;
+            }
+            else
+            {
+                // The new row is added below, with the detection of this one; a target that already has its row keeps it.
+                if (MovedTo(date, row) is { } target && !byId.ContainsKey(target))
+                {
+                    moved.TryAdd(target, row);
+                }
+
+                context.MissingPunches.Remove(row);
+            }
+
+            byId.Remove(row.Id);
+            changed = true;
+        }
+
         foreach (var (id, missing) in standing)
         {
             if (byId.Remove(id, out var row))
@@ -68,6 +97,22 @@ internal static class MissingPunches
                 row.DetectedAtUtc = at;
                 row.EscalatedAtUtc = null;
                 row.UpdatedAtUtc = at;
+            }
+            else if (moved.Remove(id, out var previous))
+            {
+                context.MissingPunches.Add(new MissingPunchRecord
+                {
+                    Id = id,
+                    EmployeeId = date.Employee,
+                    WorkdayDate = date.Date.ToDateOnly(),
+                    MissingType = missing.ToString(),
+                    DetectedAtUtc = previous.DetectedAtUtc,
+                    EscalatedAtUtc = previous.EscalatedAtUtc,
+                    Status = AttendanceVocabulary.Open,
+                    UpdatedAtUtc = at,
+                });
+                changed = true;
+                continue;
             }
             else
             {
@@ -86,21 +131,6 @@ internal static class MissingPunches
             changed = true;
         }
 
-        foreach (var row in byId.Values.Where(static row => row.Status == AttendanceVocabulary.Open))
-        {
-            if (Filled(date, row))
-            {
-                row.Status = AttendanceVocabulary.ResolvedByPunch;
-                row.UpdatedAtUtc = at;
-            }
-            else
-            {
-                context.MissingPunches.Remove(row);
-            }
-
-            changed = true;
-        }
-
         return changed;
     }
 
@@ -108,23 +138,51 @@ internal static class MissingPunches
     public static IReadOnlyList<(Guid Id, PunchTypeCode Missing)> Standing(MissingPunchesOfDate date)
     {
         ArgumentNullException.ThrowIfNull(date);
-        return [.. date.Workdays
-            .SelectMany(static workday => workday.Anomalies.OfType<MissingPunch>())
-            .Select(missing => (date.IdOf(missing.Missing, missing.RelatedPunchId), missing.Missing))];
+        return [.. date.Workdays.SelectMany(workday => StandingIn(date, workday)).Select(static missing => (missing.Id, missing.Missing))];
     }
 
     /// <summary>
-    /// Whether a punch filled the missing punch of the row: it no longer stands, and the punch it is about is still in a workday of the date that is not
-    /// open (the row does not keep its punch; the identifier names it: that of the row with one of the punches of such a workday).
+    /// Whether a punch filled the missing punch of the row: it no longer stands, and the punch it is about now has what it lacked in a workday of the date.
+    /// An entry (<c>ClockOut</c> missing) starts a segment that has its exit, a start of break (<c>BreakEnd</c> missing) starts a break that has its end
+    /// (its <c>BreakEnd</c>, or the <c>ClockOut</c> that closed it, RN-022 <c>ClosedByClockOut</c>), and an exit (<c>ClockIn</c> missing) ends a segment.
+    /// The row does not keep its punch: the identifier names it (that of the row with the punch).
     /// </summary>
     public static bool Filled(MissingPunchesOfDate date, MissingPunchRecord row)
     {
         ArgumentNullException.ThrowIfNull(date);
         ArgumentNullException.ThrowIfNull(row);
         var type = Enum.Parse<PunchTypeCode>(row.MissingType);
-        return Standing(date).All(standing => standing.Id != row.Id) && date.Workdays
-            .Where(static workday => !workday.Flags.HasFlag(WorkdayFlags.Open))
-            .SelectMany(static workday => workday.Punches)
-            .Any(punch => date.IdOf(type, punch.PunchId) == row.Id);
+        if (Standing(date).Any(standing => standing.Id == row.Id))
+        {
+            return false;
+        }
+
+        var segments = date.Workdays.SelectMany(static workday => workday.Segments).ToList();
+        return type switch
+        {
+            PunchTypeCode.ClockOut => segments.Any(segment => segment.End is not null && date.IdOf(type, segment.Start.PunchId) == row.Id),
+            PunchTypeCode.BreakEnd => segments.SelectMany(static segment => segment.Breaks)
+                .Any(taken => taken.End is not null && date.IdOf(type, taken.Start.PunchId) == row.Id),
+            PunchTypeCode.ClockIn => segments.Any(segment => segment.End is { } end && date.IdOf(type, end.PunchId) == row.Id),
+            _ => false,
+        };
     }
+
+    /// <summary>
+    /// The identifier of the missing punch the row moves to, when an earlier punch that synced late took the place of its punch (RN-022): its punch is still
+    /// in a workday of the date, and that workday lacks the same type of punch about another punch. Null otherwise.
+    /// </summary>
+    public static Guid? MovedTo(MissingPunchesOfDate date, MissingPunchRecord row)
+    {
+        ArgumentNullException.ThrowIfNull(date);
+        ArgumentNullException.ThrowIfNull(row);
+        var type = Enum.Parse<PunchTypeCode>(row.MissingType);
+        var workday = date.Workdays.FirstOrDefault(workday => workday.Punches.Any(punch => date.IdOf(type, punch.PunchId) == row.Id));
+        return workday is null
+            ? null
+            : StandingIn(date, workday).Where(missing => missing.Missing == type && missing.Id != row.Id).Select(static missing => (Guid?)missing.Id).FirstOrDefault();
+    }
+
+    private static IEnumerable<(Guid Id, PunchTypeCode Missing)> StandingIn(MissingPunchesOfDate date, WorkdayResult workday) =>
+        workday.Anomalies.OfType<MissingPunch>().Select(missing => (date.IdOf(missing.Missing, missing.RelatedPunchId), missing.Missing));
 }
