@@ -220,6 +220,21 @@ public sealed class WorkdayGroupingTests
         open.OpenUntil.ShouldBe(At($"{Tuesday}T01:00"));
     }
 
+    [Theory]
+    [InlineData("T19:00", "2027-01-18T22:00")]
+    [InlineData("T21:59", "2027-01-18T22:00")]
+    [InlineData("T22:00", "2027-01-19T01:00")]
+    public void RN_005_b_a_segment_that_opens_before_the_scheduled_end_plus_the_grace_is_still_bounded_by_it(string entry, string openUntil)
+    {
+        // Shift 09:00–18:00, grace 4 h, maximum 16 h: RN-005 as written gives min(22:00, 09:00 + 16 h) = 22:00 to a segment that opens before 22:00;
+        // one that opens at 22:00 or later would be past it before it starts, so only 09:00 + 16 h bounds it.
+        var calendar = Around(Monday, Tuesday, (Monday, Shift(($"{Monday}T09:00", $"{Monday}T18:00"))));
+
+        var group = Group(calendar, In($"{Monday}T09:00"), Out($"{Monday}T18:00"), In($"{Monday}{entry}")).ShouldHaveSingleItem();
+
+        group.OpenUntil.ShouldBe(At(openUntil));
+    }
+
     [Fact]
     public void RN_005_a_segment_that_would_pass_the_maximum_of_the_workday_opens_a_new_one_instead_of_losing_its_exit()
     {

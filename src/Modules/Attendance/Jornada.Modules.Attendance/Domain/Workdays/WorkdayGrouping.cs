@@ -263,13 +263,20 @@ internal static class WorkdayGrouping
         public Instant Reach(WorkdayGroupingRules rules) => (firstClockIn ?? punches[0].At) + rules.OpenWorkdayMax;
 
         /// <summary>
-        /// RN-005: <c>min(scheduled end + missing_clockout_grace_hours, ClockIn + open_workday_max_hours)</c>. A segment that opened after the scheduled
-        /// end (more time after the schedule, continued by RN-005 b) is no longer bounded by that end: only by <c>ClockIn + open_workday_max_hours</c>.
+        /// RN-005: <c>min(scheduled end + missing_clockout_grace_hours, ClockIn + open_workday_max_hours)</c>. A segment that opened at or after the
+        /// scheduled end plus the grace (more time after the schedule, continued by RN-005 b) would be past that minimum before it starts, so only
+        /// <c>ClockIn + open_workday_max_hours</c> bounds it.
         /// </summary>
         public Instant Deadline(WorkdayGroupingRules rules)
         {
             var reach = Reach(rules);
-            return Shift is not null && openSince < Shift.ExpectedEnd ? Instant.Min(Shift.ExpectedEnd + rules.MissingClockOutGrace, reach) : reach;
+            if (Shift is null)
+            {
+                return reach;
+            }
+
+            var graceEnd = Shift.ExpectedEnd + rules.MissingClockOutGrace;
+            return openSince < graceEnd ? Instant.Min(graceEnd, reach) : reach;
         }
     }
 }
