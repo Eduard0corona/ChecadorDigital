@@ -1,14 +1,14 @@
 # BLK-F1-010 — Geocercas, ubicación y referencia local
 
-> **Estado (5-dic-2026):** en curso. La parte 10a-1 es este PR.
+> **Estado (5-dic-2026):** en curso. La parte 10a-1 está en `main` (Eduard0corona/ChecadorDigital#206), y la parte 10a-2 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-009. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-009.
 >
 > El bloque (10 BLK-F1-010) evalúa en el servidor dónde marca un trabajador: geocercas versionadas por centro (círculo de 50 a 2,000 m o polígono de hasta 50 vértices) con la regla de RN-142, ubicación libre, la referencia legible del municipio sin salir de México y el mapa del editor (ADR-022). Se entrega en partes, cada una en su PR:
 >
 > 1. **10a**: el núcleo puro, sin tablas ni rutas, en dos PR:
->    - **10a-1** (este PR; §1): la geometría de Organización. Distancia sobre el elipsoide, UTM, formas válidas, RN-142, los dos redondeos de D34 y varias geocercas por centro (ADR-IMP-006);
->    - **10a-2**: la lectura de ubicación en TimeTracking. Su forma (07 `LocationEvidence`), el compromiso `locationCommitment` (05 §5.3), los detectores `MockLocationDetected`, `LowLocationAccuracy` y `ApproximateLocationOnly`, y la ubicación libre.
+>    - **10a-1** (§1): la geometría de Organización. Distancia sobre el elipsoide, UTM, formas válidas, RN-142, los dos redondeos de D34 y varias geocercas por centro (ADR-IMP-006);
+>    - **10a-2** (este PR; §2): la lectura de ubicación en TimeTracking. Su forma (07 `LocationEvidence`), el compromiso `locationCommitment` (05 §5.3), los detectores `MockLocationDetected`, `LowLocationAccuracy` y `ApproximateLocationOnly`, y la ubicación libre.
 > 2. **10b**: las geocercas en la API, en dos PR:
 >    - **10b-1**: `org.Geofence` y `org.GeofenceVersion` (con `geography` y GeoJSON), su alta, su nueva versión, su desactivación y su historial, con reautenticación y auditoría con antes y después (RF-ADM-004);
 >    - **10b-2**: "simular marcaje en este punto" (`POST /geofences/evaluate`), la consulta de Organización para el marcaje, `max_accuracy_m` y `margin_m` en la política del marcaje, y el aviso de RF-ADM-003 CA2.
@@ -53,7 +53,7 @@ Funciones puras e `internal` en `Organization/Domain/Geofences/`, sin EF, ASP.NE
 **Decisiones y supuestos de la parte** (ADR-IMP-006):
 
 - Las distancias se miden sobre el elipsoide, no con la *haversine* que nombra 05 §7.2. La esfera se equivoca hasta 0.5 %, unos 9 m a 2 km, casi un paso del redondeo a 10 m que ve quien revisa. Va como propuesta de cambio a docs y como pregunta abierta.
-- `SUPUESTO:` una mitad se redondea alejándose de cero: 250 m son 300 m al paso de 100 m. En el marcaje, un resultado `Inside` guarda 0 m.
+- `SUPUESTO:` una mitad se redondea alejándose de cero: 250 m son 300 m al paso de 100 m. En el marcaje, un resultado `Inside` guarda 0 m. La distancia a 10 m del revisor es la que la lectura quedó fuera del borde: un `Inside` por la precisión o el margen (`0 < s ≤ a + M`) la muestra.
 - `SUPUESTO:` varias geocercas de un centro (RF-ADM-004) se combinan así:
   - dentro de cualquiera es dentro, y se nombra aquella en la que la lectura está más adentro;
   - fuera de todas, se nombra la más cercana, con su veredicto y su distancia;
@@ -71,6 +71,7 @@ Funciones puras e `internal` en `Organization/Domain/Geofences/`, sin EF, ASP.NE
 | RF-VER-002 CA3 y RF-ADM-004 CA2 (la versión vigente a la hora confiable) | `GeofenceRuleTests` › `RF_VER_002_CA3_the_version_in_force_at_the_trusted_time` |
 | RF-ADM-004 (varias por centro) | `GeofenceRuleTests` › los de dentro, fuera, empate y sin versión |
 | D34 y TST-083 (unitaria: 263 m → 260 y 300) | `GeofenceRuleTests` › `D34_both_roundings_come_from_the_distance_as_measured` |
+| D34 (un `Inside` por la precisión guarda 0 m; el revisor ve los 60 m fuera del borde) | `GeofenceRuleTests` › `D34_inside_by_its_accuracy_keeps_0_m_in_the_punch_and_the_distance_outside_the_edge_for_the_reviewer` |
 | RF-ADM-004 CA1 y RF-VER-002 (formas) | `GeofenceShapesTests` |
 | 05 §7.2 (distancia geodésica, UTM de la zona) | `GeodesicTests`, `UtmZoneTests`, `EdgeDistanceTests` |
 
@@ -85,3 +86,42 @@ Las referencias de las pruebas salen de GeographicLib 2.0 (`Geodesic.WGS84`) y d
 **Preguntas abiertas:**
 
 - ¿Elipsoide (lo implementado) o *haversine*, como dice 05 §7.2? Cambiar es una línea: `Geodesic.GreatCircleM` ya existe.
+
+## 2. La lectura de ubicación (parte 10a-2)
+
+Funciones puras e `internal` en `TimeTracking/Domain/`. La parte 10d-1 las conecta al sobre del marcaje y a `time.PunchLocation`.
+
+- **`LocationReading`**: la lectura de 07 `LocationEvidence`, o los campos que no la siguen, en su orden:
+  - `lat` y `lon` por sus patrones y dentro del globo;
+  - `accuracyM` de 0 a 100,000;
+  - `fixAt` como un `Instant` de 07, en UTC con milisegundos;
+  - `mocked` y `approximate`.
+
+  Conserva el texto de los grados tal como lo escribió el teléfono. Su `ToString` no los muestra. Una lectura mal formada es un sobre mal formado (`MalformedEnvelope`), que se rechaza antes de que exista el marcaje.
+- **El compromiso** (05 §5.3, ADR-004): `HMAC-SHA256(sal de 32 bytes, "lat={lat}|lon={lon}|acc={accuracyM}|fix={fixAt}")`. El mismo texto es el que cifrará `CoordinatesCipher` (06), así que el verificador lo recalcula mientras existan la sal y el cifrado.
+- **Los detectores** (RN-143), en `SyncDetectors`:
+  - `MockLocationDetected` (High) si el teléfono dice que la ubicación es simulada;
+  - `LowLocationAccuracy` (Low) si la precisión supera `max_accuracy_m` (el límite cuenta como preciso);
+  - `ApproximateLocationOnly` (Low) si la persona solo permitió la ubicación aproximada.
+
+  Las heurísticas del servidor (precisión 0 o constante, coordenadas repetidas) llegan con BLK-F1-018.
+- **`FreeLocation`** (RN-142 "Ubicación libre"): con lectura, `Pass`, por gruesa que sea; sin lectura (permiso denegado), `Fail`. El marcaje se registra "en revisión", nunca se descarta (D18).
+
+**Supuestos de la parte:**
+
+- `SUPUESTO:` el `fix` del mensaje lleva los milisegundos de 07 `Instant` (`2027-01-15T15:01:55.000Z`). Es la única forma que 07 acepta y la de la cadena. El ejemplo de 05 §5.3 la escribe sin ellos.
+- `SUPUESTO:` una lectura simulada con ubicación libre pasa el método. Su señal High manda el marcaje a revisión (RF-VER-003 CA2).
+
+**Trazabilidad:**
+
+| ID | Prueba |
+|---|---|
+| 07 `LocationEvidence` (forma, límites y rechazos) | `LocationReadingTests` |
+| 05 §5.3 (`locationCommitment`, vector contra `hmac` de Python) | `LocationReadingTests` › `The_commitment_is_the_HMAC_of_the_message_with_the_salt` |
+| TST-061 (unitaria) y RF-VER-003 CA2 | `LocationReadingTests` › `TST_061_a_simulated_location_is_high_and_sends_the_punch_to_review`, `RF_VER_003_CA2_a_simulated_free_location_passes_and_goes_to_review` |
+| RF-VER-001 CA2 | `LocationReadingTests` › `RF_VER_001_CA2_a_reading_coarser_than_the_threshold_is_low_accuracy` |
+| RN-142 "Ubicación libre" | `LocationReadingTests` › `RN_142_a_free_location_passes_with_any_reading_and_fails_without_one` |
+
+**Cambios a docs propuestos:**
+
+- 05 §5.3: el ejemplo de `locationCommitment` con milisegundos, `fix=2027-01-15T15:01:55.000Z`, como 07 `Instant`.

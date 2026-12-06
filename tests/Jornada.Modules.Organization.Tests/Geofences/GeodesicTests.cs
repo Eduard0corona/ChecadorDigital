@@ -86,5 +86,11 @@ public sealed class GeodesicTests
 
         point.ToString().ShouldBe("GeoCoordinate");
         $"{point}".ShouldNotContain("19.43");
+
+        // The degrees as an administrator gives them, which may be the pin of the home of a worker (08 D08; MINOR of #206).
+        var pin = new ShapePoint(19.432608m, -99.133209m);
+        pin.ToString().ShouldBe("ShapePoint");
+        $"{pin}".ShouldNotContain("19.43");
+        $"{pin}".ShouldNotContain("99.13");
     }
 }

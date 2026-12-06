@@ -62,6 +62,29 @@ internal static class SyncDetectors
         anonymizer && ipCheck is { Result: IpCheckResult.IpNotAllowed } ? RiskSignals.Of(RiskSignalCode.AnonymizerIp) : null;
 
     /// <summary>
+    /// <c>MockLocationDetected</c> (RF-VER-003 CA2, TST-061, SEC-016): the phone said the location is simulated. <c>High</c>, so the punch is recorded "en
+    /// revisión" (RN-144) whatever its method gave; it is never discarded (D18). The heuristics of the server (an accuracy of 0 or always the same, the same
+    /// coordinates repeated) come with BLK-F1-018.
+    /// </summary>
+    /// <param name="reading">The reading of the punch; null without one.</param>
+    public static RiskSignal? MockLocationDetected(LocationReading? reading) =>
+        reading is { Mocked: true } ? RiskSignals.Of(RiskSignalCode.MockLocationDetected) : null;
+
+    /// <summary>
+    /// <c>LowLocationAccuracy</c> (RF-VER-001 CA2, RN-142): the reading is coarser than <c>max_accuracy_m</c>. Whatever the method: the geofence gives
+    /// <c>Indeterminate</c> unless the whole circle fits, and the free location gives <c>Pass</c> with the signal.
+    /// </summary>
+    /// <param name="reading">The reading of the punch; null without one.</param>
+    /// <param name="maxAccuracyM"><c>P.Verification.max_accuracy_m</c> (100 by default).</param>
+    public static RiskSignal? LowLocationAccuracy(LocationReading? reading, int maxAccuracyM) =>
+        reading is { } location && location.AccuracyM > maxAccuracyM ? RiskSignals.Of(RiskSignalCode.LowLocationAccuracy) : null;
+
+    /// <summary><c>ApproximateLocationOnly</c> (06 <c>IsApproximate</c>): the person allowed only an approximate location ("precise location" off).</summary>
+    /// <param name="reading">The reading of the punch; null without one.</param>
+    public static RiskSignal? ApproximateLocationOnly(LocationReading? reading) =>
+        reading is { Approximate: true } ? RiskSignals.Of(RiskSignalCode.ApproximateLocationOnly) : null;
+
+    /// <summary>
     /// 06 ENT-Punch <c>ClockSkewSeconds</c> (an <c>int</c> column): <c>DeviceWallClockUtc − TrustedTimestamp</c> in whole seconds (positive when the device is
     /// ahead), truncated toward zero; null without the clock of the device. The clock of the device is not ours: one set before about 1958 or after about 2094
     /// does not fit an <c>int</c>, so the skew saturates at ±<see cref="int.MaxValue"/> (symmetric, so it can be negated) instead of wrapping into a false small
