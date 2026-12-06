@@ -25,7 +25,7 @@ public sealed partial class StructureEndpointsTests
         using var hr = await PersonAsync(identity, api, Roles.HrGeneralist);
         using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
         var (alfa, centro) = await StructureAsync(admin, "CPR990101AB1", "CDMX-01");
-        var ana = await WorkerIdAsync(hr, Worker("E-001", alfa, centro));
+        var ana = await WorkerIdAsync(hr, Worker("E-001", alfa, centro, kioskOnly: true));
         var october = new LocalDate(2026, 10, 15);
 
         // Without values of the tenant: the defaults of 03 §12.3.
