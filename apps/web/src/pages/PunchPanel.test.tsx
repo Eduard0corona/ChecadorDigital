@@ -1,5 +1,6 @@
 import {
   getMeGetPunchContextQueryKey,
+  type LocationEvidence,
   type MyPunchContext,
   type PunchSubmission,
   type PunchSummary,
@@ -10,6 +11,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { I18nextProvider } from 'react-i18next';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { LocationAttempt } from '../app/location';
 import { CONTEXT_REFRESH_MS, PunchPanel, type PunchEnvironment } from './PunchPanel';
 
 const zone = 'America/Mexico_City';
@@ -20,7 +22,42 @@ const environment: PunchEnvironment = {
   monotonic: () => 0,
   random: (bytes) => bytes.fill(++seed % 256),
   zone: () => zone,
+  // A rule that does not read the location never asks for it (RF-VER-001): a test whose rule reads it gives its own.
+  locate: () => {
+    throw new Error('The rule of the day does not read the location, so nothing asks for it.');
+  },
 };
+
+const reading: LocationEvidence = {
+  lat: '19.432608',
+  lon: '-99.133208',
+  accuracyM: 18,
+  fixAt: '2027-01-15T15:02:31.250Z',
+  mocked: false,
+  approximate: false,
+};
+
+/** The fixed environment, whose browser answers each reading of the location with `attempt` and keeps the accuracy each one aimed at. */
+function locating(attempt: LocationAttempt) {
+  const targets: number[] = [];
+  return {
+    targets,
+    environment: {
+      ...environment,
+      locate: (target: number) => {
+        targets.push(target);
+        return Promise.resolve(attempt);
+      },
+    } satisfies PunchEnvironment,
+  };
+}
+
+/** A day whose rule reads the location at the entry by `method`, with the threshold of RN-142 of the person. */
+const dayAsking = (method: string, maxAccuracyM = 80): MyPunchContext => ({
+  ...webDay,
+  methods: { clockIn: [[method]], clockOut: [], breakStart: [], breakEnd: [] },
+  location: { maxAccuracyM, marginM: 0, geofences: [] },
+});
 
 const summary = (punchId: string, type: string, occurredAt: string): PunchSummary => ({
   punchId,
@@ -762,4 +799,204 @@ describe('PunchPanel (UX-010 in the web, BLK-F0-012)', () => {
     expect(keys).toHaveLength(4);
     expect(new Set(keys).size).toBe(1);
   }, 20_000);
+});
+
+describe('PunchPanel, the location of the punch (RF-VER-001 in the web, BLK-F1-010 part 10h-1)', () => {
+  it('says before the browser asks that the rule reads the zone, and sends one reading taken at the moment of the punch (RF-VER-001)', async () => {
+    const browser = locating({ kind: 'reading', evidence: reading });
+    const { posts } = renderPanel([], ['accept'], dayAsking('Geofence'), browser.environment);
+    await enabled(/Registrar entrada/);
+
+    expect(
+      screen.getByText(
+        /te pedirá tu ubicación. La usamos solo en ese momento para confirmar que estás en la zona de tu centro/,
+      ),
+    ).toBeInTheDocument();
+    expect(browser.targets).toEqual([]);
+    await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
+
+    expect(await screen.findByText('Listo: Entrada a las 09:02.')).toBeInTheDocument();
+    expect(browser.targets).toEqual([80]);
+    const [post] = posts();
+    expect(post?.body?.envelope.evidence).toEqual({ location: reading });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('says that a free reading leaves a record of where, and aims at 50 m when the day gives no threshold', async () => {
+    const browser = locating({ kind: 'reading', evidence: reading });
+    const { posts } = renderPanel(
+      [],
+      ['accept'],
+      { ...dayAsking('FreeLocation'), location: null },
+      browser.environment,
+    );
+    await enabled(/Registrar entrada/);
+
+    expect(screen.getByText(/para dejar constancia de dónde registraste/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
+
+    expect(await screen.findByText('Listo: Entrada a las 09:02.')).toBeInTheDocument();
+    expect(browser.targets).toEqual([50]);
+    expect(posts()[0]?.body?.envelope.evidence).toEqual({ location: reading });
+  });
+
+  it('asks nothing of a rule that does not read the location, and its envelope is the one of before', async () => {
+    const { posts } = renderPanel([], ['accept'], {
+      ...webDay,
+      methods: { clockIn: [['WebIp']], clockOut: [['Geofence']], breakStart: [], breakEnd: [] },
+    });
+    await enabled(/Registrar entrada/);
+
+    expect(screen.queryByText(/te pedirá tu ubicación/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
+
+    expect(await screen.findByText('Listo: Entrada a las 09:02.')).toBeInTheDocument();
+    expect(posts()[0]?.body?.envelope).not.toHaveProperty('evidence');
+    // The exit, next, reads the zone: the panel says so before the person taps it.
+    expect(await screen.findByText(/te pedirá tu ubicación/)).toBeInTheDocument();
+  });
+
+  it('says it is looking for the location and keeps the button busy meanwhile, so a second tap sends nothing', async () => {
+    let answer: (attempt: LocationAttempt) => void = () => undefined;
+    const slow: PunchEnvironment = {
+      ...environment,
+      locate: () =>
+        new Promise<LocationAttempt>((resolve) => {
+          answer = resolve;
+        }),
+    };
+    const { posts } = renderPanel([], ['accept'], dayAsking('Geofence'), slow);
+    await enabled(/Registrar entrada/);
+
+    await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
+    expect(await screen.findByText('Buscando tu ubicación…')).toBeInTheDocument();
+    const busy = screen.getByRole('button', { name: 'Registrando…' });
+    expect(busy).toBeDisabled();
+    await userEvent.click(busy);
+    expect(posts()).toHaveLength(0);
+
+    act(() => {
+      answer({ kind: 'reading', evidence: reading });
+    });
+    expect(await screen.findByText('Listo: Entrada a las 09:02.')).toBeInTheDocument();
+    expect(screen.queryByText('Buscando tu ubicación…')).not.toBeInTheDocument();
+    expect(posts()).toHaveLength(1);
+  });
+
+  it.each([
+    [
+      'denied' as const,
+      'Tu navegador no compartió tu ubicación, así que el registro se envió sin ella. Para la próxima, permite la ubicación de este sitio en la configuración del navegador.',
+    ],
+    [
+      'unavailable' as const,
+      'No pudimos obtener tu ubicación a tiempo, así que el registro se envió sin ella. Revisa que la ubicación de tu equipo esté encendida.',
+    ],
+  ])(
+    'RF_VER_001_CA3_without_the_location_the_punch_still_goes_en_revision_and_says_why_it_is_needed_and_how_to_give_it: %s',
+    async (kind, text) => {
+      const browser = locating({ kind });
+      const { posts } = renderPanel([], ['review'], dayAsking('Geofence'), browser.environment);
+      await enabled(/Registrar entrada/);
+
+      await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
+
+      const status = await screen.findByRole('status');
+      await waitFor(() => {
+        expect(status).toHaveTextContent('Registrado — en revisión: Entrada a las 09:02.');
+      });
+      const [post] = posts();
+      expect(post?.body?.envelope).not.toHaveProperty('evidence');
+      const notice = screen.getByRole('alert');
+      expect(notice).toHaveTextContent(text);
+      // The day of `webDay` allows the app besides the browser: that is the alternative it offers.
+      expect(notice).toHaveTextContent('También puedes registrar desde la app.');
+      expect(notice).toHaveTextContent(
+        'Tu empresa pide confirmar que registras en la zona de tu centro.',
+      );
+    },
+  );
+
+  it.each([
+    [['Web', 'Kiosk'], 'También puedes registrar en el kiosco.'],
+    [
+      ['Kiosk', 'Web', 'SupervisorAssisted'],
+      'También puedes registrar en el kiosco o con tu supervisor.',
+    ],
+    [['Web'], null],
+  ])(
+    'offers as the alternative of CA3 only the other channels the rule of the day allows, never the app it would refuse (RN-141): %j',
+    async (channels, alternative) => {
+      const browser = locating({ kind: 'denied' });
+      renderPanel([], ['review'], { ...dayAsking('Geofence'), channels }, browser.environment);
+      await enabled(/Registrar entrada/);
+
+      await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
+
+      const notice = await screen.findByRole('alert');
+      expect(notice).toHaveTextContent('Tu navegador no compartió tu ubicación');
+      expect(notice).not.toHaveTextContent('app');
+      if (alternative === null) {
+        expect(notice).not.toHaveTextContent('También puedes registrar');
+      } else {
+        expect(notice).toHaveTextContent(alternative);
+      }
+    },
+  );
+
+  it('a failure of the browser itself is a reading not given: the punch goes without it, never lost (D18)', async () => {
+    const broken: PunchEnvironment = {
+      ...environment,
+      locate: () => Promise.reject(new Error('The browser failed.')),
+    };
+    const { posts } = renderPanel([], ['review'], dayAsking('FreeLocation'), broken);
+    await enabled(/Registrar entrada/);
+
+    await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
+
+    const status = await screen.findByRole('status');
+    await waitFor(() => {
+      expect(status).toHaveTextContent('Registrado — en revisión: Entrada a las 09:02.');
+    });
+    expect(posts()).toHaveLength(1);
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Tu empresa pide dejar constancia de dónde registras.',
+    );
+  });
+
+  it('a lost punch goes again with the same body and its same reading, without asking the browser again (RN-023)', async () => {
+    const browser = locating({ kind: 'reading', evidence: reading });
+    const { posts } = renderPanel(
+      [],
+      ['lose', 'lose', 'lose', 'accept'],
+      dayAsking('Geofence'),
+      browser.environment,
+    );
+    await enabled(/Registrar entrada/);
+
+    await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
+    expect(await screen.findByRole('alert', {}, { timeout: 10_000 })).toHaveTextContent(
+      'no se duplicará',
+    );
+    await enabled(/Registrar entrada/);
+    await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
+    expect(await screen.findByText('Listo: Entrada a las 09:02.')).toBeInTheDocument();
+
+    expect(browser.targets).toEqual([80]);
+    const bodies = posts().map((request) => JSON.stringify(request.body));
+    expect(bodies).toHaveLength(4);
+    expect(new Set(bodies).size).toBe(1);
+    expect(posts()[3]?.body?.envelope.evidence).toEqual({ location: reading });
+  }, 20_000);
+
+  it('a refusal of the server says why nothing was recorded, without the notice of the location', async () => {
+    const browser = locating({ kind: 'denied' });
+    renderPanel([], ['notActive'], dayAsking('Geofence'), browser.environment);
+    await enabled(/Registrar entrada/);
+
+    await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
+
+    expect(await screen.findByText(/no está activa/)).toBeInTheDocument();
+    expect(screen.queryByText(/se envió sin ella/)).not.toBeInTheDocument();
+  });
 });

@@ -23,6 +23,7 @@ import { useController, useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router';
 import { z } from 'zod';
+import { PartBoundary } from '../../app/PartBoundary';
 import { useIdempotencyKey, withIdempotencyKey } from '../../app/idempotency';
 import {
   ADDRESS_FIELDS,
@@ -550,13 +551,24 @@ function SiteForm({ site }: { site?: WorkSiteView }) {
             )}
           </div>
           {mapOpen && (
-            <Suspense fallback={<LoadingRows />}>
-              <SiteLocationMap
-                label={t(($) => $.page.sites.form.locationMap)}
-                onPick={pick}
-                point={point}
-              />
-            </Suspense>
+            // The map is optional (the coordinates can be written, WCAG 2.5.7): if its chunk does not download or MapLibre fails, the notice takes its
+            // place and the form keeps what was written.
+            <PartBoundary
+              fallback={
+                <ErrorState
+                  body={t(($) => $.page.sites.form.mapFailedBody)}
+                  title={t(($) => $.page.sites.form.mapFailed)}
+                />
+              }
+            >
+              <Suspense fallback={<LoadingRows />}>
+                <SiteLocationMap
+                  label={t(($) => $.page.sites.form.locationMap)}
+                  onPick={pick}
+                  point={point}
+                />
+              </Suspense>
+            </PartBoundary>
           )}
         </fieldset>
         <FormField

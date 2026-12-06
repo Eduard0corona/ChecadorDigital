@@ -16,6 +16,10 @@ const environment: PunchEnvironment = {
   monotonic: () => 0,
   random: (bytes) => bytes.fill(++seed % 256),
   zone: () => zone,
+  // No day of these tests reads the location (RF-VER-001): nothing asks for it.
+  locate: () => {
+    throw new Error('The rule of the day does not read the location, so nothing asks for it.');
+  },
 };
 
 /** A punch of the person as `GET /me/punches` and `POST /punches` answer it, valid with no method unless the test says otherwise. */
