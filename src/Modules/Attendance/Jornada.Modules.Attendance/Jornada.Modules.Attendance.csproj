@@ -2,8 +2,10 @@
 
   <!--
     Módulo Attendance (05 §3.2, §3.3, BLK-F0-003): esquema SQL "att". Cubre jornada calculada (WorkdayRecord), faltantes, retardos y faltas, avisos, justificaciones, horas extra detectadas, resumen semanal, caso de objeción y cierre de periodo.
-    Un proyecto con tipos internal; lo único público es AttendanceModule. Esqueleto: sin endpoints ni handlers todavía.
-    Referencias permitidas (05 §3.4 regla 1): SharedKernel, Application y proyectos .Contracts (el propio; ninguno ajeno hoy).
+    Un proyecto con tipos internal; lo único público es AttendanceModule. Sin endpoints ni handlers todavía: desde BLK-F1-016, el motor puro del cálculo de
+    jornada en Domain/Workdays (sin E/S).
+    Referencias permitidas (05 §3.4 regla 1): SharedKernel, Application y proyectos .Contracts (el propio y, desde BLK-F1-016, el de TimeTracking, por el
+    tipo y el estado de un marcaje).
     Nunca el proyecto interno de otro módulo.
     FrameworkReference de ASP.NET Core solo para IEndpointRouteBuilder (AttendanceModule.MapAttendanceEndpoints); Domain/ no lo usa (regla 2).
   -->
@@ -20,6 +22,12 @@
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.SharedKernel\Jornada.SharedKernel.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Application\Jornada.Application.csproj" />
     <ProjectReference Include="..\Jornada.Modules.Attendance.Contracts\Jornada.Modules.Attendance.Contracts.csproj" />
+    <ProjectReference Include="..\..\TimeTracking\Jornada.Modules.TimeTracking.Contracts\Jornada.Modules.TimeTracking.Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The unit tests of the module (05 §3.3: tests/Jornada.Modules.<X>.Tests) test the pure engine of the workday directly (BLK-F1-016). -->
+    <InternalsVisibleTo Include="Jornada.Modules.Attendance.Tests" />
   </ItemGroup>
 
 </Project>

@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Pruebas unitarias del módulo Attendance (05 §3.3: tests/Jornada.Modules.<X>.Tests; xUnit v3 sobre Microsoft.Testing.Platform, con Shouldly). Desde
+    BLK-F1-016: el motor puro del cálculo de jornada (Domain/Workdays), empezando por el orden y el emparejamiento de los marcajes (RN-020, RN-021,
+    RN-022) y sus propiedades (INV-02). Lo que toque SQL vivirá en tests/Jornada.IntegrationTests.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Jornada.Modules.Attendance.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Shouldly" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Modules\Attendance\Jornada.Modules.Attendance\Jornada.Modules.Attendance.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>
