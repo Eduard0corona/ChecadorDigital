@@ -94,7 +94,7 @@ Funciones puras e `internal` en `TimeTracking/Domain/`. La parte 10d-1 las conec
 - **`LocationReading`**: la lectura de 07 `LocationEvidence`, o los campos que no la siguen, en su orden:
   - `lat` y `lon` por sus patrones y dentro del globo;
   - `accuracyM` de 0 a 100,000;
-  - `fixAt` como un `Instant` de 07, en UTC con milisegundos;
+  - `fixAt` como un `Instant` de 07, en UTC con milisegundos: el texto debe ser el que el patrón vuelve a escribir (así no pasa un año con signo, `-2027-…`, que NodaTime sí leería) y su año va de 2 a 9998, como la hora del sobre (MINOR de Eduard0corona/ChecadorDigital#207, corregido en 10b-1);
   - `mocked` y `approximate`.
 
   Conserva el texto de los grados tal como lo escribió el teléfono. Su `ToString` no los muestra. Una lectura mal formada es un sobre mal formado (`MalformedEnvelope`), que se rechaza antes de que exista el marcaje.
