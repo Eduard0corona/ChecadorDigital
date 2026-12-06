@@ -64,7 +64,8 @@ public sealed partial class StructureEndpointsTests
         var anaId = Guid.Parse((string)inside["punchId"]!);
         await ExpectGeofenceAsync(identity.Database, anaId, "Inside", BuildingVersion, 0, 0);
         var anaEntry = PunchPipelineTests.BodyOf((await LedgerTests.ReadChainAsync(identity.Database, Guid.Parse(ana))).Entries.Single());
-        anaEntry["geofence"]!.ToJsonString().ShouldBe($$"""{"result":"Inside","distanceM":0,"geofenceVersion":"{{version}}"}""");
+        // The body of the entry is JCS (jornada-ledger/v1): its keys in the order of their code points.
+        anaEntry["geofence"]!.ToJsonString().ShouldBe($$"""{"distanceM":0,"geofenceVersion":"{{version}}","result":"Inside"}""");
 
         // RF-VER-002 CA2: Bruno punches 404 m from the center, 254 m outside the edge, with 10 m of accuracy. Outside: the method fails and the punch is
         // recorded "en revisión" (D18). The punch and its entry keep 300 m, what stays after the 90 days; the reading keeps 250 m for the reviewer (D34).
@@ -79,7 +80,7 @@ public sealed partial class StructureEndpointsTests
         await ExpectGeofenceAsync(identity.Database, brunoId, "Outside", BuildingVersion, 300, 250);
         var brunoChain = await LedgerTests.ReadChainAsync(identity.Database, Guid.Parse(bruno));
         PunchPipelineTests.BodyOf(brunoChain.Entries.Single())["geofence"]!.ToJsonString()
-            .ShouldBe($$"""{"result":"Outside","distanceM":300,"geofenceVersion":"{{version}}"}""", "the distance at 100 m, never the one at 10 m (D34)");
+            .ShouldBe($$"""{"distanceM":300,"geofenceVersion":"{{version}}","result":"Outside"}""", "the distance at 100 m, never the one at 10 m (D34)");
         ChainVerifier.Verify(TenantA, Guid.Parse(bruno), brunoChain.Entries, brunoChain.Head).IsValid.ShouldBeTrue();
 
         // Carla's browser sends no reading (the permission was denied): nothing to place, so the method cannot tell. Indeterminate without a version, the
@@ -97,7 +98,7 @@ public sealed partial class StructureEndpointsTests
         ((string?)carlaRow["MethodResultsJson"]).ShouldBe("""[{"m":"Geofence","r":"Indeterminate"}]""");
         (await LocationCountAsync(identity.Database, "SELECT COUNT(*) FROM [time].PunchLocation WHERE PunchId = @id;", carlaId)).ShouldBe(0);
         PunchPipelineTests.BodyOf((await LedgerTests.ReadChainAsync(identity.Database, Guid.Parse(carla))).Entries.Single())["geofence"]!.ToJsonString()
-            .ShouldBe("""{"result":"Indeterminate","distanceM":null,"geofenceVersion":null}""");
+            .ShouldBe("""{"distanceM":null,"geofenceVersion":null,"result":"Indeterminate"}""");
 
         // No answer and no event carries the degrees of a worker (PRV-015).
         foreach (var answer in new[] { body, review, unknown })
