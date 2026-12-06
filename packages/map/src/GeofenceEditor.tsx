@@ -12,6 +12,7 @@ import {
 import { TerraDrawMapLibreGLAdapter } from 'terra-draw-maplibre-gl-adapter';
 import { MapView } from './MapView';
 import {
+  boundsOfShapes,
   CIRCLE_STEPS,
   drawingOfShape,
   shapeOfDrawing,
@@ -27,7 +28,7 @@ export interface GeofenceEditorProps {
   center: LngLat;
   /** The zoom where it opens; 16 by default, a few blocks. */
   zoom?: number;
-  /** The zone saved before, shown ready to move or adjust; none to draw a new one. Change the `key` of the editor to start again with another. */
+  /** The zone saved before, shown ready to move or adjust and framed on the map; none to draw a new one. Change the `key` of the editor to start again with another. */
   defaultValue?: DrawnShape | null;
   /** Called with the zone each time a drawing or an adjustment finishes, and with null when the zone is cleared. */
   onChange: (shape: DrawnShape | null) => void;
@@ -99,6 +100,12 @@ export function GeofenceEditor({
     });
 
     if (initial.current !== null) {
+      // The zone saved before fills the map, whatever its size: a circle of 2 km does not fit at the zoom of a few blocks.
+      const bounds = boundsOfShapes([initial.current]);
+      if (bounds !== null) {
+        map.fitBounds(bounds, { padding: 48, maxZoom: 17, duration: 0 });
+      }
+
       const [id] = instance
         .addFeatures([drawingOfShape(initial.current) as GeoJSONStoreFeatures])
         .filter((result) => result.valid)

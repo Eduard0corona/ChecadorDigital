@@ -5,12 +5,22 @@ import { I18nextProvider } from 'react-i18next';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { GeofenceEditor } from './GeofenceEditor';
 import type { MapViewProps } from './MapView';
-import { drawingOfShape, type Drawing, type DrawnShape } from './shapes';
+import { boundsOfShapes, drawingOfShape, type Drawing, type DrawnShape } from './shapes';
 
 // jsdom has no WebGL: a map that loads when the test says, and a Terra Draw that records what it is asked and finishes what the test draws.
 const fake = vi.hoisted(() => {
-  const state: { load?: () => void; unload?: () => void; label?: string; map: object } = {
-    map: { id: 'map' },
+  const state: {
+    load?: () => void;
+    unload?: () => void;
+    label?: string;
+    map: { fitted: unknown[][]; fitBounds: (...args: unknown[]) => void };
+  } = {
+    map: {
+      fitted: [],
+      fitBounds(...args: unknown[]) {
+        this.fitted.push(args);
+      },
+    },
   };
 
   class FakeTerraDraw {
@@ -283,9 +293,13 @@ describe('GeofenceEditor (UX-092, RF-ADM-004; BLK-F1-010 part 10f-2)', () => {
     expect(button('Dibujar un círculo')).toHaveAttribute('aria-pressed', 'false');
   });
 
-  it('shows the zone saved before ready to adjust, without reporting it as a change', () => {
+  it('shows the zone saved before ready to adjust and framed, without reporting it as a change', () => {
+    fake.state.map.fitted.length = 0;
     const { draw, onChange } = renderEditor({ defaultValue: circle });
 
+    expect(fake.state.map.fitted).toEqual([
+      [boundsOfShapes([circle]), { padding: 48, maxZoom: 17, duration: 0 }],
+    ]);
     expect([...draw.features.values()]).toEqual([drawingOfShape(circle)]);
     expect(draw.mode).toBe('select');
     expect(draw.selected).toBe([...draw.features.keys()][0]);

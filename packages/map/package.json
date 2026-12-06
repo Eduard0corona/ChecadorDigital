@@ -17,6 +17,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@jornada/tokens": "workspace:*",
     "@jornada/ui-web": "workspace:*",
     "@protomaps/basemaps": "catalog:",
     "maplibre-gl": "catalog:",

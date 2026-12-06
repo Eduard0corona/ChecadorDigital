@@ -5,6 +5,7 @@
 
 /* The components of the workspace are source: Tailwind finds their classes there. */
 @source '../../../packages/ui-web/src';
+@source '../../../packages/map/src';
 
 /* Dark mode by the class .dark on <html> (09 §2.3: follows the system by default, with a switch in the user menu). */
 @custom-variant dark (&:where(.dark, .dark *));

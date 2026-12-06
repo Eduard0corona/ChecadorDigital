@@ -206,6 +206,24 @@ export function drawingOfShape(shape: DrawnShape): PolygonDrawing {
   };
 }
 
+/** A box of the map as MapLibre takes it: the south-west corner and the north-east corner, longitude first. */
+export type Bounds = [[number, number], [number, number]];
+
+/** The box that holds every vertex of the shapes as they are drawn (a circle by its polygon), or null without shapes. */
+export function boundsOfShapes(shapes: readonly DrawnShape[]): Bounds | null {
+  const positions = shapes.flatMap((shape) => drawingOfShape(shape).geometry.coordinates[0] ?? []);
+  if (positions.length === 0) {
+    return null;
+  }
+
+  const lons = positions.map(([lon]) => lon);
+  const lats = positions.map(([, lat]) => lat);
+  return [
+    [Math.min(...lons), Math.min(...lats)],
+    [Math.max(...lons), Math.max(...lats)],
+  ];
+}
+
 /** Terra Draw refuses positions with more than nine decimals. */
 function round9(value: number): number {
   return Math.round(value * 1e9) / 1e9;

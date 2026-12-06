@@ -27,6 +27,10 @@ type Translate = ReturnType<typeof useTranslation>['t'];
 const NEW_NETWORK = '/configuracion/red/nueva';
 const NETWORK_PERMISSION = 'AllowedIpRange.Manage';
 
+/** Who sees the zones of a work site (07 API-Geofences, BLK-F1-010 part 10g-1). */
+const ZONES_PERMISSION = 'Geofence.View';
+const zonesOf = (workSiteId: string) => `${SITES}/${encodeURIComponent(workSiteId)}/zonas`;
+
 /** The kind of a work site in words; one this web does not know yet is shown as the API names it. */
 function kindLabel(t: Translate, kind: string): string {
   return isKind(kind) ? t(($) => $.page.sites.kinds[kind]) : kind;
@@ -69,13 +73,14 @@ export function useAllEmployers() {
 /**
  * UX-092, the work sites of the tenant (RF-ADM-003): each with its code, its kind, its zone, the employers that operate at it and its state; and, for
  * whoever manages the organization, the way to a new one, to change one and to deactivate it. A work site is never deleted: the API has no DELETE.
- * Whoever manages the networks of the office adds one for a work site from its row. The map of a work site arrives with BLK-F1-010.
+ * Whoever manages the networks of the office adds one for a work site from its row, and whoever sees the zones opens them from it (BLK-F1-010).
  */
 export function WorkSitesPage() {
   const { t } = useTranslation();
   const headingId = useId();
   const canManage = useHoldsOverOthers(MANAGE_PERMISSION);
   const canAddNetwork = useHoldsOverOthers(NETWORK_PERMISSION);
+  const canSeeZones = useHoldsOverOthers(ZONES_PERMISSION);
   const saved = siteSavedOf(useLocation().state);
   const [deactivated, setDeactivated] = useState<string | null>(null);
   const [chosen, setChosen] = useState<WorkSiteView | null>(null);
@@ -131,7 +136,7 @@ export function WorkSitesPage() {
       id: 'status',
       cell: ({ row }) => statusLabel(t, row.original.status),
     },
-    ...(canManage || canAddNetwork
+    ...(canManage || canAddNetwork || canSeeZones
       ? [
           {
             header: t(($) => $.page.sites.list.actions),
@@ -147,6 +152,17 @@ export function WorkSitesPage() {
                     to={editPath(row.original.id)}
                   >
                     {t(($) => $.page.sites.list.edit)}
+                  </Link>
+                )}
+                {canSeeZones && (
+                  <Link
+                    aria-label={t(($) => $.page.sites.list.zonesLabel, {
+                      name: row.original.name,
+                    })}
+                    className="text-primary underline underline-offset-4"
+                    to={zonesOf(row.original.id)}
+                  >
+                    {t(($) => $.page.sites.list.zones)}
                   </Link>
                 )}
                 {canAddNetwork && row.original.status === 'Active' && (

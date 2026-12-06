@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { i18n } from 'i18next';
 import { I18nextProvider } from 'react-i18next';
 import { RouterProvider, type RouteObject, type createBrowserRouter } from 'react-router';
-import type { ReactNode } from 'react';
+import { lazy, Suspense, type ReactNode } from 'react';
 import { AssistantPage } from '../pages/assistant/AssistantPage';
 import { EmployerFormPage } from '../pages/employers/EmployerFormPage';
 import { EmployerRegistrationsPage } from '../pages/employers/EmployerRegistrationsPage';
@@ -56,8 +56,30 @@ import { TeamMembersPage } from '../pages/structure/TeamMembersPage';
 import { TeamsPage } from '../pages/structure/TeamsPage';
 import { WorkSiteFormPage } from '../pages/sites/WorkSiteFormPage';
 import { WorkSitesPage } from '../pages/sites/WorkSitesPage';
+import { LoadingRows } from '../pages/schedules/SchedulesPage';
 import { menu } from './menu';
 import { Shell } from './Shell';
+
+/** The pages of the zones of a work site carry the map (MapLibre GL JS, ADR-022): a chunk of their own, read only when one of them opens. */
+const WorkSiteZonesPage = lazy(() =>
+  import('../pages/zones/WorkSiteZonesPage').then((module) => ({
+    default: module.WorkSiteZonesPage,
+  })),
+);
+const ZoneFormPage = lazy(() =>
+  import('../pages/zones/ZoneFormPage').then((module) => ({ default: module.ZoneFormPage })),
+);
+
+/** A page of the zones once its chunk arrives, behind both permissions it reads with: the zones (`Geofence.*`) and their work site. */
+function ZonesRoute({ permission, children }: { permission: string; children: ReactNode }) {
+  return (
+    <RequirePermission permission={permission}>
+      <RequirePermission permission="Organization.View">
+        <Suspense fallback={<LoadingRows />}>{children}</Suspense>
+      </RequirePermission>
+    </RequirePermission>
+  );
+}
 
 /** The reference page of the patterns (apps/web/REFERENCE.md): in development and in the builds of CI, never in production. */
 export const referenceEnabled =
@@ -251,6 +273,30 @@ export const routes: RouteObject[] = [
           <RequirePermission permission="Organization.Manage">
             <WorkSiteFormPage />
           </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/centros/:workSiteId/zonas',
+        element: (
+          <ZonesRoute permission="Geofence.View">
+            <WorkSiteZonesPage />
+          </ZonesRoute>
+        ),
+      },
+      {
+        path: 'configuracion/centros/:workSiteId/zonas/nueva',
+        element: (
+          <ZonesRoute permission="Geofence.Manage">
+            <ZoneFormPage />
+          </ZonesRoute>
+        ),
+      },
+      {
+        path: 'configuracion/centros/:workSiteId/zonas/:geofenceId/cambiar',
+        element: (
+          <ZonesRoute permission="Geofence.Manage">
+            <ZoneFormPage />
+          </ZonesRoute>
         ),
       },
       {

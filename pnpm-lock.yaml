@@ -364,6 +364,9 @@ importers:
       '@jornada/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
+      '@jornada/map':
+        specifier: workspace:*
+        version: link:../../packages/map
       '@jornada/tokens':
         specifier: workspace:*
         version: link:../../packages/tokens
@@ -529,6 +532,9 @@ importers:
 
   packages/map:
     dependencies:
+      '@jornada/tokens':
+        specifier: workspace:*
+        version: link:../tokens
       '@jornada/ui-web':
         specifier: workspace:*
         version: link:../ui-web
