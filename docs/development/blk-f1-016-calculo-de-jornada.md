@@ -1,6 +1,6 @@
 # BLK-F1-016 — Cálculo de jornada diaria: motor puro (Attendance)
 
-> **Estado (6-dic-2026):** en curso. Las partes 16a ([Eduard0corona/ChecadorDigital#226](https://github.com/Eduard0corona/ChecadorDigital/pull/226)) y 16b ([Eduard0corona/ChecadorDigital#227](https://github.com/Eduard0corona/ChecadorDigital/pull/227)) ya están en `main`; la 16c es este PR; la 16d y la 16e esperan su turno.
+> **Estado (6-dic-2026):** en curso. Las partes 16a ([Eduard0corona/ChecadorDigital#226](https://github.com/Eduard0corona/ChecadorDigital/pull/226)), 16b ([Eduard0corona/ChecadorDigital#227](https://github.com/Eduard0corona/ChecadorDigital/pull/227)) y 16c ([Eduard0corona/ChecadorDigital#228](https://github.com/Eduard0corona/ChecadorDigital/pull/228)) ya están en `main`; la 16d es este PR; la 16e espera su turno.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-010. Los bloques de F1 se integran en serie. BLK-F1-011 a BLK-F1-015 se saltan por ahora: BLK-F1-011 necesita credenciales de Play Integrity y atestación nativa, y BLK-F1-015 una cuenta WORM real en *staging*. BLK-F1-016 solo depende de BLK-F1-004 y BLK-F1-006, ya en `main`.
 >
@@ -265,3 +265,93 @@ Cada cambio se hizo a propósito en el código, con las pruebas sin tocar, y se 
 - **03 RN-005:** decir que `ClockIn + open_workday_max_hours` se cuenta desde la primera entrada de la jornada, que una entrada no continúa la jornada si su tramo pasaría de ese límite, que un tramo abierto en `fin + gracia` o después solo vence en ese límite, que solo una jornada de cada fecha toma el turno, que la salida tardía es una sola (el primer `ClockOut` después de ese límite que no sea de otro turno) y cualquier otro marcaje posterior abre su jornada, que "otro turno" (RN-004 para una entrada, RN-025 (c) para los demás marcajes) se revisa para todo marcaje que se une a una jornada ya empezada, salvo los de la jornada abierta hasta `ClockIn + open_workday_max_hours`, y que es el turno de otra fecha o, para una entrada, el de su fecha que ninguna jornada tomó; y que "tras un `ClockOut`" incluye una salida sin su entrada, con el límite contado desde la entrada que continúa la jornada.
 - **03 RN-023:** decir que el casi duplicado se queda en la jornada del marcaje anterior aunque RN-004 o RN-025 (c) lo dieran a otro turno, y que después de `ClockIn + open_workday_max_hours` entra como la salida tardía, sin emparejarse.
 - **03 RN-002 / RN-149:** decir que la zona de la jornada es la de la fecha local de su primer marcaje cuando difiere de la de su `WorkdayDate`.
+
+## 4. Clasificación, límite, banderas y la fachada (parte 16d)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Entradas | `WorkdayInputs`, `WorkdayDay`, `WorkdayRuleSet` (`WorkdayCalculator.cs`) | Los marcajes con su valor vigente, los días consecutivos con lo que el motor necesita de cada uno (zona, horas programadas, pausas del horario, tipo de día, festivo y designado, versión de la plantilla, modalidad de RN-140, menor de 16, exención total de RN-241, convenio de RN-168, extra preautorizada) y el instante del cálculo (`AsOf`). Los valores (`WorkdayRuleSet`) traen las políticas de 16b y 16c, la ventana nocturna, el umbral de la mixta, los tres máximos diarios, el de menores de 16 y el valor menor de la empresa, todos del conjunto legal y las políticas vigentes, nunca constantes. |
+| Fachada | `WorkdayCalculator.Calculate` | Agrupa (16c), empareja (16a) y calcula las horas (16b) de cada jornada, y le agrega su clasificación, su límite y sus banderas. Devuelve una `WorkdayResult` por jornada, en orden. |
+| Clasificación (RN-045) | `WorkdayCalculator.Result` con `WorkdayClassifier` de `Scheduling.Contracts` | `Actual`: los intervalos efectivos de la jornada (`WorkedTime.EffectiveIntervals`) en la zona de la jornada (`ActualWorkdayType`, con sus minutos nocturnos). `WorkdayType`: la de `ScheduledHours.Effective` (tramos menos pausas programadas que no computan) en la zona de la jornada si la jornada tomó el turno; si no, la real (RN-044). |
+| Límite diario (RN-046) | `WorkdayCalculator.DailyLimit` | `L_d` según `WorkdayType`; con menos de 16 años en la fecha, a lo más el de menores; a lo más el valor de la empresa. |
+| Jornada abierta (RN-005) | `WorkdayCalculator.Result`, `Suppressed` | `Open` si `AsOf` es anterior a `OpenUntil` (16c). Mientras tanto no faltan ni la salida ni el fin de la pausa abierta; desde `OpenUntil`, `MissingPunch(ClockOut)` e `Incomplete`. |
+| Banderas (RN-030, RN-031, RN-241, RN-168) | `WorkdayFlags` | `Open`, `Incomplete` (queda algún `MissingPunch`), `Provisional` (un marcaje en revisión o uno fuera de secuencia), `Corrected`, `Disputed`, `NoAgreement`, `Exempt`. `PostClose` existe y el motor nunca la pone. |
+| Columnas de ENT-WorkdayRecord | `WorkdayResult` | `WorkdayDate`, `Ordinal`/`DoubleShift`, `ReferenceTimeZone`, `WorkMode`, `DayKind`, `IsHoliday`, `IsDesignatedToWork`, `WorkdayType`, `ActualWorkdayType`, `ScheduleVersionId`, `ExpectedStartUtc`, `ExpectedEndOrdinaryUtc`, `FirstClockInUtc`, `LastClockOutUtc`, `ScheduledMinutes`, los minutos de 16b, `L_d`, las banderas, los tramos y los marcajes de la jornada. Lo que depende de retardos, faltas o extra queda para F2. |
+| Pruebas | `WorkdayCalculatorTests`, `WorkdayCalculatorPropertyTests` | 172 pruebas en el proyecto al terminar la 16d, 3 de ellas propiedades nuevas de 2,000 casos. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **`Calculate` devuelve una lista, una `WorkdayResult` por jornada.** 10 BLK-F1-016 escribe `→ WorkdayResult`, pero los marcajes de una ventana (RN-024, d−1..d+1) dan varias jornadas y BLK-F1-017 guarda cada una.
+- `SUPUESTO:` **El motor recibe los hechos de cada día ya resueltos.** La zona, las horas y pausas programadas, el tipo de día, el festivo, la modalidad (RN-140), la edad, la exención (RN-241), el convenio (RN-168) y la extra preautorizada vienen de Scheduling, Organización y Compliance; los arma BLK-F1-017. El motor no lee `DayContext` ni el catálogo, y el instante del cálculo (`AsOf`) también se lo dan: no tiene reloj.
+- `SUPUESTO:` **Los hechos de la jornada son los del día de su `WorkdayDate`, no los del día de su primer marcaje.** Una entrada a las 22:00 del lunes que toma el turno de las 00:00 del martes es una jornada del martes: su festivo, su convenio, su edad y su exención son los del martes.
+- `SUPUESTO:` **La clasificación del horario se recalcula en la zona de la jornada.** RN-149 dice que la clasificación se evalúa en la zona de la jornada. Scheduling guarda `ScheduledWorkdayType` de la versión con la zona del día; las dos solo difieren si la zona cambia entre la fecha local del primer marcaje y la `WorkdayDate`.
+- `SUPUESTO:` **Solo la jornada que tomó el turno tiene horario.** Sus pausas programadas, su inicio esperado, su extra preautorizada, su `ScheduleVersionId` y su `S_d`. Las demás jornadas de esa fecha (`DoubleShift`) y las que quedaron fuera de turno se calculan sin horario (RN-044) y las gobierna su clasificación real.
+- `SUPUESTO:` **Con la jornada abierta solo se suprimen `MissingPunch(ClockOut)` y `MissingPunch(BreakEnd)`.** La falta de entrada de una salida sin entrada ya es un hecho aunque la jornada siga abierta, así que la jornada es `Open` e `Incomplete` a la vez. La jornada vence en `OpenUntil` exactamente (RN-005: "al vencer").
+- `SUPUESTO:` **Un marcaje fuera de secuencia ya hace `Provisional` la jornada.** D18 lo manda a "en revisión", pero quien guarda ese cambio de estado es BLK-F1-017; mientras tanto el motor no presenta la jornada como definitiva.
+- `SUPUESTO:` **La exención total (RN-241) quita todo `MissingPunch` y deja la bandera `Exempt`; las horas se calculan igual.** Si el trabajador exento marcó, sus marcajes cuentan.
+- `SUPUESTO:` **El valor menor de la empresa (RN-046, nivel M) es un solo límite diario para los tres tipos.** Si la empresa fijara uno por tipo, cambia la entrada, no el motor.
+- `SUPUESTO:` **`PostClose` es de quien guarda la jornada.** Pide comparar con el periodo cerrado, que el motor no ve (BLK-F1-017).
+
+### Evidencia de mutación
+
+Cada cambio se hizo a propósito en `WorkdayCalculator.cs`, con las pruebas sin tocar, y se revirtió:
+
+| Mutación | Pruebas que fallan |
+|---|---|
+| El horario no gobierna (siempre la clasificación real) | 5 pruebas, entre ellas `RN_045_the_schedule_governs_…` y la propiedad INV-07 |
+| El horario se clasifica por sus tramos, sin quitar sus pausas | `RN_045_the_schedule_is_classified_by_its_segments_minus_…` y la propiedad INV-07 |
+| El horario se clasifica en la zona del día | `RN_149_…` y la propiedad INV-07 |
+| El tiempo real se clasifica en la zona del día | `RN_149_…` y la propiedad INV-07 |
+| Toda jornada de la fecha usa el plan del horario | `RN_026_and_RN_027_only_the_workday_that_took_the_shift_…` |
+| Sin las pausas del horario | `RN_026_and_RN_027_only_the_workday_that_took_the_shift_…` |
+| Sin la extra preautorizada | `RN_026_and_RN_027_only_the_workday_that_took_the_shift_…` |
+| Sigue abierta en `OpenUntil` (`≤`) | `RN_005_at_its_deadline_…` (2 casos) |
+| Abierta sin mirar `AsOf` | 8 pruebas, entre ellas la propiedad RN-031 |
+| Con la jornada abierta se suprime toda falta | `RN_025_an_exit_without_its_entry_is_missing_its_entry_even_while_…` |
+| La exención no suprime las faltas | `RN_241_…` y la propiedad RN-031 |
+| Con la jornada abierta falta el fin de la pausa | `RN_005_while_open_…` y la propiedad RN-031 |
+| `Provisional` sin los fuera de secuencia | `RN_022_and_D18_…` y la propiedad RN-031 |
+| `Provisional` sin los marcajes en revisión | `RN_030_…` y la propiedad RN-031 |
+| `Corrected` se toma de `Disputed` | `RN_162_…` (2 casos) y la propiedad RN-031 |
+| Sin `NoAgreement` | 3 pruebas, entre ellas la propiedad RN-031 |
+| Sin la bandera `Exempt` | `RN_241_…` y la propiedad RN-031 |
+| `Incomplete` con las faltas antes de suprimirlas | 6 pruebas, entre ellas la propiedad RN-031 |
+| Sin el tope de menores de 16 | 6 pruebas, entre ellas la propiedad INV-07 |
+| Sin el valor de la empresa | 3 pruebas, entre ellas la propiedad INV-07 |
+| Límites de nocturna y mixta cruzados | 9 pruebas, entre ellas los ejemplos de RN-045 |
+| `ScheduleVersionId` también en la jornada sin horario | `RN_045_and_RN_005_a_second_workday_of_the_date_…` |
+| `LastClockOut` es la salida del último tramo aunque esté abierto | `the_expected_times_come_from_the_shift_…` |
+| Sin validar el umbral de la mixta | `the_daily_limits_and_the_threshold_…` (sin marcajes; con marcajes lo rechaza `WorkdayClassifier`) |
+| Sin validar el valor de la empresa | `the_daily_limits_and_the_threshold_…` |
+| Los hechos son los del día anterior a la `WorkdayDate` | 5 pruebas, entre ellas `RN_004_the_facts_of_the_day_…` |
+| El tope de menores se aplica a los mayores | 25 pruebas |
+
+### Trazabilidad
+
+| Regla | Código | Pruebas |
+|---|---|---|
+| RN-045 (los 5 ejemplos, con y sin horario) | `WorkdayCalculator.Result`, `WorkdayClassifier` | `RN_045_and_RN_046_examples_…` (10 casos) |
+| RN-045 (el horario gobierna, de día y de noche; se clasifican sus tramos menos sus pausas que no computan) | `WorkdayCalculator.Result` | `RN_045_the_schedule_governs_…`, `RN_045_a_night_schedule_governs_…`, `RN_045_the_schedule_is_classified_by_its_segments_minus_…` |
+| RN-044, RN-045 y RN-005 (la segunda jornada de la fecha no tiene horario) | `WorkdayCalculator.Result` | `RN_045_and_RN_005_a_second_workday_of_the_date_has_no_schedule_…` |
+| RN-149 (clasificación en la zona de la jornada; CP-29) | `WorkdayCalculator.Result` | `RN_149_the_schedule_and_the_real_time_are_classified_in_the_zone_of_the_workday_…` |
+| RN-046 (tipos, menores de 16, valor de la empresa) | `WorkdayCalculator.DailyLimit` | `RN_046_the_daily_limit_…` (10 casos) |
+| RN-005 (jornada abierta y su vencimiento, con y sin horario, pausa abierta) | `WorkdayCalculator.Result`, `Suppressed` | `RN_005_before_its_deadline_…`, `RN_005_at_its_deadline_…` (5 casos), `RN_005_while_open_neither_the_exit_nor_the_end_of_its_break_…` |
+| RN-025 (la falta de entrada no se suprime) | `Suppressed` | `RN_025_an_exit_without_its_entry_is_missing_its_entry_even_while_…` |
+| RN-241 | `Suppressed`, `WorkdayFlags.Exempt` | `RN_241_a_total_exemption_…` (2 casos) |
+| RN-030, RN-022 y D18 (`Provisional`) | `WorkdayCalculator.Result` | `RN_030_a_punch_under_review_…`, `RN_022_and_D18_a_punch_out_of_sequence_…` |
+| RN-162 (`Corrected`, `Disputed`) | `WorkdayCalculator.Result` | `RN_162_a_corrected_value_and_a_value_resolved_by_the_employer_…` (4 casos) |
+| RN-168 (`NoAgreement`) | `WorkdayCalculator.Result` | `RN_168_without_an_agreement_of_register_…` |
+| RN-004 (los hechos del día de la `WorkdayDate`) | `WorkdayCalculator.Calculate` | `RN_004_the_facts_of_the_day_come_from_the_date_of_the_workday_…` |
+| RN-026 y RN-027 (solo la jornada con turno usa el plan del horario) | `WorkdayCalculator.Result` | `RN_026_and_RN_027_only_the_workday_that_took_the_shift_…` |
+| Columnas de ENT-WorkdayRecord | `WorkdayResult` | `the_expected_times_come_from_the_shift_and_the_real_ones_from_the_segments` y las anteriores |
+| INV-04 | `WorkdayCalculator.Calculate` | `INV_04_without_schedules_the_zone_changes_only_the_dates_and_the_classification_…` (2,000 casos, en pares de zonas) |
+| INV-07 (y RN-046 con su oráculo) | `WorkdayCalculator.Result`, `DailyLimit` | `INV_07_the_classification_counts_the_minutes_between_20_and_6_local_…` (2,000 casos) |
+| RN-031 | `WorkdayFlags` | `RN_031_the_flags_follow_the_anomalies_the_punches_and_the_facts_…` (2,000 casos) |
+| Validación de los valores | `WorkdayCalculator.Calculate` | `each_day_appears_once`, `the_daily_limits_and_the_threshold_of_a_mixed_workday_are_positive` (7 casos, con y sin marcajes) |
+
+### Cambios a docs propuestos
+
+- **10 BLK-F1-016:** escribir la salida como una lista (`IReadOnlyList<WorkdayResult>`, una por jornada) y agregar el instante del cálculo (`AsOf`) a las entradas.
+- **03 RN-045 / RN-149:** decir que la clasificación del horario se calcula en la zona de la jornada aunque difiera del `ScheduledWorkdayType` de la versión.
+- **03 RN-031:** decir que `Provisional` también cubre un marcaje fuera de secuencia que todavía no pasa a revisión, y que con la jornada abierta solo se suprimen la falta de salida y la del fin de la pausa abierta.
+- **03 RN-241:** decir que con la exención total las horas de los marcajes que haya se calculan igual.

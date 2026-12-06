@@ -1,0 +1,268 @@
+using Jornada.Modules.Scheduling.Contracts;
+using Jornada.Modules.Scheduling.Contracts.Workdays;
+using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
+using NodaTime;
+
+namespace Jornada.Modules.Attendance.Domain.Workdays;
+
+/// <summary>A day of a worker, with what the engine needs to calculate the workdays of that date (RN-002, RN-040, RN-140, RN-168, RN-241).</summary>
+/// <param name="Date">The date.</param>
+/// <param name="Zone">Its reference zone (RN-002), already resolved.</param>
+/// <param name="Scheduled">Its scheduled hours as UTC instants (RN-003); null on a day without them (rest, holiday or "sin horario", RN-044).</param>
+/// <param name="PlannedBreaks">The breaks of its schedule, already placed in instants (RN-026); empty without a schedule.</param>
+/// <param name="Kind">Its kind (RN-041).</param>
+/// <param name="IsHoliday">Whether a mandatory rest day applies (RN-048).</param>
+/// <param name="DesignatedToWork">Whether the worker is designated to work on that holiday (art. 75).</param>
+/// <param name="ScheduleVersionId">The version of the template that governs the day (<c>ScheduleVersionId</c>); null without one.</param>
+/// <param name="WorkMode">Its work mode (RN-140).</param>
+/// <param name="UnderSixteen">Whether the worker is under 16 on that date (RN-046).</param>
+/// <param name="Exempt">Whether a total exemption from the register applies to the worker on that date (RN-241).</param>
+/// <param name="HasAgreement">Whether the worker has an accepted agreement of register in force on that date (RN-168); without it, <c>NoAgreement</c>.</param>
+/// <param name="PreauthorizedOvertime">The overtime authorized beforehand that day, in instants (RN-027 <c>EarlyExcl_d</c>; empty until BLK-F2-011).</param>
+internal sealed record WorkdayDay(
+    LocalDate Date,
+    DateTimeZone Zone,
+    ScheduledHours? Scheduled,
+    IReadOnlyList<PlannedBreak> PlannedBreaks,
+    DayKind Kind,
+    bool IsHoliday,
+    bool DesignatedToWork,
+    Guid? ScheduleVersionId,
+    DayMode WorkMode,
+    bool UnderSixteen,
+    bool Exempt,
+    bool HasAgreement,
+    IReadOnlyList<Interval> PreauthorizedOvertime);
+
+/// <summary>What the engine calculates from: the punches of a worker, the days around them and the instant of the calculation.</summary>
+/// <param name="Punches">The punches with their value in force (RN-162), in any order. The first one does not continue a workday from before.</param>
+/// <param name="Days">Consecutive days, with one more on each side of the local dates of the punches (RN-004).</param>
+/// <param name="AsOf">
+/// The instant of the calculation: a workday without its exit whose deadline (RN-005) is later is still <c>Open</c>, without <c>MissingPunch</c>.
+/// The engine has no clock; the caller gives it (BLK-F1-017).
+/// </param>
+internal sealed record WorkdayInputs(IReadOnlyList<WorkdayPunch> Punches, IReadOnlyList<WorkdayDay> Days, Instant AsOf);
+
+/// <summary>The values in force for the worker (the legal set of the date and the policies), never constants.</summary>
+/// <param name="Grouping">RN-004, RN-005 and RN-023 (<c>Attendance</c> policies).</param>
+/// <param name="WorkedTime">RN-026 and RN-027 (<c>Attendance</c> policies).</param>
+/// <param name="Night">The night window (<c>L.shift_window.night</c>, RN-045).</param>
+/// <param name="MixedNightThreshold"><c>L.mixed_night_threshold_hours</c> (RN-045).</param>
+/// <param name="DailyMaxDay"><c>L.daily_max_hours.day</c> (RN-046).</param>
+/// <param name="DailyMaxNight"><c>L.daily_max_hours.night</c> (RN-046).</param>
+/// <param name="DailyMaxMixed"><c>L.daily_max_hours.mixed</c> (RN-046).</param>
+/// <param name="MinorsUnder16DailyMax"><c>L.minors_u16_daily_max_hours</c> (RN-046).</param>
+/// <param name="CompanyDailyMax">A lower daily limit the company sets (RN-046, level M); null without one.</param>
+internal sealed record WorkdayRuleSet(
+    WorkdayGroupingRules Grouping,
+    WorkedTimeRules WorkedTime,
+    NightWindow Night,
+    Duration MixedNightThreshold,
+    Duration DailyMaxDay,
+    Duration DailyMaxNight,
+    Duration DailyMaxMixed,
+    Duration MinorsUnder16DailyMax,
+    Duration? CompanyDailyMax);
+
+/// <summary>The combinable flags of a workday (RN-031). They are always exported.</summary>
+[Flags]
+internal enum WorkdayFlags
+{
+    /// <summary>None.</summary>
+    None = 0,
+
+    /// <summary>Without its exit and before its deadline (RN-005).</summary>
+    Open = 1,
+
+    /// <summary>Some <c>MissingPunch</c> stands (RN-025).</summary>
+    Incomplete = 2,
+
+    /// <summary>Some punch is "en revisión", or out of sequence and so on its way to it (RN-022, RN-030).</summary>
+    Provisional = 4,
+
+    /// <summary>Some value is corrected (RN-162).</summary>
+    Corrected = 8,
+
+    /// <summary>Some value was resolved by the employer (<c>EmployerResolved</c>, RN-162).</summary>
+    Disputed = 16,
+
+    /// <summary>It changed after the close of its period. The engine never sets it: whoever stores the workday compares with the closed one (BLK-F1-017).</summary>
+    PostClose = 32,
+
+    /// <summary>The worker has no accepted agreement of register on that date (RN-168).</summary>
+    NoAgreement = 64,
+
+    /// <summary>A total exemption applies (RN-241).</summary>
+    Exempt = 128,
+}
+
+/// <summary>A workday as the engine calculates it: the columns of 06 ENT-WorkdayRecord that do not depend on lateness, absences or overtime.</summary>
+/// <param name="WorkdayDate">Its date (RN-004).</param>
+/// <param name="Ordinal">Its place among the workdays of its date; above 1, <c>DoubleShift</c> (RN-005).</param>
+/// <param name="ReferenceZone">Its zone, fixed by its first punch (RN-002, RN-003).</param>
+/// <param name="WorkMode">The work mode of its date (RN-140).</param>
+/// <param name="DayKind">The kind of its date (RN-041).</param>
+/// <param name="IsHoliday">Whether a mandatory rest day applies on its date.</param>
+/// <param name="IsDesignatedToWork">Whether the worker is designated to work on that holiday.</param>
+/// <param name="WorkdayType">The classification that governs (RN-045): that of the schedule when the workday has one; the real one otherwise.</param>
+/// <param name="Actual">The real classification of the effective intervals (<c>ActualWorkdayType</c>, with its night time; INV-07).</param>
+/// <param name="ScheduleVersionId">The version of the template of its schedule; null when it has none.</param>
+/// <param name="Scheduled">The scheduled hours it took (RN-004); null when it has none.</param>
+/// <param name="Time">Its hours worked (RN-026, RN-027).</param>
+/// <param name="DailyLimit"><c>L_d</c> (RN-046).</param>
+/// <param name="Flags">Its flags (RN-031).</param>
+/// <param name="Punches">Every punch of the workday in the order of RN-021, the ones out of sequence included (P-4): whoever stores the workday links them.</param>
+/// <param name="Segments">Its segments, with their breaks (RN-022).</param>
+/// <param name="Anomalies">Its anomalies, without the <c>MissingPunch</c> of an open or exempt workday.</param>
+internal sealed record WorkdayResult(
+    LocalDate WorkdayDate,
+    int Ordinal,
+    DateTimeZone ReferenceZone,
+    DayMode WorkMode,
+    DayKind DayKind,
+    bool IsHoliday,
+    bool IsDesignatedToWork,
+    WorkdayType WorkdayType,
+    WorkdayClassification Actual,
+    Guid? ScheduleVersionId,
+    ScheduledHours? Scheduled,
+    WorkedTime Time,
+    Duration DailyLimit,
+    WorkdayFlags Flags,
+    IReadOnlyList<WorkdayPunch> Punches,
+    IReadOnlyList<WorkSegment> Segments,
+    IReadOnlyList<PairingAnomaly> Anomalies)
+{
+    /// <summary><c>ActualWorkdayType</c>.</summary>
+    public WorkdayType ActualWorkdayType => Actual.Type;
+
+    /// <summary><c>DoubleShift</c>.</summary>
+    public bool DoubleShift => Ordinal > 1;
+
+    /// <summary><c>ExpectedStartUtc</c>.</summary>
+    public Instant? ExpectedStart => Scheduled?.ExpectedStart;
+
+    /// <summary><c>ExpectedEndOrdinaryUtc</c>: the end of the last scheduled segment.</summary>
+    public Instant? ExpectedEndOrdinary => Scheduled?.ExpectedEnd;
+
+    /// <summary><c>FirstClockInUtc</c>: the entry of its first segment.</summary>
+    public Instant? FirstClockIn => Segments.Count == 0 ? null : Segments[0].Start.At;
+
+    /// <summary><c>LastClockOutUtc</c>: the exit of its last closed segment.</summary>
+    public Instant? LastClockOut => Segments.LastOrDefault(static segment => segment.IsClosed)?.End!.At;
+
+    /// <summary><c>ScheduledMinutes</c> (<c>S_d</c>): zero without a schedule.</summary>
+    public int ScheduledMinutes => Scheduled is null ? 0 : WorkdayMinutes.Of(Scheduled.Scheduled);
+
+    /// <summary><c>L_d</c> in minutes.</summary>
+    public int DailyLimitMinutes => WorkdayMinutes.Of(DailyLimit);
+}
+
+/// <summary>
+/// The calculation of the workdays of a worker (10 BLK-F1-016): pure, without I/O, clock or database. Groups the punches into workdays (RN-004, RN-005),
+/// pairs them (RN-020…RN-024), computes their hours worked (RN-026, RN-027), classifies them (RN-045), gives their daily limit (RN-046) and their flags
+/// (RN-030, RN-031, RN-241). It does not calculate lateness, absences or overtime (BLK-F2-005, BLK-F2-010, BLK-F2-011).
+/// </summary>
+internal static class WorkdayCalculator
+{
+    /// <summary>Calculates every workday of the punches, in order.</summary>
+    /// <exception cref="ArgumentException">The inputs or the values are not valid (see <see cref="WorkdayGrouping.Group"/> and <see cref="WorkedTimeCalculator.Compute"/>).</exception>
+    public static IReadOnlyList<WorkdayResult> Calculate(WorkdayInputs inputs, WorkdayRuleSet ruleSet)
+    {
+        ArgumentNullException.ThrowIfNull(inputs);
+        ArgumentNullException.ThrowIfNull(ruleSet);
+        ArgumentNullException.ThrowIfNull(inputs.Days);
+        ArgumentNullException.ThrowIfNull(ruleSet.Night);
+        if (ruleSet.DailyMaxDay <= Duration.Zero || ruleSet.DailyMaxNight <= Duration.Zero || ruleSet.DailyMaxMixed <= Duration.Zero
+            || ruleSet.MinorsUnder16DailyMax <= Duration.Zero || ruleSet.CompanyDailyMax <= Duration.Zero || ruleSet.MixedNightThreshold <= Duration.Zero)
+        {
+            throw new ArgumentException("The daily limits and the threshold of a mixed workday are positive.", nameof(ruleSet));
+        }
+
+        var days = new Dictionary<LocalDate, WorkdayDay>();
+        foreach (var day in inputs.Days)
+        {
+            ArgumentNullException.ThrowIfNull(day, nameof(inputs));
+            if (!days.TryAdd(day.Date, day))
+            {
+                throw new ArgumentException("Each day appears once.", nameof(inputs));
+            }
+        }
+
+        var calendar = WorkdayCalendar.Of(inputs.Days.Select(static day => new CalendarDay(day.Date, day.Zone, day.Scheduled)));
+        var groups = WorkdayGrouping.Group(inputs.Punches, calendar, ruleSet.Grouping);
+        return [.. groups.Select(group => Result(group, days[group.WorkdayDate], inputs.AsOf, ruleSet))];
+    }
+
+    private static WorkdayResult Result(WorkdayGroup group, WorkdayDay day, Instant asOf, WorkdayRuleSet ruleSet)
+    {
+        // Only the workday that took the shift of its date has its breaks, its expected start and its preauthorized overtime (RN-026, RN-027).
+        var plan = group.Scheduled is { } shift ? new WorkedTimePlan(day.PlannedBreaks, shift.ExpectedStart, day.PreauthorizedOvertime) : WorkedTimePlan.Unscheduled;
+        var time = WorkedTimeCalculator.Compute(group.Pairing, plan, ruleSet.WorkedTime);
+
+        // RN-045: the real classification of what counts, in the zone of the workday; the schedule governs when the workday has one (RN-149: in the zone
+        // of the workday too).
+        var actual = WorkdayClassifier.Classify(time.EffectiveIntervals, group.ReferenceZone, ruleSet.Night, ruleSet.MixedNightThreshold);
+        var type = group.Scheduled is { } scheduled
+            ? WorkdayClassifier.Classify(scheduled.Effective, group.ReferenceZone, ruleSet.Night, ruleSet.MixedNightThreshold).Type
+            : actual.Type;
+
+        var open = group.OpenUntil is { } deadline && asOf < deadline;
+        var anomalies = group.Anomalies.Where(anomaly => anomaly is not MissingPunch missing || !Suppressed(missing, open, day.Exempt)).ToArray();
+
+        var flags = WorkdayFlags.None;
+        flags |= open ? WorkdayFlags.Open : WorkdayFlags.None;
+        flags |= anomalies.Any(static anomaly => anomaly is MissingPunch) ? WorkdayFlags.Incomplete : WorkdayFlags.None;
+        flags |= group.Punches.Any(static punch => punch.Provisional) || anomalies.Any(static anomaly => anomaly is OutOfSequence)
+            ? WorkdayFlags.Provisional
+            : WorkdayFlags.None;
+        flags |= group.Punches.Any(static punch => punch.Corrected) ? WorkdayFlags.Corrected : WorkdayFlags.None;
+        flags |= group.Punches.Any(static punch => punch.Disputed) ? WorkdayFlags.Disputed : WorkdayFlags.None;
+        flags |= day.HasAgreement ? WorkdayFlags.None : WorkdayFlags.NoAgreement;
+        flags |= day.Exempt ? WorkdayFlags.Exempt : WorkdayFlags.None;
+
+        return new WorkdayResult(
+            group.WorkdayDate,
+            group.Ordinal,
+            group.ReferenceZone,
+            day.WorkMode,
+            day.Kind,
+            day.IsHoliday,
+            day.DesignatedToWork,
+            type,
+            actual,
+            group.Scheduled is null ? null : day.ScheduleVersionId,
+            group.Scheduled,
+            time,
+            DailyLimit(type, day.UnderSixteen, ruleSet),
+            flags,
+            group.Punches,
+            group.Pairing.Segments,
+            anomalies);
+    }
+
+    /// <summary>
+    /// RN-005: while the workday is open, its missing exit (and the end of its open break) is not missing yet. RN-241: a total exemption has no
+    /// <c>MissingPunch</c> at all.
+    /// </summary>
+    private static bool Suppressed(MissingPunch missing, bool open, bool exempt) =>
+        exempt || (open && missing.Missing is PunchTypeCode.ClockOut or PunchTypeCode.BreakEnd);
+
+    /// <summary>RN-046: <c>L_d = L.daily_max_hours[WorkdayType]</c>; under 16, at most <c>L.minors_u16_daily_max_hours</c>; at most the value of the company.</summary>
+    private static Duration DailyLimit(WorkdayType type, bool underSixteen, WorkdayRuleSet ruleSet)
+    {
+        var limit = type switch
+        {
+            WorkdayType.Day => ruleSet.DailyMaxDay,
+            WorkdayType.Night => ruleSet.DailyMaxNight,
+            _ => ruleSet.DailyMaxMixed,
+        };
+
+        if (underSixteen)
+        {
+            limit = Duration.Min(limit, ruleSet.MinorsUnder16DailyMax);
+        }
+
+        return ruleSet.CompanyDailyMax is { } company ? Duration.Min(limit, company) : limit;
+    }
+}

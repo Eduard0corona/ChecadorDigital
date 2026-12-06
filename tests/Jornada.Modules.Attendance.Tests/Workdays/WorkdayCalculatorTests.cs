@@ -1,0 +1,433 @@
+using Jornada.Modules.Attendance.Domain.Workdays;
+using Jornada.Modules.Scheduling.Contracts;
+using Jornada.Modules.Scheduling.Contracts.Workdays;
+using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
+using NodaTime;
+using static Jornada.Modules.Attendance.Tests.Workdays.Calculations;
+using static Jornada.Modules.Attendance.Tests.Workdays.Calendars;
+using static Jornada.Modules.Attendance.Tests.Workdays.Punches;
+
+namespace Jornada.Modules.Attendance.Tests.Workdays;
+
+/// <summary>
+/// The calculation of the workdays (BLK-F1-016): the classification (RN-045), the daily limit (RN-046), the open workday (RN-005), the flags (RN-030,
+/// RN-031, RN-241) and the columns of ENT-WorkdayRecord that come from the day and its schedule.
+/// </summary>
+public sealed class WorkdayCalculatorTests
+{
+    private const string Monday = "2027-01-18";
+    private const string Tuesday = "2027-01-19";
+
+    private static readonly Instant Later = Punches.At("2027-02-01T00:00");
+    private static readonly DateTimeZone Mazatlan = DateTimeZoneProviders.Tzdb["America/Mazatlan"];
+
+    [Theory]
+    [InlineData("2027-01-18T06:00", "2027-01-18T14:00", false, WorkdayType.Day, 0, 480, 480)]
+    [InlineData("2027-01-18T15:00", "2027-01-18T22:30", false, WorkdayType.Mixed, 150, 450, 450)]
+    [InlineData("2027-01-18T17:00", "2027-01-19T00:30", false, WorkdayType.Night, 270, 450, 420)]
+    [InlineData("2027-01-18T18:00", "2027-01-19T01:00", false, WorkdayType.Night, 300, 420, 420)]
+    [InlineData("2027-01-18T05:00", "2027-01-18T13:00", false, WorkdayType.Mixed, 60, 480, 450)]
+    [InlineData("2027-01-18T06:00", "2027-01-18T14:00", true, WorkdayType.Day, 0, 480, 480)]
+    [InlineData("2027-01-18T15:00", "2027-01-18T22:30", true, WorkdayType.Mixed, 150, 450, 450)]
+    [InlineData("2027-01-18T17:00", "2027-01-19T00:30", true, WorkdayType.Night, 270, 450, 420)]
+    [InlineData("2027-01-18T18:00", "2027-01-19T01:00", true, WorkdayType.Night, 300, 420, 420)]
+    [InlineData("2027-01-18T05:00", "2027-01-18T13:00", true, WorkdayType.Mixed, 60, 480, 450)]
+    public void RN_045_and_RN_046_examples_the_classification_and_the_daily_limit_with_or_without_the_same_schedule(
+        string entry, string exit, bool scheduled, WorkdayType type, int night, int worked, int limit)
+    {
+        var shift = Shift((entry, exit));
+        var days = scheduled ? Week(Monday, Tuesday, (Monday, shift)) : Week(Monday, Tuesday);
+
+        var result = Calculate(days, Later, In(entry), Out(exit)).ShouldHaveSingleItem();
+
+        result.Actual.ShouldBe(new WorkdayClassification(type, Duration.FromMinutes(worked), Duration.FromMinutes(night)));
+        result.ActualWorkdayType.ShouldBe(type);
+        result.WorkdayType.ShouldBe(type);
+        result.DailyLimitMinutes.ShouldBe(limit);
+        result.Time.EffectiveMinutes.ShouldBe(worked);
+        result.Scheduled.ShouldBe(scheduled ? shift : null);
+    }
+
+    [Fact]
+    public void RN_045_the_schedule_governs_so_the_overtime_of_the_evening_does_not_turn_a_day_workday_into_a_mixed_one()
+    {
+        var shift = Shift(($"{Monday}T06:00", $"{Monday}T14:00"));
+
+        var result = Calculate(Week(Monday, Monday, (Monday, shift)), Later, In($"{Monday}T06:00"), Out($"{Monday}T21:00")).ShouldHaveSingleItem();
+
+        result.WorkdayType.ShouldBe(WorkdayType.Day);
+        result.ActualWorkdayType.ShouldBe(WorkdayType.Mixed);
+        result.Actual.Night.ShouldBe(Duration.FromHours(1));
+        result.DailyLimitMinutes.ShouldBe(480);
+    }
+
+    [Fact]
+    public void RN_045_a_night_schedule_governs_even_if_the_worker_only_worked_its_first_hours_of_day()
+    {
+        var shift = Shift(($"{Monday}T18:00", $"{Tuesday}T02:00"));
+
+        var result = Calculate(Week(Monday, Tuesday, (Monday, shift)), Later, In($"{Monday}T18:00"), Out($"{Monday}T20:00")).ShouldHaveSingleItem();
+
+        result.WorkdayType.ShouldBe(WorkdayType.Night);
+        result.ActualWorkdayType.ShouldBe(WorkdayType.Day);
+        result.DailyLimitMinutes.ShouldBe(420);
+    }
+
+    [Fact]
+    public void RN_045_the_schedule_is_classified_by_its_segments_minus_its_breaks_that_do_not_count()
+    {
+        // 13:00 to 21:00 with a break that does not count from 20:00: what is classified, 13:00 to 20:00, has no minute of night.
+        var segment = new Interval(Punches.At($"{Monday}T13:00"), Punches.At($"{Monday}T21:00"));
+        var effective = new Interval(segment.Start, Punches.At($"{Monday}T20:00"));
+        var shift = new ScheduledHours([segment], [new Interval(effective.End, segment.End)], [effective], Duration.FromHours(7), Continuous: false);
+
+        var result = Calculate(Week(Monday, Monday, (Monday, shift)), Later, In($"{Monday}T13:00"), Out($"{Monday}T21:00")).ShouldHaveSingleItem();
+
+        result.WorkdayType.ShouldBe(WorkdayType.Day);
+        result.ScheduledMinutes.ShouldBe(420);
+        result.ActualWorkdayType.ShouldBe(WorkdayType.Mixed);
+    }
+
+    [Fact]
+    public void RN_045_and_RN_005_a_second_workday_of_the_date_has_no_schedule_so_its_real_classification_governs()
+    {
+        var shift = Shift(($"{Monday}T06:00", $"{Monday}T14:00"));
+
+        var results = Calculate(
+            Week(Monday, Monday, (Monday, shift)),
+            Later,
+            In($"{Monday}T06:00"),
+            Out($"{Monday}T14:00"),
+            In($"{Monday}T21:00"),
+            Out($"{Monday}T23:30"));
+
+        results.Count.ShouldBe(2);
+        var (first, second) = (results[0], results[1]);
+        first.Ordinal.ShouldBe(1);
+        first.DoubleShift.ShouldBeFalse();
+        first.Scheduled.ShouldBe(shift);
+        first.ScheduleVersionId.ShouldBe(VersionId);
+        first.ScheduledMinutes.ShouldBe(480);
+        first.WorkdayType.ShouldBe(WorkdayType.Day);
+        first.DailyLimitMinutes.ShouldBe(480);
+
+        second.WorkdayDate.ShouldBe(Day(Monday));
+        second.Ordinal.ShouldBe(2);
+        second.DoubleShift.ShouldBeTrue();
+        second.Scheduled.ShouldBeNull();
+        second.ScheduleVersionId.ShouldBeNull();
+        second.ExpectedStart.ShouldBeNull();
+        second.ExpectedEndOrdinary.ShouldBeNull();
+        second.ScheduledMinutes.ShouldBe(0);
+        second.WorkdayType.ShouldBe(WorkdayType.Night);
+        second.DailyLimitMinutes.ShouldBe(420);
+    }
+
+    [Fact]
+    public void RN_149_the_schedule_and_the_real_time_are_classified_in_the_zone_of_the_workday_even_if_its_date_is_in_another()
+    {
+        // The worker moves to Mazatlán on the Tuesday. The entry, at 00:30 of Mexico City, falls before the Tuesday of Mazatlán starts: the workday has the
+        // zone of the Monday, Mexico City, and takes the shift of the Tuesday, 02:30 to 10:30 of Mazatlán (03:30 to 11:30 of Mexico City).
+        var shift = Shift(Mazatlan, ($"{Tuesday}T02:30", $"{Tuesday}T10:30"));
+        List<WorkdayDay> days =
+        [
+            Plain(Day("2027-01-17"), MexicoCity),
+            Plain(Day(Monday), MexicoCity),
+            Plain(Day(Tuesday), Mazatlan, shift),
+            Plain(Day("2027-01-20"), Mazatlan),
+        ];
+
+        var result = Calculate(days, Later, In($"{Tuesday}T00:30"), Out($"{Tuesday}T11:30")).ShouldHaveSingleItem();
+
+        result.WorkdayDate.ShouldBe(Day(Tuesday));
+        result.ReferenceZone.ShouldBe(MexicoCity);
+
+        // In Mexico City the schedule has 150 minutes of night: mixed (in Mazatlán it would have 210: night).
+        result.WorkdayType.ShouldBe(WorkdayType.Mixed);
+        result.DailyLimitMinutes.ShouldBe(450);
+
+        // 00:30 to 11:30 of Mexico City: 330 minutes of night (in Mazatlán, 23:30 to 10:30, 390).
+        result.Actual.Night.ShouldBe(Duration.FromMinutes(330));
+        result.ActualWorkdayType.ShouldBe(WorkdayType.Night);
+    }
+
+    [Theory]
+    [InlineData(WorkdayType.Day, false, null, 480)]
+    [InlineData(WorkdayType.Night, false, null, 420)]
+    [InlineData(WorkdayType.Mixed, false, null, 450)]
+    [InlineData(WorkdayType.Day, true, null, 360)]
+    [InlineData(WorkdayType.Night, true, null, 360)]
+    [InlineData(WorkdayType.Mixed, true, null, 360)]
+    [InlineData(WorkdayType.Day, false, 400, 400)]
+    [InlineData(WorkdayType.Night, false, 450, 420)]
+    [InlineData(WorkdayType.Day, true, 300, 300)]
+    [InlineData(WorkdayType.Day, true, 400, 360)]
+    public void RN_046_the_daily_limit_of_the_type_at_most_six_hours_under_16_and_at_most_the_value_of_the_company(
+        WorkdayType type, bool underSixteen, int? companyMinutes, int expected)
+    {
+        var (entry, exit) = type switch
+        {
+            WorkdayType.Day => ($"{Monday}T06:00", $"{Monday}T14:00"),
+            WorkdayType.Night => ($"{Monday}T22:00", $"{Tuesday}T05:00"),
+            _ => ($"{Monday}T15:00", $"{Monday}T22:30"),
+        };
+        var days = Week(Monday, Tuesday).Select(day => day with { UnderSixteen = underSixteen }).ToList();
+        var ruleSet = RuleSet with { CompanyDailyMax = companyMinutes is { } minutes ? Duration.FromMinutes(minutes) : null };
+
+        var result = Calculate(days, Later, ruleSet, In(entry), Out(exit)).ShouldHaveSingleItem();
+
+        result.WorkdayType.ShouldBe(type);
+        result.DailyLimit.ShouldBe(Duration.FromMinutes(expected));
+        result.DailyLimitMinutes.ShouldBe(expected);
+    }
+
+    [Fact]
+    public void RN_005_before_its_deadline_a_workday_without_its_exit_is_open_and_its_exit_is_not_missing_yet()
+    {
+        var entry = In($"{Monday}T09:00");
+
+        var result = Calculate(Week(Monday, Monday), Punches.At($"{Monday}T12:00"), entry).ShouldHaveSingleItem();
+
+        result.Flags.ShouldBe(WorkdayFlags.Open);
+        result.Anomalies.ShouldBeEmpty();
+        result.Time.Gross.ShouldBe(Duration.Zero);
+        result.FirstClockIn.ShouldBe(entry.At);
+        result.LastClockOut.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(false, -1, true)]
+    [InlineData(false, 0, false)]
+    [InlineData(false, 60, false)]
+    [InlineData(true, -1, true)]
+    [InlineData(true, 0, false)]
+    public void RN_005_at_its_deadline_the_workday_closes_as_incomplete_with_its_exit_missing(bool scheduled, int minutesFromDeadline, bool open)
+    {
+        // Without a schedule, the deadline is the entry plus open_workday_max_hours (09:00 + 16 h); with one from 09:00 to 15:00, its end plus
+        // missing_clockout_grace_hours (19:00).
+        var entry = In($"{Monday}T09:00");
+        var shift = Shift(($"{Monday}T09:00", $"{Monday}T15:00"));
+        var days = scheduled ? Week(Monday, Monday, (Monday, shift)) : Week(Monday, Monday);
+        var deadline = scheduled ? shift.ExpectedEnd + Rules.MissingClockOutGrace : entry.At + Rules.OpenWorkdayMax;
+
+        var result = Calculate(days, deadline + Duration.FromMinutes(minutesFromDeadline), entry).ShouldHaveSingleItem();
+
+        result.Flags.ShouldBe(open ? WorkdayFlags.Open : WorkdayFlags.Incomplete);
+        PairingAnomaly[] expected = open ? [] : [new MissingPunch(PunchTypeCode.ClockOut, entry.PunchId)];
+        result.Anomalies.ShouldBe(expected);
+    }
+
+    [Fact]
+    public void RN_005_while_open_neither_the_exit_nor_the_end_of_its_break_is_missing_but_after_its_deadline_both_are()
+    {
+        var entry = In($"{Monday}T09:00");
+        var pause = BreakStart($"{Monday}T13:00");
+
+        var open = Calculate(Week(Monday, Monday), Punches.At($"{Monday}T14:00"), entry, pause).ShouldHaveSingleItem();
+        var closed = Calculate(Week(Monday, Monday), Later, entry, pause).ShouldHaveSingleItem();
+
+        open.Flags.ShouldBe(WorkdayFlags.Open);
+        open.Anomalies.ShouldBeEmpty();
+        closed.Flags.ShouldBe(WorkdayFlags.Incomplete);
+        closed.Anomalies.ShouldBe(
+            [new MissingPunch(PunchTypeCode.BreakEnd, pause.PunchId), new MissingPunch(PunchTypeCode.ClockOut, entry.PunchId)], ignoreOrder: true);
+    }
+
+    [Fact]
+    public void RN_025_an_exit_without_its_entry_is_missing_its_entry_even_while_the_workday_is_open()
+    {
+        var orphan = Out($"{Monday}T15:00");
+
+        var result = Calculate(
+            Week(Monday, Monday), Punches.At($"{Monday}T17:00"), In($"{Monday}T09:00"), Out($"{Monday}T13:00"), orphan, In($"{Monday}T16:00"))
+            .ShouldHaveSingleItem();
+
+        result.Flags.ShouldBe(WorkdayFlags.Open | WorkdayFlags.Incomplete);
+        result.Anomalies.ShouldBe([new MissingPunch(PunchTypeCode.ClockIn, orphan.PunchId)]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RN_241_a_total_exemption_has_no_missing_punch_and_is_flagged(bool exempt)
+    {
+        var orphan = Out($"{Monday}T15:00");
+        var entry = In($"{Monday}T16:00");
+        var days = Week(Monday, Monday).Select(day => day with { Exempt = exempt }).ToList();
+
+        var result = Calculate(days, Later, In($"{Monday}T09:00"), Out($"{Monday}T13:00"), orphan, entry).ShouldHaveSingleItem();
+
+        result.Flags.ShouldBe(exempt ? WorkdayFlags.Exempt : WorkdayFlags.Incomplete);
+        PairingAnomaly[] expected = exempt
+            ? []
+            : [new MissingPunch(PunchTypeCode.ClockIn, orphan.PunchId), new MissingPunch(PunchTypeCode.ClockOut, entry.PunchId)];
+        result.Anomalies.ShouldBe(expected, ignoreOrder: true);
+    }
+
+    [Fact]
+    public void RN_030_a_punch_under_review_makes_the_workday_provisional()
+    {
+        var result = Calculate(Week(Monday, Monday), Later, In($"{Monday}T09:00", PunchStatusCode.UnderReview), Out($"{Monday}T17:00"))
+            .ShouldHaveSingleItem();
+
+        result.Flags.ShouldBe(WorkdayFlags.Provisional);
+        result.Time.ProvisionalMinutes.ShouldBe(480);
+    }
+
+    [Fact]
+    public void RN_022_and_D18_a_punch_out_of_sequence_goes_under_review_so_the_workday_is_provisional()
+    {
+        var stray = BreakEnd($"{Monday}T12:00");
+
+        var result = Calculate(Week(Monday, Monday), Later, In($"{Monday}T09:00"), stray, Out($"{Monday}T17:00")).ShouldHaveSingleItem();
+
+        result.Flags.ShouldBe(WorkdayFlags.Provisional);
+        result.Anomalies.ShouldBe([new OutOfSequence(stray.PunchId)]);
+    }
+
+    [Theory]
+    [InlineData(false, false, (int)WorkdayFlags.None)]
+    [InlineData(true, false, (int)WorkdayFlags.Corrected)]
+    [InlineData(false, true, (int)WorkdayFlags.Disputed)]
+    [InlineData(true, true, (int)(WorkdayFlags.Corrected | WorkdayFlags.Disputed))]
+    public void RN_162_a_corrected_value_and_a_value_resolved_by_the_employer_flag_the_workday(bool corrected, bool disputed, int expected)
+    {
+        var result = Calculate(
+            Week(Monday, Monday),
+            Later,
+            In($"{Monday}T09:00"),
+            Punch(PunchTypeCode.ClockOut, $"{Monday}T13:00", corrected: corrected),
+            Punch(PunchTypeCode.ClockIn, $"{Monday}T14:00", disputed: disputed),
+            Out($"{Monday}T18:00")).ShouldHaveSingleItem();
+
+        result.Flags.ShouldBe((WorkdayFlags)expected);
+    }
+
+    [Fact]
+    public void RN_168_without_an_agreement_of_register_the_workday_is_flagged()
+    {
+        var days = Week(Monday, Monday).Select(day => day with { HasAgreement = false }).ToList();
+
+        var result = Calculate(days, Later, In($"{Monday}T09:00"), Out($"{Monday}T17:00")).ShouldHaveSingleItem();
+
+        result.Flags.ShouldBe(WorkdayFlags.NoAgreement);
+    }
+
+    [Fact]
+    public void RN_004_the_facts_of_the_day_come_from_the_date_of_the_workday_even_when_its_first_punch_is_on_the_day_before()
+    {
+        // An entry at 22:00 of the Monday takes the shift of 00:00 of the Tuesday: everything of the day is that of the Tuesday.
+        var shift = Shift(($"{Tuesday}T00:00", $"{Tuesday}T08:00"));
+        var version = new Guid("0b7c1d2e-3f40-4a51-8b62-7c83d94ea5f6");
+        var days = Week(Monday, Tuesday, (Tuesday, shift))
+            .Select(day => day.Date == Day(Tuesday)
+                ? day with
+                {
+                    Kind = DayKind.Holiday,
+                    IsHoliday = true,
+                    DesignatedToWork = true,
+                    WorkMode = DayMode.Field,
+                    UnderSixteen = true,
+                    HasAgreement = false,
+                    ScheduleVersionId = version,
+                }
+                : day with { Exempt = true })
+            .ToList();
+
+        var result = Calculate(days, Later, In($"{Monday}T22:00"), Out($"{Tuesday}T08:00")).ShouldHaveSingleItem();
+
+        result.WorkdayDate.ShouldBe(Day(Tuesday));
+        result.DayKind.ShouldBe(DayKind.Holiday);
+        result.IsHoliday.ShouldBeTrue();
+        result.IsDesignatedToWork.ShouldBeTrue();
+        result.WorkMode.ShouldBe(DayMode.Field);
+        result.ScheduleVersionId.ShouldBe(version);
+        result.DailyLimitMinutes.ShouldBe(360);
+        result.Flags.ShouldBe(WorkdayFlags.NoAgreement);
+    }
+
+    [Fact]
+    public void the_expected_times_come_from_the_shift_and_the_real_ones_from_the_segments()
+    {
+        var shift = Shift(($"{Monday}T09:00", $"{Monday}T13:00"), ($"{Monday}T15:00", $"{Monday}T19:00"));
+        var entry = In($"{Monday}T08:55");
+        var exit = Out($"{Monday}T13:02");
+
+        var result = Calculate(Week(Monday, Monday, (Monday, shift)), Later, entry, exit, In($"{Monday}T14:58")).ShouldHaveSingleItem();
+
+        result.ExpectedStart.ShouldBe(Punches.At($"{Monday}T09:00"));
+        result.ExpectedEndOrdinary.ShouldBe(Punches.At($"{Monday}T19:00"));
+        result.FirstClockIn.ShouldBe(entry.At);
+        result.LastClockOut.ShouldBe(exit.At);
+        result.ScheduledMinutes.ShouldBe(480);
+        result.Segments.Count.ShouldBe(2);
+        result.Flags.ShouldBe(WorkdayFlags.Incomplete);
+    }
+
+    [Fact]
+    public void RN_026_and_RN_027_only_the_workday_that_took_the_shift_deducts_its_breaks_and_excludes_its_early_arrival()
+    {
+        // The first workday of the Monday, from 00:30 to 05:00, has no shift; the second takes that of 09:00 to 18:00, with a meal from 14:00 to 15:00 that
+        // need not be punched and does not count, and overtime authorized from 08:00 to 08:30.
+        var shift = Shift(($"{Monday}T09:00", $"{Monday}T18:00"));
+        var meal = new PlannedBreak(
+            BreakKind.Meal, new Interval(Punches.At($"{Monday}T14:00"), Punches.At($"{Monday}T15:00")), Duration.FromHours(1), PunchRequired: false, Computable: false);
+        var authorized = new Interval(Punches.At($"{Monday}T08:00"), Punches.At($"{Monday}T08:30"));
+        var days = Week(Monday, Monday, (Monday, shift))
+            .Select(day => day.Scheduled is null ? day : day with { PlannedBreaks = [meal], PreauthorizedOvertime = [authorized] })
+            .ToList();
+        var ruleSet = RuleSet with { WorkedTime = new WorkedTimeRules(Duration.Zero, EarlyArrivalCounts: false) };
+
+        var results = Calculate(
+            days, Later, ruleSet, In($"{Monday}T00:30"), Out($"{Monday}T05:00"), In($"{Monday}T08:00"), Out($"{Monday}T18:00"));
+
+        results.Count.ShouldBe(2);
+        results[0].Scheduled.ShouldBeNull();
+        results[0].Time.EffectiveMinutes.ShouldBe(270);
+        results[0].Time.EarlyArrivalExcluded.ShouldBe(Duration.Zero);
+        results[0].Time.DeductedBreaks.ShouldBeEmpty();
+
+        results[1].Scheduled.ShouldBe(shift);
+        results[1].Time.GrossMinutes.ShouldBe(600);
+        results[1].Time.NonComputableBreakMinutes.ShouldBe(60);
+        results[1].Time.EarlyArrivalExcludedMinutes.ShouldBe(30);
+        results[1].Time.EffectiveMinutes.ShouldBe(510);
+    }
+
+    [Fact]
+    public void without_punches_there_is_no_workday()
+    {
+        Calculate(Week(Monday, Monday), Later).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void each_day_appears_once()
+    {
+        var days = Week(Monday, Monday);
+        days.Add(days[1]);
+
+        Should.Throw<ArgumentException>(() => Calculate(days, Later, In($"{Monday}T09:00")));
+    }
+
+    public static TheoryData<string> InvalidRuleSets() => ["day", "night", "mixed", "minors", "company", "threshold", "negative"];
+
+    [Theory]
+    [MemberData(nameof(InvalidRuleSets))]
+    public void the_daily_limits_and_the_threshold_of_a_mixed_workday_are_positive(string which)
+    {
+        var ruleSet = which switch
+        {
+            "day" => RuleSet with { DailyMaxDay = Duration.Zero },
+            "night" => RuleSet with { DailyMaxNight = Duration.Zero },
+            "mixed" => RuleSet with { DailyMaxMixed = Duration.Zero },
+            "minors" => RuleSet with { MinorsUnder16DailyMax = Duration.Zero },
+            "company" => RuleSet with { CompanyDailyMax = Duration.Zero },
+            "threshold" => RuleSet with { MixedNightThreshold = Duration.Zero },
+            _ => RuleSet with { DailyMaxDay = Duration.FromMinutes(-1) },
+        };
+
+        // Even without punches, so a wrong value never waits for the first workday to show.
+        Should.Throw<ArgumentException>(() => Calculate(Week(Monday, Monday), Later, ruleSet));
+        Should.Throw<ArgumentException>(() => Calculate(Week(Monday, Monday), Later, ruleSet, In($"{Monday}T09:00")));
+    }
+}
