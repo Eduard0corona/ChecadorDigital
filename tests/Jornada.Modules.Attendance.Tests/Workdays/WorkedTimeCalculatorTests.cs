@@ -371,6 +371,108 @@ public sealed class WorkedTimeCalculatorTests
         time.NonComputableBreakMinutes.ShouldBe(85);
     }
 
+    [Theory]
+    [InlineData(false, 65, 475)]
+    [InlineData(true, 5, 535)]
+    public void RN_026_a_break_without_its_type_that_does_not_overlap_the_window_leaves_the_meal_unpunched_so_it_is_deducted_or_alerted(
+        bool punchRequired, int nonComputable, int effective)
+    {
+        // A break without its type of 5 minutes at 10:00, four hours before the meal of 14:00–15:00, which nobody punched.
+        var meal = Meal with { PunchRequired = punchRequired };
+        var untyped = BreakStart($"{Monday}T10:00") with { BreakType = null };
+
+        var time = Compute([In($"{Monday}T09:00"), untyped, BreakEnd($"{Monday}T10:05"), Out($"{Monday}T18:00")], [meal]);
+
+        time.NonComputableBreakMinutes.ShouldBe(nonComputable);
+        time.EffectiveMinutes.ShouldBe(effective);
+        if (punchRequired)
+        {
+            time.DeductedBreaks.ShouldBeEmpty();
+            time.Alerts.ShouldBe([new BreakNotRecorded(meal)]);
+        }
+        else
+        {
+            time.DeductedBreaks.ShouldHaveSingleItem().Break.ShouldBe(meal);
+            time.Alerts.ShouldBeEmpty();
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RN_026_the_break_that_overlaps_the_window_takes_the_meal_even_if_another_break_came_first_so_its_overrun_is_not_lost(bool earlierTyped)
+    {
+        // A break of 5 minutes at 11:00, with or without the type Meal, and the real meal from 14:00 to 15:20.
+        var earlier = BreakStart($"{Monday}T11:00") with { BreakType = earlierTyped ? BreakKind.Meal : null };
+        var meal = BreakStart($"{Monday}T14:00");
+
+        var time = Compute(
+            [In($"{Monday}T09:00"), earlier, BreakEnd($"{Monday}T11:05"), meal, BreakEnd($"{Monday}T15:20"), Out($"{Monday}T18:00")], [Meal]);
+
+        time.Alerts.ShouldBe([new BreakOverrun(meal.PunchId, Meal, Duration.FromMinutes(20))]);
+        time.DeductedBreaks.ShouldBeEmpty();
+        time.NonComputableBreakMinutes.ShouldBe(85);
+        time.EffectiveMinutes.ShouldBe(455);
+    }
+
+    [Fact]
+    public void RN_026_a_break_with_its_type_takes_the_break_of_the_schedule_before_one_without_its_type_that_overlaps_it_more()
+    {
+        // Without its type from 14:00 to 14:50, over the window; with the type Meal from 15:00 to 16:10, after it: the meal is the one with its type.
+        var untyped = BreakStart($"{Monday}T14:00") with { BreakType = null };
+        var typed = BreakStart($"{Monday}T15:00");
+
+        var time = Compute(
+            [In($"{Monday}T09:00"), untyped, BreakEnd($"{Monday}T14:50"), typed, BreakEnd($"{Monday}T16:10"), Out($"{Monday}T18:00")], [Meal]);
+
+        time.Alerts.ShouldBe([new BreakOverrun(typed.PunchId, Meal, Duration.FromMinutes(10))]);
+        time.NonComputableBreakMinutes.ShouldBe(120);
+    }
+
+    [Fact]
+    public void RN_026_a_break_of_the_schedule_matches_one_break_taken_the_one_that_overlaps_it_most()
+    {
+        // Two meals over the window of 14:00–15:00: 14:00–14:30 overlaps it 30 minutes and takes it; 14:35–15:50 overlaps it 25 and is not its overrun.
+        var first = BreakStart($"{Monday}T14:00");
+        var second = BreakStart($"{Monday}T14:35");
+
+        var time = Compute(
+            [In($"{Monday}T09:00"), first, BreakEnd($"{Monday}T14:30"), second, BreakEnd($"{Monday}T15:50"), Out($"{Monday}T18:00")], [Meal]);
+
+        time.Alerts.ShouldBeEmpty();
+        time.NonComputableBreakMinutes.ShouldBe(105);
+    }
+
+    [Theory]
+    [InlineData("14:45", 330)]
+    [InlineData("15:30", 300)]
+    public void RN_026_a_break_without_its_type_and_without_its_end_takes_the_window_that_contains_its_start(string breakStart, int effective)
+    {
+        // 09:00–14:30 worked and closed, then an open segment with a break without its type and without its end: the meal is deducted over 14:00–14:30
+        // unless that break, inside its window, took it.
+        var untyped = BreakStart($"{Monday}T{breakStart}") with { BreakType = null };
+
+        var time = Compute([In($"{Monday}T09:00"), Out($"{Monday}T14:30"), In($"{Monday}T14:40"), untyped], [Meal]);
+
+        time.EffectiveMinutes.ShouldBe(effective);
+    }
+
+    [Fact]
+    public void RN_026_a_break_to_nurse_of_the_schedule_always_counts_unpunched_or_taken_without_its_type()
+    {
+        // Art. 170 fr. IV: even if the schedule says it does not count.
+        var nursing = Planned(BreakKind.Lactation, "11:00", "11:30", 30);
+
+        var unpunched = Compute([In($"{Monday}T09:00"), Out($"{Monday}T18:00")], [nursing]);
+        unpunched.DeductedBreaks.ShouldBeEmpty();
+        unpunched.EffectiveMinutes.ShouldBe(540);
+
+        var untyped = BreakStart($"{Monday}T11:00") with { BreakType = null };
+        var taken = Compute([In($"{Monday}T09:00"), untyped, BreakEnd($"{Monday}T11:30"), Out($"{Monday}T18:00")], [nursing]);
+        taken.ComputableBreakMinutes.ShouldBe(30);
+        taken.EffectiveMinutes.ShouldBe(540);
+    }
+
     [Fact]
     public void RN_026_a_break_without_its_type_and_without_a_break_of_the_schedule_does_not_count()
     {

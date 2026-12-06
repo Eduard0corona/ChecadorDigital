@@ -137,39 +137,61 @@ internal static class WorkedTimeCalculator
     };
 
     /// <summary>
-    /// Matches each break taken with at most one break of the schedule of its type (of any type, if it has none): the one whose window it overlaps the
-    /// most, then the one whose window starts nearest, then the earliest. A matched break of the schedule was punched; a closed break taken that lasted more
-    /// than it plus the grace is an overrun (RN-026). The matches go by the id of the <c>BreakStart</c>.
+    /// Matches each break taken with at most one break of the schedule, and each break of the schedule with at most one break taken (RN-026). A break with
+    /// its type can match a break of the schedule of its type, at any distance; one without its type (SUPUESTO) only a break of the schedule of any type
+    /// whose window it overlaps, or, while it has no end, that contains its start. Of every pair that can match, the best goes first, whatever the order
+    /// of the breaks: with its type before without it, then the most overlap, the nearest start, the earliest window and the earliest break. A matched
+    /// break of the schedule was punched; a closed break taken that lasted more than it plus the grace is an overrun. The matches go by the id of the
+    /// <c>BreakStart</c>.
     /// </summary>
     private static Dictionary<Guid, PlannedBreak> Match(Pairing pairing, IReadOnlyList<PlannedBreak> planned, Duration grace, List<BreakAlert> alerts)
     {
-        var matches = new Dictionary<Guid, PlannedBreak>();
-        var matched = new HashSet<PlannedBreak>(ReferenceEqualityComparer.Instance);
-        foreach (var breakTaken in pairing.Segments.SelectMany(static segment => segment.Breaks))
+        var taken = pairing.Segments.SelectMany(static segment => segment.Breaks).ToArray();
+        var pairs = new List<(TakenBreak Taken, PlannedBreak Planned, bool Typed, Duration Overlap, Duration Distance)>();
+        foreach (var breakTaken in taken)
         {
             var type = breakTaken.Start.BreakType;
             var start = breakTaken.Start.At;
             var end = breakTaken.End?.At ?? start;
-            var best = planned
-                .Where(candidate => (type is null || candidate.Type == type) && !matched.Contains(candidate))
-                .OrderByDescending(candidate => Overlap(start, end, candidate.Window))
-                .ThenBy(candidate => Distance(start, candidate.Window.Start))
-                .ThenBy(static candidate => candidate.Window.Start)
-                .FirstOrDefault();
-            if (best is null)
+            foreach (var candidate in planned)
             {
-                continue;
+                var overlap = Overlap(start, end, candidate.Window);
+                var matches = type is { } kind
+                    ? candidate.Type == kind
+                    : overlap > Duration.Zero || (breakTaken.End is null && candidate.Window.Contains(start));
+                if (matches)
+                {
+                    pairs.Add((breakTaken, candidate, type is not null, overlap, Distance(start, candidate.Window.Start)));
+                }
             }
+        }
 
-            matched.Add(best);
-            matches.Add(breakTaken.Start.PunchId, best);
-            if (breakTaken.IsClosed && breakTaken.Duration - best.Expected - grace is var over && over > Duration.Zero)
+        var byPunch = new Dictionary<Guid, PlannedBreak>();
+        var matched = new HashSet<PlannedBreak>(ReferenceEqualityComparer.Instance);
+        foreach (var pair in pairs
+            .OrderByDescending(static pair => pair.Typed)
+            .ThenByDescending(static pair => pair.Overlap)
+            .ThenBy(static pair => pair.Distance)
+            .ThenBy(static pair => pair.Planned.Window.Start)
+            .ThenBy(static pair => pair.Taken.Start.At))
+        {
+            if (!byPunch.ContainsKey(pair.Taken.Start.PunchId) && matched.Add(pair.Planned))
+            {
+                byPunch.Add(pair.Taken.Start.PunchId, pair.Planned);
+            }
+        }
+
+        // The overruns in the order of the breaks taken.
+        foreach (var breakTaken in taken)
+        {
+            if (breakTaken.IsClosed && byPunch.TryGetValue(breakTaken.Start.PunchId, out var best) && breakTaken.Duration - best.Expected - grace is var over
+                && over > Duration.Zero)
             {
                 alerts.Add(new BreakOverrun(breakTaken.Start.PunchId, best, over));
             }
         }
 
-        return matches;
+        return byPunch;
     }
 
     private static Duration Overlap(Instant start, Instant end, Interval window)
