@@ -505,18 +505,19 @@ public sealed partial class GeofenceEndpointsTests(SqlServerFixture sql)
         },
     };
 
-    /// <summary>A work site of a tenant, written as its owner (through RLS).</summary>
-    private static async Task<Guid> WorkSiteAsync(IdentityServer identity, Guid tenant, string status)
+    /// <summary>A work site of a tenant, written as its owner (through RLS), in Monterrey's zone unless it is given another.</summary>
+    private static async Task<Guid> WorkSiteAsync(IdentityServer identity, Guid tenant, string status, string timeZone = "America/Monterrey")
     {
         var id = Guid.CreateVersion7();
         await using var connection = await identity.Database.OpenAsync(SharedKernel.TenantId.From(tenant));
         await using var command = connection.CreateCommand();
         command.CommandText = """
             INSERT INTO org.WorkSite (Id, TenantId, Code, Name, Kind, AddressJson, TimeZone, Status)
-            VALUES (@id, @tenant, @code, N'Planta', 'Office', @address, 'America/Monterrey', @status);
+            VALUES (@id, @tenant, @code, N'Planta', 'Office', @address, @zone, @status);
             """;
         command.Parameters.AddWithValue("@id", id);
         command.Parameters.AddWithValue("@tenant", tenant);
+        command.Parameters.AddWithValue("@zone", timeZone);
         command.Parameters.AddWithValue("@code", "GF-" + id.ToString("N")[..12].ToUpperInvariant());
         command.Parameters.AddWithValue("@address", AddressJson);
         command.Parameters.AddWithValue("@status", status);

@@ -14,9 +14,9 @@
 >    - **10b-2** (§4): "simular marcaje en este punto" (`POST /geofences/evaluate`), la consulta de Organización para el marcaje (`EvaluateGeofencesAsync`), y `max_accuracy_m` y `margin_m` en la política del marcaje;
 >    - **10b-3** (§5): el aviso de RF-ADM-003 CA2 al guardar una regla que pide geocerca en un centro que no tiene. La web lo muestra en 10g.
 > 3. **10c**: la referencia local, en tres PR:
-   - **10c-1** (este PR; §6): la zona sugerida por municipio. Los 31 municipios cuya zona no es la de su entidad, con su fuente, en la sugerencia de la API y de la web;
-   - **10c-2**: `plat.Municipality` (06 ENT-Municipality) con su `Boundary`, el localizador local por coordenadas (municipio, entidad y zona) y una prueba de que geocodificar no hace ninguna llamada de red;
-   - **10c-3**: la carga del Marco Geoestadístico del INEGI desde nuestro Blob, su contenedor en Bicep y la guía del dueño.
+>    - **10c-1** (este PR; §6): la zona sugerida por municipio. Los 31 municipios cuya zona no es la de su entidad, con su fuente, en la sugerencia de la API y de la web;
+>    - **10c-2**: `plat.Municipality` (06 ENT-Municipality) con su `Boundary`, el localizador local por coordenadas (municipio, entidad y zona) y una prueba de que geocodificar no hace ninguna llamada de red;
+>    - **10c-3**: la carga del Marco Geoestadístico del INEGI desde nuestro Blob, su contenedor en Bicep y la guía del dueño.
 > 4. **10d**: la ubicación en el marcaje, en dos PR:
 >    - **10d-1**: el sobre acepta `evidence.location`; `time.PunchLocation` cifrada, con sal y `RetainUntilUtc` a 90 días; `locationCommitment` en la cadena; ubicación libre; zona de captura por municipio (RN-001);
 >    - **10d-2**: el evaluador de geocercas en el marcaje: `GeofenceResult`, la distancia a 100 m en `Punch` y en la cadena, y la distancia a 10 m en `PunchLocation` (D34).
@@ -293,6 +293,11 @@ RF-ADM-003 pide la "zona IANA (sugerida por ubicación y editable)". Desde BLK-F
 | RF-ADM-003 CA1 (la zona por municipio donde difiere de la entidad) | `AddressAndZoneTests` › `RF_ADM_003_CA1_the_municipality_suggests_its_own_zone_where_it_differs_from_its_state`, `Without_a_municipality_of_its_state_the_state_suggests_the_zone`, `Each_municipality_of_another_zone_names_a_zone_of_mexico_that_is_not_the_one_of_its_state` |
 | RF-ADM-003 CA1 (en la API: Anáhuac y Juárez) | `StructureEndpointsTests` › `RF_ADM_003_CA1_an_address_in_hermosillo_suggests_america_hermosillo` |
 | RF-ADM-003 CA1 (en la web) | `WorkSites.test.tsx` › "in the state %s, the municipality %s suggests %s, as the API does", "suggests the zone of the municipality the API holds where it differs from the state, and the one of the state once the state changes" |
+
+**MINOR de la revisión de 10b-3** (Eduard0corona/ChecadorDigital#211):
+
+- La frontera de fecha de los umbrales se prueba con un centro en `America/Tijuana` (UTC−8 en diciembre): el 1-dic a las 07:00 UTC todavía es el 30-nov allá, y ya es el 1-dic en UTC y en la Ciudad de México. Monterrey tiene el mismo desfase que la Ciudad de México en 2026, así que no distinguía la zona del centro de una zona fija (RN-222).
+- El aviso de RF-ADM-003 CA2 se prueba con la geocerca en cada modalidad (`OnSite`, `Remote`, `Field`), por omisión y solo para la salida (`RuleGeofenceWarningsTests`).
 
 **Cambios a docs propuestos:**
 
