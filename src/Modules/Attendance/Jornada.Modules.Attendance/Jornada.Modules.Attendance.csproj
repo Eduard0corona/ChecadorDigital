@@ -4,7 +4,8 @@
     Módulo Attendance (05 §3.2, §3.3, BLK-F0-003): esquema SQL "att". Cubre jornada calculada (WorkdayRecord), faltantes, retardos y faltas, avisos, justificaciones, horas extra detectadas, resumen semanal, caso de objeción y cierre de periodo.
     Un proyecto con tipos internal; lo único público es AttendanceModule. Sin endpoints ni handlers todavía: desde BLK-F1-016, el motor puro del cálculo de
     jornada en Domain/Workdays (sin E/S), y desde BLK-F1-017 la lectura de sus entradas en Workdays/.
-    Desde BLK-F1-017 parte 17b, el esquema att en Persistence/ (jornadas calculadas, cola de recálculo y faltantes).
+    Desde BLK-F1-017 parte 17b, el esquema att en Persistence/ (jornadas calculadas, cola de recálculo y faltantes); desde la parte 17c-1, el recálculo
+    de las jornadas de una fecha (Workdays/RecalculateWorkday.cs).
     Referencias permitidas (05 §3.4 regla 1): SharedKernel, Application, Infrastructure (persistencia compartida, 05 §3.5, desde 17b) y proyectos .Contracts (el propio y, desde BLK-F1-016, el de TimeTracking, por el
     tipo y el estado de un marcaje, y el de Scheduling, por las horas programadas de un día y la clasificación del art. 60; desde BLK-F1-017, el de
     Organization, por las políticas Attendance del trabajador, y el de Platform, por el catálogo normativo vigente).
@@ -34,6 +35,8 @@
   <ItemGroup>
     <!-- The unit tests of the module (05 §3.3: tests/Jornada.Modules.<X>.Tests) test the pure engine of the workday directly (BLK-F1-016). -->
     <InternalsVisibleTo Include="Jornada.Modules.Attendance.Tests" />
+    <!-- The integration tests run the recalculation of a date (internal, BLK-F1-017 part 17c-1) over SQL Server, in a tenant scope, as Scheduling's. -->
+    <InternalsVisibleTo Include="Jornada.IntegrationTests" />
   </ItemGroup>
 
 </Project>

@@ -1002,7 +1002,10 @@
         }
       },
       "jornada.modules.attendance.contracts": {
-        "type": "Project"
+        "type": "Project",
+        "dependencies": {
+          "Jornada.SharedKernel": "[1.0.0, )"
+        }
       },
       "jornada.modules.compliance": {
         "type": "Project",

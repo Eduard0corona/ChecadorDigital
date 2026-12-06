@@ -13,6 +13,9 @@ internal static class AttendanceVocabulary
     /// <summary>The longest name of an IANA zone that 06 admits (<c>ReferenceTimeZone</c> vc(64)).</summary>
     public const int TimeZoneMaxLength = 64;
 
+    /// <summary>The longest reason of a recalculation (<c>LastRecalcReason</c> and <c>RecalcQueue.Reason</c>, vc(48)).</summary>
+    public const int RecalcReasonMaxLength = 48;
+
     /// <summary><c>DayKind</c>: <c>Workday</c>, <c>NonWorkingDay</c>, <c>RestDay</c> and <c>Holiday</c> (RN-041).</summary>
     public static IReadOnlyList<string> DayKinds { get; } = Enum.GetNames<DayKind>();
 
