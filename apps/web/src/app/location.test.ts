@@ -152,10 +152,11 @@ describe('evidenceOf (07 LocationEvidence)', () => {
 });
 
 describe('isUsable (only a reading the API takes; one it would refuse would refuse the punch)', () => {
-  it('takes a reading within the globe, with an accuracy up to 100,000 m and a time of four-digit year', () => {
+  it('takes a reading within the globe, with an accuracy up to 100,000 m and a time up to the last of 9998, as the API takes it', () => {
     expect(isUsable(position(19.43, -99.13, 30))).toBe(true);
     expect(isUsable(position(90, 180, MAX_ACCURACY_M))).toBe(true);
     expect(isUsable(position(90, 180, MAX_ACCURACY_M - 0.5))).toBe(true);
+    expect(isUsable(position(19.43, -99.13, 30, Date.UTC(9999, 0, 1) - 1))).toBe(true);
   });
 
   it('refuses one wider than 100,000 m, outside the globe, without a number, or with a time 07 does not take', () => {
@@ -167,6 +168,8 @@ describe('isUsable (only a reading the API takes; one it would refuse would refu
     expect(isUsable(position(Number.NaN, -99.13, 30))).toBe(false);
     expect(isUsable(position(19.43, -99.13, 30, Number.NaN))).toBe(false);
     expect(isUsable(position(19.43, -99.13, 30, -1))).toBe(false);
+    // `LocationReading.Fix` takes the years 2 to 9998: the first instant of 9999 would refuse the envelope.
+    expect(isUsable(position(19.43, -99.13, 30, Date.UTC(9999, 0, 1)))).toBe(false);
     expect(isUsable(position(19.43, -99.13, 30, 253_402_300_800_000))).toBe(false);
   });
 });

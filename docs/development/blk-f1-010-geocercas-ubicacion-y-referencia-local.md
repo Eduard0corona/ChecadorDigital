@@ -796,6 +796,8 @@ RF-VER-001 pide que el cliente tome la ubicación "solo al marcar", con una lect
 - **La E2E del trabajador usa la ubicación libre, no una geocerca.** La siembra no dibuja zonas, y la libre basta para el camino del navegador: pedir, leer, enviar y, sin permiso, enviar sin lectura. La geocerca en el marcaje la prueba la integración (`StructureEndpointsTests.Geofence`, 10d-2).
 - **La CSP de TST-097 no se vuelve a probar en la E2E.** La prueba de 10f-2 revisa que la CSP del mapa solo permite el origen propio. La E2E prueba lo que la CSP no puede ver: que la página nunca intenta otro host.
 
+**MINOR de Eduard0corona/ChecadorDigital#224 (10h-1), corregido aquí:** `isUsable` dejaba pasar una lectura con hora del año 9999, pero `LocationReading.Fix` acepta los años 2 a 9998 (§2), así que la API habría rechazado el sobre entero (RN-143 `MalformedEnvelope`) y el registro no habría quedado. Ahora el límite es el primer instante de 9999. `location.test.ts` › *takes a reading … with a time up to the last of 9998…* y *refuses … with a time 07 does not take* prueban los dos lados.
+
 ### Trazabilidad del cierre
 
 | Requisito del "Terminado cuando" | Prueba |

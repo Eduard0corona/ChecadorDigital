@@ -62,8 +62,11 @@ const degrees = (value: number) => {
 /** The widest accuracy 07 `LocationEvidence` takes (`accuracyM` up to 100,000): a wider one would refuse the whole envelope (RN-143 `MalformedEnvelope`). */
 export const MAX_ACCURACY_M = 100_000;
 
-/** 10000-01-01T00:00:00.000Z: from then on an ISO instant has six digits of year, which 07 `fixAt` does not take. */
-const LAST_ISO_INSTANT_MS = 253_402_300_800_000;
+/**
+ * 9999-01-01T00:00:00.000Z, the first instant the API does not take as a `fixAt`: `LocationReading.Fix` takes the years 2 to 9998, as
+ * `RecordPunch.WallClock` asks of the time of the envelope. A later time would refuse the whole envelope (RN-143 `MalformedEnvelope`).
+ */
+const FIRST_REFUSED_FIX_MS = Date.UTC(9999, 0, 1);
 
 /**
  * Whether a position can go as 07 `LocationEvidence`: degrees within the globe, an accuracy the API takes and a time. One that cannot (a position from
@@ -81,7 +84,7 @@ export function isUsable(position: GeolocationPosition): boolean {
     accuracy >= 0 &&
     Math.ceil(accuracy) <= MAX_ACCURACY_M &&
     position.timestamp >= 0 &&
-    position.timestamp < LAST_ISO_INSTANT_MS
+    position.timestamp < FIRST_REFUSED_FIX_MS
   );
 }
 
