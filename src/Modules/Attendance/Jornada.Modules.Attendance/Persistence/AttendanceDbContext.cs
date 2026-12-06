@@ -91,7 +91,7 @@ internal sealed class AttendanceDbContext(DbContextOptions<AttendanceDbContext> 
             entity.Property(static record => record.CalendarSplitJson).IsRequired();
             entity.Property(static record => record.PolicyVersionsJson).IsRequired();
             entity.Property(static record => record.RuleSetVersion).HasMaxLength(32).IsUnicode(false).UseCollation(BinaryCollation);
-            entity.Property(static record => record.LastRecalcReason).HasMaxLength(48).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static record => record.LastRecalcReason).HasMaxLength(AttendanceVocabulary.RecalcReasonMaxLength).IsUnicode(false).UseCollation(BinaryCollation);
             foreach (var column in LaterMinuteColumns)
             {
                 entity.Property(column).HasDefaultValue(0);
@@ -107,7 +107,7 @@ internal sealed class AttendanceDbContext(DbContextOptions<AttendanceDbContext> 
             entity.ToTable("RecalcQueue", static table => table.HasCheckConstraint("CK_RecalcQueue_Attempts", "[Attempts] >= 0"));
             entity.HasKey(static entry => new { entry.TenantId, entry.EmployeeId, entry.WorkdayDate }).IsClustered();
             entity.HasIndex(static entry => new { entry.TenantId, entry.EnqueuedAtUtc }).IncludeProperties(static entry => new { entry.LockedUntilUtc });
-            entity.Property(static entry => entry.Reason).HasMaxLength(48).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static entry => entry.Reason).HasMaxLength(AttendanceVocabulary.RecalcReasonMaxLength).IsUnicode(false).UseCollation(BinaryCollation);
             entity.Property(static entry => entry.Attempts).HasDefaultValue((short)0);
         });
 

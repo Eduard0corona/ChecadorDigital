@@ -41,7 +41,7 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
                 from assignment in context.EmployeeAssignments.AsNoTracking()
                 join site in context.WorkSites.AsNoTracking() on assignment.WorkSiteId equals site.Id
                 where assignment.EmployeeId == id
-                select new Adscription(assignment.WorkSiteId, assignment.ValidFrom, assignment.ValidTo, site.TimeZone, site.Name))
+                select new Adscription(assignment.WorkSiteId, assignment.ValidFrom, assignment.ValidTo, site.TimeZone, site.Name, assignment.DepartmentId))
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
         var latest = adscriptions
@@ -178,7 +178,7 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
         await context.PolicyGroups.AsNoTracking().AnyAsync(row => row.Id == policyGroup, cancellationToken).ConfigureAwait(false);
 
     /// <summary>
-    /// The worker, then all their rows of <c>org.Employment</c>, <c>org.EmployeeAssignment</c> (with the zone of the work site), <c>org.TeamMembership</c>
+    /// The worker, then all their rows of <c>org.Employment</c>, <c>org.EmployeeAssignment</c> (with the zone of the work site and the department), <c>org.TeamMembership</c>
     /// and <c>org.PolicyGroupMembership</c> (with the priority of the group).
     /// </summary>
     public async ValueTask<EmployeePlacements?> GetEmployeePlacementsAsync(EmployeeId employee, CancellationToken cancellationToken)
@@ -200,7 +200,7 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
                 join site in context.WorkSites.AsNoTracking() on assignment.WorkSiteId equals site.Id
                 where assignment.EmployeeId == id
                 orderby assignment.ValidFrom
-                select new Adscription(assignment.WorkSiteId, assignment.ValidFrom, assignment.ValidTo, site.TimeZone, site.Name))
+                select new Adscription(assignment.WorkSiteId, assignment.ValidFrom, assignment.ValidTo, site.TimeZone, site.Name, assignment.DepartmentId))
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
         var teams = await context.TeamMemberships.AsNoTracking()
@@ -221,7 +221,7 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
         return new EmployeePlacements(
             employee,
             [.. employments.Select(static row => new EmploymentPeriod(row.Id, row.EmployerId, LocalDate.FromDateOnly(row.HireDate), Date(row.TerminationDate)))],
-            [.. adscriptions.Select(static row => new AdscriptionPeriod(row.WorkSiteId, row.TimeZone, LocalDate.FromDateOnly(row.ValidFrom), Date(row.ValidTo)))],
+            [.. adscriptions.Select(static row => new AdscriptionPeriod(row.WorkSiteId, row.TimeZone, LocalDate.FromDateOnly(row.ValidFrom), Date(row.ValidTo), row.DepartmentId))],
             [.. teams.Select(static row => new TeamPeriod(row.TeamId, LocalDate.FromDateOnly(row.ValidFrom), Date(row.ValidTo)))],
             [.. groups.Select(static row => new PolicyGroupPeriod(row.PolicyGroupId, row.Priority, LocalDate.FromDateOnly(row.ValidFrom), Date(row.ValidTo)))]);
     }
@@ -253,7 +253,7 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
 
     private static LocalDate? Date(DateOnly? value) => value is { } day ? LocalDate.FromDateOnly(day) : null;
 
-    private sealed record Adscription(Guid WorkSiteId, DateOnly ValidFrom, DateOnly? ValidTo, string TimeZone, string WorkSiteName);
+    private sealed record Adscription(Guid WorkSiteId, DateOnly ValidFrom, DateOnly? ValidTo, string TimeZone, string WorkSiteName, Guid? DepartmentId);
 
     public async ValueTask<GeofenceOutcome> EvaluateGeofencesAsync(
         Guid workSite, Instant at, GeofenceReading reading, int maxAccuracyM, int marginM, CancellationToken cancellationToken) =>

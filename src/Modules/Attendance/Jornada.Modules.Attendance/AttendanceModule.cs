@@ -20,7 +20,7 @@ public static class AttendanceModule
 
     /// <summary>
     /// Registers the module in the container: the context of the <c>att</c> schema and the reading of the inputs of the calculation of a workday
-    /// (BLK-F1-017), and the command and query handlers and validators of this assembly (none yet).
+    /// (BLK-F1-017), and the command and query handlers and validators of this assembly (today the recalculation of the workdays of a date).
     /// </summary>
     public static IServiceCollection AddAttendanceModule(this IServiceCollection services)
     {

@@ -49,7 +49,9 @@ public sealed record EmploymentPeriod(Guid EmploymentId, Guid EmployerId, LocalD
 /// <param name="TimeZone">Its IANA zone (06 ENT-WorkSite): the reference zone of a day on site (RN-002).</param>
 /// <param name="ValidFrom">The first day.</param>
 /// <param name="ValidTo">The first day after it (exclusive); null while it is the last one.</param>
-public sealed record AdscriptionPeriod(Guid WorkSiteId, string TimeZone, LocalDate ValidFrom, LocalDate? ValidTo)
+/// <param name="DepartmentId">The department of the adscription (06 ENT-EmployeeAssignment <c>DepartmentId</c>), a dimension of the calculated workday
+/// (06 ENT-WorkdayRecord, BLK-F1-017); null when it has none.</param>
+public sealed record AdscriptionPeriod(Guid WorkSiteId, string TimeZone, LocalDate ValidFrom, LocalDate? ValidTo, Guid? DepartmentId = null)
 {
     /// <summary>Whether the adscription is in force on <paramref name="date"/> (half-open period).</summary>
     public bool Covers(LocalDate date) => ValidFrom <= date && (ValidTo is not { } to || date < to);

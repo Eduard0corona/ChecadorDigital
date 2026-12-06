@@ -16,8 +16,8 @@ namespace Jornada.Modules.Attendance.Tests.Workdays;
 
 /// <summary>
 /// The inputs of the engine read through the contracts of the other modules (BLK-F1-017 part 17a-3, <see cref="WorkdayInputsReader"/>): the days of
-/// <c>d−2..d+2</c> from Scheduling, the punches of <c>d−1..d+1</c> from TimeTracking (RN-024), the policies of the worker from Organization and the legal
-/// values of the date from the catalogue (RN-222).
+/// <c>d−2..d+2</c> from Scheduling, the punches of <c>d−1..d+1</c> from TimeTracking (RN-024), the policies and the structure of the worker from
+/// Organization and the legal values of the date from the catalogue (RN-222); since part 17c-1, with the structure and the values it used.
 /// </summary>
 public sealed class WorkdayInputsReaderTests
 {
@@ -25,6 +25,9 @@ public sealed class WorkdayInputsReaderTests
     private static readonly LocalDate Wednesday = new(2027, 3, 10);
     private static readonly EmployeeId Ana = EmployeeId.From(Guid.CreateVersion7());
     private static readonly Guid Version = Guid.CreateVersion7();
+    private static readonly Guid Employer = Guid.CreateVersion7();
+    private static readonly Guid Site = Guid.CreateVersion7();
+    private static readonly Guid Department = Guid.CreateVersion7();
     private static readonly WorkdayPolicies Policies = new(
         Duration.FromMinutes(120), Duration.FromHours(3), Duration.FromHours(2), Duration.FromHours(14), Duration.FromSeconds(45), Duration.FromMinutes(5), false);
 
@@ -52,6 +55,21 @@ public sealed class WorkdayInputsReaderTests
             LegalParameterKeys.MinorsUnder16DailyMaxHours, LegalParameterKeys.MixedNightThresholdHours, LegalParameterKeys.ShiftWindowNight,
         ]);
         read.Inputs.AsOf.ShouldBe(At(10, 0));
+        read.Sources.Policies.ShouldBe(Policies);
+        read.Sources.Legal.Select(static value => value.Key).ShouldBe([
+            LegalParameterKeys.DailyMaxHoursDay, LegalParameterKeys.DailyMaxHoursMixed, LegalParameterKeys.DailyMaxHoursNight,
+            LegalParameterKeys.MinorsUnder16DailyMaxHours, LegalParameterKeys.MixedNightThresholdHours, LegalParameterKeys.ShiftWindowNight,
+        ]);
+        read.Sources.Legal.ShouldAllBe(static value => value.ParameterSetCode == "LFT-2026-05");
+    }
+
+    [Fact]
+    public async Task The_dimensions_of_the_workday_are_the_employer_the_work_site_and_the_department_in_force_on_the_date()
+    {
+        var read = await Reader(Scheduling.Placed(Wednesday.PlusDays(-2), Wednesday.PlusDays(2)), new TimeTracking([]), new Catalogue()).ReadAsync(Ana, Wednesday, At(10, 0), Token);
+
+        // The relation and the adscription that end the day before do not count; the ones of the date do.
+        read.ShouldNotBeNull().Placement.ShouldBe(new WorkdayPlacement(Employer, Site, Department));
     }
 
     [Fact]
@@ -132,6 +150,15 @@ public sealed class WorkdayInputsReaderTests
         // Organization places the worker and Scheduling does not (they read at different moments): nothing to calculate either.
         (await Reader(Scheduling.Placed(Wednesday.PlusDays(1), Wednesday.PlusDays(2)), timeTracking, new Catalogue()).ReadAsync(Ana, Wednesday, At(10, 0), Token))
             .ShouldBeNull();
+        timeTracking.Asked.ShouldBeEmpty();
+
+        // Organization has policies for the date but no labour relation or no adscription in force on it: nothing to calculate either.
+        var noEmployment = new Organization(Policies) { Employments = [] };
+        (await new WorkdayInputsReader(Scheduling.Placed(Wednesday.PlusDays(-2), Wednesday.PlusDays(2)), timeTracking, noEmployment, new Catalogue())
+            .ReadAsync(Ana, Wednesday, At(10, 0), Token)).ShouldBeNull();
+        var noAdscription = new Organization(Policies) { Adscriptions = [] };
+        (await new WorkdayInputsReader(Scheduling.Placed(Wednesday.PlusDays(-2), Wednesday.PlusDays(2)), timeTracking, noAdscription, new Catalogue())
+            .ReadAsync(Ana, Wednesday, At(10, 0), Token)).ShouldBeNull();
         timeTracking.Asked.ShouldBeEmpty();
     }
 
@@ -285,9 +312,24 @@ public sealed class WorkdayInputsReaderTests
         public Task<IReadOnlyList<StatutoryHoliday>> GetHolidaysAsync(int year, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
-    /// <summary>The policies it was given for Ana on Wednesday; nothing else.</summary>
+    /// <summary>
+    /// The policies it was given for Ana on Wednesday, and her structure: a relation and an adscription that end the day before Wednesday and the ones in
+    /// force from Wednesday on; nothing else.
+    /// </summary>
     private sealed class Organization(WorkdayPolicies? policies) : IOrganizationQueries
     {
+        public IReadOnlyList<EmploymentPeriod> Employments { get; init; } =
+        [
+            new(Guid.CreateVersion7(), Guid.CreateVersion7(), new LocalDate(2020, 1, 1), Wednesday.PlusDays(-1)),
+            new(Guid.CreateVersion7(), Employer, Wednesday, null),
+        ];
+
+        public IReadOnlyList<AdscriptionPeriod> Adscriptions { get; init; } =
+        [
+            new(Guid.CreateVersion7(), "America/Mexico_City", new LocalDate(2020, 1, 1), Wednesday, Guid.CreateVersion7()),
+            new(Site, "America/Mexico_City", Wednesday, null, Department),
+        ];
+
         public ValueTask<WorkdayPolicies?> GetWorkdayPoliciesAsync(EmployeeId employee, LocalDate workdayDate, CancellationToken cancellationToken) =>
             ValueTask.FromResult(employee == Ana && workdayDate == Wednesday ? policies : null);
 
@@ -309,7 +351,8 @@ public sealed class WorkdayInputsReaderTests
 
         public ValueTask<bool> PolicyGroupExistsAsync(Guid policyGroup, CancellationToken cancellationToken) => throw new NotSupportedException();
 
-        public ValueTask<EmployeePlacements?> GetEmployeePlacementsAsync(EmployeeId employee, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public ValueTask<EmployeePlacements?> GetEmployeePlacementsAsync(EmployeeId employee, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<EmployeePlacements?>(employee == Ana ? new EmployeePlacements(employee, Employments, Adscriptions, [], []) : null);
 
         public ValueTask<Guid?> FindAllowedIpRangeAsync(Guid workSite, LocalDate day, IPAddress address, CancellationToken cancellationToken) =>
             throw new NotSupportedException();

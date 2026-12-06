@@ -1,0 +1,337 @@
+using System.Buffers;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
+using Jornada.Modules.Attendance.Domain.Workdays;
+using Jornada.Modules.Attendance.Persistence;
+using Jornada.SharedKernel;
+using NodaTime;
+using NodaTime.Text;
+
+namespace Jornada.Modules.Attendance.Workdays;
+
+/// <summary>
+/// The row of <c>att.WorkdayRecord</c> of a workday the engine calculated (06 ENT-WorkdayRecord, BLK-F1-017 part 17c-1): pure, without I/O or clock. The
+/// columns of the blocks to come (lateness, permissions, absences, overtime, premiums, agreement, period and its close) are not written: they keep their
+/// value, zero, false or null until those blocks write them.
+/// </summary>
+internal static class WorkdayRecords
+{
+    /// <summary>
+    /// The version of the calculation (06 <c>CalculationVersion</c>): it grows when the engine changes what it calculates from the same inputs, so a row of
+    /// an older version can be told apart and recalculated.
+    /// </summary>
+    public const int CalculationVersion = 1;
+
+    /// <summary>The length of <c>RuleSetVersion</c> (06: <c>vc(32)</c>): the first 128 bits of the SHA-256 of <c>PolicyVersionsJson</c>, in hexadecimal.</summary>
+    public const int RuleSetVersionLength = 32;
+
+    private static readonly InstantPattern InstantFormat = InstantPattern.ExtendedIso;
+
+    private static readonly LocalDatePattern DateFormat = LocalDatePattern.Iso;
+
+    private static readonly JsonWriterOptions WriterOptions = new() { Indented = false };
+
+    /// <summary>A new row for <paramref name="workday"/> of <paramref name="employee"/>, with its key and its values (see <see cref="Fill"/>).</summary>
+    public static WorkdayRecord New(EmployeeId employee, WorkdayResult workday, WorkdayPlacement placement, WorkdayRuleSetSources sources)
+    {
+        ArgumentNullException.ThrowIfNull(workday);
+        var record = new WorkdayRecord { EmployeeId = employee, WorkdayDate = workday.WorkdayDate.ToDateOnly(), Ordinal = workday.Ordinal };
+        Fill(record, workday, placement, sources);
+        return record;
+    }
+
+    /// <summary>
+    /// Writes into <paramref name="record"/> the values of <paramref name="workday"/>, of the structure of the worker and of the values the calculation
+    /// used. It never touches the key, the revision, the reason, the instant of the calculation, the row version or the columns of the blocks to come, so a
+    /// row whose values did not change stays unchanged for EF Core: the recalculation compares that way (RN-223, idempotent).
+    /// </summary>
+    public static void Fill(WorkdayRecord record, WorkdayResult workday, WorkdayPlacement placement, WorkdayRuleSetSources sources)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        ArgumentNullException.ThrowIfNull(workday);
+        ArgumentNullException.ThrowIfNull(placement);
+        ArgumentNullException.ThrowIfNull(sources);
+        var time = workday.Time;
+        record.EmployerId = placement.EmployerId;
+        record.WorkSiteId = placement.WorkSiteId;
+        record.DepartmentId = placement.DepartmentId;
+        record.ReferenceTimeZone = workday.ReferenceZone.Id;
+        record.WorkMode = workday.WorkMode.ToString();
+        record.DayKind = workday.DayKind.ToString();
+        record.IsHoliday = workday.IsHoliday;
+        record.IsDesignatedToWork = workday.IsDesignatedToWork;
+        record.WorkdayType = workday.WorkdayType.ToString();
+        record.ActualWorkdayType = workday.ActualWorkdayType.ToString();
+        record.ScheduleVersionId = workday.ScheduleVersionId;
+        record.ExpectedStartUtc = Utc(workday.ExpectedStart);
+        record.ExpectedEndOrdinaryUtc = Utc(workday.ExpectedEndOrdinary);
+        record.FirstClockInUtc = Utc(workday.FirstClockIn);
+        record.LastClockOutUtc = Utc(workday.LastClockOut);
+        record.ScheduledMinutes = workday.ScheduledMinutes;
+        record.GrossMinutes = time.GrossMinutes;
+        record.ComputableBreakMinutes = time.ComputableBreakMinutes;
+        record.NonComputableBreakMinutes = time.NonComputableBreakMinutes;
+        record.EarlyArrivalExcludedMinutes = time.EarlyArrivalExcludedMinutes;
+        record.EffectiveMinutes = time.EffectiveMinutes;
+        record.ProvisionalMinutes = time.ProvisionalMinutes;
+        record.DisputedMinutes = time.DisputedMinutes;
+        record.IsOpen = workday.Flags.HasFlag(WorkdayFlags.Open);
+        record.IsIncomplete = workday.Flags.HasFlag(WorkdayFlags.Incomplete);
+        record.IsProvisional = workday.Flags.HasFlag(WorkdayFlags.Provisional);
+        record.IsCorrected = workday.Flags.HasFlag(WorkdayFlags.Corrected);
+        record.IsDisputed = workday.Flags.HasFlag(WorkdayFlags.Disputed);
+        record.HasNoAgreement = workday.Flags.HasFlag(WorkdayFlags.NoAgreement);
+        record.IsExempt = workday.Flags.HasFlag(WorkdayFlags.Exempt);
+        record.SegmentsJson = SegmentsJson(workday);
+        record.CalendarSplitJson = CalendarSplitJson(workday);
+        record.PolicyVersionsJson = PolicyVersionsJson(sources);
+        record.RuleSetVersion = RuleSetVersion(record.PolicyVersionsJson);
+        record.CalculationVersion = CalculationVersion;
+    }
+
+    /// <summary>The flags of a row (RN-031) as the event carries them (<see cref="WorkdayRecalculatedV1"/>).</summary>
+    public static WorkdayStates StatusOf(WorkdayRecord record)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        var flags = WorkdayStates.None;
+        flags |= record.IsOpen ? WorkdayStates.Open : WorkdayStates.None;
+        flags |= record.IsIncomplete ? WorkdayStates.Incomplete : WorkdayStates.None;
+        flags |= record.IsProvisional ? WorkdayStates.Provisional : WorkdayStates.None;
+        flags |= record.IsCorrected ? WorkdayStates.Corrected : WorkdayStates.None;
+        flags |= record.IsDisputed ? WorkdayStates.Disputed : WorkdayStates.None;
+        flags |= record.IsPostClose ? WorkdayStates.PostClose : WorkdayStates.None;
+        flags |= record.HasNoAgreement ? WorkdayStates.NoAgreement : WorkdayStates.None;
+        flags |= record.IsExempt ? WorkdayStates.Exempt : WorkdayStates.None;
+        return flags;
+    }
+
+    /// <summary>An instant as the columns keep it: UTC, to the millisecond (06 §1, <c>datetime2(3)</c>), so that reading it back compares equal.</summary>
+    public static DateTime Utc(Instant at)
+    {
+        var utc = at.ToDateTimeUtc();
+        return utc.AddTicks(-(utc.Ticks % TimeSpan.TicksPerMillisecond));
+    }
+
+    /// <summary>
+    /// The time of the effective intervals by local date of <paramref name="zone"/> (RN-049: "reparto por fecha calendario"), in the order of the dates; a
+    /// date without effective time is not listed.
+    /// </summary>
+    public static IReadOnlyList<(LocalDate Date, Duration Time)> CalendarSplit(IEnumerable<Interval> intervals, DateTimeZone zone)
+    {
+        ArgumentNullException.ThrowIfNull(intervals);
+        ArgumentNullException.ThrowIfNull(zone);
+        var split = new SortedDictionary<LocalDate, Duration>();
+        foreach (var interval in intervals)
+        {
+            var start = interval.Start;
+            while (start < interval.End)
+            {
+                var date = start.InZone(zone).Date;
+                var end = Instant.Min(interval.End, date.PlusDays(1).AtStartOfDayInZone(zone).ToInstant());
+                split[date] = split.GetValueOrDefault(date) + (end - start);
+                start = end;
+            }
+        }
+
+        return [.. split.Select(static pair => (pair.Key, pair.Value))];
+    }
+
+    /// <summary>The first 128 bits of the SHA-256 of the values used, in lowercase hexadecimal: the same values give the same version.</summary>
+    public static string RuleSetVersion(string policyVersionsJson) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(policyVersionsJson)))[..RuleSetVersionLength];
+
+    private static DateTime? Utc(Instant? at) => at is { } instant ? Utc(instant) : null;
+
+    /// <summary>
+    /// The segments with their breaks and punches, the breaks of the schedule deducted, the alerts of the breaks, the anomalies, the punches of the
+    /// workday (to link them, P-4) and the invalidated ones, and the night time of the real classification (INV-07). Identifiers, types, instants and
+    /// minutes only.
+    /// </summary>
+    private static string SegmentsJson(WorkdayResult workday) => Json(writer =>
+    {
+        writer.WriteStartObject();
+        writer.WriteStartArray("segments");
+        foreach (var segment in workday.Segments)
+        {
+            writer.WriteStartObject();
+            WritePunch(writer, "start", segment.Start);
+            WritePunch(writer, "end", segment.End);
+            writer.WriteStartArray("breaks");
+            foreach (var taken in segment.Breaks)
+            {
+                writer.WriteStartObject();
+                WritePunch(writer, "start", taken.Start);
+                WritePunch(writer, "end", taken.End);
+                writer.WriteBoolean("closedByClockOut", taken.ClosedByClockOut);
+                writer.WriteEndObject();
+            }
+
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+        writer.WriteStartArray("deductedBreaks");
+        foreach (var deducted in workday.Time.DeductedBreaks)
+        {
+            writer.WriteStartObject();
+            WritePlannedBreak(writer, deducted.Break);
+            writer.WriteNumber("deductedMinutes", WorkdayMinutes.Of(deducted.Duration));
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+        writer.WriteStartArray("alerts");
+        foreach (var alert in workday.Time.Alerts)
+        {
+            writer.WriteStartObject();
+            switch (alert)
+            {
+                case BreakNotRecorded notRecorded:
+                    writer.WriteString("code", nameof(BreakNotRecorded));
+                    WritePlannedBreak(writer, notRecorded.Break);
+                    break;
+                case BreakOverrun overrun:
+                    writer.WriteString("code", nameof(BreakOverrun));
+                    writer.WriteString("breakStartPunchId", overrun.BreakStartPunchId);
+                    WritePlannedBreak(writer, overrun.Break);
+                    writer.WriteNumber("overMinutes", WorkdayMinutes.Of(overrun.Over));
+                    break;
+                default:
+                    throw new InvalidOperationException($"An alert of the breaks without a form in SegmentsJson: {alert.GetType().Name}.");
+            }
+
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+        writer.WriteStartArray("anomalies");
+        foreach (var anomaly in workday.Anomalies)
+        {
+            writer.WriteStartObject();
+            switch (anomaly)
+            {
+                case MissingPunch missing:
+                    writer.WriteString("code", nameof(MissingPunch));
+                    writer.WriteString("missing", missing.Missing.ToString());
+                    writer.WriteString("relatedPunchId", missing.RelatedPunchId);
+                    break;
+                case OutOfSequence outOfSequence:
+                    writer.WriteString("code", nameof(OutOfSequence));
+                    writer.WriteString("punchId", outOfSequence.PunchId);
+                    break;
+                default:
+                    throw new InvalidOperationException($"An anomaly without a form in SegmentsJson: {anomaly.GetType().Name}.");
+            }
+
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+        WritePunchIds(writer, "punches", workday.Punches);
+        WritePunchIds(writer, "invalidated", workday.Invalidated);
+        writer.WriteNumber("nightMinutes", WorkdayMinutes.Of(workday.Actual.Night));
+        writer.WriteEndObject();
+    });
+
+    /// <summary>The minutes of <see cref="CalendarSplit"/> by date, each the floor of its own time (03 §0.1).</summary>
+    private static string CalendarSplitJson(WorkdayResult workday) => Json(writer =>
+    {
+        writer.WriteStartArray();
+        foreach (var (date, time) in CalendarSplit(workday.Time.EffectiveIntervals, workday.ReferenceZone))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("date", DateFormat.Format(date));
+            writer.WriteNumber("minutes", WorkdayMinutes.Of(time));
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+    });
+
+    /// <summary>
+    /// The values the calculation used (RN-222): the seven <c>Attendance</c> policies of the worker in the unit of their key (03 §12.3), and each legal
+    /// parameter with the id of its version, its set and its value.
+    /// </summary>
+    private static string PolicyVersionsJson(WorkdayRuleSetSources sources) => Json(writer =>
+    {
+        var policies = sources.Policies;
+        writer.WriteStartObject();
+        writer.WriteStartObject("policies");
+        writer.WriteNumber("Attendance.workday_association_window_minutes", policies.AssociationWindow.BclCompatibleTicks / TimeSpan.TicksPerMinute);
+        writer.WriteNumber("Attendance.segment_merge_gap_hours", policies.MergeGap.BclCompatibleTicks / TimeSpan.TicksPerHour);
+        writer.WriteNumber("Attendance.missing_clockout_grace_hours", policies.MissingClockOutGrace.BclCompatibleTicks / TimeSpan.TicksPerHour);
+        writer.WriteNumber("Attendance.open_workday_max_hours", policies.OpenWorkdayMax.BclCompatibleTicks / TimeSpan.TicksPerHour);
+        writer.WriteNumber("Attendance.duplicate_window_seconds", policies.DuplicateWindow.BclCompatibleTicks / TimeSpan.TicksPerSecond);
+        writer.WriteNumber("Attendance.break_overrun_grace_minutes", policies.BreakOverrunGrace.BclCompatibleTicks / TimeSpan.TicksPerMinute);
+        writer.WriteBoolean("Attendance.early_arrival_counts", policies.EarlyArrivalCounts);
+        writer.WriteEndObject();
+        writer.WriteStartArray("legal");
+        foreach (var value in sources.Legal)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("key", value.Key);
+            writer.WriteString("parameterId", value.ParameterId);
+            writer.WriteString("parameterSet", value.ParameterSetCode);
+            writer.WritePropertyName("value");
+            value.Value.WriteTo(writer);
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+        writer.WriteEndObject();
+    });
+
+    private static void WritePunch(Utf8JsonWriter writer, string name, WorkdayPunch? punch)
+    {
+        if (punch is null)
+        {
+            writer.WriteNull(name);
+            return;
+        }
+
+        writer.WriteStartObject(name);
+        writer.WriteString("punchId", punch.PunchId);
+        writer.WriteString("type", punch.Type.ToString());
+        writer.WriteString("at", InstantFormat.Format(punch.At));
+        writer.WriteString("status", punch.Status.ToString());
+        if (punch.BreakType is { } breakType)
+        {
+            writer.WriteString("breakType", breakType.ToString());
+        }
+
+        writer.WriteEndObject();
+    }
+
+    private static void WritePlannedBreak(Utf8JsonWriter writer, PlannedBreak planned)
+    {
+        writer.WriteString("type", planned.Type.ToString());
+        writer.WriteString("windowStart", InstantFormat.Format(planned.Window.Start));
+        writer.WriteString("windowEnd", InstantFormat.Format(planned.Window.End));
+        writer.WriteNumber("expectedMinutes", WorkdayMinutes.Of(planned.Expected));
+    }
+
+    private static void WritePunchIds(Utf8JsonWriter writer, string name, IEnumerable<WorkdayPunch> punches)
+    {
+        writer.WriteStartArray(name);
+        foreach (var punch in punches)
+        {
+            writer.WriteStringValue(punch.PunchId);
+        }
+
+        writer.WriteEndArray();
+    }
+
+    private static string Json(Action<Utf8JsonWriter> write)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer, WriterOptions))
+        {
+            write(writer);
+        }
+
+        return Encoding.UTF8.GetString(buffer.WrittenSpan);
+    }
+}

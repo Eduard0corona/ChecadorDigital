@@ -9,16 +9,33 @@ using NodaTime;
 
 namespace Jornada.Modules.Attendance.Workdays;
 
-/// <summary>What the engine calculates the workdays of a date with (BLK-F1-017 part 17a-3): its inputs and the values in force on that date (RN-222).</summary>
+/// <summary>
+/// What the engine calculates the workdays of a date with (BLK-F1-017 part 17a-3): its inputs and the values in force on that date (RN-222); and what the
+/// recalculation keeps with them (part 17c-1): where the worker is on the date and the values it used.
+/// </summary>
 /// <param name="Inputs">The punches of the worker around the date, the days around them and the instant of the calculation.</param>
 /// <param name="RuleSet">The <c>Attendance</c> policies of the worker and the legal values, both in force on the date.</param>
-internal sealed record WorkdayCalculationInputs(WorkdayInputs Inputs, WorkdayRuleSet RuleSet);
+/// <param name="Placement">The structure of the worker in force on the date (the dimensions of 06 ENT-WorkdayRecord).</param>
+/// <param name="Sources">The values <paramref name="RuleSet"/> was made of, as they were read (RN-222: a result keeps the versions it used).</param>
+internal sealed record WorkdayCalculationInputs(WorkdayInputs Inputs, WorkdayRuleSet RuleSet, WorkdayPlacement Placement, WorkdayRuleSetSources Sources);
+
+/// <summary>The structure of a worker in force on a date: the dimensions of a calculated workday (06 ENT-WorkdayRecord).</summary>
+/// <param name="EmployerId">The employer of their labour relation.</param>
+/// <param name="WorkSiteId">The work site of their adscription.</param>
+/// <param name="DepartmentId">The department of their adscription; null without one.</param>
+internal sealed record WorkdayPlacement(Guid EmployerId, Guid WorkSiteId, Guid? DepartmentId);
+
+/// <summary>The values a <see cref="WorkdayRuleSet"/> was made of, as they were read.</summary>
+/// <param name="Policies">The <c>Attendance</c> policies of the worker on the date.</param>
+/// <param name="Legal">The versions of the legal parameters in force on the date, in the order of their keys.</param>
+internal sealed record WorkdayRuleSetSources(WorkdayPolicies Policies, IReadOnlyList<LegalParameterValue> Legal);
 
 /// <summary>
 /// Reads what the engine of BLK-F1-016 needs to calculate the workdays of a worker on a date, only through the contracts of the other modules (05 §3.4):
 /// the days from Scheduling (<see cref="ISchedulingQueries"/>), the punches in force from TimeTracking (<see cref="ITimeTrackingQueries"/>), the policies
-/// from Organization (<see cref="IOrganizationQueries.GetWorkdayPoliciesAsync"/>) and the legal values from the catalogue (<see cref="ILegalParameters"/>).
-/// Reads only: the recalculation (17c) calculates and keeps the workdays of the date.
+/// and the structure of the worker from Organization (<see cref="IOrganizationQueries.GetWorkdayPoliciesAsync"/>,
+/// <see cref="IOrganizationQueries.GetEmployeePlacementsAsync"/>) and the legal values from the catalogue (<see cref="ILegalParameters"/>).
+/// Reads only: the recalculation (<see cref="RecalculateWorkdayHandler"/>) calculates and keeps the workdays of the date.
 /// </summary>
 internal sealed class WorkdayInputsReader(
     ISchedulingQueries scheduling, ITimeTrackingQueries timeTracking, IOrganizationQueries organization, ILegalParameters legal)
@@ -28,6 +45,13 @@ internal sealed class WorkdayInputsReader(
     /// each side of them, which RN-004 looks at.
     /// </summary>
     private const int Reach = 2;
+
+    /// <summary>The keys of the legal values the calculation reads, in order.</summary>
+    private static readonly string[] LegalKeys =
+    [
+        LegalParameterKeys.DailyMaxHoursDay, LegalParameterKeys.DailyMaxHoursMixed, LegalParameterKeys.DailyMaxHoursNight,
+        LegalParameterKeys.MinorsUnder16DailyMaxHours, LegalParameterKeys.MixedNightThresholdHours, LegalParameterKeys.ShiftWindowNight,
+    ];
 
     /// <summary>
     /// The inputs and the values to calculate the workdays of <paramref name="employee"/> on <paramref name="date"/>; null when the worker is not placed on
@@ -57,10 +81,26 @@ internal sealed class WorkdayInputsReader(
             return null;
         }
 
+        var placements = await organization.GetEmployeePlacementsAsync(employee, cancellationToken).ConfigureAwait(false);
+        if (placements?.EmploymentOn(date) is not { } employment || placements.AdscriptionOn(date) is not { } adscription)
+        {
+            return null;
+        }
+
         var days = Days(contexts);
         var punches = await timeTracking.GetPunchesInForceAsync(employee, PunchInterval(days), cancellationToken).ConfigureAwait(false);
-        var ruleSet = await RuleSetAsync(policies, date, cancellationToken).ConfigureAwait(false);
-        return new WorkdayCalculationInputs(new WorkdayInputs([.. punches.Select(Punch)], days, asOf), ruleSet);
+        var legalValues = new List<LegalParameterValue>(LegalKeys.Length);
+        foreach (var key in LegalKeys)
+        {
+            legalValues.Add(await legal.GetAsync(key, date, cancellationToken).ConfigureAwait(false)
+                ?? throw new InvalidOperationException($"The catalogue has no {key} in force on {date:yyyy-MM-dd}: the workdays of that date cannot be calculated."));
+        }
+
+        return new WorkdayCalculationInputs(
+            new WorkdayInputs([.. punches.Select(Punch)], days, asOf),
+            RuleSet(policies, legalValues.ToDictionary(static value => value.Key, StringComparer.Ordinal)),
+            new WorkdayPlacement(employment.EmployerId, adscription.WorkSiteId, adscription.DepartmentId),
+            new WorkdayRuleSetSources(policies, legalValues));
     }
 
     /// <summary>
@@ -127,23 +167,17 @@ internal sealed class WorkdayInputsReader(
     /// The values in force on the date (RN-222): the policies of the worker and the legal values of the catalogue. <c>SUPUESTO:</c> no lower daily limit of
     /// the company (RN-046, level M), because 03 §12.3 has no key for it.
     /// </summary>
-    private async Task<WorkdayRuleSet> RuleSetAsync(WorkdayPolicies policies, LocalDate date, CancellationToken cancellationToken)
-    {
-        async Task<LegalParameterValue> Value(string key) =>
-            await legal.GetAsync(key, date, cancellationToken).ConfigureAwait(false)
-            ?? throw new InvalidOperationException($"The catalogue has no {key} in force on {date:yyyy-MM-dd}: the workdays of that date cannot be calculated.");
-
-        return new WorkdayRuleSet(
+    private static WorkdayRuleSet RuleSet(WorkdayPolicies policies, Dictionary<string, LegalParameterValue> legal) =>
+        new(
             new WorkdayGroupingRules(policies.AssociationWindow, policies.MergeGap, policies.MissingClockOutGrace, policies.OpenWorkdayMax, policies.DuplicateWindow),
             new WorkedTimeRules(policies.BreakOverrunGrace, policies.EarlyArrivalCounts),
-            NightWindow.FromParameter((await Value(LegalParameterKeys.ShiftWindowNight).ConfigureAwait(false)).Value),
-            Hours(await Value(LegalParameterKeys.MixedNightThresholdHours).ConfigureAwait(false)),
-            Hours(await Value(LegalParameterKeys.DailyMaxHoursDay).ConfigureAwait(false)),
-            Hours(await Value(LegalParameterKeys.DailyMaxHoursNight).ConfigureAwait(false)),
-            Hours(await Value(LegalParameterKeys.DailyMaxHoursMixed).ConfigureAwait(false)),
-            Hours(await Value(LegalParameterKeys.MinorsUnder16DailyMaxHours).ConfigureAwait(false)),
+            NightWindow.FromParameter(legal[LegalParameterKeys.ShiftWindowNight].Value),
+            Hours(legal[LegalParameterKeys.MixedNightThresholdHours]),
+            Hours(legal[LegalParameterKeys.DailyMaxHoursDay]),
+            Hours(legal[LegalParameterKeys.DailyMaxHoursNight]),
+            Hours(legal[LegalParameterKeys.DailyMaxHoursMixed]),
+            Hours(legal[LegalParameterKeys.MinorsUnder16DailyMaxHours]),
             CompanyDailyMax: null);
-    }
 
     /// <summary>A number of hours of the catalogue (7.5 for a mixed workday) as a duration to the second, as Scheduling reads it.</summary>
     private static Duration Hours(LegalParameterValue value) =>

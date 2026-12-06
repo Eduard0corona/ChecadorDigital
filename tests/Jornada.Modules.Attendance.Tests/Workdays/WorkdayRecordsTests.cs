@@ -1,0 +1,237 @@
+using System.Text.Json;
+using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
+using Jornada.Modules.Attendance.Domain.Workdays;
+using Jornada.Modules.Attendance.Persistence;
+using Jornada.Modules.Attendance.Workdays;
+using Jornada.Modules.Organization.Contracts;
+using Jornada.Modules.Platform.Contracts.Regulatory;
+using Jornada.Modules.Scheduling.Contracts;
+using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
+using Jornada.SharedKernel;
+using NodaTime;
+using static Jornada.Modules.Attendance.Tests.Workdays.Calculations;
+using static Jornada.Modules.Attendance.Tests.Workdays.Calendars;
+using static Jornada.Modules.Attendance.Tests.Workdays.Punches;
+
+namespace Jornada.Modules.Attendance.Tests.Workdays;
+
+/// <summary>
+/// The row of <c>att.WorkdayRecord</c> of a calculated workday (BLK-F1-017 part 17c-1, <see cref="WorkdayRecords"/>): the values of the engine, the
+/// dimensions of the worker, the segments and anomalies, the split by calendar date (RN-049) and the values used with their version (RN-222).
+/// </summary>
+public sealed class WorkdayRecordsTests
+{
+    private const string Monday = "2027-03-08";
+
+    private static readonly Instant Later = Instant.FromUtc(2027, 3, 20, 0, 0);
+
+    private static readonly EmployeeId Ana = EmployeeId.From(new Guid("0193a1b2-0000-7000-8000-000000000001"));
+
+    private static readonly WorkdayPlacement Placement = new(
+        new Guid("0193a1b2-0000-7000-8000-0000000000e1"), new Guid("0193a1b2-0000-7000-8000-0000000000c1"), new Guid("0193a1b2-0000-7000-8000-0000000000d1"));
+
+    private static readonly WorkdayPolicies Policies = new(
+        Duration.FromMinutes(240), Duration.FromHours(6), Duration.FromHours(4), Duration.FromHours(16), Duration.FromSeconds(60), Duration.FromMinutes(5), true);
+
+    private static readonly WorkdayRuleSetSources Sources = new(
+        Policies,
+        [
+            Legal(LegalParameterKeys.DailyMaxHoursDay, "8"),
+            Legal(LegalParameterKeys.DailyMaxHoursMixed, "7.5"),
+            Legal(LegalParameterKeys.DailyMaxHoursNight, "7"),
+            Legal(LegalParameterKeys.MinorsUnder16DailyMaxHours, "6"),
+            Legal(LegalParameterKeys.MixedNightThresholdHours, "3.5"),
+            Legal(LegalParameterKeys.ShiftWindowNight, """{"from":"20:00","to":"06:00"}"""),
+        ]);
+
+    [Fact]
+    public void RN_031_a_row_keeps_the_values_the_engine_calculated_and_the_structure_of_the_worker()
+    {
+        // The entry carries a fraction of a millisecond, which datetime2(3) does not keep.
+        var entry = new WorkdayPunch(NewId(), PunchTypeCode.ClockIn, At($"{Monday}T08:55") + Duration.FromTicks(1_234_567), At($"{Monday}T08:55"), PunchStatusCode.Valid);
+        var meal = BreakStart($"{Monday}T13:00");
+        var back = BreakEnd($"{Monday}T13:30");
+        var exit = Out($"{Monday}T18:05");
+        var shift = Shift(($"{Monday}T09:00", $"{Monday}T18:00"));
+        var workday = Calculate(Week(Monday, Monday, (Monday, shift)), Later, entry, meal, back, exit).ShouldHaveSingleItem();
+
+        var record = WorkdayRecords.New(Ana, workday, Placement, Sources);
+
+        (record.EmployeeId, record.WorkdayDate, record.Ordinal).ShouldBe((Ana, new DateOnly(2027, 3, 8), 1));
+        (record.EmployerId, record.WorkSiteId, record.DepartmentId).ShouldBe((Placement.EmployerId, Placement.WorkSiteId, Placement.DepartmentId));
+        record.ReferenceTimeZone.ShouldBe("America/Mexico_City");
+        (record.WorkMode, record.DayKind, record.WorkdayType, record.ActualWorkdayType).ShouldBe(("OnSite", "Workday", "Day", "Day"));
+        (record.IsHoliday, record.IsDesignatedToWork, record.ScheduleVersionId).ShouldBe((false, false, VersionId));
+        record.ExpectedStartUtc.ShouldBe(new DateTime(2027, 3, 8, 15, 0, 0, DateTimeKind.Utc));
+        record.ExpectedEndOrdinaryUtc.ShouldBe(new DateTime(2027, 3, 9, 0, 0, 0, DateTimeKind.Utc));
+        record.FirstClockInUtc.ShouldBe(new DateTime(2027, 3, 8, 14, 55, 0, 123, DateTimeKind.Utc), "to the millisecond, as the column keeps it");
+        record.LastClockOutUtc.ShouldBe(new DateTime(2027, 3, 9, 0, 5, 0, DateTimeKind.Utc));
+        record.ScheduledMinutes.ShouldBe(540);
+        var time = workday.Time;
+        (record.GrossMinutes, record.ComputableBreakMinutes, record.NonComputableBreakMinutes, record.EarlyArrivalExcludedMinutes)
+            .ShouldBe((time.GrossMinutes, time.ComputableBreakMinutes, time.NonComputableBreakMinutes, time.EarlyArrivalExcludedMinutes));
+        (record.EffectiveMinutes, record.ProvisionalMinutes, record.DisputedMinutes).ShouldBe((time.EffectiveMinutes, time.ProvisionalMinutes, time.DisputedMinutes));
+        record.GrossMinutes.ShouldBe(549, "08:55:00.123 to 18:05 is 549 whole minutes");
+        WorkdayRecords.StatusOf(record).ShouldBe(WorkdayStates.None);
+        record.CalculationVersion.ShouldBe(WorkdayRecords.CalculationVersion);
+
+        using var segments = JsonDocument.Parse(record.SegmentsJson);
+        var segment = segments.RootElement.GetProperty("segments").EnumerateArray().ShouldHaveSingleItem();
+        segment.GetProperty("start").GetProperty("punchId").GetGuid().ShouldBe(entry.PunchId);
+        segment.GetProperty("start").GetProperty("at").GetString().ShouldBe("2027-03-08T14:55:00.1234567Z", "the JSON keeps the instant whole");
+        segment.GetProperty("end").GetProperty("punchId").GetGuid().ShouldBe(exit.PunchId);
+        var taken = segment.GetProperty("breaks").EnumerateArray().ShouldHaveSingleItem();
+        taken.GetProperty("start").GetProperty("breakType").GetString().ShouldBe("Meal");
+        taken.GetProperty("end").GetProperty("punchId").GetGuid().ShouldBe(back.PunchId);
+        taken.GetProperty("closedByClockOut").GetBoolean().ShouldBeFalse();
+        segments.RootElement.GetProperty("punches").EnumerateArray().Select(static id => id.GetGuid())
+            .ShouldBe([entry.PunchId, meal.PunchId, back.PunchId, exit.PunchId]);
+        segments.RootElement.GetProperty("anomalies").GetArrayLength().ShouldBe(0);
+        segments.RootElement.GetProperty("invalidated").GetArrayLength().ShouldBe(0);
+        segments.RootElement.GetProperty("nightMinutes").GetInt32().ShouldBe(0);
+        record.CalendarSplitJson.ShouldBe($$"""[{"date":"2027-03-08","minutes":{{record.EffectiveMinutes}}}]""");
+    }
+
+    [Fact]
+    public void RN_025_RN_026_the_segments_keep_the_anomalies_the_breaks_deducted_and_their_alerts()
+    {
+        // A meal of the schedule that need not be punched (deducted) and a rest that must be (an alert), neither punched while working, and an entry
+        // without exit long after its deadline.
+        var shift = Shift(($"{Monday}T09:00", $"{Monday}T18:00"));
+        var meal = new PlannedBreak(BreakKind.Meal, new Interval(At($"{Monday}T14:00"), At($"{Monday}T15:00")), Duration.FromMinutes(30), false, false);
+        var rest = new PlannedBreak(BreakKind.Rest, new Interval(At($"{Monday}T11:00"), At($"{Monday}T11:15")), Duration.FromMinutes(15), true, false);
+        var day = Plain(Day(Monday), MexicoCity, shift) with { PlannedBreaks = [meal, rest] };
+        var days = Week(Monday, Monday);
+        days[1] = day;
+        var entry = In($"{Monday}T09:00");
+        var exit = Out($"{Monday}T18:00");
+        var worked = Calculate(days, Later, entry, exit).ShouldHaveSingleItem();
+        var open = Calculate(days, Later, In($"{Monday}T09:00")).ShouldHaveSingleItem();
+
+        using var segments = JsonDocument.Parse(WorkdayRecords.New(Ana, worked, Placement, Sources).SegmentsJson);
+        var deducted = segments.RootElement.GetProperty("deductedBreaks").EnumerateArray().ShouldHaveSingleItem();
+        (deducted.GetProperty("type").GetString(), deducted.GetProperty("expectedMinutes").GetInt32(), deducted.GetProperty("deductedMinutes").GetInt32())
+            .ShouldBe(("Meal", 30, 30));
+        deducted.GetProperty("windowStart").GetString().ShouldBe("2027-03-08T20:00:00Z");
+        var alert = segments.RootElement.GetProperty("alerts").EnumerateArray().ShouldHaveSingleItem();
+        (alert.GetProperty("code").GetString(), alert.GetProperty("type").GetString(), alert.GetProperty("expectedMinutes").GetInt32())
+            .ShouldBe(("BreakNotRecorded", "Rest", 15));
+
+        var incomplete = WorkdayRecords.New(Ana, open, Placement, Sources);
+        incomplete.IsIncomplete.ShouldBeTrue();
+        incomplete.LastClockOutUtc.ShouldBeNull();
+        using var openSegments = JsonDocument.Parse(incomplete.SegmentsJson);
+        var anomaly = openSegments.RootElement.GetProperty("anomalies").EnumerateArray().ShouldHaveSingleItem();
+        (anomaly.GetProperty("code").GetString(), anomaly.GetProperty("missing").GetString()).ShouldBe(("MissingPunch", "ClockOut"));
+        anomaly.GetProperty("relatedPunchId").GetGuid().ShouldBe(open.Punches[0].PunchId);
+        openSegments.RootElement.GetProperty("segments")[0].GetProperty("end").ValueKind.ShouldBe(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public void RN_049_the_effective_time_is_split_by_local_date_of_the_reference_zone()
+    {
+        // The example of RN-049: without a schedule, 31 Dec 23:30 to 1 Jan 07:30 is a workday of 31 Dec with 30 min that day and 450 on the holiday.
+        var workday = Calculate(Week("2026-12-31", "2026-12-31"), Later, In("2026-12-31T23:30"), Out("2027-01-01T07:30")).ShouldHaveSingleItem();
+
+        var record = WorkdayRecords.New(Ana, workday, Placement, Sources);
+
+        record.WorkdayDate.ShouldBe(new DateOnly(2026, 12, 31));
+        record.CalendarSplitJson.ShouldBe("""[{"date":"2026-12-31","minutes":30},{"date":"2027-01-01","minutes":450}]""");
+
+        // Real time, not the time of the clock: Tijuana moves from 02:00 to 03:00 on 14 March 2027, so 22:00 to 06:00 is 2 h on the 13th and 5 h on the 14th.
+        var tijuana = DateTimeZoneProviders.Tzdb["America/Tijuana"];
+        WorkdayRecords.CalendarSplit([new Interval(Instant.FromUtc(2027, 3, 14, 6, 0), Instant.FromUtc(2027, 3, 14, 13, 0))], tijuana)
+            .ShouldBe([(new LocalDate(2027, 3, 13), Duration.FromHours(2)), (new LocalDate(2027, 3, 14), Duration.FromHours(5))]);
+        WorkdayRecords.CalendarSplit([], tijuana).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void RN_222_the_row_keeps_the_values_it_used_and_their_version()
+    {
+        var workday = Calculate(Week(Monday, Monday), Later, In($"{Monday}T09:00"), Out($"{Monday}T17:00")).ShouldHaveSingleItem();
+
+        var record = WorkdayRecords.New(Ana, workday, Placement, Sources);
+
+        using var used = JsonDocument.Parse(record.PolicyVersionsJson);
+        var policies = used.RootElement.GetProperty("policies");
+        policies.GetProperty("Attendance.workday_association_window_minutes").GetInt64().ShouldBe(240);
+        policies.GetProperty("Attendance.segment_merge_gap_hours").GetInt64().ShouldBe(6);
+        policies.GetProperty("Attendance.missing_clockout_grace_hours").GetInt64().ShouldBe(4);
+        policies.GetProperty("Attendance.open_workday_max_hours").GetInt64().ShouldBe(16);
+        policies.GetProperty("Attendance.duplicate_window_seconds").GetInt64().ShouldBe(60);
+        policies.GetProperty("Attendance.break_overrun_grace_minutes").GetInt64().ShouldBe(5);
+        policies.GetProperty("Attendance.early_arrival_counts").GetBoolean().ShouldBeTrue();
+        var legal = used.RootElement.GetProperty("legal").EnumerateArray().ToList();
+        legal.Select(static value => value.GetProperty("key").GetString()).ShouldBe(Sources.Legal.Select(static value => value.Key));
+        legal.Select(static value => value.GetProperty("parameterId").GetGuid()).ShouldBe(Sources.Legal.Select(static value => value.ParameterId));
+        legal.ShouldAllBe(static value => value.GetProperty("parameterSet").GetString() == "LFT-2026-05");
+        legal[1].GetProperty("value").GetDecimal().ShouldBe(7.5m);
+        legal[5].GetProperty("value").GetProperty("from").GetString().ShouldBe("20:00");
+
+        record.RuleSetVersion.Length.ShouldBe(WorkdayRecords.RuleSetVersionLength);
+        record.RuleSetVersion.ShouldAllBe(static c => char.IsAsciiHexDigitLower(c) || char.IsAsciiDigit(c));
+        WorkdayRecords.New(Ana, workday, Placement, Sources).RuleSetVersion.ShouldBe(record.RuleSetVersion, "the same values give the same version");
+        var otherPolicies = Sources with { Policies = Policies with { BreakOverrunGrace = Duration.FromMinutes(10) } };
+        WorkdayRecords.New(Ana, workday, Placement, otherPolicies).RuleSetVersion.ShouldNotBe(record.RuleSetVersion);
+        var otherLegal = Sources with { Legal = [.. Sources.Legal.Skip(1), Legal(LegalParameterKeys.DailyMaxHoursDay, "8")] };
+        WorkdayRecords.New(Ana, workday, Placement, otherLegal).RuleSetVersion.ShouldNotBe(record.RuleSetVersion, "another version of a legal parameter");
+    }
+
+    [Fact]
+    public void RN_223_filling_a_row_leaves_its_key_its_revision_and_the_columns_of_the_blocks_to_come()
+    {
+        var workday = Calculate(Week(Monday, Monday), Later, In($"{Monday}T09:00"), Out($"{Monday}T17:00")).ShouldHaveSingleItem();
+        var calculatedAt = new DateTime(2027, 3, 9, 1, 0, 0, DateTimeKind.Utc);
+        var period = Guid.CreateVersion7();
+        var record = new WorkdayRecord
+        {
+            EmployeeId = Ana,
+            WorkdayDate = new DateOnly(2027, 3, 8),
+            Ordinal = 1,
+            Revision = 7,
+            LastRecalcReason = "PunchRecorded",
+            CalculatedAtUtc = calculatedAt,
+            RowVersion = [1, 2, 3],
+            PayPeriodId = period,
+            LateMinutes = 5,
+            OrdinaryMinutes = 480,
+            IsSundayWork = true,
+            IsPostClose = true,
+            AgreementVersionId = period,
+        };
+
+        WorkdayRecords.Fill(record, workday, Placement, Sources);
+
+        (record.Revision, record.LastRecalcReason, record.CalculatedAtUtc).ShouldBe((7, "PunchRecorded", calculatedAt));
+        record.RowVersion.ShouldBe([1, 2, 3]);
+        (record.PayPeriodId, record.AgreementVersionId, record.LateMinutes, record.OrdinaryMinutes).ShouldBe((period, period, 5, 480));
+        (record.IsSundayWork, record.IsPostClose).ShouldBe((true, true));
+        record.EffectiveMinutes.ShouldBe(480);
+    }
+
+    [Fact]
+    public void RN_031_the_flags_of_a_row_are_those_of_the_event()
+    {
+        WorkdayRecords.StatusOf(new WorkdayRecord()).ShouldBe(WorkdayStates.None);
+        WorkdayRecords.StatusOf(new WorkdayRecord { IsOpen = true, IsCorrected = true, IsPostClose = true })
+            .ShouldBe(WorkdayStates.Open | WorkdayStates.Corrected | WorkdayStates.PostClose);
+        WorkdayRecords.StatusOf(new WorkdayRecord { IsIncomplete = true, IsProvisional = true, IsDisputed = true, HasNoAgreement = true, IsExempt = true })
+            .ShouldBe(WorkdayStates.Incomplete | WorkdayStates.Provisional | WorkdayStates.Disputed | WorkdayStates.NoAgreement | WorkdayStates.Exempt);
+
+        // The bits of the event are those of the engine (RN-031), one by one.
+        Enum.GetValues<WorkdayStates>().Select(static state => (int)state)
+            .ShouldBe(Enum.GetValues<WorkdayFlags>().Select(static flag => (int)flag));
+        Enum.GetNames<WorkdayStates>().ShouldBe(Enum.GetNames<WorkdayFlags>());
+    }
+
+    [Fact]
+    public void An_instant_is_kept_to_the_millisecond()
+    {
+        WorkdayRecords.Utc(Instant.FromUtc(2027, 3, 8, 14, 55, 0) + Duration.FromTicks(9_999)).ShouldBe(new DateTime(2027, 3, 8, 14, 55, 0, DateTimeKind.Utc));
+        WorkdayRecords.Utc(Instant.FromUtc(2027, 3, 8, 14, 55, 0) + Duration.FromTicks(10_000)).ShouldBe(new DateTime(2027, 3, 8, 14, 55, 0, 1, DateTimeKind.Utc));
+        WorkdayRecords.Utc(Instant.FromUtc(2027, 3, 8, 14, 55, 0)).Kind.ShouldBe(DateTimeKind.Utc);
+    }
+
+    private static LegalParameterValue Legal(string key, string json) =>
+        new(Guid.CreateVersion7(), key, JsonDocument.Parse(json).RootElement, new LocalDate(2026, 5, 1), null, LegalLevel.Fixed, ImprovementDirection.None, "LFT", "LFT-2026-05");
+}
