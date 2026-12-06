@@ -804,7 +804,10 @@ describe('the end of an assignment', () => {
     });
     await user.click(screen.getByRole('button', { name: 'Terminar asignación' }));
     expect(await screen.findByRole('status')).toHaveTextContent('Su último día es el 31/03/2027.');
-    expect(await screen.findByRole('row', { name: /Ventas/ })).toHaveTextContent('31/03/2027');
+    // The row is there before and after the list is read again: wait for its new end, not for the row (as the test above).
+    await waitFor(() => {
+      expect(screen.getByRole('row', { name: /Ventas/ })).toHaveTextContent('31/03/2027');
+    });
     // Every end the page shows from the first paint: never the one kept from before while it asks again.
     const shown: string[] = [];
     const watcher = new MutationObserver(() => {
