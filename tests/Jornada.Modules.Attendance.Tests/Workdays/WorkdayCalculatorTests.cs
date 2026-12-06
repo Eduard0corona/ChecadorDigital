@@ -246,6 +246,20 @@ public sealed class WorkdayCalculatorTests
         result.Anomalies.ShouldBe([new MissingPunch(PunchTypeCode.ClockIn, orphan.PunchId)]);
     }
 
+    [Fact]
+    public void RN_025_a_workday_of_only_an_exit_has_neither_its_first_entry_nor_its_last_exit()
+    {
+        var orphan = Out($"{Monday}T15:00");
+
+        var result = Calculate(Week(Monday, Monday), Later, orphan).ShouldHaveSingleItem();
+
+        result.Segments.ShouldBeEmpty();
+        result.FirstClockIn.ShouldBeNull();
+        result.LastClockOut.ShouldBeNull();
+        result.Anomalies.ShouldBe([new MissingPunch(PunchTypeCode.ClockIn, orphan.PunchId)]);
+        result.Flags.ShouldBe(WorkdayFlags.Incomplete);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
