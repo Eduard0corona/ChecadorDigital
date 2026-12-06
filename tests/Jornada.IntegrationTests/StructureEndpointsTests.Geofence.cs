@@ -82,6 +82,7 @@ public sealed partial class StructureEndpointsTests
         var brunoChain = await LedgerTests.ReadChainAsync(identity.Database, Guid.Parse(bruno));
         PunchPipelineTests.BodyOf(brunoChain.Entries.Single())["geofence"]!.ToJsonString()
             .ShouldBe($$"""{"distanceM":300,"geofenceVersion":"{{version}}","result":"Outside"}""", "the distance at 100 m, never the one at 10 m (D34)");
+        PunchPipelineTests.BodyOf(brunoChain.Entries.Single())["signals"]!.ToJsonString().ShouldBe("[]", "a precise reading outside the edge is no signal: only the method fails");
         ChainVerifier.Verify(TenantA, Guid.Parse(bruno), brunoChain.Entries, brunoChain.Head).IsValid.ShouldBeTrue();
 
         // Carla's browser sends no reading (the permission was denied): nothing to place, so the method cannot tell. Indeterminate without a version, the
@@ -109,11 +110,14 @@ public sealed partial class StructureEndpointsTests
         coarse.ShouldBe(HttpStatusCode.Created, vague.ToJsonString());
         var imprecise = vague["punch"]!.AsObject();
         ((string?)imprecise["status"], (string?)imprecise["statusReasonCategory"]).ShouldBe(("UnderReview", "LocationNotVerified"), imprecise.ToJsonString());
+        ((string?)imprecise["verification"]!["outcome"]).ShouldBe("Fail", "a method that could not tell leaves its group without a pass (RN-141, RN-144)");
         JsonNode.DeepEquals(imprecise["verification"]!["methods"], JsonNode.Parse("""[{"method":"Geofence","result":"Indeterminate"}]""")).ShouldBeTrue(imprecise.ToJsonString());
         await ExpectGeofenceAsync(identity.Database, Guid.Parse((string)imprecise["punchId"]!), "Indeterminate", BuildingVersion, 300, 250);
         var diegoChain = await LedgerTests.ReadChainAsync(identity.Database, Guid.Parse(diego));
         PunchPipelineTests.BodyOf(diegoChain.Entries.Single())["geofence"]!.ToJsonString()
             .ShouldBe($$"""{"distanceM":300,"geofenceVersion":"{{version}}","result":"Indeterminate"}""");
+        PunchPipelineTests.BodyOf(diegoChain.Entries.Single())["signals"]!.ToJsonString()
+            .ShouldBe("""["LowLocationAccuracy"]""", "1,500 m is coarser than max_accuracy_m: the signal is what sets Diego apart from Bruno (RF-VER-001 CA2, RN-143; MINOR of #217)");
         ChainVerifier.Verify(TenantA, Guid.Parse(diego), diegoChain.Entries, diegoChain.Head).IsValid.ShouldBeTrue();
 
         // No answer and no event carries the degrees of a worker (PRV-015).

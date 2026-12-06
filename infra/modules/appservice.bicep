@@ -104,7 +104,8 @@ var apps = [
     receivesTraffic: true
     // Cifra y descifra las columnas sensibles con la KEK de cada tenant (BLK-F1-002).
     usesTenantKeys: true
-    loadsBasemaps: false
+    // Sirve el mapa de la web desde basemaps (Reader): el PMTiles por rangos, las fuentes y los íconos (ADR-022, BLK-F1-010 parte 10f-1).
+    loadsBasemaps: true
   }
   {
     name: 'app-jornada-id-${environmentName}'
@@ -174,7 +175,8 @@ var clientAddressSettings = union({
   ClientAddress__GatewayNetworks__0: gatewaySubnetAddressPrefix
 })
 
-// Los municipios del Marco Geoestadístico (05 §7.2): solo el Worker los carga; sin este valor el job no se registra.
+// Los mapas base (05 §13.5): el Worker carga de ahí los municipios del Marco Geoestadístico (05 §7.2) y la Api sirve el mapa de la web (ADR-022);
+// sin este valor el job no se registra y /map responde 404.
 var basemapsSettings = {
   Basemaps__ContainerUri: basemapsContainerUri
 }

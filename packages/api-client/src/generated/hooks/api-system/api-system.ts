@@ -48,6 +48,353 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   return result;
 };
 
+export const getMapGetBasemapUrl = () => {
+
+
+
+
+  return `/api/v1/map/basemap`
+}
+
+/**
+ * El archivo PMTiles del mapa base (© OpenStreetMap contributors, ODbL), servido desde Mexico Central sin CDN ni terceros (ADR-022). Pide un solo rango con Range: bytes=inicio-fin, bytes=inicio- o bytes=-n, de a lo más 16 MiB: responde 206 con Content-Range y la ETag del archivo, que cambia cuando operación lo reemplaza. Sin Range, con varios rangos o con uno mayor: 400 InvalidRange. Un rango que empieza en el final del archivo o después: 416 con Content-Range: bytes *\/tamaño. Sin archivo publicado: 404 BasemapUnavailable.
+ * @summary Un rango de bytes del mapa base de México (PMTiles)
+ */
+export const mapGetBasemap = async ( options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+
+  return apiFetch<void>(getMapGetBasemapUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getMapGetBasemapQueryKey = () => {
+    return [
+    `/api/v1/map/basemap`
+    ] as const;
+    }
+
+
+export const getMapGetBasemapQueryOptions = <TData = Awaited<ReturnType<typeof mapGetBasemap>>, TError = ErrorType<ProblemDetails | void>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof mapGetBasemap>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getMapGetBasemapQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof mapGetBasemap>>> = ({ signal }) => mapGetBasemap({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof mapGetBasemap>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type MapGetBasemapQueryResult = NonNullable<Awaited<ReturnType<typeof mapGetBasemap>>>
+export type MapGetBasemapQueryError = ErrorType<ProblemDetails | void>
+
+
+/**
+ * El archivo PMTiles del mapa base (© OpenStreetMap contributors, ODbL), servido desde Mexico Central sin CDN ni terceros (ADR-022). Pide un solo rango con Range: bytes=inicio-fin, bytes=inicio- o bytes=-n, de a lo más 16 MiB: responde 206 con Content-Range y la ETag del archivo, que cambia cuando operación lo reemplaza. Sin Range, con varios rangos o con uno mayor: 400 InvalidRange. Un rango que empieza en el final del archivo o después: 416 con Content-Range: bytes *\/tamaño. Sin archivo publicado: 404 BasemapUnavailable.
+ * @summary Un rango de bytes del mapa base de México (PMTiles)
+ */
+export function useMapGetBasemap<TData = Awaited<ReturnType<typeof mapGetBasemap>>, TError = ErrorType<ProblemDetails | void>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof mapGetBasemap>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof mapGetBasemap>>,
+          TError,
+          Awaited<ReturnType<typeof mapGetBasemap>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * El archivo PMTiles del mapa base (© OpenStreetMap contributors, ODbL), servido desde Mexico Central sin CDN ni terceros (ADR-022). Pide un solo rango con Range: bytes=inicio-fin, bytes=inicio- o bytes=-n, de a lo más 16 MiB: responde 206 con Content-Range y la ETag del archivo, que cambia cuando operación lo reemplaza. Sin Range, con varios rangos o con uno mayor: 400 InvalidRange. Un rango que empieza en el final del archivo o después: 416 con Content-Range: bytes *\/tamaño. Sin archivo publicado: 404 BasemapUnavailable.
+ * @summary Un rango de bytes del mapa base de México (PMTiles)
+ */
+export function useMapGetBasemap<TData = Awaited<ReturnType<typeof mapGetBasemap>>, TError = ErrorType<ProblemDetails | void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof mapGetBasemap>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof mapGetBasemap>>,
+          TError,
+          Awaited<ReturnType<typeof mapGetBasemap>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * El archivo PMTiles del mapa base (© OpenStreetMap contributors, ODbL), servido desde Mexico Central sin CDN ni terceros (ADR-022). Pide un solo rango con Range: bytes=inicio-fin, bytes=inicio- o bytes=-n, de a lo más 16 MiB: responde 206 con Content-Range y la ETag del archivo, que cambia cuando operación lo reemplaza. Sin Range, con varios rangos o con uno mayor: 400 InvalidRange. Un rango que empieza en el final del archivo o después: 416 con Content-Range: bytes *\/tamaño. Sin archivo publicado: 404 BasemapUnavailable.
+ * @summary Un rango de bytes del mapa base de México (PMTiles)
+ */
+export function useMapGetBasemap<TData = Awaited<ReturnType<typeof mapGetBasemap>>, TError = ErrorType<ProblemDetails | void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof mapGetBasemap>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * El archivo PMTiles del mapa base (© OpenStreetMap contributors, ODbL), servido desde Mexico Central sin CDN ni terceros (ADR-022). Pide un solo rango con Range: bytes=inicio-fin, bytes=inicio- o bytes=-n, de a lo más 16 MiB: responde 206 con Content-Range y la ETag del archivo, que cambia cuando operación lo reemplaza. Sin Range, con varios rangos o con uno mayor: 400 InvalidRange. Un rango que empieza en el final del archivo o después: 416 con Content-Range: bytes *\/tamaño. Sin archivo publicado: 404 BasemapUnavailable.
+ * @summary Un rango de bytes del mapa base de México (PMTiles)
+ */
+export function useMapGetBasemap<TData = Awaited<ReturnType<typeof mapGetBasemap>>, TError = ErrorType<ProblemDetails | void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof mapGetBasemap>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getMapGetBasemapQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getMapGetGlyphsUrl = (fontstack: string,
+    range: string,) => {
+
+
+
+
+  return `/api/v1/map/glyphs/${fontstack}/${range}.pbf`
+}
+
+/**
+ * Una fuente (sin respaldo de otras, sin comas) y un bloque de 256 puntos de código, como los pide MapLibre: 0-255, 256-511… hasta 65280-65535. Un nombre o un bloque que no tiene esa forma: 400 InvalidMapFile; uno que operación no publicó: 404 BasemapUnavailable.
+ * @summary Los glifos de una fuente del estilo del mapa, en bloques de 256 caracteres
+ */
+export const mapGetGlyphs = async (fontstack: string,
+    range: string, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+
+  return apiFetch<void>(getMapGetGlyphsUrl(fontstack,range),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getMapGetGlyphsQueryKey = (fontstack: string,
+    range: string,) => {
+    return [
+    `/api/v1/map/glyphs/${fontstack}/${range}.pbf`
+    ] as const;
+    }
+
+
+export const getMapGetGlyphsQueryOptions = <TData = Awaited<ReturnType<typeof mapGetGlyphs>>, TError = ErrorType<ProblemDetails>>(fontstack: string,
+    range: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof mapGetGlyphs>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getMapGetGlyphsQueryKey(fontstack,range);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof mapGetGlyphs>>> = ({ signal }) => mapGetGlyphs(fontstack,range, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: fontstack !== null && fontstack !== undefined && range !== null && range !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof mapGetGlyphs>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type MapGetGlyphsQueryResult = NonNullable<Awaited<ReturnType<typeof mapGetGlyphs>>>
+export type MapGetGlyphsQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * Una fuente (sin respaldo de otras, sin comas) y un bloque de 256 puntos de código, como los pide MapLibre: 0-255, 256-511… hasta 65280-65535. Un nombre o un bloque que no tiene esa forma: 400 InvalidMapFile; uno que operación no publicó: 404 BasemapUnavailable.
+ * @summary Los glifos de una fuente del estilo del mapa, en bloques de 256 caracteres
+ */
+export function useMapGetGlyphs<TData = Awaited<ReturnType<typeof mapGetGlyphs>>, TError = ErrorType<ProblemDetails>>(
+ fontstack: string,
+    range: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof mapGetGlyphs>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof mapGetGlyphs>>,
+          TError,
+          Awaited<ReturnType<typeof mapGetGlyphs>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Una fuente (sin respaldo de otras, sin comas) y un bloque de 256 puntos de código, como los pide MapLibre: 0-255, 256-511… hasta 65280-65535. Un nombre o un bloque que no tiene esa forma: 400 InvalidMapFile; uno que operación no publicó: 404 BasemapUnavailable.
+ * @summary Los glifos de una fuente del estilo del mapa, en bloques de 256 caracteres
+ */
+export function useMapGetGlyphs<TData = Awaited<ReturnType<typeof mapGetGlyphs>>, TError = ErrorType<ProblemDetails>>(
+ fontstack: string,
+    range: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof mapGetGlyphs>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof mapGetGlyphs>>,
+          TError,
+          Awaited<ReturnType<typeof mapGetGlyphs>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Una fuente (sin respaldo de otras, sin comas) y un bloque de 256 puntos de código, como los pide MapLibre: 0-255, 256-511… hasta 65280-65535. Un nombre o un bloque que no tiene esa forma: 400 InvalidMapFile; uno que operación no publicó: 404 BasemapUnavailable.
+ * @summary Los glifos de una fuente del estilo del mapa, en bloques de 256 caracteres
+ */
+export function useMapGetGlyphs<TData = Awaited<ReturnType<typeof mapGetGlyphs>>, TError = ErrorType<ProblemDetails>>(
+ fontstack: string,
+    range: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof mapGetGlyphs>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Una fuente (sin respaldo de otras, sin comas) y un bloque de 256 puntos de código, como los pide MapLibre: 0-255, 256-511… hasta 65280-65535. Un nombre o un bloque que no tiene esa forma: 400 InvalidMapFile; uno que operación no publicó: 404 BasemapUnavailable.
+ * @summary Los glifos de una fuente del estilo del mapa, en bloques de 256 caracteres
+ */
+export function useMapGetGlyphs<TData = Awaited<ReturnType<typeof mapGetGlyphs>>, TError = ErrorType<ProblemDetails>>(
+ fontstack: string,
+    range: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof mapGetGlyphs>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getMapGetGlyphsQueryOptions(fontstack,range,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getMapGetSpriteUrl = (file: string,) => {
+
+
+
+
+  return `/api/v1/map/sprites/${file}`
+}
+
+/**
+ * El nombre del juego de íconos en minúsculas, con @2x para pantallas densas, y la extensión .json o .png (light.json, light@2x.png). Otro nombre: 400 InvalidMapFile; uno que operación no publicó: 404 BasemapUnavailable.
+ * @summary Un archivo de los íconos del estilo del mapa (índice JSON o imagen PNG, normal o @2x)
+ */
+export const mapGetSprite = async (file: string, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+
+  return apiFetch<void>(getMapGetSpriteUrl(file),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getMapGetSpriteQueryKey = (file: string,) => {
+    return [
+    `/api/v1/map/sprites/${file}`
+    ] as const;
+    }
+
+
+export const getMapGetSpriteQueryOptions = <TData = Awaited<ReturnType<typeof mapGetSprite>>, TError = ErrorType<ProblemDetails>>(file: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof mapGetSprite>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getMapGetSpriteQueryKey(file);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof mapGetSprite>>> = ({ signal }) => mapGetSprite(file, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: file !== null && file !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof mapGetSprite>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type MapGetSpriteQueryResult = NonNullable<Awaited<ReturnType<typeof mapGetSprite>>>
+export type MapGetSpriteQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * El nombre del juego de íconos en minúsculas, con @2x para pantallas densas, y la extensión .json o .png (light.json, light@2x.png). Otro nombre: 400 InvalidMapFile; uno que operación no publicó: 404 BasemapUnavailable.
+ * @summary Un archivo de los íconos del estilo del mapa (índice JSON o imagen PNG, normal o @2x)
+ */
+export function useMapGetSprite<TData = Awaited<ReturnType<typeof mapGetSprite>>, TError = ErrorType<ProblemDetails>>(
+ file: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof mapGetSprite>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof mapGetSprite>>,
+          TError,
+          Awaited<ReturnType<typeof mapGetSprite>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * El nombre del juego de íconos en minúsculas, con @2x para pantallas densas, y la extensión .json o .png (light.json, light@2x.png). Otro nombre: 400 InvalidMapFile; uno que operación no publicó: 404 BasemapUnavailable.
+ * @summary Un archivo de los íconos del estilo del mapa (índice JSON o imagen PNG, normal o @2x)
+ */
+export function useMapGetSprite<TData = Awaited<ReturnType<typeof mapGetSprite>>, TError = ErrorType<ProblemDetails>>(
+ file: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof mapGetSprite>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof mapGetSprite>>,
+          TError,
+          Awaited<ReturnType<typeof mapGetSprite>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * El nombre del juego de íconos en minúsculas, con @2x para pantallas densas, y la extensión .json o .png (light.json, light@2x.png). Otro nombre: 400 InvalidMapFile; uno que operación no publicó: 404 BasemapUnavailable.
+ * @summary Un archivo de los íconos del estilo del mapa (índice JSON o imagen PNG, normal o @2x)
+ */
+export function useMapGetSprite<TData = Awaited<ReturnType<typeof mapGetSprite>>, TError = ErrorType<ProblemDetails>>(
+ file: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof mapGetSprite>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * El nombre del juego de íconos en minúsculas, con @2x para pantallas densas, y la extensión .json o .png (light.json, light@2x.png). Otro nombre: 400 InvalidMapFile; uno que operación no publicó: 404 BasemapUnavailable.
+ * @summary Un archivo de los íconos del estilo del mapa (índice JSON o imagen PNG, normal o @2x)
+ */
+export function useMapGetSprite<TData = Awaited<ReturnType<typeof mapGetSprite>>, TError = ErrorType<ProblemDetails>>(
+ file: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof mapGetSprite>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getMapGetSpriteQueryOptions(file,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 export const getSystemGetTimeUrl = () => {
 
 

@@ -128,6 +128,12 @@ internal static class OperationFixtures
         // API-System (BLK-F1-006 part 6g-1): the time of the server, for any session; no ids.
         ["System_GetTime"] = new(),
 
+        // API-System, the base map (BLK-F1-010 part 10f-1): for any session, no ids. The names are not ids, only the parts of the path of a file; without
+        // the container of the base maps (the tests), each one is 404 to whoever gets through.
+        ["Map_GetBasemap"] = new() { Headers = static _ => new Dictionary<string, string>(StringComparer.Ordinal) { ["Range"] = "bytes=0-16383" } },
+        ["Map_GetGlyphs"] = new() { Seed = static (_, _) => PathOf(("fontstack", "Noto Sans Regular"), ("range", "0-255")) },
+        ["Map_GetSprite"] = new() { Seed = static (_, _) => PathOf(("file", "light.json")) },
+
         // API-Platform, the regulatory catalogue (BLK-F1-001): global data of the platform, no tenant (PlatformData). No tenant role reaches them.
         ["RegulatoryParameterSets_List"] = new(),
         ["RegulatoryParameterSets_Get"] = new() { Seed = static (database, _) => DraftSetAsync(database), PlatformData = true },
@@ -567,6 +573,10 @@ internal static class OperationFixtures
             Body = static (_, ids) => new { workSiteId = ids["workSiteId"], lat = 25.6866m, lon = -100.3161m, accuracyM = 15 },
         },
     };
+
+    /// <summary>The values of a path that names no id (nothing to seed).</summary>
+    private static Task<IReadOnlyDictionary<string, string>> PathOf(params (string Name, string Value)[] values) =>
+        Task.FromResult<IReadOnlyDictionary<string, string>>(values.ToDictionary(static value => value.Name, static value => value.Value, StringComparer.Ordinal));
 
     /// <summary>The name of the seeded geofences, which a PUT of the fixture repeats.</summary>
     private const string SeededGeofenceName = "TST-050";
