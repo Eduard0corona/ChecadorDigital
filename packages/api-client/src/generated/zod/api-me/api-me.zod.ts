@@ -9,10 +9,15 @@ import * as zod from 'zod';
 
 
 /**
- * Se lee igual que al registrar un marcaje (RN-141, RF-VER-010): la fecha en la zona del centro, la modalidad efectiva de ese día y los canales de la regla de verificación del trabajador en esa modalidad. La web solo ofrece su botón si Web es uno de ellos (09 F-02). Lleva también duplicateWindowSeconds, la ventana de su política en la que el cliente no crea otro marcaje del mismo tipo después de uno aceptado (RN-023, RF-MAR-005). Sin expediente vinculado o sin relación laboral vigente responde status InactiveEmployment sin día. No incluye todavía los métodos por tipo, las geocercas, el horario, la ventana offline ni el umbral de reloj de 07, que llegan con la app.
+ * Se lee igual que al registrar un marcaje (RN-141, RF-VER-010): la fecha en la zona del centro, la modalidad efectiva de ese día y los canales de la regla de verificación del trabajador en esa modalidad. La web solo ofrece su botón si Web es uno de ellos (09 F-02). Lleva también duplicateWindowSeconds, la ventana de su política en la que el cliente no crea otro marcaje del mismo tipo después de uno aceptado (RN-023, RF-MAR-005), los métodos de la regla por tipo de marcaje y, cuando algún tipo del día lee la ubicación, location: los umbrales de RN-142 y, si alguno pide Geofence, las geocercas del centro vigentes ahora en GeoJSON con su versión (05 §6.3, RF-VER-002 CA3); location es null cuando ningún tipo la lee (PRV-016). Sin expediente vinculado o sin relación laboral vigente responde status InactiveEmployment sin día. No incluye todavía el horario, la ventana offline ni el umbral de reloj de 07, que llegan con la app.
  * @summary Dónde y cómo marca hoy el trabajador: la modalidad del día y los canales que permite su regla de verificación
  */
 export const meGetPunchContextResponseDuplicateWindowSecondsRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetPunchContextResponseLocationTwoMaxAccuracyMRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetPunchContextResponseLocationTwoMarginMRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetPunchContextResponseLocationTwoGeofencesItemCenterTwoCoordinatesItemRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+export const meGetPunchContextResponseLocationTwoGeofencesItemRadiusMRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetPunchContextResponseLocationTwoGeofencesItemPolygonTwoCoordinatesItemItemItemRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
 
 
 export const MeGetPunchContextResponse = zod.object({
@@ -28,6 +33,27 @@ export const MeGetPunchContextResponse = zod.object({
   "clockOut": zod.array(zod.array(zod.string())),
   "breakStart": zod.array(zod.array(zod.string())),
   "breakEnd": zod.array(zod.array(zod.string()))
+})]),
+  "location": zod.union([zod.null(),zod.object({
+  "maxAccuracyM": zod.union([zod.int(),zod.stringFormat('int32', meGetPunchContextResponseLocationTwoMaxAccuracyMRegExpTwo)]),
+  "marginM": zod.union([zod.int(),zod.stringFormat('int32', meGetPunchContextResponseLocationTwoMarginMRegExpTwo)]),
+  "geofences": zod.array(zod.object({
+  "geofenceId": zod.uuid(),
+  "versionId": zod.uuid(),
+  "name": zod.string(),
+  "shape": zod.string(),
+  "center": zod.union([zod.null(),zod.object({
+  "type": zod.string(),
+  "coordinates": zod.array(zod.union([zod.number(),zod.stringFormat('double', meGetPunchContextResponseLocationTwoGeofencesItemCenterTwoCoordinatesItemRegExpTwo)]))
+})]),
+  "radiusM": zod.union([zod.int(),zod.stringFormat('int32', meGetPunchContextResponseLocationTwoGeofencesItemRadiusMRegExpTwo)]).nullable(),
+  "polygon": zod.union([zod.null(),zod.object({
+  "type": zod.string(),
+  "coordinates": zod.array(zod.array(zod.array(zod.union([zod.number(),zod.stringFormat('double', meGetPunchContextResponseLocationTwoGeofencesItemPolygonTwoCoordinatesItemItemItemRegExpTwo)]))))
+})]),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable()
+}))
 })])
 })
 

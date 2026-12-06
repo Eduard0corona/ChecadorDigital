@@ -1,6 +1,7 @@
 using Jornada.Application;
 using Jornada.Application.Authorization;
 using Jornada.Modules.Organization.Contracts;
+using Jornada.Modules.Organization.Contracts.Verification;
 using Jornada.Modules.Scheduling.Contracts;
 using Jornada.SharedKernel;
 using NodaTime;
@@ -45,9 +46,11 @@ internal sealed class GetMyPunchContextHandler(ITenantMembers members, IOrganiza
                 WorkMode: null,
                 Channels: [],
                 DuplicateWindowSeconds: null,
-                Methods: null);
+                Methods: null,
+                Location: null);
         }
 
+        var rule = day.Where.VerificationRule.Definition.For(day.Mode);
         return new MyPunchContext(
             Active,
             serverInstant,
@@ -56,6 +59,25 @@ internal sealed class GetMyPunchContextHandler(ITenantMembers members, IOrganiza
             day.Mode.ToString(),
             [.. day.Channels.Select(static channel => channel.ToString())],
             (int)day.Where.Policies.DuplicateWindow.TotalSeconds,
-            PunchTypeMethods.Of(day.Where.VerificationRule.Definition.For(day.Mode)));
+            PunchTypeMethods.Of(rule),
+            await LocationAsync(day, rule, now, cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// The location of the day: none when no type of punch asks for it, the thresholds alone when only <c>FreeLocation</c> does, and the geofences in force
+    /// now when some type asks for <c>Geofence</c> (what <see cref="GeofenceEvaluator"/> evaluates at the same work site).
+    /// </summary>
+    private async Task<PunchLocationContext?> LocationAsync(PunchDay day, ModeRequirement rule, Instant now, CancellationToken cancellationToken)
+    {
+        var asked = PunchLocationContext.Asked(rule);
+        if (asked == LocationRequirement.None)
+        {
+            return null;
+        }
+
+        var geofences = asked == LocationRequirement.Geofence
+            ? await organization.GetGeofencesInForceAsync(day.Where.WorkSiteId, now, cancellationToken).ConfigureAwait(false)
+            : [];
+        return new PunchLocationContext(day.Where.Policies.MaxAccuracyM, day.Where.Policies.MarginM, [.. geofences.Select(PunchGeofence.Of)]);
     }
 }

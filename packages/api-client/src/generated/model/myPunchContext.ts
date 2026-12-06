@@ -5,6 +5,7 @@
  * API REST de Jornada, registro electrónico de jornada. Versionada por ruta (/api/v1); los errores usan Problem Details (RFC 9457) con códigos estables.
  * OpenAPI spec version: 1.0.0
  */
+import type { PunchLocationContext } from './punchLocationContext';
 import type { PunchTypeMethods } from './punchTypeMethods';
 
 export interface MyPunchContext {
@@ -23,4 +24,5 @@ export interface MyPunchContext {
      */
   duplicateWindowSeconds: number | string | null;
   methods: null | PunchTypeMethods;
+  location: null | PunchLocationContext;
 }

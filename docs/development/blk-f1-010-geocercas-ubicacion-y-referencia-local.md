@@ -1,6 +1,6 @@
 # BLK-F1-010 — Geocercas, ubicación y referencia local
 
-> **Estado (6-dic-2026):** en curso. Las partes 10a-1, 10a-2, 10b-1, 10b-2, 10b-3, 10c-1, 10c-2, 10c-3 y 10d-1 están en `main` (Eduard0corona/ChecadorDigital#206, Eduard0corona/ChecadorDigital#207, Eduard0corona/ChecadorDigital#208, Eduard0corona/ChecadorDigital#209, Eduard0corona/ChecadorDigital#211, Eduard0corona/ChecadorDigital#212, Eduard0corona/ChecadorDigital#213, Eduard0corona/ChecadorDigital#214 y Eduard0corona/ChecadorDigital#215), y la parte 10d-2 es este PR.
+> **Estado (6-dic-2026):** en curso. Las partes 10a-1, 10a-2, 10b-1, 10b-2, 10b-3, 10c-1, 10c-2, 10c-3, 10d-1 y 10d-2 están en `main` (Eduard0corona/ChecadorDigital#206, Eduard0corona/ChecadorDigital#207, Eduard0corona/ChecadorDigital#208, Eduard0corona/ChecadorDigital#209, Eduard0corona/ChecadorDigital#211, Eduard0corona/ChecadorDigital#212, Eduard0corona/ChecadorDigital#213, Eduard0corona/ChecadorDigital#214, Eduard0corona/ChecadorDigital#215 y Eduard0corona/ChecadorDigital#216), y la parte 10e es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-009. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-009.
 >
@@ -19,8 +19,8 @@
 >    - **10c-3** (§8): la carga mensual del Marco Geoestadístico del INEGI desde nuestro Blob, el acceso del Worker en Bicep y la guía de operación.
 > 4. **10d**: la ubicación en el marcaje, en dos PR:
 >    - **10d-1** (§9): el sobre acepta `evidence.location`; `time.PunchLocation` cifrada, con sal y `RetainUntilUtc` a 90 días; `locationCommitment` en la cadena; ubicación libre; zona de captura por municipio (RN-001);
->    - **10d-2** (este PR; §10): el evaluador de geocercas en el marcaje: `GeofenceResult`, la distancia a 100 m en `Punch` y en la cadena, y la distancia a 10 m en `PunchLocation` (D34).
-> 5. **10e**: `/me/punch-context` con la ubicación que pide la regla y las geocercas vigentes en GeoJSON.
+>    - **10d-2** (§10): el evaluador de geocercas en el marcaje: `GeofenceResult`, la distancia a 100 m en `Punch` y en la cadena, y la distancia a 10 m en `PunchLocation` (D34).
+> 5. **10e** (este PR; §11): `/me/punch-context` con la ubicación que pide la regla y las geocercas vigentes en GeoJSON.
 > 6. **10f**: el mapa (ADR-022), en dos PR: los mosaicos PMTiles servidos por rangos desde Mexico Central, y `@jornada/map` con su editor.
 > 7. **10g**: UX-092, las zonas de un centro en la web, con un editor alternativo sin mapa. Registra RF-ADM-004 en el gate TST-090 (§4).
 > 8. **10h**: la ubicación en el portal `/mi`, la E2E con geolocalización y axe, TST-097, y el cierre del bloque.
@@ -475,8 +475,9 @@ El marcaje web evalúa su lectura contra las geocercas de su centro cuando la re
 
 | ID | Prueba |
 |---|---|
-| RF-VER-002 CA1 (dentro: válido, 0 m) y CA2 (fuera: en revisión, 300 m en la cadena y 250 m para el revisor) | `StructureEndpointsTests` › `RF_VER_002_inside_its_geofence_a_punch_is_valid_and_outside_or_without_a_reading_it_goes_to_review_with_the_distance_of_D34` |
+| RF-VER-002 CA1 (dentro: válido, 0 m) y CA2 (fuera: en revisión, 300 m en la cadena y 250 m para el revisor) | `StructureEndpointsTests` › `RF_VER_002_inside_its_geofence_a_punch_is_valid_and_outside_coarse_or_without_a_reading_it_goes_to_review_with_the_distance_of_D34` |
 | D18 (sin lectura: `Indeterminate` sin versión, en revisión) | la misma prueba (Carla) |
+| RN-142 y D18 (lectura más gruesa que `max_accuracy_m`: `Indeterminate` con su versión y sus distancias, en revisión con `LowLocationAccuracy`; MINOR de Eduard0corona/ChecadorDigital#216, agregado en 10e) | la misma prueba (Diego); `PunchSchemaTests` › `A_punch_is_wholly_provisional_or_wholly_canonical` (el control que `CK_Punch_Geofence` acepta) |
 | D34 y 05 §5.3 (`geofence` en la cadena con la distancia de 100 m; `jornada-verify`) | la misma prueba |
 | RN-142 (el método es lo que dicen las geocercas a la hora confiable, con los umbrales de la política) | `PunchGeofenceTests` › `RF_VER_002_the_method_is_what_the_geofences_of_the_work_site_say_of_the_reading_at_the_trusted_time`, `Without_a_reading_the_method_cannot_tell_and_asks_nothing` |
 | 06 `MethodResultsJson` y `PunchRecorded.geofence` | `PunchGeofenceTests` › `The_element_of_the_method_names_the_result_the_distance_at_100_m_and_the_version_and_without_a_version_only_the_result`, `D34_the_body_of_PunchRecorded_carries_the_geofence_of_the_punch_with_its_distance_at_100_m` |
@@ -487,3 +488,35 @@ El marcaje web evalúa su lectura contra las geocercas de su centro cuando la re
 - 06 ENT-Punch: `CK_Punch_Geofence` (coherencia de resultado, versión y distancia; un `Inside` guarda 0) y `CK_Punch_GeofenceDistance` con `>= 0`.
 - 06 ENT-Punch `MethodResultsJson`: el elemento de `Geofence` sin versión es `{"m":"Geofence","r":"Indeterminate"}`, sin `distanceM` ni `gv`.
 - 03 RN-142: una geocerca sin lectura es `Indeterminate`.
+
+## 11. La ubicación en el contexto del marcaje (parte 10e)
+
+07 pide que `GET /me/punch-context` traiga "geocercas vigentes (GeoJSON + versión)", para que la app evalúe sin conexión con la versión descargada (05 §6.3, RF-VER-002 CA3). Esta parte agrega la ubicación al contexto:
+
+- **`location`** en `MyPunchContext`:
+  - es `null` cuando ningún tipo de marcaje del día lee la ubicación (ni `Geofence` ni `FreeLocation`); entonces el cliente no la pide (PRV-016). También es `null` sin relación laboral vigente;
+  - con `FreeLocation` como lo más que pide la regla, trae solo los umbrales de RN-142 del trabajador (`maxAccuracyM`, `marginM`) y ninguna geocerca;
+  - con `Geofence` en algún tipo, trae además las geocercas del centro vigentes en ese instante del servidor. Son las mismas que evalúa `POST /punches` (`GeofenceEvaluator`): `ValidFrom ≤ t < ValidTo`, por nombre y luego por versión.
+- **Cada geocerca** (`PunchGeofence`) lleva el id, la versión, el nombre, la forma, el `Point` del centro con su radio o el `Polygon` con un anillo cerrado y antihorario, y su vigencia. Es el mismo GeoJSON de `/geofences` (RFC 7946, `[longitud, latitud]`).
+- **Organización** agrega `IOrganizationQueries.GetGeofencesInForceAsync(workSite, at)` (`GeofenceChecks.InForceAsync`). Hace la misma lectura con holgura que `EvaluateGeofencesAsync` y después filtra exacto en memoria.
+- Los grados son los de las zonas del centro, nunca los de un trabajador. La respuesta no lleva ninguna lectura.
+- **Cliente:** `packages/api-client` regenerado (`PunchLocationContext`, `PunchGeofence`, `PunchGeofencePoint`, `PunchGeofencePolygon`). Las pruebas de la web agregan `location: null`. La web la usa en 10h; la app, con BLK-F1-012.
+
+**Decisiones y supuestos de la parte:**
+
+- `SUPUESTO:` 07 no da el esquema del endpoint. La ubicación va en un objeto propio (`location`), con los umbrales y las geocercas juntos, porque la app los necesita juntos para evaluar.
+- `SUPUESTO:` el punto y el polígono tienen nombres propios en OpenAPI (`PunchGeofencePoint`, `PunchGeofencePolygon`) con la misma forma que `GeoJsonPoint` y `GeoJsonPolygon` de `/geofences`. Así cada módulo es dueño de sus contratos (05 §3.3) y los esquemas no chocan.
+- Un tipo que pide `Geofence` en un centro sin geocercas trae una lista vacía: el marcaje irá a revisión (D18), y el aviso de RF-ADM-003 CA2 (§5) ya lo advierte al guardar la regla.
+- **MINOR de Eduard0corona/ChecadorDigital#216 (10d-2):** el `Indeterminate` de una lectura gruesa, el que más se verá con un navegador de escritorio, no tenía prueba. `CK_Punch_Geofence` lo acepta con versión y distancia, y ahora hay un control positivo en `PunchSchemaTests` y un caso de integración (Diego, a 1,500 m de precisión) que revisa la fila, `MethodResultsJson`, `DistanceToGeofenceM`, la cadena y `jornada-verify` (§10).
+
+**Trazabilidad:**
+
+| ID | Prueba |
+|---|---|
+| RF-VER-002 CA3, 07 `GET /me/punch-context` (las geocercas vigentes con su versión y su GeoJSON; la desactivada y la versión anterior no) | `StructureEndpointsTests` › `RF_VER_002_CA3_the_punch_context_gives_the_geofences_in_force_of_the_work_site_only_when_the_day_reads_the_location` |
+| PRV-016 (sin un método que la lea, no hay ubicación que pedir; con `FreeLocation`, los umbrales sin geocercas) | la misma prueba (Bruno y Carla); `PunchContextTests` › `PRV_016_the_location_is_asked_for_when_some_type_of_punch_reads_it_and_the_geofence_wins_over_a_free_reading` |
+| GeoJSON de RFC 7946 con la versión y su vigencia | `PunchContextTests` › `RF_VER_002_a_geofence_in_force_is_given_as_the_GeoJSON_of_geofences_with_its_version_and_its_period` |
+
+**Cambios a docs propuestos:**
+
+- 07 `GET /me/punch-context`: el esquema de `location`, con `maxAccuracyM`, `marginM` y `geofences`, cada una con `geofenceId`, `versionId`, `name`, `shape`, `center`, `radiusM`, `polygon`, `validFrom` y `validTo`. Y la regla: es `null` cuando ningún tipo del día lee la ubicación.

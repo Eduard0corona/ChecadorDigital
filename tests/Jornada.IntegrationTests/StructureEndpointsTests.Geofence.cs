@@ -21,7 +21,7 @@ public sealed partial class StructureEndpointsTests
     private static readonly Guid BuildingVersion = Guid.Parse("0193a0b1-0000-7000-8000-0000000010d2");
 
     [Fact]
-    public async Task RF_VER_002_inside_its_geofence_a_punch_is_valid_and_outside_or_without_a_reading_it_goes_to_review_with_the_distance_of_D34()
+    public async Task RF_VER_002_inside_its_geofence_a_punch_is_valid_and_outside_coarse_or_without_a_reading_it_goes_to_review_with_the_distance_of_D34()
     {
         await using var identity = await IdentityServer.StartAsync(sql);
         await using var api = await ApiServer.StartAsync(identity);
@@ -31,6 +31,7 @@ public sealed partial class StructureEndpointsTests
         var ana = await WorkerIdAsync(hr, Worker("E-001", alfa, oficina, kioskOnly: true));
         var bruno = await WorkerIdAsync(hr, Worker("E-002", alfa, oficina, kioskOnly: true));
         var carla = await WorkerIdAsync(hr, Worker("E-003", alfa, oficina, kioskOnly: true));
+        var diego = await WorkerIdAsync(hr, Worker("E-004", alfa, oficina, kioskOnly: true));
 
         // From 1-oct the office punches from the browser inside its geofence: a circle of 150 m around the building, in force since that day (RN-142).
         var rule = await ChannelRuleIdAsync(admin, "Geocerca", """{"allowedChannels":["Web"],"default":{"allOf":[{"anyOf":["Geofence"]}]}}""");
@@ -100,8 +101,23 @@ public sealed partial class StructureEndpointsTests
         PunchPipelineTests.BodyOf((await LedgerTests.ReadChainAsync(identity.Database, Guid.Parse(carla))).Entries.Single())["geofence"]!.ToJsonString()
             .ShouldBe("""{"distanceM":null,"geofenceVersion":null,"result":"Indeterminate"}""");
 
+        // Diego's browser, at Bruno's point, only knows it within 1,500 m: coarser than max_accuracy_m (100 m) and its circle does not fit in the
+        // geofence, so the method cannot say inside nor outside (RN-142). Indeterminate, but with the version it was compared with and its distances: the
+        // punch "en revisión" with LowLocationAccuracy, the row that CK_Punch_Geofence takes, and the entry that jornada-verify accepts (MINOR of #216, D18).
+        using var diegoClient = await ClientAsync(identity, october, await WorkerPersonAsync(identity, diego, workMode: null));
+        var (coarse, vague) = await PunchPipelineTests.PostAsync(diegoClient, Located(Guid.CreateVersion7(), Reading("24.8090650", "-107.3900120", 1500)));
+        coarse.ShouldBe(HttpStatusCode.Created, vague.ToJsonString());
+        var imprecise = vague["punch"]!.AsObject();
+        ((string?)imprecise["status"], (string?)imprecise["statusReasonCategory"]).ShouldBe(("UnderReview", "LocationNotVerified"), imprecise.ToJsonString());
+        JsonNode.DeepEquals(imprecise["verification"]!["methods"], JsonNode.Parse("""[{"method":"Geofence","result":"Indeterminate"}]""")).ShouldBeTrue(imprecise.ToJsonString());
+        await ExpectGeofenceAsync(identity.Database, Guid.Parse((string)imprecise["punchId"]!), "Indeterminate", BuildingVersion, 300, 250);
+        var diegoChain = await LedgerTests.ReadChainAsync(identity.Database, Guid.Parse(diego));
+        PunchPipelineTests.BodyOf(diegoChain.Entries.Single())["geofence"]!.ToJsonString()
+            .ShouldBe($$"""{"distanceM":300,"geofenceVersion":"{{version}}","result":"Indeterminate"}""");
+        ChainVerifier.Verify(TenantA, Guid.Parse(diego), diegoChain.Entries, diegoChain.Head).IsValid.ShouldBeTrue();
+
         // No answer and no event carries the degrees of a worker (PRV-015).
-        foreach (var answer in new[] { body, review, unknown })
+        foreach (var answer in new[] { body, review, unknown, vague })
         {
             answer.ToJsonString().ShouldNotContain("24.809", Case.Sensitive);
             answer.ToJsonString().ShouldNotContain("107.39", Case.Sensitive);

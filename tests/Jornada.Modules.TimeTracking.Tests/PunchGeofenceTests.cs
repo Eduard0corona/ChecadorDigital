@@ -147,6 +147,9 @@ public sealed class PunchGeofenceTests
             return ValueTask.FromResult(said);
         }
 
+        public ValueTask<IReadOnlyList<GeofenceInForce>> GetGeofencesInForceAsync(Guid workSite, Instant at, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public ValueTask<Guid?> FindAllowedIpRangeAsync(Guid workSite, LocalDate date, IPAddress client, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
