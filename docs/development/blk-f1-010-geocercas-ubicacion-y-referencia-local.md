@@ -551,13 +551,14 @@ ADR-022 (D45) pide un mapa base vectorial PMTiles de México, derivado de OpenSt
 - **MINOR de Eduard0corona/ChecadorDigital#217 (10e), corregidos aquí:**
   - El caso de Diego (§10) decía «en revisión con `LowLocationAccuracy`», pero solo revisaba la categoría, que Bruno (`Outside`) también tiene. Ahora la prueba afirma la señal en el asiento de Diego, `["LowLocationAccuracy"]`, y ninguna en el de Bruno, `[]`. También afirma el resultado de la regla: `Fail`, porque un método que no pudo decir deja su grupo sin un *pass* (RN-141, RN-144).
   - Las geocercas del contexto (§11) solo tenían un centro, así que perder el filtro por el centro de la adscripción no rompía nada. Ahora otro centro del mismo empleador tiene una geocerca activa, «Entrada», cuyo nombre ordena entre las dos de la oficina, y la prueba revisa que nunca llega a Ana (RF-VER-002 CA3).
+- **MAJOR de la revisión de esta parte (Eduard0corona/ChecadorDigital#218), corregido aquí:** la prueba de «ningún otro archivo del contenedor» aceptaba un `404`, y todos sus casos daban `404` aunque se quitaran las validaciones: pedían blobs que no existían. Ahora la prueba sube blobs con esos nombres mal formados (`Light.json`, `light.svg`, una lista de fuentes, un bloque que no empieza en un múltiplo de 256), así que solo la validación los detiene, y exige `400 InvalidMapFile` en cada caso. `MapFileNameTests` prueba los nombres de fuente y de íconos (`IsFontName`, `SpriteContentType`), que antes no tenían prueba unitaria.
 
 **Trazabilidad:**
 
 | ID | Prueba |
 |---|---|
 | ADR-022, D45 (el PMTiles por rangos desde el contenedor propio, con su tamaño y la ETag del archivo; el cambio trimestral cambia la ETag) | `MapEndpointsTests` › `D45_the_archive_PMTiles_is_served_by_ranges_from_the_own_container_with_its_size_and_the_version_of_the_file` |
-| ADR-022 §3 (fuentes e íconos del estilo autohospedados; ningún otro blob del contenedor) | `MapEndpointsTests` › `D45_the_fonts_and_the_sprites_of_the_style_come_from_the_own_container_and_no_other_file_of_it` |
+| ADR-022 §3 (fuentes e íconos del estilo autohospedados; ningún otro blob del contenedor, aunque exista uno con el nombre mal formado) | `MapEndpointsTests` › `D45_the_fonts_and_the_sprites_of_the_style_come_from_the_own_container_and_no_other_file_of_it`; `MapFileNameTests` |
 | Un entorno sin el contenedor | `MapEndpointsTests` › `Without_the_container_of_the_base_maps_the_map_is_not_published_yet` |
 | RFC 9110 §14 (un rango, abierto, sufijo, cortado en el final, no satisfacible; bloques de glifos) | `ByteRangeTests` |
 | Lectura por rangos en el servicio de Blob (Azurite) | `BasemapBlobStoreTests` › `A_range_of_a_blob_is_read_with_the_size_and_the_version_of_the_blob_and_stops_at_its_end` |

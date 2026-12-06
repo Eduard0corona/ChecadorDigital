@@ -115,6 +115,18 @@ public sealed class MapEndpointsTests(SqlServerFixture sql, TzdbBlobStoreTests.A
         await container.GetBlobClient(MapEndpoints.SpritesFolder + "light.json").UploadAsync(BinaryData.FromBytes(index), Token);
         await container.GetBlobClient(MapEndpoints.SpritesFolder + "light@2x.png").UploadAsync(BinaryData.FromBytes(icons), Token);
         await container.GetBlobClient("inegi/municipios.geojsons.gz").UploadAsync(BinaryData.FromBytes(Bytes(10, seed: 3)), Token);
+
+        // Blobs that exist under the names the endpoints refuse: only the check of the name stops them (MAJOR of #218).
+        var decoy = Bytes(10, seed: 4);
+        foreach (var name in new[]
+        {
+            MapEndpoints.GlyphsFolder + "Noto Sans Regular,Arial Regular/0-255.pbf", MapEndpoints.GlyphsFolder + "Noto Sans Regular/1-256.pbf",
+            MapEndpoints.SpritesFolder + "Light.json", MapEndpoints.SpritesFolder + "light.svg",
+        })
+        {
+            await container.GetBlobClient(name).UploadAsync(BinaryData.FromBytes(decoy), Token);
+        }
+
         await using var identity = await IdentityServer.StartAsync(sql);
         await using var api = await StartAsync(identity, container);
         using var client = await PersonAsync(identity, api, Roles.Auditor);
@@ -141,7 +153,9 @@ public sealed class MapEndpointsTests(SqlServerFixture sql, TzdbBlobStoreTests.A
             ((string?)JsonNode.Parse(await missing.Content.ReadAsStringAsync(Token))!["code"]).ShouldBe("BasemapUnavailable", path);
         }
 
-        // A name that is not one of a font, a block or a sprite never reaches another blob of the container (the municipalities of INEGI).
+        // A name that is not one of a font, a block or a sprite is refused before the store is asked: 400 InvalidMapFile, even where a blob of that name
+        // exists, and never another blob of the container (the municipalities of INEGI).
+        var municipalities = await DownloadAsync(container, "inegi/municipios.geojsons.gz");
         foreach (var path in new[]
         {
             "/api/v1/map/glyphs/Noto%20Sans%20Regular,Arial%20Regular/0-255.pbf", "/api/v1/map/glyphs/Noto%20Sans%20Regular/1-256.pbf",
@@ -150,12 +164,11 @@ public sealed class MapEndpointsTests(SqlServerFixture sql, TzdbBlobStoreTests.A
         })
         {
             using var refused = await GetAsync(client, path);
-            refused.StatusCode.ShouldBeOneOf([HttpStatusCode.BadRequest, HttpStatusCode.NotFound], path);
-            (await refused.Content.ReadAsByteArrayAsync(Token)).ShouldNotBe(await DownloadAsync(container, "inegi/municipios.geojsons.gz"), path);
-            if (refused.StatusCode == HttpStatusCode.BadRequest)
-            {
-                ((string?)JsonNode.Parse(await refused.Content.ReadAsStringAsync(Token))!["code"]).ShouldBe("InvalidMapFile", path);
-            }
+            var problem = await refused.Content.ReadAsByteArrayAsync(Token);
+            refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest, path);
+            ((string?)JsonNode.Parse(problem)!["code"]).ShouldBe("InvalidMapFile", path);
+            problem.ShouldNotBe(decoy, path);
+            problem.ShouldNotBe(municipalities, path);
         }
     }
 

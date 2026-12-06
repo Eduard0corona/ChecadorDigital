@@ -144,7 +144,7 @@ internal static partial class MapEndpoints
     private static async Task<IResult> GetGlyphsAsync(
         string fontstack, string range, [FromServices] IBasemapStore? store, CancellationToken cancellationToken)
     {
-        if (!FontName().IsMatch(fontstack) || GlyphBlock(range) is not { } block)
+        if (!IsFontName(fontstack) || GlyphBlock(range) is not { } block)
         {
             return InvalidFile("Pide una sola fuente del estilo y un bloque de 256 caracteres: 0-255, 256-511…");
         }
@@ -154,12 +154,11 @@ internal static partial class MapEndpoints
 
     private static async Task<IResult> GetSpriteAsync(string file, [FromServices] IBasemapStore? store, CancellationToken cancellationToken)
     {
-        if (SpriteFile().Match(file) is not { Success: true } match)
+        if (SpriteContentType(file) is not { } contentType)
         {
             return InvalidFile("Pide un archivo de íconos del estilo: nombre en minúsculas, @2x opcional, y .json o .png.");
         }
 
-        var contentType = match.Groups["extension"].Value == "png" ? "image/png" : "application/json";
         return await WholeAsync(store, SpritesFolder + file, contentType, cancellationToken).ConfigureAwait(false);
     }
 
@@ -172,6 +171,16 @@ internal static partial class MapEndpoints
 
         return new BasemapBytesResult(file, file.Content, file.Length, contentType, ETag: null, ContentRange: null);
     }
+
+    /// <summary>One font of the style (protomaps basemaps-assets: "Noto Sans Regular"), never a list of fonts nor a path.</summary>
+    internal static bool IsFontName(string fontstack) => FontName().IsMatch(fontstack);
+
+    /// <summary>
+    /// The media type of a file of the icons of the style (<c>{name}[@2x].json|png</c>, the name in lowercase), or null when the name is not one: never a
+    /// path, so no request reaches another blob of the container.
+    /// </summary>
+    internal static string? SpriteContentType(string file) =>
+        SpriteFile().Match(file) is { Success: true } match ? (match.Groups["extension"].Value == "png" ? "image/png" : "application/json") : null;
 
     /// <summary>
     /// The block of a request of glyphs (<c>{start}-{end}</c>, as MapLibre writes it): 256 code points from a multiple of 256, within the basic
@@ -201,7 +210,6 @@ internal static partial class MapEndpoints
     private static IResult Unavailable() =>
         Error.NotFound("BasemapUnavailable", "Ese archivo del mapa base todavía no está publicado.").ToProblem();
 
-    // One font of the style (protomaps basemaps-assets: "Noto Sans Regular"), never a list nor a path.
     [GeneratedRegex(@"\A[A-Za-z0-9]+(?: [A-Za-z0-9]+){0,7}\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
     private static partial Regex FontName();
 
