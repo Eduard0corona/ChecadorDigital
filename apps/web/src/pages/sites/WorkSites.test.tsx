@@ -1,12 +1,28 @@
 import type { EmployerView, WorkSiteDraft, WorkSiteView } from '@jornada/api-client';
 import { createI18n } from '@jornada/i18n';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import type * as JornadaMap from '@jornada/map';
+import type { ZonesMapProps } from '@jornada/map';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App, createQueryClient, routes } from '../../app/App';
 import { STATE_CODES } from '../address';
 import { ZONES, isValidSiteCode, suggestedZone } from './site';
+
+// jsdom has no WebGL: the map where the point is picked is a stand-in that keeps what the form gives it.
+const map = vi.hoisted(() => ({ props: undefined as ZonesMapProps | undefined }));
+
+vi.mock('@jornada/map', async (importOriginal) => {
+  const actual = await importOriginal<typeof JornadaMap>();
+  return {
+    ...actual,
+    ZonesMap: (props: ZonesMapProps) => {
+      map.props = props;
+      return <div aria-label={props.label} role="region" />;
+    },
+  };
+});
 
 /** A session of the tenant with the permissions given, all held over others. */
 const tenantSession = (permissions: string[]) => ({
@@ -233,6 +249,7 @@ async function fillNew(user: UserEvent, state: string, employerName = 'Comercial
 const SITES = '/configuracion/centros';
 
 beforeEach(() => {
+  map.props = undefined;
   // jsdom lays nothing out: the area of the list measures what a browser would.
   vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(480);
   vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(900);
@@ -780,6 +797,139 @@ describe('UX-092, the work sites', () => {
       expect(
         sent.filter((request) => request.method === 'GET' && request.path === '/api/v1/work-sites'),
       ).toHaveLength(2);
+    });
+  });
+});
+
+describe('UX-092, the point of a work site (BLK-F1-010 part 10g-3)', () => {
+  const MAP = 'Mapa para elegir el punto del centro: haz clic donde está.';
+
+  it('sends the coordinates written for a new work site as written, without a municipality, and says the zone comes from the point', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderSites(`${SITES}/nuevo`, hr, []);
+
+    await fillNew(user, 'Sonora');
+    await user.type(screen.getByLabelText(/^Latitud/), '29.072967');
+    await user.type(screen.getByLabelText(/^Longitud/), '-110.955919');
+    expect(screen.getByLabelText(/^Zona horaria/)).toHaveDisplayValue(
+      'La sugerida por el municipio del punto (se busca al guardar)',
+    );
+    // Whoever only writes the coordinates never loads the map.
+    expect(map.props).toBeUndefined();
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+
+    await waitFor(() => {
+      expect(writes(sent)).toHaveLength(1);
+    });
+    expect(writes(sent)[0]?.body).toMatchObject({
+      municipalityCode: null,
+      latitude: '29.072967',
+      longitude: '-110.955919',
+      timeZone: null,
+    });
+  });
+
+  it('a point moved sends no municipality, so the API looks for the one of the new point, and keeps the zone saved', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderSites(`${SITES}/hmo/editar`, hr, [site('hmo', 'Planta Hermosillo')]);
+
+    const latitude = await screen.findByLabelText(/^Latitud/);
+    expect(latitude).toHaveValue('29.0948');
+    expect(screen.getByLabelText(/^Longitud/)).toHaveValue('-110.9656');
+    await user.clear(latitude);
+    await user.type(latitude, '28.9');
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+
+    await waitFor(() => {
+      expect(writes(sent)).toHaveLength(1);
+    });
+    expect(writes(sent)[0]?.body).toMatchObject({
+      municipalityCode: null,
+      latitude: '28.9',
+      longitude: '-110.9656',
+      timeZone: 'America/Hermosillo',
+    });
+  });
+
+  it('asks for both coordinates or neither, inside Mexico and with at most six decimals, before asking the API', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderSites(`${SITES}/nuevo`, hr, []);
+
+    await fillNew(user, 'Sonora');
+    await user.type(screen.getByLabelText(/^Latitud/), '29.07');
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(
+      await screen.findAllByText('Escribe la latitud y la longitud, o ninguna.'),
+    ).not.toHaveLength(0);
+    expect(screen.getByLabelText(/^Longitud/)).toHaveAttribute('aria-invalid', 'true');
+
+    await user.clear(screen.getByLabelText(/^Latitud/));
+    await user.type(screen.getByLabelText(/^Latitud/), '40.5');
+    await user.type(screen.getByLabelText(/^Longitud/), '-110.1234567');
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(
+      await screen.findAllByText(
+        'La latitud queda dentro de México (14 a 33) con hasta seis decimales.',
+      ),
+    ).not.toHaveLength(0);
+    expect(
+      screen.getAllByText(
+        'La longitud queda dentro de México (-119 a -86) con hasta seis decimales.',
+      ),
+    ).not.toHaveLength(0);
+    expect(writes(sent)).toHaveLength(0);
+  });
+
+  it('picks the point with a click on a map opened on demand, which shows it, and sends it with six decimals', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderSites(`${SITES}/nuevo`, hr, []);
+
+    await fillNew(user, 'Sonora');
+    const toggle = screen.getByRole('button', { name: 'Elegir en el mapa' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await screen.findByRole('region', { name: MAP });
+    expect(map.props?.point).toBeNull();
+    expect(map.props?.zones).toEqual([]);
+
+    act(() => {
+      map.props?.onPick?.({ lat: 29.0729673, lon: -110.9559192 });
+    });
+
+    expect(screen.getByLabelText(/^Latitud/)).toHaveValue('29.072967');
+    expect(screen.getByLabelText(/^Longitud/)).toHaveValue('-110.955919');
+    expect(map.props?.point).toEqual({ lat: 29.072967, lon: -110.955919 });
+    expect(map.props?.center).toEqual({ lat: 29.072967, lon: -110.955919 });
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+
+    await waitFor(() => {
+      expect(writes(sent)).toHaveLength(1);
+    });
+    expect(writes(sent)[0]?.body).toMatchObject({
+      latitude: '29.072967',
+      longitude: '-110.955919',
+    });
+  });
+
+  it('removes the point of a work site, which sends neither its coordinates nor its municipality', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderSites(`${SITES}/hmo/editar`, hr, [site('hmo', 'Planta Hermosillo')]);
+
+    await user.click(await screen.findByRole('button', { name: 'Quitar la ubicación' }));
+    expect(screen.getByLabelText(/^Latitud/)).toHaveValue('');
+    expect(screen.getByLabelText(/^Longitud/)).toHaveValue('');
+    expect(screen.queryByRole('button', { name: 'Quitar la ubicación' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+
+    await waitFor(() => {
+      expect(writes(sent)).toHaveLength(1);
+    });
+    expect(writes(sent)[0]?.body).toMatchObject({
+      municipalityCode: null,
+      latitude: null,
+      longitude: null,
+      timeZone: 'America/Hermosillo',
     });
   });
 });

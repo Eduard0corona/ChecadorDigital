@@ -394,6 +394,97 @@ describe('UX-096, the rules of verification', () => {
     expect(within(row).getAllByRole('cell')[1]).toHaveTextContent(/^2$/);
   });
 
+  it('RF_ADM_003_CA2_saving_a_rule_that_asks_for_the_zone_warns_of_each_work_site_without_one_and_leads_to_its_zones', async () => {
+    const user = userEvent.setup();
+    const zoneReader = tenantSession(
+      ['Policy.View', 'Policy.Configure', 'Geofence.View'],
+      '2999-01-01T00:00:00Z',
+    );
+    const { router } = renderRules(
+      '/configuracion/politicas/reglas/a',
+      zoneReader,
+      [rule('a', 'Planta')],
+      (_method, draft, stored) => ({
+        status: 200,
+        body: {
+          ...rule('a', draft.name ?? '', { version: Number(stored[0]?.version) + 1 }),
+          warnings: [
+            {
+              code: 'WorkSiteWithoutGeofence',
+              workSiteId: 'hmo',
+              workSiteName: 'Planta Hermosillo',
+              message: 'El centro Planta Hermosillo no tiene una geocerca activa.',
+            },
+            {
+              code: 'OtherWarning',
+              workSiteId: 'cjs',
+              workSiteName: 'Planta Juárez',
+              message: 'Un aviso que la web aún no conoce.',
+            },
+          ],
+        },
+      }),
+    );
+
+    await screen.findByLabelText(/^Nombre/);
+    await user.click(screen.getByRole('button', { name: 'Guardar regla' }));
+
+    const warnings = await screen.findByRole('status', {
+      name: 'La regla pide la zona donde no hay una activa',
+    });
+    // It was saved: the warning never refuses (RN-142, D18), and the message of the list says so too.
+    expect(screen.getByText('Guardaste la regla Planta.')).toBeInTheDocument();
+    const items = within(warnings).getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent(
+      /^Planta Hermosillo no tiene una zona activa: .*en revisión.*Ver sus zonas$/,
+    );
+    expect(items[1]).toHaveTextContent(/^Un aviso que la web aún no conoce\.$/);
+    await user.click(
+      within(warnings).getByRole('link', { name: 'Ver las zonas de Planta Hermosillo' }),
+    );
+    expect(router.state.location.pathname).toBe('/configuracion/centros/hmo/zonas');
+  });
+
+  it('names the work site without a zone, without a way to its zones, to whoever may not see them', async () => {
+    const user = userEvent.setup();
+    renderRules('/configuracion/politicas/reglas/a', admin, [rule('a', 'Planta')], () => ({
+      status: 200,
+      body: {
+        ...rule('a', 'Planta', { version: 2 }),
+        warnings: [
+          {
+            code: 'WorkSiteWithoutGeofence',
+            workSiteId: 'hmo',
+            workSiteName: 'Planta Hermosillo',
+            message: 'El centro Planta Hermosillo no tiene una geocerca activa.',
+          },
+        ],
+      },
+    }));
+
+    await screen.findByLabelText(/^Nombre/);
+    await user.click(screen.getByRole('button', { name: 'Guardar regla' }));
+
+    const warnings = await screen.findByRole('status', {
+      name: 'La regla pide la zona donde no hay una activa',
+    });
+    expect(warnings).toHaveTextContent('Planta Hermosillo no tiene una zona activa');
+    expect(within(warnings).queryByRole('link')).not.toBeInTheDocument();
+  });
+
+  it('shows no warning when the rule reaches no work site without a zone', async () => {
+    const user = userEvent.setup();
+    renderRules('/configuracion/politicas/reglas/a', admin, [rule('a', 'Planta')]);
+
+    await screen.findByLabelText(/^Nombre/);
+    await user.click(screen.getByRole('button', { name: 'Guardar regla' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Guardaste la regla Planta.');
+    expect(
+      screen.queryByRole('heading', { name: 'La regla pide la zona donde no hay una activa' }),
+    ).not.toBeInTheDocument();
+  });
+
   it('says a rule that does not exist instead of an empty form', async () => {
     renderRules('/configuracion/politicas/reglas/otra', admin, [rule('a', 'Planta')]);
 

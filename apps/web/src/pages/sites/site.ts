@@ -47,7 +47,7 @@ export const isZone = (value: string): value is Zone =>
   (ZONES as readonly string[]).includes(value);
 
 /**
- * The zone the API suggests for a work site by its state when none is chosen and its municipality has no zone of its own (`MexicanTimeZones.Suggest`,
+ * The zone the API suggests for a work site by its state when none is chosen and its municipality has no zone of its own (`MexicoTimeZones.Suggest`,
  * RF-ADM-003 CA1: an address in Hermosillo suggests America/Hermosillo): the zone of most of each state. The API stores the zone it suggests, so this table only tells the person which one it
  * will be; it is the same table, state by state.
  */
@@ -87,7 +87,7 @@ const SUGGESTED: Record<StateCode, Zone> = {
 };
 
 /**
- * The municipalities whose zone differs from the one of their state, by their INEGI code (the API's `MexicanTimeZones.Exceptions`, BLK-F1-010 part
+ * The municipalities whose zone differs from the one of their state, by their INEGI code (the API's `MexicoTimeZones.Exceptions`, BLK-F1-010 part
  * 10c-1, from the database of time zones 2026f): the border of Coahuila, Nuevo León and Tamaulipas (America/Matamoros) and of Chihuahua
  * (America/Ciudad_Juarez, America/Ojinaga), and Bahía de Banderas (America/Bahia_Banderas). The same table, municipality by municipality.
  */
@@ -136,7 +136,7 @@ export function municipalityZone(
 }
 
 /**
- * The zone suggested for a state and, when known, its municipality (`MexicanTimeZones.Suggest`): the one of the municipality where it differs from the
+ * The zone suggested for a state and, when known, its municipality (`MexicoTimeZones.Suggest`): the one of the municipality where it differs from the
  * state, the one of the state otherwise; null while no state is chosen.
  */
 export function suggestedZone(stateCode: string, municipalityCode?: string | null): Zone | null {
