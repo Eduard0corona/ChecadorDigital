@@ -10,6 +10,7 @@ namespace Jornada.Modules.Attendance.Tests.Workdays;
 internal static class Punches
 {
     private static readonly LocalDateTimePattern Local = LocalDateTimePattern.Create("uuuu-MM-dd'T'HH':'mm", CultureInfo.InvariantCulture);
+    private static readonly LocalDateTimePattern LocalWithSeconds = LocalDateTimePattern.Create("uuuu-MM-dd'T'HH':'mm':'ss", CultureInfo.InvariantCulture);
     private static int next;
 
     public static readonly DateTimeZone MexicoCity = DateTimeZoneProviders.Tzdb["America/Mexico_City"];
@@ -20,8 +21,9 @@ internal static class Punches
     /// <summary>The pairing of RN-022 with the window of RN-023 of the catalogue.</summary>
     public static Pairing Pair(IEnumerable<WorkdayPunch> punches) => PunchPairing.Pair(punches, DuplicateWindow);
 
-    /// <summary>The instant of a local time of Mexico City written as <c>2027-01-18T21:55</c>.</summary>
-    public static Instant At(string local) => MexicoCity.AtStrictly(Local.Parse(local).Value).ToInstant();
+    /// <summary>The instant of a local time of Mexico City written as <c>2027-01-18T21:55</c>, or <c>2027-01-18T21:55:30</c> for the windows measured in seconds.</summary>
+    public static Instant At(string local) =>
+        MexicoCity.AtStrictly((local.Length > 16 ? LocalWithSeconds : Local).Parse(local).Value).ToInstant();
 
     /// <summary>A punch at a local time of Mexico City, received when it happened and with a fresh id, unless given.</summary>
     public static WorkdayPunch Punch(

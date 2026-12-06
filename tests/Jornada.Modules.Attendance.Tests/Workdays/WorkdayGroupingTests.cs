@@ -426,16 +426,36 @@ public sealed class WorkdayGroupingTests
     }
 
     [Fact]
-    public void RN_005_an_entry_after_an_exit_without_its_entry_opens_a_new_workday()
+    public void RN_005_after_an_exit_without_its_entry_a_new_entry_continues_the_workday_as_after_any_exit()
     {
-        var calendar = Around(Monday, Monday);
+        // RN-005: "tras un ClockOut" does not ask that the exit have its entry.
         var orphan = Out($"{Monday}T08:00");
+        var withoutSchedule = Group(Around(Monday, Monday), orphan, In($"{Monday}T09:00"), Out($"{Monday}T10:00")).ShouldHaveSingleItem();
 
-        var groups = Group(calendar, orphan, In($"{Monday}T09:00"), Out($"{Monday}T10:00"));
+        withoutSchedule.Anomalies.ShouldBe([new MissingPunch(PunchTypeCode.ClockIn, orphan.PunchId)]);
+        withoutSchedule.Pairing.Gross.ShouldBe(Duration.FromHours(1));
 
-        groups.Count.ShouldBe(2);
-        groups[0].Punches.ShouldBe([orphan]);
-        groups[1].Ordinal.ShouldBe(2);
+        // (a) The same split shift: the exit at 14:00 without its entry and the segment of 16:00 to 20:00 are one workday, not a DoubleShift.
+        var split = Shift(($"{Monday}T09:00", $"{Monday}T14:00"), ($"{Monday}T16:00", $"{Monday}T20:00"));
+        var lunch = Out($"{Monday}T14:00");
+        var splitGroup = Group(Around(Monday, Monday, (Monday, split)), lunch, In($"{Monday}T16:00"), Out($"{Monday}T20:00")).ShouldHaveSingleItem();
+
+        splitGroup.Scheduled.ShouldBe(split);
+        splitGroup.Anomalies.ShouldBe([new MissingPunch(PunchTypeCode.ClockIn, lunch.PunchId)]);
+        splitGroup.Pairing.Gross.ShouldBe(Duration.FromHours(4));
+
+        // (b) with a gap not below the merge gap, another workday.
+        Group(Around(Monday, Monday), orphan, In($"{Monday}T14:00"), Out($"{Monday}T15:00")).Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public void RN_005_after_an_exit_without_its_entry_the_maximum_of_the_workday_counts_from_the_entry_that_continues_it()
+    {
+        // ClockIn + 16 h is 07:00 + 16 h = 23:00, not 06:00 + 16 h: the exit at 22:30 closes the segment of the workday.
+        var group = Group(Around(Monday, Monday), Out($"{Monday}T06:00"), In($"{Monday}T07:00"), Out($"{Monday}T22:30")).ShouldHaveSingleItem();
+
+        group.Pairing.Gross.ShouldBe(Duration.FromMinutes((15 * 60) + 30));
+        group.OpenUntil.ShouldBeNull();
     }
 
     [Fact]
@@ -494,6 +514,143 @@ public sealed class WorkdayGroupingTests
     }
 
     [Fact]
+    public void RN_023_a_near_duplicate_stays_in_its_workday_out_of_sequence_even_when_the_workday_has_no_shift_of_its_own()
+    {
+        var shift = Shift(($"{Monday}T09:00", $"{Monday}T18:00"));
+        var calendar = Around(Monday, Monday, (Monday, shift));
+        var entryTwice = Punch(PunchTypeCode.ClockIn, $"{Monday}T17:00:20");
+        var exitTwice = Punch(PunchTypeCode.ClockOut, $"{Monday}T18:30:20");
+
+        // The second workday of the Monday is a DoubleShift without the shift; the double taps are of it, not of the shift of its date.
+        var open = Group(calendar, In($"{Monday}T09:00"), Out($"{Monday}T10:00"), In($"{Monday}T17:00"), entryTwice);
+        var closed = Group(calendar, In($"{Monday}T09:00"), Out($"{Monday}T10:00"), In($"{Monday}T17:00"), Out($"{Monday}T18:30"), exitTwice);
+
+        open.Count.ShouldBe(2);
+        open[1].Punches[^1].ShouldBe(entryTwice);
+        open[1].Anomalies.ShouldContain(new OutOfSequence(entryTwice.PunchId));
+        closed.Count.ShouldBe(2);
+        closed[1].Anomalies.ShouldBe([new OutOfSequence(exitTwice.PunchId)]);
+
+        // An entry at 04:30, out of the window, takes no shift; the double tap of its exit stays in it and does not take the shift.
+        var early = Group(calendar, In($"{Monday}T04:30"), Out($"{Monday}T13:00"), Punch(PunchTypeCode.ClockOut, $"{Monday}T13:00:20")).ShouldHaveSingleItem();
+
+        early.Scheduled.ShouldBeNull();
+        early.Pairing.Gross.ShouldBe(Duration.FromMinutes((8 * 60) + 30));
+    }
+
+    [Theory]
+    [InlineData("2027-01-18T05:00:30", 1)]
+    [InlineData("2027-01-18T05:00:31", 2)]
+    public void RN_023_the_window_of_the_near_duplicate_includes_its_edge(string second, int workdays)
+    {
+        // The first entry is 30 s out of the window of RN-004 and the second within it: only as a near duplicate (60 s) does it stay.
+        var calendar = Around(Monday, Monday, (Monday, Shift(($"{Monday}T09:00", $"{Monday}T18:00"))));
+
+        Group(calendar, Punch(PunchTypeCode.ClockIn, $"{Monday}T04:59:30"), Punch(PunchTypeCode.ClockIn, second)).Count.ShouldBe(workdays);
+    }
+
+    [Fact]
+    public void RN_023_a_near_duplicate_after_the_maximum_or_after_a_late_exit_is_a_late_punch_of_its_workday()
+    {
+        var calendar = Around(Monday, Tuesday);
+        var late = Out($"{Tuesday}T02:00");
+        var lateTwice = Punch(PunchTypeCode.ClockOut, $"{Tuesday}T02:00:30");
+        var lastExit = Punch(PunchTypeCode.ClockOut, $"{Tuesday}T00:59:50");
+        var pastTheReach = Punch(PunchTypeCode.ClockOut, $"{Tuesday}T01:00:30");
+        var atTheReach = Punch(PunchTypeCode.ClockOut, $"{Tuesday}T01:00:00");
+
+        var afterLate = Group(calendar, In($"{Monday}T09:00"), late, lateTwice).ShouldHaveSingleItem();
+        var afterClose = Group(calendar, In($"{Monday}T09:00"), lastExit, pastTheReach).ShouldHaveSingleItem();
+        var onTheEdge = Group(calendar, In($"{Monday}T09:00"), lastExit, atTheReach).ShouldHaveSingleItem();
+
+        afterLate.Late.ShouldBe([late, lateTwice]);
+        afterClose.Late.ShouldBe([pastTheReach]);
+        afterClose.OpenUntil.ShouldBeNull();
+        afterClose.Anomalies.ShouldBe([new OutOfSequence(pastTheReach.PunchId)]);
+
+        // At ClockIn + open_workday_max_hours it is still within the reach, like any punch.
+        onTheEdge.Late.ShouldBeEmpty();
+        onTheEdge.Anomalies.ShouldBe([new OutOfSequence(atTheReach.PunchId)]);
+
+        // A late near duplicate that is not an exit leaves the late exit to come.
+        var breakTwice = Punch(PunchTypeCode.BreakStart, $"{Tuesday}T01:00:30");
+        var exit = Out($"{Tuesday}T02:00");
+        var beforeTheExit = Group(calendar, In($"{Monday}T09:00"), Punch(PunchTypeCode.BreakStart, $"{Tuesday}T00:59:50"), breakTwice, exit);
+
+        beforeTheExit.ShouldHaveSingleItem().Late.ShouldBe([breakTwice, exit]);
+    }
+
+    [Fact]
+    public void RN_023_only_a_punch_of_the_same_type_as_the_last_one_is_a_near_duplicate()
+    {
+        // The entry at 04:30, out of the window, takes no shift. The entry at 09:00, 30 s after its exit, is not a near duplicate: RN-004 gives it the
+        // shift of its date, which no workday took, and it opens the workday that takes it.
+        var shift = Shift(($"{Monday}T09:00", $"{Monday}T18:00"));
+        var calendar = Around(Monday, Monday, (Monday, shift));
+
+        var groups = Group(calendar, In($"{Monday}T04:30"), Punch(PunchTypeCode.ClockOut, $"{Monday}T08:59:30"), In($"{Monday}T09:00"), Out($"{Monday}T18:00"));
+
+        groups.Select(group => group.Scheduled).ShouldBe([null, shift]);
+    }
+
+    [Fact]
+    public void RN_025_a_punch_that_is_not_an_entry_leaves_the_workday_only_for_the_shift_of_another_date()
+    {
+        // The entry at 04:30 takes no shift; the second exit at 14:00 is within the shift of the same date, which is not another shift for it.
+        var shift = Shift(($"{Monday}T09:00", $"{Monday}T18:00"));
+        var second = Out($"{Monday}T14:00");
+
+        var group = Group(Around(Monday, Monday, (Monday, shift)), In($"{Monday}T04:30"), Out($"{Monday}T13:00"), second).ShouldHaveSingleItem();
+
+        group.Scheduled.ShouldBeNull();
+        group.Anomalies.ShouldBe([new MissingPunch(PunchTypeCode.ClockIn, second.PunchId)]);
+    }
+
+    [Fact]
+    public void RN_005_b_an_entry_in_the_shift_of_its_date_that_another_workday_took_is_not_another_shift()
+    {
+        // The first workday takes the shift at 05:30; the second (12:30, after 6.5 h) is a DoubleShift; the entry at 14:00, 1 h after its exit, continues it.
+        var shift = Shift(($"{Monday}T09:00", $"{Monday}T18:00"));
+        var calendar = Around(Monday, Monday, (Monday, shift));
+
+        var groups = Group(
+            calendar, In($"{Monday}T05:30"), Out($"{Monday}T06:00"), In($"{Monday}T12:30"), Out($"{Monday}T13:00"), In($"{Monday}T14:00"), Out($"{Monday}T15:00"));
+
+        groups.Select(group => group.Scheduled).ShouldBe([shift, null]);
+        groups[1].Pairing.Gross.ShouldBe(Duration.FromMinutes(90));
+    }
+
+    [Fact]
+    public void The_values_of_RN_004_RN_005_and_RN_023_come_from_the_rules_and_are_not_the_ones_of_the_catalog()
+    {
+        var shift = Shift(($"{Monday}T09:00", $"{Monday}T18:00"));
+        var scheduled = Around(Monday, Tuesday, (Monday, shift));
+        var plain = Around(Monday, Tuesday);
+
+        // workday_association_window_minutes = 60: 08:00 takes the shift and 07:59 does not.
+        var window = Rules with { AssociationWindow = Duration.FromMinutes(60) };
+        GroupWith(window, scheduled, In($"{Monday}T08:00")).ShouldHaveSingleItem().Scheduled.ShouldBe(shift);
+        GroupWith(window, scheduled, In($"{Monday}T07:59")).ShouldHaveSingleItem().Scheduled.ShouldBeNull();
+
+        // segment_merge_gap_hours = 2: a gap of 1:59 continues the workday and one of 2:00 opens another.
+        var gap = Rules with { MergeGap = Duration.FromHours(2) };
+        GroupWith(gap, plain, In($"{Monday}T08:00"), Out($"{Monday}T12:00"), In($"{Monday}T13:59")).Count.ShouldBe(1);
+        GroupWith(gap, plain, In($"{Monday}T08:00"), Out($"{Monday}T12:00"), In($"{Monday}T14:00")).Count.ShouldBe(2);
+
+        // missing_clockout_grace_hours = 1 and open_workday_max_hours = 10.
+        var grace = Rules with { MissingClockOutGrace = Duration.FromHours(1) };
+        GroupWith(grace, scheduled, In($"{Monday}T09:00")).ShouldHaveSingleItem().OpenUntil.ShouldBe(At($"{Monday}T19:00"));
+        var maximum = Rules with { OpenWorkdayMax = Duration.FromHours(10) };
+        GroupWith(maximum, plain, In($"{Monday}T09:00")).ShouldHaveSingleItem().OpenUntil.ShouldBe(At($"{Monday}T19:00"));
+        GroupWith(maximum, plain, In($"{Monday}T09:00"), Out($"{Monday}T19:01")).ShouldHaveSingleItem().Late.Count.ShouldBe(1);
+
+        // duplicate_window_seconds = 30: the second entry 31 s after the first is no longer a near duplicate and RN-004 gives it the shift.
+        var duplicates = Rules with { DuplicateWindow = Duration.FromSeconds(30) };
+        GroupWith(duplicates, scheduled, Punch(PunchTypeCode.ClockIn, $"{Monday}T04:59:30"), Punch(PunchTypeCode.ClockIn, $"{Monday}T05:00:00")).Count.ShouldBe(1);
+        GroupWith(duplicates, scheduled, Punch(PunchTypeCode.ClockIn, $"{Monday}T04:59:30"), Punch(PunchTypeCode.ClockIn, $"{Monday}T05:00:01")).Count.ShouldBe(2);
+    }
+
+    [Fact]
     public void RN_005_only_the_first_workday_that_RN_004_gives_a_shift_takes_it()
     {
         var shift = Shift(($"{Monday}T09:00", $"{Monday}T18:00"));
@@ -518,8 +675,8 @@ public sealed class WorkdayGroupingTests
             new CalendarDay(Day("2027-03-10"), Mazatlan, null),
         };
         var calendar = WorkdayCalendar.Of(days);
-        var monday = Punch(PunchTypeCode.ClockIn, "2027-03-08T07:30");
-        var mondayOut = new WorkdayPunch(NewId(), PunchTypeCode.ClockOut, Calendars.At("2027-03-08T16:30", Mazatlan), Calendars.At("2027-03-08T16:30", Mazatlan), PunchStatusCode.Valid);
+        var monday = Punch(PunchTypeCode.ClockIn, "2027-03-08T12:00");
+        var mondayOut = new WorkdayPunch(NewId(), PunchTypeCode.ClockOut, Calendars.At("2027-03-09T00:30", Mazatlan), Calendars.At("2027-03-09T00:30", Mazatlan), PunchStatusCode.Valid);
         var tuesday = new WorkdayPunch(NewId(), PunchTypeCode.ClockIn, Calendars.At("2027-03-09T09:05", Mazatlan), Calendars.At("2027-03-09T09:05", Mazatlan), PunchStatusCode.Valid);
 
         var groups = WorkdayGrouping.Group([monday, mondayOut, tuesday], calendar, Rules);
@@ -527,8 +684,11 @@ public sealed class WorkdayGroupingTests
         groups.Select(group => (group.WorkdayDate, group.ReferenceZone.Id)).ShouldBe(
             [(Day("2027-03-08"), "America/Mexico_City"), (Day("2027-03-09"), "America/Mazatlan")]);
 
-        // The exit in Culiacán does not change the zone of the Monday: 16:30 there is 17:30 in Mexico City, 10 real hours after the entry.
-        groups[0].Pairing.Gross.ShouldBe(Duration.FromHours(10));
+        // The exit at 00:30 in Culiacán falls on the Tuesday, whose zone is America/Mazatlan; the workday of the Monday keeps Mexico City (RN-003).
+        // 00:30 there is 01:30 in Mexico City, 13.5 real hours after the entry.
+        calendar.At(calendar.DayOf(mondayOut.At)).Zone.ShouldBe(Mazatlan);
+        groups[0].Punches.ShouldBe([monday, mondayOut]);
+        groups[0].Pairing.Gross.ShouldBe(Duration.FromMinutes((13 * 60) + 30));
     }
 
     [Fact]
@@ -670,4 +830,7 @@ public sealed class WorkdayGroupingTests
 
     private static IReadOnlyList<WorkdayGroup> Group(WorkdayCalendar calendar, params WorkdayPunch[] punches) =>
         WorkdayGrouping.Group(punches, calendar, Rules);
+
+    private static IReadOnlyList<WorkdayGroup> GroupWith(WorkdayGroupingRules rules, WorkdayCalendar calendar, params WorkdayPunch[] punches) =>
+        WorkdayGrouping.Group(punches, calendar, rules);
 }

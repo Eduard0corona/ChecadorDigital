@@ -68,7 +68,13 @@ public sealed class WorkdayGroupingPropertyTests
                 paired.ShouldAllBe(punch => punch.At >= paired[0].At && punch.At <= start + Rules.OpenWorkdayMax, $"case {i}");
                 group.Pairing.Gross.ShouldBeLessThanOrEqualTo(Rules.OpenWorkdayMax, $"case {i}");
                 group.Late.ShouldAllBe(punch => punch.At > start + Rules.OpenWorkdayMax, $"case {i}");
-                (group.Late.Count == 0 || group.OpenUntil is not null).ShouldBeTrue($"case {i}");
+                // A late punch of a closed workday is only the near duplicate of the punch before it (RN-023); the late exit needs it open (RN-005).
+                var all = group.Punches;
+                for (var k = paired.Count; k < all.Count; k++)
+                {
+                    var nearDuplicate = all[k].Type == all[k - 1].Type && all[k].At - all[k - 1].At <= Rules.DuplicateWindow;
+                    (group.OpenUntil is not null || nearDuplicate).ShouldBeTrue($"case {i}");
+                }
             }
         }
     }
