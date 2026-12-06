@@ -249,6 +249,13 @@ RF-ADM-003 CA2: "Dado un centro sin geocerca y una regla que la exige, entonces 
 | RF-ADM-003 CA2 (qué reglas exigen la zona) | `RuleGeofenceWarningsTests` › `RF_ADM_003_CA2_a_rule_asks_for_a_geofence_when_some_mode_names_it`, `RF_ADM_003_CA2_the_geofence_of_any_mode_counts_on_site_remote_or_in_the_field` |
 | RF-ADM-012 CA1 (el impacto sigue igual con `Named` compartido) | `StructureEndpointsTests` › `PolicyImpact` |
 
+**MINOR de la revisión de 10b-2** (Eduard0corona/ChecadorDigital#209):
+
+- `at` de la simulación solo acepta los años 2 a 9998, como `fixAt`: en los extremos, la lectura de las versiones (con 1 ms de holgura, como `DateTime`) y la fecha del día (`DateOnly`) fallaban con 500 en lugar del `400` con el campo `at` (`GeofenceSimulationTests`).
+- La consulta del marcaje con un centro de otro tenant que sí tiene una geocerca vigente: su tenant la ve (`Inside`) y este recibe `Indeterminate` sin versión, solo por los filtros del tenant y RLS (SEC-003).
+- Los umbrales por la fecha en la zona del centro: el 1-dic a las 03:00 UTC todavía es el 30-nov en Monterrey, y a las 06:00 ya es el 1-dic.
+- La versión esperada de cada centro sale de su alta, no de la misma respuesta.
+
 **Cambios a docs propuestos:**
 
 - 07 API-Admin-Policies: `warnings` (`WorkSiteWithoutGeofence`) en las respuestas de `PUT /policies/{policy}/{key}` para `Verification.rule_id` y de `POST`/`PUT /verification-rules`.
