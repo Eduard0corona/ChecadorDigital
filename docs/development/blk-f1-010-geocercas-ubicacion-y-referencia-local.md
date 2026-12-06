@@ -1,6 +1,6 @@
 # BLK-F1-010 — Geocercas, ubicación y referencia local
 
-> **Estado (6-dic-2026):** en curso. Las partes 10a-1, 10a-2, 10b-1, 10b-2, 10b-3, 10c-1, 10c-2, 10c-3, 10d-1 y 10d-2 están en `main` (Eduard0corona/ChecadorDigital#206, Eduard0corona/ChecadorDigital#207, Eduard0corona/ChecadorDigital#208, Eduard0corona/ChecadorDigital#209, Eduard0corona/ChecadorDigital#211, Eduard0corona/ChecadorDigital#212, Eduard0corona/ChecadorDigital#213, Eduard0corona/ChecadorDigital#214, Eduard0corona/ChecadorDigital#215 y Eduard0corona/ChecadorDigital#216); la parte 10e va en su PR, y la parte 10f-1 es este PR.
+> **Estado (6-dic-2026):** en curso. Las partes 10a-1, 10a-2, 10b-1, 10b-2, 10b-3, 10c-1, 10c-2, 10c-3, 10d-1, 10d-2 y 10e están en `main` (Eduard0corona/ChecadorDigital#206, Eduard0corona/ChecadorDigital#207, Eduard0corona/ChecadorDigital#208, Eduard0corona/ChecadorDigital#209, Eduard0corona/ChecadorDigital#211, Eduard0corona/ChecadorDigital#212, Eduard0corona/ChecadorDigital#213, Eduard0corona/ChecadorDigital#214, Eduard0corona/ChecadorDigital#215, Eduard0corona/ChecadorDigital#216 y Eduard0corona/ChecadorDigital#217); la parte 10f-1 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-009. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-009.
 >
@@ -548,6 +548,9 @@ ADR-022 (D45) pide un mapa base vectorial PMTiles de México, derivado de OpenSt
 - El `416` es parte del protocolo de rangos, no un error del dominio: lleva `Content-Range` y no lleva Problem Details.
 - `SUPUESTO:` `Cache-Control: private, max-age=3600`. El archivo cambia cada trimestre, y el cliente de PMTiles compara la ETag de cada respuesta: si cambió, vuelve a empezar con el archivo nuevo.
 - `SUPUESTO:` la actualización trimestral que ADR-022 llama "un job" es un procedimiento de operación (la guía), como el Marco Geoestadístico (§8). Las apps solo leen el contenedor (*Reader*), y descargar el planeta de Protomaps para recortarlo no cabe en el Worker.
+- **MINOR de Eduard0corona/ChecadorDigital#217 (10e), corregidos aquí:**
+  - El caso de Diego (§10) decía «en revisión con `LowLocationAccuracy`», pero solo revisaba la categoría, que Bruno (`Outside`) también tiene. Ahora la prueba afirma la señal en el asiento de Diego, `["LowLocationAccuracy"]`, y ninguna en el de Bruno, `[]`. También afirma el resultado de la regla: `Fail`, porque un método que no pudo decir deja su grupo sin un *pass* (RN-141, RN-144).
+  - Las geocercas del contexto (§11) solo tenían un centro, así que perder el filtro por el centro de la adscripción no rompía nada. Ahora otro centro del mismo empleador tiene una geocerca activa, «Entrada», cuyo nombre ordena entre las dos de la oficina, y la prueba revisa que nunca llega a Ana (RF-VER-002 CA3).
 
 **Trazabilidad:**
 
@@ -559,6 +562,8 @@ ADR-022 (D45) pide un mapa base vectorial PMTiles de México, derivado de OpenSt
 | RFC 9110 §14 (un rango, abierto, sufijo, cortado en el final, no satisfacible; bloques de glifos) | `ByteRangeTests` |
 | Lectura por rangos en el servicio de Blob (Azurite) | `BasemapBlobStoreTests` › `A_range_of_a_blob_is_read_with_the_size_and_the_version_of_the_blob_and_stops_at_its_end` |
 | SEC-029, 07 §2.3 (cualquier sesión; sin sesión, 401) | TST-050 (`Map_GetBasemap`, `Map_GetGlyphs`, `Map_GetSprite`) |
+| RF-VER-001 CA2, RN-143 (la lectura gruesa lleva `LowLocationAccuracy`; la precisa fuera del borde, ninguna); RN-141 (`Fail`); MINOR de Eduard0corona/ChecadorDigital#217 | `StructureEndpointsTests` › `RF_VER_002_inside_its_geofence_a_punch_is_valid_and_outside_coarse_or_without_a_reading_it_goes_to_review_with_the_distance_of_D34` |
+| RF-VER-002 CA3 (solo las geocercas del centro de la adscripción vigente); MINOR de Eduard0corona/ChecadorDigital#217 | `StructureEndpointsTests` › `RF_VER_002_CA3_the_punch_context_gives_the_geofences_in_force_of_the_work_site_only_when_the_day_reads_the_location` |
 
 **Cambios a docs propuestos:**
 

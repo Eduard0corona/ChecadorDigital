@@ -55,6 +55,9 @@ public sealed partial class StructureEndpointsTests
         var warehouse = await GeofenceOfAsync(hr, sites, ZoneCircle("Bodega", -107.39m, 24.81m, 80));
         var (off, deactivated, _) = await SendAsync(hr, HttpMethod.Post, $"/api/v1/geofences/{warehouse.Id}/deactivate", ifMatch: warehouse.Etag);
         off.ShouldBe(HttpStatusCode.OK, deactivated.ToJsonString());
+        // Another work site of the same employer has an active geofence whose name sorts between the two of the office: it is never Ana's (MINOR of #217).
+        var (almacen, _) = await WorkSiteAsync(admin, "CDMX-02", alfa);
+        var elsewhere = await GeofenceOfAsync(hr, $"/api/v1/work-sites/{almacen}/geofences", ZoneCircle("Entrada", -107.392m, 24.811m, 120));
         var (listed, page, _) = await SendAsync(hr, HttpMethod.Get, $"{sites}?status=Active");
         listed.ShouldBe(HttpStatusCode.OK, page.ToJsonString());
         var current = page["items"]!.AsArray().ToDictionary(static item => (string)item!["id"]!, static item => item!["currentVersion"]!.AsObject());
@@ -66,7 +69,9 @@ public sealed partial class StructureEndpointsTests
             location.ShouldNotBeNull();
             ((int)location["maxAccuracyM"]!, (int)location["marginM"]!).ShouldBe((100, 0), location.ToJsonString());
             var geofences = location["geofences"]!.AsArray().Select(static geofence => geofence!.AsObject()).ToList();
-            geofences.Select(static geofence => (string?)geofence["name"]).ShouldBe(["Edificio", "Estacionamiento"], "the deactivated warehouse is not in force");
+            geofences.Select(static geofence => (string?)geofence["name"]).ShouldBe(
+                ["Edificio", "Estacionamiento"], "the deactivated warehouse is not in force, and the entrance belongs to another work site");
+            geofences.Select(static geofence => (string?)geofence["geofenceId"]).ShouldNotContain(elsewhere.Id, "only the work site of the assignment in force (RF-VER-002 CA3)");
             foreach (var (geofence, id) in geofences.Zip([building.Id, parking.Id]))
             {
                 var version = current[id];
