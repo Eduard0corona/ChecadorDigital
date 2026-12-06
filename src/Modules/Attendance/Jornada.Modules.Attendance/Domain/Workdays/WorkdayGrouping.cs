@@ -192,8 +192,7 @@ internal static class WorkdayGrouping
     /// RN-005 after an exit (any <c>ClockOut</c>, also one without its entry): a new entry continues the workday if (a) both belong to the same
     /// scheduled split shift, or (b) the gap is below <c>segment_merge_gap_hours</c> and RN-004 does not give the entry another shift. In both cases the
     /// punches of the segment it opens stay within <c>ClockIn + open_workday_max_hours</c> of the workday, so its <c>W_d</c> never passes that value
-    /// (INV-01). The segment ends at the next entry or at the first punch that RN-025 (c) gives to the shift of another date, which opens its own
-    /// workday; a near duplicate of the punch before it (RN-023) stays in the workday as a late punch and does not lose the exit of the segment.
+    /// (INV-01): see <see cref="KeepsItsExit"/>.
     /// </summary>
     private static bool MayContinue(
         Builder current,
@@ -204,30 +203,8 @@ internal static class WorkdayGrouping
         WorkdayGroupingRules rules,
         HashSet<LocalDate> takenShifts)
     {
-        if (current.LastClockOut is null)
+        if (current.LastClockOut is null || !KeepsItsExit(current, entry, counted, index, calendar, rules, takenShifts))
         {
-            return false;
-        }
-
-        var reach = current.ReachWith(entry, rules);
-        if (entry.At > reach)
-        {
-            return false;
-        }
-
-        for (var j = index + 1; j < counted.Count && counted[j].Type != PunchTypeCode.ClockIn; j++)
-        {
-            var punch = counted[j];
-            if (punch.At <= reach || IsNearDuplicate(counted[j - 1], punch, rules))
-            {
-                continue;
-            }
-
-            if (BelongsToAnotherShift(current, punch, calendar, rules, takenShifts))
-            {
-                break;
-            }
-
             return false;
         }
 
@@ -238,6 +215,58 @@ internal static class WorkdayGrouping
         }
 
         return entry.At - current.LastClockOut.Value < rules.MergeGap && !IsAnotherShift(current, entry, day, shift, takenShifts);
+    }
+
+    /// <summary>
+    /// Whether the segment that the entry would open in the workday keeps its punches within <c>ClockIn + open_workday_max_hours</c>, so that its exit
+    /// is not left out as the late one. It reads the next punches as <see cref="Group"/> would with the workday open from the entry: a near duplicate
+    /// (RN-023) and a second entry before the deadline that RN-004 does not give to another shift (out of sequence by RN-022) stay in the segment; its
+    /// exit within the reach closes it; an entry that would open another workday, or the first punch that RN-025 (c) gives to the shift of another
+    /// date, ends it without touching it. Any other punch after the reach would leave the segment without its exit.
+    /// </summary>
+    private static bool KeepsItsExit(
+        Builder current,
+        WorkdayPunch entry,
+        List<WorkdayPunch> counted,
+        int index,
+        WorkdayCalendar calendar,
+        WorkdayGroupingRules rules,
+        HashSet<LocalDate> takenShifts)
+    {
+        var reach = current.ReachWith(entry, rules);
+        if (entry.At > reach)
+        {
+            return false;
+        }
+
+        // Each punch read here either stays in the segment or ends the reading, so the one before it is the last one of the workday.
+        var deadline = current.DeadlineWith(entry, rules);
+        for (var j = index + 1; j < counted.Count; j++)
+        {
+            var punch = counted[j];
+            if (IsNearDuplicate(counted[j - 1], punch, rules))
+            {
+                continue;
+            }
+
+            if (punch.Type == PunchTypeCode.ClockIn)
+            {
+                if (punch.At >= deadline || BelongsToAnotherShift(current, punch, calendar, rules, takenShifts))
+                {
+                    return true;
+                }
+            }
+            else if (punch.At > reach)
+            {
+                return BelongsToAnotherShift(current, punch, calendar, rules, takenShifts);
+            }
+            else if (punch.Type == PunchTypeCode.ClockOut)
+            {
+                return true;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -348,16 +377,20 @@ internal static class WorkdayGrouping
         /// scheduled end plus the grace (more time after the schedule, continued by RN-005 b) would be past that minimum before it starts, so only
         /// <c>ClockIn + open_workday_max_hours</c> bounds it.
         /// </summary>
-        public Instant Deadline(WorkdayGroupingRules rules)
+        public Instant Deadline(WorkdayGroupingRules rules) => DeadlineOf(openSince, Reach(rules), rules);
+
+        /// <summary>The deadline it would have with its last segment opened by this entry (<see cref="Deadline"/>).</summary>
+        public Instant DeadlineWith(WorkdayPunch entry, WorkdayGroupingRules rules) => DeadlineOf(entry.At, ReachWith(entry, rules), rules);
+
+        private Instant DeadlineOf(Instant opened, Instant reach, WorkdayGroupingRules rules)
         {
-            var reach = Reach(rules);
             if (Shift is null)
             {
                 return reach;
             }
 
             var graceEnd = Shift.ExpectedEnd + rules.MissingClockOutGrace;
-            return openSince < graceEnd ? Instant.Min(graceEnd, reach) : reach;
+            return opened < graceEnd ? Instant.Min(graceEnd, reach) : reach;
         }
     }
 }

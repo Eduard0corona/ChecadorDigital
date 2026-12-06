@@ -286,6 +286,103 @@ public sealed class WorkdayGroupingTests
     }
 
     [Fact]
+    public void RN_023_a_double_tap_on_the_entry_does_not_change_the_workday_its_segment_goes_to()
+    {
+        // Without a schedule ClockIn + 16 h is 22:00, so the segment of 15:00 to 22:30 opens its own workday, with or without the double tap.
+        var calendar = Around(Monday, Monday);
+        var tap = Punch(PunchTypeCode.ClockIn, $"{Monday}T15:00:20");
+
+        var single = Group(calendar, In($"{Monday}T06:00"), Out($"{Monday}T14:00"), In($"{Monday}T15:00"), Out($"{Monday}T22:30"));
+        var doubled = Group(calendar, In($"{Monday}T06:00"), Out($"{Monday}T14:00"), In($"{Monday}T15:00"), tap, Out($"{Monday}T22:30"));
+
+        single.Select(group => group.Pairing.Gross).ShouldBe([Duration.FromHours(8), Duration.FromMinutes((7 * 60) + 30)]);
+        doubled.Select(group => group.Pairing.Gross).ShouldBe([Duration.FromHours(8), Duration.FromMinutes((7 * 60) + 30)]);
+        doubled[1].Anomalies.ShouldBe([new OutOfSequence(tap.PunchId)]);
+    }
+
+    [Fact]
+    public void RN_005_a_second_entry_before_the_deadline_stays_in_the_segment_of_the_entry_that_would_continue_the_workday()
+    {
+        // The entry at 16:00 would join the segment of 15:00 out of sequence (RN-022), so the exit at 23:00 is of that segment: it passes the reach of
+        // 22:00, and the entry of 15:00 opens its own workday instead of losing it.
+        var calendar = Around(Monday, Monday);
+        var second = In($"{Monday}T16:00");
+
+        var groups = Group(calendar, In($"{Monday}T06:00"), Out($"{Monday}T14:00"), In($"{Monday}T15:00"), second, Out($"{Monday}T23:00"));
+
+        groups.Select(group => group.Pairing.Gross).ShouldBe([Duration.FromHours(8), Duration.FromHours(8)]);
+        groups[1].Anomalies.ShouldBe([new OutOfSequence(second.PunchId)]);
+    }
+
+    [Fact]
+    public void RN_023_a_double_tap_on_the_entry_across_the_reach_does_not_end_its_segment()
+    {
+        // ClockIn + 16 h is 22:00. The double tap of the entry of 21:59:40 comes after it, but stays in the segment: the exit at 23:00 is still read,
+        // passes the reach, and the entry opens its own workday instead of losing it.
+        var groups = Group(
+            Around(Monday, Monday),
+            In($"{Monday}T06:00"),
+            Out($"{Monday}T16:00"),
+            Punch(PunchTypeCode.ClockIn, $"{Monday}T21:59:40"),
+            Punch(PunchTypeCode.ClockIn, $"{Monday}T22:00:10"),
+            Out($"{Monday}T23:00"));
+
+        groups.Select(group => group.Pairing.Gross).ShouldBe([Duration.FromHours(10), Duration.FromSeconds(3620)]);
+    }
+
+    [Theory]
+    [InlineData("18:00")]
+    [InlineData("19:00")]
+    public void RN_005_an_entry_from_the_deadline_on_ends_the_segment_of_the_entry_that_continues_the_workday(string time)
+    {
+        // The segment of 15:00 would be due at 14:00 + 4 h: an entry from 18:00 on opens another workday (RN-005), so the exit at 01:00 is of that one
+        // and does not keep the entry of 15:00 from continuing the Monday.
+        var calendar = Around(Monday, Tuesday, (Monday, Shift(($"{Monday}T08:00", $"{Monday}T14:00"))));
+
+        var groups = Group(calendar, In($"{Monday}T08:00"), Out($"{Monday}T14:00"), In($"{Monday}T15:00"), In($"{Monday}T{time}"), Out($"{Tuesday}T01:00"));
+
+        groups.Select(group => group.Punches.Count).ShouldBe([3, 2]);
+    }
+
+    [Fact]
+    public void RN_005_b_an_entry_that_RN_004_gives_to_another_shift_ends_the_segment_of_the_entry_that_continues_the_workday()
+    {
+        // The entry at 20:30 is of the shift of the Tuesday (00:00, within the window): it opens that workday, and the exit at 22:30 is of it.
+        var tuesday = Shift(($"{Tuesday}T00:00", $"{Tuesday}T08:00"));
+        var calendar = Around(Monday, Tuesday, (Tuesday, tuesday));
+
+        var groups = Group(calendar, In($"{Monday}T06:00"), Out($"{Monday}T14:00"), In($"{Monday}T15:00"), In($"{Monday}T20:30"), Out($"{Monday}T22:30"));
+
+        groups.Select(group => (group.WorkdayDate, group.Punches.Count)).ShouldBe([(Day(Monday), 3), (Day(Tuesday), 2)]);
+    }
+
+    [Fact]
+    public void RN_005_the_deadline_of_the_segment_counts_from_the_entry_that_would_open_it()
+    {
+        // The entry at 18:30 opens after 14:00 + 4 h, so its segment is due only at ClockIn + 16 h (00:00): the entry at 20:00 stays in it and the
+        // exit at 00:30 passes the reach. The entry of 18:30 opens its own workday instead of losing that exit.
+        var calendar = Around(Monday, Tuesday, (Monday, Shift(($"{Monday}T08:00", $"{Monday}T14:00"))));
+
+        var groups = Group(calendar, In($"{Monday}T08:00"), Out($"{Monday}T14:00"), In($"{Monday}T18:30"), In($"{Monday}T20:00"), Out($"{Tuesday}T00:30"));
+
+        groups.Select(group => group.Punches.Count).ShouldBe([2, 3]);
+        groups[1].Pairing.Gross.ShouldBe(Duration.FromHours(6));
+    }
+
+    [Fact]
+    public void RN_005_b_the_exit_of_the_segment_within_the_reach_closes_it_and_a_later_punch_does_not_keep_the_entry_from_continuing_the_workday()
+    {
+        // The exit at 21:00 closes the segment of 15:00 within the reach of 22:00: the break that starts at 23:00 is not of it.
+        var calendar = Around(Monday, Monday);
+        var lateBreak = BreakStart($"{Monday}T23:00");
+
+        var groups = Group(calendar, In($"{Monday}T06:00"), Out($"{Monday}T14:00"), In($"{Monday}T15:00"), Out($"{Monday}T21:00"), lateBreak);
+
+        groups[0].Pairing.Gross.ShouldBe(Duration.FromHours(14));
+        groups[1].Punches.ShouldBe([lateBreak]);
+    }
+
+    [Fact]
     public void RN_005_an_open_workday_stays_open_until_the_scheduled_end_plus_the_grace_or_the_entry_plus_the_maximum_whichever_comes_first()
     {
         var day = Shift(($"{Monday}T09:00", $"{Monday}T18:00"));
