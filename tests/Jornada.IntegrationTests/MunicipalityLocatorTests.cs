@@ -59,6 +59,22 @@ public sealed class MunicipalityLocatorTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task The_municipalities_of_the_codes_of_recorded_punches_are_found_by_code_and_a_code_the_base_no_longer_has_is_left_out()
+    {
+        await using var database = await TestDatabase.CreateAsync(sql, withRoles: true);
+        await SeedAsync(database);
+        await using var context = new PlatformDbContext(PlatformDatabase.Options(await AppLoginAsync(database)));
+        var locator = new SqlMunicipalityLocator(context);
+
+        // The reference a punch answers with ("Culiacán, Sin.", RF-VER-003 CA1), read by its code: each code once, and 99999 is not in the base.
+        var found = await locator.FindAsync(["25006", "26030", "25006", "99999"], Token);
+        found.Keys.Order(StringComparer.Ordinal).ShouldBe(["25006", "26030"]);
+        found["25006"].Label.ShouldBe("Culiacán, Sin.");
+        found["26030"].ShouldBe(new MunicipalityReference("26030", "26", "Hermosillo", "Son.", "America/Hermosillo"));
+        (await locator.FindAsync([], Token)).ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task An_empty_base_locates_nothing_and_a_coordinate_out_of_range_is_refused_without_repeating_it()
     {
         await using var database = await TestDatabase.CreateAsync(sql, withRoles: true);

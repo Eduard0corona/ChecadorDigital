@@ -40,4 +40,22 @@ internal sealed class SqlMunicipalityLocator(PlatformDbContext context) : IMunic
             .FirstOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false);
     }
+
+    /// <inheritdoc />
+    public async ValueTask<IReadOnlyDictionary<string, MunicipalityReference>> FindAsync(IReadOnlyCollection<string> codes, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(codes);
+        if (codes.Count == 0)
+        {
+            return new Dictionary<string, MunicipalityReference>(StringComparer.Ordinal);
+        }
+
+        string[] wanted = [.. codes.Distinct(StringComparer.Ordinal)];
+        return await context.Municipalities.AsNoTracking()
+            .Where(municipality => wanted.Contains(municipality.Code))
+            .Select(static municipality => new MunicipalityReference(
+                municipality.Code, municipality.StateCode, municipality.Name, municipality.StateAbbrev, municipality.TimeZone))
+            .ToDictionaryAsync(static municipality => municipality.Code, StringComparer.Ordinal, cancellationToken)
+            .ConfigureAwait(false);
+    }
 }

@@ -113,7 +113,7 @@ internal sealed record PunchPage(IReadOnlyList<PunchSummary> Items, string? Next
 /// <param name="StatusReasonCategory">Why it is "en revisión", as the worker sees it (RN-143); null otherwise.</param>
 /// <param name="Verification">The result of the rule of verification and of each of its methods (RN-141, RN-142).</param>
 /// <param name="WorkSite">The work site it was recorded at.</param>
-/// <param name="Municipality">The municipality of the place of capture; null until a method locates it (BLK-F1-007).</param>
+/// <param name="Municipality">The legible reference of the municipality of the place of capture ("Culiacán, Sin.", RF-VER-003); null when no reading located it.</param>
 /// <param name="Fingerprint">The first 8 characters of the hash of its entry of the chain, in the base32 of Crockford (05 §5.5).</param>
 /// <param name="EvidenceUpload">Whether the rule asks for a selfie and where it goes; the web never sends one.</param>
 internal sealed record PunchSummary(

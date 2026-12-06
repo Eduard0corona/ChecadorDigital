@@ -397,9 +397,11 @@ internal sealed class RecordPunchHandler(
         // at 90 days with its salt; the punch and its entry keep its commitment, and the punch the municipality it falls in, from the local base (nothing
         // leaves the database). RN-001: where the coordinates fall in a municipality, its zone is the zone of the capture, instead of the browser's.
         PunchLocation? location = null;
+        MunicipalityReference? municipality = null;
         if (path.Location is { } kept)
         {
-            if (await municipalities.LocateAsync(kept.Latitude, kept.Longitude, cancellationToken).ConfigureAwait(false) is { } municipality)
+            municipality = await municipalities.LocateAsync(kept.Latitude, kept.Longitude, cancellationToken).ConfigureAwait(false);
+            if (municipality is not null)
             {
                 punch.MunicipalityCode = municipality.Code;
                 punch.CaptureTimeZone = municipality.TimeZone;
@@ -440,7 +442,7 @@ internal sealed class RecordPunchHandler(
         // SUPUESTO: the calculation assigns the punch to its workday (RN-004), which can be the day before (a night shift) or the day after (an early entry),
         // so the three days around the local date may change.
         outbox.Add(new WorkdayInputsChangedV1(employee, day.Where.Date.PlusDays(-1), day.Where.Date.PlusDays(1), WorkdayInputsChange.PunchRecorded));
-        return new PunchOutcome.Recorded(PunchViews.Summary(new StoredPunch(punch, view), day.Where.WorkSiteName, receipt.Fingerprint), Duplicate: false, now);
+        return new PunchOutcome.Recorded(PunchViews.Summary(new StoredPunch(punch, view), day.Where.WorkSiteName, receipt.Fingerprint, municipality?.Label), Duplicate: false, now);
     }
 
     /// <summary>
@@ -679,7 +681,7 @@ internal sealed class RecordPunchHandler(
     private async Task<PunchSummary> OriginalAsync(Punch existing, CancellationToken cancellationToken)
     {
         var view = await context.PunchViews.AsNoTracking().SingleAsync(row => row.PunchId == existing.Id, cancellationToken).ConfigureAwait(false);
-        return (await PunchViews.ReadAsync([new StoredPunch(existing, view)], organization, ledger, cancellationToken).ConfigureAwait(false))[0];
+        return (await PunchViews.ReadAsync([new StoredPunch(existing, view)], organization, municipalities, ledger, cancellationToken).ConfigureAwait(false))[0];
     }
 
     /// <summary>

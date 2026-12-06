@@ -60,3 +60,13 @@ RF-ADM-004 BLK-F1-010
 # BLK-F1-010 (parte 10b-3): al guardar una regla que pide la ubicación en la zona, o al asignarla, se advierte cada centro al que llega sin geocerca
 # activa (CA2). CA1 (la zona sugerida en Hermosillo) tiene sus pruebas desde BLK-F1-002.
 RF-ADM-003 BLK-F1-010
+
+# BLK-F1-010 (partes 10a-1, 10b-2, 10d-2 y 10h-2): la geocerca. A 120 m del centro de un círculo de 150 m con 20 m de precisión, Inside y Valid (CA1);
+# a 400 m, Outside a 250 m del borde y UnderReview (CA2); se evalúa la versión vigente a la hora confiable, y el contexto del marcaje da las geocercas
+# vigentes del centro (CA3; la sincronización offline que la usa llega con BLK-F1-013).
+RF-VER-002 BLK-F1-010
+
+# BLK-F1-010 (partes 10c-2, 10d-1 y 10h-2): la ubicación libre. En Culiacán el marcaje es Valid con "Culiacán, Sin." y zona America/Mazatlan, de la base
+# local de municipios, sin llamadas HTTP salientes (CA1); una ubicación simulada pasa el método y queda UnderReview con MockLocationDetected (CA2).
+# RF-VER-001 no se registra aquí: BLK-F1-010 implementa su parte del servidor y la web, y su CA1 (permisos del paquete de la app) cierra con BLK-F1-012.
+RF-VER-003 BLK-F1-010
