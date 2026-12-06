@@ -6,6 +6,7 @@ import {
   usePunchesCreate,
   usePunchesListMine,
   type ApiProblem,
+  type LocationEvidence,
   type MyPunchContext,
   type PunchPage,
   type PunchSubmission,
@@ -16,6 +17,12 @@ import { Button, PunchButton, TimeWithZone, punchIcons, type PunchAction } from 
 import { useQueryClient } from '@tanstack/react-query';
 import { useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import {
+  locationAskedBy,
+  readLocation,
+  targetAccuracyOf,
+  type LocationAttempt,
+} from '../app/location';
 import { useOnline } from '../app/online';
 import {
   browserCanPass,
@@ -76,6 +83,22 @@ const channelLabels = {
   SupervisorAssisted: keyFromSelector(($) => $.page.punch.channel.supervisorAssisted),
 } as const;
 
+// What the rule reads of the location, before the browser asks (UX-004 in the web) and when a punch went without it (RF-VER-001 CA3).
+const locationIntroLabels = {
+  Geofence: keyFromSelector(($) => $.page.punch.locationIntro.geofence),
+  FreeLocation: keyFromSelector(($) => $.page.punch.locationIntro.freeLocation),
+} as const;
+
+const locationMissingLabels = {
+  denied: keyFromSelector(($) => $.page.punch.locationMissing.denied),
+  unavailable: keyFromSelector(($) => $.page.punch.locationMissing.unavailable),
+} as const;
+
+const locationWhyLabels = {
+  Geofence: keyFromSelector(($) => $.page.punch.locationWhy.geofence),
+  FreeLocation: keyFromSelector(($) => $.page.punch.locationWhy.freeLocation),
+} as const;
+
 const isWorkMode = (mode: string | null): mode is keyof typeof whereLabels =>
   mode !== null && mode in whereLabels;
 
@@ -107,13 +130,15 @@ export const CONTEXT_REFRESH_MS = 5 * 60_000;
 
 /**
  * What the panel needs from the browser (a test gives fixed ones): the wall clock (for the envelope and the local day), a monotonic clock (for the window
- * of RN-023, which a correction of the wall clock must not stretch), the random bytes of the key and the IANA zone.
+ * of RN-023, which a correction of the wall clock must not stretch), the random bytes of the key, the IANA zone, and one reading of the location at the
+ * moment of a punch that asks for it (RF-VER-001).
  */
 export interface PunchEnvironment {
   now: () => Date;
   monotonic: () => number;
   random: (bytes: Uint8Array<ArrayBuffer>) => Uint8Array<ArrayBuffer>;
   zone: () => string;
+  locate: (targetAccuracyM: number) => Promise<LocationAttempt>;
 }
 
 export const browserEnvironment: PunchEnvironment = {
@@ -121,7 +146,16 @@ export const browserEnvironment: PunchEnvironment = {
   monotonic: () => performance.now(),
   random: (bytes) => crypto.getRandomValues(bytes),
   zone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
+  // A page out of a secure context has no geolocation: the punch goes without a reading, "en revisión" (D18).
+  locate: (targetAccuracyM) =>
+    readLocation('geolocation' in navigator ? navigator.geolocation : undefined, targetAccuracyM),
 };
+
+/** Why a punch that asked for the location went without it: the person refused it, or the browser gave none in time. */
+interface LocationMissing {
+  kind: 'denied' | 'unavailable';
+  asked: 'Geofence' | 'FreeLocation';
+}
 
 /** The latest punch of the person, whatever the day: the state of a night shift does not end at midnight (RF-MAR-004). */
 const LATEST = { limit: 1 } as const;
@@ -186,6 +220,9 @@ export function PunchPanel({
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [receiptOpen, setReceiptOpen] = useState(false);
   const [sending, setSending] = useState<PunchAction | null>(null);
+  // While the browser looks for the location of the punch being sent (up to 15 s, RF-VER-001), and why the last one went without it.
+  const [locating, setLocating] = useState(false);
+  const [locationMissing, setLocationMissing] = useState<LocationMissing | null>(null);
   // Whether an attempt of the body being sent may have arrived (the network or a 5xx): one mutation at a time, so one flag for the current body.
   const uncertain = useRef(false);
   const [acceptedAt, setAcceptedAt] = useState<
@@ -275,7 +312,7 @@ export function PunchPanel({
   const lost = arrived ? null : lostBody;
   const lostType = lost !== null && isPunchAction(lost.envelope.type) ? lost.envelope.type : null;
   const actions: PunchAction[] = lostType !== null ? [lostType] : valid;
-  const busy = create.isPending || latestQuery.isFetching || today.isFetching;
+  const busy = create.isPending || locating || latestQuery.isFetching || today.isFetching;
 
   // The day of the context, when its rule does not offer the browser and no lost punch is waiting for its button.
   const elsewhere =
@@ -289,7 +326,15 @@ export function PunchPanel({
   const offered = rule ? actions.filter((action) => browserCanPass(rule, action)) : actions;
   const captureOnly = elsewhere === null && actions.length > 0 && offered.length === 0;
 
-  const press = (action: PunchAction) => {
+  // What the punches offered read of the location, said before the browser asks for it (09 UX-004 in the web: "solo los que exige su regla").
+  const askedOf = (action: PunchAction) => (rule ? locationAskedBy(rule, action) : null);
+  const asksLocation = offered.some((action) => askedOf(action) === 'Geofence')
+    ? 'Geofence'
+    : offered.some((action) => askedOf(action) === 'FreeLocation')
+      ? 'FreeLocation'
+      : null;
+
+  const press = async (action: PunchAction) => {
     // The punch whose answer was lost goes again with the same key; any other waits until it is settled.
     if (lost !== null) {
       uncertain.current = true;
@@ -312,10 +357,35 @@ export function PunchPanel({
 
     setOutcome(null);
     setReceiptOpen(false);
+    setLocationMissing(null);
     uncertain.current = false;
     setSending(action);
+
+    // The location only when the rule of this punch reads it (RF-VER-001: "si la regla no exige ubicación, no se pide"), and only now. Without a
+    // reading the punch is still sent: the server evaluates the method without one and the punch goes "en revisión", never lost (D18).
+    const asked = askedOf(action);
+    let location: LocationEvidence | null = null;
+    if (asked !== null) {
+      setLocating(true);
+      const attempt = await environment
+        .locate(targetAccuracyOf(context.data?.location))
+        .catch((): LocationAttempt => ({ kind: 'unavailable' }));
+      setLocating(false);
+      if (attempt.kind === 'reading') {
+        location = attempt.evidence;
+      } else {
+        setLocationMissing({ kind: attempt.kind, asked });
+      }
+    }
+
     create.mutate({
-      data: webPunch(action, uuidv7(now.getTime(), environment.random), now, environment.zone()),
+      data: webPunch(
+        action,
+        uuidv7(now.getTime(), environment.random),
+        now,
+        environment.zone(),
+        location,
+      ),
     });
   };
 
@@ -390,17 +460,23 @@ export function PunchPanel({
                   key={action}
                   methodHint={index === 0 ? t(($) => $.page.punch.methodHint) : undefined}
                   onPress={() => {
-                    press(action);
+                    void press(action);
                   }}
-                  pending={create.isPending && sending === action}
+                  pending={(create.isPending || locating) && sending === action}
                   variant={index === 0 ? 'primary' : 'secondary'}
                 />
               ))}
+              {asksLocation !== null && (
+                <p className="text-note text-muted-foreground">
+                  {t(locationIntroLabels[asksLocation])}
+                </p>
+              )}
             </div>
           )}
         </>
       )}
       <div aria-live="polite" className="flex flex-col gap-1 text-body" role="status">
+        {locating && <p>{t(($) => $.page.punch.locating)}</p>}
         {shown?.kind === 'recorded' && shown.punch.status === 'UnderReview' ? (
           // Never a silent doubt (09 §1, D18): "Registrado — en revisión", why, and that it counts meanwhile (RF-MAR-001 CA2).
           <>
@@ -422,6 +498,14 @@ export function PunchPanel({
         {shown?.kind === 'duplicate' &&
           t(alreadyRecordedLabels[shown.action], { time: time(shown.punch) })}
       </div>
+      {locationMissing !== null && (shown?.kind === 'recorded' || shown?.kind === 'lost') && (
+        // RF-VER-001 CA3: why the location is needed, and how to give it next time; the punch went without it, never lost (D18). Not after a refusal of
+        // the server, whose own text says why nothing was recorded.
+        <div className="flex flex-col gap-1 text-body" role="alert">
+          <p>{t(locationMissingLabels[locationMissing.kind])}</p>
+          <p className="text-muted-foreground">{t(locationWhyLabels[locationMissing.asked])}</p>
+        </div>
+      )}
       {shown?.kind === 'recorded' && <PunchReceipt punch={shown.punch} />}
       {shown === null && latest !== undefined && isPunchAction(latest.type) && (
         // UX-010 7: "Último registro: Entrada 08:57 · Válido · Folio J-7K3P-9Q2D" → its receipt (UX-012 as a receipt).

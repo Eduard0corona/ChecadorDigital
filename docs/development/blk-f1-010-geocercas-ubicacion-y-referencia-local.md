@@ -1,6 +1,6 @@
 # BLK-F1-010 — Geocercas, ubicación y referencia local
 
-> **Estado (6-dic-2026):** en curso. Las partes 10a-1, 10a-2, 10b-1, 10b-2, 10b-3, 10c-1, 10c-2, 10c-3, 10d-1, 10d-2, 10e, 10f-1, 10f-2, 10g-1 y 10g-2 están en `main` (Eduard0corona/ChecadorDigital#206, Eduard0corona/ChecadorDigital#207, Eduard0corona/ChecadorDigital#208, Eduard0corona/ChecadorDigital#209, Eduard0corona/ChecadorDigital#211, Eduard0corona/ChecadorDigital#212, Eduard0corona/ChecadorDigital#213, Eduard0corona/ChecadorDigital#214, Eduard0corona/ChecadorDigital#215, Eduard0corona/ChecadorDigital#216, Eduard0corona/ChecadorDigital#217, Eduard0corona/ChecadorDigital#218, Eduard0corona/ChecadorDigital#219, Eduard0corona/ChecadorDigital#220 y Eduard0corona/ChecadorDigital#222); la parte 10g-3 es este PR.
+> **Estado (6-dic-2026):** en curso. Las partes 10a-1, 10a-2, 10b-1, 10b-2, 10b-3, 10c-1, 10c-2, 10c-3, 10d-1, 10d-2, 10e, 10f-1, 10f-2, 10g-1 y 10g-2 están en `main` (Eduard0corona/ChecadorDigital#206, Eduard0corona/ChecadorDigital#207, Eduard0corona/ChecadorDigital#208, Eduard0corona/ChecadorDigital#209, Eduard0corona/ChecadorDigital#211, Eduard0corona/ChecadorDigital#212, Eduard0corona/ChecadorDigital#213, Eduard0corona/ChecadorDigital#214, Eduard0corona/ChecadorDigital#215, Eduard0corona/ChecadorDigital#216, Eduard0corona/ChecadorDigital#217, Eduard0corona/ChecadorDigital#218, Eduard0corona/ChecadorDigital#219, Eduard0corona/ChecadorDigital#220 y Eduard0corona/ChecadorDigital#222); la parte 10g-3 va en su PR, y la parte 10h-1 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-009. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-009.
 >
@@ -27,8 +27,10 @@
 > 7. **10g**: UX-092, las zonas de un centro en la web, en tres PR:
 >    - **10g-1** (§14): la lista y el mapa de las zonas de un centro, su alta y su cambio dibujándola en el mapa o escribiendo sus coordenadas (el editor sin mapa de WCAG 2.5.7), y su desactivación; registra RF-ADM-004 en el gate TST-090 (§4);
 >    - **10g-2** (§15): el historial de versiones de una zona y «simular registro aquí», en el mapa o por coordenadas;
->    - **10g-3** (este PR; §16): el punto del centro en el mapa o por coordenadas (con su municipio, §7) y el aviso de RF-ADM-003 CA2 al guardar una regla.
-> 8. **10h**: la ubicación en el portal `/mi`, la E2E con geolocalización y axe, TST-097, y el cierre del bloque.
+>    - **10g-3** (§16): el punto del centro en el mapa o por coordenadas (con su municipio, §7) y el aviso de RF-ADM-003 CA2 al guardar una regla.
+> 8. **10h**: el portal `/mi` y el cierre, en dos PR:
+>    - **10h-1** (este PR; §17): la lectura de ubicación del navegador al registrar en `/mi`, solo cuando la regla del día la pide, con su explicación previa y el aviso de RF-VER-001 CA3;
+>    - **10h-2**: la E2E con geolocalización y axe, TST-097 (el mapa sin terceros) y el cierre del bloque.
 
 ## Decisiones del bloque
 
@@ -733,3 +735,39 @@ UX-092 pide en el centro la "ubicación con pin manual o coordenadas pegadas", y
 **Cambios a docs propuestos:**
 
 - 09 UX-096: el aviso de RF-ADM-003 CA2 también al guardar el texto de la regla, con el camino a las zonas de cada centro.
+
+## 17. La ubicación al registrar en `/mi` (parte 10h-1)
+
+RF-VER-001 pide que el cliente tome la ubicación "solo al marcar", con una lectura de hasta 15 s y una precisión objetivo de 50 m, y que no la pida si la regla no la exige. 09 UX-004 pide explicar antes de que aparezca el permiso del sistema, y solo los permisos que exige la regla. La API ya recibe `evidence.location` (10d-1, §9) y `/me/punch-context` ya dice qué métodos pide cada tipo y el umbral de precisión de la persona (10e, §11). Esta parte lleva la lectura al panel de registro de la web.
+
+- **Solo cuando la regla la pide** (`locationAskedBy`): si alguna alternativa del tipo nombra `Geofence`, la lectura es para la zona del centro. Si solo nombra `FreeLocation`, es una lectura libre. Si no nombra ninguna, el navegador no pide nada y el sobre queda igual que antes, sin `evidence`. El tipo de cada botón decide por separado: la entrada puede pedirla y la salida no.
+- **La explicación va antes del permiso:** debajo de los botones, cuando algún registro que se ofrece lee la ubicación, el panel dice que el navegador pedirá la ubicación, para qué se usa (confirmar que está en la zona de su centro, o dejar constancia de dónde registró) y que no se sigue a la persona durante el día. El texto aparece antes del primer toque, así que el diálogo del navegador nunca llega sin aviso.
+- **Una lectura, solo al tocar** (`readLocation`): el toque abre un `watchPosition` con alta precisión, sin posiciones guardadas (`maximumAge: 0`) y con el límite de 15 s. Termina en cuanto una posición es tan precisa como el umbral de la persona (`max_accuracy_m`, o 50 m si el día no lo da). Al vencer el plazo usa la más precisa que obtuvo (CA2). Un rechazo del permiso la termina de inmediato. El *watch* siempre se cierra, también si el navegador respondió antes de que `watchPosition` regresara. Mientras busca, el botón queda ocupado y el estado dice «Buscando tu ubicación…».
+- **La lectura como la toma la API** (`evidenceOf`): seis decimales (unos 11 cm, lo mismo que guarda la API de un centro), un valor que redondea a cero sin signo (un punto, un texto, un compromiso), la precisión redondeada hacia arriba al metro (nunca mejor que lo que dijo el navegador) y `fixAt` en UTC con milisegundos. El navegador no dice si una posición es simulada o aproximada, así que `mocked` y `approximate` van en `false`; las heurísticas del servidor las buscan (BLK-F1-018).
+- **Sin lectura, el registro se envía igual** (D18): si la persona niega el permiso, si no llega una posición a tiempo, si la página no tiene geolocalización (fuera de un contexto seguro) o si el navegador falla, el sobre va sin `evidence`. El servidor evalúa el método sin lectura y el registro queda «en revisión»; nunca se pierde. Debajo del resultado, un `role="alert"` explica qué pasó, cómo darla la próxima vez (permitirla en el navegador, encender la ubicación del equipo o registrar desde la app) y por qué la pide la empresa (CA3). Tras un rechazo del servidor no aparece, porque su propio texto dice por qué no se registró.
+- **El registro perdido se reenvía con su misma lectura:** el reintento manda el mismo cuerpo, con la misma ubicación, y no vuelve a pedirla al navegador (RN-023).
+- **Sin coordenadas fuera del cuerpo del `POST`** (PRV-015): la lectura no va en la URL, en la telemetría ni en el almacenamiento del navegador, y el panel no la muestra.
+
+**Decisiones y supuestos de la parte:**
+
+- `SUPUESTO:` la lectura termina en cuanto alcanza el umbral de la persona (`max_accuracy_m`, el que decide en RN-142), aunque sea más amplio que 50 m. Esperar una lectura más fina retrasaría cada registro del navegador (cuya posición suele venir de las redes cercanas, a decenas de metros) sin cambiar lo que el método puede decidir.
+- `SUPUESTO:` una posición que la API no aceptaría (precisión de más de 100,000 m, fuera del globo o con una hora que 07 `fixAt` no toma) se descarta como si no hubiera llegado. Enviada, rechazaría el sobre completo (RN-143 `MalformedEnvelope`) y el registro se perdería; sin ella, el registro va «en revisión».
+- `SUPUESTO:` la hora del sobre (`deviceWallClock`) es la del toque, no la del final de la lectura. La hora que cuenta de un registro en línea es la de recepción en el servidor; la del sobre es la que dijo el equipo al tocar.
+- **Sin `Permissions-Policy`:** el permiso del navegador ya queda limitado a nuestro origen, porque la página no se puede incrustar (`frame-ancestors 'none'`). Una política de permisos para toda la web es una decisión aparte, no de esta parte.
+
+**Trazabilidad:**
+
+| ID | Prueba |
+|---|---|
+| RF-VER-001 "solo al marcar"; UX-004 en la web (explicación previa, solo si la regla la pide) | `PunchPanel.test.tsx` › `RF_VER_001_CA1_a_rule_that_reads_the_zone_says_so_before_the_browser_asks_and_sends_one_reading_taken_at_the_moment_of_the_punch`, *says that a free reading leaves a record of where…*, *asks nothing of a rule that does not read the location…*; `location.test.ts` › *locationAskedBy…* |
+| RF-VER-001 (timeout de 15 s, precisión objetivo de 50 m o el umbral de la persona) | `location.test.ts` › *asks for a fresh, precise reading with the timeout of 15 s…*, *targetAccuracyOf…* |
+| RF-VER-001 CA2 (se reintenta hasta el timeout y se registra la mejor) | `location.test.ts` › *CA2: keeps waiting for a better one…*, *gives nothing when the time runs out without a position…* |
+| RF-VER-001 CA3, D18 (permiso negado o sin lectura: se envía igual, en revisión, con la explicación y la alternativa) | `PunchPanel.test.tsx` › `RF_VER_001_CA3_without_the_location_the_punch_still_goes_en_revision_and_says_why_it_is_needed_and_how_to_give_it` (negado y sin lectura), *a failure of the browser itself is a reading not given…*; `location.test.ts` › *CA3: ends at once when the person refuses the location*, *gives nothing, without waiting, where the browser has no geolocation…* |
+| 07 `LocationEvidence` (patrones, precisión hasta 100,000 m, `fixAt`) | `location.test.ts` › *evidenceOf…*, *isUsable…* |
+| RN-023 (el perdido se reenvía con su misma lectura) | `PunchPanel.test.tsx` › *a lost punch goes again with the same body and its same reading…* |
+| RF-MAR-005 (el botón ocupado mientras busca) | `PunchPanel.test.tsx` › *says it is looking for the location and keeps the button busy meanwhile…* |
+| RNF-013 (`role="status"` mientras busca, `role="alert"` del aviso) | `PunchPanel.test.tsx`; axe en la E2E de 10h-2 |
+
+**Cambios a docs propuestos:**
+
+- 09 UX-004: la variante web de la explicación previa (texto bajo los botones del panel, sin hoja modal) y el aviso de CA3 después del resultado.

@@ -1,4 +1,9 @@
-import type { PunchSubmission, PunchSummary, PunchTypeMethods } from '@jornada/api-client';
+import type {
+  LocationEvidence,
+  PunchSubmission,
+  PunchSummary,
+  PunchTypeMethods,
+} from '@jornada/api-client';
 import type { PunchAction } from '@jornada/ui-web';
 
 /**
@@ -53,14 +58,16 @@ export function startOfLocalDay(date: Date): string {
 }
 
 /**
- * The body of an online web punch (07 §4.1, "Web"): no device, no signature, the worker from the session. A meal is the break of the web of the walking
- * skeleton (UX-010: "Iniciar comida").
+ * The body of an online web punch (07 §4.1, "Web"): no device, no signature, the worker from the session, and the reading of the browser when the rule
+ * of the day reads the location (07 `EnvelopeEvidence.location`, BLK-F1-010 part 10h-1). A meal is the break of the web of the walking skeleton (UX-010:
+ * "Iniciar comida").
  */
 export function webPunch(
   action: PunchAction,
   clientPunchId: string,
   now: Date,
   zone: string,
+  location: LocationEvidence | null = null,
 ): PunchSubmission {
   return {
     envelope: {
@@ -71,6 +78,8 @@ export function webPunch(
       time: { deviceWallClock: wallClock(now) },
       captureTz: zone,
       appVersion: 'web',
+      // Only when the rule of the day reads it (RF-VER-001); without it, the envelope is the one of before (BLK-F1-010 §9).
+      ...(location === null ? {} : { evidence: { location } }),
     },
     signature: null,
   };

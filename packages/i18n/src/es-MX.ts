@@ -376,6 +376,25 @@ export const esMX = {
         manualReview: 'RH lo revisará.',
       },
       underReviewCounts: 'Cuenta para tu jornada mientras se revisa. No tienes que hacer nada.',
+      // 09 UX-004 in the web (RF-VER-001; BLK-F1-010 part 10h-1): said before the browser asks, only when the rule of the day reads the location.
+      locationIntro: {
+        geofence:
+          'Al registrar, tu navegador te pedirá tu ubicación. La usamos solo en ese momento para confirmar que estás en la zona de tu centro. No te seguimos durante el día.',
+        freeLocation:
+          'Al registrar, tu navegador te pedirá tu ubicación. La usamos solo en ese momento para dejar constancia de dónde registraste. No te seguimos durante el día.',
+      },
+      locating: 'Buscando tu ubicación…',
+      // RF-VER-001 CA3: the punch went without the location (D18: never lost), why it is needed and how to give it next time.
+      locationMissing: {
+        denied:
+          'Tu navegador no compartió tu ubicación, así que el registro se envió sin ella. Para la próxima, permite la ubicación de este sitio en la configuración del navegador, o registra desde la app.',
+        unavailable:
+          'No pudimos obtener tu ubicación a tiempo, así que el registro se envió sin ella. Revisa que la ubicación de tu equipo esté encendida, o registra desde la app.',
+      },
+      locationWhy: {
+        geofence: 'Tu empresa pide confirmar que registras en la zona de tu centro.',
+        freeLocation: 'Tu empresa pide dejar constancia de dónde registras.',
+      },
       // RN-023: the same type again within the window, not sent (UX-010: "Ya registraste tu entrada a las 08:57").
       alreadyRecorded: {
         clockIn: 'Ya registraste tu entrada a las {{time}}.',
