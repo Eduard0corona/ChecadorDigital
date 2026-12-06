@@ -7,6 +7,7 @@ using Jornada.Modules.Attendance.Contracts;
 using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
 using Jornada.Modules.Attendance.Persistence;
 using Jornada.Modules.Attendance.Workdays;
+using Jornada.Modules.Platform.Contracts.Tenants;
 using Jornada.Modules.Reporting;
 using Jornada.Modules.Reporting.DailyFacts;
 using Jornada.Modules.Reporting.Persistence;
@@ -228,6 +229,10 @@ public sealed class ReportingDailyFactTests(SqlServerFixture sql)
             services.AddMetrics();
             services.AddAttendanceModule();
             services.AddReportingModule();
+
+            // The worker of Reporting also registers the nightly reconciliation (part 17f-3), with its jobs: unused here.
+            services.AddUnusedHangfire();
+            services.AddSingleton<ITenantDirectory>(new FixedTenantDirectory(TestDatabase.TenantA));
             services.AddReportingWorker();
             world.Register(services);
             configure?.Invoke(services);

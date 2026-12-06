@@ -22,4 +22,16 @@ internal sealed class TenantDirectory(PlatformDbContext context) : ITenantDirect
             .ConfigureAwait(false);
         return [.. ids.Select(TenantId.From)];
     }
+
+    public async Task<IReadOnlyList<OperatingTenant>> ListOperatingWithZonesAsync(CancellationToken cancellationToken)
+    {
+        var tenants = await context.Tenants
+            .AsNoTracking()
+            .Where(static tenant => Operating.Contains(tenant.Status))
+            .OrderBy(static tenant => tenant.Id)
+            .Select(static tenant => new { tenant.Id, tenant.DefaultTimeZone })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return [.. tenants.Select(static tenant => new OperatingTenant(TenantId.From(tenant.Id), tenant.DefaultTimeZone))];
+    }
 }

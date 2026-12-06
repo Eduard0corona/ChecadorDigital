@@ -165,6 +165,9 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
                         [])
                     : new EmployeePlacements(employee, [], [], [], []));
 
+        public ValueTask<IReadOnlyList<EmployeeId>> ListEmployeesInForceAsync(DateInterval dates, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<EmployeeId>>(world.Placed ? [Ana] : []);
+
         public ValueTask<PunchContext?> GetPunchContextAsync(EmployeeId employee, Instant instant, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 

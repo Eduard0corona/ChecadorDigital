@@ -42,39 +42,7 @@ internal sealed class WorkdayRecalculatedConsumer(ReportingDbContext context, IA
             .SingleOrDefaultAsync(row => row.EmployeeId == employee && row.WorkdayDate == key, cancellationToken)
             .ConfigureAwait(false);
         var days = await attendance.GetAttendanceDaysAsync(employee, new DateInterval(date, date), cancellationToken).ConfigureAwait(false);
-        var now = Utc(clock.GetCurrentInstant());
-
-        if (days is not [var day])
-        {
-            if (fact is not null)
-            {
-                context.DailyEmployeeFacts.Remove(fact);
-            }
-        }
-        else if (fact is null)
-        {
-            fact = new DailyEmployeeFact { EmployeeId = employee, WorkdayDate = key, FactVersion = 1, UpdatedAtUtc = now };
-            DailyFactProjection.Apply(fact, day);
-            context.DailyEmployeeFacts.Add(fact);
-        }
-        else
-        {
-            DailyFactProjection.Apply(fact, day);
-            context.ChangeTracker.DetectChanges();
-            if (context.Entry(fact).State == EntityState.Modified)
-            {
-                fact.FactVersion++;
-                fact.UpdatedAtUtc = now;
-            }
-        }
-
+        DailyFactWriter.Write(context, fact, employee, date, days is [var day] ? day : null, DailyFactWriter.Utc(clock.GetCurrentInstant()));
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-    }
-
-    // datetime2(3): the instant to the millisecond, so the row keeps what the consumer wrote.
-    private static DateTime Utc(Instant at)
-    {
-        var utc = at.ToDateTimeUtc();
-        return utc.AddTicks(-(utc.Ticks % TimeSpan.TicksPerMillisecond));
     }
 }
