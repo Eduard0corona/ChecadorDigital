@@ -84,6 +84,10 @@ public static class WorkerHost
         // with the container of the base maps (Basemaps:ContainerUri), of the municipalities of INEGI (05 §7.2, BLK-F1-010 part 10c-3).
         builder.Services.AddJornadaBasemaps(builder.Configuration);
         builder.Services.AddPlatformWorker();
+
+        // And the recalculation of the workdays (05 §11.2, BLK-F1-017 part 17c-2): the consumer that queues the dates whose inputs changed and the job of
+        // each tenant that recalculates them.
+        builder.Services.AddAttendanceWorker();
         return builder;
     }
 
