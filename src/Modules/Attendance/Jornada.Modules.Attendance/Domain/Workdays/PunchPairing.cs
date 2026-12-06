@@ -33,8 +33,8 @@ internal static class PunchPairing
     /// exit is a double tap, out of sequence, and not an exit without its entry.
     /// </param>
     /// <exception cref="ArgumentException">
-    /// Two punches have the same id, a punch has a type that is not one of the four of 06 ENT-Punch, a <c>BreakStart</c> has no type of break (or
-    /// another punch has one), or <paramref name="duplicateWindow"/> is negative.
+    /// Two punches have the same id, a punch has a type that is not one of the four of 06 ENT-Punch, a punch that is not a <c>BreakStart</c> has a type
+    /// of break or a type of break is not one of the five, or <paramref name="duplicateWindow"/> is negative.
     /// </exception>
     public static Pairing Pair(IEnumerable<WorkdayPunch> punches, Duration duplicateWindow)
     {
