@@ -240,4 +240,8 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
     public async ValueTask<GeofenceOutcome> EvaluateGeofencesAsync(
         Guid workSite, Instant at, GeofenceReading reading, int maxAccuracyM, int marginM, CancellationToken cancellationToken) =>
         await GeofenceChecks.EvaluateAsync(context, workSite, at, reading, new GeofenceThresholds(maxAccuracyM, marginM), cancellationToken).ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public async ValueTask<IReadOnlyList<GeofenceInForce>> GetGeofencesInForceAsync(Guid workSite, Instant at, CancellationToken cancellationToken) =>
+        await GeofenceChecks.InForceAsync(context, workSite, at, cancellationToken).ConfigureAwait(false);
 }

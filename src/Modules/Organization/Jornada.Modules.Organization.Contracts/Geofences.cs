@@ -1,3 +1,5 @@
+using NodaTime;
+
 namespace Jornada.Modules.Organization.Contracts;
 
 /// <summary>
@@ -68,3 +70,28 @@ public static class GeofenceResults
     /// <summary>All of them.</summary>
     public static IReadOnlyList<string> All { get; } = [Inside, Outside, Indeterminate];
 }
+
+/// <summary>
+/// A version of a geofence of a work site in force at an instant (05 §6.3, 07 <c>GET /me/punch-context</c>: "geocercas vigentes (GeoJSON + versión)",
+/// <see cref="IOrganizationQueries.GetGeofencesInForceAsync"/>): what the app needs to evaluate a punch offline, only for its UX (RF-VER-002 CA3). The
+/// degrees are those of a zone of the work site, never of a worker; a circle has its center and radius, a polygon its closed ring.
+/// </summary>
+/// <param name="GeofenceId">The geofence.</param>
+/// <param name="VersionId">The version in force (the one the server would evaluate).</param>
+/// <param name="Name">What the zone is ("Edificio", "Estacionamiento").</param>
+/// <param name="Shape"><c>Circle</c> or <c>Polygon</c>.</param>
+/// <param name="Center">The center of a circle as <c>[longitude, latitude]</c> (GeoJSON order), without trailing zeros; null for a polygon.</param>
+/// <param name="RadiusM">The radius of a circle, in metres; null for a polygon.</param>
+/// <param name="Ring">The ring of a polygon, closed and counter-clockwise, each position <c>[longitude, latitude]</c>; null for a circle.</param>
+/// <param name="ValidFrom">When the version started to count.</param>
+/// <param name="ValidTo">When it stops counting, when that is already known; null while open.</param>
+public sealed record GeofenceInForce(
+    Guid GeofenceId,
+    Guid VersionId,
+    string Name,
+    string Shape,
+    IReadOnlyList<decimal>? Center,
+    int? RadiusM,
+    IReadOnlyList<IReadOnlyList<decimal>>? Ring,
+    Instant ValidFrom,
+    Instant? ValidTo);

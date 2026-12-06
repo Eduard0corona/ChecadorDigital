@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.Organization.Contracts.Verification;
 
 namespace Jornada.Modules.TimeTracking.Punches;
@@ -266,8 +267,9 @@ internal sealed record PunchReceipt(
 
 /// <summary>
 /// The answer of <c>GET /me/punch-context</c> (07 API-Me), as far as the web needs it: the work mode of the day, its channels and the methods of its rule
-/// by type (RF-VER-010, RN-141), and the window of RN-023 in the client. SUPUESTO: 07 gives this endpoint no schema; the rest of its row (the geofences,
-/// the schedule of today and tomorrow, the offline window, the clock threshold and the next action) comes with the app (BLK-F1-012), which is who needs it.
+/// by type (RF-VER-010, RN-141), the window of RN-023 in the client, and the geofences in force with the thresholds of the location (05 §6.3; BLK-F1-010
+/// part 10e). SUPUESTO: 07 gives this endpoint no schema; the rest of its row (the schedule of today and tomorrow, the offline window, the clock threshold
+/// and the next action) comes with the app (BLK-F1-012), which is who needs it.
 /// </summary>
 /// <param name="Status"><c>Active</c>, or <c>InactiveEmployment</c> without a labour relation in force now (the reason of 07 §4); then no day.</param>
 /// <param name="ServerInstant">The instant of the server the day is read at (RFC 3339 UTC with milliseconds).</param>
@@ -286,6 +288,10 @@ internal sealed record PunchReceipt(
 /// The methods the rule asks of each type of punch in that mode (07 "regla de verificación efectiva por tipo"); null without a relation in force. The web
 /// offers no button for a type it cannot verify (09 §3.2: a browser takes no QR and no photo).
 /// </param>
+/// <param name="Location">
+/// What the client needs for the location of a punch (<see cref="PunchLocationContext"/>), when some type of punch of the day asks for it (a method
+/// <c>Geofence</c> or <c>FreeLocation</c>); null otherwise, and then the client does not read the location (PRV-016), and null without a relation in force.
+/// </param>
 internal sealed record MyPunchContext(
     string Status,
     string ServerInstant,
@@ -294,7 +300,91 @@ internal sealed record MyPunchContext(
     string? WorkMode,
     IReadOnlyList<string> Channels,
     int? DuplicateWindowSeconds,
-    PunchTypeMethods? Methods);
+    PunchTypeMethods? Methods,
+    PunchLocationContext? Location);
+
+/// <summary>
+/// The location in the punch context (07 <c>GET /me/punch-context</c>: "geocercas vigentes (GeoJSON + versión)", 05 §6.3): the thresholds of RN-142 of the
+/// worker today and the versions of the geofences of their work site in force now, the ones <c>POST /punches</c> evaluates. The app evaluates with them only
+/// for its UX, offline included (RF-VER-002 CA3: "La app evalúa offline con la versión descargada"); the server evaluates again and its result is the one
+/// that counts. The degrees are those of the zones of the work site, never of a worker.
+/// </summary>
+/// <param name="MaxAccuracyM"><c>Verification.max_accuracy_m</c> of the worker today: a reading less precise than this is indeterminate (RN-142).</param>
+/// <param name="MarginM"><c>Verification.margin_m</c>: the metres beyond the edge a reading still counts as inside (RN-142).</param>
+/// <param name="Geofences">
+/// The geofences in force, by name; empty when no type of punch of the day asks for <c>Geofence</c> (only <c>FreeLocation</c>), or when the work site has
+/// none (then a punch that asks for one goes to review, D18).
+/// </param>
+internal sealed record PunchLocationContext(int MaxAccuracyM, int MarginM, IReadOnlyList<PunchGeofence> Geofences)
+{
+    /// <summary>
+    /// The most the rule of the day asks of the location over its types of punch (<see cref="MethodRequirement.Location"/>): <c>Geofence</c> when some
+    /// type checks it, <c>Free</c> when some type only records it, <c>None</c> when no type reads it.
+    /// </summary>
+    /// <param name="rule">What the rule asks in the mode of the day.</param>
+    public static LocationRequirement Asked(ModeRequirement rule)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+        return Enum.GetValues<RulePunchType>().Select(type => rule.For(type).Location).Max();
+    }
+}
+
+/// <summary>A version of a geofence in force (06 ENT-GeofenceVersion), with the GeoJSON of <c>/geofences</c> (RFC 7946).</summary>
+/// <param name="GeofenceId">The geofence.</param>
+/// <param name="VersionId">The version, the one a punch evaluated now keeps (06 ENT-Punch <c>GeofenceVersionId</c>).</param>
+/// <param name="Name">What the zone is (<c>Edificio</c>).</param>
+/// <param name="Shape"><c>Circle</c> or <c>Polygon</c>.</param>
+/// <param name="Center">The center of a circle; null for a polygon.</param>
+/// <param name="RadiusM">The radius of a circle, in metres; null for a polygon.</param>
+/// <param name="Polygon">The polygon, its ring closed and counter-clockwise; null for a circle.</param>
+/// <param name="ValidFrom">When the version started to count (RFC 3339, UTC, milliseconds).</param>
+/// <param name="ValidTo">When it stops counting, if that is already known; null while open.</param>
+internal sealed record PunchGeofence(
+    Guid GeofenceId,
+    Guid VersionId,
+    string Name,
+    string Shape,
+    PunchGeofencePoint? Center,
+    int? RadiusM,
+    PunchGeofencePolygon? Polygon,
+    string ValidFrom,
+    string? ValidTo)
+{
+    /// <summary>The version as the client reads it.</summary>
+    /// <param name="geofence">The version in force.</param>
+    public static PunchGeofence Of(GeofenceInForce geofence)
+    {
+        ArgumentNullException.ThrowIfNull(geofence);
+        return new(
+            geofence.GeofenceId,
+            geofence.VersionId,
+            geofence.Name,
+            geofence.Shape,
+            geofence.Center is { } center ? new PunchGeofencePoint(PunchGeofencePoint.PointType, center) : null,
+            geofence.RadiusM,
+            geofence.Ring is { } ring ? new PunchGeofencePolygon(PunchGeofencePolygon.PolygonType, [ring]) : null,
+            PunchViews.InstantText.Format(geofence.ValidFrom),
+            geofence.ValidTo is { } to ? PunchViews.InstantText.Format(to) : null);
+    }
+}
+
+/// <summary>A GeoJSON <c>Point</c> (RFC 7946 §3.1.2): the center of a circle.</summary>
+/// <param name="Type"><c>Point</c>.</param>
+/// <param name="Coordinates">Longitude and latitude, in that order (RFC 7946 §3.1.1), in degrees with at most six decimals.</param>
+internal sealed record PunchGeofencePoint(string Type, IReadOnlyList<decimal> Coordinates)
+{
+    /// <summary>The GeoJSON type of a point.</summary>
+    public const string PointType = "Point";
+}
+
+/// <summary>A GeoJSON <c>Polygon</c> (RFC 7946 §3.1.6) without holes.</summary>
+/// <param name="Type"><c>Polygon</c>.</param>
+/// <param name="Coordinates">One ring of positions <c>[longitude, latitude]</c>, closed and counter-clockwise.</param>
+internal sealed record PunchGeofencePolygon(string Type, IReadOnlyList<IReadOnlyList<IReadOnlyList<decimal>>> Coordinates)
+{
+    /// <summary>The GeoJSON type of a polygon.</summary>
+    public const string PolygonType = "Polygon";
+}
 
 /// <summary>
 /// The methods a rule of verification asks of each type of punch on one day (RN-141: <c>Required = AND de grupos; grupo = OR de métodos</c>): every group

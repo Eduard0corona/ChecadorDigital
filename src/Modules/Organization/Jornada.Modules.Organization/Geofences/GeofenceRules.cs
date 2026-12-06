@@ -134,6 +134,17 @@ internal static class GeofenceRules
             : new(version.Id, Polygon, null, null, new GeoJsonPolygon(Polygon, [RingOf(version.GeoJson)]), Text(version.ValidFromUtc), Text(version.ValidToUtc));
     }
 
+    /// <summary>A version as the punch context of the app reads it (<see cref="GeofenceInForce"/>): the degrees as GeoJSON writes them, its period as instants.</summary>
+    public static GeofenceInForce InForce(string name, GeofenceVersion version)
+    {
+        ArgumentNullException.ThrowIfNull(version);
+        var from = Instant.FromDateTimeUtc(DateTime.SpecifyKind(version.ValidFromUtc, DateTimeKind.Utc));
+        Instant? to = version.ValidToUtc is { } end ? Instant.FromDateTimeUtc(DateTime.SpecifyKind(end, DateTimeKind.Utc)) : null;
+        return version.Shape == Circle
+            ? new(version.GeofenceId, version.Id, name, Circle, Point(version.CenterLatitude!.Value, version.CenterLongitude!.Value).Coordinates, version.RadiusM, null, from, to)
+            : new(version.GeofenceId, version.Id, name, Polygon, null, null, RingOf(version.GeoJson), from, to);
+    }
+
     /// <summary>An instant of the store (UTC) in RFC 3339 with milliseconds.</summary>
     public static string Text(DateTime utc) => Rfc3339.Format(Instant.FromDateTimeUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc)));
 

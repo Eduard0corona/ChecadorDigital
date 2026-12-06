@@ -108,4 +108,14 @@ public interface IOrganizationQueries
     /// <exception cref="ArgumentOutOfRangeException">A threshold out of its range.</exception>
     ValueTask<GeofenceOutcome> EvaluateGeofencesAsync(
         Guid workSite, Instant at, GeofenceReading reading, int maxAccuracyM, int marginM, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The versions of the geofences of <paramref name="workSite"/> in force at <paramref name="at"/> (<c>ValidFrom ≤ at &lt; ValidTo</c>), the same ones
+    /// <see cref="EvaluateGeofencesAsync"/> evaluates, by name and then by version (05 §6.3, BLK-F1-010 part 10e). Empty when none is in force, or when no
+    /// work site of the tenant has that id.
+    /// </summary>
+    /// <param name="workSite">The work site of the worker (<see cref="PunchContext.WorkSiteId"/>).</param>
+    /// <param name="at">The instant, the one of the server.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    ValueTask<IReadOnlyList<GeofenceInForce>> GetGeofencesInForceAsync(Guid workSite, Instant at, CancellationToken cancellationToken);
 }

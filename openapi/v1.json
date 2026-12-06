@@ -16949,7 +16949,8 @@
           "workMode",
           "channels",
           "duplicateWindowSeconds",
-          "methods"
+          "methods",
+          "location"
         ],
         "type": "object",
         "properties": {
@@ -16999,6 +17000,16 @@
               },
               {
                 "$ref": "#/components/schemas/PunchTypeMethods"
+              }
+            ]
+          },
+          "location": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PunchLocationContext"
               }
             ]
           }
@@ -18071,6 +18082,158 @@
           }
         },
         "additionalProperties": false
+      },
+      "PunchGeofence": {
+        "required": [
+          "geofenceId",
+          "versionId",
+          "name",
+          "shape",
+          "center",
+          "radiusM",
+          "polygon",
+          "validFrom",
+          "validTo"
+        ],
+        "type": "object",
+        "properties": {
+          "geofenceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "versionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "shape": {
+            "type": "string"
+          },
+          "center": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PunchGeofencePoint"
+              }
+            ]
+          },
+          "radiusM": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "polygon": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PunchGeofencePolygon"
+              }
+            ]
+          },
+          "validFrom": {
+            "type": "string"
+          },
+          "validTo": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "PunchGeofencePoint": {
+        "required": [
+          "type",
+          "coordinates"
+        ],
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "coordinates": {
+            "type": "array",
+            "items": {
+              "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+              "type": [
+                "number",
+                "string"
+              ],
+              "format": "double"
+            }
+          }
+        }
+      },
+      "PunchGeofencePolygon": {
+        "required": [
+          "type",
+          "coordinates"
+        ],
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "coordinates": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                  "type": [
+                    "number",
+                    "string"
+                  ],
+                  "format": "double"
+                }
+              }
+            }
+          }
+        }
+      },
+      "PunchLocationContext": {
+        "required": [
+          "maxAccuracyM",
+          "marginM",
+          "geofences"
+        ],
+        "type": "object",
+        "properties": {
+          "maxAccuracyM": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "marginM": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "geofences": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PunchGeofence"
+            }
+          }
+        }
       },
       "PunchPage": {
         "required": [

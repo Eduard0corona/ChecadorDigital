@@ -59,6 +59,7 @@ const webDay: MyPunchContext = {
   channels: ['App', 'Web'],
   duplicateWindowSeconds: 60,
   methods: null,
+  location: null,
 };
 
 const dayFrom = (workMode: string, ...channels: string[]): MyPunchContext => ({
@@ -648,6 +649,7 @@ describe('PunchPanel (UX-010 in the web, BLK-F0-012)', () => {
         channels: [],
         duplicateWindowSeconds: null,
         methods: null,
+        location: null,
       },
     ],
   ])('keeps the button when %s: the server decides (RN-141)', async (_, day) => {

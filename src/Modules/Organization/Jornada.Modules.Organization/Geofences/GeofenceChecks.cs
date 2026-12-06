@@ -65,6 +65,35 @@ internal static class GeofenceChecks
         return new GeofenceOutcome(Result(check.Verdict), geofenceId, check.VersionId, check.ReviewerDistanceM, check.RecordDistanceM);
     }
 
+    /// <summary>The versions of the geofences of <paramref name="workSite"/> in force at <paramref name="at"/>, by name and then by version.</summary>
+    /// <param name="context">The store, in the tenant of the request.</param>
+    /// <param name="workSite">The work site.</param>
+    /// <param name="at">The instant.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    public static async Task<IReadOnlyList<GeofenceInForce>> InForceAsync(
+        OrganizationDbContext context, Guid workSite, Instant at, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        var moment = at.ToDateTimeUtc();
+        var latest = moment + Slack;
+        var earliest = moment - Slack;
+        var rows = await (
+                from version in context.GeofenceVersions.AsNoTracking()
+                join geofence in context.Geofences.AsNoTracking() on version.GeofenceId equals geofence.Id
+                where geofence.WorkSiteId == workSite && version.ValidFromUtc <= latest && (version.ValidToUtc == null || earliest < version.ValidToUtc)
+                select new { geofence.Name, Version = version })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return
+        [
+            .. rows
+                .Select(static row => GeofenceRules.InForce(row.Name, row.Version))
+                .Where(version => version.ValidFrom <= at && (version.ValidTo is not { } to || at < to))
+                .OrderBy(static version => version.Name, StringComparer.Ordinal)
+                .ThenBy(static version => version.VersionId),
+        ];
+    }
+
     private static Instant Utc(DateTime value) => Instant.FromDateTimeUtc(DateTime.SpecifyKind(value, DateTimeKind.Utc));
 
     private static string Result(GeofenceVerdict verdict) => verdict switch
