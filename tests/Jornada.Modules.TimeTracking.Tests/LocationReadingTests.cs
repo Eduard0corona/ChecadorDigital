@@ -1,6 +1,7 @@
 using Jornada.Modules.Organization.Contracts.Verification;
 using Jornada.Modules.TimeTracking.Domain;
 using NodaTime;
+using NodaTime.Text;
 using Shouldly;
 
 namespace Jornada.Modules.TimeTracking.Tests;
@@ -147,6 +148,17 @@ public sealed class LocationReadingTests
         LocationReading.Parse("19.432608", "-99.133209", 12, fixAt, false, false, out var invalid).ShouldBeNull();
 
         invalid.ShouldBe(["fixAt"]);
+    }
+
+    [Theory]
+    [InlineData("0002-01-15T15:01:55.000Z")] // the first year and the last one that the time of the envelope accepts too
+    [InlineData("9998-12-31T23:59:59.999Z")]
+    public void A_fix_at_the_edges_of_the_years_is_an_instant_of_07(string fixAt)
+    {
+        var reading = LocationReading.Parse("19.432608", "-99.133209", 12, fixAt, false, false, out var invalid).ShouldNotBeNull();
+
+        invalid.ShouldBeEmpty();
+        reading.FixAt.ShouldBe(InstantPattern.ExtendedIso.Parse(fixAt).Value);
     }
 
     [Fact]

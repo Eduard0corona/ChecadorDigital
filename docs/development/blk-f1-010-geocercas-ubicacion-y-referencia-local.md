@@ -19,7 +19,7 @@
 >    - **10d-2**: el evaluador de geocercas en el marcaje: `GeofenceResult`, la distancia a 100 m en `Punch` y en la cadena, y la distancia a 10 m en `PunchLocation` (D34).
 > 5. **10e**: `/me/punch-context` con la ubicación que pide la regla y las geocercas vigentes en GeoJSON.
 > 6. **10f**: el mapa (ADR-022), en dos PR: los mosaicos PMTiles servidos por rangos desde Mexico Central, y `@jornada/map` con su editor.
-> 7. **10g**: UX-092, las zonas de un centro en la web, con un editor alternativo sin mapa.
+> 7. **10g**: UX-092, las zonas de un centro en la web, con un editor alternativo sin mapa. Registra RF-ADM-004 en el gate TST-090 (§4).
 > 8. **10h**: la ubicación en el portal `/mi`, la E2E con geolocalización y axe, TST-097, y el cierre del bloque.
 
 ## Decisiones del bloque
@@ -198,6 +198,11 @@ Lo que un marcaje en un punto obtendría de las geocercas de su centro, dicho ig
 - `SUPUESTO:` el punto de una simulación puede estar fuera de México y tener cualquier número de decimales: es un clic en el mapa, no una forma que se guarda. Solo se valida que esté en el globo. La precisión va de 0 a 100,000 m, como 07 `LocationEvidence`.
 - `SUPUESTO:` el contrato de la consulta recibe la precisión en metros enteros, como `GeofenceRule` de 10a-1. Cómo se convierte la de la lectura del teléfono lo decide 10d-2.
 - La lectura de versiones se amplía 1 ms a cada lado, porque SQL Server puede redondear el parámetro a sus milisegundos; el periodo exacto lo decide la evaluación en memoria.
+- De la revisión de la parte 10b-1 (MINOR de Eduard0corona/ChecadorDigital#208, corregidos aquí):
+  - RF-ADM-004 sale de `tools/gates/implemented-rf.txt` hasta tener las pruebas de sus dos CA: verlo en el mapa del centro (10g) y que un marcaje conserve el resultado de la versión de su momento (10d-2). Es el precedente de RF-MAR-017.
+  - La prueba de la bitácora (SEC-045) afirma el "cuándo": cada entrada, por el reloj de la API, entre el primer cambio y el último y en su orden, y la del cambio de radio en el inicio de su versión nueva.
+  - El recorrido de las CK de `org.GeofenceVersion` prueba también el índice único de la versión abierta (`UQ_GeofenceVersion_TenantId_GeofenceId_Open`).
+  - `LocationReadingTests` prueba que se aceptan los años 0002 y 9998 de `fixAt`, no solo que se rechazan 0001 y 9999.
 
 **Trazabilidad:**
 
@@ -214,4 +219,4 @@ Lo que un marcaje en un punto obtendría de las geocercas de su centro, dicho ig
 
 **Cambios a docs propuestos:**
 
-- 07 API-Geofences: la respuesta de `POST /geofences/evaluate` (`result`, `geofenceId`, `geofenceName`, `versionId`, `distanceM` con signo a 10 m, `at`, `maxAccuracyM`, `marginM`) y de qué nivel salen sus umbrales.
+- 07 API-Geofences: la respuesta de `POST /geofences/evaluate` (`result`, `geofenceId`, `geofenceName`, `versionId`, `distanceM` a 10 m y 0 dentro, `at`, `maxAccuracyM`, `marginM`) y de qué nivel salen sus umbrales.

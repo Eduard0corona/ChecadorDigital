@@ -207,8 +207,11 @@ public sealed partial class GeofenceEndpointsTests(SqlServerFixture sql)
         await using var api = await ApiServer.StartAsync(identity);
         var (hr, hrId) = await PersonAsync(identity, api, Roles.HrGeneralist);
         var site = await WorkSiteAsync(identity, TenantA, "Active");
+        var clock = api.Factory.Services.GetRequiredService<IClock>();
         using (hr)
         {
+            // The audit log stores milliseconds: the instant before the first change, at the start of its millisecond.
+            var before = Instant.FromUnixTimeMilliseconds(clock.GetCurrentInstant().ToUnixTimeMilliseconds());
             var created = await SendAsync(hr, HttpMethod.Post, Of(site), Circle("Edificio", -100.3161m, 25.6866m, 150));
             created.Status.ShouldBe(HttpStatusCode.Created, created.Body.ToJsonString());
             var id = (string)created.Body["id"]!;
@@ -220,6 +223,7 @@ public sealed partial class GeofenceEndpointsTests(SqlServerFixture sql)
             renamed.Status.ShouldBe(HttpStatusCode.OK, renamed.Body.ToJsonString());
             (await SendAsync(hr, HttpMethod.Put, path, Polygon("Edificio A", Octagon), renamed.Etag)).Status.ShouldBe(HttpStatusCode.OK);
             (await SendAsync(hr, HttpMethod.Put, path, Polygon("Edificio A", Octagon), renamed.Etag)).Status.ShouldBe(HttpStatusCode.OK, "the same change again");
+            var after = clock.GetCurrentInstant();
 
             // Who, when, and the version before and after; the rename has no version, and the change sent again records nothing.
             var rows = (await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA)).Where(row => row.EntityId == id).ToList();
@@ -250,7 +254,13 @@ public sealed partial class GeofenceEndpointsTests(SqlServerFixture sql)
             ((string?)shape["after"]!["shape"]).ShouldBe("Polygon");
             shape["after"]!["vertices"]!.AsArray().Count.ShouldBe(8);
 
-            rows.ShouldAllBe(row => row.OccurredAtUtc > DateTime.UnixEpoch);
+            // When: each entry by the clock of the API, between the first change and the last one, in the order of the changes; the change of radius at
+            // the instant its new version starts.
+            var occurred = rows.Select(static row => Instant.FromDateTimeUtc(DateTime.SpecifyKind(row.OccurredAtUtc, DateTimeKind.Utc))).ToList();
+            occurred.ShouldAllBe(instant => instant >= before && instant <= after, $"{before} to {after}: {string.Join(", ", occurred)}");
+            occurred.ShouldBeInOrder(SortDirection.Ascending);
+            var validFrom = NodaTime.Text.InstantPattern.ExtendedIso.Parse((string)current["validFrom"]!).Value;
+            Math.Abs((occurred[1] - validFrom).TotalSeconds).ShouldBeLessThan(5, $"{occurred[1]} against {validFrom}");
 
             // Each entry follows the one before it from the genesis, and the last one is the head of the tenant (jornada-audit/v1).
             var all = await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA);
@@ -373,6 +383,27 @@ public sealed partial class GeofenceEndpointsTests(SqlServerFixture sql)
                 insert.Parameters.AddWithValue("@tenant", TenantA);
                 insert.Parameters.AddWithValue("@geofence", geofence);
                 (await Should.ThrowAsync<SqlException>(() => insert.ExecuteNonQueryAsync(Token))).Message.ShouldContain(constraint, Case.Sensitive, values);
+            }
+
+            // And one open version per geofence: the one a punch is evaluated with (RF-ADM-004 CA2), which the writes read with SingleAsync.
+            for (var open = 1; open <= 2; open++)
+            {
+                await using var insert = connection.CreateCommand();
+                insert.CommandText = """
+                    INSERT INTO org.GeofenceVersion (Id, TenantId, GeofenceId, Shape, CenterLatitude, CenterLongitude, RadiusM, GeoJson, ValidToUtc, Area, ValidFromUtc)
+                    VALUES (NEWID(), @tenant, @geofence, 'Circle', 25.6866, -100.3161, 150, '{}', NULL, geography::Point(25.6866, -100.3161, 4326), '2026-12-01');
+                    """;
+                insert.Parameters.AddWithValue("@tenant", TenantA);
+                insert.Parameters.AddWithValue("@geofence", geofence);
+                if (open == 1)
+                {
+                    (await insert.ExecuteNonQueryAsync(Token)).ShouldBe(1);
+                }
+                else
+                {
+                    (await Should.ThrowAsync<SqlException>(() => insert.ExecuteNonQueryAsync(Token))).Message
+                        .ShouldContain("UQ_GeofenceVersion_TenantId_GeofenceId_Open", Case.Sensitive, "a second open version of the same geofence");
+                }
             }
         }
     }
