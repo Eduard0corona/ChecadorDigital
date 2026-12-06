@@ -1,6 +1,6 @@
 # BLK-F1-017 — Proyección de jornada, recálculo y faltantes (Attendance)
 
-> **Estado (6-dic-2026):** en curso. Partes 17a-1, 17a-2, 17a-3 y 17b en `main` ([Eduard0corona/ChecadorDigital#232](https://github.com/Eduard0corona/ChecadorDigital/pull/232), [Eduard0corona/ChecadorDigital#233](https://github.com/Eduard0corona/ChecadorDigital/pull/233), [Eduard0corona/ChecadorDigital#234](https://github.com/Eduard0corona/ChecadorDigital/pull/234) y [Eduard0corona/ChecadorDigital#235](https://github.com/Eduard0corona/ChecadorDigital/pull/235)); 17c-1 (recálculo de una fecha) en revisión.
+> **Estado (6-dic-2026):** en curso. Partes 17a-1, 17a-2, 17a-3, 17b y 17c-1 en `main` ([Eduard0corona/ChecadorDigital#232](https://github.com/Eduard0corona/ChecadorDigital/pull/232), [Eduard0corona/ChecadorDigital#233](https://github.com/Eduard0corona/ChecadorDigital/pull/233), [Eduard0corona/ChecadorDigital#234](https://github.com/Eduard0corona/ChecadorDigital/pull/234), [Eduard0corona/ChecadorDigital#235](https://github.com/Eduard0corona/ChecadorDigital/pull/235) y [Eduard0corona/ChecadorDigital#236](https://github.com/Eduard0corona/ChecadorDigital/pull/236)); 17c-2 (cola de recálculo) en revisión.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que los bloques anteriores de F1, que se integran en serie. BLK-F1-011 a BLK-F1-015 siguen saltados: BLK-F1-011 necesita credenciales de Play Integrity y atestación nativa, y BLK-F1-015 una cuenta WORM real en *staging*. BLK-F1-017 depende solo de BLK-F1-016 y BLK-F0-005, que ya están en `main`.
 >
@@ -13,7 +13,7 @@
 > 2. **17b — esquema `att`**: `AttendanceDbContext`, `att.WorkdayRecord`, `att.RecalcQueue` y `att.MissingPunch` (06 §3.7), migraciones, RLS y permisos (`db/security`), y su registro en `Jornada.DbMigrator`.
 > 3. **17c — recálculo**, en dos partes:
 >    - **17c-1** (§5): el comando que recalcula un trabajador y una fecha. Arma las entradas (17a), calcula, guarda `WorkdayRecord` versionado (`Revision`, `CalculationVersion`, `RuleSetVersion`, `LastRecalcReason`) y publica `WorkdayRecalculatedV1`. Idempotente (RN-223).
->    - **17c-2**: el consumidor de `WorkdayInputsChangedV1` encola en `att.RecalcQueue` (coalescida por trabajador y día) y encola un `RecalculateWorkdaysJob` por tenant con deduplicación (06 ENT-RecalcQueue). El job toma lotes y envía el comando de 17c-1 por cada fila.
+>    - **17c-2** (§6): el consumidor de `WorkdayInputsChangedV1` encola en `att.RecalcQueue` (coalescida por trabajador y día) y encola un `RecalculateWorkdaysJob` por tenant con deduplicación (06 ENT-RecalcQueue). El job toma lotes y envía el comando de 17c-1 por cada fila.
 > 4. **17d — faltantes (RN-025, RF-MAR-010)**: `att.MissingPunch` desde las anomalías del motor, `MissingPunchDetectionJob` cada 5 min por tenant (05 §9.3), `MissingPunchDetectedV1`, la resolución por marcaje tardío y la marca de escalamiento tras `P.Attendance.missing_punch_escalation_days`.
 > 5. **17e — fuera de secuencia (RN-022, D18)**: el marcaje que el motor reporta `OutOfSequence` pasa a "en revisión" con un `PunchStatusChange` que registra TimeTracking. Es la parte de Attendance de TST-031 (b).
 > 6. **17f — hecho diario (04 §2.2, §2.7)**: `rep.DailyEmployeeFact` con las medidas del núcleo, el consumidor de `WorkdayRecalculatedV1` en Reporting (`FactVersion + 1`) y el barrido nocturno `d−7..d` que reconcilia y completa las filas densas.
@@ -213,7 +213,7 @@ Revertir el PR. Las tablas nuevas están vacías y nadie las escribe todavía (1
 - `SUPUESTO:` **La razón (`LastRecalcReason`) es un código de 1 a 48 letras o dígitos ASCII.** 17c-2 usará el nombre del cambio que encoló la fecha (`WorkdayInputsChange`).
 - **Un cambio se detecta con el seguimiento de EF después de llenar la fila:** si ningún valor cambió, la fila queda `Unchanged` y no se escribe. Por eso los instantes se truncan al milisegundo, como `datetime2(3)`, y los JSON son deterministas (orden fijo, `Utf8JsonWriter`).
 - **Dos recálculos de la misma fecha a la vez chocan** en la llave o en `RowVersion`. El que pierde lanza y quien lo envió lo reintenta (Hangfire en 17c-2).
-- **La prueba de integración usa dobles de los cuatro contratos** (Scheduling, TimeTracking, Organization y el catálogo). La prueba con los módulos reales llega con el job de 17c-2.
+- **La prueba de integración usa dobles de los cuatro contratos** (Scheduling, TimeTracking, Organization y el catálogo). La prueba con los módulos reales, de un marcaje hasta su jornada, queda para 17d (§6).
 
 ### Trazabilidad
 
@@ -244,3 +244,51 @@ Revertir el PR. Las tablas nuevas están vacías y nadie las escribe todavía (1
 ### Rollback
 
 Revertir el PR. Nadie envía todavía el comando (lo hará la cola de 17c-2) y no hay migraciones. `AdscriptionPeriod.DepartmentId` es un parámetro opcional nuevo del contrato.
+
+## 6. Cola de recálculo (parte 17c-2)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Consumidor | `Attendance/Workdays/WorkdayInputsChangedConsumer.cs` | Por cada `WorkdayInputsChangedV1` deja una fila de `att.RecalcQueue` por fecha de `From` a `To` (ambas incluidas, a lo más 366). Una fecha que ya estaba se vuelve a encolar: toma la razón, un `EnqueuedAtUtc` siempre posterior al que tenía (un milisegundo más si cae en el mismo) y sus intentos en 0. Si entró una fecha nueva, o volvió una que había agotado sus intentos, encola un `RecalculateWorkdaysJob` del tenant **después del commit** de la entrega (`TryDeferToOuterTransaction`), así el job nunca corre antes que sus filas. Si no, no encola nada. |
+| Job | `Workdays/RecalculateWorkdaysJob.cs` | Cola `recalc`, con su tenant como argumento (`TenantJobFilter`). Toma lotes de 50 fechas, las más viejas primero, que nadie tiene (`UPDLOCK, READPAST`): cada una queda arrendada 2 min y cuenta un intento. Cada fecha se recalcula con el comando de 17c-1 en su propio scope y transacción. Si terminó, se borra, salvo que la hayan vuelto a encolar mientras tanto (cambió su `EnqueuedAtUtc`): entonces se libera y el mismo job la vuelve a tomar. Termina cuando ya no encuentra fechas que tomar. |
+| Espera de una fecha que falla | `Workdays/RecalcQueuePolicy.cs` | Una fecha que falla (excepción o comando rechazado) espera 1 min, luego el doble cada vez, hasta 1 h. El job programa otro del tenant para la espera más próxima. A los 10 intentos se libera y queda esperando un cambio de sus entradas, que le devuelve los intentos y encola un job. |
+| Corte | `RecalculateWorkdaysJob` | Si el job se corta (el worker se detiene o falla SQL), libera las fechas del lote que no terminó y programa las esperas que ya calculó, así la siguiente corrida las toma sin esperar el arriendo. Sus reintentos de Hangfire son los globales (10, ninguno sin tenant), pero el primero espera 3 min, más que el arriendo. |
+| Registro | `AttendanceModule.AddAttendanceWorker`, `Jornada.Worker/WorkerHost.cs` | Solo el worker: el consumidor, el job y su cliente de Hangfire. La API no tiene acceso al esquema `hangfire` (SEC-004). |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **La deduplicación de 06 ENT-RecalcQueue es la de la fila**: el job se encola solo cuando entra una fecha, no con cada cambio. El cambio de una fecha que ya está en la cola lo toma el job que se encoló con ella, el que la tiene (porque ve que cambió) o el que se programó para su espera.
+- `SUPUESTO:` **Si encolar falla después del commit** (Hangfire no responde), las filas esperan a la siguiente fecha del tenant que entre a la cola, cuyo job toma todas. Lanzar la excepción no serviría: la entrega ya quedó marcada en el inbox y su reintento se saltaría. Lo mismo vale para una fecha cuya espera no se pudo programar.
+- **Propuesta para 17d:** `MissingPunchDetectionJob` corre cada 5 min por tenant (05 §9.2). Si la cola del tenant tiene fechas que se pueden tomar, puede encolar también un `RecalculateWorkdaysJob`. Sería la red de seguridad de los dos casos anteriores.
+- `SUPUESTO:` **Arriendo de 2 min, lotes de 50, 10 intentos y espera de 1 min a 1 h** (`RecalcQueuePolicy`). 05 §11.2 no fija valores.
+- `SUPUESTO:` **Un cambio de más de 366 fechas o con el rango al revés es un evento malformado**: el consumidor lanza y la entrega se reintenta hasta quedar como veneno (05 §9.1), en lugar de encolar un rango sin tope.
+- **Las fechas de un lote se recalculan en serie.** Varios jobs del mismo tenant se reparten la cola sin tomar la misma fecha.
+- **La prueba con los módulos reales** (un marcaje de `RecordPunch` que termina en su jornada) queda para 17d: necesita sembrar organización, horario y trabajador en cuatro esquemas, igual que el job de faltantes. Aquí los cuatro contratos son dobles (`WorkdayWorld`, que ahora también da el `TimeProvider` con que el outbox reclama sus mensajes).
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| 05 §11.2, 06 ENT-RecalcQueue (una fila por trabajador y fecha, encolar tras el commit, deduplicación) | `RecalcQueueTests.RN_223_a_change_queues_each_of_its_dates_once_and_enqueues_a_job_of_its_tenant_after_its_commit_only_when_a_date_enters` (integración) |
+| RN-223 (el job recalcula todas las fechas y vacía la cola) | `RecalcQueueTests.RN_223_the_job_recalculates_every_queued_date_of_its_tenant_and_empties_its_queue` |
+| Fecha reencolada mientras se recalcula | `RecalcQueueTests.A_date_queued_again_while_it_is_recalculated_is_kept_and_taken_again` |
+| Espera, agotamiento y regreso con un cambio | `RecalcQueueTests.A_date_that_fails_waits_longer_each_time_and_after_its_last_attempt_waits_for_a_change_of_its_inputs`, `A_date_whose_recalculation_is_rejected_waits_like_one_that_fails`; `RecalcQueuePolicyTests` (unitarias) |
+| Corte del job | `RecalcQueueTests.A_run_cut_off_frees_the_dates_it_did_not_finish_so_the_next_run_takes_them_at_once`; `RecalcQueuePolicyTests.A_job_that_failed_is_retried_only_once_the_dates_its_batch_held_are_free` |
+| SEC-002 (la cola de un tenant no la ve ni la toma el job de otro) | `RecalcQueueTests.SEC_002_the_queue_of_a_tenant_is_neither_seen_nor_taken_by_the_job_of_another` |
+| 05 §9.2, TST-051 (cola `recalc`, tenant del argumento, en el worker) | `RecalcQueueTests.The_worker_runs_the_job_on_hangfire_in_the_queue_recalc_inside_the_tenant_of_its_argument` |
+| SEC-047 (sin datos personales en los logs) | `RealSolutionTests.SEC_047_R8_…`: los cuatro parámetros nuevos (tipo de excepción y código de error) quedan en `ReviewedLogParameters` |
+
+### Pruebas
+
+- `Jornada.Modules.Attendance.Tests`: 312 (7 nuevas). `Jornada.ArchitectureTests`: 221.
+- `Jornada.IntegrationTests`: `RecalcQueueTests` (8 nuevas) y `RecalculateWorkdayTests`, en local con SQL Server 2022 y en CI.
+- Sin migraciones: la tabla es de 17b.
+
+### Cambios a docs propuestos
+
+- **06 §3.7 ENT-RecalcQueue:** decir qué significa "con deduplicación" (aquí, se encola un job solo cuando entra una fecha), qué pasa con una fecha que agota `Attempts` y si `LockedUntilUtc` también sirve de espera entre intentos.
+- **05 §9.2:** valores del arriendo, del lote, de los intentos y de la espera de `RecalculateWorkdaysJob`, y si sus reintentos de Hangfire deben esperar más que el arriendo.
+
+### Rollback
+
+Revertir el PR. Sin migraciones. Las filas que hayan quedado en `att.RecalcQueue` no las toma nadie y se pueden borrar: son una proyección, y otro recálculo las vuelve a generar.
