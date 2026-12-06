@@ -1,4 +1,3 @@
-using System.Net;
 using System.Text.Json;
 using Jornada.Application;
 using Jornada.Infrastructure.Outbox;
@@ -8,19 +7,12 @@ using Jornada.Modules.Attendance;
 using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
 using Jornada.Modules.Attendance.Persistence;
 using Jornada.Modules.Attendance.Workdays;
-using Jornada.Modules.Organization.Contracts;
-using Jornada.Modules.Platform.Contracts.Regulatory;
-using Jornada.Modules.Scheduling.Contracts;
-using Jornada.Modules.Scheduling.Contracts.IntegrationEvents;
-using Jornada.Modules.Scheduling.Contracts.Workdays;
-using Jornada.Modules.TimeTracking.Contracts;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
 using Jornada.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
-using NodaTime;
 using Shouldly;
+using static Jornada.IntegrationTests.Support.WorkdayWorld;
 
 namespace Jornada.IntegrationTests;
 
@@ -32,22 +24,12 @@ namespace Jornada.IntegrationTests;
 /// </summary>
 public sealed class RecalculateWorkdayTests(SqlServerFixture sql)
 {
-    // Wednesday 10 March 2027 in Mexico City (UTC−6 all year): the schedule of 09:00 to 18:00 is 15:00Z to 00:00Z.
-    private static readonly LocalDate Wednesday = new(2027, 3, 10);
-    private static readonly EmployeeId Ana = EmployeeId.From(Guid.Parse("0199c000-0000-7000-8000-0000000000a1"));
-    private static readonly Guid Employer = Guid.Parse("0199c000-0000-7000-8000-0000000000e1");
-    private static readonly Guid Site = Guid.Parse("0199c000-0000-7000-8000-0000000000f1");
-    private static readonly Guid Department = Guid.Parse("0199c000-0000-7000-8000-0000000000d1");
-    private static readonly Guid Version = Guid.Parse("0199c000-0000-7000-8000-0000000000b1");
-    private static readonly Guid ClockIn = Guid.Parse("0199c000-0000-7000-8000-000000000101");
-    private static readonly Guid ClockOut = Guid.Parse("0199c000-0000-7000-8000-000000000102");
-
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
     public async Task RN_223_a_date_is_written_and_published_only_when_its_workdays_change()
     {
-        var world = new World();
+        var world = new WorkdayWorld();
         await using var database = await CreateAsync(world);
 
         // 09:00 to 18:00 without punching the meal, which is deducted (RN-026): 8 effective hours.
@@ -62,7 +44,7 @@ public sealed class RecalculateWorkdayTests(SqlServerFixture sql)
             () => row.LastRecalcReason.ShouldBe("PunchRecorded"),
             () => row.CalculatedAtUtc.ShouldBe(At(20, 0).ToDateTimeUtc()),
             () => (row.EmployerId, row.WorkSiteId, row.DepartmentId).ShouldBe((Employer, Site, (Guid?)Department)),
-            () => row.ScheduleVersionId.ShouldBe(Version),
+            () => row.ScheduleVersionId.ShouldBe(ScheduleVersion),
             () => (row.GrossMinutes, row.NonComputableBreakMinutes, row.EffectiveMinutes).ShouldBe((540, 60, 480)),
             () => (row.IsOpen, row.IsIncomplete, row.HasNoAgreement).ShouldBe((false, false, true)),
             () => row.CalendarSplitJson.ShouldBe("""[{"date":"2027-03-10","minutes":480}]"""),
@@ -103,7 +85,7 @@ public sealed class RecalculateWorkdayTests(SqlServerFixture sql)
     [Fact]
     public async Task SEC_002_the_recalculation_of_a_tenant_neither_sees_nor_touches_the_workdays_of_another()
     {
-        var world = new World
+        var world = new WorkdayWorld
         {
             Punches = [Punch(ClockIn, PunchTypeCode.ClockIn, 9), Punch(ClockOut, PunchTypeCode.ClockOut, 18)],
             Now = At(20, 0),
@@ -135,7 +117,7 @@ public sealed class RecalculateWorkdayTests(SqlServerFixture sql)
     [InlineData("ThisReasonIsLongerThanTheFortyEightCharactersOfIt")]
     public async Task A_reason_that_is_not_a_code_of_its_column_is_rejected_and_nothing_is_written(string reason)
     {
-        var world = new World
+        var world = new WorkdayWorld
         {
             Punches = [Punch(ClockIn, PunchTypeCode.ClockIn, 9), Punch(ClockOut, PunchTypeCode.ClockOut, 18)],
             Now = At(20, 0),
@@ -150,16 +132,12 @@ public sealed class RecalculateWorkdayTests(SqlServerFixture sql)
         (await EventsAsync(database)).ShouldBeEmpty();
     }
 
-    private Task<TestDatabase> CreateAsync(World world) => TestDatabase.CreateAsync(sql, withAttendance: true, withOutbox: true, configure: services =>
+    private Task<TestDatabase> CreateAsync(WorkdayWorld world) => TestDatabase.CreateAsync(sql, withAttendance: true, withOutbox: true, configure: services =>
     {
         services.AddLogging();
         services.AddMetrics();
         services.AddAttendanceModule();
-        services.Replace(ServiceDescriptor.Singleton<IClock>(world));
-        services.AddSingleton<ISchedulingQueries>(world);
-        services.AddSingleton<ITimeTrackingQueries>(world);
-        services.AddSingleton<IOrganizationQueries>(new Organization(world));
-        services.AddSingleton<ILegalParameters>(new Catalogue());
+        world.Register(services);
     });
 
     private static async Task<RecalculatedWorkday> RecalculateAsync(TestDatabase database, TenantId tenant, string reason)
@@ -197,140 +175,5 @@ public sealed class RecalculateWorkdayTests(SqlServerFixture sql)
             payload.RootElement.GetProperty("workdayDate").GetString().ShouldBe("2027-03-10");
             return (message.TenantId, payload.RootElement.GetProperty("revision").GetInt32(), payload.RootElement.GetProperty("flags").GetInt32());
         })];
-    }
-
-    /// <summary>An instant of Wednesday in Mexico City (UTC−6).</summary>
-    private static Instant At(int hour, int minute) => Instant.FromUtc(2027, 3, 10, hour, minute) + Duration.FromHours(6);
-
-    private static PunchInForce Punch(Guid id, PunchTypeCode type, int hour) => new(id, type, At(hour, 0), At(hour, 0), PunchStatusCode.Valid, false, false, null);
-
-    private static Instant Local(LocalDate date, int hour) => date.At(new LocalTime(hour, 0)).InZoneStrictly(DateTimeZoneProviders.Tzdb["America/Mexico_City"]).ToInstant();
-
-    /// <summary>
-    /// What the other modules say, as the test sets it: the instant, the punches in force of Ana and whether she is placed; placed, every day has the
-    /// schedule of 09:00 to 18:00 with a meal of 14:00 to 15:00 that does not count, in Mexico City. Every identifier is fixed, so the same inputs calculate
-    /// the same row.
-    /// </summary>
-    private sealed class World : IClock, ISchedulingQueries, ITimeTrackingQueries
-    {
-        public Instant Now { get; set; }
-
-        public IReadOnlyList<PunchInForce> Punches { get; set; } = [];
-
-        public bool Placed { get; set; } = true;
-
-        public Instant GetCurrentInstant() => Now;
-
-        public ValueTask<DayContext?> GetDayContextAsync(EmployeeId employee, LocalDate workdayDate, CancellationToken cancellationToken)
-        {
-            if (employee != Ana || !Placed)
-            {
-                return ValueTask.FromResult<DayContext?>(null);
-            }
-
-            var meal = new Interval(Local(workdayDate, 14), Local(workdayDate, 15));
-            var hours = new ScheduledHours(
-                [new Interval(Local(workdayDate, 9), Local(workdayDate, 18))],
-                [meal],
-                [new Interval(Local(workdayDate, 9), Local(workdayDate, 14)), new Interval(Local(workdayDate, 15), Local(workdayDate, 18))],
-                Duration.FromHours(8),
-                false)
-            {
-                Breaks = [new ScheduledBreakOfDay(BreakTypeCode.Meal, meal, Duration.FromHours(1), false, false)],
-            };
-            var assignment = new ScheduleAssignmentOfDay(Version, ScheduleAssignmentTarget.Employee, employee.Value, false, Version, Version, 1, false);
-            return ValueTask.FromResult<DayContext?>(new DayContext(
-                employee,
-                workdayDate,
-                new ReferenceZoneOfDay("America/Mexico_City", MissingTeleworkLocation: false),
-                new WorkModeOfDay(DayMode.OnSite, DayModeSource.Assignment, Version, "OnSite", null, false),
-                new ScheduleOfDay(DayKind.Workday, false, false, assignment, [], hours, null)));
-        }
-
-        public ValueTask<IReadOnlyList<PunchInForce>> GetPunchesInForceAsync(EmployeeId employee, Interval interval, CancellationToken cancellationToken) =>
-            ValueTask.FromResult(employee == Ana && Placed ? Punches : []);
-    }
-
-    /// <summary>The legal values of <c>LFT-2026-05</c> the calculation reads, each with a fixed identifier.</summary>
-    private sealed class Catalogue : ILegalParameters
-    {
-        private static readonly Dictionary<string, string> Values = new(StringComparer.Ordinal)
-        {
-            [LegalParameterKeys.ShiftWindowNight] = """{"from":"20:00","to":"06:00"}""",
-            [LegalParameterKeys.MixedNightThresholdHours] = "3.5",
-            [LegalParameterKeys.DailyMaxHoursDay] = "8",
-            [LegalParameterKeys.DailyMaxHoursNight] = "7",
-            [LegalParameterKeys.DailyMaxHoursMixed] = "7.5",
-            [LegalParameterKeys.MinorsUnder16DailyMaxHours] = "6",
-        };
-
-        public Task<LegalParameterValue?> GetAsync(string key, LocalDate day, CancellationToken cancellationToken)
-        {
-            var index = Values.Keys.ToList().IndexOf(key);
-            return Task.FromResult(index < 0
-                ? null
-                : new LegalParameterValue(
-                    Guid.Parse($"0199c000-0000-7000-8000-0000000002{index:D2}"), key, JsonDocument.Parse(Values[key]).RootElement, new LocalDate(1970, 1, 1), null,
-                    LegalLevel.Fixed, ImprovementDirection.None, "LFT", "LFT-2026-05"));
-        }
-
-        public Task<LocalDate?> GetNextChangeAsync(string key, LocalDate day, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public Task<IReadOnlyList<LegalParameterValue>> GetAllAsync(LocalDate day, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public Task<WeeklyLegalValue> GetWeeklyAsync(string key, LocalDate weekStart, WeekCrossingRule rule, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
-        public Task<IReadOnlyList<StatutoryHoliday>> GetHolidaysAsync(int year, CancellationToken cancellationToken) => throw new NotSupportedException();
-    }
-
-    /// <summary>The policies and the structure of Ana while the world says she is placed: one relation with the employer and one adscription, from 2020.</summary>
-    private sealed class Organization(World world) : IOrganizationQueries
-    {
-        private static readonly WorkdayPolicies Policies = new(
-            Duration.FromMinutes(120), Duration.FromHours(3), Duration.FromHours(2), Duration.FromHours(14), Duration.FromSeconds(45), Duration.FromMinutes(5), false);
-
-        public ValueTask<WorkdayPolicies?> GetWorkdayPoliciesAsync(EmployeeId employee, LocalDate workdayDate, CancellationToken cancellationToken) =>
-            ValueTask.FromResult(employee == Ana && world.Placed ? Policies : null);
-
-        public ValueTask<EmployeePlacements?> GetEmployeePlacementsAsync(EmployeeId employee, CancellationToken cancellationToken) =>
-            ValueTask.FromResult<EmployeePlacements?>(employee != Ana
-                ? null
-                : world.Placed
-                    ? new EmployeePlacements(
-                        employee,
-                        [new EmploymentPeriod(Version, Employer, new LocalDate(2020, 1, 1), null)],
-                        [new AdscriptionPeriod(Site, "America/Mexico_City", new LocalDate(2020, 1, 1), null, Department)],
-                        [],
-                        [])
-                    : new EmployeePlacements(employee, [], [], [], []));
-
-        public ValueTask<PunchContext?> GetPunchContextAsync(EmployeeId employee, Instant instant, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
-        public ValueTask<PunchPolicies> GetTenantPunchPoliciesAsync(Instant instant, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public ValueTask<WorkSiteEmployers?> GetWorkSiteEmployersAsync(Guid workSite, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public ValueTask<IReadOnlyDictionary<Guid, string>> GetWorkSiteNamesAsync(IReadOnlyCollection<Guid> workSites, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
-        public ValueTask<bool> EmployerExistsAsync(Guid employer, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public ValueTask<bool> EmployeeExistsAsync(EmployeeId employee, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public ValueTask<bool> TeamExistsAsync(Guid team, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public ValueTask<bool> PolicyGroupExistsAsync(Guid policyGroup, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public ValueTask<Guid?> FindAllowedIpRangeAsync(Guid workSite, LocalDate day, IPAddress address, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
-        public ValueTask<GeofenceOutcome> EvaluateGeofencesAsync(
-            Guid workSite, Instant at, GeofenceReading reading, int maxAccuracyM, int marginM, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
-        public ValueTask<IReadOnlyList<GeofenceInForce>> GetGeofencesInForceAsync(Guid workSite, Instant at, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
     }
 }

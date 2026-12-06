@@ -135,6 +135,26 @@ internal static class ReviewedLogParameters
             "exceptionType",
             "The CLR type name of the exception (a class name of .NET or of the Azure SDK); the message, which may carry addresses of the account, is not logged."),
         new(
+            "Jornada.Modules.Attendance",
+            "Jornada.Modules.Attendance.Workdays.RecalculateWorkdaysJob.LogFailed",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET, of SqlClient, of EF Core or of the code); the message, which may carry values of the date or the name of the server, is not logged."),
+        new(
+            "Jornada.Modules.Attendance",
+            "Jornada.Modules.Attendance.Workdays.RecalculateWorkdaysJob.LogNotReleased",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET, of SqlClient, of EF Core or of the code); the message, which may carry values of the date or the name of the server, is not logged."),
+        new(
+            "Jornada.Modules.Attendance",
+            "Jornada.Modules.Attendance.Workdays.RecalculateWorkdaysJob.LogRejected",
+            "errorCode",
+            "A code of the closed catalog of errors (ErrorCodes) of the rejected recalculation, not text typed by a user; the worker and the date are not logged."),
+        new(
+            "Jornada.Modules.Attendance",
+            "Jornada.Modules.Attendance.Workdays.WorkdayInputsChangedConsumer.LogNotEnqueued",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET, of SqlClient or of Hangfire); the message, which may carry the name of the server, is not logged."),
+        new(
             "Jornada.Modules.Platform",
             "Jornada.Modules.Platform.Anonymizers.AnonymizerNetworksJob.LogRejected",
             "reason",
