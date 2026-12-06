@@ -475,8 +475,9 @@ El marcaje web evalúa su lectura contra las geocercas de su centro cuando la re
 
 | ID | Prueba |
 |---|---|
-| RF-VER-002 CA1 (dentro: válido, 0 m) y CA2 (fuera: en revisión, 300 m en la cadena y 250 m para el revisor) | `StructureEndpointsTests` › `RF_VER_002_inside_its_geofence_a_punch_is_valid_and_outside_or_without_a_reading_it_goes_to_review_with_the_distance_of_D34` |
+| RF-VER-002 CA1 (dentro: válido, 0 m) y CA2 (fuera: en revisión, 300 m en la cadena y 250 m para el revisor) | `StructureEndpointsTests` › `RF_VER_002_inside_its_geofence_a_punch_is_valid_and_outside_coarse_or_without_a_reading_it_goes_to_review_with_the_distance_of_D34` |
 | D18 (sin lectura: `Indeterminate` sin versión, en revisión) | la misma prueba (Carla) |
+| RN-142 y D18 (lectura más gruesa que `max_accuracy_m`: `Indeterminate` con su versión y sus distancias, en revisión con `LowLocationAccuracy`; MINOR de Eduard0corona/ChecadorDigital#216, agregado en 10e) | la misma prueba (Diego); `PunchSchemaTests` › `A_punch_is_wholly_provisional_or_wholly_canonical` (el control que `CK_Punch_Geofence` acepta) |
 | D34 y 05 §5.3 (`geofence` en la cadena con la distancia de 100 m; `jornada-verify`) | la misma prueba |
 | RN-142 (el método es lo que dicen las geocercas a la hora confiable, con los umbrales de la política) | `PunchGeofenceTests` › `RF_VER_002_the_method_is_what_the_geofences_of_the_work_site_say_of_the_reading_at_the_trusted_time`, `Without_a_reading_the_method_cannot_tell_and_asks_nothing` |
 | 06 `MethodResultsJson` y `PunchRecorded.geofence` | `PunchGeofenceTests` › `The_element_of_the_method_names_the_result_the_distance_at_100_m_and_the_version_and_without_a_version_only_the_result`, `D34_the_body_of_PunchRecorded_carries_the_geofence_of_the_punch_with_its_distance_at_100_m` |
@@ -506,6 +507,7 @@ El marcaje web evalúa su lectura contra las geocercas de su centro cuando la re
 - `SUPUESTO:` 07 no da el esquema del endpoint. La ubicación va en un objeto propio (`location`), con los umbrales y las geocercas juntos, porque la app los necesita juntos para evaluar.
 - `SUPUESTO:` el punto y el polígono tienen nombres propios en OpenAPI (`PunchGeofencePoint`, `PunchGeofencePolygon`) con la misma forma que `GeoJsonPoint` y `GeoJsonPolygon` de `/geofences`. Así cada módulo es dueño de sus contratos (05 §3.3) y los esquemas no chocan.
 - Un tipo que pide `Geofence` en un centro sin geocercas trae una lista vacía: el marcaje irá a revisión (D18), y el aviso de RF-ADM-003 CA2 (§5) ya lo advierte al guardar la regla.
+- **MINOR de Eduard0corona/ChecadorDigital#216 (10d-2):** el `Indeterminate` de una lectura gruesa, el que más se verá con un navegador de escritorio, no tenía prueba. `CK_Punch_Geofence` lo acepta con versión y distancia, y ahora hay un control positivo en `PunchSchemaTests` y un caso de integración (Diego, a 1,500 m de precisión) que revisa la fila, `MethodResultsJson`, `DistanceToGeofenceM`, la cadena y `jornada-verify` (§10).
 
 **Trazabilidad:**
 

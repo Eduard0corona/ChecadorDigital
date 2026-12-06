@@ -177,6 +177,8 @@ public sealed class PunchSchemaTests(SqlServerFixture sql)
 
         (await AppendOnlyTests.ExecuteAsync(connection, CanonicalPunch(("GeofenceResult", "'Outside'"), ("GeofenceVersionId", "NEWID()"), ("GeofenceDistanceM", "300")))).ShouldBe(1, "control: outside by 300 m");
         (await AppendOnlyTests.ExecuteAsync(connection, CanonicalPunch(("GeofenceResult", "'Indeterminate'")))).ShouldBe(1, "control: no reading, or no geofence in force");
+        (await AppendOnlyTests.ExecuteAsync(connection, CanonicalPunch(("GeofenceResult", "'Indeterminate'"), ("GeofenceVersionId", "NEWID()"), ("GeofenceDistanceM", "300"))))
+            .ShouldBe(1, "control: a reading too coarse for the geofence in force (RN-142) keeps its version and its distance (MINOR of #216)");
 
         // The domains of the canonical columns.
         foreach (var (column, value) in new[]
@@ -198,7 +200,7 @@ public sealed class PunchSchemaTests(SqlServerFixture sql)
         // A canonical punch is evidence like any other: not even the owner changes it.
         (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "UPDATE [time].Punch SET InitialStatus = 'UnderReview' WHERE Folio IS NOT NULL;")))
             .Number.ShouldBe(51000);
-        (await ScalarAsync(connection, "SELECT COUNT(*) FROM [time].Punch WHERE Folio IS NOT NULL;")).ShouldBe(7, "the seven controls");
+        (await ScalarAsync(connection, "SELECT COUNT(*) FROM [time].Punch WHERE Folio IS NOT NULL;")).ShouldBe(8, "the eight controls");
         (await ScalarAsync(connection, "SELECT COUNT(*) FROM [time].Punch WHERE Folio IS NULL;")).ShouldBe(1);
     }
 
