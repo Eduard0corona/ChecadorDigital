@@ -1,0 +1,98 @@
+using NodaTime;
+
+namespace Jornada.Modules.Attendance.Domain.Workdays;
+
+/// <summary>
+/// What the day planned for the hours worked (RN-026, RN-027): its breaks, its expected start and the time of overtime authorized before it.
+/// </summary>
+/// <param name="Breaks">The breaks of the schedule of the day, placed in instants; none without a schedule (RN-044).</param>
+/// <param name="ExpectedStart">The start of the first scheduled segment (<c>ExpectedStart</c>); null without a schedule.</param>
+/// <param name="PreauthorizedOvertime">
+/// The time covered by overtime authorized beforehand (RN-027 <c>EarlyExcl_d</c>: "no cubierto por extra preautorizada"). Empty until overtime exists
+/// (BLK-F2-011).
+/// </param>
+internal sealed record WorkedTimePlan(IReadOnlyList<PlannedBreak> Breaks, Instant? ExpectedStart, IReadOnlyList<Interval> PreauthorizedOvertime)
+{
+    /// <summary>A day with no schedule (RN-044): no breaks, no expected start.</summary>
+    public static WorkedTimePlan Unscheduled { get; } = new([], null, []);
+}
+
+/// <summary>The policies the hours worked depend on (03 §12.3), with the values in force on the date of the workday.</summary>
+/// <param name="BreakOverrunGrace"><c>P.Attendance.break_overrun_grace_minutes</c> (0 by default, RN-026).</param>
+/// <param name="EarlyArrivalCounts"><c>P.Attendance.early_arrival_counts</c> (true by default, RN-027, RN-071).</param>
+internal sealed record WorkedTimeRules(Duration BreakOverrunGrace, bool EarlyArrivalCounts)
+{
+    /// <summary>The values by default of 03 §12.3.</summary>
+    public static WorkedTimeRules Defaults { get; } = new(Duration.Zero, EarlyArrivalCounts: true);
+}
+
+/// <summary>A break of the schedule not punched and deducted (RN-026): the part of the segments it takes, from the start of its window.</summary>
+/// <param name="Break">The break of the schedule.</param>
+/// <param name="Taken">The instants it takes; empty when nobody worked during its window.</param>
+internal sealed record DeductedBreak(PlannedBreak Break, IReadOnlyList<Interval> Taken)
+{
+    /// <summary>The time it deducts: <c>min(ExpectedMinutes, |tramos ∩ Window|)</c>.</summary>
+    public Duration Duration => Taken.Aggregate(Duration.Zero, static (total, interval) => total + interval.Duration);
+}
+
+/// <summary>An alert about the breaks of the day (RN-026). Neither changes <c>W_d</c> by itself: they are incidences, not lateness.</summary>
+internal abstract record BreakAlert;
+
+/// <summary>A break of the schedule that must be punched and was not, while the worker was working during its window (RN-026 <c>BreakNotRecorded</c>).</summary>
+/// <param name="Break">The break of the schedule.</param>
+internal sealed record BreakNotRecorded(PlannedBreak Break) : BreakAlert;
+
+/// <summary>A break that lasted more than its schedule and the grace (RN-026 <c>BreakOverrun</c>): an incidence, not lateness.</summary>
+/// <param name="BreakStartPunchId">The <c>BreakStart</c> of the break taken.</param>
+/// <param name="Break">The break of the schedule it was matched with.</param>
+/// <param name="Over"><c>real − ExpectedMinutes − break_overrun_grace_minutes</c>, more than zero.</param>
+internal sealed record BreakOverrun(Guid BreakStartPunchId, PlannedBreak Break, Duration Over) : BreakAlert;
+
+/// <summary>
+/// The hours worked of a workday (RN-027), exact. The identity <c>Gross = Effective + NonComputableBreaks + EarlyArrivalExcluded</c> holds on the
+/// durations; each count of minutes takes the floor of its own total once (03 §0.1, INV-06), so the minutes may differ by one from that sum.
+/// </summary>
+/// <param name="Gross"><c>Gross_d</c>: the closed segments.</param>
+/// <param name="ComputableBreaks">The breaks taken that count as time worked.</param>
+/// <param name="NonComputableBreaks"><c>NonComp_d</c>: the breaks taken that do not count plus the breaks of the schedule deducted.</param>
+/// <param name="EarlyArrivalExcluded"><c>EarlyExcl_d</c>: the time worked before the expected start that does not count (only with
+/// <c>early_arrival_counts = false</c>).</param>
+/// <param name="Effective"><c>W_d</c> = <c>Gross_d − NonComp_d − EarlyExcl_d</c>.</param>
+/// <param name="Provisional">The part of <c>W_d</c> that segments with a punch "en revisión" add (<c>ProvisionalMinutes</c>, RN-030).</param>
+/// <param name="Disputed">The part of <c>W_d</c> that segments with a value resolved by the employer add (<c>DisputedMinutes</c>, RN-162).</param>
+/// <param name="EffectiveIntervals">The instants worked that count: the segments minus what does not count. RN-045 classifies them.</param>
+/// <param name="DeductedBreaks">The breaks of the schedule not punched and deducted, in order.</param>
+/// <param name="Alerts">The alerts about the breaks, in order.</param>
+internal sealed record WorkedTime(
+    Duration Gross,
+    Duration ComputableBreaks,
+    Duration NonComputableBreaks,
+    Duration EarlyArrivalExcluded,
+    Duration Effective,
+    Duration Provisional,
+    Duration Disputed,
+    IReadOnlyList<Interval> EffectiveIntervals,
+    IReadOnlyList<DeductedBreak> DeductedBreaks,
+    IReadOnlyList<BreakAlert> Alerts)
+{
+    /// <summary><c>GrossMinutes</c>.</summary>
+    public int GrossMinutes => WorkdayMinutes.Of(Gross);
+
+    /// <summary><c>ComputableBreakMinutes</c>.</summary>
+    public int ComputableBreakMinutes => WorkdayMinutes.Of(ComputableBreaks);
+
+    /// <summary><c>NonComputableBreakMinutes</c>.</summary>
+    public int NonComputableBreakMinutes => WorkdayMinutes.Of(NonComputableBreaks);
+
+    /// <summary><c>EarlyArrivalExcludedMinutes</c>.</summary>
+    public int EarlyArrivalExcludedMinutes => WorkdayMinutes.Of(EarlyArrivalExcluded);
+
+    /// <summary><c>EffectiveMinutes</c> (<c>W_d</c>).</summary>
+    public int EffectiveMinutes => WorkdayMinutes.Of(Effective);
+
+    /// <summary><c>ProvisionalMinutes</c>.</summary>
+    public int ProvisionalMinutes => WorkdayMinutes.Of(Provisional);
+
+    /// <summary><c>DisputedMinutes</c>.</summary>
+    public int DisputedMinutes => WorkdayMinutes.Of(Disputed);
+}

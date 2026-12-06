@@ -289,6 +289,31 @@ public sealed class PunchPairingTests
     }
 
     [Fact]
+    public void Another_punch_with_a_type_of_break_or_an_unknown_type_is_refused()
+    {
+        // CK_Punch_BreakType, the same rule the table keeps.
+        var typedEntry = In("2027-01-11T09:00") with { BreakType = BreakKind.Meal };
+        var unknown = BreakStart("2027-01-11T14:00") with { BreakType = (BreakKind)9 };
+
+        Should.Throw<ArgumentException>(() => Pair([typedEntry]));
+        Should.Throw<ArgumentException>(() => Pair([In("2027-01-11T09:00"), unknown]));
+    }
+
+    [Fact]
+    public void D18_a_start_of_break_without_its_type_is_a_real_punch_and_opens_its_break()
+    {
+        // The table (CK_Punch_BreakType) and POST /punches accept a BreakStart without its type: it is paired like any other.
+        var untyped = BreakStart("2027-01-11T14:00") with { BreakType = null };
+
+        var pairing = Pair([In("2027-01-11T09:00"), untyped, BreakEnd("2027-01-11T14:30"), Out("2027-01-11T18:00")]);
+
+        pairing.Anomalies.ShouldBeEmpty();
+        var taken = pairing.Segments.ShouldHaveSingleItem().Breaks.ShouldHaveSingleItem();
+        taken.Start.ShouldBe(untyped);
+        taken.Duration.ShouldBe(Duration.FromMinutes(30));
+    }
+
+    [Fact]
     public void A_punch_that_appears_twice_in_the_set_is_refused()
     {
         var clockIn = In("2027-01-11T09:00");

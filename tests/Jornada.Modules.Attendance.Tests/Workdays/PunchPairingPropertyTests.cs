@@ -108,7 +108,9 @@ public sealed class PunchPairingPropertyTests
                 1 or 2 => PunchStatusCode.UnderReview,
                 _ => PunchStatusCode.Valid,
             };
-            punches[i] = new WorkdayPunch(NewId(), Types[random.Next(Types.Length)], at, receivedAt, status, Disputed: random.Next(8) == 0);
+            var type = Types[random.Next(Types.Length)];
+            BreakKind? breakType = type == PunchTypeCode.BreakStart && random.Next(6) != 0 ? (BreakKind)random.Next(5) : null;
+            punches[i] = new WorkdayPunch(NewId(), type, at, receivedAt, status, Disputed: random.Next(8) == 0, BreakType: breakType);
         }
 
         return punches;

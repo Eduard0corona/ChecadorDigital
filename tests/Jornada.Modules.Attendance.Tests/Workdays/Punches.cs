@@ -31,17 +31,20 @@ internal static class Punches
         Instant? receivedAt = null,
         Guid? id = null,
         bool corrected = false,
-        bool disputed = false)
+        bool disputed = false,
+        BreakKind breakType = BreakKind.Meal)
     {
         var at = At(local);
-        return new WorkdayPunch(id ?? NewId(), type, at, receivedAt ?? at, status, corrected, disputed);
+        return new WorkdayPunch(
+            id ?? NewId(), type, at, receivedAt ?? at, status, corrected, disputed, type == PunchTypeCode.BreakStart ? breakType : null);
     }
 
     public static WorkdayPunch In(string local, PunchStatusCode status = PunchStatusCode.Valid) => Punch(PunchTypeCode.ClockIn, local, status);
 
     public static WorkdayPunch Out(string local, PunchStatusCode status = PunchStatusCode.Valid) => Punch(PunchTypeCode.ClockOut, local, status);
 
-    public static WorkdayPunch BreakStart(string local, PunchStatusCode status = PunchStatusCode.Valid) => Punch(PunchTypeCode.BreakStart, local, status);
+    public static WorkdayPunch BreakStart(string local, PunchStatusCode status = PunchStatusCode.Valid, BreakKind type = BreakKind.Meal) =>
+        Punch(PunchTypeCode.BreakStart, local, status, breakType: type);
 
     public static WorkdayPunch BreakEnd(string local, PunchStatusCode status = PunchStatusCode.Valid) => Punch(PunchTypeCode.BreakEnd, local, status);
 
