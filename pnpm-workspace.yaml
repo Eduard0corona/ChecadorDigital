@@ -43,6 +43,11 @@ packages:
 # - qrcode-generator ^2.0.4 (MIT, no dependencies; BLK-F1-009 part 9c): the QR of the printed activation sheets (05 §8.4), drawn by the web as an
 #   SVG from its modules, so the codes never leave the browser in an image or a file of the server. Checked with `npm view` on 2026-12-05 (2.0.4 is
 #   of 2025-08-07); it ships its own types.
+# - The map of the web (ADR-022, D45; BLK-F1-010, part 10f-2), only in packages/map, checked with `npm view` on 2026-12-06 and at least
+#   two weeks old: maplibre-gl ~6.19.0 (BSD-3-Clause; 6.20 and 6.21 were 9 and 2 days old), pmtiles ^4.5.0 (BSD-3-Clause; the protocol that reads
+#   the archive by ranges), @protomaps/basemaps ^5.7.2 (BSD-3-Clause code, CC0 design: the layers of the style), terra-draw ^1.40.0 and
+#   terra-draw-maplibre-gl-adapter ^1.5.0 (MIT; drawing and editing circles and polygons, the choice that ADR-022 §1 leaves to this block).
+#   Their transitive dependencies are MIT, ISC, BSD-2/3-Clause or Apache-2.0 (listed in the PR).
 catalog:
   '@eslint/js': ^10.0.1
   '@fontsource-variable/inter': ^5.2.0
@@ -59,6 +64,7 @@ catalog:
   '@types/react': ^19.2.0
   '@types/react-dom': ^19.2.0
   '@vitejs/plugin-react': ^5.1.0
+  '@protomaps/basemaps': ^5.7.2
   class-variance-authority: ^0.7.1
   clsx: ^2.1.1
   eslint: ^10.14.0
@@ -67,7 +73,9 @@ catalog:
   i18next: ^27.2.10
   jsdom: ^27.0.0
   lucide-react: ^1.0.0
+  maplibre-gl: ~6.19.0
   orval: ^8.50.0
+  pmtiles: ^4.5.0
   qrcode-generator: ^2.0.4
   react: ^19.2.0
   react-dom: ^19.2.0
@@ -76,6 +84,8 @@ catalog:
   react-router: ^7.9.0
   tailwind-merge: ^3.3.0
   tailwindcss: ^4.1.0
+  terra-draw: ^1.40.0
+  terra-draw-maplibre-gl-adapter: ^1.5.0
   zod: ^4.1.0
   prettier: ^3.9.1
   typescript: ~6.0.3

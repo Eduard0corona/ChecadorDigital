@@ -1,0 +1,10 @@
+{
+  // The map of the browser: DOM, JSX (React 19 automatic runtime) and the `?url` imports of Vite (the worker of MapLibre).
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "types": ["node", "vite/client", "@testing-library/jest-dom/vitest"]
+  },
+  "include": ["src", "vitest.config.ts", "vitest.setup.ts"]
+}

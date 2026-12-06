@@ -14,11 +14,13 @@ internal static class WebAppHosting
 {
     /// <summary>
     /// Everything from this origin only: no inline script or style (React sets styles through the DOM, which CSP does not govern), no framing, no
-    /// <c>&lt;base&gt;</c>, no plugins, and forms post here only. <c>data:</c> images for the icons the CSS inlines.
+    /// <c>&lt;base&gt;</c>, no plugins, and forms post here only. <c>data:</c> images for the icons the CSS inlines. Workers from this origin only, never
+    /// from <c>blob:</c>: the map runs the worker of MapLibre as a file of the build, and its tiles, glyphs and icons come from the API (ADR-022 §3,
+    /// BLK-F1-010 part 10f-2).
     /// </summary>
     public const string ContentSecurityPolicy =
         "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; "
-        + "frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'";
+        + "worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'";
 
     /// <summary>The cache of the assets of the build: their names carry the hash of their content, so they never change.</summary>
     public const string ImmutableCache = "public, max-age=31536000, immutable";

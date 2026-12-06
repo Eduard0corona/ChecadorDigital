@@ -303,6 +303,33 @@ export const esMX = {
       'America/Tijuana': 'Baja California',
     },
   },
+  // The map of the web (ADR-022, BLK-F1-010 part 10f-2): its region, the tools of the editor of zones and the words of the controls of MapLibre.
+  map: {
+    label: 'Mapa',
+    editor: {
+      label: 'Mapa para dibujar la zona',
+      tools: 'Herramientas de la zona',
+      circle: 'Dibujar un círculo',
+      polygon: 'Dibujar un polígono',
+      edit: 'Mover o ajustar la zona',
+      clear: 'Borrar la zona',
+      hint: {
+        circle: 'Haz clic en el centro y otra vez donde termina el radio.',
+        polygon: 'Haz clic en cada vértice y en el primero para cerrar el polígono.',
+        edit: 'Arrastra la zona o sus vértices.',
+      },
+    },
+    // The keys of MapLibre (its `locale` option).
+    controls: {
+      title: 'Mapa',
+      zoomIn: 'Acercar',
+      zoomOut: 'Alejar',
+      resetBearing: 'Orientar al norte',
+      attribution: 'Mostrar u ocultar la atribución',
+      close: 'Cerrar',
+      marker: 'Marcador',
+    },
+  },
   // The fields of a postal address of a company (an employer's fiscal address, a work site's address; 06 PostalAddress), shared by their forms.
   address: {
     street: 'Calle',
