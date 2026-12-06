@@ -1,6 +1,6 @@
 # Mapa base: publicar los mosaicos de México
 
-Los mapas de la web y de la app (el editor de geocercas, el mapa de marcajes, la revisión de un marcaje y el historial propio) dibujan un mapa base vectorial de OpenStreetMap. Lo sirve la API, por rangos, desde el contenedor `basemaps` de la cuenta de Storage del entorno, en Mexico Central. Ningún proveedor de mosaicos ve la zona que alguien consulta, porque esa zona puede decir dónde estuvo un trabajador (ADR-022, D45; nota de BLK-F1-010, §12).
+Los mapas de la web (el editor de geocercas, el mapa de marcajes, la revisión de un marcaje y el historial propio en `/mi`) dibujan un mapa base vectorial de OpenStreetMap. Lo sirve la API, por rangos, desde el contenedor `basemaps` de la cuenta de Storage del entorno, en Mexico Central. Ningún proveedor de mosaicos ve la zona que alguien consulta, porque esa zona puede decir dónde estuvo un trabajador (ADR-022, D45; nota de BLK-F1-010, §12). La app móvil no muestra mapas en el MVP (D31, ADR-022 §5).
 
 Nadie descarga nada de Protomaps automáticamente: **operación publica los archivos** y la API los lee en cuanto están.
 
@@ -76,7 +76,7 @@ El nombre del blob es fijo: `protomaps/mexico.pmtiles`. El reemplazo es atómico
 az storage blob show --auth-mode login --account-name stjornada<entorno> --container-name basemaps --name protomaps/mexico.pmtiles --query "{bytes:properties.contentLength, etag:properties.etag, fecha:properties.lastModified}"
 ```
 
-Con una sesión de la app, `GET /api/v1/map/basemap` con la cabecera `Range: bytes=0-16383` responde:
+Con una sesión de la web, `GET /api/v1/map/basemap` con la cabecera `Range: bytes=0-16383` responde:
 
 | Respuesta | Qué pasó | Qué hacer |
 |---|---|---|

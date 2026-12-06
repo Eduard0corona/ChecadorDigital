@@ -1,6 +1,6 @@
 # BLK-F1-010 — Geocercas, ubicación y referencia local
 
-> **Estado (6-dic-2026):** en curso. Las partes 10a-1, 10a-2, 10b-1, 10b-2, 10b-3, 10c-1, 10c-2, 10c-3, 10d-1, 10d-2 y 10e están en `main` (Eduard0corona/ChecadorDigital#206, Eduard0corona/ChecadorDigital#207, Eduard0corona/ChecadorDigital#208, Eduard0corona/ChecadorDigital#209, Eduard0corona/ChecadorDigital#211, Eduard0corona/ChecadorDigital#212, Eduard0corona/ChecadorDigital#213, Eduard0corona/ChecadorDigital#214, Eduard0corona/ChecadorDigital#215, Eduard0corona/ChecadorDigital#216 y Eduard0corona/ChecadorDigital#217); la parte 10f-1 es este PR.
+> **Estado (6-dic-2026):** en curso. Las partes 10a-1, 10a-2, 10b-1, 10b-2, 10b-3, 10c-1, 10c-2, 10c-3, 10d-1, 10d-2, 10e y 10f-1 están en `main` (Eduard0corona/ChecadorDigital#206, Eduard0corona/ChecadorDigital#207, Eduard0corona/ChecadorDigital#208, Eduard0corona/ChecadorDigital#209, Eduard0corona/ChecadorDigital#211, Eduard0corona/ChecadorDigital#212, Eduard0corona/ChecadorDigital#213, Eduard0corona/ChecadorDigital#214, Eduard0corona/ChecadorDigital#215, Eduard0corona/ChecadorDigital#216, Eduard0corona/ChecadorDigital#217 y Eduard0corona/ChecadorDigital#218); la parte 10f-2 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-009. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-009.
 >
@@ -22,8 +22,8 @@
 >    - **10d-2** (§10): el evaluador de geocercas en el marcaje: `GeofenceResult`, la distancia a 100 m en `Punch` y en la cadena, y la distancia a 10 m en `PunchLocation` (D34).
 > 5. **10e** (§11): `/me/punch-context` con la ubicación que pide la regla y las geocercas vigentes en GeoJSON.
 > 6. **10f**: el mapa (ADR-022), en dos PR:
->    - **10f-1** (este PR; §12): el mapa base PMTiles servido por la API por rangos desde nuestro Blob de Mexico Central, con las fuentes y los íconos de su estilo, y la guía de operación para publicarlo;
->    - **10f-2**: `@jornada/map` (MapLibre GL JS) con su editor y la CSP del mapa.
+>    - **10f-1** (§12): el mapa base PMTiles servido por la API por rangos desde nuestro Blob de Mexico Central, con las fuentes y los íconos de su estilo, y la guía de operación para publicarlo;
+>    - **10f-2** (este PR; §13): `@jornada/map` (MapLibre GL JS) con su editor de geocercas con Terra Draw (ADR-IMP-007) y la CSP del mapa.
 > 7. **10g**: UX-092, las zonas de un centro en la web, con un editor alternativo sin mapa. Registra RF-ADM-004 en el gate TST-090 (§4).
 > 8. **10h**: la ubicación en el portal `/mi`, la E2E con geolocalización y axe, TST-097, y el cierre del bloque.
 
@@ -571,3 +571,41 @@ ADR-022 (D45) pide un mapa base vectorial PMTiles de México, derivado de OpenSt
 - 07 API-System: `GET /map/basemap` (un rango, 206, 400 `InvalidRange`, 416 con `Content-Range`, 404 `BasemapUnavailable`), `GET /map/glyphs/{fontstack}/{range}.pbf` y `GET /map/sprites/{file}` (400 `InvalidMapFile`), para cualquier persona con sesión.
 - ADR-022 §2: "actualización trimestral del archivo por un job" → "por un procedimiento de operación" (la guía), con la razón de arriba.
 - 05 §13.5: el contenedor `basemaps` también tiene el mapa base (`protomaps/`), que la Api lee.
+
+## 13. El mapa en la web (parte 10f-2)
+
+ADR-022 pide un *wrapper* propio, `@jornada/map`, para que las pantallas no toquen MapLibre ni la herramienta de dibujo, y deja la herramienta (Terra Draw o `maplibre-gl-draw`) para este bloque. Esta parte crea el paquete; las pantallas que lo usan llegan en 10g (UX-092) y 10h (el portal `/mi`).
+
+- **`packages/map` (`@jornada/map`):**
+  - `basemapStyle(origin, language)`: el estilo `light` de Protomaps (`@protomaps/basemaps`) sobre el archivo de 10f-1 (`pmtiles://{origen}/api/v1/map/basemap`), con las fuentes y los íconos de la API. Todas las URL son del origen propio; las únicas otras son los enlaces de la atribución, que no se piden. Las etiquetas van en el idioma de la persona donde OpenStreetMap lo tiene (`name:es`);
+  - `ensureMapRuntime()`: una vez por página, el *worker* de MapLibre como archivo del *build* (`maplibre-gl-worker.mjs?url`, del origen propio) y el protocolo `pmtiles://` (`pmtiles`), que lee el archivo por rangos con `fetch`: la cookie de la sesión viaja porque es el mismo origen, y un GET no lleva X-CSRF;
+  - `MapView`: el mapa, creado una vez (`center` y `zoom` son dónde abre), una región con nombre accesible, los controles de MapLibre en español (`map.controls`) y la atribución siempre abierta: «© OpenStreetMap contributors» y Protomaps (ADR-022 §2). Sin el archivo publicado (`404 BasemapUnavailable`) el mapa queda sin calles y lo que se dibuja sigue funcionando;
+  - `GeofenceEditor`: una zona a la vez, círculo o polígono, con Terra Draw sobre MapLibre (ADR-IMP-007). Al terminar un dibujo o un ajuste reporta la zona en los términos de la API (`DrawnShape`); al empezar otro dibujo o al borrarla, reporta que no hay zona. No decide si la zona es válida: eso lo responde la API (50 a 2,000 m, hasta 50 vértices, dentro de México). La barra de herramientas usa `aria-pressed` y un aviso `aria-live` dice cómo dibujar con cada una;
+  - `shapeOfDrawing`, `drawingOfShape` y `draftOfShape`: de un dibujo de Terra Draw a la zona, de la zona al dibujo (para mostrar una guardada) y de la zona al cuerpo de `POST /work-sites/{id}/geofences` y `PUT /geofences/{id}` (07 `GeofenceDraft`), con seis decimales.
+- **CSP:** `worker-src 'self'` explícito en `WebAppHosting.ContentSecurityPolicy` (ADR-022 §3). Antes ya regía por `script-src 'self'`; escrito, nadie lo abre a `blob:` sin verlo. El resto ya cubría el mapa: `connect-src 'self'` (archivo, fuentes e íconos por `fetch`), `img-src 'self' data:` (los íconos de los controles que la hoja de MapLibre trae en línea) y `style-src 'self'` (la hoja va en el *build*; MapLibre pone estilos por el DOM, que la CSP no gobierna).
+- **Lint:** `packages/map` entra en las reglas de *hooks* y de accesibilidad (`jsx-a11y`) y en `jornada/no-literal-ui-text`.
+- **Dependencias nuevas** (catálogo de `pnpm-workspace.yaml`), todas con licencia de la lista de 05 §3.4.1: `maplibre-gl` 6.19 (BSD-3-Clause), `pmtiles` 4.5 (BSD-3-Clause), `@protomaps/basemaps` 5.7 (BSD-3-Clause), `terra-draw` 1.40 y `terra-draw-maplibre-gl-adapter` 1.5 (MIT). Sus dependencias transitivas son BSD-3-Clause, BSD-2-Clause, MIT, ISC o `MIT OR Apache-2.0`.
+
+**Decisiones y supuestos de la parte:**
+
+- **Terra Draw, no `maplibre-gl-draw`** (ADR-IMP-007): tiene un modo de círculo sobre la esfera (`projection: 'globe'`), un modo de polígono y un modo de selección que mueve la zona, ajusta el radio del círculo y mueve, agrega o borra vértices del polígono, con un adaptador propio de MapLibre. `maplibre-gl-draw` no dibuja círculos.
+- **El centro de un círculo dibujado** no lo guarda Terra Draw, solo sus 64 vértices. Es el promedio de sus vectores unitarios llevado a la esfera: Terra Draw pone los vértices a la misma distancia del centro sobre el círculo máximo y con rumbos parejos, así que su promedio cae en el eje del centro. El promedio de los grados no: a 2 km y a la latitud de Monterrey queda unos 15 cm al sur. El radio es la distancia media a los vértices, en metros enteros, que también sigue un círculo ajustado en el modo de selección.
+- `SUPUESTO:` un círculo se dibuja sobre la esfera de radio medio (6,371,008.8 m, el de Terra Draw) y la API lo mide sobre el elipsoide (ADR-IMP-006). La diferencia en el radio es de hasta 0.5 %, unos 9 m a 2 km (ADR-IMP-006): el editor muestra lo que se guarda (el centro y el radio), y la regla de RN-142 usa el radio guardado, no el dibujo.
+- `SUPUESTO:` sin aviso propio cuando el mapa base no está publicado. El cliente de PMTiles no expone el estado de la respuesta (solo el mensaje `Bad response code: 404`), y la zona se puede dibujar, ajustar y guardar sin calles. El editor alternativo sin mapa de 10g sirve también ahí.
+- **Dibujar pide un puntero.** El editor alternativo por coordenadas y radio (UX-092, WCAG 2.5.7) es parte del formulario de 10g, no de este componente.
+- **MINOR de Eduard0corona/ChecadorDigital#218 (10f-1):** la guía [Mapa base](../operations/mapa-base.md) decía «los mapas de la web y de la app». La app no muestra mapas en el MVP (D31, ADR-022 §5), así que ahora dice «los mapas de la web», y la verificación usa una sesión de la web.
+
+**Trazabilidad:**
+
+| ID | Prueba |
+|---|---|
+| ADR-022 §3, D45 (todo del origen propio: archivo, fuentes, íconos; solo los enlaces de la atribución) | `style.test.ts` › *asks for every tile, glyph and icon to the own origin, never to a provider* |
+| ADR-022 §2 (atribución de OpenStreetMap siempre visible) | `style.test.ts` › *always credits OpenStreetMap…*; `MapView.test.tsx` › *opens over the base map of the own origin… the attribution always open* |
+| ADR-022 §3 (el *worker* del *build*, nunca `blob:`; `worker-src 'self'`) | `runtime.test.ts`; `WebAppTests` › `SEC_044_every_answer_carries_a_strict_content_security_policy_and_is_never_framed` |
+| RF-ADM-004, UX-092 (círculo o polígono, una zona a la vez, ajustar, borrar; la zona guardada lista para ajustar) | `GeofenceEditor.test.tsx` |
+| 07 `GeofenceDraft` (longitud primero, anillo cerrado, seis decimales; círculo por centro y radio) | `shapes.test.ts` |
+| RNF-013 (región con nombre, `aria-pressed`, aviso `aria-live`) | `MapView.test.tsx`, `GeofenceEditor.test.tsx`; axe en la E2E de 10h |
+
+**Cambios a docs propuestos:**
+
+- ADR-022 §1: "Terra Draw (adaptador MapLibre) o `maplibre-gl-draw`; la elección final se toma en BLK-F1-010" → "Terra Draw (adaptador MapLibre)", con la razón de ADR-IMP-007.

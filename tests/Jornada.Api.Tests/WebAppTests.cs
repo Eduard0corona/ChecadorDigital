@@ -96,6 +96,8 @@ public sealed class WebAppTests(WebAppApiFactory factory) : IClassFixture<WebApp
             csp.ShouldNotContain("unsafe-eval");
             csp.ShouldContain("frame-ancestors 'none'");
             csp.ShouldContain("script-src 'self'");
+            csp.ShouldContain("worker-src 'self';");
+            csp.ShouldNotContain("blob:");
             response.Headers.GetValues("X-Content-Type-Options").ShouldBe(["nosniff"]);
             response.Headers.GetValues("X-Frame-Options").ShouldBe(["DENY"]);
             response.Headers.GetValues("Referrer-Policy").ShouldBe(["no-referrer"]);

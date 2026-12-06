@@ -1,0 +1,50 @@
+{
+  "name": "@jornada/map",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The map of the web (ADR-022, D45): MapLibre GL JS with the base map PMTiles that the API serves from Mexico Central, and the editor of geofences with Terra Draw. BLK-F1-010.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings 0",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@jornada/ui-web": "workspace:*",
+    "@protomaps/basemaps": "catalog:",
+    "maplibre-gl": "catalog:",
+    "pmtiles": "catalog:",
+    "react-i18next": "catalog:",
+    "terra-draw": "catalog:",
+    "terra-draw-maplibre-gl-adapter": "catalog:"
+  },
+  "peerDependencies": {
+    "i18next": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@jornada/i18n": "workspace:*",
+    "@testing-library/dom": "catalog:",
+    "@testing-library/jest-dom": "catalog:",
+    "@testing-library/react": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "eslint": "catalog:",
+    "i18next": "catalog:",
+    "jsdom": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

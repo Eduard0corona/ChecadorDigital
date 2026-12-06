@@ -63,7 +63,7 @@ export default defineConfig(
 
   // React in the web (BLK-F0-010): the rules of hooks, and accessibility (09 §8, RNF-013: WCAG 2.2 AA) in every JSX file.
   {
-    files: ['apps/web/**/*.tsx', 'packages/ui-web/**/*.tsx'],
+    files: ['apps/web/**/*.tsx', 'packages/ui-web/**/*.tsx', 'packages/map/**/*.tsx'],
     extends: [reactHooks.configs.flat['recommended-latest'], jsxA11y.flatConfigs.recommended],
   },
 
@@ -89,6 +89,7 @@ export default defineConfig(
     files: [
       'apps/web/src/**/*.tsx',
       'packages/ui-web/src/**/*.tsx',
+      'packages/map/src/**/*.tsx',
       'apps/mobile/app/**/*.tsx',
       'apps/mobile/src/**/*.tsx',
     ],
