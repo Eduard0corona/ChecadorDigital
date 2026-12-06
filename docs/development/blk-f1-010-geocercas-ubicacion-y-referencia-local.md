@@ -1,6 +1,6 @@
 # BLK-F1-010 — Geocercas, ubicación y referencia local
 
-> **Estado (6-dic-2026):** en curso. Las partes 10a-1, 10a-2, 10b-1, 10b-2, 10b-3, 10c-1, 10c-2, 10c-3, 10d-1 y 10d-2 están en `main` (Eduard0corona/ChecadorDigital#206, Eduard0corona/ChecadorDigital#207, Eduard0corona/ChecadorDigital#208, Eduard0corona/ChecadorDigital#209, Eduard0corona/ChecadorDigital#211, Eduard0corona/ChecadorDigital#212, Eduard0corona/ChecadorDigital#213, Eduard0corona/ChecadorDigital#214, Eduard0corona/ChecadorDigital#215 y Eduard0corona/ChecadorDigital#216), y la parte 10e es este PR.
+> **Estado (6-dic-2026):** en curso. Las partes 10a-1, 10a-2, 10b-1, 10b-2, 10b-3, 10c-1, 10c-2, 10c-3, 10d-1 y 10d-2 están en `main` (Eduard0corona/ChecadorDigital#206, Eduard0corona/ChecadorDigital#207, Eduard0corona/ChecadorDigital#208, Eduard0corona/ChecadorDigital#209, Eduard0corona/ChecadorDigital#211, Eduard0corona/ChecadorDigital#212, Eduard0corona/ChecadorDigital#213, Eduard0corona/ChecadorDigital#214, Eduard0corona/ChecadorDigital#215 y Eduard0corona/ChecadorDigital#216); la parte 10e va en su PR, y la parte 10f-1 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-009. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-009.
 >
@@ -20,8 +20,10 @@
 > 4. **10d**: la ubicación en el marcaje, en dos PR:
 >    - **10d-1** (§9): el sobre acepta `evidence.location`; `time.PunchLocation` cifrada, con sal y `RetainUntilUtc` a 90 días; `locationCommitment` en la cadena; ubicación libre; zona de captura por municipio (RN-001);
 >    - **10d-2** (§10): el evaluador de geocercas en el marcaje: `GeofenceResult`, la distancia a 100 m en `Punch` y en la cadena, y la distancia a 10 m en `PunchLocation` (D34).
-> 5. **10e** (este PR; §11): `/me/punch-context` con la ubicación que pide la regla y las geocercas vigentes en GeoJSON.
-> 6. **10f**: el mapa (ADR-022), en dos PR: los mosaicos PMTiles servidos por rangos desde Mexico Central, y `@jornada/map` con su editor.
+> 5. **10e** (§11): `/me/punch-context` con la ubicación que pide la regla y las geocercas vigentes en GeoJSON.
+> 6. **10f**: el mapa (ADR-022), en dos PR:
+>    - **10f-1** (este PR; §12): el mapa base PMTiles servido por la API por rangos desde nuestro Blob de Mexico Central, con las fuentes y los íconos de su estilo, y la guía de operación para publicarlo;
+>    - **10f-2**: `@jornada/map` (MapLibre GL JS) con su editor y la CSP del mapa.
 > 7. **10g**: UX-092, las zonas de un centro en la web, con un editor alternativo sin mapa. Registra RF-ADM-004 en el gate TST-090 (§4).
 > 8. **10h**: la ubicación en el portal `/mi`, la E2E con geolocalización y axe, TST-097, y el cierre del bloque.
 
@@ -520,3 +522,46 @@ El marcaje web evalúa su lectura contra las geocercas de su centro cuando la re
 **Cambios a docs propuestos:**
 
 - 07 `GET /me/punch-context`: el esquema de `location`, con `maxAccuracyM`, `marginM` y `geofences`, cada una con `geofenceId`, `versionId`, `name`, `shape`, `center`, `radiusM`, `polygon`, `validFrom` y `validTo`. Y la regla: es `null` cuando ningún tipo del día lee la ubicación.
+
+## 12. El mapa base servido por la API (parte 10f-1)
+
+ADR-022 (D45) pide un mapa base vectorial PMTiles de México, derivado de OpenStreetMap, en un contenedor privado de Mexico Central y servido por la API por rangos, sin CDN: ningún proveedor de mosaicos ve la zona que alguien consulta, y en el mapa de marcajes o en la revisión de un marcaje esa zona dice dónde estuvo un trabajador (D12). Esta parte sirve los archivos; el componente del mapa llega en 10f-2.
+
+- **`IBasemapStore`** (Infrastructure, la misma de 10c-3) suma dos lecturas:
+  - `ReadAsync(name, offset, length)`: un rango del blob, con su tamaño total y su ETag. El servicio de Blob corta el rango en el final del blob; un rango que empieza en el final o después da una lectura sin bytes con el tamaño, para el `416`;
+  - `GetInfoAsync(name)`: el tamaño y la ETag, sin leerlo. Solo hace falta para un rango abierto (`bytes=500-`) o un sufijo (`bytes=-500`).
+- **Endpoints `/api/v1/map/…`** (Plataforma, grupo API-System):
+  - `GET /map/basemap`: el blob `protomaps/mexico.pmtiles`. Un solo rango (`bytes=inicio-fin`, `bytes=inicio-` o `bytes=-n`) de a lo más 16 MiB responde `206` con `Content-Range`, `Accept-Ranges`, la ETag del archivo y `Cache-Control: private, max-age=3600`. Sin `Range`, con varios rangos o con uno mayor: `400 InvalidRange`. Un rango que empieza en el final o después: `416` con `Content-Range: bytes */tamaño`, que el cliente de PMTiles lee para volver a pedir;
+  - `GET /map/glyphs/{fontstack}/{range}.pbf`: `protomaps/fonts/{fuente}/{bloque}.pbf`. Una sola fuente (sin comas ni rutas) y un bloque de 256 puntos de código desde un múltiplo de 256, escrito como lo escribe MapLibre;
+  - `GET /map/sprites/{file}`: `protomaps/sprites/{nombre}[@2x].json|png`, con el nombre en minúsculas;
+  - un nombre que no tiene esa forma es `400 InvalidMapFile` y nunca llega a otro blob del contenedor (los municipios del INEGI); un archivo que operación no publicó, o un entorno sin el contenedor (Development, las pruebas), es `404 BasemapUnavailable`.
+- **Api:** registra `AddJornadaBasemaps`. En Bicep, la Api ahora recibe `Basemaps__ContainerUri` (`loadsBasemaps: true`); su rol *Storage Blob Data Reader* en `basemaps` ya existía.
+- **Operación:** la guía [Mapa base](../operations/mapa-base.md) dice cómo recortar México de una compilación de Protomaps y publicar el archivo, las fuentes y los íconos, cada trimestre.
+- **TST-050:** `Map_GetBasemap`, `Map_GetGlyphs` y `Map_GetSprite` en `OperationFixtures`. **Cliente:** regenerado (`api-system`); la web no lo usa: MapLibre y el protocolo PMTiles piden las URL directamente (10f-2).
+
+**Decisiones y supuestos de la parte:**
+
+- `SUPUESTO:` el mapa se sirve a cualquier persona con sesión (07 §2.3, API-System: todos los roles menos el kiosco), sin un permiso propio. No tiene datos del tenant ni de ningún trabajador (son datos públicos de OpenStreetMap), y todos los usos del MVP lo necesitan: el editor de geocercas (UX-092), el mapa de marcajes (RF-REP-014), la revisión de un marcaje y el historial propio.
+- `SUPUESTO:` sin bitácora. Lo que dice SEC-035 de servir con bitácora es para la evidencia (selfies, adjuntos). Registrar qué rangos pidió cada persona guardaría justo la zona que miró, que es lo que ADR-022 evita que vea un tercero.
+- La zona consultada viaja en la cabecera `Range`, nunca en la ruta, que es la misma para todo el archivo. La telemetría solo guarda la plantilla de la ruta (`TelemetryTagFilterProcessor`), nunca las cabeceras.
+- `SUPUESTO:` un solo rango por solicitud, de a lo más 16 MiB, y nunca el archivo entero (varios GB). El cliente de PMTiles pide su cabecera (16 KiB), sus directorios y sus mosaicos, cada uno muy por debajo. Sin `Range` la API responde `400` en lugar del `200` con todo el archivo que permite RFC 9110.
+- El `416` es parte del protocolo de rangos, no un error del dominio: lleva `Content-Range` y no lleva Problem Details.
+- `SUPUESTO:` `Cache-Control: private, max-age=3600`. El archivo cambia cada trimestre, y el cliente de PMTiles compara la ETag de cada respuesta: si cambió, vuelve a empezar con el archivo nuevo.
+- `SUPUESTO:` la actualización trimestral que ADR-022 llama "un job" es un procedimiento de operación (la guía), como el Marco Geoestadístico (§8). Las apps solo leen el contenedor (*Reader*), y descargar el planeta de Protomaps para recortarlo no cabe en el Worker.
+
+**Trazabilidad:**
+
+| ID | Prueba |
+|---|---|
+| ADR-022, D45 (el PMTiles por rangos desde el contenedor propio, con su tamaño y la ETag del archivo; el cambio trimestral cambia la ETag) | `MapEndpointsTests` › `D45_the_archive_PMTiles_is_served_by_ranges_from_the_own_container_with_its_size_and_the_version_of_the_file` |
+| ADR-022 §3 (fuentes e íconos del estilo autohospedados; ningún otro blob del contenedor) | `MapEndpointsTests` › `D45_the_fonts_and_the_sprites_of_the_style_come_from_the_own_container_and_no_other_file_of_it` |
+| Un entorno sin el contenedor | `MapEndpointsTests` › `Without_the_container_of_the_base_maps_the_map_is_not_published_yet` |
+| RFC 9110 §14 (un rango, abierto, sufijo, cortado en el final, no satisfacible; bloques de glifos) | `ByteRangeTests` |
+| Lectura por rangos en el servicio de Blob (Azurite) | `BasemapBlobStoreTests` › `A_range_of_a_blob_is_read_with_the_size_and_the_version_of_the_blob_and_stops_at_its_end` |
+| SEC-029, 07 §2.3 (cualquier sesión; sin sesión, 401) | TST-050 (`Map_GetBasemap`, `Map_GetGlyphs`, `Map_GetSprite`) |
+
+**Cambios a docs propuestos:**
+
+- 07 API-System: `GET /map/basemap` (un rango, 206, 400 `InvalidRange`, 416 con `Content-Range`, 404 `BasemapUnavailable`), `GET /map/glyphs/{fontstack}/{range}.pbf` y `GET /map/sprites/{file}` (400 `InvalidMapFile`), para cualquier persona con sesión.
+- ADR-022 §2: "actualización trimestral del archivo por un job" → "por un procedimiento de operación" (la guía), con la razón de arriba.
+- 05 §13.5: el contenedor `basemaps` también tiene el mapa base (`protomaps/`), que la Api lee.

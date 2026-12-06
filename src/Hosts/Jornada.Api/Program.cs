@@ -32,6 +32,9 @@ builder.Services.AddJornadaTime();
 
 // The store of the tzdb versions that TzdbUpdateJob published (05 §12, Tzdb:ContainerUri); without it, the embedded tzdb.
 builder.Services.AddJornadaTzdb(builder.Configuration);
+
+// The base maps that operation publishes (05 §13.5, Basemaps:ContainerUri): the API serves the map of the web from them (ADR-022); without it, /map is 404.
+builder.Services.AddJornadaBasemaps(builder.Configuration);
 builder.Services.AddJornadaProblemDetails();
 builder.Services.AddJornadaOpenApi();
 

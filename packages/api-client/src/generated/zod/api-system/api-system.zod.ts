@@ -9,6 +9,37 @@ import * as zod from 'zod';
 
 
 /**
+ * El archivo PMTiles del mapa base (© OpenStreetMap contributors, ODbL), servido desde Mexico Central sin CDN ni terceros (ADR-022). Pide un solo rango con Range: bytes=inicio-fin, bytes=inicio- o bytes=-n, de a lo más 16 MiB: responde 206 con Content-Range y la ETag del archivo, que cambia cuando operación lo reemplaza. Sin Range, con varios rangos o con uno mayor: 400 InvalidRange. Un rango que empieza en el final del archivo o después: 416 con Content-Range: bytes *\/tamaño. Sin archivo publicado: 404 BasemapUnavailable.
+ * @summary Un rango de bytes del mapa base de México (PMTiles)
+ */
+export const MapGetBasemapHeader = zod.object({
+  "Range": zod.string().optional()
+})
+
+export const MapGetBasemapResponse = zod.void()
+
+/**
+ * Una fuente (sin respaldo de otras, sin comas) y un bloque de 256 puntos de código, como los pide MapLibre: 0-255, 256-511… hasta 65280-65535. Un nombre o un bloque que no tiene esa forma: 400 InvalidMapFile; uno que operación no publicó: 404 BasemapUnavailable.
+ * @summary Los glifos de una fuente del estilo del mapa, en bloques de 256 caracteres
+ */
+export const MapGetGlyphsParams = zod.object({
+  "fontstack": zod.string(),
+  "range": zod.string()
+})
+
+export const MapGetGlyphsResponse = zod.unknown()
+
+/**
+ * El nombre del juego de íconos en minúsculas, con @2x para pantallas densas, y la extensión .json o .png (light.json, light@2x.png). Otro nombre: 400 InvalidMapFile; uno que operación no publicó: 404 BasemapUnavailable.
+ * @summary Un archivo de los íconos del estilo del mapa (índice JSON o imagen PNG, normal o @2x)
+ */
+export const MapGetSpriteParams = zod.object({
+  "file": zod.string()
+})
+
+export const MapGetSpriteResponse = zod.unknown()
+
+/**
  * El instante del servidor con milisegundos, para que el dispositivo calcule su hora confiable (RN-007): el cliente corrige con la mitad del tiempo de ida y vuelta. Trae también el umbral de desfase del reloj y la ventana offline que aplican a la persona: los de su trabajador si tiene relación laboral vigente, como los lee un marcaje suyo, y si no, los del tenant o los de la plataforma. Nunca se guarda en caché (Cache-Control: no-store). timeToken es null para la web.
  * @summary Hora del servidor (no responde 426 por versión de app)
  */

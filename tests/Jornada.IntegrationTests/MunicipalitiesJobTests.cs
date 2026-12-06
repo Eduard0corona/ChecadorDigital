@@ -430,6 +430,11 @@ public sealed class MunicipalitiesJobTests(SqlServerFixture sql)
 
             return Task.FromResult(_blobs.TryGetValue(name, out var content) ? new BasemapFile(new MemoryStream(content, writable: false), content.Length) : null);
         }
+
+        // The job reads the whole file; the ranges are for the map of the API (part 10f-1).
+        public Task<BasemapSlice?> ReadAsync(string name, long offset, long length, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<BasemapInfo?> GetInfoAsync(string name, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
     private sealed class RecordingJobs : IRecurringJobManager
