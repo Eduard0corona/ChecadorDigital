@@ -189,6 +189,7 @@ public sealed class WorkdayCalculatorTests
         var result = Calculate(Week(Monday, Monday), Punches.At($"{Monday}T12:00"), entry).ShouldHaveSingleItem();
 
         result.Flags.ShouldBe(WorkdayFlags.Open);
+        result.OpenUntil.ShouldBe(entry.At + Rules.OpenWorkdayMax, "its deadline, kept with the workday so that a job finds it once it passes");
         result.Anomalies.ShouldBeEmpty();
         result.Time.Gross.ShouldBe(Duration.Zero);
         result.FirstClockIn.ShouldBe(entry.At);
@@ -213,6 +214,7 @@ public sealed class WorkdayCalculatorTests
         var result = Calculate(days, deadline + Duration.FromMinutes(minutesFromDeadline), entry).ShouldHaveSingleItem();
 
         result.Flags.ShouldBe(open ? WorkdayFlags.Open : WorkdayFlags.Incomplete);
+        result.OpenUntil.ShouldBe(open ? deadline : null);
         PairingAnomaly[] expected = open ? [] : [new MissingPunch(PunchTypeCode.ClockOut, entry.PunchId)];
         result.Anomalies.ShouldBe(expected);
     }
@@ -229,6 +231,7 @@ public sealed class WorkdayCalculatorTests
         open.Flags.ShouldBe(WorkdayFlags.Open);
         open.Anomalies.ShouldBeEmpty();
         closed.Flags.ShouldBe(WorkdayFlags.Incomplete);
+        closed.OpenUntil.ShouldBeNull();
         closed.Anomalies.ShouldBe(
             [new MissingPunch(PunchTypeCode.BreakEnd, pause.PunchId), new MissingPunch(PunchTypeCode.ClockOut, entry.PunchId)], ignoreOrder: true);
     }

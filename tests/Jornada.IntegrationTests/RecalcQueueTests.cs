@@ -10,6 +10,7 @@ using Jornada.Modules.Attendance;
 using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
 using Jornada.Modules.Attendance.Persistence;
 using Jornada.Modules.Attendance.Workdays;
+using Jornada.Modules.Platform.Contracts.Tenants;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
 using Jornada.SharedKernel;
 using Microsoft.Data.SqlClient;
@@ -300,12 +301,14 @@ public sealed class RecalcQueueTests(SqlServerFixture sql)
             }
             else
             {
+                services.AddUnusedHangfire();
                 services.AddSingleton<IWorkdayRecalculationJobs>(jobs);
             }
 
             services.AddAttendanceModule();
             services.AddAttendanceWorker();
             services.AddOutboxDispatcher();
+            services.AddSingleton<ITenantDirectory>(new FixedTenantDirectory());
             world.Register(services);
         });
 

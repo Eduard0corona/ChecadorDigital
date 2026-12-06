@@ -73,6 +73,7 @@ public sealed class WorkdayRecordsTests
         (record.EffectiveMinutes, record.ProvisionalMinutes, record.DisputedMinutes).ShouldBe((time.EffectiveMinutes, time.ProvisionalMinutes, time.DisputedMinutes));
         record.GrossMinutes.ShouldBe(549, "08:55:00.123 to 18:05 is 549 whole minutes");
         WorkdayRecords.StatusOf(record).ShouldBe(WorkdayStates.None);
+        record.OpenUntilUtc.ShouldBeNull("a closed workday has no deadline");
         record.CalculationVersion.ShouldBe(WorkdayRecords.CalculationVersion);
 
         using var segments = JsonDocument.Parse(record.SegmentsJson);
@@ -90,6 +91,19 @@ public sealed class WorkdayRecordsTests
         segments.RootElement.GetProperty("invalidated").GetArrayLength().ShouldBe(0);
         segments.RootElement.GetProperty("nightMinutes").GetInt32().ShouldBe(0);
         record.CalendarSplitJson.ShouldBe($$"""[{"date":"2027-03-08","minutes":{{record.EffectiveMinutes}}}]""");
+    }
+
+    [Fact]
+    public void RN_005_the_row_of_an_open_workday_keeps_its_deadline_to_the_millisecond()
+    {
+        // Without a schedule the deadline is the entry plus open_workday_max_hours; the entry carries a fraction of a millisecond.
+        var entry = new WorkdayPunch(NewId(), PunchTypeCode.ClockIn, At($"{Monday}T09:00") + Duration.FromTicks(1_234_567), At($"{Monday}T09:00"), PunchStatusCode.Valid);
+        var workday = Calculate(Week(Monday, Monday), At($"{Monday}T12:00"), entry).ShouldHaveSingleItem();
+
+        var record = WorkdayRecords.New(Ana, workday, Placement, Sources);
+
+        record.IsOpen.ShouldBeTrue();
+        record.OpenUntilUtc.ShouldBe(new DateTime(2027, 3, 9, 7, 0, 0, 123, DateTimeKind.Utc), "09:00:00.123 in Mexico City plus 16 h, to the millisecond");
     }
 
     [Fact]
