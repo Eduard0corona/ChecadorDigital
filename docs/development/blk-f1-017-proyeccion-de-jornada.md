@@ -1,6 +1,6 @@
 # BLK-F1-017 — Proyección de jornada, recálculo y faltantes (Attendance)
 
-> **Estado (6-dic-2026):** en curso. Partes 17a-1 y 17a-2 en `main` ([Eduard0corona/ChecadorDigital#232](https://github.com/Eduard0corona/ChecadorDigital/pull/232) y [Eduard0corona/ChecadorDigital#233](https://github.com/Eduard0corona/ChecadorDigital/pull/233)); 17a-3 en revisión.
+> **Estado (6-dic-2026):** en curso. Partes 17a-1 y 17a-2 en `main` ([Eduard0corona/ChecadorDigital#232](https://github.com/Eduard0corona/ChecadorDigital/pull/232) y [Eduard0corona/ChecadorDigital#233](https://github.com/Eduard0corona/ChecadorDigital/pull/233)); 17a-3 en revisión; 17b (esquema `att`) lista sobre 17a-3.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que los bloques anteriores de F1, que se integran en serie. BLK-F1-011 a BLK-F1-015 siguen saltados: BLK-F1-011 necesita credenciales de Play Integrity y atestación nativa, y BLK-F1-015 una cuenta WORM real en *staging*. BLK-F1-017 depende solo de BLK-F1-016 y BLK-F0-005, que ya están en `main`.
 >
@@ -144,3 +144,49 @@ Revertir el PR. Nadie consume la consulta todavía (Attendance la leerá en 17a-
 ### Rollback
 
 Revertir el PR. Nadie llama todavía al lector (lo usará el recálculo de 17c); no hay migraciones ni datos.
+
+## 4. Esquema `att` (parte 17b)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Contexto del esquema | `Attendance/Persistence/AttendanceDbContext.cs`, registrado en `AddAttendanceModule` con `AddTenantDbContext` | El filtro de tenant y la RLS de `TenantDbContext`, como los demás módulos. `AttendanceModule.MigrateAsync` aplica sus migraciones con el historial en `att.__EFMigrationsHistory`. |
+| `att.WorkdayRecord` | `Persistence/WorkdayRecord.cs` | Todas las columnas de 06 ENT-WorkdayRecord. PK agrupada `(TenantId, EmployeeId, WorkdayDate, Ordinal)` e índice `(TenantId, WorkdayDate) INCLUDE (EmployeeId, WorkSiteId, IsOpen, IsIncomplete, LateMinutes)` del tablero del día. Los valores de texto se comprueban contra los enumerados de los contratos (`DayKind`, `DayMode`, `WorkdayType`) con intercalación binaria. |
+| `att.RecalcQueue` | `Persistence/RecalcQueueEntry.cs` | PK agrupada `(TenantId, EmployeeId, WorkdayDate)`: los cambios de un trabajador y una fecha se juntan en una fila (05 §11.2). Índice `(TenantId, EnqueuedAtUtc) INCLUDE (LockedUntilUtc)` para tomar lotes por tenant. |
+| `att.MissingPunch` | `Persistence/MissingPunchRecord.cs` | Id determinista (lo calcula 17d), bloque `[C]`, `MissingType` con los tipos de `PunchTypeCode` y `Status` `Open`/`ResolvedByPunch`/`ResolvedByCorrection` (`Open` por omisión). Índice filtrado `(TenantId, Status, DetectedAtUtc) WHERE Status = 'Open'`. |
+| Clases y permisos | `db/security/table-classes.json` | Las tres tablas son `Projection` (06 §5.1, "`att.*` restantes"): DML completo para `jornada_app_role`. La RLS las cubre sola por su columna `TenantId` (`010_rls.sql`). |
+| Migrador | `Jornada.DbMigrator/AttendanceSchemaMigration.cs` (orden 70) | Después de `time` y antes de `integ`, como pide 06 §9.1. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **La tabla tiene desde ahora todas las columnas de 06, aunque el motor de BLK-F1-016 no calcula todas.** Los minutos de retardo, salida anticipada y permisos (BLK-F2-005), de ausencia (BLK-F2-010) y los ordinarios, excedentes, de emergencia, de descanso y de festivo (BLK-F2-011) valen 0 por omisión hasta que llegue su bloque. Así esos bloques no necesitan otra migración para la misma tabla.
+- `SUPUESTO:` **Además de lo que lista 06, la tabla comprueba invariantes del motor.** Ningún minuto es negativo. `EffectiveMinutes ≤ GrossMinutes` (RN-026). Los minutos provisionales y disputados son parte de `W_d` (RN-030, RN-162). Una jornada abierta tiene entrada (RN-005). Solo un festivo tiene a alguien designado para trabajarlo (art. 75, RN-041). Los JSON son válidos. `Ordinal`, `CalculationVersion` y `Revision` empiezan en 1. El motor ya cumple todo esto: `W_d` sale de los tramos y cada parte provisional o disputada es su intersección con `W_d`.
+- **`att.RecalcQueue` lleva solo las columnas que lista 06**, sin `RowVersion`. Para no borrar una fecha que se volvió a encolar mientras se procesaba, el recálculo (17c) comparará `EnqueuedAtUtc` al borrar.
+- **Sin llaves foráneas a otros esquemas** (al trabajador, la razón social, el centro o el horario), igual que `sched` y `time`. Cada módulo es dueño de su esquema (05 §3.4).
+- **Sin índice por trabajador y fecha en `att.MissingPunch`.** 06 no lo pide; si la resolución de faltantes (17d) lo necesita, lo agrega en su migración.
+- **El API no aplica todavía la migración de `att` en las pruebas** (`ApiServer`): ningún endpoint ni consumidor lo usa. 17c la agrega con el consumidor.
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| 06 ENT-WorkdayRecord, RN-031, RN-026, RN-030, RN-162, RN-005 (valores, banderas y minutos de una jornada) | `AttendanceSchemaTests.RN_031_a_workday_keeps_the_values_of_its_domain_its_flags_and_its_minutes` (integración, en CI) |
+| 06 ENT-RecalcQueue, ENT-MissingPunch, RN-223, RN-025 (una fila por trabajador y fecha; tipo y estado del faltante) | `RN_223_the_queue_coalesces_a_worker_and_a_date_and_a_missing_punch_keeps_its_type_and_its_status` (integración, en CI) |
+| SEC-002, 06 §4.1 (aislamiento por tenant de las tres tablas) | `SEC_002_the_workdays_the_queue_and_the_missing_punches_of_a_tenant_are_invisible_and_closed_to_another` (integración, en CI) |
+| SEC-005, 06 §5.1, TST-046 (proyecciones con DML completo) | `SEC_005_the_application_rebuilds_the_projections_of_att_with_full_DML` (integración, en CI) |
+| 06 §9.1 (orden del migrador) | `OidcClientRegistrationTests.The_migrator_registers_the_clients_right_after_the_identity_schema` |
+| Modelo igual a su migración | `MigrationsModelTests` (cubre `AttendanceDesignTimeFactory`) |
+
+### Pruebas
+
+- `Jornada.IntegrationTests`: `AttendanceSchemaTests` (4 nuevas). Además se actualizan `MigrationsModelTests` y el orden del migrador. Corren en CI.
+- `dotnet ef migrations has-pending-model-changes` para `AttendanceDbContext`: sin cambios pendientes.
+- `Jornada.ArchitectureTests` 221 y `Jornada.Modules.Attendance.Tests` 297 sin cambios.
+
+### Cambios a docs propuestos
+
+- **06 §3.7 ENT-WorkdayRecord:** listar las comprobaciones que agrega esta parte, o decir que son del motor.
+- **06 §3.7 ENT-RecalcQueue:** aclarar si lleva `RowVersion`. El encabezado de §3.7 dice que toda tabla de `att` que no es AO lo tiene, pero la lista de columnas de la cola no lo incluye.
+
+### Rollback
+
+Revertir el PR. Las tablas nuevas están vacías y nadie las escribe todavía (17c es el primero); por expand/contract (06 §9.1) la migración no se deshace, y una versión anterior del código simplemente las ignora.
