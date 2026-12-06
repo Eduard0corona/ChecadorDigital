@@ -10,7 +10,7 @@ namespace Jornada.Modules.Attendance.Workdays;
 
 /// <summary>
 /// <c>MissingPunchDetectionJob</c> (05 §9.2: every 5 min, per tenant, queue <c>default</c>; RN-025 a; BLK-F1-017 part 17d-2): queues the recalculation of
-/// every open workday of its tenant whose deadline passed (<see cref="WorkdayRecord.OpenUntilUtc"/>), so that the recalculation closes it and its missing
+/// every open workday of its tenant whose deadline passed (<see cref="WorkdayRecord.OpenUntilUtc"/>) or that has none, so that the recalculation closes it and its missing
 /// exit becomes a <c>MissingPunch(ClockOut)</c> (and its open break a <c>MissingPunch(BreakEnd)</c>) with its <c>MissingPunchDetectedV1</c>
 /// (<see cref="MissingPunches"/>). It never invents a punch nor estimates hours: it only asks for the recalculation that RN-005 already decides.
 /// </summary>
@@ -52,7 +52,9 @@ internal sealed partial class MissingPunchDetectionJob(
         }
     }
 
-    // Queues the expired open workdays that are not queued yet, in batches, and returns how many dates entered.
+    // Queues the expired open workdays that are not queued yet, in batches, and returns how many dates entered. An open workday without its deadline
+    // (written before the column existed, or by the code of the previous version while both run) is queued too: nothing else would recalculate it, and its
+    // recalculation writes the deadline or closes it.
     private async Task<int> QueueExpiredAsync(DateTime nowUtc, CancellationToken cancellationToken)
     {
         var entered = 0;
@@ -60,7 +62,7 @@ internal sealed partial class MissingPunchDetectionJob(
         {
             var expired = await context.WorkdayRecords
                 .AsNoTracking()
-                .Where(record => record.OpenUntilUtc <= nowUtc
+                .Where(record => record.IsOpen && (record.OpenUntilUtc == null || record.OpenUntilUtc <= nowUtc)
                     && !context.RecalcQueue.Any(entry => entry.EmployeeId == record.EmployeeId && entry.WorkdayDate == record.WorkdayDate))
                 .Select(static record => new { record.EmployeeId, record.WorkdayDate })
                 .Distinct()

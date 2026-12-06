@@ -74,6 +74,36 @@ public sealed class MissingPunchDetectionTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task RN_025_a_an_open_workday_without_its_deadline_is_queued_so_that_its_recalculation_writes_it()
+    {
+        var world = new WorkdayWorld { Punches = [Punch(ClockIn, PunchTypeCode.ClockIn, 9)], Now = At(19, 0) };
+        var jobs = new RecordingJobs();
+        await using var database = await CreateAsync(world, jobs);
+        await RecalculateAsync(database, TestDatabase.TenantA);
+
+        // The open workday without its deadline, as the code of the previous version writes it while both run (or as it was before the column).
+        await ClearDeadlineAsync(database, TestDatabase.TenantA);
+        (await RecordsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem().ShouldSatisfyAllConditions(
+            record => record.IsOpen.ShouldBeTrue(), record => record.OpenUntilUtc.ShouldBeNull());
+
+        // Before 20:00 it is queued anyway: no change of its inputs would recalculate it, and without a deadline no run would find it.
+        world.Now = At(19, 5);
+        await DetectAsync(database, TestDatabase.TenantA);
+        (await QueueAsync(database, TestDatabase.TenantA)).ShouldBe([(Wednesday.ToDateOnly(), MissingPunchDetectionJob.Reason, At(19, 5).ToDateTimeUtc(), (DateTime?)null, (short)0)]);
+        jobs.Enqueued.ShouldBe([TestDatabase.TenantA]);
+
+        // Its recalculation writes the deadline (still open), and from then on it waits for it like any other.
+        await RunRecalculationAsync(database, TestDatabase.TenantA);
+        var open = (await RecordsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+        (open.IsOpen, open.OpenUntilUtc).ShouldBe((true, (DateTime?)At(20, 0).ToDateTimeUtc()));
+        (await QueueAsync(database, TestDatabase.TenantA)).ShouldBeEmpty();
+        world.Now = At(19, 10);
+        await DetectAsync(database, TestDatabase.TenantA);
+        (await QueueAsync(database, TestDatabase.TenantA)).ShouldBeEmpty();
+        jobs.Enqueued.Count.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task A_date_already_queued_keeps_its_attempts_and_its_wait_and_a_job_is_enqueued_only_while_the_queue_has_a_date_to_take()
     {
         var world = new WorkdayWorld { Punches = [Punch(ClockIn, PunchTypeCode.ClockIn, 9)], Now = At(19, 0) };
@@ -310,6 +340,15 @@ public sealed class MissingPunchDetectionTests(SqlServerFixture sql)
     }
 
     /// <summary>Copies the row of the workday of Wednesday of the tenant to another date, as another workday still open with the same deadline.</summary>
+    private static async Task ClearDeadlineAsync(TestDatabase database, TenantId tenant)
+    {
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE att.WorkdayRecord SET OpenUntilUtc = NULL WHERE WorkdayDate = @date;";
+        command.Parameters.AddWithValue("@date", Wednesday.ToDateOnly());
+        (await command.ExecuteNonQueryAsync(Token)).ShouldBe(1);
+    }
+
     private static async Task CopyRecordAsync(TestDatabase database, TenantId tenant, LocalDate date)
     {
         await using var connection = await database.OpenAsync(tenant);

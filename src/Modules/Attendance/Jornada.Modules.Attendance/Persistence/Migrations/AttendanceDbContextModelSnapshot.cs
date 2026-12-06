@@ -387,7 +387,7 @@ namespace Jornada.Modules.Attendance.Persistence.Migrations
 
                     b.HasIndex("TenantId", "OpenUntilUtc")
                         .HasDatabaseName("IX_WorkdayRecord_OpenUntil")
-                        .HasFilter("[OpenUntilUtc] IS NOT NULL");
+                        .HasFilter("[IsOpen] = 1");
 
                     b.HasIndex("TenantId", "WorkdayDate");
 

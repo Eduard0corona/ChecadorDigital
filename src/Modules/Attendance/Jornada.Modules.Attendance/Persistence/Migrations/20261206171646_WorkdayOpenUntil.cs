@@ -24,7 +24,7 @@ namespace Jornada.Modules.Attendance.Persistence.Migrations
                 schema: "att",
                 table: "WorkdayRecord",
                 columns: new[] { "TenantId", "OpenUntilUtc" },
-                filter: "[OpenUntilUtc] IS NOT NULL");
+                filter: "[IsOpen] = 1");
         }
 
         /// <inheritdoc />
