@@ -46,12 +46,12 @@ public sealed class MunicipalityLocatorTests(SqlServerFixture sql)
         var culiacan = (await locator.LocateAsync(24.809100m, -107.394000m, Token)).ShouldNotBeNull();
         culiacan.ShouldBe(new MunicipalityReference("25006", "25", "Culiacán", "Sin.", "America/Mazatlan"));
         culiacan.Label.ShouldBe("Culiacán, Sin.");
-        (await locator.LocateAsync(29.072967m, -110.955919m, Token))?.Code.ShouldBe("26030");
+        (await locator.LocateAsync(29.072967m, -110.955919m, Token)).ShouldNotBeNull().Code.ShouldBe("26030");
 
         // The island of La Paz is La Paz; the corner of Culiacán and Navolato is, every time, the smaller code.
-        (await locator.LocateAsync(24.520000m, -110.380000m, Token))?.Code.ShouldBe("03003");
-        (await locator.LocateAsync(24.6m, -107.6m, Token))?.Code.ShouldBe("25006");
-        (await locator.LocateAsync(24.4m, -107.8m, Token))?.Code.ShouldBe("25018");
+        (await locator.LocateAsync(24.520000m, -110.380000m, Token)).ShouldNotBeNull().Code.ShouldBe("03003");
+        (await locator.LocateAsync(24.6m, -107.6m, Token)).ShouldNotBeNull().Code.ShouldBe("25006");
+        (await locator.LocateAsync(24.4m, -107.8m, Token)).ShouldNotBeNull().Code.ShouldBe("25018");
 
         // The sea between La Paz and Sinaloa, and El Paso, abroad: no municipality.
         (await locator.LocateAsync(24.400000m, -109.000000m, Token)).ShouldBeNull();
@@ -94,7 +94,7 @@ public sealed class MunicipalityLocatorTests(SqlServerFixture sql)
 
         using (outgoing.Watch())
         {
-            (await locator.LocateAsync(24.809100m, -107.394000m, Token))?.Code.ShouldBe("25006");
+            (await locator.LocateAsync(24.809100m, -107.394000m, Token)).ShouldNotBeNull().Code.ShouldBe("25006");
             (await locator.LocateAsync(24.400000m, -109.000000m, Token)).ShouldBeNull();
         }
 
