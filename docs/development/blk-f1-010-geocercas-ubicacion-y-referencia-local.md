@@ -441,6 +441,8 @@ El marcaje web acepta la lectura del navegador y la guarda como piden 05 §5.3 y
 | RN-023 b (la misma llave con otra lectura) | la misma prueba |
 | RF-VER-001 y PRV-015 (sin lectura si la regla no la pide; una lectura mal formada se rechaza sin repetirla) | `StructureEndpointsTests` › `RF_VER_001_a_rule_that_asks_for_no_location_keeps_no_reading_and_a_malformed_one_is_refused_without_repeating_it` |
 | 07 `LocationEvidence` en el sobre, forma canónica, `FreeLocation`, fila y compromiso | `PunchLocationTests` |
+| TST-046, D34, 06 ENT-PunchLocation (una fila por marcaje, sal y llave con el cifrado, sus CK y su FK; solo la retención borra) y `CK_Punch_LocationCommitment`/`CK_Punch_MunicipalityCode` | `PunchSchemaTests` › `D34_the_location_of_a_punch_is_one_per_punch_with_its_salt_and_key_and_only_the_retention_deletes_it`, `A_punch_is_wholly_provisional_or_wholly_canonical` |
+| TST-049 (`time.PunchLocation` entre las tablas del tenant) | `TenantIsolationTests` |
 
 **Cambios a docs propuestos:**
 

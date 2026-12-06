@@ -101,11 +101,11 @@ public sealed class MunicipalitiesJobTests(SqlServerFixture sql)
     [InlineData("few-states", "the file has municipalities of 2 states, fewer than 3.")]
     [InlineData("format", "Line 2 of the municipalities: CVEGEO is not the code of a municipality")]
     [InlineData("repeated", "Line 3 of the municipalities: the municipality 25006 is repeated.")]
-    [InlineData("not-gzip", "")]
+    [InlineData("not-gzip", null)]
     [InlineData("too-big", "the file weighs more than 64 bytes.")]
     [InlineData("inflates-too-much", "The stream gives more than 512 bytes.")]
     [InlineData("line-too-long", "Line 1 of the municipalities weighs more than 128 bytes.")]
-    public async Task A_file_that_is_not_what_it_should_be_is_rejected_with_the_alert_and_the_base_keeps_what_it_had(string served, string reason)
+    public async Task A_file_that_is_not_what_it_should_be_is_rejected_with_the_alert_and_the_base_keeps_what_it_had(string served, string? reason)
     {
         await using var database = await TestDatabase.CreateAsync(sql, withRoles: true);
         var worker = await LoginAsync(database, "jornada_worker_role");
@@ -133,7 +133,11 @@ public sealed class MunicipalitiesJobTests(SqlServerFixture sql)
                 bad.With(MunicipalitiesJob.BlobName, Gzip([March[0], March[1], March[0]]));
                 break;
             case "not-gzip":
-                bad.With(MunicipalitiesJob.BlobName, Encoding.UTF8.GetBytes(string.Join('\n', March)));
+                var plain = Encoding.UTF8.GetBytes(string.Join('\n', March));
+                bad.With(MunicipalitiesJob.BlobName, plain);
+                // The reason is the one of GZipStream for these bytes, not one of the lines or of the limits (MINOR of #214).
+                reason = GzipFailure(plain);
+                reason.ShouldNotStartWith("Line ");
                 break;
             case "too-big":
                 bad.With(MunicipalitiesJob.BlobName, Gzip(March));
@@ -155,7 +159,7 @@ public sealed class MunicipalitiesJobTests(SqlServerFixture sql)
         (await RowsAsync(database)).ShouldBe(before, "a rejected file never touches the base");
         metrics.GetMeasurementSnapshot().Select(static m => m.Tags[JornadaTelemetry.Tags.Status]).ShouldBe(["rejected"]);
         (logger.Collector.LatestRecord.Id.Id, logger.Collector.LatestRecord.Level).ShouldBe((4342, LogLevel.Error));
-        logger.Collector.LatestRecord.Message.ShouldContain(reason);
+        logger.Collector.LatestRecord.Message.ShouldContain(reason.ShouldNotBeNull());
         logger.Collector.LatestRecord.Message.ShouldNotContain("Navolato", Case.Sensitive, "a value of the file never reaches the log");
         logger.Collector.LatestRecord.Message.ShouldNotContain("-107.", Case.Sensitive);
     }
@@ -378,6 +382,13 @@ public sealed class MunicipalitiesJobTests(SqlServerFixture sql)
         }
 
         return new SqlConnectionStringBuilder(database.ConnectionString) { UserID = login, Password = password, IntegratedSecurity = false }.ConnectionString;
+    }
+
+    /// <summary>What <see cref="GZipStream"/> says of bytes that are not gzip.</summary>
+    private static string GzipFailure(byte[] bytes)
+    {
+        using var gzip = new GZipStream(new MemoryStream(bytes), CompressionMode.Decompress);
+        return Should.Throw<InvalidDataException>(() => gzip.CopyTo(Stream.Null)).Message;
     }
 
     private static byte[] Gzip(string[] lines) => GzipBytes(Encoding.UTF8.GetBytes(string.Join('\n', lines) + "\n"));

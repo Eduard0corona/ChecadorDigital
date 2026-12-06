@@ -108,6 +108,25 @@ public sealed class MunicipalityFileTests
     }
 
     [Theory]
+    [InlineData("25006", "Pe~a Colorada")]
+    [InlineData("2500~", "Culiacán")]
+    public async Task A_text_that_is_not_UTF_8_rejects_the_file_naming_the_line(string code, string name)
+    {
+        // A .dbf in Latin-1 converted without its encoding: the "ñ" stays as the lone byte 0xF1, which System.Text.Json reads only with the text.
+        var bytes = Encoding.UTF8.GetBytes(Feature(code, name, "Polygon", Counterclockwise) + "\n");
+        bytes[Array.IndexOf(bytes, (byte)'~')] = 0xF1;
+
+        var rejected = await Should.ThrowAsync<InvalidDataException>(() => ReadBytesAsync(bytes));
+
+        rejected.Message.ShouldBe("Line 1 of the municipalities: it is not one JSON text in UTF-8.");
+    }
+
+    [Fact]
+    public async Task A_lone_surrogate_in_a_name_rejects_the_file_naming_the_line() =>
+        (await RejectedAsync(Feature("25006", "Culiac\\uD800n", "Polygon", Counterclockwise)))
+            .ShouldBe("Line 1 of the municipalities: it is not one JSON text in UTF-8.");
+
+    [Theory]
     [InlineData("2506")]
     [InlineData("250061")]
     [InlineData("33001")]
@@ -199,9 +218,12 @@ public sealed class MunicipalityFileTests
 
     private static Task<List<MunicipalityRow>> ReadAsync(params string[] lines) => ReadTextAsync(string.Join('\n', lines) + "\n");
 
-    private static async Task<List<MunicipalityRow>> ReadTextAsync(string text, int maxLineBytes = MunicipalityFile.MaxLineBytes)
+    private static Task<List<MunicipalityRow>> ReadTextAsync(string text, int maxLineBytes = MunicipalityFile.MaxLineBytes) =>
+        ReadBytesAsync(Encoding.UTF8.GetBytes(text), maxLineBytes);
+
+    private static async Task<List<MunicipalityRow>> ReadBytesAsync(byte[] bytes, int maxLineBytes = MunicipalityFile.MaxLineBytes)
     {
-        using var utf8 = new MemoryStream(Encoding.UTF8.GetBytes(text));
+        using var utf8 = new MemoryStream(bytes);
         var rows = new List<MunicipalityRow>();
         await foreach (var row in MunicipalityFile.ReadAsync(utf8, maxLineBytes, TestContext.Current.CancellationToken))
         {
