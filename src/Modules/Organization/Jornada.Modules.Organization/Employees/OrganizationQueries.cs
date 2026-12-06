@@ -177,6 +177,22 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
     public async ValueTask<bool> PolicyGroupExistsAsync(Guid policyGroup, CancellationToken cancellationToken) =>
         await context.PolicyGroups.AsNoTracking().AnyAsync(row => row.Id == policyGroup, cancellationToken).ConfigureAwait(false);
 
+    /// <summary>The workers of the rows of <c>org.Employment</c> whose period touches the dates, each once.</summary>
+    public async ValueTask<IReadOnlyList<EmployeeId>> ListEmployeesInForceAsync(DateInterval dates, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(dates);
+        var first = dates.Start.ToDateOnly();
+        var last = dates.End.ToDateOnly();
+        var employees = await context.Employments.AsNoTracking()
+            .Where(row => row.HireDate <= last && (row.TerminationDate == null || row.TerminationDate >= first))
+            .Select(static row => row.EmployeeId)
+            .Distinct()
+            .OrderBy(static id => id)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return [.. employees.Select(EmployeeId.From)];
+    }
+
     /// <summary>
     /// The worker, then all their rows of <c>org.Employment</c>, <c>org.EmployeeAssignment</c> (with the zone of the work site and the department), <c>org.TeamMembership</c>
     /// and <c>org.PolicyGroupMembership</c> (with the priority of the group).

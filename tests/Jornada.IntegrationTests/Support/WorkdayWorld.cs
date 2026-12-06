@@ -47,6 +47,9 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
 
     public bool Placed { get; set; } = true;
 
+    /// <summary>The kind of every day and whether it is a holiday and designated to work (a workday, by default).</summary>
+    public (DayKind Kind, bool IsHoliday, bool DesignatedToWork) Calendar { get; set; } = (DayKind.Workday, false, false);
+
     /// <summary>Runs each time the punches of a date are read, before they are returned: a test makes the reading fail or changes the queue meanwhile.</summary>
     public Func<Task>? WhileReading { get; set; }
 
@@ -95,7 +98,7 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
             workdayDate,
             new ReferenceZoneOfDay("America/Mexico_City", MissingTeleworkLocation: false),
             new WorkModeOfDay(DayMode.OnSite, DayModeSource.Assignment, ScheduleVersion, "OnSite", null, false),
-            new ScheduleOfDay(DayKind.Workday, false, false, assignment, [], hours, null)));
+            new ScheduleOfDay(Calendar.Kind, Calendar.IsHoliday, Calendar.DesignatedToWork, assignment, [], hours, null)));
     }
 
     public async ValueTask<IReadOnlyList<PunchInForce>> GetPunchesInForceAsync(EmployeeId employee, Interval interval, CancellationToken cancellationToken)
@@ -164,6 +167,9 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
                         [],
                         [])
                     : new EmployeePlacements(employee, [], [], [], []));
+
+        public ValueTask<IReadOnlyList<EmployeeId>> ListEmployeesInForceAsync(DateInterval dates, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<EmployeeId>>(world.Placed ? [Ana] : []);
 
         public ValueTask<PunchContext?> GetPunchContextAsync(EmployeeId employee, Instant instant, CancellationToken cancellationToken) =>
             throw new NotSupportedException();

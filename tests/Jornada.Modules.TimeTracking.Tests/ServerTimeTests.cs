@@ -136,6 +136,9 @@ public sealed class ServerTimeTests
 
         public ValueTask<EmployeePlacements?> GetEmployeePlacementsAsync(EmployeeId employee, CancellationToken cancellationToken) => throw new NotSupportedException();
 
+        public ValueTask<IReadOnlyList<EmployeeId>> ListEmployeesInForceAsync(DateInterval dates, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public ValueTask<Guid?> FindAllowedIpRangeAsync(Guid workSite, LocalDate day, System.Net.IPAddress address, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 

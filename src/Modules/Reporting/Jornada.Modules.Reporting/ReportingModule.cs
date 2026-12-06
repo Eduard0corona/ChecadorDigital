@@ -4,6 +4,7 @@ using Jornada.Modules.Reporting.DailyFacts;
 using Jornada.Modules.Reporting.Persistence;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Jornada.Modules.Reporting;
 
@@ -32,14 +33,18 @@ public static class ReportingModule
     }
 
     /// <summary>
-    /// Registers what only the worker runs of the module (BLK-F1-017 part 17f-2): the consumer that rebuilds the daily fact of each date whose workdays
-    /// were recalculated (<see cref="WorkdayRecalculatedV1"/>). It needs <see cref="AddReportingModule"/> and the queries of Attendance.
+    /// Registers what only the worker runs of the module: the consumer that rebuilds the daily fact of each date whose workdays were recalculated
+    /// (<see cref="WorkdayRecalculatedV1"/>, BLK-F1-017 part 17f-2) and the nightly reconciliation of the daily fact of each tenant (part 17f-3). It needs
+    /// <see cref="AddReportingModule"/>, the queries of Attendance and Organization, the tenants of Platform and Hangfire.
     /// </summary>
     public static IServiceCollection AddReportingWorker(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
 
         services.AddIntegrationEventConsumer<WorkdayRecalculatedV1, WorkdayRecalculatedConsumer>();
+        services.TryAddScoped<DailyFactReconciliationJob>();
+        services.TryAddScoped<DailyFactReconciliationFanOut>();
+        services.AddHostedService<DailyFactReconciliationSchedule>();
         return services;
     }
 

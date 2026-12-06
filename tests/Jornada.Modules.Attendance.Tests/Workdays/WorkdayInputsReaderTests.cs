@@ -354,6 +354,9 @@ public sealed class WorkdayInputsReaderTests
         public ValueTask<EmployeePlacements?> GetEmployeePlacementsAsync(EmployeeId employee, CancellationToken cancellationToken) =>
             ValueTask.FromResult<EmployeePlacements?>(employee == Ana ? new EmployeePlacements(employee, Employments, Adscriptions, [], []) : null);
 
+        public ValueTask<IReadOnlyList<EmployeeId>> ListEmployeesInForceAsync(DateInterval dates, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public ValueTask<Guid?> FindAllowedIpRangeAsync(Guid workSite, LocalDate day, IPAddress address, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 

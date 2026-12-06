@@ -15,4 +15,8 @@ public interface ITenantDirectory
     /// </summary>
     /// <param name="cancellationToken">Cancels the read.</param>
     Task<IReadOnlyList<TenantId>> ListOperatingAsync(CancellationToken cancellationToken);
+
+    /// <summary>The tenants of <see cref="ListOperatingAsync"/>, in the same order, each with its default zone (BLK-F1-017 part 17f-3).</summary>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    Task<IReadOnlyList<OperatingTenant>> ListOperatingWithZonesAsync(CancellationToken cancellationToken);
 }

@@ -93,6 +93,14 @@ public interface IOrganizationQueries
     ValueTask<EmployeePlacements?> GetEmployeePlacementsAsync(EmployeeId employee, CancellationToken cancellationToken);
 
     /// <summary>
+    /// The workers with a labour relation in force on some date of <paramref name="dates"/> (06 ENT-Employment: from the hire date to the termination
+    /// date, both included), each once and ordered by id: the nightly sweep of the daily fact visits each of them (04 §2.7 step 6, BLK-F1-017 part 17f-3).
+    /// </summary>
+    /// <param name="dates">The dates, both ends included.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    ValueTask<IReadOnlyList<EmployeeId>> ListEmployeesInForceAsync(DateInterval dates, CancellationToken cancellationToken);
+
+    /// <summary>
     /// The allowed range (RF-VER-009, 05 §7.6, 06 ENT-AllowedIpRange) that a web punch from <paramref name="address"/> matches: an active range of the whole
     /// organization or of <paramref name="workSite"/>, in force on <paramref name="day"/> (<c>[ValidFrom, ValidTo)</c>), whose first and last addresses
     /// hold the address. When several do, the one of the work site before the one of the organization, then the narrowest, then the smallest id, so the
