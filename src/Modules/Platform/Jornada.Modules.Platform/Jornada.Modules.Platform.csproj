@@ -18,6 +18,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- El tipo geography de plat.Municipality.Boundary (06 ENT-Municipality, BLK-F1-010 parte 10c-2): solo en Persistence/ y Geography/, nunca en Domain/. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer.NetTopologySuite" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.SharedKernel\Jornada.SharedKernel.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Application\Jornada.Application.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Infrastructure\Jornada.Infrastructure.csproj" />

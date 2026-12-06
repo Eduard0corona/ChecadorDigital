@@ -27,8 +27,8 @@ public sealed class StructureRulesTests
     {
         EmployerRules.Errors(Employer).ShouldBeEmpty();
         WorkSiteRules.Errors(WorkSite).ShouldBeEmpty();
-        WorkSiteRules.Zone(WorkSite).ShouldBe("America/Hermosillo");
-        WorkSiteRules.Zone(WorkSite with { TimeZone = "America/Mexico_City" }).ShouldBe("America/Mexico_City");
+        WorkSiteRules.Zone(WorkSite, WorkSite.MunicipalityCode).ShouldBe("America/Hermosillo");
+        WorkSiteRules.Zone(WorkSite with { TimeZone = "America/Mexico_City" }, WorkSite.MunicipalityCode).ShouldBe("America/Mexico_City");
     }
 
     [Fact]

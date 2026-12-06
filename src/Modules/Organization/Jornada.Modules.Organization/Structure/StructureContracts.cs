@@ -87,7 +87,10 @@ internal sealed record EmployerRegistrationPage(IReadOnlyList<EmployerRegistrati
 /// <param name="Name">Its name.</param>
 /// <param name="Kind"><c>Office</c>, <c>Plant</c>, <c>Store</c>, <c>Warehouse</c>, <c>Site</c> or <c>Other</c>.</param>
 /// <param name="Address">Its address (of the company, never of a person).</param>
-/// <param name="MunicipalityCode">The INEGI code of its municipality (five digits), when known.</param>
+/// <param name="MunicipalityCode">
+/// The INEGI code of its municipality (five digits), when known. Without it, the municipality its coordinates fall in, when it is of the state of the
+/// address (the local reverse geocoding: the coordinates never leave the database).
+/// </param>
 /// <param name="Latitude">Its latitude, inside Mexico; with <paramref name="Longitude"/> or neither.</param>
 /// <param name="Longitude">Its longitude, inside Mexico.</param>
 /// <param name="TimeZone">

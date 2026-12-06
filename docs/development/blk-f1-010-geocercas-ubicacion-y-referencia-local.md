@@ -1,6 +1,6 @@
 # BLK-F1-010 — Geocercas, ubicación y referencia local
 
-> **Estado (5-dic-2026):** en curso. Las partes 10a-1, 10a-2, 10b-1, 10b-2 y 10b-3 están en `main` (Eduard0corona/ChecadorDigital#206, Eduard0corona/ChecadorDigital#207, Eduard0corona/ChecadorDigital#208, Eduard0corona/ChecadorDigital#209 y Eduard0corona/ChecadorDigital#211), y la parte 10c-1 es este PR.
+> **Estado (6-dic-2026):** en curso. Las partes 10a-1, 10a-2, 10b-1, 10b-2, 10b-3 y 10c-1 están en `main` (Eduard0corona/ChecadorDigital#206, Eduard0corona/ChecadorDigital#207, Eduard0corona/ChecadorDigital#208, Eduard0corona/ChecadorDigital#209, Eduard0corona/ChecadorDigital#211 y Eduard0corona/ChecadorDigital#212), y la parte 10c-2 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-009. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-009.
 >
@@ -14,8 +14,8 @@
 >    - **10b-2** (§4): "simular marcaje en este punto" (`POST /geofences/evaluate`), la consulta de Organización para el marcaje (`EvaluateGeofencesAsync`), y `max_accuracy_m` y `margin_m` en la política del marcaje;
 >    - **10b-3** (§5): el aviso de RF-ADM-003 CA2 al guardar una regla que pide geocerca en un centro que no tiene. La web lo muestra en 10g.
 > 3. **10c**: la referencia local, en tres PR:
->    - **10c-1** (este PR; §6): la zona sugerida por municipio. Los 31 municipios cuya zona no es la de su entidad, con su fuente, en la sugerencia de la API y de la web;
->    - **10c-2**: `plat.Municipality` (06 ENT-Municipality) con su `Boundary`, el localizador local por coordenadas (municipio, entidad y zona) y una prueba de que geocodificar no hace ninguna llamada de red;
+>    - **10c-1** (§6): la zona sugerida por municipio. Los 31 municipios cuya zona no es la de su entidad, con su fuente, en la sugerencia de la API y de la web;
+>    - **10c-2** (este PR; §7): `plat.Municipality` (06 ENT-Municipality) con su `Boundary`, el localizador local por coordenadas (municipio, entidad y zona), el municipio de un centro por sus coordenadas y una prueba de que geocodificar no hace ninguna llamada de red;
 >    - **10c-3**: la carga del Marco Geoestadístico del INEGI desde nuestro Blob, su contenedor en Bicep y la guía del dueño.
 > 4. **10d**: la ubicación en el marcaje, en dos PR:
 >    - **10d-1**: el sobre acepta `evidence.location`; `time.PunchLocation` cifrada, con sal y `RetainUntilUtc` a 90 días; `locationCommitment` en la cadena; ubicación libre; zona de captura por municipio (RN-001);
@@ -302,3 +302,42 @@ RF-ADM-003 pide la "zona IANA (sugerida por ubicación y editable)". Desde BLK-F
 **Cambios a docs propuestos:**
 
 - 06 ENT-Municipality: que `TimeZone` sale de la base de zonas horarias (la entidad, o la zona propia de los 31 municipios de §6), no del Marco Geoestadístico, que no la trae.
+
+## 7. Los municipios y el localizador local (parte 10c-2)
+
+05 §7.2 pide la referencia legible "sin enviar coordenadas fuera de México": geocodificación inversa **local** contra los polígonos de los municipios del Marco Geoestadístico, cargados en SQL `geography`.
+
+- **`plat.Municipality`** (06 ENT-Municipality), en Plataforma, sin tenant ni datos personales:
+  - columnas: `Code` char(5) PK, `StateCode` char(2), `Name` nvarchar(150), `StateAbbrev` varchar(8), `TimeZone` varchar(64) y `Boundary` `geography`;
+  - `CK_Municipality_Code`: cinco dígitos;
+  - `CK_Municipality_StateCode`: la entidad son los dos primeros dígitos de la clave, de `01` a `32`;
+  - el índice espacial `SIX_Municipality_Boundary` va en la migración, como el de las geocercas (§3), porque EF Core no lo modela.
+
+  `jornada_app_role` solo lee (el worker lo hereda). La carga de 10c-3 agrega sus permisos de escritura con su job. Plataforma toma el proveedor espacial de EF Core, que antes solo usaba Organización.
+- **`IMunicipalityLocator.LocateAsync(latitude, longitude)`** (Platform.Contracts) da el municipio que contiene el punto, con `Label` ("Culiacán, Sin.") y su zona, o `null` cuando ninguno lo contiene (el mar, el extranjero o una base vacía).
+  - Hace una sola consulta con `STIntersects` sobre el índice. Un punto en el límite de dos municipios cae en el de la clave menor, siempre el mismo.
+  - El punto viaja como parámetro de la consulta a la base del tenant, en México. Ningún servicio externo lo recibe.
+  - Una coordenada fuera de rango es `ArgumentOutOfRangeException`, que nombra el parámetro y nunca repite su valor (PRV-015).
+- **El municipio de un centro** (`WorkSiteRules.MunicipalityAsync`): sin `municipalityCode` capturado, el `POST` y el `PUT /work-sites` guardan el municipio donde caen la latitud y la longitud, si es de la entidad del domicilio. Con él sale la zona (§6), así que la zona se sugiere por ubicación, como pide RF-ADM-003. El municipio capturado manda; un punto de otra entidad, o de ningún municipio cargado, no da ninguno.
+- **Cero llamadas HTTP** (10 BLK-F1-010, "Terminado cuando"): la prueba cuenta los eventos de `HttpClient` (`HttpHandlerDiagnosticListener`) solo en el flujo que observa, para que las otras pruebas del proceso no cuenten. Primero comprueba que sí ve una petición que sale, y luego que localizar dos puntos no envía ninguna.
+
+**Decisiones y supuestos de la parte:**
+
+- `SUPUESTO:` el municipio que da el punto se guarda en el centro (`municipalityCode`) y no solo su zona: así la web, que conoce la tabla de zonas (§6), muestra la misma sugerencia que guardará la API, y el municipio queda disponible para la referencia. Cuando el mapa de 10g mueva el punto, la web mandará el municipio vacío para que se busque de nuevo.
+- `SUPUESTO:` un punto de otra entidad que la del domicilio no da municipio. El domicilio es lo que RH capturó a mano, y un municipio de otra entidad lo rechazaría la validación.
+- `SUPUESTO:` un límite mal orientado en `geography` sería el complemento del municipio y contendría casi todo el planeta. La carga de 10c-3 orienta cada anillo y rechaza los que no cierran; aquí las pruebas siembran los anillos en sentido antihorario.
+
+**Trazabilidad:**
+
+| ID | Prueba |
+|---|---|
+| RF-VER-003 CA1 (la parte de la referencia: "Culiacán, Sin." en `America/Mazatlan`) | `MunicipalityLocatorTests` › `A_point_is_in_the_municipality_whose_boundary_holds_it_with_its_reference_and_its_zone` |
+| 10 BLK-F1-010 (cero llamadas HTTP salientes al geocodificar) | `MunicipalityLocatorTests` › `Locating_a_point_sends_no_HTTP_request_out_of_the_process` |
+| PRV-015 (sin coordenadas en los mensajes) y base vacía | `MunicipalityLocatorTests` › `An_empty_base_locates_nothing_and_a_coordinate_out_of_range_is_refused_without_repeating_it` |
+| SEC-004 (la Api solo lee) y restricciones de la tabla | `MunicipalityLocatorTests` › `Only_the_owner_writes_the_base_and_its_rows_keep_their_code_and_state_together` |
+| RF-ADM-003 CA1 (la zona sugerida por ubicación) | `StructureEndpointsTests` › `RF_ADM_003_CA1_the_coordinates_of_a_work_site_without_a_municipality_suggest_the_municipality_and_its_zone` |
+
+**Cambios a docs propuestos:**
+
+- 06 ENT-Municipality: el nombre del índice espacial (`SIX_Municipality_Boundary`) y las dos restricciones de la clave y la entidad.
+- 07 API-Admin-Organization: que `municipalityCode`, si se omite, sale de la latitud y la longitud cuando el punto es de la entidad del domicilio.

@@ -644,7 +644,8 @@
           "Jornada.Application": "[1.0.0, )",
           "Jornada.Infrastructure": "[1.0.0, )",
           "Jornada.Modules.Platform.Contracts": "[1.0.0, )",
-          "Jornada.SharedKernel": "[1.0.0, )"
+          "Jornada.SharedKernel": "[1.0.0, )",
+          "Microsoft.EntityFrameworkCore.SqlServer.NetTopologySuite": "[10.0.15, )"
         }
       },
       "jornada.modules.platform.contracts": {

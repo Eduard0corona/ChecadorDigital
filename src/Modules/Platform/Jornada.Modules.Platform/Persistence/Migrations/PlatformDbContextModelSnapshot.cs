@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using NetTopologySuite.Geometries;
 
 #nullable disable
 
@@ -103,6 +104,55 @@ namespace Jornada.Modules.Platform.Persistence.Migrations
                             t.HasCheckConstraint("CK_AuthorityExportTemplate_Status", "[Status] IN ('Draft', 'Published', 'Retired')");
 
                             t.HasCheckConstraint("CK_AuthorityExportTemplate_Validity", "[ValidTo] IS NULL OR [ValidTo] > [ValidFrom]");
+                        });
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Platform.Persistence.MunicipalityRecord", b =>
+                {
+                    b.Property<string>("Code")
+                        .HasMaxLength(5)
+                        .IsUnicode(false)
+                        .HasColumnType("char(5)")
+                        .IsFixedLength()
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Geometry>("Boundary")
+                        .IsRequired()
+                        .HasColumnType("geography");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("StateAbbrev")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(8)");
+
+                    b.Property<string>("StateCode")
+                        .IsRequired()
+                        .HasMaxLength(2)
+                        .IsUnicode(false)
+                        .HasColumnType("char(2)")
+                        .IsFixedLength()
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("TimeZone")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.HasKey("Code")
+                        .HasName("PK_Municipality");
+
+                    b.ToTable("Municipality", "plat", t =>
+                        {
+                            t.HasCheckConstraint("CK_Municipality_Code", "[Code] LIKE '[0-3][0-9][0-9][0-9][0-9]'");
+
+                            t.HasCheckConstraint("CK_Municipality_StateCode", "[StateCode] = LEFT([Code], 2) AND [StateCode] BETWEEN '01' AND '32'");
                         });
                 });
 

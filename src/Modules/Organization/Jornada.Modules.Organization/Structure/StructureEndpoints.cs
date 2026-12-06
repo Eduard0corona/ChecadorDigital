@@ -102,7 +102,7 @@ internal static partial class StructureEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound);
         group.MapPost("/work-sites", CreateWorkSiteAsync).WithName("WorkSites_Create")
             .WithSummary("Registrar un centro de trabajo con las razones sociales que operan ahí")
-            .WithDescription("Sin zona horaria se sugiere la del municipio (municipalityCode) o, sin él, la de la entidad del domicilio (un domicilio en Sonora da America/Hermosillo, RF-ADM-003 CA1; el municipio 08037, Juárez, da America/Ciudad_Juarez); RH puede cambiarla.")
+            .WithDescription("Sin municipalityCode, el municipio es aquel donde caen la latitud y la longitud, si es de la entidad del domicilio (geocodificación local, sin servicios externos). Sin zona horaria se sugiere la del municipio o, sin él, la de la entidad del domicilio (un domicilio en Sonora da America/Hermosillo, RF-ADM-003 CA1; el municipio 08037, Juárez, da America/Ciudad_Juarez); RH puede cambiarla.")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.OrganizationManage), WorkSiteWrite)
             .RequireIdempotencyKey()
             .ReturnsEntityTag()
