@@ -27,13 +27,19 @@ internal abstract record GeofenceShape
     }
 }
 
-/// <summary>A degree of a vertex or of a center, as an administrator gives it: a decimal, so its number of decimals can be checked.</summary>
+/// <summary>
+/// A degree of a vertex or of a center, as an administrator gives it: a decimal, so its number of decimals can be checked. A center may be the pin of the
+/// home of a worker (08 D08, RF-MOD-006), personal data (PRV-015): <see cref="ToString"/> never shows its degrees, as <see cref="GeoCoordinate"/>.
+/// </summary>
 /// <param name="Latitude">The latitude.</param>
 /// <param name="Longitude">The longitude.</param>
 internal readonly record struct ShapePoint(decimal Latitude, decimal Longitude)
 {
     /// <summary>The point for the arithmetic of the ellipsoid.</summary>
     public GeoCoordinate ToCoordinate() => new((double)Latitude, (double)Longitude);
+
+    /// <summary>The type, without the degrees.</summary>
+    public override string ToString() => nameof(ShapePoint);
 }
 
 /// <summary>Why a shape is not valid: the field and the reason, in Spanish, without the degrees.</summary>

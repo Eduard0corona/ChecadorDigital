@@ -139,6 +139,19 @@ public sealed class GeofenceRuleTests
         check.ShouldBe(new GeofenceCheck(GeofenceVerdict.Outside, BuildingV1, 2_850, 2_900));
     }
 
+    /// <summary>
+    /// Inside by the benefit of the doubt of RN-142 (MINOR of #206): 210 m from the center of the building, 60 m outside its edge, with 80 m of accuracy
+    /// (<c>s ≤ a + M</c>). The punch and its entry keep 0 m (D34, TST-083: an <c>Inside</c> is never "a 100 m"); the reviewer sees the 60 m it really was
+    /// outside the edge.
+    /// </summary>
+    [Fact]
+    public void D34_inside_by_its_accuracy_keeps_0_m_in_the_punch_and_the_distance_outside_the_edge_for_the_reviewer()
+    {
+        var check = GeofenceEvaluation.Evaluate([BuildingVersion], Punch, new GeoCoordinate(20.5018968372, -100.5), 80, Defaults);
+
+        check.ShouldBe(new GeofenceCheck(GeofenceVerdict.Inside, BuildingV1, 60, 0));
+    }
+
     /// <summary>RF-ADM-004: several geofences per site. Inside the parking lot and outside the building is inside the site, naming the parking lot.</summary>
     [Fact]
     public void Inside_any_geofence_of_the_site_is_inside_naming_that_one()

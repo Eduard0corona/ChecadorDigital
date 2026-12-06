@@ -1,6 +1,6 @@
 # BLK-F1-010 — Geocercas, ubicación y referencia local
 
-> **Estado (5-dic-2026):** en curso. La parte 10a-1 va en su PR, y la parte 10a-2 es este PR.
+> **Estado (5-dic-2026):** en curso. La parte 10a-1 está en `main` (Eduard0corona/ChecadorDigital#206), y la parte 10a-2 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-009. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-009.
 >
@@ -53,7 +53,7 @@ Funciones puras e `internal` en `Organization/Domain/Geofences/`, sin EF, ASP.NE
 **Decisiones y supuestos de la parte** (ADR-IMP-006):
 
 - Las distancias se miden sobre el elipsoide, no con la *haversine* que nombra 05 §7.2. La esfera se equivoca hasta 0.5 %, unos 9 m a 2 km, casi un paso del redondeo a 10 m que ve quien revisa. Va como propuesta de cambio a docs y como pregunta abierta.
-- `SUPUESTO:` una mitad se redondea alejándose de cero: 250 m son 300 m al paso de 100 m. En el marcaje, un resultado `Inside` guarda 0 m.
+- `SUPUESTO:` una mitad se redondea alejándose de cero: 250 m son 300 m al paso de 100 m. En el marcaje, un resultado `Inside` guarda 0 m. La distancia a 10 m del revisor es la que la lectura quedó fuera del borde: un `Inside` por la precisión o el margen (`0 < s ≤ a + M`) la muestra.
 - `SUPUESTO:` varias geocercas de un centro (RF-ADM-004) se combinan así:
   - dentro de cualquiera es dentro, y se nombra aquella en la que la lectura está más adentro;
   - fuera de todas, se nombra la más cercana, con su veredicto y su distancia;
@@ -71,6 +71,7 @@ Funciones puras e `internal` en `Organization/Domain/Geofences/`, sin EF, ASP.NE
 | RF-VER-002 CA3 y RF-ADM-004 CA2 (la versión vigente a la hora confiable) | `GeofenceRuleTests` › `RF_VER_002_CA3_the_version_in_force_at_the_trusted_time` |
 | RF-ADM-004 (varias por centro) | `GeofenceRuleTests` › los de dentro, fuera, empate y sin versión |
 | D34 y TST-083 (unitaria: 263 m → 260 y 300) | `GeofenceRuleTests` › `D34_both_roundings_come_from_the_distance_as_measured` |
+| D34 (un `Inside` por la precisión guarda 0 m; el revisor ve los 60 m fuera del borde) | `GeofenceRuleTests` › `D34_inside_by_its_accuracy_keeps_0_m_in_the_punch_and_the_distance_outside_the_edge_for_the_reviewer` |
 | RF-ADM-004 CA1 y RF-VER-002 (formas) | `GeofenceShapesTests` |
 | 05 §7.2 (distancia geodésica, UTM de la zona) | `GeodesicTests`, `UtmZoneTests`, `EdgeDistanceTests` |
 
