@@ -5,6 +5,8 @@ using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Encryption;
 using Jornada.Infrastructure.Http;
 using Jornada.Modules.Organization.Auditing;
+using Jornada.Modules.Organization.Domain.Invitations;
+using Jornada.Modules.Organization.Invitations;
 using Jornada.Modules.Organization.Persistence;
 using Jornada.Modules.Organization.Structure;
 using Jornada.SharedKernel;
@@ -466,9 +468,11 @@ internal sealed class ListEmployeesHandler(OrganizationDbContext context, IEmplo
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
         var items = page.Take(limit).ToList();
-        var snapshots = await EmployeeData.TodayAsync(context, clock, [.. items.Select(static employee => employee.Id)], cancellationToken).ConfigureAwait(false);
+        List<Guid> ids = [.. items.Select(static employee => employee.Id)];
+        var snapshots = await EmployeeData.TodayAsync(context, clock, ids, cancellationToken).ConfigureAwait(false);
+        var invitations = await EmployeeData.InvitationsAsync(context, ids, clock.GetCurrentInstant().ToDateTimeUtc(), cancellationToken).ConfigureAwait(false);
         var next = page.Count > limit ? new NameCursor(items[^1].FamilyName + NameSeparator + items[^1].GivenNames, items[^1].Id).Encode(filters) : null;
-        return new EmployeePage([.. items.Select(employee => EmployeeData.Summary(employee, snapshots[employee.Id]))], next);
+        return new EmployeePage([.. items.Select(employee => EmployeeData.Summary(employee, snapshots[employee.Id], invitations.GetValueOrDefault(employee.Id)))], next);
     }
 }
 
@@ -558,7 +562,7 @@ internal static class EmployeeData
         today.Assignment is null ? null : Assignment(today.Assignment),
         Jornada.Infrastructure.Http.EntityTags.Format(employee.RowVersion));
 
-    public static EmployeeSummary Summary(Employee employee, EmployeeToday today) => new(
+    public static EmployeeSummary Summary(Employee employee, EmployeeToday today, EmployeeInvitationSummary? invitation) => new(
         employee.Id,
         employee.DisplayName,
         employee.GivenNames,
@@ -570,7 +574,38 @@ internal static class EmployeeData
         today.Assignment?.DepartmentId,
         today.Assignment?.Position,
         employee.UsesKioskOnly,
-        today.Status);
+        today.Status,
+        invitation);
+
+    /// <summary>
+    /// The invitation that tells where the account of each worker stands, at an instant (UTC): the activated one, else the open one (a worker has one at
+    /// a time), else the last one sent. A sent one whose code expired reads <c>Expired</c>, as in <c>GET /invitations</c>. Workers never invited are absent.
+    /// </summary>
+    public static async Task<Dictionary<Guid, EmployeeInvitationSummary>> InvitationsAsync(
+        OrganizationDbContext context, IReadOnlyList<Guid> employeeIds, DateTime nowUtc, CancellationToken cancellationToken)
+    {
+        var rows = await context.Invitations.AsNoTracking()
+            .Where(row => employeeIds.Contains(row.EmployeeId))
+            .Select(static row => new { row.EmployeeId, row.Status, row.SentAtUtc, row.ExpiresAtUtc })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return rows
+            .GroupBy(static row => row.EmployeeId)
+            .ToDictionary(static group => group.Key, group =>
+            {
+                var chosen = group.OrderBy(static row => InvitationRank(row.Status)).ThenByDescending(static row => row.SentAtUtc).First();
+                return new EmployeeInvitationSummary(
+                    InvitationRules.IsExpired(chosen.Status, chosen.ExpiresAtUtc, nowUtc) ? nameof(InvitationStatus.Expired) : chosen.Status,
+                    InvitationRules.Text(chosen.SentAtUtc));
+            });
+    }
+
+    private static int InvitationRank(string status) => status switch
+    {
+        nameof(InvitationStatus.Activated) => 0,
+        nameof(InvitationStatus.Sent) => 1,
+        _ => 2,
+    };
 
     public static EmploymentView Employment(Employment employment) => new(
         employment.Id,

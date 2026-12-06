@@ -295,7 +295,11 @@ export const EmployeesListResponse = zod.object({
   "departmentId": zod.uuid().nullable(),
   "position": zod.string().nullable(),
   "usesKioskOnly": zod.boolean(),
-  "status": zod.string()
+  "status": zod.string(),
+  "invitation": zod.union([zod.null(),zod.object({
+  "status": zod.string(),
+  "sentAt": zod.string()
+})])
 })),
   "nextCursor": zod.string().nullable()
 })

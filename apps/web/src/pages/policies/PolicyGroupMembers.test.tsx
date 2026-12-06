@@ -67,6 +67,7 @@ const worker = (
   position: null,
   usesKioskOnly: false,
   status: 'Active',
+  invitation: null,
 });
 
 interface Sent {

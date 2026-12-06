@@ -46,6 +46,7 @@ const worker = (
   position: null,
   usesKioskOnly: false,
   status: 'Active',
+  invitation: null,
 });
 
 const ana = worker('emp-ana', 'Ana López', '0042');

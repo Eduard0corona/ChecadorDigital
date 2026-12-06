@@ -116,6 +116,7 @@ const summary = (
   position: null,
   usesKioskOnly: false,
   status: 'Active',
+  invitation: null,
   ...overrides,
 });
 
@@ -329,6 +330,7 @@ describe('UX-077, the workers', () => {
         'Supervisora',
         'App y kiosco',
         'Vigente',
+        'Sin invitar',
       ]);
     });
     // A work site no longer listed is said in words, never with its identifier; a worker without a number, department or position says so.
@@ -341,6 +343,7 @@ describe('UX-077, the workers', () => {
       'Sin dato',
       'Solo kiosco',
       'Vigente',
+      'Sin cuenta (kiosco)',
     ]);
     // The list starts with the current workers.
     expect(screen.queryByRole('row', { name: /Carla Díaz/ })).not.toBeInTheDocument();
@@ -449,6 +452,51 @@ describe('UX-077, the workers', () => {
     renderPeople(NEW, auditor);
 
     expect(await screen.findByRole('heading', { name: 'Sin acceso' })).toBeInTheDocument();
+  });
+});
+
+describe('UX-077, the account of each worker (part 9i-2)', () => {
+  it('RF_ADM_008_shows_where_the_account_of_each_worker_stands_and_offers_no_printed_invitation_to_whoever_already_activated', async () => {
+    const user = userEvent.setup();
+    const sent = (days: number) =>
+      new Date(Date.now() - days * 24 * 60 * 60 * 1000 - 60 * 60 * 1000).toISOString();
+    const stored = [
+      summary('emp-ana', 'Ana López', { invitation: { status: 'Sent', sentAt: sent(1) } }),
+      summary('emp-beto', 'Beto Ruiz', { usesKioskOnly: true }),
+      summary('emp-carla', 'Carla Díaz', {
+        status: 'Terminated',
+        invitation: { status: 'Activated', sentAt: sent(40) },
+      }),
+      summary('emp-dora', 'Dora Paz', { invitation: { status: 'Sent', sentAt: sent(5) } }),
+      summary('emp-eli', 'Eli Mora', { invitation: { status: 'Activated', sentAt: sent(9) } }),
+      summary('emp-fer', 'Fer Gil', { invitation: { status: 'Expired', sentAt: sent(8) } }),
+      summary('emp-gus', 'Gus Ríos'),
+      summary('emp-hugo', 'Hugo Sol', { invitation: { status: 'Revoked', sentAt: sent(2) } }),
+    ];
+    renderPeople(PEOPLE, hr, { stored });
+
+    const account = (name: RegExp) => cells(screen.getByRole('row', { name })).at(-1);
+    await screen.findByRole('row', { name: /Ana López/ });
+    expect(screen.getByRole('columnheader', { name: 'Cuenta' })).toBeInTheDocument();
+    expect(account(/Ana López/)).toBe('Invitación enviada');
+    expect(account(/Beto Ruiz/)).toBe('Sin cuenta (kiosco)');
+    // Late after 3 whole days without activating (RF-ADM-008 CA2), as in the list of invitations.
+    expect(account(/Dora Paz/)).toBe('Sin activar, 5 días');
+    expect(account(/Eli Mora/)).toBe('Activa');
+    expect(account(/Fer Gil/)).toBe('Invitación vencida');
+    expect(account(/Gus Ríos/)).toBe('Sin invitar');
+    expect(account(/Hugo Sol/)).toBe('Invitación cancelada');
+
+    // Who already activated needs no invitation: nothing to choose, as for who marks only at a kiosk.
+    expect(cells(screen.getByRole('row', { name: /Eli Mora/ }))[0]).toBe('No aplica');
+    expect(
+      screen.getByRole('checkbox', { name: 'Elegir a Fer Gil para imprimir su invitación' }),
+    ).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText('Situación'), 'Todos');
+    await waitFor(() => {
+      expect(account(/Carla Díaz/)).toBe('Baja');
+    });
   });
 });
 

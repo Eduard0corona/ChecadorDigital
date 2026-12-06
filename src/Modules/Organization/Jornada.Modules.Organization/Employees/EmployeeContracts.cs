@@ -195,6 +195,7 @@ internal sealed record EmployeeView(
 /// <param name="Position">The position of that adscription.</param>
 /// <param name="UsesKioskOnly">Whether the worker punches at a kiosk only.</param>
 /// <param name="Status"><c>Active</c> or <c>Terminated</c>, as in the record of the worker.</param>
+/// <param name="Invitation">Where the activation of their account stands (UX-077 "cuenta"), or null when they were never invited.</param>
 internal sealed record EmployeeSummary(
     Guid Id,
     string DisplayName,
@@ -207,7 +208,16 @@ internal sealed record EmployeeSummary(
     Guid? DepartmentId,
     string? Position,
     bool UsesKioskOnly,
-    string Status);
+    string Status,
+    EmployeeInvitationSummary? Invitation);
+
+/// <summary>
+/// The invitation that tells where the account of a worker stands (BLK-F1-009 part 9i-2): the activated one when there is one, else the open one, else
+/// the last one sent. Never its code nor where it went.
+/// </summary>
+/// <param name="Status"><c>Sent</c>, <c>Expired</c>, <c>Activated</c> or <c>Revoked</c>, as <c>GET /invitations</c> names them.</param>
+/// <param name="SentAt">When it was last sent or printed (RFC 3339, UTC).</param>
+internal sealed record EmployeeInvitationSummary(string Status, string SentAt);
 
 /// <summary>A page of workers by family name and given names (07 §1.5).</summary>
 /// <param name="Items">The workers.</param>

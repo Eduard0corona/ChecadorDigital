@@ -363,6 +363,43 @@ public sealed partial class StructureEndpointsTests
         }
     }
 
+    [Fact]
+    public async Task RF_ADM_008_the_list_of_workers_says_where_the_invitation_of_each_one_stands_without_its_code()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity);
+        using var hr = await PersonAsync(identity, api, Roles.HrGeneralist);
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+        var (alfa, centro) = await StructureAsync(admin, "CPR990101AB1", "CDMX-01");
+        var ana = await WorkerIdAsync(hr, Named(Worker("E-001", alfa, centro, email: "ana@example.com"), "Ana", "Zamora"));
+        var bruno = await WorkerIdAsync(hr, Named(Worker("E-002", alfa, centro, email: "bruno@example.com"), "Bruno", "Arias"));
+        var carla = await WorkerIdAsync(hr, Named(Worker("E-003", alfa, centro, email: "carla@example.com"), "Carla", "Mena"));
+        var dora = await WorkerIdAsync(hr, Named(Worker("E-004", alfa, centro, email: "dora@example.com"), "Dora", "Lara"));
+        var eva = await WorkerIdAsync(hr, Named(Worker("E-005", alfa, centro, email: "eva@example.com"), "Eva", "Bravo"));
+        (await PrintAsync(hr, ana, bruno, carla, dora)).Status.ShouldBe(HttpStatusCode.OK);
+        var (_, printed, _) = await SendAsync(hr, HttpMethod.Get, Invitations);
+        var sentAt = printed["items"]!.AsArray().ToDictionary(static view => (string)view!["employeeId"]!, static view => (string)view!["sentAt"]!);
+
+        // Bruno's code ended yesterday (nothing writes Expired: the list reads it as GET /invitations does), Carla activated and Dora's was cancelled; Eva
+        // was never invited.
+        await ExecuteAsync(identity.Database, $"""
+            UPDATE org.Invitation SET SentAtUtc = DATEADD(DAY, -8, SentAtUtc), ExpiresAtUtc = DATEADD(DAY, -8, ExpiresAtUtc) WHERE EmployeeId = '{bruno}';
+            UPDATE org.Invitation SET Status = 'Activated', ActivatedAtUtc = SYSUTCDATETIME() WHERE EmployeeId = '{carla}';
+            UPDATE org.Invitation SET Status = 'Revoked' WHERE EmployeeId = '{dora}';
+            """);
+
+        var (status, page, _) = await SendAsync(hr, HttpMethod.Get, Employees);
+        status.ShouldBe(HttpStatusCode.OK, page.ToJsonString());
+        var invitations = page["items"]!.AsArray().ToDictionary(static item => (string)item!["id"]!, static item => item!["invitation"]);
+        ((string)invitations[ana]!["status"]!, (string)invitations[ana]!["sentAt"]!).ShouldBe(("Sent", sentAt[ana]));
+        ((string)invitations[bruno]!["status"]!).ShouldBe("Expired");
+        ((string)invitations[carla]!["status"]!, (string)invitations[carla]!["sentAt"]!).ShouldBe(("Activated", sentAt[carla]));
+        ((string)invitations[dora]!["status"]!).ShouldBe("Revoked");
+        invitations[eva].ShouldBeNull();
+        // Where it stands and when it went, never its code, its channel or where it went.
+        invitations[ana]!.AsObject().Select(static field => field.Key).ShouldBe(["status", "sentAt"]);
+    }
+
     /// <summary>Prints the codes of the workers (with a fresh <c>Idempotency-Key</c>, which the action ignores) and returns the status, body and Cache-Control.</summary>
     private static Task<(HttpStatusCode Status, JsonObject Body, string? CacheControl)> PrintAsync(HttpClient client, params string[] employeeIds) =>
         PrintWithKeyAsync(client, Guid.NewGuid().ToString(), employeeIds);

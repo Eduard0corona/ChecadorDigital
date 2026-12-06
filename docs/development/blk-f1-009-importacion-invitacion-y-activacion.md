@@ -1,6 +1,6 @@
 # BLK-F1-009 — Importación CSV, invitación y activación
 
-> **Estado (5-dic-2026):** en curso. Las partes 9a, 9b, 9d-1, 9d-2, 9d-3, 9d-4, 9c, 9f-1, 9j-1 y 9j-2 están en `main` (Eduard0corona/ChecadorDigital#193, Eduard0corona/ChecadorDigital#194, Eduard0corona/ChecadorDigital#195, Eduard0corona/ChecadorDigital#196, Eduard0corona/ChecadorDigital#197, Eduard0corona/ChecadorDigital#198, Eduard0corona/ChecadorDigital#199, Eduard0corona/ChecadorDigital#201, Eduard0corona/ChecadorDigital#202 y Eduard0corona/ChecadorDigital#203), y la parte 9i-1 es este PR.
+> **Estado (5-dic-2026):** en curso. Las partes 9a, 9b, 9d-1, 9d-2, 9d-3, 9d-4, 9c, 9f-1, 9j-1, 9j-2 y 9i-1 están en `main` (Eduard0corona/ChecadorDigital#193, Eduard0corona/ChecadorDigital#194, Eduard0corona/ChecadorDigital#195, Eduard0corona/ChecadorDigital#196, Eduard0corona/ChecadorDigital#197, Eduard0corona/ChecadorDigital#198, Eduard0corona/ChecadorDigital#199, Eduard0corona/ChecadorDigital#201, Eduard0corona/ChecadorDigital#202, Eduard0corona/ChecadorDigital#203 y Eduard0corona/ChecadorDigital#204), y la parte 9i-2 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-008. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-008.
 >
@@ -20,8 +20,9 @@
    - **9f-2**: `org.ImportJob` y `org.ImportJobRow`, la subida del archivo, la validación asíncrona con las claves resueltas (razón social, centro, área, jefe), `GET /imports/{id}` y sus errores. Espera la decisión del dueño sobre la subida (§8, "La subida del archivo").
    - **9g**: confirmar (`ValidOnly` o `AllOrNothing`), las altas y actualizaciones por número de empleado, y la prueba de 6,500 filas sintéticas.
 > 7. **9h** y **9i**: la web: UX-079 (importar) y, en UX-077, invitar, reenviar y el estado de cada trabajador:
-   - **9i-1** (este PR; §11): la pestaña "Activación" de UX-077 como página propia, `/personas/invitaciones`: quién no ha activado, cuántos días lleva y volver a imprimir su invitación, uno por uno o todos (RF-ADM-008 CA2).
-   - Quedan para después: "Reenviar a todos" por correo o SMS, que llega con 9e y 9k; el embudo (invitados → abrieron → activos), que necesita saber quién abrió; la columna "Cuenta" en la lista de trabajadores, que necesita el estado de la invitación en el resumen del trabajador; y UX-079 (9h), que espera a 9f-2.
+   - **9i-1** (§11): la pestaña "Activación" de UX-077 como página propia, `/personas/invitaciones`: quién no ha activado, cuántos días lleva y volver a imprimir su invitación, uno por uno o todos (RF-ADM-008 CA2).
+   - **9i-2** (este PR; §12): la columna "Cuenta" en la lista de trabajadores, con el estado de la invitación de cada uno en `GET /employees`.
+   - Quedan para después: "Reenviar a todos" por correo o SMS, que llega con 9e y 9k; el embudo (invitados → abrieron → activos), que necesita saber quién abrió; y UX-079 (9h), que espera a 9f-2.
 > 8. **9j**: la app, UX-001, en dos partes:
    - **9j-1** (§9): activar con el código y el número tecleados, el OTP en la app y la página "Activa tu cuenta" en el navegador del sistema con el boleto verificado.
    - **9j-2** (§10): "Escanear código impreso" con la cámara, con el permiso pedido en contexto y sin micrófono (TST-077).
@@ -439,3 +440,35 @@ Cualquiera de las dos cambia 07 §1.11 (PR de documentación) y lleva un ADR. 9f
 
 - 09 UX-077: la pestaña "Activación" es la página `/personas/invitaciones`. Mientras solo haya invitaciones impresas, "Reenviar a todos" es "Elegir a todos" y "Volver a imprimir". El embudo espera a que se registre quién abrió la invitación.
 - 02 RF-ADM-008: "sin activar después de N días" se filtra con N = 3, 7, 14 o 30.
+
+## 12. La cuenta de cada trabajador (parte 9i-2)
+
+- **`GET /employees`** agrega `invitation` a cada trabajador: `{ status, sentAt }` de la invitación que dice cómo va su cuenta, o `null` si nunca se le invitó.
+  - Esa invitación es la activada si la hay; si no, la abierta (un trabajador tiene una a la vez); si no, la última enviada.
+  - Una enviada cuyo código ya venció se lee `Expired`, igual que en `GET /invitations`, porque nada escribe ese estado.
+  - Nunca lleva el código, el medio ni a dónde se envió.
+  - Se leen con una consulta por página, acotada a los trabajadores de esa página (≤ 200).
+- **La columna "Cuenta"** en Personas (UX-077). Se revisa en este orden y gana lo primero que aplique:
+  1. "Baja" si el trabajador tiene la baja;
+  2. "Sin cuenta (kiosco)" si marca solo en kiosco;
+  3. "Sin invitar" si nunca se le invitó;
+  4. si no, según su invitación: "Activa", "Invitación enviada", "Sin activar, n días" (a partir de 3 días completos por el reloj del servidor, como el filtro de la página de invitaciones), "Invitación vencida" o "Invitación cancelada".
+- **Quien ya activó no se elige para imprimir**: su fila dice "No aplica", igual que quien marca solo en kiosco. La API ya lo rechazaba con `AccountActivated`, pero la lista no lo sabía.
+- El umbral de 3 días es `LATE_AFTER_DAYS`, compartido con el filtro por omisión de la página de invitaciones (RF-ADM-008 CA2). No es un parámetro legal.
+
+### Decisiones y `SUPUESTO:` (parte 9i-2)
+
+- `SUPUESTO:` el estado de la cuenta se deduce de la invitación, no de la membresía de Identity. Organización no lee `[identity]`, y `MembershipActivatedV1` (9d-4) ya deja la invitación en `Activated`. Una cuenta creada sin invitación (el primer TenantAdmin, RF-PLT-001) no es de un trabajador, así que no aparece en la lista.
+- `SUPUESTO:` "Baja" gana sobre el estado de la invitación, como en UX-077: quien tiene la baja ya no entra a la app (RF-ADM-015).
+- `SUPUESTO:` la columna va al final de la tabla, después de "Situación". UX-077 la pone antes del convenio, que todavía no existe.
+
+### Trazabilidad (parte 9i-2)
+
+- RF-ADM-008 (la cuenta de cada trabajador y nada que imprimir para quien ya activó): `People.test.tsx` › "UX-077, the account of each worker (part 9i-2)" (`RF_ADM_008_shows_where_the_account_of_each_worker_stands…`) y las filas completas de `RF_ADM_006_lists_the_current_workers…`.
+- La invitación de cada trabajador en `GET /employees`, sin su código: `StructureEndpointsTests.Invitations` › `RF_ADM_008_the_list_of_workers_says_where_the_invitation_of_each_one_stands_without_its_code`.
+- TST-111: `web-admin.spec.ts`, paso 7 (la invitación recién impresa aparece como "Invitación enviada" en Personas).
+
+### Cambios a docs propuestos (parte 9i-2)
+
+- 07 `GET /employees`: cada trabajador lleva `invitation` (`status`, `sentAt`), o `null` si nunca se le invitó. Se elige la activada, si no la abierta, si no la última enviada.
+- 09 UX-077 "cuenta": se agregan "Sin invitar", "Sin cuenta (kiosco)", "Invitación vencida" e "Invitación cancelada" a "Invitado / Activo / Sin activar n días / Baja".

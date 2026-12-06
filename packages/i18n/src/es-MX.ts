@@ -1672,6 +1672,19 @@ export const esMX = {
         Active: 'Vigente',
         Terminated: 'Baja',
       },
+      // UX-077 "cuenta" (BLK-F1-009 part 9i-2): where the account of each worker stands.
+      accounts: {
+        column: 'Cuenta',
+        terminated: 'Baja',
+        kioskOnly: 'Sin cuenta (kiosco)',
+        notInvited: 'Sin invitar',
+        active: 'Activa',
+        invited: 'Invitación enviada',
+        late: 'Sin activar, {{count}} día',
+        late_other: 'Sin activar, {{count}} días',
+        expired: 'Invitación vencida',
+        revoked: 'Invitación cancelada',
+      },
       empty: {
         title: 'No hay trabajadores vigentes',
         body: 'Registra uno con «Nuevo trabajador». Quienes están de baja aparecen al elegir «De baja» o «Todos».',
