@@ -539,7 +539,8 @@
           "Jornada.Modules.Organization.Contracts": "[1.0.0, )",
           "Jornada.Modules.Platform.Contracts": "[1.0.0, )",
           "Jornada.SharedKernel": "[1.0.0, )",
-          "Microsoft.Extensions.Caching.Hybrid": "[10.11.0, )"
+          "Microsoft.Extensions.Caching.Hybrid": "[10.11.0, )",
+          "NetTopologySuite": "[2.6.0, )"
         }
       },
       "jornada.modules.organization.contracts": {
@@ -773,6 +774,12 @@
           "Microsoft.IdentityModel.Protocols": "8.23.0",
           "System.IdentityModel.Tokens.Jwt": "8.23.0"
         }
+      },
+      "NetTopologySuite": {
+        "type": "CentralTransitive",
+        "requested": "[2.6.0, )",
+        "resolved": "2.6.0",
+        "contentHash": "1B1OTacTd4QtFyBeuIOcThwSSLUdRZU3bSFIwM8vk36XiZlBMi3K36u74e4OqwwHRHUuJC1PhbDx4hyI266X1Q=="
       },
       "Newtonsoft.Json": {
         "type": "CentralTransitive",

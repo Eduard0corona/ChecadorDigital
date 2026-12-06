@@ -20,6 +20,8 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Caching.Hybrid" />
+    <!-- Geometría de las geocercas en Domain/Geofences (05 §7.2, BLK-F1-010): no es EF Core, ASP.NET Core ni Azure SDK (regla 2). -->
+    <PackageReference Include="NetTopologySuite" />
   </ItemGroup>
 
   <ItemGroup>
