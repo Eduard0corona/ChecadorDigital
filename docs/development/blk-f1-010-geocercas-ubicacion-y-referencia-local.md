@@ -1,6 +1,6 @@
 # BLK-F1-010 — Geocercas, ubicación y referencia local
 
-> **Estado (6-dic-2026):** en curso. Las partes 10a-1, 10a-2, 10b-1, 10b-2, 10b-3, 10c-1, 10c-2, 10c-3, 10d-1, 10d-2, 10e, 10f-1, 10f-2, 10g-1 y 10g-2 están en `main` (Eduard0corona/ChecadorDigital#206, Eduard0corona/ChecadorDigital#207, Eduard0corona/ChecadorDigital#208, Eduard0corona/ChecadorDigital#209, Eduard0corona/ChecadorDigital#211, Eduard0corona/ChecadorDigital#212, Eduard0corona/ChecadorDigital#213, Eduard0corona/ChecadorDigital#214, Eduard0corona/ChecadorDigital#215, Eduard0corona/ChecadorDigital#216, Eduard0corona/ChecadorDigital#217, Eduard0corona/ChecadorDigital#218, Eduard0corona/ChecadorDigital#219, Eduard0corona/ChecadorDigital#220 y Eduard0corona/ChecadorDigital#222); la parte 10g-3 va en su PR, y la parte 10h-1 es este PR.
+> **Estado (6-dic-2026):** en curso. Las partes 10a-1, 10a-2, 10b-1, 10b-2, 10b-3, 10c-1, 10c-2, 10c-3, 10d-1, 10d-2, 10e, 10f-1, 10f-2, 10g-1, 10g-2 y 10g-3 están en `main` (Eduard0corona/ChecadorDigital#206, Eduard0corona/ChecadorDigital#207, Eduard0corona/ChecadorDigital#208, Eduard0corona/ChecadorDigital#209, Eduard0corona/ChecadorDigital#211, Eduard0corona/ChecadorDigital#212, Eduard0corona/ChecadorDigital#213, Eduard0corona/ChecadorDigital#214, Eduard0corona/ChecadorDigital#215, Eduard0corona/ChecadorDigital#216, Eduard0corona/ChecadorDigital#217, Eduard0corona/ChecadorDigital#218, Eduard0corona/ChecadorDigital#219, Eduard0corona/ChecadorDigital#220, Eduard0corona/ChecadorDigital#222 y Eduard0corona/ChecadorDigital#223); la parte 10h-1 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-009. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-009.
 >
@@ -755,6 +755,8 @@ RF-VER-001 pide que el cliente tome la ubicación "solo al marcar", con una lect
 - `SUPUESTO:` la hora del sobre (`deviceWallClock`) es la del toque, no la del final de la lectura. La hora que cuenta de un registro en línea es la de recepción en el servidor; la del sobre es la que dijo el equipo al tocar.
 - **Sin `Permissions-Policy`:** el permiso del navegador ya queda limitado a nuestro origen, porque la página no se puede incrustar (`frame-ancestors 'none'`). Una política de permisos para toda la web es una decisión aparte, no de esta parte.
 
+**MINOR de Eduard0corona/ChecadorDigital#223 (10g-3), corregido aquí:** el mapa del formulario del centro es un `lazy()` con solo un `Suspense`. Si su *chunk* no se descargaba (un *hash* viejo después de un despliegue, o sin red), el error subía a la ruta, cuya página de error sustituía el formulario y se perdía lo capturado. Ahora un *boundary* local (`PartBoundary`) lo detiene y pone en su lugar «No se pudo abrir el mapa», que pide escribir la latitud y la longitud; el formulario se queda con lo que tenía. Lo mismo pasa si MapLibre falla al abrir el mapa (sin WebGL). El mapa es opcional: las coordenadas siempre se pueden escribir (WCAG 2.5.7).
+
 **Trazabilidad:**
 
 | ID | Prueba |
@@ -767,6 +769,7 @@ RF-VER-001 pide que el cliente tome la ubicación "solo al marcar", con una lect
 | RN-023 (el perdido se reenvía con su misma lectura) | `PunchPanel.test.tsx` › *a lost punch goes again with the same body and its same reading…* |
 | RF-MAR-005 (el botón ocupado mientras busca) | `PunchPanel.test.tsx` › *says it is looking for the location and keeps the button busy meanwhile…* |
 | RNF-013 (`role="status"` mientras busca, `role="alert"` del aviso) | `PunchPanel.test.tsx`; axe en la E2E de 10h-2 |
+| UX-092 (un mapa que no abre no se lleva el formulario del centro); MINOR de Eduard0corona/ChecadorDigital#223 | `WorkSites.test.tsx` › *a map that cannot open leaves a notice in its place and the form with what was written…*; `PartBoundary.test.tsx` › *puts the fallback in place of a lazy part whose chunk does not download…* |
 
 **Cambios a docs propuestos:**
 

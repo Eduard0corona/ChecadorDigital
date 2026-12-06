@@ -1272,6 +1272,9 @@ export const esMX = {
         pickOnMap: 'Elegir en el mapa',
         clearLocation: 'Quitar la ubicación',
         locationMap: 'Mapa para elegir el punto del centro: haz clic donde está.',
+        mapFailed: 'No se pudo abrir el mapa',
+        mapFailedBody:
+          'Escribe la latitud y la longitud en sus campos. Lo que ya capturaste sigue en el formulario.',
         zone: '{{name}} ({{zone}})',
         employers: 'Razones sociales que operan aquí',
         employersHelp: 'Al menos una.',

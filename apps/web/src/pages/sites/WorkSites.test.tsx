@@ -10,14 +10,17 @@ import { App, createQueryClient, routes } from '../../app/App';
 import { STATE_CODES } from '../address';
 import { ZONES, isValidSiteCode, suggestedZone } from './site';
 
-// jsdom has no WebGL: the map where the point is picked is a stand-in that keeps what the form gives it.
-const map = vi.hoisted(() => ({ props: undefined as ZonesMapProps | undefined }));
+// jsdom has no WebGL: the map where the point is picked is a stand-in that keeps what the form gives it, or fails as a map that cannot open.
+const map = vi.hoisted(() => ({ props: undefined as ZonesMapProps | undefined, fails: false }));
 
 vi.mock('@jornada/map', async (importOriginal) => {
   const actual = await importOriginal<typeof JornadaMap>();
   return {
     ...actual,
     ZonesMap: (props: ZonesMapProps) => {
+      if (map.fails) {
+        throw new Error('Failed to initialize WebGL');
+      }
       map.props = props;
       return <div aria-label={props.label} role="region" />;
     },
@@ -250,6 +253,7 @@ const SITES = '/configuracion/centros';
 
 beforeEach(() => {
   map.props = undefined;
+  map.fails = false;
   // jsdom lays nothing out: the area of the list measures what a browser would.
   vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(480);
   vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(900);
@@ -907,6 +911,36 @@ describe('UX-092, the point of a work site (BLK-F1-010 part 10g-3)', () => {
       expect(writes(sent)).toHaveLength(1);
     });
     expect(writes(sent)[0]?.body).toMatchObject({
+      latitude: '29.072967',
+      longitude: '-110.955919',
+    });
+  });
+
+  it('a map that cannot open leaves a notice in its place and the form with what was written, so the coordinates are written and saved', async () => {
+    // React reports the error the notice caught to the console: kept quiet so that the output of the tests shows only failures.
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    map.fails = true;
+    const user = userEvent.setup();
+    const { sent } = renderSites(`${SITES}/nuevo`, hr, []);
+
+    await fillNew(user, 'Sonora');
+    await user.click(screen.getByRole('button', { name: 'Elegir en el mapa' }));
+
+    const notice = await screen.findByRole('alert');
+    expect(notice).toHaveTextContent('No se pudo abrir el mapa');
+    expect(notice).toHaveTextContent('Escribe la latitud y la longitud en sus campos.');
+    expect(screen.queryByRole('region', { name: MAP })).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/^Nombre/)).toHaveValue('Planta Hermosillo');
+    expect(screen.getByLabelText(/^Clave/)).toHaveValue('hmo-01');
+    await user.type(screen.getByLabelText(/^Latitud/), '29.072967');
+    await user.type(screen.getByLabelText(/^Longitud/), '-110.955919');
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+
+    await waitFor(() => {
+      expect(writes(sent)).toHaveLength(1);
+    });
+    expect(writes(sent)[0]?.body).toMatchObject({
+      name: 'Planta Hermosillo',
       latitude: '29.072967',
       longitude: '-110.955919',
     });
