@@ -277,7 +277,7 @@ Cada cambio se hizo a propósito en el código, con las pruebas sin tocar, y se 
 | Jornada abierta (RN-005) | `WorkdayCalculator.Result`, `Suppressed` | `Open` si `AsOf` es anterior a `OpenUntil` (16c). Mientras tanto no faltan ni la salida ni el fin de la pausa abierta; desde `OpenUntil`, `MissingPunch(ClockOut)` e `Incomplete`. |
 | Banderas (RN-030, RN-031, RN-241, RN-168) | `WorkdayFlags` | `Open`, `Incomplete` (queda algún `MissingPunch`), `Provisional` (un marcaje en revisión o uno fuera de secuencia), `Corrected`, `Disputed`, `NoAgreement`, `Exempt`. `PostClose` existe y el motor nunca la pone. |
 | Columnas de ENT-WorkdayRecord | `WorkdayResult` | `WorkdayDate`, `Ordinal`/`DoubleShift`, `ReferenceTimeZone`, `WorkMode`, `DayKind`, `IsHoliday`, `IsDesignatedToWork`, `WorkdayType`, `ActualWorkdayType`, `ScheduleVersionId`, `ExpectedStartUtc`, `ExpectedEndOrdinaryUtc`, `FirstClockInUtc`, `LastClockOutUtc`, `ScheduledMinutes`, los minutos de 16b, `L_d`, las banderas, los tramos y los marcajes de la jornada. Lo que depende de retardos, faltas o extra queda para F2. |
-| Pruebas | `WorkdayCalculatorTests`, `WorkdayCalculatorPropertyTests` | 186 pruebas en el proyecto al terminar la 16d, 3 de ellas propiedades nuevas de 2,000 casos. |
+| Pruebas | `WorkdayCalculatorTests`, `WorkdayCalculatorPropertyTests` | 195 pruebas en el proyecto al terminar la 16d, 3 de ellas propiedades nuevas de 2,000 casos. |
 
 ### Decisiones y `SUPUESTO:`
 
