@@ -1,6 +1,6 @@
 # BLK-F1-010 — Geocercas, ubicación y referencia local
 
-> **Estado (6-dic-2026):** en curso. Las partes 10a-1, 10a-2, 10b-1, 10b-2, 10b-3, 10c-1, 10c-2, 10c-3, 10d-1, 10d-2, 10e y 10f-1 están en `main` (Eduard0corona/ChecadorDigital#206, Eduard0corona/ChecadorDigital#207, Eduard0corona/ChecadorDigital#208, Eduard0corona/ChecadorDigital#209, Eduard0corona/ChecadorDigital#211, Eduard0corona/ChecadorDigital#212, Eduard0corona/ChecadorDigital#213, Eduard0corona/ChecadorDigital#214, Eduard0corona/ChecadorDigital#215, Eduard0corona/ChecadorDigital#216, Eduard0corona/ChecadorDigital#217 y Eduard0corona/ChecadorDigital#218); la parte 10f-2 es este PR.
+> **Estado (6-dic-2026):** en curso. Las partes 10a-1, 10a-2, 10b-1, 10b-2, 10b-3, 10c-1, 10c-2, 10c-3, 10d-1, 10d-2, 10e, 10f-1 y 10f-2 están en `main` (Eduard0corona/ChecadorDigital#206, Eduard0corona/ChecadorDigital#207, Eduard0corona/ChecadorDigital#208, Eduard0corona/ChecadorDigital#209, Eduard0corona/ChecadorDigital#211, Eduard0corona/ChecadorDigital#212, Eduard0corona/ChecadorDigital#213, Eduard0corona/ChecadorDigital#214, Eduard0corona/ChecadorDigital#215, Eduard0corona/ChecadorDigital#216, Eduard0corona/ChecadorDigital#217, Eduard0corona/ChecadorDigital#218 y Eduard0corona/ChecadorDigital#219); la parte 10g-1 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-009. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-009.
 >
@@ -23,8 +23,10 @@
 > 5. **10e** (§11): `/me/punch-context` con la ubicación que pide la regla y las geocercas vigentes en GeoJSON.
 > 6. **10f**: el mapa (ADR-022), en dos PR:
 >    - **10f-1** (§12): el mapa base PMTiles servido por la API por rangos desde nuestro Blob de Mexico Central, con las fuentes y los íconos de su estilo, y la guía de operación para publicarlo;
->    - **10f-2** (este PR; §13): `@jornada/map` (MapLibre GL JS) con su editor de geocercas con Terra Draw (ADR-IMP-007) y la CSP del mapa.
-> 7. **10g**: UX-092, las zonas de un centro en la web, con un editor alternativo sin mapa. Registra RF-ADM-004 en el gate TST-090 (§4).
+>    - **10f-2** (§13): `@jornada/map` (MapLibre GL JS) con su editor de geocercas con Terra Draw (ADR-IMP-007) y la CSP del mapa.
+> 7. **10g**: UX-092, las zonas de un centro en la web, en dos PR:
+>    - **10g-1** (este PR; §14): la lista y el mapa de las zonas de un centro, su alta y su cambio dibujándola en el mapa o escribiendo sus coordenadas (el editor sin mapa de WCAG 2.5.7), y su desactivación; registra RF-ADM-004 en el gate TST-090 (§4);
+>    - **10g-2**: el historial de versiones de una zona, «simular registro aquí», el punto del centro en el mapa (con su municipio, §7) y el aviso de RF-ADM-003 CA2 en las pantallas de la regla y de la política.
 > 8. **10h**: la ubicación en el portal `/mi`, la E2E con geolocalización y axe, TST-097, y el cierre del bloque.
 
 ## Decisiones del bloque
@@ -609,3 +611,54 @@ ADR-022 pide un *wrapper* propio, `@jornada/map`, para que las pantallas no toqu
 **Cambios a docs propuestos:**
 
 - ADR-022 §1: "Terra Draw (adaptador MapLibre) o `maplibre-gl-draw`; la elección final se toma en BLK-F1-010" → "Terra Draw (adaptador MapLibre)", con la razón de ADR-IMP-007.
+
+## 14. Las zonas de un centro en la web (parte 10g-1)
+
+UX-092 pide en cada centro sus "Zonas para registrar": el mapa con el editor de ADR-022 (círculo de 50 a 2,000 m con control deslizante y campo numérico, y polígono de hasta 50 vértices), varias zonas por centro, la lista con su vigencia, y un editor sin mapa con la latitud, la longitud y el radio, o la tabla de vértices (WCAG 2.5.7 y 2.1.1). Esta parte trae la lista, el mapa, el alta, el cambio y la desactivación. El historial de versiones, «simular registro aquí», el punto del centro en el mapa y el aviso de RF-ADM-003 CA2 llegan en 10g-2.
+
+- **Rutas** (`apps/web`), cargadas con `lazy` al abrirlas. MapLibre y Terra Draw van en un *chunk* propio (unos 312 kB comprimidos) que solo se descarga al abrir las zonas, y el *chunk* principal no los lleva:
+  - `/configuracion/centros/{id}/zonas` (`Geofence.View`): la lista;
+  - `/configuracion/centros/{id}/zonas/nueva` y `/configuracion/centros/{id}/zonas/{geofenceId}/cambiar` (`Geofence.Manage`): el formulario.
+  Las tres piden también `Organization.View`, porque leen el centro: su nombre, su ubicación, su zona horaria y su estado. La lista de centros lleva a cada una con «Zonas».
+- **La lista** (`WorkSiteZonesPage`): el mapa del centro con sus zonas activas (`ZonesMap`, todas enmarcadas; sin zonas abre en el centro, y sin ubicación, en todo México con un aviso) y la tabla: nombre, forma en palabras («Círculo de 150 m», «Polígono de 5 vértices»), desde cuándo rige su versión vigente en la zona horaria del centro (RF-MOD-009), estado y acciones. La tabla es el equivalente del mapa sin puntero. Las desactivadas se muestran a pedido. Un centro inactivo conserva sus zonas para leer, sin agregar ni cambiar.
+- **El formulario** (`ZoneFormPage`): un nombre y una zona, por dos caminos que llegan a lo mismo:
+  - en el mapa (`GeofenceEditor`): al terminar un dibujo o un ajuste, los campos del editor sin mapa toman la zona;
+  - sin mapa: la forma (círculo o polígono); del círculo, la latitud y la longitud del centro y el radio, con campo numérico y control deslizante; del polígono, la tabla de vértices (de 3 a 50) con agregar y quitar. «Ver en el mapa» revisa los campos y vuelve a abrir el editor con esa zona, enmarcada.
+
+  En el navegador revisa lo mismo que la API rechaza (nombre de hasta 100 caracteres, grados en rango con hasta seis decimales, radio entero de 50 a 2,000 m, de 3 a 50 vértices), y los rechazos de la API quedan en su campo: un vértice (`polygon.coordinates[0][i]`) en su fila, el polígono que se cruza a sí mismo (`polygon`) en la tabla y el nombre repetido (`DuplicateGeofenceName`) en el nombre. El alta lleva `Idempotency-Key` (`POST /work-sites/{id}/geofences`). El cambio lleva `If-Match` con la etiqueta de la zona (`PUT /geofences/{id}`), es una versión nueva y la pantalla dice que los registros anteriores conservan la zona con la que se evaluaron (RF-ADM-004 CA2). Si alguien la cambió antes (412), ofrece volver a leerla; si la autenticación dejó de ser reciente (401), pide confirmarla.
+- **Desactivar:** con la etiqueta de la zona (`POST /geofences/{id}/deactivate`); la zona sigue en la lista de las desactivadas.
+- **Reautenticación:** guardar y desactivar piden una autenticación reciente (`ReauthPanel`, como la red de la oficina). Si no lo es, el formulario la pide antes de abrirse, para no perder un dibujo.
+- **El gate TST-090:** RF-ADM-004 entra al registro (§4 lo había sacado hasta tener sus dos CA). CA1 tiene el alta del polígono de 8 vértices en la API (10b-1) y su lista y mapa en la web (esta parte). Para CA2 se agrega la prueba que faltaba en el marcaje: tras un cambio de radio, el marcaje anterior conserva el resultado, la versión y la distancia de su momento en su fila, en su detalle y en su asiento, y el posterior se evalúa con la versión nueva.
+- **`@jornada/map`:** `ZonesMap` muestra varias zonas, solo para ver (relleno y contorno con el color primario, enmarcadas con `fitBounds` y actualizadas con `setData` sobre el mismo mapa), `boundsOfShapes` da la caja de los vértices, y `GeofenceEditor` enmarca la zona con la que abre.
+
+**Decisiones y supuestos de la parte:**
+
+- `SUPUESTO:` las pantallas de zonas piden `Geofence.View` y también `Organization.View`, porque sin el centro no hay nombre, ubicación ni zona horaria para las fechas. La matriz de permisos da `Geofence.View` a DeviceAdmin sin `Organization.View`, así que DeviceAdmin ve "Sin acceso", aunque UX-092 dice "DeviceAdmin: lectura". Lo que DeviceAdmin necesita de las zonas lo resuelve UX-093 (kioscos) en su bloque.
+- `SUPUESTO:` sin advertencia de "radio mayor al umbral antifraude" (UX-092, 08 F17). El umbral no existe ni en `RegulatoryParameterSet` ni en la política del marcaje, y escribirlo como constante rompería la regla de los parámetros versionados; F17 pide además un reporte de geocercas con radio mayor al umbral, que es de otro bloque.
+- **Dos caminos, una zona:** el formulario guarda siempre los campos del editor sin mapa; el mapa solo los llena. Así lo que se guarda es lo que se lee en palabras, y quien no usa puntero hace lo mismo que quien dibuja.
+- **Validación en el navegador sin geometría:** el navegador no calcula si el polígono se cruza ni si la zona sale de México. Lo responde la API (10a-1), y el error queda en la tabla de vértices.
+
+**De la revisión de 10f-2 (Eduard0corona/ChecadorDigital#219), corregido aquí:**
+
+- **MINOR, la versión de Terra Draw:** ADR-IMP-007 decía que el catálogo fijaba la versión menor, pero `pnpm-workspace.yaml` usaba `^1.40.0` y `^1.5.0`, que dejan pasar las menores. Ahora usa `~1.40.0` y `~1.5.0`, como `maplibre-gl`: una menor nueva entra solo con un cambio explícito del catálogo, revisado con las pruebas del editor. El lockfile no cambia de versión.
+- **La tecla Supr en el editor** (no confirmado por la revisión; confirmado aquí en el código de Terra Draw 1.40.0): en el modo de selección, Supr borraba la zona del mapa y el editor no avisaba, así que el formulario se quedaba con la zona anterior y la guardaba aunque el mapa ya no la mostrara. El modo de selección ya no escucha Supr: la zona se borra con «Borrar la zona», que avisa `null`. Escape sigue soltando la selección.
+
+**Trazabilidad:**
+
+| ID | Prueba |
+|---|---|
+| RF-ADM-004 CA1, UX-092 (varias zonas por centro, la lista con su vigencia, el mapa) | `Zones.test.tsx` › `RF_ADM_004_CA1_lists_the_zones_in_words_and_shows_the_active_ones_on_the_map_of_the_work_site`; `ZonesMap.test.tsx` |
+| RF-ADM-004, UX-092 (dibujar círculo o polígono en el mapa; alta idempotente) | `Zones.test.tsx` › `RF_ADM_004_a_zone_drawn_on_the_map_fills_the_fields_and_is_saved_with_an_idempotency_key`; `GeofenceEditor.test.tsx` › *shows the zone saved before ready to adjust and framed…* |
+| RF-ADM-004 CA2 (cambio como versión nueva con `If-Match`; "Los registros anteriores conservan la zona…") | `Zones.test.tsx` › `RF_ADM_004_CA2_a_change_is_a_new_version_sent_with_the_etag_and_says_the_earlier_punches_keep_theirs` |
+| RF-ADM-004 CA2 en el marcaje (tras un cambio de radio, el anterior conserva `Inside` con la versión de 450 m y 0 m en su fila, su detalle y su asiento; el posterior, `Outside` con la de 150 m) | `StructureEndpointsTests` › `RF_ADM_004_CA2_after_a_change_of_radius_the_earlier_punches_keep_the_result_evaluated_with_the_geofence_of_their_moment` |
+| TST-090 (RF-ADM-004 con una prueba nombrada por CA) | `tools/gates/implemented-rf.txt`; `python3 tools/check_rf_tests.py` |
+| UX-092, WCAG 2.5.7 y 2.1.1 (editor sin mapa: latitud, longitud y radio, tabla de vértices) | `Zones.test.tsx` › `WCAG_2_5_7_a_polygon_is_written_by_its_vertices_without_the_map_and_shown_on_it` |
+| UX-092 (validaciones en su campo) | `Zones.test.tsx` › *says what is missing before saving…*, *places the refusals of the API on their fields…* |
+| RF-ADM-004 (reautenticación, concurrencia, desactivar) | `Zones.test.tsx` › *offers to read the zone again…*, *asks to confirm the identity before drawing…*, *deactivates a zone with its etag…* |
+| RNF-013 (región con nombre, tabla equivalente) | `Zones.test.tsx`, `ZonesMap.test.tsx`; axe en la E2E de 10h |
+| UX-092 (lo que se guarda es lo que muestra el mapa: Supr no borra la zona sin avisar); MINOR de Eduard0corona/ChecadorDigital#219 (`~` en el catálogo) | `GeofenceEditor.test.tsx` › *draws over that map with a circle on the sphere of 64 vertices, a polygon, and a select mode that adjusts each one*; `pnpm-workspace.yaml` |
+
+**Cambios a docs propuestos:**
+
+- 09 UX-092 o la matriz de 08: decir qué lee DeviceAdmin de un centro. O UX-092 queda "TenantAdmin (DeviceAdmin: lectura de zonas desde UX-093)", o DeviceAdmin recibe `Organization.View` en su alcance.
+- 08 F17 y 04: el umbral del radio como parámetro (de la política o de `RegulatoryParameterSet`), para la advertencia de UX-092 y el reporte de F17.

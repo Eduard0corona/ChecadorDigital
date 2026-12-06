@@ -52,9 +52,10 @@ RF-VER-009 BLK-F1-007
 # IMSS se agregan y se desactivan en la web (8c-2). El logotipo para PDF no está en la API de BLK-F1-002.
 RF-ADM-002 BLK-F1-008
 
-# BLK-F1-010: RF-ADM-004 (las geocercas de un centro) no se registra todavía. La API ya guarda un polígono de 8 vértices con su geography y su GeoJSON,
-# y un cambio de radio es una versión nueva que conserva la anterior (parte 10b-1), pero su CA1 pide verlo en el mapa del centro (parte 10g) y su CA2,
-# que un marcaje conserve el resultado evaluado con la versión de su momento (parte 10d-2). Se registra con esas pruebas, como RF-MAR-017.
+# BLK-F1-010 (partes 10b-1, 10d-2 y 10g-1): las geocercas de un centro. Un polígono de 8 vértices se guarda con su geography y su GeoJSON (10b-1) y se
+# muestra en el mapa del centro en la web (10g-1) (CA1). Un cambio de radio es una versión nueva que conserva la anterior con su periodo, y un marcaje
+# anterior conserva el resultado, la versión y la distancia con que se evaluó (10d-2), en su fila, en su detalle y en su asiento (CA2).
+RF-ADM-004 BLK-F1-010
 
 # BLK-F1-010 (parte 10b-3): al guardar una regla que pide la ubicación en la zona, o al asignarla, se advierte cada centro al que llega sin geocerca
 # activa (CA2). CA1 (la zona sugerida en Hermosillo) tiene sus pruebas desde BLK-F1-002.

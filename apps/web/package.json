@@ -16,6 +16,7 @@
     "@fontsource-variable/inter": "catalog:",
     "@jornada/api-client": "workspace:*",
     "@jornada/i18n": "workspace:*",
+    "@jornada/map": "workspace:*",
     "@jornada/tokens": "workspace:*",
     "@jornada/ui-web": "workspace:*",
     "@tanstack/react-query": "catalog:",
