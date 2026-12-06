@@ -271,7 +271,7 @@ public sealed class WorkdayCalculatorPropertyTests
                 status,
                 Corrected: random.Next(10) == 0,
                 Disputed: random.Next(10) == 0,
-                BreakType: type == PunchTypeCode.BreakStart ? BreakKind.Meal : null));
+                BreakType: type == PunchTypeCode.BreakStart && random.Next(6) != 0 ? BreakKind.Meal : null));
         }
     }
 
