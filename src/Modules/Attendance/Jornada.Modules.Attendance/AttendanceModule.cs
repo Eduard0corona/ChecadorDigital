@@ -1,8 +1,10 @@
 using Jornada.Infrastructure.Persistence;
 using Jornada.Modules.Attendance.Persistence;
 using Jornada.Modules.Attendance.Workdays;
+using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Jornada.Modules.Attendance;
 
@@ -29,6 +31,23 @@ public static class AttendanceModule
         services.AddTenantDbContext<AttendanceDbContext>(Schema);
         services.AddScoped<WorkdayInputsReader>();
         return services.AddJornadaApplication(typeof(AttendanceModule).Assembly);
+    }
+
+    /// <summary>
+    /// Registers what only the worker runs of the module (after <see cref="AddAttendanceModule"/>, <c>AddOutboxDispatcher</c> and the Hangfire client): the
+    /// consumer of <c>WorkdayInputsChangedV1</c> that queues the dates to recalculate in <c>att.RecalcQueue</c>, and the job of the tenant that recalculates
+    /// them, in the queue <c>recalc</c> (05 §9.2, §11.2; BLK-F1-017 part 17c-2).
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <returns>The same collection.</returns>
+    public static IServiceCollection AddAttendanceWorker(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        services.AddIntegrationEventConsumer<WorkdayInputsChangedV1, WorkdayInputsChangedConsumer>();
+        services.TryAddScoped<IWorkdayRecalculationJobs, HangfireWorkdayRecalculationJobs>();
+        services.TryAddScoped<RecalculateWorkdaysJob>();
+        return services;
     }
 
     /// <summary>
