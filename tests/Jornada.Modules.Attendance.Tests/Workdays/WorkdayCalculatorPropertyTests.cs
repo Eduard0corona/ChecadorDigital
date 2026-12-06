@@ -89,7 +89,8 @@ public sealed class WorkdayCalculatorPropertyTests
             var (days, punches, asOf, ruleSet) = Draw(random);
             var byDate = days.ToDictionary(static day => day.Date);
 
-            foreach (var result in WorkdayCalculator.Calculate(new WorkdayInputs(punches, days, asOf), ruleSet))
+            var results = WorkdayCalculator.Calculate(new WorkdayInputs(punches, days, asOf), ruleSet);
+            foreach (var result in results)
             {
                 var day = byDate[result.WorkdayDate];
                 var flags = result.Flags;
@@ -100,8 +101,9 @@ public sealed class WorkdayCalculatorPropertyTests
                 flags.HasFlag(WorkdayFlags.Exempt).ShouldBe(day.Exempt, $"case {i}");
                 flags.HasFlag(WorkdayFlags.NoAgreement).ShouldBe(!day.HasAgreement, $"case {i}");
                 flags.HasFlag(WorkdayFlags.PostClose).ShouldBeFalse($"case {i}");
-                flags.HasFlag(WorkdayFlags.Corrected).ShouldBe(result.Punches.Any(static punch => punch.Corrected), $"case {i}");
-                flags.HasFlag(WorkdayFlags.Disputed).ShouldBe(result.Punches.Any(static punch => punch.Disputed), $"case {i}");
+                flags.HasFlag(WorkdayFlags.Corrected).ShouldBe(result.Punches.Concat(result.Invalidated).Any(static punch => punch.Corrected), $"case {i}");
+                flags.HasFlag(WorkdayFlags.Disputed).ShouldBe(result.Punches.Concat(result.Invalidated).Any(static punch => punch.Disputed), $"case {i}");
+                result.Punches.ShouldAllBe(static punch => punch.Status != PunchStatusCode.Invalidated, $"case {i}");
                 flags.HasFlag(WorkdayFlags.Provisional).ShouldBe(
                     result.Punches.Any(static punch => punch.Provisional) || result.Anomalies.Any(static anomaly => anomaly is OutOfSequence), $"case {i}");
 
@@ -121,11 +123,24 @@ public sealed class WorkdayCalculatorPropertyTests
                 }
             }
 
+            // Each invalidated punch goes with the nearest workday up to open_workday_max_hours (the earlier one on a tie), and with no other.
+            foreach (var punch in punches.Where(static punch => punch.Status == PunchStatusCode.Invalidated))
+            {
+                var gaps = results.Select(result => Gap(punch.At, result.Punches.Min(static paired => paired.At), result.Punches.Max(static paired => paired.At)))
+                    .ToList();
+                var holders = Enumerable.Range(0, results.Count).Where(index => results[index].Invalidated.Contains(punch)).ToList();
+                int[] expected = gaps.Count == 0 || gaps.Min() > ruleSet.Grouping.OpenWorkdayMax ? [] : [gaps.IndexOf(gaps.Min())];
+                holders.ShouldBe(expected, ignoreOrder: false, $"case {i}");
+            }
+
             // Long after, no workday is still open.
             WorkdayCalculator.Calculate(new WorkdayInputs(punches, days, End(days[^1]) + Duration.FromDays(30)), ruleSet)
                 .ShouldAllBe(result => !result.Flags.HasFlag(WorkdayFlags.Open), $"case {i}");
         }
     }
+
+    /// <summary>How far an instant is from a workday that goes from its first to its last punch: zero within it.</summary>
+    private static Duration Gap(Instant at, Instant first, Instant last) => at < first ? first - at : at > last ? at - last : Duration.Zero;
 
     /// <summary>The oracle of RN-045: each real minute, labelled by its local hour; night from 20:00 to 06:00 and 210 minutes for a mixed workday.</summary>
     private static WorkdayClassification Count(IEnumerable<Interval> intervals, DateTimeZone zone)

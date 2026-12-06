@@ -276,9 +276,10 @@ Cada cambio se hizo a propósito en el código, con las pruebas sin tocar, y se 
 | Clasificación (RN-045) | `WorkdayCalculator.Result` con `WorkdayClassifier` de `Scheduling.Contracts` | `Actual`: los intervalos efectivos de la jornada (`WorkedTime.EffectiveIntervals`) en la zona de la jornada (`ActualWorkdayType`, con sus minutos nocturnos). `WorkdayType`: la de `ScheduledHours.Effective` (tramos menos pausas programadas que no computan) en la zona de la jornada si la jornada tomó el turno; si no, la real (RN-044). |
 | Límite diario (RN-046) | `WorkdayCalculator.DailyLimit` | `L_d` según `WorkdayType`; con menos de 16 años en la fecha, a lo más el de menores; a lo más el valor de la empresa. |
 | Jornada abierta (RN-005) | `WorkdayCalculator.Result`, `Suppressed` | `Open` si `AsOf` es anterior a `OpenUntil` (16c). Mientras tanto no faltan ni la salida ni el fin de la pausa abierta; desde `OpenUntil`, `MissingPunch(ClockOut)` e `Incomplete`. |
-| Banderas (RN-030, RN-031, RN-241, RN-168) | `WorkdayFlags` | `Open`, `Incomplete` (queda algún `MissingPunch`), `Provisional` (un marcaje en revisión o uno fuera de secuencia), `Corrected`, `Disputed`, `NoAgreement`, `Exempt`. `PostClose` existe y el motor nunca la pone. |
+| Banderas (RN-030, RN-031, RN-241, RN-168) | `WorkdayFlags` | `Open`, `Incomplete` (queda algún `MissingPunch`), `Provisional` (un marcaje en revisión o uno fuera de secuencia), `Corrected`, `Disputed` (también por la corrección que invalidó un marcaje de la jornada), `NoAgreement`, `Exempt`. `PostClose` existe y el motor nunca la pone. |
+| Marcajes invalidados (RN-020, RN-162) | `WorkdayCalculator.Invalidated`, `WorkdayResult.Invalidated` | Un marcaje `Invalidated` no cuenta, pero se queda con la jornada en la que cae para que su corrección la marque (`Corrected`, y `Disputed` si es `EmployerResolved`): la que lo contiene entre su primer y su último marcaje o, si ninguna, la más cercana hasta `open_workday_max_hours` (en empate, la anterior). Más lejos no es de ninguna. |
 | Columnas de ENT-WorkdayRecord | `WorkdayResult` | `WorkdayDate`, `Ordinal`/`DoubleShift`, `ReferenceTimeZone`, `WorkMode`, `DayKind`, `IsHoliday`, `IsDesignatedToWork`, `WorkdayType`, `ActualWorkdayType`, `ScheduleVersionId`, `ExpectedStartUtc`, `ExpectedEndOrdinaryUtc`, `FirstClockInUtc`, `LastClockOutUtc`, `ScheduledMinutes`, los minutos de 16b, `L_d`, las banderas, los tramos y los marcajes de la jornada. Lo que depende de retardos, faltas o extra queda para F2. |
-| Pruebas | `WorkdayCalculatorTests`, `WorkdayCalculatorPropertyTests` | 214 pruebas en el proyecto al terminar la 16d, 3 de ellas propiedades nuevas de 2,000 casos. |
+| Pruebas | `WorkdayCalculatorTests`, `WorkdayCalculatorPropertyTests` | 224 pruebas en el proyecto al terminar la 16d, 3 de ellas propiedades nuevas de 2,000 casos. |
 
 ### Decisiones y `SUPUESTO:`
 
@@ -290,6 +291,7 @@ Cada cambio se hizo a propósito en el código, con las pruebas sin tocar, y se 
 - `SUPUESTO:` **Con la jornada abierta solo se suprimen `MissingPunch(ClockOut)` y `MissingPunch(BreakEnd)`.** La falta de entrada de una salida sin entrada ya es un hecho aunque la jornada siga abierta, así que la jornada es `Open` e `Incomplete` a la vez. La jornada vence en `OpenUntil` exactamente (RN-005: "al vencer").
 - `SUPUESTO:` **Un marcaje fuera de secuencia ya hace `Provisional` la jornada.** D18 lo manda a "en revisión", pero quien guarda ese cambio de estado es BLK-F1-017; mientras tanto el motor no presenta la jornada como definitiva.
 - `SUPUESTO:` **La exención total (RN-241) quita todo `MissingPunch` y deja la bandera `Exempt`; las horas se calculan igual.** Si el trabajador exento marcó, sus marcajes cuentan.
+- `SUPUESTO:` **Un marcaje invalidado marca la jornada en la que cae.** La tabla de estados de 03 pide, para `InvalidatePunch` → `Accepted` / `EmployerResolved`, "recálculo; `Disputed` si `EmployerResolved`", y RN-031 marca `Corrected` la jornada con algún valor corregido; pero el marcaje invalidado ya no cuenta (RN-020) y por eso no queda en ninguna jornada por la agrupación. Se queda con la que lo contiene entre su primer y su último marcaje; si ninguna lo contiene (una entrada duplicada antes de la primera, una salida errónea después de la última), con la más cercana hasta `open_workday_max_hours`, y en empate con la anterior. Más lejos no hay jornada que marcar: la corrección queda en su propio registro (RN-165). No se usa RN-004 porque el calendario solo tiene que cubrir los marcajes que cuentan.
 - `SUPUESTO:` **El valor menor de la empresa (RN-046, nivel M) es un solo límite diario para los tres tipos.** Si la empresa fijara uno por tipo, cambia la entrada, no el motor.
 - `SUPUESTO:` **`PostClose` es de quien guarda la jornada.** Pide comparar con el periodo cerrado, que el motor no ve (BLK-F1-017).
 
@@ -314,6 +316,14 @@ Cada cambio se hizo a propósito en `WorkdayCalculator.cs`, con las pruebas sin 
 | `Provisional` sin los fuera de secuencia | `RN_022_and_D18_…` y la propiedad RN-031 |
 | `Provisional` sin los marcajes en revisión | `RN_030_…` y la propiedad RN-031 |
 | `Corrected` se toma de `Disputed` | `RN_162_…` (2 casos) y la propiedad RN-031 |
+| `Corrected` sin los marcajes invalidados | 5 pruebas, entre ellas `RN_162_an_invalidated_punch_does_not_count_but_…` y la propiedad RN-031 |
+| `Disputed` sin los marcajes invalidados | 5 pruebas, entre ellas `RN_162_an_invalidated_punch_between_two_workdays_…` y la propiedad RN-031 |
+| Un marcaje invalidado va con la jornada más lejana (`MaxBy`) | `RN_162_an_invalidated_punch_between_two_workdays_…` (2 casos) y la propiedad RN-031 |
+| Hasta `open_workday_max_hours` con `<` | `RN_162_an_invalidated_punch_outside_every_workday_…` (caso de 02:00) y la propiedad RN-031 |
+| La distancia después de la jornada se mide desde su primer marcaje | 3 pruebas, entre ellas la propiedad RN-031 |
+| Los marcajes que cuentan pasan como invalidados | 10 pruebas, entre ellas la propiedad RN-031 |
+| Los invalidados sin el orden de RN-021 | `RN_162_an_invalidated_punch_does_not_count_but_…` (3 casos) |
+| Sin la guarda de "ninguna jornada" | 4 pruebas, entre ellas `RN_162_without_any_workday_…` |
 | Sin `NoAgreement` | 3 pruebas, entre ellas la propiedad RN-031 |
 | Sin la bandera `Exempt` | `RN_241_…` y la propiedad RN-031 |
 | `Incomplete` con las faltas antes de suprimirlas | 6 pruebas, entre ellas la propiedad RN-031 |
@@ -338,9 +348,10 @@ Cada cambio se hizo a propósito en `WorkdayCalculator.cs`, con las pruebas sin 
 | RN-046 (tipos, menores de 16, valor de la empresa) | `WorkdayCalculator.DailyLimit` | `RN_046_the_daily_limit_…` (10 casos) |
 | RN-005 (jornada abierta y su vencimiento, con y sin horario, pausa abierta) | `WorkdayCalculator.Result`, `Suppressed` | `RN_005_before_its_deadline_…`, `RN_005_at_its_deadline_…` (5 casos), `RN_005_while_open_neither_the_exit_nor_the_end_of_its_break_…` |
 | RN-025 (la falta de entrada no se suprime) | `Suppressed` | `RN_025_an_exit_without_its_entry_is_missing_its_entry_even_while_…` |
-| RN-241 | `Suppressed`, `WorkdayFlags.Exempt` | `RN_241_a_total_exemption_…` (2 casos) |
+| RN-241 (y las horas se calculan igual) | `Suppressed`, `WorkdayFlags.Exempt` | `RN_241_a_total_exemption_…` (2 casos) |
 | RN-030, RN-022 y D18 (`Provisional`) | `WorkdayCalculator.Result` | `RN_030_a_punch_under_review_…`, `RN_022_and_D18_a_punch_out_of_sequence_…` |
 | RN-162 (`Corrected`, `Disputed`) | `WorkdayCalculator.Result` | `RN_162_a_corrected_value_and_a_value_resolved_by_the_employer_…` (4 casos) |
+| RN-162, RN-020 y la tabla de estados de 03 (`InvalidatePunch`: el marcaje invalidado no cuenta y su corrección marca la jornada en la que cae) | `WorkdayCalculator.Invalidated`, `WorkdayResult.Invalidated` | `RN_162_an_invalidated_punch_does_not_count_but_…` (3 casos), `RN_162_an_invalidated_punch_outside_every_workday_…` (3 casos), `RN_162_an_invalidated_punch_between_two_workdays_…` (3 casos), `RN_162_without_any_workday_…` y la propiedad RN-031 |
 | RN-168 (`NoAgreement`) | `WorkdayCalculator.Result` | `RN_168_without_an_agreement_of_register_…` |
 | RN-004 (los hechos del día de la `WorkdayDate`) | `WorkdayCalculator.Calculate` | `RN_004_the_facts_of_the_day_come_from_the_date_of_the_workday_…` |
 | RN-026 y RN-027 (solo la jornada con turno usa el plan del horario) | `WorkdayCalculator.Result` | `RN_026_and_RN_027_only_the_workday_that_took_the_shift_…` |
@@ -356,3 +367,4 @@ Cada cambio se hizo a propósito en `WorkdayCalculator.cs`, con las pruebas sin 
 - **03 RN-045 / RN-149:** decir que la clasificación del horario se calcula en la zona de la jornada aunque difiera del `ScheduledWorkdayType` de la versión.
 - **03 RN-031:** decir que `Provisional` también cubre un marcaje fuera de secuencia que todavía no pasa a revisión, y que con la jornada abierta solo se suprimen la falta de salida y la del fin de la pausa abierta.
 - **03 RN-241:** decir que con la exención total las horas de los marcajes que haya se calculan igual.
+- **03 RN-031 / tabla de estados:** decir a qué jornada marca la corrección que invalida un marcaje: la que lo contiene entre su primer y su último marcaje o la más cercana hasta `open_workday_max_hours` (en empate, la anterior).

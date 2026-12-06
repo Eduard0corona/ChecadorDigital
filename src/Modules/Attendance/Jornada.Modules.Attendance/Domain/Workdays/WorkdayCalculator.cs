@@ -112,6 +112,8 @@ internal enum WorkdayFlags
 /// <param name="DailyLimit"><c>L_d</c> (RN-046).</param>
 /// <param name="Flags">Its flags (RN-031).</param>
 /// <param name="Punches">Every punch of the workday in the order of RN-021, the ones out of sequence included (P-4): whoever stores the workday links them.</param>
+/// <param name="Invalidated">The invalidated punches that fall in the workday, in the order of RN-021: they do not count (RN-020), but their correction
+/// marks it (<c>Corrected</c>, <c>Disputed</c>).</param>
 /// <param name="Segments">Its segments, with their breaks (RN-022).</param>
 /// <param name="Anomalies">Its anomalies, without the <c>MissingPunch</c> of an open or exempt workday.</param>
 internal sealed record WorkdayResult(
@@ -130,6 +132,7 @@ internal sealed record WorkdayResult(
     Duration DailyLimit,
     WorkdayFlags Flags,
     IReadOnlyList<WorkdayPunch> Punches,
+    IReadOnlyList<WorkdayPunch> Invalidated,
     IReadOnlyList<WorkSegment> Segments,
     IReadOnlyList<PairingAnomaly> Anomalies)
 {
@@ -191,10 +194,45 @@ internal static class WorkdayCalculator
 
         var calendar = WorkdayCalendar.Of(inputs.Days.Select(static day => new CalendarDay(day.Date, day.Zone, day.Scheduled)));
         var groups = WorkdayGrouping.Group(inputs.Punches, calendar, ruleSet.Grouping);
-        return [.. groups.Select(group => Result(group, days[group.WorkdayDate], inputs.AsOf, ruleSet))];
+        var invalidated = Invalidated(inputs.Punches, groups, ruleSet.Grouping.OpenWorkdayMax);
+        return [.. groups.Select((group, index) => Result(group, invalidated[index], days[group.WorkdayDate], inputs.AsOf, ruleSet))];
     }
 
-    private static WorkdayResult Result(WorkdayGroup group, WorkdayDay day, Instant asOf, WorkdayRuleSet ruleSet)
+    /// <summary>
+    /// The table of states of 03 (<c>InvalidatePunch</c> → "recálculo; <c>Disputed</c> si <c>EmployerResolved</c>") and RN-031: an invalidated punch no
+    /// longer counts (RN-020), but it stays with the workday it falls in, so that its correction still marks it. That is the workday that contains it
+    /// between its first and its last punch or, if none does, the nearest one up to <c>open_workday_max_hours</c> (on a tie, the earlier one). Further
+    /// away it belongs to none.
+    /// </summary>
+    private static List<WorkdayPunch>[] Invalidated(IEnumerable<WorkdayPunch> punches, IReadOnlyList<WorkdayGroup> groups, Duration reach)
+    {
+        var invalidated = groups.Select(static _ => new List<WorkdayPunch>()).ToArray();
+        if (groups.Count == 0)
+        {
+            return invalidated;
+        }
+
+        foreach (var punch in punches.Where(static punch => punch.Status == PunchStatusCode.Invalidated).Order(PunchOrder.Instance))
+        {
+            // MinBy keeps the first of the nearest ones: the earlier workday on a tie.
+            var nearest = Enumerable.Range(0, groups.Count).MinBy(index => Gap(punch.At, groups[index]));
+            if (Gap(punch.At, groups[nearest]) <= reach)
+            {
+                invalidated[nearest].Add(punch);
+            }
+        }
+
+        return invalidated;
+    }
+
+    /// <summary>How far an instant is from a workday: zero between its first and its last punch, which are its earliest and its latest (RN-021).</summary>
+    private static Duration Gap(Instant at, WorkdayGroup group)
+    {
+        var (first, last) = (group.Punches[0].At, group.Punches[^1].At);
+        return at < first ? first - at : at > last ? at - last : Duration.Zero;
+    }
+
+    private static WorkdayResult Result(WorkdayGroup group, List<WorkdayPunch> invalidated, WorkdayDay day, Instant asOf, WorkdayRuleSet ruleSet)
     {
         // Only the workday that took the shift of its date has its breaks, its expected start and its preauthorized overtime (RN-026, RN-027).
         var plan = group.Scheduled is { } shift ? new WorkedTimePlan(day.PlannedBreaks, shift.ExpectedStart, day.PreauthorizedOvertime) : WorkedTimePlan.Unscheduled;
@@ -216,8 +254,9 @@ internal static class WorkdayCalculator
         flags |= group.Punches.Any(static punch => punch.Provisional) || anomalies.Any(static anomaly => anomaly is OutOfSequence)
             ? WorkdayFlags.Provisional
             : WorkdayFlags.None;
-        flags |= group.Punches.Any(static punch => punch.Corrected) ? WorkdayFlags.Corrected : WorkdayFlags.None;
-        flags |= group.Punches.Any(static punch => punch.Disputed) ? WorkdayFlags.Disputed : WorkdayFlags.None;
+        // RN-162: a correction marks the workday also when it invalidated the punch (the table of states of 03).
+        flags |= group.Punches.Concat(invalidated).Any(static punch => punch.Corrected) ? WorkdayFlags.Corrected : WorkdayFlags.None;
+        flags |= group.Punches.Concat(invalidated).Any(static punch => punch.Disputed) ? WorkdayFlags.Disputed : WorkdayFlags.None;
         flags |= day.HasAgreement ? WorkdayFlags.None : WorkdayFlags.NoAgreement;
         flags |= day.Exempt ? WorkdayFlags.Exempt : WorkdayFlags.None;
 
@@ -237,6 +276,7 @@ internal static class WorkdayCalculator
             DailyLimit(type, day.UnderSixteen, ruleSet),
             flags,
             group.Punches,
+            invalidated,
             group.Pairing.Segments,
             anomalies);
     }

@@ -262,6 +262,10 @@ public sealed class WorkdayCalculatorTests
             ? []
             : [new MissingPunch(PunchTypeCode.ClockIn, orphan.PunchId), new MissingPunch(PunchTypeCode.ClockOut, entry.PunchId)];
         result.Anomalies.ShouldBe(expected, ignoreOrder: true);
+
+        // The hours are calculated the same with the exemption: only the segment of 09:00 to 13:00 is closed.
+        result.Time.GrossMinutes.ShouldBe(240);
+        result.Time.EffectiveMinutes.ShouldBe(240);
     }
 
     [Fact]
@@ -301,6 +305,65 @@ public sealed class WorkdayCalculatorTests
             Out($"{Monday}T18:00")).ShouldHaveSingleItem();
 
         result.Flags.ShouldBe((WorkdayFlags)expected);
+    }
+
+    [Theory]
+    [InlineData(true, false, (int)WorkdayFlags.Corrected)]
+    [InlineData(true, true, (int)(WorkdayFlags.Corrected | WorkdayFlags.Disputed))]
+    [InlineData(false, false, (int)WorkdayFlags.None)]
+    public void RN_162_an_invalidated_punch_does_not_count_but_its_correction_still_flags_its_workday(bool corrected, bool disputed, int expected)
+    {
+        // The table of states of 03: InvalidatePunch → Accepted (corrected) or EmployerResolved (corrected and disputed) → "recálculo; Disputed si
+        // EmployerResolved".
+        var wrong = Punch(PunchTypeCode.ClockOut, $"{Monday}T12:00", PunchStatusCode.Invalidated, corrected: corrected, disputed: disputed);
+        var earlier = Punch(PunchTypeCode.ClockIn, $"{Monday}T11:00", PunchStatusCode.Invalidated);
+        var entry = In($"{Monday}T08:00");
+        var exit = Out($"{Monday}T18:00");
+
+        var result = Calculate(Week(Monday, Monday), Later, entry, wrong, exit, earlier).ShouldHaveSingleItem();
+
+        result.Flags.ShouldBe((WorkdayFlags)expected);
+        result.Punches.ShouldBe([entry, exit]);
+        result.Invalidated.ShouldBe([earlier, wrong]);
+        result.Time.GrossMinutes.ShouldBe(600);
+    }
+
+    [Theory]
+    [InlineData("2027-01-18T07:00", true)]
+    [InlineData("2027-01-19T02:00", true)]
+    [InlineData("2027-01-19T02:01", false)]
+    public void RN_162_an_invalidated_punch_outside_every_workday_flags_the_nearest_one_up_to_the_maximum_of_the_workday(string at, bool flags)
+    {
+        // open_workday_max_hours = 16: up to 16 h from the workday of 08:00 to 10:00, before it or after it.
+        var wrong = Punch(PunchTypeCode.ClockIn, at, PunchStatusCode.Invalidated, corrected: true);
+
+        var result = Calculate(Week(Monday, Tuesday), Later, In($"{Monday}T08:00"), Out($"{Monday}T10:00"), wrong).ShouldHaveSingleItem();
+
+        result.Flags.HasFlag(WorkdayFlags.Corrected).ShouldBe(flags);
+        result.Invalidated.Count.ShouldBe(flags ? 1 : 0);
+    }
+
+    [Fact]
+    public void RN_162_without_any_workday_an_invalidated_punch_belongs_to_none()
+    {
+        Calculate(Week(Monday, Monday), Later, Punch(PunchTypeCode.ClockIn, $"{Monday}T08:00", PunchStatusCode.Invalidated, corrected: true)).ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("2027-01-18T14:00", 0)]
+    [InlineData("2027-01-18T15:00", 0)]
+    [InlineData("2027-01-18T16:00", 1)]
+    public void RN_162_an_invalidated_punch_between_two_workdays_flags_the_nearest_one_and_the_earlier_one_on_a_tie(string at, int flagged)
+    {
+        // The workdays of 08:00 to 10:00 and of 20:00 to 22:00: at 15:00 both are 5 h away.
+        var wrong = Punch(PunchTypeCode.ClockIn, at, PunchStatusCode.Invalidated, disputed: true);
+
+        var results = Calculate(
+            Week(Monday, Monday), Later, In($"{Monday}T08:00"), Out($"{Monday}T10:00"), wrong, In($"{Monday}T20:00"), Out($"{Monday}T22:00"));
+
+        results.Count.ShouldBe(2);
+        results.Select(static result => result.Flags.HasFlag(WorkdayFlags.Disputed)).ShouldBe([flagged == 0, flagged == 1]);
+        results[flagged].Invalidated.ShouldBe([wrong]);
     }
 
     [Fact]
