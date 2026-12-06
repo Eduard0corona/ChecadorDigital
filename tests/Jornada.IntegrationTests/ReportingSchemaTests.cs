@@ -57,32 +57,35 @@ public sealed class ReportingSchemaTests(SqlServerFixture sql)
         (await AppendOnlyTests.ExecuteAsync(connection, Fact(day++, ("DayKind", "'Holiday'"), ("IsHoliday", "1"), ("DesignatedToWork", "1"), ("DepartmentId", "NULL"))))
             .ShouldBe(1, "a holiday designated to work, without department");
 
-        foreach (var (statement, constraint) in (IEnumerable<(string, string)>)[
-            (Fact(100, ("FactVersion", "0")), "CK_DailyEmployeeFact_FactVersion"),
-            (Fact(101, ("DayKind", "'Vacation'")), "CK_DailyEmployeeFact_DayKind"),
-            (Fact(102, ("DayKind", "'workday'")), "CK_DailyEmployeeFact_DayKind, case-sensitive"),
-            (Fact(103, ("EffectiveWorkMode", "'Hybrid'")), "CK_DailyEmployeeFact_EffectiveWorkMode: a hybrid mode is resolved each day (RN-140)"),
-            (Fact(104, ("WorkdayType", "'Split'")), "CK_DailyEmployeeFact_WorkdayType"),
-            (Fact(105, ("ActualWorkdayType", "'night'")), "CK_DailyEmployeeFact_ActualWorkdayType, case-sensitive"),
-            (Fact(106, ("ScheduledMinutes", "-1")), "CK_DailyEmployeeFact_Minutes"),
-            (Fact(107, ("DisputedMinutes", "-1")), "CK_DailyEmployeeFact_Minutes"),
-            (Fact(108, ("EffectiveMinutes", "541")), "CK_DailyEmployeeFact_EffectiveMinutes: W_d over what was worked (RN-026)"),
-            (Fact(109, ("ProvisionalMinutes", "481")), "CK_DailyEmployeeFact_ProvisionalMinutes: provisional beyond W_d (RN-030)"),
-            (Fact(110, ("DisputedMinutes", "481")), "CK_DailyEmployeeFact_ProvisionalMinutes: disputed beyond W_d (RN-162)"),
-            (Fact(111, ("DesignatedToWork", "1")), "CK_DailyEmployeeFact_DesignatedToWork: designated on a day that is not a holiday"),
-            (Fact(112, ("WorkdayCount", "-1")), "CK_DailyEmployeeFact_Counts"),
-            (Fact(113, ("MissingPunchOpenCount", "-1")), "CK_DailyEmployeeFact_Counts"),
-            (Fact(114, ("CalculationVersion", "0")), "CK_DailyEmployeeFact_CalculationVersion"),
-            (Fact(115, ("CalculationVersion", "NULL")), "CK_DailyEmployeeFact_Workdays: workdays without the version that calculated them"),
-            (Fact(116, ("WorkdayType", "NULL")), "CK_DailyEmployeeFact_Workdays: workdays without their classification"),
-            (Fact(117, ("WorkdayCount", "0")), "CK_DailyEmployeeFact_Workdays: a version without workdays"),
-            (Fact(118, [.. Rest, ("GrossMinutes", "60")]), "CK_DailyEmployeeFact_Workdays: time worked without workdays"),
-            (Fact(119, [.. Rest, ("IsOpen", "1")]), "CK_DailyEmployeeFact_Workdays: open without workdays"),
-            (Fact(120, [.. Rest, ("MissingPunchOpenCount", "1")]), "CK_DailyEmployeeFact_Workdays: a missing punch without workdays"),
-            (Fact(121, [.. Rest, ("RuleSetVersion", "'test'")]), "CK_DailyEmployeeFact_Workdays: a set of rules without workdays"),
+        foreach (var (statement, constraints, reason) in (IEnumerable<(string, string[], string)>)[
+            (Fact(100, ("FactVersion", "0")), ["CK_DailyEmployeeFact_FactVersion"], ""),
+            (Fact(101, ("DayKind", "'Vacation'")), ["CK_DailyEmployeeFact_DayKind"], ""),
+            (Fact(102, ("DayKind", "'workday'")), ["CK_DailyEmployeeFact_DayKind"], "case-sensitive"),
+            (Fact(103, ("EffectiveWorkMode", "'Hybrid'")), ["CK_DailyEmployeeFact_EffectiveWorkMode"], "a hybrid mode is resolved each day (RN-140)"),
+            (Fact(104, ("WorkdayType", "'Split'")), ["CK_DailyEmployeeFact_WorkdayType"], ""),
+            (Fact(105, ("ActualWorkdayType", "'night'")), ["CK_DailyEmployeeFact_ActualWorkdayType"], "case-sensitive"),
+            (Fact(106, ("ScheduledMinutes", "-1")), ["CK_DailyEmployeeFact_Minutes"], ""),
+            (Fact(107, ("DisputedMinutes", "-1")), ["CK_DailyEmployeeFact_Minutes"], ""),
+            (Fact(108, ("EffectiveMinutes", "541")), ["CK_DailyEmployeeFact_EffectiveMinutes"], "W_d over what was worked (RN-026)"),
+            (Fact(109, ("ProvisionalMinutes", "481")), ["CK_DailyEmployeeFact_ProvisionalMinutes"], "provisional beyond W_d (RN-030)"),
+            (Fact(110, ("DisputedMinutes", "481")), ["CK_DailyEmployeeFact_ProvisionalMinutes"], "disputed beyond W_d (RN-162)"),
+            (Fact(111, ("DesignatedToWork", "1")), ["CK_DailyEmployeeFact_DesignatedToWork"], "designated on a day that is not a holiday"),
+            (Fact(112, ("WorkdayCount", "-1")), ["CK_DailyEmployeeFact_Counts", "CK_DailyEmployeeFact_Workdays"], "a negative count; CK_DailyEmployeeFact_Workdays also rejects it, since neither of its branches accepts fewer than 0 workdays"),
+            (Fact(113, ("MissingPunchOpenCount", "-1")), ["CK_DailyEmployeeFact_Counts"], ""),
+            (Fact(114, ("CalculationVersion", "0")), ["CK_DailyEmployeeFact_CalculationVersion"], ""),
+            (Fact(115, ("CalculationVersion", "NULL")), ["CK_DailyEmployeeFact_Workdays"], "workdays without the version that calculated them"),
+            (Fact(116, ("WorkdayType", "NULL")), ["CK_DailyEmployeeFact_Workdays"], "workdays without their classification"),
+            (Fact(117, ("WorkdayCount", "0")), ["CK_DailyEmployeeFact_Workdays"], "a version without workdays"),
+            (Fact(118, [.. Rest, ("GrossMinutes", "60")]), ["CK_DailyEmployeeFact_Workdays"], "time worked without workdays"),
+            (Fact(119, [.. Rest, ("IsOpen", "1")]), ["CK_DailyEmployeeFact_Workdays"], "open without workdays"),
+            (Fact(120, [.. Rest, ("MissingPunchOpenCount", "1")]), ["CK_DailyEmployeeFact_Workdays"], "a missing punch without workdays"),
+            (Fact(121, [.. Rest, ("RuleSetVersion", "'test'")]), ["CK_DailyEmployeeFact_Workdays"], "a set of rules without workdays"),
         ])
         {
-            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, statement))).Number.ShouldBe(547, constraint);
+            // SQL Server names the CHECK constraint that rejected the row (error 547): the row must break the one it is there for, not just any.
+            var exception = await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, statement));
+            exception.Number.ShouldBe(547, $"{string.Join(" or ", constraints)}: {reason}");
+            constraints.ShouldContain(name => exception.Message.Contains($"\"{name}\"", StringComparison.Ordinal), $"{reason}; SQL Server said: {exception.Message}");
         }
 
         (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, Fact(1)))).Number

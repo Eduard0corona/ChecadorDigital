@@ -515,6 +515,7 @@ Revertir el squash. La tabla es nueva y nada la lee todavía; se puede quitar de
 ### Pruebas
 
 - `Jornada.IntegrationTests`: `ReportingDailyFactTests` (6 nuevas) en local con SQL Server 2022 y en CI. `WorkdayEndToEndTests` migra también `rep`, compone el worker con Reporting y comprueba el hecho abierto y el incompleto.
+- MINOR de la revisión de [Eduard0corona/ChecadorDigital#241](https://github.com/Eduard0corona/ChecadorDigital/pull/241): cada caso negativo de `ReportingSchemaTests.RN_031_…` afirma ahora, además del error 547, que SQL Server nombra la restricción de su etiqueta. `WorkdayCount = -1` acepta `CK_DailyEmployeeFact_Counts` o `CK_DailyEmployeeFact_Workdays`, porque ninguna rama de la segunda admite menos de 0 jornadas; `MissingPunchOpenCount = -1` aísla la primera.
 - `Jornada.ArchitectureTests`: 221, sin cambios. Reporting consume el contrato de Attendance, permitido por la regla 6.
 - `Jornada.Api.Tests`: `HostsSmokeTests` con el worker que registra el consumidor.
 
