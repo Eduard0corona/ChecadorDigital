@@ -395,7 +395,29 @@ Cada cambio se hizo a propósito en `WorkdayCalculator.cs`, con las pruebas sin 
 
 ### Cobertura y mutación
 
-COVERAGE_AND_MUTATION
+Medidas sobre el motor (`Domain/Workdays` de `Jornada.Modules.Attendance`), con las 247 pruebas del proyecto, en local; el umbral es el de 10 BLK-F1-016 y 11 §5.2.
+
+| Medida | Herramienta | Resultado | Umbral |
+|---|---|---|---|
+| Líneas | coverlet.console 10.1.1 | 100 % (554 de 554) | ≥ 90 % |
+| Ramas | coverlet.console 10.1.1 | 99.74 % (398 de 399) | ≥ 85 % |
+| Mutación | Stryker.NET 5.1.0 (`mtp`, `Domain/Workdays/**`) | 85.66 % (436 de 509 mutantes probados: 430 muertos, 6 por tiempo, 73 vivos) | ≥ 70 % |
+
+La rama que falta está en el `foreach` de las pausas programadas sin marcar de `WorkedTimeCalculator.Compute`. Por archivo, la mutación queda entre 80 % y 100 % en los que tienen lógica (`WorkdayGrouping` 94.7 %, `WorkedTimeCalculator` 84.0 %, `PunchPairing` 82.9 %, `IntervalSet` 81.8 %, `WorkdayCalculator` 81.5 %, `WorkdayCalendar` 80.0 %). Stryker no probó 88 mutantes que no compilan (por ejemplo `Count()` por `Sum()`, o quitar el cuerpo de un método que devuelve un valor) ni 95 que descarta por filtro.
+
+Los 73 vivos, por qué no son una prueba que falte:
+
+- **Mensajes de las excepciones (16) y validaciones de nulo (22).** Las pruebas exigen el tipo de la excepción, no su texto. Los nulos los descarta el compilador (*nullable* activado y `TreatWarningsAsErrors`), y sin la validación el siguiente acceso lanza igual.
+- **`|=` por `^=` en las banderas (7).** Cada bandera se pone una sola vez sobre `None`, así que las dos operaciones dan lo mismo.
+- **Bordes entre instantes iguales (19).** `Earliest`, `Latest`, `Overlap`, `Distance`, las uniones y diferencias de `IntervalSet`, la distancia y la contención de RN-004 y el vencimiento con el tramo abierto justo al fin del turno: con los dos lados iguales, `<` y `≤` (o `>` y `≥`) dan el mismo resultado o el caso lo decide otra regla antes. La excepción es la contención de RN-004: solo cambia con una salida sin entrada marcada en el instante exacto del inicio de su turno, que no tiene prueba.
+- **Validaciones que otra validación cubre (3).** Quitar el `throw` de "cada día una vez" en `Calculate` (lo rechaza después `WorkdayCalendar.Of`), el `break` de `TakeFromStart` (con lo que queda en cero ya no toma nada) y la validación de una cantidad negativa en `TakeFromStart` (el motor nunca la pide).
+- **Desempates (2).** Los `ThenBy` de `Match` por ventana y por pausa más tempranas solo deciden entre dos pares con el mismo traslape y la misma distancia.
+- **El orden del descuento de las pausas sin marcar (1).** Solo importa si dos pausas programadas sin marcar traslapan sus ventanas; ningún caso de 03 lo tiene y no tiene prueba.
+- **Otros (3).** `checked` en `WorkdayMinutes.Of` (un desbordamiento pide más de 4,000 años de jornada), el valor por omisión de `WorkedTimeRules.Defaults` (solo lo usan las pruebas) y `firstClockIn ?? punches[0].At` en `Builder.Reach` (una jornada sin entrada termina en su primera entrada, así que solo la abre un marcaje que no es entrada).
+
+Antes de medir, Stryker descartaba los 130 mutantes de `Associate` (RN-004) porque uno no compilaba (`is not { } shift` negado deja `shift` sin asignar); con la línea cambiada se miden todos. La primera corrida, sin esa función, dio 84.26 %. Dos vivos eran pruebas que faltaban y ya están: una pausa con tipo que computa aunque el horario tenga otras que no (`Any` por `All`), y las ventanas en cero (`<` por `≤` en la validación).
+
+El CI no corre Stryker: 11 §5.2 lo pide nocturno y el job se propone abajo, a la espera de la decisión del dueño sobre el presupuesto de CI.
 
 ### Trazabilidad
 
