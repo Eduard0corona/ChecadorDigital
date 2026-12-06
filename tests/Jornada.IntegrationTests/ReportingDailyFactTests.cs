@@ -106,6 +106,36 @@ public sealed class ReportingDailyFactTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task RN_031_a_delivery_that_read_an_older_attendance_collides_instead_of_writing_it_over_the_row_of_a_newer_recalculation()
+    {
+        var world = new WorkdayWorld { Punches = [Punch(ClockIn, PunchTypeCode.ClockIn, 9), Punch(ClockOut, PunchTypeCode.ClockOut, 18)], Now = At(20, 0) };
+        RacingAttendanceQueries.Race race = null!;
+        await using var database = await CreateAsync(world, services => race = RacingAttendanceQueries.Register(services));
+        await RecalculateAsync(database, TestDatabase.TenantA, "PunchRecorded");
+        await DeliverLastAsync(database, TestDatabase.TenantA);
+
+        // An exit at 17:00 is recalculated, and its delivery reads that attendance; before it writes, an exit at 19:00 is recalculated and delivered.
+        world.Punches = [Punch(ClockIn, PunchTypeCode.ClockIn, 9), Punch(ClockOut, PunchTypeCode.ClockOut, 17)];
+        await RecalculateAsync(database, TestDatabase.TenantA, "PunchCorrected");
+        race.Arm(async () =>
+        {
+            world.Punches = [Punch(ClockIn, PunchTypeCode.ClockIn, 9), Punch(ClockOut, PunchTypeCode.ClockOut, 19)];
+            world.Now = At(21, 0);
+            await RecalculateAsync(database, TestDatabase.TenantA, "PunchCorrected");
+            await DeliverLastAsync(database, TestDatabase.TenantA);
+        });
+
+        // The late delivery collides on the version of the row (it read the row before the attendance), so the row keeps the exit at 19:00; delivered
+        // again, as the worker does, it reads that row and the attendance of now, and writes nothing.
+        await Should.ThrowAsync<DbUpdateConcurrencyException>(() => DeliverAsync(
+            database, TestDatabase.TenantA, new WorkdayRecalculatedV1(Ana, Wednesday, 2, WorkdayStates.None)));
+        var fact = (await FactsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+        (fact.FactVersion, fact.GrossMinutes, fact.UpdatedAtUtc).ShouldBe((2, 600, At(21, 0).ToDateTimeUtc()));
+        await DeliverAsync(database, TestDatabase.TenantA, new WorkdayRecalculatedV1(Ana, Wednesday, 2, WorkdayStates.None));
+        (await FactsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem().FactVersion.ShouldBe(2);
+    }
+
+    [Fact]
     public async Task RN_031_the_attendance_of_a_range_has_one_day_per_date_of_a_placed_worker_with_its_workdays_and_its_missing_punches()
     {
         var world = new WorkdayWorld { Punches = [Punch(ClockIn, PunchTypeCode.ClockIn, 9)], Now = At(20, 30) };
@@ -191,7 +221,7 @@ public sealed class ReportingDailyFactTests(SqlServerFixture sql)
         provider.GetRequiredService<IntegrationEventRegistry>().HandlersOf(typeof(WorkdayRecalculatedV1)).ShouldBe([typeof(WorkdayRecalculatedConsumer)]);
     }
 
-    private Task<TestDatabase> CreateAsync(WorkdayWorld world) => TestDatabase.CreateAsync(
+    private Task<TestDatabase> CreateAsync(WorkdayWorld world, Action<IServiceCollection>? configure = null) => TestDatabase.CreateAsync(
         sql, withAttendance: true, withReporting: true, withOutbox: true, configure: services =>
         {
             services.AddLogging();
@@ -200,6 +230,7 @@ public sealed class ReportingDailyFactTests(SqlServerFixture sql)
             services.AddReportingModule();
             services.AddReportingWorker();
             world.Register(services);
+            configure?.Invoke(services);
         });
 
     private static async Task RecalculateAsync(TestDatabase database, TenantId tenant, string reason)

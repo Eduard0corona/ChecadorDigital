@@ -1,0 +1,51 @@
+using Jornada.Modules.Attendance.Contracts;
+using Jornada.SharedKernel;
+using Microsoft.Extensions.DependencyInjection;
+using NodaTime;
+
+namespace Jornada.IntegrationTests.Support;
+
+/// <summary>
+/// The attendance of Attendance with a race on demand: the next read, once it has read, runs what <see cref="Race.Arm"/> gave it before it returns, as a
+/// recalculation and its delivery that commit between the read of the attendance and the write of the daily fact would.
+/// </summary>
+/// <param name="inner">The real attendance of the module.</param>
+/// <param name="race">The race of the test.</param>
+internal sealed class RacingAttendanceQueries(IAttendanceQueries inner, RacingAttendanceQueries.Race race) : IAttendanceQueries
+{
+    public async ValueTask<IReadOnlyList<AttendanceDay>> GetAttendanceDaysAsync(EmployeeId employee, DateInterval dates, CancellationToken cancellationToken)
+    {
+        var days = await inner.GetAttendanceDaysAsync(employee, dates, cancellationToken);
+        if (race.Take() is { } next)
+        {
+            await next();
+        }
+
+        return days;
+    }
+
+    /// <summary>Replaces the attendance of the module (after <c>AddAttendanceModule</c>) with this one over it, and registers the race.</summary>
+    /// <param name="services">The services of the test.</param>
+    /// <returns>The race, to arm.</returns>
+    public static Race Register(IServiceCollection services)
+    {
+        var real = services.Single(static service => service.ServiceType == typeof(IAttendanceQueries));
+        var implementation = real.ImplementationType ?? throw new InvalidOperationException("The attendance of the module is registered by type.");
+        services.Remove(real);
+        var race = new Race();
+        services.AddSingleton(race);
+        services.AddScoped<IAttendanceQueries>(provider =>
+            new RacingAttendanceQueries((IAttendanceQueries)ActivatorUtilities.CreateInstance(provider, implementation), race));
+        return race;
+    }
+
+    /// <summary>What the next read runs, once.</summary>
+    internal sealed class Race
+    {
+        private Func<Task>? next;
+
+        public void Arm(Func<Task> action) => next = action;
+
+        public Func<Task>? Take() => Interlocked.Exchange(ref next, null);
+    }
+}

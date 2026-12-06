@@ -18,7 +18,8 @@ namespace Jornada.Modules.Reporting.DailyFacts;
 /// when some measure changes, so a delivery that changes nothing writes nothing.</item>
 /// <item>A date without labour relation or adscription in force deletes its row (04 §2.2: the fact covers the dates of a relation in force).</item>
 /// <item>Two deliveries of the same date at once collide on the key or on <c>FactVersion</c>, its token of concurrency; the one that loses rolls back and
-/// is delivered again, and then reads the row the other wrote.</item>
+/// is delivered again, and then reads the row the other wrote. It reads the row before the attendance, so a delivery that read an older attendance never
+/// writes it over the row of a newer one.</item>
 /// </list>
 /// <c>SUPUESTO:</c> the version of the row grows only when some measure changes, not on each delivery (04 §2.7 says that it grows with each rewrite, and a
 /// delivery that changes nothing does not rewrite it).
@@ -34,10 +35,13 @@ internal sealed class WorkdayRecalculatedConsumer(ReportingDbContext context, IA
         var employee = integrationEvent.EmployeeId;
         var date = integrationEvent.WorkdayDate;
         var key = date.ToDateOnly();
-        var days = await attendance.GetAttendanceDaysAsync(employee, new DateInterval(date, date), cancellationToken).ConfigureAwait(false);
+
+        // The row first, then the attendance: a recalculation that commits after this read of the row and is delivered first leaves the row at another
+        // version, so this delivery collides instead of writing an older attendance over it.
         var fact = await context.DailyEmployeeFacts
             .SingleOrDefaultAsync(row => row.EmployeeId == employee && row.WorkdayDate == key, cancellationToken)
             .ConfigureAwait(false);
+        var days = await attendance.GetAttendanceDaysAsync(employee, new DateInterval(date, date), cancellationToken).ConfigureAwait(false);
         var now = Utc(clock.GetCurrentInstant());
 
         if (days is not [var day])
