@@ -155,7 +155,7 @@ internal sealed record VerificationSummary(string Outcome, IReadOnlyList<MethodR
 
 /// <summary>The result of one method of the rule (07 <c>MethodResult</c>).</summary>
 /// <param name="Method">The method, such as <c>WebIp</c>.</param>
-/// <param name="Result">Its result: <c>Pass</c>, <c>Fail</c>, <c>Indeterminate</c> or <c>Pending</c>.</param>
+/// <param name="Result">Its result: <c>Pass</c>, <c>Fail</c>, <c>Indeterminate</c> or <c>Pending</c>; for <c>Geofence</c>, <c>Inside</c>, <c>Outside</c> or <c>Indeterminate</c> (07).</param>
 internal sealed record MethodResult(string Method, string Result);
 
 /// <summary>A work site (07 <c>WorkSiteRef</c>).</summary>

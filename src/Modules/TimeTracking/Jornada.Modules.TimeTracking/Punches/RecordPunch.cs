@@ -365,7 +365,7 @@ internal sealed class RecordPunchHandler(
         punch.ReferenceTimeZone = day.ReferenceZone;
         punch.WorkMode = day.Mode.ToString();
         punch.VerificationOutcome = path.Verification.Outcome.ToString();
-        punch.MethodResultsJson = path.Verification.Json();
+        punch.MethodResultsJson = path.Verification.Json(path.Geofence);
         punch.InitialStatus = path.Decision.Status.ToString();
         punch.InitialRiskScore = checked((short)path.Decision.RiskScore);
         punch.JustificationRequired = path.Decision.JustificationRequired;
@@ -387,6 +387,12 @@ internal sealed class RecordPunchHandler(
 
         punch.AllowedIpRangeId = path.IpCheck?.RangeId;
 
+        // BLK-F1-010 part 10d-2 (05 §7.2, D34): what the geofences said when the rule asked for one, with the version evaluated and the distance at 100 m
+        // that stays once the reading is suppressed; the one at 10 m, for the reviewer, lives with the reading.
+        punch.GeofenceResult = path.Geofence?.Result;
+        punch.GeofenceVersionId = path.Geofence?.GeofenceVersionId;
+        punch.GeofenceDistanceM = path.Geofence?.RecordDistanceM;
+
         // BLK-F1-010 part 10d-1 (05 §5.3, §7.2; D34): the reading the rule asked for lives encrypted apart from the punch, in a row the retention deletes
         // at 90 days with its salt; the punch and its entry keep its commitment, and the punch the municipality it falls in, from the local base (nothing
         // leaves the database). RN-001: where the coordinates fall in a municipality, its zone is the zone of the capture, instead of the browser's.
@@ -400,6 +406,7 @@ internal sealed class RecordPunchHandler(
             }
 
             (location, punch.LocationCommitment) = await PunchLocations.NewAsync(encryptor, punch.Id, kept, receivedAt, cancellationToken).ConfigureAwait(false);
+            location.DistanceToGeofenceM = path.Geofence?.ReviewerDistanceM;
         }
 
         // 05 §5.5: the entry first, so the punch carries its seq; the entry, the punch and everything below commit together or not at all.
@@ -540,11 +547,13 @@ internal sealed class RecordPunchHandler(
 
         Dictionary<VerificationMethod, MethodOutcome> evaluated = [];
         IpCheck? ipCheck = null;
+        GeofenceOutcome? geofence = null;
         foreach (var evaluator in evaluators.Where(evaluator => required.Methods.Contains(evaluator.Method)))
         {
             var evaluation = await evaluator.EvaluateAsync(facts, cancellationToken).ConfigureAwait(false);
             evaluated[evaluator.Method] = evaluation.Outcome;
             ipCheck ??= evaluation.Ip;
+            geofence ??= evaluation.Geofence;
         }
 
         var verification = PunchVerification.Of(required, evaluated);
@@ -573,7 +582,7 @@ internal sealed class RecordPunchHandler(
             signals,
             new ReviewThresholds(PunchCodes.SeverityOf(policies.ReviewMinSeverity), policies.RiskScoreThreshold, JustificationOnHigh: false));
         return decision is PunchDecision.Record record
-            ? new PunchPath(facts, step, expiresAt, verification, ipCheck, location, signals, record)
+            ? new PunchPath(facts, step, expiresAt, verification, ipCheck, geofence, location, signals, record)
             : throw new InvalidOperationException("Without a reject and with the employment in force, RN-144 records a punch.");
     }
 
@@ -674,8 +683,8 @@ internal sealed class RecordPunchHandler(
     }
 
     /// <summary>
-    /// Where the punch arrived, what its rule gave (with the check of the address when the rule asked for <c>WebIp</c>), the reading of the location it keeps
-    /// (when the rule asked for one), its signals, and its initial status.
+    /// Where the punch arrived, what its rule gave (with the check of the address when the rule asked for <c>WebIp</c>, and what the geofences said when it
+    /// asked for <c>Geofence</c>), the reading of the location it keeps (when the rule asked for one), its signals, and its initial status.
     /// </summary>
     private sealed record PunchPath(
         PunchFacts Facts,
@@ -683,6 +692,7 @@ internal sealed class RecordPunchHandler(
         Instant? ExpiresAt,
         PunchVerification Verification,
         IpCheck? IpCheck,
+        GeofenceOutcome? Geofence,
         LocationReading? Location,
         IReadOnlyCollection<RiskSignal> Signals,
         PunchDecision.Record Decision);

@@ -150,4 +150,23 @@ internal sealed class Punch : ITenantOwned
     /// outside every municipality.
     /// </summary>
     public string? MunicipalityCode { get; set; }
+
+    /// <summary>
+    /// What the geofences of its work site said of the reading (06 ENT-Punch <c>GeofenceResult</c>, RN-142): <c>Inside</c>, <c>Outside</c> or
+    /// <c>Indeterminate</c>, when its rule asked for the method <c>Geofence</c> (BLK-F1-010 part 10d-2). It enters the chain as the <c>result</c> of
+    /// <c>geofence</c>. Null when the rule did not ask for it.
+    /// </summary>
+    public string? GeofenceResult { get; set; }
+
+    /// <summary>
+    /// The distance outside the edge of the geofence evaluated, rounded to 100 m, 0 when <c>Inside</c> (06 ENT-Punch <c>GeofenceDistanceM</c>, D34): what
+    /// stays of the location once its coordinates are suppressed, and the <c>distanceM</c> of <c>geofence</c> in the chain. Null without a version.
+    /// </summary>
+    public int? GeofenceDistanceM { get; set; }
+
+    /// <summary>
+    /// The version of the geofence evaluated (06 ENT-Punch <c>GeofenceVersionId</c>, RF-ADM-004 CA2): the <c>geofenceVersion</c> of <c>geofence</c> in the
+    /// chain. Null when no reading came or no geofence of the work site was in force.
+    /// </summary>
+    public Guid? GeofenceVersionId { get; set; }
 }

@@ -1,5 +1,6 @@
 using System.Buffers.Text;
 using System.Text.Json.Nodes;
+using Jornada.Modules.Organization.Contracts.Verification;
 using Jornada.Modules.TimeTracking.Domain;
 using Jornada.Modules.TimeTracking.Persistence;
 using NodaTime;
@@ -68,8 +69,9 @@ internal static class PunchLedger
 
     /// <summary>
     /// The body of <c>PunchRecorded</c> (06 §5.3), read from the columns of the canonical punch so the chain says exactly what the row says. It has the 29
-    /// fields of the type; a field of a channel, a method or a block that this punch does not have is null (a web punch has no device, kiosk, QR,
-    /// geofence nor selfie yet). <c>locationCommitment</c>, <c>commentCommitment</c> and <c>ipCommitment</c> are the commitments of its location, its
+    /// fields of the type; a field of a channel, a method or a block that this punch does not have is null (a web punch has no device, kiosk, QR nor selfie
+    /// yet). <c>geofence</c> is <c>{result, distanceM, geofenceVersion}</c> when its rule asked for <c>Geofence</c>, from its columns <c>GeofenceResult</c>,
+    /// <c>GeofenceDistanceM</c> (at 100 m, D34) and <c>GeofenceVersionId</c>, and null otherwise (BLK-F1-010 part 10d-2). <c>locationCommitment</c>, <c>commentCommitment</c> and <c>ipCommitment</c> are the commitments of its location, its
     /// comment and its address in base64url without padding (05 §5.3), or null without them; <c>ipCheck</c> is <c>{result, rangeId}</c> when its rule asked for <c>WebIp</c>
     /// (05 §7.6), with the range of its <c>AllowedIpRangeId</c>, and null otherwise; and <c>signals</c> names the signals of the punch in the order of the
     /// catalogue.
@@ -87,6 +89,11 @@ internal static class PunchLedger
         if (punch.AllowedIpRangeId != ipCheck?.RangeId)
         {
             throw new ArgumentException("The punch keeps the range its check of the address matched, and only that one.", nameof(ipCheck));
+        }
+
+        if (verification.Results.Any(static result => result.Method == VerificationMethod.Geofence) != (punch.GeofenceResult is not null))
+        {
+            throw new ArgumentException("The punch keeps what the geofences said when its rule asked for the method Geofence, and only then.", nameof(punch));
         }
 
         return new JsonObject
@@ -108,7 +115,9 @@ internal static class PunchLedger
             ["captureTz"] = punch.CaptureTimeZone,
             ["workMode"] = punch.WorkMode,
             ["methods"] = new JsonArray([.. verification.MethodNames.Select(static name => (JsonNode)name)]),
-            ["geofence"] = null,
+            ["geofence"] = punch.GeofenceResult is { } geofence
+                ? new JsonObject { ["result"] = geofence, ["distanceM"] = punch.GeofenceDistanceM, ["geofenceVersion"] = punch.GeofenceVersionId?.ToString("D") }
+                : null,
             ["qr"] = null,
             ["ipCheck"] = ipCheck is null
                 ? null

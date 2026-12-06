@@ -1,6 +1,6 @@
 # BLK-F1-010 — Geocercas, ubicación y referencia local
 
-> **Estado (6-dic-2026):** en curso. Las partes 10a-1, 10a-2, 10b-1, 10b-2, 10b-3, 10c-1, 10c-2 y 10c-3 están en `main` (Eduard0corona/ChecadorDigital#206, Eduard0corona/ChecadorDigital#207, Eduard0corona/ChecadorDigital#208, Eduard0corona/ChecadorDigital#209, Eduard0corona/ChecadorDigital#211, Eduard0corona/ChecadorDigital#212, Eduard0corona/ChecadorDigital#213 y Eduard0corona/ChecadorDigital#214), y la parte 10d-1 es este PR.
+> **Estado (6-dic-2026):** en curso. Las partes 10a-1, 10a-2, 10b-1, 10b-2, 10b-3, 10c-1, 10c-2, 10c-3 y 10d-1 están en `main` (Eduard0corona/ChecadorDigital#206, Eduard0corona/ChecadorDigital#207, Eduard0corona/ChecadorDigital#208, Eduard0corona/ChecadorDigital#209, Eduard0corona/ChecadorDigital#211, Eduard0corona/ChecadorDigital#212, Eduard0corona/ChecadorDigital#213, Eduard0corona/ChecadorDigital#214 y Eduard0corona/ChecadorDigital#215), y la parte 10d-2 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-009. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-009.
 >
@@ -18,8 +18,8 @@
 >    - **10c-2** (§7): `plat.Municipality` (06 ENT-Municipality) con su `Boundary`, el localizador local por coordenadas (municipio, entidad y zona), el municipio de un centro por sus coordenadas y una prueba de que geocodificar no hace ninguna llamada de red;
 >    - **10c-3** (§8): la carga mensual del Marco Geoestadístico del INEGI desde nuestro Blob, el acceso del Worker en Bicep y la guía de operación.
 > 4. **10d**: la ubicación en el marcaje, en dos PR:
->    - **10d-1** (este PR; §9): el sobre acepta `evidence.location`; `time.PunchLocation` cifrada, con sal y `RetainUntilUtc` a 90 días; `locationCommitment` en la cadena; ubicación libre; zona de captura por municipio (RN-001);
->    - **10d-2**: el evaluador de geocercas en el marcaje: `GeofenceResult`, la distancia a 100 m en `Punch` y en la cadena, y la distancia a 10 m en `PunchLocation` (D34).
+>    - **10d-1** (§9): el sobre acepta `evidence.location`; `time.PunchLocation` cifrada, con sal y `RetainUntilUtc` a 90 días; `locationCommitment` en la cadena; ubicación libre; zona de captura por municipio (RN-001);
+>    - **10d-2** (este PR; §10): el evaluador de geocercas en el marcaje: `GeofenceResult`, la distancia a 100 m en `Punch` y en la cadena, y la distancia a 10 m en `PunchLocation` (D34).
 > 5. **10e**: `/me/punch-context` con la ubicación que pide la regla y las geocercas vigentes en GeoJSON.
 > 6. **10f**: el mapa (ADR-022), en dos PR: los mosaicos PMTiles servidos por rangos desde Mexico Central, y `@jornada/map` con su editor.
 > 7. **10g**: UX-092, las zonas de un centro en la web, con un editor alternativo sin mapa. Registra RF-ADM-004 en el gate TST-090 (§4).
@@ -451,3 +451,39 @@ El marcaje web acepta la lectura del navegador y la guarda como piden 05 §5.3 y
 - 06 ENT-Punch: `CK_Punch_LocationCommitment` y `CK_Punch_MunicipalityCode`.
 - 03 RN-001: que la zona por coordenadas sale del municipio del Marco Geoestadístico, y fuera de todo municipio se usa la del dispositivo.
 
+## 10. La geocerca en el marcaje (parte 10d-2)
+
+El marcaje web evalúa su lectura contra las geocercas de su centro cuando la regla del día pide `Geofence` (RF-VER-002, RN-142, 05 §7.2), con la consulta de Organización de 10b-2 y la lectura de 10d-1.
+
+- **`GeofenceEvaluator`** (05 §7.1 paso 5) pregunta a `IOrganizationQueries.EvaluateGeofencesAsync` por el centro de la adscripción vigente, la hora confiable del marcaje (RF-VER-002 CA3: la versión vigente en ese instante), la lectura y `max_accuracy_m` y `margin_m` de la política del marcaje (RN-220).
+  - `Inside` es `Pass`; `Outside` es `Fail`; `Indeterminate` (lectura demasiado gruesa o sin geocerca vigente) es `Indeterminate`. Los dos últimos dejan el marcaje "en revisión" con la categoría `LocationNotVerified` (D18: nunca se rechaza).
+  - Sin lectura (el permiso se negó), no hay nada que ubicar: `Indeterminate` sin versión, y no se consulta nada.
+- **`time.Punch`** gana `GeofenceResult`, `GeofenceVersionId` y `GeofenceDistanceM` (06 ENT-Punch). La distancia es la de 100 m, 0 dentro: lo que queda de la ubicación cuando se borran las coordenadas (D34).
+  - `CK_Punch_GeofenceResult` y `CK_Punch_GeofenceDistance` de 06, esta también con `>= 0`.
+  - `CK_Punch_Geofence`: solo un marcaje canónico lleva geocerca; con versión lleva distancia y viceversa, y sin versión solo puede ser `Indeterminate`; un `Inside` guarda 0.
+- **`time.PunchLocation.DistanceToGeofenceM`** guarda la distancia a 10 m para quien revisa (05 §7.2, D34). Es la que la lectura quedó fuera del borde, también en un `Inside` por la precisión (§1), y se borra con las coordenadas.
+- **`MethodResultsJson`** escribe el elemento del método como 06: `{"m":"Geofence","r":"Outside","distanceM":300,"gv":"…"}`, el resultado de la geocerca con la distancia de 100 m y la versión; sin versión, solo `{"m":"Geofence","r":"Indeterminate"}`. `GET /punches/{id}` lo devuelve como 07 `MethodResult` (`{"method":"Geofence","result":"Inside"}`), que la web ya nombra.
+- **La cadena**: `geofence` de `PunchRecorded` es `{result, distanceM, geofenceVersion}` leído de las columnas del marcaje (05 §5.3: la distancia de 100 m, nunca la de 10 m), y `null` cuando la regla no pide el método. `jornada-verify` la verifica.
+
+**Decisiones y supuestos de la parte:**
+
+- `SUPUESTO:` sin lectura, la geocerca es `Indeterminate` sin versión: no se puede decir dónde estaba, igual que `WebIp` sin dirección. La ubicación libre sin lectura, en cambio, falla (§2): pide justo una lectura. Las dos dejan el marcaje "en revisión".
+- `SUPUESTO:` el elemento de `Geofence` en `MethodResultsJson` lleva el resultado de la geocerca (`Inside`, `Outside`, `Indeterminate`) en lugar de `Pass`/`Fail`, como el ejemplo de 06 y el de `GET /punches/{id}` en 07. La regla se sigue evaluando con `Pass`/`Fail`/`Indeterminate`.
+- `GeofenceVersionId` no es una FK a `org.GeofenceVersion`: cada módulo es dueño de sus tablas (05 §3.3), como `AllowedIpRangeId`.
+
+**Trazabilidad:**
+
+| ID | Prueba |
+|---|---|
+| RF-VER-002 CA1 (dentro: válido, 0 m) y CA2 (fuera: en revisión, 300 m en la cadena y 250 m para el revisor) | `StructureEndpointsTests` › `RF_VER_002_inside_its_geofence_a_punch_is_valid_and_outside_or_without_a_reading_it_goes_to_review_with_the_distance_of_D34` |
+| D18 (sin lectura: `Indeterminate` sin versión, en revisión) | la misma prueba (Carla) |
+| D34 y 05 §5.3 (`geofence` en la cadena con la distancia de 100 m; `jornada-verify`) | la misma prueba |
+| RN-142 (el método es lo que dicen las geocercas a la hora confiable, con los umbrales de la política) | `PunchGeofenceTests` › `RF_VER_002_the_method_is_what_the_geofences_of_the_work_site_say_of_the_reading_at_the_trusted_time`, `Without_a_reading_the_method_cannot_tell_and_asks_nothing` |
+| 06 `MethodResultsJson` y `PunchRecorded.geofence` | `PunchGeofenceTests` › `The_element_of_the_method_names_the_result_the_distance_at_100_m_and_the_version_and_without_a_version_only_the_result`, `D34_the_body_of_PunchRecorded_carries_the_geofence_of_the_punch_with_its_distance_at_100_m` |
+| TST-046, 06 ENT-Punch (`CK_Punch_GeofenceResult`, `CK_Punch_GeofenceDistance`, `CK_Punch_Geofence`) | `PunchSchemaTests` › `A_punch_is_wholly_provisional_or_wholly_canonical` |
+
+**Cambios a docs propuestos:**
+
+- 06 ENT-Punch: `CK_Punch_Geofence` (coherencia de resultado, versión y distancia; un `Inside` guarda 0) y `CK_Punch_GeofenceDistance` con `>= 0`.
+- 06 ENT-Punch `MethodResultsJson`: el elemento de `Geofence` sin versión es `{"m":"Geofence","r":"Indeterminate"}`, sin `distanceM` ni `gv`.
+- 03 RN-142: una geocerca sin lectura es `Indeterminate`.

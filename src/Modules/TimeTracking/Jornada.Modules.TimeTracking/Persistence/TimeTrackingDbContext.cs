@@ -1,5 +1,6 @@
 using Jornada.Application;
 using Jornada.Infrastructure.Persistence;
+using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.TimeTracking.Domain;
 using Jornada.Modules.TimeTracking.Punches;
 using Microsoft.EntityFrameworkCore;
@@ -112,6 +113,17 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
                 table.HasCheckConstraint(
                     "CK_Punch_MunicipalityCode",
                     "[MunicipalityCode] IS NULL OR ([LocationCommitment] IS NOT NULL AND [MunicipalityCode] LIKE '[0-9][0-9][0-9][0-9][0-9]')");
+
+                // BLK-F1-010 part 10d-2: the geofence of a canonical punch whose rule asked for it (06 CK_Punch_GeofenceResult and CK_Punch_GeofenceDistance,
+                // D34), named with its version and its distance at 100 m, or Indeterminate without either (no reading, or no geofence in force); inside is 0.
+                table.HasCheckConstraint("CK_Punch_GeofenceResult", $"[GeofenceResult] IS NULL OR [GeofenceResult] IN ({Quoted(GeofenceResults.All)})");
+                table.HasCheckConstraint("CK_Punch_GeofenceDistance", "[GeofenceDistanceM] IS NULL OR ([GeofenceDistanceM] >= 0 AND [GeofenceDistanceM] % 100 = 0)");
+                table.HasCheckConstraint(
+                    "CK_Punch_Geofence",
+                    "([GeofenceResult] IS NULL AND [GeofenceVersionId] IS NULL AND [GeofenceDistanceM] IS NULL) OR ([LedgerSeq] IS NOT NULL AND ("
+                    + $"([GeofenceVersionId] IS NULL AND [GeofenceDistanceM] IS NULL AND [GeofenceResult] = '{GeofenceResults.Indeterminate}') OR "
+                    + "([GeofenceResult] IS NOT NULL AND [GeofenceVersionId] IS NOT NULL AND [GeofenceDistanceM] IS NOT NULL AND "
+                    + $"([GeofenceResult] <> '{GeofenceResults.Inside}' OR [GeofenceDistanceM] = 0))))");
             });
 
             // 06 ENT-Punch: the primary key is not clustered; the clustered index leads with the tenant and the worker, so the inserts of the peak spread
@@ -152,6 +164,7 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
             entity.Property(static punch => punch.IpCommitment).HasMaxLength(32).IsFixedLength();
             entity.Property(static punch => punch.LocationCommitment).HasMaxLength(32).IsFixedLength();
             entity.Property(static punch => punch.MunicipalityCode).HasMaxLength(5).IsFixedLength().IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static punch => punch.GeofenceResult).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
         });
 
     // 06 ENT-PunchAttempt: append-only like a punch, keyed like a punch (the clustered index by worker and time, the key of idempotency per tenant).
