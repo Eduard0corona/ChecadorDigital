@@ -141,6 +141,19 @@ public sealed class ScheduledDayTests
         day.DeductedBreaks.ShouldBe([new Interval(Instant.FromUtc(2027, 1, 11, 20, 0), Instant.FromUtc(2027, 1, 11, 21, 0))]);
     }
 
+    [Fact]
+    public void RN_026_a_window_that_goes_past_the_segment_comes_whole_and_only_the_minutes_inside_the_segment_are_deducted()
+    {
+        // The window 17:30–18:30 covers 30 minutes of the segment 09:00–18:00: the break is published whole, as the template keeps it (BLK-F1-017), and
+        // S_d deducts min(60, 30) = 30. The engine does the same intersection with what was worked.
+        var day = Day("09:00", "18:00", """{"type":"Meal","window":["17:30","18:30"],"expectedMinutes":60}""").Resolve(Monday, MexicoCity);
+
+        day.Breaks.Single().Window.ShouldBe(new Interval(Instant.FromUtc(2027, 1, 11, 23, 30), Instant.FromUtc(2027, 1, 12, 0, 30)));
+        day.Breaks.Single().Expected.ShouldBe(Duration.FromMinutes(60));
+        day.DeductedBreaks.ShouldBe([new Interval(Instant.FromUtc(2027, 1, 11, 23, 30), Instant.FromUtc(2027, 1, 12, 0, 0))]);
+        day.Scheduled.ShouldBe(Duration.FromMinutes(510));
+    }
+
     [Theory]
     [InlineData("Meal", BreakTypeCode.Meal)]
     [InlineData("Rest", BreakTypeCode.Rest)]

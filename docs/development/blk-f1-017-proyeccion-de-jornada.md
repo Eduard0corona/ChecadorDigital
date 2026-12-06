@@ -1,6 +1,6 @@
 # BLK-F1-017 — Proyección de jornada, recálculo y faltantes (Attendance)
 
-> **Estado (6-dic-2026):** en curso. Parte 17a-1 en revisión ([Eduard0corona/ChecadorDigital#232](https://github.com/Eduard0corona/ChecadorDigital/pull/232)); 17a-2 lista detrás de ella.
+> **Estado (6-dic-2026):** en curso. Parte 17a-1 en `main` ([Eduard0corona/ChecadorDigital#232](https://github.com/Eduard0corona/ChecadorDigital/pull/232)); 17a-2 en revisión.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que los bloques anteriores de F1, que se integran en serie. BLK-F1-011 a BLK-F1-015 siguen saltados: BLK-F1-011 necesita credenciales de Play Integrity y atestación nativa, y BLK-F1-015 una cuenta WORM real en *staging*. BLK-F1-017 depende solo de BLK-F1-016 y BLK-F0-005, que ya están en `main`.
 >
@@ -38,6 +38,7 @@
 | ID | Prueba(s) |
 |---|---|
 | RN-026 (cada pausa con su tipo, ventana, minutos, `punchRequired` y `computable`, en el orden de la plantilla) | `ScheduledDayTests.RN_026_each_break_comes_in_the_order_of_the_template_…`, `RN_026_each_of_the_five_types_of_break_keeps_its_type` (5 casos) |
+| RN-026 (la ventana se publica completa aunque rebase el tramo, y solo se descuenta lo que cae dentro; MINOR de [Eduard0corona/ChecadorDigital#232](https://github.com/Eduard0corona/ChecadorDigital/pull/232), en 17a-2) | `ScheduledDayTests.RN_026_a_window_that_goes_past_the_segment_comes_whole_…` |
 | RN-003 (la ventana en la zona del día; después de medianoche; un día sin pausas) | `ScheduledDayTests.RN_003_the_window_of_a_break_after_midnight_belongs_to_the_next_date_…` |
 | TST-003 (la ventana en Ciudad Juárez la noche del cambio de horario) | `ScheduledDayTests.RN_003_in_Ciudad_Juarez_the_window_of_a_break_takes_the_offset_of_its_own_wall_clock_minutes_…` |
 | `GetDayContextAsync` publica las pausas (contrato) | `DayContextTests.The_context_of_a_day_has_its_mode_the_zone_that_mode_gives_and_the_schedule_converted_in_that_zone` (integración, en CI) |
@@ -81,6 +82,7 @@ Revertir el PR. Nadie consume `ScheduledHours.Breaks` todavía (Attendance lo le
 ### Pruebas
 
 - `Jornada.Modules.TimeTracking.Tests`: 268 (1 nueva).
+- `Jornada.Modules.Scheduling.Tests`: 310 (1 nueva, el MINOR de [Eduard0corona/ChecadorDigital#232](https://github.com/Eduard0corona/ChecadorDigital/pull/232) sobre la ventana completa, §1).
 - `Jornada.IntegrationTests`: `TimeTrackingQueriesTests` (1 nueva); corre en CI.
 
 ### Cambios a docs propuestos
