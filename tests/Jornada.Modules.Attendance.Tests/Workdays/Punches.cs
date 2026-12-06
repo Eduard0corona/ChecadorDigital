@@ -14,6 +14,12 @@ internal static class Punches
 
     public static readonly DateTimeZone MexicoCity = DateTimeZoneProviders.Tzdb["America/Mexico_City"];
 
+    /// <summary><c>duplicate_window_seconds</c> of the catalogue (RN-023: 60 s). In production it comes from the policy in force.</summary>
+    public static readonly Duration DuplicateWindow = Duration.FromSeconds(60);
+
+    /// <summary>The pairing of RN-022 with the window of RN-023 of the catalogue.</summary>
+    public static Pairing Pair(IEnumerable<WorkdayPunch> punches) => PunchPairing.Pair(punches, DuplicateWindow);
+
     /// <summary>The instant of a local time of Mexico City written as <c>2027-01-18T21:55</c>.</summary>
     public static Instant At(string local) => MexicoCity.AtStrictly(Local.Parse(local).Value).ToInstant();
 

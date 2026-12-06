@@ -28,10 +28,20 @@ internal static class PunchPairing
 
     /// <summary>Pairs the punches of a workday.</summary>
     /// <param name="punches">The punches of the workday with their value in force (RN-162), in any order.</param>
-    /// <exception cref="ArgumentException">Two punches have the same id, or a punch has a type that is not one of the four of 06 ENT-Punch.</exception>
-    public static Pairing Pair(IEnumerable<WorkdayPunch> punches)
+    /// <param name="duplicateWindow">
+    /// <c>P.Attendance.duplicate_window_seconds</c> of the worker (RN-023; 0 to 60): an exit with no segment open that comes within it after the previous
+    /// exit is a double tap, out of sequence, and not an exit without its entry.
+    /// </param>
+    /// <exception cref="ArgumentException">
+    /// Two punches have the same id, a punch has a type that is not one of the four of 06 ENT-Punch, or <paramref name="duplicateWindow"/> is negative.
+    /// </exception>
+    public static Pairing Pair(IEnumerable<WorkdayPunch> punches, Duration duplicateWindow)
     {
         ArgumentNullException.ThrowIfNull(punches);
+        if (duplicateWindow < Duration.Zero)
+        {
+            throw new ArgumentException("duplicate_window_seconds is not negative.", nameof(duplicateWindow));
+        }
 
         var counted = new List<WorkdayPunch>();
         var ids = new HashSet<Guid>();
@@ -62,6 +72,7 @@ internal static class PunchPairing
         var state = State.Off;
         WorkdayPunch? segmentStart = null;
         WorkdayPunch? breakStart = null;
+        Instant? lastClockOut = null;
         var breaks = new List<TakenBreak>();
         foreach (var punch in counted)
         {
@@ -93,12 +104,22 @@ internal static class PunchPairing
                     segmentStart = null;
                     state = State.Off;
                     break;
+                case (State.Off, PunchTypeCode.ClockOut) when lastClockOut is { } exit && punch.At - exit <= duplicateWindow:
+                    // RN-023: two punches of the same type within duplicate_window_seconds are both kept and RN-022 leaves the second out of sequence. For
+                    // ClockIn, BreakStart and BreakEnd the table already does it; for a second exit it would say MissingPunch(ClockIn), so it is caught here.
+                    anomalies.Add(new OutOfSequence(punch.PunchId));
+                    break;
                 case (State.Off, PunchTypeCode.ClockOut):
                     anomalies.Add(new MissingPunch(PunchTypeCode.ClockIn, punch.PunchId));
                     break;
                 default:
                     anomalies.Add(new OutOfSequence(punch.PunchId));
                     break;
+            }
+
+            if (punch.Type == PunchTypeCode.ClockOut)
+            {
+                lastClockOut = punch.At;
             }
         }
 

@@ -29,14 +29,14 @@ public sealed class PunchPairingTests
         var ordered = expected.Reverse().Order(PunchOrder.Instance).ToArray();
 
         ordered.ShouldBe(expected);
-        PunchPairing.Pair(expected.Reverse()).Punches.ShouldBe(expected);
+        Pair(expected.Reverse()).Punches.ShouldBe(expected);
     }
 
     [Fact]
     public void RN_021_the_rank_of_an_unknown_type_is_refused()
     {
         Should.Throw<ArgumentOutOfRangeException>(() => PunchOrder.Rank((PunchTypeCode)9));
-        Should.Throw<ArgumentException>(() => PunchPairing.Pair([Punch((PunchTypeCode)9, "2027-01-11T09:00")]));
+        Should.Throw<ArgumentException>(() => Pair([Punch((PunchTypeCode)9, "2027-01-11T09:00")]));
     }
 
     [Fact]
@@ -47,7 +47,7 @@ public sealed class PunchPairingTests
         var breakEnd = BreakEnd("2027-01-11T15:10");
         var clockOut = Out("2027-01-11T18:05");
 
-        var pairing = PunchPairing.Pair([clockOut, breakEnd, clockIn, breakStart]);
+        var pairing = Pair([clockOut, breakEnd, clockIn, breakStart]);
 
         var segment = pairing.Segments.ShouldHaveSingleItem();
         segment.Start.ShouldBe(clockIn);
@@ -66,7 +66,7 @@ public sealed class PunchPairingTests
     [Fact]
     public void RN_005_example_a_split_schedule_punched_four_times_makes_two_segments_of_nine_hours_and_eight_minutes()
     {
-        var pairing = PunchPairing.Pair(
+        var pairing = Pair(
             [In("2027-01-11T08:58"), Out("2027-01-11T14:02"), In("2027-01-11T15:57"), Out("2027-01-11T20:01")]);
 
         pairing.Segments.Count.ShouldBe(2);
@@ -81,7 +81,7 @@ public sealed class PunchPairingTests
         var breakStart = BreakStart("2027-01-11T14:00");
         var clockOut = Out("2027-01-11T15:00");
 
-        var pairing = PunchPairing.Pair([In("2027-01-11T09:00"), breakStart, clockOut]);
+        var pairing = Pair([In("2027-01-11T09:00"), breakStart, clockOut]);
 
         var segment = pairing.Segments.ShouldHaveSingleItem();
         segment.End.ShouldBe(clockOut);
@@ -96,7 +96,7 @@ public sealed class PunchPairingTests
     {
         var clockOut = Out("2027-01-11T18:00");
 
-        var pairing = PunchPairing.Pair([clockOut]);
+        var pairing = Pair([clockOut]);
 
         pairing.Segments.ShouldBeEmpty();
         pairing.Anomalies.ShouldBe([new MissingPunch(PunchTypeCode.ClockIn, clockOut.PunchId)]);
@@ -109,7 +109,7 @@ public sealed class PunchPairingTests
         // RN-025: "reportes muestran «incompleta» con 0 min imputados al tramo abierto" (P-2).
         var clockIn = In("2027-01-11T09:00");
 
-        var pairing = PunchPairing.Pair([clockIn]);
+        var pairing = Pair([clockIn]);
 
         var segment = pairing.Segments.ShouldHaveSingleItem();
         segment.Start.ShouldBe(clockIn);
@@ -126,7 +126,7 @@ public sealed class PunchPairingTests
         var clockIn = In("2027-01-11T09:00");
         var breakStart = BreakStart("2027-01-11T14:00");
 
-        var pairing = PunchPairing.Pair([clockIn, breakStart]);
+        var pairing = Pair([clockIn, breakStart]);
 
         var segment = pairing.Segments.ShouldHaveSingleItem();
         segment.End.ShouldBeNull();
@@ -163,7 +163,7 @@ public sealed class PunchPairingTests
         var punches = types.Select((type, minute) => Punch(type, $"2027-01-11T09:{minute:00}")).ToArray();
         var stray = punches[strayIndex];
 
-        var pairing = PunchPairing.Pair(punches);
+        var pairing = Pair(punches);
 
         pairing.Anomalies.ShouldBe([new OutOfSequence(stray.PunchId)], reason);
         var segment = pairing.Segments.ShouldHaveSingleItem(reason);
@@ -179,12 +179,12 @@ public sealed class PunchPairingTests
         var second = In("2027-01-11T09:05");
         var clockOut = Out("2027-01-11T18:00");
 
-        var pairing = PunchPairing.Pair([first, second, clockOut]);
+        var pairing = Pair([first, second, clockOut]);
         pairing.Segments.ShouldHaveSingleItem().Start.ShouldBe(first);
         pairing.Anomalies.ShouldBe([new OutOfSequence(second.PunchId)]);
 
         // RN-020: a punch whose status in force is Invalidated leaves the set; the recalculation uses the second.
-        var recalculated = PunchPairing.Pair([first with { Status = PunchStatusCode.Invalidated }, second, clockOut]);
+        var recalculated = Pair([first with { Status = PunchStatusCode.Invalidated }, second, clockOut]);
         recalculated.Punches.ShouldBe([second, clockOut]);
         recalculated.Segments.ShouldHaveSingleItem().Start.ShouldBe(second);
         recalculated.Anomalies.ShouldBeEmpty();
@@ -197,7 +197,7 @@ public sealed class PunchPairingTests
         var online = Punch(PunchTypeCode.ClockIn, "2027-01-11T09:10");
         var offline = Punch(PunchTypeCode.ClockIn, "2027-01-11T08:55", receivedAt: At("2027-01-11T12:00"));
 
-        var pairing = PunchPairing.Pair([online, offline, Out("2027-01-11T18:00")]);
+        var pairing = Pair([online, offline, Out("2027-01-11T18:00")]);
 
         pairing.Segments.ShouldHaveSingleItem().Start.ShouldBe(offline);
         pairing.Anomalies.ShouldBe([new OutOfSequence(online.PunchId)]);
@@ -211,12 +211,51 @@ public sealed class PunchPairingTests
 
         var clockOut = Out("2027-01-11T18:00");
 
-        var pairing = PunchPairing.Pair([clockOut, second, first]);
+        var pairing = Pair([clockOut, second, first]);
 
         pairing.Punches.ShouldBe([first, second, clockOut]);
         pairing.Segments.ShouldHaveSingleItem().Start.ShouldBe(first);
         pairing.Anomalies.ShouldBe([new OutOfSequence(second.PunchId)]);
     }
+
+    [Theory]
+    [InlineData(60, 35, true)]
+    [InlineData(60, 60, true)]
+    [InlineData(60, 61, false)]
+    [InlineData(0, 0, true)]
+    [InlineData(0, 1, false)]
+    public void RN_023_a_second_exit_within_the_window_after_the_first_is_out_of_sequence_and_not_an_exit_without_its_entry(
+        int windowSeconds, int secondsApart, bool doubleTap)
+    {
+        var clockIn = In("2027-01-11T09:00");
+        var first = Out("2027-01-11T18:00");
+        var second = first with { PunchId = NewId(), At = first.At + Duration.FromSeconds(secondsApart) };
+
+        var pairing = PunchPairing.Pair([second, first, clockIn], Duration.FromSeconds(windowSeconds));
+
+        var segment = pairing.Segments.ShouldHaveSingleItem();
+        segment.End.ShouldBe(first);
+        pairing.Gross.ShouldBe(Duration.FromHours(9));
+        pairing.Anomalies.ShouldBe([doubleTap ? new OutOfSequence(second.PunchId) : new MissingPunch(PunchTypeCode.ClockIn, second.PunchId)]);
+    }
+
+    [Fact]
+    public void RN_023_the_window_counts_from_the_previous_exit_even_with_another_punch_between_them_or_without_an_entry()
+    {
+        var first = Out("2027-01-11T18:00");
+        var stray = Punch(PunchTypeCode.BreakEnd, "2027-01-11T18:00") with { At = first.At + Duration.FromSeconds(20) };
+        var second = first with { PunchId = NewId(), At = first.At + Duration.FromSeconds(40) };
+
+        var pairing = Pair([first, stray, second]);
+
+        pairing.Segments.ShouldBeEmpty();
+        pairing.Anomalies.ShouldBe(
+            [new MissingPunch(PunchTypeCode.ClockIn, first.PunchId), new OutOfSequence(stray.PunchId), new OutOfSequence(second.PunchId)]);
+    }
+
+    [Fact]
+    public void RN_023_the_window_of_the_policy_is_not_negative() =>
+        Should.Throw<ArgumentException>(() => PunchPairing.Pair([In("2027-01-11T09:00")], Duration.FromSeconds(-1)));
 
     [Fact]
     public void RN_020_and_RN_030_a_punch_under_review_counts_and_its_segment_is_provisional_and_a_disputed_value_marks_it_disputed()
@@ -224,7 +263,7 @@ public sealed class PunchPairingTests
         var clockIn = In("2027-01-11T09:00", PunchStatusCode.UnderReview);
         var clockOut = Punch(PunchTypeCode.ClockOut, "2027-01-11T18:00", corrected: true, disputed: true);
 
-        var pairing = PunchPairing.Pair([clockIn, clockOut]);
+        var pairing = Pair([clockIn, clockOut]);
 
         var segment = pairing.Segments.ShouldHaveSingleItem();
         clockIn.Provisional.ShouldBeTrue();
@@ -232,7 +271,7 @@ public sealed class PunchPairingTests
         segment.Disputed.ShouldBeTrue();
         pairing.Gross.ShouldBe(Duration.FromHours(9));
 
-        var plain = PunchPairing.Pair([In("2027-01-11T09:00"), Out("2027-01-11T18:00")]).Segments.ShouldHaveSingleItem();
+        var plain = Pair([In("2027-01-11T09:00"), Out("2027-01-11T18:00")]).Segments.ShouldHaveSingleItem();
         plain.Provisional.ShouldBeFalse();
         plain.Disputed.ShouldBeFalse();
     }
@@ -240,11 +279,11 @@ public sealed class PunchPairingTests
     [Fact]
     public void RN_027_provisional_and_disputed_also_come_from_the_punches_of_a_break()
     {
-        var provisional = PunchPairing.Pair(
+        var provisional = Pair(
             [In("2027-01-11T09:00"), BreakStart("2027-01-11T14:00", PunchStatusCode.UnderReview), BreakEnd("2027-01-11T15:00"), Out("2027-01-11T18:00")]);
         provisional.Segments.ShouldHaveSingleItem().Provisional.ShouldBeTrue();
 
-        var disputed = PunchPairing.Pair(
+        var disputed = Pair(
             [In("2027-01-11T09:00"), BreakStart("2027-01-11T14:00"), Punch(PunchTypeCode.BreakEnd, "2027-01-11T15:00", disputed: true), Out("2027-01-11T18:00")]);
         disputed.Segments.ShouldHaveSingleItem().Disputed.ShouldBeTrue();
     }
@@ -254,14 +293,14 @@ public sealed class PunchPairingTests
     {
         var clockIn = In("2027-01-11T09:00");
 
-        Should.Throw<ArgumentException>(() => PunchPairing.Pair([clockIn, clockIn with { At = clockIn.At + Duration.FromMinutes(1) }]));
+        Should.Throw<ArgumentException>(() => Pair([clockIn, clockIn with { At = clockIn.At + Duration.FromMinutes(1) }]));
     }
 
     [Fact]
     public void An_entry_and_an_exit_at_the_same_instant_make_a_segment_of_zero()
     {
         // RN-021: at the same instant the ClockIn goes first, so the ClockOut closes it.
-        var pairing = PunchPairing.Pair([Out("2027-01-11T09:00"), In("2027-01-11T09:00")]);
+        var pairing = Pair([Out("2027-01-11T09:00"), In("2027-01-11T09:00")]);
 
         pairing.Segments.ShouldHaveSingleItem().Gross.ShouldBe(Duration.Zero);
         pairing.Anomalies.ShouldBeEmpty();

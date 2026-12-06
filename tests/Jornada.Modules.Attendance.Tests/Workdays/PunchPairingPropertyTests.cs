@@ -24,10 +24,10 @@ public sealed class PunchPairingPropertyTests
         for (var i = 0; i < Cases; i++)
         {
             var punches = Draw(random);
-            var expected = Describe(PunchPairing.Pair(punches));
+            var expected = Describe(Pair(punches));
             for (var permutation = 0; permutation < 4; permutation++)
             {
-                Describe(PunchPairing.Pair(Shuffled(punches, random))).ShouldBe(expected, $"case {i}");
+                Describe(Pair(Shuffled(punches, random))).ShouldBe(expected, $"case {i}");
             }
         }
     }
@@ -39,7 +39,7 @@ public sealed class PunchPairingPropertyTests
         for (var i = 0; i < Cases; i++)
         {
             var punches = Draw(random);
-            var pairing = PunchPairing.Pair(punches);
+            var pairing = Pair(punches);
 
             var placed = pairing.Segments.SelectMany(static segment => segment.Punches).Select(static punch => punch.PunchId)
                 .Concat(pairing.Anomalies.Select(static anomaly => anomaly switch
@@ -64,7 +64,7 @@ public sealed class PunchPairingPropertyTests
         var random = new Random(20_270_113);
         for (var i = 0; i < Cases; i++)
         {
-            var pairing = PunchPairing.Pair(Draw(random));
+            var pairing = Pair(Draw(random));
             var span = pairing.Punches.Count == 0 ? Duration.Zero : pairing.Punches[^1].At - pairing.Punches[0].At;
 
             pairing.Gross.ShouldBeGreaterThanOrEqualTo(Duration.Zero, $"case {i}");
