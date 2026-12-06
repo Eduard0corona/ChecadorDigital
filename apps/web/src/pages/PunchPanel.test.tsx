@@ -886,11 +886,11 @@ describe('PunchPanel, the location of the punch (RF-VER-001 in the web, BLK-F1-0
   it.each([
     [
       'denied' as const,
-      'Tu navegador no compartió tu ubicación, así que el registro se envió sin ella. Para la próxima, permite la ubicación de este sitio en la configuración del navegador, o registra desde la app.',
+      'Tu navegador no compartió tu ubicación, así que el registro se envió sin ella. Para la próxima, permite la ubicación de este sitio en la configuración del navegador.',
     ],
     [
       'unavailable' as const,
-      'No pudimos obtener tu ubicación a tiempo, así que el registro se envió sin ella. Revisa que la ubicación de tu equipo esté encendida, o registra desde la app.',
+      'No pudimos obtener tu ubicación a tiempo, así que el registro se envió sin ella. Revisa que la ubicación de tu equipo esté encendida.',
     ],
   ])(
     'RF_VER_001_CA3_without_the_location_the_punch_still_goes_en_revision_and_says_why_it_is_needed_and_how_to_give_it: %s',
@@ -909,9 +909,38 @@ describe('PunchPanel, the location of the punch (RF-VER-001 in the web, BLK-F1-0
       expect(post?.body?.envelope).not.toHaveProperty('evidence');
       const notice = screen.getByRole('alert');
       expect(notice).toHaveTextContent(text);
+      // The day of `webDay` allows the app besides the browser: that is the alternative it offers.
+      expect(notice).toHaveTextContent('También puedes registrar desde la app.');
       expect(notice).toHaveTextContent(
         'Tu empresa pide confirmar que registras en la zona de tu centro.',
       );
+    },
+  );
+
+  it.each([
+    [['Web', 'Kiosk'], 'También puedes registrar en el kiosco.'],
+    [
+      ['Kiosk', 'Web', 'SupervisorAssisted'],
+      'También puedes registrar en el kiosco o con tu supervisor.',
+    ],
+    [['Web'], null],
+  ])(
+    'offers as the alternative of CA3 only the other channels the rule of the day allows, never the app it would refuse (RN-141): %j',
+    async (channels, alternative) => {
+      const browser = locating({ kind: 'denied' });
+      renderPanel([], ['review'], { ...dayAsking('Geofence'), channels }, browser.environment);
+      await enabled(/Registrar entrada/);
+
+      await userEvent.click(screen.getByRole('button', { name: /Registrar entrada/ }));
+
+      const notice = await screen.findByRole('alert');
+      expect(notice).toHaveTextContent('Tu navegador no compartió tu ubicación');
+      expect(notice).not.toHaveTextContent('app');
+      if (alternative === null) {
+        expect(notice).not.toHaveTextContent('También puedes registrar');
+      } else {
+        expect(notice).toHaveTextContent(alternative);
+      }
     },
   );
 

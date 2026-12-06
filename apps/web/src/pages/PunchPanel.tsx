@@ -395,13 +395,17 @@ export function PunchPanel({
     return isEstimatedTime(punch) ? t(($) => $.time.estimated, { time: local }) : local;
   };
 
+  // The channels of the day other than the browser, as the end of a sentence of es-MX ("desde la app", "en el kiosco"): only those the rule allows.
+  const otherChannels = (day: MyPunchContext | undefined) =>
+    (day?.channels ?? []).filter(isOtherChannel).map((channel) => t(channelLabels[channel]));
   // "En tu centro se marca en el kiosco, no desde la web." (RF-VER-010 CA1); a rule always offers some channel (BLK-F1-005), the general text otherwise.
   const whereToPunch = (day: MyPunchContext) => {
-    const others = day.channels.filter(isOtherChannel).map((channel) => t(channelLabels[channel]));
+    const others = otherChannels(day);
     return isWorkMode(day.workMode) && others.length > 0
       ? t(whereLabels[day.workMode], { how: either.format(others) })
       : t(($) => $.page.punch.channelNotAllowed);
   };
+  const alternatives = otherChannels(context.data);
   const typeOf = (punch: PunchSummary) =>
     isPunchAction(punch.type) ? t(typeLabels[punch.type]) : punch.type;
   const items = (today.data?.items ?? []).filter((item) => isPunchAction(item.type));
@@ -503,6 +507,10 @@ export function PunchPanel({
         // the server, whose own text says why nothing was recorded.
         <div className="flex flex-col gap-1 text-body" role="alert">
           <p>{t(locationMissingLabels[locationMissing.kind])}</p>
+          {alternatives.length > 0 && (
+            // The alternative of CA3 is another channel the rule of the day allows, never one it would refuse (RN-141 `ChannelNotAllowed`).
+            <p>{t(($) => $.page.punch.locationElsewhere, { how: either.format(alternatives) })}</p>
+          )}
           <p className="text-muted-foreground">{t(locationWhyLabels[locationMissing.asked])}</p>
         </div>
       )}
