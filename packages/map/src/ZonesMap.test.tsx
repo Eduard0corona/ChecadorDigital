@@ -166,6 +166,22 @@ describe('ZonesMap (UX-092; BLK-F1-010 parts 10g-1 and 10g-2)', () => {
     });
   });
 
+  it('frames the zones that arrive after the map is ready: the list can come later than the map', () => {
+    const { rerender } = render(<ZonesMap center={center} zoom={4} zones={[]} />);
+    load();
+    expect(fake.map.fitted).toEqual([]);
+
+    rerender(<ZonesMap center={center} zoom={4} zones={[{ id: 'a', shape: building }]} />);
+
+    expect(fake.setData).toHaveBeenLastCalledWith('jornada-zones', {
+      type: 'FeatureCollection',
+      features: [{ ...drawingOfShape(building), id: 'a', properties: { id: 'a' } }],
+    });
+    expect(fake.map.fitted).toEqual([
+      [boundsOf([{ id: 'a', shape: building }]), { padding: 48, maxZoom: 17, duration: 0 }],
+    ]);
+  });
+
   it('shows the zones again when they change, on the same map, and frames them only when they move', () => {
     const { rerender } = render(
       <ZonesMap center={center} zones={[{ id: 'a', shape: building }]} />,

@@ -1,6 +1,6 @@
 # BLK-F1-010 — Geocercas, ubicación y referencia local
 
-> **Estado (6-dic-2026):** en curso. Las partes 10a-1, 10a-2, 10b-1, 10b-2, 10b-3, 10c-1, 10c-2, 10c-3, 10d-1, 10d-2, 10e, 10f-1 y 10f-2 están en `main` (Eduard0corona/ChecadorDigital#206, Eduard0corona/ChecadorDigital#207, Eduard0corona/ChecadorDigital#208, Eduard0corona/ChecadorDigital#209, Eduard0corona/ChecadorDigital#211, Eduard0corona/ChecadorDigital#212, Eduard0corona/ChecadorDigital#213, Eduard0corona/ChecadorDigital#214, Eduard0corona/ChecadorDigital#215, Eduard0corona/ChecadorDigital#216, Eduard0corona/ChecadorDigital#217, Eduard0corona/ChecadorDigital#218 y Eduard0corona/ChecadorDigital#219); la parte 10g-1 va en su PR, y la parte 10g-2 es este PR.
+> **Estado (6-dic-2026):** en curso. Las partes 10a-1, 10a-2, 10b-1, 10b-2, 10b-3, 10c-1, 10c-2, 10c-3, 10d-1, 10d-2, 10e, 10f-1, 10f-2 y 10g-1 están en `main` (Eduard0corona/ChecadorDigital#206, Eduard0corona/ChecadorDigital#207, Eduard0corona/ChecadorDigital#208, Eduard0corona/ChecadorDigital#209, Eduard0corona/ChecadorDigital#211, Eduard0corona/ChecadorDigital#212, Eduard0corona/ChecadorDigital#213, Eduard0corona/ChecadorDigital#214, Eduard0corona/ChecadorDigital#215, Eduard0corona/ChecadorDigital#216, Eduard0corona/ChecadorDigital#217, Eduard0corona/ChecadorDigital#218, Eduard0corona/ChecadorDigital#219 y Eduard0corona/ChecadorDigital#220); la parte 10g-2 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-009. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-009.
 >
@@ -684,6 +684,8 @@ UX-092 pide en las zonas de un centro "lista con vigencia y versiones" y "Simula
 - `SUPUESTO:` se simula ahora (`at` vacío). Simular en otro momento (con las versiones y los umbrales de ese día) lo permite la API y llegaría con la revisión de un registro (UX-071), donde ese momento es el del registro.
 - **Sin coordenadas en ningún registro:** el punto simulado no es de una persona, pero igual solo viaja en el cuerpo del POST, nunca en la URL ni en la telemetría (PRV-015).
 
+**MINOR de Eduard0corona/ChecadorDigital#220 (10g-1), cubierto aquí:** el mapa de 10g-1 solo encuadraba las zonas que ya estaban cuando el mapa cargaba. Si la lista llegaba después (estilo en caché, API lenta), las zonas se pintaban pero el mapa se quedaba en el centro o en todo México. El `ZonesMap` de esta parte ya encuadra cada vez que cambia la caja de las zonas, también la primera vez que llegan, y ahora una prueba lo sostiene (`load()` sin zonas y luego llegan; falla con el `ZonesMap` de 10g-1).
+
 **Trazabilidad:**
 
 | ID | Prueba |
@@ -692,7 +694,7 @@ UX-092 pide en las zonas de un centro "lista con vigencia y versiones" y "Simula
 | UX-092, WCAG 2.5.7 y 2.1.1 (simular sin mapa; validación y rechazos en su campo; los tres resultados de RN-142) | `Zones.test.tsx` › `WCAG_2_5_7_a_point_is_simulated_from_its_written_coordinates_without_the_map` |
 | RF-ADM-004 CA2, UX-092 (lista con vigencia y versiones, en la zona del centro) | `Zones.test.tsx` › `RF_ADM_004_CA2_the_history_lists_each_version_with_its_moments_in_the_zone_of_the_work_site_and_shows_the_chosen_one`, *keeps the history of a deactivated zone…* |
 | Aislamiento entre centros en la web (una zona de otro centro no se lee bajo este) | `Zones.test.tsx` › *says a zone that is not of this work site has no history here…* |
-| Enmarcar las zonas que llegan después | `ZonesMap.test.tsx` › *shows the zones again when they change… frames them only when they move* |
+| Enmarcar las zonas que llegan después (también las que llegan cuando el mapa ya cargó; MINOR de Eduard0corona/ChecadorDigital#220) | `ZonesMap.test.tsx` › *frames the zones that arrive after the map is ready…*, *shows the zones again when they change… frames them only when they move* |
 | RNF-013 (`aria-pressed`, `role="status"`, la tabla de versiones como equivalente del mapa) | `Zones.test.tsx`; axe en la E2E de 10h |
 
 **Cambios a docs propuestos:**
