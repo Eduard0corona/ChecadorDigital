@@ -39,7 +39,8 @@ internal sealed class RecalculateWorkdayValidator : IValidator<RecalculateWorkda
 /// Keeps the workdays the engine calculates for the date, row by row of <c>Ordinal</c>: a row whose values did not change is not written, a new one is
 /// added and one the date no longer has is deleted. When something changed, every row of the date takes the next revision, the reason and the instant,
 /// and <see cref="WorkdayRecalculatedV1"/> goes out with the commit (the outbox); when nothing changed, nothing is written or published (RN-223:
-/// idempotent). A date whose worker is not placed on it is left without workdays.
+/// idempotent). A date whose worker is not placed on it is left without workdays. Then it brings <c>att.MissingPunch</c> of the date in line with the
+/// anomalies of those workdays (<see cref="MissingPunches"/>, BLK-F1-017 part 17d-1).
 /// </summary>
 /// <remarks>
 /// <c>SUPUESTO:</c> the revision is one for the whole date (06 keeps it on each row): it grows with each change while the date has workdays, and starts
@@ -47,12 +48,13 @@ internal sealed class RecalculateWorkdayValidator : IValidator<RecalculateWorkda
 /// Whoever consumes the event reads the date again, so neither the number nor the order of the events decides anything.
 /// Two recalculations of the same date at once collide on the key or on <c>RowVersion</c>: the one that loses throws and is retried by whoever sent it.
 /// </remarks>
-internal sealed class RecalculateWorkdayHandler(AttendanceDbContext context, WorkdayInputsReader reader, IOutbox outbox, IClock clock)
+internal sealed class RecalculateWorkdayHandler(AttendanceDbContext context, WorkdayInputsReader reader, IOutbox outbox, IClock clock, ITenantContext tenantContext)
     : ICommandHandler<RecalculateWorkdayCommand, RecalculatedWorkday>
 {
     public async Task<Result<RecalculatedWorkday>> Handle(RecalculateWorkdayCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
+        var tenant = tenantContext.TenantId ?? throw new InvalidOperationException("The workdays are of one tenant: the recalculation runs with its tenant in scope.");
         var now = clock.GetCurrentInstant();
         var employee = command.Employee;
         var day = command.Date.ToDateOnly();
@@ -63,10 +65,12 @@ internal sealed class RecalculateWorkdayHandler(AttendanceDbContext context, Wor
         var previous = stored.Count == 0 ? 0 : stored.Max(static row => row.Revision);
         var gone = stored.ToDictionary(static row => row.Ordinal);
         var kept = new List<WorkdayRecord>();
+        var calculated = new List<WorkdayResult>();
         var changed = false;
         if (await reader.ReadAsync(employee, command.Date, now, cancellationToken).ConfigureAwait(false) is { } inputs)
         {
-            foreach (var workday in WorkdayCalculator.Calculate(inputs.Inputs, inputs.RuleSet).Where(workday => workday.WorkdayDate == command.Date))
+            calculated.AddRange(WorkdayCalculator.Calculate(inputs.Inputs, inputs.RuleSet).Where(workday => workday.WorkdayDate == command.Date));
+            foreach (var workday in calculated)
             {
                 if (gone.Remove(workday.Ordinal, out var row))
                 {
@@ -90,8 +94,19 @@ internal sealed class RecalculateWorkdayHandler(AttendanceDbContext context, Wor
             changed = true;
         }
 
+        var missing = await context.MissingPunches
+            .Where(row => row.EmployeeId == employee && row.WorkdayDate == day)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var missingChanged = MissingPunches.Reconcile(context, outbox, new MissingPunchesOfDate(tenant, employee, command.Date, calculated), missing, now);
         if (!changed)
         {
+            // The workdays are the same, but their missing punches were not in line (rows written before part 17d-1, or deleted by hand): only those.
+            if (missingChanged)
+            {
+                await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            }
+
             return new RecalculatedWorkday(previous, kept.Count, Changed: false);
         }
 
