@@ -769,6 +769,37 @@ describe('UX-092, simulating a punch and the history of a zone (RF-ADM-004; BLK-
     expect(map.zones?.point).toBeNull();
   });
 
+  it('RF_ADM_004_a_click_that_cannot_be_simulated_leaves_no_earlier_result_behind', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderZones(ZONES, admin, [building()], {
+      evaluate: () => ({ status: 200, body: simulation({}) }),
+    });
+
+    await user.click(await screen.findByRole('button', { name: 'Simular registro aquí' }));
+    act(() => {
+      map.zones?.onPick?.({ lon: -100.3161131, lat: 25.6866141 });
+    });
+    expect(await screen.findByText('Dentro de la zona Edificio.')).toBeInTheDocument();
+    expect(writes(sent)).toHaveLength(1);
+
+    const accuracy = screen.getByLabelText(/^Precisión en metros/);
+    await user.clear(accuracy);
+    await user.type(accuracy, '2.5');
+    act(() => {
+      map.zones?.onPick?.({ lon: -100.316113, lat: 25.6935 });
+    });
+
+    // The fields and the point are the new ones; the answer of the earlier point is gone, and nothing is asked.
+    await waitFor(() => {
+      expect(accuracy).toHaveAccessibleDescription(/La precisión es un número entero/);
+    });
+    expect(screen.getByLabelText(/^Latitud/)).toHaveValue('25.693500');
+    expect(map.zones?.point).toEqual({ lon: -100.316113, lat: 25.6935 });
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    expect(screen.queryByText('Dentro de la zona Edificio.')).not.toBeInTheDocument();
+    expect(writes(sent)).toHaveLength(1);
+  });
+
   it('WCAG_2_5_7_a_point_is_simulated_from_its_written_coordinates_without_the_map', async () => {
     const user = userEvent.setup();
     const answers: Reply[] = [

@@ -152,12 +152,20 @@ export function Simulate({
     onPoint(point);
     simulate.mutate({ point, accuracyM: Number(values.accuracy.trim()) });
   };
+  // A check that fails leaves no answer behind: the result of an earlier point is never read as the one of the point now in the fields.
+  const submit = form.handleSubmit(run, () => {
+    simulate.reset();
+  });
 
-  // A click on the map writes its point with six decimals and simulates it at once ("clic en el mapa → Dentro / Fuera", UX-092).
+  // A click on the map writes its point with six decimals and simulates it at once ("clic en el mapa → Dentro / Fuera", UX-092). The point moves
+  // on the map at once, also when what is written in the accuracy does not let it be simulated.
   const simulatePicked = useEffectEvent((point: LngLat) => {
-    form.setValue('lat', point.lat.toFixed(6), { shouldDirty: true });
-    form.setValue('lon', point.lon.toFixed(6), { shouldDirty: true });
-    void form.handleSubmit(run)();
+    const lat = point.lat.toFixed(6);
+    const lon = point.lon.toFixed(6);
+    form.setValue('lat', lat, { shouldDirty: true });
+    form.setValue('lon', lon, { shouldDirty: true });
+    onPoint({ lat: Number(lat), lon: Number(lon) });
+    void submit();
   });
   useEffect(() => {
     if (picked !== null) {
@@ -179,11 +187,7 @@ export function Simulate({
         {t(($) => $.page.zones.simulate.title)}
       </h2>
       <p className="max-w-prose text-muted-foreground">{t(($) => $.page.zones.simulate.intro)}</p>
-      <form
-        className="flex flex-col gap-4"
-        noValidate
-        onSubmit={(event) => void form.handleSubmit(run)(event)}
-      >
+      <form className="flex flex-col gap-4" noValidate onSubmit={(event) => void submit(event)}>
         <div className="grid gap-4 sm:grid-cols-3">
           <FormField
             error={errors.lat?.message}

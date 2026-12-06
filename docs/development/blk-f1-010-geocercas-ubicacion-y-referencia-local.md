@@ -1,6 +1,6 @@
 # BLK-F1-010 — Geocercas, ubicación y referencia local
 
-> **Estado (6-dic-2026):** en curso. Las partes 10a-1, 10a-2, 10b-1, 10b-2, 10b-3, 10c-1, 10c-2, 10c-3, 10d-1, 10d-2, 10e, 10f-1, 10f-2 y 10g-1 están en `main` (Eduard0corona/ChecadorDigital#206, Eduard0corona/ChecadorDigital#207, Eduard0corona/ChecadorDigital#208, Eduard0corona/ChecadorDigital#209, Eduard0corona/ChecadorDigital#211, Eduard0corona/ChecadorDigital#212, Eduard0corona/ChecadorDigital#213, Eduard0corona/ChecadorDigital#214, Eduard0corona/ChecadorDigital#215, Eduard0corona/ChecadorDigital#216, Eduard0corona/ChecadorDigital#217, Eduard0corona/ChecadorDigital#218, Eduard0corona/ChecadorDigital#219 y Eduard0corona/ChecadorDigital#220); la parte 10g-2 va en su PR, y la parte 10g-3 es este PR.
+> **Estado (6-dic-2026):** en curso. Las partes 10a-1, 10a-2, 10b-1, 10b-2, 10b-3, 10c-1, 10c-2, 10c-3, 10d-1, 10d-2, 10e, 10f-1, 10f-2, 10g-1 y 10g-2 están en `main` (Eduard0corona/ChecadorDigital#206, Eduard0corona/ChecadorDigital#207, Eduard0corona/ChecadorDigital#208, Eduard0corona/ChecadorDigital#209, Eduard0corona/ChecadorDigital#211, Eduard0corona/ChecadorDigital#212, Eduard0corona/ChecadorDigital#213, Eduard0corona/ChecadorDigital#214, Eduard0corona/ChecadorDigital#215, Eduard0corona/ChecadorDigital#216, Eduard0corona/ChecadorDigital#217, Eduard0corona/ChecadorDigital#218, Eduard0corona/ChecadorDigital#219, Eduard0corona/ChecadorDigital#220 y Eduard0corona/ChecadorDigital#222); la parte 10g-3 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-009. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-009.
 >
@@ -717,6 +717,8 @@ UX-092 pide en el centro la "ubicación con pin manual o coordenadas pegadas", y
 - `SUPUESTO:` el aviso de `PUT /policies/Verification/rule_id` no se muestra todavía porque la web no tiene editor de valores de política (UX-096 lo pone en la pestaña Verificación del grupo). Ese editor lo mostrará con este mismo componente. El aviso al guardar el texto de la regla ya está.
 - **Sin coordenadas en ningún registro:** el punto de un centro es configuración, no un dato personal. Aun así, solo viaja en el cuerpo del `POST`/`PUT`, nunca en la URL ni en la telemetría (PRV-015).
 
+**MINOR de Eduard0corona/ChecadorDigital#222 (10g-2), corregido aquí:** un clic en el mapa con la precisión mal escrita cambiaba la latitud y la longitud al punto nuevo, pero el estado seguía diciendo el resultado del punto anterior y el punto del mapa no se movía. Ahora el clic mueve el punto al momento y una validación que falla borra el resultado anterior (`simulate.reset()`), al enviar con el botón o con un clic. No se pide nada a la API hasta que el formulario es válido.
+
 **Trazabilidad:**
 
 | ID | Prueba |
@@ -726,6 +728,7 @@ UX-092 pide en el centro la "ubicación con pin manual o coordenadas pegadas", y
 | RF-ADM-003 (validación del punto como la API) | `WorkSites.test.tsx` › *asks for both coordinates or neither, inside Mexico and with at most six decimals…* |
 | RF-ADM-003 CA2 (el aviso al guardar la regla, con el camino a las zonas de cada centro) | `VerificationRules.test.tsx` › `RF_ADM_003_CA2_saving_a_rule_that_asks_for_the_zone_warns_of_each_work_site_without_one_and_leads_to_its_zones`, *names the work site without a zone, without a way to its zones…*, *shows no warning when…* |
 | RNF-013 (`aria-expanded`, región con nombre, `role="status"` con encabezado) | `WorkSites.test.tsx`, `VerificationRules.test.tsx`; axe en la E2E de 10h |
+| UX-092 (un clic que no se puede simular no deja a la vista el resultado de otro punto); MINOR de Eduard0corona/ChecadorDigital#222 | `Zones.test.tsx` › `RF_ADM_004_a_click_that_cannot_be_simulated_leaves_no_earlier_result_behind` |
 
 **Cambios a docs propuestos:**
 
