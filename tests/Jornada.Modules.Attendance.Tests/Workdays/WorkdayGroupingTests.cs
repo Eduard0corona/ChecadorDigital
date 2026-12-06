@@ -323,30 +323,19 @@ public sealed class WorkdayGroupingTests
         groups[1].Pairing.Gross.ShouldBe(Duration.FromHours(8));
     }
 
-    [Theory]
-    [InlineData("2027-01-18T08:00", "2027-01-19T00:01", true)]
-    [InlineData("2027-01-18T09:00", "2027-01-19T23:59", true)]
-    [InlineData("2027-01-18T09:00", "2027-01-20T00:00", false)]
-    public void RN_005_the_late_exit_enters_the_open_workday_up_to_the_end_of_the_local_date_of_its_entry_plus_the_maximum(
-        string entry, string exit, bool late)
+    [Fact]
+    public void RN_005_without_a_schedule_the_first_exit_after_the_maximum_is_the_late_exit_whatever_its_date_and_zone()
     {
-        // Without a schedule: from the date after the one of ClockIn + 16 h on, the exit opens its own workday (RN-025 c) instead of entering this one.
-        var calendar = Around(Monday, Wednesday);
-        var clockOut = Out(exit);
+        // Nothing gives the exit of the Wednesday to another shift, so it is the late exit of RN-005. A bound by date would depend on the zone, and
+        // without schedules the grouping does not (INV-04).
+        var clockOut = Out($"{Wednesday}T10:00");
 
-        var groups = Group(calendar, In(entry), clockOut);
+        foreach (var zone in new[] { MexicoCity, Mazatlan })
+        {
+            var group = Group(Around(zone, Monday, Wednesday), In($"{Monday}T09:00"), clockOut).ShouldHaveSingleItem();
 
-        if (late)
-        {
-            groups.ShouldHaveSingleItem().Late.ShouldBe([clockOut]);
-        }
-        else
-        {
-            groups.Count.ShouldBe(2);
-            groups[0].Late.ShouldBeEmpty();
-            groups[0].OpenUntil.ShouldBe(At($"{Tuesday}T01:00"));
-            groups[1].WorkdayDate.ShouldBe(Day(Wednesday));
-            groups[1].Anomalies.ShouldBe([new MissingPunch(PunchTypeCode.ClockIn, clockOut.PunchId)]);
+            group.Late.ShouldBe([clockOut]);
+            group.OpenUntil.ShouldBe(At($"{Tuesday}T01:00"));
         }
     }
 

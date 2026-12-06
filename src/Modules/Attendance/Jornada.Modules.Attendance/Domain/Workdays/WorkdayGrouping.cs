@@ -20,8 +20,8 @@ internal sealed record WorkdayGroupingRules(
 /// <param name="Scheduled">The scheduled hours of its date, when RN-004 gave it that shift (only one workday of a date takes it); null otherwise.</param>
 /// <param name="Pairing">The pairing of its punches (RN-022).</param>
 /// <param name="Late">
-/// The late exit (RN-005): the first <c>ClockOut</c> after <c>ClockIn + open_workday_max_hours</c> while it had no exit, on the local date of that instant
-/// at the latest, that RN-025 (c) does not give to another shift. It enters with <c>OutOfSequence</c> and is not paired. Empty or one punch.
+/// The late exit (RN-005): the first <c>ClockOut</c> after <c>ClockIn + open_workday_max_hours</c> while it had no exit, if RN-025 (c) does not give it
+/// to another shift. It enters with <c>OutOfSequence</c> and is not paired. Empty or one punch.
 /// </param>
 /// <param name="OpenUntil">
 /// When its last segment has no exit: <c>min(scheduled end + missing_clockout_grace_hours, ClockIn + open_workday_max_hours)</c> (RN-005). Before it the
@@ -107,7 +107,7 @@ internal static class WorkdayGrouping
                 // only if RN-025 (c) does not give it to another shift.
                 current.Add(punch);
             }
-            else if (current.IsOpen && IsLateExit(current, punch, reach, calendar, rules))
+            else if (current.IsOpen && IsLateExit(current, punch, calendar, rules))
             {
                 // RN-005: the late exit enters the open workday with OutOfSequence.
                 current.AddLate(punch);
@@ -204,14 +204,12 @@ internal static class WorkdayGrouping
     }
 
     /// <summary>
-    /// RN-005: the late exit of the open workday is the first <c>ClockOut</c> after <c>ClockIn + open_workday_max_hours</c>, on the local date of that
-    /// instant at the latest, that RN-025 (c) does not give to another shift. Any other punch after that instant opens a workday of its own.
+    /// RN-005: the late exit of the open workday is the first <c>ClockOut</c> after <c>ClockIn + open_workday_max_hours</c>, if RN-025 (c) does not give
+    /// it to another shift. Any other punch after that instant opens a workday of its own. No date bounds it: the local date depends on the zone, and
+    /// the grouping without schedules does not (INV-04).
     /// </summary>
-    private static bool IsLateExit(Builder current, WorkdayPunch punch, Instant reach, WorkdayCalendar calendar, WorkdayGroupingRules rules) =>
-        punch.Type == PunchTypeCode.ClockOut
-        && !current.HasLateExit
-        && calendar.At(calendar.DayOf(punch.At)).LocalDay.Start <= reach
-        && !BelongsToAnotherShift(current, punch, calendar, rules);
+    private static bool IsLateExit(Builder current, WorkdayPunch punch, WorkdayCalendar calendar, WorkdayGroupingRules rules) =>
+        punch.Type == PunchTypeCode.ClockOut && !current.HasLateExit && !BelongsToAnotherShift(current, punch, calendar, rules);
 
     /// <summary>RN-004 and RN-025 (c) for a punch after the first of the workday: whether they give it another shift (<see cref="IsAnotherShift"/>).</summary>
     private static bool BelongsToAnotherShift(Builder current, WorkdayPunch punch, WorkdayCalendar calendar, WorkdayGroupingRules rules)
