@@ -421,7 +421,7 @@ Revertir el squash. La migración solo agrega una columna nula y un índice: el 
 | ID | Prueba(s) |
 |---|---|
 | RF-MAR-010 CA1, RN-025 a, RN-005, P-2 (con horario hasta las 18:00 y umbral de 4 h, a las 22:00 sin salida hay `MissingPunch(ClockOut)` y la jornada queda incompleta sin horas estimadas; el sistema no crea la salida) | `WorkdayEndToEndTests.RF_MAR_010_CA1_an_entry_with_a_schedule_until_18_00_lacks_its_exit_at_22_00_and_its_workday_is_incomplete_without_estimated_hours` |
-| RF-MAR-008 CA1, RN-004 (turno de 22:00 a 06:00, entrada a las 21:55 y salida a las 06:03: una sola jornada con fecha del lunes, 8 h 08 min brutas, nocturna) | `WorkdayEndToEndTests.RF_MAR_008_CA1_a_shift_from_22_00_to_06_00_punched_at_21_55_and_06_03_is_one_night_workday_of_the_date_of_its_start_with_8_h_08_min_gross` |
+| RF-MAR-008 CA1, RN-004, RN-005 (turno de 22:00 a 06:00, entrada a las 21:55 y salida a las 06:03: una sola jornada con fecha del lunes, 8 h 08 min brutas, nocturna; a las 00:30 la detección no encola la fecha y un recálculo la deja abierta hasta las 10:00 sin faltantes) | `WorkdayEndToEndTests.RF_MAR_008_CA1_a_shift_from_22_00_to_06_00_punched_at_21_55_and_06_03_is_one_night_workday_of_the_date_of_its_start_with_8_h_08_min_gross` |
 
 ### Pruebas
 

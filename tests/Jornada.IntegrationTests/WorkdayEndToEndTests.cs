@@ -122,8 +122,16 @@ public sealed class WorkdayEndToEndTests(SqlServerFixture sql)
         await RecalculateAsync(worker);
         clock.Now = At(tuesday, 0, 30);
         await DetectAsync(worker);
+        (await QueueAsync(worker)).ShouldBeEmpty("its deadline, 10:00 of Tuesday, has not passed: the change of calendar day does not close it");
+        jobs.Enqueued.Count.ShouldBe(1, "nor does the detection ask for the job");
+
+        // A recalculation at 00:30, before the deadline, keeps it open and opens no missing punch (RN-005, RN-025).
+        await RequeueAsync(worker, employee, monday, clock.Now);
+        await RecalculateAsync(worker);
+        (await QueueAsync(worker)).ShouldBeEmpty("the recalculation took the date");
         var open = (await RecordsAsync(worker, employee)).ShouldHaveSingleItem();
         (open.WorkdayDate, open.IsOpen, open.OpenUntilUtc).ShouldBe((monday.ToDateOnly(), true, (DateTime?)At(tuesday, 10, 0).ToDateTimeUtc()));
+        (await MissingAsync(worker, employee)).ShouldBeEmpty();
 
         // 06:03 of Tuesday: the exit closes the same workday.
         clock.Now = At(tuesday, 6, 3);
@@ -226,6 +234,16 @@ public sealed class WorkdayEndToEndTests(SqlServerFixture sql)
         using var tenantScope = TenantScope.Begin(Tenant);
         await using var scope = worker.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<MissingPunchDetectionJob>().RunAsync(Tenant, Token);
+    }
+
+    /// <summary>Queues a recalculation of the date, as a change of its inputs would.</summary>
+    private static async Task RequeueAsync(ServiceProvider worker, EmployeeId employee, LocalDate date, Instant now)
+    {
+        using var tenantScope = TenantScope.Begin(Tenant);
+        await using var scope = worker.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<AttendanceDbContext>();
+        context.RecalcQueue.Add(new RecalcQueueEntry { EmployeeId = employee, WorkdayDate = date.ToDateOnly(), Reason = "TestRecalculation", EnqueuedAtUtc = now.ToDateTimeUtc() });
+        await context.SaveChangesAsync(Token);
     }
 
     private static async Task<List<WorkdayRecord>> RecordsAsync(ServiceProvider worker, EmployeeId employee)
