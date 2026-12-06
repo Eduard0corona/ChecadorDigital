@@ -204,12 +204,19 @@
         "dependencies": {
           "Jornada.Application": "[1.0.0, )",
           "Jornada.Modules.Attendance.Contracts": "[1.0.0, )",
+          "Jornada.Modules.Scheduling.Contracts": "[1.0.0, )",
           "Jornada.Modules.TimeTracking.Contracts": "[1.0.0, )",
           "Jornada.SharedKernel": "[1.0.0, )"
         }
       },
       "jornada.modules.attendance.contracts": {
         "type": "Project"
+      },
+      "jornada.modules.scheduling.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Jornada.SharedKernel": "[1.0.0, )"
+        }
       },
       "jornada.modules.timetracking.contracts": {
         "type": "Project",
