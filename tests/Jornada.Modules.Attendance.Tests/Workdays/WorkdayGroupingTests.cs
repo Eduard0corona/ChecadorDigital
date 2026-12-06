@@ -568,14 +568,15 @@ public sealed class WorkdayGroupingTests
         withoutSchedule.Anomalies.ShouldBe([new MissingPunch(PunchTypeCode.ClockIn, orphan.PunchId)]);
         withoutSchedule.Pairing.Gross.ShouldBe(Duration.FromHours(1));
 
-        // (a) The same split shift: the exit at 14:00 without its entry and the segment of 16:00 to 20:00 are one workday, not a DoubleShift.
-        var split = Shift(($"{Monday}T09:00", $"{Monday}T14:00"), ($"{Monday}T16:00", $"{Monday}T20:00"));
-        var lunch = Out($"{Monday}T14:00");
-        var splitGroup = Group(Around(Monday, Monday, (Monday, split)), lunch, In($"{Monday}T16:00"), Out($"{Monday}T20:00")).ShouldHaveSingleItem();
+        // (a) The same split shift: the exit at 12:00 without its entry and the segment of 18:00 to 21:00 are one workday, not a DoubleShift.
+        // The gap of 6 h is not below the merge gap, so only (a) joins them.
+        var split = Shift(($"{Monday}T09:00", $"{Monday}T12:00"), ($"{Monday}T18:00", $"{Monday}T21:00"));
+        var lunch = Out($"{Monday}T12:00");
+        var splitGroup = Group(Around(Monday, Monday, (Monday, split)), lunch, In($"{Monday}T18:00"), Out($"{Monday}T21:00")).ShouldHaveSingleItem();
 
         splitGroup.Scheduled.ShouldBe(split);
         splitGroup.Anomalies.ShouldBe([new MissingPunch(PunchTypeCode.ClockIn, lunch.PunchId)]);
-        splitGroup.Pairing.Gross.ShouldBe(Duration.FromHours(4));
+        splitGroup.Pairing.Gross.ShouldBe(Duration.FromHours(3));
 
         // (b) with a gap not below the merge gap, another workday.
         Group(Around(Monday, Monday), orphan, In($"{Monday}T14:00"), Out($"{Monday}T15:00")).Count.ShouldBe(2);
