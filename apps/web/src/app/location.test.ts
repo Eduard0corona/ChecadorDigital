@@ -188,7 +188,7 @@ describe('readLocation (RF-VER-001: one reading at the moment of the punch, up t
     expect(fake.cleared).toEqual([1]);
   });
 
-  it('CA2: keeps waiting for a better one, and when the time runs out records the most accurate it got', async () => {
+  it('RF_VER_001_CA2_keeps_reading_until_the_timeout_and_then_records_the_most_accurate_reading_it_got', async () => {
     vi.useFakeTimers();
     const fake = fakeGeolocation();
     const reading = readLocation(fake.geolocation, 50, 15_000);
@@ -221,7 +221,7 @@ describe('readLocation (RF-VER-001: one reading at the moment of the punch, up t
     expect(fake.cleared).toEqual([1]);
   });
 
-  it('CA3: ends at once when the person refuses the location', async () => {
+  it('ends at once when the person refuses the location (RF-VER-001 CA3)', async () => {
     vi.useFakeTimers();
     const fake = fakeGeolocation();
     const reading = readLocation(fake.geolocation, 50, 15_000);

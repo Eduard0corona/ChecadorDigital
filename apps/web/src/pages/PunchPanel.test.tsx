@@ -802,7 +802,7 @@ describe('PunchPanel (UX-010 in the web, BLK-F0-012)', () => {
 });
 
 describe('PunchPanel, the location of the punch (RF-VER-001 in the web, BLK-F1-010 part 10h-1)', () => {
-  it('RF_VER_001_CA1_a_rule_that_reads_the_zone_says_so_before_the_browser_asks_and_sends_one_reading_taken_at_the_moment_of_the_punch', async () => {
+  it('says before the browser asks that the rule reads the zone, and sends one reading taken at the moment of the punch (RF-VER-001)', async () => {
     const browser = locating({ kind: 'reading', evidence: reading });
     const { posts } = renderPanel([], ['accept'], dayAsking('Geofence'), browser.environment);
     await enabled(/Registrar entrada/);
