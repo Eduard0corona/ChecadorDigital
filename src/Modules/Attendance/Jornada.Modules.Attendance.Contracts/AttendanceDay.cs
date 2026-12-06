@@ -1,0 +1,67 @@
+using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
+using Jornada.SharedKernel;
+using NodaTime;
+
+namespace Jornada.Modules.Attendance.Contracts;
+
+/// <summary>
+/// The attendance of a worker on a date of a labour relation in force (<see cref="IAttendanceQueries.GetAttendanceDaysAsync"/>): where they were placed,
+/// what the date was and the workdays calculated on it, if any. What the daily fact projects (04 §2.2, BLK-F1-017 part 17f-2). Identifiers, values of
+/// the calendar and minutes only: no time of a punch, no place, no name.
+/// </summary>
+/// <param name="Employee">The worker.</param>
+/// <param name="Date">The date (<c>WorkdayDate</c>, RN-004).</param>
+/// <param name="EmployerId">The employer of the labour relation in force on the date (RF-REP-011).</param>
+/// <param name="WorkSiteId">The work site of the adscription in force on the date.</param>
+/// <param name="DepartmentId">The department of that adscription; null without one.</param>
+/// <param name="DayKind">The kind of the date (RN-041): <c>Workday</c>, <c>NonWorkingDay</c>, <c>RestDay</c> or <c>Holiday</c>.</param>
+/// <param name="IsHoliday">Whether a mandatory rest day applies (RN-041), also on a rest day.</param>
+/// <param name="DesignatedToWork">Whether the worker is designated to work on that holiday (art. 75).</param>
+/// <param name="WorkMode">The work mode of the date (RN-140): <c>OnSite</c>, <c>Remote</c> or <c>Field</c>, never hybrid.</param>
+/// <param name="ReferenceTimeZone">The IANA zone that governs the date (RN-002).</param>
+/// <param name="ScheduledMinutes"><c>S_d</c> (RN-040): the scheduled minutes of the date; 0 when it is not scheduled.</param>
+/// <param name="Workdays">The calculated workdays of the date by their place among them: none, one, or more than one (<c>DoubleShift</c>, RN-005).</param>
+/// <param name="OpenMissingPunches">How many missing punches of the date stand (RN-025).</param>
+public sealed record AttendanceDay(
+    EmployeeId Employee,
+    LocalDate Date,
+    Guid EmployerId,
+    Guid WorkSiteId,
+    Guid? DepartmentId,
+    string DayKind,
+    bool IsHoliday,
+    bool DesignatedToWork,
+    string WorkMode,
+    string ReferenceTimeZone,
+    int ScheduledMinutes,
+    IReadOnlyList<CalculatedWorkday> Workdays,
+    int OpenMissingPunches);
+
+/// <summary>A calculated workday of a date (06 ENT-WorkdayRecord): what calculated it, how it classifies, its minutes and its flags.</summary>
+/// <param name="Ordinal">Its place among the workdays of its date, from 1.</param>
+/// <param name="CalculationVersion">The version of the calculation that wrote it (RN-222).</param>
+/// <param name="RuleSetVersion">The set of rules in force it was calculated with (RN-222).</param>
+/// <param name="WorkdayType">The classification that governs it (RN-045): <c>Day</c>, <c>Night</c> or <c>Mixed</c>.</param>
+/// <param name="ActualWorkdayType">The real classification of its effective intervals (INV-07).</param>
+/// <param name="GrossMinutes">The minutes from its first entry to its last exit.</param>
+/// <param name="ComputableBreakMinutes">The minutes of the breaks that count as time worked.</param>
+/// <param name="NonComputableBreakMinutes">The minutes of the breaks that do not.</param>
+/// <param name="EarlyArrivalExcludedMinutes">The minutes before the shift that do not count (RN-027).</param>
+/// <param name="EffectiveMinutes"><c>W_d</c> (RN-026).</param>
+/// <param name="ProvisionalMinutes">The part of <c>W_d</c> that rests on punches "en revisión" (RN-030).</param>
+/// <param name="DisputedMinutes">The part of <c>W_d</c> resolved by the employer (RN-162).</param>
+/// <param name="Flags">Its flags (RN-031).</param>
+public sealed record CalculatedWorkday(
+    int Ordinal,
+    int CalculationVersion,
+    string RuleSetVersion,
+    string WorkdayType,
+    string ActualWorkdayType,
+    int GrossMinutes,
+    int ComputableBreakMinutes,
+    int NonComputableBreakMinutes,
+    int EarlyArrivalExcludedMinutes,
+    int EffectiveMinutes,
+    int ProvisionalMinutes,
+    int DisputedMinutes,
+    WorkdayStates Flags);

@@ -88,6 +88,9 @@ public static class WorkerHost
         // And the recalculation of the workdays (05 §11.2, BLK-F1-017 part 17c-2): the consumer that queues the dates whose inputs changed and the job of
         // each tenant that recalculates them.
         builder.Services.AddAttendanceWorker();
+
+        // And the daily fact of each worker (05 §11.1, BLK-F1-017 part 17f-2): the consumer that rebuilds the date whose workdays were recalculated.
+        builder.Services.AddReportingWorker();
         return builder;
     }
 
