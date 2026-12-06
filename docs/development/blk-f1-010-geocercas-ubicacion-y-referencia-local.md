@@ -1,6 +1,6 @@
 # BLK-F1-010 — Geocercas, ubicación y referencia local
 
-> **Estado (5-dic-2026):** en curso. La parte 10a-1 está en `main` (Eduard0corona/ChecadorDigital#206), y la parte 10a-2 es este PR.
+> **Estado (5-dic-2026):** en curso. Las partes 10a-1 y 10a-2 están en `main` (Eduard0corona/ChecadorDigital#206 y Eduard0corona/ChecadorDigital#207), y la parte 10b-1 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-009. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-009.
 >
@@ -8,9 +8,9 @@
 >
 > 1. **10a**: el núcleo puro, sin tablas ni rutas, en dos PR:
 >    - **10a-1** (§1): la geometría de Organización. Distancia sobre el elipsoide, UTM, formas válidas, RN-142, los dos redondeos de D34 y varias geocercas por centro (ADR-IMP-006);
->    - **10a-2** (este PR; §2): la lectura de ubicación en TimeTracking. Su forma (07 `LocationEvidence`), el compromiso `locationCommitment` (05 §5.3), los detectores `MockLocationDetected`, `LowLocationAccuracy` y `ApproximateLocationOnly`, y la ubicación libre.
+>    - **10a-2** (§2): la lectura de ubicación en TimeTracking. Su forma (07 `LocationEvidence`), el compromiso `locationCommitment` (05 §5.3), los detectores `MockLocationDetected`, `LowLocationAccuracy` y `ApproximateLocationOnly`, y la ubicación libre.
 > 2. **10b**: las geocercas en la API, en dos PR:
->    - **10b-1**: `org.Geofence` y `org.GeofenceVersion` (con `geography` y GeoJSON), su alta, su nueva versión, su desactivación y su historial, con reautenticación y auditoría con antes y después (RF-ADM-004);
+>    - **10b-1** (este PR; §3): `org.Geofence` y `org.GeofenceVersion` (con `geography` y GeoJSON), su alta, su nueva versión, su desactivación y su historial, con reautenticación y auditoría con antes y después (RF-ADM-004);
 >    - **10b-2**: "simular marcaje en este punto" (`POST /geofences/evaluate`), la consulta de Organización para el marcaje, `max_accuracy_m` y `margin_m` en la política del marcaje, y el aviso de RF-ADM-003 CA2.
 > 3. **10c**: la referencia local en Plataforma. `plat.Municipality` con el Marco Geoestadístico del INEGI cargado desde nuestro Blob, municipio → zona IANA, y una prueba de que geocodificar no hace ninguna llamada de red.
 > 4. **10d**: la ubicación en el marcaje, en dos PR:
@@ -94,7 +94,7 @@ Funciones puras e `internal` en `TimeTracking/Domain/`. La parte 10d-1 las conec
 - **`LocationReading`**: la lectura de 07 `LocationEvidence`, o los campos que no la siguen, en su orden:
   - `lat` y `lon` por sus patrones y dentro del globo;
   - `accuracyM` de 0 a 100,000;
-  - `fixAt` como un `Instant` de 07, en UTC con milisegundos;
+  - `fixAt` como un `Instant` de 07, en UTC con milisegundos: el texto debe ser el que el patrón vuelve a escribir (así no pasa un año con signo, `-2027-…`, que NodaTime sí leería) y su año va de 2 a 9998, como la hora del sobre (MINOR de Eduard0corona/ChecadorDigital#207, corregido en 10b-1);
   - `mocked` y `approximate`.
 
   Conserva el texto de los grados tal como lo escribió el teléfono. Su `ToString` no los muestra. Una lectura mal formada es un sobre mal formado (`MalformedEnvelope`), que se rechaza antes de que exista el marcaje.
@@ -125,3 +125,56 @@ Funciones puras e `internal` en `TimeTracking/Domain/`. La parte 10d-1 las conec
 **Cambios a docs propuestos:**
 
 - 05 §5.3: el ejemplo de `locationCommitment` con milisegundos, `fix=2027-01-15T15:01:55.000Z`, como 07 `Instant`.
+
+## 3. Las geocercas en la API (parte 10b-1)
+
+Las tablas, los cinco endpoints de 07 API-Geofences y su bitácora. Usa las formas de 10a-1 (`GeofenceShapes`); la evaluación en el marcaje llega en 10d-2.
+
+- **`org.Geofence`** (06 ENT-Geofence, `Mutable`): el centro, el nombre, el estado y la `RowVersion` que serializa una versión nueva y la desactivación (`If-Match`). Índice único filtrado `(TenantId, WorkSiteId, Name)` sobre las activas.
+- **`org.GeofenceVersion`** (06 ENT-GeofenceVersion, `ContentImmutable`): solo `ValidToUtc` se escribe, una vez, cuando llega la versión siguiente o la desactivación. Un `UPDATE` de cualquier otra columna lo niega la base (TST-004 y la prueba de CA2).
+  - El círculo guarda su centro con los grados tal como llegaron (`decimal(9,6)`) y su radio; el polígono, su anillo cerrado y antihorario.
+  - `Area` es `geography` SRID 4326 con índice espacial (`SIX_GeofenceVersion_Area`, `GEOGRAPHY_AUTO_GRID`), para las consultas administrativas de 06.
+  - `GeoJson` es el `Feature` de RFC 7946 que descargará la app (10e): un `Point` con `radiusM` para el círculo, o el `Polygon`.
+  - Una sola versión abierta por geocerca (índice único filtrado `ValidToUtc IS NULL`); el cierre y la apertura van en el mismo `SaveChanges`, como los valores de política (BLK-F1-005).
+- **Endpoints** (`/api/v1`, etiqueta `API-Geofences`):
+  - `GET /work-sites/{workSiteId}/geofences`: las geocercas del centro por nombre, con su versión vigente; filtro `status`, `limit` y `cursor` como el resto de Estructura. `Geofence.View` (HR, ADM, AUD, DEV, SUP).
+  - `POST /work-sites/{workSiteId}/geofences`: alta con `Idempotency-Key`; 201 con `Location` y `ETag`.
+  - `PUT /geofences/{geofenceId}`: con `If-Match`. Un cambio de forma cierra la versión vigente en ese instante y abre la nueva (RF-ADM-004 CA2).
+  - `POST /geofences/{geofenceId}/deactivate`: con `If-Match`; cierra la versión vigente. Nunca se elimina.
+  - `GET /geofences/{geofenceId}/versions`: el historial, la más reciente primero, paginado.
+
+  Las escrituras piden `Geofence.Manage` (HR, ADM), una autenticación de los últimos 10 minutos (SEC-024) y el alcance del autor sobre el centro (SEC-028).
+- **La bitácora** (SEC-045): `GeofenceCreated`, `GeofenceChanged` y `GeofenceDeactivated` en `compl.AuditEntry`, con el nombre y el estado de la fila y, en `version`, la versión antes y después: su id, su forma, el centro y el radio o los vértices (latitud primero, como texto) y su periodo. La cadena de la bitácora la verifica `AuditChainVerifier`.
+- **TST-050**: las cinco operaciones en `OperationFixtures` (aislamiento entre tenants y matriz de roles).
+- **Cliente:** `packages/api-client` regenerado con Orval (`api-geofences`); la web lo usa en 10g.
+
+**Decisiones y supuestos de la parte:**
+
+- `SUPUESTO:` un nombre repetido entre las geocercas activas de un centro es 409 `DuplicateGeofenceName`, como `DuplicateWorkSiteCode`. 07 no nombra el código; va como propuesta de cambio a docs.
+- `SUPUESTO:` el `Area` de un círculo es su centro. SQL Server no tiene círculo geodésico, y el centro con `RadiusM` es el círculo exacto; el evaluador de 10a-1 mide sobre el elipsoide. Un `BufferWithTolerance` sería un polígono aproximado y se confundiría con la forma real.
+- `SUPUESTO:` las lecturas no se filtran por alcance, igual que los centros de trabajo (BLK-F1-002): quien tiene `Geofence.View` ve las geocercas de cualquier centro del tenant. Las escrituras sí piden el alcance.
+- `SUPUESTO:` una geocerca desactivada no toma versiones (409 `ReferenceInactive`): una zona que vuelve es una geocerca nueva, y su nombre queda libre al desactivarla.
+- `SUPUESTO:` cambiar solo el nombre no crea versión: el nombre vive en la geocerca, y un marcaje guarda la versión de la forma con la que se evaluó.
+- `SUPUESTO:` un `PUT` con el mismo nombre y la misma forma no escribe nada y responde la geocerca como está, sin importar el `If-Match` (RFC 9110 §13.1.1). Desactivar una inactiva también responde sin escribir. Los grados se comparan como números: `25.68660` es `25.6866`.
+- `SUPUESTO:` la CK de la base es la de 06 (`RadiusM >= 30`), y la API exige de 50 a 2,000 m (RF-VER-002). La propuesta de 10a-1 de llevar la CK a `BETWEEN 50 AND 2000` sigue en pie.
+- `SUPUESTO:` los grados de una geocerca no son datos personales: son el lugar de un centro de trabajo, no de una persona. Por eso la bitácora los guarda, a diferencia de la ubicación del marcaje (PRV-015).
+- `SUPUESTO:` las dos lecturas las hacen los roles de `Geofence.View` en la matriz de permisos (HR, ADM, AUD, DEV, SUP), que es lo que TST-050 compara con `x-roles`. 07 nombra menos: "HR, ADM, DEV (R)" para la lista y "HR, ADM, AUD" para el historial. Va como propuesta de cambio a docs.
+
+**Trazabilidad:**
+
+| ID | Prueba |
+|---|---|
+| RF-ADM-004 CA1 (un círculo y un polígono de 8 vértices en un centro, en la base con su `geography` y su índice espacial) | `GeofenceEndpointsTests` › `RF_ADM_004_CA1_human_resources_draw_a_circle_and_a_polygon_of_8_vertices_on_a_work_site_and_see_them_on_it`; `GeofenceRulesTests` › `RF_ADM_004_CA1_a_polygon_of_8_vertices_given_clockwise_is_kept_counter_clockwise_and_closed_in_the_area_and_the_GeoJSON` |
+| RF-ADM-004 CA2 (un radio nuevo es una versión nueva y la anterior se conserva con su periodo; la versión no se edita) | `GeofenceEndpointsTests` › `RF_ADM_004_CA2_a_new_radius_is_a_new_version_and_the_one_before_is_kept_with_its_period` |
+| RF-ADM-004 (desactivar, rechazos por campo, nombre y centro; CK de la base) | `GeofenceEndpointsTests` › `RF_ADM_004_a_geofence_is_deactivated_…`, `RF_ADM_004_a_geofence_is_refused_…`; `GeofenceRulesTests` › `A_draft_that_is_not_a_valid_shape_says_why_on_its_field_without_repeating_a_degree` |
+| SEC-045 (quién, cuándo, la versión antes y después, y su hash encadenado) | `GeofenceEndpointsTests` › `SEC_045_each_change_of_a_geofence_is_in_the_audit_log_…`; `GeofenceRulesTests` › `SEC_045_the_audit_log_keeps_…` (dos) |
+| SEC-024 (reautenticación para escribir, no para leer) | `GeofenceEndpointsTests` › `SEC_024_changing_a_geofence_needs_an_authentication_of_the_last_ten_minutes_and_reading_them_does_not` |
+| SEC-028 (el alcance sobre el centro) | `GeofenceEndpointsTests` › `SEC_028_human_resources_of_one_work_site_draw_its_geofences_and_not_those_of_another` |
+| SEC-003 (otro tenant) | `GeofenceEndpointsTests` › `SEC_003_the_geofences_of_another_tenant_are_neither_listed_changed_deactivated_nor_shown_with_their_versions`, y TST-050 |
+| TST-050 (aislamiento y `x-roles` de las cinco operaciones) | `OperationFixtures` (Geofences_List, Geofences_Create, Geofences_Update, Geofences_Deactivate, Geofences_Versions) |
+
+**Cambios a docs propuestos:**
+
+- 07 API-Geofences: el código 409 `DuplicateGeofenceName`, el 409 `ReferenceInactive` de una geocerca o un centro inactivos, y los roles de las dos lecturas como `Geofence.View` de la matriz (HR, ADM, AUD, DEV, SUP).
+- 06 ENT-GeofenceVersion: `Area` de un círculo es su centro; el índice único filtrado de la versión abierta.
+- 07 API-Geofences: `POST /geofences/evaluate` llega en la parte 10b-2.

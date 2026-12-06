@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using NetTopologySuite.Geometries;
 
 #nullable disable
 
@@ -725,6 +726,159 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_Employment_TerminationReason", "([TerminationDate] IS NULL AND [TerminationReasonCode] IS NULL) OR ([TerminationDate] IS NOT NULL AND [TerminationReasonCode] IS NOT NULL AND [TerminationReasonCode] IN ('Resignation', 'Dismissal', 'MutualAgreement', 'EndOfTerm', 'Retirement', 'Death', 'Other', 'EmployerTransfer'))");
                         });
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.Geofence", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .HasDefaultValue("Active")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("WorkSiteId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkSiteId");
+
+                    b.HasIndex(new[] { "TenantId", "WorkSiteId", "Name" }, "IX_Geofence_TenantId_WorkSiteId_Name");
+
+                    b.HasIndex(new[] { "TenantId", "WorkSiteId", "Name" }, "UQ_Geofence_TenantId_WorkSiteId_Name_Active")
+                        .IsUnique()
+                        .HasFilter("[Status] = 'Active'");
+
+                    b.ToTable("Geofence", "org", t =>
+                        {
+                            t.HasCheckConstraint("CK_Geofence_Status", "[Status] IN ('Active', 'Inactive')");
+                        });
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.GeofenceVersion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Geometry>("Area")
+                        .IsRequired()
+                        .HasColumnType("geography");
+
+                    b.Property<decimal?>("CenterLatitude")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("decimal(9,6)");
+
+                    b.Property<decimal?>("CenterLongitude")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("decimal(9,6)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("GeoJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("GeofenceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int?>("RadiusM")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Shape")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(8)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("ValidFromUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<DateTime?>("ValidToUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GeofenceId");
+
+                    b.HasIndex("TenantId", "GeofenceId")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_GeofenceVersion_TenantId_GeofenceId_Open")
+                        .HasFilter("[ValidToUtc] IS NULL");
+
+                    b.HasIndex("TenantId", "GeofenceId", "ValidFromUtc")
+                        .HasDatabaseName("IX_GeofenceVersion_TenantId_GeofenceId_ValidFromUtc");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("TenantId", "GeofenceId", "ValidFromUtc"), new[] { "ValidToUtc" });
+
+                    b.ToTable("GeofenceVersion", "org", t =>
+                        {
+                            t.HasTrigger("TR_GeofenceVersion_ContentImmutable");
+
+                            t.HasCheckConstraint("CK_GeofenceVersion_Center", "[CenterLatitude] IS NULL OR ([CenterLatitude] BETWEEN -90 AND 90 AND [CenterLongitude] BETWEEN -180 AND 180)");
+
+                            t.HasCheckConstraint("CK_GeofenceVersion_Circle", "([Shape] = 'Circle' AND [CenterLatitude] IS NOT NULL AND [CenterLongitude] IS NOT NULL AND [RadiusM] IS NOT NULL) OR ([Shape] = 'Polygon' AND [CenterLatitude] IS NULL AND [CenterLongitude] IS NULL AND [RadiusM] IS NULL)");
+
+                            t.HasCheckConstraint("CK_GeofenceVersion_GeoJson", "ISJSON([GeoJson], OBJECT) = 1");
+
+                            t.HasCheckConstraint("CK_GeofenceVersion_RadiusM", "[RadiusM] IS NULL OR [RadiusM] >= 30");
+
+                            t.HasCheckConstraint("CK_GeofenceVersion_Shape", "[Shape] IN ('Circle', 'Polygon')");
+
+                            t.HasCheckConstraint("CK_GeofenceVersion_Validity", "[ValidToUtc] IS NULL OR [ValidToUtc] >= [ValidFromUtc]");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("Jornada.Modules.Organization.Persistence.Invitation", b =>
@@ -1676,6 +1830,26 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired()
                         .HasConstraintName("FK_Employment_Employer");
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.Geofence", b =>
+                {
+                    b.HasOne("Jornada.Modules.Organization.Persistence.WorkSite", null)
+                        .WithMany()
+                        .HasForeignKey("WorkSiteId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_Geofence_WorkSite");
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.GeofenceVersion", b =>
+                {
+                    b.HasOne("Jornada.Modules.Organization.Persistence.Geofence", null)
+                        .WithMany()
+                        .HasForeignKey("GeofenceId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_GeofenceVersion_Geofence");
                 });
 
             modelBuilder.Entity("Jornada.Modules.Organization.Persistence.Invitation", b =>

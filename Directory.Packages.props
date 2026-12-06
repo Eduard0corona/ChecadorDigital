@@ -148,6 +148,12 @@
     -->
     <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.15" />
     <!--
+      El tipo geography de SQL Server en EF Core (MIT; publicada el 2026-11-10): org.GeofenceVersion.Area (06 ENT-GeofenceVersion, BLK-F1-010 parte 10b-1).
+      Solo Organization la referencia. Arrastra NetTopologySuite 2.6.0 (ya fijada arriba) y NetTopologySuite.IO.SqlServerBytes 2.1.0 (BSD-3-Clause,
+      publicada el 2022-02-16, sin otras dependencias), que lee y escribe el formato binario de geography; ninguna trae otra licencia.
+    -->
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer.NetTopologySuite" Version="10.0.15" />
+    <!--
       Herramientas de diseño de EF Core (MIT) para generar las migraciones con dotnet-ef (herramienta local en .config/dotnet-tools.json). Solo la
       referencia Jornada.IntegrationTests, que es el proyecto de arranque de diseño (fábricas IDesignTimeDbContextFactory en Support/); nunca un host.
     -->

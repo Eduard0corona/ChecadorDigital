@@ -91,13 +91,28 @@ internal sealed partial class LocationReading
             fields.Add("accuracyM");
         }
 
-        var fix = fixAt is null ? null : FixPattern.Parse(fixAt) is { Success: true } parsed ? parsed.Value : (Instant?)null;
+        var fix = Fix(fixAt);
         if (fix is null)
         {
             fields.Add("fixAt");
         }
 
         return fields.Count == 0 ? new LocationReading(latitude!, longitude!, lat!.Value, lon!.Value, accuracyM, fix!.Value, mocked, approximate) : null;
+    }
+
+    /// <summary>
+    /// 07 <c>fixAt</c> as an instant, or null when it is not one of 07 (<c>^\d{4}-\d{2}-\d{2}T…\.\d{3}Z$</c>): the field <c>uuuu</c> of NodaTime also reads a
+    /// sign (<c>-2027-…</c>), so the text must be the one the pattern writes back, and its year from 2 to 9998, as <c>RecordPunch.WallClock</c> asks of the
+    /// time of the envelope (a year before 1 cannot become a <c>DateTime</c>).
+    /// </summary>
+    private static Instant? Fix(string? fixAt)
+    {
+        if (fixAt is null || FixPattern.Parse(fixAt) is not { Success: true } parsed || FixPattern.Format(parsed.Value) != fixAt)
+        {
+            return null;
+        }
+
+        return parsed.Value.InUtc().Year is < 2 or > 9998 ? null : parsed.Value;
     }
 
     /// <summary>

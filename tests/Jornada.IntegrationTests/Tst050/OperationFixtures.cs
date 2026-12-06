@@ -541,7 +541,32 @@ internal static class OperationFixtures
             Seed = static (database, tenant) => InvitedEmployeeAsync(database, tenant),
             Body = static (_, ids) => new { employeeIds = new[] { ids[EmployeeIds] } },
         },
+
+        // API-Geofences (BLK-F1-010 part 10b-1): a new geofence with a name of its own on each call (one active name per work site); a PUT repeats the
+        // seeded name and circle, so it writes no version, and a second deactivation answers the same geofence.
+        ["Geofences_List"] = new() { Seed = static (database, tenant) => WorkSiteAsync(database, tenant) },
+        ["Geofences_Create"] = new()
+        {
+            Seed = static (database, tenant) => WorkSiteAsync(database, tenant),
+            Body = static (_, _) => GeofenceBody("TST-050 " + Guid.NewGuid().ToString("N")),
+            Headers = static _ => Idempotent(),
+        },
+        ["Geofences_Update"] = new()
+        {
+            Seed = static (database, tenant) => GeofenceAsync(database, tenant),
+            Body = static (_, _) => GeofenceBody(SeededGeofenceName),
+            Headers = static ids => IfMatch(ids),
+        },
+        ["Geofences_Deactivate"] = new() { Seed = static (database, tenant) => GeofenceAsync(database, tenant), Headers = static ids => IfMatch(ids) },
+        ["Geofences_Versions"] = new() { Seed = static (database, tenant) => GeofenceAsync(database, tenant) },
     };
+
+    /// <summary>The name of the seeded geofences, which a PUT of the fixture repeats.</summary>
+    private const string SeededGeofenceName = "TST-050";
+
+    /// <summary>The circle of the seeded geofences as the API writes its Feature (the center as given, the radius in the properties).</summary>
+    private const string SeededGeofenceJson =
+        """{"type":"Feature","geometry":{"type":"Point","coordinates":[-100.3161,25.6866]},"properties":{"shape":"Circle","radiusM":150}}""";
 
     /// <summary>The priority of the seeded groups and of the bodies.</summary>
     private const int SeededPriority = 10;
@@ -722,6 +747,36 @@ internal static class OperationFixtures
             [Etag] = EntityTags.Format(version),
         };
     }
+
+    /// <summary>An active geofence with its circle in force on a new work site of the tenant, with the ETag of the geofence.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> GeofenceAsync(TestDatabase database, TenantId tenant)
+    {
+        var site = await WorkSiteAsync(database, tenant);
+        var id = Guid.CreateVersion7();
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            DECLARE @version TABLE (RowVersion binary(8));
+            INSERT INTO org.Geofence (Id, TenantId, WorkSiteId, Name, Status) OUTPUT inserted.RowVersion INTO @version VALUES (@id, @tenant, @site, @name, 'Active');
+            INSERT INTO org.GeofenceVersion (Id, TenantId, GeofenceId, Shape, CenterLatitude, CenterLongitude, RadiusM, Area, GeoJson, ValidFromUtc)
+            VALUES (NEWID(), @tenant, @id, 'Circle', 25.6866, -100.3161, 150, geography::Point(25.6866, -100.3161, 4326), @json, '2026-12-01T00:00:00');
+            SELECT RowVersion FROM @version;
+            """;
+        command.Parameters.AddWithValue("@id", id);
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@site", Guid.Parse(site["workSiteId"]));
+        command.Parameters.AddWithValue("@name", SeededGeofenceName);
+        command.Parameters.AddWithValue("@json", SeededGeofenceJson);
+        var version = (byte[])(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+        return new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["geofenceId"] = id.ToString(),
+            [Etag] = EntityTags.Format(version),
+        };
+    }
+
+    private static object GeofenceBody(string name) =>
+        new { name, shape = "Circle", center = new { type = "Point", coordinates = new[] { -100.3161m, 25.6866m } }, radiusM = 150 };
 
     /// <summary>A /24 of its own for each new range: two equal active networks at the same level are a 409.</summary>
     private static string RandomNetwork() => $"10.{System.Random.Shared.Next(0, 256)}.{System.Random.Shared.Next(0, 256)}.0/24";

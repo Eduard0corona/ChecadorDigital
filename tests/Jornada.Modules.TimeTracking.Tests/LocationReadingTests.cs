@@ -137,6 +137,9 @@ public sealed class LocationReadingTests
     [InlineData("2027-01-15T09:01:55.000-06:00")] // not UTC
     [InlineData("2027-01-15 15:01:55.000Z")]
     [InlineData("2027-02-30T15:01:55.000Z")]
+    [InlineData("-2027-01-15T15:01:55.000Z")] // NodaTime reads the sign of uuuu; 07 does not
+    [InlineData("0001-01-15T15:01:55.000Z")] // a year out of 2 to 9998, as the time of the envelope
+    [InlineData("9999-01-15T15:01:55.000Z")]
     [InlineData("")]
     [InlineData(null)]
     public void A_fix_that_is_not_an_instant_of_07_is_refused(string? fixAt)
