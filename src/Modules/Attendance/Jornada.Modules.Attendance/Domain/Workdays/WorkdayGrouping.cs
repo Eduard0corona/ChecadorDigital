@@ -192,7 +192,8 @@ internal static class WorkdayGrouping
     /// RN-005 after an exit (any <c>ClockOut</c>, also one without its entry): a new entry continues the workday if (a) both belong to the same
     /// scheduled split shift, or (b) the gap is below <c>segment_merge_gap_hours</c> and RN-004 does not give the entry another shift. In both cases the
     /// punches of the segment it opens stay within <c>ClockIn + open_workday_max_hours</c> of the workday, so its <c>W_d</c> never passes that value
-    /// (INV-01).
+    /// (INV-01). The segment ends at the next entry or at the first punch that RN-025 (c) gives to the shift of another date, which opens its own
+    /// workday; a near duplicate of the punch before it (RN-023) stays in the workday as a late punch and does not lose the exit of the segment.
     /// </summary>
     private static bool MayContinue(
         Builder current,
@@ -209,12 +210,25 @@ internal static class WorkdayGrouping
         }
 
         var reach = current.ReachWith(entry, rules);
-        for (var j = index; j < counted.Count && (j == index || counted[j].Type != PunchTypeCode.ClockIn); j++)
+        if (entry.At > reach)
         {
-            if (counted[j].At > reach)
+            return false;
+        }
+
+        for (var j = index + 1; j < counted.Count && counted[j].Type != PunchTypeCode.ClockIn; j++)
+        {
+            var punch = counted[j];
+            if (punch.At <= reach || IsNearDuplicate(counted[j - 1], punch, rules))
             {
-                return false;
+                continue;
             }
+
+            if (BelongsToAnotherShift(current, punch, calendar, rules, takenShifts))
+            {
+                break;
+            }
+
+            return false;
         }
 
         var (day, shift, _) = Associate(entry, calendar, rules);
@@ -250,6 +264,10 @@ internal static class WorkdayGrouping
     /// </summary>
     private static bool IsAnotherShift(Builder current, WorkdayPunch punch, CalendarDay day, ScheduledHours? shift, HashSet<LocalDate> takenShifts) =>
         shift is not null && (day.Date != current.Date || (punch.Type == PunchTypeCode.ClockIn && !takenShifts.Contains(day.Date)));
+
+    /// <summary>RN-023: whether the punch has the type of the one before it and comes within <c>duplicate_window_seconds</c> after it.</summary>
+    private static bool IsNearDuplicate(WorkdayPunch before, WorkdayPunch punch, WorkdayGroupingRules rules) =>
+        punch.Type == before.Type && punch.At - before.At <= rules.DuplicateWindow;
 
     private static Builder Open(
         WorkdayPunch punch, WorkdayCalendar calendar, WorkdayGroupingRules rules, HashSet<LocalDate> takenShifts, List<Builder> builders)
@@ -316,9 +334,8 @@ internal static class WorkdayGrouping
             last = punch;
         }
 
-        /// <summary>RN-023: whether the punch has the type of the last one of the workday and comes within <c>duplicate_window_seconds</c> after it.</summary>
-        public bool IsNearDuplicate(WorkdayPunch punch, WorkdayGroupingRules rules) =>
-            punch.Type == last!.Type && punch.At - last.At <= rules.DuplicateWindow;
+        /// <summary>RN-023: whether the punch is a near duplicate of the last one of the workday.</summary>
+        public bool IsNearDuplicate(WorkdayPunch punch, WorkdayGroupingRules rules) => WorkdayGrouping.IsNearDuplicate(last!, punch, rules);
 
         /// <summary>How far its punches reach: <c>ClockIn + open_workday_max_hours</c>, from its first punch when it has no entry.</summary>
         public Instant Reach(WorkdayGroupingRules rules) => (firstClockIn ?? punches[0].At) + rules.OpenWorkdayMax;

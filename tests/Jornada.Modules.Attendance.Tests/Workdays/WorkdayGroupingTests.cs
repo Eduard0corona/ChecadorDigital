@@ -250,6 +250,42 @@ public sealed class WorkdayGroupingTests
     }
 
     [Fact]
+    public void RN_005_b_a_punch_of_the_shift_of_another_date_after_the_reach_does_not_keep_an_entry_from_continuing_the_workday()
+    {
+        // Monday: 08:00–14:00 and more time from 15:00 without its exit; Tuesday: the exit at 14:00 without its entry. That exit is of the shift of the
+        // Tuesday (RN-025 c): it opens its own workday and is not part of the segment of 15:00, which continues the Monday (b).
+        var monday = Shift(($"{Monday}T08:00", $"{Monday}T14:00"));
+        var tuesday = Shift(($"{Tuesday}T08:00", $"{Tuesday}T14:00"));
+        var calendar = Around(Monday, Tuesday, (Monday, monday), (Tuesday, tuesday));
+        var tuesdayOut = Out($"{Tuesday}T14:00");
+
+        var groups = Group(calendar, In($"{Monday}T08:00"), Out($"{Monday}T14:00"), In($"{Monday}T15:00"), tuesdayOut);
+
+        groups.Select(group => (group.WorkdayDate, group.Scheduled, group.Ordinal)).ShouldBe([(Day(Monday), monday, 1), (Day(Tuesday), tuesday, 1)]);
+        groups[0].OpenUntil.ShouldBe(At($"{Monday}T18:00"));
+        groups[1].Anomalies.ShouldBe([new MissingPunch(PunchTypeCode.ClockIn, tuesdayOut.PunchId)]);
+
+        // The segment ends at that punch: a later punch of the Tuesday without a shift belongs to the workday it opened, not to the segment of 15:00.
+        var later = Group(calendar, In($"{Monday}T08:00"), Out($"{Monday}T14:00"), In($"{Monday}T15:00"), tuesdayOut, Out($"{Tuesday}T20:00"));
+
+        later.Select(group => group.WorkdayDate).ShouldBe([Day(Monday), Day(Tuesday)]);
+    }
+
+    [Fact]
+    public void RN_023_a_near_duplicate_after_the_reach_does_not_keep_an_entry_from_continuing_the_workday()
+    {
+        // Without a schedule ClockIn + 16 h is 00:00. The exit at 00:00 closes the segment of 13:00, and its double tap 30 s later is a late punch of
+        // the workday: it does not take the exit from the segment, so the entry of 13:00 continues the workday (b).
+        var twice = Punch(PunchTypeCode.ClockOut, $"{Tuesday}T00:00:30");
+
+        var group = Group(
+            Around(Monday, Tuesday), In($"{Monday}T08:00"), Out($"{Monday}T12:00"), In($"{Monday}T13:00"), Out($"{Tuesday}T00:00"), twice).ShouldHaveSingleItem();
+
+        group.Late.ShouldBe([twice]);
+        group.Pairing.Gross.ShouldBe(Duration.FromHours(15));
+    }
+
+    [Fact]
     public void RN_005_an_open_workday_stays_open_until_the_scheduled_end_plus_the_grace_or_the_entry_plus_the_maximum_whichever_comes_first()
     {
         var day = Shift(($"{Monday}T09:00", $"{Monday}T18:00"));
