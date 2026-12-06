@@ -379,7 +379,8 @@ Cada cambio se hizo a propósito en `WorkdayCalculator.cs`, con las pruebas sin 
 | *Runner* | `LegalCases/LegalCaseTests.cs` | Cada caso y cada variante pasa por `WorkdayCalculator.Calculate` y da exactamente una jornada. Revisa `workdayDate`, `classification`, `nightMinutes`, `dailyLimitMinutes`, `scheduledMinutes`, `computableBreakMinutes` y `workedMinutes`. Lo que calcula otro bloque (`lateArrivalMinutes`, `shortfallMinutes`, `excessMinutes`, `ordinaryCapMinutes`, `overtime`) está en `pending` con su bloque y se reporta en la salida de la prueba. |
 | Regla 3 de 11 §3.2 | `A_key_of_what_is_expected_is_checked_or_pending_on_another_block_that_has_not_merged` | Una llave que el *runner* no revisa y no está pendiente hace fallar; una llave pendiente que el *runner* ya revisa, también, y una pendiente de BLK-F1-016. Cuando BLK-F2-005 o BLK-F2-011 agreguen su llave al *runner*, el *fixture* que todavía la tenga pendiente falla hasta quitarla. |
 | TST-078 en el motor | `Workdays/MexicanZonesTests.cs` | Las 12 zonas de la tabla son exactamente `MexicoTimeZones.All`. Una jornada nocturna que cruza medianoche en cada zona. Las noches de cambio de horario en la frontera (7, 9 y 8 horas reales, nueve casos). Una hora repetida (de la primera a la segunda 01:30 es una hora) y una omitida. El viajero Tijuana → CDMX: cada jornada toma la zona de su entrada y sus tiempos son los de un calendario todo en CDMX. La propiedad de 2,000 casos con la zona de cada día al azar entre las 12: cambian las fechas y la clasificación, nunca los tiempos. |
-| Pruebas | `LegalCaseTests`, `LegalFixtureTests`, `MexicanZonesTests`, `IntervalSetTests` y una nueva en `WorkdayCalculatorTests` | 245 pruebas en el proyecto al terminar la 16e. |
+| Una línea del motor | `WorkdayGrouping.Associate` | `if (day.Scheduled is not { } shift)` pasa a `var shift = day.Scheduled; if (shift is null)`, sin cambio de comportamiento. Con el patrón, el mutante que lo niega no compila y Stryker descarta todos los mutantes de la función, así que RN-004 quedaba sin medir. |
+| Pruebas | `LegalCaseTests`, `LegalFixtureTests`, `MexicanZonesTests`, `IntervalSetTests` y una nueva en cada una de `WorkdayCalculatorTests`, `WorkedTimeCalculatorTests` y `WorkdayGroupingTests` | 247 pruebas en el proyecto al terminar la 16e. |
 
 ### Decisiones y `SUPUESTO:`
 
@@ -408,6 +409,8 @@ COVERAGE_AND_MUTATION
 | RN-001…RN-005 y RN-149 en las 12 zonas | `WorkdayGrouping.Associate`, `WorkdayCalculator.Result` | `A_night_workday_that_crosses_midnight_…` (12 casos), `On_the_nights_the_border_changes_its_offset_…` (9 casos), `A_traveller_from_Tijuana_to_Mexico_City_…` |
 | RN-025 (una jornada de solo una salida) | `WorkdayResult.FirstClockIn`, `LastClockOut` | `RN_025_a_workday_of_only_an_exit_has_neither_its_first_entry_nor_its_last_exit` |
 | `IntervalSet` (un intervalo abierto no se cuenta) | `IntervalSet.Of` | `An_interval_open_at_one_end_is_not_time_the_engine_can_count` |
+| RN-026 (una pausa con tipo computa si la de su tipo computa, aunque el horario tenga otras que no) | `WorkedTimeCalculator.Counts` | `RN_026_a_break_with_its_type_counts_if_the_break_of_its_type_counts_even_with_others_in_the_schedule_that_do_not` |
+| RN-004, RN-005 y RN-023 (las ventanas pueden ser cero) | `WorkdayGrouping.Group` | `The_windows_of_the_rules_may_be_zero` |
 
 ### Cambios a docs propuestos
 

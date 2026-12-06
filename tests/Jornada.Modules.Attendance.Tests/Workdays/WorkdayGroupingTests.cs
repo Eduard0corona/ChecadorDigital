@@ -941,6 +941,14 @@ public sealed class WorkdayGroupingTests
         Group(calendar, In($"{Monday}T00:00"), Out($"{Monday}T23:59")).ShouldHaveSingleItem();
     }
 
+    [Fact]
+    public void The_windows_of_the_rules_may_be_zero()
+    {
+        var rules = Rules with { AssociationWindow = Duration.Zero, MergeGap = Duration.Zero, MissingClockOutGrace = Duration.Zero, DuplicateWindow = Duration.Zero };
+
+        WorkdayGrouping.Group([], Around(Monday, Monday), rules).ShouldBeEmpty();
+    }
+
     [Theory]
     [InlineData(0, -1)]
     [InlineData(1, -1)]

@@ -430,6 +430,20 @@ public sealed class WorkedTimeCalculatorTests
     }
 
     [Fact]
+    public void RN_026_a_break_with_its_type_counts_if_the_break_of_its_type_counts_even_with_others_in_the_schedule_that_do_not()
+    {
+        // A rest of 11:00–11:15 that counts and the meal of 14:00–15:00 that does not: the rest taken counts, the meal not punched is deducted.
+        var rest = Planned(BreakKind.Rest, "11:00", "11:15", 15) with { Computable = true };
+        var restTaken = BreakStart($"{Monday}T11:00") with { BreakType = BreakKind.Rest };
+
+        var time = Compute([In($"{Monday}T09:00"), restTaken, BreakEnd($"{Monday}T11:15"), Out($"{Monday}T18:00")], [rest, Meal]);
+
+        time.ComputableBreakMinutes.ShouldBe(15);
+        time.NonComputableBreakMinutes.ShouldBe(60);
+        time.EffectiveMinutes.ShouldBe(480);
+    }
+
+    [Fact]
     public void RN_026_a_break_of_the_schedule_matches_one_break_taken_the_one_that_overlaps_it_most()
     {
         // Two meals over the window of 14:00–15:00: 14:00–14:30 overlaps it 30 minutes and takes it; 14:35–15:50 overlaps it 25 and is not its overrun.
