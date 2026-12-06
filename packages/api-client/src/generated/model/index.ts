@@ -55,6 +55,8 @@ export * from './envelopeTime';
 export * from './evidenceUpload';
 export * from './geofenceDraft';
 export * from './geofencePage';
+export * from './geofenceSimulation';
+export * from './geofenceSimulationView';
 export * from './geofencesListParams';
 export * from './geofencesVersionsParams';
 export * from './geofenceVersionPage';

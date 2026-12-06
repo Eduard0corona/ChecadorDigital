@@ -144,6 +144,10 @@ public sealed class PunchNetworkTests
             return ValueTask.FromResult<Guid?>(workSite == site && date == day && client.Equals(address) ? range : null);
         }
 
+        public ValueTask<GeofenceOutcome> EvaluateGeofencesAsync(
+            Guid workSite, Instant at, GeofenceReading reading, int maxAccuracyM, int marginM, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public ValueTask<PunchContext?> GetPunchContextAsync(EmployeeId employee, Instant instant, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 

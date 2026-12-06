@@ -1,6 +1,6 @@
 # BLK-F1-010 — Geocercas, ubicación y referencia local
 
-> **Estado (5-dic-2026):** en curso. Las partes 10a-1 y 10a-2 están en `main` (Eduard0corona/ChecadorDigital#206 y Eduard0corona/ChecadorDigital#207), y la parte 10b-1 es este PR.
+> **Estado (5-dic-2026):** en curso. Las partes 10a-1, 10a-2 y 10b-1 están en `main` (Eduard0corona/ChecadorDigital#206, Eduard0corona/ChecadorDigital#207 y Eduard0corona/ChecadorDigital#208), y la parte 10b-2 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-009. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-009.
 >
@@ -9,16 +9,17 @@
 > 1. **10a**: el núcleo puro, sin tablas ni rutas, en dos PR:
 >    - **10a-1** (§1): la geometría de Organización. Distancia sobre el elipsoide, UTM, formas válidas, RN-142, los dos redondeos de D34 y varias geocercas por centro (ADR-IMP-006);
 >    - **10a-2** (§2): la lectura de ubicación en TimeTracking. Su forma (07 `LocationEvidence`), el compromiso `locationCommitment` (05 §5.3), los detectores `MockLocationDetected`, `LowLocationAccuracy` y `ApproximateLocationOnly`, y la ubicación libre.
-> 2. **10b**: las geocercas en la API, en dos PR:
->    - **10b-1** (este PR; §3): `org.Geofence` y `org.GeofenceVersion` (con `geography` y GeoJSON), su alta, su nueva versión, su desactivación y su historial, con reautenticación y auditoría con antes y después (RF-ADM-004);
->    - **10b-2**: "simular marcaje en este punto" (`POST /geofences/evaluate`), la consulta de Organización para el marcaje, `max_accuracy_m` y `margin_m` en la política del marcaje, y el aviso de RF-ADM-003 CA2.
+> 2. **10b**: las geocercas en la API, en tres PR:
+>    - **10b-1** (§3): `org.Geofence` y `org.GeofenceVersion` (con `geography` y GeoJSON), su alta, su nueva versión, su desactivación y su historial, con reautenticación y auditoría con antes y después (RF-ADM-004);
+>    - **10b-2** (este PR; §4): "simular marcaje en este punto" (`POST /geofences/evaluate`), la consulta de Organización para el marcaje (`EvaluateGeofencesAsync`), y `max_accuracy_m` y `margin_m` en la política del marcaje;
+   - **10b-3**: el aviso de RF-ADM-003 CA2 al guardar una regla que pide geocerca en un centro que no tiene.
 > 3. **10c**: la referencia local en Plataforma. `plat.Municipality` con el Marco Geoestadístico del INEGI cargado desde nuestro Blob, municipio → zona IANA, y una prueba de que geocodificar no hace ninguna llamada de red.
 > 4. **10d**: la ubicación en el marcaje, en dos PR:
 >    - **10d-1**: el sobre acepta `evidence.location`; `time.PunchLocation` cifrada, con sal y `RetainUntilUtc` a 90 días; `locationCommitment` en la cadena; ubicación libre; zona de captura por municipio (RN-001);
 >    - **10d-2**: el evaluador de geocercas en el marcaje: `GeofenceResult`, la distancia a 100 m en `Punch` y en la cadena, y la distancia a 10 m en `PunchLocation` (D34).
 > 5. **10e**: `/me/punch-context` con la ubicación que pide la regla y las geocercas vigentes en GeoJSON.
 > 6. **10f**: el mapa (ADR-022), en dos PR: los mosaicos PMTiles servidos por rangos desde Mexico Central, y `@jornada/map` con su editor.
-> 7. **10g**: UX-092, las zonas de un centro en la web, con un editor alternativo sin mapa.
+> 7. **10g**: UX-092, las zonas de un centro en la web, con un editor alternativo sin mapa. Registra RF-ADM-004 en el gate TST-090 (§4).
 > 8. **10h**: la ubicación en el portal `/mi`, la E2E con geolocalización y axe, TST-097, y el cierre del bloque.
 
 ## Decisiones del bloque
@@ -177,4 +178,45 @@ Las tablas, los cinco endpoints de 07 API-Geofences y su bitácora. Usa las form
 
 - 07 API-Geofences: el código 409 `DuplicateGeofenceName`, el 409 `ReferenceInactive` de una geocerca o un centro inactivos, y los roles de las dos lecturas como `Geofence.View` de la matriz (HR, ADM, AUD, DEV, SUP).
 - 06 ENT-GeofenceVersion: `Area` de un círculo es su centro; el índice único filtrado de la versión abierta.
-- 07 API-Geofences: `POST /geofences/evaluate` llega en la parte 10b-2.
+
+## 4. Simular un marcaje y la consulta del marcaje (parte 10b-2)
+
+Lo que un marcaje en un punto obtendría de las geocercas de su centro, dicho igual para quien lo simula y para el marcaje (10d-2).
+
+- **`GeofenceChecks`** (Organización): lee las versiones vigentes en el instante (`ValidFrom ≤ t < ValidTo`) de las geocercas del centro, también las de una geocerca desactivada después de ese instante, reconstruye su forma (`GeofenceRules.ShapeOf`: el círculo desde su centro y radio, el polígono desde el anillo de su GeoJSON) y aplica `GeofenceEvaluation` de 10a-1. Una versión guardada que ya no es una forma válida es una falla del almacén, nunca un veredicto.
+- **`IOrganizationQueries.EvaluateGeofencesAsync`** (contrato del módulo): el centro, el instante confiable, la lectura (`GeofenceReading`) y los dos umbrales. Responde `GeofenceOutcome`: `Inside`, `Outside` o `Indeterminate`, la geocerca y la versión, la distancia fuera del borde a 10 m y a 100 m (las dos 0 dentro), como pide D34. Sin versión vigente, o con un centro que no es del tenant, `Indeterminate` sin versión.
+  - `GeofenceReading` no muestra los grados en `ToString` ni en sus excepciones (PRV-015): los de un trabajador son datos personales.
+- **`PunchPolicies`** lleva `MaxAccuracyM` y `MarginM` (`Verification.max_accuracy_m` y `margin_m`, RN-220), leídos con las otras claves del marcaje en la misma consulta. 10d los usa para el detector `LowLocationAccuracy` y la geocerca.
+- **`POST /geofences/evaluate`** (07 API-Geofences, `Geofence.Manage`: HR, ADM): `{workSiteId, lat, lon, accuracyM, at?}` → `{result, geofenceId, geofenceName, versionId, distanceM, at, maxAccuracyM, marginM}`. `distanceM` es la de 10 m, la que ve quien revisa ("Fuera, a 250 m del borde", UX-092). Solo calcula: sin `Idempotency-Key`, sin reautenticación y sin bitácora.
+- **TST-050**: `Geofences_Evaluate` en `OperationFixtures`. **Cliente:** regenerado (`useGeofencesEvaluate`); la web lo usa en 10g.
+
+**Decisiones y supuestos de la parte:**
+
+- `SUPUESTO:` una simulación es de un punto, no de un trabajador, así que sus umbrales son los del centro, si no los de la organización, si no los de 03 §12.3 (RN-220 sin los niveles de un trabajador: razón social, equipo, grupo y persona). La respuesta dice cuáles usó.
+- `SUPUESTO:` los umbrales son los del día del instante en la zona del centro, como el marcaje (RN-222).
+- `SUPUESTO:` la simulación no se filtra por alcance, igual que las lecturas de geocercas (§3): no escribe nada. Pide `Geofence.Manage`, como dice 07.
+- `SUPUESTO:` el punto de una simulación puede estar fuera de México y tener cualquier número de decimales: es un clic en el mapa, no una forma que se guarda. Solo se valida que esté en el globo. La precisión va de 0 a 100,000 m, como 07 `LocationEvidence`.
+- `SUPUESTO:` el contrato de la consulta recibe la precisión en metros enteros, como `GeofenceRule` de 10a-1. Cómo se convierte la de la lectura del teléfono lo decide 10d-2.
+- La lectura de versiones se amplía 1 ms a cada lado, porque SQL Server puede redondear el parámetro a sus milisegundos; el periodo exacto lo decide la evaluación en memoria.
+- De la revisión de la parte 10b-1 (MINOR de Eduard0corona/ChecadorDigital#208, corregidos aquí):
+  - RF-ADM-004 sale de `tools/gates/implemented-rf.txt` hasta tener las pruebas de sus dos CA: verlo en el mapa del centro (10g) y que un marcaje conserve el resultado de la versión de su momento (10d-2). Es el precedente de RF-MAR-017.
+  - La prueba de la bitácora (SEC-045) afirma el "cuándo": cada entrada, por el reloj de la API, entre el primer cambio y el último y en su orden, y la del cambio de radio en el inicio de su versión nueva.
+  - El recorrido de las CK de `org.GeofenceVersion` prueba también el índice único de la versión abierta (`UQ_GeofenceVersion_TenantId_GeofenceId_Open`).
+  - `LocationReadingTests` prueba que se aceptan los años 0002 y 9998 de `fixAt`, no solo que se rechazan 0001 y 9999.
+
+**Trazabilidad:**
+
+| ID | Prueba |
+|---|---|
+| RF-ADM-004 "simular marcaje en este punto" (dentro, fuera por cuánto, lectura gruesa, sin geocerca) | `GeofenceEndpointsTests` › `RF_ADM_004_simulating_a_punch_says_inside_or_outside_by_how_much_with_the_version_in_force_at_the_instant` |
+| RF-ADM-004 CA2 y RF-VER-002 CA3 (la versión de su momento, también la de una geocerca ya desactivada) | ídem |
+| RN-142 con `max_accuracy_m` y `margin_m` del centro y de la organización, en la fecha del instante | `GeofenceEndpointsTests` › `RF_ADM_004_a_simulation_uses_the_thresholds_of_the_work_site_else_of_the_organization_on_the_date_of_its_instant` |
+| D34 (las dos distancias en la consulta del marcaje) | `GeofenceEndpointsTests` › el primero, contra `IOrganizationQueries` |
+| Rechazos, 404 de otro tenant (SEC-003) y roles (SEC-029) | `GeofenceEndpointsTests` › `RF_ADM_004_a_simulation_is_refused_with_the_reason_of_each_field_and_only_who_draws_geofences_simulates`, y TST-050 |
+| PRV-015 (la lectura no muestra sus grados) | `GeofenceSimulationTests` › `PRV_015_a_reading_never_shows_its_degrees_nor_repeats_a_value_out_of_range` |
+| Reconstrucción de una versión guardada | `GeofenceSimulationTests` › los de círculo, polígono y versión inválida |
+| `PunchPolicies` con los dos umbrales (RN-220) | `PunchPolicyValuesTests`, `StructureEndpointsTests` › `PunchPolicies` |
+
+**Cambios a docs propuestos:**
+
+- 07 API-Geofences: la respuesta de `POST /geofences/evaluate` (`result`, `geofenceId`, `geofenceName`, `versionId`, `distanceM` a 10 m y 0 dentro, `at`, `maxAccuracyM`, `marginM`) y de qué nivel salen sus umbrales.

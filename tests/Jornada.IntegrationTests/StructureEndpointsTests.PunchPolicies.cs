@@ -29,7 +29,7 @@ public sealed partial class StructureEndpointsTests
         var (before, _) = await PunchAndDayAsync(api, ana, MidOctober);
         before.WorkSiteName.ShouldBe("Centro CDMX-01");
         before.Policies.ShouldBe(new PunchPolicies(
-            Duration.FromSeconds(60), Duration.FromSeconds(300), RiskSeverities.Medium, 50, Duration.FromHours(4), Duration.FromHours(16), Duration.FromHours(72)));
+            Duration.FromSeconds(60), Duration.FromSeconds(300), RiskSeverities.Medium, 50, Duration.FromHours(4), Duration.FromHours(16), Duration.FromHours(72), 100, 0));
 
         // From 1-oct: the tenant shortens the window, the work site shortens it more, and the worker reviews only High signals.
         await SaveAsync("Attendance/duplicate_window_seconds", Value("Tenant", null, "2026-10-01", 30));
@@ -40,10 +40,12 @@ public sealed partial class StructureEndpointsTests
         await SaveAsync("Attendance/missing_clockout_grace_hours", Value("Employer", alfa, "2026-10-01", 2));
         await SaveAsync("Attendance/open_workday_max_hours", Value("Employee", ana, "2026-10-01", 12));
         await SaveAsync("Verification/offline_max_window_hours", Value("WorkSite", centro, "2026-10-01", 24));
+        await SaveAsync("Verification/max_accuracy_m", Value("WorkSite", centro, "2026-10-01", 50));
+        await SaveAsync("Verification/margin_m", Value("Tenant", null, "2026-10-01", 15));
 
         var (october, _) = await PunchAndDayAsync(api, ana, MidOctober);
         october.Policies.ShouldBe(new PunchPolicies(
-            Duration.FromSeconds(10), Duration.FromSeconds(120), RiskSeverities.High, 80, Duration.FromHours(2), Duration.FromHours(12), Duration.FromHours(24)));
+            Duration.FromSeconds(10), Duration.FromSeconds(120), RiskSeverities.High, 80, Duration.FromHours(2), Duration.FromHours(12), Duration.FromHours(24), 50, 15));
         october.VerificationRule.RuleId.ShouldBeNull("the values of the punch do not name a rule: the rule by default stays");
 
         // The values are those of the day of the punch: in September none was in force yet.

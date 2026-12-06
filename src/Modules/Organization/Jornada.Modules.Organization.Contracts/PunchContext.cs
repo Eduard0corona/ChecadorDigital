@@ -60,6 +60,13 @@ public sealed record PunchContext(
 /// <c>Verification.offline_max_window_hours</c> (RN-008, D25; 72 h by default, 1 to 168): an offline punch that arrives later than it after its capture
 /// carries <c>OfflineDelayExceeded</c>. <c>GET /time</c> gives it to the device (07 <c>ServerTime</c>), which warns before it passes.
 /// </param>
+/// <param name="MaxAccuracyM">
+/// <c>Verification.max_accuracy_m</c> (RN-142; 100 m by default, 1 to 10,000): the coarsest reading of location that counts on its own. A coarser one
+/// carries <c>LowLocationAccuracy</c> and, against a geofence, is <c>Indeterminate</c> unless its whole circle fits inside (BLK-F1-010).
+/// </param>
+/// <param name="MarginM">
+/// <c>Verification.margin_m</c> (RN-142; 0 m by default, 0 to 10,000): the benefit of the doubt of RF-VER-002 at the edge of a geofence (BLK-F1-010).
+/// </param>
 public sealed record PunchPolicies(
     Duration DuplicateWindow,
     Duration ClockSkewThreshold,
@@ -67,7 +74,9 @@ public sealed record PunchPolicies(
     int RiskScoreThreshold,
     Duration MissingClockOutGrace,
     Duration OpenWorkdayMax,
-    Duration OfflineMaxWindow);
+    Duration OfflineMaxWindow,
+    int MaxAccuracyM,
+    int MarginM);
 
 /// <summary>The severities of a risk signal (06 §3.6.1, RN-143) as the choice of <c>Verification.review_min_severity</c> names them, from the least.</summary>
 public static class RiskSeverities

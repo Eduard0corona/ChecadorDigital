@@ -1,6 +1,8 @@
 using System.Net;
 using Jornada.Modules.Organization.Contracts;
+using Jornada.Modules.Organization.Domain.Geofences;
 using Jornada.Modules.Organization.Domain.Network;
+using Jornada.Modules.Organization.Geofences;
 using Jornada.Modules.Organization.Domain.Policies;
 using Jornada.Modules.Organization.Persistence;
 using Jornada.Modules.Organization.Policies;
@@ -234,4 +236,8 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
     private static LocalDate? Date(DateOnly? value) => value is { } day ? LocalDate.FromDateOnly(day) : null;
 
     private sealed record Adscription(Guid WorkSiteId, DateOnly ValidFrom, DateOnly? ValidTo, string TimeZone, string WorkSiteName);
+
+    public async ValueTask<GeofenceOutcome> EvaluateGeofencesAsync(
+        Guid workSite, Instant at, GeofenceReading reading, int maxAccuracyM, int marginM, CancellationToken cancellationToken) =>
+        await GeofenceChecks.EvaluateAsync(context, workSite, at, reading, new GeofenceThresholds(maxAccuracyM, marginM), cancellationToken).ConfigureAwait(false);
 }

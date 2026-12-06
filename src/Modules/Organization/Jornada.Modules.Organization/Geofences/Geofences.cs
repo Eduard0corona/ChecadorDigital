@@ -4,10 +4,15 @@ using Jornada.Application.Auditing;
 using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Http;
 using Jornada.Modules.Organization.Auditing;
+using Jornada.Modules.Organization.Contracts;
+using Jornada.Modules.Organization.Domain.Geofences;
+using Jornada.Modules.Organization.Domain.Policies;
 using Jornada.Modules.Organization.Persistence;
+using Jornada.Modules.Organization.Policies;
 using Jornada.Modules.Organization.Structure;
 using Jornada.SharedKernel;
 using Microsoft.EntityFrameworkCore;
+using NodaTime;
 using NodaTime.Text;
 using static Jornada.Modules.Organization.Structure.StructureVocabulary;
 
@@ -52,6 +57,13 @@ internal sealed record ListGeofencesQuery(Guid WorkSiteId, string? Status, int? 
 /// <param name="Cursor">The <c>nextCursor</c> of the previous page.</param>
 internal sealed record ListGeofenceVersionsQuery(Guid GeofenceId, int? Limit, string? Cursor) : IQuery<GeofenceVersionPage>;
 
+/// <summary>
+/// "Simular marcaje en este punto" (07 <c>POST /geofences/evaluate</c>, RF-ADM-004): what a punch at a point of a work site would get from its geofences
+/// (RN-142). It reads only.
+/// </summary>
+/// <param name="Simulation">The point.</param>
+internal sealed record EvaluateGeofencesQuery(GeofenceSimulation Simulation) : IQuery<GeofenceSimulationView>;
+
 internal sealed class CreateGeofenceValidator : IValidator<CreateGeofenceCommand>
 {
     public IReadOnlyList<Error> Validate(CreateGeofenceCommand instance)
@@ -92,6 +104,15 @@ internal sealed class ListGeofenceVersionsValidator : IValidator<ListGeofenceVer
         }
 
         return errors;
+    }
+}
+
+internal sealed class EvaluateGeofencesValidator : IValidator<EvaluateGeofencesQuery>
+{
+    public IReadOnlyList<Error> Validate(EvaluateGeofencesQuery instance)
+    {
+        ArgumentNullException.ThrowIfNull(instance);
+        return GeofenceRules.SimulationErrors(instance.Simulation);
     }
 }
 
@@ -411,4 +432,44 @@ internal static class GeofenceWrites
 
     /// <summary>The later of two instants.</summary>
     public static DateTime NotBefore(DateTime moment, DateTime start) => moment < start ? start : moment;
+}
+
+/// <summary>
+/// The simulation of a punch (RF-ADM-004): the versions of the geofences of the work site in force at the instant asked (now when absent), against the
+/// point and its accuracy, with the thresholds of RN-142 of that work site on the date of that instant in its zone. A work site that does not exist or is of
+/// another tenant is a 404 (07 §1.3).
+/// <c>SUPUESTO</c> (BLK-F1-010 part 10b-2): a simulation is of a point, not of a worker, so its thresholds are the values of the work site, else of the
+/// organization, else the defaults (RN-220 without the levels of a worker: employer, team, group, worker).
+/// </summary>
+internal sealed class EvaluateGeofencesHandler(OrganizationDbContext context, TimeProvider timeProvider) : IQueryHandler<EvaluateGeofencesQuery, GeofenceSimulationView>
+{
+    public async Task<Result<GeofenceSimulationView>> Handle(EvaluateGeofencesQuery query, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        var simulation = query.Simulation;
+        var site = await context.WorkSites.AsNoTracking()
+            .Where(row => row.Id == simulation.WorkSiteId)
+            .Select(static row => new { row.Id, row.TimeZone })
+            .SingleOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+        if (site is null)
+        {
+            return WorkSiteRules.NotFound();
+        }
+
+        var at = simulation.At is { } text ? GeofenceRules.ParseInstant(text)!.Value : Instant.FromDateTimeUtc(GeofenceRules.Moment(timeProvider));
+        var day = at.InZone(JornadaTzdb.Provider[site.TimeZone]).Date;
+        var placement = PolicyPlacement.Nobody with { WorkSiteId = site.Id };
+        var candidates = await PolicyPlacements.CandidatesAsync(context, placement, day, PunchPolicyValues.Keys, cancellationToken).ConfigureAwait(false);
+        var policies = PunchPolicyValues.Resolve(candidates, placement, day);
+        var reading = new GeofenceReading((double)simulation.Lat!.Value, (double)simulation.Lon!.Value, simulation.AccuracyM!.Value);
+        var outcome = await GeofenceChecks.EvaluateAsync(
+                context, site.Id, at, reading, new GeofenceThresholds(policies.MaxAccuracyM, policies.MarginM), cancellationToken)
+            .ConfigureAwait(false);
+        var name = outcome.GeofenceId is { } geofenceId
+            ? await context.Geofences.AsNoTracking().Where(row => row.Id == geofenceId).Select(static row => row.Name).SingleAsync(cancellationToken).ConfigureAwait(false)
+            : null;
+        return new GeofenceSimulationView(
+            outcome.Result, outcome.GeofenceId, name, outcome.GeofenceVersionId, outcome.ReviewerDistanceM, GeofenceRules.Text(at), policies.MaxAccuracyM, policies.MarginM);
+    }
 }

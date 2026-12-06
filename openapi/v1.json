@@ -4634,6 +4634,103 @@
         ]
       }
     },
+    "/api/v1/geofences/evaluate": {
+      "post": {
+        "tags": [
+          "API-Geofences"
+        ],
+        "summary": "Simular un marcaje en un punto de un centro de trabajo (\"Dentro\" / \"Fuera, a 120 m del borde\")",
+        "description": "Lo que RN-142 diría de un marcaje en ese punto con esa precisión, contra las versiones de las geocercas del centro vigentes en at (ahora si falta), con max_accuracy_m y margin_m del centro o de la organización. distanceM es la distancia fuera del borde redondeada a 10 m, 0 dentro. Solo calcula: no guarda nada, así que no pide Idempotency-Key ni una autenticación reciente.",
+        "operationId": "Geofences_Evaluate",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GeofenceSimulation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GeofenceSimulationView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-ADM-004"
+        ],
+        "x-sec": [
+          "SEC-028",
+          "SEC-029"
+        ],
+        "x-permission": "Geofence.Manage",
+        "x-roles": [
+          "HR",
+          "ADM"
+        ]
+      }
+    },
     "/api/v1/geofences/{geofenceId}": {
       "put": {
         "tags": [
@@ -15794,6 +15891,124 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "GeofenceSimulation": {
+        "required": [
+          "workSiteId",
+          "lat",
+          "lon",
+          "accuracyM",
+          "at"
+        ],
+        "type": "object",
+        "properties": {
+          "workSiteId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "lat": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "lon": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "accuracyM": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "at": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "GeofenceSimulationView": {
+        "required": [
+          "result",
+          "geofenceId",
+          "geofenceName",
+          "versionId",
+          "distanceM",
+          "at",
+          "maxAccuracyM",
+          "marginM"
+        ],
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          },
+          "geofenceId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "geofenceName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "versionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "distanceM": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "at": {
+            "type": "string"
+          },
+          "maxAccuracyM": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "marginM": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },

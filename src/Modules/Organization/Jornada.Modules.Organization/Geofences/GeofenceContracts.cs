@@ -53,3 +53,29 @@ internal sealed record GeofencePage(IReadOnlyList<GeofenceView> Items, string? N
 /// <param name="Items">The versions.</param>
 /// <param name="NextCursor">The cursor of the next page, or null on the last one.</param>
 internal sealed record GeofenceVersionPage(IReadOnlyList<GeofenceVersionView> Items, string? NextCursor);
+
+/// <summary>A point of a work site to simulate a punch at (07 <c>POST /geofences/evaluate</c>, RF-ADM-004 "simular marcaje en este punto").</summary>
+/// <param name="WorkSiteId">The work site.</param>
+/// <param name="Lat">The latitude, from −90 to 90 degrees.</param>
+/// <param name="Lon">The longitude, from −180 to 180 degrees.</param>
+/// <param name="AccuracyM">The accuracy the punch would claim, from 0 to 100,000 m.</param>
+/// <param name="At">The instant whose versions count (07 <c>Instant</c>: RFC 3339 in UTC with milliseconds); now when absent.</param>
+internal sealed record GeofenceSimulation(Guid? WorkSiteId, decimal? Lat, decimal? Lon, int? AccuracyM, string? At);
+
+/// <summary>
+/// What a punch at that point would get from the geofences of the work site (RN-142): the result, the geofence and the version that decide it, the
+/// distance to its edge, and the thresholds used. Nothing is recorded.
+/// </summary>
+/// <param name="Result"><c>Inside</c>, <c>Outside</c> or <c>Indeterminate</c>.</param>
+/// <param name="GeofenceId">The geofence that decides it; null when no geofence of the work site was in force at <paramref name="At"/>.</param>
+/// <param name="GeofenceName">Its name; null without a geofence.</param>
+/// <param name="VersionId">Its version in force at <paramref name="At"/>; null without a geofence.</param>
+/// <param name="DistanceM">
+/// The distance outside its edge rounded to 10 m, as a reviewer sees it (D34): 0 inside or on the edge, positive outside ("Fuera, a 120 m del
+/// borde"). Null without a geofence.
+/// </param>
+/// <param name="At">The instant evaluated (07 <c>Instant</c>).</param>
+/// <param name="MaxAccuracyM"><c>Verification.max_accuracy_m</c> used: of the work site, of the organization or the default (RN-220).</param>
+/// <param name="MarginM"><c>Verification.margin_m</c> used, the same way.</param>
+internal sealed record GeofenceSimulationView(
+    string Result, Guid? GeofenceId, string? GeofenceName, Guid? VersionId, int? DistanceM, string At, int MaxAccuracyM, int MarginM);

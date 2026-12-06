@@ -27,6 +27,8 @@ import type {
 import type {
   GeofenceDraft,
   GeofencePage,
+  GeofenceSimulation,
+  GeofenceSimulationView,
   GeofenceVersionPage,
   GeofenceView,
   GeofencesListParams,
@@ -77,7 +79,82 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   return result;
 };
 
-export const getGeofencesUpdateUrl = (geofenceId: string,) => {
+export const getGeofencesEvaluateUrl = () => {
+
+
+
+
+  return `/api/v1/geofences/evaluate`
+}
+
+/**
+ * Lo que RN-142 diría de un marcaje en ese punto con esa precisión, contra las versiones de las geocercas del centro vigentes en at (ahora si falta), con max_accuracy_m y margin_m del centro o de la organización. distanceM es la distancia fuera del borde redondeada a 10 m, 0 dentro. Solo calcula: no guarda nada, así que no pide Idempotency-Key ni una autenticación reciente.
+ * @summary Simular un marcaje en un punto de un centro de trabajo ("Dentro" / "Fuera, a 120 m del borde")
+ */
+export const geofencesEvaluate = async (geofenceSimulation: GeofenceSimulation, options?: Parameters<typeof apiFetch>[1]): Promise<GeofenceSimulationView> => {
+
+  return apiFetch<GeofenceSimulationView>(getGeofencesEvaluateUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(geofenceSimulation)
+  }
+);}
+
+
+
+
+
+export const getGeofencesEvaluateMutationKey = () => ['geofencesEvaluate'] as const;
+
+export const getGeofencesEvaluateMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof geofencesEvaluate>>, TError,GeofencesEvaluateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof geofencesEvaluate>>, TError,GeofencesEvaluateMutationVariables, TContext> => {
+
+const mutationKey = getGeofencesEvaluateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof geofencesEvaluate>>, GeofencesEvaluateMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  geofencesEvaluate(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type GeofencesEvaluateMutationResult = NonNullable<Awaited<ReturnType<typeof geofencesEvaluate>>>
+    export type GeofencesEvaluateMutationBody = BodyType<GeofenceSimulation>
+    export type GeofencesEvaluateMutationError = ErrorType<ProblemDetails>
+    export type GeofencesEvaluateMutationVariables = {data: BodyType<GeofenceSimulation>}
+
+    /**
+ * Lo que RN-142 diría de un marcaje en ese punto con esa precisión, contra las versiones de las geocercas del centro vigentes en at (ahora si falta), con max_accuracy_m y margin_m del centro o de la organización. distanceM es la distancia fuera del borde redondeada a 10 m, 0 dentro. Solo calcula: no guarda nada, así que no pide Idempotency-Key ni una autenticación reciente.
+ * @summary Simular un marcaje en un punto de un centro de trabajo ("Dentro" / "Fuera, a 120 m del borde")
+ */
+export const useGeofencesEvaluate = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof geofencesEvaluate>>, TError,GeofencesEvaluateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof geofencesEvaluate>>,
+        TError,
+        GeofencesEvaluateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getGeofencesEvaluateMutationOptions(options), queryClient);
+    }
+    export const getGeofencesUpdateUrl = (geofenceId: string,) => {
 
 
 

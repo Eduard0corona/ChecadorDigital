@@ -14,13 +14,14 @@ namespace Jornada.Modules.Organization.Geofences;
 /// <summary>
 /// API-Geofences, their administration (07: <c>/work-sites/{workSiteId}/geofences</c> and <c>/geofences/{geofenceId}</c>, "HR, ADM (reauth)", K / E;
 /// RF-ADM-004, BLK-F1-010 part 10b-1). They are read with <c>Geofence.View</c> and written with <c>Geofence.Manage</c>, a recent authentication and the
-/// scope of the author over the work site. A change of shape is a new version, never an edit of the old one (RF-ADM-004 CA2); the simulation
-/// (<c>POST /geofences/evaluate</c>) comes in a later part.
+/// scope of the author over the work site. A change of shape is a new version, never an edit of the old one (RF-ADM-004 CA2). The simulation
+/// (<c>POST /geofences/evaluate</c>, part 10b-2) evaluates a point as a punch would be.
 /// </summary>
 internal static class GeofenceEndpoints
 {
     private static readonly ContractExtensions GeofenceRead = new(["RF-ADM-004"], ["SEC-028", "SEC-029"], ["HR", "ADM", "AUD", "DEV", "SUP"]);
     private static readonly ContractExtensions GeofenceWrite = new(["RF-ADM-004"], ["SEC-024", "SEC-028", "SEC-029", "SEC-045"], ["HR", "ADM"]);
+    private static readonly ContractExtensions GeofenceSimulate = new(["RF-ADM-004"], ["SEC-028", "SEC-029"], ["HR", "ADM"]);
 
     public static IEndpointRouteBuilder MapGeofenceEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -75,6 +76,17 @@ internal static class GeofenceEndpoints
             .Produces<GeofenceVersionPage>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound);
+        group.MapPost("/geofences/evaluate", EvaluateAsync).WithName("Geofences_Evaluate")
+            .WithSummary("Simular un marcaje en un punto de un centro de trabajo (\"Dentro\" / \"Fuera, a 120 m del borde\")")
+            .WithDescription(
+                "Lo que RN-142 diría de un marcaje en ese punto con esa precisión, contra las versiones de las geocercas del centro vigentes en at (ahora "
+                + "si falta), con max_accuracy_m y margin_m del centro o de la organización. distanceM es la distancia fuera del borde redondeada a 10 m, 0 "
+                + "dentro. Solo calcula: no guarda nada, así que no pide Idempotency-Key ni una autenticación reciente.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.GeofenceManage), GeofenceSimulate)
+            .Produces<GeofenceSimulationView>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
         return endpoints;
     }
 
@@ -128,4 +140,7 @@ internal static class GeofenceEndpoints
     private static async Task<IResult> VersionsAsync(
         Guid geofenceId, int? limit, string? cursor, IDispatcher dispatcher, CancellationToken cancellationToken) =>
         (await dispatcher.Query(new ListGeofenceVersionsQuery(geofenceId, limit, cursor), cancellationToken).ConfigureAwait(false)).ToHttpResult();
+
+    private static async Task<IResult> EvaluateAsync(GeofenceSimulation simulation, IDispatcher dispatcher, CancellationToken cancellationToken) =>
+        (await dispatcher.Query(new EvaluateGeofencesQuery(simulation), cancellationToken).ConfigureAwait(false)).ToHttpResult();
 }

@@ -559,6 +559,13 @@ internal static class OperationFixtures
         },
         ["Geofences_Deactivate"] = new() { Seed = static (database, tenant) => GeofenceAsync(database, tenant), Headers = static ids => IfMatch(ids) },
         ["Geofences_Versions"] = new() { Seed = static (database, tenant) => GeofenceAsync(database, tenant) },
+
+        // The simulation (part 10b-2) reads only: a point of the seeded work site, which has no geofence, is Indeterminate.
+        ["Geofences_Evaluate"] = new()
+        {
+            Seed = static (database, tenant) => WorkSiteAsync(database, tenant),
+            Body = static (_, ids) => new { workSiteId = ids["workSiteId"], lat = 25.6866m, lon = -100.3161m, accuracyM = 15 },
+        },
     };
 
     /// <summary>The name of the seeded geofences, which a PUT of the fixture repeats.</summary>
