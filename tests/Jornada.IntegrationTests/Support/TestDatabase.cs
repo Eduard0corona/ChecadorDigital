@@ -80,6 +80,7 @@ public sealed class TestDatabase : IAsyncDisposable
         new TableRule("time.Punch", TableClass.AppendOnly),
         new TableRule("time.PunchAnnotation", TableClass.AppendOnly),
         new TableRule("time.PunchAttempt", TableClass.AppendOnly),
+        new TableRule("time.PunchLocation", TableClass.Suppressible),
         new TableRule("time.PunchNetwork", TableClass.Suppressible),
         new TableRule("time.PunchNote", TableClass.Suppressible),
         new TableRule("time.PunchStatusChange", TableClass.AppendOnly),
@@ -244,8 +245,8 @@ public sealed class TestDatabase : IAsyncDisposable
     /// Records, for a tenant and with plain SQL as the owner of the database through row-level security, the rows of BLK-F1-006 beside a punch (06 §3.6): its
     /// <c>time.PunchView</c>, the <c>time.EmployeePunchState</c> of its worker, an attempt of the same worker (<c>time.PunchAttempt</c>), a submission of
     /// that worker rejected for its key (<c>time.RejectedSubmission</c>), a note of the worker about the punch (<c>time.PunchNote</c> and its
-    /// <c>time.PunchAnnotation</c>), a change of its status by the system (<c>time.PunchStatusChange</c>) and the network it came from
-    /// (<c>time.PunchNetwork</c>, BLK-F1-007).
+    /// <c>time.PunchAnnotation</c>), a change of its status by the system (<c>time.PunchStatusChange</c>), the network it came from
+    /// (<c>time.PunchNetwork</c>, BLK-F1-007) and its encrypted location (<c>time.PunchLocation</c>, BLK-F1-010).
     /// </summary>
     public static async Task AddPunchCompanionsAsync(string connectionString, TenantId tenant, Guid employee, Guid punch)
     {
@@ -276,6 +277,9 @@ public sealed class TestDatabase : IAsyncDisposable
             VALUES (NEWID(), @tenant, @punch, @employee, 'Valid', 'UnderReview', 'AsyncSignalEscalation', 4, @now, 'System');
             INSERT INTO [time].PunchNetwork (TenantId, PunchId, CapturedAtUtc, IpAddress, IpSalt, UserAgent, IsAnonymizer, RetainUntilUtc)
             VALUES (@tenant, @punch, @now, 0xC9960A2D, CRYPT_GEN_RANDOM(32), N'Mozilla/5.0', 0, DATEADD(YEAR, 1, @now));
+            INSERT INTO [time].PunchLocation (TenantId, PunchId, CapturedAtUtc, CoordinatesCipher, Salt, KeyVersion, AccuracyM, IsMocked, IsApproximate,
+                RetainUntilUtc)
+            VALUES (@tenant, @punch, @now, CRYPT_GEN_RANDOM(96), CRYPT_GEN_RANDOM(32), 1, 12, 0, 0, DATEADD(DAY, 90, @now));
             """;
         command.Parameters.AddWithValue("@tenant", tenant.Value);
         command.Parameters.AddWithValue("@employee", employee);
