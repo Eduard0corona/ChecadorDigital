@@ -1,13 +1,13 @@
 # BLK-F1-016 — Cálculo de jornada diaria: motor puro (Attendance)
 
-> **Estado (6-dic-2026):** en curso. La parte 16a es este PR.
+> **Estado (6-dic-2026):** en curso. La parte 16a ([Eduard0corona/ChecadorDigital#226](https://github.com/Eduard0corona/ChecadorDigital/pull/226)) ya está en `main`; la 16b es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-010. Los bloques de F1 se integran en serie. BLK-F1-011 a BLK-F1-015 se saltan por ahora: BLK-F1-011 necesita credenciales de Play Integrity y atestación nativa, y BLK-F1-015 una cuenta WORM real en *staging*. BLK-F1-016 solo depende de BLK-F1-004 y BLK-F1-006, ya en `main`.
 >
 > El bloque (10 BLK-F1-016) entrega `WorkdayCalculator.Calculate(inputs, ruleSet) → WorkdayResult`, puro (sin E/S, sin reloj, sin base de datos), en partes, cada una en su PR:
 >
 > 1. **16a** (§1): el emparejamiento. El proyecto de pruebas `Jornada.Modules.Attendance.Tests`, el conjunto vigente (RN-020), el orden y desempate (RN-021), la máquina de estados que convierte marcajes en tramos, pausas y anomalías (RN-022) y `Gross_d` (RN-027). Propiedades INV-02 y la parte de INV-01 que le toca al emparejamiento.
-> 2. **16b**: pausas y horas efectivas. RN-026 (si una pausa computa, la pausa programada sin marcar, `BreakNotRecorded`, `BreakOverrun`), RN-027 (`NonComp_d`, `EarlyExcl_d`, `W_d`, `ProvisionalMinutes`, `DisputedMinutes`) y RN-029 (el piso a minutos una sola vez por concepto, INV-06). Hace falta conocer las pausas programadas con su tipo, ventana, minutos esperados, `punchRequired` y si computan: hoy `ScheduledHours` (Scheduling.Contracts) solo publica las partes descontadas. La 16b propone agregar las pausas a ese contrato.
+> 2. **16b** (§2): pausas y horas efectivas. RN-026 (si una pausa computa, la pausa programada sin marcar, `BreakNotRecorded`, `BreakOverrun`), RN-027 (`NonComp_d`, `EarlyExcl_d`, `W_d`, `ProvisionalMinutes`, `DisputedMinutes`) y RN-029 (el piso a minutos una sola vez por concepto, INV-06).
 > 3. **16c**: fecha de jornada y agrupación. RN-004 (turnos candidatos de d−1, d y d+1, ventana de asociación), RN-005 (turno partido, hueco, `DoubleShift` y `Ordinal`, vencimiento de la jornada abierta, `ClockOut` tardío), RN-002/RN-003 (la zona queda fija desde el primer `ClockIn`) y RN-024 (reinsertar y recalcular d−1..d+1).
 > 4. **16d**: clasificación, límite, banderas y la fachada. RN-045 (`WorkdayType` del horario y `ActualWorkdayType` real, con `WorkdayClassifier` de Scheduling.Contracts), RN-046 (`L_d` con el catálogo vigente y menores de 16), RN-044 (sin horario), RN-030 y RN-031 (banderas `Open`, `Incomplete`, `Provisional`, `Corrected`, `Disputed`, `NoAgreement`, `Exempt`), RN-140 y RN-241 como entradas, y `WorkdayCalculator.Calculate`. Propiedades INV-04 e INV-07.
 > 5. **16e**: casos legales y cierre. *Fixtures* YAML `tests/fixtures/legal/CP-01.yaml`…`CP-03.yaml` con su *runner* (formato de 11 §3.2), TST-001 y TST-003 (parte `W_d`/clasificación), TST-002, TST-078 completo (las 12 zonas, la propiedad y el viajero Tijuana → CDMX), y la cobertura y la mutación del motor medidas.
@@ -33,7 +33,7 @@
 - `SUPUESTO:` **Cada `MissingPunch` lleva el marcaje por el que se detectó.** Es el `ClockOut` que quedó sin emparejar (`ClockIn` faltante), el `ClockIn` del tramo abierto (`ClockOut` faltante) o el `BreakStart` de la pausa abierta (`BreakEnd` faltante). RN-025 pide notificar con acceso a "Solicitar corrección", y BLK-F1-017 necesita saber a qué marcaje se refiere.
 - `SUPUESTO:` **Un tramo es provisional o está en disputa por sus propios marcajes.** Esos marcajes son su `ClockIn`, los de sus pausas y su `ClockOut` (RN-027: "aportados por tramos con algún marcaje `UnderReview`"). Un marcaje `OutOfSequence` que cae dentro del lapso del tramo no forma parte de él y no lo vuelve provisional. Sí vuelve provisional a la jornada: RN-022 lo pasa a `UnderReview`, y la bandera `Provisional` de RN-031 llega con la 16d.
 - `SUPUESTO:` **El motor reporta `OutOfSequence` y no cambia el estado del marcaje.** RN-022 dice "p → `UnderReview`". El motor es puro: devuelve la anomalía, y quien persiste la jornada (BLK-F1-017) registra el cambio de estado con `PunchStatusChange` (06, ya en `main` desde BLK-F1-006).
-- `SUPUESTO:` **Una segunda salida dentro de `duplicate_window_seconds` es `OutOfSequence`, no `MissingPunch(ClockIn)`.** RN-023 dice que de dos marcajes del mismo tipo a ≤ 60 s el segundo queda `OutOfSequence` por RN-022. Para `ClockIn`, `BreakStart` y `BreakEnd` la tabla de RN-022 ya lo hace; para un segundo `ClockOut` diría `MissingPunch(ClockIn)`, la jornada quedaría `Incomplete` (RN-025) y al trabajador le pediríamos una entrada que sí marcó. Por eso un `ClockOut` sin tramo abierto que llega a no más de la ventana después del `ClockOut` anterior (emparejado o no, aunque haya otro marcaje entre ambos) es `OutOfSequence`. La ventana llega como entrada (`P.Attendance.duplicate_window_seconds`, 0 a 60), no como constante. Es la misma lectura que `PunchSequence` ya hace al marcar (BLK-F1-006: un marcaje con `NearDuplicate` queda fuera de secuencia). El motor no lee la señal guardada: la recalcula con la ventana, así que si una corrección invalida la primera salida, la segunda cierra el tramo (como el borde de RN-022 con dos `ClockIn`).
+- `SUPUESTO:` **Una segunda salida dentro de `duplicate_window_seconds` es `OutOfSequence`, no `MissingPunch(ClockIn)`.** RN-023 dice que de dos marcajes del mismo tipo a ≤ 60 s el segundo queda `OutOfSequence` por RN-022. Para `ClockIn`, `BreakStart` y `BreakEnd` la tabla de RN-022 ya lo hace; para un segundo `ClockOut` diría `MissingPunch(ClockIn)`, la jornada quedaría `Incomplete` (RN-025) y al trabajador le pediríamos una entrada que sí marcó. Por eso un `ClockOut` sin tramo abierto que llega a no más de la ventana después del `ClockOut` anterior (emparejado o no, aunque haya otro marcaje entre ambos) es `OutOfSequence`. La ventana llega como entrada (`P.Attendance.duplicate_window_seconds`, 0 a 60), no como constante. Al marcar, `SyncDetectors.NearDuplicate` (BLK-F1-006) solo compara con el último marcaje del trabajador y solo si es del mismo tipo; el motor coincide con esa lectura cuando las dos salidas son consecutivas. Con otro marcaje entre ambas (salida, `BreakStart` y salida en menos de la ventana) el motor va más allá: la segunda salida queda `OutOfSequence` aunque al marcar no haya llevado `NearDuplicate`. Esa ampliación es un `SUPUESTO:` propio, propuesto a 03 abajo, y no se apoya en BLK-F1-006. El motor no lee la señal guardada: la recalcula con la ventana, así que si una corrección invalida la primera salida, la segunda cierra el tramo (como el borde de RN-022 con dos `ClockIn`).
 - `SUPUESTO:` **Las propiedades usan generadores con semilla fija, sin CsCheck.** 11 §1.5 nombra CsCheck. Se sigue lo que hizo BLK-F1-004 con FsCheck: un paquete nuevo exige declarar su licencia (D52), y una semilla fija basta para que el resultado sea reproducible. Cada propiedad corre 2,000 conjuntos de hasta 14 marcajes sobre una cuadrícula de 15 minutos. La cuadrícula hace que muchos marcajes compartan instante, y algunos también la recepción, así que el rango y el id deciden. Uno de cada diez sale invalidado y uno de cada cinco en revisión.
 
 ### Evidencia de mutación
@@ -69,4 +69,78 @@ Cada cambio se hizo a propósito en el código, con las pruebas sin tocar, y se 
 
 - **11 §1.5:** decir que las propiedades pueden usar generadores con semilla fija y un oráculo independiente, sin CsCheck, mientras no se apruebe el paquete (D52). Ya se hizo así en BLK-F1-004.
 - **03 RN-022:** decir que un tramo o una pausa sin cierre aparecen en la salida, abiertos y con cero minutos, y que cada `MissingPunch` lleva el marcaje por el que se detectó.
-- **03 RN-022 y RN-023:** agregar a la tabla de RN-022 que `(Off, ClockOut)` a no más de `duplicate_window_seconds` del `ClockOut` anterior es `OutOfSequence` y no `MissingPunch(ClockIn)`, para que las dos reglas no choquen.
+- **03 RN-022 y RN-023:** agregar a la tabla de RN-022 que `(Off, ClockOut)` a no más de `duplicate_window_seconds` del `ClockOut` anterior es `OutOfSequence` y no `MissingPunch(ClockIn)`, para que las dos reglas no choquen, y decidir si cuenta la salida anterior aunque haya otro marcaje entre ambas (lo que hace el motor) o solo el marcaje inmediato anterior (lo que hace `SyncDetectors.NearDuplicate` al marcar).
+
+## 2. Pausas y horas efectivas (parte 16b)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Tipo de pausa del marcaje | `BreakKind.cs`, `WorkdayPunch.BreakType` | Los cinco tipos de RN-026. Un `BreakStart` siempre lleva el suyo y ningún otro marcaje lleva uno, como exige `CK_Punch_BreakType` (06). `PunchPairing` rechaza lo demás. |
+| Pausa programada (RN-026) | `PlannedBreak.cs` | Tipo, ventana en instantes UTC, minutos esperados, `PunchRequired` y `Computable`, como ya los resuelve el horario. Si computa: lo que diga el horario, o siempre en lactancia (art. 170 fr. IV). |
+| Lo que planeó el día y las políticas | `WorkedTime.cs` (`WorkedTimePlan`, `WorkedTimeRules`) | Las pausas, `ExpectedStart` y la extra preautorizada (vacía hasta BLK-F2-011). `WorkedTimePlan.Unscheduled` es el día sin horario (RN-044). `break_overrun_grace_minutes` y `early_arrival_counts` con sus valores por defecto de 03 §12.3. |
+| Horas efectivas (RN-026, RN-027) | `WorkedTimeCalculator.Compute` | Ver el algoritmo abajo. |
+| Salida | `WorkedTime`, `DeductedBreak`, `BreakAlert` (`BreakNotRecorded`, `BreakOverrun`) | Las duraciones exactas de `Gross`, `ComputableBreaks`, `NonComputableBreaks`, `EarlyArrivalExcluded`, `Effective` (`W_d`), `Provisional` y `Disputed`, con sus minutos (las columnas de 06 ENT-WorkdayRecord). También los intervalos que cuentan (los que clasificará RN-045 en la 16d), las pausas descontadas con los instantes que toman y las alertas. |
+| Minutos (03 §0.1, RN-029) | `WorkdayMinutes.Of` | `floor(segundos / 60)` una sola vez sobre el total de cada concepto. Sin redondeo: el de nómina (RN-029) queda fuera del motor. |
+| Conjuntos de instantes | `IntervalSet.cs` | Intervalos `[inicio, fin)` en orden, sin traslapes ni vacíos. Unión, intersección, diferencia y "los primeros N minutos". |
+| Pruebas | `WorkedTimeCalculatorTests`, `WorkedTimePropertyTests` y la nueva de `PunchPairingTests` | 67 pruebas en el proyecto al terminar la 16b. |
+
+**Algoritmo de `Compute`:**
+
+1. Solo cuentan los tramos cerrados (P-2).
+2. Una pausa marcada computa si su tipo computa en el horario o si es lactancia. Si computa, suma a `ComputableBreaks`; si no, va a `NonComp_d`.
+3. Cada pausa marcada se liga a lo más a una pausa programada de su tipo. Se elige la ventana que más traslapa, luego la que empieza más cerca y luego la más temprana. Una pausa marcada y cerrada que dura más que lo esperado más la gracia es `BreakOverrun`.
+4. Las pausas programadas que nadie ligó se revisan en orden de ventana:
+   - con `PunchRequired`: no se descuentan y dan `BreakNotRecorded` si alguien trabajó dentro de la ventana;
+   - si computan: nada;
+   - si no: se descuenta `min(ExpectedMinutes, |tramos ∩ Window|)`, tomado desde el inicio de la ventana sobre el tiempo trabajado que ninguna pausa marcada ni otra descontada ya ocupa.
+5. `EarlyExcl_d` (solo con `early_arrival_counts = false`): el tiempo que ya cuenta entre el primer `ClockIn` y `ExpectedStart`, sin la parte que cubre la extra preautorizada.
+6. `W_d` es lo que queda. `ProvisionalMinutes` y `DisputedMinutes` son lo que aporta a `W_d` cada tramo provisional o en disputa (§1).
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Las pausas programadas entran al motor ya puestas en instantes.** `ScheduledHours` (Scheduling.Contracts) hoy publica solo las partes descontadas, no cada pausa con su tipo, ventana, minutos, `punchRequired` y `computable`. Colocar la ventana en la zona de referencia es trabajo de Scheduling (RN-003, la ventana "que traslapa la jornada" de la 4a). Por eso BLK-F1-017, al leer `GetDayContext`, agregará las pausas a `ScheduledHours` en Scheduling.Contracts. Ahí está la colocación de la ventana; el motor no la repite.
+- `SUPUESTO:` **Si una pausa computa se decide por su tipo.** RN-026 escribe `tipo.IsComputableByPolicy`: es del tipo, no de cada pausa. Una pausa marcada computa si alguna pausa programada de su tipo computa, o si es lactancia. Si dos pausas del mismo tipo no coinciden en el horario, gana la que computa (lo más favorable al trabajador). Una pausa de un tipo que el horario no prevé no computa, salvo lactancia. Sin horario (RN-044) solo computa la lactancia.
+- `SUPUESTO:` **Una pausa marcada se liga a la pausa programada de su tipo.** RN-026 compara "real − `ExpectedMinutes`" y distingue la pausa programada "no marcada", pero no dice cómo se ligan. Se elige la ventana que más traslapa, luego la que empieza más cerca y luego la más temprana. Una comida tomada fuera de su ventana sigue siendo la comida del horario: no se descuenta otra vez, y su exceso se mide contra lo esperado.
+- `SUPUESTO:` **Una pausa programada sin marcar nunca descuenta tiempo ya descontado.** Toma el tiempo trabajado de su ventana que no ocupa ninguna pausa marcada (computable o no) ni otra pausa programada ya descontada, desde el inicio de la ventana. Así dos pausas con la misma ventana toman partes seguidas, igual que en el horario (4a). Una pausa que no computa marcada dentro de la ventana de la comida no se resta dos veces: CP-01, CP-25 y el ejemplo de RN-027 dan lo mismo con o sin esta regla.
+- `SUPUESTO:` **`BreakNotRecorded` solo si alguien trabajó dentro de la ventana.** RN-026 no lo acota, pero si la persona se fue antes de la ventana, la pausa no se pudo marcar. El exceso (`BreakOverrun`) aplica también a una pausa que computa: es una incidencia, no cambia `W_d`.
+- `SUPUESTO:` **`EarlyExcl_d` se toma de lo que ya cuenta.** RN-027 escribe `|tramos ∩ [primer ClockIn, ExpectedStart)|`. Se calcula sobre los tramos menos las pausas que no computan, para no restar dos veces una pausa que cae antes de la hora de entrada. Sin horario no hay `ExpectedStart` y `EarlyExcl_d` es cero.
+- `SUPUESTO:` **La identidad de RN-027 se cumple sobre las duraciones, no sobre los minutos.** `Gross = W_d + NonComp_d + EarlyExcl_d` es exacta en segundos. Cada concepto toma su piso una vez (03 §0.1, INV-06), así que los minutos de las partes pueden sumar uno menos que el bruto.
+- **Lo que no hace la 16b:** el tope de `open_workday_max_hours` de INV-01 llega con la agrupación (16c); la clasificación de los intervalos que cuentan, con la 16d.
+
+### Evidencia de mutación
+
+| Mutación | Pruebas que fallan |
+|---|---|
+| La lactancia no computa | `RN_026_a_break_to_nurse_counts_even_if_the_schedule_does_not_plan_it_…` |
+| La pausa sin marcar descuenta sobre una pausa marcada | `RN_026_a_break_not_punched_never_deducts_the_time_of_a_break_taken_twice` |
+| Se ignora la extra preautorizada | `RN_027_overtime_authorized_beforehand_keeps_its_part_of_the_early_time` |
+| Se ignora la gracia del exceso | `RN_026_the_overrun_subtracts_the_grace_and_exists_only_above_zero` (3 casos) |
+| La liga no mira el traslape | `RN_026_the_overlap_decides_before_the_nearest_start` |
+| La liga no mira la cercanía | `RN_026_without_overlap_a_break_taken_is_matched_with_the_window_that_starts_nearest` |
+| `BreakNotRecorded` aunque nadie trabajara en la ventana | `RN_026_a_break_that_must_be_punched_raises_no_alert_if_nobody_worked_during_its_window` |
+| `EarlyExcl_d` sobre los tramos y no sobre lo que cuenta | `INV_01_the_hours_worked_stay_between_zero_and_the_gross_time_and_add_up_exactly` |
+
+Un mutante equivalente (`Latest` en `IntervalSet.Except`, redundante con conjuntos normalizados) se quitó del código.
+
+### Trazabilidad
+
+| Regla | Código | Pruebas |
+|---|---|---|
+| RN-026 (computable por tipo y lactancia; descuento de la pausa sin marcar; `BreakNotRecorded`; `BreakOverrun` con gracia) | `WorkedTimeCalculator`, `PlannedBreak.IsComputable` | `RN_026_*` (13), `CP_38_b_two_breaks_to_nurse_count_sixty_minutes_and_do_not_overrun` |
+| RN-027 (`Gross_d`, `NonComp_d`, `EarlyExcl_d`, `W_d`, `ProvisionalMinutes`, `DisputedMinutes`) | `WorkedTimeCalculator`, `WorkedTime` | `RN_026_and_RN_027_examples_…` (548, 70, 478), `RN_027_example_…` (488), `RN_027_the_time_before_the_expected_start_…`, `RN_027_overtime_authorized_beforehand_…`, `RN_027_the_provisional_minutes_…`, `CP_26_…` (480 en disputa) |
+| RN-044 (sin horario: nada que descontar ni excluir) | `WorkedTimePlan.Unscheduled` | `RN_044_without_a_schedule_no_break_is_deducted_and_no_early_time_is_excluded` |
+| RN-029 y 03 §0.1 (sin redondeo; piso una vez) | `WorkdayMinutes` | `INV_06_the_floor_to_minutes_is_taken_once_on_the_total` y su propiedad |
+| TST-001 (CP-01, parte de `W_d`: 445; con salida libre 415) | `WorkedTimeCalculator` | `CP_01_a_night_shift_with_a_meal_the_worker_cannot_leave_counts_it_and_with_free_exit_does_not` |
+| CP-14, CP-25, CP-26 y CP-38 b (parte de `W_d`) | `WorkedTimeCalculator` | `CP_14_…` (750), `CP_25_…` (487), `CP_26_…` (480), `CP_38_b_…` (60 computables) |
+| P-2 (un tramo abierto no suma, ni sus pausas) | `WorkedTimeCalculator` | `P_2_an_open_segment_adds_nothing_and_neither_do_its_breaks` |
+| 06 `CK_Punch_BreakType` | `PunchPairing.Pair` | `A_start_of_break_without_its_type_or_another_punch_with_one_is_refused` |
+| INV-01 (`0 ≤ W_d ≤ Gross_d ≤` lapso; la identidad exacta) | `WorkedTimeCalculator` | `INV_01_the_hours_worked_stay_between_zero_and_the_gross_time_and_add_up_exactly` (2,000 casos) |
+| INV-02 (`W_d` no depende del orden de llegada) | `WorkedTimeCalculator` | `INV_02_the_hours_worked_do_not_depend_on_the_order_of_arrival` (2,000 casos) |
+| INV-06 | `WorkdayMinutes`, `WorkedTime.EffectiveMinutes` | `INV_06_the_floors_of_the_parts_never_add_more_than_the_floor_of_the_total_and_the_engine_uses_the_total` (2,000 casos) |
+| Conjuntos de instantes | `IntervalSet` | `The_operations_on_sets_of_instants_give_what_counting_minute_by_minute_gives` (2,000 casos contra un oráculo minuto a minuto) |
+
+### Cambios a docs propuestos
+
+- **03 RN-026:** decir que si una pausa computa se decide por su tipo, cómo se liga una pausa marcada con la programada, que una pausa sin marcar no toma tiempo ya ocupado por otra pausa, y que `BreakNotRecorded` exige trabajo dentro de la ventana.
+- **03 RN-027:** decir que `EarlyExcl_d` se mide sobre los tramos menos las pausas que no computan, y que la identidad vale en segundos y no en minutos.
+- **06 ENT-WorkdayRecord / Scheduling.Contracts:** las pausas programadas con su ventana en instantes, para que el cálculo no repita la colocación de la ventana (se hará en BLK-F1-017).

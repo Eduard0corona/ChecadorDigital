@@ -33,7 +33,8 @@ internal static class PunchPairing
     /// exit is a double tap, out of sequence, and not an exit without its entry.
     /// </param>
     /// <exception cref="ArgumentException">
-    /// Two punches have the same id, a punch has a type that is not one of the four of 06 ENT-Punch, or <paramref name="duplicateWindow"/> is negative.
+    /// Two punches have the same id, a punch has a type that is not one of the four of 06 ENT-Punch, a <c>BreakStart</c> has no type of break (or
+    /// another punch has one), or <paramref name="duplicateWindow"/> is negative.
     /// </exception>
     public static Pairing Pair(IEnumerable<WorkdayPunch> punches, Duration duplicateWindow)
     {
@@ -56,6 +57,12 @@ internal static class PunchPairing
             if (!Enum.IsDefined(punch.Type))
             {
                 throw new ArgumentException("A punch is ClockIn, BreakEnd, BreakStart or ClockOut.", nameof(punches));
+            }
+
+            // 06 CK_Punch_BreakType: a BreakStart carries its type of break and no other punch does (RN-026 needs it to know if the break counts).
+            if ((punch.Type == PunchTypeCode.BreakStart) != punch.BreakType.HasValue || (punch.BreakType is { } kind && !Enum.IsDefined(kind)))
+            {
+                throw new ArgumentException("A BreakStart carries one of the five types of break, and no other punch carries one.", nameof(punches));
             }
 
             // RN-020: a punch whose status in force is Invalidated never counts; one "en revisión" counts provisionally (RN-030).

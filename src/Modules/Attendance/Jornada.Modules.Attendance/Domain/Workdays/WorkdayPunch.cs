@@ -15,8 +15,16 @@ namespace Jornada.Modules.Attendance.Domain.Workdays;
 /// <param name="Status">Its status in force (RN-180): <c>Invalidated</c> never counts (RN-020) and <c>UnderReview</c> counts provisionally (RN-030).</param>
 /// <param name="Corrected">Whether a correction changed its value in force or added it (RN-162, flag <c>Corrected</c>).</param>
 /// <param name="Disputed">Whether an <c>EmployerResolved</c> correction affects its value in force (RN-162, flag <c>Disputed</c>).</param>
+/// <param name="BreakType">The type of break: on a <c>BreakStart</c> always, on the other types never (06 <c>CK_Punch_BreakType</c>).</param>
 internal sealed record WorkdayPunch(
-    Guid PunchId, PunchTypeCode Type, Instant At, Instant ServerReceivedAt, PunchStatusCode Status, bool Corrected = false, bool Disputed = false)
+    Guid PunchId,
+    PunchTypeCode Type,
+    Instant At,
+    Instant ServerReceivedAt,
+    PunchStatusCode Status,
+    bool Corrected = false,
+    bool Disputed = false,
+    BreakKind? BreakType = null)
 {
     /// <summary>Whether it counts only provisionally (RN-030): it is "en revisión" until someone resolves it (D18).</summary>
     public bool Provisional => Status == PunchStatusCode.UnderReview;

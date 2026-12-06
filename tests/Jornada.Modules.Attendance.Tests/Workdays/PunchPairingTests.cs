@@ -289,6 +289,19 @@ public sealed class PunchPairingTests
     }
 
     [Fact]
+    public void A_start_of_break_without_its_type_or_another_punch_with_one_is_refused()
+    {
+        // 06 CK_Punch_BreakType, the same rule the table keeps.
+        var untyped = BreakStart("2027-01-11T14:00") with { BreakType = null };
+        var typedEntry = In("2027-01-11T09:00") with { BreakType = BreakKind.Meal };
+        var unknown = BreakStart("2027-01-11T14:00") with { BreakType = (BreakKind)9 };
+
+        Should.Throw<ArgumentException>(() => Pair([In("2027-01-11T09:00"), untyped]));
+        Should.Throw<ArgumentException>(() => Pair([typedEntry]));
+        Should.Throw<ArgumentException>(() => Pair([In("2027-01-11T09:00"), unknown]));
+    }
+
+    [Fact]
     public void A_punch_that_appears_twice_in_the_set_is_refused()
     {
         var clockIn = In("2027-01-11T09:00");
