@@ -259,7 +259,8 @@ public class RealSolutionTests
     [Fact]
     public void SEC_047_R8_log_parameters_that_can_identify_a_person_are_classified_or_reviewed()
     {
-        // SUPUESTO R8 (SEC-047): no module declares logs yet; the building blocks and the hosts do, with the few reviewed parameters of ReviewedLogParameters.
+        // R8 (SEC-047): the building blocks, the hosts and the modules declare logs; a parameter that is neither classified nor of a closed type is in
+        // ReviewedLogParameters, with the reason why it cannot identify a person.
         ArchitectureRules.LogClassification(RealSolution.Subject).ShouldBeNone("Rule R8 (SEC-047)");
     }
 
