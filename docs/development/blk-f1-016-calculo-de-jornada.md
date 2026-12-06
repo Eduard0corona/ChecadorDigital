@@ -1,6 +1,6 @@
 # BLK-F1-016 — Cálculo de jornada diaria: motor puro (Attendance)
 
-> **Estado (6-dic-2026):** en curso. Las partes 16a ([Eduard0corona/ChecadorDigital#226](https://github.com/Eduard0corona/ChecadorDigital/pull/226)), 16b ([Eduard0corona/ChecadorDigital#227](https://github.com/Eduard0corona/ChecadorDigital/pull/227)) y 16c ([Eduard0corona/ChecadorDigital#228](https://github.com/Eduard0corona/ChecadorDigital/pull/228)) ya están en `main`; la 16d es este PR; la 16e espera su turno.
+> **Estado (6-dic-2026):** en curso. Las partes 16a ([Eduard0corona/ChecadorDigital#226](https://github.com/Eduard0corona/ChecadorDigital/pull/226)), 16b ([Eduard0corona/ChecadorDigital#227](https://github.com/Eduard0corona/ChecadorDigital/pull/227)), 16c ([Eduard0corona/ChecadorDigital#228](https://github.com/Eduard0corona/ChecadorDigital/pull/228)) y 16d ([Eduard0corona/ChecadorDigital#229](https://github.com/Eduard0corona/ChecadorDigital/pull/229)) ya están en `main`; la 16e, la última, es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-010. Los bloques de F1 se integran en serie. BLK-F1-011 a BLK-F1-015 se saltan por ahora: BLK-F1-011 necesita credenciales de Play Integrity y atestación nativa, y BLK-F1-015 una cuenta WORM real en *staging*. BLK-F1-016 solo depende de BLK-F1-004 y BLK-F1-006, ya en `main`.
 >
@@ -380,7 +380,7 @@ Cada cambio se hizo a propósito en `WorkdayCalculator.cs`, con las pruebas sin 
 | Regla 3 de 11 §3.2 | `A_key_of_what_is_expected_is_checked_or_pending_on_another_block_that_has_not_merged` | Una llave que el *runner* no revisa y no está pendiente hace fallar; una llave pendiente que el *runner* ya revisa, también, y una pendiente de BLK-F1-016. Cuando BLK-F2-005 o BLK-F2-011 agreguen su llave al *runner*, el *fixture* que todavía la tenga pendiente falla hasta quitarla. |
 | TST-078 en el motor | `Workdays/MexicanZonesTests.cs` | Las 12 zonas de la tabla son exactamente `MexicoTimeZones.All`. Una jornada nocturna que cruza medianoche en cada zona. Las noches de cambio de horario en la frontera (7, 9 y 8 horas reales, nueve casos). Una hora repetida (de la primera a la segunda 01:30 es una hora) y una omitida. El viajero Tijuana → CDMX: cada jornada toma la zona de su entrada y sus tiempos son los de un calendario todo en CDMX. La propiedad de 2,000 casos con la zona de cada día al azar entre las 12: cambian las fechas y la clasificación, nunca los tiempos. |
 | Una línea del motor | `WorkdayGrouping.Associate` | `if (day.Scheduled is not { } shift)` pasa a `var shift = day.Scheduled; if (shift is null)`, sin cambio de comportamiento. Con el patrón, el mutante que lo niega no compila y Stryker descarta todos los mutantes de la función, así que RN-004 quedaba sin medir. |
-| Pruebas | `LegalCaseTests`, `LegalFixtureTests`, `MexicanZonesTests`, `IntervalSetTests` y una nueva en cada una de `WorkdayCalculatorTests`, `WorkedTimeCalculatorTests` y `WorkdayGroupingTests` | 247 pruebas en el proyecto al terminar la 16e. |
+| Pruebas | `LegalCaseTests`, `LegalFixtureTests`, `MexicanZonesTests`, `IntervalSetTests` y una nueva en cada una de `WorkdayCalculatorTests`, `WorkedTimeCalculatorTests` y `WorkdayGroupingTests` | 275 pruebas en el proyecto al terminar la 16e. |
 
 ### Decisiones y `SUPUESTO:`
 
@@ -395,25 +395,25 @@ Cada cambio se hizo a propósito en `WorkdayCalculator.cs`, con las pruebas sin 
 
 ### Cobertura y mutación
 
-Medidas sobre el motor (`Domain/Workdays` de `Jornada.Modules.Attendance`), con las 247 pruebas del proyecto, en local; el umbral es el de 10 BLK-F1-016 y 11 §5.2.
+Medidas sobre el motor (`Domain/Workdays` de `Jornada.Modules.Attendance`), con las 275 pruebas del proyecto, en local; el umbral es el de 10 BLK-F1-016 y 11 §5.2.
 
 | Medida | Herramienta | Resultado | Umbral |
 |---|---|---|---|
-| Líneas | coverlet.console 10.1.1 | 100 % (554 de 554) | ≥ 90 % |
-| Ramas | coverlet.console 10.1.1 | 99.74 % (398 de 399) | ≥ 85 % |
-| Mutación | Stryker.NET 5.1.0 (`mtp`, `Domain/Workdays/**`) | 85.66 % (436 de 509 mutantes probados: 430 muertos, 6 por tiempo, 73 vivos) | ≥ 70 % |
+| Líneas | coverlet.console 10.1.1 | 100 % (583 de 583) | ≥ 90 % |
+| Ramas | coverlet.console 10.1.1 | 99.76 % (430 de 431) | ≥ 85 % |
+| Mutación | Stryker.NET 5.1.0 (`mtp`, `Domain/Workdays/**`) | 87.25 % (486 de 557 mutantes probados: 480 muertos, 6 por tiempo, 71 vivos) | ≥ 70 % |
 
-La rama que falta está en el `foreach` de las pausas programadas sin marcar de `WorkedTimeCalculator.Compute`. Por archivo, la mutación queda entre 80 % y 100 % en los que tienen lógica (`WorkdayGrouping` 94.7 %, `WorkedTimeCalculator` 84.0 %, `PunchPairing` 82.9 %, `IntervalSet` 81.8 %, `WorkdayCalculator` 81.5 %, `WorkdayCalendar` 80.0 %). Stryker no probó 88 mutantes que no compilan (por ejemplo `Count()` por `Sum()`, o quitar el cuerpo de un método que devuelve un valor) ni 95 que descarta por filtro.
+La rama que falta está en el `foreach` de las pausas programadas sin marcar de `WorkedTimeCalculator.Compute`. Por archivo, la mutación queda entre 80 % y 100 % en los que tienen lógica (`WorkdayGrouping` 97.2 %, `WorkedTimeCalculator` 84.0 %, `PunchPairing` 82.9 %, `IntervalSet` 81.8 %, `WorkdayCalculator` 81.5 %, `WorkdayCalendar` 80.0 %). Stryker no probó 84 mutantes que no compilan (por ejemplo `Count()` por `Sum()`, o quitar el cuerpo de un método que devuelve un valor) ni 106 que descarta por filtro.
 
-Los 73 vivos, por qué no son una prueba que falte:
+Los 71 vivos, por qué no son una prueba que falte:
 
 - **Mensajes de las excepciones (16) y validaciones de nulo (22).** Las pruebas exigen el tipo de la excepción, no su texto. Los nulos los descarta el compilador (*nullable* activado y `TreatWarningsAsErrors`), y sin la validación el siguiente acceso lanza igual.
 - **`|=` por `^=` en las banderas (7).** Cada bandera se pone una sola vez sobre `None`, así que las dos operaciones dan lo mismo.
-- **Bordes entre instantes iguales (19).** `Earliest`, `Latest`, `Overlap`, `Distance`, las uniones y diferencias de `IntervalSet`, la distancia y la contención de RN-004 y el vencimiento con el tramo abierto justo al fin del turno: con los dos lados iguales, `<` y `≤` (o `>` y `≥`) dan el mismo resultado o el caso lo decide otra regla antes. La excepción es la contención de RN-004: solo cambia con una salida sin entrada marcada en el instante exacto del inicio de su turno, que no tiene prueba.
+- **Bordes entre instantes iguales (18).** `Earliest`, `Latest`, `Overlap`, `Distance`, las uniones y diferencias de `IntervalSet` y la distancia y la contención de RN-004: con los dos lados iguales, `<` y `≤` (o `>` y `≥`) dan el mismo resultado o el caso lo decide otra regla antes. La excepción es la contención de RN-004: solo cambia con una salida sin entrada marcada en el instante exacto del inicio de su turno, que no tiene prueba.
 - **Validaciones que otra validación cubre (3).** Quitar el `throw` de "cada día una vez" en `Calculate` (lo rechaza después `WorkdayCalendar.Of`), el `break` de `TakeFromStart` (con lo que queda en cero ya no toma nada) y la validación de una cantidad negativa en `TakeFromStart` (el motor nunca la pide).
 - **Desempates (2).** Los `ThenBy` de `Match` por ventana y por pausa más tempranas solo deciden entre dos pares con el mismo traslape y la misma distancia.
 - **El orden del descuento de las pausas sin marcar (1).** Solo importa si dos pausas programadas sin marcar traslapan sus ventanas; ningún caso de 03 lo tiene y no tiene prueba.
-- **Otros (3).** `checked` en `WorkdayMinutes.Of` (un desbordamiento pide más de 4,000 años de jornada), el valor por omisión de `WorkedTimeRules.Defaults` (solo lo usan las pruebas) y `firstClockIn ?? punches[0].At` en `Builder.Reach` (una jornada sin entrada termina en su primera entrada, así que solo la abre un marcaje que no es entrada).
+- **Otros (2).** `checked` en `WorkdayMinutes.Of` (un desbordamiento pide más de 4,000 años de jornada) y el valor por omisión de `WorkedTimeRules.Defaults` (solo lo usan las pruebas).
 
 Antes de medir, Stryker descartaba los 130 mutantes de `Associate` (RN-004) porque uno no compilaba (`is not { } shift` negado deja `shift` sin asignar); con la línea cambiada se miden todos. La primera corrida, sin esa función, dio 84.26 %. Dos vivos eran pruebas que faltaban y ya están: una pausa con tipo que computa aunque el horario tenga otras que no (`Any` por `All`), y las ventanas en cero (`<` por `≤` en la validación).
 
