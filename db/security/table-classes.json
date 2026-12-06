@@ -161,6 +161,9 @@
     "time.PunchAttempt": {
       "class": "AppendOnly"
     },
+    "time.PunchLocation": {
+      "class": "Suppressible"
+    },
     "time.PunchNetwork": {
       "class": "Suppressible"
     },

@@ -45,14 +45,32 @@ internal static class PunchLedger
             canonical["comment"] = comment;
         }
 
+        // BLK-F1-010 part 10d-1: the reading as written, its degrees as the strings of 07. Without a location (no evidence, an empty one or a null
+        // location) the envelope is the one it was before the web took a location, so an earlier hash stays the same.
+        if (envelope.Evidence?.Location is { } location)
+        {
+            canonical["evidence"] = new JsonObject
+            {
+                ["location"] = new JsonObject
+                {
+                    ["lat"] = location.Lat,
+                    ["lon"] = location.Lon,
+                    ["accuracyM"] = location.AccuracyM,
+                    ["fixAt"] = location.FixAt,
+                    ["mocked"] = location.Mocked,
+                    ["approximate"] = location.Approximate,
+                },
+            };
+        }
+
         return canonical;
     }
 
     /// <summary>
     /// The body of <c>PunchRecorded</c> (06 §5.3), read from the columns of the canonical punch so the chain says exactly what the row says. It has the 29
     /// fields of the type; a field of a channel, a method or a block that this punch does not have is null (a web punch has no device, kiosk, QR,
-    /// geofence, selfie nor location yet). <c>commentCommitment</c> and <c>ipCommitment</c> are the commitments of its comment and of its address in
-    /// base64url without padding (05 §5.3), or null without them; <c>ipCheck</c> is <c>{result, rangeId}</c> when its rule asked for <c>WebIp</c>
+    /// geofence nor selfie yet). <c>locationCommitment</c>, <c>commentCommitment</c> and <c>ipCommitment</c> are the commitments of its location, its
+    /// comment and its address in base64url without padding (05 §5.3), or null without them; <c>ipCheck</c> is <c>{result, rangeId}</c> when its rule asked for <c>WebIp</c>
     /// (05 §7.6), with the range of its <c>AllowedIpRangeId</c>, and null otherwise; and <c>signals</c> names the signals of the punch in the order of the
     /// catalogue.
     /// </summary>
@@ -96,7 +114,7 @@ internal static class PunchLedger
                 ? null
                 : new JsonObject { ["result"] = ipCheck.Result.ToString(), ["rangeId"] = punch.AllowedIpRangeId?.ToString("D") },
             ["selfieSha256"] = null,
-            ["locationCommitment"] = null,
+            ["locationCommitment"] = punch.LocationCommitment is { } location ? Base64Url.EncodeToString(location) : null,
             ["commentCommitment"] = punch.CommentCommitment is { } comment ? Base64Url.EncodeToString(comment) : null,
             ["ipCommitment"] = punch.IpCommitment is { } address ? Base64Url.EncodeToString(address) : null,
             ["signals"] = new JsonArray([.. signals.Select(static signal => signal.Code).Distinct().Order().Select(static code => (JsonNode)code.ToString())]),

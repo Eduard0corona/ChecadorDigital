@@ -3,6 +3,7 @@ using Jornada.Infrastructure.Persistence;
 using Jornada.Modules.TimeTracking.Domain;
 using Jornada.Modules.TimeTracking.Punches;
 using Microsoft.EntityFrameworkCore;
+using LocationRules = Jornada.Modules.TimeTracking.Punches.PunchLocations;
 using NetworkRules = Jornada.Modules.TimeTracking.Punches.PunchNetworks;
 
 namespace Jornada.Modules.TimeTracking.Persistence;
@@ -33,6 +34,8 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
 
     internal DbSet<PunchNetwork> PunchNetworks => Set<PunchNetwork>();
 
+    internal DbSet<PunchLocation> PunchLocations => Set<PunchLocation>();
+
     /// <inheritdoc />
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {
@@ -47,6 +50,7 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
         ConfigurePunchAnnotation(modelBuilder);
         ConfigurePunchStatusChange(modelBuilder);
         ConfigurePunchNetwork(modelBuilder);
+        ConfigurePunchLocation(modelBuilder);
     }
 
     // The columns of 06 ENT-Punch that the online punch path writes: all null on a provisional row, all set on a canonical one (the clock skew too, when
@@ -101,6 +105,13 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
                 // BLK-F1-007 part 7c-1: the range and the commitment of the address are of a canonical punch, whose entry carries them.
                 table.HasCheckConstraint("CK_Punch_AllowedIpRangeId", "[AllowedIpRangeId] IS NULL OR [LedgerSeq] IS NOT NULL");
                 table.HasCheckConstraint("CK_Punch_IpCommitment", "[IpCommitment] IS NULL OR [LedgerSeq] IS NOT NULL");
+
+                // BLK-F1-010 part 10d-1: the commitment of the location is of a canonical punch, whose entry carries it; the municipality comes from that
+                // reading, so there is none without it.
+                table.HasCheckConstraint("CK_Punch_LocationCommitment", "[LocationCommitment] IS NULL OR [LedgerSeq] IS NOT NULL");
+                table.HasCheckConstraint(
+                    "CK_Punch_MunicipalityCode",
+                    "[MunicipalityCode] IS NULL OR ([LocationCommitment] IS NOT NULL AND [MunicipalityCode] LIKE '[0-9][0-9][0-9][0-9][0-9]')");
             });
 
             // 06 ENT-Punch: the primary key is not clustered; the clustered index leads with the tenant and the worker, so the inserts of the peak spread
@@ -139,6 +150,8 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
             entity.Property(static punch => punch.EnvelopeSha256).HasMaxLength(32).IsFixedLength();
             entity.Property(static punch => punch.CommentCommitment).HasMaxLength(32).IsFixedLength();
             entity.Property(static punch => punch.IpCommitment).HasMaxLength(32).IsFixedLength();
+            entity.Property(static punch => punch.LocationCommitment).HasMaxLength(32).IsFixedLength();
+            entity.Property(static punch => punch.MunicipalityCode).HasMaxLength(5).IsFixedLength().IsUnicode(false).UseCollation(BinaryCollation);
         });
 
     // 06 ENT-PunchAttempt: append-only like a punch, keyed like a punch (the clustered index by worker and time, the key of idempotency per tenant).
@@ -374,6 +387,36 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
             entity.Property(static network => network.IpAddress).HasMaxLength(16);
             entity.Property(static network => network.IpSalt).HasMaxLength(NetworkRules.SaltLength).IsFixedLength();
             entity.Property(static network => network.UserAgent).HasMaxLength(NetworkRules.UserAgentMaxLength);
+        });
+
+    private static void ConfigurePunchLocation(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<PunchLocation>(entity =>
+        {
+            entity.ToTable("PunchLocation", static table =>
+            {
+                // 06 ENT-PunchLocation: a cipher always with the salt of its commitment and the version of its key.
+                table.HasCheckConstraint("CK_PunchLocation_Salt", "[CoordinatesCipher] IS NULL OR ([Salt] IS NOT NULL AND [KeyVersion] IS NOT NULL)");
+                table.HasCheckConstraint("CK_PunchLocation_Accuracy", "[AccuracyM] IS NULL OR [AccuracyM] >= 0");
+                table.HasCheckConstraint("CK_PunchLocation_DistanceToGeofence", "[DistanceToGeofenceM] IS NULL OR [DistanceToGeofenceM] >= 0");
+                table.HasCheckConstraint("CK_PunchLocation_Retention", "[RetainUntilUtc] > [CapturedAtUtc]");
+            });
+
+            // 06 ENT-PunchLocation: clustered by the tenant and the time (an insert almost in order, and the retention deletes a range of dates).
+            entity.HasKey(static location => new { location.TenantId, location.PunchId }).HasName("PK_PunchLocation").IsClustered(false);
+            entity.HasIndex(static location => new { location.TenantId, location.CapturedAtUtc, location.PunchId })
+                .HasDatabaseName("CIX_PunchLocation")
+                .IsUnique()
+                .IsClustered();
+            entity.HasIndex(static location => location.PunchId).HasDatabaseName("UQ_PunchLocation_PunchId").IsUnique();
+            entity.HasIndex(static location => new { location.TenantId, location.RetainUntilUtc })
+                .HasDatabaseName("IX_PunchLocation_TenantId_RetainUntilUtc")
+                .HasFilter("[CoordinatesCipher] IS NOT NULL");
+            entity.HasOne<Punch>().WithOne().HasForeignKey<PunchLocation>(static location => location.PunchId)
+                .HasConstraintName("FK_PunchLocation_Punch")
+                .OnDelete(DeleteBehavior.NoAction);
+
+            entity.Property(static location => location.CoordinatesCipher).HasMaxLength(LocationRules.CipherMaxLength);
+            entity.Property(static location => location.Salt).HasMaxLength(Domain.LocationReading.SaltLength).IsFixedLength();
         });
 
     private static string Quoted(IEnumerable<string> values) => string.Join(", ", values.Select(static value => $"'{value}'"));

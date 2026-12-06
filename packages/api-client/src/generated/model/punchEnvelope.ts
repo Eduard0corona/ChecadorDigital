@@ -5,6 +5,7 @@
  * API REST de Jornada, registro electrónico de jornada. Versionada por ruta (/api/v1); los errores usan Problem Details (RFC 9457) con códigos estables.
  * OpenAPI spec version: 1.0.0
  */
+import type { EnvelopeEvidence } from './envelopeEvidence';
 import type { EnvelopeTime } from './envelopeTime';
 
 export interface PunchEnvelope {
@@ -20,4 +21,5 @@ export interface PunchEnvelope {
   appVersion?: string | null;
   /** @nullable */
   comment?: string | null;
+  evidence?: null | EnvelopeEvidence;
 }

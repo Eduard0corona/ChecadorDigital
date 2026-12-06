@@ -21,6 +21,10 @@ namespace Jornada.Modules.TimeTracking.Punches;
 /// <param name="ClientAddress">
 /// The address of the client, as the trusted proxies gave it (SEC-020, ADR-IMP-001); null when they did not say who called.
 /// </param>
+/// <param name="Location">
+/// The reading of the location the client sent, when the rule of the day asks for a location (<c>Geofence</c> or <c>FreeLocation</c>, RF-VER-001); null
+/// without one or when the rule asks for none, whose reading the path does not keep (BLK-F1-010 part 10d-1).
+/// </param>
 internal sealed record PunchFacts(
     EmployeeId Employee,
     PunchChannel Channel,
@@ -30,7 +34,8 @@ internal sealed record PunchFacts(
     PunchDay Day,
     LastPunch? Last,
     WorkState Arrival,
-    IPAddress? ClientAddress);
+    IPAddress? ClientAddress,
+    LocationReading? Location = null);
 
 /// <summary>
 /// What a method gave for a punch: its result (RN-142), and what the chain keeps of the check of the method <c>WebIp</c> (<c>ipCheck</c>, 05 §7.6). The

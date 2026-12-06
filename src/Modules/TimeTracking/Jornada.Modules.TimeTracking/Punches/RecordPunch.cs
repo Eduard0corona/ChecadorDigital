@@ -1,9 +1,11 @@
 using System.Net;
 using Jornada.Application;
 using Jornada.Application.Authorization;
+using Jornada.Infrastructure.Encryption;
 using Jornada.Modules.Integrity.Contracts.Ledger;
 using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.Organization.Contracts.Verification;
+using Jornada.Modules.Platform.Contracts.Geography;
 using Jornada.Modules.Platform.Contracts.Network;
 using Jornada.Modules.Scheduling.Contracts;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
@@ -110,8 +112,27 @@ internal sealed class RecordPunchValidator : IValidator<RecordPunchCommand>
             errors.Add(Invalid("envelope.comment", commentError));
         }
 
+        // 07 LocationEvidence; the messages say what the field takes, never what came (PRV-015).
+        if (envelope.Evidence?.Location is { } location)
+        {
+            _ = Reading(location, out var invalid);
+            errors.AddRange(invalid.Select(static field => Invalid($"envelope.evidence.location.{field}", LocationMessages[field])));
+        }
+
         return errors;
     }
+
+    /// <summary>The reading of <paramref name="location"/> (<see cref="LocationReading.Parse"/>), or null with the fields that do not follow 07.</summary>
+    internal static LocationReading? Reading(LocationEvidence location, out IReadOnlyList<string> invalid) =>
+        LocationReading.Parse(location.Lat, location.Lon, location.AccuracyM, location.FixAt, location.Mocked, location.Approximate, out invalid);
+
+    private static readonly Dictionary<string, string> LocationMessages = new(StringComparer.Ordinal)
+    {
+        ["lat"] = "La latitud debe ser un texto de hasta 2 dígitos, un punto y de 1 a 7 decimales, entre -90 y 90.",
+        ["lon"] = "La longitud debe ser un texto de hasta 3 dígitos, un punto y de 1 a 7 decimales, entre -180 y 180.",
+        ["accuracyM"] = "La precisión va de 0 a 100,000 metros.",
+        ["fixAt"] = "La hora de la lectura debe ser un instante UTC con milisegundos, como 2027-01-15T15:01:55.000Z.",
+    };
 
     /// <summary>
     /// What is wrong with the comment of the envelope (07: <c>maxLength: 280</c>), or null. Its 280 are UTF-16 code units, as the note of the worker counts
@@ -177,16 +198,20 @@ internal sealed class RecordPunchValidator : IValidator<RecordPunchCommand>
 /// mode of the day an attempt <c>ChannelNotAllowed</c> (RF-VER-010, RN-141): the <c>PunchAttempt</c>, its entry <c>PunchAttemptRecorded</c> and the event
 /// <c>PunchAttemptRecordedV1</c>, answered as <c>PunchNotRecorded</c> with its <c>attemptId</c>. A person without an employee record has no chain to keep
 /// an attempt in: <c>PunchNotRecorded</c> without one;</item>
-/// <item>the evaluators of the methods of the rule (<see cref="IMethodEvaluator"/>: <c>WebIp</c> from BLK-F1-007, <see cref="WebIpEvaluator"/>) and the
-/// result of the rule (<see cref="PunchVerification"/>);</item>
+/// <item>the evaluators of the methods of the rule (<see cref="IMethodEvaluator"/>: <c>WebIp</c> from BLK-F1-007, <see cref="WebIpEvaluator"/>, and
+/// <c>FreeLocation</c> from BLK-F1-010, <see cref="FreeLocationEvaluator"/>) and the result of the rule (<see cref="PunchVerification"/>). The reading of
+/// the location of the envelope is used only when the rule asks for a location (RF-VER-001); otherwise it is dropped;</item>
 /// <item>the synchronous signals: near duplicate (RN-023), sequence (RN-022, with the open workday of RN-005), clock skew (RN-008), an anonymizer behind an
-/// address that failed <c>WebIp</c> (RF-VER-009 CA2, F12, with the local base of <see cref="IAnonymizerNetworks"/>), and those of the registered detectors
+/// address that failed <c>WebIp</c> (RF-VER-009 CA2, F12, with the local base of <see cref="IAnonymizerNetworks"/>), a simulated, coarse or approximate
+/// location (RN-143, BLK-F1-010), and those of the registered detectors
 /// (<see cref="IRiskSignalDetector"/>);</item>
 /// <item>the initial status (RN-144): <c>Valid</c> or <c>UnderReview</c>, never discarded (D18);</item>
 /// <item>the entry <c>PunchRecorded</c> of the chain of the worker, the canonical <c>Punch</c> with its <c>LedgerSeq</c>, its <c>PunchView</c>, the
 /// <c>PunchNote</c> of its comment when the envelope has one (only its commitment is in the punch and in the entry), the <c>PunchNetwork</c> with the
 /// address of the client, the <i>user-agent</i> and whether the address is of an anonymizer when the proxies said who called (RF-MAR-016 CA1; only the commitment of the address is in the punch and
-/// in the entry, with the range it matched when the rule asked for <c>WebIp</c>), the <c>EmployeePunchState</c> of the worker, and the events
+/// in the entry, with the range it matched when the rule asked for <c>WebIp</c>), the <c>PunchLocation</c> with the reading encrypted when the rule asked
+/// for a location (only its commitment is in the punch and in the entry; the punch keeps its municipality, whose zone is the zone of the capture: RN-001),
+/// the <c>EmployeePunchState</c> of the worker, and the events
 /// <c>PunchRecordedV1</c> and <c>WorkdayInputsChangedV1</c>. An attempt and a rejected submission do not keep the comment: only
 /// the hash of their envelope, which covers it.</item>
 /// </list>
@@ -201,6 +226,8 @@ internal sealed class RecordPunchHandler(
     ICanonicalJson canonicalJson,
     IOutbox outbox,
     IAnonymizerNetworks anonymizers,
+    IMunicipalityLocator municipalities,
+    IFieldEncryptor encryptor,
     IEnumerable<IMethodEvaluator> evaluators,
     IEnumerable<IRiskSignalDetector> detectors,
     IClock clock,
@@ -315,8 +342,18 @@ internal sealed class RecordPunchHandler(
         // F12 (05 §7.6): whether the address is of a cloud, hosting, VPN or relay provider, from the local base (no call outside); the network of the punch
         // keeps it, and with an address that fails WebIp it is the signal AnonymizerIp (RF-VER-009 CA2).
         var anonymizer = command.Network.Address is { } client && await anonymizers.IsAnonymizerAsync(client, cancellationToken).ConfigureAwait(false);
+        var reading = envelope.Evidence?.Location is { } sent ? RecordPunchValidator.Reading(sent, out _) : null;
         var path = await EvaluateAsync(
-                employee, PunchCodes.TypeOf(punch.PunchType), trustedAt, punch.DeviceWallClock, day, state, command.Network.Address, anonymizer, cancellationToken)
+                employee,
+                PunchCodes.TypeOf(punch.PunchType),
+                trustedAt,
+                punch.DeviceWallClock,
+                day,
+                state,
+                command.Network.Address,
+                anonymizer,
+                reading,
+                cancellationToken)
             .ConfigureAwait(false);
 
         punch.EmployerId = day.Where.EmployerId;
@@ -350,6 +387,21 @@ internal sealed class RecordPunchHandler(
 
         punch.AllowedIpRangeId = path.IpCheck?.RangeId;
 
+        // BLK-F1-010 part 10d-1 (05 §5.3, §7.2; D34): the reading the rule asked for lives encrypted apart from the punch, in a row the retention deletes
+        // at 90 days with its salt; the punch and its entry keep its commitment, and the punch the municipality it falls in, from the local base (nothing
+        // leaves the database). RN-001: where the coordinates fall in a municipality, its zone is the zone of the capture, instead of the browser's.
+        PunchLocation? location = null;
+        if (path.Location is { } kept)
+        {
+            if (await municipalities.LocateAsync(kept.Latitude, kept.Longitude, cancellationToken).ConfigureAwait(false) is { } municipality)
+            {
+                punch.MunicipalityCode = municipality.Code;
+                punch.CaptureTimeZone = municipality.TimeZone;
+            }
+
+            (location, punch.LocationCommitment) = await PunchLocations.NewAsync(encryptor, punch.Id, kept, receivedAt, cancellationToken).ConfigureAwait(false);
+        }
+
         // 05 §5.5: the entry first, so the punch carries its seq; the entry, the punch and everything below commit together or not at all.
         var receipt = await ledger.AppendAsync(
             new LedgerFact(employee, day.Where.EmployerId, LedgerEntryTypes.PunchRecorded, punch.Id, PunchLedger.PunchRecordedBody(punch, path.Verification, path.Signals, path.IpCheck)),
@@ -364,6 +416,11 @@ internal sealed class RecordPunchHandler(
         if (network is not null)
         {
             context.PunchNetworks.Add(network);
+        }
+
+        if (location is not null)
+        {
+            context.PunchLocations.Add(location);
         }
 
         var view = context.PunchViews.Add(ViewOf(punch, path)).Entity;
@@ -459,6 +516,7 @@ internal sealed class RecordPunchHandler(
         EmployeePunchState? state,
         IPAddress? clientAddress,
         bool anonymizer,
+        LocationReading? reading,
         CancellationToken cancellationToken)
     {
         var policies = day.Where.Policies;
@@ -473,9 +531,13 @@ internal sealed class RecordPunchHandler(
         var nearDuplicate = SyncDetectors.NearDuplicate(last, type, trustedAt, policies.DuplicateWindow);
         var step = PunchSequence.Step(arrival, type, nearDuplicate is not null);
         var clock = deviceWallClock is { } value ? OffsetDateTime.FromDateTimeOffset(value) : (OffsetDateTime?)null;
-        var facts = new PunchFacts(employee, PunchChannel.Web, type, trustedAt, clock, day, last, arrival, clientAddress);
 
+        // RF-VER-001 ("si la regla no exige ubicación, no se pide") and PRV-015: a reading is kept, evaluated and signalled only when the rule of the day asks
+        // for a location; otherwise the path drops it, and only the hash of the envelope covers it.
         var required = day.Where.VerificationRule.Definition.For(day.Mode, PunchCodes.RuleTypeOf(type));
+        var location = required.Methods.Contains(VerificationMethod.Geofence) || required.Methods.Contains(VerificationMethod.FreeLocation) ? reading : null;
+        var facts = new PunchFacts(employee, PunchChannel.Web, type, trustedAt, clock, day, last, arrival, clientAddress, location);
+
         Dictionary<VerificationMethod, MethodOutcome> evaluated = [];
         IpCheck? ipCheck = null;
         foreach (var evaluator in evaluators.Where(evaluator => required.Methods.Contains(evaluator.Method)))
@@ -494,6 +556,9 @@ internal sealed class RecordPunchHandler(
                     SyncDetectors.OutOfSequence(step.Verdict),
                     SyncDetectors.ClockSkewExceeded(clock, trustedAt, policies.ClockSkewThreshold),
                     SyncDetectors.AnonymizerIp(anonymizer, ipCheck),
+                    SyncDetectors.MockLocationDetected(location),
+                    SyncDetectors.LowLocationAccuracy(location, policies.MaxAccuracyM),
+                    SyncDetectors.ApproximateLocationOnly(location),
                 }
                 .OfType<RiskSignal>(),
             .. detectors.SelectMany(detector => detector.Detect(facts)),
@@ -508,7 +573,7 @@ internal sealed class RecordPunchHandler(
             signals,
             new ReviewThresholds(PunchCodes.SeverityOf(policies.ReviewMinSeverity), policies.RiskScoreThreshold, JustificationOnHigh: false));
         return decision is PunchDecision.Record record
-            ? new PunchPath(facts, step, expiresAt, verification, ipCheck, signals, record)
+            ? new PunchPath(facts, step, expiresAt, verification, ipCheck, location, signals, record)
             : throw new InvalidOperationException("Without a reject and with the employment in force, RN-144 records a punch.");
     }
 
@@ -609,7 +674,8 @@ internal sealed class RecordPunchHandler(
     }
 
     /// <summary>
-    /// Where the punch arrived, what its rule gave (with the check of the address when the rule asked for <c>WebIp</c>), its signals, and its initial status.
+    /// Where the punch arrived, what its rule gave (with the check of the address when the rule asked for <c>WebIp</c>), the reading of the location it keeps
+    /// (when the rule asked for one), its signals, and its initial status.
     /// </summary>
     private sealed record PunchPath(
         PunchFacts Facts,
@@ -617,6 +683,7 @@ internal sealed class RecordPunchHandler(
         Instant? ExpiresAt,
         PunchVerification Verification,
         IpCheck? IpCheck,
+        LocationReading? Location,
         IReadOnlyCollection<RiskSignal> Signals,
         PunchDecision.Record Decision);
 }

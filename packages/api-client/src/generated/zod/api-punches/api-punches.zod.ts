@@ -76,6 +76,7 @@ export const PunchesCreateHeader = zod.object({
 })
 
 export const punchesCreateBodyEnvelopeVRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const punchesCreateBodyEnvelopeEvidenceTwoLocationTwoAccuracyMRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
 
 
 export const PunchesCreateBody = zod.object({
@@ -89,7 +90,17 @@ export const PunchesCreateBody = zod.object({
   "captureTz": zod.string(),
   "breakType": zod.string().nullish(),
   "appVersion": zod.string().nullish(),
-  "comment": zod.string().nullish()
+  "comment": zod.string().nullish(),
+  "evidence": zod.union([zod.null(),zod.object({
+  "location": zod.union([zod.null(),zod.object({
+  "lat": zod.string(),
+  "lon": zod.string(),
+  "accuracyM": zod.union([zod.int(),zod.stringFormat('int32', punchesCreateBodyEnvelopeEvidenceTwoLocationTwoAccuracyMRegExpTwo)]),
+  "fixAt": zod.string(),
+  "mocked": zod.boolean(),
+  "approximate": zod.boolean()
+})]).optional()
+})]).optional()
 }),
   "signature": zod.string().nullable()
 })
