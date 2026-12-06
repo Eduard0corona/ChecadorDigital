@@ -4467,7 +4467,7 @@ export const getWorkSitesCreateUrl = () => {
 }
 
 /**
- * Sin zona horaria se sugiere la de la entidad del domicilio (un domicilio en Sonora da America/Hermosillo, RF-ADM-003 CA1); RH puede cambiarla.
+ * Sin zona horaria se sugiere la del municipio (municipalityCode) o, sin él, la de la entidad del domicilio (un domicilio en Sonora da America/Hermosillo, RF-ADM-003 CA1; el municipio 08037, Juárez, da America/Ciudad_Juarez); RH puede cambiarla.
  * @summary Registrar un centro de trabajo con las razones sociales que operan ahí
  */
 export const workSitesCreate = async (workSiteDraft: WorkSiteDraft, options?: Parameters<typeof apiFetch>[1]): Promise<WorkSiteView> => {
@@ -4520,7 +4520,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type WorkSitesCreateMutationVariables = {data: BodyType<WorkSiteDraft>}
 
     /**
- * Sin zona horaria se sugiere la de la entidad del domicilio (un domicilio en Sonora da America/Hermosillo, RF-ADM-003 CA1); RH puede cambiarla.
+ * Sin zona horaria se sugiere la del municipio (municipalityCode) o, sin él, la de la entidad del domicilio (un domicilio en Sonora da America/Hermosillo, RF-ADM-003 CA1; el municipio 08037, Juárez, da America/Ciudad_Juarez); RH puede cambiarla.
  * @summary Registrar un centro de trabajo con las razones sociales que operan ahí
  */
 export const useWorkSitesCreate = <TError = ErrorType<ProblemDetails>,

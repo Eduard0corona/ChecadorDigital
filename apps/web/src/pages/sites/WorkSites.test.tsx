@@ -188,7 +188,10 @@ function renderSites(
 
       const saved = site(id ?? 'new', draft.name ?? '', {
         code: draft.code ?? '',
-        timeZone: draft.timeZone ?? suggestedZone(draft.address?.stateCode ?? '') ?? '',
+        timeZone:
+          draft.timeZone ??
+          suggestedZone(draft.address?.stateCode ?? '', draft.municipalityCode) ??
+          '',
         employerIds: draft.employerIds ?? [],
         etag: `"etag-${String(sent.length)}"`,
       });
@@ -250,6 +253,24 @@ describe('the rules of a work site, as the API checks them', () => {
     expect(suggestedZone('')).toBeNull();
     expect(suggestedZone('33')).toBeNull();
   });
+
+  it.each([
+    ['08', '08037', 'America/Ciudad_Juarez'],
+    ['08', '08052', 'America/Ojinaga'],
+    ['08', '08019', 'America/Chihuahua'],
+    ['28', '28022', 'America/Matamoros'],
+    ['19', '19005', 'America/Matamoros'],
+    ['18', '18020', 'America/Bahia_Banderas'],
+    ['26', '26030', 'America/Hermosillo'],
+    ['19', '08037', 'America/Monterrey'],
+    ['08', null, 'America/Chihuahua'],
+    ['', '08037', null],
+  ] as const)(
+    'in the state %s, the municipality %s suggests %s, as the API does',
+    (state, municipality, zone) => {
+      expect(suggestedZone(state, municipality)).toBe(zone);
+    },
+  );
 
   it.each([
     ['HMO-01', true],
@@ -657,6 +678,35 @@ describe('UX-092, the work sites', () => {
       longitude: '-110.9656',
       employerIds: ['andina', 'vieja'],
     });
+  });
+
+  it('suggests the zone of the municipality the API holds where it differs from the state, and the one of the state once the state changes', async () => {
+    const user = userEvent.setup();
+    renderSites(`${SITES}/cjs/editar`, hr, [
+      site('cjs', 'Planta Juárez', {
+        address: {
+          street: 'Av. Tecnológico',
+          exteriorNumber: '1340',
+          interiorNumber: null,
+          neighborhood: 'El Paso del Norte',
+          postalCode: '32320',
+          municipality: 'Juárez',
+          locality: null,
+          stateCode: '08',
+        },
+        municipalityCode: '08037',
+        timeZone: 'America/Ciudad_Juarez',
+      }),
+    ]);
+
+    const zone = await screen.findByLabelText(/^Zona horaria/);
+    expect(within(zone).getByRole('option', { name: /^La sugerida/ })).toHaveTextContent(
+      'La sugerida por el municipio: Chihuahua (frontera con EE. UU., oeste) (America/Ciudad_Juarez)',
+    );
+    await user.selectOptions(screen.getByLabelText(/^Entidad federativa/), 'Coahuila de Zaragoza');
+    expect(within(zone).getByRole('option', { name: /^La sugerida/ })).toHaveTextContent(
+      /^La sugerida por la entidad: .*\(America\/Monterrey\)$/,
+    );
   });
 
   it('says that someone changed the work site meanwhile, and starts again from what is saved now', async () => {

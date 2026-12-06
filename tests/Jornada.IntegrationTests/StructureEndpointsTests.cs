@@ -162,9 +162,22 @@ public sealed partial class StructureEndpointsTests(SqlServerFixture sql)
 
         // A PUT without a zone suggests it again from the state of the new address.
         var moved = WorkSiteDraft("HMO-01", "19", [employerId]);
-        var (updated, updatedBody, _) = await SendAsync(admin, HttpMethod.Put, $"{WorkSites}/{site["id"]}", moved, ifMatch: etag);
+        var (updated, updatedBody, movedTag) = await SendAsync(admin, HttpMethod.Put, $"{WorkSites}/{site["id"]}", moved, ifMatch: etag);
         updated.ShouldBe(HttpStatusCode.OK, updatedBody.ToJsonString());
         ((string?)updatedBody["timeZone"]).ShouldBe("America/Monterrey");
+
+        // With its municipality, the zone of the municipality where it differs from the state (10c-1): Anáhuac follows the border of Nuevo León, and
+        // Juárez the western border of Chihuahua.
+        var border = WorkSiteDraft("HMO-01", "19", [employerId]);
+        border["municipalityCode"] = "19005";
+        var (bordered, borderedBody, _) = await SendAsync(admin, HttpMethod.Put, $"{WorkSites}/{site["id"]}", border, ifMatch: movedTag);
+        bordered.ShouldBe(HttpStatusCode.OK, borderedBody.ToJsonString());
+        ((string?)borderedBody["timeZone"], (string?)borderedBody["municipalityCode"]).ShouldBe(("America/Matamoros", "19005"));
+        var juarez = WorkSiteDraft("CJS-01", "08", [employerId]);
+        juarez["municipalityCode"] = "08037";
+        var (inJuarez, inJuarezBody, _) = await SendAsync(admin, HttpMethod.Post, WorkSites, juarez);
+        inJuarez.ShouldBe(HttpStatusCode.Created, inJuarezBody.ToJsonString());
+        ((string?)inJuarezBody["timeZone"]).ShouldBe("America/Ciudad_Juarez");
 
         var (taken, takenBody, _) = await SendAsync(admin, HttpMethod.Post, WorkSites, WorkSiteDraft("HMO-01", "26", [employerId]));
         taken.ShouldBe(HttpStatusCode.Conflict);

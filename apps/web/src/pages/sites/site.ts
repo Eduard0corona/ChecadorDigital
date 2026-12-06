@@ -47,8 +47,8 @@ export const isZone = (value: string): value is Zone =>
   (ZONES as readonly string[]).includes(value);
 
 /**
- * The zone the API suggests for a work site by its state when none is chosen (`MexicanTimeZones.Suggest`, RF-ADM-003 CA1: an address in Hermosillo
- * suggests America/Hermosillo): the zone of most of each state. The API stores the zone it suggests, so this table only tells the person which one it
+ * The zone the API suggests for a work site by its state when none is chosen and its municipality has no zone of its own (`MexicanTimeZones.Suggest`,
+ * RF-ADM-003 CA1: an address in Hermosillo suggests America/Hermosillo): the zone of most of each state. The API stores the zone it suggests, so this table only tells the person which one it
  * will be; it is the same table, state by state.
  */
 const SUGGESTED: Record<StateCode, Zone> = {
@@ -86,9 +86,63 @@ const SUGGESTED: Record<StateCode, Zone> = {
   '32': 'America/Mexico_City',
 };
 
-/** The zone suggested for a state, or null while no state is chosen. */
-export function suggestedZone(stateCode: string): Zone | null {
-  return isStateCode(stateCode) ? SUGGESTED[stateCode] : null;
+/**
+ * The municipalities whose zone differs from the one of their state, by their INEGI code (the API's `MexicanTimeZones.Exceptions`, BLK-F1-010 part
+ * 10c-1, from the database of time zones 2026f): the border of Coahuila, Nuevo León and Tamaulipas (America/Matamoros) and of Chihuahua
+ * (America/Ciudad_Juarez, America/Ojinaga), and Bahía de Banderas (America/Bahia_Banderas). The same table, municipality by municipality.
+ */
+const BY_MUNICIPALITY: Partial<Record<string, Zone>> = {
+  '05002': 'America/Matamoros', // Acuña
+  '05003': 'America/Matamoros', // Allende
+  '05012': 'America/Matamoros', // Guerrero
+  '05013': 'America/Matamoros', // Hidalgo
+  '05014': 'America/Matamoros', // Jiménez
+  '05019': 'America/Matamoros', // Morelos
+  '05022': 'America/Matamoros', // Nava
+  '05023': 'America/Matamoros', // Ocampo
+  '05025': 'America/Matamoros', // Piedras Negras
+  '05037': 'America/Matamoros', // Villa Unión
+  '05038': 'America/Matamoros', // Zaragoza
+  '08005': 'America/Ciudad_Juarez', // Ascensión
+  '08015': 'America/Ojinaga', // Coyame del Sotol
+  '08028': 'America/Ciudad_Juarez', // Guadalupe
+  '08035': 'America/Ciudad_Juarez', // Janos
+  '08037': 'America/Ciudad_Juarez', // Juárez
+  '08042': 'America/Ojinaga', // Manuel Benavides
+  '08052': 'America/Ojinaga', // Ojinaga
+  '08053': 'America/Ciudad_Juarez', // Praxedis G. Guerrero
+  '18020': 'America/Bahia_Banderas', // Bahía de Banderas
+  '19005': 'America/Matamoros', // Anáhuac
+  '28007': 'America/Matamoros', // Camargo
+  '28014': 'America/Matamoros', // Guerrero
+  '28015': 'America/Matamoros', // Gustavo Díaz Ordaz
+  '28022': 'America/Matamoros', // Matamoros
+  '28024': 'America/Matamoros', // Mier
+  '28025': 'America/Matamoros', // Miguel Alemán
+  '28027': 'America/Matamoros', // Nuevo Laredo
+  '28032': 'America/Matamoros', // Reynosa
+  '28033': 'America/Matamoros', // Río Bravo
+  '28040': 'America/Matamoros', // Valle Hermoso
+};
+
+/** The zone of a municipality of the state given when it differs from the one of the state, or null (also for a municipality of another state). */
+export function municipalityZone(
+  stateCode: string,
+  municipalityCode: string | null | undefined,
+): Zone | null {
+  return isStateCode(stateCode) && municipalityCode?.startsWith(stateCode) === true
+    ? (BY_MUNICIPALITY[municipalityCode] ?? null)
+    : null;
+}
+
+/**
+ * The zone suggested for a state and, when known, its municipality (`MexicanTimeZones.Suggest`): the one of the municipality where it differs from the
+ * state, the one of the state otherwise; null while no state is chosen.
+ */
+export function suggestedZone(stateCode: string, municipalityCode?: string | null): Zone | null {
+  return isStateCode(stateCode)
+    ? (municipalityZone(stateCode, municipalityCode) ?? SUGGESTED[stateCode])
+    : null;
 }
 
 const CODE = /^[A-Z0-9][A-Z0-9_-]{0,31}$/;

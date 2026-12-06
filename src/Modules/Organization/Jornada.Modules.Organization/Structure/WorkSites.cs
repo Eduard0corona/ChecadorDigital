@@ -101,7 +101,7 @@ internal static class WorkSiteRules
 
         if (draft.TimeZone is not null && !(IsZone(draft.TimeZone) && MexicoTimeZones.All.Contains(draft.TimeZone)))
         {
-            errors.Add(EmployerRules.Invalid("timeZone", "La zona horaria es una zona IANA de México (por ejemplo, America/Mexico_City); sin ella se sugiere la de la entidad."));
+            errors.Add(EmployerRules.Invalid("timeZone", "La zona horaria es una zona IANA de México (por ejemplo, America/Mexico_City); sin ella se sugiere la del municipio o la de la entidad."));
         }
 
         var employers = draft.EmployerIds ?? [];
@@ -117,8 +117,8 @@ internal static class WorkSiteRules
         return errors;
     }
 
-    /// <summary>The zone of the work site: the one captured, or the one of its state (RF-ADM-003 CA1).</summary>
-    public static string Zone(WorkSiteDraft draft) => draft.TimeZone ?? MexicanTimeZones.Suggest(draft.Address!.StateCode)!;
+    /// <summary>The zone of the work site: the one captured, or the one of its municipality and its state (RF-ADM-003 CA1).</summary>
+    public static string Zone(WorkSiteDraft draft) => draft.TimeZone ?? MexicanTimeZones.Suggest(draft.Address!.StateCode, draft.MunicipalityCode)!;
 
     /// <summary>Writes the draft on the row.</summary>
     public static void Apply(WorkSite site, WorkSiteDraft draft)

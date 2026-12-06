@@ -129,7 +129,8 @@ public sealed partial class GeofenceEndpointsTests
         await using var api = await ApiServer.StartAsync(identity);
         var (hr, _) = await PersonAsync(identity, api, Roles.HrGeneralist);
         var (admin, _) = await PersonAsync(identity, api, Roles.TenantAdmin);
-        var site = await WorkSiteAsync(identity, TenantA, "Active");
+        // In Tijuana's zone (UTC−8 in December), which is neither UTC nor the zone of Mexico City (UTC−6) that other dates of the API use.
+        var site = await WorkSiteAsync(identity, TenantA, "Active", "America/Tijuana");
         var other = await WorkSiteAsync(identity, TenantA, "Active");
         using (hr)
         using (admin)
@@ -156,11 +157,12 @@ public sealed partial class GeofenceEndpointsTests
             Expect(strict, GeofenceResults.Outside, versions[other], 250);
             ((int)strict["maxAccuracyM"]!, (int)strict["marginM"]!).ShouldBe((200, 0));
 
-            // The thresholds are those of the date of the instant in the zone of the work site (America/Monterrey, UTC−6), as the punch (RN-222):
-            // 1-dec 03:00 UTC is still 30-nov at 21:00 there, when neither value was in force yet, and 1-dec 06:00 UTC is 1-dec at midnight.
-            var november = await SimulateAsync(hr, site, CenterLatitude, EastLongitude, 150, "2026-12-01T03:00:00.000Z");
+            // The thresholds are those of the date of the instant in the zone of the work site (America/Tijuana, UTC−8), as the punch (RN-222):
+            // 1-dec 07:00 UTC is still 30-nov at 23:00 there, when neither value was in force yet (it is already 1-dec in UTC and in Mexico City,
+            // 01:00), and 1-dec 08:00 UTC is 1-dec at midnight.
+            var november = await SimulateAsync(hr, site, CenterLatitude, EastLongitude, 150, "2026-12-01T07:00:00.000Z");
             ((int)november["maxAccuracyM"]!, (int)november["marginM"]!).ShouldBe((100, 0));
-            var december = await SimulateAsync(hr, site, CenterLatitude, EastLongitude, 150, "2026-12-01T06:00:00.000Z");
+            var december = await SimulateAsync(hr, site, CenterLatitude, EastLongitude, 150, "2026-12-01T08:00:00.000Z");
             ((int)december["maxAccuracyM"]!, (int)december["marginM"]!).ShouldBe((200, 300));
         }
     }

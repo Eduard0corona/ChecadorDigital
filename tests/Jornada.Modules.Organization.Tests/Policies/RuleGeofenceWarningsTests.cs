@@ -29,17 +29,27 @@ public sealed class RuleGeofenceWarningsTests
         RuleGeofenceWarnings.AsksForGeofence(rule).ShouldBe(asks);
     }
 
-    [Fact]
-    public void RF_ADM_003_CA2_the_geofence_of_any_mode_counts_on_site_remote_or_in_the_field()
+    [Theory]
+    [InlineData("OnSite", false)]
+    [InlineData("Remote", false)]
+    [InlineData("Field", false)]
+    [InlineData("OnSite", true)]
+    [InlineData("Remote", true)]
+    [InlineData("Field", true)]
+    public void RF_ADM_003_CA2_the_geofence_of_any_mode_counts_on_site_remote_or_in_the_field(string mode, bool forATypeOfPunch)
     {
-        var onSite = VerificationRuleJson.Parse("""
-            {"byWorkMode":{
-              "OnSite":{"allowedChannels":["App"],"default":{"allOf":[{"anyOf":["Geofence"]}]}},
-              "Remote":{"allowedChannels":["Web","App"],"default":{"allOf":[]}},
-              "Field":{"allowedChannels":["App"],"default":{"allOf":[]}}}}
-            """).Definition.ShouldNotBeNull();
+        // The geofence only in that mode, by default or only for the clock-out; the other two modes ask nothing.
+        var asks = forATypeOfPunch
+            ? """{"allowedChannels":["App"],"default":{"allOf":[]},"ClockOut":{"allOf":[{"anyOf":["Geofence"]}]}}"""
+            : """{"allowedChannels":["App"],"default":{"allOf":[{"anyOf":["Geofence"]}]}}""";
+        const string nothing = """{"allowedChannels":["App"],"default":{"allOf":[]}}""";
+        string Of(string each) => each == mode ? asks : nothing;
+        var reading = VerificationRuleJson.Parse($$$"""
+            {"byWorkMode":{"OnSite":{{{Of("OnSite")}}},"Remote":{{{Of("Remote")}}},"Field":{{{Of("Field")}}}}}
+            """);
+        reading.Errors.ShouldBeEmpty();
 
-        RuleGeofenceWarnings.AsksForGeofence(onSite).ShouldBeTrue();
+        RuleGeofenceWarnings.AsksForGeofence(reading.Definition.ShouldNotBeNull()).ShouldBeTrue();
     }
 
     [Fact]

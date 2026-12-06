@@ -1,6 +1,6 @@
 # BLK-F1-010 — Geocercas, ubicación y referencia local
 
-> **Estado (5-dic-2026):** en curso. Las partes 10a-1, 10a-2, 10b-1 y 10b-2 están en `main` (Eduard0corona/ChecadorDigital#206, Eduard0corona/ChecadorDigital#207, Eduard0corona/ChecadorDigital#208 y Eduard0corona/ChecadorDigital#209), y la parte 10b-3 es este PR.
+> **Estado (5-dic-2026):** en curso. Las partes 10a-1, 10a-2, 10b-1, 10b-2 y 10b-3 están en `main` (Eduard0corona/ChecadorDigital#206, Eduard0corona/ChecadorDigital#207, Eduard0corona/ChecadorDigital#208, Eduard0corona/ChecadorDigital#209 y Eduard0corona/ChecadorDigital#211), y la parte 10c-1 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-009. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-009.
 >
@@ -12,8 +12,11 @@
 > 2. **10b**: las geocercas en la API, en tres PR:
 >    - **10b-1** (§3): `org.Geofence` y `org.GeofenceVersion` (con `geography` y GeoJSON), su alta, su nueva versión, su desactivación y su historial, con reautenticación y auditoría con antes y después (RF-ADM-004);
 >    - **10b-2** (§4): "simular marcaje en este punto" (`POST /geofences/evaluate`), la consulta de Organización para el marcaje (`EvaluateGeofencesAsync`), y `max_accuracy_m` y `margin_m` en la política del marcaje;
->    - **10b-3** (este PR; §5): el aviso de RF-ADM-003 CA2 al guardar una regla que pide geocerca en un centro que no tiene. La web lo muestra en 10g.
-> 3. **10c**: la referencia local en Plataforma. `plat.Municipality` con el Marco Geoestadístico del INEGI cargado desde nuestro Blob, municipio → zona IANA, y una prueba de que geocodificar no hace ninguna llamada de red.
+>    - **10b-3** (§5): el aviso de RF-ADM-003 CA2 al guardar una regla que pide geocerca en un centro que no tiene. La web lo muestra en 10g.
+> 3. **10c**: la referencia local, en tres PR:
+>    - **10c-1** (este PR; §6): la zona sugerida por municipio. Los 31 municipios cuya zona no es la de su entidad, con su fuente, en la sugerencia de la API y de la web;
+>    - **10c-2**: `plat.Municipality` (06 ENT-Municipality) con su `Boundary`, el localizador local por coordenadas (municipio, entidad y zona) y una prueba de que geocodificar no hace ninguna llamada de red;
+>    - **10c-3**: la carga del Marco Geoestadístico del INEGI desde nuestro Blob, su contenedor en Bicep y la guía del dueño.
 > 4. **10d**: la ubicación en el marcaje, en dos PR:
 >    - **10d-1**: el sobre acepta `evidence.location`; `time.PunchLocation` cifrada, con sal y `RetainUntilUtc` a 90 días; `locationCommitment` en la cadena; ubicación libre; zona de captura por municipio (RN-001);
 >    - **10d-2**: el evaluador de geocercas en el marcaje: `GeofenceResult`, la distancia a 100 m en `Punch` y en la cadena, y la distancia a 10 m en `PunchLocation` (D34).
@@ -260,3 +263,42 @@ RF-ADM-003 CA2: "Dado un centro sin geocerca y una regla que la exige, entonces 
 
 - 07 API-Admin-Policies: `warnings` (`WorkSiteWithoutGeofence`) en las respuestas de `PUT /policies/{policy}/{key}` para `Verification.rule_id` y de `POST`/`PUT /verification-rules`.
 - 02 RF-ADM-003 CA2: que el aviso también sale al asignar la regla a un nivel, no solo al guardar su texto.
+
+## 6. La zona sugerida por municipio (parte 10c-1)
+
+RF-ADM-003 pide la "zona IANA (sugerida por ubicación y editable)". Desde BLK-F1-002 la API sugiere la zona de casi toda la entidad. 31 municipios tienen otra, y un centro en Ciudad Juárez quedaba en `America/Chihuahua`, una hora corrido la mitad del año.
+
+- **Las excepciones** (`MexicanTimeZones.Exceptions`), por su clave del INEGI. Son los municipios que la base de zonas horarias 2026f (archivo `northamerica`) nombra para cada zona, con su fuente:
+  - `America/Matamoros`: 11 de Coahuila, Anáhuac en Nuevo León y 10 de Tamaulipas. Fuente: DOF del 28-oct-2022, Ley del Sistema de Horario.
+  - `America/Ciudad_Juarez`: Janos, Ascensión, Juárez, Guadalupe y Praxedis G. Guerrero. Fuente: la reforma de la Gaceta Parlamentaria del 24-nov-2022, vigente desde el 30-nov-2022.
+  - `America/Ojinaga`: Coyame del Sotol, Ojinaga y Manuel Benavides. Fuente: la misma reforma.
+  - `America/Bahia_Banderas`: Bahía de Banderas, en Nayarit. Fuente: DOF del 31-ene-2015.
+
+  Las claves se cotejaron con el catálogo de municipios del Marco Geoestadístico.
+- **La sugerencia** (`MexicanTimeZones.Suggest(stateCode, municipalityCode)`):
+  - sin zona capturada, el `POST` y el `PUT /work-sites` guardan la del municipio cuando es una excepción, y la de la entidad en otro caso, también sin municipio;
+  - un municipio de otra entidad no cuenta, aunque la validación ya lo rechaza;
+  - la zona que se captura siempre manda.
+- **La web** dice cuál será: "La sugerida por el municipio: …" cuando el municipio que guarda la API tiene zona propia, y "La sugerida por la entidad: …" en otro caso. Con la misma tabla (`municipalityZone`), como ya lo hacía con la de las entidades. El municipio todavía no está en la pantalla: llega con el mapa (10g).
+
+**Decisiones y supuestos de la parte:**
+
+- `SUPUESTO:` mientras `plat.Municipality` no tenga la zona de cada municipio (10c-2), esta tabla es la fuente de la sugerencia por municipio. Es un dato geográfico de la base de zonas horarias, no un parámetro legal (AI-01 §4, invariante 7). Al actualizar la base de zonas (`TzdbValidation`), se revisa contra su archivo `northamerica`.
+- `SUPUESTO:` las coordenadas todavía no sugieren nada. Lo harán con el localizador de 10c-2, que da el municipio de un punto sin salir de la base.
+
+**Trazabilidad:**
+
+| ID | Prueba |
+|---|---|
+| RF-ADM-003 CA1 (la zona por municipio donde difiere de la entidad) | `AddressAndZoneTests` › `RF_ADM_003_CA1_the_municipality_suggests_its_own_zone_where_it_differs_from_its_state`, `Without_a_municipality_of_its_state_the_state_suggests_the_zone`, `Each_municipality_of_another_zone_names_a_zone_of_mexico_that_is_not_the_one_of_its_state` |
+| RF-ADM-003 CA1 (en la API: Anáhuac y Juárez) | `StructureEndpointsTests` › `RF_ADM_003_CA1_an_address_in_hermosillo_suggests_america_hermosillo` |
+| RF-ADM-003 CA1 (en la web) | `WorkSites.test.tsx` › "in the state %s, the municipality %s suggests %s, as the API does", "suggests the zone of the municipality the API holds where it differs from the state, and the one of the state once the state changes" |
+
+**MINOR de la revisión de 10b-3** (Eduard0corona/ChecadorDigital#211):
+
+- La frontera de fecha de los umbrales se prueba con un centro en `America/Tijuana` (UTC−8 en diciembre): el 1-dic a las 07:00 UTC todavía es el 30-nov allá, y ya es el 1-dic en UTC y en la Ciudad de México. Monterrey tiene el mismo desfase que la Ciudad de México en 2026, así que no distinguía la zona del centro de una zona fija (RN-222).
+- El aviso de RF-ADM-003 CA2 se prueba con la geocerca en cada modalidad (`OnSite`, `Remote`, `Field`), por omisión y solo para la salida (`RuleGeofenceWarningsTests`).
+
+**Cambios a docs propuestos:**
+
+- 06 ENT-Municipality: que `TimeZone` sale de la base de zonas horarias (la entidad, o la zona propia de los 31 municipios de §6), no del Marco Geoestadístico, que no la trae.

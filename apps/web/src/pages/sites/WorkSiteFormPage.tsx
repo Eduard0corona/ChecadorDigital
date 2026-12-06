@@ -43,6 +43,7 @@ import {
   isKind,
   isValidSiteCode,
   isZone,
+  municipalityZone,
   suggestedZone,
   useWorkSite,
   type SiteSavedState,
@@ -139,8 +140,9 @@ function EditSite({ workSiteId }: { workSiteId: string }) {
 
 /**
  * The form of a work site (UX-092): its name, its code, its kind, its address, its zone and the employers that operate at it (O-3: at least one). The
- * zone starts as the one the API suggests for the state of the address (RF-ADM-003 CA1: an address in Hermosillo suggests America/Hermosillo), which
- * the person may change. The municipality code and the coordinates are not on the screen (they come with the map of BLK-F1-010): a change keeps what
+ * zone starts as the one the API suggests for the state of the address (RF-ADM-003 CA1: an address in Hermosillo suggests America/Hermosillo), or for
+ * the municipality the API holds when its zone differs from the state's (Juárez, in Chihuahua, suggests America/Ciudad_Juarez), which the person may
+ * change. The municipality code and the coordinates are not on the screen (they come with the map of BLK-F1-010): a change keeps what
  * the API holds, since a PUT carries the whole draft. A work site read from the API is saved with its ETag (07 §1.6); a new one with its
  * Idempotency-Key.
  */
@@ -240,7 +242,10 @@ function SiteForm({ site }: { site?: WorkSiteView }) {
     }
   }, [goneEmployers, form, t]);
   const stateCode = useWatch({ control: form.control, name: 'stateCode' });
-  const suggested = suggestedZone(stateCode);
+  // The municipality is not on the screen: the one the API holds suggests its zone while the state is still its own (10c-1).
+  const municipalityCode = site?.municipalityCode ?? null;
+  const suggested = suggestedZone(stateCode, municipalityCode);
+  const byMunicipality = municipalityZone(stateCode, municipalityCode) !== null;
   const zoneName = (zone: string) =>
     isZone(zone)
       ? t(($) => $.page.sites.form.zone, { name: t(($) => $.geo.zones[zone]), zone })
@@ -411,7 +416,11 @@ function SiteForm({ site }: { site?: WorkSiteView }) {
               <option value="">
                 {suggested === null
                   ? t(($) => $.page.sites.form.suggestedPending)
-                  : t(($) => $.page.sites.form.suggested, { zone: zoneName(suggested) })}
+                  : byMunicipality
+                    ? t(($) => $.page.sites.form.suggestedByMunicipality, {
+                        zone: zoneName(suggested),
+                      })
+                    : t(($) => $.page.sites.form.suggested, { zone: zoneName(suggested) })}
               </option>
               {ZONES.map((zone) => (
                 <option key={zone} value={zone}>
