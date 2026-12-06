@@ -1,6 +1,6 @@
 # BLK-F1-017 — Proyección de jornada, recálculo y faltantes (Attendance)
 
-> **Estado (6-dic-2026):** en curso. Parte 17a-1 en `main` ([Eduard0corona/ChecadorDigital#232](https://github.com/Eduard0corona/ChecadorDigital/pull/232)); 17a-2 en revisión.
+> **Estado (6-dic-2026):** en curso. Partes 17a-1 y 17a-2 en `main` ([Eduard0corona/ChecadorDigital#232](https://github.com/Eduard0corona/ChecadorDigital/pull/232) y [Eduard0corona/ChecadorDigital#233](https://github.com/Eduard0corona/ChecadorDigital/pull/233)); 17a-3 en revisión.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que los bloques anteriores de F1, que se integran en serie. BLK-F1-011 a BLK-F1-015 siguen saltados: BLK-F1-011 necesita credenciales de Play Integrity y atestación nativa, y BLK-F1-015 una cuenta WORM real en *staging*. BLK-F1-017 depende solo de BLK-F1-016 y BLK-F0-005, que ya están en `main`.
 >
@@ -69,7 +69,7 @@ Revertir el PR. Nadie consume `ScheduledHours.Breaks` todavía (Attendance lo le
 
 - `SUPUESTO:` **La consulta devuelve también los invalidados.** RN-020 los saca de las horas, pero el motor los necesita para marcar la jornada en la que caen (`Corrected`, `Disputed`; 16d, "Marcajes invalidados"). El motor ya los filtra.
 - `SUPUESTO:` **El intervalo se filtra por la hora vigente, no por la original.** El cálculo agrupa por la hora vigente (RN-162). Hasta BLK-F1-019 las dos son iguales. El índice agrupado de `PunchView` empieza por `(TenantId, EmployeeId)`, así que la búsqueda queda acotada al trabajador aunque el rango de horas no use el índice.
-- **El tipo de pausa es el original.** Una corrección de BLK-F1-019 que cambie el tipo de pausa tendrá que llegar a `PunchView`; hoy esa vista no tiene la columna (06 ENT-PunchView tampoco).
+- **El tipo de pausa es el original, y solo se publica si el tipo vigente es `BreakStart`.** Una corrección de BLK-F1-019 que cambie un `BreakStart` a otro tipo deja el marcaje sin tipo de pausa, así que el motor nunca lo toma como pausa (RN-026; MINOR de [Eduard0corona/ChecadorDigital#233](https://github.com/Eduard0corona/ChecadorDigital/pull/233), en 17a-3). Una corrección que cambie el tipo de pausa tendrá que llegar a `PunchView`; hoy esa vista no tiene la columna (06 ENT-PunchView tampoco).
 
 ### Trazabilidad
 
@@ -125,6 +125,7 @@ Revertir el PR. Nadie consume la consulta todavía (Attendance la leerá en 17a-
 | RN-026 (tipos de pausa del horario y del marcaje) | `RN_026_each_type_of_break_of_the_schedule_and_of_a_punch_is_the_kind_of_the_same_name_in_the_engine` (5 casos) |
 | Días sin colocación y trabajador no colocado en `d` | `A_day_on_which_the_worker_is_not_placed_only_borders_the_others_…`, `A_worker_who_is_not_placed_on_the_date_has_no_workday_to_calculate` |
 | Catálogo sin un valor de la fecha | `A_legal_value_missing_on_the_date_stops_the_reading` |
+| RN-026 (el tipo de pausa solo con un `BreakStart` vigente; MINOR de [Eduard0corona/ChecadorDigital#233](https://github.com/Eduard0corona/ChecadorDigital/pull/233)) | `TimeTrackingQueriesTests.The_punches_of_a_worker_come_with_their_values_in_force_…` (integración, en CI) |
 | RF-MAR-008 (el motor calcula la jornada con lo leído) | `RF_MAR_008_the_engine_calculates_the_workday_of_the_first_day_of_a_worker_with_what_was_read` |
 
 ### Pruebas
@@ -132,7 +133,7 @@ Revertir el PR. Nadie consume la consulta todavía (Attendance la leerá en 17a-
 - `Jornada.Modules.Attendance.Tests`: 297 (12 nuevas).
 - `Jornada.Modules.Organization.Tests`: 529 (4 nuevas).
 - `Jornada.Modules.TimeTracking.Tests`: 268 (los *fakes* de `IOrganizationQueries` suman el método nuevo).
-- `Jornada.IntegrationTests`: `StructureEndpointsTests.The_policies_of_a_workday_…` (1 nueva); corre en CI.
+- `Jornada.IntegrationTests`: `StructureEndpointsTests.The_policies_of_a_workday_…` (1 nueva) y una aserción nueva en `TimeTrackingQueriesTests`; corren en CI.
 
 ### Cambios a docs propuestos
 
