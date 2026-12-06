@@ -46,6 +46,12 @@ const SELECT_FLAGS = {
   },
 };
 
+/**
+ * The keys of the selection mode. Supr would remove the selected zone from the map without the form knowing, which would then save a zone the map
+ * no longer shows, so it is off: the zone is cleared with "Borrar la zona", which reports it. Escape still deselects; no zone rotates or scales.
+ */
+const SELECT_KEYS = { deselect: 'Escape', delete: null, rotate: null, scale: null };
+
 const DEFAULT_ZOOM = 16;
 
 /**
@@ -78,7 +84,7 @@ export function GeofenceEditor({
         // The circles of the API are on the sphere: `globe` draws the radius in meters on the ground, not in pixels of the projection.
         new TerraDrawCircleMode({ projection: 'globe', segments: CIRCLE_STEPS }),
         new TerraDrawPolygonMode(),
-        new TerraDrawSelectMode({ flags: SELECT_FLAGS }),
+        new TerraDrawSelectMode({ flags: SELECT_FLAGS, keyEvents: SELECT_KEYS }),
       ],
     });
     instance.start();

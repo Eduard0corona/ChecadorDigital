@@ -36,7 +36,7 @@
 - **Negativas:**
   - Terra Draw guarda los 64 vértices del círculo, no su centro: el editor lo recalcula (las pruebas de `shapes.test.ts` lo sostienen hasta 2 km);
   - dibujar pide un puntero. El editor alternativo sin mapa es parte del formulario de 10g;
-  - una actualización mayor de Terra Draw puede cambiar sus modos o sus propiedades (`mode`, `radiusKilometers`): el catálogo fija la versión menor y las pruebas del editor la cubren.
+  - una actualización de Terra Draw, mayor o menor (publica menores seguido), puede cambiar sus modos o sus propiedades (`mode`, `radiusKilometers`): el catálogo fija la versión menor con `~` (`~1.40.0`, y `~1.5.0` el adaptador) y el lockfile la exacta, así que una menor nueva entra solo con un cambio explícito del catálogo, revisado con las pruebas del editor (`shapes.test.ts`, `GeofenceEditor.test.tsx`).
 
 ## Estado
 

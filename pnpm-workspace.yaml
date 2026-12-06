@@ -45,8 +45,8 @@ packages:
 #   of 2025-08-07); it ships its own types.
 # - The map of the web (ADR-022, D45; BLK-F1-010, part 10f-2), only in packages/map, checked with `npm view` on 2026-12-06 and at least
 #   two weeks old: maplibre-gl ~6.19.0 (BSD-3-Clause; 6.20 and 6.21 were 9 and 2 days old), pmtiles ^4.5.0 (BSD-3-Clause; the protocol that reads
-#   the archive by ranges), @protomaps/basemaps ^5.7.2 (BSD-3-Clause code, CC0 design: the layers of the style), terra-draw ^1.40.0 and
-#   terra-draw-maplibre-gl-adapter ^1.5.0 (MIT; drawing and editing circles and polygons, the choice that ADR-022 §1 leaves to this block).
+#   the archive by ranges), @protomaps/basemaps ^5.7.2 (BSD-3-Clause code, CC0 design: the layers of the style), terra-draw ~1.40.0 and
+#   terra-draw-maplibre-gl-adapter ~1.5.0 (MIT; drawing and editing circles and polygons, the choice that ADR-022 §1 leaves to this block).
 #   Their transitive dependencies are MIT, ISC, BSD-2/3-Clause or Apache-2.0 (listed in the PR).
 catalog:
   '@eslint/js': ^10.0.1
@@ -84,8 +84,8 @@ catalog:
   react-router: ^7.9.0
   tailwind-merge: ^3.3.0
   tailwindcss: ^4.1.0
-  terra-draw: ^1.40.0
-  terra-draw-maplibre-gl-adapter: ^1.5.0
+  terra-draw: ~1.40.0
+  terra-draw-maplibre-gl-adapter: ~1.5.0
   zod: ^4.1.0
   prettier: ^3.9.1
   typescript: ~6.0.3

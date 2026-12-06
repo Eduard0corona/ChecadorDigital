@@ -196,6 +196,8 @@ describe('GeofenceEditor (UX-092, RF-ADM-004; BLK-F1-010 part 10f-2)', () => {
             },
           },
         },
+        // Supr would remove the zone without reporting it: only "Borrar la zona" clears it.
+        keyEvents: { deselect: 'Escape', delete: null, rotate: null, scale: null },
       }),
     ]);
     expect(button('Dibujar un círculo')).toBeEnabled();

@@ -1,6 +1,6 @@
 # BLK-F1-010 — Geocercas, ubicación y referencia local
 
-> **Estado (6-dic-2026):** en curso. Las partes 10a-1, 10a-2, 10b-1, 10b-2, 10b-3, 10c-1, 10c-2, 10c-3, 10d-1, 10d-2, 10e y 10f-1 están en `main` (Eduard0corona/ChecadorDigital#206, Eduard0corona/ChecadorDigital#207, Eduard0corona/ChecadorDigital#208, Eduard0corona/ChecadorDigital#209, Eduard0corona/ChecadorDigital#211, Eduard0corona/ChecadorDigital#212, Eduard0corona/ChecadorDigital#213, Eduard0corona/ChecadorDigital#214, Eduard0corona/ChecadorDigital#215, Eduard0corona/ChecadorDigital#216, Eduard0corona/ChecadorDigital#217 y Eduard0corona/ChecadorDigital#218); la parte 10f-2 va en su PR, y la parte 10g-1 es este PR.
+> **Estado (6-dic-2026):** en curso. Las partes 10a-1, 10a-2, 10b-1, 10b-2, 10b-3, 10c-1, 10c-2, 10c-3, 10d-1, 10d-2, 10e, 10f-1 y 10f-2 están en `main` (Eduard0corona/ChecadorDigital#206, Eduard0corona/ChecadorDigital#207, Eduard0corona/ChecadorDigital#208, Eduard0corona/ChecadorDigital#209, Eduard0corona/ChecadorDigital#211, Eduard0corona/ChecadorDigital#212, Eduard0corona/ChecadorDigital#213, Eduard0corona/ChecadorDigital#214, Eduard0corona/ChecadorDigital#215, Eduard0corona/ChecadorDigital#216, Eduard0corona/ChecadorDigital#217, Eduard0corona/ChecadorDigital#218 y Eduard0corona/ChecadorDigital#219); la parte 10g-1 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-009. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-009.
 >
@@ -638,6 +638,11 @@ UX-092 pide en cada centro sus "Zonas para registrar": el mapa con el editor de 
 - **Dos caminos, una zona:** el formulario guarda siempre los campos del editor sin mapa; el mapa solo los llena. Así lo que se guarda es lo que se lee en palabras, y quien no usa puntero hace lo mismo que quien dibuja.
 - **Validación en el navegador sin geometría:** el navegador no calcula si el polígono se cruza ni si la zona sale de México. Lo responde la API (10a-1), y el error queda en la tabla de vértices.
 
+**De la revisión de 10f-2 (Eduard0corona/ChecadorDigital#219), corregido aquí:**
+
+- **MINOR, la versión de Terra Draw:** ADR-IMP-007 decía que el catálogo fijaba la versión menor, pero `pnpm-workspace.yaml` usaba `^1.40.0` y `^1.5.0`, que dejan pasar las menores. Ahora usa `~1.40.0` y `~1.5.0`, como `maplibre-gl`: una menor nueva entra solo con un cambio explícito del catálogo, revisado con las pruebas del editor. El lockfile no cambia de versión.
+- **La tecla Supr en el editor** (no confirmado por la revisión; confirmado aquí en el código de Terra Draw 1.40.0): en el modo de selección, Supr borraba la zona del mapa y el editor no avisaba, así que el formulario se quedaba con la zona anterior y la guardaba aunque el mapa ya no la mostrara. El modo de selección ya no escucha Supr: la zona se borra con «Borrar la zona», que avisa `null`. Escape sigue soltando la selección.
+
 **Trazabilidad:**
 
 | ID | Prueba |
@@ -651,6 +656,7 @@ UX-092 pide en cada centro sus "Zonas para registrar": el mapa con el editor de 
 | UX-092 (validaciones en su campo) | `Zones.test.tsx` › *says what is missing before saving…*, *places the refusals of the API on their fields…* |
 | RF-ADM-004 (reautenticación, concurrencia, desactivar) | `Zones.test.tsx` › *offers to read the zone again…*, *asks to confirm the identity before drawing…*, *deactivates a zone with its etag…* |
 | RNF-013 (región con nombre, tabla equivalente) | `Zones.test.tsx`, `ZonesMap.test.tsx`; axe en la E2E de 10h |
+| UX-092 (lo que se guarda es lo que muestra el mapa: Supr no borra la zona sin avisar); MINOR de Eduard0corona/ChecadorDigital#219 (`~` en el catálogo) | `GeofenceEditor.test.tsx` › *draws over that map with a circle on the sphere of 64 vertices, a polygon, and a select mode that adjusts each one*; `pnpm-workspace.yaml` |
 
 **Cambios a docs propuestos:**
 
