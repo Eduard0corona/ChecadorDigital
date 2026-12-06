@@ -18,7 +18,7 @@ import {
 } from '@jornada/ui-web';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { CircleAlert } from 'lucide-react';
-import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { useController, useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -35,6 +35,7 @@ import {
 } from '../address';
 import { Messages } from '../schedules/NewSchedulePage';
 import { LoadingRows } from '../schedules/SchedulesPage';
+import { numberOf } from '../zones/zone';
 import { useAllEmployers } from './WorkSitesPage';
 import {
   KINDS,
@@ -49,8 +50,36 @@ import {
   type SiteSavedState,
 } from './site';
 
+/** The map of the point, in its own chunk with MapLibre: loaded when the person opens it. */
+const SiteLocationMap = lazy(() =>
+  import('./SiteLocationMap').then((module) => ({ default: module.SiteLocationMap })),
+);
+
 /** The fields of the form, in the order they are shown (and listed in the summary of errors). */
-const FIELDS = ['name', 'code', 'kind', ...ADDRESS_FIELDS, 'timeZone', 'employerIds'] as const;
+const FIELDS = [
+  'name',
+  'code',
+  'kind',
+  ...ADDRESS_FIELDS,
+  'latitude',
+  'longitude',
+  'timeZone',
+  'employerIds',
+] as const;
+
+/** Degrees as the API keeps them (`decimal(9,6)`), inside Mexico as the API checks them (RF-ADM-003). */
+const DEGREES = /^-?\d{1,3}(?:\.\d{1,6})?$/;
+const LATITUDE = { min: 14, max: 33 };
+const LONGITUDE = { min: -119, max: -86 };
+
+const degreesIn = (text: string, range: { min: number; max: number }) =>
+  DEGREES.test(text) && Number(text) >= range.min && Number(text) <= range.max;
+
+/** Degrees of the API (a number, or its text) as the form writes them; empty without them. */
+const degreesText = (value: number | string | null | undefined) => {
+  const number = numberOf(value);
+  return number === null ? '' : String(number);
+};
 type Field = (typeof FIELDS)[number];
 
 const isField = (value: string): value is Field => (FIELDS as readonly string[]).includes(value);
@@ -142,8 +171,9 @@ function EditSite({ workSiteId }: { workSiteId: string }) {
  * The form of a work site (UX-092): its name, its code, its kind, its address, its zone and the employers that operate at it (O-3: at least one). The
  * zone starts as the one the API suggests for the state of the address (RF-ADM-003 CA1: an address in Hermosillo suggests America/Hermosillo), or for
  * the municipality the API holds when its zone differs from the state's (Juárez, in Chihuahua, suggests America/Ciudad_Juarez), which the person may
- * change. The municipality code and the coordinates are not on the screen (they come with the map of BLK-F1-010): a change keeps what
- * the API holds, since a PUT carries the whole draft. A work site read from the API is saved with its ETag (07 §1.6); a new one with its
+ * change. The point of the work site is written or picked on a map opened on demand (UX-092 "ubicación con pin manual o coordenadas pegadas",
+ * BLK-F1-010 part 10g-3); a point moved or removed sends no municipality code, so the API looks for the one of the new point (10c-2), and an
+ * unchanged one keeps the code the API holds, since a PUT carries the whole draft. A work site read from the API is saved with its ETag (07 §1.6); a new one with its
  * Idempotency-Key.
  */
 function SiteForm({ site }: { site?: WorkSiteView }) {
@@ -162,34 +192,64 @@ function SiteForm({ site }: { site?: WorkSiteView }) {
     .sort((a, b) => a.legalName.localeCompare(b.legalName, 'es-MX'));
   const schema = useMemo(
     () =>
-      z.object({
-        name: z
-          .string()
-          .trim()
-          .min(
+      z
+        .object({
+          name: z
+            .string()
+            .trim()
+            .min(
+              1,
+              t(($) => $.page.sites.form.nameError),
+            )
+            .max(
+              200,
+              t(($) => $.page.sites.form.nameError),
+            ),
+          code: z
+            .string()
+            .trim()
+            .toUpperCase()
+            .refine(
+              isValidSiteCode,
+              t(($) => $.page.sites.form.codeError),
+            ),
+          kind: z.string(),
+          ...addressShape(t),
+          latitude: z.string().trim(),
+          longitude: z.string().trim(),
+          timeZone: z.string(),
+          employerIds: z.array(z.string()).min(
             1,
-            t(($) => $.page.sites.form.nameError),
-          )
-          .max(
-            200,
-            t(($) => $.page.sites.form.nameError),
+            t(($) => $.page.sites.form.employersError),
           ),
-        code: z
-          .string()
-          .trim()
-          .toUpperCase()
-          .refine(
-            isValidSiteCode,
-            t(($) => $.page.sites.form.codeError),
-          ),
-        kind: z.string(),
-        ...addressShape(t),
-        timeZone: z.string(),
-        employerIds: z.array(z.string()).min(
-          1,
-          t(($) => $.page.sites.form.employersError),
-        ),
-      }),
+        })
+        .superRefine((values, context) => {
+          // The point goes whole or not at all, as the API asks ("La ubicación lleva latitud y longitud, o ninguna").
+          if ((values.latitude === '') !== (values.longitude === '')) {
+            context.addIssue({
+              code: 'custom',
+              path: [values.latitude === '' ? 'latitude' : 'longitude'],
+              message: t(($) => $.page.sites.form.locationPair),
+            });
+            return;
+          }
+
+          if (values.latitude !== '' && !degreesIn(values.latitude, LATITUDE)) {
+            context.addIssue({
+              code: 'custom',
+              path: ['latitude'],
+              message: t(($) => $.page.sites.form.latitudeError),
+            });
+          }
+
+          if (values.longitude !== '' && !degreesIn(values.longitude, LONGITUDE)) {
+            context.addIssue({
+              code: 'custom',
+              path: ['longitude'],
+              message: t(($) => $.page.sites.form.longitudeError),
+            });
+          }
+        }),
     [t],
   );
   const form = useForm<z.input<typeof schema>, unknown, z.output<typeof schema>>({
@@ -200,6 +260,8 @@ function SiteForm({ site }: { site?: WorkSiteView }) {
       code: site?.code ?? '',
       kind: site?.kind ?? 'Office',
       ...addressDefaults(site?.address),
+      latitude: degreesText(site?.latitude),
+      longitude: degreesText(site?.longitude),
       timeZone: site?.timeZone ?? '',
       employerIds: site?.employerIds ?? [],
     },
@@ -242,10 +304,28 @@ function SiteForm({ site }: { site?: WorkSiteView }) {
     }
   }, [goneEmployers, form, t]);
   const stateCode = useWatch({ control: form.control, name: 'stateCode' });
-  // The municipality is not on the screen: the one the API holds suggests its zone while the state is still its own (10c-1).
-  const municipalityCode = site?.municipalityCode ?? null;
+  const latitude = useWatch({ control: form.control, name: 'latitude' }).trim();
+  const longitude = useWatch({ control: form.control, name: 'longitude' }).trim();
+  // The point of the form when it is one the API takes, for the map.
+  const point =
+    degreesIn(latitude, LATITUDE) && degreesIn(longitude, LONGITUDE)
+      ? { lat: Number(latitude), lon: Number(longitude) }
+      : null;
+  // A point moved (or removed) sends no municipality: the API looks for the one of the new point (10c-2), so the zone it suggests is not known here.
+  const moved =
+    numberOf(latitude) !== numberOf(site?.latitude) ||
+    numberOf(longitude) !== numberOf(site?.longitude);
+  const pointPending = moved && latitude !== '' && longitude !== '';
+  // The municipality is not on the screen: the one the API holds suggests its zone while the state and the point are still its own (10c-1).
+  const municipalityCode = moved ? null : (site?.municipalityCode ?? null);
   const suggested = suggestedZone(stateCode, municipalityCode);
   const byMunicipality = municipalityZone(stateCode, municipalityCode) !== null;
+  const [mapOpen, setMapOpen] = useState(false);
+  const pick = (picked: { lat: number; lon: number }) => {
+    const options = { shouldDirty: true, shouldValidate: form.formState.isSubmitted };
+    form.setValue('latitude', picked.lat.toFixed(6), options);
+    form.setValue('longitude', picked.lon.toFixed(6), options);
+  };
   const zoneName = (zone: string) =>
     isZone(zone)
       ? t(($) => $.page.sites.form.zone, { name: t(($) => $.geo.zones[zone]), zone })
@@ -335,9 +415,10 @@ function SiteForm({ site }: { site?: WorkSiteView }) {
               name: values.name,
               kind: values.kind,
               address: addressOf(values),
-              municipalityCode: site?.municipalityCode ?? null,
-              latitude: site?.latitude ?? null,
-              longitude: site?.longitude ?? null,
+              municipalityCode: moved ? null : (site?.municipalityCode ?? null),
+              // As text, so the six decimals reach the API as written (07 §1.4: a decimal may travel as its text).
+              latitude: values.latitude === '' ? null : values.latitude,
+              longitude: values.longitude === '' ? null : values.longitude,
               timeZone: values.timeZone === '' ? null : values.timeZone,
               employerIds: values.employerIds,
             });
@@ -404,6 +485,80 @@ function SiteForm({ site }: { site?: WorkSiteView }) {
           legend={t(($) => $.page.sites.form.address)}
           register={(field) => form.register(field)}
         />
+        <fieldset className="flex flex-col gap-4">
+          <legend className="mb-2 font-semibold">{t(($) => $.page.sites.form.location)}</legend>
+          <p className="max-w-prose text-muted-foreground">
+            {t(($) => $.page.sites.form.locationIntro)}
+          </p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <FormField
+              error={errors.latitude?.message}
+              id={idOf('latitude')}
+              label={t(($) => $.page.sites.form.latitude)}
+            >
+              {(control) => (
+                <input
+                  autoComplete="off"
+                  className={`${controlClasses} tabular-nums`}
+                  inputMode="decimal"
+                  spellCheck={false}
+                  {...control}
+                  {...form.register('latitude')}
+                />
+              )}
+            </FormField>
+            <FormField
+              error={errors.longitude?.message}
+              id={idOf('longitude')}
+              label={t(($) => $.page.sites.form.longitude)}
+            >
+              {(control) => (
+                <input
+                  autoComplete="off"
+                  className={`${controlClasses} tabular-nums`}
+                  inputMode="decimal"
+                  spellCheck={false}
+                  {...control}
+                  {...form.register('longitude')}
+                />
+              )}
+            </FormField>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              aria-expanded={mapOpen}
+              onClick={() => {
+                setMapOpen(!mapOpen);
+              }}
+              type="button"
+              variant="outline"
+            >
+              {t(($) => $.page.sites.form.pickOnMap)}
+            </Button>
+            {(latitude !== '' || longitude !== '') && (
+              <Button
+                onClick={() => {
+                  const options = { shouldDirty: true, shouldValidate: form.formState.isSubmitted };
+                  form.setValue('latitude', '', options);
+                  form.setValue('longitude', '', options);
+                }}
+                type="button"
+                variant="outline"
+              >
+                {t(($) => $.page.sites.form.clearLocation)}
+              </Button>
+            )}
+          </div>
+          {mapOpen && (
+            <Suspense fallback={<LoadingRows />}>
+              <SiteLocationMap
+                label={t(($) => $.page.sites.form.locationMap)}
+                onPick={pick}
+                point={point}
+              />
+            </Suspense>
+          )}
+        </fieldset>
         <FormField
           description={t(($) => $.page.sites.form.timeZoneHelp)}
           error={errors.timeZone?.message}
@@ -414,13 +569,15 @@ function SiteForm({ site }: { site?: WorkSiteView }) {
           {(control) => (
             <select className={controlClasses} {...control} {...form.register('timeZone')}>
               <option value="">
-                {suggested === null
-                  ? t(($) => $.page.sites.form.suggestedPending)
-                  : byMunicipality
-                    ? t(($) => $.page.sites.form.suggestedByMunicipality, {
-                        zone: zoneName(suggested),
-                      })
-                    : t(($) => $.page.sites.form.suggested, { zone: zoneName(suggested) })}
+                {pointPending
+                  ? t(($) => $.page.sites.form.suggestedByPoint)
+                  : suggested === null
+                    ? t(($) => $.page.sites.form.suggestedPending)
+                    : byMunicipality
+                      ? t(($) => $.page.sites.form.suggestedByMunicipality, {
+                          zone: zoneName(suggested),
+                        })
+                      : t(($) => $.page.sites.form.suggested, { zone: zoneName(suggested) })}
               </option>
               {ZONES.map((zone) => (
                 <option key={zone} value={zone}>

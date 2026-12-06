@@ -2,36 +2,64 @@ import {
   getVerificationRulesListQueryKey,
   verificationRulesList,
   type ApiProblem,
+  type RuleWarningView,
   type VerificationRuleView,
 } from '@jornada/api-client';
 import { Button, DataTable, EmptyState, ErrorState } from '@jornada/ui-web';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
-import { Plus, ShieldCheck } from 'lucide-react';
+import { CircleAlert, Plus, ShieldCheck } from 'lucide-react';
 import { useId, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router';
 import { useHoldsOverOthers } from '../../app/session';
 import { LoadingRows } from '../schedules/SchedulesPage';
 import { pageParams, PAGE_SIZE } from '../schedules/paging';
+import { VIEW_PERMISSION as ZONES_PERMISSION, zonesPath } from '../zones/zone';
 import { PoliciesTabs } from './PoliciesTabs';
 import { CHANNELS, METHODS, MODES, valuesOf, type Mode, type ModeValues } from './rule';
 
 /** The permission of the writes on the rules (07: POST and PUT /verification-rules, "ADM (reauth)"); reading needs Policy.View, which the menu asks for. */
 export const CONFIGURE_PERMISSION = 'Policy.Configure';
 
-/** What the form leaves to the list when it saves a rule: its name, for the message of the list. */
+/**
+ * What the form leaves to the list when it saves a rule: its name, for the message of the list, and the warnings the API answered (RF-ADM-003 CA2: the
+ * work sites where the rule asks for the zone and none is active).
+ */
 export interface SavedState {
   saved: string;
+  warnings?: RuleWarningView[];
 }
 
-function savedOf(state: unknown): string | null {
+/** The work site the rule reaches without an active zone (`RuleGeofenceWarnings.WorkSiteWithoutGeofence`). */
+const WITHOUT_ZONE = 'WorkSiteWithoutGeofence';
+
+const isWarning = (value: unknown): value is RuleWarningView => {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+
+  const warning = value as Partial<Record<keyof RuleWarningView, unknown>>;
+  return (
+    typeof warning.code === 'string' &&
+    typeof warning.workSiteId === 'string' &&
+    typeof warning.workSiteName === 'string' &&
+    typeof warning.message === 'string'
+  );
+};
+
+/** The state of the history, which may come from anywhere (a reload, another page): only what has the form of a saved rule. */
+function savedOf(state: unknown): { name: string; warnings: RuleWarningView[] } | null {
   if (typeof state !== 'object' || state === null) {
     return null;
   }
 
-  const saved = (state as { saved?: unknown }).saved;
-  return typeof saved === 'string' ? saved : null;
+  const { saved, warnings } = state as { saved?: unknown; warnings?: unknown };
+  if (typeof saved !== 'string') {
+    return null;
+  }
+
+  return { name: saved, warnings: Array.isArray(warnings) ? warnings.filter(isWarning) : [] };
 }
 
 type Translate = ReturnType<typeof useTranslation>['t'];
@@ -99,6 +127,7 @@ export function VerificationRulesPage() {
   const { t } = useTranslation();
   const headingId = useId();
   const canConfigure = useHoldsOverOthers(CONFIGURE_PERMISSION);
+  const canSeeZones = useHoldsOverOthers(ZONES_PERMISSION);
   const saved = savedOf(useLocation().state);
   const list = useVerificationRules();
   const rules = list.data?.pages.flatMap((page) => page.items) ?? [];
@@ -168,8 +197,11 @@ export function VerificationRulesPage() {
       <p className="max-w-prose text-muted-foreground">{t(($) => $.page.policies.intro)}</p>
       {saved !== null && (
         <p className="rounded-card border border-border p-4" role="status">
-          {t(($) => $.page.policies.saved, { name: saved })}
+          {t(($) => $.page.policies.saved, { name: saved.name })}
         </p>
+      )}
+      {saved !== null && saved.warnings.length > 0 && (
+        <RuleWarnings canSeeZones={canSeeZones} warnings={saved.warnings} />
       )}
       {list.isPending && <LoadingRows />}
       {list.isError && (
@@ -205,6 +237,57 @@ export function VerificationRulesPage() {
           </Button>
         </div>
       )}
+    </section>
+  );
+}
+
+/**
+ * The warnings of a rule just saved (RF-ADM-003 CA2, "se advierte al guardar la regla"; 09 UX-096): it was saved, and each work site where it asks for
+ * the zone without an active one leads to its zones, to whoever may see them. A warning of another kind says what the API wrote.
+ */
+function RuleWarnings({
+  warnings,
+  canSeeZones,
+}: {
+  warnings: RuleWarningView[];
+  canSeeZones: boolean;
+}) {
+  const { t } = useTranslation();
+  const headingId = useId();
+  return (
+    <section
+      aria-labelledby={headingId}
+      className="flex flex-col gap-2 rounded-card border border-border p-4"
+      role="status"
+    >
+      <h2 className="flex items-center gap-2 font-semibold" id={headingId}>
+        <CircleAlert aria-hidden="true" className="size-5 shrink-0" />
+        {t(($) => $.page.policies.warnings.title)}
+      </h2>
+      <ul className="flex list-disc flex-col gap-2 pl-6">
+        {warnings.map((warning) => (
+          <li key={`${warning.code}-${warning.workSiteId}`}>
+            {warning.code === WITHOUT_ZONE ? (
+              <>
+                {t(($) => $.page.policies.warnings.withoutZone, { name: warning.workSiteName })}{' '}
+                {canSeeZones && (
+                  <Link
+                    aria-label={t(($) => $.page.policies.warnings.zonesLabel, {
+                      name: warning.workSiteName,
+                    })}
+                    className="text-primary underline underline-offset-4"
+                    to={zonesPath(warning.workSiteId)}
+                  >
+                    {t(($) => $.page.policies.warnings.zones)}
+                  </Link>
+                )}
+              </>
+            ) : (
+              warning.message
+            )}
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

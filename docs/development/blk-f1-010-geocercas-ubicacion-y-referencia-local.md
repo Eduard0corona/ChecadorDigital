@@ -1,6 +1,6 @@
 # BLK-F1-010 — Geocercas, ubicación y referencia local
 
-> **Estado (6-dic-2026):** en curso. Las partes 10a-1, 10a-2, 10b-1, 10b-2, 10b-3, 10c-1, 10c-2, 10c-3, 10d-1, 10d-2, 10e, 10f-1, 10f-2 y 10g-1 están en `main` (Eduard0corona/ChecadorDigital#206, Eduard0corona/ChecadorDigital#207, Eduard0corona/ChecadorDigital#208, Eduard0corona/ChecadorDigital#209, Eduard0corona/ChecadorDigital#211, Eduard0corona/ChecadorDigital#212, Eduard0corona/ChecadorDigital#213, Eduard0corona/ChecadorDigital#214, Eduard0corona/ChecadorDigital#215, Eduard0corona/ChecadorDigital#216, Eduard0corona/ChecadorDigital#217, Eduard0corona/ChecadorDigital#218, Eduard0corona/ChecadorDigital#219 y Eduard0corona/ChecadorDigital#220); la parte 10g-2 es este PR.
+> **Estado (6-dic-2026):** en curso. Las partes 10a-1, 10a-2, 10b-1, 10b-2, 10b-3, 10c-1, 10c-2, 10c-3, 10d-1, 10d-2, 10e, 10f-1, 10f-2 y 10g-1 están en `main` (Eduard0corona/ChecadorDigital#206, Eduard0corona/ChecadorDigital#207, Eduard0corona/ChecadorDigital#208, Eduard0corona/ChecadorDigital#209, Eduard0corona/ChecadorDigital#211, Eduard0corona/ChecadorDigital#212, Eduard0corona/ChecadorDigital#213, Eduard0corona/ChecadorDigital#214, Eduard0corona/ChecadorDigital#215, Eduard0corona/ChecadorDigital#216, Eduard0corona/ChecadorDigital#217, Eduard0corona/ChecadorDigital#218, Eduard0corona/ChecadorDigital#219 y Eduard0corona/ChecadorDigital#220); la parte 10g-2 va en su PR, y la parte 10g-3 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-009. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-009.
 >
@@ -26,8 +26,8 @@
 >    - **10f-2** (§13): `@jornada/map` (MapLibre GL JS) con su editor de geocercas con Terra Draw (ADR-IMP-007) y la CSP del mapa.
 > 7. **10g**: UX-092, las zonas de un centro en la web, en tres PR:
 >    - **10g-1** (§14): la lista y el mapa de las zonas de un centro, su alta y su cambio dibujándola en el mapa o escribiendo sus coordenadas (el editor sin mapa de WCAG 2.5.7), y su desactivación; registra RF-ADM-004 en el gate TST-090 (§4);
->    - **10g-2** (este PR; §15): el historial de versiones de una zona y «simular registro aquí», en el mapa o por coordenadas;
->    - **10g-3**: el punto del centro en el mapa (con su municipio, §7) y el aviso de RF-ADM-003 CA2 en las pantallas de la regla y de la política.
+>    - **10g-2** (§15): el historial de versiones de una zona y «simular registro aquí», en el mapa o por coordenadas;
+>    - **10g-3** (este PR; §16): el punto del centro en el mapa o por coordenadas (con su municipio, §7) y el aviso de RF-ADM-003 CA2 al guardar una regla.
 > 8. **10h**: la ubicación en el portal `/mi`, la E2E con geolocalización y axe, TST-097, y el cierre del bloque.
 
 ## Decisiones del bloque
@@ -615,7 +615,7 @@ ADR-022 pide un *wrapper* propio, `@jornada/map`, para que las pantallas no toqu
 
 ## 14. Las zonas de un centro en la web (parte 10g-1)
 
-UX-092 pide en cada centro sus "Zonas para registrar": el mapa con el editor de ADR-022 (círculo de 50 a 2,000 m con control deslizante y campo numérico, y polígono de hasta 50 vértices), varias zonas por centro, la lista con su vigencia, y un editor sin mapa con la latitud, la longitud y el radio, o la tabla de vértices (WCAG 2.5.7 y 2.1.1). Esta parte trae la lista, el mapa, el alta, el cambio y la desactivación. El historial de versiones y «simular registro aquí» llegan en 10g-2 (§15); el punto del centro en el mapa y el aviso de RF-ADM-003 CA2, en 10g-3.
+UX-092 pide en cada centro sus "Zonas para registrar": el mapa con el editor de ADR-022 (círculo de 50 a 2,000 m con control deslizante y campo numérico, y polígono de hasta 50 vértices), varias zonas por centro, la lista con su vigencia, y un editor sin mapa con la latitud, la longitud y el radio, o la tabla de vértices (WCAG 2.5.7 y 2.1.1). Esta parte trae la lista, el mapa, el alta, el cambio y la desactivación. El historial de versiones y «simular registro aquí» llegan en 10g-2 (§15); el punto del centro en el mapa y el aviso de RF-ADM-003 CA2, en 10g-3 (§16).
 
 - **Rutas** (`apps/web`), cargadas con `lazy` al abrirlas. MapLibre y Terra Draw van en un *chunk* propio (unos 312 kB comprimidos) que solo se descarga al abrir las zonas, y el *chunk* principal no los lleva:
   - `/configuracion/centros/{id}/zonas` (`Geofence.View`): la lista;
@@ -700,3 +700,33 @@ UX-092 pide en las zonas de un centro "lista con vigencia y versiones" y "Simula
 **Cambios a docs propuestos:**
 
 - Ninguno nuevo.
+
+## 16. El punto del centro y el aviso de una regla sin zona (parte 10g-3)
+
+UX-092 pide en el centro la "ubicación con pin manual o coordenadas pegadas", y RF-ADM-003 CA2 que "se advierte al guardar la regla" que exige la zona en un centro sin geocerca (09 UX-096). La API ya guarda el punto y busca su municipio (10c-2, §7), y ya responde el aviso (10b-3, §5). Esta parte los lleva a la web.
+
+- **El punto en el formulario del centro** (sección «Ubicación» de `WorkSiteFormPage`): la latitud y la longitud se escriben o se pegan, o se eligen con un clic en un mapa que se abre con «Elegir en el mapa» (`aria-expanded`). Un clic escribe el punto con seis decimales y el mapa lo muestra. «Quitar la ubicación» lo borra. El navegador revisa lo mismo que la API antes de enviar: las dos coordenadas o ninguna, dentro de México (latitud de 14 a 33 y longitud de -119 a -86), con hasta seis decimales. Cada error queda en su campo.
+- **El municipio va con el punto.** Si el punto no cambia, el `PUT` conserva el municipio que tiene la API, porque lleva el borrador entero. Si el punto se mueve o se quita, el formulario no manda municipio, así que la API busca el del punto nuevo (§7) o deja el centro sin municipio. Mientras tanto, la zona sugerida dice «La sugerida por el municipio del punto (se busca al guardar)», porque el navegador no conoce el municipio que encontrará la API. La zona guardada no cambia sola: el `PUT` manda la que tiene el formulario.
+- **Las coordenadas viajan como texto**, tal como se escribieron (07 §1.4: un decimal puede viajar como su texto). Así los seis decimales llegan sin el redondeo de un `number` de JavaScript.
+- **MapLibre fuera del formulario:** el mapa (`SiteLocationMap`, sobre `ZonesMap` sin zonas) es un *chunk* aparte que solo se carga al abrirlo. Quien escribe las coordenadas, o la E2E que crea un centro, no lo descarga.
+- **El aviso al guardar una regla** (`VerificationRulesPage`): el formulario pasa a la lista los `warnings` de la respuesta junto con el nombre de la regla. La lista sigue diciendo «Guardaste la regla…» y, debajo, en un `role="status"` con encabezado, nombra cada centro sin zona activa y explica qué pasa ahí: la ubicación no tiene con qué compararse y el registro queda en revisión, salvo que pase otro método de su fila (RN-142, D18). Quien tiene `Geofence.View` ve además «Ver sus zonas», que lleva a la página de zonas del centro. Un aviso de otro tipo muestra el `message` de la API. El estado del historial se revisa antes de usarlo: solo se muestran avisos que tienen la forma de la API.
+
+**Decisiones y supuestos de la parte:**
+
+- `SUPUESTO:` quitar el punto también quita el municipio. El único camino de la web a un municipio es el punto (el código no está en pantalla), y un municipio que vino de un punto equivocado no debe quedarse. La zona guardada sí se queda.
+- `SUPUESTO:` el aviso de `PUT /policies/Verification/rule_id` no se muestra todavía porque la web no tiene editor de valores de política (UX-096 lo pone en la pestaña Verificación del grupo). Ese editor lo mostrará con este mismo componente. El aviso al guardar el texto de la regla ya está.
+- **Sin coordenadas en ningún registro:** el punto de un centro es configuración, no un dato personal. Aun así, solo viaja en el cuerpo del `POST`/`PUT`, nunca en la URL ni en la telemetría (PRV-015).
+
+**Trazabilidad:**
+
+| ID | Prueba |
+|---|---|
+| UX-092 "ubicación con pin manual o coordenadas pegadas" (escribir, elegir en el mapa abierto a pedido, quitar) | `WorkSites.test.tsx` › *sends the coordinates written for a new work site as written…*, *picks the point with a click on a map opened on demand…*, *removes the point of a work site…* |
+| RF-ADM-003, §7 (el municipio va con el punto; la zona guardada se queda) | `WorkSites.test.tsx` › *a point moved sends no municipality…*, *changes a work site with its ETag and keeps … its coordinates, its municipality…* |
+| RF-ADM-003 (validación del punto como la API) | `WorkSites.test.tsx` › *asks for both coordinates or neither, inside Mexico and with at most six decimals…* |
+| RF-ADM-003 CA2 (el aviso al guardar la regla, con el camino a las zonas de cada centro) | `VerificationRules.test.tsx` › `RF_ADM_003_CA2_saving_a_rule_that_asks_for_the_zone_warns_of_each_work_site_without_one_and_leads_to_its_zones`, *names the work site without a zone, without a way to its zones…*, *shows no warning when…* |
+| RNF-013 (`aria-expanded`, región con nombre, `role="status"` con encabezado) | `WorkSites.test.tsx`, `VerificationRules.test.tsx`; axe en la E2E de 10h |
+
+**Cambios a docs propuestos:**
+
+- 09 UX-096: el aviso de RF-ADM-003 CA2 también al guardar el texto de la regla, con el camino a las zonas de cada centro.

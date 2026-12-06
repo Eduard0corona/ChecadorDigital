@@ -710,6 +710,13 @@ export const esMX = {
         'Las reglas de verificación dicen desde dónde se marca y qué se comprueba en cada modalidad del día. Una regla se aplica como valor de política a la organización, una razón social, un centro, un grupo o un trabajador.',
       newRule: 'Nueva regla',
       saved: 'Guardaste la regla {{name}}.',
+      warnings: {
+        title: 'La regla pide la zona donde no hay una activa',
+        withoutZone:
+          '{{name}} no tiene una zona activa: ahí la ubicación no tiene con qué compararse y el registro queda en revisión, salvo que pase otro método de su fila.',
+        zones: 'Ver sus zonas',
+        zonesLabel: 'Ver las zonas de {{name}}',
+      },
       modes: {
         OnSite: 'Presencial',
         Remote: 'Teletrabajo',
@@ -1234,6 +1241,18 @@ export const esMX = {
         suggested: 'La sugerida por la entidad: {{zone}}',
         suggestedByMunicipality: 'La sugerida por el municipio: {{zone}}',
         suggestedPending: 'La sugerida por la entidad (elige la entidad)',
+        suggestedByPoint: 'La sugerida por el municipio del punto (se busca al guardar)',
+        location: 'Ubicación',
+        locationIntro:
+          'El punto del centro: abre el mapa de sus zonas y con él se busca su municipio. Pega sus coordenadas o elígelo en el mapa.',
+        latitude: 'Latitud',
+        longitude: 'Longitud',
+        latitudeError: 'La latitud queda dentro de México (14 a 33) con hasta seis decimales.',
+        longitudeError: 'La longitud queda dentro de México (-119 a -86) con hasta seis decimales.',
+        locationPair: 'Escribe la latitud y la longitud, o ninguna.',
+        pickOnMap: 'Elegir en el mapa',
+        clearLocation: 'Quitar la ubicación',
+        locationMap: 'Mapa para elegir el punto del centro: haz clic donde está.',
         zone: '{{name}} ({{zone}})',
         employers: 'Razones sociales que operan aquí',
         employersHelp: 'Al menos una.',

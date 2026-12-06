@@ -272,7 +272,7 @@ function RuleForm({ rule }: { rule?: VerificationRuleView }) {
     onSuccess: async (saved) => {
       queryClient.setQueryData(getVerificationRulesGetQueryKey(saved.id), saved);
       await queryClient.invalidateQueries({ queryKey: getVerificationRulesListQueryKey() });
-      const state: SavedState = { saved: saved.name };
+      const state: SavedState = { saved: saved.name, warnings: saved.warnings ?? [] };
       await navigate(LIST, { state });
     },
     onError: (error) => {
