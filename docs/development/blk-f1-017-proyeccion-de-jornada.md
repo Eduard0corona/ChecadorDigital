@@ -232,7 +232,8 @@ Revertir el PR. Las tablas nuevas están vacías y nadie las escribe todavía (1
 ### Pruebas
 
 - `Jornada.Modules.Attendance.Tests`: 305 (8 nuevas). `Jornada.Modules.Organization.Tests` 529, `Jornada.Modules.TimeTracking.Tests` 268 y `Jornada.ArchitectureTests` 221 sin cambios.
-- `Jornada.IntegrationTests`: `RecalculateWorkdayTests` (3 pruebas, 6 casos). Corren en CI.
+- `Jornada.IntegrationTests`: `RecalculateWorkdayTests` (3 pruebas, 6 casos). Corren en CI y también pasaron en local.
+- MINOR de la revisión de [Eduard0corona/ChecadorDigital#235](https://github.com/Eduard0corona/ChecadorDigital/pull/235): `AttendanceSchemaTests.SEC_002_…` prueba ahora, para cada tabla de `att`, que un `UPDATE` o `DELETE` desde el tenant B afecta 0 filas de A y que mover una fila de A a B da 33504 (bloqueo después de actualizar), como `TenantIsolationTests` con `time.PunchView` y `time.EmployeePunchState`.
 - `dotnet ef migrations has-pending-model-changes` para `AttendanceDbContext`: sin cambios pendientes.
 
 ### Cambios a docs propuestos

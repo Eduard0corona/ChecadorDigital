@@ -138,6 +138,18 @@ public sealed class AttendanceSchemaTests(SqlServerFixture sql)
             (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(other, statement))).Number
                 .ShouldBe(33504, $"the block predicate: a row of tenant A written from tenant B ({statement[..40]})");
         }
+
+        // The application updates and deletes these projections (SEC_005 below), so neither may reach a row of another tenant: tenant B changes and deletes
+        // nothing of A, and A cannot move its row to B.
+        await using var owner = await database.OpenAsync(TestDatabase.TenantA);
+        foreach (var table in new[] { "att.WorkdayRecord", "att.RecalcQueue", "att.MissingPunch" })
+        {
+            (await AppendOnlyTests.ExecuteAsync(other, $"UPDATE {table} SET TenantId = TenantId;")).ShouldBe(0, $"{table}: an update from tenant B");
+            (await AppendOnlyTests.ExecuteAsync(other, $"DELETE FROM {table};")).ShouldBe(0, $"{table}: a delete from tenant B");
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(owner, $"UPDATE {table} SET TenantId = '{TestDatabase.TenantB.Value}';")))
+                .Number.ShouldBe(33504, $"{table}: the block predicate after update, a row moved to another tenant");
+            (await ScalarAsync(owner, $"SELECT COUNT(*) FROM {table};")).ShouldBe(1, $"{table}: control, the row of A is still there");
+        }
     }
 
     [Fact]
