@@ -1,9 +1,9 @@
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Page, Request } from '@playwright/test';
 import { expectAccessible } from '../support/axe';
 import { enrolAuthenticator, escape, required, signInWithPassword } from '../support/identity';
 import { stepOf, totp } from '../support/totp';
-import { identityUrl } from '../support/urls';
+import { apiUrl, identityUrl } from '../support/urls';
 
 /**
  * BLK-F1-008, "terminado cuando": the administrator configures the organization from the web, end to end and with axe on each page (TST-111). The account of
@@ -33,8 +33,8 @@ interface Session {
 test('el administrador configura la organización desde la web: asistente, razón social, centro, trabajador, jefe directo, hoja de activación y rol, con axe en cada pantalla @SEC-024 @TST-111 @RF-ADM-001 @RF-ADM-002 @RF-ADM-003 @RF-ADM-006 @RF-ADM-008 @RF-ADM-009 @RF-ADM-011', async ({
   page,
 }) => {
-  // Nine screens, each with axe and its capture, and a second sign-in: more than the minute of one sign-in.
-  test.setTimeout(300_000);
+  // Twelve screens, each with axe and its capture, the map, and a second sign-in: more than the minute of one sign-in.
+  test.setTimeout(360_000);
   const run = word(6);
   const employer = `Comercializadora ${run}`;
   const rfc = `ETE000101${letters(3)}`;
@@ -243,7 +243,85 @@ test('el administrador configura la organización desde la web: asistente, razó
   await expectAccessible(page);
   await capture(page, 'admin-rol');
 
-  // 9. The sign-out (SEC-044: with X-CSRF) and the provider's, then a second sign-in: the password and then the code of the app, never the one that
+  // 9. The zones of the new work site (UX-092, RF-ADM-004; BLK-F1-010 part 10h-2), within the recent authentication of step 1 (10 min, 05 §8.3), and
+  // TST-097: maps without third parties. From here every request of the page is intercepted, and one to a host other than the API fails the test: the
+  // tiles, the style, the fonts and the icons of the map go to the own origin (ADR-022, D45). The attribution of OpenStreetMap is visible (ODbL).
+  const own = new URL(apiUrl).origin;
+  const foreign: string[] = [];
+  await page.route('**/*', (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin === own || !url.protocol.startsWith('http')) {
+      return route.continue();
+    }
+
+    foreign.push(url.origin);
+    return route.abort('blockedbyclient');
+  });
+  const mapRequests: string[] = [];
+  const onRequest = (request: Request) => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith('/api/v1/map/')) {
+      mapRequests.push(url.pathname);
+    }
+  };
+  page.on('request', onRequest);
+  await page.goto('/configuracion/centros');
+  await page.getByRole('link', { name: `Zonas para registrar de ${site}` }).click();
+  await expect(
+    page.getByRole('heading', { level: 1, name: `Zonas para registrar de ${site}` }),
+  ).toBeVisible();
+  await expect(page.getByText('Aún no hay zonas en este centro')).toBeVisible();
+  const zonesMap = page.getByRole('region', { name: `Mapa de las zonas activas de ${site}` });
+  await expect(zonesMap.locator('canvas')).toBeVisible();
+  await expect(zonesMap.getByRole('link', { name: '© OpenStreetMap contributors' })).toBeVisible();
+  await zonesMap.getByRole('button', { name: 'Acercar' }).click();
+  await zonesMap.getByRole('button', { name: 'Acercar' }).click();
+  await expectAccessible(page);
+  await capture(page, 'admin-zonas');
+
+  // A circle of 150 m written with the keyboard, the editor without a map (WCAG 2.5.7): its map shows it, and saving it is the first version.
+  await page.getByRole('link', { name: 'Nueva zona' }).click();
+  await expect(
+    page.getByRole('heading', { level: 1, name: `Nueva zona de ${site}` }),
+  ).toBeVisible();
+  await page.getByLabel(/^Nombre/).fill('Edificio');
+  await page.getByRole('radio', { name: 'Círculo' }).check();
+  await page.getByLabel(/^Latitud del centro/).fill('19.432608');
+  await page.getByLabel(/^Longitud del centro/).fill('-99.133208');
+  await page
+    .getByLabel(/^Radio en metros/)
+    .first()
+    .fill('150');
+  await page.getByRole('button', { name: 'Ver en el mapa' }).click();
+  await expect(
+    page.getByRole('region', { name: 'Mapa para dibujar la zona' }).locator('canvas'),
+  ).toBeVisible();
+  await expectAccessible(page);
+  await capture(page, 'admin-zona-nueva');
+  await page.getByRole('button', { name: 'Guardar' }).click();
+  await expect(page.getByText('Se agregó la zona Edificio.')).toBeVisible();
+  const zones = page.getByRole('table', { name: 'Zonas del centro de trabajo' });
+  await expect(zones.getByRole('row', { name: /Edificio/ })).toContainText('Círculo de 150 m');
+  await expectAccessible(page);
+
+  // «Simular registro aquí» at a point 60 m to the north of the center, with the accuracy of a phone outdoors: inside the zone; nothing is saved.
+  await page.getByRole('button', { name: 'Simular registro aquí' }).click();
+  const simulation = page.getByRole('region', { name: 'Simular un registro' });
+  await simulation.getByLabel(/^Latitud/).fill('19.433148');
+  await simulation.getByLabel(/^Longitud/).fill('-99.133208');
+  await simulation.getByLabel(/^Precisión en metros/).fill('15');
+  await simulation.getByRole('button', { name: 'Simular' }).click();
+  await expect(simulation.getByText('Dentro de la zona Edificio.')).toBeVisible();
+  await expectAccessible(page);
+  await capture(page, 'admin-zona-simular');
+
+  // TST-097: the map asked the API for its style resources, and no request left the own origin.
+  expect(mapRequests.length, 'el mapa pidió sus recursos a la API').toBeGreaterThan(0);
+  expect(foreign, 'solicitudes a hosts ajenos').toEqual([]);
+  page.off('request', onRequest);
+  await page.unroute('**/*');
+
+  // 10. The sign-out (SEC-044: with X-CSRF) and the provider's, then a second sign-in: the password and then the code of the app, never the one that
   // enrolled it (SEC-027), with axe on the second step (TST-111).
   const logout = await call(page, 'POST', '/api/v1/bff/logout', { 'X-CSRF': '1' });
   expect(logout.status).toBe(200);

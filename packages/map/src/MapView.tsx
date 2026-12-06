@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ensureMapRuntime } from './runtime';
 import type { LngLat } from './shapes';
-import { basemapStyle } from './style';
+import { BASEMAP_ATTRIBUTION, basemapStyle } from './style';
 
 export interface MapViewProps {
   /** Where the map opens. */
@@ -20,7 +20,7 @@ export interface MapViewProps {
 
 /**
  * A map of MapLibre GL JS over the base map that the API serves (ADR-022, D45): every request goes to the own origin, so no provider sees the zone. The
- * attribution of OpenStreetMap is always visible (ODbL). The map is created once: `center` and `zoom` are where it opens, not where it stays. Without
+ * attribution of OpenStreetMap is always visible (ODbL), with or without the archive. The map is created once: `center` and `zoom` are where it opens, not where it stays. Without
  * the archive (an environment where operation has not published it: 404 `BasemapUnavailable`) the map has no streets, and what is drawn on it still
  * works.
  */
@@ -56,7 +56,12 @@ export function MapView({ center, zoom, label, className, onReady }: MapViewProp
       locale: locale.current,
     });
     map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
-    map.addControl(new AttributionControl({ compact: false }), 'bottom-right');
+    // The credit goes in the control itself, not only in the source: MapLibre takes the attribution of a vector source from its TileJSON, so without
+    // the archive (404 `BasemapUnavailable`) the credit would not show (TST-097: "la atribución ODbL es visible"). The source repeats it, once.
+    map.addControl(
+      new AttributionControl({ compact: false, customAttribution: BASEMAP_ATTRIBUTION }),
+      'bottom-right',
+    );
 
     let release: (() => void) | undefined;
     map.once('load', () => {
