@@ -1,6 +1,6 @@
 # BLK-F1-017 — Proyección de jornada, recálculo y faltantes (Attendance)
 
-> **Estado (6-dic-2026):** en curso. Partes 17a-1, 17a-2, 17a-3, 17b y 17c-1 en `main` ([Eduard0corona/ChecadorDigital#232](https://github.com/Eduard0corona/ChecadorDigital/pull/232), [Eduard0corona/ChecadorDigital#233](https://github.com/Eduard0corona/ChecadorDigital/pull/233), [Eduard0corona/ChecadorDigital#234](https://github.com/Eduard0corona/ChecadorDigital/pull/234), [Eduard0corona/ChecadorDigital#235](https://github.com/Eduard0corona/ChecadorDigital/pull/235) y [Eduard0corona/ChecadorDigital#236](https://github.com/Eduard0corona/ChecadorDigital/pull/236)); 17c-2 (cola de recálculo) en revisión.
+> **Estado (6-dic-2026):** en curso. Partes 17a-1, 17a-2, 17a-3, 17b, 17c-1 y 17c-2 en `main` ([Eduard0corona/ChecadorDigital#232](https://github.com/Eduard0corona/ChecadorDigital/pull/232), [Eduard0corona/ChecadorDigital#233](https://github.com/Eduard0corona/ChecadorDigital/pull/233), [Eduard0corona/ChecadorDigital#234](https://github.com/Eduard0corona/ChecadorDigital/pull/234), [Eduard0corona/ChecadorDigital#235](https://github.com/Eduard0corona/ChecadorDigital/pull/235), [Eduard0corona/ChecadorDigital#236](https://github.com/Eduard0corona/ChecadorDigital/pull/236) y [Eduard0corona/ChecadorDigital#237](https://github.com/Eduard0corona/ChecadorDigital/pull/237)); 17d-1 (faltantes desde el recálculo) en revisión.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que los bloques anteriores de F1, que se integran en serie. BLK-F1-011 a BLK-F1-015 siguen saltados: BLK-F1-011 necesita credenciales de Play Integrity y atestación nativa, y BLK-F1-015 una cuenta WORM real en *staging*. BLK-F1-017 depende solo de BLK-F1-016 y BLK-F0-005, que ya están en `main`.
 >
@@ -14,7 +14,10 @@
 > 3. **17c — recálculo**, en dos partes:
 >    - **17c-1** (§5): el comando que recalcula un trabajador y una fecha. Arma las entradas (17a), calcula, guarda `WorkdayRecord` versionado (`Revision`, `CalculationVersion`, `RuleSetVersion`, `LastRecalcReason`) y publica `WorkdayRecalculatedV1`. Idempotente (RN-223).
 >    - **17c-2** (§6): el consumidor de `WorkdayInputsChangedV1` encola en `att.RecalcQueue` (coalescida por trabajador y día) y encola un `RecalculateWorkdaysJob` por tenant con deduplicación (06 ENT-RecalcQueue). El job toma lotes y envía el comando de 17c-1 por cada fila.
-> 4. **17d — faltantes (RN-025, RF-MAR-010)**: `att.MissingPunch` desde las anomalías del motor, `MissingPunchDetectionJob` cada 5 min por tenant (05 §9.3), `MissingPunchDetectedV1`, la resolución por marcaje tardío y la marca de escalamiento tras `P.Attendance.missing_punch_escalation_days`.
+> 4. **17d — faltantes (RN-025, RF-MAR-010)**, en tres partes:
+>    - **17d-1** (§7): `att.MissingPunch` desde las anomalías del motor en cada recálculo, `MissingPunchDetectedV1` y la resolución por marcaje tardío.
+>    - **17d-2**: `MissingPunchDetectionJob` cada 5 min por tenant (05 §9.2). Recalcula las jornadas abiertas cuyo límite ya pasó, sirve de red de seguridad de la cola (§6) y pone la marca de escalamiento tras `P.Attendance.missing_punch_escalation_days`.
+>    - **17d-3**: la prueba con los módulos reales, de `RecordPunch` a la jornada y al faltante (RF-MAR-008 CA1, RF-MAR-010 CA1).
 > 5. **17e — fuera de secuencia (RN-022, D18)**: el marcaje que el motor reporta `OutOfSequence` pasa a "en revisión" con un `PunchStatusChange` que registra TimeTracking. Es la parte de Attendance de TST-031 (b).
 > 6. **17f — hecho diario (04 §2.2, §2.7)**: `rep.DailyEmployeeFact` con las medidas del núcleo, el consumidor de `WorkdayRecalculatedV1` en Reporting (`FactVersion + 1`) y el barrido nocturno `d−7..d` que reconcilia y completa las filas densas.
 >
@@ -292,3 +295,50 @@ Revertir el PR. Nadie envía todavía el comando (lo hará la cola de 17c-2) y n
 ### Rollback
 
 Revertir el PR. Sin migraciones. Las filas que hayan quedado en `att.RecalcQueue` no las toma nadie y se pueden borrar: son una proyección, y otro recálculo las vuelve a generar.
+
+## 7. Faltantes desde el recálculo (parte 17d-1)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Faltantes de una fecha | `Attendance/Workdays/MissingPunches.cs` | Cada recálculo (17c-1) pone `att.MissingPunch` de la fecha de acuerdo con las anomalías `MissingPunch` de sus jornadas. El motor ya deja fuera la salida (y el fin de pausa) de una jornada que sigue abierta (RN-005) y todo faltante de una exenta (RN-241), así que cada anomalía que queda está en pie. |
+| Alta y reapertura | `MissingPunches.Reconcile` | Un faltante sin fila abre una (`Open`, detectado en el instante del recálculo) y publica `MissingPunchDetectedV1`. Uno cuya fila estaba resuelta la vuelve a abrir (detectado ahora, sin escalamiento) y publica el evento otra vez: el marcaje que lo cubría ya no cuenta. Una fila abierta que sigue en pie no se escribe ni se publica de nuevo. |
+| Resolución | `MissingPunches.Filled` | Una fila abierta cuyo faltante ya no está en pie queda `ResolvedByPunch` si el marcaje del que habla sigue en una jornada de la fecha que ya no está abierta: un marcaje la cubrió (uno tardío que se sincronizó, o uno de corrección). Si no, se borra: su marcaje salió de la fecha (otra fecha lo tomó o ya no cuenta) o su jornada volvió a estar abierta, así que no falta nada ni se resolvió nada. Una fila resuelta se queda como está. |
+| Identificador | `Workdays/MissingPunchIds.cs` | UUIDv5 (RFC 9562 §5.5) de `TenantId\|EmployeeId\|WorkdayDate\|MissingType\|RelatedPunchId`, la misma forma que 06 da a `att.Incident`. La fila no guarda su marcaje: para saber si sigue en la fecha se calcula el identificador con cada marcaje de las jornadas cerradas. |
+| Evento | `Attendance.Contracts/IntegrationEvents/MissingPunchDetectedV1.cs` | `employeeId`, `workdayDate`, `id` y `kind` (07 §5.2). `kind` es `MissingPunchKind`, con los números de los tipos de marcaje. Lo consumirá Notifications ("No registraste tu salida de hoy" con el botón de corrección); hoy nadie lo consume. |
+| Filas fuera de línea | `RecalculateWorkdayHandler` | Si las jornadas no cambiaron pero sus faltantes no estaban al día (jornadas calculadas antes de esta parte, o filas borradas a mano), se guardan solo los faltantes: sin otra revisión ni `WorkdayRecalculatedV1`. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **El identificador toma el marcaje del que habla la anomalía** (la entrada del tramo abierto, el inicio de la pausa abierta, la salida sin entrada) y no el `Ordinal` de la jornada, como hace 06 con `att.Incident`. Una jornada puede tener más de una salida sin entrada, y un marcaje que llega tarde puede mover los ordinales de una fecha sin que cambie el faltante.
+- `SUPUESTO:` **Hasta BLK-F1-019 toda resolución es `ResolvedByPunch`.** Ese bloque distingue el marcaje de una corrección (canal `Correction`) y deja `ResolvedByCorrection`. También decide qué deja una invalidación que vacía un faltante (hoy la fila se borra).
+- `SUPUESTO:` **Una fila abierta cuyo faltante desaparece sin que un marcaje lo cubra se borra**, en lugar de quedar con un estado que 06 no tiene. Si el faltante vuelve, es otra detección: otro instante y otro evento.
+- **El instante de la detección es el del recálculo.** Con el job de 17d-2 (cada 5 min) la salida que falta se detecta a lo más unos minutos después del límite. Un recálculo de una fecha vieja (un marcaje que se sincroniza días después) la detecta en ese momento, y el plazo de escalamiento empieza ahí.
+- **La regla (d) de RN-025** (día programado sin marcajes) no es un `MissingPunch`: es candidato a falta (RN-124, BLK-F2-010).
+- `MissingPunchKind` incluye `BreakStart` porque la columna acepta los cuatro tipos, aunque el emparejamiento de BLK-F1-016 nunca lo reporta: un fin de pausa suelto queda fuera de secuencia (RN-022).
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| RN-025 a (salida faltante desde el límite de RN-005), RF-MAR-010 CA1 (la parte de Attendance) | `MissingPunchTests.RN_025_a_workday_lacks_its_exit_from_its_deadline_a_late_exit_resolves_it_and_an_exit_that_no_longer_counts_opens_it_again` (integración); `MissingPunchesTests.RN_025_a_workday_still_open_lacks_nothing_…` (unitaria) |
+| RN-025 b y c (fin de pausa, entrada) | `MissingPunchTests.RN_025_b_and_c_…`; `MissingPunchesTests.RN_025_c_an_exit_without_its_entry_lacks_its_entry_at_once_and_an_exempt_workday_lacks_nothing` |
+| RN-025 "se resuelve solo por corrección `AddPunch` aceptada o por marcaje tardío sincronizado" | `MissingPunchesTests.RN_025_a_missing_punch_is_filled_…`, `RN_025_an_exit_without_its_entry_is_filled_by_an_entry_that_synced_late`; `MissingPunchTests.RN_025_an_open_row_whose_punch_left_the_date_…` |
+| RN-223 (idempotente; faltantes al día sin otra revisión) | `MissingPunchTests.RN_223_the_missing_punches_of_workdays_that_did_not_change_are_brought_in_line_without_another_revision` |
+| 06 ENT-MissingPunch (Id determinista) | `MissingPunchesTests.The_identifier_is_the_uuid_version_5_of_rfc_9562`, `The_identifier_of_a_missing_punch_is_fixed_by_…` |
+| 07 §5.2 `MissingPunchDetectedV1` | `MissingPunchTests` (el evento en el outbox, una vez por detección) |
+| SEC-002 | `MissingPunchTests.SEC_002_the_missing_punches_of_a_tenant_are_neither_seen_nor_touched_by_the_recalculation_of_another` |
+
+### Pruebas
+
+- `Jornada.Modules.Attendance.Tests`: 318 (6 nuevas). `Jornada.ArchitectureTests`: 221.
+- `Jornada.IntegrationTests`: `MissingPunchTests` (5 nuevas), con `RecalculateWorkdayTests`, `RecalcQueueTests` y `AttendanceSchemaTests`, en local con SQL Server 2022 y en CI.
+- Sin migraciones: la tabla es de 17b.
+
+### Cambios a docs propuestos
+
+- **06 §3.7 ENT-MissingPunch:** la fórmula del identificador determinista (aquí, la de `att.Incident` con el marcaje en lugar del `Ordinal`), qué pasa con una fila abierta cuyo faltante desaparece sin un marcaje que lo cubra, y si una fila resuelta puede volver a `Open`.
+- **07 §5.2:** los valores de `kind` de `MissingPunchDetectedV1` (los cuatro tipos de marcaje) y que el evento vuelve a salir cuando un faltante resuelto se reabre.
+
+### Rollback
+
+Revertir el PR. Sin migraciones. Las filas de `att.MissingPunch` son una proyección: se pueden borrar, y el siguiente recálculo de cada fecha las vuelve a generar. Los `MissingPunchDetectedV1` que hayan salido no tienen consumidor todavía.
