@@ -11,6 +11,7 @@ public sealed class WorkdayGroupingTests
 {
     private const string Monday = "2027-01-18";
     private const string Tuesday = "2027-01-19";
+    private const string Wednesday = "2027-01-20";
 
     private static readonly DateTimeZone Mazatlan = DateTimeZoneProviders.Tzdb["America/Mazatlan"];
 
@@ -322,6 +323,93 @@ public sealed class WorkdayGroupingTests
         groups[1].Pairing.Gross.ShouldBe(Duration.FromHours(8));
     }
 
+    [Theory]
+    [InlineData("2027-01-18T08:00", "2027-01-19T00:01", true)]
+    [InlineData("2027-01-18T09:00", "2027-01-19T23:59", true)]
+    [InlineData("2027-01-18T09:00", "2027-01-20T00:00", false)]
+    public void RN_005_the_late_exit_enters_the_open_workday_up_to_the_end_of_the_local_date_of_its_entry_plus_the_maximum(
+        string entry, string exit, bool late)
+    {
+        // Without a schedule: from the date after the one of ClockIn + 16 h on, the exit opens its own workday (RN-025 c) instead of entering this one.
+        var calendar = Around(Monday, Wednesday);
+        var clockOut = Out(exit);
+
+        var groups = Group(calendar, In(entry), clockOut);
+
+        if (late)
+        {
+            groups.ShouldHaveSingleItem().Late.ShouldBe([clockOut]);
+        }
+        else
+        {
+            groups.Count.ShouldBe(2);
+            groups[0].Late.ShouldBeEmpty();
+            groups[0].OpenUntil.ShouldBe(At($"{Tuesday}T01:00"));
+            groups[1].WorkdayDate.ShouldBe(Day(Wednesday));
+            groups[1].Anomalies.ShouldBe([new MissingPunch(PunchTypeCode.ClockIn, clockOut.PunchId)]);
+        }
+    }
+
+    [Fact]
+    public void RN_005_only_the_first_exit_after_the_maximum_is_the_late_exit_and_any_other_punch_after_it_opens_its_own_workday()
+    {
+        var calendar = Around(Monday, Tuesday);
+        var late = Out($"{Tuesday}T02:00");
+        var second = Out($"{Tuesday}T03:00");
+        var lateBreak = BreakStart($"{Tuesday}T02:00");
+
+        var twoExits = Group(calendar, In($"{Monday}T09:00"), late, second);
+        var aBreak = Group(calendar, In($"{Monday}T09:00"), lateBreak);
+
+        twoExits.Select(group => group.Punches.Count).ShouldBe([2, 1]);
+        twoExits[0].Late.ShouldBe([late]);
+        twoExits[1].Punches.ShouldBe([second]);
+        aBreak.Count.ShouldBe(2);
+        aBreak[0].Late.ShouldBeEmpty();
+        aBreak[1].Punches.ShouldBe([lateBreak]);
+    }
+
+    [Fact]
+    public void RN_025_the_punches_of_the_next_shift_without_its_entry_open_its_workday_instead_of_entering_the_open_one_late()
+    {
+        // The Monday has no exit and the Tuesday no entry: the punches of the Tuesday are its own workday, with MissingPunch(ClockIn) (RN-025 c).
+        var monday = Shift(($"{Monday}T09:00", $"{Monday}T18:00"));
+        var tuesday = Shift(($"{Tuesday}T09:00", $"{Tuesday}T18:00"));
+        var calendar = Around(Monday, Tuesday, (Monday, monday), (Tuesday, tuesday));
+        var clockIn = In($"{Monday}T09:00");
+        var clockOut = Out($"{Tuesday}T18:00");
+
+        var withBreak = Group(calendar, clockIn, BreakStart($"{Tuesday}T13:00"), BreakEnd($"{Tuesday}T14:00"), clockOut);
+        var onlyTheExit = Group(calendar, clockIn, clockOut);
+
+        foreach (var groups in new[] { withBreak, onlyTheExit })
+        {
+            groups.Count.ShouldBe(2);
+            groups[0].Punches.ShouldBe([clockIn]);
+            groups[0].OpenUntil.ShouldBe(At($"{Monday}T22:00"));
+            groups[1].WorkdayDate.ShouldBe(Day(Tuesday));
+            groups[1].Scheduled.ShouldBe(tuesday);
+            groups[1].Punches[^1].ShouldBe(clockOut);
+            groups[1].Anomalies.OfType<MissingPunch>().ShouldContain(missing => missing.Missing == PunchTypeCode.ClockIn);
+        }
+
+        withBreak[1].Punches.Count.ShouldBe(3);
+    }
+
+    [Fact]
+    public void RN_005_with_the_workday_open_an_exit_up_to_its_entry_plus_the_maximum_joins_it_even_within_the_next_shift()
+    {
+        // RN-005 as written: the exit at 05:00 is within 14:00 + 16 h, so it closes the open workday, although it is also in the shift of the Tuesday.
+        var monday = Shift(($"{Monday}T14:00", $"{Monday}T22:00"));
+        var tuesday = Shift(($"{Tuesday}T02:00", $"{Tuesday}T10:00"));
+        var calendar = Around(Monday, Tuesday, (Monday, monday), (Tuesday, tuesday));
+
+        var group = Group(calendar, In($"{Monday}T14:00"), Out($"{Tuesday}T05:00")).ShouldHaveSingleItem();
+
+        group.Pairing.Gross.ShouldBe(Duration.FromHours(15));
+        group.OpenUntil.ShouldBeNull();
+    }
+
     [Fact]
     public void RN_025_an_exit_without_its_entry_belongs_to_the_shift_that_contains_it_up_to_the_grace_after_its_end()
     {
@@ -371,6 +459,49 @@ public sealed class WorkdayGroupingTests
 
         group.Anomalies.ShouldBe([new MissingPunch(PunchTypeCode.ClockIn, second.PunchId)]);
         group.Pairing.Gross.ShouldBe(Duration.FromHours(5));
+    }
+
+    [Fact]
+    public void RN_025_an_exit_of_the_next_shift_within_the_reach_of_a_closed_workday_opens_the_workday_of_that_shift()
+    {
+        // The night of the Monday is closed at 06:00 and reaches 14:00; the exit at 13:00 without its entry is of the shift of the Tuesday (RN-025 c).
+        var night = Shift(($"{Monday}T22:00", $"{Tuesday}T06:00"));
+        var morning = Shift(($"{Tuesday}T08:00", $"{Tuesday}T13:00"));
+        var calendar = Around(Monday, Tuesday, (Monday, night), (Tuesday, morning));
+        var orphan = Out($"{Tuesday}T13:00");
+
+        var groups = Group(calendar, In($"{Monday}T22:00"), Out($"{Tuesday}T06:00"), orphan);
+
+        groups.Count.ShouldBe(2);
+        groups[0].Pairing.Anomalies.ShouldBeEmpty();
+        groups[0].Pairing.Gross.ShouldBe(Duration.FromHours(8));
+        groups[1].WorkdayDate.ShouldBe(Day(Tuesday));
+        groups[1].Scheduled.ShouldBe(morning);
+        groups[1].Anomalies.ShouldBe([new MissingPunch(PunchTypeCode.ClockIn, orphan.PunchId)]);
+    }
+
+    [Fact]
+    public void RN_004_an_entry_while_a_workday_without_a_shift_is_open_opens_the_workday_of_the_shift_that_RN_004_gives_it()
+    {
+        // The second workday of the Monday did not take the shift (DoubleShift) and has no exit; the entry at 08:55 on Tuesday is of the Tuesday.
+        var monday = Shift(($"{Monday}T09:00", $"{Monday}T18:00"));
+        var tuesday = Shift(($"{Tuesday}T09:00", $"{Tuesday}T18:00"));
+        var calendar = Around(Monday, Tuesday, (Monday, monday), (Tuesday, tuesday));
+
+        var groups = Group(
+            calendar, In($"{Monday}T09:00"), Out($"{Monday}T10:00"), In($"{Monday}T17:00"), In($"{Tuesday}T08:55"), Out($"{Tuesday}T18:00"));
+
+        groups.Select(group => (group.WorkdayDate, group.Scheduled)).ShouldBe([(Day(Monday), monday), (Day(Monday), null), (Day(Tuesday), tuesday)]);
+        groups[1].OpenUntil.ShouldBe(At($"{Tuesday}T09:00"));
+        groups[2].Pairing.Gross.ShouldBe(Duration.FromMinutes((9 * 60) + 5));
+        groups[2].Anomalies.ShouldBeEmpty();
+
+        // Out of the window and of the shift, the entry at 08:00 takes no shift; the entry at 13:58 opens the workday of the shift.
+        var afternoon = Shift(($"{Monday}T14:00", $"{Monday}T22:00"));
+        var early = Group(Around(Monday, Monday, (Monday, afternoon)), In($"{Monday}T08:00"), In($"{Monday}T13:58"), Out($"{Monday}T22:00"));
+
+        early.Select(group => group.Scheduled).ShouldBe([null, afternoon]);
+        early[0].OpenUntil.ShouldBe(At($"{Tuesday}T00:00"));
     }
 
     [Fact]

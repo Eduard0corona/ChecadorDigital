@@ -20,8 +20,8 @@ internal sealed record WorkdayGroupingRules(
 /// <param name="Scheduled">The scheduled hours of its date, when RN-004 gave it that shift (only one workday of a date takes it); null otherwise.</param>
 /// <param name="Pairing">The pairing of its punches (RN-022).</param>
 /// <param name="Late">
-/// The punches that came after <c>ClockIn + open_workday_max_hours</c> while it had no exit: they enter it with <c>OutOfSequence</c> and are not paired
-/// (RN-005).
+/// The late exit (RN-005): the first <c>ClockOut</c> after <c>ClockIn + open_workday_max_hours</c> while it had no exit, on the local date of that instant
+/// at the latest, that RN-025 (c) does not give to another shift. It enters with <c>OutOfSequence</c> and is not paired. Empty or one punch.
 /// </param>
 /// <param name="OpenUntil">
 /// When its last segment has no exit: <c>min(scheduled end + missing_clockout_grace_hours, ClockIn + open_workday_max_hours)</c> (RN-005). Before it the
@@ -39,10 +39,10 @@ internal sealed record WorkdayGroup(
     /// <summary><c>DoubleShift</c> (RN-005): another workday of the same date came first.</summary>
     public bool DoubleShift => Ordinal > 1;
 
-    /// <summary>Every punch of the workday, in the order of RN-021: the paired ones and then the late ones.</summary>
+    /// <summary>Every punch of the workday, in the order of RN-021: the paired ones and then the late exit.</summary>
     public IReadOnlyList<WorkdayPunch> Punches { get; } = [.. Pairing.Punches, .. Late];
 
-    /// <summary>The anomalies of the pairing and an <c>OutOfSequence</c> for each late punch.</summary>
+    /// <summary>The anomalies of the pairing and an <c>OutOfSequence</c> for the late exit.</summary>
     public IReadOnlyList<PairingAnomaly> Anomalies { get; } = [.. Pairing.Anomalies, .. Late.Select(static punch => new OutOfSequence(punch.PunchId))];
 }
 
@@ -85,16 +85,12 @@ internal static class WorkdayGrouping
 
             if (punch.Type == PunchTypeCode.ClockIn)
             {
-                if (current.IsOpen)
-                {
-                    // RN-005: the workday without its exit stays open until its deadline; an entry before it is a second entry in a row (RN-022).
-                    if (punch.At < current.Deadline(rules))
-                    {
-                        current.Add(punch);
-                        continue;
-                    }
-                }
-                else if (MayContinue(current, punch, counted, i, calendar, rules))
+                // RN-005: the workday without its exit stays open until its deadline; an entry before it that RN-004 does not give to another shift is a
+                // second entry in a row (RN-022). After an exit, (a) or (b) decide.
+                var joins = current.IsOpen
+                    ? punch.At < current.Deadline(rules) && !BelongsToAnotherShift(current, punch, calendar, rules)
+                    : MayContinue(current, punch, counted, i, calendar, rules);
+                if (joins)
                 {
                     current.Add(punch);
                     continue;
@@ -104,13 +100,16 @@ internal static class WorkdayGrouping
                 continue;
             }
 
-            if (punch.At <= current.Reach(rules))
+            var reach = current.Reach(rules);
+            if (punch.At <= reach && (current.IsOpen || !BelongsToAnotherShift(current, punch, calendar, rules)))
             {
+                // RN-005: with the workday open, its punches up to ClockIn + open_workday_max_hours join it. Closed, a punch within that reach joins it
+                // only if RN-025 (c) does not give it to another shift.
                 current.Add(punch);
             }
-            else if (current.IsOpen)
+            else if (current.IsOpen && IsLateExit(current, punch, reach, calendar, rules))
             {
-                // RN-005: a late exit (or any other punch) after ClockIn + open_workday_max_hours enters the open workday with OutOfSequence.
+                // RN-005: the late exit enters the open workday with OutOfSequence.
                 current.AddLate(punch);
             }
             else
@@ -195,14 +194,38 @@ internal static class WorkdayGrouping
         }
 
         var (day, shift, _) = Associate(entry, calendar, rules);
-        var sameShift = shift is not null && current.Shift is not null && day.Date == current.Date;
-        if (sameShift && current.Shift!.Segments.Count > 1)
+        var anotherShift = IsAnotherShift(current, day, shift);
+        if (shift is not null && !anotherShift && current.Shift!.Segments.Count > 1)
         {
             return true;
         }
 
-        return entry.At - lastClockOut < rules.MergeGap && (shift is null || sameShift);
+        return entry.At - lastClockOut < rules.MergeGap && !anotherShift;
     }
+
+    /// <summary>
+    /// RN-005: the late exit of the open workday is the first <c>ClockOut</c> after <c>ClockIn + open_workday_max_hours</c>, on the local date of that
+    /// instant at the latest, that RN-025 (c) does not give to another shift. Any other punch after that instant opens a workday of its own.
+    /// </summary>
+    private static bool IsLateExit(Builder current, WorkdayPunch punch, Instant reach, WorkdayCalendar calendar, WorkdayGroupingRules rules) =>
+        punch.Type == PunchTypeCode.ClockOut
+        && !current.HasLateExit
+        && calendar.At(calendar.DayOf(punch.At)).LocalDay.Start <= reach
+        && !BelongsToAnotherShift(current, punch, calendar, rules);
+
+    /// <summary>RN-004 and RN-025 (c) for a punch after the first of the workday: whether they give it another shift (<see cref="IsAnotherShift"/>).</summary>
+    private static bool BelongsToAnotherShift(Builder current, WorkdayPunch punch, WorkdayCalendar calendar, WorkdayGroupingRules rules)
+    {
+        var (day, shift, _) = Associate(punch, calendar, rules);
+        return IsAnotherShift(current, day, shift);
+    }
+
+    /// <summary>
+    /// "Otro turno" of RN-005 (b): a shift other than the one the workday took. A workday that took no shift has none of its own, so any shift is
+    /// another one.
+    /// </summary>
+    private static bool IsAnotherShift(Builder current, CalendarDay day, ScheduledHours? shift) =>
+        shift is not null && (current.Shift is null || day.Date != current.Date);
 
     private static Builder Open(
         WorkdayPunch punch, WorkdayCalendar calendar, WorkdayGroupingRules rules, HashSet<LocalDate> takenShifts, List<Builder> builders)
@@ -233,6 +256,9 @@ internal static class WorkdayGrouping
         public IReadOnlyList<WorkdayPunch> Punches => punches;
 
         public IReadOnlyList<WorkdayPunch> Late => late;
+
+        /// <summary>Whether its late exit already came (RN-005).</summary>
+        public bool HasLateExit => late.Count > 0;
 
         /// <summary>Whether its last segment has no exit: RN-022 seen as open or not (a break does not change it).</summary>
         public bool IsOpen { get; private set; }
