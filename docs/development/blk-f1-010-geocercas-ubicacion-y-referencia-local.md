@@ -1,6 +1,6 @@
 # BLK-F1-010 — Geocercas, ubicación y referencia local
 
-> **Estado (6-dic-2026):** en curso. Las partes 10a-1, 10a-2, 10b-1, 10b-2, 10b-3, 10c-1, 10c-2, 10c-3, 10d-1, 10d-2, 10e, 10f-1 y 10f-2 están en `main` (Eduard0corona/ChecadorDigital#206, Eduard0corona/ChecadorDigital#207, Eduard0corona/ChecadorDigital#208, Eduard0corona/ChecadorDigital#209, Eduard0corona/ChecadorDigital#211, Eduard0corona/ChecadorDigital#212, Eduard0corona/ChecadorDigital#213, Eduard0corona/ChecadorDigital#214, Eduard0corona/ChecadorDigital#215, Eduard0corona/ChecadorDigital#216, Eduard0corona/ChecadorDigital#217, Eduard0corona/ChecadorDigital#218 y Eduard0corona/ChecadorDigital#219); la parte 10g-1 es este PR.
+> **Estado (6-dic-2026):** en curso. Las partes 10a-1, 10a-2, 10b-1, 10b-2, 10b-3, 10c-1, 10c-2, 10c-3, 10d-1, 10d-2, 10e, 10f-1 y 10f-2 están en `main` (Eduard0corona/ChecadorDigital#206, Eduard0corona/ChecadorDigital#207, Eduard0corona/ChecadorDigital#208, Eduard0corona/ChecadorDigital#209, Eduard0corona/ChecadorDigital#211, Eduard0corona/ChecadorDigital#212, Eduard0corona/ChecadorDigital#213, Eduard0corona/ChecadorDigital#214, Eduard0corona/ChecadorDigital#215, Eduard0corona/ChecadorDigital#216, Eduard0corona/ChecadorDigital#217, Eduard0corona/ChecadorDigital#218 y Eduard0corona/ChecadorDigital#219); la parte 10g-1 va en su PR, y la parte 10g-2 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-009. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-009.
 >
@@ -24,9 +24,10 @@
 > 6. **10f**: el mapa (ADR-022), en dos PR:
 >    - **10f-1** (§12): el mapa base PMTiles servido por la API por rangos desde nuestro Blob de Mexico Central, con las fuentes y los íconos de su estilo, y la guía de operación para publicarlo;
 >    - **10f-2** (§13): `@jornada/map` (MapLibre GL JS) con su editor de geocercas con Terra Draw (ADR-IMP-007) y la CSP del mapa.
-> 7. **10g**: UX-092, las zonas de un centro en la web, en dos PR:
->    - **10g-1** (este PR; §14): la lista y el mapa de las zonas de un centro, su alta y su cambio dibujándola en el mapa o escribiendo sus coordenadas (el editor sin mapa de WCAG 2.5.7), y su desactivación; registra RF-ADM-004 en el gate TST-090 (§4);
->    - **10g-2**: el historial de versiones de una zona, «simular registro aquí», el punto del centro en el mapa (con su municipio, §7) y el aviso de RF-ADM-003 CA2 en las pantallas de la regla y de la política.
+> 7. **10g**: UX-092, las zonas de un centro en la web, en tres PR:
+>    - **10g-1** (§14): la lista y el mapa de las zonas de un centro, su alta y su cambio dibujándola en el mapa o escribiendo sus coordenadas (el editor sin mapa de WCAG 2.5.7), y su desactivación; registra RF-ADM-004 en el gate TST-090 (§4);
+>    - **10g-2** (este PR; §15): el historial de versiones de una zona y «simular registro aquí», en el mapa o por coordenadas;
+>    - **10g-3**: el punto del centro en el mapa (con su municipio, §7) y el aviso de RF-ADM-003 CA2 en las pantallas de la regla y de la política.
 > 8. **10h**: la ubicación en el portal `/mi`, la E2E con geolocalización y axe, TST-097, y el cierre del bloque.
 
 ## Decisiones del bloque
@@ -614,7 +615,7 @@ ADR-022 pide un *wrapper* propio, `@jornada/map`, para que las pantallas no toqu
 
 ## 14. Las zonas de un centro en la web (parte 10g-1)
 
-UX-092 pide en cada centro sus "Zonas para registrar": el mapa con el editor de ADR-022 (círculo de 50 a 2,000 m con control deslizante y campo numérico, y polígono de hasta 50 vértices), varias zonas por centro, la lista con su vigencia, y un editor sin mapa con la latitud, la longitud y el radio, o la tabla de vértices (WCAG 2.5.7 y 2.1.1). Esta parte trae la lista, el mapa, el alta, el cambio y la desactivación. El historial de versiones, «simular registro aquí», el punto del centro en el mapa y el aviso de RF-ADM-003 CA2 llegan en 10g-2.
+UX-092 pide en cada centro sus "Zonas para registrar": el mapa con el editor de ADR-022 (círculo de 50 a 2,000 m con control deslizante y campo numérico, y polígono de hasta 50 vértices), varias zonas por centro, la lista con su vigencia, y un editor sin mapa con la latitud, la longitud y el radio, o la tabla de vértices (WCAG 2.5.7 y 2.1.1). Esta parte trae la lista, el mapa, el alta, el cambio y la desactivación. El historial de versiones y «simular registro aquí» llegan en 10g-2 (§15); el punto del centro en el mapa y el aviso de RF-ADM-003 CA2, en 10g-3.
 
 - **Rutas** (`apps/web`), cargadas con `lazy` al abrirlas. MapLibre y Terra Draw van en un *chunk* propio (unos 312 kB comprimidos) que solo se descarga al abrir las zonas, y el *chunk* principal no los lleva:
   - `/configuracion/centros/{id}/zonas` (`Geofence.View`): la lista;
@@ -662,3 +663,38 @@ UX-092 pide en cada centro sus "Zonas para registrar": el mapa con el editor de 
 
 - 09 UX-092 o la matriz de 08: decir qué lee DeviceAdmin de un centro. O UX-092 queda "TenantAdmin (DeviceAdmin: lectura de zonas desde UX-093)", o DeviceAdmin recibe `Organization.View` en su alcance.
 - 08 F17 y 04: el umbral del radio como parámetro (de la política o de `RegulatoryParameterSet`), para la advertencia de UX-092 y el reporte de F17.
+
+## 15. El historial de una zona y simular un registro (parte 10g-2)
+
+UX-092 pide en las zonas de un centro "lista con vigencia y versiones" y "Simular registro aquí: clic en el mapa → «Dentro» / «Fuera, a 120 m del borde»". Esta parte trae las dos sobre lo que la API ya da: `GET /geofences/{id}/versions` (10b-1) y `POST /geofences/evaluate` (10b-2, §4).
+
+- **Simular un registro** (`Simulate`, en la página de zonas, para quien tiene `Geofence.Manage`, como pide 07): «Simular registro aquí» (`aria-pressed`) abre el panel y deja elegir un punto en el mapa. Un clic escribe el punto con seis decimales y lo simula en ese momento; sin puntero, la latitud, la longitud y «Simular» hacen lo mismo (WCAG 2.5.7 y 2.1.1). La precisión empieza en 20 m y se puede cambiar. El resultado se lee en un `role="status"`:
+  - `Inside`: «Dentro de la zona Edificio.»;
+  - `Outside`: «Fuera, a 250 m del borde de la zona Edificio.», con la distancia redondeada a 10 m de D34, y «a menos de 10 m» cuando el redondeo da 0;
+  - `Indeterminate` sin versión: el centro no tiene zona vigente; con versión: la precisión pasa del máximo y la lectura no cabe completa en la zona (RN-142);
+  - y con qué umbrales: la precisión máxima y el margen del centro o de la organización, como responde la API.
+
+  Revisa en el navegador lo que la API rechaza (grados en rango, precisión entera de 0 a 100,000 m), y los rechazos de la API quedan en su campo. El punto se muestra en el mapa; al cerrar el panel desaparecen el punto y el clic. Solo calcula: sin `Idempotency-Key` ni reautenticación.
+- **El historial** (`/configuracion/centros/{id}/zonas/{geofenceId}/historial`, `Geofence.View` y `Organization.View`; el enlace «Historial» de cada zona, para todo lector): cada versión, la más reciente primero, con su número, su forma en palabras y desde y hasta cuándo contó en la zona horaria del centro (RF-MOD-009). La vigente dice «Vigente», y una zona desactivada conserva todas sus versiones cerradas. «Ver en el mapa» (`aria-pressed`) muestra esa versión. La zona se busca entre las del centro de la dirección, así que una zona de otro centro no se lee bajo este.
+- **`ZonesMap`:** `onPick` (el punto del clic, ajustado al mundo que se ve cuando el mapa da la vuelta al antimeridiano; con el cursor en cruz mientras se elige) y `point` (el punto sobre las zonas). Ahora enmarca las zonas cada vez que se mueven, y no solo al abrir: antes, si las zonas llegaban después de que el mapa estuviera listo, la página de zonas no las enmarcaba. Leer otra vez las mismas zonas no mueve el mapa que la persona acomodó.
+
+**Decisiones y supuestos de la parte:**
+
+- `SUPUESTO:` la simulación empieza con una precisión de 20 m, una buena lectura de un teléfono al aire libre y la del ejemplo de RN-142. Es lo que la persona prueba, no una regla: los umbrales que deciden salen de la política, y la respuesta dice cuáles usó.
+- `SUPUESTO:` se simula ahora (`at` vacío). Simular en otro momento (con las versiones y los umbrales de ese día) lo permite la API y llegaría con la revisión de un registro (UX-071), donde ese momento es el del registro.
+- **Sin coordenadas en ningún registro:** el punto simulado no es de una persona, pero igual solo viaja en el cuerpo del POST, nunca en la URL ni en la telemetría (PRV-015).
+
+**Trazabilidad:**
+
+| ID | Prueba |
+|---|---|
+| RF-ADM-004, UX-092 "Simular registro aquí" (clic en el mapa → dentro o fuera por cuánto) | `Zones.test.tsx` › `RF_ADM_004_a_click_on_the_map_simulates_a_punch_there_and_says_inside_or_outside_by_how_much`; `ZonesMap.test.tsx` › *picks the point clicked only when asked…* |
+| UX-092, WCAG 2.5.7 y 2.1.1 (simular sin mapa; validación y rechazos en su campo; los tres resultados de RN-142) | `Zones.test.tsx` › `WCAG_2_5_7_a_point_is_simulated_from_its_written_coordinates_without_the_map` |
+| RF-ADM-004 CA2, UX-092 (lista con vigencia y versiones, en la zona del centro) | `Zones.test.tsx` › `RF_ADM_004_CA2_the_history_lists_each_version_with_its_moments_in_the_zone_of_the_work_site_and_shows_the_chosen_one`, *keeps the history of a deactivated zone…* |
+| Aislamiento entre centros en la web (una zona de otro centro no se lee bajo este) | `Zones.test.tsx` › *says a zone that is not of this work site has no history here…* |
+| Enmarcar las zonas que llegan después | `ZonesMap.test.tsx` › *shows the zones again when they change… frames them only when they move* |
+| RNF-013 (`aria-pressed`, `role="status"`, la tabla de versiones como equivalente del mapa) | `Zones.test.tsx`; axe en la E2E de 10h |
+
+**Cambios a docs propuestos:**
+
+- Ninguno nuevo.

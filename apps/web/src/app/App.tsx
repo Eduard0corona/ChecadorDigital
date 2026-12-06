@@ -69,6 +69,11 @@ const WorkSiteZonesPage = lazy(() =>
 const ZoneFormPage = lazy(() =>
   import('../pages/zones/ZoneFormPage').then((module) => ({ default: module.ZoneFormPage })),
 );
+const ZoneHistoryPage = lazy(() =>
+  import('../pages/zones/ZoneHistoryPage').then((module) => ({
+    default: module.ZoneHistoryPage,
+  })),
+);
 
 /** A page of the zones once its chunk arrives, behind both permissions it reads with: the zones (`Geofence.*`) and their work site. */
 function ZonesRoute({ permission, children }: { permission: string; children: ReactNode }) {
@@ -296,6 +301,14 @@ export const routes: RouteObject[] = [
         element: (
           <ZonesRoute permission="Geofence.Manage">
             <ZoneFormPage />
+          </ZonesRoute>
+        ),
+      },
+      {
+        path: 'configuracion/centros/:workSiteId/zonas/:geofenceId/historial',
+        element: (
+          <ZonesRoute permission="Geofence.View">
+            <ZoneHistoryPage />
           </ZonesRoute>
         ),
       },

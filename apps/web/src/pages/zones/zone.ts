@@ -29,6 +29,10 @@ export const newZonePath = (workSiteId: string) => `${zonesPath(workSiteId)}/nue
 export const changeZonePath = (workSiteId: string, geofenceId: string) =>
   `${zonesPath(workSiteId)}/${encodeURIComponent(geofenceId)}/cambiar`;
 
+/** Where the versions of a zone are listed, the most recent first (07: GET /geofences/{geofenceId}/versions). */
+export const zoneHistoryPath = (workSiteId: string, geofenceId: string) =>
+  `${zonesPath(workSiteId)}/${encodeURIComponent(geofenceId)}/historial`;
+
 /** The middle of Mexico, where a map opens when the work site has no location and there is no zone to frame. */
 export const MEXICO: LngLat = { lon: -102.5528, lat: 23.6345 };
 
@@ -50,7 +54,7 @@ export const VERTICES_MIN = 3;
 export const VERTICES_MAX = 50;
 
 /** A number of the API, which may come as a number or as its text (07 §1.4); null when it is not one. */
-function numberOf(value: number | string | null | undefined): number | null {
+export function numberOf(value: number | string | null | undefined): number | null {
   if (value === null || value === undefined || value === '') {
     return null;
   }
@@ -105,6 +109,24 @@ export function shapeOfVersion(version: GeofenceVersionView): DrawnShape | null 
   }
 
   return null;
+}
+
+type Translate = ReturnType<typeof useTranslation>['t'];
+
+/** The shape of a version of a zone in words, the text alternative of the map: "Círculo de 150 m", "Polígono de 8 vértices". */
+export function versionShapeLabel(t: Translate, version: GeofenceVersionView | null): string {
+  if (version === null) {
+    return t(($) => $.page.zones.list.noVersion);
+  }
+
+  const shape = shapeOfVersion(version);
+  if (shape === null) {
+    return t(($) => $.page.zones.list.unknownShape);
+  }
+
+  return shape.kind === 'circle'
+    ? t(($) => $.page.zones.list.circle, { radius: shape.radiusM.toLocaleString('es-MX') })
+    : t(($) => $.page.zones.list.polygon, { count: shape.ring.length });
 }
 
 /** Where a shape is: the center of a circle, the middle of the box of a polygon. */

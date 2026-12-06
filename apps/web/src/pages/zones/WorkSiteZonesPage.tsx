@@ -6,11 +6,11 @@ import {
   type WorkSiteView,
 } from '@jornada/api-client';
 import { formatDate, formatTime } from '@jornada/i18n';
-import { ZonesMap, type ShownZone } from '@jornada/map';
+import { ZonesMap, type LngLat, type ShownZone } from '@jornada/map';
 import { Button, DataTable, EmptyState, ErrorState } from '@jornada/ui-web';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
-import { MapPinned, Plus } from 'lucide-react';
+import { Crosshair, MapPinned, Plus } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useParams } from 'react-router';
@@ -18,6 +18,7 @@ import { useHoldsOverOthers, useRecentAuthentication } from '../../app/session';
 import { ReauthNotice } from '../network/ReauthNotice';
 import { LoadingRows } from '../schedules/SchedulesPage';
 import { SITES, useWorkSite } from '../sites/site';
+import { Simulate, type PickedPoint } from './Simulate';
 import {
   COUNTRY_ZOOM,
   MANAGE_PERMISSION,
@@ -29,6 +30,8 @@ import {
   siteLocation,
   useReauthTexts,
   useSiteZones,
+  versionShapeLabel,
+  zoneHistoryPath,
   zoneSavedOf,
 } from './zone';
 
@@ -41,27 +44,12 @@ function statusLabel(t: Translate, status: string): string {
     : status;
 }
 
-/** The shape of the version in force of a zone in words: "Círculo de 150 m", "Polígono de 8 vértices". */
-function shapeLabel(t: Translate, zone: GeofenceView): string {
-  if (zone.currentVersion === null) {
-    return t(($) => $.page.zones.list.noVersion);
-  }
-
-  const shape = shapeOfVersion(zone.currentVersion);
-  if (shape === null) {
-    return t(($) => $.page.zones.list.unknownShape);
-  }
-
-  return shape.kind === 'circle'
-    ? t(($) => $.page.zones.list.circle, { radius: shape.radiusM.toLocaleString('es-MX') })
-    : t(($) => $.page.zones.list.polygon, { count: shape.ring.length });
-}
-
 /**
  * UX-092, "Zonas para registrar" of a work site (RF-ADM-004; BLK-F1-010 part 10g-1): the map with its active zones (CA1: a saved polygon is shown on
  * the map of the work site), and their list with the shape and the moment their version in force started counting. Whoever manages the zones adds a
  * new one, changes one (a new version: the earlier punches keep the zone they were evaluated with, CA2) or deactivates it. A zone is never deleted:
- * the API has no DELETE.
+ * the API has no DELETE. Every reader opens the history of a zone, and whoever manages them simulates a punch at a point clicked on the map or
+ * written ("Simular registro aquí", part 10g-2).
  */
 export function WorkSiteZonesPage() {
   const { t } = useTranslation();
@@ -113,6 +101,9 @@ function Zones({ site }: { site: WorkSiteView }) {
   const [includeInactive, setIncludeInactive] = useState(false);
   const [deactivated, setDeactivated] = useState<string | null>(null);
   const [chosen, setChosen] = useState<GeofenceView | null>(null);
+  const [simulating, setSimulating] = useState(false);
+  const [picked, setPicked] = useState<PickedPoint | null>(null);
+  const [point, setPoint] = useState<LngLat | null>(null);
   const { query, items } = useSiteZones(site.id, includeInactive);
   const location = siteLocation(site);
   const shown = useMemo<ShownZone[]>(
@@ -141,7 +132,7 @@ function Zones({ site }: { site: WorkSiteView }) {
     {
       header: t(($) => $.page.zones.list.shape),
       id: 'shape',
-      cell: ({ row }) => shapeLabel(t, row.original),
+      cell: ({ row }) => versionShapeLabel(t, row.original.currentVersion),
     },
     {
       header: t(($) => $.page.zones.list.since),
@@ -163,41 +154,47 @@ function Zones({ site }: { site: WorkSiteView }) {
       id: 'status',
       cell: ({ row }) => statusLabel(t, row.original.status),
     },
-    ...(canManage
-      ? [
-          {
-            header: t(($) => $.page.zones.list.actions),
-            id: 'actions',
-            cell: ({ row }: { row: { original: GeofenceView } }) =>
-              row.original.status === 'Active' ? (
-                <div className="flex flex-wrap items-center gap-3">
-                  <Link
-                    aria-label={t(($) => $.page.zones.list.changeLabel, {
-                      name: row.original.name,
-                    })}
-                    className="text-primary underline underline-offset-4"
-                    to={changeZonePath(site.id, row.original.id)}
-                  >
-                    {t(($) => $.page.zones.list.change)}
-                  </Link>
-                  <Button
-                    aria-label={t(($) => $.page.zones.list.deactivateLabel, {
-                      name: row.original.name,
-                    })}
-                    onClick={() => {
-                      setDeactivated(null);
-                      setChosen(row.original);
-                    }}
-                    type="button"
-                    variant="link"
-                  >
-                    {t(($) => $.page.zones.list.deactivate)}
-                  </Button>
-                </div>
-              ) : null,
-          } satisfies ColumnDef<GeofenceView>,
-        ]
-      : []),
+    {
+      header: t(($) => $.page.zones.list.actions),
+      id: 'actions',
+      cell: ({ row }) => (
+        <div className="flex flex-wrap items-center gap-3">
+          <Link
+            aria-label={t(($) => $.page.zones.list.historyLabel, { name: row.original.name })}
+            className="text-primary underline underline-offset-4"
+            to={zoneHistoryPath(site.id, row.original.id)}
+          >
+            {t(($) => $.page.zones.list.history)}
+          </Link>
+          {canManage && row.original.status === 'Active' && (
+            <>
+              <Link
+                aria-label={t(($) => $.page.zones.list.changeLabel, {
+                  name: row.original.name,
+                })}
+                className="text-primary underline underline-offset-4"
+                to={changeZonePath(site.id, row.original.id)}
+              >
+                {t(($) => $.page.zones.list.change)}
+              </Link>
+              <Button
+                aria-label={t(($) => $.page.zones.list.deactivateLabel, {
+                  name: row.original.name,
+                })}
+                onClick={() => {
+                  setDeactivated(null);
+                  setChosen(row.original);
+                }}
+                type="button"
+                variant="link"
+              >
+                {t(($) => $.page.zones.list.deactivate)}
+              </Button>
+            </>
+          )}
+        </div>
+      ),
+    },
   ];
 
   return (
@@ -207,14 +204,31 @@ function Zones({ site }: { site: WorkSiteView }) {
         <h1 className="text-title font-semibold" id={headingId}>
           {t(($) => $.page.zones.title, { name: site.name })}
         </h1>
-        {canManage && siteActive && (
-          <Button asChild>
-            <Link to={newZonePath(site.id)}>
-              <Plus aria-hidden="true" />
-              {t(($) => $.page.zones.add)}
-            </Link>
-          </Button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {canManage && (
+            <Button
+              aria-pressed={simulating}
+              onClick={() => {
+                setSimulating(!simulating);
+                setPicked(null);
+                setPoint(null);
+              }}
+              type="button"
+              variant="outline"
+            >
+              <Crosshair aria-hidden="true" />
+              {t(($) => $.page.zones.simulate.toggle)}
+            </Button>
+          )}
+          {canManage && siteActive && (
+            <Button asChild>
+              <Link to={newZonePath(site.id)}>
+                <Plus aria-hidden="true" />
+                {t(($) => $.page.zones.add)}
+              </Link>
+            </Button>
+          )}
+        </div>
       </div>
       <p className="max-w-prose text-muted-foreground">{t(($) => $.page.zones.intro)}</p>
       {!siteActive && (
@@ -243,10 +257,19 @@ function Zones({ site }: { site: WorkSiteView }) {
       {location === null && shown.length === 0 && (
         <p className="max-w-prose text-muted-foreground">{t(($) => $.page.zones.noLocation)}</p>
       )}
+      {simulating && <Simulate onPoint={setPoint} picked={picked} workSiteId={site.id} />}
       <ZonesMap
         center={location ?? MEXICO}
         className="h-96 w-full rounded-card border border-border"
         label={t(($) => $.page.zones.map, { name: site.name })}
+        onPick={
+          simulating
+            ? (clicked) => {
+                setPicked((before) => ({ point: clicked, count: (before?.count ?? 0) + 1 }));
+              }
+            : undefined
+        }
+        point={simulating ? point : null}
         zones={shown}
         zoom={location === null ? COUNTRY_ZOOM : SITE_ZOOM}
       />
