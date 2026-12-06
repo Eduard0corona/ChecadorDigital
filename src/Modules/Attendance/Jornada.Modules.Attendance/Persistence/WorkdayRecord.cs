@@ -108,6 +108,12 @@ internal sealed class WorkdayRecord : ITenantOwned
     /// <summary>The flags of RN-031.</summary>
     public bool IsOpen { get; set; }
 
+    /// <summary>
+    /// While the workday is open, its deadline (RN-005); null otherwise. <c>SUPUESTO:</c> not a column of 06 ENT-WorkdayRecord: <c>MissingPunchDetectionJob</c>
+    /// finds with it the open workdays whose deadline passed, which no change of their inputs would recalculate (BLK-F1-017 part 17d-2).
+    /// </summary>
+    public DateTime? OpenUntilUtc { get; set; }
+
     public bool IsIncomplete { get; set; }
 
     public bool IsProvisional { get; set; }

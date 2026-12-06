@@ -5,6 +5,7 @@ using Jornada.Modules.Platform.Anonymizers;
 using Jornada.Modules.Platform.Contracts.Geography;
 using Jornada.Modules.Platform.Contracts.Network;
 using Jornada.Modules.Platform.Contracts.Regulatory;
+using Jornada.Modules.Platform.Contracts.Tenants;
 using Jornada.Modules.Platform.Geography;
 using Jornada.Modules.Platform.Maps;
 using Jornada.Modules.Platform.Persistence;
@@ -33,7 +34,8 @@ public static class PlatformModule
     /// <summary>
     /// Registers the module in the container: the regulatory catalogue (<see cref="ILegalParameters"/>, one per host, read from SQL with the connection
     /// of <c>AddJornadaPersistence</c>), the source of the short codes of new tenants, the lookup of the local base of the networks of anonymizers
-    /// (<see cref="IAnonymizerNetworks"/>, over the context of the scope) and the command and query handlers and validators of this assembly.
+    /// (<see cref="IAnonymizerNetworks"/>, over the context of the scope), the tenants in operation for the jobs that run per tenant
+    /// (<see cref="ITenantDirectory"/>) and the command and query handlers and validators of this assembly.
     /// </summary>
     public static IServiceCollection AddPlatformModule(this IServiceCollection services)
     {
@@ -54,6 +56,7 @@ public static class PlatformModule
         services.TryAddSingleton<IShortCodeSource, RandomShortCodeSource>();
         services.TryAddScoped<IAnonymizerNetworks, SqlAnonymizerNetworks>();
         services.TryAddScoped<IMunicipalityLocator, SqlMunicipalityLocator>();
+        services.TryAddScoped<ITenantDirectory, TenantDirectory>();
         return services.AddJornadaApplication(typeof(PlatformModule).Assembly);
     }
 

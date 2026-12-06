@@ -8,7 +8,11 @@ namespace Jornada.Modules.Platform.Tenants;
 /// <summary>The closed values of a tenant (06 ENT-Tenant, its CHECK constraints in 06 §10.1), its short code and its view.</summary>
 internal static class TenantVocabulary
 {
+    public const string Trial = "Trial";
+
     public const string Active = "Active";
+
+    public const string Grace = "Grace";
 
     public const string KekActive = "Active";
 
