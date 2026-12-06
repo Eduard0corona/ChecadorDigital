@@ -32,6 +32,17 @@ public interface IOrganizationQueries
     ValueTask<PunchPolicies> GetTenantPunchPoliciesAsync(Instant instant, CancellationToken cancellationToken);
 
     /// <summary>
+    /// The values of the <c>Attendance</c> policies that the calculation of the workdays of <paramref name="employee"/> on <paramref name="workdayDate"/> reads
+    /// (RN-220, RN-222; BLK-F1-017): each one at the levels where the worker is that date (the employer of the labour relation in force, the work site of
+    /// the adscription in force, the teams and the groups of policies), or the default of 03 §12.3. Null when the worker is not placed that date (no
+    /// relation or no adscription in force, or an id that is not a worker of the tenant), the same days Scheduling gives no context of a day.
+    /// </summary>
+    /// <param name="employee">The worker.</param>
+    /// <param name="workdayDate">The date of the workday (<c>WorkdayDate</c>).</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    ValueTask<WorkdayPolicies?> GetWorkdayPoliciesAsync(EmployeeId employee, LocalDate workdayDate, CancellationToken cancellationToken);
+
+    /// <summary>
     /// A work site of the tenant with the employers that operate there and the days each one does (06 ENT-WorkSiteEmployer, O-3), active or not: the
     /// holidays of a work site add those of its employers (RN-048, BLK-F1-004). Null when no work site of the tenant has that id.
     /// </summary>

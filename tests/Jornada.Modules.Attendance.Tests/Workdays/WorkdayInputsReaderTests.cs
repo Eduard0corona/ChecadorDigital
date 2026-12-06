@@ -1,0 +1,324 @@
+using System.Net;
+using System.Text.Json;
+using Jornada.Modules.Attendance.Domain.Workdays;
+using Jornada.Modules.Attendance.Workdays;
+using Jornada.Modules.Organization.Contracts;
+using Jornada.Modules.Platform.Contracts.Regulatory;
+using Jornada.Modules.Scheduling.Contracts;
+using Jornada.Modules.Scheduling.Contracts.IntegrationEvents;
+using Jornada.Modules.Scheduling.Contracts.Workdays;
+using Jornada.Modules.TimeTracking.Contracts;
+using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
+using Jornada.SharedKernel;
+using NodaTime;
+
+namespace Jornada.Modules.Attendance.Tests.Workdays;
+
+/// <summary>
+/// The inputs of the engine read through the contracts of the other modules (BLK-F1-017 part 17a-3, <see cref="WorkdayInputsReader"/>): the days of
+/// <c>d−2..d+2</c> from Scheduling, the punches of <c>d−1..d+1</c> from TimeTracking (RN-024), the policies of the worker from Organization and the legal
+/// values of the date from the catalogue (RN-222).
+/// </summary>
+public sealed class WorkdayInputsReaderTests
+{
+    // Wednesday 10 March 2027 in Mexico City (UTC−6 all year): the schedule of 09:00 to 18:00 is 15:00Z to 00:00Z, its meal of 14:00 to 15:00 is 20:00Z.
+    private static readonly LocalDate Wednesday = new(2027, 3, 10);
+    private static readonly EmployeeId Ana = EmployeeId.From(Guid.CreateVersion7());
+    private static readonly Guid Version = Guid.CreateVersion7();
+    private static readonly WorkdayPolicies Policies = new(
+        Duration.FromMinutes(120), Duration.FromHours(3), Duration.FromHours(2), Duration.FromHours(14), Duration.FromSeconds(45), Duration.FromMinutes(5), false);
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task RN_222_the_values_are_the_policies_of_the_worker_and_the_legal_values_in_force_on_the_date()
+    {
+        var legal = new Catalogue();
+        var read = await Reader(Scheduling.Placed(Wednesday.PlusDays(-2), Wednesday.PlusDays(2)), new TimeTracking([]), legal).ReadAsync(Ana, Wednesday, At(10, 0), Token);
+
+        read.ShouldNotBeNull().RuleSet.ShouldBe(new WorkdayRuleSet(
+            new WorkdayGroupingRules(Duration.FromMinutes(120), Duration.FromHours(3), Duration.FromHours(2), Duration.FromHours(14), Duration.FromSeconds(45)),
+            new WorkedTimeRules(Duration.FromMinutes(5), EarlyArrivalCounts: false),
+            new NightWindow(new LocalTime(20, 0), new LocalTime(6, 0)),
+            Duration.FromMinutes(210),
+            Duration.FromHours(8),
+            Duration.FromHours(7),
+            Duration.FromMinutes(450),
+            Duration.FromHours(6),
+            CompanyDailyMax: null));
+        legal.Days.ShouldAllBe(day => day == Wednesday, "the values of the date of the workday, not those of its neighbours (RN-222)");
+        legal.Keys.Order(StringComparer.Ordinal).ShouldBe([
+            LegalParameterKeys.DailyMaxHoursDay, LegalParameterKeys.DailyMaxHoursMixed, LegalParameterKeys.DailyMaxHoursNight,
+            LegalParameterKeys.MinorsUnder16DailyMaxHours, LegalParameterKeys.MixedNightThresholdHours, LegalParameterKeys.ShiftWindowNight,
+        ]);
+        read.Inputs.AsOf.ShouldBe(At(10, 0));
+    }
+
+    [Fact]
+    public async Task RN_024_the_days_go_from_d_minus_2_to_d_plus_2_with_their_schedule_and_the_punches_are_those_of_d_minus_1_to_d_plus_1()
+    {
+        var meal = Guid.CreateVersion7();
+        var timeTracking = new TimeTracking([
+            new PunchInForce(Guid.CreateVersion7(), PunchTypeCode.ClockIn, At(9, 0), At(9, 0), PunchStatusCode.Valid, false, false, null),
+            new PunchInForce(meal, PunchTypeCode.BreakStart, At(14, 0), At(14, 1), PunchStatusCode.UnderReview, true, true, PunchBreakTypeCode.Meal),
+        ]);
+
+        var read = (await Reader(Scheduling.Placed(Wednesday.PlusDays(-2), Wednesday.PlusDays(2)), timeTracking, new Catalogue())
+            .ReadAsync(Ana, Wednesday, At(10, 0), Token)).ShouldNotBeNull();
+
+        timeTracking.Asked.ShouldBe([new Interval(Instant.FromUtc(2027, 3, 9, 6, 0), Instant.FromUtc(2027, 3, 12, 6, 0))]);
+        read.Inputs.Days.Select(static day => day.Date).ShouldBe([.. Enumerable.Range(-2, 5).Select(offset => Wednesday.PlusDays(offset))]);
+        var wednesday = read.Inputs.Days[2];
+        wednesday.ShouldBe(wednesday with
+        {
+            Zone = DateTimeZoneProviders.Tzdb["America/Mexico_City"],
+            Kind = DayKind.Workday,
+            ScheduleVersionId = Version,
+            WorkMode = DayMode.Remote,
+            UnderSixteen = false,
+            Exempt = false,
+            HasAgreement = false,
+        });
+        wednesday.Scheduled.ShouldNotBeNull().Segments.ShouldBe([new Interval(Instant.FromUtc(2027, 3, 10, 15, 0), Instant.FromUtc(2027, 3, 11, 0, 0))]);
+        wednesday.PlannedBreaks.ShouldBe([new PlannedBreak(BreakKind.Meal, Window(Wednesday), Duration.FromHours(1), false, false)]);
+        wednesday.PreauthorizedOvertime.ShouldBeEmpty();
+        read.Inputs.Punches.ShouldBe([
+            new WorkdayPunch(timeTracking.Punches[0].PunchId, PunchTypeCode.ClockIn, At(9, 0), At(9, 0), PunchStatusCode.Valid),
+            new WorkdayPunch(meal, PunchTypeCode.BreakStart, At(14, 0), At(14, 1), PunchStatusCode.UnderReview, true, true, BreakKind.Meal),
+        ]);
+    }
+
+    [Fact]
+    public async Task A_day_on_which_the_worker_is_not_placed_only_borders_the_others_with_the_zone_of_the_nearest_day_and_without_a_schedule()
+    {
+        // Hired on Wednesday in Monterrey and terminated on Thursday: Monday, Tuesday and Friday have no context.
+        var scheduling = Scheduling.Placed(Wednesday, Wednesday.PlusDays(1), "America/Monterrey");
+
+        var days = (await Reader(scheduling, new TimeTracking([]), new Catalogue()).ReadAsync(Ana, Wednesday, At(10, 0), Token)).ShouldNotBeNull().Inputs.Days;
+
+        var monterrey = DateTimeZoneProviders.Tzdb["America/Monterrey"];
+        foreach (var day in new[] { days[0], days[1], days[4] })
+        {
+            day.ShouldBe(new WorkdayDay(day.Date, monterrey, null, [], DayKind.NonWorkingDay, false, false, null, DayMode.OnSite, false, false, false, []), day.Date.ToString());
+        }
+
+        days[3].Scheduled.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task A_change_of_zone_between_two_days_narrows_the_punches_read_to_those_whose_local_date_is_d_minus_1_to_d_plus_1()
+    {
+        // Monday in Tijuana (UTC−8 until 14 March) and Friday in Cancún (UTC−5): Tijuana ends Monday at 08:00Z, after the start of Tuesday in Mexico City
+        // (06:00Z), and Cancún starts Friday at 05:00Z, before the end of Thursday in Mexico City (06:00Z).
+        var scheduling = Scheduling.Placed(Wednesday.PlusDays(-2), Wednesday.PlusDays(2));
+        scheduling.Zones[Wednesday.PlusDays(-2)] = "America/Tijuana";
+        scheduling.Zones[Wednesday.PlusDays(2)] = "America/Cancun";
+        var timeTracking = new TimeTracking([]);
+
+        var read = (await Reader(scheduling, timeTracking, new Catalogue()).ReadAsync(Ana, Wednesday, At(10, 0), Token)).ShouldNotBeNull();
+
+        timeTracking.Asked.ShouldBe([new Interval(Instant.FromUtc(2027, 3, 9, 8, 0), Instant.FromUtc(2027, 3, 12, 5, 0))]);
+        read.Inputs.Days[0].Zone.ShouldBe(DateTimeZoneProviders.Tzdb["America/Tijuana"]);
+    }
+
+    [Fact]
+    public async Task A_worker_who_is_not_placed_on_the_date_has_no_workday_to_calculate()
+    {
+        var scheduling = Scheduling.Placed(Wednesday.PlusDays(-2), Wednesday.PlusDays(2));
+        var timeTracking = new TimeTracking([]);
+        (await new WorkdayInputsReader(scheduling, timeTracking, new Organization(null), new Catalogue()).ReadAsync(Ana, Wednesday, At(10, 0), Token)).ShouldBeNull();
+        scheduling.Asked.ShouldBeEmpty("without policies nothing else is read");
+
+        // Organization places the worker and Scheduling does not (they read at different moments): nothing to calculate either.
+        (await Reader(Scheduling.Placed(Wednesday.PlusDays(1), Wednesday.PlusDays(2)), timeTracking, new Catalogue()).ReadAsync(Ana, Wednesday, At(10, 0), Token))
+            .ShouldBeNull();
+        timeTracking.Asked.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_legal_value_missing_on_the_date_stops_the_reading()
+    {
+        var legal = new Catalogue();
+        legal.Values.Remove(LegalParameterKeys.MinorsUnder16DailyMaxHours);
+
+        var failure = await Should.ThrowAsync<InvalidOperationException>(async () =>
+            await Reader(Scheduling.Placed(Wednesday.PlusDays(-2), Wednesday.PlusDays(2)), new TimeTracking([]), legal).ReadAsync(Ana, Wednesday, At(10, 0), Token));
+
+        failure.Message.ShouldContain(LegalParameterKeys.MinorsUnder16DailyMaxHours);
+    }
+
+    [Theory]
+    [InlineData(BreakTypeCode.Meal, PunchBreakTypeCode.Meal, nameof(BreakKind.Meal))]
+    [InlineData(BreakTypeCode.Rest, PunchBreakTypeCode.Rest, nameof(BreakKind.Rest))]
+    [InlineData(BreakTypeCode.Personal, PunchBreakTypeCode.Personal, nameof(BreakKind.Personal))]
+    [InlineData(BreakTypeCode.Lactation, PunchBreakTypeCode.Lactation, nameof(BreakKind.Lactation))]
+    [InlineData(BreakTypeCode.UncountedTravel, PunchBreakTypeCode.UncountedTravel, nameof(BreakKind.UncountedTravel))]
+    public async Task RN_026_each_type_of_break_of_the_schedule_and_of_a_punch_is_the_kind_of_the_same_name_in_the_engine(
+        BreakTypeCode scheduled, PunchBreakTypeCode punched, string name)
+    {
+        var kind = Enum.Parse<BreakKind>(name);
+        var scheduling = Scheduling.Placed(Wednesday.PlusDays(-2), Wednesday.PlusDays(2));
+        scheduling.Break = scheduled;
+        var timeTracking = new TimeTracking([new PunchInForce(Guid.CreateVersion7(), PunchTypeCode.BreakStart, At(14, 0), At(14, 0), PunchStatusCode.Valid, false, false, punched)]);
+
+        var inputs = (await Reader(scheduling, timeTracking, new Catalogue()).ReadAsync(Ana, Wednesday, At(10, 0), Token)).ShouldNotBeNull().Inputs;
+
+        inputs.Days[2].PlannedBreaks.Single().Type.ShouldBe(kind);
+        inputs.Punches.Single().BreakType.ShouldBe(kind);
+    }
+
+    [Fact]
+    public async Task RF_MAR_008_the_engine_calculates_the_workday_of_the_first_day_of_a_worker_with_what_was_read()
+    {
+        // Hired on Wednesday: entry at 09:00 and exit at 18:00 without punching the meal, which is deducted (RN-026). Every workday carries NoAgreement
+        // until the agreements of BLK-F1-020 exist (RN-168).
+        var timeTracking = new TimeTracking([
+            new PunchInForce(Guid.CreateVersion7(), PunchTypeCode.ClockIn, At(9, 0), At(9, 0), PunchStatusCode.Valid, false, false, null),
+            new PunchInForce(Guid.CreateVersion7(), PunchTypeCode.ClockOut, At(18, 0), At(18, 0), PunchStatusCode.Valid, false, false, null),
+        ]);
+        var read = (await Reader(Scheduling.Placed(Wednesday, Wednesday.PlusDays(2)), timeTracking, new Catalogue()).ReadAsync(Ana, Wednesday, At(20, 0), Token))
+            .ShouldNotBeNull();
+
+        var workday = WorkdayCalculator.Calculate(read.Inputs, read.RuleSet).ShouldHaveSingleItem();
+
+        workday.WorkdayDate.ShouldBe(Wednesday);
+        workday.ScheduleVersionId.ShouldBe(Version);
+        workday.WorkdayType.ShouldBe(WorkdayType.Day);
+        workday.Time.Effective.ShouldBe(Duration.FromHours(8));
+        workday.DailyLimit.ShouldBe(Duration.FromHours(8));
+        workday.Flags.ShouldBe(WorkdayFlags.NoAgreement);
+    }
+
+    /// <summary>An instant of Wednesday in Mexico City (UTC−6).</summary>
+    private static Instant At(int hour, int minute) => Instant.FromUtc(2027, 3, 10, hour, minute) + Duration.FromHours(6);
+
+    private static Interval Window(LocalDate date) => new(Local(date, 14), Local(date, 15));
+
+    private static Instant Local(LocalDate date, int hour) => date.At(new LocalTime(hour, 0)).InZoneStrictly(DateTimeZoneProviders.Tzdb["America/Mexico_City"]).ToInstant();
+
+    /// <summary>09:00 to 18:00 with a meal of 14:00 to 15:00 that does not count, in Mexico City.</summary>
+    private static ScheduledHours Hours(LocalDate date, BreakTypeCode type = BreakTypeCode.Meal) =>
+        new([new Interval(Local(date, 9), Local(date, 18))], [Window(date)], [new Interval(Local(date, 9), Local(date, 14)), new Interval(Local(date, 15), Local(date, 18))], Duration.FromHours(8), false)
+        {
+            Breaks = [new ScheduledBreakOfDay(type, Window(date), Duration.FromHours(1), false, false)],
+        };
+
+    private static WorkdayInputsReader Reader(Scheduling scheduling, TimeTracking timeTracking, Catalogue legal) =>
+        new(scheduling, timeTracking, new Organization(Policies), legal);
+
+    /// <summary>The days of a worker placed from <c>First</c> to <c>Last</c>, remote, each with the schedule of 09:00 to 18:00 in its zone.</summary>
+    private sealed class Scheduling(LocalDate first, LocalDate last, string zone) : ISchedulingQueries
+    {
+        public Dictionary<LocalDate, string> Zones { get; } = [];
+
+        public BreakTypeCode Break { get; set; } = BreakTypeCode.Meal;
+
+        public List<LocalDate> Asked { get; } = [];
+
+        public static Scheduling Placed(LocalDate first, LocalDate last, string zone = "America/Mexico_City") => new(first, last, zone);
+
+        public ValueTask<DayContext?> GetDayContextAsync(EmployeeId employee, LocalDate workdayDate, CancellationToken cancellationToken)
+        {
+            Asked.Add(workdayDate);
+            if (employee != Ana || workdayDate < first || workdayDate > last)
+            {
+                return ValueTask.FromResult<DayContext?>(null);
+            }
+
+            var assignment = new ScheduleAssignmentOfDay(Guid.CreateVersion7(), ScheduleAssignmentTarget.Employee, employee.Value, false, Guid.CreateVersion7(), Version, 1, false);
+            return ValueTask.FromResult<DayContext?>(new DayContext(
+                employee,
+                workdayDate,
+                new ReferenceZoneOfDay(Zones.GetValueOrDefault(workdayDate, zone), MissingTeleworkLocation: false),
+                new WorkModeOfDay(DayMode.Remote, DayModeSource.Assignment, Guid.CreateVersion7(), "Remote", null, false),
+                new ScheduleOfDay(DayKind.Workday, false, false, assignment, [], Hours(workdayDate, Break), null)));
+        }
+    }
+
+    /// <summary>The punches in force it was given, whatever the interval; the intervals it was asked.</summary>
+    private sealed class TimeTracking(IReadOnlyList<PunchInForce> punches) : ITimeTrackingQueries
+    {
+        public IReadOnlyList<PunchInForce> Punches => punches;
+
+        public List<Interval> Asked { get; } = [];
+
+        public ValueTask<IReadOnlyList<PunchInForce>> GetPunchesInForceAsync(EmployeeId employee, Interval interval, CancellationToken cancellationToken)
+        {
+            Asked.Add(interval);
+            return ValueTask.FromResult(punches);
+        }
+    }
+
+    /// <summary>The legal values of <c>LFT-2026-05</c> the calculation reads, on any day; the keys and days it was asked.</summary>
+    private sealed class Catalogue : ILegalParameters
+    {
+        public Dictionary<string, string> Values { get; } = new(StringComparer.Ordinal)
+        {
+            [LegalParameterKeys.ShiftWindowNight] = """{"from":"20:00","to":"06:00"}""",
+            [LegalParameterKeys.MixedNightThresholdHours] = "3.5",
+            [LegalParameterKeys.DailyMaxHoursDay] = "8",
+            [LegalParameterKeys.DailyMaxHoursNight] = "7",
+            [LegalParameterKeys.DailyMaxHoursMixed] = "7.5",
+            [LegalParameterKeys.MinorsUnder16DailyMaxHours] = "6",
+        };
+
+        public List<string> Keys { get; } = [];
+
+        public List<LocalDate> Days { get; } = [];
+
+        public Task<LegalParameterValue?> GetAsync(string key, LocalDate day, CancellationToken cancellationToken)
+        {
+            Keys.Add(key);
+            Days.Add(day);
+            return Task.FromResult(Values.TryGetValue(key, out var json)
+                ? new LegalParameterValue(Guid.CreateVersion7(), key, JsonDocument.Parse(json).RootElement, new LocalDate(1970, 1, 1), null, LegalLevel.Fixed, ImprovementDirection.None, "LFT", "LFT-2026-05")
+                : null);
+        }
+
+        public Task<LocalDate?> GetNextChangeAsync(string key, LocalDate day, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<IReadOnlyList<LegalParameterValue>> GetAllAsync(LocalDate day, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<WeeklyLegalValue> GetWeeklyAsync(string key, LocalDate weekStart, WeekCrossingRule rule, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<StatutoryHoliday>> GetHolidaysAsync(int year, CancellationToken cancellationToken) => throw new NotSupportedException();
+    }
+
+    /// <summary>The policies it was given for Ana on Wednesday; nothing else.</summary>
+    private sealed class Organization(WorkdayPolicies? policies) : IOrganizationQueries
+    {
+        public ValueTask<WorkdayPolicies?> GetWorkdayPoliciesAsync(EmployeeId employee, LocalDate workdayDate, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(employee == Ana && workdayDate == Wednesday ? policies : null);
+
+        public ValueTask<PunchContext?> GetPunchContextAsync(EmployeeId employee, Instant instant, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public ValueTask<PunchPolicies> GetTenantPunchPoliciesAsync(Instant instant, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public ValueTask<WorkSiteEmployers?> GetWorkSiteEmployersAsync(Guid workSite, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public ValueTask<IReadOnlyDictionary<Guid, string>> GetWorkSiteNamesAsync(IReadOnlyCollection<Guid> workSites, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public ValueTask<bool> EmployerExistsAsync(Guid employer, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public ValueTask<bool> EmployeeExistsAsync(EmployeeId employee, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public ValueTask<bool> TeamExistsAsync(Guid team, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public ValueTask<bool> PolicyGroupExistsAsync(Guid policyGroup, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public ValueTask<EmployeePlacements?> GetEmployeePlacementsAsync(EmployeeId employee, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public ValueTask<Guid?> FindAllowedIpRangeAsync(Guid workSite, LocalDate day, IPAddress address, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public ValueTask<GeofenceOutcome> EvaluateGeofencesAsync(
+            Guid workSite, Instant at, GeofenceReading reading, int maxAccuracyM, int marginM, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public ValueTask<IReadOnlyList<GeofenceInForce>> GetGeofencesInForceAsync(Guid workSite, Instant at, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+    }
+}

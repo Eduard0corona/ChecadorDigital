@@ -112,6 +112,9 @@ public sealed class ServerTimeTests
             return ValueTask.FromResult<PunchContext?>(null);
         }
 
+        public ValueTask<WorkdayPolicies?> GetWorkdayPoliciesAsync(EmployeeId employee, LocalDate workdayDate, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public ValueTask<PunchPolicies> GetTenantPunchPoliciesAsync(Instant instant, CancellationToken cancellationToken)
         {
             Instants.Add(instant);

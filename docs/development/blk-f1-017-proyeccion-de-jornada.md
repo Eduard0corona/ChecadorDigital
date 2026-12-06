@@ -92,3 +92,54 @@ Revertir el PR. Nadie consume `ScheduledHours.Breaks` todavía (Attendance lo le
 ### Rollback
 
 Revertir el PR. Nadie consume la consulta todavía (Attendance la leerá en 17a-3); no hay migraciones ni datos.
+
+## 3. Entradas del motor desde los otros módulos (parte 17a-3)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Políticas de la jornada | `Organization.Contracts/WorkdayPolicies.cs`, `IOrganizationQueries.GetWorkdayPoliciesAsync` | Las siete claves `Attendance.*` que lee el motor (RN-004, RN-005, RN-023, RN-026, RN-027). Cada una se resuelve por RN-220 en los niveles donde está el trabajador en la fecha de la jornada (`PolicyPlacements.LoadAsync`) o toma el valor por omisión de 03 §12.3 (`WorkdayPolicyValues`). Es nula si el trabajador no está colocado ese día, la misma condición con la que `GetDayContext` no da contexto. |
+| Tope diario de menores | `LegalParameterKeys.MinorsUnder16DailyMaxHours` | Nombre de la clave `minors_u16_daily_max_hours` que ya siembra `LFT-2026-05`; el valor sale del catálogo. |
+| Lectura de las entradas | `Attendance/Workdays/WorkdayInputsReader.cs`, registrada en `AddAttendanceModule` | Para (trabajador, `d`): las políticas de `d`, los contextos de `d−2..d+2` (Scheduling, con las pausas de 17a-1), los marcajes vigentes de `d−1..d+1` (TimeTracking, 17a-2) y los valores legales de `d` (`ILegalParameters`). Arma `WorkdayInputs` y `WorkdayRuleSet`. Devuelve nulo si no hay políticas o contexto de `d`. Solo lee: el recálculo (17c) calcula y guarda. |
+| Referencias | `Jornada.Modules.Attendance.csproj` | Organization.Contracts y Platform.Contracts, que 05 §3.4 ya permite a Attendance (`ContractWhitelist`). |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Se leen los marcajes de `d−1..d+1` (la ventana de RN-024), cada extremo en la zona de su día.** Si un cambio de zona hace que dos días se traslapen, el intervalo se recorta para que todo marcaje leído caiga en `d−1..d+1` y para que el calendario `d−2..d+2` cubra el día anterior y el siguiente de cada uno (RN-004). El recálculo (17c) guarda solo las jornadas con `WorkdayDate = d`.
+- `SUPUESTO:` **Todo el cálculo usa los valores de la fecha `d` (RN-222)**, aunque haya marcajes de `d−1` o `d+1` que formen otras jornadas. Esas jornadas se calculan con sus propios valores cuando les toca su turno en la cola.
+- `SUPUESTO:` **Un día en que el trabajador no está colocado (antes del alta o después de la baja) solo bordea.** Toma la zona del día más cercano a `d`, sin horario y como `NonWorkingDay`. Nunca se guarda una jornada de ese día.
+- `SUPUESTO:` **Hasta que existan sus bloques:**
+  - nadie es menor de 16 (BLK-F2-003);
+  - nadie está exento (RN-241: sujeto por omisión; las exenciones del tenant aún no se guardan);
+  - nadie tiene convenio aceptado (BLK-F1-020), así que toda jornada lleva `NoAgreement` (RN-168);
+  - no hay tiempo extra preautorizado (BLK-F2-011).
+- `SUPUESTO:` **Sin tope diario de la empresa (`CompanyDailyMax` nulo).** 03 §12.3 no tiene una clave para el valor menor de nivel M de RN-046.
+- **Cinco consultas de contexto por fecha.** Cada `GetDayContext` vuelve a leer la colocación del trabajador. Basta para un trabajador y un día; si la cola de 17c lo necesita, un contrato por rango de fechas lo agrupará.
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| RN-220, RN-222 (cada política del nivel más específico en la fecha, o la de omisión; nada si el trabajador no está colocado o es de otro tenant) | `WorkdayPolicyValuesTests` (4); `StructureEndpointsTests.The_policies_of_a_workday_come_from_the_most_specific_level_on_its_date_…` (integración, en CI) |
+| RN-222 (valores legales de la fecha de la jornada) | `WorkdayInputsReaderTests.RN_222_the_values_are_the_policies_of_the_worker_and_the_legal_values_in_force_on_the_date` |
+| RN-024, RN-004 (días `d−2..d+2`, marcajes `d−1..d+1`, cambio de zona) | `RN_024_the_days_go_from_d_minus_2_to_d_plus_2_…`, `A_change_of_zone_between_two_days_narrows_the_punches_read_…` |
+| RN-026 (tipos de pausa del horario y del marcaje) | `RN_026_each_type_of_break_of_the_schedule_and_of_a_punch_is_the_kind_of_the_same_name_in_the_engine` (5 casos) |
+| Días sin colocación y trabajador no colocado en `d` | `A_day_on_which_the_worker_is_not_placed_only_borders_the_others_…`, `A_worker_who_is_not_placed_on_the_date_has_no_workday_to_calculate` |
+| Catálogo sin un valor de la fecha | `A_legal_value_missing_on_the_date_stops_the_reading` |
+| RF-MAR-008 (el motor calcula la jornada con lo leído) | `RF_MAR_008_the_engine_calculates_the_workday_of_the_first_day_of_a_worker_with_what_was_read` |
+
+### Pruebas
+
+- `Jornada.Modules.Attendance.Tests`: 297 (12 nuevas).
+- `Jornada.Modules.Organization.Tests`: 529 (4 nuevas).
+- `Jornada.Modules.TimeTracking.Tests`: 268 (los *fakes* de `IOrganizationQueries` suman el método nuevo).
+- `Jornada.IntegrationTests`: `StructureEndpointsTests.The_policies_of_a_workday_…` (1 nueva); corre en CI.
+
+### Cambios a docs propuestos
+
+- **07 (contratos entre módulos) / 05 §3.4:** listar `IOrganizationQueries.GetWorkdayPolicies` como la consulta síncrona con la que Attendance lee las políticas de la jornada.
+- **03 §12.3:** si la empresa puede fijar un tope diario menor que el legal (RN-046, nivel M), agregar su clave.
+- **10 BLK-F1-017:** mencionar que el recálculo de `d` lee los marcajes de `d−1..d+1` y el calendario de `d−2..d+2`.
+
+### Rollback
+
+Revertir el PR. Nadie llama todavía al lector (lo usará el recálculo de 17c); no hay migraciones ni datos.
