@@ -176,7 +176,7 @@ public sealed class WorkdayCalculatorPropertyTests
         return Duration.FromMinutes(minutes);
     }
 
-    private static string Durations(WorkdayResult result)
+    internal static string Durations(WorkdayResult result)
     {
         var time = result.Time;
         return new StringBuilder()
@@ -232,10 +232,10 @@ public sealed class WorkdayCalculatorPropertyTests
     }
 
     /// <summary>Sometimes long after every deadline, otherwise an instant among the punches.</summary>
-    private static Instant DrawAsOf(Random random, Instant low, Instant high) =>
+    internal static Instant DrawAsOf(Random random, Instant low, Instant high) =>
         random.Next(3) == 0 ? high + Duration.FromDays(30) : low + (Step * random.Next((int)((high - low) / Step)));
 
-    private static List<WorkdayPunch> DrawPunches(Random random, Instant low, Instant high)
+    internal static List<WorkdayPunch> DrawPunches(Random random, Instant low, Instant high)
     {
         var steps = (int)((high - low) / Step) - 1;
         var last = low + (Step * steps);

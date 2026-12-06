@@ -17,6 +17,11 @@
     <PackageVersion Include="xunit.v3" Version="4.0.2" />
     <!-- Aserciones. BSD-3-Clause. -->
     <PackageVersion Include="Shouldly" Version="4.3.0" />
+    <!--
+      Solo pruebas: lee los fixtures YAML de casos legales (tests/fixtures/legal/CP-xx.yaml, 11 §3.2) en Jornada.Modules.Attendance.Tests
+      (BLK-F1-016 parte 16e). Sin dependencias en net10.0. MIT.
+    -->
+    <PackageVersion Include="YamlDotNet" Version="18.1.0" />
   </ItemGroup>
 
   <ItemGroup Label="Analizadores">

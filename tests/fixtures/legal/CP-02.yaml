@@ -1,0 +1,39 @@
+# CP-02 de 03 §15 (TST-002). 03 da solo los horarios: cada uno se marca exacto para que haya jornada, y entonces lo trabajado y lo programado
+# coinciden (nightMinutes cuenta lo trabajado). 7.5 h y 7 h son el límite diario en minutos (450 y 420).
+id: CP-02
+title: Clasificación art. 60
+rules: [RN-045, RN-046]
+docs: "{{DOCS_TAG}}"
+context:
+  referenceTimeZone: America/Mexico_City
+schedule:
+  - { date: 2027-01-18, start: "15:00", end: "22:30" }
+punches:
+  - { type: ClockIn,  local: "2027-01-18T15:00" }
+  - { type: ClockOut, local: "2027-01-18T22:30" }
+expect:
+  classification: Mixed
+  nightMinutes: 150
+  dailyLimitMinutes: 450
+variants:
+  - name: 17:00–00:30
+    patch:
+      "schedule[0].start": "17:00"
+      "schedule[0].end": "00:30"
+      "punches[0].local": "2027-01-18T17:00"
+      "punches[1].local": "2027-01-19T00:30"
+    expect: { classification: Night, nightMinutes: 270, dailyLimitMinutes: 420 }
+  - name: 05:00–13:00
+    patch:
+      "schedule[0].start": "05:00"
+      "schedule[0].end": "13:00"
+      "punches[0].local": "2027-01-18T05:00"
+      "punches[1].local": "2027-01-18T13:00"
+    expect: { classification: Mixed, nightMinutes: 60 }
+  - name: 22:00–05:00
+    patch:
+      "schedule[0].start": "22:00"
+      "schedule[0].end": "05:00"
+      "punches[0].local": "2027-01-18T22:00"
+      "punches[1].local": "2027-01-19T05:00"
+    expect: { classification: Night }
