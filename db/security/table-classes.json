@@ -116,6 +116,9 @@
     "org.WorkSiteEmployer": {
       "class": "Mutable"
     },
+    "rep.DailyEmployeeFact": {
+      "class": "Projection"
+    },
     "sched.HolidayCalendar": {
       "class": "Mutable"
     },
