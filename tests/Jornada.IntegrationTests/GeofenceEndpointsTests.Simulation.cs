@@ -83,6 +83,28 @@ public sealed partial class GeofenceEndpointsTests
             Expect(await SimulateAsync(hr, site, CenterLatitude, EastLongitude, 10), GeofenceResults.Indeterminate, null, null);
             Expect(await SimulateAsync(hr, site, CenterLatitude, EastLongitude, 10, secondFrom), GeofenceResults.Inside, secondId, 0);
 
+            // SEC-003: a work site of another tenant with a geofence in force. Its own tenant evaluates it; this one gets Indeterminate without a version
+            // by the filters of the tenant and RLS alone, because the query of the punch does not look the work site up.
+            var foreignSite = await WorkSiteAsync(identity, TestDatabase.TenantB.Value, "Active");
+            var (foreignGeofence, _) = await GeofenceAsync(identity, TestDatabase.TenantB.Value, foreignSite);
+            var foreignAt = Rfc3339.Parse(firstFrom).GetValueOrThrow();
+            var atTheCenter = new GeofenceReading((double)CenterLatitude, (double)CenterLongitude, 10);
+            await using (var ownScope = api.Factory.Services.CreateAsyncScope())
+            using (TenantScope.Begin(TestDatabase.TenantB))
+            {
+                var own = await ownScope.ServiceProvider.GetRequiredService<IOrganizationQueries>()
+                    .EvaluateGeofencesAsync(foreignSite, foreignAt, atTheCenter, maxAccuracyM: 100, marginM: 0, Token);
+                (own.Result, own.GeofenceId).ShouldBe((GeofenceResults.Inside, foreignGeofence), "the geofence of the other tenant is in force for it");
+            }
+
+            await using (var otherScope = api.Factory.Services.CreateAsyncScope())
+            using (TenantScope.Begin(TestDatabase.TenantA))
+            {
+                (await otherScope.ServiceProvider.GetRequiredService<IOrganizationQueries>()
+                        .EvaluateGeofencesAsync(foreignSite, foreignAt, atTheCenter, maxAccuracyM: 100, marginM: 0, Token))
+                    .ShouldBe(new GeofenceOutcome(GeofenceResults.Indeterminate, null, null, null, null), "a work site of another tenant shows nothing of it");
+            }
+
             // The query of the punch gives the same as the simulation, with the geofence and both roundings of D34.
             var at = Rfc3339.Parse(firstFrom).GetValueOrThrow();
             await using var scope = api.Factory.Services.CreateAsyncScope();
@@ -112,10 +134,12 @@ public sealed partial class GeofenceEndpointsTests
         using (hr)
         using (admin)
         {
+            var versions = new Dictionary<Guid, string>();
             foreach (var where in new[] { site, other })
             {
                 var created = await SendAsync(hr, HttpMethod.Post, Of(where), Circle("Edificio", CenterLongitude, CenterLatitude, 150));
                 created.Status.ShouldBe(HttpStatusCode.Created, created.Body.ToJsonString());
+                versions[where] = (string)created.Body["currentVersion"]!["id"]!;
             }
 
             // From 1-dec: the organization accepts readings up to 200 m, and this work site gives 300 m of benefit of the doubt (RN-142 "M").
@@ -124,17 +148,20 @@ public sealed partial class GeofenceEndpointsTests
 
             // 251.5 m outside with a reading of 150 m: within the 200 m it counts, and 251.5 ≤ 150 + 300 is inside (the distance is still the one outside).
             var lenient = await SimulateAsync(hr, site, CenterLatitude, EastLongitude, 150);
-            Expect(lenient, GeofenceResults.Inside, (string?)lenient["versionId"], 250);
+            Expect(lenient, GeofenceResults.Inside, versions[site], 250);
             ((int)lenient["maxAccuracyM"]!, (int)lenient["marginM"]!).ShouldBe((200, 300));
 
             // The other work site has the 200 m of the organization and no margin: outside.
             var strict = await SimulateAsync(hr, other, CenterLatitude, EastLongitude, 150);
-            Expect(strict, GeofenceResults.Outside, (string?)strict["versionId"], 250);
+            Expect(strict, GeofenceResults.Outside, versions[other], 250);
             ((int)strict["maxAccuracyM"]!, (int)strict["marginM"]!).ShouldBe((200, 0));
 
-            // The thresholds are those of the date of the instant in the zone of the work site: on 30-nov neither value was in force yet.
-            var november = await SimulateAsync(hr, site, CenterLatitude, EastLongitude, 150, "2026-11-30T18:00:00.000Z");
+            // The thresholds are those of the date of the instant in the zone of the work site (America/Monterrey, UTC−6), as the punch (RN-222):
+            // 1-dec 03:00 UTC is still 30-nov at 21:00 there, when neither value was in force yet, and 1-dec 06:00 UTC is 1-dec at midnight.
+            var november = await SimulateAsync(hr, site, CenterLatitude, EastLongitude, 150, "2026-12-01T03:00:00.000Z");
             ((int)november["maxAccuracyM"]!, (int)november["marginM"]!).ShouldBe((100, 0));
+            var december = await SimulateAsync(hr, site, CenterLatitude, EastLongitude, 150, "2026-12-01T06:00:00.000Z");
+            ((int)december["maxAccuracyM"]!, (int)december["marginM"]!).ShouldBe((200, 300));
         }
     }
 

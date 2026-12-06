@@ -1,6 +1,6 @@
 # BLK-F1-010 — Geocercas, ubicación y referencia local
 
-> **Estado (5-dic-2026):** en curso. Las partes 10a-1, 10a-2 y 10b-1 están en `main` (Eduard0corona/ChecadorDigital#206, Eduard0corona/ChecadorDigital#207 y Eduard0corona/ChecadorDigital#208), y la parte 10b-2 es este PR.
+> **Estado (5-dic-2026):** en curso. Las partes 10a-1, 10a-2, 10b-1 y 10b-2 están en `main` (Eduard0corona/ChecadorDigital#206, Eduard0corona/ChecadorDigital#207, Eduard0corona/ChecadorDigital#208 y Eduard0corona/ChecadorDigital#209), y la parte 10b-3 es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-009. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-009.
 >
@@ -11,8 +11,8 @@
 >    - **10a-2** (§2): la lectura de ubicación en TimeTracking. Su forma (07 `LocationEvidence`), el compromiso `locationCommitment` (05 §5.3), los detectores `MockLocationDetected`, `LowLocationAccuracy` y `ApproximateLocationOnly`, y la ubicación libre.
 > 2. **10b**: las geocercas en la API, en tres PR:
 >    - **10b-1** (§3): `org.Geofence` y `org.GeofenceVersion` (con `geography` y GeoJSON), su alta, su nueva versión, su desactivación y su historial, con reautenticación y auditoría con antes y después (RF-ADM-004);
->    - **10b-2** (este PR; §4): "simular marcaje en este punto" (`POST /geofences/evaluate`), la consulta de Organización para el marcaje (`EvaluateGeofencesAsync`), y `max_accuracy_m` y `margin_m` en la política del marcaje;
-   - **10b-3**: el aviso de RF-ADM-003 CA2 al guardar una regla que pide geocerca en un centro que no tiene.
+>    - **10b-2** (§4): "simular marcaje en este punto" (`POST /geofences/evaluate`), la consulta de Organización para el marcaje (`EvaluateGeofencesAsync`), y `max_accuracy_m` y `margin_m` en la política del marcaje;
+>    - **10b-3** (este PR; §5): el aviso de RF-ADM-003 CA2 al guardar una regla que pide geocerca en un centro que no tiene. La web lo muestra en 10g.
 > 3. **10c**: la referencia local en Plataforma. `plat.Municipality` con el Marco Geoestadístico del INEGI cargado desde nuestro Blob, municipio → zona IANA, y una prueba de que geocodificar no hace ninguna llamada de red.
 > 4. **10d**: la ubicación en el marcaje, en dos PR:
 >    - **10d-1**: el sobre acepta `evidence.location`; `time.PunchLocation` cifrada, con sal y `RetainUntilUtc` a 90 días; `locationCommitment` en la cadena; ubicación libre; zona de captura por municipio (RN-001);
@@ -220,3 +220,43 @@ Lo que un marcaje en un punto obtendría de las geocercas de su centro, dicho ig
 **Cambios a docs propuestos:**
 
 - 07 API-Geofences: la respuesta de `POST /geofences/evaluate` (`result`, `geofenceId`, `geofenceName`, `versionId`, `distanceM` a 10 m y 0 dentro, `at`, `maxAccuracyM`, `marginM`) y de qué nivel salen sus umbrales.
+
+## 5. El aviso de una regla que pide la zona (parte 10b-3)
+
+RF-ADM-003 CA2: "Dado un centro sin geocerca y una regla que la exige, entonces se advierte al guardar la regla". UX-096 lo pone entre las validaciones de la pestaña Verificación ("regla que exige zona en un centro sin geocerca → advertencia").
+
+- **Cuándo una regla exige la zona** (`RuleGeofenceWarnings.AsksForGeofence`): nombra `Geofence` en alguna modalidad del día, por defecto o para algún tipo de marcaje, sola o como una opción de su grupo ("QR o geocerca" también la pide). `FreeLocation` no necesita geocerca.
+- **A qué centros llega** un valor de `Verification.rule_id`: los de los trabajadores a quienes aplica, como los cuenta `POST /policies/impact` (RN-220: solo donde gana; un valor más específico los saca de su alcance), más el centro mismo cuando el valor es de ese nivel. `PolicyPlacements.Named` sale del cálculo del impacto para que los dos lo compartan.
+- **Las dos respuestas que avisan**, con `warnings`: `[{code: "WorkSiteWithoutGeofence", workSiteId, workSiteName, message}]`, por nombre del centro.
+  - `PUT /policies/Verification/rule_id`: los centros activos que alcanza el valor guardado y no tienen una geocerca activa. También al repetir el último valor. Las otras claves responden `warnings: []`.
+  - `POST` y `PUT /verification-rules`: en el `PUT`, los centros a los que llegan hoy, o desde su primer día, los valores que nombran la regla. Una regla nueva responde `warnings: []`: nada la nombra todavía.
+- **Avisa y guarda.** Un marcaje en un centro sin geocerca no tiene con qué compararse: el método da `Indeterminate` y el marcaje queda en revisión salvo que pase otro método de su grupo (RN-142, D18). El mensaje lo dice con el nombre del centro, que es configuración y no un dato personal.
+- Las lecturas (`GET /verification-rules`, `GET /policies`) no llevan `warnings`: el campo se omite cuando es nulo.
+
+**Decisiones y supuestos de la parte:**
+
+- `SUPUESTO:` el aviso va en la respuesta del guardado, sin pedir que se acepte (a diferencia de `acceptLegalWarning`): CA2 dice "se advierte", no "se bloquea", y un centro puede recibir su geocerca después.
+- `SUPUESTO:` un valor vigente hoy se evalúa hoy y uno que empieza después, en su primer día. Un centro sin trabajadores solo avisa cuando su propio nivel nombra la regla: el valor de la organización no "llega" a un centro vacío hasta que alguien trabaja ahí.
+- `SUPUESTO:` un centro tiene geocerca cuando alguna de sus geocercas está activa: una geocerca activa siempre tiene una versión abierta (§3). Los centros inactivos no avisan.
+- `SUPUESTO:` el aviso vive en Organización junto a la regla y sus valores. No cambia el marcaje ni la regla por defecto de la plataforma.
+- RF-ADM-003 entra a `tools/gates/implemented-rf.txt`: su CA1 (la zona `America/Hermosillo` sugerida por un domicilio de Sonora) tiene pruebas desde BLK-F1-002, y con CA2 quedan cubiertos los dos. La referencia local de 10c afina la sugerencia por municipio y por coordenadas sin cambiar ese criterio.
+
+**Trazabilidad:**
+
+| ID | Prueba |
+|---|---|
+| RF-ADM-003 CA2 (al asignar la regla a la organización y a un centro, al guardarla, solo donde gana, el centro vacío de su nivel, la geocerca desactivada y las lecturas sin aviso) | `StructureEndpointsTests` › `RF_ADM_003_CA2_saving_or_assigning_a_rule_that_asks_for_the_zone_warns_about_each_work_site_it_reaches_without_an_active_geofence` |
+| RF-ADM-003 CA2 (qué reglas exigen la zona) | `RuleGeofenceWarningsTests` › `RF_ADM_003_CA2_a_rule_asks_for_a_geofence_when_some_mode_names_it`, `RF_ADM_003_CA2_the_geofence_of_any_mode_counts_on_site_remote_or_in_the_field` |
+| RF-ADM-012 CA1 (el impacto sigue igual con `Named` compartido) | `StructureEndpointsTests` › `PolicyImpact` |
+
+**MINOR de la revisión de 10b-2** (Eduard0corona/ChecadorDigital#209):
+
+- `at` de la simulación solo acepta los años 2 a 9998, como `fixAt`: en los extremos, la lectura de las versiones (con 1 ms de holgura, como `DateTime`) y la fecha del día (`DateOnly`) fallaban con 500 en lugar del `400` con el campo `at` (`GeofenceSimulationTests`).
+- La consulta del marcaje con un centro de otro tenant que sí tiene una geocerca vigente: su tenant la ve (`Inside`) y este recibe `Indeterminate` sin versión, solo por los filtros del tenant y RLS (SEC-003).
+- Los umbrales por la fecha en la zona del centro: el 1-dic a las 03:00 UTC todavía es el 30-nov en Monterrey, y a las 06:00 ya es el 1-dic.
+- La versión esperada de cada centro sale de su alta, no de la misma respuesta.
+
+**Cambios a docs propuestos:**
+
+- 07 API-Admin-Policies: `warnings` (`WorkSiteWithoutGeofence`) en las respuestas de `PUT /policies/{policy}/{key}` para `Verification.rule_id` y de `POST`/`PUT /verification-rules`.
+- 02 RF-ADM-003 CA2: que el aviso también sale al asignar la regla a un nivel, no solo al guardar su texto.

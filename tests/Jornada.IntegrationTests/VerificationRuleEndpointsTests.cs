@@ -56,7 +56,10 @@ public sealed class VerificationRuleEndpointsTests(SqlServerFixture sql)
             // Human resources read the rule (Policy.View), and do not write it (Policy.Configure is the administrator's).
             var read = await SendAsync(hr, HttpMethod.Get, $"{Rules}/{id}");
             read.Status.ShouldBe(HttpStatusCode.OK);
-            read.Body.ToJsonString().ShouldBe(created.Body.ToJsonString());
+            // The same rule, without the warnings of the save (RF-ADM-003 CA2): only the answer of a save carries them.
+            var saved = created.Body.DeepClone().AsObject();
+            saved.Remove("warnings").ShouldBeTrue();
+            read.Body.ToJsonString().ShouldBe(saved.ToJsonString());
             read.Etag.ShouldBe(created.Etag);
             (await SendAsync(hr, HttpMethod.Post, Rules, Draft("Otra", KioskPlant))).Status.ShouldBe(HttpStatusCode.Forbidden);
             (await SendAsync(hr, HttpMethod.Put, $"{Rules}/{id}", Draft("Otra", KioskPlant), created.Etag)).Status.ShouldBe(HttpStatusCode.Forbidden);

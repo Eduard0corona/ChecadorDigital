@@ -133,6 +133,27 @@ public sealed class GeofenceSimulationTests
         GeofenceRules.ParseInstant("2027-01-15").ShouldBeNull();
     }
 
+    [Theory]
+    [InlineData("0002-01-01T00:00:00.000Z")]
+    [InlineData("9998-12-31T23:59:59.999Z")]
+    public void An_instant_of_the_years_2_to_9998_is_one_a_simulation_can_read(string at)
+    {
+        GeofenceRules.ParseInstant(at).ShouldNotBeNull();
+        GeofenceRules.SimulationErrors(new GeofenceSimulation(Guid.CreateVersion7(), 25.6866m, -100.3161m, 15, at)).ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("0000-06-01T00:00:00.000Z")] // before DateTime.MinValue
+    [InlineData("0001-01-01T00:00:00.000Z")] // a millisecond before it is out of range
+    [InlineData("0001-12-31T23:59:59.999Z")]
+    [InlineData("9999-01-01T00:00:00.000Z")]
+    [InlineData("9999-12-31T23:59:59.999Z")] // a millisecond after it is out of range
+    public void An_instant_at_the_edges_of_the_years_is_refused_as_the_field_at_and_never_reaches_the_store(string at)
+    {
+        GeofenceRules.ParseInstant(at).ShouldBeNull();
+        Fields(GeofenceRules.SimulationErrors(new GeofenceSimulation(Guid.CreateVersion7(), 25.6866m, -100.3161m, 15, at))).ShouldBe(["at"]);
+    }
+
     private static IReadOnlyList<IReadOnlyList<decimal>> Ring(decimal[][] positions) => [.. positions.Select(static position => (IReadOnlyList<decimal>)position)];
 
     private static DrawnShape Drawn(GeofenceDraft draft)

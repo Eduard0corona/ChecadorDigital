@@ -3,11 +3,13 @@ using Jornada.Application;
 using Jornada.Application.Auditing;
 using Jornada.Infrastructure.Http;
 using Jornada.Modules.Organization.Auditing;
+using Jornada.Modules.Organization.Authorization;
 using Jornada.Modules.Organization.Domain.Verification;
 using Jornada.Modules.Organization.Persistence;
 using Jornada.Modules.Organization.Structure;
 using Jornada.SharedKernel;
 using Microsoft.EntityFrameworkCore;
+using NodaTime;
 using static Jornada.Modules.Organization.Structure.StructureVocabulary;
 
 namespace Jornada.Modules.Organization.Policies;
@@ -166,13 +168,15 @@ internal sealed class CreateVerificationRuleHandler(OrganizationDbContext contex
 
         await audit.RecordAsync(OrganizationAudit.Actions.VerificationRuleCreated, OrganizationAudit.Entities.VerificationRule, rule.Id, changes, cancellationToken)
             .ConfigureAwait(false);
-        return VerificationRuleRules.View(rule);
+
+        // A new rule reaches no work site: no value names it yet (RF-ADM-003 CA2 warns when one does, 10b-3).
+        return VerificationRuleRules.View(rule) with { Warnings = [] };
     }
 }
 
 /// <summary>
 /// Replaces the rule on the version the client read (412 otherwise) and raises its version; the same rule, in any order of its fields, writes nothing and
-/// keeps the version.
+/// keeps the version. Answers with the work sites where the rule now asks for a geofence they lack (RF-ADM-003 CA2, <see cref="RuleGeofenceWarnings"/>).
 /// </summary>
 internal sealed class UpdateVerificationRuleHandler(OrganizationDbContext context, IAuditTrail audit, TimeProvider timeProvider)
     : ICommandHandler<UpdateVerificationRuleCommand, VerificationRuleView>
@@ -227,7 +231,10 @@ internal sealed class UpdateVerificationRuleHandler(OrganizationDbContext contex
 
         await audit.RecordAsync(OrganizationAudit.Actions.VerificationRuleUpdated, OrganizationAudit.Entities.VerificationRule, rule.Id, changes, cancellationToken)
             .ConfigureAwait(false);
-        return VerificationRuleRules.View(rule);
+        var today = Instant.FromDateTimeOffset(timeProvider.GetUtcNow()).InZone(AssignedRolesReader.ValidityZone).Date;
+        var warnings = await RuleGeofenceWarnings.ForRuleAsync(context, rule.Id, VerificationRuleJson.Parse(rule.ExpressionJson).Definition!, today, cancellationToken)
+            .ConfigureAwait(false);
+        return VerificationRuleRules.View(rule) with { Warnings = warnings };
     }
 }
 

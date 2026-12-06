@@ -47,8 +47,9 @@ internal static class PolicyValueEndpoints
                 "Versiona: el valor anterior del mismo nivel termina el primer día del nuevo, y el nuevo empieza después del anterior. Una mejora de un "
                 + "parámetro legal se valida contra la ley vigente ese día (RN-221: LegalMinimumViolation, RegulatoryParameterLocked). Un valor con "
                 + "advertencia legal pide acceptLegalWarning. El primer valor de una clave en un nivel no lleva If-Match; los siguientes llevan la ETag del "
-                + "último (428 sin ella, 412 si cambió). Repetir exactamente el último valor no cambia nada y lo devuelve. Pide una autenticación "
-                + "reciente: un valor cambia qué regla de verificación aplica, como editarla.")
+                + "último (428 sin ella, 412 si cambió). Repetir exactamente el último valor no cambia nada y lo devuelve. Para Verification.rule_id, "
+                + "warnings lista los centros que alcanza sin la geocerca activa que pide su regla (RF-ADM-003 CA2): advierte y guarda. Pide una "
+                + "autenticación reciente: un valor cambia qué regla de verificación aplica, como editarla.")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.PolicyConfigure), ValueWrite)
             .RequireRecentAuthentication()
             .ReturnsEntityTag()

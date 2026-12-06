@@ -6,6 +6,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { JsonElement } from './jsonElement';
+import type { RuleWarningView } from './ruleWarningView';
 
 export interface PolicyValueView {
   id: string;
@@ -21,4 +22,6 @@ export interface PolicyValueView {
   changeReason: string;
   legalWarningAccepted: boolean;
   etag: string;
+  /** @nullable */
+  warnings?: RuleWarningView[] | null;
 }

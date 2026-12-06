@@ -6,6 +6,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { JsonElement } from './jsonElement';
+import type { RuleWarningView } from './ruleWarningView';
 
 export interface VerificationRuleView {
   id: string;
@@ -16,4 +17,6 @@ export interface VerificationRuleView {
   failureAction: string;
   status: string;
   etag: string;
+  /** @nullable */
+  warnings?: RuleWarningView[] | null;
 }

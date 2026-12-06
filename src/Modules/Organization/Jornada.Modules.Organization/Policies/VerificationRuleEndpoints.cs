@@ -53,7 +53,8 @@ internal static class VerificationRuleEndpoints
             .WithSummary("Reemplazar una regla de verificación (sube su versión)")
             .WithDescription(
                 "La regla conserva su id, así que todo nivel que la asigna toma el texto nuevo. Un cambio sube su versión; la misma regla no cambia nada. "
-                + "Pide una autenticación reciente.")
+                + "Si la regla pide la ubicación en la zona, warnings lista los centros donde aplica que no tienen una geocerca activa (RF-ADM-003 CA2): "
+                + "advierte y guarda. Pide una autenticación reciente.")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.PolicyConfigure), RuleWrite)
             .RequireRecentAuthentication()
             .RequireIfMatch()

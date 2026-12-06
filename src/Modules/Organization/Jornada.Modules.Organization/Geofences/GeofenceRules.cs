@@ -222,14 +222,19 @@ internal static class GeofenceRules
 
         if (simulation.At is { } at && ParseInstant(at) is null)
         {
-            errors.Add(EmployerRules.Invalid("at", "La hora es un instante en UTC con milisegundos, como 2027-01-15T15:01:55.000Z."));
+            errors.Add(EmployerRules.Invalid("at", "La hora es un instante en UTC con milisegundos, de los años 2 a 9998, como 2027-01-15T15:01:55.000Z."));
         }
 
         return errors;
     }
 
-    /// <summary>An instant of 07 (<c>Instant</c>: RFC 3339 in UTC with milliseconds), or null when the text is not one.</summary>
-    public static Instant? ParseInstant(string text) => Rfc3339.Parse(text) is { Success: true } parsed ? parsed.Value : null;
+    /// <summary>
+    /// An instant of 07 (<c>Instant</c>: RFC 3339 in UTC with milliseconds) of the years 2 to 9998, or null when the text is not one. The years at the
+    /// edges are refused like <c>fixAt</c> (<c>LocationReading</c>): the store reads the instant as a <see cref="DateTime"/> with a slack of a
+    /// millisecond on each side, and the date of its day as a <see cref="DateOnly"/>, which a year 0 or a last millisecond of 9999 cannot hold.
+    /// </summary>
+    public static Instant? ParseInstant(string text) =>
+        Rfc3339.Parse(text) is { Success: true } parsed && parsed.Value.InUtc().Year is >= 2 and <= 9998 ? parsed.Value : null;
 
     /// <summary>An instant as 07 writes it (<c>Instant</c>).</summary>
     public static string Text(Instant instant) => Rfc3339.Format(instant);
