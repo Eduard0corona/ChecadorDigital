@@ -511,12 +511,15 @@ describe('UX-096, the members of a group of policies (RF-ADM-012)', () => {
       'Agregaste a Ana López desde el 01/04/2021.',
     );
 
+    // The list read after the add shows her new membership, the only one with its link; only then is the next read of the members held, or the list
+    // itself could wait for it and never show the link.
+    const again = await endLink();
     // The members cached by the first end still hold the membership from 2020 in force: the form waits for the list read now.
     let release: () => void = () => undefined;
     held.members = new Promise((resolve) => {
       release = resolve;
     });
-    await user.click(await endLink());
+    await user.click(again);
     expect(await screen.findByRole('heading', { name: 'Terminar una membresía' })).toBeVisible();
     expect(screen.queryByText(/desde el 01\/01\/2020/)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/^Último día en el grupo/)).not.toBeInTheDocument();
