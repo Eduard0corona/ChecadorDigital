@@ -170,7 +170,7 @@ Un mutante equivalente (`Latest` en `IntervalSet.Except`, redundante con conjunt
 | Zona (RN-002, RN-003) | `WorkdayGroup.ReferenceZone` | La de la fecha local del primer marcaje de la jornada; no cambia aunque los marcajes siguientes ocurran en otra zona. Las duraciones siguen siendo diferencias de instantes UTC. |
 | Validación compartida | `PunchPairing.InForce` | La validación del conjunto, el filtro de invalidados y el orden de RN-021, extraídos de `Pair` para que el emparejamiento y la agrupación partan de lo mismo. |
 | Referencias | `Jornada.Modules.Attendance.csproj` | `Scheduling.Contracts`, por `ScheduledHours` (05 §3.4 lo permite y `ContractWhitelist` ya lo tenía). |
-| Pruebas | `WorkdayGroupingTests`, `WorkdayGroupingPropertyTests` | 129 pruebas en el proyecto al terminar la 16c, 4 de ellas propiedades nuevas de 2,000 casos. |
+| Pruebas | `WorkdayGroupingTests`, `WorkdayGroupingPropertyTests` | 132 pruebas en el proyecto al terminar la 16c, 4 de ellas propiedades nuevas de 2,000 casos. |
 
 ### Decisiones y `SUPUESTO:`
 
