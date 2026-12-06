@@ -1,6 +1,6 @@
 # BLK-F1-016 — Cálculo de jornada diaria: motor puro (Attendance)
 
-> **Estado (6-dic-2026):** en curso. Las partes 16a ([Eduard0corona/ChecadorDigital#226](https://github.com/Eduard0corona/ChecadorDigital/pull/226)), 16b ([Eduard0corona/ChecadorDigital#227](https://github.com/Eduard0corona/ChecadorDigital/pull/227)) y 16c ([Eduard0corona/ChecadorDigital#228](https://github.com/Eduard0corona/ChecadorDigital/pull/228)) ya están en `main`; la 16d es este PR; la 16e espera su turno.
+> **Estado (6-dic-2026):** en curso. Las partes 16a ([Eduard0corona/ChecadorDigital#226](https://github.com/Eduard0corona/ChecadorDigital/pull/226)), 16b ([Eduard0corona/ChecadorDigital#227](https://github.com/Eduard0corona/ChecadorDigital/pull/227)), 16c ([Eduard0corona/ChecadorDigital#228](https://github.com/Eduard0corona/ChecadorDigital/pull/228)) y 16d ([Eduard0corona/ChecadorDigital#229](https://github.com/Eduard0corona/ChecadorDigital/pull/229)) ya están en `main`; la 16e, la última, es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-010. Los bloques de F1 se integran en serie. BLK-F1-011 a BLK-F1-015 se saltan por ahora: BLK-F1-011 necesita credenciales de Play Integrity y atestación nativa, y BLK-F1-015 una cuenta WORM real en *staging*. BLK-F1-016 solo depende de BLK-F1-004 y BLK-F1-006, ya en `main`.
 >
@@ -368,3 +368,74 @@ Cada cambio se hizo a propósito en `WorkdayCalculator.cs`, con las pruebas sin 
 - **03 RN-031:** decir que `Provisional` también cubre un marcaje fuera de secuencia que todavía no pasa a revisión, y que con la jornada abierta solo se suprimen la falta de salida y la del fin de la pausa abierta.
 - **03 RN-241:** decir que con la exención total las horas de los marcajes que haya se calculan igual.
 - **03 RN-031 / tabla de estados:** decir a qué jornada marca la corrección que invalida un marcaje: la que lo contiene entre su primer y su último marcaje o la más cercana hasta `open_workday_max_hours` (en empate, la anterior).
+
+## 5. Casos legales, zonas y cierre (parte 16e)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| *Fixtures* de 03 §15 | `tests/fixtures/legal/CP-01.yaml`, `CP-02.yaml`, `CP-03.yaml` | El formato de 11 §3.2. El título, las reglas y los valores esperados se copian de la tabla y los casos de 03 §15; `docs` es la variable `{{DOCS_TAG}}`. CP-01 trae su variante "comida con salida libre"; CP-02, los cuatro horarios del caso (15:00–22:30, 17:00–00:30, 05:00–13:00 y 22:00–05:00); CP-03, la noche del 6 al 7 de noviembre y el sábado 13 de marzo marcado exacto. |
+| Lector | `LegalCases/LegalFixture.cs` (YamlDotNet 18.1.0, MIT, solo en el proyecto de pruebas) | Estricto: una llave desconocida o que falta, un valor que no es del tipo esperado, un enum escrito por número, una zona que no está en la tzdb, una pausa fuera de su turno, un `patch` que no apunta a algo que ya existe en `context`, `schedule` o `punches`, o una hora local que el cambio de horario repite u omite, son error. Así un *fixture* no pasa por algo que el lector ignoró. |
+| Entradas que arma | `LegalFixture.Scenario` | Los turnos en la zona del caso (un fin a la misma hora o antes del inicio es del día siguiente; una pausa antes del inicio del turno, también) y su `S_d` con `ScheduledHours`; los días desde el anterior a la primera fecha hasta el posterior a la última, con turno los que lo tienen y los demás según la semana de 03 §15 (sábado no laborable, domingo descanso); los valores del catálogo de 2027 con las políticas del caso, y el instante del cálculo siete días después del último marcaje, así que la jornada ya cerró. |
+| *Runner* | `LegalCases/LegalCaseTests.cs` | Cada caso y cada variante pasa por `WorkdayCalculator.Calculate` y da exactamente una jornada. Revisa `workdayDate`, `classification`, `nightMinutes`, `dailyLimitMinutes`, `scheduledMinutes`, `computableBreakMinutes` y `workedMinutes`. Lo que calcula otro bloque (`lateArrivalMinutes`, `shortfallMinutes`, `excessMinutes`, `ordinaryCapMinutes`, `overtime`) está en `pending` con su bloque y se reporta en la salida de la prueba. |
+| Regla 3 de 11 §3.2 | `A_key_of_what_is_expected_is_checked_or_pending_on_another_block_that_has_not_merged` | Una llave que el *runner* no revisa y no está pendiente hace fallar; una llave pendiente que el *runner* ya revisa, también, y una pendiente de BLK-F1-016. Cuando BLK-F2-005 o BLK-F2-011 agreguen su llave al *runner*, el *fixture* que todavía la tenga pendiente falla hasta quitarla. |
+| TST-078 en el motor | `Workdays/MexicanZonesTests.cs` | Las 12 zonas de la tabla son exactamente `MexicoTimeZones.All`. Una jornada nocturna que cruza medianoche en cada zona. Las noches de cambio de horario en la frontera (7, 9 y 8 horas reales, nueve casos). Una hora repetida (de la primera a la segunda 01:30 es una hora) y una omitida. El viajero Tijuana → CDMX: cada jornada toma la zona de su entrada y sus tiempos son los de un calendario todo en CDMX. La propiedad de 2,000 casos con la zona de cada día al azar entre las 12: cambian las fechas y la clasificación, nunca los tiempos. |
+| Una línea del motor | `WorkdayGrouping.Associate` | `if (day.Scheduled is not { } shift)` pasa a `var shift = day.Scheduled; if (shift is null)`, sin cambio de comportamiento. Con el patrón, el mutante que lo niega no compila y Stryker descarta todos los mutantes de la función, así que RN-004 quedaba sin medir. |
+| Pruebas | `LegalCaseTests`, `LegalFixtureTests`, `MexicanZonesTests`, `IntervalSetTests` y una nueva en cada una de `WorkdayCalculatorTests`, `WorkedTimeCalculatorTests` y `WorkdayGroupingTests` | 285 pruebas en el proyecto al terminar la 16e. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **El *runner* solo revisa lo que calcula el motor.** El ejemplo de 11 §3.2 deja `lateArrivalMinutes: 0` sin pendiente, pero el retardo es de BLK-F2-005 (10 BLK-F1-016, "No incluye"), así que en CP-01 está pendiente de BLK-F2-005. `shortfallMinutes` de CP-03 también; `excessMinutes`, `ordinaryCapMinutes` y `overtime`, de BLK-F2-011.
+- `SUPUESTO:` **Un bloque "tiene merge" cuando el *runner* revisa sus llaves.** El *runner* no puede ver qué bloques ya están en `main`; la regla 3 de 11 §3.2 se cumple porque el bloque que calcula una llave la agrega a `Checks` en su PR, y ese PR falla mientras algún *fixture* la tenga pendiente.
+- `SUPUESTO:` **Las llaves de `expect` que no están en el ejemplo de 11 §3.2 vienen de 03 §15.** `nightMinutes` (la N de CP-02), `computableBreakMinutes` (la "comida computable" de CP-01, 30 min), `excessMinutes` (`Excess_d` de CP-01), `ordinaryCapMinutes` (`C_d` de CP-03) y `shortfallMinutes` (el "sin faltante" de CP-03). El nombre en inglés y en minutos sigue al del ejemplo.
+- `SUPUESTO:` **Las políticas de otro bloque se aceptan sin efecto y una desconocida es error.** `Attendance.grace_in_minutes` y `Attendance.grace_out_minutes` son del retardo (BLK-F2-005); `Attendance.break_overrun_grace_minutes` y `Attendance.early_arrival_counts` cambian las reglas del motor. `distributionAgreement` (CP-03) tiene que ser `true` o `false` y no cambia nada aquí: solo mueve `C_d` (RN-080, BLK-F2-011).
+- `SUPUESTO:` **Una hora local repetida u omitida en un marcaje es error del *fixture*.** Un marcaje es un instante y `local` no dice cuál de las dos 01:30 es; los casos de horas repetidas y omitidas de TST-078 se escriben en `MexicanZonesTests` con instantes.
+- `SUPUESTO:` **`docs` se queda en `{{DOCS_TAG}}` hasta que el dueño cree el tag.** 10 §1 y `docs/development/ajustes-del-repositorio.md` §8 lo dejan pendiente; el PR que cree el tag cambia la prueba y los *fixtures* juntos (regla 2 de 11 §3.2).
+- `SUPUESTO:` **Este bloque exige el *fixture* de CP-01, CP-02 y CP-03; el de los demás CP llega con su bloque.** El job `traceability` de 11 §2, que exige un *fixture* por cada CP, todavía no existe y no es de este bloque.
+- **TST-001 y TST-003 quedan en su parte de `W_d` y clasificación** (11 §2.2, la columna de bloques): la extra no autorizada de CP-01 y los 63 minutos de CP-03 son de BLK-F2-011. **TST-078** queda en su parte del motor; la exportación ISO 8601 con desplazamiento y nombre IANA es de BLK-F2-006.
+
+### Cobertura y mutación
+
+Medidas sobre el motor (`Domain/Workdays` de `Jornada.Modules.Attendance`), con las 285 pruebas del proyecto, en local; el umbral es el de 10 BLK-F1-016 y 11 §5.2.
+
+| Medida | Herramienta | Resultado | Umbral |
+|---|---|---|---|
+| Líneas | coverlet.console 10.1.1 | 100 % (596 de 596) | ≥ 90 % |
+| Ramas | coverlet.console 10.1.1 | 99.77 % (440 de 441) | ≥ 85 % |
+| Mutación | Stryker.NET 5.1.0 (`mtp`, `Domain/Workdays/**`) | 87.83 % (505 de 575 mutantes probados: 499 muertos, 6 por tiempo, 70 vivos) | ≥ 70 % |
+
+La rama que falta está en el `foreach` de las pausas programadas sin marcar de `WorkedTimeCalculator.Compute`. Por archivo, la mutación queda entre 80 % y 100 % en los que tienen lógica (`WorkdayGrouping` 97.2 %, `WorkedTimeCalculator` 87.2 %, `PunchPairing` 82.9 %, `IntervalSet` 81.8 %, `WorkdayCalculator` 81.8 %, `WorkdayCalendar` 80.0 %). Stryker no probó 89 mutantes que no compilan (por ejemplo `Count()` por `Sum()`, o quitar el cuerpo de un método que devuelve un valor) ni 110 que descarta por filtro.
+
+Los 70 vivos, por qué no son una prueba que falte:
+
+- **Mensajes de las excepciones (16) y validaciones de nulo (22).** Las pruebas exigen el tipo de la excepción, no su texto. Los nulos los descarta el compilador (*nullable* activado y `TreatWarningsAsErrors`), y sin la validación el siguiente acceso lanza igual.
+- **`|=` por `^=` en las banderas (7).** Cada bandera se pone una sola vez sobre `None`, así que las dos operaciones dan lo mismo.
+- **Bordes entre instantes iguales (19).** `Earliest`, `Latest`, `Overlap`, `Distance`, las uniones y diferencias de `IntervalSet`, la distancia y la contención de RN-004 y la distancia de un marcaje invalidado a una jornada (`Gap`; dentro de la jornada, cambiar el cero por la distancia a su último marcaje da un valor negativo que sigue siendo el menor): con los dos lados iguales, `<` y `≤` (o `>` y `≥`) dan el mismo resultado o el caso lo decide otra regla antes. La excepción es la contención de RN-004: solo cambia con una salida sin entrada marcada en el instante exacto del inicio de su turno, que no tiene prueba.
+- **Validaciones que otra validación cubre (3).** Quitar el `throw` de "cada día una vez" en `Calculate` (lo rechaza después `WorkdayCalendar.Of`), el `break` de `TakeFromStart` (con lo que queda en cero ya no toma nada) y la validación de una cantidad negativa en `TakeFromStart` (el motor nunca la pide).
+- **Desempates (1).** El `ThenBy` de `Match` por la ventana más temprana solo decide entre dos pares con el mismo traslape y la misma distancia.
+- **El orden del descuento de las pausas sin marcar (1).** Solo importa si dos pausas programadas sin marcar traslapan sus ventanas; ningún caso de 03 lo tiene y no tiene prueba.
+- **Otros (1).** `checked` en `WorkdayMinutes.Of`: un desbordamiento pide más de 4,000 años de jornada.
+
+Antes de medir, Stryker descartaba los 130 mutantes de `Associate` (RN-004) porque uno no compilaba (`is not { } shift` negado deja `shift` sin asignar); con la línea cambiada se miden todos. La primera corrida, sin esa función, dio 84.26 %. Dos vivos eran pruebas que faltaban y ya están: una pausa con tipo que computa aunque el horario tenga otras que no (`Any` por `All`), y las ventanas en cero (`<` por `≤` en la validación).
+
+El CI no corre Stryker: 11 §5.2 lo pide nocturno y el job se propone abajo, a la espera de la decisión del dueño sobre el presupuesto de CI.
+
+### Trazabilidad
+
+| Regla o prueba | Código | Pruebas |
+|---|---|---|
+| TST-001 (CP-01, `W_d` y clasificación; con su variante) | `LegalCases/LegalCaseTests.cs`, `tests/fixtures/legal/CP-01.yaml` | `The_workday_of_a_legal_case_has_what_03_expects_except_what_is_pending` (CP-01, 2 casos) |
+| TST-002 (CP-02, los cuatro horarios) | `tests/fixtures/legal/CP-02.yaml` | La misma teoría (CP-02, 4 casos) y, de las propiedades, INV-07 (16d) |
+| TST-003 (CP-03, `W_d` y clasificación; con su variante) | `tests/fixtures/legal/CP-03.yaml` | La misma teoría (CP-03, 2 casos) |
+| 11 §3.2 (formato, reglas 1 a 3) | `LegalFixture`, `LegalCaseTests`, `LegalFixtures` | `The_cases_of_this_block_have_their_fixture`, `A_fixture_is_a_case_of_03_with_its_title_and_its_rules_and_comes_from_the_frozen_docs`, `A_key_of_what_is_expected_is_checked_or_pending_on_another_block_that_has_not_merged`, `The_policies_that_only_other_blocks_read_are_of_blocks_that_have_not_merged` y `LegalFixtureTests` (20 casos) |
+| TST-078 (las 12 zonas, medianoche, cambio de horario, horas repetidas u omitidas, viajero, propiedad) | `WorkdayGrouping`, `WorkedTimeCalculator`, `WorkdayCalculator` | `MexicanZonesTests` (25 casos, uno de ellos la propiedad de 2,000 casos) |
+| RN-001…RN-005 y RN-149 en las 12 zonas | `WorkdayGrouping.Associate`, `WorkdayCalculator.Result` | `A_night_workday_that_crosses_midnight_…` (12 casos), `On_the_nights_the_border_changes_its_offset_…` (9 casos), `A_traveller_from_Tijuana_to_Mexico_City_…` |
+| RN-025 (una jornada de solo una salida) | `WorkdayResult.FirstClockIn`, `LastClockOut` | `RN_025_a_workday_of_only_an_exit_has_neither_its_first_entry_nor_its_last_exit` |
+| `IntervalSet` (un intervalo abierto no se cuenta) | `IntervalSet.Of` | `An_interval_open_at_one_end_is_not_time_the_engine_can_count` |
+| RN-026 (una pausa con tipo computa si la de su tipo computa, aunque el horario tenga otras que no) | `WorkedTimeCalculator.Counts` | `RN_026_a_break_with_its_type_counts_if_the_break_of_its_type_counts_even_with_others_in_the_schedule_that_do_not` |
+| RN-004, RN-005 y RN-023 (las ventanas pueden ser cero) | `WorkdayGrouping.Group` | `The_windows_of_the_rules_may_be_zero` |
+
+### Cambios a docs propuestos
+
+- **11 §3.2:** decir qué llaves de `expect` existen (las de esta parte y las que agreguen BLK-F2-005 y BLK-F2-011), que una hora local repetida u omitida en `local` es error del *fixture*, cómo se resuelve un turno o una pausa que cruza medianoche, qué días arma el *runner* alrededor del caso y con qué tipo, y que `lateArrivalMinutes` del ejemplo es de BLK-F2-005, así que va en `pending` mientras no tenga merge.
+- **11 §3.2, regla 3:** escribirla como la cumple el *runner*: el bloque que calcula una llave la agrega al *runner* y en ese PR ningún *fixture* puede tenerla pendiente.
+- **11 §5.2 y 10 BLK-F1-016:** la mutación es "nocturna", pero el CI no tiene un job nocturno de Stryker. Se propone uno para el motor, la proyección, `Integrity` y `TimeTracking.Domain`; agregarlo espera la decisión del dueño sobre el presupuesto de CI (pregunta abierta en [Eduard0corona/ChecadorDigital#210](https://github.com/Eduard0corona/ChecadorDigital/pull/210)).

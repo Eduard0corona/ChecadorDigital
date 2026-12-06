@@ -165,7 +165,8 @@ internal static class WorkdayGrouping
         for (var i = d - 1; i <= d + 1; i++)
         {
             var day = calendar.At(i);
-            if (day.Scheduled is not { } shift)
+            var shift = day.Scheduled;
+            if (shift is null)
             {
                 continue;
             }

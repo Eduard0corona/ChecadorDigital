@@ -1,0 +1,31 @@
+# CP-03 de 03 §15 (TST-003). Ciudad Juárez sigue el horario de verano de EE. UU.: en 2027 atrasa el reloj el domingo 7 de noviembre y lo adelanta
+# el domingo 14 de marzo, a las 02:00, así que los turnos de 22:00 a 05:00 de esos sábados duran 8 y 6 horas reales.
+id: CP-03
+title: Cambio de horario en Ciudad Juárez
+rules: [RN-003, RN-045, RN-080]
+docs: "{{DOCS_TAG}}"
+context:
+  referenceTimeZone: America/Ciudad_Juarez
+  distributionAgreement: false
+schedule:
+  - { date: 2027-11-06, start: "22:00", end: "05:00" }
+punches:
+  - { type: ClockIn,  local: "2027-11-06T21:58" }
+  - { type: ClockOut, local: "2027-11-07T05:01" }
+expect:
+  workedMinutes: 483
+  classification: Night
+  scheduledMinutes: 480
+  ordinaryCapMinutes: 420
+  overtime: [{ minutes: 63 }]
+pending:
+  ordinaryCapMinutes: BLK-F2-011
+  overtime: BLK-F2-011
+  shortfallMinutes: BLK-F2-005
+variants:
+  - name: sáb 13-mar marcado exacto
+    patch:
+      "schedule[0].date": 2027-03-13
+      "punches[0].local": "2027-03-13T22:00"
+      "punches[1].local": "2027-03-14T05:00"
+    expect: { scheduledMinutes: 360, workedMinutes: 360, shortfallMinutes: 0, overtime: [] }
