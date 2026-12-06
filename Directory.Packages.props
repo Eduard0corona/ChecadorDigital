@@ -14,7 +14,7 @@
 
   <ItemGroup Label="Pruebas">
     <!-- xUnit v3 sobre Microsoft.Testing.Platform (runner nativo de `dotnet test` en modo solución). Apache-2.0. -->
-    <PackageVersion Include="xunit.v3" Version="4.0.2" />
+    <PackageVersion Include="xunit.v3" Version="4.0.3" />
     <!-- Aserciones. BSD-3-Clause. -->
     <PackageVersion Include="Shouldly" Version="4.3.0" />
     <!--
@@ -64,23 +64,23 @@
       nuevo exige subir el Distro y repetir las pruebas de redacción y de esquema de telemetría (TST-076). Apache-2.0.
       SDK de OpenTelemetry para hosts genéricos (AddOpenTelemetry).
     -->
-    <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.15.3" />
+    <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />
     <!-- Exportador OTLP (solo si OTEL_EXPORTER_OTLP_ENDPOINT, p. ej. un colector OTLP local en desarrollo). Apache-2.0. -->
-    <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.15.3" />
+    <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.21.0" />
     <!-- Instrumentación de ASP.NET Core, HttpClient y runtime .NET (sin cuerpos ni parámetros). Apache-2.0. -->
-    <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.15.2" />
-    <PackageVersion Include="OpenTelemetry.Instrumentation.Http" Version="1.15.1" />
-    <PackageVersion Include="OpenTelemetry.Instrumentation.Runtime" Version="1.15.1" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.21.0" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.Http" Version="1.21.0" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.Runtime" Version="1.21.0" />
     <!-- Clasificación de datos y redacción de logs: [PersonalData]/[SensitiveData], ErasingRedactor y HmacRedactor (SEC-047, PRV-002). MIT. -->
-    <PackageVersion Include="Microsoft.Extensions.Compliance.Redaction" Version="10.11.0" />
+    <PackageVersion Include="Microsoft.Extensions.Compliance.Redaction" Version="10.11.1" />
     <!-- Logging extendido con redacción (EnableRedaction) y generador de LoggerMessage con clasificación. MIT. -->
-    <PackageVersion Include="Microsoft.Extensions.Telemetry" Version="10.11.0" />
+    <PackageVersion Include="Microsoft.Extensions.Telemetry" Version="10.11.1" />
     <!-- Caché de roles y alcances por solicitud, 60 s (05 §8.5, BLK-F0-007): memoria local, sin L2 en el MVP. MIT. -->
     <PackageVersion Include="Microsoft.Extensions.Caching.Hybrid" Version="10.11.0" />
     <!-- Resiliencia por omisión para HttpClient (AddStandardResilienceHandler); Polly entra solo como transitivo (05 §3.4 regla 4). MIT. -->
     <PackageVersion Include="Microsoft.Extensions.Http.Resilience" Version="10.11.0" />
     <!-- Solo pruebas: exportadores en memoria para comprobar qué sale por la tubería real de OpenTelemetry (TST-076). Apache-2.0. -->
-    <PackageVersion Include="OpenTelemetry.Exporter.InMemory" Version="1.15.3" />
+    <PackageVersion Include="OpenTelemetry.Exporter.InMemory" Version="1.21.0" />
     <!--
       Eleva la versión transitiva (Azure.Monitor → Azure.Identity → MSAL pide 4.5.0, cuyo nuspec solo trae licenseUrl: el escáner de
       licencias de entonces, retirado por D52, la marcaba como licencia desconocida). 10.0.x declara MIT como expresión SPDX. MIT.
@@ -105,20 +105,20 @@
       DataClassificationAttribute y DataClassification. Es la única dependencia de clasificación que ve un módulo; los redactores se
       configuran en Jornada.ServiceDefaults. MIT.
     -->
-    <PackageVersion Include="Microsoft.Extensions.Compliance.Abstractions" Version="10.11.0" />
+    <PackageVersion Include="Microsoft.Extensions.Compliance.Abstractions" Version="10.11.1" />
     <!--
       Generador de [LoggerMessage] que entiende la clasificación de datos (Microsoft.Gen.Logging) y sustituye al generador integrado, que la
       ignora y registraría el valor "clasificado" en claro sin ningún aviso. Lo referencia SharedKernel (PrivateAssets="none" explícito) para
       que llegue a todo proyecto que referencie SharedKernel (módulos, Application, hosts) sin que cada uno lo repita (SEC-047). MIT.
     -->
-    <PackageVersion Include="Microsoft.Extensions.Telemetry.Abstractions" Version="10.11.0" />
+    <PackageVersion Include="Microsoft.Extensions.Telemetry.Abstractions" Version="10.11.1" />
     <!-- Solo pruebas: contenedor real de DI y AddLogging para ejercitar el despachador y sus decorators de punta a punta. MIT. -->
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.15" />
     <PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.15" />
     <!-- Solo pruebas: FakeTimeProvider para avanzar el reloj de forma determinista (ADR-015). MIT. -->
-    <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="10.11.0" />
+    <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="10.11.1" />
     <!-- Solo pruebas: FakeLogger para comprobar qué registra el sumidero de auditoría (SEC-047). MIT. -->
-    <PackageVersion Include="Microsoft.Extensions.Diagnostics.Testing" Version="10.11.0" />
+    <PackageVersion Include="Microsoft.Extensions.Diagnostics.Testing" Version="10.11.1" />
   </ItemGroup>
   <ItemGroup Label="Hosts (BLK-F0-003)">
     <!-- Generador de OpenAPI 3.1 en tiempo de ejecución (AddOpenApi("v1")) de Jornada.Api, línea .NET 10 (05 §14.1, ADR-017). MIT. -->
@@ -206,6 +206,6 @@
       Solo el fixture de la regla 2 (Domain no referencia Azure SDK): un tipo bajo Domain/ que usa Azure.Core. Azure.Core ya llega transitivo desde el
       Azure Monitor Distro (misma versión resuelta, así no hay degradación NU1605). Solo pruebas. MIT.
     -->
-    <PackageVersion Include="Azure.Core" Version="1.60.0" />
+    <PackageVersion Include="Azure.Core" Version="1.65.0" />
   </ItemGroup>
 </Project>
