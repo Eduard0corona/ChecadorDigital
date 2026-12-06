@@ -100,6 +100,24 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
         return PunchPolicyValues.Resolve(candidates, PolicyPlacement.Nobody, day);
     }
 
+    /// <summary>
+    /// The placement of the worker on the date (the relation and the adscription in force, the teams and the groups; <see cref="PolicyPlacements.LoadAsync"/>),
+    /// then one read of the values of the seven keys at those levels.
+    /// </summary>
+    public async ValueTask<WorkdayPolicies?> GetWorkdayPoliciesAsync(EmployeeId employee, LocalDate workdayDate, CancellationToken cancellationToken)
+    {
+        var id = employee.Value;
+        var placements = await PolicyPlacements.LoadAsync(context, context.Employees.Where(row => row.Id == id).Select(static row => row.Id), workdayDate, cancellationToken)
+            .ConfigureAwait(false);
+        if (placements is not [var placement])
+        {
+            return null;
+        }
+
+        var candidates = await PolicyPlacements.CandidatesAsync(context, placement, workdayDate, WorkdayPolicyValues.Keys, cancellationToken).ConfigureAwait(false);
+        return WorkdayPolicyValues.Resolve(candidates, placement, workdayDate);
+    }
+
     /// <summary>An adscription with the zone of its work site.</summary>
     /// <summary>The work site, then its rows of <c>org.WorkSiteEmployer</c>, every period of every employer, by first day.</summary>
     public async ValueTask<IReadOnlyDictionary<Guid, string>> GetWorkSiteNamesAsync(IReadOnlyCollection<Guid> workSites, CancellationToken cancellationToken)

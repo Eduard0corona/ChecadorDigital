@@ -1,3 +1,4 @@
+using Jornada.Modules.Attendance.Workdays;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -15,11 +16,15 @@ public static class AttendanceModule
     /// </summary>
     internal const string Schema = "att";
 
-    /// <summary>Registers the module in the container: the command and query handlers and validators of this assembly (none yet).</summary>
+    /// <summary>
+    /// Registers the module in the container: the reading of the inputs of the calculation of a workday (BLK-F1-017), and the command and query handlers
+    /// and validators of this assembly (none yet).
+    /// </summary>
     public static IServiceCollection AddAttendanceModule(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
 
+        services.AddScoped<WorkdayInputsReader>();
         return services.AddJornadaApplication(typeof(AttendanceModule).Assembly);
     }
 

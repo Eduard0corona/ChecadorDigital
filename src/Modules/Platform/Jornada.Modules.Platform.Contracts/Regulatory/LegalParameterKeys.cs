@@ -54,6 +54,9 @@ public static class LegalParameterKeys
     /// <summary>The longest daily workday of a mixed workday (art. 61; 7.5 h; RN-047). Level M, lower is better.</summary>
     public const string DailyMaxHoursMixed = "daily_max_hours.mixed";
 
+    /// <summary>The longest daily workday of a worker under 16 (art. 177; 6 h; RN-046). Level F.</summary>
+    public const string MinorsUnder16DailyMaxHours = "minors_u16_daily_max_hours";
+
     /// <summary>The shortest rest of a continuous workday, in minutes (art. 63; 30; RN-047). Level M, higher is better.</summary>
     public const string MinBreakContinuousShiftMinutes = "min_break_continuous_shift_minutes";
 

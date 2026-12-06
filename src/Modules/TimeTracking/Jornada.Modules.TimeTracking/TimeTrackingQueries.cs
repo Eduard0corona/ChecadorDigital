@@ -1,4 +1,5 @@
 using Jornada.Modules.TimeTracking.Contracts;
+using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
 using Jornada.Modules.TimeTracking.Domain;
 using Jornada.Modules.TimeTracking.Persistence;
 using Jornada.Modules.TimeTracking.Punches;
@@ -46,15 +47,21 @@ internal sealed class TimeTrackingQueries(TimeTrackingDbContext database) : ITim
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        return [.. rows.Select(static row => new PunchInForce(
-            row.PunchId,
-            PunchCodes.CodeOf(PunchCodes.TypeOf(row.EffectivePunchType)),
-            Utc(row.EffectiveOccurredAtUtc),
-            Utc(row.ReceivedAtUtc),
-            PunchCodes.CodeOf(Enum.Parse<PunchStatus>(row.CurrentStatus)),
-            row.IsCorrected,
-            row.IsDisputed,
-            row.BreakType is null ? null : PunchCodes.BreakCodeOf(row.BreakType)))];
+        return [.. rows.Select(static row =>
+        {
+            // The type of break goes only with a BreakStart in force: a correction that changes the type of a BreakStart (RN-162, BLK-F1-019) leaves the
+            // punch without one, so the engine never takes it as a break (RN-026).
+            var type = PunchCodes.CodeOf(PunchCodes.TypeOf(row.EffectivePunchType));
+            return new PunchInForce(
+                row.PunchId,
+                type,
+                Utc(row.EffectiveOccurredAtUtc),
+                Utc(row.ReceivedAtUtc),
+                PunchCodes.CodeOf(Enum.Parse<PunchStatus>(row.CurrentStatus)),
+                row.IsCorrected,
+                row.IsDisputed,
+                type == PunchTypeCode.BreakStart && row.BreakType is not null ? PunchCodes.BreakCodeOf(row.BreakType) : null);
+        })];
     }
 
     private static Instant Utc(DateTime utc) => Instant.FromDateTimeUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc));
