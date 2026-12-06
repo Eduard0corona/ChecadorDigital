@@ -1,4 +1,5 @@
 using Jornada.Infrastructure;
+using Jornada.Modules.TimeTracking.Contracts;
 using Jornada.Modules.TimeTracking.Persistence;
 using Jornada.Modules.TimeTracking.Punches;
 using Jornada.Modules.TimeTracking.Time;
@@ -21,7 +22,7 @@ public static class TimeTrackingModule
 
     /// <summary>
     /// Registers the module in the container: the context of the <c>time</c> schema and the command and query handlers and validators of this assembly
-    /// (the online punch path of BLK-F1-006, its reads and the notes of the worker). The host provides the persistence (<c>AddJornadaPersistence</c>) and
+    /// (the online punch path of BLK-F1-006, its reads and the notes of the worker) and the queries of other modules. The host provides the persistence (<c>AddJornadaPersistence</c>) and
     /// the clock (<c>AddJornadaTime</c>).
     /// </summary>
     public static IServiceCollection AddTimeTrackingModule(this IServiceCollection services)
@@ -34,6 +35,9 @@ public static class TimeTrackingModule
         services.AddScoped<IMethodEvaluator, WebIpEvaluator>();
         services.AddScoped<IMethodEvaluator, FreeLocationEvaluator>();
         services.AddScoped<IMethodEvaluator, GeofenceEvaluator>();
+
+        // 05 §3.4: the queries of other modules (BLK-F1-017: the punches in force for the calculation of the workday).
+        services.AddScoped<ITimeTrackingQueries, TimeTrackingQueries>();
         return services.AddJornadaApplication(typeof(TimeTrackingModule).Assembly);
     }
 
