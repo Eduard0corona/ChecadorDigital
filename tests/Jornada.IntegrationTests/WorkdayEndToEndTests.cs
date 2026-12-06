@@ -10,6 +10,8 @@ using Jornada.Modules.Attendance.Workdays;
 using Jornada.Modules.Compliance;
 using Jornada.Modules.Organization;
 using Jornada.Modules.Platform;
+using Jornada.Modules.Reporting;
+using Jornada.Modules.Reporting.Persistence;
 using Jornada.Modules.Scheduling;
 using Jornada.Modules.TimeTracking;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
@@ -30,7 +32,8 @@ namespace Jornada.IntegrationTests;
 /// (<c>RecordPunch</c>, 05 §7.1), the worker delivers their <c>WorkdayInputsChangedV1</c> to the consumer of Attendance, which queues the dates in
 /// <c>att.RecalcQueue</c>, and <see cref="RecalculateWorkdaysJob"/> recalculates them with the context of the day of Scheduling, the punches in force of
 /// TimeTracking, the policies of Organization and the legal parameters of Platform; <see cref="MissingPunchDetectionJob"/> queues the open workday once
-/// its deadline passed. The API and the worker share the database and the clock of the test; the jobs run when the test says (no Hangfire server).
+/// its deadline passed. Each recalculation reaches Reporting, which writes the daily fact of the date (part 17f-2). The API and the worker share the
+/// database and the clock of the test; the jobs run when the test says (no Hangfire server).
 /// </summary>
 public sealed class WorkdayEndToEndTests(SqlServerFixture sql)
 {
@@ -72,6 +75,15 @@ public sealed class WorkdayEndToEndTests(SqlServerFixture sql)
             () => open.IsIncomplete.ShouldBeFalse("an open workday does not lack its exit yet"));
         (await MissingAsync(worker, employee)).ShouldBeEmpty();
 
+        // The recalculation publishes WorkdayRecalculatedV1 and the worker delivers it to Reporting, which writes the daily fact of the date (17f-2).
+        await DeliverAsync(worker, identity.Database);
+        var openFact = (await FactsAsync(worker, employee)).ShouldHaveSingleItem();
+        openFact.ShouldSatisfyAllConditions(
+            () => (openFact.WorkdayDate, openFact.FactVersion, openFact.WorkdayCount).ShouldBe((wednesday.ToDateOnly(), 1, 1)),
+            () => (openFact.DayKind, openFact.ScheduledMinutes, openFact.ReferenceTimeZone).ShouldBe(("Workday", 480, "America/Mexico_City")),
+            () => (openFact.IsOpen, openFact.IsIncomplete, openFact.MissingPunchOpenCount).ShouldBe((true, false, 0)),
+            () => openFact.WorkSiteId.ShouldNotBe(Guid.Empty));
+
         // 21:59: the detection of the tenant finds nothing past its deadline.
         clock.Now = At(wednesday, 21, 59);
         await DetectAsync(worker);
@@ -95,6 +107,12 @@ public sealed class WorkdayEndToEndTests(SqlServerFixture sql)
         (missing.WorkdayDate, missing.MissingType, missing.Status, missing.DetectedAtUtc)
             .ShouldBe((wednesday.ToDateOnly(), "ClockOut", AttendanceVocabulary.Open, At(wednesday, 22, 0).ToDateTimeUtc()));
         (await QueueAsync(worker)).ShouldBeEmpty();
+        await DeliverAsync(worker, identity.Database);
+        var incompleteFact = (await FactsAsync(worker, employee)).ShouldHaveSingleItem();
+        incompleteFact.ShouldSatisfyAllConditions(
+            () => incompleteFact.FactVersion.ShouldBe(2),
+            () => (incompleteFact.IsOpen, incompleteFact.IsIncomplete, incompleteFact.MissingPunchOpenCount).ShouldBe((false, true, 1)),
+            () => (incompleteFact.GrossMinutes, incompleteFact.EffectiveMinutes).ShouldBe((0, 0), "the fact estimates no hours either"));
 
         // The system detects and asks for a correction; it never creates the exit (P-2). The event goes out once, for Notifications (RF-MAR-010).
         (await PunchesAsync(identity.Database, employee)).ShouldBe(["ClockIn"]);
@@ -170,11 +188,13 @@ public sealed class WorkdayEndToEndTests(SqlServerFixture sql)
     /// <summary>
     /// The worker over the database of the API (its owner, so the dispatcher can claim the outbox) with the real modules that the recalculation reads, the
     /// clock of the test as both clocks (<see cref="IClock"/> and the <see cref="TimeProvider"/> the outbox claims its messages with) and the jobs of the
-    /// recalculation recorded, not enqueued. The schema <c>att</c> is migrated first: the API does not have it.
+    /// recalculation recorded, not enqueued; and Reporting, which writes the daily fact of each recalculated date (part 17f-2). The schemas <c>att</c> and
+    /// <c>rep</c> are migrated first: the API does not have them.
     /// </summary>
     private static async Task<ServiceProvider> WorkerAsync(TestDatabase database, FieldEncryptionTests.MutableClock clock, RecordingJobs jobs)
     {
-        await new Jornada.DbMigrator.DatabaseMigrator([new Jornada.DbMigrator.AttendanceSchemaMigration()], TestDatabase.Classification)
+        await new Jornada.DbMigrator.DatabaseMigrator(
+                [new Jornada.DbMigrator.AttendanceSchemaMigration(), new Jornada.DbMigrator.ReportingSchemaMigration()], TestDatabase.Classification)
             .MigrateAsync(database.ConnectionString, Token);
         return TestDatabase.BuildServices(database.ConnectionString, services =>
         {
@@ -189,12 +209,14 @@ public sealed class WorkdayEndToEndTests(SqlServerFixture sql)
             services.AddSchedulingModule();
             services.AddTimeTrackingModule();
             services.AddAttendanceModule();
+            services.AddReportingModule();
             services.AddAuditLogOfTheHost();
             services.AddJornadaEncryption(new ConfigurationBuilder().Build(), new HostingEnvironment { EnvironmentName = Environments.Development });
             services.AddOutboxDispatcher();
             services.AddUnusedHangfire();
             services.AddSingleton<IWorkdayRecalculationJobs>(jobs);
             services.AddAttendanceWorker();
+            services.AddReportingWorker();
         });
     }
 
@@ -220,6 +242,8 @@ public sealed class WorkdayEndToEndTests(SqlServerFixture sql)
         var changes = await EventsAsync(database, nameof(WorkdayInputsChangedV1));
         changes.ShouldNotBeEmpty();
         changes.Where(static message => message.ProcessedAtUtc is null).Select(static message => message.LastError).ShouldBeEmpty("every change was delivered");
+        (await EventsAsync(database, nameof(WorkdayRecalculatedV1))).Where(static message => message.ProcessedAtUtc is null)
+            .Select(static message => message.LastError).ShouldBeEmpty("every recalculation reached the daily fact");
     }
 
     private static async Task RecalculateAsync(ServiceProvider worker)
@@ -252,6 +276,14 @@ public sealed class WorkdayEndToEndTests(SqlServerFixture sql)
         await using var scope = worker.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<AttendanceDbContext>().WorkdayRecords.AsNoTracking()
             .Where(row => row.EmployeeId == employee).OrderBy(static row => row.WorkdayDate).ThenBy(static row => row.Ordinal).ToListAsync(Token);
+    }
+
+    private static async Task<List<DailyEmployeeFact>> FactsAsync(ServiceProvider worker, EmployeeId employee)
+    {
+        using var tenantScope = TenantScope.Begin(Tenant);
+        await using var scope = worker.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<ReportingDbContext>().DailyEmployeeFacts.AsNoTracking()
+            .Where(row => row.EmployeeId == employee).OrderBy(static row => row.WorkdayDate).ToListAsync(Token);
     }
 
     private static async Task<List<MissingPunchRecord>> MissingAsync(ServiceProvider worker, EmployeeId employee)

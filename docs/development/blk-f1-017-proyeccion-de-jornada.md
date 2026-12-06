@@ -1,6 +1,6 @@
 # BLK-F1-017 — Proyección de jornada, recálculo y faltantes (Attendance)
 
-> **Estado (6-dic-2026):** en curso. Partes 17a-1, 17a-2, 17a-3, 17b, 17c-1, 17c-2, 17d-1, 17d-2 y 17d-4 en `main` ([Eduard0corona/ChecadorDigital#232](https://github.com/Eduard0corona/ChecadorDigital/pull/232), [Eduard0corona/ChecadorDigital#233](https://github.com/Eduard0corona/ChecadorDigital/pull/233), [Eduard0corona/ChecadorDigital#234](https://github.com/Eduard0corona/ChecadorDigital/pull/234), [Eduard0corona/ChecadorDigital#235](https://github.com/Eduard0corona/ChecadorDigital/pull/235), [Eduard0corona/ChecadorDigital#236](https://github.com/Eduard0corona/ChecadorDigital/pull/236), [Eduard0corona/ChecadorDigital#237](https://github.com/Eduard0corona/ChecadorDigital/pull/237), [Eduard0corona/ChecadorDigital#238](https://github.com/Eduard0corona/ChecadorDigital/pull/238), [Eduard0corona/ChecadorDigital#239](https://github.com/Eduard0corona/ChecadorDigital/pull/239) y [Eduard0corona/ChecadorDigital#240](https://github.com/Eduard0corona/ChecadorDigital/pull/240)); 17f-1 (esquema `rep` y hecho diario, §10) en revisión.
+> **Estado (6-dic-2026):** en curso. Partes 17a-1, 17a-2, 17a-3, 17b, 17c-1, 17c-2, 17d-1, 17d-2, 17d-4 y 17f-1 en `main` ([Eduard0corona/ChecadorDigital#232](https://github.com/Eduard0corona/ChecadorDigital/pull/232), [Eduard0corona/ChecadorDigital#233](https://github.com/Eduard0corona/ChecadorDigital/pull/233), [Eduard0corona/ChecadorDigital#234](https://github.com/Eduard0corona/ChecadorDigital/pull/234), [Eduard0corona/ChecadorDigital#235](https://github.com/Eduard0corona/ChecadorDigital/pull/235), [Eduard0corona/ChecadorDigital#236](https://github.com/Eduard0corona/ChecadorDigital/pull/236), [Eduard0corona/ChecadorDigital#237](https://github.com/Eduard0corona/ChecadorDigital/pull/237), [Eduard0corona/ChecadorDigital#238](https://github.com/Eduard0corona/ChecadorDigital/pull/238), [Eduard0corona/ChecadorDigital#239](https://github.com/Eduard0corona/ChecadorDigital/pull/239), [Eduard0corona/ChecadorDigital#240](https://github.com/Eduard0corona/ChecadorDigital/pull/240) y [Eduard0corona/ChecadorDigital#241](https://github.com/Eduard0corona/ChecadorDigital/pull/241)); 17f-2 (hecho diario desde el recálculo, §11) en revisión.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que los bloques anteriores de F1, que se integran en serie. BLK-F1-011 a BLK-F1-015 siguen saltados: BLK-F1-011 necesita credenciales de Play Integrity y atestación nativa, y BLK-F1-015 una cuenta WORM real en *staging*. BLK-F1-017 depende solo de BLK-F1-016 y BLK-F0-005, que ya están en `main`.
 >
@@ -22,7 +22,7 @@
 > 5. **17e — fuera de secuencia (RN-022, D18)**: el marcaje que el motor reporta `OutOfSequence` pasa a "en revisión" con un `PunchStatusChange` que registra TimeTracking. Es la parte de Attendance de TST-031 (b). **Se propone moverla a BLK-F1-018** (`PREGUNTA ABIERTA` en el PR de 17f-1): el paso a "en revisión" por una señal (`AsyncSignalEscalation`, RN-180) necesita `time.RiskSignal`, la entrada `PunchSignalAdded` de la cadena y el comando `AddRiskSignalV1` de Attendance a TimeTracking (07 §5.2), que son de BLK-F1-018 junto con la bandeja de revisión (RF-VER-014). Mientras tanto el motor ya deja provisional la jornada con un marcaje fuera de secuencia (RN-030), así que sus horas no se presentan como firmes.
 > 6. **17f — hecho diario (04 §2.2, §2.7)**, en tres partes:
 >    - **17f-1** (§10): el esquema `rep` con `rep.DailyEmployeeFact` y las medidas del núcleo.
->    - **17f-2**: el día de asistencia de cada fecha en un contrato de consulta de Attendance (la estructura, el calendario y las jornadas de la fecha, también cuando no tiene jornadas, porque Reporting no consume los contratos de Scheduling, 05 §3.4) y el consumidor de `WorkdayRecalculatedV1` en Reporting, que reescribe la fila con `FactVersion + 1` o la borra si la fecha ya no tiene relación laboral vigente.
+>    - **17f-2** (§11): el día de asistencia de cada fecha en un contrato de consulta de Attendance (la estructura, el calendario y las jornadas de la fecha, también cuando no tiene jornadas, porque Reporting no consume los contratos de Scheduling, 05 §3.4) y el consumidor de `WorkdayRecalculatedV1` en Reporting, que reescribe la fila con `FactVersion + 1` o la borra si la fecha ya no tiene relación laboral vigente.
 >    - **17f-3**: el barrido nocturno por tenant (02:00 hora del tenant) que reconcilia `d−7..d` y crea las filas densas de los días sin jornadas, con la métrica de discrepancias (04 §2.7 paso 6).
 >
 > Fuera del bloque (10 BLK-F1-017 y BLK-F1-016): retardos (BLK-F2-005), extra y semana (BLK-F2-011), ausencias y faltas (BLK-F2-010), correcciones (BLK-F1-019, aquí solo se lee su efecto cuando exista), cierre de periodo y ajustes extemporáneos (RN-224), y las columnas completas del hecho (BLK-F3-003). La sincronización offline es de BLK-F1-013, saltado con BLK-F1-011; por eso la parte offline de RF-MAR-008 CA1 se probará con marcajes que llegan tarde a la cola, no con el endpoint `/sync/punches`.
@@ -477,3 +477,54 @@ Revertir el squash. Solo agrega pruebas.
 ### Rollback
 
 Revertir el squash. La tabla es nueva y nada la lee todavía; se puede quitar después con una migración propia (06 §9.1, expand/contract).
+
+## 11. Hecho diario desde el recálculo (parte 17f-2)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Día de asistencia | `Attendance.Contracts/AttendanceDay.cs`, `IAttendanceQueries.cs` | `GetAttendanceDaysAsync(employee, dates)` da un `AttendanceDay` por cada fecha del rango en que el trabajador tiene relación laboral y adscripción vigentes. Lleva la estructura (`EmployerId`, `WorkSiteId`, `DepartmentId`), el calendario (`DayKind`, festivo, designado para trabajar), la modalidad, la zona de referencia, `S_d`, las jornadas calculadas de la fecha (`CalculatedWorkday`: versiones, clasificación, minutos y banderas `WorkdayStates`) y cuántos faltantes siguen abiertos. Los valores de Scheduling van como texto, porque Reporting no consume sus contratos (05 §3.4). |
+| Consulta | `Attendance/AttendanceQueries.cs` | Lee las ubicaciones del trabajador una vez, las jornadas y los faltantes abiertos del rango en dos consultas, y el contexto del día de Scheduling por fecha. Todo dentro del tenant del llamador (filtro de EF y RLS). La registra `AddAttendanceModule`. |
+| Proyección | `Reporting/DailyFacts/DailyFactProjection.cs` | Función pura que reescribe las medidas del núcleo (§10) desde el día de asistencia, sin tocar la llave ni las versiones de la fila. Los minutos son la suma de las jornadas de la fecha y cada bandera de RN-031 se enciende si alguna jornada la tiene. La clasificación y las versiones del cálculo son las de la primera jornada (`Ordinal` 1), la que toma el turno de la fecha (RN-004); sin jornadas quedan nulas. |
+| Consumidor | `Reporting/DailyFacts/WorkdayRecalculatedConsumer.cs` | Recibe `WorkdayRecalculatedV1` (07 §5.2 lo lista para Reporting) y vuelve a leer la asistencia de la fecha, porque el evento es delgado y la entrega es al menos una vez y sin orden global (05 §9.1). Si la fecha tiene día de asistencia, escribe su fila: una nueva con `FactVersion` 1, o la existente con la siguiente versión y el instante solo cuando cambia alguna medida. Si la fecha ya no tiene relación ni adscripción vigentes, borra la fila. |
+| Worker | `ReportingModule.AddReportingWorker`, `WorkerHost` | Registra el consumidor después de `AddAttendanceWorker`. |
+
+### Decisiones y `SUPUESTO:`
+
+- **El hecho lo escribe Reporting al consumir `WorkdayRecalculatedV1`, no el job de Attendance.** 05 §11.2 y 04 §2.7 paso 2 dicen que `RecalculateWorkdaysJob` "hace *upsert* del hecho diario", pero cada módulo escribe solo su esquema (05 §3.4 regla 3) y 07 §5.2 ya pone a Reporting como consumidor del evento. El hecho queda al día en cuanto el worker entrega el evento, después del commit del recálculo.
+- `SUPUESTO:` **la estructura y el calendario de cada fecha salen de Organization y Scheduling**, también en una fecha con jornadas, y no de la copia que guarda `att.WorkdayRecord`. Una fecha sin jornadas no tiene de dónde copiarlos, y una sola fuente para todas las fechas mantiene coherente el hecho denso (04 S-01). `S_d` es el de la fecha (RN-040), no la suma de sus jornadas: solo una jornada de la fecha toma su turno (RN-004).
+- `SUPUESTO:` **`FactVersion` crece solo cuando cambia alguna medida.** 04 §2.7 dice que crece con cada reescritura; una entrega que no cambia nada no reescribe la fila, así que no la cuenta. El consumidor aplica la proyección y deja que el seguimiento de cambios de EF decida si la fila cambió.
+- **Concurrencia.** Dos entregas de la misma fecha al mismo tiempo chocan en la llave (dos altas) o en `FactVersion`, que es el token de concurrencia (§10). La que pierde se revierte con su entrega y se vuelve a entregar; entonces lee la fila que escribió la otra. El consumidor lee la fila **antes** que la asistencia: si leyera primero la asistencia, una entrega atrasada podría leer la fila que ya escribió un recálculo más nuevo y escribir encima su asistencia vieja sin chocar, y ningún evento posterior la corregiría.
+- **Sin evento de salida.** Reporting no publica nada todavía; los agregados (`rep.AggDirty`, 04 §2.7 paso 4) son de BLK-F3-003.
+- **Lo que este evento no cubre, sin `SUPUESTO`** (lo reconcilia el barrido de 17f-3, 04 §2.7 paso 6):
+  - Una fecha que nunca tuvo jornadas (un descanso, un día sin marcajes) no recibe ningún `WorkdayRecalculatedV1`, así que todavía no tiene fila densa.
+  - Un cambio de la estructura, del calendario o de los faltantes que no cambia las jornadas de la fecha (un traslado, un festivo nuevo, un faltante que solo cambia de tipo) no publica el evento. Los cambios de horario además esperan la Q12 de BLK-F1-006: `ScheduleAssignmentChangedV1` no tiene consumidor.
+- **Sin datos personales nuevos.** El día de asistencia y el hecho llevan solo identificadores, minutos y banderas (04 §2.2).
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| 04 §2.2, §2.7 y S-01, 05 §11.1, RN-031, RN-025, RN-026 (alta con versión 1, entrega repetida sin escritura, siguiente versión al cambiar, jornada incompleta con su faltante, fecha sin jornadas con su fila densa y borrado sin relación vigente) | `ReportingDailyFactTests.RN_031_the_daily_fact_of_a_date_is_rebuilt_from_its_attendance_and_takes_a_new_version_only_when_it_changes` |
+| RN-040, RN-041, RN-140, RN-031 (el día de asistencia de un rango, con y sin jornadas, y sin días cuando no hay relación) | `ReportingDailyFactTests.RN_031_the_attendance_of_a_range_has_one_day_per_date_of_a_placed_worker_with_its_workdays_and_its_missing_punches` |
+| RN-005, RN-004 (jornada doble en una fila, con la clasificación y las versiones de la primera) | `ReportingDailyFactTests.RN_005_a_double_shift_adds_its_two_workdays_in_one_row_with_the_classification_and_the_versions_of_the_first` |
+| 05 §9.1, RN-031 (una entrega que leyó una asistencia más vieja choca en `FactVersion` en lugar de escribirla encima de la fila de un recálculo más nuevo; vuelta a entregar, no escribe nada) | `ReportingDailyFactTests.RN_031_a_delivery_that_read_an_older_attendance_collides_instead_of_writing_it_over_the_row_of_a_newer_recalculation` |
+| SEC-002 (el consumidor de un tenant no ve ni toca el hecho ni las jornadas de otro) | `ReportingDailyFactTests.SEC_002_the_daily_fact_of_a_tenant_is_rebuilt_without_seeing_or_touching_the_one_of_another` |
+| 05 §9.1 (el worker registra el consumidor) | `ReportingDailyFactTests.The_worker_registers_the_consumer_of_the_recalculated_workdays` |
+| RF-MAR-010 CA1 con los módulos reales hasta el hecho diario | `WorkdayEndToEndTests.RF_MAR_010_CA1_an_entry_with_a_schedule_until_18_00_lacks_its_exit_at_22_00_and_its_workday_is_incomplete_without_estimated_hours` (extendida) |
+
+### Pruebas
+
+- `Jornada.IntegrationTests`: `ReportingDailyFactTests` (6 nuevas) en local con SQL Server 2022 y en CI. `WorkdayEndToEndTests` migra también `rep`, compone el worker con Reporting y comprueba el hecho abierto y el incompleto.
+- MINOR de la revisión de [Eduard0corona/ChecadorDigital#241](https://github.com/Eduard0corona/ChecadorDigital/pull/241): cada caso negativo de `ReportingSchemaTests.RN_031_…` afirma ahora, además del error 547, que SQL Server nombra la restricción de su etiqueta. `WorkdayCount = -1` acepta `CK_DailyEmployeeFact_Counts` o `CK_DailyEmployeeFact_Workdays`, porque ninguna rama de la segunda admite menos de 0 jornadas; `MissingPunchOpenCount = -1` aísla la primera.
+- `Jornada.ArchitectureTests`: 221, sin cambios. Reporting consume el contrato de Attendance, permitido por la regla 6.
+- `Jornada.Api.Tests`: `HostsSmokeTests` con el worker que registra el consumidor.
+
+### Cambios a docs propuestos
+
+- **05 §11.2 y 04 §2.7 paso 2:** decir que el *upsert* del hecho diario lo hace Reporting al consumir `WorkdayRecalculatedV1`, no `RecalculateWorkdaysJob`.
+- **04 §2.7:** `FactVersion` crece solo cuando la reescritura cambia alguna medida.
+- **05 §3.5 (consultas entre módulos) y §11.1:** agregar `IAttendanceQueries.GetAttendanceDaysAsync`, la consulta de Attendance con la que Reporting arma el hecho diario.
+
+### Rollback
+
+Revertir el squash. No hay migraciones; las filas que el consumidor escribió en `rep.DailyEmployeeFact` se quedan y el barrido de 17f-3 o un nuevo despliegue las reconcilia. También se puede quitar `AddReportingWorker` del worker sin tocar lo demás.

@@ -214,6 +214,12 @@
           "OpenIddict.EntityFrameworkCore": "[7.10.0, )"
         }
       },
+      "jornada.modules.attendance.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Jornada.SharedKernel": "[1.0.0, )"
+        }
+      },
       "jornada.modules.reporting.contracts": {
         "type": "Project"
       },

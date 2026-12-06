@@ -1,4 +1,5 @@
 using Jornada.Infrastructure.Persistence;
+using Jornada.Modules.Attendance.Contracts;
 using Jornada.Modules.Attendance.Persistence;
 using Jornada.Modules.Attendance.Workdays;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
@@ -21,8 +22,9 @@ public static class AttendanceModule
     internal const string Schema = "att";
 
     /// <summary>
-    /// Registers the module in the container: the context of the <c>att</c> schema and the reading of the inputs of the calculation of a workday
-    /// (BLK-F1-017), and the command and query handlers and validators of this assembly (today the recalculation of the workdays of a date).
+    /// Registers the module in the container: the context of the <c>att</c> schema, the reading of the inputs of the calculation of a workday
+    /// (BLK-F1-017), the attendance by date that other modules query (<see cref="IAttendanceQueries"/>, part 17f-2), and the command and query handlers
+    /// and validators of this assembly (today the recalculation of the workdays of a date).
     /// </summary>
     public static IServiceCollection AddAttendanceModule(this IServiceCollection services)
     {
@@ -30,6 +32,7 @@ public static class AttendanceModule
 
         services.AddTenantDbContext<AttendanceDbContext>(Schema);
         services.AddScoped<WorkdayInputsReader>();
+        services.AddScoped<IAttendanceQueries, AttendanceQueries>();
         return services.AddJornadaApplication(typeof(AttendanceModule).Assembly);
     }
 

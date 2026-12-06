@@ -2,10 +2,10 @@
 
   <!--
     Módulo Reporting (05 §3.2, §3.3, BLK-F0-003): esquema SQL "rep". Cubre hechos diario y semanal, agregados por unidad y periodo, snapshots de cierre, tableros, exportaciones asíncronas, exportación para autoridad y layouts de nómina.
-    Un proyecto con tipos internal; lo único público es ReportingModule. Sin endpoints ni handlers todavía: desde BLK-F1-017 parte 17f-1, el esquema rep
-    en Persistence/ (hecho diario por trabajador).
+    Un proyecto con tipos internal; lo único público es ReportingModule. Sin endpoints todavía: desde BLK-F1-017 parte 17f-1, el esquema rep
+    en Persistence/ (hecho diario por trabajador), y desde 17f-2 su proyección y el consumidor de WorkdayRecalculatedV1 en DailyFacts/.
     Referencias permitidas (05 §3.4 regla 1): SharedKernel, Application, Infrastructure (persistencia compartida, 05 §3.5, desde 17f-1) y proyectos
-    .Contracts (el propio; ninguno ajeno hoy).
+    .Contracts (el propio y, desde 17f-2, el de Attendance: la asistencia por fecha y sus eventos; 05 §3.4 regla 6).
     Nunca el proyecto interno de otro módulo.
     FrameworkReference de ASP.NET Core solo para IEndpointRouteBuilder (ReportingModule.MapReportingEndpoints); Domain/ no lo usa (regla 2).
   -->
@@ -23,6 +23,7 @@
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Application\Jornada.Application.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Infrastructure\Jornada.Infrastructure.csproj" />
     <ProjectReference Include="..\Jornada.Modules.Reporting.Contracts\Jornada.Modules.Reporting.Contracts.csproj" />
+    <ProjectReference Include="..\..\Attendance\Jornada.Modules.Attendance.Contracts\Jornada.Modules.Attendance.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>

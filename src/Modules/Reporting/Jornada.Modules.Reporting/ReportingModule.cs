@@ -1,4 +1,6 @@
 using Jornada.Infrastructure.Persistence;
+using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
+using Jornada.Modules.Reporting.DailyFacts;
 using Jornada.Modules.Reporting.Persistence;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -27,6 +29,18 @@ public static class ReportingModule
 
         services.AddTenantDbContext<ReportingDbContext>(Schema);
         return services.AddJornadaApplication(typeof(ReportingModule).Assembly);
+    }
+
+    /// <summary>
+    /// Registers what only the worker runs of the module (BLK-F1-017 part 17f-2): the consumer that rebuilds the daily fact of each date whose workdays
+    /// were recalculated (<see cref="WorkdayRecalculatedV1"/>). It needs <see cref="AddReportingModule"/> and the queries of Attendance.
+    /// </summary>
+    public static IServiceCollection AddReportingWorker(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        services.AddIntegrationEventConsumer<WorkdayRecalculatedV1, WorkdayRecalculatedConsumer>();
+        return services;
     }
 
     /// <summary>
