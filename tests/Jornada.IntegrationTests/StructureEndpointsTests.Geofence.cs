@@ -163,9 +163,11 @@ public sealed partial class StructureEndpointsTests
             await command.ExecuteNonQueryAsync(Token);
         }
 
-        // Mid-October Ana punches 404 m from the center: inside the 450 m, the punch valid and every distance 0.
-        await using var october = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(new FixedClock(MidOctober))));
-        using var anaClient = await ClientAsync(identity, october, await WorkerPersonAsync(identity, ana, workMode: null));
+        // Mid-October Ana punches 404 m from the center: inside the 450 m, the punch valid and every distance 0. One server whose clock the test moves: the
+        // root of the local KEKs lives in each process (LocalKeyEncryptionKeys), so a second server could not open the data key of the tenant.
+        var clock = new FieldEncryptionTests.MutableClock(MidOctober);
+        await using var moving = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        using var anaClient = await ClientAsync(identity, moving, await WorkerPersonAsync(identity, ana, workMode: null));
         var (status, body) = await PunchPipelineTests.PostAsync(anaClient, Located(Guid.CreateVersion7(), Reading("24.8090650", "-107.3900120", 10)));
         status.ShouldBe(HttpStatusCode.Created, body.ToJsonString());
         var anaId = Guid.Parse((string)body["punch"]!["punchId"]!);
@@ -191,21 +193,28 @@ public sealed partial class StructureEndpointsTests
         }
 
         // On 25-oct Bruno punches at the same point: the geofence of his moment is the 150 m one, so he is 254 m outside its edge, "en revisión" (D18).
-        await using var late = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(new FixedClock(Instant.FromUtc(2026, 10, 25, 15, 0)))));
-        using var brunoClient = await ClientAsync(identity, late, await WorkerPersonAsync(identity, bruno, workMode: null));
-        var (afterStatus, after) = await PunchPipelineTests.PostAsync(brunoClient, Located(Guid.CreateVersion7(), Reading("24.8090650", "-107.3900120", 10)));
+        var lateOctober = Instant.FromUtc(2026, 10, 25, 15, 0);
+        clock.Now = lateOctober;
+        using var brunoClient = await ClientAsync(identity, moving, await WorkerPersonAsync(identity, bruno, workMode: null));
+        var located = PunchPipelineTests.Envelope(Guid.CreateVersion7(), "ClockIn", PunchPipelineTests.WallClock(lateOctober));
+        located["envelope"]!["evidence"] = new JsonObject { ["location"] = Reading("24.8090650", "-107.3900120", 10) };
+        var (afterStatus, after) = await PunchPipelineTests.PostAsync(brunoClient, located);
         afterStatus.ShouldBe(HttpStatusCode.Created, after.ToJsonString());
-        ((string?)after["punch"]!["status"]).ShouldBe("UnderReview", after.ToJsonString());
+        ((string?)after["punch"]!["status"], (string?)after["punch"]!["statusReasonCategory"]).ShouldBe(("UnderReview", "LocationNotVerified"), after.ToJsonString());
         await ExpectGeofenceAsync(identity.Database, Guid.Parse((string)after["punch"]!["punchId"]!), "Outside", narrow, 300, 250);
 
         // Ana's punch keeps what it was evaluated with: Inside, with the 450 m version and 0 m, in its row, in its detail and in its entry, untouched.
         await ExpectGeofenceAsync(identity.Database, anaId, "Inside", wide, 0, 0);
-        var (detailStatus, detail, _) = await SendAsync(admin, HttpMethod.Get, $"/api/v1/punches/{anaId}");
+        using var reviewer = await PersonAsync(identity, moving, Roles.TenantAdmin);
+        var (detailStatus, detail, _) = await SendAsync(reviewer, HttpMethod.Get, $"/api/v1/punches/{anaId}");
         detailStatus.ShouldBe(HttpStatusCode.OK, detail.ToJsonString());
         ((string?)detail["status"]).ShouldBe("Valid", detail.ToJsonString());
         JsonNode.DeepEquals(detail["verification"]!["methods"], JsonNode.Parse("""[{"method":"Geofence","result":"Inside"}]""")).ShouldBeTrue(detail.ToJsonString());
         var anaAfter = await LedgerTests.ReadChainAsync(identity.Database, Guid.Parse(ana));
-        anaAfter.Entries.Single().ShouldBe(anaBefore.Entries.Single());
+        var (entryBefore, entryAfter) = (anaBefore.Entries.Single(), anaAfter.Entries.Single());
+        entryAfter.Seq.ShouldBe(entryBefore.Seq);
+        entryAfter.CanonicalBytes.ToArray().ShouldBe(entryBefore.CanonicalBytes.ToArray(), "the entry of Ana, byte for byte");
+        entryAfter.EntryHash.ToArray().ShouldBe(entryBefore.EntryHash.ToArray());
         PunchPipelineTests.BodyOf(anaAfter.Entries.Single())["geofence"]!.ToJsonString()
             .ShouldBe($$"""{"distanceM":0,"geofenceVersion":"{{wide:D}}","result":"Inside"}""");
         ChainVerifier.Verify(TenantA, Guid.Parse(ana), anaAfter.Entries, anaAfter.Head).IsValid.ShouldBeTrue();
