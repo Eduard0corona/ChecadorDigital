@@ -78,6 +78,7 @@ internal static class WorkdayRecords
         record.ProvisionalMinutes = time.ProvisionalMinutes;
         record.DisputedMinutes = time.DisputedMinutes;
         record.IsOpen = workday.Flags.HasFlag(WorkdayFlags.Open);
+        record.OpenUntilUtc = Utc(workday.OpenUntil);
         record.IsIncomplete = workday.Flags.HasFlag(WorkdayFlags.Incomplete);
         record.IsProvisional = workday.Flags.HasFlag(WorkdayFlags.Provisional);
         record.IsCorrected = workday.Flags.HasFlag(WorkdayFlags.Corrected);

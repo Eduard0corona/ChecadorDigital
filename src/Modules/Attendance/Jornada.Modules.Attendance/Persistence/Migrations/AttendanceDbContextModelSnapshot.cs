@@ -302,6 +302,10 @@ namespace Jornada.Modules.Attendance.Persistence.Migrations
                     b.Property<int>("NonComputableBreakMinutes")
                         .HasColumnType("int");
 
+                    b.Property<DateTime?>("OpenUntilUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
                     b.Property<int>("OrdinaryMinutes")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("int")
@@ -380,6 +384,10 @@ namespace Jornada.Modules.Attendance.Persistence.Migrations
                     b.HasKey("TenantId", "EmployeeId", "WorkdayDate", "Ordinal");
 
                     SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("TenantId", "EmployeeId", "WorkdayDate", "Ordinal"));
+
+                    b.HasIndex("TenantId", "OpenUntilUtc")
+                        .HasDatabaseName("IX_WorkdayRecord_OpenUntil")
+                        .HasFilter("[IsOpen] = 1");
 
                     b.HasIndex("TenantId", "WorkdayDate");
 

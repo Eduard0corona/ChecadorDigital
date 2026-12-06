@@ -82,6 +82,14 @@ internal sealed class AttendanceDbContext(DbContextOptions<AttendanceDbContext> 
             entity.HasIndex(static record => new { record.TenantId, record.WorkdayDate })
                 .IncludeProperties(static record => new { record.EmployeeId, record.WorkSiteId, record.IsOpen, record.IsIncomplete, record.LateMinutes });
 
+            // The open workdays by deadline (BLK-F1-017 part 17d-2): every 5 minutes MissingPunchDetectionJob reads those whose deadline passed and those
+            // without one (written before the column or by the code of the previous version while both run). Only open workdays are in it, so the index
+            // stays the size of the workdays in progress. No CHECK ties the deadline to IsOpen: the code of the previous version, which does not know the
+            // column, still writes open workdays without it (expand, 06 §9.2).
+            entity.HasIndex(static record => new { record.TenantId, record.OpenUntilUtc })
+                .HasDatabaseName("IX_WorkdayRecord_OpenUntil")
+                .HasFilter("[IsOpen] = 1");
+
             entity.Property(static record => record.ReferenceTimeZone).HasMaxLength(AttendanceVocabulary.TimeZoneMaxLength).IsUnicode(false).UseCollation(BinaryCollation);
             entity.Property(static record => record.WorkMode).HasMaxLength(8).IsUnicode(false).UseCollation(BinaryCollation);
             entity.Property(static record => record.DayKind).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);

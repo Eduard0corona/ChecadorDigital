@@ -1,6 +1,6 @@
 # BLK-F1-017 — Proyección de jornada, recálculo y faltantes (Attendance)
 
-> **Estado (6-dic-2026):** en curso. Partes 17a-1, 17a-2, 17a-3, 17b, 17c-1 y 17c-2 en `main` ([Eduard0corona/ChecadorDigital#232](https://github.com/Eduard0corona/ChecadorDigital/pull/232), [Eduard0corona/ChecadorDigital#233](https://github.com/Eduard0corona/ChecadorDigital/pull/233), [Eduard0corona/ChecadorDigital#234](https://github.com/Eduard0corona/ChecadorDigital/pull/234), [Eduard0corona/ChecadorDigital#235](https://github.com/Eduard0corona/ChecadorDigital/pull/235), [Eduard0corona/ChecadorDigital#236](https://github.com/Eduard0corona/ChecadorDigital/pull/236) y [Eduard0corona/ChecadorDigital#237](https://github.com/Eduard0corona/ChecadorDigital/pull/237)); 17d-1 (faltantes desde el recálculo) en revisión.
+> **Estado (6-dic-2026):** en curso. Partes 17a-1, 17a-2, 17a-3, 17b, 17c-1, 17c-2 y 17d-1 en `main` ([Eduard0corona/ChecadorDigital#232](https://github.com/Eduard0corona/ChecadorDigital/pull/232), [Eduard0corona/ChecadorDigital#233](https://github.com/Eduard0corona/ChecadorDigital/pull/233), [Eduard0corona/ChecadorDigital#234](https://github.com/Eduard0corona/ChecadorDigital/pull/234), [Eduard0corona/ChecadorDigital#235](https://github.com/Eduard0corona/ChecadorDigital/pull/235), [Eduard0corona/ChecadorDigital#236](https://github.com/Eduard0corona/ChecadorDigital/pull/236), [Eduard0corona/ChecadorDigital#237](https://github.com/Eduard0corona/ChecadorDigital/pull/237) y [Eduard0corona/ChecadorDigital#238](https://github.com/Eduard0corona/ChecadorDigital/pull/238)); 17d-2 (detección de jornadas vencidas) en revisión.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que los bloques anteriores de F1, que se integran en serie. BLK-F1-011 a BLK-F1-015 siguen saltados: BLK-F1-011 necesita credenciales de Play Integrity y atestación nativa, y BLK-F1-015 una cuenta WORM real en *staging*. BLK-F1-017 depende solo de BLK-F1-016 y BLK-F0-005, que ya están en `main`.
 >
@@ -14,10 +14,11 @@
 > 3. **17c — recálculo**, en dos partes:
 >    - **17c-1** (§5): el comando que recalcula un trabajador y una fecha. Arma las entradas (17a), calcula, guarda `WorkdayRecord` versionado (`Revision`, `CalculationVersion`, `RuleSetVersion`, `LastRecalcReason`) y publica `WorkdayRecalculatedV1`. Idempotente (RN-223).
 >    - **17c-2** (§6): el consumidor de `WorkdayInputsChangedV1` encola en `att.RecalcQueue` (coalescida por trabajador y día) y encola un `RecalculateWorkdaysJob` por tenant con deduplicación (06 ENT-RecalcQueue). El job toma lotes y envía el comando de 17c-1 por cada fila.
-> 4. **17d — faltantes (RN-025, RF-MAR-010)**, en tres partes:
+> 4. **17d — faltantes (RN-025, RF-MAR-010)**, en cuatro partes:
 >    - **17d-1** (§7): `att.MissingPunch` desde las anomalías del motor en cada recálculo, `MissingPunchDetectedV1` y la resolución por marcaje tardío.
->    - **17d-2**: `MissingPunchDetectionJob` cada 5 min por tenant (05 §9.2). Recalcula las jornadas abiertas cuyo límite ya pasó, sirve de red de seguridad de la cola (§6) y pone la marca de escalamiento tras `P.Attendance.missing_punch_escalation_days`.
->    - **17d-3**: la prueba con los módulos reales, de `RecordPunch` a la jornada y al faltante (RF-MAR-008 CA1, RF-MAR-010 CA1).
+>    - **17d-2** (§8): `MissingPunchDetectionJob` cada 5 min por tenant (05 §9.2). Encola el recálculo de las jornadas abiertas cuyo límite ya pasó y sirve de red de seguridad de la cola (§6).
+>    - **17d-3**: el escalamiento al jefe tras `P.Attendance.missing_punch_escalation_days` (RN-025). Necesita la política en el contrato `WorkdayPolicies` y un evento que 07 §5.2 no tiene (§8).
+>    - **17d-4**: la prueba con los módulos reales, de `RecordPunch` a la jornada y al faltante (RF-MAR-008 CA1, RF-MAR-010 CA1).
 > 5. **17e — fuera de secuencia (RN-022, D18)**: el marcaje que el motor reporta `OutOfSequence` pasa a "en revisión" con un `PunchStatusChange` que registra TimeTracking. Es la parte de Attendance de TST-031 (b).
 > 6. **17f — hecho diario (04 §2.2, §2.7)**: `rep.DailyEmployeeFact` con las medidas del núcleo, el consumidor de `WorkdayRecalculatedV1` en Reporting (`FactVersion + 1`) y el barrido nocturno `d−7..d` que reconcilia y completa las filas densas.
 >
@@ -346,3 +347,54 @@ Revertir el PR. Sin migraciones. Las filas que hayan quedado en `att.RecalcQueue
 ### Rollback
 
 Revertir el PR. Sin migraciones. Las filas de `att.MissingPunch` son una proyección: se pueden borrar, y el siguiente recálculo de cada fecha las vuelve a generar. Los `MissingPunchDetectedV1` que hayan salido no tienen consumidor todavía.
+
+## 8. Detección de jornadas vencidas (parte 17d-2)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Límite de la jornada abierta | `Domain/Workdays/WorkdayCalculator.cs` (`WorkdayResult.OpenUntil`), `Persistence/WorkdayRecord.cs` (`OpenUntilUtc`) | Mientras una jornada está abierta, el motor da su límite (RN-005: `min(fin programado + missing_clockout_grace_hours, entrada + open_workday_max_hours)`). El recálculo lo guarda al milisegundo en una columna nueva de `att.WorkdayRecord`, nula cuando la jornada no está abierta. Índice filtrado `(TenantId, OpenUntilUtc) WHERE IsOpen = 1`. |
+| Job por tenant | `Workdays/MissingPunchDetectionJob.cs` | Cada 5 min, en la cola `default` y dentro del tenant de su argumento (`TenantJobFilter`). Encola en `att.RecalcQueue` cada jornada abierta con `OpenUntilUtc <= ahora` o sin límite que no esté ya en la cola, con la razón `OpenWorkdayExpired`, libre y sin intentos. Lo hace en lotes de 500 hasta que no quede ninguna. El recálculo cierra la jornada: la salida falta (17d-1) y el límite queda nulo, así que el job ya no la encuentra. Nunca crea un marcaje ni estima horas. |
+| Fechas ya en la cola | `MissingPunchDetectionJob` | Se dejan como están: conservan sus intentos y su espera. Una fecha que falló no se reintenta antes, y una que agotó sus intentos sigue esperando un cambio de sus entradas (§6). |
+| Red de seguridad de la cola | `MissingPunchDetectionJob` | Encola un `RecalculateWorkdaysJob` del tenant si entró alguna fecha o si la cola tiene una que un job pueda tomar ya (el mismo predicado de los lotes). Cubre el job que no se pudo encolar o programar después de su commit (§6, `SUPUESTO` de 17c-2). |
+| Reparto por tenant | `Workdays/MissingPunchDetectionFanOut.cs`, `Platform.Contracts/Tenants/ITenantDirectory.cs`, `Platform/Tenants/TenantDirectory.cs` | El job recurrente no tiene tenant (`[PlatformJob]`). Lee de `plat.Tenant` los tenants en operación, solo sus identificadores, y encola un job de detección por cada uno con su `TenantId` como argumento (05 §9.2: "todos los jobs reciben `TenantId` explícito"). |
+| Registro | `Workdays/MissingPunchDetectionSchedule.cs`, `AddAttendanceWorker` | Un servicio hospedado del worker registra el recurrente `missing-punch-detection` (`*/5 * * * *`, `Etc/UTC`, cola `default`). Si SQL no responde, el worker arranca igual y lo registra en su siguiente arranque. |
+| Reintentos | `[AutomaticRetry(Attempts = 0, OnAttemptsExceeded = Delete)]` | Ni el reparto ni la detección se reintentan: la siguiente corrida, 5 min después, hace lo mismo. Una corrida fallida no se guarda en Hangfire, que la registra en su log. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **`OpenUntilUtc` es una columna nueva de `att.WorkdayRecord`** que 06 §3.7 no tiene. Sin ella el job tendría que recalcular cada jornada abierta en cada corrida, o calcular el límite por su cuenta con el horario y las políticas, y duplicar RN-005. La migración solo expande: columna nula sin CHECK, porque el código N−1 la deja nula mientras se despliega.
+- `SUPUESTO:` **Los tenants en operación son `Trial`, `Active` y `Grace`.** Uno `Suspended` no se recorre, ni los que se están cerrando (`Cancelled`, `Offboarding`, `Purged`). Cuando un tenant suspendido vuelve a operar, la siguiente corrida encuentra sus jornadas vencidas. PA-12 sigue pendiente (propuesta en 02: los marcajes nuevos se bloquean después de la gracia), y aun resuelta así no dice que se deje de cerrar lo que ya estaba abierto. Caso para el dueño: un trabajador entra a las 08:00 y el tenant pasa a `Suspended` a las 10:00; su jornada sigue "abierta" sin `MissingPunch(ClockOut)` mientras dure la suspensión, aunque `TenantSuspended` permite leer y exportar, así que la exportación la muestra abierta cuando ya es incompleta (RN-005, RN-025 a).
+- **Una jornada abierta sin límite también se encola** (hallazgo MAJOR de la revisión): la escriben así el código N−1 mientras conviven las dos versiones y las jornadas abiertas antes de la migración. Ningún cambio de entradas las volvería a calcular; su recálculo con el código nuevo escribe el límite o las cierra, así que se encolan una sola vez. El índice filtrado pasa de `[OpenUntilUtc] IS NOT NULL` a `[IsOpen] = 1` y sirve a las dos búsquedas. Prueba: `MissingPunchDetectionTests.RN_025_a_an_open_workday_without_its_deadline_is_queued_so_that_its_recalculation_writes_it`.
+- `SUPUESTO:` **Lotes de 500 y ningún reintento de Hangfire.** 05 §9.2 no fija valores.
+- **Una fecha que choca con un cambio concurrente** (llave duplicada) deja el resto de su lote para la siguiente corrida. La cola ya tiene esa fecha, así que el job del tenant se encola igual.
+- **El escalamiento pasa a 17d-3.** RN-025 pide avisar al jefe si el faltante sigue abierto después de `P.Attendance.missing_punch_escalation_days` (2). La política está en el catálogo de Organization pero no en el contrato `WorkdayPolicies`, y 07 §5.2 no tiene un evento de escalamiento. 17d-3 propondrá un `MissingPunchEscalatedV1`, que queda como pregunta abierta en el PR.
+- **Los candidatos a falta**, que 05 §9.2 también pone en este job, son RN-124 y llegan con BLK-F2-010 (§7).
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| RN-025 a, RN-005 (la salida falta desde el límite, sin que nadie marque) | `MissingPunchDetectionTests.RN_025_a_an_open_workday_is_queued_once_its_deadline_passes_and_its_recalculation_turns_its_missing_exit_into_a_missing_punch` (integración); `WorkdayCalculatorTests.RN_005_*` (`OpenUntil`), `WorkdayRecordsTests.RN_005_the_row_of_an_open_workday_keeps_its_deadline_to_the_millisecond` (unitarias) |
+| 06 ENT-RecalcQueue (la fila que ya estaba no se toca), red de seguridad de §6 | `MissingPunchDetectionTests.A_date_already_queued_keeps_its_attempts_and_its_wait_and_a_job_is_enqueued_only_while_the_queue_has_a_date_to_take` |
+| Lotes hasta vaciar | `MissingPunchDetectionTests.The_expired_workdays_are_queued_in_batches_until_none_is_left_and_one_job_is_enqueued` |
+| SEC-002 | `MissingPunchDetectionTests.SEC_002_the_job_of_a_tenant_neither_sees_nor_queues_the_open_workdays_of_another` |
+| 05 §9.2 (por tenant, cola `default`, `TenantId` explícito) | `MissingPunchDetectionTests.The_recurring_job_enqueues_one_detection_per_tenant_in_operation_in_the_queue_default_each_with_its_tenant_as_argument` (con `TenantDirectory` sobre SQL) |
+| 05 §9.2, TST-051 (cada 5 min, en Hangfire, dentro del tenant) | `MissingPunchDetectionTests.The_worker_registers_the_recurring_job_every_5_minutes_and_on_hangfire_it_runs_the_detection_of_each_tenant_inside_its_tenant` (servidor de Hangfire real) |
+| 06 §9 (expand/contract) | migración `WorkdayOpenUntil`; `MigrationsModelTests`; gate `tools/check_expand_contract.py` |
+| SEC-047 | `RealSolutionTests.SEC_047_R8_…` (`ReviewedLogParameters`) |
+
+### Pruebas
+
+- `Jornada.Modules.Attendance.Tests`: 319 (1 nueva y el límite en 3 casos del motor). `Jornada.Modules.Platform.Tests`: 261. `Jornada.ArchitectureTests`: 221. `Jornada.Api.Tests` (`HostsSmokeTests`, el worker se compone con el job): 7.
+- `Jornada.IntegrationTests`: `MissingPunchDetectionTests` (6 nuevas), con `RecalcQueueTests`, `MissingPunchTests`, `AttendanceSchemaTests` y `MigrationsModelTests`, en local con SQL Server 2022 y en CI. Las composiciones del worker que manejan sus jobs a mano registran un Hangfire que no se usa (`Support/UnusedHangfire.cs`) y un directorio de tenants fijo (`Support/FixedTenantDirectory.cs`).
+- Migración `20261206171646_WorkdayOpenUntil`: agrega `att.WorkdayRecord.OpenUntilUtc datetime2(3) NULL` y su índice filtrado.
+
+### Cambios a docs propuestos
+
+- **06 §3.7 ENT-WorkdayRecord:** la columna `OpenUntilUtc` (el límite de RN-005 mientras la jornada está abierta) y su índice filtrado.
+- **05 §9.2:** que `MissingPunchDetectionJob` se reparte desde un recurrente de plataforma, qué estados de tenant recorre, que también es la red de seguridad de la cola de recálculo y que no se reintenta.
+- **07 §5.2:** un evento de escalamiento de faltantes para Notifications (17d-3).
+
+### Rollback
+
+Revertir el squash. La migración solo agrega una columna nula y un índice: el código anterior no los usa y se pueden quitar después con una migración propia. El recurrente `missing-punch-detection` queda en el almacén de Hangfire con un tipo que ya no existe; se quita con `RemoveIfExists` en el siguiente despliegue o borrando su registro del esquema `hangfire`. Las filas que haya dejado en `att.RecalcQueue` las toma el `RecalculateWorkdaysJob` como cualquier otra.

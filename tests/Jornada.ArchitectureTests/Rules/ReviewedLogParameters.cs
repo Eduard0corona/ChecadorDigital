@@ -136,6 +136,11 @@ internal static class ReviewedLogParameters
             "The CLR type name of the exception (a class name of .NET or of the Azure SDK); the message, which may carry addresses of the account, is not logged."),
         new(
             "Jornada.Modules.Attendance",
+            "Jornada.Modules.Attendance.Workdays.MissingPunchDetectionSchedule.LogNotRegistered",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET, of SqlClient or of Hangfire); the message, which may carry the name of the server, is not logged."),
+        new(
+            "Jornada.Modules.Attendance",
             "Jornada.Modules.Attendance.Workdays.RecalculateWorkdaysJob.LogFailed",
             "exceptionType",
             "The CLR type name of the exception (a class name of .NET, of SqlClient, of EF Core or of the code); the message, which may carry values of the date or the name of the server, is not logged."),

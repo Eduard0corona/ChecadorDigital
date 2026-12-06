@@ -142,6 +142,13 @@ internal sealed record WorkdayResult(
     /// <summary><c>DoubleShift</c>.</summary>
     public bool DoubleShift => Ordinal > 1;
 
+    /// <summary>
+    /// While the workday is open, its deadline (RN-005: <c>min(scheduled end + missing_clockout_grace_hours, ClockIn + open_workday_max_hours)</c>): from
+    /// it on, without its exit, it lacks it (RN-025 a). Null when it is not open. Whoever stores the workday keeps it, so that once the deadline passes
+    /// the workday is calculated again even if no input changed (<c>MissingPunchDetectionJob</c>, BLK-F1-017 part 17d-2).
+    /// </summary>
+    public Instant? OpenUntil { get; init; }
+
     /// <summary><c>ExpectedStartUtc</c>.</summary>
     public Instant? ExpectedStart => Scheduled?.ExpectedStart;
 
@@ -278,7 +285,10 @@ internal static class WorkdayCalculator
             group.Punches,
             invalidated,
             group.Pairing.Segments,
-            anomalies);
+            anomalies)
+        {
+            OpenUntil = open ? group.OpenUntil : null,
+        };
     }
 
     /// <summary>
