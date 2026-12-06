@@ -1,3 +1,5 @@
+using Jornada.Infrastructure.Persistence;
+using Jornada.Modules.Reporting.Persistence;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -15,12 +17,27 @@ public static class ReportingModule
     /// </summary>
     internal const string Schema = "rep";
 
-    /// <summary>Registers the module in the container: the command and query handlers and validators of this assembly (none yet).</summary>
+    /// <summary>
+    /// Registers the module in the container: the context of the <c>rep</c> schema (BLK-F1-017 part 17f-1) and the command and query handlers and
+    /// validators of this assembly (none yet).
+    /// </summary>
     public static IServiceCollection AddReportingModule(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
 
+        services.AddTenantDbContext<ReportingDbContext>(Schema);
         return services.AddJornadaApplication(typeof(ReportingModule).Assembly);
+    }
+
+    /// <summary>
+    /// Applies the migrations of the <c>rep</c> schema (06 §3.11: today the daily fact of each worker). Only <c>Jornada.DbMigrator</c> calls it (06 §9.1).
+    /// </summary>
+    /// <param name="connectionString">The connection string of the migrator.</param>
+    /// <param name="cancellationToken">Cancels the migration.</param>
+    public static Task MigrateAsync(string connectionString, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
+        return ReportingDatabase.MigrateAsync(connectionString, cancellationToken);
     }
 
     /// <summary>

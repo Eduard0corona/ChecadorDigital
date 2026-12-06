@@ -29,6 +29,7 @@
     <ProjectReference Include="..\..\Modules\TimeTracking\Jornada.Modules.TimeTracking\Jornada.Modules.TimeTracking.csproj" />
     <ProjectReference Include="..\..\Modules\Attendance\Jornada.Modules.Attendance\Jornada.Modules.Attendance.csproj" />
     <ProjectReference Include="..\..\Modules\Integrity\Jornada.Modules.Integrity\Jornada.Modules.Integrity.csproj" />
+    <ProjectReference Include="..\..\Modules\Reporting\Jornada.Modules.Reporting\Jornada.Modules.Reporting.csproj" />
   </ItemGroup>
 
   <ItemGroup>

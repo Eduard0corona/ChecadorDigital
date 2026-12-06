@@ -1,6 +1,6 @@
 # BLK-F1-017 — Proyección de jornada, recálculo y faltantes (Attendance)
 
-> **Estado (6-dic-2026):** en curso. Partes 17a-1, 17a-2, 17a-3, 17b, 17c-1, 17c-2, 17d-1 y 17d-2 en `main` ([Eduard0corona/ChecadorDigital#232](https://github.com/Eduard0corona/ChecadorDigital/pull/232), [Eduard0corona/ChecadorDigital#233](https://github.com/Eduard0corona/ChecadorDigital/pull/233), [Eduard0corona/ChecadorDigital#234](https://github.com/Eduard0corona/ChecadorDigital/pull/234), [Eduard0corona/ChecadorDigital#235](https://github.com/Eduard0corona/ChecadorDigital/pull/235), [Eduard0corona/ChecadorDigital#236](https://github.com/Eduard0corona/ChecadorDigital/pull/236), [Eduard0corona/ChecadorDigital#237](https://github.com/Eduard0corona/ChecadorDigital/pull/237), [Eduard0corona/ChecadorDigital#238](https://github.com/Eduard0corona/ChecadorDigital/pull/238) y [Eduard0corona/ChecadorDigital#239](https://github.com/Eduard0corona/ChecadorDigital/pull/239)); 17d-4 (prueba con los módulos reales, §9) en revisión.
+> **Estado (6-dic-2026):** en curso. Partes 17a-1, 17a-2, 17a-3, 17b, 17c-1, 17c-2, 17d-1, 17d-2 y 17d-4 en `main` ([Eduard0corona/ChecadorDigital#232](https://github.com/Eduard0corona/ChecadorDigital/pull/232), [Eduard0corona/ChecadorDigital#233](https://github.com/Eduard0corona/ChecadorDigital/pull/233), [Eduard0corona/ChecadorDigital#234](https://github.com/Eduard0corona/ChecadorDigital/pull/234), [Eduard0corona/ChecadorDigital#235](https://github.com/Eduard0corona/ChecadorDigital/pull/235), [Eduard0corona/ChecadorDigital#236](https://github.com/Eduard0corona/ChecadorDigital/pull/236), [Eduard0corona/ChecadorDigital#237](https://github.com/Eduard0corona/ChecadorDigital/pull/237), [Eduard0corona/ChecadorDigital#238](https://github.com/Eduard0corona/ChecadorDigital/pull/238), [Eduard0corona/ChecadorDigital#239](https://github.com/Eduard0corona/ChecadorDigital/pull/239) y [Eduard0corona/ChecadorDigital#240](https://github.com/Eduard0corona/ChecadorDigital/pull/240)); 17f-1 (esquema `rep` y hecho diario, §10) en revisión.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que los bloques anteriores de F1, que se integran en serie. BLK-F1-011 a BLK-F1-015 siguen saltados: BLK-F1-011 necesita credenciales de Play Integrity y atestación nativa, y BLK-F1-015 una cuenta WORM real en *staging*. BLK-F1-017 depende solo de BLK-F1-016 y BLK-F0-005, que ya están en `main`.
 >
@@ -19,8 +19,11 @@
 >    - **17d-2** (§8): `MissingPunchDetectionJob` cada 5 min por tenant (05 §9.2). Encola el recálculo de las jornadas abiertas cuyo límite ya pasó y sirve de red de seguridad de la cola (§6).
 >    - **17d-3**: el escalamiento al jefe tras `P.Attendance.missing_punch_escalation_days` (RN-025). Necesita la política en el contrato `WorkdayPolicies` y un evento que 07 §5.2 no tiene (§8).
 >    - **17d-4** (§9): la prueba con los módulos reales, de `RecordPunch` a la jornada y al faltante (RF-MAR-008 CA1, RF-MAR-010 CA1).
-> 5. **17e — fuera de secuencia (RN-022, D18)**: el marcaje que el motor reporta `OutOfSequence` pasa a "en revisión" con un `PunchStatusChange` que registra TimeTracking. Es la parte de Attendance de TST-031 (b).
-> 6. **17f — hecho diario (04 §2.2, §2.7)**: `rep.DailyEmployeeFact` con las medidas del núcleo, el consumidor de `WorkdayRecalculatedV1` en Reporting (`FactVersion + 1`) y el barrido nocturno `d−7..d` que reconcilia y completa las filas densas.
+> 5. **17e — fuera de secuencia (RN-022, D18)**: el marcaje que el motor reporta `OutOfSequence` pasa a "en revisión" con un `PunchStatusChange` que registra TimeTracking. Es la parte de Attendance de TST-031 (b). **Se propone moverla a BLK-F1-018** (`PREGUNTA ABIERTA` en el PR de 17f-1): el paso a "en revisión" por una señal (`AsyncSignalEscalation`, RN-180) necesita `time.RiskSignal`, la entrada `PunchSignalAdded` de la cadena y el comando `AddRiskSignalV1` de Attendance a TimeTracking (07 §5.2), que son de BLK-F1-018 junto con la bandeja de revisión (RF-VER-014). Mientras tanto el motor ya deja provisional la jornada con un marcaje fuera de secuencia (RN-030), así que sus horas no se presentan como firmes.
+> 6. **17f — hecho diario (04 §2.2, §2.7)**, en tres partes:
+>    - **17f-1** (§10): el esquema `rep` con `rep.DailyEmployeeFact` y las medidas del núcleo.
+>    - **17f-2**: el día de asistencia de cada fecha en un contrato de consulta de Attendance (la estructura, el calendario y las jornadas de la fecha, también cuando no tiene jornadas, porque Reporting no consume los contratos de Scheduling, 05 §3.4) y el consumidor de `WorkdayRecalculatedV1` en Reporting, que reescribe la fila con `FactVersion + 1` o la borra si la fecha ya no tiene relación laboral vigente.
+>    - **17f-3**: el barrido nocturno por tenant (02:00 hora del tenant) que reconcilia `d−7..d` y crea las filas densas de los días sin jornadas, con la métrica de discrepancias (04 §2.7 paso 6).
 >
 > Fuera del bloque (10 BLK-F1-017 y BLK-F1-016): retardos (BLK-F2-005), extra y semana (BLK-F2-011), ausencias y faltas (BLK-F2-010), correcciones (BLK-F1-019, aquí solo se lee su efecto cuando exista), cierre de periodo y ajustes extemporáneos (RN-224), y las columnas completas del hecho (BLK-F3-003). La sincronización offline es de BLK-F1-013, saltado con BLK-F1-011; por eso la parte offline de RF-MAR-008 CA1 se probará con marcajes que llegan tarde a la cola, no con el endpoint `/sync/punches`.
 
@@ -418,7 +421,7 @@ Revertir el squash. La migración solo agrega una columna nula y un índice: el 
 | ID | Prueba(s) |
 |---|---|
 | RF-MAR-010 CA1, RN-025 a, RN-005, P-2 (con horario hasta las 18:00 y umbral de 4 h, a las 22:00 sin salida hay `MissingPunch(ClockOut)` y la jornada queda incompleta sin horas estimadas; el sistema no crea la salida) | `WorkdayEndToEndTests.RF_MAR_010_CA1_an_entry_with_a_schedule_until_18_00_lacks_its_exit_at_22_00_and_its_workday_is_incomplete_without_estimated_hours` |
-| RF-MAR-008 CA1, RN-004 (turno de 22:00 a 06:00, entrada a las 21:55 y salida a las 06:03: una sola jornada con fecha del lunes, 8 h 08 min brutas, nocturna) | `WorkdayEndToEndTests.RF_MAR_008_CA1_a_shift_from_22_00_to_06_00_punched_at_21_55_and_06_03_is_one_night_workday_of_the_date_of_its_start_with_8_h_08_min_gross` |
+| RF-MAR-008 CA1, RN-004, RN-005 (turno de 22:00 a 06:00, entrada a las 21:55 y salida a las 06:03: una sola jornada con fecha del lunes, 8 h 08 min brutas, nocturna; a las 00:30 la detección no encola la fecha y un recálculo la deja abierta hasta las 10:00 sin faltantes) | `WorkdayEndToEndTests.RF_MAR_008_CA1_a_shift_from_22_00_to_06_00_punched_at_21_55_and_06_03_is_one_night_workday_of_the_date_of_its_start_with_8_h_08_min_gross` |
 
 ### Pruebas
 
@@ -432,3 +435,45 @@ Revertir el squash. La migración solo agrega una columna nula y un índice: el 
 ### Rollback
 
 Revertir el squash. Solo agrega pruebas.
+
+## 10. Esquema `rep` y hecho diario (parte 17f-1)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Contexto del esquema | `Reporting/Persistence/ReportingDbContext.cs` | `TenantDbContext` del esquema `rep`, con el filtro de tenant de EF y RLS. Lo registra `AddReportingModule`; el migrador aplica sus migraciones con `ReportingSchemaMigration`, después de `integ` (06 §9.1). |
+| Hecho diario | `Persistence/DailyEmployeeFact.cs` | Una fila por trabajador y fecha con relación vigente, también sin jornadas (04 S-01). Las medidas del núcleo, por grupo de 04 §2.2: clave y versiones (`FactVersion`, `CalculationVersion`, `RuleSetVersion`, `UpdatedAtUtc`); estructura vigente (`EmployerId`, `WorkSiteId`, `DepartmentId`); calendario (`DayKind`, `IsHoliday`, `DesignatedToWork`, `WorkdayType`, `ActualWorkdayType`, `ReferenceTimeZone`); modalidad (`EffectiveWorkMode`); `ScheduledMinutes` (`S_d`); minutos trabajados (`GrossMinutes`, pausas computables y no computables, `EarlyArrivalExcludedMinutes`, `EffectiveMinutes` = `W_d`, `ProvisionalMinutes`, `DisputedMinutes`); banderas de jornada (`IsOpen`, `IsIncomplete`, `IsProvisional`, `IsCorrected`, `IsDisputed`, `IsPostClose`, `WorkdayCount`, `MissingPunchOpenCount`). |
+| Comprobaciones | `ReportingDbContext.ConfigureDailyEmployeeFact` | Los valores de `DayKind`, `EffectiveWorkMode` y las dos clasificaciones, con intercalación binaria. Ningún minuto negativo; `W_d` no excede lo trabajado y lo provisional y lo disputado son parte de `W_d` (RN-026, RN-030, RN-162, como en `att.WorkdayRecord`). Un día designado para trabajar es festivo. `FactVersion` desde 1. Una fecha con jornadas dice qué las calculó y cómo se clasifican; una fecha sin jornadas no tiene nada de eso, ni tiempo trabajado, ni jornada abierta, provisional o incompleta, ni faltantes. |
+| Llaves | ídem | Agrupada `(TenantId, WorkdayDate, EmployeeId)`, porque los reportes leen un periodo del tenant, y única `(TenantId, EmployeeId, WorkdayDate)` para el *upsert* de cada fecha (06 ENT-DailyEmployeeFact). |
+| Seguridad | `db/security/table-classes.json` | Clase `Projection` (06 §5.1): la aplicación reescribe y borra filas, siempre dentro de su tenant. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **las medidas del núcleo son las que el cálculo ya produce.** 10 BLK-F1-017 pide el hecho "con las medidas del núcleo (las define 04)", pero 04 no dice cuáles son. Esta parte toma los grupos que BLK-F1-016 y BLK-F1-017 ya calculan, sin `ManagerEmployeeId`, `ScheduleKind`, `ScheduleTemplateId`, `ShiftStartLocalMinute`, `ContinuousShift` ni `NoAgreement`. Las demás columnas de 04 §2.2 llegan como columnas nulas con sus bloques (06 §3.11), la mayoría en BLK-F3-003: `WeekStart`, `PayPeriodId`, sujeción, `X_d`, reparto calendario, extra, primas, puntualidad, incidencias, ausencia, cumplimiento, calidad del registro, verificación, desconexión y viaje.
+- **Ninguna columna "en 0 hasta su bloque".** A diferencia de `att.WorkdayRecord`, un reporte suma el hecho tal cual: un cero pendiente se leería como un cero real.
+- **Sin jornadas, la clasificación queda nula.** RN-045 clasifica una jornada, no un día. `IsCorrected`, `IsDisputed` e `IsPostClose` quedan libres sin jornadas, porque una corrección puede dejar una fecha sin ellas (RN-162, RN-224).
+- `SUPUESTO:` **`FactVersion` es el token de concurrencia.** 06 no pone `RowVersion` en el hecho. Así, dos reescrituras al mismo tiempo de la misma fila (el consumidor de 17f-2 y el barrido de 17f-3) chocan en lugar de perder una.
+- **Sin índice columnstore todavía.** 10 BLK-F3-003 lo trae con las demás columnas. Con las del núcleo y el volumen del MVP basta el índice agrupado por fecha.
+- **Reporting no consume los contratos de Scheduling** (05 §3.4, `ContractWhitelist`). Por eso `ReportingVocabulary` escribe los valores de `DayKind`, `DayMode` y `WorkdayType`, y una prueba de integración los compara con los enumerados de Scheduling.
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| 04 §2.2 y S-01, 06 ENT-DailyEmployeeFact, RN-026, RN-030, RN-162, RN-041, RN-045, RN-140, RN-005 (valores con y sin jornadas, jornada doble, cada comprobación y las llaves) | `ReportingSchemaTests.RN_031_a_daily_fact_keeps_the_values_of_its_domain_its_minutes_and_its_flags_with_or_without_workdays` |
+| SEC-002 (invisible y cerrado a otro tenant, también al actualizar y borrar) | `ReportingSchemaTests.SEC_002_the_daily_facts_of_a_tenant_are_invisible_and_closed_to_another` |
+| SEC-005, TST-046 (la aplicación reescribe y borra la proyección) | `ReportingSchemaTests.SEC_005_the_application_rebuilds_the_daily_fact_with_full_DML` |
+| 06 §9.1 (`rep` después de `integ`) | `OidcClientRegistrationTests.The_migrator_registers_the_clients_right_after_the_identity_schema` |
+
+### Pruebas
+
+- `Jornada.IntegrationTests`: `ReportingSchemaTests` (3 nuevas) en local con SQL Server 2022 y en CI; el orden del migrador incluye `rep`.
+- `Jornada.ArchitectureTests`: 221, sin cambios (el contexto mapea solo `rep`, regla 3).
+
+### Cambios a docs propuestos
+
+- **10 BLK-F1-017 / 04 §2.2:** decir cuáles son las medidas del núcleo del hecho diario (las de esta sección) y que las demás llegan con sus bloques.
+- **06 ENT-DailyEmployeeFact:** `FactVersion` como token de concurrencia de las reescrituras.
+
+### Rollback
+
+Revertir el squash. La tabla es nueva y nada la lee todavía; se puede quitar después con una migración propia (06 §9.1, expand/contract).
