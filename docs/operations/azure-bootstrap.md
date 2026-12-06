@@ -91,11 +91,12 @@ Al final, en **Settings → Secrets and variables → Actions → Variables**, c
 
 ## 7. Pendiente: acceso a la red privada
 
-Key Vault, Azure SQL y Storage solo aceptan conexiones por private endpoint (SEC-038), y Azure Policy niega abrirles el acceso público. Ni un runner de GitHub ni tu equipo llegan a ellos. Hace falta un camino a la VNet para cuatro cosas:
+Key Vault, Azure SQL y Storage solo aceptan conexiones por private endpoint (SEC-038), y Azure Policy niega abrirles el acceso público. Ni un runner de GitHub ni tu equipo llegan a ellos. Hace falta un camino a la VNet para cinco cosas:
 - importar el certificado TLS;
 - guardar los secretos de las apps (por ejemplo, la llave de seudonimización y, desde BLK-F1-009, la pimienta de los códigos de activación `Activation:CodePepper`, base64 de 32 bytes o más, la misma para `Jornada.Api` y `Jornada.Identity`);
 - crear los usuarios contenidos de SQL (`CREATE USER … FROM EXTERNAL PROVIDER WITH OBJECT_ID`, con la salida `databasePrincipalObjectIds`);
-- correr `Jornada.DbMigrator` en cada despliegue (BLK-F0-009).
+- correr `Jornada.DbMigrator` en cada despliegue (BLK-F0-009);
+- publicar los mapas base en el contenedor `basemaps`: desde BLK-F1-010, los municipios del INEGI ([Marco Geoestadístico](marco-geoestadistico.md)).
 
 Las opciones, a decidir por el dueño:
 - **Jobs del pipeline dentro de la VNet** (Azure Container Instances en una subred delegada, con NAT gateway para la salida). No hay que mantener servidores, pero falta confirmar que Mexico Central admita ACI en una VNet: la documentación no lo dice, se valida con `az`.

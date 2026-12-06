@@ -133,9 +133,11 @@ END;
 
 -- plat.Municipality (06 ENT-Municipality, 05 §7.2; BLK-F1-010 parte 10c-2): los municipios del Marco Geoestadístico del INEGI con su límite, para la
 -- geocodificación inversa local, sin tenant ni datos personales (es geografía pública).
---   jornada_app_role: SELECT, lo que lee IMunicipalityLocator (el centro de trabajo y, con 10d, el marcaje); el worker lo hereda. La carga del Marco
---   Geoestadístico (parte 10c-3) agrega sus permisos de escritura con su job.
+--   jornada_app_role: SELECT, lo que lee IMunicipalityLocator (el centro de trabajo y, con 10d, el marcaje); el worker lo hereda.
+--   jornada_worker_role: además DELETE e INSERT, lo que pide el job mensual (MunicipalitiesJob, parte 10c-3) para reemplazar todas las filas en una
+--   transacción con INSERT ... SELECT desde una tabla temporal de su conexión (que no pide permisos). Sin UPDATE ni ALTER: nadie edita una fila.
 IF OBJECT_ID(N'plat.Municipality', N'U') IS NOT NULL
 BEGIN
     GRANT SELECT ON plat.Municipality TO jornada_app_role;
+    GRANT DELETE, INSERT ON plat.Municipality TO jornada_worker_role;
 END;

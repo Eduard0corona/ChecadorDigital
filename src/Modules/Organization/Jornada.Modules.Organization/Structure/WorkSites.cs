@@ -123,7 +123,7 @@ internal static class WorkSiteRules
     /// ubicación").
     /// </summary>
     public static string Zone(WorkSiteDraft draft, string? municipalityCode) =>
-        draft.TimeZone ?? MexicanTimeZones.Suggest(draft.Address!.StateCode, municipalityCode)!;
+        draft.TimeZone ?? MexicoTimeZones.Suggest(draft.Address!.StateCode, municipalityCode)!;
 
     /// <summary>
     /// The municipality of the work site: the one captured; without it, the one its coordinates fall in, by the local reverse geocoding (05 §7.2,

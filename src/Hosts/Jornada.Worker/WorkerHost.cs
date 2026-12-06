@@ -80,7 +80,9 @@ public static class WorkerHost
             module.Add(builder.Services);
         }
 
-        // What only the worker runs of a module: the monthly load of the local base of the networks of anonymizers (05 §7.6, BLK-F1-007 part 7d).
+        // What only the worker runs of a module: the monthly loads of the local bases of the networks of anonymizers (05 §7.6, BLK-F1-007 part 7d) and,
+        // with the container of the base maps (Basemaps:ContainerUri), of the municipalities of INEGI (05 §7.2, BLK-F1-010 part 10c-3).
+        builder.Services.AddJornadaBasemaps(builder.Configuration);
         builder.Services.AddPlatformWorker();
         return builder;
     }

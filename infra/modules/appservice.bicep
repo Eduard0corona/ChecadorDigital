@@ -59,6 +59,9 @@ param keyVaultUri string
 @description('El URI del contenedor tzdb de la cuenta de Storage (05 §12): el Worker publica ahí cada versión validada y cada app carga la más nueva al iniciar.')
 param tzdbContainerUri string
 
+@description('El URI del contenedor basemaps de la cuenta de Storage (05 §7.2): operación publica ahí el Marco Geoestadístico del INEGI y el Worker carga los municipios cada mes (docs/operations/marco-geoestadistico.md).')
+param basemapsContainerUri string
+
 @description('El prefijo de snet-agw cuando hay Application Gateway (staging y prod); vacío sin él (dev). Las apps solo creen X-Forwarded-For y X-Original-Host cuando el salto anterior al front-end de App Service es de esta subred (ADR-IMP-001, SEC-020).')
 param gatewaySubnetAddressPrefix string
 
@@ -101,6 +104,7 @@ var apps = [
     receivesTraffic: true
     // Cifra y descifra las columnas sensibles con la KEK de cada tenant (BLK-F1-002).
     usesTenantKeys: true
+    loadsBasemaps: false
   }
   {
     name: 'app-jornada-id-${environmentName}'
@@ -109,6 +113,7 @@ var apps = [
     additionalIdentityResourceIds: []
     receivesTraffic: true
     usesTenantKeys: false
+    loadsBasemaps: false
   }
   {
     // Sin entrada (05 §18.3): nunca tiene acceso público ni private endpoint.
@@ -122,6 +127,8 @@ var apps = [
     receivesTraffic: false
     // Registra los mismos módulos que la Api, y los de Organización cifran CURP, RFC y NSS (BLK-F1-002 parte 2d-1): sin la KEK no arranca.
     usesTenantKeys: true
+    // MunicipalitiesJob (BLK-F1-010 parte 10c-3) lee cada mes los municipios que operación publica en basemaps (Reader).
+    loadsBasemaps: true
   }
 ]
 
@@ -167,6 +174,11 @@ var clientAddressSettings = union({
   ClientAddress__GatewayNetworks__0: gatewaySubnetAddressPrefix
 })
 
+// Los municipios del Marco Geoestadístico (05 §7.2): solo el Worker los carga; sin este valor el job no se registra.
+var basemapsSettings = {
+  Basemaps__ContainerUri: basemapsContainerUri
+}
+
 var appSettings = [
   for app in apps: union({
     // Nunca Development ni Test en Azure: esos entornos usan llaves efímeras y la autoridad local.
@@ -185,7 +197,7 @@ var appSettings = [
     OTEL_RESOURCE_ATTRIBUTES: 'deployment.environment.name=${environmentName}'
     // Solo Entra ID: la app entra a SQL con su identidad (usuario contenido de 05 §4.4), sin contraseña.
     ConnectionStrings__Sql: 'Server=tcp:${sqlHost},1433;Database=${sqlDatabaseName};Authentication=Active Directory Managed Identity;User Id=${app.identity.clientId};Encrypt=True;TrustServerCertificate=False;Connect Timeout=30'
-  }, clientAddressSettings, app.usesTenantKeys ? tenantKeySettings : {})
+  }, clientAddressSettings, app.usesTenantKeys ? tenantKeySettings : {}, app.loadsBasemaps ? basemapsSettings : {})
 ]
 
 // La connection string no es un secreto: sin Entra ID no permite enviar telemetría.
