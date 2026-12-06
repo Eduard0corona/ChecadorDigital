@@ -1,3 +1,5 @@
+using Jornada.Infrastructure.Persistence;
+using Jornada.Modules.Attendance.Persistence;
 using Jornada.Modules.Attendance.Workdays;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -17,15 +19,28 @@ public static class AttendanceModule
     internal const string Schema = "att";
 
     /// <summary>
-    /// Registers the module in the container: the reading of the inputs of the calculation of a workday (BLK-F1-017), and the command and query handlers
-    /// and validators of this assembly (none yet).
+    /// Registers the module in the container: the context of the <c>att</c> schema and the reading of the inputs of the calculation of a workday
+    /// (BLK-F1-017), and the command and query handlers and validators of this assembly (none yet).
     /// </summary>
     public static IServiceCollection AddAttendanceModule(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
 
+        services.AddTenantDbContext<AttendanceDbContext>(Schema);
         services.AddScoped<WorkdayInputsReader>();
         return services.AddJornadaApplication(typeof(AttendanceModule).Assembly);
+    }
+
+    /// <summary>
+    /// Applies the migrations of the <c>att</c> schema (06 §3.7: today the calculated workdays, the queue of their recalculation and the missing punches).
+    /// Only <c>Jornada.DbMigrator</c> calls it (06 §9.1).
+    /// </summary>
+    /// <param name="connectionString">The connection string of the migrator.</param>
+    /// <param name="cancellationToken">Cancels the migration.</param>
+    public static Task MigrateAsync(string connectionString, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
+        return AttendanceDatabase.MigrateAsync(connectionString, cancellationToken);
     }
 
     /// <summary>

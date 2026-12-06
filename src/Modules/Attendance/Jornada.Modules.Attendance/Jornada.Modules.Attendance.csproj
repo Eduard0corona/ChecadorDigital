@@ -4,7 +4,8 @@
     Módulo Attendance (05 §3.2, §3.3, BLK-F0-003): esquema SQL "att". Cubre jornada calculada (WorkdayRecord), faltantes, retardos y faltas, avisos, justificaciones, horas extra detectadas, resumen semanal, caso de objeción y cierre de periodo.
     Un proyecto con tipos internal; lo único público es AttendanceModule. Sin endpoints ni handlers todavía: desde BLK-F1-016, el motor puro del cálculo de
     jornada en Domain/Workdays (sin E/S), y desde BLK-F1-017 la lectura de sus entradas en Workdays/.
-    Referencias permitidas (05 §3.4 regla 1): SharedKernel, Application y proyectos .Contracts (el propio y, desde BLK-F1-016, el de TimeTracking, por el
+    Desde BLK-F1-017 parte 17b, el esquema att en Persistence/ (jornadas calculadas, cola de recálculo y faltantes).
+    Referencias permitidas (05 §3.4 regla 1): SharedKernel, Application, Infrastructure (persistencia compartida, 05 §3.5, desde 17b) y proyectos .Contracts (el propio y, desde BLK-F1-016, el de TimeTracking, por el
     tipo y el estado de un marcaje, y el de Scheduling, por las horas programadas de un día y la clasificación del art. 60; desde BLK-F1-017, el de
     Organization, por las políticas Attendance del trabajador, y el de Platform, por el catálogo normativo vigente).
     Nunca el proyecto interno de otro módulo.
@@ -22,6 +23,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.SharedKernel\Jornada.SharedKernel.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Application\Jornada.Application.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Infrastructure\Jornada.Infrastructure.csproj" />
     <ProjectReference Include="..\Jornada.Modules.Attendance.Contracts\Jornada.Modules.Attendance.Contracts.csproj" />
     <ProjectReference Include="..\..\TimeTracking\Jornada.Modules.TimeTracking.Contracts\Jornada.Modules.TimeTracking.Contracts.csproj" />
     <ProjectReference Include="..\..\Scheduling\Jornada.Modules.Scheduling.Contracts\Jornada.Modules.Scheduling.Contracts.csproj" />

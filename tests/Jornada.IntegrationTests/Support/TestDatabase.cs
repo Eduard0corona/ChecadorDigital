@@ -86,6 +86,9 @@ public sealed class TestDatabase : IAsyncDisposable
         new TableRule("time.PunchStatusChange", TableClass.AppendOnly),
         new TableRule("time.PunchView", TableClass.Projection),
         new TableRule("time.RejectedSubmission", TableClass.AppendOnly, RetentionDelete: true),
+        new TableRule("att.WorkdayRecord", TableClass.Projection),
+        new TableRule("att.RecalcQueue", TableClass.Projection),
+        new TableRule("att.MissingPunch", TableClass.Projection),
         new TableRule(
             "time.EmployeePunchState",
             TableClass.Suppressible,
@@ -103,7 +106,7 @@ public sealed class TestDatabase : IAsyncDisposable
     public static async Task<TestDatabase> CreateAsync(
         SqlServerFixture sql, string? connectionStringSuffix = null, bool withRowLevelSecurity = true, bool withOutbox = false, Action<IServiceCollection>? configure = null,
         bool withJobs = false, bool withApi = false, bool withIdentity = false, bool withRoles = false, bool withPunches = false, bool readCommittedSnapshot = false,
-        bool withDataKeys = false, bool withLedger = false, bool withSchedules = false)
+        bool withDataKeys = false, bool withLedger = false, bool withSchedules = false, bool withAttendance = false)
     {
         var connectionString = await sql.CreateDatabaseAsync(readCommittedSnapshot);
         if (connectionStringSuffix is not null)
@@ -152,6 +155,11 @@ public sealed class TestDatabase : IAsyncDisposable
             if (withPunches)
             {
                 migrations.Add(new TimeTrackingSchemaMigration());
+            }
+
+            if (withAttendance)
+            {
+                migrations.Add(new AttendanceSchemaMigration());
             }
 
             if (withLedger)

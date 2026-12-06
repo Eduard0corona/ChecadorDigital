@@ -4,6 +4,15 @@
     "api.IdempotencyRecord": {
       "class": "Mutable"
     },
+    "att.MissingPunch": {
+      "class": "Projection"
+    },
+    "att.RecalcQueue": {
+      "class": "Projection"
+    },
+    "att.WorkdayRecord": {
+      "class": "Projection"
+    },
     "compl.AuditEntry": {
       "class": "AppendOnly",
       "retentionDelete": true
