@@ -1,0 +1,293 @@
+using System.Net;
+using System.Text.Json.Nodes;
+using Jornada.Infrastructure.Outbox;
+using Jornada.Infrastructure.Tenancy;
+using Jornada.IntegrationTests.Support;
+using Jornada.Modules.Attendance;
+using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
+using Jornada.Modules.Attendance.Persistence;
+using Jornada.Modules.Attendance.Workdays;
+using Jornada.Modules.Compliance;
+using Jornada.Modules.Organization;
+using Jornada.Modules.Platform;
+using Jornada.Modules.Scheduling;
+using Jornada.Modules.TimeTracking;
+using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
+using Jornada.SharedKernel;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Hosting.Internal;
+using NodaTime;
+using Shouldly;
+
+namespace Jornada.IntegrationTests;
+
+/// <summary>
+/// The calculated workday with the real modules, from the punch to the missing punch (BLK-F1-017 part 17d-4): the punches go through the API
+/// (<c>RecordPunch</c>, 05 §7.1), the worker delivers their <c>WorkdayInputsChangedV1</c> to the consumer of Attendance, which queues the dates in
+/// <c>att.RecalcQueue</c>, and <see cref="RecalculateWorkdaysJob"/> recalculates them with the context of the day of Scheduling, the punches in force of
+/// TimeTracking, the policies of Organization and the legal parameters of Platform; <see cref="MissingPunchDetectionJob"/> queues the open workday once
+/// its deadline passed. The API and the worker share the database and the clock of the test; the jobs run when the test says (no Hangfire server).
+/// </summary>
+public sealed class WorkdayEndToEndTests(SqlServerFixture sql)
+{
+    private const string NineToSix =
+        """{"segments":[{"start":"09:00","end":"18:00"}],"breaks":[{"type":"Meal","window":["14:00","15:00"],"expectedMinutes":60,"punchRequired":false,"computable":false}]}""";
+
+    private const string TenToSix = """{"segments":[{"start":"22:00","end":"06:00"}]}""";
+
+    private static readonly DateTimeZone MexicoCity = DateTimeZoneProviders.Tzdb["America/Mexico_City"];
+
+    private static readonly TenantId Tenant = TestDatabase.TenantA;
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task RF_MAR_010_CA1_an_entry_with_a_schedule_until_18_00_lacks_its_exit_at_22_00_and_its_workday_is_incomplete_without_estimated_hours()
+    {
+        // Wednesday 10 March 2027 in Mexico City (UTC−6 all year): office 09–18 with a meal of 14–15 that does not count; the grace of the missing exit is
+        // the one of Organization by default (4 h), so the workday stays open until 22:00.
+        var wednesday = new LocalDate(2027, 3, 10);
+        var clock = new FieldEncryptionTests.MutableClock(At(wednesday, 9, 0));
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        var (employee, client) = await PlacedWorkerAsync(identity, api, NineToSix);
+        var jobs = new RecordingJobs();
+        await using var worker = await WorkerAsync(identity.Database, clock, jobs);
+
+        // 09:00: the entry, through the API. Its change reaches the queue and the job of the tenant recalculates the date: one workday, open until 22:00.
+        await PunchAsync(client, clock, "ClockIn");
+        await DeliverAsync(worker, identity.Database);
+        jobs.Enqueued.ShouldBe([Tenant], "the consumer asks for the job of the tenant");
+        await RecalculateAsync(worker);
+        var open = (await RecordsAsync(worker, employee)).ShouldHaveSingleItem();
+        open.ShouldSatisfyAllConditions(
+            () => open.WorkdayDate.ShouldBe(wednesday.ToDateOnly()),
+            () => (open.ReferenceTimeZone, open.WorkdayType, open.ScheduledMinutes).ShouldBe(("America/Mexico_City", "Day", 480)),
+            () => (open.FirstClockInUtc, open.LastClockOutUtc).ShouldBe((At(wednesday, 9, 0).ToDateTimeUtc(), (DateTime?)null)),
+            () => (open.IsOpen, open.OpenUntilUtc).ShouldBe((true, (DateTime?)At(wednesday, 22, 0).ToDateTimeUtc()), "the end of the schedule plus 4 h (RN-005)"),
+            () => open.IsIncomplete.ShouldBeFalse("an open workday does not lack its exit yet"));
+        (await MissingAsync(worker, employee)).ShouldBeEmpty();
+
+        // 21:59: the detection of the tenant finds nothing past its deadline.
+        clock.Now = At(wednesday, 21, 59);
+        await DetectAsync(worker);
+        jobs.Enqueued.Count.ShouldBe(1);
+        (await QueueAsync(worker)).ShouldBeEmpty();
+
+        // 22:00 without the exit (RF-MAR-010 CA1): the detection queues the date and asks for the job, whose recalculation closes the workday as incomplete
+        // with no estimated hours and opens MissingPunch(ClockOut).
+        clock.Now = At(wednesday, 22, 0);
+        await DetectAsync(worker);
+        jobs.Enqueued.ShouldBe([Tenant, Tenant]);
+        (await QueueAsync(worker)).ShouldBe([(employee, wednesday.ToDateOnly(), MissingPunchDetectionJob.Reason)]);
+        await RecalculateAsync(worker);
+        var incomplete = (await RecordsAsync(worker, employee)).ShouldHaveSingleItem();
+        incomplete.ShouldSatisfyAllConditions(
+            () => (incomplete.IsOpen, incomplete.OpenUntilUtc, incomplete.IsIncomplete).ShouldBe((false, (DateTime?)null, true)),
+            () => (incomplete.FirstClockInUtc, incomplete.LastClockOutUtc).ShouldBe((At(wednesday, 9, 0).ToDateTimeUtc(), (DateTime?)null)),
+            () => (incomplete.GrossMinutes, incomplete.EffectiveMinutes, incomplete.ProvisionalMinutes, incomplete.OrdinaryMinutes)
+                .ShouldBe((0, 0, 0, 0), "no hours are estimated for the missing exit (RF-MAR-010 CA1, P-2)"));
+        var missing = (await MissingAsync(worker, employee)).ShouldHaveSingleItem();
+        (missing.WorkdayDate, missing.MissingType, missing.Status, missing.DetectedAtUtc)
+            .ShouldBe((wednesday.ToDateOnly(), "ClockOut", AttendanceVocabulary.Open, At(wednesday, 22, 0).ToDateTimeUtc()));
+        (await QueueAsync(worker)).ShouldBeEmpty();
+
+        // The system detects and asks for a correction; it never creates the exit (P-2). The event goes out once, for Notifications (RF-MAR-010).
+        (await PunchesAsync(identity.Database, employee)).ShouldBe(["ClockIn"]);
+        (await EventsAsync(identity.Database, nameof(MissingPunchDetectedV1))).ShouldHaveSingleItem().TenantId.ShouldBe(Tenant.Value);
+    }
+
+    [Fact]
+    public async Task RF_MAR_008_CA1_a_shift_from_22_00_to_06_00_punched_at_21_55_and_06_03_is_one_night_workday_of_the_date_of_its_start_with_8_h_08_min_gross()
+    {
+        // Monday 8 March 2027 in Mexico City: the shift of 22:00 to 06:00 of Monday ends on Tuesday (8 h, over the 7 h of art. 61, so the administrator
+        // accepts the warnings of RN-047). The entry of 21:55 is within the window of association of the shift (± 4 h of its start), so its workday has the
+        // date of Monday (RN-004).
+        var monday = new LocalDate(2027, 3, 8);
+        var tuesday = monday.PlusDays(1);
+        var clock = new FieldEncryptionTests.MutableClock(At(monday, 21, 55));
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        var (employee, client) = await PlacedWorkerAsync(identity, api, TenToSix, acceptWarnings: true);
+        var jobs = new RecordingJobs();
+        await using var worker = await WorkerAsync(identity.Database, clock, jobs);
+
+        // 21:55: the entry. After midnight the workday of Monday is still open, until its end plus 4 h (10:00 of Tuesday).
+        await PunchAsync(client, clock, "ClockIn");
+        await DeliverAsync(worker, identity.Database);
+        await RecalculateAsync(worker);
+        clock.Now = At(tuesday, 0, 30);
+        await DetectAsync(worker);
+        var open = (await RecordsAsync(worker, employee)).ShouldHaveSingleItem();
+        (open.WorkdayDate, open.IsOpen, open.OpenUntilUtc).ShouldBe((monday.ToDateOnly(), true, (DateTime?)At(tuesday, 10, 0).ToDateTimeUtc()));
+
+        // 06:03 of Tuesday: the exit closes the same workday.
+        clock.Now = At(tuesday, 6, 3);
+        await PunchAsync(client, clock, "ClockOut");
+        await DeliverAsync(worker, identity.Database);
+        await RecalculateAsync(worker);
+        var night = (await RecordsAsync(worker, employee)).ShouldHaveSingleItem("one workday, not one per calendar day");
+        night.ShouldSatisfyAllConditions(
+            () => night.WorkdayDate.ShouldBe(monday.ToDateOnly(), "the date of the start of its shift"),
+            () => (night.FirstClockInUtc, night.LastClockOutUtc).ShouldBe((At(monday, 21, 55).ToDateTimeUtc(), (DateTime?)At(tuesday, 6, 3).ToDateTimeUtc())),
+            () => night.GrossMinutes.ShouldBe(8 * 60 + 8, "8 h 08 min gross"),
+            () => (night.WorkdayType, night.ActualWorkdayType).ShouldBe(("Night", "Night")),
+            () => (night.IsOpen, night.OpenUntilUtc, night.IsIncomplete).ShouldBe((false, (DateTime?)null, false)));
+        (await MissingAsync(worker, employee)).ShouldBeEmpty();
+        (await QueueAsync(worker)).ShouldBeEmpty();
+    }
+
+    private static Instant At(LocalDate date, int hour, int minute) => date.At(new LocalTime(hour, minute)).InZoneStrictly(MexicoCity).ToInstant();
+
+    /// <summary>
+    /// A worker of tenant A in Mexico City who punches from the browser, with the template given on every weekday assigned to them from 1 March 2027
+    /// through the API, as an administrator does it.
+    /// </summary>
+    private static async Task<(EmployeeId Employee, HttpClient Client)> PlacedWorkerAsync(IdentityServer identity, ApiServer api, string day, bool acceptWarnings = false)
+    {
+        using var admin = await DayContextTests.AdminAsync(identity, api);
+        var (employee, client) = await PunchPipelineTests.WorkerAsync(identity, api, hired: "2027-01-04");
+        var template = await DayContextTests.TemplateAsync(admin, "T" + Guid.NewGuid().ToString("N")[..6].ToUpperInvariant(), day, acceptWarnings);
+        await DayContextTests.PostIdAsync(
+            admin,
+            "/api/v1/schedule-assignments",
+            new JsonObject { ["targetType"] = "Employee", ["targetId"] = employee, ["workScheduleId"] = template, ["validFrom"] = "2027-03-01" });
+        return (EmployeeId.From(employee), client);
+    }
+
+    /// <summary>
+    /// The worker over the database of the API (its owner, so the dispatcher can claim the outbox) with the real modules that the recalculation reads, the
+    /// clock of the test as both clocks (<see cref="IClock"/> and the <see cref="TimeProvider"/> the outbox claims its messages with) and the jobs of the
+    /// recalculation recorded, not enqueued. The schema <c>att</c> is migrated first: the API does not have it.
+    /// </summary>
+    private static async Task<ServiceProvider> WorkerAsync(TestDatabase database, FieldEncryptionTests.MutableClock clock, RecordingJobs jobs)
+    {
+        await new Jornada.DbMigrator.DatabaseMigrator([new Jornada.DbMigrator.AttendanceSchemaMigration()], TestDatabase.Classification)
+            .MigrateAsync(database.ConnectionString, Token);
+        return TestDatabase.BuildServices(database.ConnectionString, services =>
+        {
+            services.AddJornadaTime();
+            services.Replace(ServiceDescriptor.Singleton<IClock>(clock));
+            services.Replace(ServiceDescriptor.Singleton<TimeProvider>(new ClockTime(clock)));
+            services.AddLogging();
+            services.AddMetrics();
+            services.AddPlatformModule();
+            services.AddOrganizationModule();
+            services.AddComplianceModule();
+            services.AddSchedulingModule();
+            services.AddTimeTrackingModule();
+            services.AddAttendanceModule();
+            services.AddAuditLogOfTheHost();
+            services.AddJornadaEncryption(new ConfigurationBuilder().Build(), new HostingEnvironment { EnvironmentName = Environments.Development });
+            services.AddOutboxDispatcher();
+            services.AddUnusedHangfire();
+            services.AddSingleton<IWorkdayRecalculationJobs>(jobs);
+            services.AddAttendanceWorker();
+        });
+    }
+
+    private static async Task PunchAsync(HttpClient client, FieldEncryptionTests.MutableClock clock, string type)
+    {
+        var (status, body) = await PunchPipelineTests.PostAsync(client, PunchPipelineTests.Envelope(Guid.CreateVersion7(), type, PunchPipelineTests.WallClock(clock.Now)));
+        status.ShouldBe(HttpStatusCode.Created, body.ToJsonString());
+        ((string?)body["punch"]!["status"]).ShouldBe("Valid");
+    }
+
+    /// <summary>
+    /// Delivers the messages of the outbox to their consumers, as the worker does, and checks every change of the inputs of a workday was delivered. The
+    /// events nobody consumes yet (<c>PunchRecordedV1</c>, <c>ScheduleAssignmentChangedV1</c>) stay in the outbox as types the worker does not know: the
+    /// open question Q12 of BLK-F1-006.
+    /// </summary>
+    private static async Task DeliverAsync(ServiceProvider worker, TestDatabase database)
+    {
+        var dispatcher = worker.GetRequiredService<OutboxDispatcher>();
+        while (await dispatcher.DispatchBatchAsync(Token) > 0)
+        {
+        }
+
+        var changes = await EventsAsync(database, nameof(WorkdayInputsChangedV1));
+        changes.ShouldNotBeEmpty();
+        changes.Where(static message => message.ProcessedAtUtc is null).Select(static message => message.LastError).ShouldBeEmpty("every change was delivered");
+    }
+
+    private static async Task RecalculateAsync(ServiceProvider worker)
+    {
+        using var tenantScope = TenantScope.Begin(Tenant);
+        await using var scope = worker.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<RecalculateWorkdaysJob>().RunAsync(Tenant, Token);
+    }
+
+    private static async Task DetectAsync(ServiceProvider worker)
+    {
+        using var tenantScope = TenantScope.Begin(Tenant);
+        await using var scope = worker.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<MissingPunchDetectionJob>().RunAsync(Tenant, Token);
+    }
+
+    private static async Task<List<WorkdayRecord>> RecordsAsync(ServiceProvider worker, EmployeeId employee)
+    {
+        using var tenantScope = TenantScope.Begin(Tenant);
+        await using var scope = worker.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<AttendanceDbContext>().WorkdayRecords.AsNoTracking()
+            .Where(row => row.EmployeeId == employee).OrderBy(static row => row.WorkdayDate).ThenBy(static row => row.Ordinal).ToListAsync(Token);
+    }
+
+    private static async Task<List<MissingPunchRecord>> MissingAsync(ServiceProvider worker, EmployeeId employee)
+    {
+        using var tenantScope = TenantScope.Begin(Tenant);
+        await using var scope = worker.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<AttendanceDbContext>().MissingPunches.AsNoTracking()
+            .Where(row => row.EmployeeId == employee).ToListAsync(Token);
+    }
+
+    private static async Task<List<(EmployeeId Employee, DateOnly Date, string Reason)>> QueueAsync(ServiceProvider worker)
+    {
+        using var tenantScope = TenantScope.Begin(Tenant);
+        await using var scope = worker.CreateAsyncScope();
+        var rows = await scope.ServiceProvider.GetRequiredService<AttendanceDbContext>().RecalcQueue.AsNoTracking()
+            .OrderBy(static entry => entry.WorkdayDate).ToListAsync(Token);
+        return [.. rows.Select(static entry => (entry.EmployeeId, entry.WorkdayDate, entry.Reason))];
+    }
+
+    /// <summary>The types of the punches of the worker, in the order they were recorded.</summary>
+    private static async Task<List<string>> PunchesAsync(TestDatabase database, EmployeeId employee)
+    {
+        await using var connection = await database.OpenAsync(Tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT PunchType FROM [time].Punch WHERE EmployeeId = @employee ORDER BY LedgerSeq;";
+        command.Parameters.AddWithValue("@employee", employee.Value);
+        await using var reader = await command.ExecuteReaderAsync(Token);
+        var types = new List<string>();
+        while (await reader.ReadAsync(Token))
+        {
+            types.Add(reader.GetString(0));
+        }
+
+        return types;
+    }
+
+    private static async Task<List<OutboxMessageRow>> EventsAsync(TestDatabase database, string type) =>
+        [.. (await PunchPipelineTests.EventsAsync(database)).Where(message => message.Type == type)];
+
+    /// <summary>The clock of the test as a <see cref="TimeProvider"/>; its timers are the ones of the system.</summary>
+    private sealed class ClockTime(IClock clock) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => clock.GetCurrentInstant().ToDateTimeOffset();
+    }
+
+    /// <summary>The jobs of the recalculation the consumer and the detection ask for: the test runs them itself.</summary>
+    private sealed class RecordingJobs : IWorkdayRecalculationJobs
+    {
+        public List<TenantId> Enqueued { get; } = [];
+
+        public List<(TenantId Tenant, Instant At)> Scheduled { get; } = [];
+
+        public void Enqueue(TenantId tenant) => Enqueued.Add(tenant);
+
+        public void Schedule(TenantId tenant, Instant at) => Scheduled.Add((tenant, at));
+    }
+}
