@@ -1,6 +1,6 @@
 # BLK-F1-017 — Proyección de jornada, recálculo y faltantes (Attendance)
 
-> **Estado (6-dic-2026):** en curso. Partes 17a-1, 17a-2 y 17a-3 en `main` ([Eduard0corona/ChecadorDigital#232](https://github.com/Eduard0corona/ChecadorDigital/pull/232), [Eduard0corona/ChecadorDigital#233](https://github.com/Eduard0corona/ChecadorDigital/pull/233) y [Eduard0corona/ChecadorDigital#234](https://github.com/Eduard0corona/ChecadorDigital/pull/234)); 17b (esquema `att`) en revisión.
+> **Estado (6-dic-2026):** en curso. Partes 17a-1, 17a-2, 17a-3 y 17b en `main` ([Eduard0corona/ChecadorDigital#232](https://github.com/Eduard0corona/ChecadorDigital/pull/232), [Eduard0corona/ChecadorDigital#233](https://github.com/Eduard0corona/ChecadorDigital/pull/233), [Eduard0corona/ChecadorDigital#234](https://github.com/Eduard0corona/ChecadorDigital/pull/234) y [Eduard0corona/ChecadorDigital#235](https://github.com/Eduard0corona/ChecadorDigital/pull/235)); 17c-1 (recálculo de una fecha) en revisión.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que los bloques anteriores de F1, que se integran en serie. BLK-F1-011 a BLK-F1-015 siguen saltados: BLK-F1-011 necesita credenciales de Play Integrity y atestación nativa, y BLK-F1-015 una cuenta WORM real en *staging*. BLK-F1-017 depende solo de BLK-F1-016 y BLK-F0-005, que ya están en `main`.
 >
@@ -11,7 +11,9 @@
 >    - **17a-2**: los marcajes vigentes de un trabajador en un intervalo, en un contrato de consulta nuevo de TimeTracking (`ITimeTrackingQueries`), con su estado vigente y su tipo de pausa.
 >    - **17a-3**: las políticas `Attendance.*` del trabajador en una fecha y el tope diario de la empresa (Organization.Contracts), y el ensamblado en Attendance de `WorkdayInputs` y `WorkdayRuleSet` con el catálogo vigente (`ILegalParameters`).
 > 2. **17b — esquema `att`**: `AttendanceDbContext`, `att.WorkdayRecord`, `att.RecalcQueue` y `att.MissingPunch` (06 §3.7), migraciones, RLS y permisos (`db/security`), y su registro en `Jornada.DbMigrator`.
-> 3. **17c — recálculo**: el consumidor de `WorkdayInputsChangedV1` encola en `att.RecalcQueue` (coalescida por trabajador y día) y encola un `RecalculateWorkdaysJob` por tenant con deduplicación (06 ENT-RecalcQueue). El job toma lotes, arma las entradas (17a), calcula, guarda `WorkdayRecord` versionado (`Revision`, `CalculationVersion`, `RuleSetVersion`, `LastRecalcReason`) y publica `WorkdayRecalculatedV1`. Idempotente (RN-223).
+> 3. **17c — recálculo**, en dos partes:
+>    - **17c-1** (§5): el comando que recalcula un trabajador y una fecha. Arma las entradas (17a), calcula, guarda `WorkdayRecord` versionado (`Revision`, `CalculationVersion`, `RuleSetVersion`, `LastRecalcReason`) y publica `WorkdayRecalculatedV1`. Idempotente (RN-223).
+>    - **17c-2**: el consumidor de `WorkdayInputsChangedV1` encola en `att.RecalcQueue` (coalescida por trabajador y día) y encola un `RecalculateWorkdaysJob` por tenant con deduplicación (06 ENT-RecalcQueue). El job toma lotes y envía el comando de 17c-1 por cada fila.
 > 4. **17d — faltantes (RN-025, RF-MAR-010)**: `att.MissingPunch` desde las anomalías del motor, `MissingPunchDetectionJob` cada 5 min por tenant (05 §9.3), `MissingPunchDetectedV1`, la resolución por marcaje tardío y la marca de escalamiento tras `P.Attendance.missing_punch_escalation_days`.
 > 5. **17e — fuera de secuencia (RN-022, D18)**: el marcaje que el motor reporta `OutOfSequence` pasa a "en revisión" con un `PunchStatusChange` que registra TimeTracking. Es la parte de Attendance de TST-031 (b).
 > 6. **17f — hecho diario (04 §2.2, §2.7)**: `rep.DailyEmployeeFact` con las medidas del núcleo, el consumidor de `WorkdayRecalculatedV1` en Reporting (`FactVersion + 1`) y el barrido nocturno `d−7..d` que reconcilia y completa las filas densas.
@@ -99,7 +101,7 @@ Revertir el PR. Nadie consume la consulta todavía (Attendance la leerá en 17a-
 |---|---|---|
 | Políticas de la jornada | `Organization.Contracts/WorkdayPolicies.cs`, `IOrganizationQueries.GetWorkdayPoliciesAsync` | Las siete claves `Attendance.*` que lee el motor (RN-004, RN-005, RN-023, RN-026, RN-027). Cada una se resuelve por RN-220 en los niveles donde está el trabajador en la fecha de la jornada (`PolicyPlacements.LoadAsync`) o toma el valor por omisión de 03 §12.3 (`WorkdayPolicyValues`). Es nula si el trabajador no está colocado ese día, la misma condición con la que `GetDayContext` no da contexto. |
 | Tope diario de menores | `LegalParameterKeys.MinorsUnder16DailyMaxHours` | Nombre de la clave `minors_u16_daily_max_hours` que ya siembra `LFT-2026-05`; el valor sale del catálogo. |
-| Lectura de las entradas | `Attendance/Workdays/WorkdayInputsReader.cs`, registrada en `AddAttendanceModule` | Para (trabajador, `d`): las políticas de `d`, los contextos de `d−2..d+2` (Scheduling, con las pausas de 17a-1), los marcajes vigentes de `d−1..d+1` (TimeTracking, 17a-2) y los valores legales de `d` (`ILegalParameters`). Arma `WorkdayInputs` y `WorkdayRuleSet`. Devuelve nulo si no hay políticas o contexto de `d`. Solo lee: el recálculo (17c) calcula y guarda. |
+| Lectura de las entradas | `Attendance/Workdays/WorkdayInputsReader.cs`, registrada en `AddAttendanceModule` | Para (trabajador, `d`): las políticas de `d`, los contextos de `d−2..d+2` (Scheduling, con las pausas de 17a-1), los marcajes vigentes de `d−1..d+1` (TimeTracking, 17a-2) y los valores legales de `d` (`ILegalParameters`). Arma `WorkdayInputs` y `WorkdayRuleSet`. Devuelve nulo si no hay políticas o contexto de `d` o, desde 17c-1, si el trabajador no tiene relación laboral y adscripción en `d`. Solo lee: el recálculo (17c) calcula y guarda. |
 | Referencias | `Jornada.Modules.Attendance.csproj` | Organization.Contracts y Platform.Contracts, que 05 §3.4 ya permite a Attendance (`ContractWhitelist`). |
 
 ### Decisiones y `SUPUESTO:`
@@ -192,3 +194,52 @@ Revertir el PR. Nadie llama todavía al lector (lo usará el recálculo de 17c);
 ### Rollback
 
 Revertir el PR. Las tablas nuevas están vacías y nadie las escribe todavía (17c es el primero); por expand/contract (06 §9.1) la migración no se deshace, y una versión anterior del código simplemente las ignora.
+
+## 5. Recálculo de una fecha (parte 17c-1)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Comando del recálculo | `Attendance/Workdays/RecalculateWorkday.cs` (`RecalculateWorkdayCommand`, interno) | Para (trabajador, `d`, razón): lee las filas guardadas de `d`, arma las entradas (17a-3), calcula con el motor y conserva solo las jornadas con `WorkdayDate = d`, fila por fila de `Ordinal`. Una fila cuyos valores no cambian no se escribe, una nueva se agrega y una que la fecha ya no tiene se borra. Si algo cambió, toda fila de la fecha toma la siguiente revisión, la razón y el instante, y `WorkdayRecalculatedV1` sale con el commit (outbox). Si nada cambió, no escribe ni publica (RN-223). Corre en la tubería de comandos (transacción, auditoría a log y métricas); la cola de 17c-2 lo enviará. |
+| Llenado de la fila | `Workdays/WorkdayRecords.cs` | Las columnas que calcula el motor: dimensiones, zona de referencia, modalidad, tipo de día y de jornada, instantes esperados y reales, `ScheduledMinutes` y los siete minutos del motor, las banderas de RN-031 salvo `IsPostClose`, `SegmentsJson` (tramos, pausas tomadas y deducidas, alertas, anomalías y marcajes), `CalendarSplitJson`, `PolicyVersionsJson`, `RuleSetVersion` y `CalculationVersion` = 1. No toca la llave, la revisión ni las columnas de los bloques que vienen. |
+| Dimensiones | `Organization.Contracts/EmployeePlacements.cs`, `WorkdayInputsReader` | La razón social de la relación laboral, y el centro y el departamento de la adscripción, vigentes en `d`. `AdscriptionPeriod.DepartmentId` es nuevo (opcional). |
+| Evento | `Attendance.Contracts/IntegrationEvents/WorkdayRecalculatedV1.cs` | `employeeId`, `workdayDate`, `revision` y `flags` (07 §5.2). `flags` es el OR de las banderas de las jornadas de la fecha (`WorkdayStates`, con los valores de `WorkdayFlags` del motor). |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **La revisión es una para toda la fecha** (06 la guarda en cada fila). Crece con cada cambio mientras la fecha tiene jornadas y vuelve a 1 cuando una fecha que quedó sin jornadas las tiene otra vez, porque ninguna fila guarda la última. El evento lleva 0 cuando la fecha quedó sin jornadas. Quien consume el evento vuelve a leer la fecha, así que ni el número ni el orden de los eventos deciden nada; tampoco se guarda historial por recálculo (06 `SUPUESTO S-06`).
+- `SUPUESTO:` **`CalendarSplitJson` se calcula ya**: los minutos efectivos por fecha local de la zona de referencia, partidos en cada medianoche (RN-049). Las columnas de domingo, descanso y festivo de RN-049 (`IsSundayWork`, `RestDayWorkMinutes`, `HolidayWorkMinutes`) son de un bloque posterior y quedan en 0.
+- `SUPUESTO:` **`PolicyVersionsJson` guarda los valores usados, no solo sus versiones.** Lleva las siete políticas `Attendance.*` con su clave completa y, por cada valor legal, su clave, su `ParameterId`, su conjunto y su valor. `RuleSetVersion` son los primeros 32 caracteres hexadecimales del SHA-256 de ese JSON, así que dos cálculos con los mismos valores tienen la misma versión.
+- `SUPUESTO:` **`PayPeriodId`, `AgreementVersionId` y `LateArrivalNoticeId` quedan nulos e `IsPostClose` en falso hasta sus bloques**: periodos y cierre (RN-224), convenios (BLK-F1-020) y avisos de retardo (BLK-F2-005).
+- `SUPUESTO:` **La razón (`LastRecalcReason`) es un código de 1 a 48 letras o dígitos ASCII.** 17c-2 usará el nombre del cambio que encoló la fecha (`WorkdayInputsChange`).
+- **Un cambio se detecta con el seguimiento de EF después de llenar la fila:** si ningún valor cambió, la fila queda `Unchanged` y no se escribe. Por eso los instantes se truncan al milisegundo, como `datetime2(3)`, y los JSON son deterministas (orden fijo, `Utf8JsonWriter`).
+- **Dos recálculos de la misma fecha a la vez chocan** en la llave o en `RowVersion`. El que pierde lanza y quien lo envió lo reintenta (Hangfire en 17c-2).
+- **La prueba de integración usa dobles de los cuatro contratos** (Scheduling, TimeTracking, Organization y el catálogo). La prueba con los módulos reales llega con el job de 17c-2.
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| RN-223, 05 §11.2 (idempotente, siguiente revisión, fecha sin jornadas, evento con el commit) | `RecalculateWorkdayTests.RN_223_a_date_is_written_and_published_only_when_its_workdays_change` (integración, en CI) |
+| SEC-002 (cada tenant recalcula solo sus filas) | `RecalculateWorkdayTests.SEC_002_the_recalculation_of_a_tenant_neither_sees_nor_touches_the_workdays_of_another` (integración, en CI) |
+| Razón del recálculo | `RecalculateWorkdayTests.A_reason_that_is_not_a_code_of_its_column_is_rejected_and_nothing_is_written` (4 casos, integración, en CI) |
+| RN-031, 06 ENT-WorkdayRecord (valores de la fila y banderas del evento) | `WorkdayRecordsTests.RN_031_a_row_keeps_the_values_the_engine_calculated_and_the_structure_of_the_worker`, `RN_031_the_flags_of_a_row_are_those_of_the_event`, `An_instant_is_kept_to_the_millisecond` |
+| RN-025, RN-026 (anomalías, pausas deducidas y alertas en `SegmentsJson`) | `WorkdayRecordsTests.RN_025_RN_026_the_segments_keep_the_anomalies_the_breaks_deducted_and_their_alerts` |
+| RN-049 (reparto por fecha local, con cambio de horario) | `WorkdayRecordsTests.RN_049_the_effective_time_is_split_by_local_date_of_the_reference_zone` |
+| RN-222 (valores usados y su versión) | `WorkdayRecordsTests.RN_222_the_row_keeps_the_values_it_used_and_their_version`, `WorkdayInputsReaderTests.RN_222_the_values_are_the_policies_of_the_worker_and_the_legal_values_in_force_on_the_date` |
+| RN-223 (llenar no toca la llave, la revisión ni las columnas futuras) | `WorkdayRecordsTests.RN_223_filling_a_row_leaves_its_key_its_revision_and_the_columns_of_the_blocks_to_come` |
+| Dimensiones vigentes en la fecha | `WorkdayInputsReaderTests.The_dimensions_of_the_workday_are_the_employer_the_work_site_and_the_department_in_force_on_the_date`, `A_worker_who_is_not_placed_on_the_date_has_no_workday_to_calculate` |
+
+### Pruebas
+
+- `Jornada.Modules.Attendance.Tests`: 305 (8 nuevas). `Jornada.Modules.Organization.Tests` 529, `Jornada.Modules.TimeTracking.Tests` 268 y `Jornada.ArchitectureTests` 221 sin cambios.
+- `Jornada.IntegrationTests`: `RecalculateWorkdayTests` (3 pruebas, 6 casos). Corren en CI.
+- `dotnet ef migrations has-pending-model-changes` para `AttendanceDbContext`: sin cambios pendientes.
+
+### Cambios a docs propuestos
+
+- **07 §5.2 `WorkdayRecalculatedV1`:** decir qué `revision` lleva una fecha que quedó sin jornadas (aquí 0) y que `flags` junta las banderas de todas las jornadas de la fecha.
+- **06 §3.7 ENT-WorkdayRecord:** fijar el formato de `PolicyVersionsJson` y cómo se obtiene `RuleSetVersion` (aquí, del hash de ese JSON), y decir si `Revision` es por fecha o por fila.
+
+### Rollback
+
+Revertir el PR. Nadie envía todavía el comando (lo hará la cola de 17c-2) y no hay migraciones. `AdscriptionPeriod.DepartmentId` es un parámetro opcional nuevo del contrato.
