@@ -1,6 +1,6 @@
 # BLK-F1-017 — Proyección de jornada, recálculo y faltantes (Attendance)
 
-> **Estado (6-dic-2026):** en curso. Parte 17a-1 en revisión.
+> **Estado (6-dic-2026):** en curso. Parte 17a-1 en `main` ([Eduard0corona/ChecadorDigital#232](https://github.com/Eduard0corona/ChecadorDigital/pull/232)); 17a-2 en revisión.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que los bloques anteriores de F1, que se integran en serie. BLK-F1-011 a BLK-F1-015 siguen saltados: BLK-F1-011 necesita credenciales de Play Integrity y atestación nativa, y BLK-F1-015 una cuenta WORM real en *staging*. BLK-F1-017 depende solo de BLK-F1-016 y BLK-F0-005, que ya están en `main`.
 >
@@ -38,6 +38,7 @@
 | ID | Prueba(s) |
 |---|---|
 | RN-026 (cada pausa con su tipo, ventana, minutos, `punchRequired` y `computable`, en el orden de la plantilla) | `ScheduledDayTests.RN_026_each_break_comes_in_the_order_of_the_template_…`, `RN_026_each_of_the_five_types_of_break_keeps_its_type` (5 casos) |
+| RN-026 (la ventana se publica completa aunque rebase el tramo, y solo se descuenta lo que cae dentro; MINOR de [Eduard0corona/ChecadorDigital#232](https://github.com/Eduard0corona/ChecadorDigital/pull/232), en 17a-2) | `ScheduledDayTests.RN_026_a_window_that_goes_past_the_segment_comes_whole_…` |
 | RN-003 (la ventana en la zona del día; después de medianoche; un día sin pausas) | `ScheduledDayTests.RN_003_the_window_of_a_break_after_midnight_belongs_to_the_next_date_…` |
 | TST-003 (la ventana en Ciudad Juárez la noche del cambio de horario) | `ScheduledDayTests.RN_003_in_Ciudad_Juarez_the_window_of_a_break_takes_the_offset_of_its_own_wall_clock_minutes_…` |
 | `GetDayContextAsync` publica las pausas (contrato) | `DayContextTests.The_context_of_a_day_has_its_mode_the_zone_that_mode_gives_and_the_schedule_converted_in_that_zone` (integración, en CI) |
@@ -54,3 +55,40 @@
 ### Rollback
 
 Revertir el PR. Nadie consume `ScheduledHours.Breaks` todavía (Attendance lo leerá en 17a-3); no hay migraciones ni datos.
+
+## 2. Marcajes vigentes de un trabajador (parte 17a-2)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Contrato de consulta | `TimeTracking.Contracts/ITimeTrackingQueries.cs` | `GetPunchesInForceAsync(employee, interval)`: los marcajes cuya hora vigente cae en el intervalo, el inicio incluido y el fin no. Solo lectura, en el tenant del ámbito, con identificadores (05 §3.4). |
+| Marcaje vigente | `PunchInForce` | Id, tipo vigente, hora vigente, `ReceivedAt` (tercera llave de RN-021), estado vigente (RN-180), `Corrected`, `Disputed` y tipo de pausa (`PunchBreakTypeCode`, con número fijo). Es lo que el motor lee como `WorkdayPunch`. |
+| Implementación | `TimeTrackingQueries.cs`, registrada en `AddTimeTrackingModule` | Une `time.PunchView` (valores vigentes, 06 ENT-PunchView) con `time.Punch` (lo que nunca cambia: recepción y tipo de pausa), filtra por trabajador y hora vigente y ordena por hora, recepción e id. EF con el filtro de tenant y la RLS. |
+| Vocabulario | `PunchCodes.BreakCodeOf` | Traduce la columna `BreakType` al código del contrato; un valor fuera del vocabulario es una excepción. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **La consulta devuelve también los invalidados.** RN-020 los saca de las horas, pero el motor los necesita para marcar la jornada en la que caen (`Corrected`, `Disputed`; 16d, "Marcajes invalidados"). El motor ya los filtra.
+- `SUPUESTO:` **El intervalo se filtra por la hora vigente, no por la original.** El cálculo agrupa por la hora vigente (RN-162). Hasta BLK-F1-019 las dos son iguales. El índice agrupado de `PunchView` empieza por `(TenantId, EmployeeId)`, así que la búsqueda queda acotada al trabajador aunque el rango de horas no use el índice.
+- **El tipo de pausa es el original.** Una corrección de BLK-F1-019 que cambie el tipo de pausa tendrá que llegar a `PunchView`; hoy esa vista no tiene la columna (06 ENT-PunchView tampoco).
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| RN-020, RN-021, RN-162, RN-180 (valores y estado vigentes, invalidados incluidos, orden, recepción, tipo de pausa) | `TimeTrackingQueriesTests.The_punches_of_a_worker_come_with_their_values_in_force_…` (integración, en CI) |
+| SEC-002 (la consulta queda en el tenant del ámbito) | ídem, la lectura desde el tenant B |
+| Vocabulario del tipo de pausa | `PunchCodesTests.Each_type_of_break_of_the_column_maps_to_the_type_of_the_same_name_in_the_queries_of_other_modules` |
+
+### Pruebas
+
+- `Jornada.Modules.TimeTracking.Tests`: 268 (1 nueva).
+- `Jornada.Modules.Scheduling.Tests`: 310 (1 nueva, el MINOR de [Eduard0corona/ChecadorDigital#232](https://github.com/Eduard0corona/ChecadorDigital/pull/232) sobre la ventana completa, §1).
+- `Jornada.IntegrationTests`: `TimeTrackingQueriesTests` (1 nueva); corre en CI.
+
+### Cambios a docs propuestos
+
+- **07 (contratos entre módulos) / 05 §3.4:** listar `ITimeTrackingQueries.GetPunchesInForce` como la consulta síncrona con la que Attendance lee los marcajes vigentes.
+
+### Rollback
+
+Revertir el PR. Nadie consume la consulta todavía (Attendance la leerá en 17a-3); no hay migraciones ni datos.

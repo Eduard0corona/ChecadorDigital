@@ -1,5 +1,6 @@
 using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.Organization.Contracts.Verification;
+using Jornada.Modules.TimeTracking.Contracts;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
 using Jornada.Modules.TimeTracking.Domain;
 using Jornada.Modules.TimeTracking.Punches;
@@ -36,6 +37,14 @@ public sealed class PunchCodesTests
         }
 
         Enum.GetValues<PunchStatusCode>().Length.ShouldBe(Enum.GetValues<PunchStatus>().Length);
+    }
+
+    [Fact]
+    public void Each_type_of_break_of_the_column_maps_to_the_type_of_the_same_name_in_the_queries_of_other_modules()
+    {
+        PunchVocabulary.BreakTypes.Select(static text => PunchCodes.BreakCodeOf(text).ToString()).ShouldBe(PunchVocabulary.BreakTypes);
+        PunchVocabulary.BreakTypes.Count.ShouldBe(Enum.GetValues<PunchBreakTypeCode>().Length);
+        Should.Throw<ArgumentOutOfRangeException>(() => PunchCodes.BreakCodeOf("meal"), "the column holds the names as they are");
     }
 
     [Fact]

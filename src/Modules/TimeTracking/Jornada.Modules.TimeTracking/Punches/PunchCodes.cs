@@ -1,5 +1,6 @@
 using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.Organization.Contracts.Verification;
+using Jornada.Modules.TimeTracking.Contracts;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
 using Jornada.Modules.TimeTracking.Domain;
 
@@ -48,6 +49,17 @@ internal static class PunchCodes
         PunchStatus.UnderReview => PunchStatusCode.UnderReview,
         PunchStatus.Invalidated => PunchStatusCode.Invalidated,
         _ => throw new ArgumentOutOfRangeException(nameof(status), status, "An unknown status of a punch."),
+    };
+
+    /// <summary>The type of break of a column (one of <see cref="PunchVocabulary.BreakTypes"/>) as the queries of other modules publish it.</summary>
+    public static PunchBreakTypeCode BreakCodeOf(string text) => text switch
+    {
+        "Meal" => PunchBreakTypeCode.Meal,
+        "Rest" => PunchBreakTypeCode.Rest,
+        "Personal" => PunchBreakTypeCode.Personal,
+        "Lactation" => PunchBreakTypeCode.Lactation,
+        "UncountedTravel" => PunchBreakTypeCode.UncountedTravel,
+        _ => throw new ArgumentOutOfRangeException(nameof(text), text, "A type of break outside the vocabulary of a punch."),
     };
 
     /// <summary>The reason of an attempt on the wire of the events.</summary>
