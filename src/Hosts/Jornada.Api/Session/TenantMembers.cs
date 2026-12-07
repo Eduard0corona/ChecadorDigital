@@ -63,6 +63,32 @@ internal sealed class TenantMembers(JornadaIdentityDbContext db, ITenantContext 
         };
     }
 
+    public async ValueTask<IReadOnlyDictionary<UserId, TenantMember>> FindManyAsync(IReadOnlyCollection<UserId> users, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(users);
+        Guid[] ids = [.. users.Select(static user => user.Value).Distinct()];
+        var found = new Dictionary<UserId, TenantMember>(ids.Length);
+        if (ids.Length == 0)
+        {
+            return found;
+        }
+
+        var tenant = Tenant();
+        var entries = await db.MemberDirectory.AsNoTracking()
+            .Where(entry => entry.TenantId == tenant && ids.Contains(entry.UserId))
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        foreach (var member in entries.Select(Member))
+        {
+            if (!found.TryAdd(member.User, member))
+            {
+                throw new InvalidOperationException("A person has one membership per tenant (its key).");
+            }
+        }
+
+        return found;
+    }
+
     public async ValueTask<IReadOnlyList<TenantMember>> ListAsync(TenantMemberQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);

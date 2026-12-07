@@ -641,6 +641,7 @@ RN-164: "si la corrección fue rechazada o no respondida, RH puede resolver `Emp
 - `SUPUESTO:` **Nada se mete entre el rechazo y la resolución.** Una propuesta nueva reemplaza a la corrección `Rejected` o `NoResponse` del mismo marcaje (RN-160). Mientras esta conserve su estado, es la última de su marcaje, y su resolución se aplica encima de las demás en el orden de RN-162 (`PREGUNTA ABIERTA`).
 - `SUPUESTO:` **El indicador `CorrectionWithoutConsent` y la notificación quedan fuera de esta parte.** El tablero de cumplimiento calcula el indicador del estado `EmployerResolved`. La notificación al trabajador con la justificación (07) la manda el consumidor de `CorrectionResolvedV1` (BLK-F1-021). Por eso RF-COR-005 todavía no se declara cumplido (`PREGUNTA ABIERTA`).
 - `SUPUESTO:` **La web no manda id de dispositivo**, así que `DeviceId` queda nulo en el evento (`PREGUNTA ABIERTA`).
+- **Las listas leen los nombres y las zonas por lote** (MINOR de [#265](https://github.com/Eduard0corona/ChecadorDigital/pull/265)). `ITenantMembers.FindManyAsync` resuelve todos los nombres de una página con una sola consulta en `Jornada.Api` (la implementación por omisión recorre `FindAsync`, así que los dobles de prueba no cambian). Las zonas de los marcajes que crearon los `AddPunch` aceptados de la página salen de una sola lectura (`CorrectionReads.CreatedZonesAsync`); solo un `AddPunch` pendiente lee la organización en su instante. El contrato y las respuestas no cambian.
 
 ### Trazabilidad
 
