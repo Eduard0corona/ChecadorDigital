@@ -896,6 +896,154 @@
       }
     },
     "/api/v1/corrections": {
+      "get": {
+        "tags": [
+          "API-Corrections"
+        ],
+        "summary": "Correcciones de los trabajadores a tu alcance, de la más reciente a la más antigua",
+        "description": "Las correcciones que alcanzas con Correction.View, de la propuesta más reciente a la más antigua, en páginas con cursor: de un trabajador (employeeId), en uno o varios estados (status=Rejected&status=NoResponse; las pestañas de UX-072, y EmployerResolved son las disputas), de uno o varios orígenes (origin) y entre dos jornadas (from y to incluidas). Cada una con su trabajador, su jornada, su tipo, su origen, su estado, el marcaje que corrige como se registró contra lo propuesto (con la hora en la zona de la jornada), quién la propuso y sus fechas; el motivo, el valor vigente y la línea de tiempo vienen en el detalle. Un trabajador fuera de tu alcance, o que no existe, da 404; un cursor de otra lista o con otros filtros, 400.",
+        "operationId": "Corrections_List",
+        "parameters": [
+          {
+            "name": "employeeId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "origin",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorrectionPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [ ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-003",
+          "SEC-028",
+          "SEC-029"
+        ],
+        "x-permission": "Correction.View",
+        "x-roles": [
+          "EMP",
+          "MGR",
+          "HR",
+          "ADM",
+          "PAY",
+          "AUD",
+          "SUP"
+        ]
+      },
       "post": {
         "tags": [
           "API-Corrections"
@@ -7863,6 +8011,114 @@
           "DEV",
           "EXE",
           "PLA",
+          "SUP"
+        ]
+      }
+    },
+    "/api/v1/me/corrections": {
+      "get": {
+        "tags": [
+          "API-Corrections"
+        ],
+        "summary": "Correcciones de tu registro, de la más reciente a la más antigua",
+        "description": "Las correcciones del expediente de la persona, de la propuesta más reciente a la más antigua, en páginas con cursor, en uno o varios estados (status=PendingEmployee son las que esperan tu respuesta, UX-023). Cada una con el mismo resumen que la lista de RH; el detalle trae el motivo, el plazo y la línea de tiempo. Sin expediente vinculado, la lista está vacía.",
+        "operationId": "Corrections_ListMine",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorrectionPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [ ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-003",
+          "SEC-028",
+          "SEC-029"
+        ],
+        "x-permission": "Correction.View",
+        "x-roles": [
+          "EMP",
+          "MGR",
+          "HR",
+          "ADM",
+          "PAY",
+          "AUD",
           "SUP"
         ]
       }
@@ -16956,6 +17212,27 @@
           }
         }
       },
+      "CorrectionPage": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CorrectionSummary"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "CorrectionProposalRequest": {
         "required": [
           "employeeId",
@@ -17153,6 +17430,101 @@
           }
         },
         "additionalProperties": false
+      },
+      "CorrectionSummary": {
+        "required": [
+          "correctionId",
+          "employee",
+          "workdayDate",
+          "kind",
+          "origin",
+          "status",
+          "targetPunchId",
+          "original",
+          "proposed",
+          "proposedLocal",
+          "proposedBy",
+          "proposedAt",
+          "statusChangedAt",
+          "responseDueAt",
+          "appliedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "correctionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "employee": {
+            "$ref": "#/components/schemas/ReviewedEmployee"
+          },
+          "workdayDate": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "targetPunchId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "original": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PunchValueView"
+              }
+            ]
+          },
+          "proposed": {
+            "$ref": "#/components/schemas/ProposedValues"
+          },
+          "proposedLocal": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProposedLocalTime"
+              }
+            ]
+          },
+          "proposedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "proposedAt": {
+            "type": "string"
+          },
+          "statusChangedAt": {
+            "type": "string"
+          },
+          "responseDueAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "appliedAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
       },
       "CorrectionTimelineEntry": {
         "required": [

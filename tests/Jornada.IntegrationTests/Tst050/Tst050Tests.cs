@@ -131,7 +131,7 @@ public sealed class Tst050Tests(SqlServerFixture sql)
             [
                 "Bff_SwitchTenant", "Examples_CompareRecords", "Examples_GetEmployeeRecords", "Examples_GetRecord", "Punches_Create", "Punches_Get",
                 "Punches_GetReceipt", "Punches_List", "PunchAnnotations_Create", "PunchAnnotations_List", "PunchReviews_Validate", "PunchReviews_Reopen",
-                "PunchReviews_RequestInvalidation", "PunchReviews_List", "PunchReviews_ValidateBatch", "Corrections_Get", "Corrections_Simulate", "Corrections_Create", "Corrections_Reject",
+                "PunchReviews_RequestInvalidation", "PunchReviews_List", "PunchReviews_ValidateBatch", "Corrections_Get", "Corrections_List", "Corrections_Simulate", "Corrections_Create", "Corrections_Reject",
                 "Corrections_Withdraw", "Corrections_Accept", "RegulatoryParameterSets_Approve",
                 "RegulatoryParameterSets_Get",
                 "RegulatoryParameterSets_Publish", "Tenants_Get",

@@ -29,11 +29,14 @@ import type {
   CorrectionAcceptanceRequest,
   CorrectionAnswer,
   CorrectionDetail,
+  CorrectionPage,
   CorrectionProposalRequest,
   CorrectionProposalResult,
   CorrectionRejectionRequest,
   CorrectionSimulation,
   CorrectionSimulationRequest,
+  CorrectionsListMineParams,
+  CorrectionsListParams,
   ProblemDetails
 } from '../../model';
 
@@ -79,6 +82,134 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   }
   return result;
 };
+
+export const getCorrectionsListUrl = (params?: CorrectionsListParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ["status","origin"];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? 'null' : String(v));
+      });
+      return;
+    }
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/corrections?${stringifiedParams}` : `/api/v1/corrections`
+}
+
+/**
+ * Las correcciones que alcanzas con Correction.View, de la propuesta más reciente a la más antigua, en páginas con cursor: de un trabajador (employeeId), en uno o varios estados (status=Rejected&status=NoResponse; las pestañas de UX-072, y EmployerResolved son las disputas), de uno o varios orígenes (origin) y entre dos jornadas (from y to incluidas). Cada una con su trabajador, su jornada, su tipo, su origen, su estado, el marcaje que corrige como se registró contra lo propuesto (con la hora en la zona de la jornada), quién la propuso y sus fechas; el motivo, el valor vigente y la línea de tiempo vienen en el detalle. Un trabajador fuera de tu alcance, o que no existe, da 404; un cursor de otra lista o con otros filtros, 400.
+ * @summary Correcciones de los trabajadores a tu alcance, de la más reciente a la más antigua
+ */
+export const correctionsList = async (params?: CorrectionsListParams, options?: Parameters<typeof apiFetch>[1]): Promise<CorrectionPage> => {
+
+  return apiFetch<CorrectionPage>(getCorrectionsListUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getCorrectionsListQueryKey = (params?: CorrectionsListParams,) => {
+    return [
+    `/api/v1/corrections`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getCorrectionsListQueryOptions = <TData = Awaited<ReturnType<typeof correctionsList>>, TError = ErrorType<ProblemDetails>>(params?: CorrectionsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof correctionsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getCorrectionsListQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof correctionsList>>> = ({ signal }) => correctionsList(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof correctionsList>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type CorrectionsListQueryResult = NonNullable<Awaited<ReturnType<typeof correctionsList>>>
+export type CorrectionsListQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * Las correcciones que alcanzas con Correction.View, de la propuesta más reciente a la más antigua, en páginas con cursor: de un trabajador (employeeId), en uno o varios estados (status=Rejected&status=NoResponse; las pestañas de UX-072, y EmployerResolved son las disputas), de uno o varios orígenes (origin) y entre dos jornadas (from y to incluidas). Cada una con su trabajador, su jornada, su tipo, su origen, su estado, el marcaje que corrige como se registró contra lo propuesto (con la hora en la zona de la jornada), quién la propuso y sus fechas; el motivo, el valor vigente y la línea de tiempo vienen en el detalle. Un trabajador fuera de tu alcance, o que no existe, da 404; un cursor de otra lista o con otros filtros, 400.
+ * @summary Correcciones de los trabajadores a tu alcance, de la más reciente a la más antigua
+ */
+export function useCorrectionsList<TData = Awaited<ReturnType<typeof correctionsList>>, TError = ErrorType<ProblemDetails>>(
+ params: undefined |  CorrectionsListParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof correctionsList>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof correctionsList>>,
+          TError,
+          Awaited<ReturnType<typeof correctionsList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Las correcciones que alcanzas con Correction.View, de la propuesta más reciente a la más antigua, en páginas con cursor: de un trabajador (employeeId), en uno o varios estados (status=Rejected&status=NoResponse; las pestañas de UX-072, y EmployerResolved son las disputas), de uno o varios orígenes (origin) y entre dos jornadas (from y to incluidas). Cada una con su trabajador, su jornada, su tipo, su origen, su estado, el marcaje que corrige como se registró contra lo propuesto (con la hora en la zona de la jornada), quién la propuso y sus fechas; el motivo, el valor vigente y la línea de tiempo vienen en el detalle. Un trabajador fuera de tu alcance, o que no existe, da 404; un cursor de otra lista o con otros filtros, 400.
+ * @summary Correcciones de los trabajadores a tu alcance, de la más reciente a la más antigua
+ */
+export function useCorrectionsList<TData = Awaited<ReturnType<typeof correctionsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: CorrectionsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof correctionsList>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof correctionsList>>,
+          TError,
+          Awaited<ReturnType<typeof correctionsList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Las correcciones que alcanzas con Correction.View, de la propuesta más reciente a la más antigua, en páginas con cursor: de un trabajador (employeeId), en uno o varios estados (status=Rejected&status=NoResponse; las pestañas de UX-072, y EmployerResolved son las disputas), de uno o varios orígenes (origin) y entre dos jornadas (from y to incluidas). Cada una con su trabajador, su jornada, su tipo, su origen, su estado, el marcaje que corrige como se registró contra lo propuesto (con la hora en la zona de la jornada), quién la propuso y sus fechas; el motivo, el valor vigente y la línea de tiempo vienen en el detalle. Un trabajador fuera de tu alcance, o que no existe, da 404; un cursor de otra lista o con otros filtros, 400.
+ * @summary Correcciones de los trabajadores a tu alcance, de la más reciente a la más antigua
+ */
+export function useCorrectionsList<TData = Awaited<ReturnType<typeof correctionsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: CorrectionsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof correctionsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Las correcciones que alcanzas con Correction.View, de la propuesta más reciente a la más antigua, en páginas con cursor: de un trabajador (employeeId), en uno o varios estados (status=Rejected&status=NoResponse; las pestañas de UX-072, y EmployerResolved son las disputas), de uno o varios orígenes (origin) y entre dos jornadas (from y to incluidas). Cada una con su trabajador, su jornada, su tipo, su origen, su estado, el marcaje que corrige como se registró contra lo propuesto (con la hora en la zona de la jornada), quién la propuso y sus fechas; el motivo, el valor vigente y la línea de tiempo vienen en el detalle. Un trabajador fuera de tu alcance, o que no existe, da 404; un cursor de otra lista o con otros filtros, 400.
+ * @summary Correcciones de los trabajadores a tu alcance, de la más reciente a la más antigua
+ */
+export function useCorrectionsList<TData = Awaited<ReturnType<typeof correctionsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: CorrectionsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof correctionsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getCorrectionsListQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
 
 export const getCorrectionsCreateUrl = () => {
 
@@ -570,3 +701,131 @@ export const useCorrectionsWithdraw = <TError = ErrorType<ProblemDetails>,
       > => {
       return useMutation(getCorrectionsWithdrawMutationOptions(options), queryClient);
     }
+    export const getCorrectionsListMineUrl = (params?: CorrectionsListMineParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ["status"];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? 'null' : String(v));
+      });
+      return;
+    }
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/me/corrections?${stringifiedParams}` : `/api/v1/me/corrections`
+}
+
+/**
+ * Las correcciones del expediente de la persona, de la propuesta más reciente a la más antigua, en páginas con cursor, en uno o varios estados (status=PendingEmployee son las que esperan tu respuesta, UX-023). Cada una con el mismo resumen que la lista de RH; el detalle trae el motivo, el plazo y la línea de tiempo. Sin expediente vinculado, la lista está vacía.
+ * @summary Correcciones de tu registro, de la más reciente a la más antigua
+ */
+export const correctionsListMine = async (params?: CorrectionsListMineParams, options?: Parameters<typeof apiFetch>[1]): Promise<CorrectionPage> => {
+
+  return apiFetch<CorrectionPage>(getCorrectionsListMineUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getCorrectionsListMineQueryKey = (params?: CorrectionsListMineParams,) => {
+    return [
+    `/api/v1/me/corrections`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getCorrectionsListMineQueryOptions = <TData = Awaited<ReturnType<typeof correctionsListMine>>, TError = ErrorType<ProblemDetails>>(params?: CorrectionsListMineParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof correctionsListMine>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getCorrectionsListMineQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof correctionsListMine>>> = ({ signal }) => correctionsListMine(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof correctionsListMine>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type CorrectionsListMineQueryResult = NonNullable<Awaited<ReturnType<typeof correctionsListMine>>>
+export type CorrectionsListMineQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * Las correcciones del expediente de la persona, de la propuesta más reciente a la más antigua, en páginas con cursor, en uno o varios estados (status=PendingEmployee son las que esperan tu respuesta, UX-023). Cada una con el mismo resumen que la lista de RH; el detalle trae el motivo, el plazo y la línea de tiempo. Sin expediente vinculado, la lista está vacía.
+ * @summary Correcciones de tu registro, de la más reciente a la más antigua
+ */
+export function useCorrectionsListMine<TData = Awaited<ReturnType<typeof correctionsListMine>>, TError = ErrorType<ProblemDetails>>(
+ params: undefined |  CorrectionsListMineParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof correctionsListMine>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof correctionsListMine>>,
+          TError,
+          Awaited<ReturnType<typeof correctionsListMine>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Las correcciones del expediente de la persona, de la propuesta más reciente a la más antigua, en páginas con cursor, en uno o varios estados (status=PendingEmployee son las que esperan tu respuesta, UX-023). Cada una con el mismo resumen que la lista de RH; el detalle trae el motivo, el plazo y la línea de tiempo. Sin expediente vinculado, la lista está vacía.
+ * @summary Correcciones de tu registro, de la más reciente a la más antigua
+ */
+export function useCorrectionsListMine<TData = Awaited<ReturnType<typeof correctionsListMine>>, TError = ErrorType<ProblemDetails>>(
+ params?: CorrectionsListMineParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof correctionsListMine>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof correctionsListMine>>,
+          TError,
+          Awaited<ReturnType<typeof correctionsListMine>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Las correcciones del expediente de la persona, de la propuesta más reciente a la más antigua, en páginas con cursor, en uno o varios estados (status=PendingEmployee son las que esperan tu respuesta, UX-023). Cada una con el mismo resumen que la lista de RH; el detalle trae el motivo, el plazo y la línea de tiempo. Sin expediente vinculado, la lista está vacía.
+ * @summary Correcciones de tu registro, de la más reciente a la más antigua
+ */
+export function useCorrectionsListMine<TData = Awaited<ReturnType<typeof correctionsListMine>>, TError = ErrorType<ProblemDetails>>(
+ params?: CorrectionsListMineParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof correctionsListMine>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Las correcciones del expediente de la persona, de la propuesta más reciente a la más antigua, en páginas con cursor, en uno o varios estados (status=PendingEmployee son las que esperan tu respuesta, UX-023). Cada una con el mismo resumen que la lista de RH; el detalle trae el motivo, el plazo y la línea de tiempo. Sin expediente vinculado, la lista está vacía.
+ * @summary Correcciones de tu registro, de la más reciente a la más antigua
+ */
+export function useCorrectionsListMine<TData = Awaited<ReturnType<typeof correctionsListMine>>, TError = ErrorType<ProblemDetails>>(
+ params?: CorrectionsListMineParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof correctionsListMine>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getCorrectionsListMineQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
