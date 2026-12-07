@@ -90,4 +90,22 @@ public sealed class RiskSignalsTests
         RiskScore.Of([]).ShouldBe(0);
         RiskScore.MaxSeverity([]).ShouldBeNull();
     }
+
+    [Fact]
+    public void D18_a_punch_has_each_signal_once_with_the_greatest_severity_two_detectors_gave_it_so_its_unique_key_never_loses_the_punch()
+    {
+        var travel = RiskSignals.Of(RiskSignalCode.ImpossibleTravel);
+        var signals = RiskSignals.OnePerCode(
+        [
+            RiskSignals.ClockSkewExceeded(offline: false),
+            travel,
+            RiskSignals.ClockSkewExceeded(offline: true),
+            RiskSignals.ClockSkewExceeded(offline: false),
+            travel,
+        ]);
+
+        signals.ShouldBe([RiskSignals.ClockSkewExceeded(offline: true), travel], "the first place of each code, with the greater severity");
+        RiskScore.Of(signals).ShouldBe(60, "30 + 30: each code weighs once");
+        RiskSignals.OnePerCode([]).ShouldBeEmpty();
+    }
 }
