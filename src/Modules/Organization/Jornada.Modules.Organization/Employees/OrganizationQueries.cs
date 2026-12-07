@@ -118,6 +118,38 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
         return WorkdayPolicyValues.Resolve(candidates, placement, workdayDate);
     }
 
+    /// <summary>
+    /// The local date of the instant in the zone of the work site of the latest adscription that started by then (in its own zone), then the manager of the
+    /// assignment of the worker in force on that date.
+    /// </summary>
+    public async ValueTask<EmployeeId?> GetDirectManagerAsync(EmployeeId employee, Instant instant, CancellationToken cancellationToken)
+    {
+        var id = employee.Value;
+        var adscriptions = await (
+                from assignment in context.EmployeeAssignments.AsNoTracking()
+                join site in context.WorkSites.AsNoTracking() on assignment.WorkSiteId equals site.Id
+                where assignment.EmployeeId == id
+                select new { assignment.ValidFrom, site.TimeZone })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var latest = adscriptions
+            .Select(adscription => new { adscription.ValidFrom, Date = instant.InZone(JornadaTzdb.Provider[adscription.TimeZone]).Date.ToDateOnly() })
+            .Where(static item => item.ValidFrom <= item.Date)
+            .MaxBy(static item => item.ValidFrom);
+        if (latest is null)
+        {
+            return null;
+        }
+
+        var day = latest.Date;
+        var manager = await context.ManagerAssignments.AsNoTracking()
+            .Where(row => row.EmployeeId == id && row.ValidFrom <= day && (row.ValidTo == null || row.ValidTo > day))
+            .Select(static row => (Guid?)row.ManagerEmployeeId)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return manager is { } managerId ? EmployeeId.From(managerId) : null;
+    }
+
     /// <summary>The placement of the worker on the date, as <see cref="GetWorkdayPoliciesAsync"/>, then one read of the values of the six keys at those levels.</summary>
     public async ValueTask<CorrectionPolicies?> GetCorrectionPoliciesAsync(EmployeeId employee, LocalDate workdayDate, CancellationToken cancellationToken)
     {

@@ -1,0 +1,257 @@
+using System.Collections.Immutable;
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Jornada.Application;
+using Jornada.Application.Authorization;
+using Jornada.Infrastructure.Http;
+using Jornada.Modules.Organization.Contracts;
+using Jornada.Modules.Requests.Contracts.Approvals;
+using Jornada.Modules.Requests.Persistence;
+using Jornada.SharedKernel;
+using Microsoft.EntityFrameworkCore;
+using NodaTime;
+using NodaTime.Text;
+
+namespace Jornada.Modules.Requests.Approvals;
+
+/// <summary>One page of the inbox of approvals (07 API-Approvals <c>GET /approvals/inbox</c>).</summary>
+/// <param name="Items">The pending steps of the page.</param>
+/// <param name="NextCursor">The cursor of the next page, or null on the last one.</param>
+internal sealed record ApprovalInboxPage(IReadOnlyList<ApprovalInboxItem> Items, string? NextCursor);
+
+/// <summary>A pending step as the inbox shows it (07 API-Approvals, element of <c>GET /approvals/inbox</c>; UX-051).</summary>
+/// <param name="StepId">The step.</param>
+/// <param name="SubjectType">The type of its subject (<c>PunchCorrection</c>).</param>
+/// <param name="SubjectId">Its subject.</param>
+/// <param name="Level">Its level in the route, from 1.</param>
+/// <param name="Employee">The worker the subject is about.</param>
+/// <param name="Summary">The card the module of the subject gave when the step opened (ids, codes, dates and times).</param>
+/// <param name="Context">The context to decide (07: <c>LateArrivals90Days</c>…); empty until the types that have one (BLK-F2-004).</param>
+/// <param name="DueAt">When it escalates (RN-203, 07 <c>Instant</c>).</param>
+/// <param name="Escalated">Whether it escalated (BLK-F2-004); false until then.</param>
+/// <param name="DelegatedFrom">The manager whose delegate decides it (RN-202, BLK-F2-004); null until then.</param>
+/// <param name="AllowedActions">What the person may do with it: <c>Approve</c>, <c>ApproveWithChanges</c> and <c>Reject</c>.</param>
+/// <param name="BatchApprovable">Whether it can go in a batch approval; never a correction (RN-206).</param>
+/// <param name="ETag">The version of the step, for the <c>If-Match</c> of its decision (part 19h-3); <c>etag</c> on the wire, as 07 names it.</param>
+internal sealed record ApprovalInboxItem(
+    Guid StepId,
+    string SubjectType,
+    Guid SubjectId,
+    int Level,
+    ApprovalEmployee Employee,
+    JsonElement Summary,
+    IReadOnlyList<ApprovalContextEntry> Context,
+    string DueAt,
+    bool Escalated,
+    Guid? DelegatedFrom,
+    IReadOnlyList<string> AllowedActions,
+    bool BatchApprovable,
+    [property: JsonPropertyName("etag")] string ETag);
+
+/// <summary>The worker of a step: their id, the name the tenant shows of them and its initials, for the avatar (UX-051).</summary>
+/// <param name="Id">The employee.</param>
+/// <param name="DisplayName">The name the tenant shows; null for an employee without a name in Organization.</param>
+/// <param name="Initials">The initials of that name, up to two letters; null without a name.</param>
+internal sealed record ApprovalEmployee(Guid Id, string? DisplayName, string? Initials);
+
+/// <summary>A datum of the context to decide (07: <c>{ "code": "LateArrivals90Days", "value": 3 }</c>).</summary>
+/// <param name="Code">What it is.</param>
+/// <param name="Value">Its value.</param>
+internal sealed record ApprovalContextEntry(string Code, int Value);
+
+/// <summary>
+/// Reads the inbox of the person (07 API-Approvals <c>GET /approvals/inbox</c>, <c>Approval.Decide</c>): the pending steps they decide, the one that
+/// escalates first at the top, in pages with a cursor.
+/// </summary>
+/// <param name="Person">The person.</param>
+/// <param name="Scope">Their scope for <c>Approval.Decide</c>: their team as a manager (T), their units as HR (O) or the whole tenant (A).</param>
+/// <param name="SubjectType">Only the steps of this type of subject; null for all.</param>
+/// <param name="DueToday">Only the steps that escalate in the next 24 hours; null or false for all.</param>
+/// <param name="Escalated">Only the steps that escalated (true) or that did not (false); null for all.</param>
+/// <param name="Limit">The size of the page: 1 to 200, 50 by default (07 §1.5).</param>
+/// <param name="Cursor">The <c>nextCursor</c> of the previous page, or null.</param>
+internal sealed record ApprovalInboxQuery(
+    UserId Person,
+    EmployeeScope Scope,
+    string? SubjectType,
+    bool? DueToday,
+    bool? Escalated,
+    int? Limit,
+    string? Cursor)
+    : IQuery<ApprovalInboxPage>;
+
+/// <summary>The shape of the filters; never the values in the messages.</summary>
+internal sealed class ApprovalInboxValidator : IValidator<ApprovalInboxQuery>
+{
+    public IReadOnlyList<Error> Validate(ApprovalInboxQuery instance)
+    {
+        ArgumentNullException.ThrowIfNull(instance);
+        List<Error> errors = [];
+        if (instance.SubjectType is not null && !RequestsVocabulary.SubjectTypes.Contains(instance.SubjectType, StringComparer.Ordinal))
+        {
+            errors.Add(Invalid("subjectType", "El tipo de solicitud no es uno de la bandeja."));
+        }
+
+        if (instance.Limit is < NameCursor.MinLimit or > NameCursor.MaxLimit)
+        {
+            errors.Add(Invalid("limit", "El tamaño de la página debe estar entre 1 y 200."));
+        }
+
+        if (instance.Cursor is not null && ApprovalInboxHandler.After(instance) is null)
+        {
+            errors.Add(Invalid("cursor", "El cursor no es válido o es de una búsqueda con otros filtros."));
+        }
+
+        return errors;
+    }
+
+    private static Error Invalid(string field, string message) => Error.InvalidField(field, ErrorCodes.ValidationFailed, message);
+}
+
+/// <summary>
+/// Reads one page of the inbox: the pending steps of a direct manager whose manager is the person, and the ones of HR of the scope whose worker is in
+/// the units the person reaches as HR or in the whole tenant (A-2, A-4); never a step about the person themselves (A-1, RN-201). The step that escalates
+/// first comes first, then by id.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <c>SUPUESTO:</c> the team of the scope (T) does not bring the steps of HR: a manager sees the steps assigned to them and HR the ones of its scope. A step
+/// of a direct manager does not reach HR's inbox, although HR may resolve it (A-4, part 19h-3).
+/// </para>
+/// <para>
+/// <c>SUPUESTO:</c> <c>dueToday</c> keeps the steps that escalate in the next 24 hours (07 does not say in which zone "today" is), and <c>escalated=true</c>
+/// gives none until the escalation of BLK-F2-004.
+/// </para>
+/// </remarks>
+internal sealed class ApprovalInboxHandler(
+    RequestsDbContext context,
+    ITenantMembers members,
+    IEmployeeScopeFilter scopeFilter,
+    IOrganizationQueries organization,
+    IClock clock)
+    : IQueryHandler<ApprovalInboxQuery, ApprovalInboxPage>
+{
+    /// <summary>What the person may do with a step of one level (07: <c>Approve</c>, <c>ApproveWithChanges</c>, <c>Reject</c>).</summary>
+    internal static ImmutableArray<string> Actions { get; } = ["Approve", "ApproveWithChanges", "Reject"];
+
+    private static readonly Duration DueSoon = Duration.FromHours(24);
+
+    // 07 Instant: UTC with milliseconds and Z.
+    private static readonly InstantPattern DueText = InstantPattern.CreateWithInvariantCulture("uuuu'-'MM'-'dd'T'HH':'mm':'ss'.'fff'Z'");
+
+    public async Task<Result<ApprovalInboxPage>> Handle(ApprovalInboxQuery query, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        var me = await members.GetEmployeeAsync(query.Person, cancellationToken).ConfigureAwait(false);
+        var asManager = query.Scope.IncludesTeam ? query.Scope.Employee : null;
+        var hr = HrScope(query.Scope);
+        var reached = hr.IsNothing ? [] : await hr.EmployeesAsync(scopeFilter, cancellationToken).ConfigureAwait(false);
+        if ((asManager is null && reached is { Count: 0 }) || query.Escalated == true)
+        {
+            return new ApprovalInboxPage([], NextCursor: null);
+        }
+
+        var steps = context.ApprovalSteps.AsNoTracking().Where(static step => step.Status == RequestsVocabulary.Pending);
+        var hrAll = reached is null;
+        var workers = reached?.ToList() ?? [];
+        var managerKinds = new[] { RequestsVocabulary.DirectManager, RequestsVocabulary.ManagerOfManager };
+        steps = steps.Where(step =>
+            (asManager != null && managerKinds.Contains(step.AssigneeKind) && step.AssigneeEmployeeId == asManager)
+            || (step.AssigneeKind == RequestsVocabulary.HrOfScope && (hrAll || workers.Contains(step.SubjectEmployeeId))));
+        if (me is { } self)
+        {
+            steps = steps.Where(step => step.SubjectEmployeeId != self);
+        }
+
+        if (query.SubjectType is { } type)
+        {
+            steps = steps.Where(step => step.SubjectType == type);
+        }
+
+        if (query.DueToday == true)
+        {
+            var until = (clock.GetCurrentInstant() + DueSoon).ToDateTimeUtc();
+            steps = steps.Where(step => step.DueAtUtc <= until);
+        }
+
+        if (After(query) is { } after)
+        {
+            // Keyset: the steps after the last one of the previous page in the same order. The ids are compared by SQL Server, as it sorts them.
+            steps = steps.Where(step => step.DueAtUtc > after.DueAtUtc || (step.DueAtUtc == after.DueAtUtc && step.Id > after.Id));
+        }
+
+        var limit = query.Limit ?? NameCursor.DefaultLimit;
+        var page = await steps
+            .OrderBy(static step => step.DueAtUtc)
+            .ThenBy(static step => step.Id)
+            .Take(limit + 1)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var kept = page.Take(limit).ToList();
+        var next = page.Count > limit ? new NameCursor(Mark(kept[^1].DueAtUtc), kept[^1].Id).Encode(Filters(query)) : null;
+        var names = kept.Count == 0
+            ? new Dictionary<EmployeeId, string>()
+            : await organization.GetEmployeeDisplayNamesAsync([.. kept.Select(static step => step.SubjectEmployeeId).Distinct()], cancellationToken).ConfigureAwait(false);
+        return new ApprovalInboxPage([.. kept.Select(step => Item(step, names.GetValueOrDefault(step.SubjectEmployeeId)))], next);
+    }
+
+    /// <summary>The filters of the inbox as its cursor keeps them: a cursor of another search is refused.</summary>
+    internal static string Filters(ApprovalInboxQuery query) =>
+        string.Join(
+            '&',
+            "subjectType=" + query.SubjectType,
+            "dueToday=" + (query.DueToday == true ? "true" : string.Empty),
+            "escalated=" + query.Escalated?.ToString(CultureInfo.InvariantCulture));
+
+    /// <summary>Where the previous page ended, or null when the cursor does not decode or is of another search.</summary>
+    internal static (DateTime DueAtUtc, Guid Id)? After(ApprovalInboxQuery query)
+    {
+        if (NameCursor.Decode(query.Cursor, Filters(query)) is not { } cursor
+            || cursor.Name.Length is 0 or > 19
+            || !cursor.Name.All(char.IsAsciiDigit)
+            || !long.TryParse(cursor.Name, NumberStyles.None, CultureInfo.InvariantCulture, out var ticks)
+            || ticks > DateTime.MaxValue.Ticks)
+        {
+            return null;
+        }
+
+        return (new DateTime(ticks, DateTimeKind.Utc), cursor.Id);
+    }
+
+    /// <summary>The initials of a name: the first letter of its first two words, in capitals (<c>Lupita García</c> → <c>LG</c>).</summary>
+    internal static string? Initials(string? displayName)
+    {
+        if (string.IsNullOrWhiteSpace(displayName))
+        {
+            return null;
+        }
+
+        var letters = displayName.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Take(2)
+            .Select(static word => char.ToUpper(word[0], CultureInfo.GetCultureInfo("es-MX")));
+        return string.Concat(letters);
+    }
+
+    // HR of the scope is the scope without the team and without the own records: the units (O), or the whole tenant (A).
+    private static EmployeeScope HrScope(EmployeeScope scope) =>
+        scope.IsWholeTenant ? EmployeeScope.WholeTenant : scope.Units.Aggregate(EmployeeScope.Nothing, static (union, unit) => union.Union(EmployeeScope.Within(unit)));
+
+    private static string Mark(DateTime dueAtUtc) => dueAtUtc.Ticks.ToString(CultureInfo.InvariantCulture);
+
+    private static ApprovalInboxItem Item(ApprovalStep step, string? displayName) =>
+        new(
+            step.Id,
+            step.SubjectType,
+            step.SubjectId,
+            step.Level,
+            new ApprovalEmployee(step.SubjectEmployeeId.Value, displayName, Initials(displayName)),
+            JsonDocument.Parse(step.SummaryJson).RootElement.Clone(),
+            [],
+            DueText.Format(Instant.FromDateTimeUtc(DateTime.SpecifyKind(step.DueAtUtc, DateTimeKind.Utc))),
+            Escalated: step.EscalationLevel > 0,
+            step.DelegatedFromEmployeeId?.Value,
+            Actions,
+            BatchApprovable: step.SubjectType != nameof(ApprovalSubjectType.PunchCorrection),
+            EntityTags.Format(step.RowVersion));
+}

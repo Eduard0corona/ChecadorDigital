@@ -1,5 +1,6 @@
 export * from './api-admin-organization/api-admin-organization.zod';
 export * from './api-admin-policies/api-admin-policies.zod';
+export * from './api-approvals/api-approvals.zod';
 export * from './api-bff/api-bff.zod';
 export * from './api-corrections/api-corrections.zod';
 export * from './api-geofences/api-geofences.zod';

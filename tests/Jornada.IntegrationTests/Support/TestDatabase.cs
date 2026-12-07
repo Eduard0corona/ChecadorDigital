@@ -96,6 +96,7 @@ public sealed class TestDatabase : IAsyncDisposable
         new TableRule("att.RecalcQueue", TableClass.Projection),
         new TableRule("att.MissingPunch", TableClass.Projection),
         new TableRule("rep.DailyEmployeeFact", TableClass.Projection),
+        new TableRule("req.ApprovalStep", TableClass.Mutable),
         new TableRule(
             "time.EmployeePunchState",
             TableClass.Suppressible,
@@ -113,7 +114,7 @@ public sealed class TestDatabase : IAsyncDisposable
     public static async Task<TestDatabase> CreateAsync(
         SqlServerFixture sql, string? connectionStringSuffix = null, bool withRowLevelSecurity = true, bool withOutbox = false, Action<IServiceCollection>? configure = null,
         bool withJobs = false, bool withApi = false, bool withIdentity = false, bool withRoles = false, bool withPunches = false, bool readCommittedSnapshot = false,
-        bool withDataKeys = false, bool withLedger = false, bool withSchedules = false, bool withAttendance = false, bool withReporting = false)
+        bool withDataKeys = false, bool withLedger = false, bool withSchedules = false, bool withAttendance = false, bool withReporting = false, bool withRequests = false)
     {
         var connectionString = await sql.CreateDatabaseAsync(readCommittedSnapshot);
         if (connectionStringSuffix is not null)
@@ -167,6 +168,11 @@ public sealed class TestDatabase : IAsyncDisposable
             if (withAttendance)
             {
                 migrations.Add(new AttendanceSchemaMigration());
+            }
+
+            if (withRequests)
+            {
+                migrations.Add(new RequestsSchemaMigration());
             }
 
             if (withLedger)

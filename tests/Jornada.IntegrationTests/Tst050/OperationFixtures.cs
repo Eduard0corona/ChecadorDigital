@@ -220,6 +220,9 @@ internal static class OperationFixtures
             Headers = static ids => SameKey("Corrections_Resolve", ids),
         },
 
+        // API-Approvals (BLK-F1-019 part 19h-1): the inbox of the person; no ids, and empty without steps.
+        ["Approvals_Inbox"] = new(),
+
         // API-Me (BLK-F1-005 part 5g-1): the context of the punch of the person; without an employee record, InactiveEmployment and no day.
         ["Me_GetPunchContext"] = new(),
 

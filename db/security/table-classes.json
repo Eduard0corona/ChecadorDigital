@@ -119,6 +119,9 @@
     "rep.DailyEmployeeFact": {
       "class": "Projection"
     },
+    "req.ApprovalStep": {
+      "class": "Mutable"
+    },
     "sched.HolidayCalendar": {
       "class": "Mutable"
     },

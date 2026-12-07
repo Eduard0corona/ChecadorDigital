@@ -1,3 +1,7 @@
+using Jornada.Infrastructure.Persistence;
+using Jornada.Modules.Requests.Approvals;
+using Jornada.Modules.Requests.Contracts.Approvals;
+using Jornada.Modules.Requests.Persistence;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -15,22 +19,52 @@ public static class RequestsModule
     /// </summary>
     internal const string Schema = "req";
 
-    /// <summary>Registers the module in the container: the command and query handlers and validators of this assembly (none yet).</summary>
+    /// <summary>
+    /// Registers the module in the container: the context of the <c>req</c> schema (BLK-F1-019 part 19h-1) and the command and query handlers and
+    /// validators of this assembly (today the inbox of approvals).
+    /// </summary>
     public static IServiceCollection AddRequestsModule(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
 
+        services.AddTenantDbContext<RequestsDbContext>(Schema);
         return services.AddJornadaApplication(typeof(RequestsModule).Assembly);
     }
 
     /// <summary>
-    /// Maps the module endpoints. There are none yet: the first functional block of the module adds them under its own
-    /// <c>MapGroup</c> (05 §3.3). Returns the same builder to allow chaining.
+    /// Registers what only the worker runs of the module (after <see cref="AddRequestsModule"/> and <c>AddOutboxDispatcher</c>): the consumer of the
+    /// command <c>OpenApprovalV1</c> of other modules, which opens the first level of the route of a subject (ADR-020; BLK-F1-019 part 19h-1). It needs
+    /// the <c>IApprovalSubjectProvider</c> of each type of subject, which the module that owns it registers (TimeTracking: <c>PunchCorrection</c>).
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <returns>The same collection.</returns>
+    public static IServiceCollection AddRequestsWorker(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        services.AddIntegrationEventConsumer<OpenApprovalV1, OpenApprovalConsumer>();
+        return services;
+    }
+
+    /// <summary>
+    /// Applies the migrations of the <c>req</c> schema (06 §3.8: today the steps of the approvals). Only <c>Jornada.DbMigrator</c> calls it (06 §9.1).
+    /// </summary>
+    /// <param name="connectionString">The connection string of the migrator.</param>
+    /// <param name="cancellationToken">Cancels the migration.</param>
+    public static Task MigrateAsync(string connectionString, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
+        return RequestsDatabase.MigrateAsync(connectionString, cancellationToken);
+    }
+
+    /// <summary>
+    /// Maps the module endpoints under their own <c>MapGroup</c> (05 §3.3): today the inbox of approvals (API-Approvals, BLK-F1-019 part 19h-1). Returns
+    /// the same builder to allow chaining.
     /// </summary>
     public static IEndpointRouteBuilder MapRequestsEndpoints(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        return endpoints;
+        return endpoints.MapApprovalEndpoints();
     }
 }

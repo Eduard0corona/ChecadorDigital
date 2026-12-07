@@ -6,7 +6,8 @@
     caminante: time.Punch append-only, POST /api/v1/punches en línea y sin verificación, y GET /api/v1/me/punches. BLK-F1-006 lo reemplaza.
     Referencias permitidas (05 §3.4 regla 1): SharedKernel, Application, Infrastructure (persistencia y adaptador HTTP) y proyectos .Contracts: el propio,
     Organization (el contexto del marcaje, BLK-F1-002), Scheduling (la modalidad del día que elige la regla de verificación, BLK-F1-005 parte 5e-2),
-    Integrity (la cadena del trabajador) y Platform (la base local de anonimizadores del marcaje web, BLK-F1-007 parte 7d).
+    Integrity (la cadena del trabajador), Platform (la base local de anonimizadores del marcaje web, BLK-F1-007 parte 7d) y, solo su espacio de nombres
+    Approvals, Requests (el puerto de aprobaciones de ADR-020, BLK-F1-019 parte 19h-1).
     Nunca el proyecto interno de otro módulo.
     FrameworkReference de ASP.NET Core para los endpoints del módulo (TimeTrackingModule.MapTimeTrackingEndpoints); Domain/ no lo usa (regla 2).
   -->
@@ -28,6 +29,7 @@
     <ProjectReference Include="..\..\Scheduling\Jornada.Modules.Scheduling.Contracts\Jornada.Modules.Scheduling.Contracts.csproj" />
     <ProjectReference Include="..\..\Integrity\Jornada.Modules.Integrity.Contracts\Jornada.Modules.Integrity.Contracts.csproj" />
     <ProjectReference Include="..\..\Platform\Jornada.Modules.Platform.Contracts\Jornada.Modules.Platform.Contracts.csproj" />
+    <ProjectReference Include="..\..\Requests\Jornada.Modules.Requests.Contracts\Jornada.Modules.Requests.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>

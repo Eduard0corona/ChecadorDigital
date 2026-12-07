@@ -53,6 +53,17 @@ public interface IOrganizationQueries
     ValueTask<CorrectionPolicies?> GetCorrectionPoliciesAsync(EmployeeId employee, LocalDate workdayDate, CancellationToken cancellationToken);
 
     /// <summary>
+    /// The direct manager of <paramref name="employee"/> at <paramref name="instant"/> (06 ENT-ManagerAssignment, D38): the manager of the assignment in force on
+    /// the local date of the instant in the zone of the work site of the adscription in force that day, as <see cref="GetPunchContextAsync"/> reads it.
+    /// The approvals of Requests freeze it when they open a step (RN-200: "el jefe directo vigente en la fecha de creación"). Null when the worker has no
+    /// direct manager that day, no adscription, or is not a worker of the tenant (A-2: the step goes to HR).
+    /// </summary>
+    /// <param name="employee">The worker.</param>
+    /// <param name="instant">When the subject was created.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    ValueTask<EmployeeId?> GetDirectManagerAsync(EmployeeId employee, Instant instant, CancellationToken cancellationToken);
+
+    /// <summary>
     /// A work site of the tenant with the employers that operate there and the days each one does (06 ENT-WorkSiteEmployer, O-3), active or not: the
     /// holidays of a work site add those of its employers (RN-048, BLK-F1-004). Null when no work site of the tenant has that id.
     /// </summary>
