@@ -298,6 +298,73 @@ public sealed class WorkdayEndToEndTests(SqlServerFixture sql)
         (await PunchPipelineTests.SignalRowsAsync(identity.Database, exit)).Count.ShouldBe(1);
     }
 
+    [Fact]
+    public async Task TST_066_a_punch_under_review_with_a_High_signal_counts_provisionally_in_its_workday_and_its_daily_fact_and_never_lacks_or_loses_hours()
+    {
+        // Wednesday 10 March 2027, office 09–18: the entry at 09:00 and the exit at 18:00, both valid. At 18:05 Attendance adds PunchDuringAbsence High
+        // to the entry (a punch during a sick leave, 06 §3.6.1), which sends it "en revisión" (RN-144, RN-180). The signal never sanctions (TST-066,
+        // RN-030, PRV-022): the workday keeps its hours, marked provisional, with no missing punch, and the daily fact counts the day as worked.
+        var wednesday = new LocalDate(2027, 3, 10);
+        var clock = new FieldEncryptionTests.MutableClock(At(wednesday, 9, 0));
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        var (employee, client) = await PlacedWorkerAsync(identity, api, NineToSix);
+        var jobs = new RecordingJobs();
+        await using var worker = await WorkerAsync(identity.Database, clock, jobs);
+
+        var entry = await PunchAsync(client, clock, "ClockIn");
+        clock.Now = At(wednesday, 18, 0);
+        await PunchAsync(client, clock, "ClockOut");
+        await DeliverAsync(worker, identity.Database);
+        await RecalculateAsync(worker);
+        await DeliverAsync(worker, identity.Database);
+        var valid = (await RecordsAsync(worker, employee)).ShouldHaveSingleItem();
+        valid.ShouldSatisfyAllConditions(
+            () => (valid.IsOpen, valid.IsIncomplete, valid.IsProvisional).ShouldBe((false, false, false)),
+            () => (valid.GrossMinutes, valid.EffectiveMinutes, valid.ProvisionalMinutes).ShouldBe((540, 480, 0), "09–18 less the meal of 14–15"));
+        (await FactsAsync(worker, employee)).ShouldHaveSingleItem().IsProvisional.ShouldBeFalse();
+
+        clock.Now = At(wednesday, 18, 5);
+        await RiskSignalAdditionTests.SendAsync(worker, Tenant, new AddRiskSignalV1(entry, SignalCode.PunchDuringAbsence, SignalSeverityCode.High));
+        await DeliverAsync(worker, identity.Database);
+        var view = await PunchPipelineTests.RowAsync(identity.Database, "SELECT CurrentStatus, StatusReasonCode, RiskScore, MaxSeverity FROM [time].PunchView WHERE PunchId = @id;", entry);
+        ((string?)view["CurrentStatus"], (string?)view["StatusReasonCode"], (short?)view["RiskScore"], (string?)view["MaxSeverity"])
+            .ShouldBe(("UnderReview", "ManualReview", (short?)60, "High"), "PunchDuringAbsence names no category of its own (RN-143)");
+
+        // The change of status queued the date: the recalculation counts the punch in review (RN-030, P(W) of RN-020). The hours stay the same, all of
+        // them provisional; nothing lacks, nothing is out of sequence, and the punches are the same two.
+        await RecalculateAsync(worker);
+        await DeliverAsync(worker, identity.Database);
+        var provisional = (await RecordsAsync(worker, employee)).ShouldHaveSingleItem();
+        provisional.ShouldSatisfyAllConditions(
+            () => (provisional.IsOpen, provisional.IsIncomplete, provisional.IsProvisional).ShouldBe((false, false, true), "RN-031: Provisional"),
+            () => (provisional.GrossMinutes, provisional.EffectiveMinutes, provisional.ProvisionalMinutes)
+                .ShouldBe((540, 480, 480), "the punch in review counts provisionally, with no discount (RN-030)"),
+            () => (provisional.FirstClockInUtc, provisional.LastClockOutUtc).ShouldBe((At(wednesday, 9, 0).ToDateTimeUtc(), (DateTime?)At(wednesday, 18, 0).ToDateTimeUtc())));
+        JsonNode.Parse(provisional.SegmentsJson)!["anomalies"]!.AsArray().ShouldBeEmpty();
+        (await MissingAsync(worker, employee)).ShouldBeEmpty();
+        (await SignalsSentAsync(identity.Database))
+            .ShouldBe([new AddRiskSignalV1(entry, SignalCode.PunchDuringAbsence, SignalSeverityCode.High)], "the recalculation sends no OutOfSequence");
+        (await PunchesAsync(identity.Database, employee)).ShouldBe(["ClockIn", "ClockOut"]);
+        var fact = (await FactsAsync(worker, employee)).ShouldHaveSingleItem();
+        fact.ShouldSatisfyAllConditions(
+            () => (fact.WorkdayCount, fact.IsProvisional, fact.IsIncomplete, fact.MissingPunchOpenCount).ShouldBe((1, true, false, 0)),
+            () => (fact.EffectiveMinutes, fact.ProvisionalMinutes).ShouldBe((480, 480), "the day is worked: a day with a punch in review is never an absence"));
+
+        // A reviewer validates it (RN-030 (3)): the recalculation keeps the same hours, no longer provisional.
+        using var admin = await DayContextTests.AdminAsync(identity, api);
+        clock.Now = At(wednesday, 19, 0);
+        var (status, decision) = await ReviewPunchTests.ReviewAsync(admin, entry, "validate", new JsonObject(), Guid.NewGuid());
+        status.ShouldBe(HttpStatusCode.OK, decision.ToJsonString());
+        await DeliverAsync(worker, identity.Database);
+        await RecalculateAsync(worker);
+        await DeliverAsync(worker, identity.Database);
+        var validated = (await RecordsAsync(worker, employee)).ShouldHaveSingleItem();
+        (validated.IsProvisional, validated.EffectiveMinutes, validated.ProvisionalMinutes).ShouldBe((false, 480, 0));
+        var validatedFact = (await FactsAsync(worker, employee)).ShouldHaveSingleItem();
+        (validatedFact.IsProvisional, validatedFact.EffectiveMinutes, validatedFact.ProvisionalMinutes).ShouldBe((false, 480, 0));
+    }
+
     private static Instant At(LocalDate date, int hour, int minute) => date.At(new LocalTime(hour, minute)).InZoneStrictly(MexicoCity).ToInstant();
 
     /// <summary>
